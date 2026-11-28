@@ -141,11 +141,15 @@ export interface GunSonuOzetRapor {
   gunluk_ozet: {
     toplam_tahsilat: number;
     toplam_alinan?: number;
+    bagimsiz_cari_tahsilat?: number;
+    toplam_cikan?: number;
     toplam_iade: number;
     toplam_gelir: number;
     toplam_gider: number;
     net_nakit_girisi: number;
     net_gunluk_finansal_sonuc?: number;
+    beklenen_kasa?: number;
+    acilis_kasa?: number;
   };
   tahsilat_dagilimi: { tip: string; label: string; tutar: number; adet: number | null }[];
   tahsilat_ozeti?: { tip: string; label: string; tutar: number; adet: number; yuzde?: number; is_total?: boolean }[];
@@ -173,9 +177,12 @@ export interface GunSonuDetayRapor {
     yeni_ogrenci: number;
     yeni_sozlesme: number;
     tahsilat: number;
+    sozlesme_tahsilat?: number;
+    toplam_giren?: number;
     gelir: number;
     gider: number;
     iade: number;
+    net_sonuc?: number;
     iptal: number;
     gecikmeye_dusen_yeni_taksit: number;
     bekleyen_tahsilatlar: number;
@@ -278,8 +285,10 @@ export interface GunSonuDetayRapor {
   }[];
   kullanici_islem_detayi: {
     personel: string;
-    islemler: { saat: string; tur: string; aciklama: string; tutar: number }[];
+    islemler: { saat: string; tur: string; yon?: string; aciklama: string; tutar: number }[];
     toplam: number;
+    giren_toplam?: number;
+    cikan_toplam?: number;
     adet: number;
   }[];
   kasa_hareketleri?: {
@@ -294,8 +303,11 @@ export interface GunSonuDetayRapor {
   banka_hareketleri?: {
     havale: number;
     eft: number;
+    bankadan_kasaya?: number;
+    kasadan_bankaya?: number;
     banka_girisleri: number;
     banka_cikislari: number;
+    banka_net?: number;
     banka_bazli_toplamlar: { banka: string; giris: number; cikis: number; net: number }[];
     detay: { saat: string; banka: string; yon: string; tur: string; tutar: number; aciklama: string }[];
   };

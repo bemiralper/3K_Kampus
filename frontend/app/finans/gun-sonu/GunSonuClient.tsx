@@ -284,11 +284,11 @@ function OzetRaporView({
 }) {
   const { meta, gunluk_ozet, tahsilat_dagilimi, islem_sayilari, kullanici_ozeti } = rapor;
 
-  const netSonuc = gunluk_ozet.net_gunluk_finansal_sonuc ?? (
-    (gunluk_ozet.toplam_alinan ?? gunluk_ozet.toplam_tahsilat) + gunluk_ozet.toplam_gelir
-    - gunluk_ozet.toplam_gider - gunluk_ozet.toplam_iade
-  );
-  const toplamAlinan = gunluk_ozet.toplam_alinan ?? gunluk_ozet.toplam_tahsilat;
+  const sozlesmeTahsilat = gunluk_ozet.toplam_tahsilat ?? 0;
+  const digerGelir = gunluk_ozet.toplam_gelir ?? 0;
+  const toplamAlinan = gunluk_ozet.toplam_alinan ?? (sozlesmeTahsilat + digerGelir);
+  const toplamCikan = (gunluk_ozet.toplam_gider ?? 0) + (gunluk_ozet.toplam_iade ?? 0);
+  const netSonuc = gunluk_ozet.net_gunluk_finansal_sonuc ?? (toplamAlinan - toplamCikan);
   // `tahsilat_dagilimi` son satırda zaten bir "Toplam" satırı içerir (tip === "toplam").
   const dagilimSatirlari = tahsilat_dagilimi.filter((r) => r.tip !== "toplam");
   const dagilimToplamSatiri = tahsilat_dagilimi.find((r) => r.tip === "toplam");
@@ -299,32 +299,32 @@ function OzetRaporView({
     <div className="gs-page">
       <div className="gs-meta">
         <div className="gs-meta__item"><span className="gs-meta__label">Kurum</span><span className="gs-meta__value">{meta.kurum_ad || meta.marka}</span></div>
-        <div className="gs-meta__item"><span className="gs-meta__label">Şube</span><span className="gs-meta__value">{meta.sube}</span></div>
-        <div className="gs-meta__item"><span className="gs-meta__label">Tarih</span><span className="gs-meta__value">{meta.tarih}</span></div>
-        <div className="gs-meta__item"><span className="gs-meta__label">Hazırlayan</span><span className="gs-meta__value">{meta.hazirlayan}</span></div>
+        <div className="gs-meta__item"><span className="gs-meta__label">Şube Kapsamı</span><span className="gs-meta__value">{meta.sube}</span></div>
+        <div className="gs-meta__item"><span className="gs-meta__label">İş Günü</span><span className="gs-meta__value">{meta.tarih}</span></div>
+        <div className="gs-meta__item"><span className="gs-meta__label">Raporu Hazırlayan</span><span className="gs-meta__value">{meta.hazirlayan}</span></div>
         <div className="gs-meta__item"><span className="gs-meta__label">Oluşturulma</span><span className="gs-meta__value">{meta.olusturulma}</span></div>
       </div>
 
       <div className="gs-hero-grid">
         <div className="gs-hero gs-hero--in">
-          <span className="gs-hero__label">Toplam Alınan</span>
+          <span className="gs-hero__label">1 · Toplam Giren (Tüm Kanallar)</span>
           <span className="gs-hero__value">{fmtTL(toplamAlinan)}</span>
-          <span className="gs-hero__hint">Sözleşme tahsilatı + serbest gelir + cari tahsilat</span>
+          <span className="gs-hero__hint">Sözleşme: {fmtTL(sozlesmeTahsilat)} · Diğer Gelir: {fmtTL(digerGelir)}</span>
         </div>
         <div className="gs-hero gs-hero--out">
-          <span className="gs-hero__label">Toplam Gider</span>
-          <span className="gs-hero__value">{fmtTL(gunluk_ozet.toplam_gider)}</span>
-          <span className="gs-hero__hint">Bugün ödenen giderler (+ iade {fmtTL(gunluk_ozet.toplam_iade)})</span>
+          <span className="gs-hero__label">2 · Toplam Çıkan (Gider + İade)</span>
+          <span className="gs-hero__value">{fmtTL(toplamCikan)}</span>
+          <span className="gs-hero__hint">Gider Ödemesi: {fmtTL(gunluk_ozet.toplam_gider)} · Öğrenci İadesi: {fmtTL(gunluk_ozet.toplam_iade)}</span>
         </div>
-        <div className="gs-hero gs-hero--net">
-          <span className="gs-hero__label">Net Günlük Sonuç</span>
+        <div className={`gs-hero ${netSonuc >= 0 ? "gs-hero--net" : "gs-hero--out"}`}>
+          <span className="gs-hero__label">3 · Gün Sonu Net Sonuç</span>
           <span className="gs-hero__value">{fmtTL(netSonuc)}</span>
-          <span className="gs-hero__hint">Alınan − gider − iade</span>
+          <span className="gs-hero__hint">Tüm ödeme kanalları dahil (Giren − Çıkan)</span>
         </div>
         <div className="gs-hero gs-hero--info">
-          <span className="gs-hero__label">Net Nakit Girişi (Kasa)</span>
+          <span className="gs-hero__label">4 · Fiziksel Kasa Değişimi (Nakit)</span>
           <span className="gs-hero__value">{fmtTL(gunluk_ozet.net_nakit_girisi)}</span>
-          <span className="gs-hero__hint">Fiziksel kasa hesaplarındaki giriş − çıkış</span>
+          <span className="gs-hero__hint">Yalnızca nakit kasa giriş − çıkış farkı</span>
         </div>
       </div>
 

@@ -5,12 +5,14 @@ from __future__ import annotations
 
 import csv
 import io
+from decimal import Decimal
 
 from django.http import HttpResponse
 
 from apps.communication.application.html_to_pdf import render_html_to_pdf
 from apps.finans.application.export.export_service import ExportService
 from apps.finans.application.export.gun_sonu_detay_report_html import build_gun_sonu_detay_html
+from apps.finans.application.export.report_html_template import finans_report_footer_template
 
 
 class GunSonuDetayExportService:
@@ -37,8 +39,15 @@ class GunSonuDetayExportService:
     def render_pdf_bytes(cls, report: dict, *, orientation: str = 'landscape') -> bytes:
         from apps.finans.application.export.export_service import ExportService
         ori = ExportService._normalize_orientation(orientation)
+        detay = report.get('detay_rapor') or {}
+        meta = dict(detay.get('meta') or {})
+        meta.setdefault('raporu_olusturan', meta.get('hazirlayan') or '')
         html_doc = build_gun_sonu_detay_html(report, orientation=ori)
-        return render_html_to_pdf(html_doc, landscape=(ori == 'landscape'))
+        return render_html_to_pdf(
+            html_doc,
+            landscape=(ori == 'landscape'),
+            footer_template=finans_report_footer_template(meta),
+        )
 
     @classmethod
     def _build_pdf(cls, report: dict, title: str, *, orientation: str) -> HttpResponse:
@@ -180,9 +189,11 @@ class GunSonuDetayExportService:
                 cell.alignment = Alignment(horizontal='center')
             for ri, row in enumerate(rows, 2):
                 for ci, val in enumerate(row, 1):
+                    if isinstance(val, Decimal):
+                        val = float(val)
                     cell = ws.cell(row=ri, column=ci, value=val)
                     if ci in money_cols and isinstance(val, (int, float)):
-                        cell.number_format = '#,##0 ₺'
+                        cell.number_format = '#,##0.00 ₺'
                         cell.alignment = Alignment(horizontal='right')
             for col in range(1, len(headers) + 1):
                 ws.column_dimensions[get_column_letter(col)].width = 16
@@ -305,32 +316,34 @@ class GunSonuDetayExportService:
     def _ozet_rows(detay: dict) -> list[list]:
         ozet = detay.get('ozet') or {}
         finans = detay.get('gunluk_finans_ozeti') or {}
+        kasa = detay.get('kasa_ozeti') or {}
         rows = [
-            ['Toplam Tahsilat (Sözleşme)', ozet.get('toplam_tahsilat', 0)],
-            ['Toplam Alınan (Dashboard uyumlu)', ozet.get('toplam_alinan', 0)],
-            ['Toplam Gelir', ozet.get('toplam_gelir', 0)],
-            ['Toplam Gider', ozet.get('toplam_gider', 0)],
-            ['Toplam İade', ozet.get('toplam_iade', 0)],
-            ['Net Nakit (Kasa)', ozet.get('net_nakit_girisi', 0)],
+            ['Sözleşme Tahsilatı (Öğrenci)', ozet.get('toplam_tahsilat', 0)],
+            ['Diğer Gelir Tahsilatı', ozet.get('toplam_gelir', 0)],
+            ['Toplam Giren (Tüm Kanallar)', ozet.get('toplam_alinan', 0)],
+            ['Gider Ödemeleri', ozet.get('toplam_gider', 0)],
+            ['Öğrenci İadeleri', ozet.get('toplam_iade', 0)],
+            ['Gün Sonu Net Finansal Sonuç (Giren − Çıkan)', finans.get('net_gunluk_finansal_sonuc', ozet.get('net_gunluk_finansal_sonuc', 0))],
+            ['Fiziksel Kasa Günlük Değişimi (Nakit)', ozet.get('net_nakit_girisi', 0)],
+            ['Kasada Beklenen Gün Sonu Bakiyesi', kasa.get('beklenen_kasa', ozet.get('beklenen_kasa', 0))],
         ]
-        if finans:
-            rows.append(['Net Günlük Finansal Sonuç', finans.get('net_gunluk_finansal_sonuc', 0)])
         return rows
 
     @staticmethod
     def _kasa_rows(kasa: dict) -> list[list]:
         return [
-            ['Açılış Kasası', kasa.get('acilis_kasa', 0)],
-            ['Nakit Tahsilatlar', kasa.get('nakit_tahsilatlar', 0)],
-            ['Nakit Gelirler', kasa.get('nakit_gelirler', 0)],
-            ['Nakit Giderler', kasa.get('nakit_giderler', 0)],
-            ['Kasaya Para Girişi', kasa.get('kasaya_para_girisi', 0)],
-            ['Kasadan Para Çıkışı', kasa.get('kasadan_para_cikisi', 0)],
-            ['Bankaya Aktarım', kasa.get('bankaya_aktarim', 0)],
-            ['Bankadan Kasaya Aktarım', kasa.get('bankadan_kasaya_aktarim', 0)],
-            ['Beklenen Kasa', kasa.get('beklenen_kasa', 0)],
-            ['Sayılan Kasa', kasa.get('sayilan_kasa') if kasa.get('sayilan_kasa') is not None else ''],
-            ['Kasa Farkı', kasa.get('kasa_farki', 0)],
+            ['Güne Devreden Açılış Kasası', kasa.get('acilis_kasa', 0)],
+            ['Nakit Sözleşme Tahsilatları', kasa.get('nakit_tahsilatlar', 0)],
+            ['Nakit Diğer Gelirler', kasa.get('nakit_gelirler', 0)],
+            ['Nakit Gider Ödemeleri', kasa.get('nakit_giderler', 0)],
+            ['Nakit Öğrenci İadeleri', kasa.get('nakit_iadeler', 0)],
+            ['Manuel Kasa Girişi', kasa.get('kasaya_para_girisi', 0)],
+            ['Manuel Kasa Çıkışı', kasa.get('kasadan_para_cikisi', 0)],
+            ['Kasadan Bankaya Yatırılan', kasa.get('bankaya_aktarim', 0)],
+            ['Bankadan Kasaya Çekilen', kasa.get('bankadan_kasaya_aktarim', 0)],
+            ['Kasada Beklenen Bakiye', kasa.get('beklenen_kasa', 0)],
+            ['Fiziksel Sayılan Kasa', kasa.get('sayilan_kasa') if kasa.get('sayilan_kasa') is not None else ''],
+            ['Kasa Sayım Farkı', kasa.get('kasa_farki', 0)],
         ]
 
     @staticmethod

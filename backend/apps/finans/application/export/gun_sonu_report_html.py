@@ -9,6 +9,7 @@ from typing import Any
 from apps.finans.application.export.report_html_template import (
     BRAND_ACCENT, BRAND_PRIMARY, _brand_display, _logo_data_uri, _resolve_logo, _logo_fallback_text,
 )
+from apps.finans.application.gun_sonu_finans_helpers import fmt_tl_tr
 
 
 def _esc(value: Any) -> str:
@@ -17,8 +18,8 @@ def _esc(value: Any) -> str:
     return html.escape(str(value))
 
 
-def _fmt_tl(amount: int | float) -> str:
-    return '₺' + format(amount, ',.2f').translate(str.maketrans({',': '.', '.': ','}))
+def _fmt_tl(amount: Any) -> str:
+    return fmt_tl_tr(amount)
 
 
 def _section_table(title: str, headers: list[str], rows: list[list[str]], *, total_row: list[str] | None = None) -> str:
@@ -79,11 +80,13 @@ def build_gun_sonu_ozet_html(report: dict, *, orientation: str = 'portrait') -> 
     )
 
     ozet_rows = [
-        ['Toplam Tahsilat', _fmt_tl(gunluk.get('toplam_tahsilat', 0))],
-        ['Toplam İade', _fmt_tl(gunluk.get('toplam_iade', 0))],
-        ['Toplam Gelir', _fmt_tl(gunluk.get('toplam_gelir', 0))],
-        ['Toplam Gider', _fmt_tl(gunluk.get('toplam_gider', 0))],
-        ['Net Nakit Girişi', _fmt_tl(gunluk.get('net_nakit_girisi', 0))],
+        ['Sözleşme Tahsilatı (Öğrenci)', _fmt_tl(gunluk.get('toplam_tahsilat', 0))],
+        ['Diğer Gelir Tahsilatı', _fmt_tl(gunluk.get('toplam_gelir', 0))],
+        ['Toplam Giren (Tüm Kanallar)', _fmt_tl(gunluk.get('toplam_alinan', gunluk.get('toplam_tahsilat', 0)))],
+        ['Gider Ödemeleri', _fmt_tl(gunluk.get('toplam_gider', 0))],
+        ['Öğrenci İadeleri', _fmt_tl(gunluk.get('toplam_iade', 0))],
+        ['Gün Sonu Net Sonuç (Giren − Çıkan)', _fmt_tl(gunluk.get('net_gunluk_finansal_sonuc', 0))],
+        ['Fiziksel Kasa Değişimi (Nakit Giriş − Çıkış)', _fmt_tl(gunluk.get('net_nakit_girisi', 0))],
     ]
     section_a = _section_table('A. Günlük Özet', ['Bilgi', 'Tutar'], ozet_rows)
 

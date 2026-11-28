@@ -116,6 +116,7 @@ class GunSonuReportService:
             'tarih_iso': str(gun),
             'sube': sube_ad or 'Tüm Şubeler',
             'sube_id': sube_id,
+            'kurum_id': kurum_id,
             'hazirlayan': hazirlayan or 'Sistem',
             'olusturulma': _fmt_datetime(timezone.now()),
             'kurum_ad': kurum_ad or '',

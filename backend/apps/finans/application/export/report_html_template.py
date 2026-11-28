@@ -366,8 +366,16 @@ def _format_filter_label(key: str) -> str:
 
 
 def _brand_display(kurum_ad: str | None, sube_ad: str | None = None) -> str:
-    parts = [p.strip() for p in (kurum_ad or '', sube_ad or '') if p and p.strip()]
-    return ' · '.join(parts)
+    raw_parts = [p.strip() for p in (kurum_ad or '', sube_ad or '') if p and p.strip()]
+    deduped: list[str] = []
+    seen: set[str] = set()
+    for part in raw_parts:
+        key = part.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        deduped.append(part)
+    return ' · '.join(deduped)
 
 
 def _logo_fallback_text(kurum_ad: str | None) -> str:

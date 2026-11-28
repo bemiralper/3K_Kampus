@@ -15,6 +15,7 @@ from apps.finans.application.gun_sonu_finans_helpers import (
     build_grafik_verileri,
     build_kasa_ozeti,
     bugun_islem_q,
+    fmt_tl_tr,
     gider_odeme_gun_qs,
     gun_local_datetime_q,
     int_amount,
@@ -143,14 +144,33 @@ class GunSonuDetayReportService:
 
         gunluk_ozet = dict(ozet.get('gunluk_ozet') or {})
         gunluk_ozet['net_nakit_girisi'] = net_nakit_degisim(kurum_id, gun, sube_id)
+        toplam_tahsilat = as_money(gunluk_ozet.get('toplam_tahsilat') or 0)
+        toplam_gelir = as_money(gunluk_ozet.get('toplam_gelir') or 0)
+        toplam_alinan = as_money(
+            gunluk_ozet.get('toplam_alinan')
+            if gunluk_ozet.get('toplam_alinan') is not None
+            else (toplam_tahsilat + toplam_gelir)
+        )
+        toplam_gider = as_money(gunluk_ozet.get('toplam_gider') or 0)
+        toplam_iade = as_money(gunluk_ozet.get('toplam_iade') or 0)
+        gunluk_ozet['toplam_alinan'] = toplam_alinan
+        gunluk_ozet['bagimsiz_cari_tahsilat'] = max(as_money(0), toplam_alinan - toplam_tahsilat - toplam_gelir)
+        gunluk_ozet['toplam_cikan'] = toplam_gider + toplam_iade
+        gunluk_ozet['net_gunluk_finansal_sonuc'] = toplam_alinan - toplam_gider - toplam_iade
+        gunluk_ozet['beklenen_kasa'] = kasa_ozeti.get('beklenen_kasa', as_money(0))
+        gunluk_ozet['acilis_kasa'] = kasa_ozeti.get('acilis_kasa', as_money(0))
 
+        hazirlayan_ad = hazirlayan or 'Sistem'
         meta = {
             'marka': kurum_ad or '',
             'baslik': 'GÜN SONU DETAY RAPORU',
             'tarih': _fmt_date(gun),
             'tarih_iso': str(gun),
             'sube': sube_ad or 'Tüm Şubeler',
-            'hazirlayan': hazirlayan or 'Sistem',
+            'sube_id': sube_id,
+            'kurum_id': kurum_id,
+            'hazirlayan': hazirlayan_ad,
+            'raporu_olusturan': hazirlayan_ad,
             'olusturulma': _fmt_datetime(timezone.now()),
             'kurum_ad': kurum_ad or '',
             'rapor_turu': 'detay',
@@ -163,7 +183,7 @@ class GunSonuDetayReportService:
                 'kurum_ad': kurum_ad or '',
                 'sube': sube_ad or 'Tüm Şubeler',
                 'tarih': _fmt_date(gun),
-                'hazirlayan': hazirlayan or 'Sistem',
+                'hazirlayan': hazirlayan_ad,
             },
             'yonetici_ozeti': yonetici_ozeti,
             'uyarilar': uyarilar,
@@ -189,6 +209,7 @@ class GunSonuDetayReportService:
             'grafikler': grafikler,
             'sistem': {
                 'olusturulma_tarihi': meta['olusturulma'],
+                'olusturma_tarihi': meta['olusturulma'],
                 'raporu_olusturan': meta['hazirlayan'],
                 'sube': meta['sube'],
                 'tarih': meta['tarih'],
@@ -337,7 +358,8 @@ class GunSonuDetayReportService:
                 agg[cid]['borc'] += tutar
             else:
                 agg[cid]['alacak'] += tutar
-            last_balance[cid] = int_amount(h.alacak_sonrasi) - int_amount(h.borc_sonrasi)
+            # CariHesap / CariHareket standardı: net bakiye = borç − alacak
+            last_balance[cid] = int_amount(h.borc_sonrasi) - int_amount(h.alacak_sonrasi)
 
         for cid, bakiye in last_balance.items():
             agg[cid]['bakiye'] = bakiye
@@ -629,21 +651,24 @@ class GunSonuDetayReportService:
         for row in tahsilat_listesi:
             grouped[row['personel']].append({
                 'saat': row['saat'],
-                'tur': 'Tahsilat',
+                'tur': 'Sözleşme Tahsilatı',
+                'yon': 'giris',
                 'aciklama': f"{row['ogrenci']} — {row['makbuz']}",
                 'tutar': row['tutar'],
             })
         for row in gelir_hareketleri:
             grouped[row['personel']].append({
                 'saat': row['saat'],
-                'tur': 'Gelir',
+                'tur': 'Diğer Gelir',
+                'yon': 'giris',
                 'aciklama': f"{row['kategori']} — {row['gelir_kodu']}",
                 'tutar': row['tutar'],
             })
         for row in gider_hareketleri:
             grouped[row['personel']].append({
                 'saat': row['saat'],
-                'tur': 'Gider',
+                'tur': 'Gider Ödemesi',
+                'yon': 'cikis',
                 'aciklama': f"{row['kategori']} — {row['gider_kodu']}",
                 'tutar': row['tutar'],
             })
@@ -651,10 +676,14 @@ class GunSonuDetayReportService:
         result = []
         for personel, islemler in grouped.items():
             islemler.sort(key=lambda x: x['saat'])
+            giren_toplam = sum((i['tutar'] for i in islemler if i.get('yon') == 'giris'), as_money(0))
+            cikan_toplam = sum((i['tutar'] for i in islemler if i.get('yon') == 'cikis'), as_money(0))
             result.append({
                 'personel': personel,
                 'islemler': islemler,
-                'toplam': sum(i['tutar'] for i in islemler),
+                'toplam': giren_toplam + cikan_toplam,
+                'giren_toplam': giren_toplam,
+                'cikan_toplam': cikan_toplam,
                 'adet': len(islemler),
             })
         result.sort(key=lambda r: -r['toplam'])
@@ -671,10 +700,16 @@ class GunSonuDetayReportService:
         kasa_ids = list(kasa_qs.values_list('id', flat=True))
 
         rows: list[dict] = []
-        hareket_qs = BakiyeHareketi.objects.filter(
-            mali_hesap_id__in=kasa_ids,
-            islem_tarihi=gun,
-        ).select_related('mali_hesap', 'islem_yapan').order_by('created_at')
+        hareket_qs = list(
+            BakiyeHareketi.objects.filter(
+                mali_hesap_id__in=kasa_ids,
+                islem_tarihi=gun,
+            )
+            .exclude(kaynak=HareketKaynagi.DEVIR)
+            .select_related('mali_hesap', 'islem_yapan')
+            .order_by('created_at')
+        )
+        existing_bh_ids = {h.id for h in hareket_qs}
 
         for h in hareket_qs:
             rows.append({
@@ -688,13 +723,17 @@ class GunSonuDetayReportService:
             })
 
         transfer_qs = HesapTransferi.objects.filter(
-            kurum_id=kurum_id, transfer_tarihi=gun,
+            kurum_id=kurum_id,
+            transfer_tarihi=gun,
+            iptal_edildi=False,
         ).select_related('kaynak_hesap', 'hedef_hesap', 'islem_yapan')
         if sube_id:
             transfer_qs = transfer_qs.filter(sube_id=sube_id)
 
+        # HesapTransferiService her transferde zaten BakiyeHareketi oluşturur;
+        # yalnızca eski/eksik referanslı kayıtları tamamlayıcı olarak ekle.
         for t in transfer_qs:
-            if t.kaynak_hesap_id in kasa_ids:
+            if t.kaynak_hesap_id in kasa_ids and t.kaynak_hareket_id not in existing_bh_ids:
                 rows.append({
                     'saat': _fmt_saat(t.created_at),
                     'kasa': t.kaynak_hesap.ad,
@@ -704,7 +743,7 @@ class GunSonuDetayReportService:
                     'aciklama': (t.aciklama or '').strip() or f'{t.kaynak_hesap.ad} → {t.hedef_hesap.ad}',
                     'personel': _user_display(t.islem_yapan),
                 })
-            if t.hedef_hesap_id in kasa_ids:
+            if t.hedef_hesap_id in kasa_ids and t.hedef_hareket_id not in existing_bh_ids:
                 rows.append({
                     'saat': _fmt_saat(t.created_at),
                     'kasa': t.hedef_hesap.ad,
@@ -729,12 +768,17 @@ class GunSonuDetayReportService:
         banka_ids = list(banka_qs.values_list('id', flat=True))
 
         detay: list[dict] = []
-        toplamlar: dict[str, dict] = defaultdict(lambda: {'giris': 0, 'cikis': 0})
+        toplamlar: dict[str, dict] = defaultdict(lambda: {'giris': as_money(0), 'cikis': as_money(0)})
 
-        hareket_qs = BakiyeHareketi.objects.filter(
-            mali_hesap_id__in=banka_ids,
-            islem_tarihi=gun,
-        ).select_related('mali_hesap').order_by('created_at')
+        hareket_qs = (
+            BakiyeHareketi.objects.filter(
+                mali_hesap_id__in=banka_ids,
+                islem_tarihi=gun,
+            )
+            .exclude(kaynak=HareketKaynagi.DEVIR)
+            .select_related('mali_hesap')
+            .order_by('created_at')
+        )
 
         for h in hareket_qs:
             hesap_ad = h.mali_hesap.ad if h.mali_hesap else '—'
@@ -752,19 +796,21 @@ class GunSonuDetayReportService:
             })
 
         transfer_qs = HesapTransferi.objects.filter(
-            kurum_id=kurum_id, transfer_tarihi=gun,
+            kurum_id=kurum_id,
+            transfer_tarihi=gun,
+            iptal_edildi=False,
         ).select_related('kaynak_hesap', 'hedef_hesap')
         if sube_id:
             transfer_qs = transfer_qs.filter(sube_id=sube_id)
 
-        havale_toplam = 0
-        eft_toplam = 0
+        bankadan_kasaya_toplam = as_money(0)
+        kasadan_bankaya_toplam = as_money(0)
         for t in transfer_qs:
             if t.kaynak_hesap_id in banka_ids or t.hedef_hesap_id in banka_ids:
                 if t.transfer_turu == TransferTuru.KASADAN_BANKAYA:
-                    eft_toplam += as_money(t.tutar)
+                    kasadan_bankaya_toplam += as_money(t.tutar)
                 elif t.transfer_turu == TransferTuru.BANKADAN_KASAYA:
-                    havale_toplam += as_money(t.tutar)
+                    bankadan_kasaya_toplam += as_money(t.tutar)
 
         banka_bazli = [
             {
@@ -776,11 +822,18 @@ class GunSonuDetayReportService:
             for ad, vals in sorted(toplamlar.items())
         ]
 
+        toplam_giris = sum((v['giris'] for v in toplamlar.values()), as_money(0))
+        toplam_cikis = sum((v['cikis'] for v in toplamlar.values()), as_money(0))
+
         return {
-            'havale': havale_toplam,
-            'eft': eft_toplam,
-            'banka_girisleri': sum(v['giris'] for v in toplamlar.values()),
-            'banka_cikislari': sum(v['cikis'] for v in toplamlar.values()),
+            # Geriye dönük alan adları korunur; anlamlı alan adları ayrıca sunulur.
+            'havale': bankadan_kasaya_toplam,
+            'eft': kasadan_bankaya_toplam,
+            'bankadan_kasaya': bankadan_kasaya_toplam,
+            'kasadan_bankaya': kasadan_bankaya_toplam,
+            'banka_girisleri': toplam_giris,
+            'banka_cikislari': toplam_cikis,
+            'banka_net': toplam_giris - toplam_cikis,
             'banka_bazli_toplamlar': banka_bazli,
             'detay': detay,
         }
@@ -944,18 +997,29 @@ class GunSonuDetayReportService:
             bekleyen_qs = bekleyen_qs.filter(sozlesme__sube_id=sube_id)
         bekleyen_tahsilat = as_money(bekleyen_qs.aggregate(t=Sum('kalan_tutar'))['t'] or 0)
 
+        gunluk_tahsilat = as_money(gunluk.get('toplam_tahsilat') or 0)
+        gunluk_gelir = as_money(gunluk.get('toplam_gelir') or 0)
+        gunluk_alinan = as_money(
+            gunluk.get('toplam_alinan')
+            if gunluk.get('toplam_alinan') is not None
+            else (gunluk_tahsilat + gunluk_gelir)
+        )
+        gunluk_gider = as_money(gunluk.get('toplam_gider') or 0)
+        gunluk_iade = as_money(gunluk.get('toplam_iade') or 0)
+
         return {
             'toplam_sozlesme_tutari': toplam_sozlesme,
-            'gunluk_tahsilat': gunluk.get('toplam_tahsilat', 0),
-            'gunluk_gelir': gunluk.get('toplam_gelir', 0),
-            'gunluk_gider': gunluk.get('toplam_gider', 0),
-            'gunluk_iade': gunluk.get('toplam_iade', 0),
+            'gunluk_tahsilat': gunluk_tahsilat,
+            'gunluk_gelir': gunluk_gelir,
+            'gunluk_alinan': gunluk_alinan,
+            'bagimsiz_cari_tahsilat': max(as_money(0), gunluk_alinan - gunluk_tahsilat - gunluk_gelir),
+            'gunluk_gider': gunluk_gider,
+            'gunluk_iade': gunluk_iade,
             'gunluk_iskonto': iskonto,
             'bekleyen_tahsilatlar': bekleyen_tahsilat,
             'net_gunluk_finansal_sonuc': gunluk.get(
                 'net_gunluk_finansal_sonuc',
-                gunluk.get('toplam_tahsilat', 0) + gunluk.get('toplam_gelir', 0)
-                - gunluk.get('toplam_gider', 0) - gunluk.get('toplam_iade', 0),
+                gunluk_alinan - gunluk_gider - gunluk_iade,
             ),
         }
 
@@ -983,13 +1047,27 @@ class GunSonuDetayReportService:
 
         islem = ozet.get('islem_sayilari') or {}
 
+        sozlesme_tahsilat = as_money(gunluk.get('toplam_tahsilat') or 0)
+        serbest_gelir = as_money(gunluk.get('toplam_gelir') or 0)
+        toplam_giren = as_money(
+            gunluk.get('toplam_alinan')
+            if gunluk.get('toplam_alinan') is not None
+            else (sozlesme_tahsilat + serbest_gelir)
+        )
+        gider = as_money(gunluk.get('toplam_gider') or 0)
+        iade = as_money(gunluk.get('toplam_iade') or 0)
+
         return {
             'yeni_ogrenci': ogr_oz.get('yeni_on_kayit', 0) + ogr_oz.get('yeni_kesin_kayit', 0),
             'yeni_sozlesme': ogr_oz.get('yeni_sozlesme', 0),
-            'tahsilat': gunluk.get('toplam_alinan', gunluk.get('toplam_tahsilat', 0)),
-            'gelir': gunluk.get('toplam_gelir', 0),
-            'gider': gunluk.get('toplam_gider', 0),
-            'iade': gunluk.get('toplam_iade', 0),
+            # Sözleşme tahsilatı ayrı tutulur; yanında 'gelir' varken çift sayım oluşmaz.
+            'tahsilat': sozlesme_tahsilat,
+            'sozlesme_tahsilat': sozlesme_tahsilat,
+            'toplam_giren': toplam_giren,
+            'gelir': serbest_gelir,
+            'gider': gider,
+            'iade': iade,
+            'net_sonuc': toplam_giren - gider - iade,
             'iptal': islem.get('iptal', 0),
             'gecikmeye_dusen_yeni_taksit': geciken_qs.count(),
             'bekleyen_tahsilatlar': finans.get('bekleyen_tahsilatlar', 0),
@@ -1002,18 +1080,13 @@ class GunSonuDetayReportService:
         if kasa_ozeti.get('sayim_yapildi') and kasa_ozeti.get('kasa_farki', 0) != 0:
             uyarilar.append({
                 'seviye': 'kritik',
-                'mesaj': f"Kasada fark var: {kasa_ozeti['kasa_farki']:+,} TL",
-            })
-        elif not kasa_ozeti.get('sayim_yapildi'):
-            uyarilar.append({
-                'seviye': 'bilgi',
-                'mesaj': 'Eksik kasa sayımı — fiziksel sayım henüz girilmedi.',
+                'mesaj': f"Fiziksel kasa sayım farkı tespit edildi: {fmt_tl_tr(kasa_ozeti['kasa_farki'], signed=True)}",
             })
 
         if finans.get('bekleyen_tahsilatlar', 0) > 0:
             uyarilar.append({
                 'seviye': 'uyari',
-                'mesaj': f"Bekleyen tahsilatlar: {finans['bekleyen_tahsilatlar']:,} TL".replace(',', '.'),
+                'mesaj': f"Bugün vadeli bekleyen tahsilatlar: {fmt_tl_tr(finans['bekleyen_tahsilatlar'])}",
             })
 
         onaysiz = GiderKaydi.objects.filter(
@@ -1026,13 +1099,13 @@ class GunSonuDetayReportService:
         if onaysiz.exists():
             uyarilar.append({
                 'seviye': 'uyari',
-                'mesaj': f'Onaysız gider kayıtları: {onaysiz.count()} adet',
+                'mesaj': f'Onay bekleyen gider kaydı: {onaysiz.count()} adet',
             })
 
         if iptaller:
             uyarilar.append({
                 'seviye': 'uyari',
-                'mesaj': f'İptal edilen işlemler: {len(iptaller)} adet',
+                'mesaj': f'Bugün iptal edilen işlem: {len(iptaller)} adet',
             })
 
         from apps.odeme_takip.domain.models import Taksit
@@ -1047,7 +1120,7 @@ class GunSonuDetayReportService:
         if yeni_geciken.exists():
             uyarilar.append({
                 'seviye': 'uyari',
-                'mesaj': f'Gecikmeye düşen yeni taksitler: {yeni_geciken.count()} adet',
+                'mesaj': f'Bugün gecikmeye düşen taksit: {yeni_geciken.count()} adet',
             })
 
         return uyarilar

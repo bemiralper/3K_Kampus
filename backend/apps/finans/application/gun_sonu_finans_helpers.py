@@ -54,6 +54,21 @@ def int_amount(value) -> Decimal:
     return as_money(value)
 
 
+def fmt_tl_tr(value, *, signed: bool = False) -> str:
+    """Türkçe para biçimi: ₺1.234,50, negatifte -₺1.234,50 (signed=True ise +₺1.234,50)."""
+    if value is None or value == '':
+        return '—'
+    amt = as_money(value)
+    prefix = ''
+    if amt < 0:
+        prefix = '-'
+        amt = -amt
+    elif signed and amt > 0:
+        prefix = '+'
+    formatted = format(amt, ',.2f').translate(str.maketrans({',': '.', '.': ','}))
+    return f'{prefix}₺{formatted}'
+
+
 def gun_datetime_araligi(gun: date) -> tuple[datetime, datetime]:
     """Seçilen iş günü için yerel (Europe/Istanbul) datetime aralığı."""
     tz = timezone.get_current_timezone()
@@ -177,26 +192,34 @@ def _pos_hesap_ids(kurum_id: int, sube_id: int | None) -> list[int]:
     return list(qs.values_list('id', flat=True))
 
 
-def kasa_acilis_bakiye(kasa_ids: list[int], gun: date) -> int:
+def kasa_acilis_bakiye(kasa_ids: list[int], gun: date):
+    """Güne devreden kasa bakiyesi — zincir kopmalarına dayanıklı SUM bazlı hesap."""
     if not kasa_ids:
-        return 0
-    total = 0
-    for hid in kasa_ids:
-        prev = (
-            BakiyeHareketi.objects.filter(mali_hesap_id=hid, islem_tarihi__lt=gun)
-            .order_by('-islem_tarihi', '-created_at')
-            .values_list('bakiye_sonrasi', flat=True)
-            .first()
+        return as_money(0)
+    acilis_q = (
+        Q(islem_tarihi__lt=gun)
+        | Q(islem_tarihi=gun, kaynak=HareketKaynagi.ACILIS)
+    )
+    agg = (
+        BakiyeHareketi.objects.filter(mali_hesap_id__in=kasa_ids)
+        .exclude(kaynak=HareketKaynagi.DEVIR)
+        .filter(acilis_q)
+        .aggregate(
+            giris=Sum('tutar', filter=Q(yon=HareketYonu.GIRIS)),
+            cikis=Sum('tutar', filter=Q(yon=HareketYonu.CIKIS)),
         )
-        total += as_money(prev or 0)
-    return total
+    )
+    return as_money(agg['giris'] or 0) - as_money(agg['cikis'] or 0)
 
 
-def kasa_gunluk_hareket(kasa_ids: list[int], gun: date) -> tuple[int, int]:
-    """Kasa hesaplarında günlük giriş ve çıkış toplamı."""
+def kasa_gunluk_hareket(kasa_ids: list[int], gun: date):
+    """Kasa hesaplarında günlük operasyonel giriş ve çıkış toplamı (devir ve açılış hariç)."""
     if not kasa_ids:
-        return 0, 0
-    qs = BakiyeHareketi.objects.filter(mali_hesap_id__in=kasa_ids, islem_tarihi=gun).exclude(kaynak=HareketKaynagi.DEVIR)
+        return as_money(0), as_money(0)
+    qs = BakiyeHareketi.objects.filter(
+        mali_hesap_id__in=kasa_ids,
+        islem_tarihi=gun,
+    ).exclude(kaynak__in=[HareketKaynagi.DEVIR, HareketKaynagi.ACILIS])
     giris = as_money(qs.filter(yon=HareketYonu.GIRIS).aggregate(t=Sum('tutar'))['t'] or 0)
     cikis = as_money(qs.filter(yon=HareketYonu.CIKIS).aggregate(t=Sum('tutar'))['t'] or 0)
     return giris, cikis
@@ -259,57 +282,53 @@ def odeme_kirilimi_topla(kurum_id: int, gun: date, sube_id: int | None) -> dict[
     return dict(kova)
 
 
-def nakit_tahsilat_toplam(kurum_id: int, gun: date, sube_id: int | None) -> int:
+def nakit_tahsilat_toplam(kurum_id: int, gun: date, sube_id: int | None):
     from apps.odeme_takip.domain.models import Tahsilat
 
     qs = Tahsilat.objects.filter(
         sozlesme__kurum_id=kurum_id,
-        tahsilat_tarihi=gun,
         durum=TahsilatDurum.AKTIF,
         odeme_yontemi__tip=OdemeYontemiTipi.NAKIT,
-    ).exclude(tahsilat_turu=TahsilatTuru.IADE)
+    ).exclude(tahsilat_turu=TahsilatTuru.IADE).filter(bugun_islem_q('tahsilat_tarihi', gun))
     if sube_id:
         qs = qs.filter(sozlesme__sube_id=sube_id)
     return as_money(qs.aggregate(t=Sum('tutar'))['t'] or 0)
 
 
-def nakit_gelir_toplam(kurum_id: int, gun: date, sube_id: int | None) -> int:
+def nakit_gelir_toplam(kurum_id: int, gun: date, sube_id: int | None):
     from apps.finans.application.cari_balance import gelir_gercek_tahsilat_q
     qs = GelirTahsilat.objects.filter(
         gelir_gercek_tahsilat_q(),
         gelir_kaydi__kurum_id=kurum_id,
-        tahsilat_tarihi=gun,
         durum=OdemeDurum.TAMAMLANDI,
         odeme_yontemi__tip=OdemeYontemiTipi.NAKIT,
-    )
+    ).filter(bugun_islem_q('tahsilat_tarihi', gun))
     if sube_id:
         qs = qs.filter(gelir_kaydi__sube_id=sube_id)
     return int_amount(qs.aggregate(t=Sum('tutar'))['t'])
 
 
-def nakit_gider_toplam(kurum_id: int, gun: date, sube_id: int | None) -> int:
+def nakit_gider_toplam(kurum_id: int, gun: date, sube_id: int | None):
     qs = GiderOdeme.objects.filter(
         gider_kaydi__kurum_id=kurum_id,
-        odeme_tarihi=gun,
         durum=OdemeDurum.TAMAMLANDI,
         odeme_yontemi__tip=OdemeYontemiTipi.NAKIT,
         bakiyeden_mahsup=False,
-    )
+    ).filter(bugun_islem_q('odeme_tarihi', gun))
     if sube_id:
         qs = qs.filter(gider_kaydi__sube_id=sube_id)
     return int_amount(qs.aggregate(t=Sum('tutar'))['t'])
 
 
-def nakit_iade_toplam(kurum_id: int, gun: date, sube_id: int | None) -> int:
+def nakit_iade_toplam(kurum_id: int, gun: date, sube_id: int | None):
     from apps.odeme_takip.domain.models import Tahsilat
 
     qs = Tahsilat.objects.filter(
         sozlesme__kurum_id=kurum_id,
-        tahsilat_tarihi=gun,
         durum=TahsilatDurum.AKTIF,
         tahsilat_turu=TahsilatTuru.IADE,
         odeme_yontemi__tip=OdemeYontemiTipi.NAKIT,
-    )
+    ).filter(bugun_islem_q('tahsilat_tarihi', gun))
     if sube_id:
         qs = qs.filter(sozlesme__sube_id=sube_id)
     return as_money(qs.aggregate(t=Sum('tutar'))['t'] or 0)
@@ -318,14 +337,18 @@ def nakit_iade_toplam(kurum_id: int, gun: date, sube_id: int | None) -> int:
 def transfer_toplamlari(kurum_id: int, gun: date, sube_id: int | None) -> dict[str, int]:
     from apps.finans.domain.hesap_transferi import HesapTransferi
 
-    qs = HesapTransferi.objects.filter(kurum_id=kurum_id, transfer_tarihi=gun)
+    qs = HesapTransferi.objects.filter(
+        kurum_id=kurum_id,
+        transfer_tarihi=gun,
+        iptal_edildi=False,
+    )
     if sube_id:
         qs = qs.filter(sube_id=sube_id)
 
     result = {
-        'bankaya_aktarim': 0,
-        'bankadan_kasaya': 0,
-        'kasa_virman': 0,
+        'bankaya_aktarim': as_money(0),
+        'bankadan_kasaya': as_money(0),
+        'kasa_virman': as_money(0),
     }
     for row in qs.values('transfer_turu').annotate(toplam=Sum('tutar')):
         tur = row['transfer_turu']
@@ -389,15 +412,15 @@ def build_kasa_ozeti(kurum_id: int, gun: date, sube_id: int | None) -> dict:
     nakit_iade = nakit_iade_toplam(kurum_id, gun, sube_id)
 
     beklenen = acilis + gunluk_giris - gunluk_cikis
-    kasa_farki = 0
+    kasa_farki = as_money(0)
     if sayilan is not None:
         kasa_farki = sayilan - beklenen
 
     not_msg = ''
     if not sayim_yapildi:
-        not_msg = 'Fiziksel kasa sayımı henüz sisteme girilmedi; beklenen tutar bakiye hareketlerinden hesaplanmıştır.'
+        not_msg = 'Fiziksel kasa sayımı girilmediği için beklenen kasa bakiyesi sistem hareketlerinden hesaplanmıştır.'
     elif kasa_farki != 0:
-        not_msg = f'Kasa farkı tespit edildi: {kasa_farki:+,} TL'
+        not_msg = f'Fiziksel sayım ile sistem bakiyesi arasında fark tespit edildi: {fmt_tl_tr(kasa_farki, signed=True)}'
 
     return {
         'acilis_kasa': acilis,
@@ -405,13 +428,14 @@ def build_kasa_ozeti(kurum_id: int, gun: date, sube_id: int | None) -> dict:
         'nakit_gelirler': nakit_gelir,
         'nakit_giderler': nakit_gider,
         'nakit_iadeler': nakit_iade,
-        'kasaya_para_girisi': manuel_giris + transfers['bankadan_kasaya'],
+        'kasaya_para_girisi': manuel_giris,
         'kasadan_para_cikisi': manuel_cikis,
         'bankaya_aktarim': transfers['bankaya_aktarim'],
         'bankadan_kasaya_aktarim': transfers['bankadan_kasaya'],
         'kasa_virmanlari': transfers['kasa_virman'],
         'gunluk_giris': gunluk_giris,
         'gunluk_cikis': gunluk_cikis,
+        'gunluk_net_degisim': gunluk_giris - gunluk_cikis,
         'beklenen_kasa': beklenen,
         'sayilan_kasa': sayilan,
         'kasa_farki': kasa_farki,
