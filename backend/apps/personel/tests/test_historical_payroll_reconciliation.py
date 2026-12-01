@@ -1,4 +1,4 @@
-"""Geçmiş bordro ve avansların POS hesabına bağlanması."""
+"""Geçmiş bordro ve avansların seçilen kasa/banka hesabına bağlanması."""
 from datetime import date
 from decimal import Decimal
 
@@ -10,8 +10,8 @@ from apps.finans.domain.financial_account import MaliHesap
 from apps.finans.domain.gider_kategorisi import GiderKategorisi
 from apps.finans.domain.payment_method import OdemeYontemi
 from apps.personel.application.payroll_finance_service import (
-    apply_historical_pos_reconciliation,
-    preview_historical_pos_reconciliation,
+    apply_historical_payroll_reconciliation,
+    preview_historical_payroll_reconciliation,
 )
 from apps.personel.domain.models import Personel
 from apps.personel.domain.sozlesme_models import (
@@ -43,6 +43,14 @@ class HistoricalPayrollReconciliationTest(TestCase):
         )
         self.banka = MaliHesap.objects.create(
             sube=self.sube_a, ad='Ana Banka', tip='banka', aktif_mi=True,
+        )
+        self.yontem_havale = OdemeYontemi.objects.create(
+            kurum=self.kurum, mali_hesap=self.banka,
+            ad='Havale / EFT', tip='havale_eft', aktif_mi=True,
+        )
+        self.yontem_nakit = OdemeYontemi.objects.create(
+            kurum=self.kurum, mali_hesap=self.kasa,
+            ad='Nakit', tip='nakit', aktif_mi=True,
         )
 
     def _bakiye(self, hesap_id: int) -> Decimal:
@@ -77,7 +85,7 @@ class HistoricalPayrollReconciliationTest(TestCase):
         h.save()
         return h
 
-    def test_paid_payroll_and_advance_post_only_to_pos_and_stay_paid(self):
+    def test_paid_payroll_and_advance_post_to_selected_bank_and_stay_paid(self):
         contract = self._contract()
         paid = self._hakedis(
             sozlesme=contract,
@@ -103,19 +111,23 @@ class HistoricalPayrollReconciliationTest(TestCase):
             aciklama='Eski avans',
         )
 
-        preview = preview_historical_pos_reconciliation(self.kurum.pk, self.sube_a.pk)
-        self.assertEqual(preview['mali_hesap_id'], self.pos.pk)
+        preview = preview_historical_payroll_reconciliation(
+            self.kurum.pk, self.sube_a.pk, self.banka.pk,
+        )
+        self.assertEqual(preview['mali_hesap_id'], self.banka.pk)
         self.assertEqual(preview['bordro_toplam'], Decimal('75000.00'))
         self.assertEqual(preview['avans_toplam'], Decimal('5000.00'))
         self.assertEqual(preview['toplam'], Decimal('80000.00'))
         self.assertNotIn(pending.pk, [row['id'] for row in preview['bordrolar']])
 
-        result = apply_historical_pos_reconciliation(self.kurum.pk, self.sube_a.pk)
+        result = apply_historical_payroll_reconciliation(
+            self.kurum.pk, self.sube_a.pk, self.banka.pk,
+        )
         self.assertEqual(result['bordro_adet'], 1)
         self.assertEqual(result['avans_adet'], 1)
         self.assertEqual(result['bakiye'], Decimal('-80000.00'))
         self.assertEqual(self._bakiye(self.kasa.pk), Decimal('0.00'))
-        self.assertEqual(self._bakiye(self.banka.pk), Decimal('0.00'))
+        self.assertEqual(self._bakiye(self.banka.pk), Decimal('-80000.00'))
 
         paid.refresh_from_db()
         advance.refresh_from_db()
@@ -125,24 +137,26 @@ class HistoricalPayrollReconciliationTest(TestCase):
         self.assertEqual(paid.finans_gider.durum, GiderDurum.ODENDI)
         self.assertEqual(advance.finans_gider.net_tutar, Decimal('5000.00'))
 
-        again = apply_historical_pos_reconciliation(self.kurum.pk, self.sube_a.pk)
+        again = apply_historical_payroll_reconciliation(
+            self.kurum.pk, self.sube_a.pk, self.banka.pk,
+        )
         self.assertEqual(again['bordro_adet'], 0)
         self.assertEqual(again['avans_adet'], 0)
-        self.assertEqual(self._bakiye(self.pos.pk), Decimal('-80000.00'))
+        self.assertEqual(self._bakiye(self.banka.pk), Decimal('-80000.00'))
 
-    def test_other_branch_and_non_pos_account_are_excluded(self):
+    def test_other_branch_and_non_outflow_account_are_excluded(self):
         foreign = self._hakedis(
             sozlesme=self._contract(sube=self.sube_b),
             durum=HakedisDurumu.ODENDI,
         )
         foreign.odeme_tarihi = date(2026, 10, 1)
         foreign.save(update_fields=['odeme_tarihi'])
-        MaliHesap.objects.create(sube=self.sube_a, ad='İkinci POS', tip='pos', aktif_mi=True)
-
-        preview = preview_historical_pos_reconciliation(self.kurum.pk, self.sube_a.pk, self.pos.pk)
+        preview = preview_historical_payroll_reconciliation(
+            self.kurum.pk, self.sube_a.pk, self.banka.pk,
+        )
         self.assertEqual(preview['bordro_adet'], 0)
 
         with self.assertRaises(ValueError):
-            preview_historical_pos_reconciliation(self.kurum.pk, self.sube_a.pk)
+            preview_historical_payroll_reconciliation(self.kurum.pk, self.sube_a.pk)
         with self.assertRaises(ValueError):
-            preview_historical_pos_reconciliation(self.kurum.pk, self.sube_a.pk, self.kasa.pk)
+            preview_historical_payroll_reconciliation(self.kurum.pk, self.sube_a.pk, self.pos.pk)

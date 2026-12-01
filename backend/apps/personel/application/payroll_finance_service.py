@@ -861,35 +861,36 @@ def cancel_avans_group(
     return {'silinen_adet': len(deleted_ids), 'silinen_ids': deleted_ids, 'iptal_gider_id': gider_id}
 
 
-def resolve_pos_account(sube_id: int, mali_hesap_id: int | None = None) -> MaliHesap:
-    """Şubedeki POS hesabını döner. Birden fazla POS varsa hesap kimliği zorunludur."""
-    qs = MaliHesap.objects.filter(
+def resolve_payroll_outflow_account(sube_id: int, mali_hesap_id: int | None = None) -> MaliHesap:
+    """Mutabakat için açıkça seçilmiş aktif kasa veya banka hesabını döner."""
+    if not mali_hesap_id:
+        raise ValueError('Mutabakat için kullanılacak kasa veya banka hesabı açıkça seçilmelidir.')
+    account = MaliHesap.objects.filter(
+        pk=mali_hesap_id,
         sube_id=sube_id,
-        tip=MaliHesapTipi.POS,
+        tip__in=[MaliHesapTipi.KASA, MaliHesapTipi.BANKA],
         aktif_mi=True,
-    ).order_by('pk')
-    if mali_hesap_id:
-        account = qs.filter(pk=mali_hesap_id).first()
-        if not account:
-            raise ValueError('Seçilen hesap bu şubenin aktif POS hesabı değil.')
-        return account
-    accounts = list(qs[:2])
-    if not accounts:
-        raise ValueError('Seçili şubede aktif POS hesabı bulunamadı.')
-    if len(accounts) > 1:
-        raise ValueError('Birden fazla POS hesabı var. Kullanılacak hesap açıkça seçilmelidir.')
-    return accounts[0]
+    ).first()
+    if not account:
+        raise ValueError('Seçilen hesap bu şubenin aktif kasa veya banka hesabı değil.')
+    return account
 
 
-def _pos_payment_method(kurum_id: int, account: MaliHesap) -> OdemeYontemi:
+def _outflow_payment_method(kurum_id: int, account: MaliHesap) -> OdemeYontemi:
+    expected = (
+        OdemeYontemiTipi.NAKIT
+        if account.tip == MaliHesapTipi.KASA
+        else OdemeYontemiTipi.HAVALE_EFT
+    )
     methods = OdemeYontemi.objects.filter(
         kurum_id=kurum_id,
         mali_hesap_id=account.pk,
         aktif_mi=True,
     ).order_by('pk')
-    method = methods.filter(tip=OdemeYontemiTipi.POS).first() or methods.first()
+    method = methods.filter(tip=expected).first()
     if not method:
-        raise ValueError(f'{account.ad} hesabına bağlı aktif ödeme yöntemi bulunamadı.')
+        label = 'Nakit' if expected == OdemeYontemiTipi.NAKIT else 'Havale / EFT'
+        raise ValueError(f'{account.ad} hesabına bağlı aktif {label} ödeme yöntemi bulunamadı.')
     return method
 
 
@@ -959,14 +960,14 @@ def _advance_row(avans: AvansKaydi) -> dict:
     }
 
 
-def preview_historical_pos_reconciliation(
+def preview_historical_payroll_reconciliation(
     kurum_id: int,
     sube_id: int,
     mali_hesap_id: int | None = None,
 ) -> dict:
-    """Finans bağlantısı olmayan eski bordro ve avansların POS çıkış önizlemesi."""
-    account = resolve_pos_account(sube_id, mali_hesap_id)
-    method = _pos_payment_method(kurum_id, account)
+    """Finans bağlantısı olmayan bordro/avansların kasa-banka çıkış önizlemesi."""
+    account = resolve_payroll_outflow_account(sube_id, mali_hesap_id)
+    method = _outflow_payment_method(kurum_id, account)
     payrolls = [_payroll_row(h) for h in _historical_payroll_qs(kurum_id, sube_id)]
     advances = [_advance_row(a) for a in _historical_advance_qs(kurum_id, sube_id)]
     payroll_total = sum((row['tutar'] for row in payrolls), _ZERO)
@@ -993,7 +994,7 @@ def preview_historical_pos_reconciliation(
 
 
 @transaction.atomic
-def apply_historical_pos_reconciliation(
+def apply_historical_payroll_reconciliation(
     kurum_id: int,
     sube_id: int,
     mali_hesap_id: int | None = None,
@@ -1002,12 +1003,14 @@ def apply_historical_pos_reconciliation(
     ip_adresi=None,
 ) -> dict:
     """
-    Eski Ödendi bordroları ve finanssız avansları POS hesabına bağlar.
+    Eski Ödendi bordroları ve finanssız avansları seçilen kasa/bankaya bağlar.
 
     Bordro durumu ve ödeme tarihi değişmez. Bağlı kayıt ikinci kez düşülmez.
     """
-    account = MaliHesap.objects.select_for_update().get(pk=resolve_pos_account(sube_id, mali_hesap_id).pk)
-    method = _pos_payment_method(kurum_id, account)
+    account = MaliHesap.objects.select_for_update().get(
+        pk=resolve_payroll_outflow_account(sube_id, mali_hesap_id).pk
+    )
+    method = _outflow_payment_method(kurum_id, account)
     category = _personel_maas_category(kurum_id, sube_id)
     cari = get_or_create_personel_maas_cari(kurum_id, sube_id)
 

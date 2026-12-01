@@ -1,17 +1,17 @@
-"""Finans bağlantısı olmayan eski bordro ve avansları POS hesabına bağlar."""
+"""Finans bağlantısı olmayan eski bordro ve avansları seçilen kasa/bankaya bağlar."""
 from decimal import Decimal
 
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
 from apps.personel.application.payroll_finance_service import (
-    apply_historical_pos_reconciliation,
-    preview_historical_pos_reconciliation,
+    apply_historical_payroll_reconciliation,
+    preview_historical_payroll_reconciliation,
 )
 
 
 class Command(BaseCommand):
-    help = 'Eski ödenmiş bordroları ve avansları POS hesabından düşer. Varsayılan yalnızca önizlemedir.'
+    help = 'Eski ödenmiş bordroları ve avansları seçilen kasa/bankadan düşer. Varsayılan önizlemedir.'
 
     def add_arguments(self, parser):
         parser.add_argument('--kurum-id', type=int, required=True)
@@ -20,12 +20,12 @@ class Command(BaseCommand):
         parser.add_argument(
             '--apply',
             action='store_true',
-            help='Önizlemeyi POS hesabına kaydeder. Verilmezse hiçbir kayıt değişmez.',
+            help='Önizlemeyi seçilen kasa/banka hesabına kaydeder. Verilmezse veri değişmez.',
         )
 
     def handle(self, *args, **options):
         try:
-            preview = preview_historical_pos_reconciliation(
+            preview = preview_historical_payroll_reconciliation(
                 options['kurum_id'],
                 options['sube_id'],
                 options.get('mali_hesap_id'),
@@ -34,7 +34,7 @@ class Command(BaseCommand):
             raise CommandError(str(exc)) from exc
 
         self.stdout.write(
-            f"POS: {preview['mali_hesap_ad']} (#{preview['mali_hesap_id']}) "
+            f"Hesap: {preview['mali_hesap_ad']} (#{preview['mali_hesap_id']}) "
             f"/ {preview['odeme_yontemi_ad']}"
         )
         self.stdout.write(
@@ -67,7 +67,7 @@ class Command(BaseCommand):
 
         try:
             with transaction.atomic():
-                result = apply_historical_pos_reconciliation(
+                result = apply_historical_payroll_reconciliation(
                     options['kurum_id'],
                     options['sube_id'],
                     options.get('mali_hesap_id'),
@@ -77,7 +77,7 @@ class Command(BaseCommand):
 
         self.stdout.write(self.style.SUCCESS(
             f"Mutabakat yazıldı. Bordro {result['bordro_adet']}, avans {result['avans_adet']}. "
-            f"POS bakiye: {self._money(result['bakiye'])}"
+            f"Hesap bakiyesi: {self._money(result['bakiye'])}"
         ))
 
     @staticmethod
