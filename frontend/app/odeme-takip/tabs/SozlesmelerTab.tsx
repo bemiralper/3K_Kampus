@@ -25,6 +25,7 @@ import Pagination, { paginateList } from "../components/Pagination";
 import { FaturaRowButton } from "../components/FaturaModal";
 import { textMatches } from "../lib/filterTahsilatlar";
 import { extractApiError } from "@/lib/api";
+import { isCalendarDateBeforeToday } from "@/lib/calendar-date";
 import {
   SozlesmeNot,
   SozlesmeNotTip,
@@ -631,7 +632,7 @@ export default function SozlesmelerTab({
           { label: "Ödenen", value: formatCurrency(s.toplam_odenen), color: "#059669" },
           { label: "Kalan", value: formatCurrency(s.kalan_borc), color: s.kalan_borc > 0 ? "#d97706" : "#059669" },
           { label: "Gecikmiş", value: formatCurrency(
-            (s.taksitler || []).filter(t => t.durum === 'beklemede' && t.vade_tarihi && new Date(t.vade_tarihi) < new Date()).reduce((sum, t) => sum + t.kalan_tutar, 0)
+            (s.taksitler || []).filter(t => t.durum === 'beklemede' && isCalendarDateBeforeToday(t.vade_tarihi)).reduce((sum, t) => sum + t.kalan_tutar, 0)
           ), color: "#dc2626" },
         ].map((card, i) => (
           <div key={i} className="odeme-stat">
@@ -2033,7 +2034,7 @@ function OdemePlaniSubTab({
           </thead>
           <tbody>
             {taksitler.map((t) => {
-              const gecikmisMi = t.durum === "beklemede" && t.vade_tarihi && new Date(t.vade_tarihi) < new Date();
+              const gecikmisMi = t.durum === "beklemede" && isCalendarDateBeforeToday(t.vade_tarihi);
               const editable = canEdit && (t.durum === "beklemede" || t.durum === "gecikti");
               const isEditing = editingTaksitId === t.id;
 

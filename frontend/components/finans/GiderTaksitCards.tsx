@@ -1,6 +1,7 @@
 "use client";
 
 import type { GiderTaksit } from "@/app/finans/types/gider-types";
+import { isCalendarDateBeforeToday } from "@/lib/calendar-date";
 import { isCekSenetTip } from "@/lib/finans/paymentMethodUtils";
 import { buildGiderTaksitPlanRows } from "@/app/odeme-takip/utils/taksitPlan";
 
@@ -28,7 +29,7 @@ export function GiderTaksitCards({
     <div className="fd-taksit-list">
       {taksitler.map((t) => {
         const kalan = Number(t.kalan_tutar);
-        const isGeciken = t.durum === "bekliyor" && new Date(t.vade_tarihi) < new Date();
+        const isGeciken = t.durum === "bekliyor" && isCalendarDateBeforeToday(t.vade_tarihi);
         const cekSenetTaksit = isCekSenetTip(t.odeme_yontemi_tip);
         return (
           <div key={t.id} className={`fd-taksit-card${isGeciken ? " is-late" : ""}`}>
