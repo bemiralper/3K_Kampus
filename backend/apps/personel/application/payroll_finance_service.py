@@ -27,9 +27,13 @@ from apps.finans.application.finans_v2.audit import FinansAuditService
 from apps.finans.application.gider_odeme_service import GiderOdemeService
 from apps.finans.application.gider_service import GiderService
 from apps.finans.application.tenant_validation import validate_finans_links
+from apps.finans.constants.account_types import MaliHesapTipi
 from apps.finans.constants.cari_types import CariHesapTuru
 from apps.finans.constants.gider_types import GiderDurum, OdemeDurum
+from apps.finans.constants.payment_types import OdemeYontemiTipi
 from apps.finans.domain.cari_hesap import CariHesap
+from apps.finans.domain.financial_account import MaliHesap
+from apps.finans.domain.payment_method import OdemeYontemi
 from apps.finans.domain.finans_islem_log import FinansEylem, FinansModul
 from apps.finans.domain.gider_kategorisi import GiderKategorisi
 from apps.personel.domain.sozlesme_models import (
@@ -43,6 +47,7 @@ from shared.permissions import user_has_any_permission, user_has_module_permissi
 
 PERSONEL_MAAS_CARI_KODU = 'PERSONEL_MAAS'
 PERSONEL_MAAS_CARI_UNVAN = 'Personel Maaşları'
+PERSONEL_MAAS_KATEGORI_ADI = 'Personel Maaşları'
 _ZERO = Decimal('0.00')
 _Q2 = Decimal('0.01')
 
@@ -763,3 +768,255 @@ def cancel_avans_group(
         avans_svc._sync_hakedis_avans(sozlesme_id, yil, ay)
 
     return {'silinen_adet': len(deleted_ids), 'silinen_ids': deleted_ids, 'iptal_gider_id': gider_id}
+
+
+def resolve_pos_account(sube_id: int, mali_hesap_id: int | None = None) -> MaliHesap:
+    """Şubedeki POS hesabını döner. Birden fazla POS varsa hesap kimliği zorunludur."""
+    qs = MaliHesap.objects.filter(
+        sube_id=sube_id,
+        tip=MaliHesapTipi.POS,
+        aktif_mi=True,
+    ).order_by('pk')
+    if mali_hesap_id:
+        account = qs.filter(pk=mali_hesap_id).first()
+        if not account:
+            raise ValueError('Seçilen hesap bu şubenin aktif POS hesabı değil.')
+        return account
+    accounts = list(qs[:2])
+    if not accounts:
+        raise ValueError('Seçili şubede aktif POS hesabı bulunamadı.')
+    if len(accounts) > 1:
+        raise ValueError('Birden fazla POS hesabı var. Kullanılacak hesap açıkça seçilmelidir.')
+    return accounts[0]
+
+
+def _pos_payment_method(kurum_id: int, account: MaliHesap) -> OdemeYontemi:
+    methods = OdemeYontemi.objects.filter(
+        kurum_id=kurum_id,
+        mali_hesap_id=account.pk,
+        aktif_mi=True,
+    ).order_by('pk')
+    method = methods.filter(tip=OdemeYontemiTipi.POS).first() or methods.first()
+    if not method:
+        raise ValueError(f'{account.ad} hesabına bağlı aktif ödeme yöntemi bulunamadı.')
+    return method
+
+
+def _personel_maas_category(kurum_id: int, sube_id: int) -> GiderKategorisi:
+    category = GiderKategorisi.objects.filter(
+        kurum_id=kurum_id,
+        sube_id=sube_id,
+        parent__isnull=True,
+        ad=PERSONEL_MAAS_KATEGORI_ADI,
+    ).first()
+    if category:
+        if not category.aktif_mi:
+            raise ValueError('Personel Maaşları gider kategorisi pasif. Mutabakat durduruldu.')
+        return category
+    return GiderKategorisi.objects.create(
+        kurum_id=kurum_id,
+        sube_id=sube_id,
+        ad=PERSONEL_MAAS_KATEGORI_ADI,
+        aktif_mi=True,
+    )
+
+
+def _historical_payroll_qs(kurum_id: int, sube_id: int):
+    return (
+        AylikHakedis.objects.select_related('sozlesme', 'sozlesme__personel')
+        .filter(
+            sozlesme__kurum_id=kurum_id,
+            sozlesme__sube_id=sube_id,
+            durum=HakedisDurumu.ODENDI,
+            finans_gider__isnull=True,
+        )
+        .order_by('odeme_tarihi', 'yil', 'ay', 'pk')
+    )
+
+
+def _historical_advance_qs(kurum_id: int, sube_id: int):
+    return (
+        AvansKaydi.objects.select_related('sozlesme', 'sozlesme__personel')
+        .filter(
+            sozlesme__kurum_id=kurum_id,
+            sozlesme__sube_id=sube_id,
+            finans_gider__isnull=True,
+        )
+        .order_by('tarih', 'pk')
+    )
+
+
+def _payroll_row(hakedis: AylikHakedis) -> dict:
+    net = Decimal(hakedis.net_hakedis or _ZERO).quantize(_Q2, rounding=ROUND_HALF_UP)
+    return {
+        'id': hakedis.pk,
+        'personel': hakedis.sozlesme.personel.tam_ad,
+        'donem': f'{hakedis.ay:02d}/{hakedis.yil}',
+        'tarih': hakedis.odeme_tarihi.isoformat() if hakedis.odeme_tarihi else None,
+        'tutar': net,
+    }
+
+
+def _advance_row(avans: AvansKaydi) -> dict:
+    return {
+        'id': avans.pk,
+        'personel': avans.sozlesme.personel.tam_ad,
+        'donem': f'{avans.mahsup_ay:02d}/{avans.mahsup_yil}',
+        'tarih': avans.tarih.isoformat(),
+        'tutar': Decimal(avans.tutar).quantize(_Q2, rounding=ROUND_HALF_UP),
+        'aciklama': avans.aciklama,
+    }
+
+
+def preview_historical_pos_reconciliation(
+    kurum_id: int,
+    sube_id: int,
+    mali_hesap_id: int | None = None,
+) -> dict:
+    """Finans bağlantısı olmayan eski bordro ve avansların POS çıkış önizlemesi."""
+    account = resolve_pos_account(sube_id, mali_hesap_id)
+    method = _pos_payment_method(kurum_id, account)
+    payrolls = [_payroll_row(h) for h in _historical_payroll_qs(kurum_id, sube_id)]
+    advances = [_advance_row(a) for a in _historical_advance_qs(kurum_id, sube_id)]
+    payroll_total = sum((row['tutar'] for row in payrolls), _ZERO)
+    advance_total = sum((row['tutar'] for row in advances), _ZERO)
+    from apps.finans.infrastructure.bakiye_hareketi_repository import BakiyeHareketiRepository
+
+    balance = Decimal(BakiyeHareketiRepository.son_bakiye(account.pk)).quantize(_Q2, rounding=ROUND_HALF_UP)
+    total = (payroll_total + advance_total).quantize(_Q2, rounding=ROUND_HALF_UP)
+    return {
+        'mali_hesap_id': account.pk,
+        'mali_hesap_ad': account.ad,
+        'odeme_yontemi_id': method.pk,
+        'odeme_yontemi_ad': method.ad,
+        'bordrolar': payrolls,
+        'avanslar': advances,
+        'bordro_adet': len(payrolls),
+        'avans_adet': len(advances),
+        'bordro_toplam': payroll_total.quantize(_Q2, rounding=ROUND_HALF_UP),
+        'avans_toplam': advance_total.quantize(_Q2, rounding=ROUND_HALF_UP),
+        'toplam': total,
+        'bakiye': balance,
+        'sonraki_bakiye': (balance - total).quantize(_Q2, rounding=ROUND_HALF_UP),
+    }
+
+
+@transaction.atomic
+def apply_historical_pos_reconciliation(
+    kurum_id: int,
+    sube_id: int,
+    mali_hesap_id: int | None = None,
+    *,
+    user=None,
+    ip_adresi=None,
+) -> dict:
+    """
+    Eski Ödendi bordroları ve finanssız avansları POS hesabına bağlar.
+
+    Bordro durumu ve ödeme tarihi değişmez. Bağlı kayıt ikinci kez düşülmez.
+    """
+    account = MaliHesap.objects.select_for_update().get(pk=resolve_pos_account(sube_id, mali_hesap_id).pk)
+    method = _pos_payment_method(kurum_id, account)
+    category = _personel_maas_category(kurum_id, sube_id)
+    cari = get_or_create_personel_maas_cari(kurum_id, sube_id)
+
+    payrolls = list(
+        _historical_payroll_qs(kurum_id, sube_id).select_for_update(of=('self',))
+    )
+    advances = list(
+        _historical_advance_qs(kurum_id, sube_id).select_for_update(of=('self',))
+    )
+
+    for hakedis in payrolls:
+        if not hakedis.odeme_tarihi:
+            raise ValueError(f'#{hakedis.pk}: Ödenmiş bordronun ödeme tarihi yok.')
+        net = Decimal(hakedis.net_hakedis or _ZERO).quantize(_Q2, rounding=ROUND_HALF_UP)
+        if net < _ZERO:
+            raise ValueError(f'#{hakedis.pk}: Net hakediş negatif ({net} ₺).')
+        if not (hakedis.sozlesme.egitim_yili_id):
+            raise ValueError(f'#{hakedis.pk}: Bordro sözleşmesinin eğitim yılı yok.')
+
+    for avans in advances:
+        if not avans.sozlesme.egitim_yili_id:
+            raise ValueError(f'#{avans.pk}: Avans sözleşmesinin eğitim yılı yok.')
+
+    created_payrolls = 0
+    created_advances = 0
+    for hakedis in payrolls:
+        net = Decimal(hakedis.net_hakedis or _ZERO).quantize(_Q2, rounding=ROUND_HALF_UP)
+        if net == _ZERO:
+            continue
+        aciklama = (
+            f'{hakedis.sozlesme.personel.tam_ad} — {hakedis.ay:02d}/{hakedis.yil} '
+            f'Geçmiş Maaş Mutabakatı'
+        )
+        gider, _ = _create_and_pay_gider(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            egitim_yili_id=hakedis.sozlesme.egitim_yili_id,
+            cari=cari,
+            category=category,
+            tutar=net,
+            odeme_tarihi=hakedis.odeme_tarihi,
+            aciklama=aciklama,
+            odemeler=[{
+                'mali_hesap_id': account.pk,
+                'odeme_yontemi_id': method.pk,
+                'tutar': net,
+                'aciklama': aciklama,
+            }],
+            user=user,
+            ip_adresi=ip_adresi,
+            audit_extra={'kaynak': 'personel_bordro_mutabakat', 'hakedis_id': hakedis.pk},
+        )
+        hakedis.finans_gider = gider
+        hakedis.save(update_fields=['finans_gider', 'updated_at'])
+        created_payrolls += 1
+
+    for avans in advances:
+        tutar = Decimal(avans.tutar).quantize(_Q2, rounding=ROUND_HALF_UP)
+        aciklama = f'{avans.sozlesme.personel.tam_ad} — Geçmiş Avans Mutabakatı'
+        if avans.aciklama:
+            aciklama = f'{aciklama}: {avans.aciklama}'
+        gider, _ = _create_and_pay_gider(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            egitim_yili_id=avans.sozlesme.egitim_yili_id,
+            cari=cari,
+            category=category,
+            tutar=tutar,
+            odeme_tarihi=avans.tarih,
+            aciklama=aciklama[:500],
+            odemeler=[{
+                'mali_hesap_id': account.pk,
+                'odeme_yontemi_id': method.pk,
+                'tutar': tutar,
+                'aciklama': aciklama[:500],
+            }],
+            user=user,
+            ip_adresi=ip_adresi,
+            audit_extra={'kaynak': 'personel_avans_mutabakat', 'avans_id': avans.pk},
+        )
+        avans.finans_gider = gider
+        avans.save(update_fields=['finans_gider', 'updated_at'])
+        created_advances += 1
+
+    from apps.finans.application.donem_bakiye_service import DonemBakiyeService
+    from apps.finans.infrastructure.bakiye_hareketi_repository import BakiyeHareketiRepository
+
+    ey_ids = {
+        row.sozlesme.egitim_yili_id
+        for row in [*payrolls, *advances]
+        if row.sozlesme.egitim_yili_id
+    }
+    for ey_id in ey_ids:
+        DonemBakiyeService().senkronize_acik_donem(kurum_id, sube_id, ey_id)
+
+    balance = Decimal(BakiyeHareketiRepository.son_bakiye(account.pk)).quantize(_Q2, rounding=ROUND_HALF_UP)
+    return {
+        'mali_hesap_id': account.pk,
+        'mali_hesap_ad': account.ad,
+        'bordro_adet': created_payrolls,
+        'avans_adet': created_advances,
+        'bakiye': balance,
+    }
