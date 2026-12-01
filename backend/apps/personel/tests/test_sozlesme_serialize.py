@@ -6,12 +6,34 @@ from unittest.mock import MagicMock, patch
 from django.test import SimpleTestCase
 
 from apps.personel.interfaces.sozlesme_serializers import (
+    parse_sozlesme_body,
     parse_haftalik_calisma_gun,
     serialize_sozlesme,
 )
 
 
 class SozlesmeSerializeTests(SimpleTestCase):
+    def test_nested_validation_rejects_overlap_and_parses_false_boolean(self):
+        with self.assertRaisesMessage(ValueError, 'çakışamaz'):
+            parse_sozlesme_body({
+                'sgk_gun': 30,
+                'baslangic_tarihi': '2026-09-01',
+                'bitis_tarihi': '2026-10-31',
+                'maas_plani': [
+                    {'sira_no': 1, 'baslangic_tarihi': '2026-09-01', 'bitis_tarihi': '2026-09-30', 'maas': 1},
+                    {'sira_no': 2, 'baslangic_tarihi': '2026-09-30', 'bitis_tarihi': '2026-10-31', 'maas': 1},
+                ],
+            }, 1, 1)
+
+        parsed = parse_sozlesme_body({
+            'sgk_gun': 30,
+            'mesai_saatleri': [{
+                'gun': 1, 'baslangic': '09:00', 'bitis': '18:00',
+                'mola_dakika': 60, 'aktif': 'false',
+            }],
+        }, 1, 1)
+        self.assertFalse(parsed['mesai_saatleri'][0]['aktif'])
+
     def test_serialize_with_role_code_and_name(self):
         rol = SimpleNamespace(code='ogretmen', name='Öğretmen')
         gorevlendirme = SimpleNamespace(rol=rol)

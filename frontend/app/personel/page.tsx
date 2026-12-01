@@ -16,7 +16,12 @@ import {
   tcReadonlyClass,
 } from "@/lib/kimlik-form-utils";
 import AppDatePicker from "@/components/ui/AppDatePicker";
-import { downloadPersonelExportCsv, downloadPersonelExportXlsx } from "@/lib/personel-api";
+import {
+  downloadPersonelExportCsv,
+  downloadPersonelExportXlsx,
+  downloadPersonelIbanExportCsv,
+  downloadPersonelIbanExportXlsx,
+} from "@/lib/personel-api";
 import { downloadBlob } from "@/lib/download-file";
 import { titleCase } from "@/app/ogrenciler/yeni-kayit/utils";
 
@@ -40,6 +45,9 @@ type PersonelData = {
   ilce: string;
   acil_durum_kisi: string;
   acil_durum_telefon: string;
+  iban?: string;
+  iban_ad?: string;
+  iban_soyad?: string;
   aktif_mi: boolean;
   aktif_display: string;
   has_user_account: boolean;
@@ -62,6 +70,24 @@ const formatPhoneNumber = (phone: string): string => {
   }
   return phone;
 };
+
+const formatIbanInput = (value: string): string => {
+  const compact = value.replace(/\s+/g, '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 26);
+  return compact.replace(/(.{4})/g, '$1 ').trim();
+};
+
+type NameForm = { ad: string; soyad: string; iban_ad: string; iban_soyad: string };
+
+function withIbanNameDefault<T extends NameForm>(prev: T, patch: Partial<T>): T {
+  const next = { ...prev, ...patch };
+  if (patch.ad !== undefined && patch.iban_ad === undefined && (prev.iban_ad === '' || prev.iban_ad === prev.ad)) {
+    next.iban_ad = next.ad;
+  }
+  if (patch.soyad !== undefined && patch.iban_soyad === undefined && (prev.iban_soyad === '' || prev.iban_soyad === prev.soyad)) {
+    next.iban_soyad = next.soyad;
+  }
+  return next;
+}
 
 // Form step tipi
 type FormStep = 'personal' | 'contact' | 'emergency' | 'settings';
@@ -112,6 +138,9 @@ export default function PersonelListesiPage() {
     ilce: '',
     acil_durum_kisi: '',
     acil_durum_telefon: '',
+    iban: '',
+    iban_ad: '',
+    iban_soyad: '',
     notlar: '',
     aktif_mi: true,
     create_user_account: false,
@@ -288,7 +317,7 @@ export default function PersonelListesiPage() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [exportOpen]);
 
-  async function handleExport(format: "csv" | "xlsx") {
+  async function handleExport(format: "csv" | "xlsx", kind: "liste" | "iban" = "liste") {
     setExportOpen(false);
     setExporting(true);
     try {
@@ -296,10 +325,10 @@ export default function PersonelListesiPage() {
         q: searchQuery.trim() || undefined,
         show_inactive: showInactive,
       };
-      const blob = format === "csv"
-        ? await downloadPersonelExportCsv(filters)
-        : await downloadPersonelExportXlsx(filters);
-      downloadBlob(blob, `personel_listesi.${format}`);
+      const blob = kind === "iban"
+        ? (format === "csv" ? await downloadPersonelIbanExportCsv(filters) : await downloadPersonelIbanExportXlsx(filters))
+        : (format === "csv" ? await downloadPersonelExportCsv(filters) : await downloadPersonelExportXlsx(filters));
+      downloadBlob(blob, kind === "iban" ? `personel_iban_listesi.${format}` : `personel_listesi.${format}`);
     } catch (err) {
       console.error("Personel export hatası:", err);
       setListError("Dışa aktarma başarısız.");
@@ -354,6 +383,9 @@ export default function PersonelListesiPage() {
         ilce: personel.ilce || '',
         acil_durum_kisi: personel.acil_durum_kisi || '',
         acil_durum_telefon: personel.acil_durum_telefon || '',
+        iban: formatIbanInput(personel.iban || ''),
+        iban_ad: personel.iban_ad || personel.ad || '',
+        iban_soyad: personel.iban_soyad || personel.soyad || '',
         notlar: personel.notlar || '',
         aktif_mi: personel.aktif_mi,
         create_user_account: false,
@@ -380,6 +412,9 @@ export default function PersonelListesiPage() {
         ilce: '',
         acil_durum_kisi: '',
         acil_durum_telefon: '',
+        iban: '',
+        iban_ad: '',
+        iban_soyad: '',
         notlar: '',
         aktif_mi: true,
         create_user_account: false,
@@ -476,8 +511,7 @@ export default function PersonelListesiPage() {
     const ortak = kimlik.result.ortak_alanlar || {};
     const personelRol = pickPersonelRol(kimlik.result.roller);
     const filledFields = ["ad", "soyad", "tc_kimlik_no", "telefon", "cep_telefon", "email", "adres", "dogum_tarihi"];
-    setFormData((prev) => ({
-      ...prev,
+    setFormData((prev) => withIbanNameDefault(prev, {
       ad: ortak.ad || personelRol?.ad || prev.ad,
       soyad: ortak.soyad || personelRol?.soyad || prev.soyad,
       tc_kimlik_no: ortak.tc_kimlik_no || prev.tc_kimlik_no,
@@ -793,6 +827,8 @@ export default function PersonelListesiPage() {
             <div className="export-menu">
               <button type="button" onClick={() => handleExport("xlsx")}>Excel (.xlsx)</button>
               <button type="button" onClick={() => handleExport("csv")}>CSV</button>
+              <button type="button" onClick={() => handleExport("xlsx", "iban")}>IBAN listesi (.xlsx)</button>
+              <button type="button" onClick={() => handleExport("csv", "iban")}>IBAN listesi (.csv)</button>
             </div>
           )}
         </div>
@@ -989,6 +1025,18 @@ export default function PersonelListesiPage() {
               <span className="qv-label">E-posta</span>
               <span className="qv-value">{quickViewPersonel.email || '-'}</span>
             </div>
+            <div className="qv-item full">
+              <span className="qv-label">IBAN</span>
+              <span className="qv-value">{formatIbanInput(quickViewPersonel.iban || '') || 'Girilmedi'}</span>
+            </div>
+            {quickViewPersonel.iban_ad && quickViewPersonel.iban_soyad &&
+              `${quickViewPersonel.iban_ad} ${quickViewPersonel.iban_soyad}`.trim().toLocaleLowerCase('tr') !==
+              `${quickViewPersonel.ad} ${quickViewPersonel.soyad}`.trim().toLocaleLowerCase('tr') && (
+              <div className="qv-item">
+                <span className="qv-label">Hesap sahibi</span>
+                <span className="qv-value">{quickViewPersonel.iban_ad} {quickViewPersonel.iban_soyad}</span>
+              </div>
+            )}
             {quickViewPersonel.adres && (
               <div className="qv-item full">
                 <span className="qv-label">Adres</span>
@@ -1215,7 +1263,7 @@ export default function PersonelListesiPage() {
                     type="text"
                     className={kimlikFieldClass("field-input", "ad", kimlik.highlightedFields)}
                     value={formData.ad}
-                    onChange={(e) => setFormData({ ...formData, ad: titleCase(e.target.value) })}
+                    onChange={(e) => setFormData((prev) => withIbanNameDefault(prev, { ad: titleCase(e.target.value) }))}
                     placeholder="Personelin adı"
                     required
                   />
@@ -1229,7 +1277,7 @@ export default function PersonelListesiPage() {
                     type="text"
                     className={kimlikFieldClass("field-input", "soyad", kimlik.highlightedFields)}
                     value={formData.soyad}
-                    onChange={(e) => setFormData({ ...formData, soyad: titleCase(e.target.value) })}
+                    onChange={(e) => setFormData((prev) => withIbanNameDefault(prev, { soyad: titleCase(e.target.value) }))}
                     placeholder="Personelin soyadı"
                     required
                   />
@@ -1393,6 +1441,45 @@ export default function PersonelListesiPage() {
                     />
                   </div>
                 </div>
+                <div className="form-field full-width">
+                  <label className="field-label">
+                    <span className="label-text">IBAN</span>
+                  </label>
+                  <input
+                    type="text"
+                    className="field-input"
+                    value={formData.iban}
+                    onChange={(e) => setFormData({ ...formData, iban: formatIbanInput(e.target.value) })}
+                    placeholder="TR00 0000 0000 0000 0000 0000 00"
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="field-label">
+                    <span className="label-text">Hesap sahibi adı</span>
+                  </label>
+                  <input
+                    type="text"
+                    className="field-input"
+                    value={formData.iban_ad}
+                    onChange={(e) => setFormData({ ...formData, iban_ad: titleCase(e.target.value) })}
+                    placeholder="Personel adı"
+                  />
+                </div>
+                <div className="form-field">
+                  <label className="field-label">
+                    <span className="label-text">Hesap sahibi soyadı</span>
+                  </label>
+                  <input
+                    type="text"
+                    className="field-input"
+                    value={formData.iban_soyad}
+                    onChange={(e) => setFormData({ ...formData, iban_soyad: titleCase(e.target.value) })}
+                    placeholder="Personel soyadı"
+                  />
+                </div>
+                <p className="iban-hint">Hesap sahibi personelle aynıysa IBAN listesinde ayrıca yazılmaz. Farklı bir hesap sahibinin adı listede görünür.</p>
                 <div className="form-field full-width">
                   <label className="field-label">
                     <span className="label-text">Adres</span>
@@ -2292,6 +2379,13 @@ export default function PersonelListesiPage() {
 
         .form-field { display: flex; flex-direction: column; gap: 8px; }
         .form-field.full-width { grid-column: span 2; }
+        .iban-hint {
+          grid-column: span 2;
+          margin: 0;
+          color: #64748b;
+          font-size: 12px;
+          line-height: 1.45;
+        }
 
         .field-label { display: flex; align-items: center; gap: 4px; }
         .label-text { font-size: 13px; font-weight: 500; color: #475569; }
@@ -2683,6 +2777,7 @@ export default function PersonelListesiPage() {
 
           .form-grid { grid-template-columns: 1fr; }
           .form-field.full-width { grid-column: span 1; }
+          .iban-hint { grid-column: span 1; }
 
           .quick-view-popup {
             max-width: 100%;

@@ -38,3 +38,26 @@ export async function downloadPersonelExportCsv(filters: PersonelExportFilters):
 export async function downloadPersonelExportXlsx(filters: PersonelExportFilters): Promise<Blob> {
   return downloadPersonelExport(filters, "xlsx");
 }
+
+async function downloadPersonelIbanExport(
+  filters: PersonelExportFilters,
+  format: "csv" | "xlsx",
+): Promise<Blob> {
+  const params = buildExportParams(filters, format);
+  const res = await fetch(`/api/personel/api/export/iban/?${params.toString()}`, {
+    credentials: "include",
+    headers: getContextHeaders(),
+  });
+  if (!res.ok) {
+    throw new Error("IBAN listesi indirilemedi");
+  }
+  return res.blob();
+}
+
+export async function downloadPersonelIbanExportCsv(filters: PersonelExportFilters): Promise<Blob> {
+  return downloadPersonelIbanExport(filters, "csv");
+}
+
+export async function downloadPersonelIbanExportXlsx(filters: PersonelExportFilters): Promise<Blob> {
+  return downloadPersonelIbanExport(filters, "xlsx");
+}

@@ -161,7 +161,10 @@ class PersonelService:
             allow_existing_personel=bool(kisi_id),
             context='personel',
         )
-        
+
+        from apps.personel.application.iban import apply_iban_fields
+        apply_iban_fields(data, ad=data.get('ad', ''), soyad=data.get('soyad', ''))
+
         personel = self.repository.create(data)
 
         kisi = None
@@ -245,7 +248,15 @@ class PersonelService:
             existing = self.repository.get_by_tc(data['tc_kimlik_no'], personel.kurum_id)
             if existing and existing.id != pk:
                 raise ValueError(f"Bu TC Kimlik No ile kayıtlı başka personel var: {existing.tam_ad}")
-        
+
+        from apps.personel.application.iban import apply_iban_fields
+        apply_iban_fields(
+            data,
+            ad=data.get('ad', personel.ad),
+            soyad=data.get('soyad', personel.soyad),
+            only_if_present=True,
+        )
+
         personel = self.repository.update(pk, data)
         if personel.kisi_id:
             from apps.kimlik.application.kisi_service import KisiService

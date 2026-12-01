@@ -6,9 +6,11 @@ from decimal import Decimal
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 from django.db.models import Sum
+from django.utils import timezone
 
 from apps.personel.domain.sozlesme_models import AylikHakedis, AvansKaydi, PersonelSozlesme
 from apps.personel.infrastructure.sozlesme_repository import HakedisRepository
+from apps.finans.domain.gider_odeme import GiderOdeme
 
 
 class Command(BaseCommand):
@@ -34,6 +36,10 @@ class Command(BaseCommand):
         protected = []
         advance_mismatch = []
         locked_salary_mismatch = []
+        future_payment_dates = []
+        paid_without_finance = []
+        negative_net = []
+        invalid_payment_accounts = []
         repo = HakedisRepository()
 
         for row in qs:
@@ -65,12 +71,60 @@ class Command(BaseCommand):
                         'bordro_maas': str(row.sabit_maas),
                         'guncel_plan_maas': str(expected),
                     })
+            if row.odeme_tarihi and row.odeme_tarihi > timezone.localdate():
+                future_payment_dates.append(self._row(row))
+            if row.durum == 'ODENDI' and row.net_hakedis > 0 and not row.finans_gider_id:
+                paid_without_finance.append(self._row(row))
+            if row.net_hakedis < 0:
+                negative_net.append(self._row(row))
+            if row.finans_gider_id:
+                for payment in GiderOdeme.objects.filter(
+                    gider_kaydi_id=row.finans_gider_id,
+                    durum='tamamlandi',
+                ).select_related('mali_hesap', 'odeme_yontemi'):
+                    expected_method = {
+                        'kasa': 'nakit',
+                        'banka': 'havale_eft',
+                    }.get(payment.mali_hesap.tip)
+                    if not expected_method or payment.odeme_yontemi.tip != expected_method:
+                        invalid_payment_accounts.append({
+                            **self._row(row),
+                            'odeme_id': payment.pk,
+                            'hesap': payment.mali_hesap.ad,
+                            'hesap_turu': payment.mali_hesap.tip,
+                            'yontem': payment.odeme_yontemi.ad,
+                            'yontem_turu': payment.odeme_yontemi.tip,
+                            'tutar': str(payment.tutar),
+                        })
+
+        future_avans_qs = AvansKaydi.objects.select_related('sozlesme__personel').filter(
+            tarih__gt=timezone.localdate(),
+        )
+        if options['kurum_id']:
+            future_avans_qs = future_avans_qs.filter(sozlesme__kurum_id=options['kurum_id'])
+        if options['sube_id']:
+            future_avans_qs = future_avans_qs.filter(sozlesme__sube_id=options['sube_id'])
 
         report = {
             'guvenli_silinebilir': safe_delete,
             'korunan_donem_disi': protected,
             'avans_farki': advance_mismatch,
             'kilitli_maas_farki': locked_salary_mismatch,
+            'gelecek_odeme_tarihi': future_payment_dates,
+            'odendi_finanssiz': paid_without_finance,
+            'negatif_net': negative_net,
+            'gecersiz_odeme_hesabi': invalid_payment_accounts,
+            'gelecek_avans_tarihi': [
+                {
+                    'id': avans.pk,
+                    'sozlesme_id': avans.sozlesme_id,
+                    'personel': avans.sozlesme.personel.tam_ad,
+                    'tarih': avans.tarih.isoformat(),
+                    'tutar': str(avans.tutar),
+                    'finans_gider_id': avans.finans_gider_id,
+                }
+                for avans in future_avans_qs
+            ],
         }
         self.stdout.write(json.dumps(report, ensure_ascii=False, indent=2))
 

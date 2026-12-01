@@ -73,6 +73,42 @@ class ContractPayrollIntegrityTest(TestCase):
         with self.assertRaisesMessage(ValueError, 'Personel pasif'):
             HakedisRepository().prepare_month(self.contract, 2026, 9)
 
+    def test_contract_create_cannot_bypass_lifecycle(self):
+        with self.assertRaisesMessage(ValueError, 'yalnız Taslak'):
+            SozlesmeService().create({
+                'kurum_id': self.kurum.pk,
+                'sube_id': self.sube.pk,
+                'egitim_yili_id': self.ey.pk,
+                'personel_id': self.personel.pk,
+                'durum': SozlesmeDurumu.AKTIF,
+                'baslangic_tarihi': date(2026, 9, 1),
+                'bitis_tarihi': date(2027, 8, 31),
+            })
+
+    def test_termination_requires_reason_and_valid_non_future_date(self):
+        result, error = SozlesmeService().durum_degistir(
+            self.contract.pk, SozlesmeDurumu.FESHEDILDI,
+            fesih_sebebi='', fesih_tarihi=date(2026, 12, 1),
+        )
+        self.assertIsNone(result)
+        self.assertIn('sebebi zorunludur', error)
+
+        result, error = SozlesmeService().durum_degistir(
+            self.contract.pk, SozlesmeDurumu.FESHEDILDI,
+            fesih_sebebi='Test', fesih_tarihi=date(2027, 1, 1),
+        )
+        self.assertIsNone(result)
+        self.assertIn('gelecekte olamaz', error)
+
+    def test_negative_net_payroll_cannot_be_approved(self):
+        row, _ = HakedisRepository().prepare_month(self.contract, 2026, 9)
+        row.kesintiler = Decimal('50000')
+        row.hesapla()
+        row.save()
+        approved, error = HakedisService().onayla(row.pk)
+        self.assertIsNone(approved)
+        self.assertIn('negatif olamaz', error)
+
     def test_single_create_uses_contract_salary_and_ignores_derived_overrides(self):
         row = HakedisService().create({
             'sozlesme_id': self.contract.pk,
@@ -167,6 +203,37 @@ class ContractPayrollIntegrityTest(TestCase):
         ok, error = HakedisService().delete(row.pk)
         self.assertFalse(ok)
         self.assertIn('Yalnızca "Hesaplandı"', error)
+
+    def test_onay_geri_al_returns_payroll_to_calculated(self):
+        row, _ = HakedisRepository().prepare_month(self.contract, 2026, 9)
+        approved, error = HakedisService().onayla(row.pk)
+        self.assertIsNone(error)
+        self.assertEqual(approved.durum, HakedisDurumu.ONAYLANDI)
+
+        restored, error = HakedisService().onay_geri_al(approved.pk)
+        self.assertIsNone(error)
+        self.assertEqual(restored.durum, HakedisDurumu.HESAPLANDI)
+        updated, error = HakedisService().update(restored.pk, {'notlar': 'Düzeltildi'})
+        self.assertIsNone(error)
+        self.assertEqual(updated.notlar, 'Düzeltildi')
+
+    def test_paid_payroll_cannot_lose_approval_directly(self):
+        row, _ = HakedisRepository().prepare_month(self.contract, 2026, 9)
+        HakedisService().onayla(row.pk)
+        paid, error = HakedisService().odendi_isaretle(row.pk, date(2026, 10, 5))
+        self.assertIsNone(error)
+        restored, error = HakedisService().onay_geri_al(paid.pk)
+        self.assertIsNone(restored)
+        self.assertIn('Önce ödemeyi iptal edin', error)
+        paid.refresh_from_db()
+        self.assertEqual(paid.durum, HakedisDurumu.ODENDI)
+        self.assertEqual(paid.odeme_tarihi, date(2026, 10, 5))
+
+    def test_calculated_payroll_cannot_be_unapproved(self):
+        row, _ = HakedisRepository().prepare_month(self.contract, 2026, 9)
+        restored, error = HakedisService().onay_geri_al(row.pk)
+        self.assertIsNone(restored)
+        self.assertIn('Onaylandı', error)
 
     def test_advance_installment_outside_contract_is_rejected(self):
         self.contract.bitis_tarihi = date(2026, 9, 30)

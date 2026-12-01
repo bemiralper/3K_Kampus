@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import {
@@ -118,7 +118,10 @@ export default function SozlesmelerClient() {
     setSozlesmeler([]);
     setStats(null);
     setHelper(null);
-    if (!initialized || !activeKurum) return;
+    if (!initialized || !activeKurum) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setLoadError('');
     const filters: Record<string, string> = {};
@@ -127,22 +130,25 @@ export default function SozlesmelerClient() {
     if (turFiltre) filters.sozlesme_turu = turFiltre;
     if (tumYillar) filters.tum_yillar = '1';
 
-    const [sRes, stRes, hRes] = await Promise.all([
-      fetchSozlesmeler(filters),
-      fetchSozlesmeStats(),
-      fetchHelperData(),
-    ]);
-    if (seq !== requestSeq.current) return;
-    if (sRes.success && Array.isArray(sRes.data)) {
-      setSozlesmeler(sRes.data);
-    } else {
-      setSozlesmeler([]);
-      setLoadError(sRes.error || 'Sözleşmeler yüklenemedi.');
-      if (sRes.error) message.error(sRes.error);
+    try {
+      const [sRes, stRes, hRes] = await Promise.all([
+        fetchSozlesmeler(filters),
+        fetchSozlesmeStats(tumYillar ? { tum_yillar: '1' } : undefined),
+        fetchHelperData(),
+      ]);
+      if (seq !== requestSeq.current) return;
+      if (sRes.success && Array.isArray(sRes.data)) {
+        setSozlesmeler(sRes.data);
+      } else {
+        setSozlesmeler([]);
+        setLoadError(sRes.error || 'Sözleşmeler yüklenemedi.');
+        if (sRes.error) message.error(sRes.error);
+      }
+      if (stRes.success && stRes.data) setStats(stRes.data);
+      if (hRes.success && hRes.data) setHelper(hRes.data);
+    } finally {
+      if (seq === requestSeq.current) setLoading(false);
     }
-    if (stRes.success && stRes.data) setStats(stRes.data);
-    if (hRes.success && hRes.data) setHelper(hRes.data);
-    setLoading(false);
   }, [initialized, activeKurum, activeSube?.id, activeEgitimYili?.id, debouncedSearch, durumFiltre, turFiltre, tumYillar]);
 
   useEffect(() => { load(); }, [load]);
@@ -222,7 +228,7 @@ export default function SozlesmelerClient() {
         ? [{ key: 'activate', icon: <CheckCircleOutlined />, label: 'Aktifleştir' }]
         : []),
       ...(s.durum === 'AKTIF'
-        ? [{ key: 'pause', icon: <PauseCircleOutlined />, label: 'Askıya Al' }]
+        ? [{ key: 'pause', icon: <PauseCircleOutlined />, label: 'Pasife Al' }]
         : []),
       ...(s.durum === 'ASKIDA' || s.durum === 'PASIF'
         ? [{ key: 'resume', icon: <CheckCircleOutlined />, label: 'Aktif Et' }]
@@ -249,7 +255,7 @@ export default function SozlesmelerClient() {
     },
   });
 
-  const columns: ColumnsType<Sozlesme> = useMemo(() => [
+  const columns: ColumnsType<Sozlesme> = [
     {
       title: 'Personel',
       key: 'personel',
@@ -366,7 +372,7 @@ export default function SozlesmelerClient() {
         </div>
       ),
     },
-  ], [router]);
+  ];
 
   const yilEtiket = activeEgitimYili
     ? `${activeEgitimYili.baslangic_yil}–${activeEgitimYili.bitis_yil}`
@@ -430,7 +436,7 @@ export default function SozlesmelerClient() {
           </button>
           <div className={styles.metric}>
             <span className={styles.metricValue}>{stats ? fmtPara(stats.toplam_brut_maas) : '—'}</span>
-            <span className={styles.metricLabel}>Toplam net</span>
+            <span className={styles.metricLabel}>Aktif sözleşme bedeli</span>
           </div>
         </div>
       </header>

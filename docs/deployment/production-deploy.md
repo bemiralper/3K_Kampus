@@ -171,6 +171,9 @@ python manage.py audit_payroll_integrity --kurum-id KURUM --sube-id SUBE \
   --backup-json /secure/path/payroll-integrity.json --apply
 ```
 
+Bordro Model A'nın kasa/banka kuralları, canlı mutabakat sırası ve geri
+dönüş adımları: [personel-payroll-model-a.md](./personel-payroll-model-a.md)
+
 ---
 
 ## İş akışı özeti

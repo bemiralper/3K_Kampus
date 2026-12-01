@@ -155,6 +155,35 @@ export default function PersonelProfilKart({ data }: PersonelProfilKartProps) {
             </div>
           )}
 
+          <div className="profil-info-item">
+            <div className="icon">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <rect x="2" y="5" width="20" height="14" rx="2"/>
+                <line x1="2" y1="10" x2="22" y2="10"/>
+              </svg>
+            </div>
+            <div className="content">
+              <label>IBAN</label>
+              <span>{data.iban || 'Girilmedi'}</span>
+            </div>
+          </div>
+          {data.iban_ad && data.iban_soyad &&
+            `${data.iban_ad} ${data.iban_soyad}`.trim().toLocaleLowerCase('tr') !==
+            `${data.ad} ${data.soyad}`.trim().toLocaleLowerCase('tr') && (
+            <div className="profil-info-item">
+              <div className="icon">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M20 21a8 8 0 0 0-16 0"/>
+                  <circle cx="12" cy="8" r="4"/>
+                </svg>
+              </div>
+              <div className="content">
+                <label>Hesap sahibi</label>
+                <span>{data.iban_ad} {data.iban_soyad}</span>
+              </div>
+            </div>
+          )}
+
           {/* Acil Durum */}
           {(data.acil_durum_kisi || data.acil_durum_telefon) && (
             <div className="profil-info-item">

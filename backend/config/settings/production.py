@@ -11,6 +11,12 @@ LMS_ENVIRONMENT = 'production'
 DEMO_DATABASE_ALLOWED = False
 ENVIRONMENT_LABEL = os.environ.get('ENVIRONMENT_LABEL', 'Canlı')
 
+# Maaş ödemesi seçilen banka veya nakit kasadan düşer.
+# Canlı mutabakat tamamlandıktan sonra açıkça 1 verilerek etkinleştirilir.
+PERSONEL_BORDRO_FINANS_MODELA_ENABLED = os.environ.get(
+    'PERSONEL_BORDRO_FINANS_MODELA_ENABLED', '0',
+).lower() in ('1', 'true', 'yes')
+
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', '').split(',') if h.strip()]
 if not ALLOWED_HOSTS:
     raise ImproperlyConfigured('ALLOWED_HOSTS production ortamında zorunludur.')

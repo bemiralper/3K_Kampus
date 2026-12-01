@@ -17,6 +17,9 @@ class PersonelAdmin(admin.ModelAdmin):
         ('İletişim Bilgileri', {
             'fields': ('telefon', 'cep_telefon', 'email', 'adres', 'il', 'ilce')
         }),
+        ('Banka Hesabı', {
+            'fields': ('iban', 'iban_ad', 'iban_soyad'),
+        }),
         ('Acil Durum', {
             'fields': ('acil_durum_kisi', 'acil_durum_telefon'),
             'classes': ('collapse',)

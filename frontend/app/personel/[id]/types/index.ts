@@ -18,6 +18,9 @@ export type PersonelDetay = {
   ilce: string;
   acil_durum_kisi: string;
   acil_durum_telefon: string;
+  iban?: string;
+  iban_ad?: string;
+  iban_soyad?: string;
   aktif_mi: boolean;
   fotograf: string | null;
   notlar: string;

@@ -128,6 +128,54 @@ def build_export_meta(request, ctx, *, report_title='PERSONEL LİSTESİ'):
     )
 
 
+def build_iban_export_rows(personeller):
+    """Personel IBAN listesi.
+
+    Hesap sahibi adı personel adıyla aynıysa sütun boş kalır. Farklıysa
+    (örneğin eş veya veli hesabı) listede ayrıca yazılır. IBAN'ı olmayan
+    personel de satırda kalır; eksik hesap bordro havalesinde görünsün.
+    """
+    from apps.personel.application.iban import account_holder_label, format_tr_iban
+
+    rows = []
+    for person in personeller:
+        holder = account_holder_label(person)
+        rows.append({
+            'tam_ad': person.tam_ad,
+            'iban': format_tr_iban(person.iban),
+            'hesap_sahibi': holder,
+            'durum': 'Aktif' if person.aktif_mi else 'Pasif',
+            '_eksik_iban': not (person.iban or '').strip(),
+            '_farkli_hesap': bool(holder),
+        })
+    return rows
+
+
+def build_iban_export_columns():
+    from shared.export.style_manager import ExportColumn
+
+    return [
+        ExportColumn(key='tam_ad', label='Personel', type='text'),
+        ExportColumn(key='iban', label='IBAN', type='text', width=36),
+        ExportColumn(key='hesap_sahibi', label='Hesap Sahibi', type='text'),
+        ExportColumn(key='durum', label='Durum', type='text'),
+    ]
+
+
+def build_iban_export_stats(rows):
+    from shared.export.style_manager import ExportStat
+
+    toplam = len(rows)
+    eksik = sum(1 for row in rows if row.get('_eksik_iban'))
+    farkli = sum(1 for row in rows if row.get('_farkli_hesap'))
+    return [
+        ExportStat(label='Toplam Personel', value=toplam, type='integer'),
+        ExportStat(label='IBAN Girilmiş', value=toplam - eksik, type='integer'),
+        ExportStat(label='IBAN Eksik', value=eksik, type='integer'),
+        ExportStat(label='Farklı Hesap Sahibi', value=farkli, type='integer'),
+    ]
+
+
 def build_export_stats(rows):
     from shared.export.style_manager import ExportStat
 

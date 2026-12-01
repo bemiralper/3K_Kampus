@@ -101,8 +101,9 @@ export async function changeSozlesmeDurum(id: number, durum: string, fesihData?:
   return apiPost<Sozlesme>(`${BASE}/${id}/durum/`, { durum, ...fesihData });
 }
 
-export async function fetchSozlesmeStats(): Promise<ApiResponse<SozlesmeStats>> {
-  return apiGet<SozlesmeStats>(`${BASE}/stats/`);
+export async function fetchSozlesmeStats(filters?: Record<string, string>): Promise<ApiResponse<SozlesmeStats>> {
+  const qs = filters ? `?${new URLSearchParams(filters).toString()}` : '';
+  return apiGet<SozlesmeStats>(`${BASE}/stats/${qs}`);
 }
 
 export async function fetchHelperData(excludeSozlesmeId?: number): Promise<ApiResponse<HelperData>> {
@@ -141,6 +142,10 @@ export async function deleteHakedis(id: number): Promise<ApiResponse<void>> {
 
 export async function onaylaHakedis(id: number): Promise<ApiResponse<Hakedis>> {
   return apiPost<Hakedis>(`${BASE}/hakedis/${id}/onayla/`, {});
+}
+
+export async function onayGeriAlHakedis(id: number): Promise<ApiResponse<Hakedis>> {
+  return apiPost<Hakedis>(`${BASE}/hakedis/${id}/onay-geri-al/`, {});
 }
 
 export async function odendiHakedis(
@@ -269,6 +274,10 @@ export async function topluOnayla(ids: number[]): Promise<ApiResponse<{ onaylana
   return apiPost<{ onaylanan: number; hatalar: string[] }>(`${BASE}/hakedis/toplu-onayla/`, { ids });
 }
 
+export async function topluOnayGeriAl(ids: number[]): Promise<ApiResponse<{ geri_alinan: number; hatalar: string[] }>> {
+  return apiPost<{ geri_alinan: number; hatalar: string[] }>(`${BASE}/hakedis/toplu-onay-geri-al/`, { ids });
+}
+
 export async function topluOdendi(
   ids: number[],
   odeme_tarihi: string,
@@ -355,15 +364,4 @@ export async function fetchGiderKategorileri(): Promise<ApiResponse<GiderKategor
 
 export async function fetchFinansOdemeSecenekleri(): Promise<ApiResponse<FinansOdemeSecenekleri>> {
   return apiGet<FinansOdemeSecenekleri>(`${BASE}/finans/odeme-secenekleri/`);
-}
-
-export async function maasGiderKaydet(data: {
-  yil: number;
-  ay: number;
-  gider_kategorisi_id: number;
-  mali_hesap_id?: number;
-  odeme_yontemi_id?: number;
-  fatura_tarihi?: string;
-}): Promise<ApiResponse<{ olusturulan: number; giderler: { id: number; personel: string; tutar: number }[]; toplam: number }>> {
-  return apiPost<{ olusturulan: number; giderler: { id: number; personel: string; tutar: number }[]; toplam: number }>(`${BASE}/finans/gider-kaydet/`, data);
 }

@@ -3,6 +3,7 @@ Personel Sözleşmeleri — Application Service
 DDD Pattern — Application Layer
 """
 from django.db import transaction
+from django.utils import timezone
 from decimal import Decimal, ROUND_DOWN
 from datetime import date
 import calendar
@@ -34,6 +35,10 @@ class SozlesmeService:
 
     @transaction.atomic
     def create(self, data):
+        requested_status = data.get('durum', SozlesmeDurumu.TASLAK)
+        if requested_status != SozlesmeDurumu.TASLAK:
+            raise ValueError('Yeni sözleşme yalnız Taslak olarak oluşturulabilir.')
+        data['durum'] = SozlesmeDurumu.TASLAK
         return self.repo.create(data)
 
     @transaction.atomic
@@ -202,9 +207,37 @@ class SozlesmeService:
 
         # Fesih durumunda fesih bilgilerini kaydet
         if yeni_durum == SozlesmeDurumu.FESHEDILDI:
-            update_data['fesih_sebebi'] = fesih_sebebi or ''
-            if fesih_tarihi:
-                update_data['fesih_tarihi'] = fesih_tarihi
+            if not str(fesih_sebebi or '').strip():
+                return None, 'Fesih sebebi zorunludur.'
+            if not fesih_tarihi:
+                return None, 'Fesih tarihi zorunludur.'
+            try:
+                termination_date = self._as_date(fesih_tarihi)
+            except (TypeError, ValueError):
+                return None, 'Fesih tarihi geçerli bir tarih olmalıdır.'
+            if termination_date < sozlesme.baslangic_tarihi:
+                return None, 'Fesih tarihi sözleşme başlangıcından önce olamaz.'
+            if termination_date > sozlesme.bitis_tarihi:
+                return None, 'Fesih tarihi sözleşme bitişinden sonra olamaz.'
+            if termination_date > timezone.localdate():
+                return None, 'Fesih tarihi gelecekte olamaz.'
+            last_locked = (
+                AylikHakedis.objects.filter(
+                    sozlesme=sozlesme,
+                    durum__in=[HakedisDurumu.ONAYLANDI, HakedisDurumu.ODENDI],
+                )
+                .order_by('-yil', '-ay')
+                .first()
+            )
+            if last_locked:
+                locked_month_start = date(last_locked.yil, last_locked.ay, 1)
+                if termination_date < locked_month_start:
+                    return None, (
+                        f'Fesih tarihi {last_locked.ay:02d}/{last_locked.yil} '
+                        'kilitli bordro ayından önce olamaz.'
+                    )
+            update_data['fesih_sebebi'] = str(fesih_sebebi).strip()
+            update_data['fesih_tarihi'] = termination_date
 
         updated = self.repo.update(pk, update_data)
         HakedisRepository().reconcile_open_payrolls(updated)
@@ -219,6 +252,14 @@ class HakedisService:
 
     def __init__(self):
         self.repo = HakedisRepository()
+
+    @staticmethod
+    def _as_date(value):
+        if value in (None, ''):
+            return None
+        if isinstance(value, date):
+            return value
+        return date.fromisoformat(str(value)[:10])
 
     def list(self, kurum_id, yil=None, ay=None, filters=None):
         return self.repo.get_all(kurum_id, yil, ay, filters)
@@ -272,7 +313,30 @@ class HakedisService:
             self.repo.validate_contract_month(hakedis.sozlesme, hakedis.yil, hakedis.ay)
         except ValueError as exc:
             return None, str(exc)
+        if Decimal(hakedis.net_hakedis or 0) < Decimal('0'):
+            return None, (
+                f'Net hakediş negatif olamaz ({hakedis.net_hakedis} ₺). '
+                'Avans ve kesintileri düzeltip bordroyu yeniden hesaplayın.'
+            )
         return self.repo.update(pk, {'durum': HakedisDurumu.ONAYLANDI}), None
+
+    @transaction.atomic
+    def onay_geri_al(self, pk):
+        """Onaylanmış ve henüz ödenmemiş bordroyu tekrar Hesaplandı yapar.
+
+        Finans hareketi bu adımda yoktur. Ödenmiş kayıt önce ödeme iptaliyle
+        Onaylandı durumuna dönmeli; bu metot kasayı terslemez.
+        """
+        hakedis = self.repo.get_by_id(pk, lock=True)
+        if not hakedis:
+            return None, 'Hakediş bulunamadı.'
+        if hakedis.durum == HakedisDurumu.ODENDI:
+            return None, 'Ödenmiş bordronun onayı doğrudan geri alınamaz. Önce ödemeyi iptal edin.'
+        if hakedis.durum != HakedisDurumu.ONAYLANDI:
+            return None, 'Yalnızca "Onaylandı" durumundaki bordronun onayı geri alınabilir.'
+        if hakedis.finans_gider_id:
+            return None, 'Finans kaydı bağlı bordronun onayı geri alınamaz. Önce ödemeyi iptal edin.'
+        return self.repo.update(pk, {'durum': HakedisDurumu.HESAPLANDI}), None
 
     @transaction.atomic
     def odendi_isaretle(self, pk, odeme_tarihi):
@@ -281,9 +345,19 @@ class HakedisService:
             return None, 'Hakediş bulunamadı.'
         if hakedis.durum != HakedisDurumu.ONAYLANDI:
             return None, 'Sadece "Onaylandı" durumundaki hakedişler ödendi olarak işaretlenebilir.'
+        if Decimal(hakedis.net_hakedis or 0) < Decimal('0'):
+            return None, 'Net hakedişi negatif olan bordro ödenemez.'
+        try:
+            parsed_date = self._as_date(odeme_tarihi)
+        except (TypeError, ValueError):
+            return None, 'Ödeme tarihi geçersiz.'
+        if not parsed_date:
+            return None, 'Ödeme tarihi zorunludur.'
+        if parsed_date > timezone.localdate():
+            return None, 'Ödeme tarihi gelecekte olamaz.'
         return self.repo.update(pk, {
             'durum': HakedisDurumu.ODENDI,
-            'odeme_tarihi': odeme_tarihi,
+            'odeme_tarihi': parsed_date,
         }), None
 
     @transaction.atomic
@@ -294,8 +368,10 @@ class HakedisService:
         )
         return created
 
-    def stats(self, kurum_id, yil, ay, sube_id=None):
-        return self.repo.get_stats(kurum_id, yil, ay, sube_id=sube_id)
+    def stats(self, kurum_id, yil, ay, sube_id=None, egitim_yili_id=None):
+        return self.repo.get_stats(
+            kurum_id, yil, ay, sube_id=sube_id, egitim_yili_id=egitim_yili_id,
+        )
 
     @transaction.atomic
     def delete(self, pk):

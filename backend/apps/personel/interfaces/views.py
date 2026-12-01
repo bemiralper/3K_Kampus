@@ -23,6 +23,7 @@ from apps.personel.application.services import (
 )
 from apps.personel.domain.user_account import resolve_personel_user
 from apps.kimlik.exceptions import KimlikConflictError
+from apps.personel.application.iban import iban_public
 from apps.personel.domain.models import Personel
 from apps.egitim_yili.domain.models import EgitimYili
 from shared.permissions import require_module_permission
@@ -220,6 +221,7 @@ def personel_list_api(request):
                 'ilce': p.ilce or '',
                 'acil_durum_kisi': p.acil_durum_kisi or '',
                 'acil_durum_telefon': p.acil_durum_telefon or '',
+                **iban_public(p),
                 'aktif_mi': p.aktif_mi,
                 'aktif_display': 'Aktif' if p.aktif_mi else 'Pasif',
                 'has_user_account': linked_user is not None,
@@ -279,6 +281,7 @@ def personel_detail_api(request, pk):
             'ilce': personel.ilce or '',
             'acil_durum_kisi': personel.acil_durum_kisi or '',
             'acil_durum_telefon': personel.acil_durum_telefon or '',
+            **iban_public(personel),
             'aktif_mi': personel.aktif_mi,
             'has_user_account': personel.has_user_account,
             'user_email': personel.user.email if personel.user else '',
@@ -328,6 +331,9 @@ def personel_create_api(request):
         'ilce': data.get('ilce', '').strip(),
         'acil_durum_kisi': data.get('acil_durum_kisi', '').strip(),
         'acil_durum_telefon': data.get('acil_durum_telefon', '').strip(),
+        'iban': data.get('iban', ''),
+        'iban_ad': data.get('iban_ad', ''),
+        'iban_soyad': data.get('iban_soyad', ''),
         'notlar': data.get('notlar', '').strip(),
         'aktif_mi': data.get('aktif_mi', True),
     }
@@ -425,14 +431,15 @@ def personel_update_api(request, pk):
     update_fields = [
         'tc_kimlik_no', 'ad', 'soyad', 'dogum_tarihi', 'cinsiyet',
         'telefon', 'cep_telefon', 'email', 'adres', 'il', 'ilce',
-        'acil_durum_kisi', 'acil_durum_telefon', 'notlar', 'aktif_mi'
+        'acil_durum_kisi', 'acil_durum_telefon', 'notlar', 'aktif_mi',
+        'iban', 'iban_ad', 'iban_soyad',
     ]
     
     update_data = {}
     for field in update_fields:
         if field in data:
             value = data[field]
-            if field in ['ad', 'soyad', 'telefon', 'cep_telefon', 'email', 'adres', 'il', 'ilce', 'acil_durum_kisi', 'acil_durum_telefon', 'notlar']:
+            if field in ['ad', 'soyad', 'telefon', 'cep_telefon', 'email', 'adres', 'il', 'ilce', 'acil_durum_kisi', 'acil_durum_telefon', 'notlar', 'iban', 'iban_ad', 'iban_soyad']:
                 value = value.strip() if value else ''
             if field == 'tc_kimlik_no' and not value:
                 value = None
@@ -786,6 +793,49 @@ def personel_export_api(request):
             rows, columns, meta=meta, stats=stats, filename='personel_listesi',
         )
     return CsvExportService.export(rows, columns, meta=meta, filename='personel_listesi')
+
+
+@require_module_permission("personel")
+def personel_iban_export_api(request):
+    """Personel IBAN listesi. Hesap sahibi personelle aynıysa sütun boş gelir."""
+    from apps.personel.application.export import (
+        build_export_meta,
+        build_iban_export_columns,
+        build_iban_export_rows,
+        build_iban_export_stats,
+    )
+    from apps.personel.interfaces.sube_context import mandatory_personel_context
+    from shared.export import CsvExportService, ExcelExportService
+
+    ctx, err = mandatory_personel_context(request)
+    if err:
+        return err
+
+    search_query = request.GET.get('q', '')
+    show_inactive = request.GET.get('show_inactive', 'false') == 'true'
+    export_format = (request.GET.get('format') or 'xlsx').lower()
+
+    service = PersonelService()
+    sube_kw = {
+        'kurum_id': ctx['kurum_id'],
+        'sube_id': ctx['sube_id'],
+        'egitim_yili_id': ctx.get('egitim_yili_id'),
+    }
+    if search_query:
+        personeller = service.search(search_query, **sube_kw)
+    else:
+        personeller = service.get_all(**sube_kw, aktif_only=not show_inactive)
+
+    rows = build_iban_export_rows(personeller)
+    columns = build_iban_export_columns()
+    meta = build_export_meta(request, ctx, report_title='PERSONEL IBAN LİSTESİ')
+    stats = build_iban_export_stats(rows)
+
+    if export_format == 'csv':
+        return CsvExportService.export(rows, columns, meta=meta, filename='personel_iban_listesi')
+    return ExcelExportService.export(
+        rows, columns, meta=meta, stats=stats, filename='personel_iban_listesi',
+    )
 
 
 # ==================== GÖREVLENDİRME API ====================
@@ -1479,6 +1529,7 @@ def personel_full_detail_api(request, pk):
             'ilce': personel.ilce or '',
             'acil_durum_kisi': personel.acil_durum_kisi or '',
             'acil_durum_telefon': personel.acil_durum_telefon or '',
+            **iban_public(personel),
             'aktif_mi': personel.aktif_mi,
             'fotograf': personel.fotograf.url if personel.fotograf else None,
             'notlar': personel.notlar or '',

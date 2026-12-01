@@ -539,6 +539,7 @@ export default function BordroOdemeModal({
                 value={odemeTarihi}
                 onChange={(iso) => setOdemeTarihi(iso || odemeTarihi)}
                 allowClear={false}
+                disableFuture
               />
             </div>
 

@@ -110,6 +110,11 @@ class Personel(models.Model):
     
     # Notlar
     notlar = models.TextField('Notlar', blank=True, help_text='Personel hakkında özel notlar')
+
+    # Banka hesabı — bordro havalesi. Hesap sahibi personelden farklı olabilir.
+    iban = models.CharField('IBAN', max_length=34, blank=True, default='')
+    iban_ad = models.CharField('Hesap sahibi adı', max_length=100, blank=True, default='')
+    iban_soyad = models.CharField('Hesap sahibi soyadı', max_length=100, blank=True, default='')
     
     # Zaman damgaları
     created_at = models.DateTimeField('Oluşturma Tarihi', auto_now_add=True)
@@ -157,7 +162,34 @@ class Personel(models.Model):
             user.is_active = desired
             user.save(update_fields=['is_active'])
 
+    def _normalize_iban(self):
+        from apps.personel.application.iban import apply_iban_fields
+
+        payload = {
+            'iban': self.iban,
+            'iban_ad': self.iban_ad,
+            'iban_soyad': self.iban_soyad,
+        }
+        apply_iban_fields(payload, ad=self.ad or '', soyad=self.soyad or '')
+        self.iban = payload['iban']
+        self.iban_ad = payload['iban_ad']
+        self.iban_soyad = payload['iban_soyad']
+
+    def clean(self):
+        super().clean()
+        try:
+            self._normalize_iban()
+        except ValueError as exc:
+            from django.core.exceptions import ValidationError
+            raise ValidationError({'iban': str(exc)}) from exc
+
     def save(self, *args, **kwargs):
+        update_fields = kwargs.get('update_fields')
+        iban_fields = {'iban', 'iban_ad', 'iban_soyad'}
+        if update_fields is None or iban_fields.intersection(update_fields):
+            self._normalize_iban()
+            if update_fields is not None:
+                kwargs['update_fields'] = list(dict.fromkeys([*update_fields, *iban_fields]))
         previous = type(self).objects.filter(pk=self.pk).values('aktif_mi','user_id').first() if self.pk else None
         super().save(*args, **kwargs)
         if not self.aktif_mi or not previous or previous['aktif_mi'] != self.aktif_mi or previous['user_id'] != self.user_id:

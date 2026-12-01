@@ -43,6 +43,7 @@ import {
   formatCalismaGunu,
   parseCalismaGunu,
   toIsoDate,
+  contractNetMaas,
 } from '../lib/contractCalc';
 import { useMaasPlaniChainFill } from '../hooks/useMaasPlaniChainFill';
 import { useSozlesmeHesap } from '../hooks/useSozlesmeHesap';
@@ -571,7 +572,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
   const buildPayload = useCallback((durum?: string): SozlesmeFormData => {
     const dersUcretli = form.sozlesme_turu === 'DERS_UCRETLI';
     const dersAktif = dersUcretli || form.sozlesme_turu === 'KARMA';
-    const firstMaas = form.maas_plani?.[0]?.maas ?? form.net_maas ?? 0;
+    const nominalMaas = contractNetMaas(form);
     return {
       ...form,
       durum: (durum || form.durum || 'TASLAK') as SozlesmeFormData['durum'],
@@ -579,13 +580,13 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
       ders_ucretleri: dersAktif ? form.ders_ucretleri : [],
       maas_plani: dersUcretli ? [] : form.maas_plani,
       mesai_saatleri: dersUcretli ? [] : form.mesai_saatleri,
-      net_maas: dersUcretli ? 0 : firstMaas,
-      brut_maas: 0,
+      net_maas: dersUcretli ? 0 : nominalMaas,
+      brut_maas: dersUcretli ? 0 : nominalMaas,
     };
   }, [form]);
 
   const { setDirty, markClean, dirty, saveState, saveError, retrySave } = useSozlesmeForm(form, {
-    isEdit,
+    isEdit: isEdit && form.durum === 'TASLAK',
     sozlesmeId,
     buildPayload,
     onRevision: (revision) => {
@@ -615,26 +616,38 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
   );
 
   useEffect(() => {
-    if (!initialized || !activeSube?.id) return;
+    if (!initialized || !activeSube?.id) {
+      setLoading(false);
+      return;
+    }
+    if (dirty && sozlesme) {
+      showToast('error', 'Kaydedilmemiş değişiklikler varken şube veya eğitim yılı değiştirilemez.');
+      return;
+    }
     (async () => {
-      const hRes = await fetchHelperData(isEdit && sozlesmeId ? sozlesmeId : undefined);
-      if (hRes.success && hRes.data) setHelper(hRes.data);
+      setLoading(isEdit);
+      try {
+        const hRes = await fetchHelperData(isEdit && sozlesmeId ? sozlesmeId : undefined);
+        if (hRes.success && hRes.data) setHelper(hRes.data);
 
-      if (isEdit && sozlesmeId) {
-        setLoading(true);
-        const sRes = await fetchSozlesme(sozlesmeId);
-        if (sRes.success && sRes.data) {
-          setSozlesme(sRes.data);
-          const loaded = sozlesmeToForm(sRes.data);
-          setForm(loaded);
-          markClean(loaded);
-          if (sRes.data.ozet) setServerOzet(sRes.data.ozet);
-        } else {
-          showToast('error', sRes.error || 'Sözleşme yüklenemedi.');
+        if (isEdit && sozlesmeId) {
+          const sRes = await fetchSozlesme(sozlesmeId);
+          if (sRes.success && sRes.data) {
+            setSozlesme(sRes.data);
+            const loaded = sozlesmeToForm(sRes.data);
+            setForm(loaded);
+            markClean(loaded);
+            if (sRes.data.ozet) setServerOzet(sRes.data.ozet);
+          } else {
+            showToast('error', sRes.error || 'Sözleşme yüklenemedi.');
+          }
         }
+      } finally {
         setLoading(false);
       }
     })();
+  // dirty/sozlesme intentionally read as a guard; adding them would refetch after each edit.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isEdit, sozlesmeId, markClean, initialized, activeSube?.id, activeEgitimYili?.id]);
 
   const selectedPersonel = helper?.personeller.find((p) => p.id === form.personel_id);
@@ -672,7 +685,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
   const handleTarihChange = (field: 'baslangic_tarihi' | 'bitis_tarihi', val: string) => {
     const bas = field === 'baslangic_tarihi' ? val : form.baslangic_tarihi;
     const bit = field === 'bitis_tarihi' ? val : form.bitis_tarihi;
-    const firstMaas = form.maas_plani?.[0]?.maas ?? form.brut_maas;
+    const firstMaas = contractNetMaas(form);
     const existing = form.maas_plani || [];
     const resized = generateDefaultMaasPlani(bas, bit, firstMaas).map((row, index) => ({
       ...row,

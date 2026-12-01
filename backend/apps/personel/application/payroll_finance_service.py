@@ -22,6 +22,7 @@ import uuid
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import timezone
 
 from apps.finans.application.finans_v2.audit import FinansAuditService
 from apps.finans.application.gider_odeme_service import GiderOdemeService
@@ -56,15 +57,82 @@ def is_model_a_enabled() -> bool:
     return bool(getattr(settings, 'PERSONEL_BORDRO_FINANS_MODELA_ENABLED', False))
 
 
+def _hesap_turu_ad(tip: str) -> str:
+    from apps.finans.constants.account_types import MaliHesapTipi
+
+    return dict(MaliHesapTipi.CHOICES).get(tip or '', '')
+
+
+def _odeme_hesap_satiri(hesap, yontem, tutar) -> dict:
+    return {
+        'hesap_ad': hesap.ad if hesap is not None else '',
+        'hesap_turu': getattr(hesap, 'tip', '') or '',
+        'hesap_turu_ad': _hesap_turu_ad(getattr(hesap, 'tip', '') or ''),
+        'yontem_ad': yontem.ad if yontem is not None else '',
+        'tutar': float(tutar or 0),
+    }
+
+
+def load_odeme_hesaplari(hakedisler) -> dict[int, list[dict]]:
+    """Bordronun düştüğü banka, kasa veya POS satırları.
+
+    Gerçekleşen gider ödemesi varsa o hesaplar döner. Ödeme satırı yoksa
+    gider belgesindeki hesap kullanılır. Finans kaydı olmayan bordro boş kalır.
+    """
+    from apps.finans.constants.gider_types import OdemeDurum
+    from apps.finans.domain.gider_kaydi import GiderKaydi
+    from apps.finans.domain.gider_odeme import GiderOdeme
+
+    sonuc = {h.pk: [] for h in hakedisler}
+    gider_sahipleri: dict[int, list[int]] = {}
+    for hakedis in hakedisler:
+        if hakedis.finans_gider_id:
+            gider_sahipleri.setdefault(hakedis.finans_gider_id, []).append(hakedis.pk)
+    if not gider_sahipleri:
+        return sonuc
+
+    odemesi_olan = set()
+    odemeler = (
+        GiderOdeme.objects.filter(
+            gider_kaydi_id__in=gider_sahipleri,
+            durum=OdemeDurum.TAMAMLANDI,
+        )
+        .select_related('mali_hesap', 'odeme_yontemi')
+        .order_by('pk')
+    )
+    for odeme in odemeler:
+        odemesi_olan.add(odeme.gider_kaydi_id)
+        satir = _odeme_hesap_satiri(odeme.mali_hesap, odeme.odeme_yontemi, odeme.tutar)
+        for hakedis_id in gider_sahipleri[odeme.gider_kaydi_id]:
+            sonuc[hakedis_id].append(satir)
+
+    eksik = [gid for gid in gider_sahipleri if gid not in odemesi_olan]
+    if eksik:
+        giderler = GiderKaydi.objects.filter(pk__in=eksik).select_related('mali_hesap', 'odeme_yontemi')
+        for gider in giderler:
+            if not gider.mali_hesap_id and not gider.odeme_yontemi_id:
+                continue
+            satir = _odeme_hesap_satiri(gider.mali_hesap, gider.odeme_yontemi, gider.net_tutar)
+            for hakedis_id in gider_sahipleri[gider.pk]:
+                sonuc[hakedis_id].append(satir)
+    return sonuc
+
+
 def _parse_date(val, field_label='Tarih') -> date:
     if isinstance(val, date):
-        return val
+        parsed = val
+        if parsed > timezone.localdate():
+            raise ValueError(f'{field_label} gelecekte olamaz.')
+        return parsed
     if not val:
         raise ValueError(f'{field_label} zorunludur.')
     try:
-        return date.fromisoformat(str(val).strip())
+        parsed = date.fromisoformat(str(val).strip())
     except ValueError as exc:
         raise ValueError(f'{field_label} geçersiz (YYYY-AA-GG bekleniyor).') from exc
+    if parsed > timezone.localdate():
+        raise ValueError(f'{field_label} gelecekte olamaz.')
+    return parsed
 
 
 def _parse_money(val, field_label='Tutar') -> Decimal:
@@ -178,6 +246,17 @@ def _validate_and_normalize_odemeler(
         )
         if link_err:
             raise ValueError(f'{idx}. ödeme satırı: {_flatten_errors(link_err)}')
+        hesap = MaliHesap.objects.filter(pk=mali_hesap_id).only('tip').first()
+        yontem = OdemeYontemi.objects.filter(pk=odeme_yontemi_id).only('tip').first()
+        allowed = {
+            MaliHesapTipi.KASA: {OdemeYontemiTipi.NAKIT},
+            MaliHesapTipi.BANKA: {OdemeYontemiTipi.HAVALE_EFT},
+        }
+        if not hesap or hesap.tip not in allowed:
+            raise ValueError(f'{idx}. ödeme satırı: Maaş ve avans yalnız kasa veya banka hesabından ödenebilir.')
+        if not yontem or yontem.tip not in allowed[hesap.tip]:
+            expected = 'Nakit' if hesap.tip == MaliHesapTipi.KASA else 'Havale / EFT'
+            raise ValueError(f'{idx}. ödeme satırı: Seçilen hesap için ödeme yöntemi {expected} olmalıdır.')
 
         running_total += tutar
         normalized.append({
@@ -315,7 +394,12 @@ def _pay_locked_hakedis(
     net_tutar = Decimal(hakedis.net_hakedis or _ZERO).quantize(_Q2, rounding=ROUND_HALF_UP)
     skip_finans = bool(item_body.get('skip_finans', False))
 
-    if net_tutar <= _ZERO:
+    if net_tutar < _ZERO:
+        raise ValueError(
+            f'#{hakedis.pk}: Net hakediş negatif olamaz ({net_tutar} ₺). '
+            'Avans ve kesintileri düzeltip bordroyu yeniden hesaplayın.'
+        )
+    if net_tutar == _ZERO:
         hakedis.durum = HakedisDurumu.ODENDI
         hakedis.odeme_tarihi = odeme_tarihi
         hakedis.save(update_fields=['durum', 'odeme_tarihi', 'updated_at'])
@@ -328,7 +412,7 @@ def _pay_locked_hakedis(
             kayit_id=hakedis.pk,
             aciklama=(
                 f'{hakedis.sozlesme.personel.tam_ad} — {hakedis.ay:02d}/{hakedis.yil} '
-                f'net hakediş <= 0 ({net_tutar} ₺); finans çıkışı olmadan kapatıldı.'
+                f'net hakediş 0 ({net_tutar} ₺); finans çıkışı olmadan kapatıldı.'
             ),
             tutar=_ZERO,
             detay={'hakedis_id': hakedis.pk, 'net_hakedis': str(net_tutar)},

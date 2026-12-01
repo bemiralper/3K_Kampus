@@ -183,13 +183,14 @@ class PersonnelAudit(TestCase):
         u.refresh_from_db()
         self.assertFalse(u.is_active)
 
-    def test_active_contract_autosave_preserves_status(self):
+    def test_active_contract_autosave_is_rejected(self):
         s=self.contract()
         r=self.client.put(f'/personel/api/sozlesmeler/{s.pk}/taslak/',
                          data={'notlar':'Autosaved edit'},content_type='application/json',**self.headers)
-        self.assertEqual(r.status_code,200)
+        self.assertEqual(r.status_code,409)
         s.refresh_from_db()
         self.assertEqual(s.durum,'AKTIF')
+        self.assertNotEqual(s.notlar,'Autosaved edit')
 
     def finance_export(self,category):
         return self.client.post('/personel/api/sozlesmeler/finans/gider-kaydet/',

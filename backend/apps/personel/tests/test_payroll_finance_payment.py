@@ -1,5 +1,5 @@
 """Model A bordro ve avans finans entegrasyonu kapsamlı senaryo testleri."""
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 import uuid
 
@@ -69,13 +69,13 @@ class PayrollFinanceModelATest(TestCase):
             sube=self.sube_b, ad='Şube B Kasa', tip='kasa', aktif_mi=True,
         )
         self.yontem_nakit = OdemeYontemi.objects.create(
-            kurum=self.kurum, mali_hesap=self.kasa, ad='Nakit', aktif_mi=True,
+            kurum=self.kurum, mali_hesap=self.kasa, ad='Nakit', tip='nakit', aktif_mi=True,
         )
         self.yontem_havale = OdemeYontemi.objects.create(
-            kurum=self.kurum, mali_hesap=self.banka, ad='Havale/EFT', aktif_mi=True,
+            kurum=self.kurum, mali_hesap=self.banka, ad='Havale/EFT', tip='havale_eft', aktif_mi=True,
         )
         self.yontem_b = OdemeYontemi.objects.create(
-            kurum=self.kurum, mali_hesap=self.kasa_b, ad='Şube B Nakit', aktif_mi=True,
+            kurum=self.kurum, mali_hesap=self.kasa_b, ad='Şube B Nakit', tip='nakit', aktif_mi=True,
         )
 
         self.personel_2 = Personel.objects.create(
@@ -117,6 +117,50 @@ class PayrollFinanceModelATest(TestCase):
     # ── 1. Tek & Çoklu Mali Hesap Bordro Ödemesi ──
 
     @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)
+    def test_future_payment_date_is_rejected(self):
+        h = self._hakedis()
+        response = self.client.post(
+            f'/personel/api/sozlesmeler/hakedis/{h.pk}/odendi/',
+            data={
+                'odeme_tarihi': (date.today() + timedelta(days=1)).isoformat(),
+                'gider_kategorisi_id': self.kategori.pk,
+                'odemeler': [{
+                    'mali_hesap_id': self.kasa.pk,
+                    'odeme_yontemi_id': self.yontem_nakit.pk,
+                    'tutar': str(h.net_hakedis),
+                }],
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('gelecekte olamaz', response.json()['error'])
+
+    @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)
+    def test_bank_account_requires_havale_eft_method(self):
+        wrong_method = OdemeYontemi.objects.create(
+            kurum=self.kurum, mali_hesap=self.banka, ad='Yanlış Nakit',
+            tip='nakit', aktif_mi=True,
+        )
+        h = self._hakedis()
+        response = self.client.post(
+            f'/personel/api/sozlesmeler/hakedis/{h.pk}/odendi/',
+            data={
+                'odeme_tarihi': date.today().isoformat(),
+                'gider_kategorisi_id': self.kategori.pk,
+                'odemeler': [{
+                    'mali_hesap_id': self.banka.pk,
+                    'odeme_yontemi_id': wrong_method.pk,
+                    'tutar': str(h.net_hakedis),
+                }],
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(response.status_code, 400)
+        self.assertIn('Havale / EFT', response.json()['error'])
+
+    @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)
     def test_split_multi_account_payroll_payment_deducts_both_accounts(self):
         h = self._hakedis(sabit_maas=Decimal('50000.00'), kesintiler=Decimal('5000.00'))
         self.assertEqual(h.net_hakedis, Decimal('45000.00'))
@@ -138,6 +182,11 @@ class PayrollFinanceModelATest(TestCase):
         body = resp.json()['data']
         self.assertEqual(body['durum'], 'ODENDI')
         self.assertIsNotNone(body['finans_gider_id'])
+        hesaplar = {satir['hesap_ad']: satir for satir in body['odeme_hesaplari']}
+        self.assertEqual(Decimal(str(hesaplar['Ana Banka']['tutar'])), Decimal('30000.00'))
+        self.assertEqual(hesaplar['Ana Banka']['hesap_turu_ad'], 'Banka Hesabı')
+        self.assertEqual(Decimal(str(hesaplar['Nakit Kasa']['tutar'])), Decimal('15000.00'))
+        self.assertEqual(hesaplar['Nakit Kasa']['hesap_turu_ad'], 'Nakit Kasa')
 
         h.refresh_from_db()
         gider = h.finans_gider

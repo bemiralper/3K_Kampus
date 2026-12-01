@@ -199,9 +199,9 @@ class SozlesmeRepository:
         return False
 
     def get_stats(self, kurum_id, egitim_yili_id, sube_id=None):
-        qs = PersonelSozlesme.objects.filter(
-            kurum_id=kurum_id, egitim_yili_id=egitim_yili_id,
-        )
+        qs = PersonelSozlesme.objects.filter(kurum_id=kurum_id)
+        if egitim_yili_id is not None:
+            qs = qs.filter(egitim_yili_id=egitim_yili_id)
         if sube_id:
             qs = qs.filter(sube_id=sube_id)
         toplam = qs.count()
@@ -476,12 +476,15 @@ class HakedisRepository:
             return sozlesme.brut_maas
         return sozlesme.net_maas or Decimal('0.00')
 
-    def get_stats(self, kurum_id, yil, ay, sube_id=None):
+    def get_stats(self, kurum_id, yil, ay, sube_id=None, egitim_yili_id=None):
         qs = AylikHakedis.objects.filter(
             sozlesme__kurum_id=kurum_id, yil=yil, ay=ay,
         )
         if sube_id:
             qs = qs.filter(sozlesme__sube_id=sube_id)
+        if egitim_yili_id is not None:
+            qs = qs.filter(sozlesme__egitim_yili_id=egitim_yili_id)
+        qs = qs.exclude(durum=HakedisDurumu.IPTAL)
         agg = qs.aggregate(
             toplam_brut=Sum('brut_toplam'),
             toplam_net=Sum('net_hakedis'),

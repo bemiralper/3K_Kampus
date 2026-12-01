@@ -120,12 +120,16 @@ export function calcToplamMaas(rows: MaasPlaniSatiri[]): number {
 
 export function contractNetMaas(s: {
   net_maas?: number;
-  maas_plani?: { maas?: number }[];
+  maas_plani?: { maas?: number; baslangic_tarihi?: string; bitis_tarihi?: string }[];
   brut_maas?: number;
 }): number {
-  if (s.net_maas && s.net_maas > 0) return s.net_maas;
-  const planMaas = s.maas_plani?.[0]?.maas;
+  const rankedPlan = [...(s.maas_plani || [])].sort(
+    (a, b) => calcCalisilanGun(b.baslangic_tarihi, b.bitis_tarihi)
+      - calcCalisilanGun(a.baslangic_tarihi, a.bitis_tarihi),
+  );
+  const planMaas = rankedPlan[0]?.maas;
   if (planMaas && planMaas > 0) return planMaas;
+  if (s.net_maas && s.net_maas > 0) return s.net_maas;
   return s.brut_maas ?? 0;
 }
 
@@ -254,8 +258,7 @@ export function calcOzetMetrikleri(params: {
   const gunlukUcret = totalDays ? round2(toplamMaas / totalDays) : 0;
   const saatlikUcret = gunlukUcret ? round2(gunlukUcret / 8) : 0;
 
-  const aySayisi = maas_plani.length || 1;
-  const tahminiAylik = round2(toplamMaas / aySayisi);
+  const tahminiAylik = contractNetMaas({ maas_plani });
 
   let kalanGun = 0;
   const bitis = parseDate(bitis_tarihi);

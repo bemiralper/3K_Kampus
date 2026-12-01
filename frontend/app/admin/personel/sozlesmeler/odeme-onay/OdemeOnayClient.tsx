@@ -2,13 +2,15 @@
 
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  fetchHakedisler, onaylaHakedis, odemeIptalHakedis, fetchHakedisStats,
-  fetchFinansOdemeSecenekleri, topluOnayla,
+  fetchHakedisler, onaylaHakedis, onayGeriAlHakedis, odemeIptalHakedis, fetchHakedisStats,
+  fetchFinansOdemeSecenekleri, topluOnayla, topluOnayGeriAl,
 } from '../services/api';
 import BordroOdemeModal from '../components/BordroOdemeModal';
 import type { Hakedis, HakedisStats } from '../types';
-import { HAKEDIS_DURUM_COLORS, AY_ADLARI } from '../types';
+import { HAKEDIS_DURUM_COLORS, AY_ADLARI, odemeHesapMetni } from '../types';
 import { useKurum } from '@/lib/contexts/KurumContext';
+import { downloadPersonelIbanExportXlsx } from '@/lib/personel-api';
+import { downloadBlob } from '@/lib/download-file';
 
 /* ─── CSS ─── */
 const inp = 'w-full px-3.5 py-2.5 bg-white border border-gray-200 rounded-xl text-[13px] text-gray-900 outline-none transition-all focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10';
@@ -28,7 +30,7 @@ const fmtTarih = (d: string | null) => {
 
 /* ═══ Ana Bileşen ═══ */
 export default function OdemeOnayClient() {
-  const { activeSube, initialized } = useKurum();
+  const { activeSube, activeEgitimYili, initialized } = useKurum();
   const now = new Date();
   const [yil, setYil] = useState(now.getFullYear());
   const [ay, setAy] = useState(now.getMonth() + 1);
@@ -38,6 +40,7 @@ export default function OdemeOnayClient() {
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [finansWrite, setFinansWrite] = useState(false);
+  const [ibanLoading, setIbanLoading] = useState(false);
 
   const [paymentIds, setPaymentIds] = useState<number[] | null>(null);
 
@@ -69,7 +72,7 @@ export default function OdemeOnayClient() {
     } catch(error) {
       if(seq===loadSeq.current)showToast('error',error instanceof Error?error.message:'Bordrolar yüklenemedi.');
     } finally {if(seq===loadSeq.current)setLoading(false);}
-  }, [yil,ay,durumFiltre,initialized,activeSube?.id]);
+  }, [yil,ay,durumFiltre,initialized,activeSube?.id,activeEgitimYili?.id]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -95,6 +98,44 @@ export default function OdemeOnayClient() {
     const res = await onaylaHakedis(id);
     if (res.success) { showToast('success', 'Onaylandı.'); load(); }
     else showToast('error', (res as { error?: string }).error || 'Hata.');
+  };
+
+  const handleOnayGeriAl = async (id: number) => {
+    if (!confirm('Bu bordronun onayı geri alınacak ve kayıt tekrar Hesaplandı olacak. Devam edilsin mi?')) return;
+    try {
+      const res = await onayGeriAlHakedis(id);
+      if (res.success) { showToast('success', 'Onay geri alındı.'); load(); }
+      else showToast('error', (res as { error?: string }).error || 'Onay geri alınamadı.');
+    } catch (error) {
+      showToast('error', error instanceof Error ? error.message : 'Onay geri alınamadı.');
+    }
+  };
+
+  const handleTopluOnayGeriAl = async () => {
+    const eligible = [...selectedIds].filter(id => hakedisler.find(x => x.id === id)?.durum === 'ONAYLANDI');
+    if (eligible.length === 0) { showToast('error', 'Onayı geri alınacak kayıt seçilmedi.'); return; }
+    if (!confirm(`${eligible.length} bordronun onayı geri alınacak. Devam edilsin mi?`)) return;
+    try {
+      const res = await topluOnayGeriAl(eligible);
+      if (!res.success) throw new Error(res.error || 'Toplu onay geri alma başarısız.');
+      const errors = res.data?.hatalar || [];
+      if (errors.length) showToast('error', errors.join(' · '));
+      else showToast('success', `${res.data?.geri_alinan ?? eligible.length} bordronun onayı geri alındı.`);
+      load();
+    } catch (error) {
+      showToast('error', error instanceof Error ? error.message : 'Toplu onay geri alma başarısız.');
+    }
+  };
+
+  const indirIbanListesi = async () => {
+    setIbanLoading(true);
+    try {
+      const blob = await downloadPersonelIbanExportXlsx({ show_inactive: false });
+      downloadBlob(blob, 'personel_iban_listesi.xlsx');
+    } catch (error) {
+      showToast('error', error instanceof Error ? error.message : 'IBAN listesi indirilemedi.');
+    }
+    setIbanLoading(false);
   };
 
   // Tekil ödendi
@@ -126,6 +167,7 @@ export default function OdemeOnayClient() {
     if (!confirm(`${eligible.length} hakediş onaylanacak. Devam?`)) return;
     try {
       const res = await topluOnayla(eligible);
+      if (!res.success) throw new Error(res.error || 'Toplu onay başarısız.');
       const errors = res.data?.hatalar || [];
       if (errors.length) {
         showToast('error', errors.join(' · '));
@@ -158,6 +200,9 @@ export default function OdemeOnayClient() {
   const hesaplandiCount = hakedisler.filter(h => h.durum === 'HESAPLANDI').length;
   const onaylandiCount = hakedisler.filter(h => h.durum === 'ONAYLANDI').length;
   const odendiCount = hakedisler.filter(h => h.durum === 'ODENDI').length;
+  const gorunenToplamNet = durumFiltre
+    ? hakedisler.reduce((sum, h) => sum + Number(h.net_hakedis || 0), 0)
+    : (stats?.toplam_net || 0);
 
   return (
     <div className="p-6 max-w-[1200px] mx-auto">
@@ -191,9 +236,14 @@ export default function OdemeOnayClient() {
             Hakedişleri onaylayın ve ödeme durumunu yönetin
           </p>
         </div>
-        <a href="/admin/personel/sozlesmeler" className={btnSecondary}>
-          ← Sözleşmelere Dön
-        </a>
+        <div className="flex items-center gap-2">
+          <button type="button" className={btnSecondary} disabled={ibanLoading} onClick={indirIbanListesi}>
+            {ibanLoading ? 'Hazırlanıyor…' : 'IBAN listesi'}
+          </button>
+          <a href="/admin/personel/sozlesmeler" className={btnSecondary}>
+            ← Sözleşmelere Dön
+          </a>
+        </div>
       </div>
 
       {/* Filtreler */}
@@ -238,7 +288,7 @@ export default function OdemeOnayClient() {
         {stats && (
           <div className="bg-white rounded-2xl border border-gray-100 p-4">
             <div className="text-[12px] text-gray-500 mb-1">💰 Toplam Net</div>
-            <div className="text-xl font-bold text-indigo-600">{fmtPara(stats.toplam_net)}</div>
+            <div className="text-xl font-bold text-indigo-600">{fmtPara(gorunenToplamNet)}</div>
           </div>
         )}
       </div>
@@ -261,6 +311,14 @@ export default function OdemeOnayClient() {
           >
             💰 Toplu Ödendi İşaretle
           </button>
+          {[...selectedIds].some(id => hakedisler.find(h => h.id === id)?.durum === 'ONAYLANDI') && (
+            <button
+              className="px-3 py-1.5 bg-white border border-indigo-200 text-indigo-700 text-[12px] font-medium rounded-lg hover:bg-indigo-100 transition-colors"
+              onClick={handleTopluOnayGeriAl}
+            >
+              Onayı geri al
+            </button>
+          )}
         </div>
       )}
 
@@ -296,6 +354,7 @@ export default function OdemeOnayClient() {
                 <th className="px-3 py-3 font-medium text-right">Brüt Toplam</th>
                 <th className="px-3 py-3 font-medium text-right">Net Hakediş</th>
                 <th className="px-3 py-3 font-medium">Durum</th>
+                <th className="px-3 py-3 font-medium">Hesap</th>
                 <th className="px-3 py-3 font-medium">Ödeme Tarihi</th>
                 <th className="px-3 py-3 font-medium text-center">İşlem</th>
               </tr>
@@ -335,6 +394,7 @@ export default function OdemeOnayClient() {
                         {h.durum_display}
                       </span>
                     </td>
+                    <td className="px-3 py-3 text-gray-700 whitespace-pre-line text-[12px]">{odemeHesapMetni(h.odeme_hesaplari, h.durum)}</td>
                     <td className="px-3 py-3 text-gray-500">{fmtTarih(h.odeme_tarihi)}</td>
                     <td className="px-3 py-3 text-center">
                       <div className="flex items-center justify-center gap-1">
@@ -352,6 +412,14 @@ export default function OdemeOnayClient() {
                             onClick={() => handleOdendi(h.id)}
                           >
                             Ödendi
+                          </button>
+                        )}
+                        {h.durum === 'ONAYLANDI' && (
+                          <button
+                            className="px-2 py-1 rounded-lg bg-slate-100 text-slate-700 text-[11px] font-medium hover:bg-slate-200 transition-colors"
+                            onClick={() => handleOnayGeriAl(h.id)}
+                          >
+                            Onayı geri al
                           </button>
                         )}
                         {h.durum === 'ODENDI' && (!h.finans_gider_id || finansWrite) && (
@@ -383,7 +451,7 @@ export default function OdemeOnayClient() {
                 <td className="px-3 py-3 text-right">{fmtPara(hakedisler.reduce((a, h) => a + h.kesintiler, 0))}</td>
                 <td className="px-3 py-3 text-right">{fmtPara(hakedisler.reduce((a, h) => a + h.brut_toplam, 0))}</td>
                 <td className="px-3 py-3 text-right text-emerald-700">{fmtPara(hakedisler.reduce((a, h) => a + h.net_hakedis, 0))}</td>
-                <td colSpan={3}></td>
+                <td colSpan={4}></td>
               </tr>
             </tfoot>
           </table>

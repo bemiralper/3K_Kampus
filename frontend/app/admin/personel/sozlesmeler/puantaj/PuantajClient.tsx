@@ -6,9 +6,9 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   fetchHakedisler, topluHakedisOlustur, updateHakedis,
-  onaylaHakedis, odemeIptalHakedis, deleteHakedis, fetchHakedisStats,
+  onaylaHakedis, onayGeriAlHakedis, odemeIptalHakedis, deleteHakedis, fetchHakedisStats,
   fetchAvanslar, createAvans, deleteAvans, iptalAvans,
-  topluOnayla, fetchFinansOdemeSecenekleri,
+  topluOnayla, topluOnayGeriAl, fetchFinansOdemeSecenekleri,
   downloadBordroPdfToplu, geriAlOzelDersHakedis,
 } from '../services/api';
 import BordroOdemeModal, {
@@ -20,10 +20,12 @@ import type {
   Hakedis, HakedisDurumu, HakedisStats, AvansKaydi,
   FinansOdemeSatiri, FinansOdemeSecenekleri,
 } from '../types';
-import { AY_ADLARI } from '../types';
+import { AY_ADLARI, odemeHesapMetni } from '../types';
 import AppDatePicker from '@/components/ui/AppDatePicker';
 import { fetchHakedisForBordro, type BirebirHakedis } from '@/lib/ozel-ders-api';
 import { useKurum } from '@/lib/contexts/KurumContext';
+import { downloadPersonelIbanExportXlsx } from '@/lib/personel-api';
+import { downloadBlob } from '@/lib/download-file';
 import styles from './bordro.module.css';
 
 const fmtPara = (n: number) =>
@@ -108,7 +110,7 @@ function eklerToplam(h: Hakedis) {
 
 export default function MaasBordrosuClient() {
   const router = useRouter();
-  const { activeSube, initialized } = useKurum();
+  const { activeSube, activeEgitimYili, initialized } = useKurum();
   const now = new Date();
   const [yil, setYil] = useState(now.getFullYear());
   const [ay, setAy] = useState(now.getMonth() + 1);
@@ -119,6 +121,7 @@ export default function MaasBordrosuClient() {
   const [arama, setArama] = useState('');
   const [durumFiltre, setDurumFiltre] = useState<'' | HakedisDurumu>('');
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [ibanLoading, setIbanLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
 
@@ -167,7 +170,7 @@ export default function MaasBordrosuClient() {
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [yil, ay, initialized, activeSube?.id]);
+  }, [yil, ay, initialized, activeSube?.id, activeEgitimYili?.id]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -180,6 +183,8 @@ export default function MaasBordrosuClient() {
           ? `${res.data.olusturulan} personel için bordro hazır.`
           : 'Bordrolar güncel.');
         load();
+      } else {
+        showToast('err', res.error || 'Bordro oluşturulamadı.');
       }
     } catch (err) {
       showToast('err', errMsg(err, 'Bordro oluşturulamadı.'));
@@ -254,10 +259,12 @@ export default function MaasBordrosuClient() {
     setBusy(true);
     try {
       if (ids.length === 1) {
-        await onaylaHakedis(ids[0]);
+        const res = await onaylaHakedis(ids[0]);
+        if (!res.success) throw new Error(res.error || 'Bordro onaylanamadı.');
         showToast('ok', 'Onaylandı.');
       } else {
         const res = await topluOnayla(ids);
+        if (!res.success) throw new Error(res.error || 'Bordrolar onaylanamadı.');
         const errors = res.data?.hatalar || [];
         if (errors.length) {
           showToast('err', errors.join(' · '));
@@ -268,6 +275,34 @@ export default function MaasBordrosuClient() {
       load();
     } catch (err) {
       showToast('err', errMsg(err, 'Onaylanamadı.'));
+    }
+    setBusy(false);
+  }
+
+  async function handleOnayGeriAl(ids: number[]) {
+    if (ids.length === 0) {
+      showToast('err', 'Onayı geri alınacak kayıt yok. Yalnızca onaylanmış bordrolar geri alınır.');
+      return;
+    }
+    if (!window.confirm(`${ids.length} bordronun onayı geri alınacak ve kayıt tekrar Hesaplandı olacak. Ödenmiş bordro bu adımda değişmez.`)) return;
+    setBusy(true);
+    try {
+      if (ids.length === 1) {
+        const res = await onayGeriAlHakedis(ids[0]);
+        if (!res.success) throw new Error(res.error || 'Onay geri alınamadı.');
+        showToast('ok', 'Onay geri alındı.');
+      } else {
+        const res = await topluOnayGeriAl(ids);
+        const errors = res.data?.hatalar || [];
+        if (errors.length) {
+          showToast('err', errors.join(' · '));
+        } else {
+          showToast('ok', `${res.data?.geri_alinan ?? ids.length} bordronun onayı geri alındı.`);
+        }
+      }
+      load();
+    } catch (err) {
+      showToast('err', errMsg(err, 'Onay geri alınamadı.'));
     }
     setBusy(false);
   }
@@ -303,7 +338,8 @@ export default function MaasBordrosuClient() {
   async function handleDelete(id: number) {
     if (!window.confirm('Bu bordro kaydı silinsin mi?')) return;
     try {
-      await deleteHakedis(id);
+      const res = await deleteHakedis(id);
+      if (!res.success) throw new Error(res.error || 'Bordro silinemedi.');
       showToast('ok', 'Silindi.');
       setEditItem(null);
       load();
@@ -315,7 +351,8 @@ export default function MaasBordrosuClient() {
   async function handleSave(id: number, data: Record<string, unknown>) {
     setBusy(true);
     try {
-      await updateHakedis(id, data);
+      const res = await updateHakedis(id, data);
+      if (!res.success) throw new Error(res.error || 'Bordro kaydedilemedi.');
       showToast('ok', 'Kaydedildi.');
       setEditItem(null);
       load();
@@ -462,6 +499,17 @@ export default function MaasBordrosuClient() {
     if (!res.success) showToast('err', res.error || 'PDF indirilemedi.');
   }
 
+  async function indirIbanListesi() {
+    setIbanLoading(true);
+    try {
+      const blob = await downloadPersonelIbanExportXlsx({ show_inactive: false });
+      downloadBlob(blob, 'personel_iban_listesi.xlsx');
+    } catch (err) {
+      showToast('err', errMsg(err, 'IBAN listesi indirilemedi.'));
+    }
+    setIbanLoading(false);
+  }
+
   const ozelAy = hakedisler.reduce((s, h) => s + (h.ozel_ders_hakedis_toplam || 0), 0);
   const filtreli = Boolean(arama.trim() || durumFiltre);
 
@@ -475,6 +523,9 @@ export default function MaasBordrosuClient() {
       )}
       {h.durum === 'ONAYLANDI' && (
         <button type="button" className={styles.textBtn} onClick={() => openOdeme([h.id])}>Ödendi</button>
+      )}
+      {h.durum === 'ONAYLANDI' && (
+        <button type="button" className={styles.textBtn} onClick={() => handleOnayGeriAl([h.id])}>Onayı geri al</button>
       )}
       {h.durum === 'ODENDI' && (!h.finans_gider_id || finansWrite) && (
         <button type="button" className={styles.textBtn} onClick={() => handleOdemeIptal(h)}>Ödeme iptal</button>
@@ -533,6 +584,9 @@ export default function MaasBordrosuClient() {
           <button type="button" className={styles.ghost} disabled={busy} onClick={handleTopluOlustur}>
             {busy ? 'Güncelleniyor…' : 'Bordroları güncelle'}
           </button>
+          <button type="button" className={styles.ghost} disabled={ibanLoading} onClick={indirIbanListesi}>
+            {ibanLoading ? 'IBAN listesi hazırlanıyor…' : 'IBAN listesi'}
+          </button>
           <button type="button" className={styles.primary} disabled={pdfLoading} onClick={indirPdf}>
             {pdfLoading ? 'PDF hazırlanıyor…' : 'PDF indir'}
           </button>
@@ -581,7 +635,7 @@ export default function MaasBordrosuClient() {
           <button type="button" className={`${styles.chip} ${durumFiltre === '' ? styles.chipOn : ''}`} onClick={() => setDurumFiltre('')}>
             Tümü
           </button>
-          {(['HESAPLANDI', 'ONAYLANDI', 'ODENDI', 'IPTAL'] as const).map((d) => (
+          {(['HESAPLANDI', 'ONAYLANDI', 'ODENDI'] as const).map((d) => (
             sayac[d] > 0 || durumFiltre === d ? (
               <button
                 key={d}
@@ -607,6 +661,11 @@ export default function MaasBordrosuClient() {
           {seciliOnay > 0 && (
             <button type="button" className={styles.ok} onClick={() => openOdeme(secili.filter((h) => h.durum === 'ONAYLANDI').map((h) => h.id))}>
               Ödendi ({seciliOnay})
+            </button>
+          )}
+          {seciliOnay > 0 && (
+            <button type="button" className={styles.ghost} onClick={() => handleOnayGeriAl(secili.filter((h) => h.durum === 'ONAYLANDI').map((h) => h.id))}>
+              Onayı geri al ({seciliOnay})
             </button>
           )}
           <button type="button" className={styles.ghost} onClick={() => setSelectedIds(new Set())}>Temizle</button>
@@ -648,6 +707,7 @@ export default function MaasBordrosuClient() {
                   {eklerToplam(h) > 0 ? ` · Ek ${fmtPara(eklerToplam(h))}` : ''}
                   {h.avans > 0 ? ` · Avans ${fmtPara(h.avans)}` : ''}
                   {h.kesintiler > 0 ? ` · Kesinti ${fmtPara(h.kesintiler)}` : ''}
+                  {h.durum === 'ODENDI' ? ` · ${odemeHesapMetni(h.odeme_hesaplari, h.durum).split('\n').join(' / ')}` : ''}
                 </p>
                 <div className={styles.cardActions}>{aksiyon(h)}</div>
               </article>
@@ -665,6 +725,7 @@ export default function MaasBordrosuClient() {
                     <th>Personel</th>
                     <th>Net</th>
                     <th>Durum</th>
+                    <th>Hesap</th>
                     <th>Maaş</th>
                     <th>Ders saat</th>
                     <th>Birim</th>
@@ -689,6 +750,7 @@ export default function MaasBordrosuClient() {
                       </td>
                       <td className={styles.net}>{fmtPara(h.net_hakedis)}</td>
                       <td><span className={`${styles.pill} ${durumSinif(h.durum)}`}>{h.durum_display || DURUM_AD[h.durum]}</span></td>
+                      <td className={styles.meta}>{odemeHesapMetni(h.odeme_hesaplari, h.durum).split('\n').join(' / ')}</td>
                       <td>{fmtPara(h.sabit_maas)}</td>
                       <td>{h.toplam_ders_saati || '—'}</td>
                       <td>{h.ders_basi_ucret > 0 ? fmtKurus(h.ders_basi_ucret) : <span className={styles.muted}>—</span>}</td>
@@ -707,6 +769,7 @@ export default function MaasBordrosuClient() {
                     <td />
                     <td>{filtreli ? 'Görünen' : 'Toplam'} ({gorunen.length})</td>
                     <td className={styles.net}>{fmtPara(gorunen.reduce((s, h) => s + h.net_hakedis, 0))}</td>
+                    <td />
                     <td />
                     <td>{fmtPara(gorunen.reduce((s, h) => s + h.sabit_maas, 0))}</td>
                     <td>{gorunen.reduce((s, h) => s + h.toplam_ders_saati, 0).toFixed(1)}</td>
@@ -999,7 +1062,12 @@ function AvansDrawer({
             <div className={styles.grid2}>
               <div className={styles.field}>
                 <label>Veriliş tarihi</label>
-                <AppDatePicker value={tarih} onChange={(iso) => setTarih(iso || tarih)} allowClear={false} />
+                <AppDatePicker
+                  value={tarih}
+                  onChange={(iso) => setTarih(iso || tarih)}
+                  allowClear={false}
+                  disableFuture
+                />
               </div>
               <div className={styles.field}>
                 <label>Tutar (₺)</label>

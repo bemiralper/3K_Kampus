@@ -182,7 +182,30 @@ export interface Hakedis {
   durum_display: string;
   odeme_tarihi: string | null;
   finans_gider_id?: number | null;
+  odeme_hesaplari?: HakedisOdemeHesabi[];
   notlar: string;
+}
+
+export interface HakedisOdemeHesabi {
+  hesap_ad: string;
+  hesap_turu: string;
+  hesap_turu_ad: string;
+  yontem_ad: string;
+  tutar: number;
+}
+
+export function odemeHesapMetni(lines: HakedisOdemeHesabi[] | undefined, durum?: string): string {
+  if (!lines?.length) return durum === 'ODENDI' ? 'Hesap kaydı yok' : '—';
+  return lines
+    .map((line) => {
+      const ad = [line.hesap_ad, line.hesap_turu_ad].filter(Boolean).join(' · ');
+      const yontem = line.yontem_ad ? ` · ${line.yontem_ad}` : '';
+      const tutar = lines.length > 1
+        ? ` ${new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(line.tutar)}`
+        : '';
+      return `${ad}${yontem}${tutar}`.trim();
+    })
+    .join('\n');
 }
 
 export interface SozlesmeStats {

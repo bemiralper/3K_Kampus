@@ -21,9 +21,17 @@ derive_month_dates = _calc.derive_month_dates
 clamp_maas_plani = _calc.clamp_maas_plani
 chain_fill_from_index = _calc.chain_fill_from_index
 calc_haftalik_saat = _calc.calc_haftalik_saat
+resolve_nominal_monthly_salary = _calc.resolve_nominal_monthly_salary
 
 
 class ContractCalcTests(SimpleTestCase):
+    def test_nominal_salary_ignores_prorated_first_row(self):
+        rows = [
+            {'baslangic_tarihi': '2026-10-27', 'bitis_tarihi': '2026-10-31', 'maas': 5250},
+            {'baslangic_tarihi': '2026-11-01', 'bitis_tarihi': '2026-11-30', 'maas': 52500},
+        ]
+        self.assertEqual(resolve_nominal_monthly_salary(rows), Decimal('52500'))
+
     def test_calisilan_gun(self):
         self.assertEqual(calc_calisilan_gun('2026-09-01', '2026-09-30'), 30)
 

@@ -131,6 +131,24 @@ def calc_toplam_maas(rows: list[dict]) -> Decimal:
     return sum(_dec(r.get('maas')) for r in rows)
 
 
+def resolve_nominal_monthly_salary(rows: list[dict]) -> Decimal:
+    """Kıst ilk ay yerine en uzun dönem satırındaki nominal aylık ücreti seç."""
+    if not rows:
+        return Decimal('0')
+    ranked = sorted(
+        enumerate(rows),
+        key=lambda item: (
+            calc_calisilan_gun(
+                item[1].get('baslangic_tarihi'),
+                item[1].get('bitis_tarihi'),
+            ),
+            -item[0],
+        ),
+        reverse=True,
+    )
+    return _dec(ranked[0][1].get('maas'))
+
+
 def calc_toplam_calisma_suresi(
     rows: list[dict],
     contract_start: date | str | None = None,
@@ -290,8 +308,9 @@ def calc_ozet_metrikleri(
     gunluk_ucret = (toplam_maas / Decimal(total_days)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) if total_days else Decimal('0')
     saatlik_ucret = (gunluk_ucret / Decimal('8')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) if gunluk_ucret else Decimal('0')
 
-    ay_sayisi = len(maas_plani) or 1
-    tahmini_aylik = (toplam_maas / Decimal(ay_sayisi)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    tahmini_aylik = resolve_nominal_monthly_salary(maas_plani).quantize(
+        Decimal('0.01'), rounding=ROUND_HALF_UP
+    )
 
     kalan_gun = 0
     bitis = _parse_date(bitis_tarihi)
@@ -329,8 +348,7 @@ def apply_computed_totals(sozlesme, maas_plani: list) -> None:
         contract_end=sozlesme.bitis_tarihi,
     )
     if rows:
-        first_maas = rows[0]['maas']
-        sozlesme.net_maas = _dec(first_maas)
+        sozlesme.net_maas = resolve_nominal_monthly_salary(rows)
         last_end = _parse_date(rows[-1].get('bitis_tarihi'))
         first_start = _parse_date(rows[0].get('baslangic_tarihi'))
         if first_start and (not sozlesme.baslangic_tarihi or _parse_date(sozlesme.baslangic_tarihi) != first_start):

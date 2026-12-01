@@ -2,6 +2,7 @@
 import hashlib
 import hmac
 
+from datetime import date, time
 from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 
 from django.conf import settings
@@ -253,8 +254,42 @@ def parse_haftalik_calisma_gun(value, default=Decimal('5')) -> Decimal:
 def _dec(val, default='0.00'):
     try:
         return Decimal(str(val)) if val not in (None, '') else Decimal(default)
-    except Exception:
-        return Decimal(default)
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError(f'Geçersiz sayısal değer: {val!r}.') from exc
+
+
+def _bool(val, default=True):
+    if val in (None, ''):
+        return default
+    if isinstance(val, bool):
+        return val
+    if isinstance(val, (int, float)) and val in (0, 1):
+        return bool(val)
+    if isinstance(val, str):
+        normalized = val.strip().lower()
+        if normalized in ('1', 'true', 'yes', 'evet'):
+            return True
+        if normalized in ('0', 'false', 'no', 'hayir', 'hayır'):
+            return False
+    raise ValueError(f'Geçersiz boolean değer: {val!r}.')
+
+
+def _iso_date(val, label):
+    if not val:
+        return None
+    try:
+        return val if isinstance(val, date) else date.fromisoformat(str(val)[:10])
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f'{label} geçerli bir tarih olmalıdır.') from exc
+
+
+def _iso_time(val, label):
+    if not val:
+        return None
+    try:
+        return val if isinstance(val, time) else time.fromisoformat(str(val)[:8])
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f'{label} geçerli bir saat olmalıdır.') from exc
 
 
 def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
@@ -266,6 +301,14 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
     if ey_id is not None:
         all_data['egitim_yili_id'] = ey_id
 
+    sgk_gun = int(body.get('sgk_gun', 30))
+    if not 0 <= sgk_gun <= 30:
+        raise ValueError('SGK gün sayısı 0 ile 30 arasında olmalıdır.')
+    baslangic = _iso_date(body.get('baslangic_tarihi'), 'Başlangıç tarihi')
+    bitis = _iso_date(body.get('bitis_tarihi'), 'Bitiş tarihi')
+    if baslangic and bitis and baslangic > bitis:
+        raise ValueError('Sözleşme başlangıç tarihi bitiş tarihinden sonra olamaz.')
+
     scalar_fields = {
         'sozlesme_turu': ('sozlesme_turu', body.get('sozlesme_turu', 'TAM_ZAMANLI')),
         'durum': ('durum', body.get('durum', 'TASLAK' if taslak else body.get('durum', 'TASLAK'))),
@@ -274,8 +317,8 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
         'duzenlenme_tarihi': ('duzenlenme_tarihi', body.get('duzenlenme_tarihi')),
         'brut_maas': ('brut_maas', _dec(body.get('brut_maas'))),
         'net_maas': ('net_maas', _dec(body.get('net_maas'))),
-        'sgk_gun': ('sgk_gun', int(body.get('sgk_gun', 30))),
-        'ders_ucreti_aktif': ('ders_ucreti_aktif', body.get('ders_ucreti_aktif', False)),
+        'sgk_gun': ('sgk_gun', sgk_gun),
+        'ders_ucreti_aktif': ('ders_ucreti_aktif', _bool(body.get('ders_ucreti_aktif'), False)),
         'notlar': ('notlar', body.get('notlar', '')),
         'sube_id': ('sube_id', body.get('sube_id')),
         'gorevlendirme_id': ('gorevlendirme_id', body.get('gorevlendirme_id')),
@@ -299,13 +342,17 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
     if not partial or 'ders_ucretleri' in body:
         ders_ucretleri = []
         for du in body.get('ders_ucretleri', []):
+            min_saat = _dec(du.get('min_saat')) if du.get('min_saat') not in (None, '') else None
+            max_saat = _dec(du.get('max_saat')) if du.get('max_saat') not in (None, '') else None
+            if min_saat is not None and max_saat is not None and min_saat > max_saat:
+                raise ValueError('Ders ücreti minimum saati maksimum saatten büyük olamaz.')
             ders_ucretleri.append({
                 'brans_id': du.get('brans_id') or None,
                 'ucret_tipi': du.get('ucret_tipi', UcretTipi.SAAT_BASI),
                 'birim_ucret': _dec(du.get('birim_ucret'), '0.01'),
                 'haftalik_saat': _dec(du.get('haftalik_saat'), '0.0'),
-                'min_saat': _dec(du.get('min_saat')) if du.get('min_saat') else None,
-                'max_saat': _dec(du.get('max_saat')) if du.get('max_saat') else None,
+                'min_saat': min_saat,
+                'max_saat': max_saat,
                 'notlar': du.get('notlar', ''),
             })
         all_data['ders_ucretleri'] = ders_ucretleri
@@ -313,9 +360,13 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
     if not partial or 'ucret_donemleri' in body:
         ucret_donemleri = []
         for ud in body.get('ucret_donemleri', []):
+            baslangic_ay = int(ud.get('baslangic_ay', 1))
+            bitis_ay = int(ud.get('bitis_ay', 0))
+            if baslangic_ay < 1 or bitis_ay < baslangic_ay:
+                raise ValueError('Ücret dönemi başlangıç/bitiş ayları geçersizdir.')
             ucret_donemleri.append({
-                'baslangic_ay': int(ud.get('baslangic_ay', 1)),
-                'bitis_ay': int(ud.get('bitis_ay', 0)),
+                'baslangic_ay': baslangic_ay,
+                'bitis_ay': bitis_ay,
                 'brut_maas': _dec(ud.get('brut_maas')),
                 'net_maas': _dec(ud.get('net_maas')),
                 'aciklama': ud.get('aciklama', ''),
@@ -325,6 +376,14 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
     if not partial or 'maas_plani' in body:
         maas_plani = []
         for row in body.get('maas_plani', []):
+            row_start = _iso_date(row.get('baslangic_tarihi'), 'Maaş planı başlangıç tarihi')
+            row_end = _iso_date(row.get('bitis_tarihi'), 'Maaş planı bitiş tarihi')
+            if row_start and row_end and row_start > row_end:
+                raise ValueError('Maaş planı başlangıç tarihi bitiş tarihinden sonra olamaz.')
+            if baslangic and row_start and row_start < baslangic:
+                raise ValueError('Maaş planı sözleşme başlangıcından önce başlayamaz.')
+            if bitis and row_end and row_end > bitis:
+                raise ValueError('Maaş planı sözleşme bitişinden sonra bitemez.')
             maas_plani.append({
                 'sira_no': int(row.get('sira_no', len(maas_plani) + 1)),
                 'baslangic_tarihi': row.get('baslangic_tarihi'),
@@ -333,17 +392,41 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
                 'maas': _dec(row.get('maas')),
                 'aciklama': row.get('aciklama', ''),
             })
+        dated_rows = sorted(
+            (r for r in maas_plani if r['baslangic_tarihi'] and r['bitis_tarihi']),
+            key=lambda r: r['baslangic_tarihi'],
+        )
+        for previous, current in zip(dated_rows, dated_rows[1:]):
+            if _iso_date(current['baslangic_tarihi'], 'Maaş planı başlangıcı') <= _iso_date(
+                previous['bitis_tarihi'], 'Maaş planı bitişi'
+            ):
+                raise ValueError('Maaş planı tarih aralıkları çakışamaz.')
         all_data['maas_plani'] = maas_plani
 
     if not partial or 'mesai_saatleri' in body:
         mesai_saatleri = []
         for row in body.get('mesai_saatleri', []):
+            gun = int(row.get('gun'))
+            if gun < 1 or gun > 7:
+                raise ValueError('Mesai günü 1 ile 7 arasında olmalıdır.')
+            start_time = _iso_time(row.get('baslangic'), 'Mesai başlangıcı')
+            end_time = _iso_time(row.get('bitis'), 'Mesai bitişi')
+            mola = int(row.get('mola_dakika', 0))
+            if start_time and end_time:
+                if start_time >= end_time:
+                    raise ValueError('Mesai başlangıcı bitiş saatinden önce olmalıdır.')
+                shift_minutes = (
+                    end_time.hour * 60 + end_time.minute
+                    - start_time.hour * 60 - start_time.minute
+                )
+                if mola < 0 or mola >= shift_minutes:
+                    raise ValueError('Mola süresi mesai süresinden kısa ve negatif olmayan bir değer olmalıdır.')
             mesai_saatleri.append({
-                'gun': int(row.get('gun')),
+                'gun': gun,
                 'baslangic': row.get('baslangic'),
                 'bitis': row.get('bitis'),
-                'mola_dakika': int(row.get('mola_dakika', 0)),
-                'aktif': bool(row.get('aktif', True)),
+                'mola_dakika': mola,
+                'aktif': _bool(row.get('aktif'), True),
             })
         all_data['mesai_saatleri'] = mesai_saatleri
 

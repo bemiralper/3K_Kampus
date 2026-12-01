@@ -2,10 +2,12 @@
 
 import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
+import { useKurum } from '@/lib/contexts/KurumContext';
 import {
   PersonelOdemeGecmisi,
   AY_ADLARI,
   HAKEDIS_DURUM_COLORS,
+  odemeHesapMetni,
 } from '../../types';
 import {
   fetchPersonelOdemeGecmisi,
@@ -31,6 +33,7 @@ interface Props {
 
 export default function PersonelDetayClient({ personelId }: Props) {
   const router = useRouter();
+  const { activeSube, activeEgitimYili } = useKurum();
 
   const [data, setData] = useState<PersonelOdemeGecmisi | null>(null);
   const [loading, setLoading] = useState(true);
@@ -52,7 +55,7 @@ export default function PersonelDetayClient({ personelId }: Props) {
     } finally {
       setLoading(false);
     }
-  }, [personelId]);
+  }, [personelId, activeSube?.id, activeEgitimYili?.id]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -184,6 +187,9 @@ export default function PersonelDetayClient({ personelId }: Props) {
                         </span>
                         {h.odeme_tarihi && (
                           <div className="text-[9px] text-gray-400 mt-0.5">{fmtTarih(h.odeme_tarihi)}</div>
+                        )}
+                        {h.durum === 'ODENDI' && (
+                          <div className="text-[10px] text-gray-600 mt-0.5 whitespace-pre-line">{odemeHesapMetni(h.odeme_hesaplari, h.durum)}</div>
                         )}
                       </td>
                       <td className="px-3 py-2.5 text-center">

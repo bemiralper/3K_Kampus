@@ -106,8 +106,11 @@ def _serialize_sozlesme(s):
     return serialize_sozlesme(s)
 
 
-def _serialize_hakedis(h):
-    """Hakediş → dict"""
+def _serialize_hakedis(h, odeme_hesaplari=None):
+    """Hakediş → dict. Liste çağrıları hesap satırlarını önceden yükler."""
+    if odeme_hesaplari is None:
+        from apps.personel.application.payroll_finance_service import load_odeme_hesaplari
+        odeme_hesaplari = load_odeme_hesaplari([h]).get(h.pk, []) if h.finans_gider_id else []
     return {
         'id': h.id,
         'sozlesme_id': h.sozlesme_id,
@@ -134,8 +137,17 @@ def _serialize_hakedis(h):
         'durum_display': h.get_durum_display(),
         'odeme_tarihi': h.odeme_tarihi.isoformat() if h.odeme_tarihi else None,
         'finans_gider_id': h.finans_gider_id,
+        'odeme_hesaplari': odeme_hesaplari,
         'notlar': h.notlar,
     }
+
+
+def _serialize_hakedis_list(rows):
+    from apps.personel.application.payroll_finance_service import load_odeme_hesaplari
+
+    rows = list(rows)
+    hesaplar = load_odeme_hesaplari(rows)
+    return [_serialize_hakedis(h, hesaplar.get(h.pk, [])) for h in rows]
 
 
 _AY_ADLARI = {
@@ -202,6 +214,12 @@ def api_sozlesme_list_create(request):
         return err
 
     sube_id = ctx['sube_id']
+    requested_status = body.get('durum')
+    if requested_status not in (None, '', SozlesmeDurumu.TASLAK):
+        return JsonResponse({
+            'success': False,
+            'error': 'Yeni sözleşme yalnız Taslak olarak oluşturulabilir.',
+        }, status=400)
     try:
         data = parse_sozlesme_body(body, kurum_id, ey_id)
     except ValueError as e:
@@ -328,6 +346,14 @@ def api_sozlesme_taslak(request, pk):
     if blocked:
         return blocked
     """Taslak kaydet — durum TASLAK kalır."""
+    current = SozlesmeService().get(pk)
+    if not current:
+        return JsonResponse({'success': False, 'error': 'Bulunamadı.'}, status=404)
+    if current.durum != SozlesmeDurumu.TASLAK:
+        return JsonResponse({
+            'success': False,
+            'error': 'Otomatik kayıt yalnız taslak sözleşmelerde kullanılabilir.',
+        }, status=409)
     try:
         body = json.loads(request.body)
     except json.JSONDecodeError:
@@ -410,6 +436,8 @@ def api_sozlesme_print_data(request, pk):
     s = SozlesmeService().get(pk)
     if not s:
         return JsonResponse({'success': False, 'error': 'Bulunamadı.'}, status=404)
+    if payload.get('kurum_id') != s.kurum_id:
+        return JsonResponse({'success': False, 'error': 'Geçersiz print token.'}, status=403)
     return JsonResponse({'success': True, 'data': _serialize_sozlesme(s)})
 
 
@@ -445,6 +473,8 @@ def api_sozlesme_stats(request):
     if err:
         return err
     svc = SozlesmeService()
+    if request.GET.get('tum_yillar') in ('1', 'true', 'yes'):
+        ey_id = None
     stats = svc.stats(kurum_id, ey_id, sube_id=ctx['sube_id'])
     return JsonResponse({'success': True, 'data': stats})
 
@@ -635,7 +665,7 @@ def api_hakedis_list_create(request):
         qs = svc.list(kurum_id, int(yil) if yil else None, int(ay) if ay else None, filters)
         return JsonResponse({
             'success': True,
-            'data': [_serialize_hakedis(h) for h in qs],
+            'data': _serialize_hakedis_list(qs),
         })
 
     # POST — tekil oluştur
@@ -733,6 +763,22 @@ def api_hakedis_onayla(request, pk):
         if blocked:
             return blocked
     hakedis, err = svc.onayla(pk)
+    if err:
+        return JsonResponse({'success': False, 'error': err}, status=400)
+    return JsonResponse({'success': True, 'data': _serialize_hakedis(hakedis)})
+
+
+@require_module_permission("personel", manage_only=True)
+@require_http_methods(['POST'])
+def api_hakedis_onay_geri_al(request, pk):
+    svc = HakedisService()
+    existing = svc.get(pk)
+    if not existing:
+        return JsonResponse({'success': False, 'error': 'Hakediş bulunamadı.'}, status=404)
+    blocked = _reject_if_other_sube(request, existing)
+    if blocked:
+        return blocked
+    hakedis, err = svc.onay_geri_al(pk)
     if err:
         return JsonResponse({'success': False, 'error': err}, status=400)
     return JsonResponse({'success': True, 'data': _serialize_hakedis(hakedis)})
@@ -879,7 +925,7 @@ def api_hakedis_toplu_olustur(request):
         'success': True,
         'data': {
             'olusturulan': len(created),
-            'hakedisler': [_serialize_hakedis(h) for h in created],
+            'hakedisler': _serialize_hakedis_list(created),
         }
     })
 
@@ -887,7 +933,7 @@ def api_hakedis_toplu_olustur(request):
 @require_module_permission("personel", manage_only=True)
 @require_http_methods(['GET'])
 def api_hakedis_stats(request):
-    kurum_id, _ = _ctx(request)
+    kurum_id, ey_id = _ctx(request)
     ctx, err = _aktif_sube_ctx(request)
     if err:
         return err
@@ -896,7 +942,10 @@ def api_hakedis_stats(request):
     if not yil or not ay:
         return JsonResponse({'success': False, 'error': 'yil ve ay zorunlu.'}, status=400)
     svc = HakedisService()
-    stats = svc.stats(kurum_id, int(yil), int(ay), sube_id=ctx['sube_id'])
+    stats = svc.stats(
+        kurum_id, int(yil), int(ay),
+        sube_id=ctx['sube_id'], egitim_yili_id=ey_id,
+    )
     return JsonResponse({'success': True, 'data': stats})
 
 
@@ -952,9 +1001,11 @@ def api_rapor_yillik(request):
     qs = AylikHakedis.objects.filter(
         sozlesme__kurum_id=kurum_id,
         sozlesme__sube_id=ctx['sube_id'],
-    )
+    ).exclude(durum=HakedisDurumu.IPTAL)
     if ey:
         qs = qs.filter(sozlesme__egitim_yili_id=ey.id)
+    elif header_ey:
+        qs = qs.filter(sozlesme__egitim_yili_id=header_ey)
     ay_q = Q()
     for yil_i, ay_i in ay_ciftleri:
         ay_q |= Q(yil=yil_i, ay=ay_i)
@@ -1019,7 +1070,7 @@ def api_rapor_yillik(request):
     # Durum dağılımı (ödeme durumu)
     durum_dagilimi = list(
         qs.values('durum')
-        .annotate(sayi=Count('id'), toplam=Sum('brut_toplam'))
+        .annotate(sayi=Count('id'), toplam=Sum('net_hakedis'))
         .order_by('durum')
     )
     for d in durum_dagilimi:
@@ -1304,6 +1355,55 @@ def api_hakedis_toplu_onayla(request):
 @require_module_permission("personel", manage_only=True)
 @require_http_methods(['POST'])
 @transaction.atomic
+def api_hakedis_toplu_onay_geri_al(request):
+    """Seçilen onaylı bordroları birlikte Hesaplandı durumuna alır."""
+    try:
+        body = json.loads(request.body)
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Geçersiz JSON.'}, status=400)
+
+    ids = body.get('ids', [])
+    if not ids:
+        return JsonResponse({'success': False, 'error': 'ID listesi boş.'}, status=400)
+
+    ctx, err = _aktif_sube_ctx(request)
+    if err:
+        return err
+    allowed = set(
+        AylikHakedis.objects.filter(pk__in=ids, sozlesme__sube_id=ctx['sube_id'])
+        .values_list('pk', flat=True)
+    )
+
+    svc = HakedisService()
+    ok = 0
+    errors = []
+    for hid in ids:
+        if int(hid) not in allowed:
+            errors.append(f'#{hid}: Bu bordro seçili şubeye ait değil.')
+            continue
+        hakedis, err = svc.onay_geri_al(hid)
+        if err:
+            errors.append(f'#{hid}: {err}')
+        else:
+            ok += 1
+
+    if errors:
+        transaction.set_rollback(True)
+        ok = 0
+
+    return JsonResponse({
+        'success': not errors,
+        'data': {'geri_alinan': ok, 'hatalar': errors},
+        'error': (
+            'Toplu onay geri alma tamamlanamadı; hiçbir bordro değiştirilmedi. ' + ' · '.join(errors)
+            if errors else None
+        ),
+    }, status=400 if errors else 200)
+
+
+@require_module_permission("personel", manage_only=True)
+@require_http_methods(['POST'])
+@transaction.atomic
 def api_hakedis_toplu_odendi(request):
     """Birden çok hakediş'i toplu ödendi olarak işaretle (Model A'da kişi bazlı items[] ve atomik)."""
     try:
@@ -1353,7 +1453,7 @@ def api_hakedis_toplu_odendi(request):
             'data': {
                 'odenen': len(paid),
                 'hatalar': [],
-                'hakedisler': [_serialize_hakedis(h) for h in paid],
+                'hakedisler': _serialize_hakedis_list(paid),
             },
         })
 
@@ -1407,6 +1507,7 @@ def api_personel_odeme_gecmisi(request, personel_id):
     ctx,err=_aktif_sube_ctx(request)
     if err:return err
     kurum_id=ctx['kurum_id']
+    _, ey_id = _ctx(request)
 
     from apps.personel.domain.models import Personel
     try:
@@ -1419,11 +1520,18 @@ def api_personel_odeme_gecmisi(request, personel_id):
         sozlesme__personel_id=personel_id,
         sozlesme__kurum_id=kurum_id,
         sozlesme__sube_id=ctx['sube_id'],
-    ).select_related('sozlesme', 'sozlesme__personel', 'sozlesme__egitim_yili').order_by('-yil', '-ay')
+        sozlesme__egitim_yili_id=ey_id,
+    ).exclude(durum=HakedisDurumu.IPTAL).select_related(
+        'sozlesme', 'sozlesme__personel', 'sozlesme__egitim_yili',
+    ).order_by('-yil', '-ay')
 
     # Avans kayıtları
     avans_svc = AvansService()
-    avanslar = avans_svc.list_for_personel(personel_id, kurum_id).filter(sozlesme__sube_id=ctx['sube_id'])
+    avanslar = avans_svc.list_for_personel(personel_id, kurum_id).filter(
+        sozlesme__sube_id=ctx['sube_id'],
+        sozlesme__egitim_yili_id=ey_id,
+    )
+    verilen_avans = avanslar.aggregate(t=Sum('tutar'))['t'] or 0
 
     # Toplamlar
     agg = hakedisler.aggregate(
@@ -1446,7 +1554,7 @@ def api_personel_odeme_gecmisi(request, personel_id):
                 'tam_ad': personel.tam_ad,
                 'fotograf': personel.fotograf.url if personel.fotograf else None,
             },
-            'hakedisler': [_serialize_hakedis(h) for h in hakedisler],
+            'hakedisler': _serialize_hakedis_list(hakedisler),
             'avanslar': [_serialize_avans(a) for a in avanslar],
             'ozet': {
                 'toplam_ay': hakedisler.count(),
@@ -1454,6 +1562,7 @@ def api_personel_odeme_gecmisi(request, personel_id):
                 'toplam_net': float(agg['toplam_net'] or 0),
                 'toplam_ders_saat': float(agg['toplam_ders_saat'] or 0),
                 'toplam_avans': float(agg['toplam_avans'] or 0),
+                'toplam_verilen_avans': float(verilen_avans),
                 'toplam_odenen': float(odenen_toplam),
                 'odenen_ay': odenen.count(),
             },
@@ -1613,7 +1722,7 @@ def _bordro_header_paragraphs(labels):
 def _bordro_list_col_widths(content_cm=26.7):
     """Toplu bordro tablosu — sütun genişlikleri sayfa genişliğine orantılı."""
     from reportlab.lib.units import cm
-    fractions = [0.16, 0.07, 0.07, 0.055, 0.07, 0.055, 0.055, 0.055, 0.055, 0.055, 0.075, 0.08, 0.09]
+    fractions = [0.14, 0.06, 0.065, 0.045, 0.06, 0.06, 0.05, 0.05, 0.05, 0.05, 0.05, 0.07, 0.075, 0.085]
     return [content_cm * f * cm for f in fractions]
 
 
@@ -1672,6 +1781,7 @@ def _build_bordro_pdf_single(hakedis):
         odeme_yazi = 'İptal'
     else:
         odeme_yazi = f'Ödenmedi ({hakedis.get_durum_display()})'
+    fmtp = lambda v: f'{float(v):,.2f} ₺'
     info_data = [
         ['Personel', hakedis.sozlesme.personel.tam_ad],
         ['Sözleşme Türü', hakedis.sozlesme.get_sozlesme_turu_display()],
@@ -1680,6 +1790,16 @@ def _build_bordro_pdf_single(hakedis):
     ]
     if hakedis.odeme_tarihi:
         info_data.append(['Ödeme Tarihi', hakedis.odeme_tarihi.strftime('%d.%m.%Y')])
+    from apps.personel.application.payroll_finance_service import load_odeme_hesaplari
+    hesaplar = load_odeme_hesaplari([hakedis]).get(hakedis.pk, [])
+    if hesaplar:
+        info_data.append([
+            'Ödeme Hesabı',
+            ' + '.join(
+                f"{row['hesap_ad']} ({row['hesap_turu_ad']}) · {row['yontem_ad']} · {fmtp(row['tutar'])}"
+                for row in hesaplar
+            ),
+        ])
 
     elements.append(_styled_info_table(info_data))
     if hakedis.durum not in (HakedisDurumu.ODENDI, HakedisDurumu.IPTAL):
@@ -1691,7 +1811,6 @@ def _build_bordro_pdf_single(hakedis):
         elements.append(Paragraph('Bu bordro ödenmedi.', uyari))
     elements.append(Spacer(1, 8*mm))
 
-    fmtp = lambda v: f'{float(v):,.2f} ₺'
     kalem_data = [
         ['Kalem', 'Tutar'],
         ['Aylık Maaş', fmtp(hakedis.sabit_maas)],
@@ -1705,6 +1824,8 @@ def _build_bordro_pdf_single(hakedis):
         kalem_data.append(['Fazla Mesai', fmtp(hakedis.fazla_mesai)])
     if hakedis.ek_odeme > 0:
         kalem_data.append(['Ek Ödeme', fmtp(hakedis.ek_odeme)])
+    if hakedis.ozel_ders_hakedis_toplam > 0:
+        kalem_data.append(['Özel Ders', fmtp(hakedis.ozel_ders_hakedis_toplam)])
 
     kalem_data.append(['', ''])
     kalem_data.append(['Brüt Toplam', fmtp(hakedis.brut_toplam)])
@@ -1780,7 +1901,7 @@ def api_bordro_pdf_tekil(request, pk):
 @require_http_methods(['GET'])
 def api_bordro_pdf_toplu(request):
     """Belirli ay/yıl için tüm bordroları tek PDF'de birleştir."""
-    kurum_id, _ = _ctx(request)
+    kurum_id, ey_id = _ctx(request)
     ctx, err = _aktif_sube_ctx(request)
     if err:
         return err
@@ -1790,6 +1911,7 @@ def api_bordro_pdf_toplu(request):
     hakedisler = AylikHakedis.objects.filter(
         sozlesme__kurum_id=kurum_id,
         sozlesme__sube_id=ctx['sube_id'],
+        sozlesme__egitim_yili_id=ey_id,
         yil=yil,
         ay=ay,
     ).select_related('sozlesme', 'sozlesme__personel', 'sozlesme__kurum').order_by('sozlesme__personel__soyad')
@@ -1846,9 +1968,11 @@ def api_bordro_pdf_toplu(request):
         ))
         elements.append(Spacer(1, 3*mm))
 
+        from apps.personel.application.payroll_finance_service import load_odeme_hesaplari
+        odeme_hesaplari = load_odeme_hesaplari(kayitlar)
         table_header_labels = [
             'Personel', 'Tür', 'Maaş', 'Ders Saat', 'Ders Ücret',
-            'Prim', 'F.Mesai', 'Ek Ödeme', 'Avans', 'Kesinti',
+            'Özel Ders', 'Prim', 'F.Mesai', 'Ek Ödeme', 'Avans', 'Kesinti',
             'Brüt', 'Net', 'Ödeme',
         ]
         col_widths = _bordro_list_col_widths(26.7)
@@ -1885,6 +2009,7 @@ def api_bordro_pdf_toplu(request):
                     fmtp(h.sabit_maas),
                     str(float(h.toplam_ders_saati)),
                     fmtp(h.ders_ucreti_toplam),
+                    fmtp(h.ozel_ders_hakedis_toplam) if h.ozel_ders_hakedis_toplam > 0 else '-',
                     fmtp(h.prim) if h.prim > 0 else '-',
                     fmtp(h.fazla_mesai) if h.fazla_mesai > 0 else '-',
                     fmtp(h.ek_odeme) if h.ek_odeme > 0 else '-',
@@ -1892,7 +2017,16 @@ def api_bordro_pdf_toplu(request):
                     fmtp(h.kesintiler) if h.kesintiler > 0 else '-',
                     fmtp(h.brut_toplam),
                     fmtp(h.net_hakedis),
-                    Paragraph(_bordro_odeme_etiket(h), durum_style[grup]),
+                    Paragraph(
+                        _bordro_odeme_etiket(h) + (
+                            '<br/>' + '<br/>'.join(
+                                f"{row['hesap_ad']} {fmtp(row['tutar'])} ₺"
+                                for row in odeme_hesaplari.get(h.pk, [])
+                            )
+                            if odeme_hesaplari.get(h.pk) else ''
+                        ),
+                        durum_style[grup],
+                    ),
                 ])
                 toplam_brut += float(h.brut_toplam)
                 toplam_net += float(h.net_hakedis)
@@ -1987,6 +2121,8 @@ def api_finans_odeme_secenekleri(request):
     from apps.finans.domain.financial_account import MaliHesap
     from apps.finans.domain.gider_kategorisi import GiderKategorisi
     from apps.finans.domain.payment_method import OdemeYontemi
+    from apps.finans.constants.account_types import MaliHesapTipi
+    from apps.finans.constants.payment_types import OdemeYontemiTipi
     from apps.personel.application.payroll_finance_service import is_model_a_enabled
     from shared.permissions import user_has_any_permission, user_has_module_permission
 
@@ -2012,6 +2148,7 @@ def api_finans_odeme_secenekleri(request):
             sube_id=ctx['sube_id'],
             sube__kurum_id=ctx['kurum_id'],
             aktif_mi=True,
+            tip__in=[MaliHesapTipi.KASA, MaliHesapTipi.BANKA],
         )
         .order_by('tip', 'ad')
         .values('id', 'ad', hesap_turu=F('tip'))
@@ -2021,6 +2158,8 @@ def api_finans_odeme_secenekleri(request):
         kurum_id=ctx['kurum_id'],
         mali_hesap__sube_id=ctx['sube_id'],
         mali_hesap__aktif_mi=True,
+        mali_hesap__tip__in=[MaliHesapTipi.KASA, MaliHesapTipi.BANKA],
+        tip__in=[OdemeYontemiTipi.NAKIT, OdemeYontemiTipi.HAVALE_EFT],
         aktif_mi=True,
     ).select_related('mali_hesap').order_by('ad')
 
@@ -2037,6 +2176,7 @@ def api_finans_odeme_secenekleri(request):
             'id': y.id,
             'ad': y.ad,
             'mali_hesap_id': y.mali_hesap_id,
+            'tip': y.tip,
         }
         for y in yontem_qs
         if not (filter_cek and is_cek_senet_yontemi(y))

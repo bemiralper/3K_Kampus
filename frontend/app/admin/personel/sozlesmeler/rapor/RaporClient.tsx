@@ -181,7 +181,10 @@ export default function RaporClient() {
 
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
-    if (!initialized || !activeSube?.id || !yilId) return;
+    if (!initialized || !activeSube?.id || !yilId) {
+      setLoading(false);
+      return;
+    }
     if (kapsam === 'aylar' && aylar.length === 0) {
       setRapor(null);
       setLoading(false);
@@ -207,8 +210,9 @@ export default function RaporClient() {
       if (seq !== loadSeq.current) return;
       setRapor(null);
       setError(err instanceof Error ? err.message : 'Rapor yüklenemedi.');
+    } finally {
+      if (seq === loadSeq.current) setLoading(false);
     }
-    if (seq === loadSeq.current) setLoading(false);
   }, [initialized, activeSube?.id, yilId, kapsam, donem, aylar]);
 
   useEffect(() => { load(); }, [load]);
