@@ -23,8 +23,8 @@ export default function FirstPasswordGate() {
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (!hasMinLen || !matches) {
-      setError('Lütfen en az 8 karakterli ve birbiriyle eşleşen bir şifre belirleyin.');
+    if (!hasMinLen || !hasLetterAndNum || !matches) {
+      setError('Şifren en az 8 karakter olmalı, harf ve rakam içermeli ve iki alan eşleşmelidir.');
       return;
     }
     setSubmitting(true);
@@ -113,7 +113,7 @@ export default function FirstPasswordGate() {
             <button
               type="submit"
               className="sp-btn sp-btn-primary sp-btn-lg"
-              disabled={submitting || !hasMinLen || !matches}
+              disabled={submitting || !hasMinLen || !hasLetterAndNum || !matches}
             >
               <KeyRound size={17} />
               <span>{submitting ? 'Kaydediliyor…' : 'Şifremi Kaydet ve Portala Gir'}</span>

@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useState } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import {
   ArrowDownRight,
@@ -105,6 +105,8 @@ function PrecisionExamChart({
   onSelectExam: (examId: number) => void;
 }) {
   const [hoveredExamId, setHoveredExamId] = useState<number | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [plotWidth, setPlotWidth] = useState(360);
 
   const series = useMemo(() => {
     const mapped: Array<{
@@ -120,6 +122,19 @@ function PrecisionExamChart({
     return mapped;
   }, [items, selectedMetric]);
 
+  useEffect(() => {
+    const el = wrapRef.current;
+    if (!el) return;
+    const measure = () => {
+      const next = Math.max(260, Math.round(el.clientWidth));
+      setPlotWidth((prev) => (Math.abs(prev - next) < 2 ? prev : next));
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [series.length]);
+
   if (series.length === 0) {
     return (
       <div className="sp-empty-box" style={{ padding: '28px 16px' }}>
@@ -129,12 +144,12 @@ function PrecisionExamChart({
     );
   }
 
-  const width = 820;
-  const height = 248;
-  const padLeft = 48;
-  const padRight = 26;
-  const padTop = 30;
-  const padBottom = 34;
+  const width = plotWidth;
+  const height = width < 520 ? 220 : 248;
+  const padLeft = width < 420 ? 38 : 46;
+  const padRight = 16;
+  const padTop = 28;
+  const padBottom = 32;
   const plotW = width - padLeft - padRight;
   const plotH = height - padTop - padBottom;
 
@@ -168,7 +183,7 @@ function PrecisionExamChart({
   });
 
   // X ekseni etiket seyreltme: 5 sınav da olsa 100 sınav da olsa en fazla 7 tarih etiketi
-  const maxTicks = 7;
+  const maxTicks = width < 480 ? 4 : 7;
   const tickStep = Math.max(1, Math.ceil((coords.length - 1) / (maxTicks - 1)));
   const xTickIndices = new Set<number>();
   for (let i = 0; i < coords.length; i += tickStep) {
@@ -303,11 +318,13 @@ function PrecisionExamChart({
         </div>
       </div>
 
-      {/* Temiz Ölçeklenebilir Grafik Tuvali */}
-      <div style={{ width: '100%' }}>
+      {/* Tuval genişliği ekran pikseline eşitlenir; dar telefonda yazılar küçülmez */}
+      <div ref={wrapRef} style={{ width: '100%', overflow: 'hidden' }}>
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          style={{ width: '100%', height: 'auto', display: 'block', overflow: 'visible' }}
+          style={{ width: '100%', height: 'auto', display: 'block' }}
+          role="img"
+          aria-label={`${metricLabel} gelişim grafiği. ${series.length} sınav. Son değer ${focusedPoint.value}${selectedMetric === '__SCORE__' ? ' puan' : ' net'}, dönem ortalaması ${avgVal.toFixed(1)}.`}
           onMouseLeave={() => setHoveredExamId(null)}
         >
           <defs>
@@ -418,13 +435,17 @@ function PrecisionExamChart({
           {/* Seyreltilmiş Temiz X Ekseni Tarih Etiketleri */}
           {coords.map((c) => {
             if (!xTickIndices.has(c.idx)) return null;
+            const isFirst = c.idx === 0;
+            const isLast = c.idx === coords.length - 1;
+            const anchor = isFirst ? 'start' : isLast ? 'end' : 'middle';
+            const tickX = isFirst ? padLeft : isLast ? width - padRight : c.x;
             return (
               <text
                 key={`xtick-${c.exam.exam_id}`}
-                x={c.x}
+                x={tickX}
                 y={height - 8}
-                textAnchor="middle"
-                fontSize="10.5"
+                textAnchor={anchor}
+                fontSize="11"
                 fill="var(--sp-muted)"
               >
                 {formatShortDateTR(c.exam.exam_date)}
@@ -438,7 +459,8 @@ function PrecisionExamChart({
             const isHovered = c.exam.exam_id === hoveredExamId;
             const isBest = c.idx === bestIdx && coords.length > 1;
             const isLatest = c.idx === coords.length - 1;
-            const showBadge = isSelected || isHovered || isBest || isLatest;
+            const showBadge =
+              width >= 520 && (isSelected || isHovered || isBest || isLatest);
 
             const dotRadius =
               isSelected || isHovered
@@ -485,11 +507,16 @@ function PrecisionExamChart({
                 />
 
                 {showBadge ? (
-                  <g transform={`translate(${c.x}, ${Math.max(15, c.y - 13)})`}>
+                  <g
+                    transform={`translate(${Math.min(
+                      width - padRight - 24,
+                      Math.max(padLeft + 24, c.x),
+                    )}, ${Math.max(16, c.y - 16)})`}
+                  >
                     <rect
-                      x={-22}
+                      x={-24}
                       y={-11}
-                      width={44}
+                      width={48}
                       height={16}
                       rx={5}
                       fill={isSelected ? 'var(--sp-warm)' : 'var(--sp-surface)'}
@@ -570,6 +597,8 @@ function StudentExamsAndHeatmapInner() {
   const [detail, setDetail] = useState<ExamDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
 
   const [chartMetric, setChartMetric] = useState<string>('__TOTAL__');
   const [rangeWindow, setRangeWindow] = useState<RangeWindow>('20');
@@ -582,6 +611,7 @@ function StudentExamsAndHeatmapInner() {
   const loadOverview = useCallback(
     async (targetType: string) => {
       setLoading(true);
+      setOverviewError(null);
       try {
         const res = await studentPortalApi.exams(targetType || undefined);
 
@@ -616,6 +646,8 @@ function StudentExamsAndHeatmapInner() {
         } else {
           setSelectedExamId(null);
         }
+      } catch (err) {
+        setOverviewError(err instanceof Error ? err.message : 'Sınav verileri yüklenemedi.');
       } finally {
         setLoading(false);
       }
@@ -634,13 +666,17 @@ function StudentExamsAndHeatmapInner() {
     }
     let cancelled = false;
     setDetailLoading(true);
+    setDetailError(null);
     studentPortalApi
       .examDetail(selectedExamId)
       .then((res) => {
         if (!cancelled) setDetail(res);
       })
-      .catch(() => {
-        if (!cancelled) setDetail(null);
+      .catch((err) => {
+        if (!cancelled) {
+          setDetail(null);
+          setDetailError(err instanceof Error ? err.message : 'Sınav detayı yüklenemedi.');
+        }
       })
       .finally(() => {
         if (!cancelled) setDetailLoading(false);
@@ -812,9 +848,16 @@ function StudentExamsAndHeatmapInner() {
                   fontWeight: overview.kpi.latest_net_delta != null ? 600 : 400,
                 }}
               >
-                {overview.kpi.latest_net_delta != null
-                  ? `Önceki ${overview.kpi.kpi_type_label || 'sınava'} göre ${overview.kpi.latest_net_delta >= 0 ? '+' : ''}${overview.kpi.latest_net_delta} net`
-                  : overview.kpi.latest_exam_name}
+                {overview.kpi.latest_net_delta != null ? (
+                  <>
+                    <span>Önceki {overview.kpi.kpi_type_label || 'sınav'}</span>
+                    {' '}
+                    {overview.kpi.latest_net_delta >= 0 ? '+' : ''}
+                    {overview.kpi.latest_net_delta} net
+                  </>
+                ) : (
+                  overview.kpi.latest_exam_name
+                )}
               </small>
             </div>
             <div className="sp-kpi-box">
@@ -825,7 +868,7 @@ function StudentExamsAndHeatmapInner() {
                 {overview.kpi.personal_best_net}
               </strong>
               <small>
-                {overview.kpi.kpi_type_label || 'Dönem'} Ortalaması: {overview.kpi.average_net} net
+                <span>Ortalama</span> {overview.kpi.average_net} net
               </small>
             </div>
             <div className="sp-kpi-box">
@@ -891,6 +934,18 @@ function StudentExamsAndHeatmapInner() {
 
       {loading ? (
         <div className="sp-skeleton" style={{ height: 360 }} />
+      ) : overviewError ? (
+        <div className="sp-card sp-empty-box" role="alert">
+          <BarChart3 size={34} />
+          <p>{overviewError}</p>
+          <button
+            type="button"
+            className="sp-btn sp-btn-primary"
+            onClick={() => loadOverview(examType)}
+          >
+            Tekrar Dene
+          </button>
+        </div>
       ) : !overview || overview.exams.length === 0 ? (
         <div className="sp-card">
           <div className="sp-empty-box">
@@ -999,15 +1054,7 @@ function StudentExamsAndHeatmapInner() {
 
             {/* Hızlı Tek-Tık Branş Çipleri (Sadece öğrencinin kendi alanındaki temel dersler — kalabalık yok) */}
             {metricOptions.length > 0 && !isMixedAllView ? (
-              <div
-                className="sp-pill-bar"
-                style={{
-                  marginBottom: 12,
-                  overflowX: 'auto',
-                  flexWrap: 'nowrap',
-                  paddingBottom: 4,
-                }}
-              >
+              <div className="sp-scroll-row" style={{ marginBottom: 12 }}>
                 <button
                   type="button"
                   className="sp-pill"
@@ -1272,6 +1319,22 @@ function StudentExamsAndHeatmapInner() {
             <div className="sp-col-7" style={{ display: 'flex', flexDirection: 'column', gap: 18 }}>
               {detailLoading ? (
                 <div className="sp-skeleton" style={{ height: 420 }} />
+              ) : detailError ? (
+                <div className="sp-card sp-empty-box" role="alert">
+                  <BarChart3 size={30} />
+                  <p>{detailError}</p>
+                  <button
+                    type="button"
+                    className="sp-btn sp-btn-secondary"
+                    onClick={() => {
+                      const retryId = selectedExamId;
+                      setSelectedExamId(null);
+                      window.setTimeout(() => setSelectedExamId(retryId), 0);
+                    }}
+                  >
+                    Detayı Tekrar Yükle
+                  </button>
+                </div>
               ) : detail ? (
                 <>
                   <section className="sp-card">

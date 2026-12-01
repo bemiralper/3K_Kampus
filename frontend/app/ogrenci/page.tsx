@@ -27,6 +27,7 @@ import {
   type StudyBlockItem,
 } from '@/lib/student-portal-api';
 import { useStudentPortal } from '@/lib/student-portal-context';
+import StudentDialog from '@/components/student/StudentDialog';
 
 export default function StudentLivingHomePage() {
   const router = useRouter();
@@ -407,10 +408,10 @@ export default function StudentLivingHomePage() {
             </div>
 
             <Link
-              href="/ogrenci/calisma?tab=rozetler"
+              href="/ogrenci/calisma?tab=ilerleme"
               className="sp-btn sp-btn-primary sp-btn-sm"
             >
-              <span>Rozetler & Lig</span>
+              <span>Gelişim Merkezine Git</span>
               <ArrowRight size={14} />
             </Link>
           </div>
@@ -702,19 +703,14 @@ export default function StudentLivingHomePage() {
 
       {/* Story Detay Modal */}
       {activeStory ? (
-        <div
-          className="sp-modal-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setActiveStory(null);
-          }}
-        >
-          <div className="sp-modal-sheet">
+        <StudentDialog title={activeStory.title} onClose={() => setActiveStory(null)}>
             <div className="sp-card-header">
               <span className="sp-chip sp-chip-accent">{activeStory.badge}</span>
               <button
                 type="button"
                 className="sp-icon-btn"
                 onClick={() => setActiveStory(null)}
+                aria-label="Detay penceresini kapat"
               >
                 <X size={16} />
               </button>
@@ -737,8 +733,7 @@ export default function StudentLivingHomePage() {
                 <ArrowRight size={15} />
               </button>
             </div>
-          </div>
-        </div>
+        </StudentDialog>
       ) : null}
     </>
   );

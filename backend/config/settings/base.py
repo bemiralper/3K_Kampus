@@ -266,6 +266,17 @@ STUDENT_PORTAL_ENABLED = os.environ.get('STUDENT_PORTAL_ENABLED', '1').lower() n
     '0', 'false', 'no',
 )
 
+# Öğrenci odak oturumu ve izole XP defteri. Kontrollü yayın için varsayılan kapalıdır.
+STUDENT_GAMIFICATION_V2_ENABLED = os.environ.get(
+    'STUDENT_GAMIFICATION_V2_ENABLED', '0',
+).lower() in ('1', 'true', 'yes')
+
+# Bordro ve avans ödemelerinin Model A ile doğrudan finans bakiyesinden düşülmesi.
+# Canlıda kontrollü yayın için varsayılan kapalıdır; PERSONEL_BORDRO_FINANS_MODELA_ENABLED=1 ile açılır.
+PERSONEL_BORDRO_FINANS_MODELA_ENABLED = os.environ.get(
+    'PERSONEL_BORDRO_FINANS_MODELA_ENABLED', '0',
+).lower() in ('1', 'true', 'yes')
+
 # Önizleme ve PDF varsayılan olarak aynı HTML belgesini kullanır.
 # Eski ReportLab çıktısına ihtiyaç duyulursa OLCME_KARNE_HTML=0 ile kapatılabilir.
 OLCME_KARNE_HTML = os.environ.get('OLCME_KARNE_HTML', '1').lower() in ('1', 'true', 'yes')

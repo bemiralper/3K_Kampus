@@ -180,6 +180,7 @@ export interface Hakedis {
   durum: HakedisDurumu;
   durum_display: string;
   odeme_tarihi: string | null;
+  finans_gider_id?: number | null;
   notlar: string;
 }
 
@@ -298,6 +299,8 @@ export interface AvansKaydi {
   mahsup_yil: number;
   mahsup_ay: number;
   mahsup_ay_display: string;
+  grup_id: string;
+  finans_gider_id?: number | null;
   olusturan: string | null;
   created_at: string;
 }
@@ -340,6 +343,46 @@ export interface GiderKategorisi {
   ikon: string;
   renk: string;
   ust_kategori_id: number | null;
+}
+
+export interface FinansMaliHesapSecenek {
+  id: number;
+  ad: string;
+  hesap_turu: string;
+}
+
+export interface FinansOdemeYontemiSecenek {
+  id: number;
+  ad: string;
+  mali_hesap_id: number | null;
+}
+
+export interface FinansOdemeSecenekleri {
+  model_a_enabled: boolean;
+  finans_write: boolean;
+  finans_manage: boolean;
+  gider_kategorileri: GiderKategorisi[];
+  mali_hesaplar: FinansMaliHesapSecenek[];
+  odeme_yontemleri: FinansOdemeYontemiSecenek[];
+}
+
+export interface FinansOdemeSatiri {
+  mali_hesap_id: number;
+  odeme_yontemi_id: number;
+  tutar: string;
+  aciklama?: string;
+}
+
+export interface HakedisOdemePayload {
+  odeme_tarihi: string;
+  gider_kategorisi_id?: number;
+  odemeler?: FinansOdemeSatiri[];
+  skip_finans?: boolean;
+  skip_finans_nedeni?: string;
+}
+
+export interface TopluOdemeItemPayload extends HakedisOdemePayload {
+  hakedis_id: number;
 }
 
 export interface FesihData {

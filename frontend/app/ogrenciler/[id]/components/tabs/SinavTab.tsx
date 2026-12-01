@@ -1,256 +1,823 @@
 "use client";
 
-import { useEffect, useState, useCallback, useMemo, Fragment } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  AreaChart, Area, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, Legend,
-  ResponsiveContainer, BarChart, Bar, Cell, RadarChart, PolarGrid,
-  PolarAngleAxis, PolarRadiusAxis, Radar,
+  Area,
+  CartesianGrid,
+  ComposedChart,
+  Legend,
+  Line,
+  LineChart,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
 } from "recharts";
+import ParentExamReportStudio from "@/components/coach/student360/ParentExamReportStudio";
 import {
-  StudentExamResponse, StudentExamResult, StudentExamKPI,
-  StudentExamTrend, StudentExamSectionDetail,
+  buildSectionTree,
+  dateLabel,
+  examRank,
+  examTypeGroup,
+  examTypeLabel,
+  fixedLabel,
+  relevantSections,
+  sectionKey,
+  signedLabel,
+  type SectionNode,
+} from "@/components/coach/student360/examAnalyticsModel";
+import StudentDetailModal from "@/components/olcme/analysis/StudentDetailModal";
+import { puanAyarlariApi, studentExamApi } from "@/components/olcme/api";
+import type {
+  DevelopmentResponse,
+  StudentAnalysis,
+  StudentExamResponse,
+  StudentExamResult,
+  StudentExamSectionDetail,
 } from "@/components/olcme/types";
-import { studentExamApi } from "@/components/olcme/api";
 import s from "./SinavTab.module.css";
 
-/* ═══════════════════════════════════════════════════════════════════
-   Helpers
-   ═══════════════════════════════════════════════════════════════════ */
-const fmt = (n: number, d = 2) => Number(n).toFixed(d);
-const fmtDate = (v: string | null | undefined) => {
-  if (!v) return "—";
-  return new Date(v).toLocaleDateString("tr-TR", { day: "numeric", month: "short", year: "numeric" });
+/* API yüzdeliği üstten sayar: 100 en iyi sıradır. Koçun okuduğu "ilk %" bunun tersidir. */
+const GROUP_TITLE: Record<string, string> = {
+  TYT: "TYT",
+  TYT_11: "11. sınıf TYT",
+  AYT: "AYT",
+  AYT_11: "11. sınıf AYT",
+  LGS: "LGS",
+  LGS_7: "7. sınıf LGS",
 };
 
-const netCls = (n: number) => (n >= 80 ? s.netHigh : n >= 50 ? s.netMid : s.netLow);
-const rankCls = (r: number) => (r === 1 ? s.rankGold : r === 2 ? s.rankSilver : r === 3 ? s.rankBronze : s.rankNormal);
-const typeBadge = (t: string) => {
-  if (t === "YKS_TYT") return s.badgeBlue;
-  if (t === "YKS_AYT") return s.badgePurple;
-  if (t === "DENEME") return s.badgeTeal;
-  return s.badgeGray;
-};
-const typeLabel = (t: string) => (t === "YKS_TYT" ? "TYT" : t === "TYT_11" ? "11 TYT" : t === "YKS_AYT" ? "AYT" : t === "AYT_11" ? "11 AYT" : t === "DENEME" ? "Deneme" : t);
-
-const PALETTE = ["#0262a7", "#7c3aed", "#ea580c", "#059669", "#e11d48", "#0d9488", "#d97706", "#6366f1"];
-const barFill = (n: number, mx: number) => {
-  const r = mx > 0 ? n / mx : 0;
-  return r >= 0.7 ? "url(#gradGreen)" : r >= 0.4 ? "url(#gradBlue)" : "url(#gradRed)";
+const ALAN_LABEL: Record<string, string> = {
+  SAYISAL: "Sayısal",
+  ESIT_AGIRLIK: "Eşit ağırlık",
+  SOZEL: "Sözel",
+  SAY: "Sayısal",
+  EA: "Eşit ağırlık",
+  SOZ: "Sözel",
 };
 
-/* ─── Toast ─── */
-function Toast({ message, type, onClose }: { message: string; type: "success" | "error"; onClose: () => void }) {
-  useEffect(() => { const t = setTimeout(onClose, 3000); return () => clearTimeout(t); }, [onClose]);
-  return <div className={`${s.toast} ${type === "success" ? s.success : s.error}`}>{type === "success" ? "✓" : "✕"} {message}</div>;
+const SECTION_SHORT: Record<string, string> = {
+  turkce: "Tür",
+  edebiyat: "Edeb.",
+  sosyal: "Sos",
+  temelmatematik: "Mat",
+  matematik: "Mat",
+  geometri: "Geo",
+  fen: "Fen",
+  fizik: "Fiz",
+  kimya: "Kim",
+  biyoloji: "Biy",
+  tarih: "Tar",
+  tarih1: "Tar-1",
+  tarih2: "Tar-2",
+  cografya: "Coğ",
+  cografya1: "Coğ-1",
+  cografya2: "Coğ-2",
+  felsefe: "Fel",
+  felsefegrubu: "Fel",
+  felsefesecmeli: "Fel",
+  dkab: "Din",
+  inkilap: "İnk",
+  ingilizce: "İng",
+};
+
+const SERIES_COLORS = ["#0262a7", "#0f766e", "#b45309", "#7c3aed", "#e11d48", "#0369a1", "#4d7c0f", "#be185d"];
+
+const KIND_LABEL: Record<string, string> = {
+  current: "Son sınav",
+  recurring: "Tekrarlayan",
+  recheck: "Kontrol",
+  academic: "Akademik",
+  critical: "Kritik",
+  high: "Öncelikli",
+  medium: "Orta",
+  low: "İzle",
+};
+
+type Tone = "best" | "good" | "mid" | "low";
+type View = "liste" | "gelisim";
+
+type ExamGroup = {
+  id: string;
+  title: string;
+  items: StudentExamResult[];
+  latest: StudentExamResult;
+  mixed: boolean;
+};
+
+type ExamDelta = {
+  net: number;
+  puan: number | null;
+  prev: StudentExamResult;
+};
+
+type FocusRow = {
+  key: string;
+  tone: string;
+  kind: string;
+  title: string;
+  detail: string;
+  meta: string;
+};
+
+type ChartPoint = {
+  label: string;
+  fullName: string;
+  net: number;
+  puan: number | null;
+  [series: string]: string | number | null;
+};
+
+function isAbort(err: unknown) {
+  return typeof err === "object" && err !== null && "name" in err && (err as { name: string }).name === "AbortError";
 }
 
-/* ─── Custom Tooltip ─── */
-function ChartTooltip({ active, payload, label }: { active?: boolean; payload?: Array<{ color: string; name: string; value: number }>; label?: string }) {
+function byNewest(a: StudentExamResult, b: StudentExamResult) {
+  const cmp = (b.exam_date || "").localeCompare(a.exam_date || "");
+  return cmp || b.exam_id - a.exam_id;
+}
+
+function chronological(items: StudentExamResult[]) {
+  return [...items].sort((a, b) => (a.exam_date || "").localeCompare(b.exam_date || "") || a.exam_id - b.exam_id);
+}
+
+function groupTitle(id: string, items: StudentExamResult[]) {
+  if (GROUP_TITLE[id]) return GROUP_TITLE[id];
+  const types = new Set(items.map(exam => exam.exam_type));
+  return types.size === 1 ? examTypeLabel(items[0].exam_type) : "Diğer";
+}
+
+function buildGroups(exams: StudentExamResult[]): ExamGroup[] {
+  const buckets = new Map<string, StudentExamResult[]>();
+  exams.forEach(exam => {
+    const id = examTypeGroup(exam.exam_type);
+    const list = buckets.get(id);
+    if (list) list.push(exam);
+    else buckets.set(id, [exam]);
+  });
+  return [...buckets.entries()]
+    .map(([id, items]) => {
+      const ordered = [...items].sort(byNewest);
+      return {
+        id,
+        title: groupTitle(id, ordered),
+        items: ordered,
+        latest: ordered[0],
+        mixed: new Set(ordered.map(exam => exam.exam_type)).size > 1,
+      };
+    })
+    .sort((a, b) => byNewest(a.latest, b.latest));
+}
+
+function scoreOf(exam: StudentExamResult): number | null {
+  const puan = examRank(exam).puan;
+  if (typeof puan !== "number" || !Number.isFinite(puan) || puan <= 0) return null;
+  return puan;
+}
+
+function average(values: number[]) {
+  if (!values.length) return null;
+  return values.reduce((sum, value) => sum + value, 0) / values.length;
+}
+
+function deltaMap(items: StudentExamResult[]) {
+  const ordered = chronological(items);
+  const map = new Map<number, ExamDelta>();
+  for (let index = 1; index < ordered.length; index += 1) {
+    const prev = ordered[index - 1];
+    const current = ordered[index];
+    const prevScore = scoreOf(prev);
+    const currentScore = scoreOf(current);
+    map.set(current.exam_id, {
+      net: current.total_net - prev.total_net,
+      puan: prevScore != null && currentScore != null ? currentScore - prevScore : null,
+      prev,
+    });
+  }
+  return map;
+}
+
+function ilkOf(exam: StudentExamResult): { text: string; tone: Tone } | null {
+  const { rank, pct } = examRank(exam);
+  if (rank === 1) return { text: "ilk sıra", tone: "best" };
+  if (typeof pct !== "number" || !Number.isFinite(pct)) return null;
+  const ilk = Math.min(100, Math.max(0, 100 - pct));
+  const tone: Tone = ilk <= 5 ? "best" : ilk <= 15 ? "good" : ilk <= 40 ? "mid" : "low";
+  const text = ilk > 0 && ilk < 0.05
+    ? "ilk %0,1"
+    : `ilk %${ilk.toLocaleString("tr-TR", {
+        maximumFractionDigits: 1,
+        minimumFractionDigits: ilk < 10 ? 1 : 0,
+      })}`;
+  return { text, tone };
+}
+
+function trRank(exam: StudentExamResult) {
+  const rank = examRank(exam).rank;
+  if (rank == null || rank <= 0) return null;
+  return rank.toLocaleString("tr-TR");
+}
+
+function shortSection(name: string) {
+  const known = SECTION_SHORT[sectionKey(name)];
+  if (known) return known;
+  const head = name.split(/[-(/]/)[0].trim();
+  return head.length <= 12 ? head : `${head.slice(0, 11)}…`;
+}
+
+function chipSections(exam: StudentExamResult) {
+  const relevant = relevantSections(exam);
+  if (relevant.length) return relevant;
+  return (exam.section_details || []).filter(section => !section.is_sub_section && section.alana_dahil !== false);
+}
+
+function sectionRows(exam: StudentExamResult): SectionNode[] {
+  const tree = buildSectionTree(exam);
+  if (tree.length) return tree;
+  return (exam.section_details || [])
+    .filter(section => !section.is_sub_section)
+    .map(section => ({ ...section, children: [] }));
+}
+
+function chipNet(value: number) {
+  return value.toLocaleString("tr-TR", { maximumFractionDigits: 1 });
+}
+
+function rateClass(net: number, questions: number) {
+  if (questions <= 0) return s.chipFlat;
+  const rate = net / questions;
+  if (rate >= 0.7) return s.chipGood;
+  if (rate >= 0.4) return s.chipMid;
+  return s.chipLow;
+}
+
+function netClass(net: number, questions: number) {
+  if (questions <= 0) return "";
+  const rate = net / questions;
+  if (rate >= 0.7) return s.netGood;
+  if (rate >= 0.4) return s.netMid;
+  return s.netLow;
+}
+
+function alanLabel(exam: StudentExamResult) {
+  return ALAN_LABEL[exam.alan_puan_turu || ""] || ALAN_LABEL[exam.alan || ""] || "";
+}
+
+function toKarneStudent(exam: StudentExamResult, studentId: number, studentName: string): StudentAnalysis {
+  const ranked = examRank(exam);
+  return {
+    answer_id: exam.answer_id || 0,
+    student_id: studentId,
+    student_name: studentName,
+    raw_student_id: "",
+    sinif: "",
+    toplam_net: exam.total_net,
+    total_correct: exam.total_correct,
+    total_wrong: exam.total_wrong,
+    total_empty: exam.total_empty,
+    puan: ranked.puan ?? 0,
+    ham_puan: exam.ham_puan ?? 0,
+    puan_turleri: exam.puan_turleri ?? null,
+    tahmini_siralama: ranked.rank ?? null,
+    yuzdelik_dilim: ranked.pct ?? null,
+    kurum_ici_yuzdelik: 0,
+    kurum_ici_sira: exam.kurum_ici_sira,
+    toplam_ogrenci: exam.toplam_ogrenci,
+    section_details: [],
+    strong_areas: [],
+    weak_areas: [],
+  };
+}
+
+function focusRows(dev: DevelopmentResponse, limit: number): FocusRow[] {
+  const agenda = dev.agenda?.items ?? [];
+  if (agenda.length) {
+    return agenda.slice(0, limit).map(item => {
+      const parts = [`${item.wrong} yanlış`, `${item.empty} boş`];
+      if (item.gain != null && item.gain > 0) {
+        parts.push(`kazanılacak ~${item.gain.toLocaleString("tr-TR", { maximumFractionDigits: 1 })} net`);
+      }
+      return {
+        key: item.key,
+        tone: item.kind,
+        kind: KIND_LABEL[item.kind] || item.kind,
+        title: [item.subject, item.topic || item.name].filter(Boolean).join(" · "),
+        detail: item.reason,
+        meta: parts.join(" · "),
+      };
+    });
+  }
+  return [...(dev.priorities ?? [])]
+    .sort((a, b) => b.priority_score - a.priority_score)
+    .slice(0, limit)
+    .map(item => ({
+      key: `${item.subject}-${item.topic}-${item.outcome}`,
+      tone: item.priority_level,
+      kind: KIND_LABEL[item.priority_level] || item.priority_level,
+      title: [item.subject, item.topic || item.outcome].filter(Boolean).join(" · "),
+      detail: item.narrative,
+      meta: item.question_count ? `${item.correct ?? 0}/${item.question_count} doğru` : "",
+    }));
+}
+
+function axisLabels(exams: StudentExamResult[]) {
+  const bases = exams.map(exam => dateLabel(exam.exam_date, true));
+  const duplicated = new Set(bases.filter((base, index) => bases.indexOf(base) !== index));
+  return exams.map((exam, index) => {
+    const base = bases[index];
+    if (!duplicated.has(base)) return base;
+    const name = exam.exam_name.length > 18 ? `${exam.exam_name.slice(0, 16)}…` : exam.exam_name;
+    return `${base} · ${name}`;
+  });
+}
+
+function subjectSeries(items: StudentExamResult[]) {
+  const ordered = chronological(items);
+  const labels = axisLabels(ordered);
+  const series: { dataKey: string; name: string }[] = [];
+  const seen = new Set<string>();
+  const points: ChartPoint[] = ordered.map((exam, index) => {
+    const point: ChartPoint = {
+      label: labels[index],
+      fullName: exam.exam_name,
+      net: exam.total_net,
+      puan: scoreOf(exam),
+    };
+    chipSections(exam).forEach(section => {
+      const dataKey = `s_${sectionKey(section.section_name)}`;
+      point[dataKey] = section.net;
+      if (!seen.has(dataKey)) {
+        seen.add(dataKey);
+        series.push({ dataKey, name: shortSection(section.section_name) });
+      }
+    });
+    return point;
+  });
+  return { series, points };
+}
+
+function netCeiling(items: StudentExamResult[]) {
+  const peak = items.reduce((max, exam) => {
+    const questions = chipSections(exam).reduce((sum, section) => sum + (section.question_count || 0), 0);
+    return Math.max(max, questions, exam.total_net);
+  }, 0);
+  return peak > 0 ? Math.ceil(peak / 10) * 10 : undefined;
+}
+
+function Delta({ value, digits = 2 }: { value: number | null; digits?: number }) {
+  if (value == null || !Number.isFinite(value)) return null;
+  const tone = value > 0.004 ? s.up : value < -0.004 ? s.down : s.flat;
+  return <span className={`${s.delta} ${tone}`}>{signedLabel(value, digits)}</span>;
+}
+
+function ChartTip({
+  active,
+  payload,
+}: {
+  active?: boolean;
+  payload?: Array<{ color?: string; name?: string; value?: number | string | null; payload?: ChartPoint }>;
+}) {
   if (!active || !payload?.length) return null;
+  const point = payload[0]?.payload;
   return (
-    <div className={s.customTooltip}>
-      <div className={s.tooltipLabel}>{label}</div>
-      {payload.map((p, i) => (
-        <div key={i} className={s.tooltipItem}>
-          <span className={s.tooltipDot} style={{ background: p.color }} />
-          <span>{p.name}</span>
-          <span className={s.tooltipValue}>{typeof p.value === "number" ? fmt(p.value) : p.value}</span>
-        </div>
+    <div className={s.tip}>
+      <div className={s.tipTitle}>{point?.fullName}</div>
+      {point?.label && <div className={s.tipDate}>{point.label}</div>}
+      {payload.map(item => (
+        typeof item.value === "number" ? (
+          <div key={item.name} className={s.tipRow}>
+            <i style={{ background: item.color }} />
+            <span>{item.name}</span>
+            <b>{fixedLabel(item.value)}</b>
+          </div>
+        ) : null
       ))}
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════════════
-   MAIN
-   ═══════════════════════════════════════════════════════════════════ */
-type SubTab = "gecmis" | "dashboard";
+const ILK_CLASS: Record<Tone, string> = {
+  best: s.ilkBest,
+  good: s.ilkGood,
+  mid: s.ilkMid,
+  low: s.ilkLow,
+};
+
+const KIND_CLASS: Record<string, string> = {
+  current: s.kind_current,
+  recurring: s.kind_recurring,
+  recheck: s.kind_recheck,
+  academic: s.kind_academic,
+  critical: s.kind_critical,
+  high: s.kind_high,
+  medium: s.kind_medium,
+  low: s.kind_low,
+};
 
 export default function SinavTab({ ogrenciId }: { ogrenciId: number }) {
-  const [data, setData]       = useState<StudentExamResponse | null>(null);
+  const [data, setData] = useState<StudentExamResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError]     = useState<string | null>(null);
-  const [tab, setTab]         = useState<SubTab>("gecmis");
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
+  const [years, setYears] = useState<number[]>([]);
+  const [rankingYear, setRankingYear] = useState<number | null>(null);
+  const [yearReady, setYearReady] = useState(false);
+  const [groupId, setGroupId] = useState<string | null>(null);
+  const [view, setView] = useState<View>("liste");
   const [expanded, setExpanded] = useState<number | null>(null);
-  const [toast, setToast]     = useState<{ message: string; type: "success" | "error" } | null>(null);
+  const [karneExam, setKarneExam] = useState<StudentExamResult | null>(null);
+  const [reportOpen, setReportOpen] = useState(false);
+  const [dev, setDev] = useState<DevelopmentResponse | null>(null);
+  const [devLoading, setDevLoading] = useState(false);
+  const [devError, setDevError] = useState<string | null>(null);
+  const [devReload, setDevReload] = useState(0);
+  const hasResults = useRef(false);
+  const [seenStudent, setSeenStudent] = useState(ogrenciId);
+  if (seenStudent !== ogrenciId) {
+    setSeenStudent(ogrenciId);
+    hasResults.current = false;
+    setData(null);
+    setLoading(true);
+    setRefreshing(false);
+    setError(null);
+    setKarneExam(null);
+    setReportOpen(false);
+    setExpanded(null);
+    setDev(null);
+  }
 
-  const fetchData = useCallback(async () => {
-    setLoading(true); setError(null);
-    try {
-      const result = await studentExamApi.results(ogrenciId);
-      console.log('[SinavTab] ogrenciId=', ogrenciId, 'response=', result);
-      setData(result);
-    } catch (err) {
-      console.error('[SinavTab] Hata:', err);
-      setError("Veriler yüklenirken hata oluştu");
-      setToast({ message: "Veriler yüklenirken hata oluştu", type: "error" });
-    } finally { setLoading(false); }
-  }, [ogrenciId]);
+  useEffect(() => {
+    let live = true;
+    puanAyarlariApi
+      .get()
+      .then(settings => {
+        if (!live) return;
+        setYears(settings.managed_years);
+        setRankingYear(settings.default_puan_yili);
+      })
+      .catch(() => {
+        if (live) setRankingYear(null);
+      })
+      .finally(() => {
+        if (live) setYearReady(true);
+      });
+    return () => {
+      live = false;
+    };
+  }, []);
 
-  useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => {
+    if (!yearReady) return;
+    const controller = new AbortController();
+    let live = true;
+    setError(null);
+    if (hasResults.current) setRefreshing(true);
+    else setLoading(true);
+    studentExamApi
+      .results(ogrenciId, undefined, rankingYear ?? undefined, controller.signal)
+      .then(result => {
+        if (!live) return;
+        hasResults.current = true;
+        setData(result);
+      })
+      .catch(err => {
+        if (!live || isAbort(err)) return;
+        setError(err instanceof Error ? err.message : "Sınav verileri yüklenemedi.");
+      })
+      .finally(() => {
+        if (!live) return;
+        setLoading(false);
+        setRefreshing(false);
+      });
+    return () => {
+      live = false;
+      controller.abort();
+    };
+  }, [ogrenciId, rankingYear, yearReady, reload]);
 
-  const exams = useMemo(() => data?.exams ?? [], [data]);
-  const kpi   = useMemo(() => data?.kpi ?? null, [data]);
-  const trend = useMemo(() => data?.net_trend ?? [], [data]);
+  const exams = data?.exams ?? [];
+  const groups = useMemo(() => buildGroups(exams), [exams]);
+  const active = groups.find(group => group.id === groupId) ?? groups[0] ?? null;
 
-  const lastSections = useMemo(() => {
-    if (!exams.length) return [];
-    return exams[exams.length - 1].section_details?.filter(sec => !sec.is_sub_section) ?? [];
-  }, [exams]);
+  useEffect(() => {
+    setExpanded(null);
+  }, [active?.id, ogrenciId]);
 
-  const sectionAvgs = useMemo(() => {
-    if (!trend.length) return [];
-    const m: Record<string, number[]> = {};
-    trend.forEach(t => Object.entries(t.section_nets).forEach(([k, v]) => { (m[k] ??= []).push(v); }));
-    return Object.entries(m)
-      .map(([name, nets]) => ({ name, avg: +(nets.reduce((a, b) => a + b, 0) / nets.length).toFixed(2), last: nets[nets.length - 1], max: Math.max(...nets) }))
-      .sort((a, b) => b.avg - a.avg);
-  }, [trend]);
+  useEffect(() => {
+    if (!active) {
+      setDev(null);
+      return;
+    }
+    const controller = new AbortController();
+    let live = true;
+    setDev(null);
+    setDevError(null);
+    setDevLoading(true);
+    studentExamApi
+      .development(ogrenciId, { examType: active.id, window: "5" }, controller.signal)
+      .then(result => {
+        if (live) setDev(result);
+      })
+      .catch(err => {
+        if (!live || isAbort(err)) return;
+        setDevError("Konu analizi yüklenemedi.");
+      })
+      .finally(() => {
+        if (live) setDevLoading(false);
+      });
+    return () => {
+      live = false;
+      controller.abort();
+    };
+  }, [ogrenciId, active?.id, devReload]);
 
-  const segment = useMemo(() => {
-    if (!kpi || kpi.toplam_sinav === 0) return null;
-    const n = kpi.ortalama_net;
-    if (n >= 90) return { icon: "🏆", label: "Üst Düzey Performans", desc: "Mükemmel — İlk %10 diliminde yer alıyor", cls: s.top };
-    if (n >= 65) return { icon: "📈", label: "Orta-Üst Düzey", desc: "İyi performans gösteriyor, gelişim potansiyeli yüksek", cls: s.mid };
-    if (n >= 40) return { icon: "📊", label: "Orta Düzey", desc: "Belirli alanlarda gelişim desteğine ihtiyaç duyuyor", cls: s.low };
-    return { icon: "⚠️", label: "Destek Gerekli", desc: "Acil müdahale ve bireysel takip önerilir", cls: s.risk };
-  }, [kpi]);
+  const yearOptions = rankingYear != null && !years.includes(rankingYear) ? [rankingYear, ...years] : years;
+  const deltas = useMemo(() => (active ? deltaMap(active.items) : new Map<number, ExamDelta>()), [active]);
+  const scores = active ? active.items.map(scoreOf).filter((value): value is number => value != null) : [];
+  const latest = active?.latest ?? null;
+  const latestDelta = latest ? deltas.get(latest.exam_id) ?? null : null;
+  const latestScore = latest ? scoreOf(latest) : null;
+  const latestIlk = latest ? ilkOf(latest) : null;
+  const alan = latest ? alanLabel(latest) : "";
 
-  /* ─── RENDER ─── */
-  if (loading) return (
-    <div className="tab-panel">
-      <div className={s.loadingWrap}>
-        <div className={s.spinner} />
-        <span className={s.loadingText}>Sınav verileri yükleniyor…</span>
-      </div>
-    </div>
-  );
+  const openKarne = (exam: StudentExamResult) => {
+    if (!exam.answer_id) return;
+    setKarneExam(exam);
+  };
 
-  if (error || !data) return (
-    <div className="tab-panel">
-      <div className={s.emptyState}>
-        <div className={s.emptyIcon}>
-          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#7088a4" strokeWidth="1.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+  if (loading && !data) {
+    return (
+      <div className="tab-panel">
+        <div className={s.loading} role="status">
+          <span className={s.spin} />
+          Sınav verileri yükleniyor
         </div>
-        <h4>{error || "Veriler yüklenemedi"}</h4>
-        <p>Lütfen daha sonra tekrar deneyiniz.</p>
       </div>
-    </div>
-  );
+    );
+  }
 
-  if (!exams.length && !kpi) return (
-    <div className="tab-panel">
-      <div className={s.emptyState}>
-        <div className={s.emptyIcon}>
-          <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#7088a4" strokeWidth="1.5"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>
+  if (error && !data) {
+    return (
+      <div className="tab-panel">
+        <div className={s.empty}>
+          <h3 className={s.emptyTitle}>Sınav verileri alınamadı</h3>
+          <p>{error}</p>
+          <button type="button" className={s.reportBtn} onClick={() => setReload(count => count + 1)}>
+            Tekrar dene
+          </button>
         </div>
-        <h4>Sınav Bilgileri</h4>
-        <p>Henüz sınav kaydı bulunmamaktadır.</p>
       </div>
-    </div>
-  );
+    );
+  }
+
+  if (!active || !latest) {
+    return (
+      <div className="tab-panel">
+        <div className={s.empty}>
+          <h3 className={s.emptyTitle}>Sınav kaydı yok</h3>
+          <p>Seçili eğitim yılında tamamlanmış sınav sonucu bulunmuyor.</p>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className={`tab-panel ${s.wrapper}`}>
-      {/* ── KPI ── */}
-      {kpi && <KPICards kpi={kpi} />}
+      <header className={s.head}>
+        <div>
+          <h3 className={s.title}>Sınavlar</h3>
+          <p className={s.sub}>
+            {active.title}
+            {alan ? ` · ${alan}` : ""}
+            {` · ${active.items.length} sınav`}
+            {refreshing ? " · puanlar güncelleniyor" : ""}
+          </p>
+        </div>
+        <div className={s.actions}>
+          {yearOptions.length > 0 && (
+            <label className={s.year}>
+              Puan yılı
+              <select
+                aria-label="Puan referans yılı"
+                value={rankingYear ?? yearOptions[0]}
+                onChange={event => setRankingYear(Number(event.target.value))}
+              >
+                {yearOptions.map(year => (
+                  <option key={year} value={year}>{year}</option>
+                ))}
+              </select>
+            </label>
+          )}
+          <button type="button" className={s.reportBtn} onClick={() => setReportOpen(true)}>
+            Veli raporu
+          </button>
+        </div>
+      </header>
 
-      {/* ── Sub Tabs ── */}
-      <div className={s.subTabs}>
-        <button className={`${s.subTab} ${tab === "gecmis" ? s.active : ""}`} onClick={() => setTab("gecmis")}>
-          <span className={s.subTabIcon}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/><path d="M10 9H8"/></svg>
-          </span>
-          Sınav Sonuçları
-          <span className={s.subTabCount}>{exams.length}</span>
-        </button>
-        <button className={`${s.subTab} ${tab === "dashboard" ? s.active : ""}`} onClick={() => setTab("dashboard")}>
-          <span className={s.subTabIcon}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
-          </span>
-          Performans Analizi
-        </button>
-      </div>
-
-      {/* ── Content ── */}
-      {tab === "gecmis" && <PastExams exams={exams} expanded={expanded} toggle={(id) => setExpanded(expanded === id ? null : id)} />}
-      {tab === "dashboard" && <Dashboard kpi={kpi} trend={trend} sectionAvgs={sectionAvgs} lastSections={lastSections} segment={segment} />}
-
-      {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
-    </div>
-  );
-}
-
-/* ═══════════════════════════════════════════════════════════════════
-   KPI CARDS
-   ═══════════════════════════════════════════════════════════════════ */
-function KPICards({ kpi }: { kpi: StudentExamKPI }) {
-  return (
-    <div className={s.kpiGrid}>
-      <KPI color="blue"   icon="📝" value={String(kpi.toplam_sinav)}  label="Toplam Sınav" />
-      <KPI color="green"  icon="📊" value={fmt(kpi.ortalama_net)}     label="Ort. Net"      change={kpi.net_degisim} />
-      <KPI color="purple" icon="🎯" value={fmt(kpi.ortalama_puan)}    label="Ort. Puan"     change={kpi.puan_degisim} />
-      <KPI color="orange" icon="🏅" value={fmt(kpi.max_net)}          label="En Yüksek Net" sub={`Min: ${fmt(kpi.min_net)}`} />
-      {kpi.en_iyi_ders  && <KPI color="teal" icon="💪" value={kpi.en_iyi_ders}  label="En Güçlü Ders"      small />}
-      {kpi.en_zayif_ders && <KPI color="rose" icon="📌" value={kpi.en_zayif_ders} label="Geliştirilecek Ders" small />}
-    </div>
-  );
-}
-
-function KPI({ color, icon, value, label, change, sub, small }: {
-  color: string; icon: string; value: string; label: string;
-  change?: number | null; sub?: string; small?: boolean;
-}) {
-  return (
-    <div className={`${s.kpiCard} ${s[color]}`}>
-      <div className={`${s.kpiIconWrap} ${s[color]}`}>{icon}</div>
-      <div className={s.kpiValue} style={small ? { fontSize: 17 } : undefined}>{value}</div>
-      <div className={s.kpiLabel}>{label}</div>
-      {change !== null && change !== undefined && (
-        <div className={`${s.kpiChange} ${change >= 0 ? s.positive : s.negative}`}>
-          {change >= 0 ? "↑" : "↓"} {Math.abs(change).toFixed(2)}
+      {error && (
+        <div className={s.banner} role="alert">
+          <span>{error}</span>
+          <button type="button" className={s.bannerBtn} onClick={() => setReload(count => count + 1)}>
+            Tekrar dene
+          </button>
         </div>
       )}
-      {sub && <div className={s.kpiSubtext}>{sub}</div>}
+
+      <div className={s.toolbar}>
+        <div className={s.pills} role="tablist" aria-label="Sınav türü">
+          {groups.map(group => (
+            <button
+              key={group.id}
+              type="button"
+              role="tab"
+              aria-selected={group.id === active.id}
+              className={`${s.pill} ${group.id === active.id ? s.pillOn : ""}`}
+              onClick={() => setGroupId(group.id)}
+            >
+              {group.title}
+              <span className={s.count}>{group.items.length}</span>
+            </button>
+          ))}
+        </div>
+        <div className={s.views} role="tablist" aria-label="Sınav görünümü">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "liste"}
+            className={`${s.view} ${view === "liste" ? s.viewOn : ""}`}
+            onClick={() => setView("liste")}
+          >
+            Sonuçlar
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={view === "gelisim"}
+            className={`${s.view} ${view === "gelisim" ? s.viewOn : ""}`}
+            onClick={() => setView("gelisim")}
+          >
+            Gelişim
+          </button>
+        </div>
+      </div>
+
+      <section className={s.metrics} aria-label={`${active.title} özeti`}>
+        <article className={s.metric}>
+          <div className={s.metricLabel}>Son net</div>
+          <div className={s.metricValue}>
+            {fixedLabel(latest.total_net)}
+            <Delta value={latestDelta?.net ?? null} />
+          </div>
+          <div className={s.metricHint}>{dateLabel(latest.exam_date, true)}</div>
+        </article>
+        <article className={s.metric}>
+          <div className={s.metricLabel}>Son puan</div>
+          <div className={s.metricValue}>
+            {fixedLabel(latestScore)}
+            <Delta value={latestDelta?.puan ?? null} />
+          </div>
+          <div className={s.metricHint}>{trRank(latest) ? `TR ${trRank(latest)}` : "Türkiye sırası yok"}</div>
+        </article>
+        <article className={s.metric}>
+          <div className={s.metricLabel}>Ort. net</div>
+          <div className={s.metricValue}>{fixedLabel(average(active.items.map(exam => exam.total_net)))}</div>
+          <div className={s.metricHint}>{active.title} ortalaması</div>
+        </article>
+        <article className={s.metric}>
+          <div className={s.metricLabel}>Kurum sırası</div>
+          <div className={s.metricValue}>
+            {latest.kurum_ici_sira > 0 ? `${latest.kurum_ici_sira}/${latest.toplam_ogrenci}` : "—"}
+          </div>
+          <div className={s.metricHint}>Son sınav</div>
+        </article>
+        <article className={s.metric}>
+          <div className={s.metricLabel}>İlk %</div>
+          <div className={s.metricValue}>
+            {latestIlk ? <span className={ILK_CLASS[latestIlk.tone]}>{latestIlk.text}</span> : "—"}
+          </div>
+          <div className={s.metricHint}>Küçük değer daha iyi</div>
+        </article>
+        <p className={s.compare}>
+          {latestDelta
+            ? <>
+                Değişim, <strong>{latestDelta.prev.exam_name}</strong> ({dateLabel(latestDelta.prev.exam_date, true)}) ile{" "}
+                <strong>{latest.exam_name}</strong> ({dateLabel(latest.exam_date, true)}) arasında.
+              </>
+            : "Bu türde karşılaştırılacak ikinci sınav yok."}
+        </p>
+      </section>
+
+      {view === "liste" ? (
+        <>
+          <ExamTable
+            items={active.items}
+            deltas={deltas}
+            showType={active.mixed}
+            expanded={expanded}
+            onToggle={examId => setExpanded(current => (current === examId ? null : examId))}
+            onKarne={openKarne}
+          />
+          <FocusPanel
+            dev={dev}
+            loading={devLoading}
+            error={devError}
+            limit={3}
+            title={active.title}
+            showEmpty={false}
+            onRetry={() => setDevReload(count => count + 1)}
+          />
+        </>
+      ) : (
+        <Gelisim
+          group={active}
+          dev={dev}
+          loading={devLoading}
+          error={devError}
+          onRetry={() => setDevReload(count => count + 1)}
+        />
+      )}
+
+      {karneExam?.answer_id && data && (
+        <StudentDetailModal
+          student={toKarneStudent(karneExam, ogrenciId, data.student_name)}
+          examId={karneExam.exam_id}
+          examType={karneExam.exam_type}
+          rankingYear={rankingYear ?? undefined}
+          onClose={() => setKarneExam(null)}
+        />
+      )}
+
+      {reportOpen && (
+        <ParentExamReportStudio
+          studentId={ogrenciId}
+          studentName={data?.student_name}
+          onClose={() => setReportOpen(false)}
+        />
+      )}
     </div>
   );
 }
 
-/* ═══════════════════════════════════════════════════════════════════
-   PAST EXAMS
-   ═══════════════════════════════════════════════════════════════════ */
-function PastExams({ exams, expanded, toggle }: {
-  exams: StudentExamResult[]; expanded: number | null; toggle: (id: number) => void;
+function ExamTable({
+  items,
+  deltas,
+  showType,
+  expanded,
+  onToggle,
+  onKarne,
+}: {
+  items: StudentExamResult[];
+  deltas: Map<number, ExamDelta>;
+  showType: boolean;
+  expanded: number | null;
+  onToggle: (examId: number) => void;
+  onKarne: (exam: StudentExamResult) => void;
 }) {
   return (
-    <div className={s.tableWrap}>
-      <div className={s.tableHeader}>
-        <div className={s.tableTitle}>
-          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8Z"/><path d="M14 2v6h6"/></svg>
-          Sınav Sonuçları
-        </div>
-        <span className={s.tableBadge}>{exams.length} sınav</span>
-      </div>
-      <div style={{ overflowX: "auto" }}>
-        <table className={s.examTable}>
+    <div className={s.tableCard}>
+      <div className={s.tableScroll}>
+        <table className={s.table}>
           <thead>
             <tr>
-              <th style={{ width: 36 }}></th>
+              <th style={{ width: 36 }} />
               <th>Sınav</th>
-              <th>Tür</th>
-              <th className={s.center}>D</th>
-              <th className={s.center}>Y</th>
-              <th className={s.center}>B</th>
-              <th className={s.center}>Net</th>
-              <th className={s.center}>Puan</th>
-              <th className={s.center}>Sıra</th>
-              <th className={s.center}>Yüzdelik</th>
+              <th className={s.num}>Net</th>
+              <th className={s.num}>Puan</th>
+              <th>Ders netleri</th>
+              <th className={s.num}>Kurum sırası</th>
+              <th className={s.num}>İlk %</th>
+              <th />
             </tr>
           </thead>
           <tbody>
-            {exams.map((exam) => (
-              <ExamRow key={exam.exam_id} exam={exam} open={expanded === exam.exam_id} toggle={() => toggle(exam.exam_id)} />
-            ))}
+            {items.map(exam => {
+              const open = expanded === exam.exam_id;
+              const sections = sectionRows(exam);
+              const delta = deltas.get(exam.exam_id);
+              const chips = chipSections(exam);
+              const prevChips = delta ? new Map(chipSections(delta.prev).map(section => [sectionKey(section.section_name), section.net])) : null;
+              const score = scoreOf(exam);
+              const ilk = ilkOf(exam);
+              const rank = trRank(exam);
+              return (
+                <ExamBlock
+                  key={exam.exam_id}
+                  exam={exam}
+                  open={open}
+                  sections={sections}
+                  delta={delta}
+                  chips={chips}
+                  prevChips={prevChips}
+                  score={score}
+                  ilk={ilk}
+                  rank={rank}
+                  showType={showType}
+                  onToggle={() => onToggle(exam.exam_id)}
+                  onKarne={() => onKarne(exam)}
+                />
+              );
+            })}
           </tbody>
         </table>
       </div>
@@ -258,326 +825,339 @@ function PastExams({ exams, expanded, toggle }: {
   );
 }
 
-function ExamRow({ exam, open, toggle }: { exam: StudentExamResult; open: boolean; toggle: () => void }) {
-  const main = exam.section_details?.filter(sec => !sec.is_sub_section) ?? [];
-  const subs = exam.section_details?.filter(sec => sec.is_sub_section) ?? [];
-  const has = main.length > 0;
-
+function ExamBlock({
+  exam,
+  open,
+  sections,
+  delta,
+  chips,
+  prevChips,
+  score,
+  ilk,
+  rank,
+  showType,
+  onToggle,
+  onKarne,
+}: {
+  exam: StudentExamResult;
+  open: boolean;
+  sections: SectionNode[];
+  delta: ExamDelta | undefined;
+  chips: StudentExamSectionDetail[];
+  prevChips: Map<string, number> | null;
+  score: number | null;
+  ilk: { text: string; tone: Tone } | null;
+  rank: string | null;
+  showType: boolean;
+  onToggle: () => void;
+  onKarne: () => void;
+}) {
+  const canOpen = sections.length > 0;
   return (
-    <Fragment>
-      <tr className={has ? s.expandRow : undefined} onClick={has ? toggle : undefined}>
-        <td style={{ textAlign: "center", padding: "13px 6px" }}>
-          {has && <span className={`${s.expandChevron} ${open ? s.open : ""}`}>▶</span>}
+    <>
+      <tr
+        className={canOpen ? s.expandable : undefined}
+        onClick={event => {
+          if ((event.target as HTMLElement).closest("button")) return;
+          if (canOpen) onToggle();
+        }}
+      >
+        <td>
+          {canOpen && (
+            <button
+              type="button"
+              className={`${s.chevron} ${open ? s.chevronOpen : ""}`}
+              aria-expanded={open}
+              aria-label={`${exam.exam_name} ders dökümü`}
+              onClick={onToggle}
+            >
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4">
+                <path d="m9 18 6-6-6-6" />
+              </svg>
+            </button>
+          )}
         </td>
         <td>
-          <div className={s.examName}>
-            <span className={s.examNameText}>{exam.exam_name}</span>
-            <span className={s.examDateMini}>{fmtDate(exam.exam_date)}</span>
+          <div className={s.examName}>{exam.exam_name}</div>
+          <div className={s.examDate}>
+            {dateLabel(exam.exam_date, true)}
+            {showType ? ` · ${exam.exam_type_display || examTypeLabel(exam.exam_type)}` : ""}
           </div>
         </td>
-        <td><span className={`${s.badge} ${typeBadge(exam.exam_type)}`}>{exam.exam_type_display || typeLabel(exam.exam_type)}</span></td>
-        <td className={s.center} style={{ fontWeight: 600, color: "#059669" }}>{exam.total_correct}</td>
-        <td className={s.center} style={{ fontWeight: 600, color: "#dc2626" }}>{exam.total_wrong}</td>
-        <td className={s.center} style={{ color: "#7088a4" }}>{exam.total_empty}</td>
-        <td className={s.center}>
-          <div className={s.netMiniBar}>
-            <span className={netCls(exam.total_net)} style={{ fontSize: 14 }}>{fmt(exam.total_net)}</span>
-            <div className={s.netMiniTrack}>
-              <div className={s.netMiniFill} style={{ width: `${Math.min(100, (exam.total_net / 120) * 100)}%`, background: exam.total_net >= 80 ? "#059669" : exam.total_net >= 50 ? "#0262a7" : "#dc2626" }} />
+        <td className={s.num}>
+          <div className={s.stack}>
+            <span className={s.strong}>{fixedLabel(exam.total_net)}</span>
+            <Delta value={delta?.net ?? null} />
+          </div>
+        </td>
+        <td className={s.num}>
+          <div className={s.stack}>
+            <span className={s.strong}>{fixedLabel(score)}</span>
+            <Delta value={delta?.puan ?? null} />
+            {rank && <span className={s.quiet}>TR {rank}</span>}
+          </div>
+        </td>
+        <td>
+          {chips.length ? (
+            <div className={s.chips}>
+              {chips.map(section => {
+                const key = sectionKey(section.section_name);
+                const previous = prevChips?.get(key);
+                const title = previous == null
+                  ? `${section.section_name}: ${chipNet(section.net)} net`
+                  : `${section.section_name}: ${chipNet(section.net)} net, önceki ${chipNet(previous)}`;
+                return (
+                  <span key={section.section_id} className={`${s.chip} ${rateClass(section.net, section.question_count)}`} title={title}>
+                    <span className={s.chipName}>{shortSection(section.section_name)}</span>
+                    <span className={s.chipNet}>{chipNet(section.net)}</span>
+                  </span>
+                );
+              })}
             </div>
-          </div>
+          ) : (
+            <span className={s.quiet}>—</span>
+          )}
         </td>
-        <td className={s.center}>
-          <div className={s.puanCell}>
-            <span className={s.puanMain}>{exam.puan != null && exam.puan > 0 ? fmt(exam.puan) : "—"}</span>
-            {exam.ham_puan != null && exam.ham_puan > 0 && <span className={s.puanSub}>ham: {fmt(exam.ham_puan)}</span>}
-          </div>
+        <td className={s.num}>
+          {exam.kurum_ici_sira > 0 ? `${exam.kurum_ici_sira} / ${exam.toplam_ogrenci}` : "—"}
         </td>
-        <td className={s.center}>
-          {exam.kurum_ici_sira > 0
-            ? <span className={`${s.rankBadge} ${rankCls(exam.kurum_ici_sira)}`}>{exam.kurum_ici_sira}/{exam.toplam_ogrenci}</span>
-            : "—"}
+        <td className={s.num}>
+          {ilk ? <span className={`${s.ilk} ${ILK_CLASS[ilk.tone]}`}>{ilk.text}</span> : "—"}
         </td>
-        <td className={s.center}>
-          {exam.yuzdelik_dilim != null
-            ? <span className={`${s.badge} ${s.badgeGray}`}>%{exam.yuzdelik_dilim}</span>
-            : "—"}
+        <td>
+          {exam.answer_id ? (
+            <button type="button" className={s.karneBtn} onClick={onKarne}>
+              Karne
+            </button>
+          ) : null}
         </td>
       </tr>
-
       {open && (
-        <>
-          {/* Detail metrics */}
-          <tr><td colSpan={10} style={{ padding: 0 }}>
-            <div className={s.examDetailGrid}>
-              <Detail label="Ham Puan" value={exam.ham_puan != null && exam.ham_puan > 0 ? fmt(exam.ham_puan) : "—"} />
-              <Detail label="Standart Puan" value={exam.puan != null && exam.puan > 0 ? fmt(exam.puan) : "—"} />
-              <Detail label="Tahmini Sıralama" value={exam.tahmini_siralama ? exam.tahmini_siralama.toLocaleString("tr-TR") : "—"} />
-              <Detail label="Yüzdelik Dilim" value={exam.yuzdelik_dilim != null ? `%${exam.yuzdelik_dilim}` : "—"} />
-              <Detail label="Kurum İçi" value={exam.kurum_ici_sira > 0 ? `${exam.kurum_ici_sira} / ${exam.toplam_ogrenci}` : "—"} />
-            </div>
-          </td></tr>
-
-          {/* Section rows */}
-          {main.map(sec => <SectionRow key={sec.section_id} sec={sec} isSub={false} />)}
-          {subs.map(sec => <SectionRow key={sec.section_id} sec={sec} isSub={true} />)}
-        </>
-      )}
-    </Fragment>
-  );
-}
-
-function Detail({ label, value }: { label: string; value: string }) {
-  return (
-    <div className={s.examDetailItem}>
-      <span className={s.examDetailLabel}>{label}</span>
-      <span className={s.examDetailValue}>{value}</span>
-    </div>
-  );
-}
-
-function SectionRow({ sec, isSub }: { sec: StudentExamSectionDetail; isSub: boolean }) {
-  const pct = sec.question_count > 0 ? Math.min(100, (sec.net / sec.question_count) * 100) : 0;
-  return (
-    <tr className={s.sectionRow}>
-      <td></td>
-      <td colSpan={2}>
-        <div className={`${s.sectionName} ${isSub ? s.sub : s.main}`}>
-          {sec.section_name}
-        </div>
-      </td>
-      <td className={s.center} style={{ color: "#059669", fontWeight: 600 }}>{sec.correct}</td>
-      <td className={s.center} style={{ color: "#dc2626", fontWeight: 600 }}>{sec.wrong}</td>
-      <td className={s.center} style={{ color: "#7088a4" }}>{sec.empty}</td>
-      <td className={s.center}>
-        <div className={s.netMiniBar}>
-          <span className={netCls(sec.net)} style={{ fontSize: 13 }}>{fmt(sec.net)}</span>
-          <div className={s.netMiniTrack}>
-            <div className={s.netMiniFill} style={{ width: `${Math.max(pct, 4)}%`, background: pct >= 70 ? "#059669" : pct >= 40 ? "#0262a7" : "#dc2626" }} />
-          </div>
-        </div>
-      </td>
-      <td className={s.center} style={{ color: "#7088a4", fontSize: 11 }}>/{sec.question_count}</td>
-      <td colSpan={2}></td>
-    </tr>
-  );
-}
-
-/* ═══════════════════════════════════════════════════════════════════
-   DASHBOARD
-   ═══════════════════════════════════════════════════════════════════ */
-function Dashboard({ kpi, trend, sectionAvgs, lastSections, segment }: {
-  kpi: StudentExamKPI | null;
-  trend: StudentExamTrend[];
-  sectionAvgs: { name: string; avg: number; last: number; max: number }[];
-  lastSections: StudentExamSectionDetail[];
-  segment: { icon: string; label: string; desc: string; cls: string } | null;
-}) {
-  const chartData = useMemo(() => trend.map((t, i) => ({
-    name: t.exam_name.length > 18 ? t.exam_name.slice(0, 16) + "…" : t.exam_name,
-    fullName: t.exam_name, net: t.toplam_net, puan: t.puan, idx: i + 1, ...t.section_nets,
-  })), [trend]);
-
-  const sectionNames = useMemo(() => {
-    const set = new Set<string>();
-    trend.forEach(t => Object.keys(t.section_nets).forEach(k => set.add(k)));
-    return Array.from(set);
-  }, [trend]);
-
-  const maxAvg = useMemo(() => sectionAvgs.length ? Math.max(...sectionAvgs.map(s => s.max)) : 40, [sectionAvgs]);
-
-  /* Radar data */
-  const radarData = useMemo(() => {
-    if (!sectionAvgs.length) return [];
-    const maxVal = Math.max(...sectionAvgs.map(s => s.avg), 1);
-    return sectionAvgs.map(s => ({
-      subject: s.name.length > 10 ? s.name.slice(0, 9) + "…" : s.name,
-      fullName: s.name,
-      A: s.avg,
-      fullMark: Math.ceil(maxVal * 1.2),
-    }));
-  }, [sectionAvgs]);
-
-  if (!kpi && !trend.length) return (
-    <div className={s.emptyState}>
-      <div className={s.emptyIcon}><svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#7088a4" strokeWidth="1.5"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg></div>
-      <h4>Henüz Yeterli Veri Yok</h4>
-      <p>En az 2 sınav sonucu ile performans analizi oluşturulabilir.</p>
-    </div>
-  );
-
-  return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-      {/* Segment */}
-      {segment && (
-        <div className={`${s.segmentCard} ${segment.cls}`}>
-          <div className={s.segmentIcon}>{segment.icon}</div>
-          <div className={s.segmentBody}>
-            <div className={s.segmentLabel}>{segment.label}</div>
-            <div className={s.segmentDesc}>{segment.desc}</div>
-          </div>
-        </div>
-      )}
-
-      {/* Charts */}
-      <div className={s.chartGrid}>
-        {/* Net Trend (Area) */}
-        {chartData.length >= 2 && (
-          <div className={s.chartCard}>
-            <div className={s.chartTitle}>
-              <span className={`${s.chartTitleIcon} ${s.blue}`}>📈</span>
-              Net &amp; Puan Gelişimi
-            </div>
-            <ResponsiveContainer width="100%" height={280}>
-              <AreaChart data={chartData} margin={{ top: 5, right: 20, left: -10, bottom: 5 }}>
-                <defs>
-                  <linearGradient id="colorNet" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#0262a7" stopOpacity={0.2} />
-                    <stop offset="95%" stopColor="#0262a7" stopOpacity={0} />
-                  </linearGradient>
-                  <linearGradient id="colorPuan" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor="#7c3aed" stopOpacity={0.15} />
-                    <stop offset="95%" stopColor="#7c3aed" stopOpacity={0} />
-                  </linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-                <XAxis dataKey="idx" tick={{ fontSize: 11, fill: "#7088a4" }} axisLine={{ stroke: "#eef2f7" }} />
-                <YAxis tick={{ fontSize: 11, fill: "#7088a4" }} axisLine={{ stroke: "#eef2f7" }} />
-                <Tooltip content={<ChartTooltip />} />
-                <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-                <Area type="monotone" dataKey="net" name="Toplam Net" stroke="#0262a7" strokeWidth={2.5} fill="url(#colorNet)" dot={{ r: 4, fill: "#fff", stroke: "#0262a7", strokeWidth: 2 }} activeDot={{ r: 6, fill: "#0262a7" }} />
-                <Area type="monotone" dataKey="puan" name="Puan" stroke="#7c3aed" strokeWidth={2} strokeDasharray="5 5" fill="url(#colorPuan)" dot={{ r: 3, fill: "#fff", stroke: "#7c3aed", strokeWidth: 2 }} />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-
-        {/* Section Lines */}
-        {chartData.length >= 2 && sectionNames.length > 0 && (
-          <div className={s.chartCard}>
-            <div className={s.chartTitle}>
-              <span className={`${s.chartTitleIcon} ${s.purple}`}>📚</span>
-              Ders Bazlı Gelişim
-            </div>
-            <ResponsiveContainer width="100%" height={280}>
-              <LineChart data={chartData} margin={{ top: 5, right: 20, left: -10, bottom: 5 }}>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-                <XAxis dataKey="idx" tick={{ fontSize: 11, fill: "#7088a4" }} axisLine={{ stroke: "#eef2f7" }} />
-                <YAxis tick={{ fontSize: 11, fill: "#7088a4" }} axisLine={{ stroke: "#eef2f7" }} />
-                <Tooltip content={<ChartTooltip />} />
-                <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
-                {sectionNames.map((name, i) => (
-                  <Line key={name} type="monotone" dataKey={name} name={name} stroke={PALETTE[i % PALETTE.length]} strokeWidth={2} dot={{ r: 3, fill: "#fff", stroke: PALETTE[i % PALETTE.length], strokeWidth: 2 }} />
-                ))}
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-      </div>
-
-      {/* Bottom Row: Bar Chart + Radar */}
-      <div className={s.chartGrid}>
-        {/* Bar Chart */}
-        {sectionAvgs.length > 0 && (
-          <div className={s.chartCard}>
-            <div className={s.chartTitle}>
-              <span className={`${s.chartTitleIcon} ${s.green}`}>📊</span>
-              Ders Bazlı Ortalama Net
-            </div>
-            <ResponsiveContainer width="100%" height={Math.max(200, sectionAvgs.length * 50)}>
-              <BarChart data={sectionAvgs} layout="vertical" margin={{ top: 5, right: 30, left: 80, bottom: 5 }}>
-                <defs>
-                  <linearGradient id="gradGreen" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stopColor="#059669" /><stop offset="100%" stopColor="#34d399" /></linearGradient>
-                  <linearGradient id="gradBlue" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stopColor="#0262a7" /><stop offset="100%" stopColor="#3b9be0" /></linearGradient>
-                  <linearGradient id="gradRed" x1="0" y1="0" x2="1" y2="0"><stop offset="0%" stopColor="#dc2626" /><stop offset="100%" stopColor="#f87171" /></linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="#eef2f7" />
-                <XAxis type="number" tick={{ fontSize: 11, fill: "#7088a4" }} axisLine={{ stroke: "#eef2f7" }} />
-                <YAxis dataKey="name" type="category" tick={{ fontSize: 12, fill: "#4b5e73", fontWeight: 500 }} width={75} axisLine={false} tickLine={false} />
-                <Tooltip content={<ChartTooltip />} />
-                <Bar dataKey="avg" name="Ort. Net" radius={[0, 8, 8, 0]} maxBarSize={24}>
-                  {sectionAvgs.map((entry, i) => (
-                    <Cell key={i} fill={barFill(entry.avg, maxAvg)} />
+        <tr className={s.detailRow}>
+          <td colSpan={8}>
+            <div className={s.detail}>
+              <p className={s.detailMeta}>
+                {exam.total_correct} doğru · {exam.total_wrong} yanlış · {exam.total_empty} boş
+                {exam.ham_puan != null && exam.ham_puan > 0 ? ` · ham ${fixedLabel(exam.ham_puan)}` : ""}
+                {rank ? ` · Türkiye sırası ${rank}` : ""}
+              </p>
+              <table className={s.detailTable}>
+                <thead>
+                  <tr>
+                    <th>Ders</th>
+                    <th className={s.num}>Doğru</th>
+                    <th className={s.num}>Yanlış</th>
+                    <th className={s.num}>Boş</th>
+                    <th className={s.num}>Net</th>
+                    <th className={s.num}>Soru</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {sections.map(section => (
+                    <SectionLines key={section.section_id} section={section} depth={0} />
                   ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        )}
-
-        {/* Radar */}
-        {radarData.length >= 3 && (
-          <div className={s.chartCard}>
-            <div className={s.chartTitle}>
-              <span className={`${s.chartTitleIcon} ${s.orange}`}>🕸️</span>
-              Ders Yetkinlik Haritası
+                </tbody>
+              </table>
             </div>
-            <ResponsiveContainer width="100%" height={280}>
-              <RadarChart cx="50%" cy="50%" outerRadius="70%" data={radarData}>
-                <PolarGrid stroke="#eef2f7" />
-                <PolarAngleAxis dataKey="subject" tick={{ fontSize: 11, fill: "#4b5e73" }} />
-                <PolarRadiusAxis tick={{ fontSize: 10, fill: "#94a3b8" }} axisLine={false} />
-                <Radar name="Ort. Net" dataKey="A" stroke="#0262a7" fill="#0262a7" fillOpacity={0.15} strokeWidth={2} dot={{ r: 3, fill: "#0262a7" }} />
-              </RadarChart>
-            </ResponsiveContainer>
-          </div>
-        )}
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
+function SectionLines({ section, depth }: { section: SectionNode; depth: number }) {
+  return (
+    <>
+      <tr className={depth > 0 ? s.child : undefined}>
+        <td style={depth > 0 ? { paddingLeft: 28 } : undefined}>{section.section_name}</td>
+        <td className={`${s.num} ${s.good}`}>{section.correct}</td>
+        <td className={`${s.num} ${s.bad}`}>{section.wrong}</td>
+        <td className={`${s.num} ${s.quiet}`}>{section.empty}</td>
+        <td className={`${s.num} ${netClass(section.net, section.question_count)}`}>{fixedLabel(section.net)}</td>
+        <td className={`${s.num} ${s.quiet}`}>{section.question_count}</td>
+      </tr>
+      {section.children.map(child => (
+        <SectionLines key={child.section_id} section={{ ...child, children: [] }} depth={depth + 1} />
+      ))}
+    </>
+  );
+}
+
+function FocusPanel({
+  dev,
+  loading,
+  error,
+  limit,
+  title,
+  showEmpty,
+  onRetry,
+}: {
+  dev: DevelopmentResponse | null;
+  loading: boolean;
+  error: string | null;
+  limit: number;
+  title: string;
+  showEmpty: boolean;
+  onRetry: () => void;
+}) {
+  if (loading && !dev) return <p className={s.statusLine}>Konu analizi hazırlanıyor…</p>;
+  if (error) {
+    return (
+      <p className={s.statusLine}>
+        {error}
+        <button type="button" className={s.bannerBtn} onClick={onRetry}>Tekrar dene</button>
+      </p>
+    );
+  }
+  if (!dev) return null;
+  const rows = focusRows(dev, limit);
+  if (!rows.length) {
+    if (!showEmpty) return null;
+    return <p className={s.statusLine}>{dev.agenda?.empty_reason || "Bu pencerede konu kaybı çıkmadı."}</p>;
+  }
+  const windowSize = dev.exams.length || dev.exam_count;
+  return (
+    <section className={s.focus} aria-label="Çalışma odağı">
+      <div className={s.focusHead}>
+        <h4 className={s.focusTitle}>Çalışma odağı</h4>
+        <span className={s.focusHint}>Son {windowSize} {title}</span>
       </div>
+      {rows.map(row => (
+        <article key={row.key} className={s.focusItem}>
+          <span className={`${s.kind} ${KIND_CLASS[row.tone] || ""}`}>{row.kind}</span>
+          <div>
+            <div className={s.focusSubject}>{row.title}</div>
+            {row.detail && <p className={s.focusDetail}>{row.detail}</p>}
+          </div>
+          {row.meta && <div className={s.focusMeta}>{row.meta}</div>}
+        </article>
+      ))}
+    </section>
+  );
+}
 
-      {/* Insights Row */}
-      {kpi && (kpi.en_iyi_ders || kpi.en_zayif_ders || kpi.net_degisim != null) && (
-        <div className={s.chartCard}>
-          <div className={s.chartTitle}>
-            <span className={`${s.chartTitleIcon} ${s.blue}`}>💡</span>
-            Öne Çıkan Tespitler
-          </div>
-          <div className={s.insightGrid}>
-            {kpi.en_iyi_ders && (
-              <div className={`${s.subjectInsight} ${s.subjectStrong}`}>💪 <strong>En güçlü ders:</strong> {kpi.en_iyi_ders}</div>
-            )}
-            {kpi.en_zayif_ders && (
-              <div className={`${s.subjectInsight} ${s.subjectWeak}`}>📌 <strong>Geliştirilecek ders:</strong> {kpi.en_zayif_ders}</div>
-            )}
-            {kpi.net_degisim != null && (
-              <div className={`${s.subjectInsight} ${s.subjectChange}`} style={{
-                background: kpi.net_degisim >= 0 ? "linear-gradient(135deg, #f0fdf4, #e6faf4)" : "linear-gradient(135deg, #fef2f2, #fee2e2)",
-                color: kpi.net_degisim >= 0 ? "#166534" : "#991b1b",
-                borderColor: kpi.net_degisim >= 0 ? "#bbf7d0" : "#fecaca",
-              }}>
-                {kpi.net_degisim >= 0 ? "📈" : "📉"} <strong>Son değişim:</strong> {kpi.net_degisim >= 0 ? "+" : ""}{fmt(kpi.net_degisim)} net
-              </div>
-            )}
-          </div>
-        </div>
-      )}
+function Gelisim({
+  group,
+  dev,
+  loading,
+  error,
+  onRetry,
+}: {
+  group: ExamGroup;
+  dev: DevelopmentResponse | null;
+  loading: boolean;
+  error: string | null;
+  onRetry: () => void;
+}) {
+  const { series, points } = useMemo(() => subjectSeries(group.items), [group.items]);
+  const ceiling = useMemo(() => netCeiling(group.items), [group.items]);
+  const hasPuan = points.some(point => point.puan != null);
+  const canChart = points.length >= 2;
 
-      {/* Last Exam Section Bars */}
-      {lastSections.length > 0 && (
-        <div className={s.chartCard}>
-          <div className={s.chartTitle}>
-            <span className={`${s.chartTitleIcon} ${s.green}`}>🎯</span>
-            Son Sınav — Ders Bazlı Net
-          </div>
-          {lastSections.map(sec => {
-            const mx = sec.question_count || 40;
-            const pct = Math.min(100, (sec.net / mx) * 100);
-            return (
-              <div key={sec.section_id} className={s.sectionBar}>
-                <span className={s.sectionBarLabel}>{sec.section_name}</span>
-                <div className={s.sectionBarTrack}>
-                  <div className={s.sectionBarFill} style={{
-                    width: `${Math.max(pct, 5)}%`,
-                    background: pct >= 60 ? "linear-gradient(90deg, #059669, #34d399)" : pct >= 35 ? "linear-gradient(90deg, #0262a7, #3b9be0)" : "linear-gradient(90deg, #dc2626, #f87171)",
-                  }}>
-                    {pct > 15 && <span>{fmt(sec.net, 1)}</span>}
-                  </div>
-                </div>
-                <span className={s.sectionBarValue}>{fmt(sec.net, 1)} / {sec.question_count}</span>
-              </div>
-            );
-          })}
+  return (
+    <div className={s.growth}>
+      {canChart ? (
+        <div className={series.length ? s.charts : s.chartsSingle}>
+          <article className={s.chartCard}>
+            <h4 className={s.chartTitle}>Net ve puan</h4>
+            <p className={s.chartNote}>
+              {hasPuan ? "Sol eksen net, sağ eksen puan." : "Bu türde hesaplanmış puan yok."} Yalnızca {group.title}.
+            </p>
+            <ResponsiveContainer width="100%" height={280}>
+              <ComposedChart data={points} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                <CartesianGrid stroke="#eef2f6" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#7088a4" }} axisLine={false} tickLine={false} />
+                <YAxis
+                  yAxisId="net"
+                  domain={ceiling ? [0, ceiling] : [0, "auto"]}
+                  tick={{ fontSize: 11, fill: "#7088a4" }}
+                  axisLine={false}
+                  tickLine={false}
+                  width={36}
+                />
+                {hasPuan && (
+                  <YAxis
+                    yAxisId="puan"
+                    orientation="right"
+                    domain={[(min: number) => Math.floor(min - 15), (max: number) => Math.ceil(max + 15)]}
+                    tick={{ fontSize: 11, fill: "#7088a4" }}
+                    axisLine={false}
+                    tickLine={false}
+                    width={42}
+                  />
+                )}
+                <Tooltip content={<ChartTip />} />
+                <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                <Area
+                  yAxisId="net"
+                  type="monotone"
+                  dataKey="net"
+                  name="Net"
+                  stroke="#0262a7"
+                  strokeWidth={2.25}
+                  fill="#0262a7"
+                  fillOpacity={0.08}
+                  dot={{ r: 3, fill: "#fff", stroke: "#0262a7", strokeWidth: 2 }}
+                  isAnimationActive={false}
+                />
+                {hasPuan && (
+                  <Line
+                    yAxisId="puan"
+                    type="monotone"
+                    dataKey="puan"
+                    name="Puan"
+                    stroke="#7c3aed"
+                    strokeWidth={2}
+                    dot={{ r: 3, fill: "#fff", stroke: "#7c3aed", strokeWidth: 2 }}
+                    connectNulls={false}
+                    isAnimationActive={false}
+                  />
+                )}
+              </ComposedChart>
+            </ResponsiveContainer>
+          </article>
+          {series.length > 0 && (
+            <article className={s.chartCard}>
+              <h4 className={s.chartTitle}>Ders netleri</h4>
+              <p className={s.chartNote}>Aynı türün dersleri. Eksik ders o sınavda çizilmez.</p>
+              <ResponsiveContainer width="100%" height={280}>
+                <LineChart data={points} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
+                  <CartesianGrid stroke="#eef2f6" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#7088a4" }} axisLine={false} tickLine={false} />
+                  <YAxis domain={[0, "auto"]} tick={{ fontSize: 11, fill: "#7088a4" }} axisLine={false} tickLine={false} width={32} />
+                  <Tooltip content={<ChartTip />} />
+                  <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
+                  {series.map((item, index) => (
+                    <Line
+                      key={item.dataKey}
+                      type="monotone"
+                      dataKey={item.dataKey}
+                      name={item.name}
+                      stroke={SERIES_COLORS[index % SERIES_COLORS.length]}
+                      strokeWidth={2}
+                      dot={{ r: 2.5 }}
+                      connectNulls={false}
+                      isAnimationActive={false}
+                    />
+                  ))}
+                </LineChart>
+              </ResponsiveContainer>
+            </article>
+          )}
         </div>
+      ) : (
+        <p className={s.statusLine}>Gelişim çizgisi için aynı türde en az iki sınav gerekir.</p>
       )}
+      <FocusPanel
+        dev={dev}
+        loading={loading}
+        error={error}
+        limit={6}
+        title={group.title}
+        showEmpty
+        onRetry={onRetry}
+      />
     </div>
   );
 }

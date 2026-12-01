@@ -56,6 +56,15 @@ export default function NoteSplitViewer() {
     };
   }, [splitNote]);
 
+  useEffect(() => {
+    if (!splitNote) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') closeSplitNote();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [closeSplitNote, splitNote]);
+
   if (!splitNote) return null;
 
   return (
@@ -94,6 +103,7 @@ export default function NoteSplitViewer() {
             type="button"
             className="sp-icon-btn"
             onClick={closeSplitNote}
+            aria-label="Ders notu görüntüleyicisini kapat"
             title="Yan paneli kapat"
           >
             <X size={17} />
@@ -109,6 +119,7 @@ export default function NoteSplitViewer() {
               className="sp-icon-btn"
               disabled={currentPage <= 1}
               onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+              aria-label="Önceki sayfa"
             >
               <ChevronLeft size={16} />
             </button>
@@ -120,6 +131,7 @@ export default function NoteSplitViewer() {
               className="sp-icon-btn"
               disabled={currentPage >= pageCount}
               onClick={() => setCurrentPage((p) => Math.min(pageCount, p + 1))}
+              aria-label="Sonraki sayfa"
             >
               <ChevronRight size={16} />
             </button>
@@ -129,6 +141,7 @@ export default function NoteSplitViewer() {
               type="button"
               className="sp-icon-btn"
               onClick={() => setZoom((z) => Math.max(75, z - 20))}
+              aria-label="Uzaklaştır"
               title="Uzaklaştır"
             >
               <ZoomOut size={15} />
@@ -138,6 +151,7 @@ export default function NoteSplitViewer() {
               type="button"
               className="sp-icon-btn"
               onClick={() => setZoom((z) => Math.min(180, z + 20))}
+              aria-label="Yakınlaştır"
               title="Yakınlaştır"
             >
               <ZoomIn size={15} />

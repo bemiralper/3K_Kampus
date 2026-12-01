@@ -27,11 +27,6 @@ export function validateSelection(
     errors.push({ field: "ozelDersIds", message: "Premium paket seçiliyken özel ders alınamaz" });
   }
 
-  if (clean.parent?.tur === "grup_dersi" && clean.parent) {
-    const premiumCount = catalog.premiumPaketler.some(() => false);
-    void premiumCount;
-  }
-
   const hasParent = clean.parent !== null;
   const hasOzel = clean.ozelDersIds.length > 0;
   const hasDeneme = clean.denemePaketiId !== null;

@@ -1141,8 +1141,20 @@ class EkHizmetSatisIptalView(EgitimPaketleriPermissionMixin, View):
             return JsonResponse({'success': False, 'error': 'Kayıt bulunamadı'}, status=404)
         if kayit.dahil_mi:
             return JsonResponse({'success': False, 'error': 'Pakete dahil olan hizmetler iptal edilemez'}, status=400)
-        kayit.aktif_mi = False
-        kayit.save(update_fields=['aktif_mi'])
+        from django.db import transaction
+        from apps.coaching.services.eligibility import _kocluk_ek_hizmet_ids
+        from apps.coaching.services.coach_student_visibility import reconcile_coaching_entitlement
+
+        was_coaching = kayit.ek_hizmet_id in set(_kocluk_ek_hizmet_ids())
+        with transaction.atomic():
+            kayit.aktif_mi = False
+            kayit.save(update_fields=['aktif_mi', 'updated_at'])
+            if was_coaching:
+                reconcile_coaching_entitlement(
+                    kayit.ogrenci_id,
+                    had_coaching_access=True,
+                    require_contract=False,
+                )
         return JsonResponse({'success': True, 'message': f'"{kayit.ek_hizmet.ad}" hizmeti iptal edildi'})
 
 

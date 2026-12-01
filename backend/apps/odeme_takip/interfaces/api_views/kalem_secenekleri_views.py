@@ -47,37 +47,10 @@ def _paket_dahil_detay(paket_turu, paket_obj, inclusion_kwargs):
 
 
 def _classify_kalem_paket_turu(kalem, sozlesme=None):
-    """Sözleşme kaleminin paket alt türünü belirle (grup / özel / deneme)."""
-    from apps.egitim_paketleri.models import Deneme, GrupDersi, OzelDers, PremiumPaket
+    """Sözleşme kaleminin paket alt türünü ortak SozlesmeService kuralıyla belirle."""
+    from apps.odeme_takip.application.services.sozlesme_service import SozlesmeService
 
-    tur = kalem.kalem_turu
-    if tur in (KalemTuru.GRUP_DERSI, PaketTuru.GRUP_DERSI):
-        return PaketTuru.GRUP_DERSI
-    if tur in (KalemTuru.OZEL_DERS, PaketTuru.OZEL_DERS):
-        return PaketTuru.OZEL_DERS
-    if tur in (KalemTuru.DENEME, PaketTuru.DENEME):
-        return PaketTuru.DENEME
-    if tur in (KalemTuru.PREMIUM, PaketTuru.PREMIUM):
-        return PaketTuru.PREMIUM
-
-    if tur == KalemTuru.PAKET and sozlesme:
-        if sozlesme.paket_id == kalem.kalem_id and sozlesme.paket_turu in (
-            PaketTuru.GRUP_DERSI,
-            PaketTuru.OZEL_DERS,
-            PaketTuru.DENEME,
-        ):
-            return sozlesme.paket_turu
-
-    kid = kalem.kalem_id
-    if GrupDersi.objects.filter(id=kid).exists():
-        return PaketTuru.GRUP_DERSI
-    if OzelDers.objects.filter(id=kid).exists():
-        return PaketTuru.OZEL_DERS
-    if Deneme.objects.filter(id=kid).exists():
-        return PaketTuru.DENEME
-    if PremiumPaket.objects.filter(id=kid).exists():
-        return PaketTuru.PREMIUM
-    return None
+    return SozlesmeService()._classify_kalem(kalem, sozlesme)
 
 
 def _deneme_net_tutar(sozlesme, kalem=None):

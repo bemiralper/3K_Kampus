@@ -192,6 +192,8 @@ class FesihService:
 
         if sozlesme.durum != SozlesmeDurum.AKTIF:
             return None, {'error': 'Sadece aktif sözleşmeler feshedilebilir'}
+        if fesih_nedeni is not None and fesih_nedeni not in dict(FesihNedeni.CHOICES):
+            return None, {'error': 'Geçersiz fesih nedeni'}
 
         net_tutar = int(sozlesme.net_tutar or 0)
         baz_tutar = indirimsiz_tutar(sozlesme)
@@ -265,6 +267,7 @@ class FesihService:
             'kesintiler': kesintiler,
             'kesinti_tutari': kesinti_tutari,
             'ceza_orani': ceza_orani,
+            'ceza_baz_tutari': net_tutar,
             'ceza_tutari': ceza_tutari,
             'iade_tutari': iade_tutari,
             'iade_yonu': 'kurum_ogrenciye' if iade_tutari > 0 else 'ogrenci_borcu' if iade_tutari < 0 else 'denk',
@@ -278,12 +281,14 @@ class FesihService:
                      fesih_aciklama='', kesintiler=None, ceza_orani=0,
                      kullanilan_tutar=None, user=None):
         """Fesih işlemini uygula — Integer-Only, atomic transaction."""
-        sozlesme = self.repo.get_by_id(sozlesme_id)
+        sozlesme = Sozlesme.objects.select_for_update().filter(pk=sozlesme_id).first()
         if not sozlesme:
             return None, {'error': 'Sözleşme bulunamadı'}
 
         if sozlesme.durum != SozlesmeDurum.AKTIF:
             return None, {'error': 'Sadece aktif sözleşmeler feshedilebilir'}
+        if fesih_nedeni not in dict(FesihNedeni.CHOICES):
+            return None, {'error': 'Geçersiz fesih nedeni'}
 
         # Aynı sözleşme için zaten fesih kaydı varsa engelle
         if SozlesmeFesih.objects.filter(sozlesme=sozlesme).exists():
@@ -321,11 +326,27 @@ class FesihService:
         fesih.hesapla()
         fesih.save()
 
-        # Bekleyen taksitleri iptal et
+        # Bekleyen/gecikmiş taksitleri iptal et; kısmi ödenmiş taksitlerin ödenen
+        # dağıtımını koruyarak kalan borcunu kapat (hatırlatmada açık kalmasın).
         iptal_sayisi = Taksit.objects.filter(
             sozlesme=sozlesme,
             durum__in=[TaksitDurum.BEKLEMEDE, TaksitDurum.GECIKTI],
-        ).update(durum=TaksitDurum.IPTAL)
+        ).update(durum=TaksitDurum.IPTAL, kalan_tutar=0)
+        for kismi in Taksit.objects.select_for_update().filter(
+            sozlesme=sozlesme,
+            durum=TaksitDurum.KISMI_ODENDI,
+        ):
+            odenen = int(kismi.odenen_tutar or 0)
+            if odenen > 0:
+                kismi.tutar = odenen
+                kismi.kalan_tutar = 0
+                kismi.durum = TaksitDurum.ODENDI
+                kismi.save(update_fields=['tutar', 'kalan_tutar', 'durum', 'updated_at'])
+            else:
+                kismi.kalan_tutar = 0
+                kismi.durum = TaksitDurum.IPTAL
+                kismi.save(update_fields=['kalan_tutar', 'durum', 'updated_at'])
+                iptal_sayisi += 1
 
         fesih.iptal_edilen_taksit_sayisi = iptal_sayisi
         fesih.save(update_fields=['iptal_edilen_taksit_sayisi'])

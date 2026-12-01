@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
@@ -13,6 +13,9 @@ import {
   LogOut,
   MessageCircle,
   Moon,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
   Sun,
   UserCircle2,
 } from 'lucide-react';
@@ -29,6 +32,7 @@ const RAIL_LINKS = [
   {
     href: '/ogrenci/takvim',
     label: 'Takvim & Yoklama',
+    railLabel: 'Takvim',
     mobileLabel: 'Takvim',
     icon: CalendarDays,
     dock: true,
@@ -57,6 +61,7 @@ const RAIL_LINKS = [
   {
     href: '/ogrenci/iletisim',
     label: 'Koçum & Duyurular',
+    railLabel: 'Koçum',
     mobileLabel: 'Koçum',
     icon: MessageCircle,
     dock: false,
@@ -97,6 +102,7 @@ function resolvePortalLogoUrl(
 
 function AdaptiveStudentShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const [railCollapsed, setRailCollapsed] = useState(false);
   const { logout } = useAuth();
   const {
     identity,
@@ -110,6 +116,18 @@ function AdaptiveStudentShell({ children }: { children: ReactNode }) {
     unreadCoachCount,
     unreadAnnouncementCount,
   } = useStudentPortal();
+
+  useEffect(() => {
+    setRailCollapsed(window.localStorage.getItem('sp-rail-collapsed') === '1');
+  }, []);
+
+  const toggleRail = () => {
+    setRailCollapsed((current) => {
+      const next = !current;
+      window.localStorage.setItem('sp-rail-collapsed', next ? '1' : '0');
+      return next;
+    });
+  };
 
   // Inject scoped PWA manifest link + branch/institution favicon cleanly on client
   useEffect(() => {
@@ -195,9 +213,19 @@ function AdaptiveStudentShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="sp-root" data-sp-theme={resolvedTheme}>
-      <div className="sp-frame">
+      <div className="sp-frame" data-rail-collapsed={railCollapsed ? '1' : '0'}>
         {/* Tablet Compact Rail & PC Full Cockpit Rail */}
         <aside className="sp-rail" aria-label="Öğrenci Portalı Navigasyon">
+          <button
+            type="button"
+            className="sp-rail-toggle"
+            onClick={toggleRail}
+            aria-label={railCollapsed ? 'Menüyü genişlet' : 'Menüyü daralt'}
+            aria-expanded={!railCollapsed}
+            title={railCollapsed ? 'Menüyü genişlet' : 'Menüyü daralt'}
+          >
+            {railCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+          </button>
           <div>
             <Link href="/ogrenci" className="sp-rail-brand">
               <div className="sp-brand-logo-wrap">
@@ -230,10 +258,14 @@ function AdaptiveStudentShell({ children }: { children: ReactNode }) {
                     href={item.href}
                     className="sp-rail-link"
                     data-active={active ? '1' : '0'}
+                    aria-current={active ? 'page' : undefined}
                     title={item.label}
+                    data-label={item.label}
                   >
                     <Icon size={19} />
-                    <span className="sp-rail-label">{item.label}</span>
+                    <span className="sp-rail-label">
+                      {'railLabel' in item ? item.railLabel : item.label}
+                    </span>
                     {badge > 0 ? <span className="sp-chip sp-chip-warm">{badge}</span> : null}
                   </Link>
                 );
@@ -323,9 +355,20 @@ function AdaptiveStudentShell({ children }: { children: ReactNode }) {
                   <kbd>⌘K</kbd>
                 </button>
 
+                <button
+                  type="button"
+                  className="sp-icon-btn sp-mobile-search"
+                  onClick={() => setPaletteOpen(true)}
+                  aria-label="Hızlı ara"
+                  title="Hızlı Ara"
+                >
+                  <Search size={17} />
+                </button>
+
                 <Link
                   href="/ogrenci/iletisim"
                   className="sp-icon-btn"
+                  aria-label="Koçum ve duyurular"
                   title="Koçum & Duyurular"
                   style={{ position: 'relative' }}
                 >
@@ -342,16 +385,22 @@ function AdaptiveStudentShell({ children }: { children: ReactNode }) {
 
                 <button
                   type="button"
-                  className="sp-icon-btn"
+                  className="sp-icon-btn sp-theme-toggle"
                   onClick={() =>
                     setThemePref(resolvedTheme === 'dark' ? 'light' : 'dark')
                   }
                   title={resolvedTheme === 'dark' ? 'Açık Temaya Geç' : 'Koyu Temaya Geç'}
+                  aria-label={resolvedTheme === 'dark' ? 'Açık temaya geç' : 'Koyu temaya geç'}
                 >
                   {resolvedTheme === 'dark' ? <Sun size={17} /> : <Moon size={17} />}
                 </button>
 
-                <Link href="/ogrenci/profil" className="sp-icon-btn" title="Profil & Ayarlar">
+                <Link
+                  href="/ogrenci/profil"
+                  className="sp-icon-btn"
+                  aria-label="Profil ve ayarlar"
+                  title="Profil & Ayarlar"
+                >
                   <UserCircle2 size={18} />
                 </Link>
               </div>
@@ -375,6 +424,7 @@ function AdaptiveStudentShell({ children }: { children: ReactNode }) {
               href={item.href}
               className="sp-dock-link"
               data-active={active ? '1' : '0'}
+              aria-current={active ? 'page' : undefined}
             >
               <Icon size={19} />
               <span>{item.mobileLabel}</span>

@@ -25,12 +25,13 @@ def visible_coach_student_queryset():
     """Koç portalında durabilecek öğrenciler.
 
     Aktif öğrenci görünür. Hiç kaydı yoksa kayıt şartı aranmaz.
-    Kaydı varsa en az biri aktif olmalıdır. Hiç sözleşmesi yoksa
-    veya taslak (ya da aktif, tamamlandı, dondurulmuş) sözleşmesi
-    varsa görünür. Sözleşmelerinin tamamı iptal veya fesih ise gizlenir.
+    Kaydı varsa en az biri aktif olmalıdır. Hiç sözleşmesi yoksa,
+    taslak/geçerli sözleşmesi varsa veya doğrudan (bireysel) aktif koçluk
+    ek hizmeti devam ediyorsa görünür.
     """
+    from apps.coaching.services.eligibility import _kocluk_ek_hizmet_ids
     from apps.odeme_takip.domain.models import Sozlesme
-    from apps.ogrenci.domain.models import Ogrenci, OgrenciKayit
+    from apps.ogrenci.domain.models import Ogrenci, OgrenciEkHizmet, OgrenciKayit
 
     has_kayit = Exists(OgrenciKayit.objects.filter(ogrenci_id=OuterRef('pk')))
     has_active_kayit = Exists(
@@ -42,10 +43,19 @@ def visible_coach_student_queryset():
             durum__in=REVOKED_SOZLESME_DURUMLARI,
         ),
     )
+    kocluk_ids = _kocluk_ek_hizmet_ids()
+    has_bireysel_kocluk = Exists(
+        OgrenciEkHizmet.objects.filter(
+            ogrenci_id=OuterRef('pk'),
+            aktif_mi=True,
+            kaynak_paket_turu='bireysel',
+            ek_hizmet_id__in=kocluk_ids,
+        ),
+    )
     return (
         Ogrenci.objects.filter(aktif_mi=True)
         .filter(~has_kayit | has_active_kayit)
-        .filter(~has_sozlesme | has_non_revoked)
+        .filter(~has_sozlesme | has_non_revoked | has_bireysel_kocluk)
     )
 
 
@@ -173,14 +183,16 @@ def _close_access_without_granting_contract(student_ids):
     for sid in student_ids:
         if sid in granting_ids:
             continue
-        sozlesme = (
+        revoked_contracts = (
             Sozlesme.objects.filter(ogrenci_id=sid)
-            .order_by('-id')
-            .first()
+            .filter(durum__in=REVOKED_SOZLESME_DURUMLARI)
+            .order_by('id')
         )
-        if sozlesme is None:
-            continue
-        close_revoked_sozlesme_erisim(sozlesme)
+        # "Son sözleşme" öğrencinin farklı yıl/paket kaynaklarını temsil etmez.
+        # Her iptal/fesih kaynağını uzlaştır; kapanış yordamı diğer geçerli
+        # sözleşmelerin haklarını zaten korur.
+        for sozlesme in revoked_contracts:
+            close_revoked_sozlesme_erisim(sozlesme)
 
 
 def _clean_ids(student_ids) -> list[int]:
@@ -198,15 +210,15 @@ def _clean_ids(student_ids) -> list[int]:
     return ids
 
 
-def reconcile_coaching_entitlement(student_id, *, had_coaching_access=True):
-    """End assignments only when the last contract-backed coaching right is lost.
+def reconcile_coaching_entitlement(student_id, *, had_coaching_access=True, require_contract=True):
+    """End assignments only when the last coaching right is lost.
 
     Adding service again makes the student assignable; it never reopens an old
     coach relationship automatically. Students without contracts retain the
-    explicit legacy/manual assignment workflow.
+    explicit legacy/manual assignment workflow when require_contract=True.
     """
     # A first contract cannot revoke an independently assigned manual coach.
-    # Only an actual loss of existing service (or explicit contract revocation) closes it.
+    # Only an actual loss of existing service (or explicit contract/service revocation) closes it.
     if not had_coaching_access:
         return 0
     from apps.coaching.services.eligibility import get_kocluk_ogrenci_ids
@@ -215,7 +227,9 @@ def reconcile_coaching_entitlement(student_id, *, had_coaching_access=True):
     from apps.ogrenci.domain.models import Ogrenci
 
     student = Ogrenci.objects.filter(pk=student_id).first()
-    if not student or not Sozlesme.objects.filter(ogrenci_id=student_id).exclude(
+    if not student:
+        return 0
+    if require_contract and not Sozlesme.objects.filter(ogrenci_id=student_id).exclude(
         durum=SozlesmeDurum.TASLAK,
     ).exists():
         return 0

@@ -85,10 +85,36 @@ def ogrenci_paketleri(request, ogrenci_id):
         ogrenci_id=ogrenci_id,
         aktif_mi=True,
     )
-    # Bu kayıt dönemine ait paketler: OgrenciEgitimPaketi.kayit_tarihi ile eşleştir.
-    # baslangic_tarihi (giriş tarihi) kayıt gününden önce olabilir; o yüzden baslangic filtresi kullanılmaz.
+    # Bu kayıt dönemine ait paketler: OgrenciEgitimPaketi.kayit_tarihi ile eşleştir,
+    # ancak bu eğitim yılındaki aktif/taslak/dondurulmuş sözleşmede yer alan paketleri
+    # kayıt tarihi sonradan ileri çekilmiş olsa bile kaybetme.
     if kayit.kayit_tarihi:
-        egitim_paketleri = egitim_paketleri.filter(kayit_tarihi__gte=kayit.kayit_tarihi)
+        from apps.odeme_takip.domain.models import Sozlesme
+        from apps.odeme_takip.domain.enums import SozlesmeDurum
+        from apps.odeme_takip.application.services.sozlesme_erisim_sync import _explicit_sets
+
+        sozlesme_paket_keys = set()
+        for szl in Sozlesme.objects.filter(
+            ogrenci_id=ogrenci_id,
+            egitim_yili_id=egitim_yili_id,
+            durum__in=(
+                SozlesmeDurum.TASLAK,
+                SozlesmeDurum.AKTIF,
+                SozlesmeDurum.DONDURULMUS,
+                SozlesmeDurum.TAMAMLANDI,
+            ),
+        ).prefetch_related('kalemler'):
+            p_set, _ = _explicit_sets(szl)
+            sozlesme_paket_keys |= p_set
+
+        date_q = Q(kayit_tarihi__gte=kayit.kayit_tarihi)
+        if sozlesme_paket_keys:
+            contract_q = Q()
+            for p_tur, p_id in sozlesme_paket_keys:
+                contract_q |= Q(paket_turu=p_tur, paket_id=p_id)
+            egitim_paketleri = egitim_paketleri.filter(date_q | contract_q)
+        else:
+            egitim_paketleri = egitim_paketleri.filter(date_q)
 
     from apps.egitim_paketleri.models import GrupDersi, hesapla_kdv
     inclusion_kwargs = _inclusion_kwargs_from_kayit(kayit)
@@ -129,13 +155,25 @@ def ogrenci_paketleri(request, ogrenci_id):
         if ep.paket_turu in ('grup_dersi', 'premium'):
             from apps.odeme_takip.application.services.sozlesme_erisim_sync import (
                 displayed_deneme_ids_for_package,
+                displayed_ek_hizmet_ids_for_package,
+                displayed_yayin_ids_for_package,
             )
-            # Sözleşme görüntüsü varsa yeşil tik kataloğu değil, öğrencinin hakkını gösterir.
+            # Sözleşme görüntüsü varsa yeşil tik kataloğu değil, öğrencinin gerçek hakkını gösterir.
             frozen_deneme = displayed_deneme_ids_for_package(
                 ogrenci_id, egitim_yili_id, ep.paket_turu, ep.paket_id, dahil_deneme_ids,
             )
             if frozen_deneme is not None:
                 dahil_deneme_ids = frozen_deneme
+            frozen_ek = displayed_ek_hizmet_ids_for_package(
+                ogrenci_id, egitim_yili_id, ep.paket_turu, ep.paket_id, dahil_ek_ids,
+            )
+            if frozen_ek is not None:
+                dahil_ek_ids = frozen_ek
+            frozen_yayin = displayed_yayin_ids_for_package(
+                ogrenci_id, egitim_yili_id, ep.paket_turu, ep.paket_id, dahil_yayin_ids,
+            )
+            if frozen_yayin is not None:
+                dahil_yayin_ids = frozen_yayin
         entry = {
             'id': ep.id,
             'paket_turu': ep.paket_turu,

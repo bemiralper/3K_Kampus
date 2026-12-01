@@ -7,6 +7,7 @@ from datetime import date, timedelta
 import json
 from typing import Callable
 
+from django.conf import settings
 from django.contrib.auth import authenticate, login
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
@@ -66,6 +67,12 @@ from .services.achievement_service import (
     build_student_achievements,
     update_student_achievement_preferences,
 )
+from .services.focus_service import (
+    cancel_focus_session,
+    finish_focus_session,
+    get_today_mission,
+    start_focus_session,
+)
 
 
 def parse_json_body(request) -> dict:
@@ -89,6 +96,16 @@ def student_endpoint(handler: Callable, *, allow_password_gate: bool = False):
             return handler(request, scope, *args, **kwargs)
         except StudentPortalError as exc:
             return portal_error_response(exc.code, exc.message, exc.status)
+
+    return _wrapped
+
+
+def gamification_v2_endpoint(handler: Callable):
+    """Default-off gate for additive focus and XP-ledger APIs."""
+    def _wrapped(request, scope, *args, **kwargs):
+        if not getattr(settings, 'STUDENT_GAMIFICATION_V2_ENABLED', False):
+            raise StudentPortalError('not_found', 'Bu özellik şu anda kullanılamıyor.', 404)
+        return handler(request, scope, *args, **kwargs)
 
     return _wrapped
 
@@ -531,6 +548,47 @@ def student_campus_api(request, scope: dict):
 # ─────────────────────────────────────────────────────────────────────────────
 # 4. Aktif Çalışma Programı, Tam Ekran Odak Sayacı, Check-in ve Rozetler
 # ─────────────────────────────────────────────────────────────────────────────
+
+@csrf_exempt
+@require_POST
+@student_endpoint
+@gamification_v2_endpoint
+def student_focus_session_start_api(request, scope: dict):
+    body = parse_json_body(request)
+    data = start_focus_session(
+        scope,
+        context_type=body.get('context_type') or 'general',
+        context_id=body.get('context_id'),
+        mode=body.get('mode') or 'focus',
+        target_minutes=body.get('target_minutes'),
+    )
+    return JsonResponse({'success': True, 'data': data}, status=201)
+
+
+@csrf_exempt
+@require_POST
+@student_endpoint
+@gamification_v2_endpoint
+def student_focus_session_finish_api(request, scope: dict, session_id):
+    data = finish_focus_session(scope, session_id)
+    return JsonResponse({'success': True, 'data': data})
+
+
+@csrf_exempt
+@require_POST
+@student_endpoint
+@gamification_v2_endpoint
+def student_focus_session_cancel_api(request, scope: dict, session_id):
+    data = cancel_focus_session(scope, session_id)
+    return JsonResponse({'success': True, 'data': data})
+
+
+@require_GET
+@student_endpoint
+@gamification_v2_endpoint
+def student_missions_today_api(request, scope: dict):
+    return JsonResponse({'success': True, 'data': get_today_mission(scope)})
+
 
 @require_GET
 @student_endpoint

@@ -197,12 +197,13 @@ export function useContractPackageSelection(
   const loadedKayitIdRef = useRef<number | null>(null);
 
   const enrolledCatalog = useMemo(() => catalogFromPaketData(paketData), [paketData]);
+  const selectedGrupId = selection.parent?.tur === "grup_dersi" ? selection.parent.id : null;
   const catalog = useMemo(() => {
     const merged = kalemCatalog
       ? overlayLiveCatalogNames(mergePackageCatalogs(enrolledCatalog, kalemCatalog), kalemCatalog)
       : enrolledCatalog;
-    return filterGrupCatalogByAlan(merged, paketData?.kayit?.alan_id);
-  }, [enrolledCatalog, kalemCatalog, paketData?.kayit?.alan_id]);
+    return filterGrupCatalogByAlan(merged, paketData?.kayit?.alan_id, selectedGrupId);
+  }, [enrolledCatalog, kalemCatalog, paketData?.kayit?.alan_id, selectedGrupId]);
 
   const commit = useCallback(
     (updater: SelectionUpdater, catalogOverride?: PackageCatalog) => {

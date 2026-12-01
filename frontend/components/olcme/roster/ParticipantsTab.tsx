@@ -429,7 +429,10 @@ export default function ParticipantsTab({ exam }: { exam: ExamDetail }) {
   };
 
   const remove = async (id: number) => {
-    if (!confirm('Bu öğrenciyi listeden çıkarayım mı?')) return;
+    const sessionNote = sessions.length > 1
+      ? ' Bu yalnız seçili oturum kaydını siler. Diğer oturuma almak için öğrenciyi silmeyin; oturum kutusundan taşıyın. Silinen öğrenci Eksik öğrenciler listesinden tekrar eklenebilir.'
+      : '';
+    if (!confirm(`Bu öğrenciyi listeden çıkarayım mı?${sessionNote}`)) return;
     setError('');
     try {
       await examApi.removeParticipant(exam.id, id);

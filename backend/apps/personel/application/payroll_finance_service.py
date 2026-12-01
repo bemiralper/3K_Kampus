@@ -1,0 +1,765 @@
+"""
+Bordro ve Avans Ödemeleri — Finans Model A Entegrasyon Servisi.
+
+Kurallar:
+- Şube bazında tek "Personel Maaşları" gider carisi (hesap_kodu='PERSONEL_MAAS') kullanılır.
+- Cari provision sırasında Sube satırı select_for_update() ile kilitlenir.
+- Bordro ödemesinde yalnızca net_hakedis (brüt - avans - kesintiler) düşülür; KDV muaf (0).
+- Avans verilirken toplam nakit çıkışı (taksitli avansta ana tutar) tek GiderKaydi olarak düşülür
+  ve tüm mahsup taksitleri bu tek finans_gider kaydına bağlanır.
+- Tek bordro veya avans birden fazla MaliHesap + OdemeYontemi satırıyla bölünerek ödenebilir.
+- Tüm finans adımları GiderService.create + GiderOdemeService.odeme_yap üzerinden geçer;
+  her adım FinansAuditService ile loglanır.
+- Toplu bordro ödemesi hepsi-ya-da-hiçbiri (tek @transaction.atomic) olarak çalışır.
+- İptal yalnız bu servis üzerinden yapılır: tüm ödemeler terslenir, gider iptal edilir,
+  bordro ONAYLANDI durumuna (veya avans grubu silinip bordro avansı senkronuna) döner.
+"""
+from __future__ import annotations
+
+from datetime import date
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+import uuid
+
+from django.conf import settings
+from django.db import transaction
+
+from apps.finans.application.finans_v2.audit import FinansAuditService
+from apps.finans.application.gider_odeme_service import GiderOdemeService
+from apps.finans.application.gider_service import GiderService
+from apps.finans.application.tenant_validation import validate_finans_links
+from apps.finans.constants.cari_types import CariHesapTuru
+from apps.finans.constants.gider_types import GiderDurum, OdemeDurum
+from apps.finans.domain.cari_hesap import CariHesap
+from apps.finans.domain.finans_islem_log import FinansEylem, FinansModul
+from apps.finans.domain.gider_kategorisi import GiderKategorisi
+from apps.personel.domain.sozlesme_models import (
+    AvansKaydi,
+    AylikHakedis,
+    HakedisDurumu,
+    PersonelSozlesme,
+)
+from apps.sube.domain.models import Sube
+from shared.permissions import user_has_any_permission, user_has_module_permission
+
+PERSONEL_MAAS_CARI_KODU = 'PERSONEL_MAAS'
+PERSONEL_MAAS_CARI_UNVAN = 'Personel Maaşları'
+_ZERO = Decimal('0.00')
+_Q2 = Decimal('0.01')
+
+
+def is_model_a_enabled() -> bool:
+    return bool(getattr(settings, 'PERSONEL_BORDRO_FINANS_MODELA_ENABLED', False))
+
+
+def _parse_date(val, field_label='Tarih') -> date:
+    if isinstance(val, date):
+        return val
+    if not val:
+        raise ValueError(f'{field_label} zorunludur.')
+    try:
+        return date.fromisoformat(str(val).strip())
+    except ValueError as exc:
+        raise ValueError(f'{field_label} geçersiz (YYYY-AA-GG bekleniyor).') from exc
+
+
+def _parse_money(val, field_label='Tutar') -> Decimal:
+    try:
+        d = Decimal(str(val)).quantize(_Q2, rounding=ROUND_HALF_UP)
+    except (InvalidOperation, TypeError, ValueError) as exc:
+        raise ValueError(f'{field_label} geçersiz.') from exc
+    return d
+
+
+def _flatten_errors(err) -> str:
+    if isinstance(err, dict):
+        parts = []
+        for v in err.values():
+            if isinstance(v, (list, tuple)):
+                parts.extend(str(x) for x in v)
+            else:
+                parts.append(str(v))
+        return ' '.join(p for p in parts if p) or 'Finans işlemi başarısız.'
+    return str(err or 'Finans işlemi başarısız.')
+
+
+def get_or_create_personel_maas_cari(kurum_id: int, sube_id: int) -> CariHesap:
+    """
+    Şube için deterministik "Personel Maaşları" gider carisini döner; yoksa oluşturur.
+    Eşzamanlı çift oluşumu engellemek için Sube satırını transaction içinde kilitler.
+    """
+    Sube.objects.select_for_update().get(pk=sube_id, kurum_id=kurum_id)
+    matches = list(
+        CariHesap.objects.filter(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            hesap_kodu=PERSONEL_MAAS_CARI_KODU,
+            aktif_mi=True,
+        ).order_by('pk')[:2]
+    )
+    if len(matches) > 1:
+        raise ValueError(
+            'Seçili şubede birden fazla "PERSONEL_MAAS" cari hesabı bulundu. '
+            'Lütfen finans cari kayıtlarını düzenleyiniz.'
+        )
+    if len(matches) == 1:
+        return matches[0]
+    return CariHesap.objects.create(
+        kurum_id=kurum_id,
+        sube_id=sube_id,
+        unvan=PERSONEL_MAAS_CARI_UNVAN,
+        kisa_ad=PERSONEL_MAAS_CARI_UNVAN,
+        hesap_turu=CariHesapTuru.GIDER_HESABI,
+        hesap_kodu=PERSONEL_MAAS_CARI_KODU,
+        aktif_mi=True,
+    )
+
+
+def _validate_category_and_cari(
+    gider_kategorisi_id, cari: CariHesap, *, kurum_id: int, sube_id: int,
+) -> GiderKategorisi:
+    if not gider_kategorisi_id:
+        raise ValueError('Gider kategorisi seçimi zorunludur.')
+    category = GiderKategorisi.objects.filter(
+        pk=gider_kategorisi_id,
+        kurum_id=kurum_id,
+        sube_id=sube_id,
+        aktif_mi=True,
+    ).first()
+    if not category:
+        raise ValueError('Gider kategorisi seçili şubeye ait ve aktif olmalıdır.')
+
+    link_err = validate_finans_links(
+        kurum_id=kurum_id,
+        sube_id=sube_id,
+        cari_hesap_id=cari.pk,
+    )
+    if link_err:
+        raise ValueError(_flatten_errors(link_err))
+
+    if cari.gider_kategorileri.exists() and not cari.gider_kategorileri.filter(pk=category.pk).exists():
+        raise ValueError(
+            f'Seçilen gider kategorisi ({category.ad}) "{cari.unvan}" carisine tanımlı kategoriler arasında değil.'
+        )
+    return category
+
+
+def _validate_and_normalize_odemeler(
+    odemeler, expected_total: Decimal, *, kurum_id: int, sube_id: int,
+) -> list[dict]:
+    if not isinstance(odemeler, list) or len(odemeler) == 0:
+        raise ValueError('En az bir ödeme satırı (mali hesap, ödeme yöntemi ve tutar) girilmelidir.')
+
+    normalized = []
+    running_total = _ZERO
+    for idx, raw in enumerate(odemeler, start=1):
+        if not isinstance(raw, dict):
+            raise ValueError(f'{idx}. ödeme satırı geçersiz.')
+        mali_hesap_id = raw.get('mali_hesap_id')
+        odeme_yontemi_id = raw.get('odeme_yontemi_id')
+        if not mali_hesap_id:
+            raise ValueError(f'{idx}. ödeme satırında mali hesap zorunludur.')
+        if not odeme_yontemi_id:
+            raise ValueError(f'{idx}. ödeme satırında ödeme yöntemi zorunludur.')
+        tutar = _parse_money(raw.get('tutar'), f'{idx}. ödeme tutarı')
+        if tutar <= _ZERO:
+            raise ValueError(f'{idx}. ödeme tutarı 0\'dan büyük olmalıdır.')
+
+        link_err = validate_finans_links(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            mali_hesap_id=mali_hesap_id,
+            odeme_yontemi_id=odeme_yontemi_id,
+            match_payment_account=True,
+        )
+        if link_err:
+            raise ValueError(f'{idx}. ödeme satırı: {_flatten_errors(link_err)}')
+
+        running_total += tutar
+        normalized.append({
+            'mali_hesap_id': int(mali_hesap_id),
+            'odeme_yontemi_id': int(odeme_yontemi_id),
+            'tutar': tutar,
+            'aciklama': (raw.get('aciklama') or '').strip(),
+        })
+
+    expected_q = expected_total.quantize(_Q2, rounding=ROUND_HALF_UP)
+    if running_total != expected_q:
+        raise ValueError(
+            f'Ödeme satırları toplamı ({running_total} ₺) ödenecek tutara ({expected_q} ₺) eşit olmalıdır.'
+        )
+    return normalized
+
+
+def _create_and_pay_gider(
+    *,
+    kurum_id: int,
+    sube_id: int,
+    egitim_yili_id: int | None,
+    cari: CariHesap,
+    category: GiderKategorisi,
+    tutar: Decimal,
+    odeme_tarihi: date,
+    aciklama: str,
+    odemeler: list[dict],
+    user=None,
+    ip_adresi=None,
+    audit_extra: dict | None = None,
+):
+    gider_svc = GiderService()
+    odeme_svc = GiderOdemeService()
+
+    first = odemeler[0]
+    gider_payload = {
+        'kurum_id': kurum_id,
+        'sube_id': sube_id,
+        'egitim_yili_id': egitim_yili_id,
+        'cari_hesap_id': cari.pk,
+        'gider_kategorisi_id': category.pk,
+        'mali_hesap_id': first['mali_hesap_id'],
+        'odeme_yontemi_id': first['odeme_yontemi_id'],
+        'fatura_tarihi': odeme_tarihi,
+        'vade_tarihi': odeme_tarihi,
+        'brut_tutar': tutar,
+        'kdv_orani': 0,
+        'kdv_mod': 'muaf',
+        'taksit_sayisi': 1,
+        'aciklama': aciklama,
+        'olusturan': user if (user and getattr(user, 'is_authenticated', False)) else None,
+    }
+    gider, err = gider_svc.create(gider_payload)
+    if err:
+        raise ValueError(_flatten_errors(err))
+
+    FinansAuditService.log(
+        kurum_id=kurum_id,
+        sube_id=sube_id,
+        modul=FinansModul.GIDER,
+        eylem=FinansEylem.OLUSTUR,
+        kayit_tip='GiderKaydi',
+        kayit_id=gider.pk,
+        aciklama=aciklama,
+        tutar=gider.net_tutar,
+        detay=audit_extra,
+        kullanici=user,
+        ip_adresi=ip_adresi,
+    )
+
+    ilk_taksit = gider.taksitler.order_by('taksit_no').first()
+    created_payments = []
+    for line in odemeler:
+        line_note = line['aciklama'] or aciklama
+        odeme, od_err = odeme_svc.odeme_yap({
+            'gider_kaydi_id': gider.pk,
+            'gider_taksit_id': ilk_taksit.pk if ilk_taksit else None,
+            'mali_hesap_id': line['mali_hesap_id'],
+            'odeme_yontemi_id': line['odeme_yontemi_id'],
+            'tutar': line['tutar'],
+            'odeme_tarihi': odeme_tarihi,
+            'aciklama': line_note,
+            'islem_yapan': user if (user and getattr(user, 'is_authenticated', False)) else None,
+            'bakiyeden_mahsup': False,
+        })
+        if od_err:
+            raise ValueError(_flatten_errors(od_err))
+
+        created_payments.append(odeme)
+        FinansAuditService.log(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            modul=FinansModul.ODEME,
+            eylem=FinansEylem.ODEME,
+            kayit_tip='GiderOdeme',
+            kayit_id=odeme.pk,
+            aciklama=f'{aciklama} ({line["tutar"]} ₺)',
+            tutar=line['tutar'],
+            detay={
+                'gider_kaydi_id': gider.pk,
+                'mali_hesap_id': line['mali_hesap_id'],
+                'odeme_yontemi_id': line['odeme_yontemi_id'],
+                **(audit_extra or {}),
+            },
+            kullanici=user,
+            ip_adresi=ip_adresi,
+        )
+
+    gider.refresh_from_db()
+    if gider.durum != GiderDurum.ODENDI:
+        raise ValueError('Gider ödemesi tamamlanamadı; ödenen toplam gider tutarına eşit değil.')
+    return gider, created_payments
+
+
+def _pay_locked_hakedis(
+    ctx: dict,
+    hakedis: AylikHakedis,
+    item_body: dict,
+    *,
+    user=None,
+    ip_adresi=None,
+):
+    if hakedis.sozlesme.sube_id != ctx['sube_id'] or hakedis.sozlesme.kurum_id != ctx['kurum_id']:
+        raise ValueError(f'#{hakedis.pk}: Bordro seçili şubeye ait değil.')
+    if hakedis.durum != HakedisDurumu.ONAYLANDI:
+        raise ValueError(
+            f'#{hakedis.pk}: Sadece "Onaylandı" durumundaki bordrolar ödenebilir '
+            f'(mevcut durum: {hakedis.get_durum_display()}).'
+        )
+    if hakedis.finans_gider_id:
+        raise ValueError(f'#{hakedis.pk}: Bu bordro zaten bir finans giderine bağlı.')
+
+    odeme_tarihi = _parse_date(item_body.get('odeme_tarihi'), 'Ödeme tarihi')
+    net_tutar = Decimal(hakedis.net_hakedis or _ZERO).quantize(_Q2, rounding=ROUND_HALF_UP)
+    skip_finans = bool(item_body.get('skip_finans', False))
+
+    if net_tutar <= _ZERO:
+        hakedis.durum = HakedisDurumu.ODENDI
+        hakedis.odeme_tarihi = odeme_tarihi
+        hakedis.save(update_fields=['durum', 'odeme_tarihi', 'updated_at'])
+        FinansAuditService.log(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            modul=FinansModul.ODEME,
+            eylem=FinansEylem.ODEME,
+            kayit_tip='AylikHakedis',
+            kayit_id=hakedis.pk,
+            aciklama=(
+                f'{hakedis.sozlesme.personel.tam_ad} — {hakedis.ay:02d}/{hakedis.yil} '
+                f'net hakediş <= 0 ({net_tutar} ₺); finans çıkışı olmadan kapatıldı.'
+            ),
+            tutar=_ZERO,
+            detay={'hakedis_id': hakedis.pk, 'net_hakedis': str(net_tutar)},
+            kullanici=user,
+            ip_adresi=ip_adresi,
+        )
+        return hakedis
+
+    if skip_finans:
+        if not user_has_any_permission(user, 'finans.manage'):
+            raise PermissionError('Finans kaydı olmadan bordro kapatma yetkiniz yok (finans.manage gerekir).')
+        neden = (item_body.get('skip_finans_nedeni') or '').strip()
+        if len(neden) < 3:
+            raise ValueError('Finans kaydı olmadan kapatmak için gerekçe yazılmalıdır.')
+        hakedis.durum = HakedisDurumu.ODENDI
+        hakedis.odeme_tarihi = odeme_tarihi
+        hakedis.save(update_fields=['durum', 'odeme_tarihi', 'updated_at'])
+        FinansAuditService.log(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            modul=FinansModul.ODEME,
+            eylem=FinansEylem.ODEME,
+            kayit_tip='AylikHakedis',
+            kayit_id=hakedis.pk,
+            aciklama=(
+                f'Finans kaydı olmadan bordro kapatıldı: '
+                f'{hakedis.sozlesme.personel.tam_ad} {hakedis.ay:02d}/{hakedis.yil} — {neden}'
+            ),
+            tutar=net_tutar,
+            detay={'hakedis_id': hakedis.pk, 'skip_finans': True, 'neden': neden},
+            kullanici=user,
+            ip_adresi=ip_adresi,
+        )
+        return hakedis
+
+    if not user_has_module_permission(user, 'finans', write=True):
+        raise PermissionError('Finans bakiyesinden maaş ödemesi yapmak için finans.write yetkisi gerekir.')
+
+    cari = get_or_create_personel_maas_cari(ctx['kurum_id'], ctx['sube_id'])
+    category = _validate_category_and_cari(
+        item_body.get('gider_kategorisi_id'),
+        cari,
+        kurum_id=ctx['kurum_id'],
+        sube_id=ctx['sube_id'],
+    )
+    odemeler = _validate_and_normalize_odemeler(
+        item_body.get('odemeler'),
+        net_tutar,
+        kurum_id=ctx['kurum_id'],
+        sube_id=ctx['sube_id'],
+    )
+    aciklama = (
+        f'{hakedis.sozlesme.personel.tam_ad} — {hakedis.ay:02d}/{hakedis.yil} Maaş Ödemesi'
+    )
+    egitim_yili_id = hakedis.sozlesme.egitim_yili_id or ctx.get('egitim_yili_id')
+    gider, _ = _create_and_pay_gider(
+        kurum_id=ctx['kurum_id'],
+        sube_id=ctx['sube_id'],
+        egitim_yili_id=egitim_yili_id,
+        cari=cari,
+        category=category,
+        tutar=net_tutar,
+        odeme_tarihi=odeme_tarihi,
+        aciklama=aciklama,
+        odemeler=odemeler,
+        user=user,
+        ip_adresi=ip_adresi,
+        audit_extra={'kaynak': 'personel_bordro', 'hakedis_id': hakedis.pk},
+    )
+    hakedis.finans_gider = gider
+    hakedis.durum = HakedisDurumu.ODENDI
+    hakedis.odeme_tarihi = odeme_tarihi
+    hakedis.save(update_fields=['finans_gider', 'durum', 'odeme_tarihi', 'updated_at'])
+    return hakedis
+
+
+@transaction.atomic
+def pay_hakedis_with_finance(
+    ctx: dict,
+    hakedis_id: int,
+    body: dict,
+    *,
+    user=None,
+    ip_adresi=None,
+) -> AylikHakedis:
+    hakedis = (
+        AylikHakedis.objects.select_for_update(of=('self',))
+        .select_related('sozlesme', 'sozlesme__personel')
+        .filter(pk=hakedis_id)
+        .first()
+    )
+    if not hakedis:
+        raise ValueError('Hakediş bulunamadı.')
+    return _pay_locked_hakedis(ctx, hakedis, body, user=user, ip_adresi=ip_adresi)
+
+
+@transaction.atomic
+def pay_hakedisler_bulk_with_finance(
+    ctx: dict,
+    items: list[dict],
+    *,
+    default_odeme_tarihi=None,
+    default_gider_kategorisi_id=None,
+    user=None,
+    ip_adresi=None,
+) -> list[AylikHakedis]:
+    """
+    Kişi bazlı items[] listesini tek transaction içinde hepsi-ya-da-hiçbiri olarak öder.
+    Herhangi bir satırda hata oluşursa tüm bordro ve kasa hareketleri geri alınır.
+    """
+    if not isinstance(items, list) or len(items) == 0:
+        raise ValueError('Ödenecek bordro satırı (items) boş olamaz.')
+
+    seen_ids = set()
+    ordered_items = []
+    for idx, item in enumerate(items, start=1):
+        if not isinstance(item, dict) or not item.get('hakedis_id'):
+            raise ValueError(f'{idx}. satırda hakedis_id zorunludur.')
+        hid = int(item['hakedis_id'])
+        if hid in seen_ids:
+            raise ValueError(f'#{hid}: Aynı bordro birden fazla kez gönderilemez.')
+        seen_ids.add(hid)
+        merged = dict(item)
+        if not merged.get('odeme_tarihi') and default_odeme_tarihi:
+            merged['odeme_tarihi'] = default_odeme_tarihi
+        if not merged.get('gider_kategorisi_id') and default_gider_kategorisi_id:
+            merged['gider_kategorisi_id'] = default_gider_kategorisi_id
+        ordered_items.append((hid, merged))
+
+    # Deadlock önlemek için sabit artan ID sırasıyla kilitle
+    locked_map = {
+        h.pk: h
+        for h in (
+            AylikHakedis.objects.select_for_update(of=('self',))
+            .select_related('sozlesme', 'sozlesme__personel')
+            .filter(pk__in=sorted(seen_ids))
+            .order_by('pk')
+        )
+    }
+
+    paid = []
+    for hid, merged in ordered_items:
+        hakedis = locked_map.get(hid)
+        if not hakedis:
+            raise ValueError(f'#{hid}: Bordro bulunamadı.')
+        paid.append(_pay_locked_hakedis(ctx, hakedis, merged, user=user, ip_adresi=ip_adresi))
+    return paid
+
+
+@transaction.atomic
+def cancel_hakedis_payment(
+    ctx: dict,
+    hakedis_id: int,
+    *,
+    user=None,
+    ip_adresi=None,
+) -> AylikHakedis:
+    """
+    Ödenmiş bordronun ödemesini iptal eder:
+    - Bağlı GiderKaydi varsa tüm aktif GiderOdeme çıkışlarını tersler ve gideri iptal eder.
+    - Bordroyu ONAYLANDI, odeme_tarihi=None, finans_gider=None durumuna döndürür.
+    """
+    hakedis = (
+        AylikHakedis.objects.select_for_update(of=('self',))
+        .select_related('sozlesme', 'sozlesme__personel', 'finans_gider')
+        .filter(pk=hakedis_id)
+        .first()
+    )
+    if not hakedis:
+        raise ValueError('Hakediş bulunamadı.')
+    if hakedis.sozlesme.sube_id != ctx['sube_id'] or hakedis.sozlesme.kurum_id != ctx['kurum_id']:
+        raise ValueError('Bu bordro seçili şubeye ait değil.')
+    if hakedis.durum != HakedisDurumu.ODENDI:
+        raise ValueError('Sadece "Ödendi" durumundaki bordro ödemesi iptal edilebilir.')
+
+    gider_id = hakedis.finans_gider_id
+    if gider_id:
+        if not user_has_module_permission(user, 'finans', write=True):
+            raise PermissionError('Finans bağlantılı bordro ödemesini iptal etmek için finans.write yetkisi gerekir.')
+        _cancel_linked_gider(
+            gider_id=gider_id,
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            user=user,
+            ip_adresi=ip_adresi,
+            audit_extra={'kaynak': 'personel_bordro_iptal', 'hakedis_id': hakedis.pk},
+        )
+
+    hakedis.durum = HakedisDurumu.ONAYLANDI
+    hakedis.odeme_tarihi = None
+    hakedis.finans_gider = None
+    hakedis.save(update_fields=['durum', 'odeme_tarihi', 'finans_gider', 'updated_at'])
+    return hakedis
+
+
+def _cancel_linked_gider(
+    *,
+    gider_id: int,
+    kurum_id: int,
+    sube_id: int,
+    user=None,
+    ip_adresi=None,
+    audit_extra: dict | None = None,
+):
+    from apps.finans.domain.gider_kaydi import GiderKaydi
+
+    gider_svc = GiderService()
+    odeme_svc = GiderOdemeService()
+    gider = GiderKaydi.objects.filter(pk=gider_id).first()
+    if not gider:
+        return
+
+    aktif_odemeler = list(gider.odemeler.filter(durum=OdemeDurum.TAMAMLANDI).order_by('pk'))
+    for odeme in aktif_odemeler:
+        _, err = odeme_svc.odeme_iptal(odeme.pk, allow_personel_linked=True)
+        if err:
+            raise ValueError(_flatten_errors(err))
+        FinansAuditService.log(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            modul=FinansModul.ODEME,
+            eylem=FinansEylem.IPTAL,
+            kayit_tip='GiderOdeme',
+            kayit_id=odeme.pk,
+            aciklama=f'Personel ödeme iptali (Gider #{gider.pk})',
+            tutar=odeme.tutar,
+            detay={'gider_kaydi_id': gider.pk, 'mali_hesap_id': odeme.mali_hesap_id, **(audit_extra or {})},
+            kullanici=user,
+            ip_adresi=ip_adresi,
+        )
+
+    gider.refresh_from_db()
+    if gider.durum != GiderDurum.IPTAL:
+        _, g_err = gider_svc.iptal_et(gider.pk, allow_personel_linked=True)
+        if g_err:
+            raise ValueError(_flatten_errors(g_err))
+        FinansAuditService.log(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            modul=FinansModul.GIDER,
+            eylem=FinansEylem.IPTAL,
+            kayit_tip='GiderKaydi',
+            kayit_id=gider.pk,
+            aciklama=f'Personel gider iptali (#{gider.pk})',
+            tutar=gider.net_tutar,
+            detay=audit_extra,
+            kullanici=user,
+            ip_adresi=ip_adresi,
+        )
+
+
+@transaction.atomic
+def create_avans_plan_with_finance(
+    ctx: dict,
+    data: dict,
+    *,
+    taksit_sayisi=1,
+    body: dict | None = None,
+    user=None,
+    ip_adresi=None,
+) -> list[AvansKaydi]:
+    """
+    Avans taksit planını oluşturur; Model A aktifse toplam nakit çıkışını tek GiderKaydi
+    ve çoklu mali hesap satırlarıyla kasadan/bankadan düşer ve tüm taksitleri o gidere bağlar.
+    """
+    from apps.personel.application.sozlesme_service import AvansService
+
+    body = body or {}
+    model_a_enabled = is_model_a_enabled()
+    raw_grup_id = body.get('avans_grup_id') or data.get('grup_id')
+    if model_a_enabled and not raw_grup_id:
+        raise ValueError('Model A avans işleminde avans_grup_id zorunludur.')
+    try:
+        grup_id = uuid.UUID(str(raw_grup_id)) if raw_grup_id else uuid.uuid4()
+    except (TypeError, ValueError, AttributeError) as exc:
+        raise ValueError('Avans grup kimliği geçersiz.') from exc
+
+    sozlesme = (
+        PersonelSozlesme.objects.select_for_update()
+        .select_related('personel')
+        .filter(pk=data.get('sozlesme_id'))
+        .first()
+    )
+    if not sozlesme:
+        raise ValueError('Sözleşme bulunamadı.')
+    if sozlesme.kurum_id != ctx['kurum_id'] or sozlesme.sube_id != ctx['sube_id']:
+        raise ValueError('Sözleşme seçili kurum/şubeye ait değil.')
+
+    existing = list(
+        AvansKaydi.objects.select_related('sozlesme', 'sozlesme__personel')
+        .filter(grup_id=grup_id)
+        .order_by('mahsup_yil', 'mahsup_ay', 'pk')
+    )
+    if existing:
+        requested_total = _parse_money(data.get('tutar'), 'Avans tutarı')
+        existing_total = sum((row.tutar for row in existing), _ZERO).quantize(_Q2)
+        requested_date = _parse_date(data.get('tarih'), 'Avans tarihi')
+        if (
+            any(row.sozlesme_id != sozlesme.pk for row in existing)
+            or len(existing) != int(taksit_sayisi or 1)
+            or existing_total != requested_total
+            or any(row.tarih != requested_date for row in existing)
+        ):
+            raise ValueError('Bu avans_grup_id daha önce farklı bilgilerle kullanılmış.')
+        return existing
+
+    data = {**data, 'grup_id': grup_id}
+    avans_svc = AvansService()
+    created = avans_svc.create_plan(data, taksit_sayisi=taksit_sayisi)
+
+    if not model_a_enabled:
+        return created
+
+    skip_finans = bool(body.get('skip_finans', False))
+    toplam_tutar = sum((a.tutar for a in created), _ZERO).quantize(_Q2, rounding=ROUND_HALF_UP)
+
+    if skip_finans:
+        if not user_has_any_permission(user, 'finans.manage'):
+            raise PermissionError('Finans kaydı olmadan avans girişi için finans.manage yetkisi gerekir.')
+        neden = (body.get('skip_finans_nedeni') or '').strip()
+        if len(neden) < 3:
+            raise ValueError('Finans kaydı olmadan avans girmek için gerekçe yazılmalıdır.')
+        FinansAuditService.log(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            modul=FinansModul.ODEME,
+            eylem=FinansEylem.OLUSTUR,
+            kayit_tip='AvansKaydi',
+            kayit_id=created[0].pk,
+            aciklama=f'Finans kaydı olmadan avans girildi: {neden}',
+            tutar=toplam_tutar,
+            detay={'avans_ids': [a.pk for a in created], 'skip_finans': True, 'neden': neden},
+            kullanici=user,
+            ip_adresi=ip_adresi,
+        )
+        return created
+
+    if not user_has_module_permission(user, 'finans', write=True):
+        raise PermissionError('Kasadan/bankadan avans ödemesi için finans.write yetkisi gerekir.')
+
+    cari = get_or_create_personel_maas_cari(ctx['kurum_id'], ctx['sube_id'])
+    category = _validate_category_and_cari(
+        body.get('gider_kategorisi_id'),
+        cari,
+        kurum_id=ctx['kurum_id'],
+        sube_id=ctx['sube_id'],
+    )
+    odemeler = _validate_and_normalize_odemeler(
+        body.get('odemeler'),
+        toplam_tutar,
+        kurum_id=ctx['kurum_id'],
+        sube_id=ctx['sube_id'],
+    )
+    odeme_tarihi = _parse_date(data.get('tarih'), 'Avans tarihi')
+    taksit_bilgi = f' ({len(created)} taksit)' if len(created) > 1 else ''
+    aciklama = f'{sozlesme.personel.tam_ad} — Personel Avans Ödemesi{taksit_bilgi}'
+    egitim_yili_id = sozlesme.egitim_yili_id or ctx.get('egitim_yili_id')
+
+    gider, _ = _create_and_pay_gider(
+        kurum_id=ctx['kurum_id'],
+        sube_id=ctx['sube_id'],
+        egitim_yili_id=egitim_yili_id,
+        cari=cari,
+        category=category,
+        tutar=toplam_tutar,
+        odeme_tarihi=odeme_tarihi,
+        aciklama=aciklama,
+        odemeler=odemeler,
+        user=user,
+        ip_adresi=ip_adresi,
+        audit_extra={'kaynak': 'personel_avans', 'avans_ids': [a.pk for a in created]},
+    )
+
+    AvansKaydi.objects.filter(pk__in=[a.pk for a in created]).update(finans_gider=gider)
+    for row in created:
+        row.finans_gider = gider
+    return created
+
+
+@transaction.atomic
+def cancel_avans_group(
+    ctx: dict,
+    avans_id: int,
+    *,
+    user=None,
+    ip_adresi=None,
+) -> dict:
+    """
+    Finans bağlantılı (veya bağımsız) bir avansı grup halinde iptal eder:
+    - Aynı finans_gider_id'ye bağlı tüm mahsup taksitlerinin ayları açık (HESAPLANDI / yok) olmalıdır.
+    - Bağlı finans ödemeleri terslenir, gider iptal edilir.
+    - Gruptaki tüm AvansKaydi satırları silinir ve etkilenen bordroların avans alanları güncellenir.
+    """
+    from apps.personel.application.sozlesme_service import AvansService
+
+    target = (
+        AvansKaydi.objects.select_for_update(of=('self',))
+        .select_related('sozlesme')
+        .filter(pk=avans_id)
+        .first()
+    )
+    if not target:
+        raise ValueError('Avans kaydı bulunamadı.')
+    if target.sozlesme.sube_id != ctx['sube_id'] or target.sozlesme.kurum_id != ctx['kurum_id']:
+        raise ValueError('Bu avans kaydı seçili şubeye ait değil.')
+
+    gider_id = target.finans_gider_id
+    group = list(
+        AvansKaydi.objects.select_for_update(of=('self',))
+        .filter(grup_id=target.grup_id)
+        .order_by('pk')
+    )
+
+    avans_svc = AvansService()
+    affected_months = set()
+    for row in group:
+        avans_svc._ensure_avans_month_open(row.sozlesme_id, row.mahsup_yil, row.mahsup_ay)
+        affected_months.add((row.sozlesme_id, row.mahsup_yil, row.mahsup_ay))
+
+    if gider_id:
+        if not user_has_module_permission(user, 'finans', write=True):
+            raise PermissionError('Finans bağlantılı avansı iptal etmek için finans.write yetkisi gerekir.')
+        _cancel_linked_gider(
+            gider_id=gider_id,
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            user=user,
+            ip_adresi=ip_adresi,
+            audit_extra={'kaynak': 'personel_avans_iptal', 'avans_ids': [r.pk for r in group]},
+        )
+
+    deleted_ids = [r.pk for r in group]
+    AvansKaydi.objects.filter(pk__in=deleted_ids).update(finans_gider=None)
+    AvansKaydi.objects.filter(pk__in=deleted_ids).delete()
+
+    for sozlesme_id, yil, ay in affected_months:
+        avans_svc._sync_hakedis_avans(sozlesme_id, yil, ay)
+
+    return {'silinen_adet': len(deleted_ids), 'silinen_ids': deleted_ids, 'iptal_gider_id': gider_id}

@@ -88,11 +88,13 @@ def _token_name_match(dat_name: str, student_name: str) -> tuple[float, str] | N
     joined_stu = ''.join(stu)
     if joined_dat == joined_stu:
         return 1.0, 'name_exact'
+    # Tek bir ad token'ı, çok parçalı öğrenci adının başıyla eşleşse bile
+    # ayırt edici değildir (örn. "ZEHRA" → "Zehra İkbal Borulu").
+    if len(dat) < 2 or len(stu) < 2:
+        return None
     if len(joined_dat) >= 5 and len(joined_stu) >= 5:
         if joined_dat.startswith(joined_stu) or joined_stu.startswith(joined_dat):
             return 0.95, 'name'
-    if len(dat) < 2 or len(stu) < 2:
-        return None
     if not _soyad_close(dat[-1], stu[-1]):
         return None
     dat_first = set(dat[:-1])

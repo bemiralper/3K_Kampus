@@ -28,10 +28,12 @@ urlpatterns = [
     path('hakedis/<int:pk>/', v.api_hakedis_detail, name='hakedis_detail'),
     path('hakedis/<int:pk>/onayla/', v.api_hakedis_onayla, name='hakedis_onayla'),
     path('hakedis/<int:pk>/odendi/', v.api_hakedis_odendi, name='hakedis_odendi'),
+    path('hakedis/<int:pk>/odeme-iptal/', v.api_hakedis_odeme_iptal, name='hakedis_odeme_iptal'),
 
     # ── Avanslar ──
     path('avans/', v.api_avans_list_create, name='avans_list_create'),
     path('avans/<int:pk>/', v.api_avans_detail, name='avans_detail'),
+    path('avans/<int:pk>/iptal/', v.api_avans_iptal, name='avans_iptal'),
 
     # ── PDF Export ──
     path('hakedis/<int:pk>/pdf/', v.api_bordro_pdf_tekil, name='bordro_pdf_tekil'),
@@ -46,4 +48,5 @@ urlpatterns = [
     # ── Finans Entegrasyonu ──
     path('finans/gider-kaydet/', v.api_maas_gider_kaydet, name='maas_gider_kaydet'),
     path('finans/gider-kategorileri/', v.api_gider_kategorileri, name='gider_kategorileri'),
+    path('finans/odeme-secenekleri/', v.api_finans_odeme_secenekleri, name='finans_odeme_secenekleri'),
 ]

@@ -66,6 +66,18 @@ export default function StudentProfileAndSettingsPage() {
   const handlePasswordChange = async (e: FormEvent) => {
     e.preventDefault();
     setPwMessage(null);
+    if (
+      newPassword.length < 8 ||
+      !/[A-Za-z]/.test(newPassword) ||
+      !/\d/.test(newPassword) ||
+      newPassword !== confirmPassword
+    ) {
+      setPwMessage({
+        ok: false,
+        text: 'Yeni şifre en az 8 karakter olmalı, harf ve rakam içermeli ve iki alan eşleşmelidir.',
+      });
+      return;
+    }
     setPwSaving(true);
     try {
       const updated = await studentPortalApi.changePassword({

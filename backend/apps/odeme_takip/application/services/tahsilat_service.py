@@ -109,7 +109,7 @@ class TahsilatService:
         dagitimlar = []
         etkilenen_taksitler = []
 
-        for taksit in self._get_open_taksitler_for_allocation(sozlesme_id):
+        for taksit in self._get_open_taksitler_for_allocation(sozlesme_id).select_for_update():
             if kalan_tutar <= 0:
                 break
             taksit_odenecek = int(round(min(kalan_tutar, taksit.kalan_tutar)))
@@ -168,11 +168,10 @@ class TahsilatService:
         taksit_id = data.get('taksit_id')
         tutar = int(data['tutar'])
 
-        # Sözleşme kontrol
+        # Sözleşme kontrol — eşzamanlı plan/indirim değişiklikleriyle yarışmamak için kilitle
         from apps.odeme_takip.domain.models import Sozlesme
-        try:
-            sozlesme = Sozlesme.objects.get(id=sozlesme_id)
-        except Sozlesme.DoesNotExist:
+        sozlesme = Sozlesme.objects.select_for_update().filter(id=sozlesme_id).first()
+        if not sozlesme:
             return None, {'error': 'Sözleşme bulunamadı'}
 
         if sozlesme.durum not in [SozlesmeDurum.AKTIF, SozlesmeDurum.DONDURULMUS]:
@@ -333,19 +332,37 @@ class TahsilatService:
         Statü değişikliği + gerekçe + log
         Tüm TahsilatDagitim kayıtlarına bağlı taksitler de güncellenir.
         """
-        tahsilat = self.repo.get_by_id(tahsilat_id)
+        from apps.odeme_takip.domain.models import Sozlesme
+
+        sozlesme_id = Tahsilat.objects.filter(pk=tahsilat_id).values_list(
+            'sozlesme_id', flat=True,
+        ).first()
+        if not sozlesme_id:
+            return None, {'error': 'Tahsilat bulunamadı'}
+        sozlesme = Sozlesme.objects.select_for_update().get(pk=sozlesme_id)
+        tahsilat = (
+            Tahsilat.objects.select_for_update()
+            .select_related('sozlesme')
+            .filter(pk=tahsilat_id)
+            .first()
+        )
         if not tahsilat:
             return None, {'error': 'Tahsilat bulunamadı'}
 
         if tahsilat.durum == TahsilatDurum.IPTAL_EDILDI:
             return None, {'error': 'Bu tahsilat zaten iptal edilmiş'}
+        if tahsilat.mahsup_hedefleri.filter(durum=TahsilatDurum.AKTIF).exists():
+            return None, {
+                'error': (
+                    'Bu tahsilata bağlı aktif iade/mahsup kayıtları varken '
+                    'kaynak tahsilat iptal edilemez.'
+                ),
+            }
 
         if not neden or len(neden.strip()) < 3:
             return None, {'error': 'İptal nedeni belirtilmeli (en az 3 karakter)'}
 
         eski_tutar = int(tahsilat.tutar or 0)
-        sozlesme = tahsilat.sozlesme
-
         # ── Bağlı işlem masrafını iptal et ───────────
         _, masraf_err = self.masraf_service.iptal(
             IslemMasrafiKaynakTipi.TAHSILAT,
@@ -360,7 +377,12 @@ class TahsilatService:
         # Yalnızca kasaya gerçekten girmiş tahsilat iptal edilir; giriş hareketi
         # yokken çıkış yazmak bakiyeyi hatalı borçlandırır.
         if tahsilat.mali_hesap_id and eski_tutar > 0 and tahsilat.bakiye_hareketi_id:
-            self.bakiye_service.tahsilat_iptal(
+            hareket_yaz = (
+                self.bakiye_service.tahsilat_giris
+                if tahsilat.tahsilat_turu == TahsilatTuru.IADE
+                else self.bakiye_service.tahsilat_iptal
+            )
+            hareket_yaz(
                 mali_hesap_id=tahsilat.mali_hesap_id,
                 kurum_id=sozlesme.kurum_id,
                 sube_id=sozlesme.sube_id,
@@ -368,7 +390,11 @@ class TahsilatService:
                 tutar=eski_tutar,
                 islem_tarihi=timezone.localdate(),
                 tahsilat_id=tahsilat.pk,
-                aciklama=f'Tahsilat iptal: {sozlesme.sozlesme_no} — {neden}',
+                aciklama=(
+                    f'İade iptal: {sozlesme.sozlesme_no} — {neden}'
+                    if tahsilat.tahsilat_turu == TahsilatTuru.IADE
+                    else f'Tahsilat iptal: {sozlesme.sozlesme_no} — {neden}'
+                ),
                 islem_yapan=user,
             )
 
@@ -403,13 +429,11 @@ class TahsilatService:
             etkilenen_taksit_ids.add(tahsilat.taksit_id)
 
         from apps.odeme_takip.domain.models import Taksit as TaksitModel
-        for taksit_id in etkilenen_taksit_ids:
-            try:
-                t = TaksitModel.objects.get(id=taksit_id)
-                t.bakiye_guncelle()
-                t.save()
-            except TaksitModel.DoesNotExist:
-                pass
+        for t in TaksitModel.objects.select_for_update().filter(
+            id__in=etkilenen_taksit_ids,
+        ):
+            t.bakiye_guncelle()
+            t.save()
 
         # Audit log
         self.gecmis_repo.create({
@@ -457,14 +481,18 @@ class TahsilatService:
 
         from apps.odeme_takip.domain.models import Sozlesme
         try:
-            sozlesme = Sozlesme.objects.get(id=sozlesme_id)
+            sozlesme = Sozlesme.objects.select_for_update().get(id=sozlesme_id)
         except Sozlesme.DoesNotExist:
             return None, {'error': 'Sözleşme bulunamadı'}
 
         kaynak_tahsilat = None
         kaynak_tahsilat_id = data.get('kaynak_tahsilat_id')
         if kaynak_tahsilat_id:
-            kaynak_tahsilat = self.repo.get_by_id(kaynak_tahsilat_id)
+            kaynak_tahsilat = (
+                Tahsilat.objects.select_for_update()
+                .filter(pk=kaynak_tahsilat_id)
+                .first()
+            )
             if not kaynak_tahsilat or kaynak_tahsilat.sozlesme_id != int(sozlesme_id):
                 return None, {'error': 'Geçerli bir kaynak tahsilat bulunamadı'}
             if kaynak_tahsilat.durum != TahsilatDurum.AKTIF:
@@ -579,17 +607,39 @@ class TahsilatService:
                 errors['tutar'] = 'Geçersiz tutar'
         return errors if errors else None
 
+    @atomic_result
     def apply_advance(self, sozlesme_id, emanet_id, taksit_id, user=None):
         """Emaneti sonraki taksite mahsup et"""
-        emanet = self.repo.get_by_id(emanet_id)
+        from apps.odeme_takip.domain.models import Sozlesme, Taksit as TaksitModel
+
+        sozlesme = Sozlesme.objects.select_for_update().filter(pk=sozlesme_id).first()
+        if not sozlesme:
+            return None, {'error': 'Sözleşme bulunamadı'}
+
+        emanet = Tahsilat.objects.select_for_update().filter(pk=emanet_id).first()
         if not emanet or emanet.tahsilat_turu != TahsilatTuru.EMANET:
             return None, {'error': 'Geçerli bir emanet kaydı bulunamadı'}
+        if emanet.sozlesme_id != int(sozlesme_id):
+            return None, {'error': 'Emanet bu sözleşmeye ait değil'}
         if emanet.durum != TahsilatDurum.AKTIF:
             return None, {'error': 'Bu emanet zaten kullanılmış veya iptal edilmiş'}
 
-        taksit = self.taksit_repo.get_by_id(taksit_id)
+        taksit = TaksitModel.objects.select_for_update().filter(pk=taksit_id).first()
         if not taksit or taksit.sozlesme_id != int(sozlesme_id):
             return None, {'error': 'Geçerli bir taksit bulunamadı'}
+        if taksit.kalan_tutar <= 0 or taksit.durum == TaksitDurum.IPTAL:
+            return None, {'error': 'Bu taksite mahsup yapılamaz'}
+
+        dagitilmis = emanet.dagitimlar.aggregate(t=Sum('tutar'))['t'] or 0
+        onceki_mahsup = Tahsilat.objects.filter(
+            mahsup_kaynagi=emanet,
+            tahsilat_turu=TahsilatTuru.MAHSUP,
+            durum=TahsilatDurum.AKTIF,
+        ).aggregate(t=Sum('tutar'))['t'] or 0
+        kullanilabilir = max(0, int(emanet.tutar) - int(dagitilmis) - int(onceki_mahsup))
+        mahsup_tutari = min(kullanilabilir, int(taksit.kalan_tutar))
+        if mahsup_tutari <= 0:
+            return None, {'error': 'Bu emanette mahsup edilebilir bakiye kalmadı'}
 
         # Mahsup tahsilat oluştur — para zaten emanet tahsilatında kasaya girmişti,
         # burada yalnızca taksit eşleşmesi değişiyor; yeni bir BakiyeHareketi oluşturulmaz.
@@ -598,7 +648,7 @@ class TahsilatService:
             'taksit': taksit,
             'odeme_yontemi_id': emanet.odeme_yontemi_id,
             'mali_hesap_id': emanet.mali_hesap_id,
-            'tutar': emanet.tutar,
+            'tutar': mahsup_tutari,
             'tahsilat_tarihi': timezone.now().date(),
             'referans_no': f'MAHSUP-{emanet.id}',
             'tahsilat_turu': TahsilatTuru.MAHSUP,
@@ -608,10 +658,13 @@ class TahsilatService:
             'aciklama': f'Emanet mahsubu — Kaynak tahsilat #{emanet.id}',
         })
 
-        # Emaneti iptal (kullanıldı)
-        emanet.durum = TahsilatDurum.IPTAL_EDILDI
-        emanet.iptal_nedeni = f'Taksit {taksit.taksit_no} mahsubunda kullanıldı'
-        emanet.save()
+        # Mahsup dağıtım üzerinden sayılır. Kaynağı iptal etmek, kaynağın önceki
+        # dağıtımlarını da geçersizleştirip ödenmiş taksitleri yeniden açardı.
+        TahsilatDagitim.objects.create(
+            tahsilat=mahsup,
+            taksit=taksit,
+            tutar=mahsup_tutari,
+        )
 
         # Taksit bakiyesini güncelle
         taksit.bakiye_guncelle()

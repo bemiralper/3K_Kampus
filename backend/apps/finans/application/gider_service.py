@@ -117,7 +117,7 @@ class GiderService:
         return gider, None
 
     @atomic_result
-    def update(self, gider_id: int, data: dict):
+    def update(self, gider_id: int, data: dict, *, allow_personel_linked=False):
         """
         Gider kaydını günceller (taslak veya ödemesiz onaylı).
         Returns: (GiderKaydi, None) veya (None, error_dict)
@@ -125,6 +125,13 @@ class GiderService:
         gider = self.gider_repo.get_by_id(gider_id)
         if not gider:
             return None, {'genel': 'Gider kaydı bulunamadı.'}
+        if not allow_personel_linked and self._is_personel_linked(gider.pk):
+            return None, {
+                'genel': (
+                    'Bu gider kaydı personel bordro/avans ödemesine bağlıdır. '
+                    'Değişiklikleri Personel Sözleşmeleri ekranından yapınız.'
+                ),
+            }
 
         if gider.durum == GiderDurum.IPTAL:
             return None, {'genel': 'İptal edilmiş gider düzenlenemez.'}
@@ -349,8 +356,16 @@ class GiderService:
         })
         return gider, None
 
+    @staticmethod
+    def _is_personel_linked(gider_id: int) -> bool:
+        from apps.personel.domain.sozlesme_models import AylikHakedis, AvansKaydi
+        return (
+            AylikHakedis.objects.filter(finans_gider_id=gider_id).exists()
+            or AvansKaydi.objects.filter(finans_gider_id=gider_id).exists()
+        )
+
     @atomic_result
-    def iptal_et(self, gider_id: int, *, force=False):
+    def iptal_et(self, gider_id: int, *, force=False, allow_personel_linked=False):
         """
         Gider kaydını iptal eder.
         Ödemesi yapılmış gider varsayılan olarak iptal edilemez.
@@ -359,6 +374,14 @@ class GiderService:
         gider = self.gider_repo.get_by_id(gider_id)
         if not gider:
             return None, {'genel': 'Gider kaydı bulunamadı.'}
+
+        if not allow_personel_linked and self._is_personel_linked(gider.pk):
+            return None, {
+                'genel': (
+                    'Bu gider kaydı personel bordro/avans ödemesine bağlıdır. '
+                    'İptal işlemini Personel Sözleşmeleri ekranından yapınız.'
+                ),
+            }
 
         if gider.durum == GiderDurum.IPTAL:
             return None, {'genel': 'Bu gider kaydı zaten iptal edilmiş.'}
@@ -369,7 +392,10 @@ class GiderService:
             odeme_svc = GiderOdemeService()
             aktif = list(gider.odemeler.filter(durum=OdemeDurum.TAMAMLANDI))
             for odeme in aktif:
-                _, err = odeme_svc.odeme_iptal(odeme.pk)
+                _, err = odeme_svc.odeme_iptal(
+                    odeme.pk,
+                    allow_personel_linked=allow_personel_linked,
+                )
                 if err:
                     return None, err
             gider.refresh_from_db()

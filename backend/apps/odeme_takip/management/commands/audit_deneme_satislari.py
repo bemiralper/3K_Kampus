@@ -28,7 +28,7 @@ class Command(BaseCommand):
         rows = []
         for sale in qs.iterator():
             paid = Decimal(str(sale.toplam_odenen))
-            cancelled = sale.durum == SozlesmeDurum.IPTAL
+            cancelled = sale.durum in (SozlesmeDurum.IPTAL, SozlesmeDurum.FESHEDILMIS)
             expected = Decimal('0') if cancelled else Decimal(sale.net_tutar)
             rows.append({
                 'satis_izi_id': sale.pk, 'ogrenci_id': sale.ogrenci_id,

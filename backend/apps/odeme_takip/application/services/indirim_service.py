@@ -2,6 +2,8 @@
 İndirim Service
 İş kuralları: indirim ekleme, onay mekanizması, otomatik onay eşiği, net tutar yeniden hesaplama
 """
+from django.db import transaction
+
 from apps.odeme_takip.domain.enums import (
     OnayDurum, GecmisIslemTuru, SozlesmeDurum,
 )
@@ -19,6 +21,7 @@ class IndirimService:
     def get_by_sozlesme(self, sozlesme_id):
         return self.repo.get_by_sozlesme(sozlesme_id)
 
+    @transaction.atomic
     def add_discount(self, sozlesme_id, data, user=None):
         """
         Sözleşmeye indirim ekle.
@@ -30,9 +33,8 @@ class IndirimService:
         """
         from apps.odeme_takip.domain.models import Sozlesme, IndirimTuru
 
-        try:
-            sozlesme = Sozlesme.objects.get(id=sozlesme_id)
-        except Sozlesme.DoesNotExist:
+        sozlesme = Sozlesme.objects.select_for_update().filter(id=sozlesme_id).first()
+        if not sozlesme:
             return None, {'error': 'Sözleşme bulunamadı'}
 
         if sozlesme.durum not in [SozlesmeDurum.TASLAK, SozlesmeDurum.AKTIF]:
@@ -47,27 +49,42 @@ class IndirimService:
         except IndirimTuru.DoesNotExist:
             return None, {'error': 'İndirim türü bulunamadı'}
 
-        oran = int(data.get('oran', 0))
-        tutar = int(data.get('tutar', 0))
+        if indirim_turu.kurum_id and sozlesme.kurum_id and int(indirim_turu.kurum_id) != int(sozlesme.kurum_id):
+            return None, {'error': 'İndirim türü bu kuruma ait değil'}
+        if indirim_turu.sube_id and sozlesme.sube_id and int(indirim_turu.sube_id) != int(sozlesme.sube_id):
+            return None, {'error': 'İndirim türü bu şubeye ait değil'}
+
+        oran = int(data.get('oran', 0) or 0)
+        tutar = int(data.get('tutar', 0) or 0)
 
         # Oran veya tutar kontrolü
         if oran <= 0 and tutar <= 0:
             return None, {'error': 'Oran veya tutar belirtilmeli'}
 
-        # Orandan tutar hesapla (oran girilmişse)
+        # Orandan tutar hesapla (oran girilmişse); tutar girilmişse efektif oran hesapla
         if oran > 0:
-            if oran > indirim_turu.max_oran:
+            if indirim_turu.max_oran and oran > indirim_turu.max_oran:
                 return None, {
                     'error': f'Bu indirim türünde maksimum oran %{indirim_turu.max_oran}\'dir'
                 }
             tutar = round(sozlesme.brut_tutar * oran / 100)
+            efektif_oran = float(oran)
+        else:
+            efektif_oran = (
+                (tutar * 100.0 / sozlesme.brut_tutar)
+                if (sozlesme.brut_tutar or 0) > 0
+                else 100.0
+            )
+            if indirim_turu.max_oran and efektif_oran > indirim_turu.max_oran:
+                return None, {
+                    'error': f'Girilen tutar bu indirim türünün maksimum oranını (%{indirim_turu.max_oran}) aşıyor'
+                }
 
         # Otomatik onay mı yoksa onay beklemede mi?
         onay_durumu = OnayDurum.ONAYLANDI  # varsayılan: otomatik onay
 
-        if indirim_turu.onay_gerektiren_oran and oran > 0:
-            if oran >= indirim_turu.onay_gerektiren_oran:
-                onay_durumu = OnayDurum.BEKLEMEDE
+        if indirim_turu.onay_gerektiren_oran and efektif_oran >= indirim_turu.onay_gerektiren_oran:
+            onay_durumu = OnayDurum.BEKLEMEDE
 
         indirim = self.repo.create({
             'sozlesme': sozlesme,
@@ -80,7 +97,7 @@ class IndirimService:
             'onaylayan': user if onay_durumu == OnayDurum.ONAYLANDI else None,
         })
 
-        # Onaylandıysa net tutarı güncelle
+        # Onaylandıysa net tutarı ve taksitleri güncelle
         if onay_durumu == OnayDurum.ONAYLANDI:
             self._recalculate_net(sozlesme)
 
@@ -101,25 +118,35 @@ class IndirimService:
 
         return indirim, None
 
+    @transaction.atomic
     def approve(self, indirim_id, user=None):
         """İndirimi onayla"""
-        indirim = self.repo.get_by_id(indirim_id)
+        from apps.odeme_takip.domain.models import Sozlesme, SozlesmeIndirimi
+
+        indirim = (
+            SozlesmeIndirimi.objects.select_for_update()
+            .select_related('indirim_turu')
+            .filter(pk=indirim_id)
+            .first()
+        )
         if not indirim:
             return None, {'error': 'İndirim bulunamadı'}
+
+        sozlesme = Sozlesme.objects.select_for_update().get(pk=indirim.sozlesme_id)
 
         if indirim.onay_durumu != OnayDurum.BEKLEMEDE:
             return None, {'error': 'Bu indirim onay beklemede değil'}
 
         indirim.onay_durumu = OnayDurum.ONAYLANDI
         indirim.onaylayan = user
-        indirim.save()
+        indirim.save(update_fields=['onay_durumu', 'onaylayan'])
 
-        # Net tutarı güncelle
-        self._recalculate_net(indirim.sozlesme)
+        # Net tutarı ve kalan taksitleri güncelle
+        self._recalculate_net(sozlesme)
 
         # Audit
         self.gecmis_repo.create({
-            'sozlesme': indirim.sozlesme,
+            'sozlesme': sozlesme,
             'islem_turu': GecmisIslemTuru.INDIRIM,
             'yeni_deger': {'indirim_id': indirim.id, 'onay_durumu': 'onaylandi'},
             'aciklama': f'İndirim onaylandı: {indirim.indirim_turu.ad} — {indirim.indirim_tutari} TL',
@@ -128,9 +155,17 @@ class IndirimService:
 
         return indirim, None
 
+    @transaction.atomic
     def reject(self, indirim_id, neden='', user=None):
         """İndirimi reddet"""
-        indirim = self.repo.get_by_id(indirim_id)
+        from apps.odeme_takip.domain.models import SozlesmeIndirimi
+
+        indirim = (
+            SozlesmeIndirimi.objects.select_for_update()
+            .select_related('sozlesme', 'indirim_turu')
+            .filter(pk=indirim_id)
+            .first()
+        )
         if not indirim:
             return None, {'error': 'İndirim bulunamadı'}
 
@@ -138,7 +173,7 @@ class IndirimService:
             return None, {'error': 'Bu indirim onay beklemede değil'}
 
         indirim.onay_durumu = OnayDurum.REDDEDILDI
-        indirim.save()
+        indirim.save(update_fields=['onay_durumu'])
 
         # Audit
         self.gecmis_repo.create({
@@ -156,15 +191,32 @@ class IndirimService:
         return indirim, None
 
     def _recalculate_net(self, sozlesme):
-        """Onaylanan sözleşme indirimleri + kalem indirimleri → net tutarı güncelle"""
+        """Onaylanan sözleşme indirimleri + kalem indirimleri → net tutar ve taksitleri güncelle"""
         from apps.odeme_takip.domain.models import SozlesmeKalemi
 
-        sozlesme_indirim = self.repo.get_onaylanan_toplam(sozlesme.id)
+        eski_net = int(sozlesme.net_tutar or 0)
+        sozlesme_indirim = int(self.repo.get_onaylanan_toplam(sozlesme.id) or 0)
         kalem_indirim = sum(
-            k.indirim_tutari or 0
+            int(k.indirim_tutari or 0)
             for k in SozlesmeKalemi.objects.filter(sozlesme=sozlesme)
         )
         toplam = sozlesme_indirim + kalem_indirim
+        yeni_net = max(0, int(sozlesme.kdv_dahil_tutar or 0) - toplam)
         sozlesme.toplam_indirim_tutari = toplam
-        sozlesme.net_tutar = sozlesme.kdv_dahil_tutar - toplam
-        sozlesme.save(update_fields=['toplam_indirim_tutari', 'net_tutar'])
+        sozlesme.net_tutar = yeni_net
+        sozlesme.save(update_fields=['toplam_indirim_tutari', 'net_tutar', 'updated_at'])
+
+        fark = yeni_net - eski_net
+        if not fark:
+            return
+        if sozlesme.durum == SozlesmeDurum.TASLAK:
+            from apps.odeme_takip.application.services.taksit_service import TaksitService
+            TaksitService().recreate_plan(
+                sozlesme=sozlesme,
+                taksit_sayisi=sozlesme.taksit_sayisi or 1,
+                ilk_odeme_tarihi=sozlesme.ilk_odeme_tarihi or sozlesme.baslangic_tarihi,
+                periyot=sozlesme.taksit_periyodu,
+            )
+        elif sozlesme.durum in (SozlesmeDurum.AKTIF, SozlesmeDurum.DONDURULMUS):
+            from apps.odeme_takip.application.services.sozlesme_service import SozlesmeService
+            SozlesmeService()._fark_dagit(sozlesme, fark)

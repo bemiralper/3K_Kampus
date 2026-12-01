@@ -216,7 +216,7 @@ class GiderOdemeService:
         return odeme, None
 
     @atomic_result
-    def odeme_iptal(self, odeme_id: int):
+    def odeme_iptal(self, odeme_id: int, *, allow_personel_linked=False):
         """
         Ödemeyi iptal eder ve tüm bakiyeleri geri alır.
         Bakiyeden mahsup ödemelerde BakiyeHareketi oluşturulmaz, sadece cari hareket yapılır.
@@ -236,6 +236,14 @@ class GiderOdemeService:
         odeme = self.odeme_repo.get_by_id(odeme_id)
         if not odeme:
             return None, {'genel': 'Ödeme kaydı bulunamadı.'}
+
+        if not allow_personel_linked and self.gider_service._is_personel_linked(odeme.gider_kaydi_id):
+            return None, {
+                'genel': (
+                    'Bu ödeme personel bordro/avans kaydına bağlıdır. '
+                    'İptal işlemini Personel Sözleşmeleri ekranından yapınız.'
+                ),
+            }
 
         if odeme.durum == OdemeDurum.IPTAL:
             return None, {'genel': 'Bu ödeme zaten iptal edilmiş.'}

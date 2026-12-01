@@ -159,7 +159,13 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
         _, err = self._gate_exam(request, self.kwargs.get('exam_pk'))
         if err:
             return err
-        return super().retrieve(request, *args, **kwargs)
+        answer_key = self.get_object()
+        from .curriculum_views import heal_answer_key_curriculum
+        heal_answer_key_curriculum(answer_key)
+        # Temizlik FK'leri değiştirebildiği için retrieve öncesinde oluşmuş
+        # prefetch önbelleğini kullanma; yanıtı güncel ilişkilerden üret.
+        answer_key = self.get_queryset().get(pk=answer_key.pk)
+        return Response(self.get_serializer(answer_key).data)
 
     def destroy(self, request, *args, **kwargs):
         _, err = self._gate_exam(request, self.kwargs.get('exam_pk'))

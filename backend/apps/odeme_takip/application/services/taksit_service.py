@@ -532,6 +532,11 @@ class TaksitService:
             elif yontem == 'yuzde':
                 if not yuzde_listesi:
                     return None, {'error': 'Yüzde listesi boş'}
+                if self._payment_locked_taksits(sozlesme):
+                    return None, {
+                        'error': 'Ödemesi olan sözleşmede yüzde planı uygulanamaz. '
+                                 'Taksit tutarlarını satır satır (manuel) güncelleyin.',
+                    }
                 # Yüzde bazlı: tarih listesini oluştur
                 tarih_listesi = []
                 for i in range(len(yuzde_listesi)):

@@ -2,14 +2,14 @@
 Koçluk hizmeti almaya uygun öğrencileri belirler.
 
 Kaynaklar:
-- OgrenciEkHizmet (aktif koçluk ek hizmeti)
-- SozlesmeKalemi (ek hizmet / ek hizmet satışı — koçluk)
-- Grup dersi sözleşmesi (pakete dahil koçluk)
+- OgrenciEkHizmet (aktif koçluk ek hizmeti ve aktif katalog kaydı)
+
+Dondurulmuş sözleşme kapsamı hedef durumdur; tek başına canlı erişim sayılmaz.
+Eksik OgrenciEkHizmet satırı sözleşme senkronu/denetimi ile onarılır.
 """
 from django.db.models import Q
 
 from apps.odeme_takip.domain.enums import SozlesmeDurum
-from apps.odeme_takip.domain.models import Sozlesme
 
 
 AKTIF_SOZLESME_DURUMLARI = (
@@ -64,25 +64,6 @@ def get_kocluk_ogrenci_ids(*, kurum_id=None, sube_id=None, egitim_yili_id=None):
     if egitim_yili_id:
         ek_qs = ek_qs.filter(egitim_yili_id=egitim_yili_id)
     student_ids.update(ek_qs.values_list('ogrenci_id', flat=True))
-
-    soz_qs = Sozlesme.objects.filter(durum__in=AKTIF_SOZLESME_DURUMLARI)
-    if kurum_id:
-        soz_qs = soz_qs.filter(kurum_id=kurum_id)
-    if sube_id:
-        soz_qs = soz_qs.filter(sube_id=sube_id)
-    if egitim_yili_id:
-        soz_qs = soz_qs.filter(egitim_yili_id=egitim_yili_id)
-
-    # Read the same frozen contract scope used by access synchronization.
-    # Never grant a new service just because the live package catalog changed.
-    from apps.odeme_takip.application.services.sozlesme_erisim_sync import (
-        _desired_from_contract, _snapshot_for,
-    )
-    coaching_ids = set(kocluk_hizmet_ids)
-    for contract in soz_qs.prefetch_related('kalemler'):
-        _packages, services = _desired_from_contract(contract, _snapshot_for(contract, False))
-        if coaching_ids.intersection(services):
-            student_ids.add(contract.ogrenci_id)
 
     ogrenci_qs = Ogrenci.objects.filter(id__in=student_ids, aktif_mi=True)
     if kurum_id:

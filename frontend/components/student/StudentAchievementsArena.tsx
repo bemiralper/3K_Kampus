@@ -64,7 +64,13 @@ function rarityVisuals(rarity: AchievementCatalogItem['rarity']) {
   }
 }
 
-export default function StudentAchievementsArena() {
+interface StudentAchievementsArenaProps {
+  mode?: 'all' | 'progress' | 'league';
+}
+
+export default function StudentAchievementsArena({
+  mode = 'all',
+}: StudentAchievementsArenaProps) {
   const { refreshIdentity, studyRefreshNonce } = useStudentPortal();
   const [data, setData] = useState<StudentAchievementsResponse | null>(null);
   const [loading, setLoading] = useState(true);
@@ -74,6 +80,7 @@ export default function StudentAchievementsArena() {
   const [tierViewMode, setTierViewMode] = useState<'active' | 'marathon'>('active');
   const [pinningCode, setPinningCode] = useState<string | null>(null);
   const [togglingOptIn, setTogglingOptIn] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const loadArena = useCallback(async () => {
     setLoading(true);
@@ -108,8 +115,8 @@ export default function StudentAchievementsArena() {
         return true;
       })
       .sort((a, b) => {
-        // Önce kazanılanlar, sonra sıradaki aktif kademeler, sonra açılmaya en yakın yüzde!
-        if (a.is_unlocked !== b.is_unlocked) return a.is_unlocked ? -1 : 1;
+        // Varsayılan görünüm, öğrencinin sıradaki aktif ve en yakın hedefini öne çıkarır.
+        if (a.is_unlocked !== b.is_unlocked) return a.is_unlocked ? 1 : -1;
         const aAct = a.is_active_tier !== false ? 1 : 0;
         const bAct = b.is_active_tier !== false ? 1 : 0;
         if (aAct !== bAct) return bAct - aAct;
@@ -119,14 +126,15 @@ export default function StudentAchievementsArena() {
 
   const handlePinBadge = async (code: string) => {
     setPinningCode(code);
+    setActionError(null);
     try {
       const updated = await studentPortalApi.updateAchievementPreferences({
         pinned_badge_code: code,
       });
       setData(updated);
       await refreshIdentity();
-    } catch {
-      // Kullanıcı dostu sessiz koruma
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Vitrin rozeti güncellenemedi.');
     } finally {
       setPinningCode(null);
     }
@@ -135,13 +143,14 @@ export default function StudentAchievementsArena() {
   const handleToggleLeaderboardOptIn = async () => {
     if (!data?.leaderboard) return;
     setTogglingOptIn(true);
+    setActionError(null);
     try {
       const updated = await studentPortalApi.updateAchievementPreferences({
         leaderboard_opt_in: !data.leaderboard.opt_in,
       });
       setData(updated);
-    } catch {
-      // Kullanıcı dostu sessiz koruma
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Lig görünürlüğü güncellenemedi.');
     } finally {
       setTogglingOptIn(false);
     }
@@ -168,9 +177,14 @@ export default function StudentAchievementsArena() {
   const maxLevel = level.max_level || 50;
 
   return (
-    <div className="sp-stack" style={{ gap: 18 }}>
+    <div className={`sp-stack sp-achievements-arena sp-achievements-${mode}`} style={{ gap: 18 }}>
+      {actionError ? (
+        <div className="sp-inline-error" role="alert">
+          {actionError}
+        </div>
+      ) : null}
       {/* 1. Üst Seviye / XP Hero Kartı + Açılmaya En Yakın Hedef Rozet */}
-      <div className="sp-bento-grid">
+      <div className="sp-bento-grid sp-achievements-overview">
         <section
           className="sp-card sp-col-7"
           style={{
@@ -435,8 +449,8 @@ export default function StudentAchievementsArena() {
 
       {/* 1B. Her Ay Yenilenen "Aylık Sezon Meydan Okumaları" & Kalıcı Sezon Madalyaları */}
       {monthly_season ? (
-        <section
-          className="sp-card"
+        <details
+          className="sp-card sp-achievements-season"
           style={{
             borderColor: monthly_season.season_medal_unlocked
               ? 'rgba(16, 185, 129, 0.5)'
@@ -445,16 +459,20 @@ export default function StudentAchievementsArena() {
               'radial-gradient(circle at top left, rgba(37, 99, 235, 0.1), transparent 55%), var(--sp-surface)',
           }}
         >
-          <div className="sp-card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
+          <summary className="sp-season-summary">
             <div>
-              <span className="sp-eyebrow">Her Ayın 1’inde Sıfırlanan Görevler</span>
+              <span className="sp-eyebrow">İsteğe bağlı aylık meydan okuma</span>
               <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, margin: '2px 0 0' }}>
                 <Medal size={20} color="var(--sp-warm)" />
-                <span>{monthly_season.month_label} Sezon Meydan Okumaları</span>
+                <span>{monthly_season.month_label} Sezon Hedefleri</span>
               </h2>
+              <p>
+                Bu sabit hedefler ana çalışma planın değildir; kendi planın ve koç ödevlerin
+                her zaman önceliklidir.
+              </p>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <div className="sp-season-summary-meta">
               <span className="sp-chip">
                 <CalendarClock size={13} /> Yeni sezona {monthly_season.days_remaining} gün
               </span>
@@ -468,7 +486,7 @@ export default function StudentAchievementsArena() {
                   : `🎯 ${monthly_season.completed_quests_count}/${monthly_season.total_quests_count} Görev (3 Görevde +${monthly_season.season_medal_xp} XP Sezon Madalyası)`}
               </span>
             </div>
-          </div>
+          </summary>
 
           <div
             style={{
@@ -562,12 +580,12 @@ export default function StudentAchievementsArena() {
               ))}
             </div>
           ) : null}
-        </section>
+        </details>
       ) : null}
 
       {/* 2. Ana Bölüm: Sol/Ana Rozet Koleksiyonu (Kazanılan + Kilitli Kademeler) & Sağ Şube Haftalık Odak Ligi */}
-      <div className="sp-bento-grid">
-        <section className="sp-card sp-col-8">
+      <div className="sp-bento-grid sp-achievements-main">
+        <section className="sp-card sp-col-8 sp-achievements-catalog">
           <div className="sp-card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
             <div>
               <span className="sp-eyebrow">
@@ -606,52 +624,42 @@ export default function StudentAchievementsArena() {
             </div>
           </div>
 
-          {/* Durum + Kategori Filtreleri */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              flexWrap: 'wrap',
-              marginBottom: 16,
-            }}
-          >
-            <div className="sp-pill-bar">
-              {data.categories.map((cat) => (
-                <button
-                  key={cat.code}
-                  type="button"
-                  className="sp-pill"
-                  data-active={selectedCategory === cat.code ? '1' : '0'}
-                  onClick={() => setSelectedCategory(cat.code)}
-                >
-                  {cat.label}
-                </button>
-              ))}
-            </div>
+          <details className="sp-achievement-filters">
+            <summary>Filtreler ve kazanılan rozetler</summary>
+            <div className="sp-achievement-filter-groups">
+              <div className="sp-pill-bar">
+                {data.categories.map((cat) => (
+                  <button
+                    key={cat.code}
+                    type="button"
+                    className="sp-pill"
+                    data-active={selectedCategory === cat.code ? '1' : '0'}
+                    onClick={() => setSelectedCategory(cat.code)}
+                  >
+                    {cat.label}
+                  </button>
+                ))}
+              </div>
 
-            <div className="sp-pill-bar">
-              {[
-                { code: 'all' as const, label: 'Tümü' },
-                { code: 'unlocked' as const, label: `Açılanlar (${summary.unlocked_count})` },
-                {
-                  code: 'locked' as const,
-                  label: 'Kilitli Hedefler',
-                },
-              ].map((st) => (
-                <button
-                  key={st.code}
-                  type="button"
-                  className="sp-pill"
-                  data-active={statusFilter === st.code ? '1' : '0'}
-                  onClick={() => setStatusFilter(st.code)}
-                >
-                  {st.label}
-                </button>
-              ))}
+              <div className="sp-pill-bar">
+                {[
+                  { code: 'all' as const, label: 'Tümü' },
+                  { code: 'unlocked' as const, label: `Kazanılanlar (${summary.unlocked_count})` },
+                  { code: 'locked' as const, label: 'Aktif hedefler' },
+                ].map((st) => (
+                  <button
+                    key={st.code}
+                    type="button"
+                    className="sp-pill"
+                    data-active={statusFilter === st.code ? '1' : '0'}
+                    onClick={() => setStatusFilter(st.code)}
+                  >
+                    {st.label}
+                  </button>
+                ))}
+              </div>
             </div>
-          </div>
+          </details>
 
           <div
             style={{
@@ -855,7 +863,7 @@ export default function StudentAchievementsArena() {
         </section>
 
         {/* Sağ Sütun: Şube Haftalık Odak Ligi */}
-        <aside className="sp-col-4 sp-stack" style={{ gap: 16 }}>
+        <aside className="sp-col-4 sp-stack sp-achievements-league" style={{ gap: 16 }}>
           {leaderboard ? (
             <section className="sp-card">
               <div className="sp-card-header">
@@ -871,6 +879,31 @@ export default function StudentAchievementsArena() {
                   </h2>
                 </div>
                 <span className="sp-chip sp-chip-accent">#{leaderboard.my_rank}. Sıra</span>
+              </div>
+
+              <div className="sp-league-self-summary">
+                <div>
+                  <span>Bu haftaki odağın</span>
+                  <strong>{leaderboard.my_weekly_focus_minutes} dk</strong>
+                </div>
+                <div>
+                  <span>Aktif katılımcı</span>
+                  <strong>{leaderboard.active_competitors}</strong>
+                </div>
+                {leaderboard.active_competitors > 1 ? (
+                  <div>
+                    <span>Yaklaşık dilimin</span>
+                    <strong>
+                      İlk %
+                      {Math.max(
+                        1,
+                        Math.ceil(
+                          (leaderboard.my_rank / leaderboard.active_competitors) * 100,
+                        ),
+                      )}
+                    </strong>
+                  </div>
+                ) : null}
               </div>
 
               {leaderboard.minutes_to_overtake_next != null ? (
@@ -982,7 +1015,16 @@ export default function StudentAchievementsArena() {
                 </button>
               </div>
             </section>
-          ) : null}
+          ) : (
+            <section className="sp-card sp-empty-box">
+              <Trophy size={30} color="var(--sp-warm)" />
+              <h2 style={{ margin: 0 }}>Odak Ligi henüz kullanılamıyor</h2>
+              <p>
+                Ligde yalnızca sunucunun sağladığı maskeli ve katılım tercihine bağlı veriler
+                gösterilir. Bu hesap için şu anda sıralama verisi yok.
+              </p>
+            </section>
+          )}
 
           <section className="sp-card">
             <div className="sp-card-header">

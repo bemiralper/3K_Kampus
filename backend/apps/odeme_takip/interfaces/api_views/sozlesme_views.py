@@ -421,7 +421,12 @@ def sozlesme_update(request, pk):
     service = SozlesmeService()
     sozlesme, errors = service.update(pk, request.data, user=request.user if request.user.is_authenticated else None)
     if errors:
-        return Response(errors, status=status.HTTP_400_BAD_REQUEST)
+        http_status = (
+            status.HTTP_409_CONFLICT
+            if isinstance(errors, dict) and errors.get('code') == 'VERSION_CONFLICT'
+            else status.HTTP_400_BAD_REQUEST
+        )
+        return Response(errors, status=http_status)
     return Response(_serialize_sozlesme(sozlesme, detail=True))
 
 

@@ -1,12 +1,11 @@
 'use client';
 
-import { Modal } from 'antd';
-import dayjs from 'dayjs';
-import AppDatePicker from '@/components/ui/AppDatePicker';
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
-  fetchHakedisler, onaylaHakedis, odendiHakedis, fetchHakedisStats,
+  fetchHakedisler, onaylaHakedis, odemeIptalHakedis, fetchHakedisStats,
+  fetchFinansOdemeSecenekleri,
 } from '../services/api';
+import BordroOdemeModal from '../components/BordroOdemeModal';
 import type { Hakedis, HakedisStats } from '../types';
 import { HAKEDIS_DURUM_COLORS, AY_ADLARI } from '../types';
 import { useKurum } from '@/lib/contexts/KurumContext';
@@ -35,10 +34,9 @@ export default function OdemeOnayClient() {
   const [stats, setStats] = useState<HakedisStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
+  const [finansWrite, setFinansWrite] = useState(false);
 
   const [paymentIds, setPaymentIds] = useState<number[] | null>(null);
-  const [paymentDate, setPaymentDate] = useState(dayjs().format('YYYY-MM-DD'));
-  const [paymentBusy, setPaymentBusy] = useState(false);
 
   // Toast
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
@@ -51,14 +49,20 @@ export default function OdemeOnayClient() {
   const load = useCallback(async () => {
     const seq=++loadSeq.current;
     setHakedisler([]);setStats(null);setSelectedIds(new Set());
+    setFinansWrite(false);
     if (!initialized || !activeSube?.id) {setLoading(false);return;}
     setLoading(true);
     try {
-      const [hRes,sRes]=await Promise.all([fetchHakedisler(yil,ay,durumFiltre||undefined),fetchHakedisStats(yil,ay)]);
+      const [hRes,sRes,fRes]=await Promise.all([
+        fetchHakedisler(yil,ay,durumFiltre||undefined),
+        fetchHakedisStats(yil,ay),
+        fetchFinansOdemeSecenekleri(),
+      ]);
       if(seq!==loadSeq.current)return;
       if(!hRes.success||!hRes.data)throw new Error(hRes.error||'Bordrolar yüklenemedi.');
       if(!sRes.success||!sRes.data)throw new Error(sRes.error||'Özet yüklenemedi.');
       setHakedisler(hRes.data);setStats(sRes.data);
+      setFinansWrite(Boolean(fRes.success && (fRes.data?.finans_write || fRes.data?.finans_manage)));
     } catch(error) {
       if(seq===loadSeq.current)showToast('error',error instanceof Error?error.message:'Bordrolar yüklenemedi.');
     } finally {if(seq===loadSeq.current)setLoading(false);}
@@ -91,7 +95,22 @@ export default function OdemeOnayClient() {
   };
 
   // Tekil ödendi
-  const handleOdendi = (id: number) => { setPaymentDate(dayjs().format('YYYY-MM-DD'));setPaymentIds([id]); };
+  const handleOdendi = (id: number) => { setPaymentIds([id]); };
+
+  // Ödeme iptal
+  const handleOdemeIptal = async (h: Hakedis) => {
+    const msg = h.finans_gider_id
+      ? `${h.personel_ad} için bordro ödemesi iptal edilecek ve bağlı finans/kasa hareketleri terslenecek. Devam edilsin mi?`
+      : `${h.personel_ad} için bordro ödemesi iptal edilip Onaylandı durumuna alınacak. Devam edilsin mi?`;
+    if (!confirm(msg)) return;
+    const res = await odemeIptalHakedis(h.id);
+    if (res.success) {
+      showToast('success', 'Bordro ödemesi iptal edildi.');
+      load();
+    } else {
+      showToast('error', res.error || 'Ödeme iptal edilemedi.');
+    }
+  };
 
   // Toplu onayla
   const handleTopluOnayla = async () => {
@@ -119,19 +138,13 @@ export default function OdemeOnayClient() {
       return h?.durum === 'ONAYLANDI';
     });
     if (eligible.length === 0) { showToast('error', 'Ödendi işaretlenecek kayıt seçilmedi.'); return; }
-    setPaymentDate(dayjs().format('YYYY-MM-DD'));
     setPaymentIds(eligible);
   };
-  const confirmPayments=async()=>{
-    if(!paymentIds||!paymentDate||paymentBusy)return;
-    setPaymentBusy(true);
-    let ok=0;
-    try {
-      for(const id of paymentIds){const res=await odendiHakedis(id,paymentDate);if(res.success)ok++;}
-      showToast(ok===paymentIds.length?'success':'error',`${ok}/${paymentIds.length} bordro ödendi olarak işaretlendi. Bu işlem banka/kasa hareketi oluşturmaz.`);
-      setPaymentIds(null);await load();
-    } finally {setPaymentBusy(false);}
-  };
+
+  const paymentHakedisler = useMemo(
+    () => (paymentIds ? hakedisler.filter((h) => paymentIds.includes(h.id)) : []),
+    [paymentIds, hakedisler],
+  );
 
   // Durum sayıları
   const hesaplandiCount = hakedisler.filter(h => h.durum === 'HESAPLANDI').length;
@@ -140,10 +153,18 @@ export default function OdemeOnayClient() {
 
   return (
     <div className="p-6 max-w-[1200px] mx-auto">
-      <Modal title="Bordroyu ödendi olarak işaretle" open={Boolean(paymentIds)} confirmLoading={paymentBusy} okText="Ödendi olarak işaretle" cancelText="Vazgeç" onCancel={() => {if(!paymentBusy)setPaymentIds(null);}} onOk={confirmPayments} okButtonProps={{disabled:!paymentDate}}>
-        <p>{paymentIds?.length || 0} bordro için ödeme tarihi seçin. Bu işlem banka/kasa hareketi oluşturmaz.</p>
-        <AppDatePicker value={paymentDate} onChange={setPaymentDate} />
-      </Modal>
+      <BordroOdemeModal
+        open={Boolean(paymentIds && paymentHakedisler.length > 0)}
+        hakedisler={paymentHakedisler}
+        subeId={activeSube?.id}
+        onClose={() => setPaymentIds(null)}
+        onRefresh={load}
+        onSuccess={(msg) => {
+          showToast('success', msg);
+          setPaymentIds(null);
+          load();
+        }}
+      />
       {/* Toast */}
       {toast && (
         <div className={`fixed top-4 right-4 z-[9999] px-4 py-3 rounded-xl shadow-lg text-white text-[13px] font-medium ${toast.type === 'success' ? 'bg-emerald-500' : 'bg-red-500'}`}>
@@ -325,8 +346,16 @@ export default function OdemeOnayClient() {
                             Ödendi
                           </button>
                         )}
-                        {h.durum === 'ODENDI' && (
-                          <span className="text-[11px] text-gray-400">—</span>
+                        {h.durum === 'ODENDI' && (!h.finans_gider_id || finansWrite) && (
+                          <button
+                            className="px-2 py-1 rounded-lg bg-red-50 text-red-600 text-[11px] font-medium hover:bg-red-100 transition-colors"
+                            onClick={() => handleOdemeIptal(h)}
+                          >
+                            İptal
+                          </button>
+                        )}
+                        {h.durum === 'ODENDI' && h.finans_gider_id && !finansWrite && (
+                          <span className="text-[11px] text-gray-400" title="Finans bağlantılı ödemeyi iptal etmek için finans.write yetkisi gerekir.">—</span>
                         )}
                       </div>
                     </td>

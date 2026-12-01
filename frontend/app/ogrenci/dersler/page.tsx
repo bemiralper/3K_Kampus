@@ -1,7 +1,7 @@
 'use client';
 
 import { Suspense, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   BookOpen,
   Download,
@@ -18,12 +18,19 @@ import {
 import { useStudentPortal } from '@/lib/student-portal-context';
 
 function StudentCoursesAndResourcesInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const { openSplitNote } = useStudentPortal();
   const [data, setData] = useState<CoursesAndNotesResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
   const [tab, setTab] = useState<'notlar' | 'konular' | 'kaynaklar'>('notlar');
+
+  const changeTab = (next: 'notlar' | 'konular' | 'kaynaklar') => {
+    setTab(next);
+    router.replace(`/ogrenci/dersler?tab=${next}`, { scroll: false });
+  };
 
   useEffect(() => {
     const reqTab = searchParams.get('tab');
@@ -35,6 +42,7 @@ function StudentCoursesAndResourcesInner() {
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setError(null);
     studentPortalApi
       .courses()
       .then((res) => {
@@ -44,6 +52,11 @@ function StudentCoursesAndResourcesInner() {
         if (autoNoteId) {
           const found = res.notes.find((n) => n.id === autoNoteId);
           if (found) openSplitNote(found);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'Ders içerikleri yüklenemedi.');
         }
       })
       .finally(() => {
@@ -79,28 +92,34 @@ function StudentCoursesAndResourcesInner() {
             </h1>
           </div>
 
-          <div className="sp-pill-bar">
+          <div className="sp-pill-bar" role="tablist" aria-label="Ders içeriği görünümü">
             <button
               type="button"
+              role="tab"
               className="sp-pill"
               data-active={tab === 'notlar' ? '1' : '0'}
-              onClick={() => setTab('notlar')}
+              aria-selected={tab === 'notlar'}
+              onClick={() => changeTab('notlar')}
             >
               Ders Notları ({data?.notes.length ?? 0})
             </button>
             <button
               type="button"
+              role="tab"
               className="sp-pill"
               data-active={tab === 'konular' ? '1' : '0'}
-              onClick={() => setTab('konular')}
+              aria-selected={tab === 'konular'}
+              onClick={() => changeTab('konular')}
             >
               İşlenen Konular ({data?.topics.length ?? 0})
             </button>
             <button
               type="button"
+              role="tab"
               className="sp-pill"
               data-active={tab === 'kaynaklar' ? '1' : '0'}
-              onClick={() => setTab('kaynaklar')}
+              aria-selected={tab === 'kaynaklar'}
+              onClick={() => changeTab('kaynaklar')}
             >
               Kaynak Kitaplarım ({data?.resources.length ?? 0})
             </button>
@@ -143,6 +162,14 @@ function StudentCoursesAndResourcesInner() {
 
       {loading ? (
         <div className="sp-skeleton" style={{ height: 300 }} />
+      ) : error ? (
+        <div className="sp-card sp-empty-box" role="alert">
+          <FileText size={30} />
+          <p>{error}</p>
+          <button type="button" className="sp-btn sp-btn-primary" onClick={() => window.location.reload()}>
+            Tekrar Dene
+          </button>
+        </div>
       ) : tab === 'notlar' ? (
         <section className="sp-card">
           <div className="sp-card-header">

@@ -19,6 +19,7 @@ import {
   type ScheduleItem,
   type UnifiedScheduleResponse,
 } from '@/lib/student-portal-api';
+import StudentDialog from '@/components/student/StudentDialog';
 
 const SHORT_WEEKDAYS_TR = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 
@@ -44,6 +45,16 @@ function addDays(base: Date, delta: number): Date {
   return copy;
 }
 
+function formatLongDateTR(isoDate: string): string {
+  const parsed = new Date(`${isoDate}T12:00:00`);
+  if (Number.isNaN(parsed.getTime())) return isoDate;
+  return parsed.toLocaleDateString('tr-TR', {
+    day: 'numeric',
+    month: 'long',
+    weekday: 'long',
+  });
+}
+
 export default function StudentScheduleAndAttendancePage() {
   const [tab, setTab] = useState<'hafta' | 'ay' | 'yoklama'>('hafta');
   const [anchorDate, setAnchorDate] = useState<Date>(() => new Date());
@@ -51,7 +62,22 @@ export default function StudentScheduleAndAttendancePage() {
   const [schedule, setSchedule] = useState<UnifiedScheduleResponse | null>(null);
   const [campus, setCampus] = useState<CampusLifeResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [activeItem, setActiveItem] = useState<(ScheduleItem & { date: string }) | null>(null);
+
+  const changeTab = (next: 'hafta' | 'ay' | 'yoklama') => {
+    setTab(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', next);
+    window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+  };
+
+  useEffect(() => {
+    const requested = new URLSearchParams(window.location.search).get('tab');
+    if (requested === 'hafta' || requested === 'ay' || requested === 'yoklama') {
+      setTab(requested);
+    }
+  }, []);
 
   const range = useMemo(() => {
     if (tab === 'ay') {
@@ -66,6 +92,7 @@ export default function StudentScheduleAndAttendancePage() {
 
   const loadData = useCallback(async () => {
     setLoading(true);
+    setError(null);
     try {
       const [schedData, campusData] = await Promise.all([
         studentPortalApi.schedule(range.start, range.end),
@@ -80,6 +107,8 @@ export default function StudentScheduleAndAttendancePage() {
           setSelectedDayIso((todayMatch || schedData.days[0]).date);
         }
       }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Takvim verileri yüklenemedi.');
     } finally {
       setLoading(false);
     }
@@ -113,28 +142,34 @@ export default function StudentScheduleAndAttendancePage() {
             </h1>
           </div>
 
-          <div className="sp-pill-bar">
+          <div className="sp-pill-bar" role="tablist" aria-label="Takvim görünümü">
             <button
               type="button"
+              role="tab"
               className="sp-pill"
               data-active={tab === 'hafta' ? '1' : '0'}
-              onClick={() => setTab('hafta')}
+              aria-selected={tab === 'hafta'}
+              onClick={() => changeTab('hafta')}
             >
               Haftalık Akış
             </button>
             <button
               type="button"
+              role="tab"
               className="sp-pill"
               data-active={tab === 'ay' ? '1' : '0'}
-              onClick={() => setTab('ay')}
+              aria-selected={tab === 'ay'}
+              onClick={() => changeTab('ay')}
             >
               Aylık Matris
             </button>
             <button
               type="button"
+              role="tab"
               className="sp-pill"
               data-active={tab === 'yoklama' ? '1' : '0'}
-              onClick={() => setTab('yoklama')}
+              aria-selected={tab === 'yoklama'}
+              onClick={() => changeTab('yoklama')}
             >
               Yoklama & Devamsızlık
             </button>
@@ -197,6 +232,14 @@ export default function StudentScheduleAndAttendancePage() {
 
       {loading ? (
         <div className="sp-skeleton" style={{ height: 320 }} />
+      ) : error ? (
+        <div className="sp-card sp-empty-box" role="alert">
+          <CalendarDays size={30} />
+          <p>{error}</p>
+          <button type="button" className="sp-btn sp-btn-primary" onClick={loadData}>
+            Tekrar Dene
+          </button>
+        </div>
       ) : tab === 'yoklama' && campus ? (
         <div className="sp-bento-grid">
           <section className="sp-card sp-col-4">
@@ -331,12 +374,7 @@ export default function StudentScheduleAndAttendancePage() {
         <>
           {/* Gün Seçim Şeridi / Aylık Nokta Matrisi */}
           <div
-            className="sp-card"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(7, minmax(0, 1fr))',
-              gap: 8,
-            }}
+            className="sp-card sp-day-grid"
           >
             {schedule.days.map((day) => {
               const selected = day.date === selectedDay?.date;
@@ -477,68 +515,94 @@ export default function StudentScheduleAndAttendancePage() {
 
       {/* Ders / Sınav Detay Çekmecesi */}
       {activeItem ? (
-        <div
-          className="sp-modal-backdrop"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) setActiveItem(null);
-          }}
+        <StudentDialog
+          title={activeItem.title}
+          onClose={() => setActiveItem(null)}
+          variant="detail"
         >
-          <div className="sp-modal-sheet">
-            <div className="sp-card-header">
-              <span className="sp-chip sp-chip-accent">{activeItem.subtitle}</span>
+            <header className="sp-detail-header">
+              <div className="sp-detail-heading">
+                <span className="sp-chip sp-chip-accent">{activeItem.subtitle}</span>
+                <h2>{activeItem.title}</h2>
+                <p>
+                  {formatLongDateTR(activeItem.date)}
+                  {activeItem.period_no ? ` · ${activeItem.period_no}. ders` : ''}
+                </p>
+              </div>
               <button
                 type="button"
                 className="sp-icon-btn"
                 onClick={() => setActiveItem(null)}
+                aria-label="Takvim detayını kapat"
               >
                 <X size={16} />
               </button>
-            </div>
-            <h2 style={{ marginTop: 0 }}>{activeItem.title}</h2>
-            <div className="sp-stack" style={{ marginTop: 12 }}>
-              <div className="sp-row-card">
-                <div className="sp-row-left">
-                  <Clock size={17} color="var(--sp-accent)" />
-                  <div className="sp-row-copy">
-                    <strong>Tarih & Saat</strong>
-                    <span>
-                      {activeItem.date} ·{' '}
+            </header>
+
+            <div className="sp-detail-body">
+              <div className="sp-detail-facts">
+                <div className="sp-detail-fact">
+                  <span className="sp-detail-fact-icon">
+                    <CalendarDays size={18} />
+                  </span>
+                  <div>
+                    <span>Tarih</span>
+                    <strong>{formatLongDateTR(activeItem.date)}</strong>
+                  </div>
+                </div>
+                <div className="sp-detail-fact">
+                  <span className="sp-detail-fact-icon">
+                    <Clock size={18} />
+                  </span>
+                  <div>
+                    <span>Saat</span>
+                    <strong>
                       {activeItem.all_day
-                        ? 'Tüm Gün'
-                        : `${activeItem.start_time} – ${activeItem.end_time || ''}`}
-                    </span>
+                        ? 'Tüm gün'
+                        : `${activeItem.start_time || '—'} – ${activeItem.end_time || '—'}`}
+                    </strong>
                   </div>
                 </div>
               </div>
 
               {activeItem.teacher_name || activeItem.room_name ? (
-                <div className="sp-row-card">
-                  <div className="sp-row-left">
-                    <MapPin size={17} color="var(--sp-warm)" />
-                    <div className="sp-row-copy">
-                      <strong>Öğretmen & Derslik / Salon</strong>
-                      <span>
-                        {activeItem.teacher_name || '—'} ·{' '}
-                        {activeItem.room_name || 'Belirtilmedi'}
-                        {activeItem.seat_no ? ` · Sıra #${activeItem.seat_no}` : ''}
-                      </span>
-                    </div>
+                <div className="sp-detail-section">
+                  <span className="sp-detail-section-icon">
+                    <MapPin size={18} />
+                  </span>
+                  <div>
+                    <span>Öğretmen & Derslik / Salon</span>
+                    <strong>{activeItem.teacher_name || 'Öğretmen belirtilmedi'}</strong>
+                    <p>
+                      {activeItem.room_name || 'Salon belirtilmedi'}
+                      {activeItem.seat_no ? ` · Sıra #${activeItem.seat_no}` : ''}
+                    </p>
                   </div>
                 </div>
               ) : null}
 
               {activeItem.covered_topic ? (
-                <div className="sp-row-card">
-                  <div className="sp-row-copy">
-                    <strong>Bu Derste İşlenen Konu</strong>
-                    <span>{activeItem.covered_topic}</span>
+                <div className="sp-detail-section">
+                  <span className="sp-detail-section-icon">
+                    <UserCheck size={18} />
+                  </span>
+                  <div>
+                    <span>İşlenen Konu</span>
+                    <strong>{activeItem.covered_topic}</strong>
                   </div>
                 </div>
               ) : null}
             </div>
 
+            <footer className="sp-detail-footer">
+              <button
+                type="button"
+                className="sp-btn sp-btn-secondary"
+                onClick={() => setActiveItem(null)}
+              >
+                Kapat
+              </button>
             {activeItem.exam_id ? (
-              <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end' }}>
                 <Link
                   href={`/ogrenci/sinavlar?exam=${activeItem.exam_id}`}
                   className="sp-btn sp-btn-primary"
@@ -546,9 +610,7 @@ export default function StudentScheduleAndAttendancePage() {
                 >
                   Sınav Analizini Gör
                 </Link>
-              </div>
             ) : activeItem.assignment_id ? (
-              <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end' }}>
                 <Link
                   href={`/ogrenci/calisma?tab=odevler&assignment=${activeItem.assignment_id}`}
                   className="sp-btn sp-btn-primary"
@@ -556,10 +618,9 @@ export default function StudentScheduleAndAttendancePage() {
                 >
                   Ödev İçeriğini Aç
                 </Link>
-              </div>
             ) : null}
-          </div>
-        </div>
+            </footer>
+        </StudentDialog>
       ) : null}
     </>
   );

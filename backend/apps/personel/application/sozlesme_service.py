@@ -4,6 +4,7 @@ DDD Pattern — Application Layer
 """
 from django.db import transaction
 from decimal import Decimal, ROUND_DOWN
+import uuid
 
 from apps.personel.infrastructure.sozlesme_repository import (
     SozlesmeRepository, HakedisRepository, AvansRepository,
@@ -201,6 +202,11 @@ class AvansService:
         sozlesme_id = data.get('sozlesme_id')
         if not sozlesme_id:
             raise ValueError('Sözleşme seçilmelidir.')
+        raw_grup_id = data.get('grup_id')
+        try:
+            grup_id = uuid.UUID(str(raw_grup_id)) if raw_grup_id else uuid.uuid4()
+        except (TypeError, ValueError, AttributeError) as exc:
+            raise ValueError('Avans grup kimliği geçersiz.') from exc
 
         months = []
         yil, ay = mahsup_yil, mahsup_ay
@@ -219,6 +225,7 @@ class AvansService:
                 note = f'{aciklama} {suffix}'.strip() if aciklama else f'Taksit {suffix}'
             row = {
                 'sozlesme_id': sozlesme_id,
+                'grup_id': grup_id,
                 'tarih': data.get('tarih'),
                 'tutar': amount,
                 'aciklama': note[:500],
@@ -238,6 +245,8 @@ class AvansService:
         avans = self.repo.get_by_id(pk)
         if not avans:
             return None, 'Avans kaydı bulunamadı.'
+        if avans.finans_gider_id and ('tutar' in data or 'tarih' in data):
+            return None, 'Finans kaydına bağlı avansın tutarı veya tarihi değiştirilemez. Önce avansı iptal edin.'
         try:
             self._ensure_avans_month_open(avans.sozlesme_id,avans.mahsup_yil,avans.mahsup_ay)
             self._ensure_avans_month_open(data.get('sozlesme_id',avans.sozlesme_id),data.get('mahsup_yil',avans.mahsup_yil),data.get('mahsup_ay',avans.mahsup_ay))
@@ -264,6 +273,8 @@ class AvansService:
         avans = self.repo.get_by_id(pk)
         if not avans:
             return False, 'Avans kaydı bulunamadı.'
+        if avans.finans_gider_id:
+            return False, 'Finans kaydına bağlı avans doğrudan silinemez; avans iptal işlemini kullanın.'
         try:
             self._ensure_avans_month_open(avans.sozlesme_id,avans.mahsup_yil,avans.mahsup_ay)
         except ValueError as exc:

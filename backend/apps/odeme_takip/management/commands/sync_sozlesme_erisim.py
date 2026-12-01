@@ -11,6 +11,7 @@ from apps.odeme_takip.application.services.sozlesme_erisim_sync import (
     GRANTING_DURUMLAR,
     sync_sozlesme_erisim,
 )
+from apps.odeme_takip.domain.contract_scope import egitim_sozlesmeleri
 from apps.odeme_takip.domain.models import Sozlesme
 
 
@@ -27,7 +28,9 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         dry_run = options['dry_run']
-        qs = Sozlesme.objects.filter(durum__in=GRANTING_DURUMLAR).order_by('id')
+        qs = egitim_sozlesmeleri(
+            Sozlesme.objects.filter(durum__in=GRANTING_DURUMLAR)
+        ).order_by('id')
         if options['kurum_id']:
             qs = qs.filter(kurum_id=options['kurum_id'])
 

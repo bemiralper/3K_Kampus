@@ -1130,6 +1130,57 @@ class ExamRosterAPITest(RosterFixtureMixin, TestCase):
         listed = self.client.get(base, **self.headers)
         self.assertEqual(listed.json(), [])
 
+    def test_removed_walk_in_can_be_added_to_other_session(self):
+        from apps.ogrenci.services.kayit_turu import GUNU_BIRLIK_CODE
+        from apps.coaching.olcme_degerlendirme.services.exam_roster import replace_auto_participants
+
+        ExamAudience.objects.create(exam=self.exam, sinif_seviyesi=self.sev12)
+        guest = self._ogr('Deniz', 'Misafir', seviye=self.sev12)
+        guest.kayit_turu = GUNU_BIRLIK_CODE
+        guest.save(update_fields=['kayit_turu'])
+        ici = ExamSessionModel.objects.create(
+            exam=self.exam, name='Hafta içi', order=0, schedule_preference='HAFTA_ICI',
+        )
+        sonu = ExamSessionModel.objects.create(
+            exam=self.exam, name='Hafta sonu', order=1, schedule_preference='HAFTA_SONU',
+        )
+        row = ExamParticipant.objects.create(
+            exam=self.exam, student=guest, exam_session=ici,
+            source=ExamParticipant.Source.AUTO, sinif_seviyesi=self.sev12,
+        )
+        # Kitle yenilemesi tek deneme öğrencisini oturumlardan silmemeli.
+        replace_auto_participants(self.exam, [])
+        self.assertTrue(ExamParticipant.objects.filter(pk=row.pk, exam_session=ici).exists())
+
+        removed = self.client.delete(
+            f'{EXAMS_URL}{self.exam.id}/participants/{row.id}/',
+            **self.headers,
+        )
+        self.assertEqual(removed.status_code, 204)
+        self.assertFalse(ExamParticipant.objects.filter(exam=self.exam, student=guest).exists())
+
+        missing = self.client.get(
+            f'{EXAMS_URL}{self.exam.id}/participants/missing/',
+            **self.headers,
+        )
+        self.assertIn(guest.id, {item['student_id'] for item in missing.json()['students']})
+        search = self.client.get(
+            f'{EXAMS_URL}{self.exam.id}/participants/search/',
+            {'q': 'Deniz', 'exam_session_id': sonu.id},
+            **self.headers,
+        )
+        hit = next(item for item in search.json() if item['id'] == guest.id)
+        self.assertFalse(hit['on_list'])
+
+        added = self.client.post(
+            f'{EXAMS_URL}{self.exam.id}/participants/add/',
+            {'student_id': guest.id, 'exam_session_id': sonu.id},
+            format='json', **self.headers,
+        )
+        self.assertEqual(added.status_code, 201, added.content[:300])
+        placed = ExamParticipant.objects.get(exam=self.exam, student=guest)
+        self.assertEqual(placed.exam_session_id, sonu.id)
+
     def test_hatirlatma_preview_rejects_unknown_event(self):
         res = self.client.post(
             f'{EXAMS_URL}{self.exam.id}/hatirlatma/preview/',

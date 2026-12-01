@@ -6,12 +6,20 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   fetchHakedisler, topluHakedisOlustur, updateHakedis,
-  onaylaHakedis, odendiHakedis, deleteHakedis, fetchHakedisStats,
-  fetchAvanslar, createAvans, deleteAvans,
-  topluOnayla, topluOdendi,
+  onaylaHakedis, odemeIptalHakedis, deleteHakedis, fetchHakedisStats,
+  fetchAvanslar, createAvans, deleteAvans, iptalAvans,
+  topluOnayla, fetchFinansOdemeSecenekleri,
   downloadBordroPdfToplu,
 } from '../services/api';
-import type { Hakedis, HakedisDurumu, HakedisStats, AvansKaydi } from '../types';
+import BordroOdemeModal, {
+  PaymentLinesEditor,
+  validatePaymentLines,
+  type PaymentLineDraft,
+} from '../components/BordroOdemeModal';
+import type {
+  Hakedis, HakedisDurumu, HakedisStats, AvansKaydi,
+  FinansOdemeSatiri, FinansOdemeSecenekleri,
+} from '../types';
 import { AY_ADLARI } from '../types';
 import AppDatePicker from '@/components/ui/AppDatePicker';
 import { fetchHakedisForBordro, type BirebirHakedis } from '@/lib/ozel-ders-api';
@@ -76,6 +84,24 @@ function errMsg(err: unknown, fallback: string) {
   return err instanceof Error ? err.message : fallback;
 }
 
+function parseMoneyInput(value: string): number {
+  const normalized = value.trim().replace(/\s/g, '').replace(',', '.');
+  if (!/^\d+(?:\.\d{0,2})?$/.test(normalized)) return 0;
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? Math.round(parsed * 100) / 100 : 0;
+}
+
+function newAvansGroupId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
+    const random = Math.floor(Math.random() * 16);
+    const value = char === 'x' ? random : (random & 0x3) | 0x8;
+    return value.toString(16);
+  });
+}
+
 function eklerToplam(h: Hakedis) {
   return h.prim + h.fazla_mesai + h.ek_odeme + (h.ozel_ders_hakedis_toplam || 0);
 }
@@ -98,12 +124,12 @@ export default function MaasBordrosuClient() {
 
   const [editItem, setEditItem] = useState<Hakedis | null>(null);
   const [odemeIds, setOdemeIds] = useState<number[] | null>(null);
-  const [odemeTarih, setOdemeTarih] = useState(dayjs().format('YYYY-MM-DD'));
 
   const [avansOpen, setAvansOpen] = useState(false);
   const [avansHakedis, setAvansHakedis] = useState<Hakedis | null>(null);
   const [avanslar, setAvanslar] = useState<AvansKaydi[]>([]);
   const [avansLoading, setAvansLoading] = useState(false);
+  const [finansWrite, setFinansWrite] = useState(false);
 
   const [ozelDetayId, setOzelDetayId] = useState<number | null>(null);
   const [ozelDetayRows, setOzelDetayRows] = useState<BirebirHakedis[]>([]);
@@ -115,20 +141,27 @@ export default function MaasBordrosuClient() {
   };
 
   const loadSeq = useRef(0);
+  const avansLoadSeq = useRef(0);
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
     setHakedisler([]);
     setStats(null);
     setSelectedIds(new Set());
+    setFinansWrite(false);
     if (!initialized || !activeSube?.id) { setLoading(false); return; }
     setLoading(true);
     try {
-      const [hRes, sRes] = await Promise.all([fetchHakedisler(yil, ay), fetchHakedisStats(yil, ay)]);
+      const [hRes, sRes, fRes] = await Promise.all([
+        fetchHakedisler(yil, ay),
+        fetchHakedisStats(yil, ay),
+        fetchFinansOdemeSecenekleri(),
+      ]);
       if (seq !== loadSeq.current) return;
       if (!hRes.success || !hRes.data) throw new Error(hRes.error || 'Bordrolar yüklenemedi.');
       if (!sRes.success || !sRes.data) throw new Error(sRes.error || 'Bordro özeti yüklenemedi.');
       setHakedisler(hRes.data);
       setStats(sRes.data);
+      setFinansWrite(Boolean(fRes.success && (fRes.data?.finans_write || fRes.data?.finans_manage)));
     } catch (err) {
       if (seq === loadSeq.current) showToast('err', errMsg(err, 'Bordro yüklenemedi.'));
     } finally {
@@ -180,6 +213,11 @@ export default function MaasBordrosuClient() {
       return true;
     });
   }, [hakedisler, arama, durumFiltre]);
+
+  const odemeHakedisler = useMemo(
+    () => (odemeIds ? hakedisler.filter((h) => odemeIds.includes(h.id)) : []),
+    [odemeIds, hakedisler],
+  );
 
   const secilebilir = gorunen.filter((h) => h.durum !== 'ODENDI' && h.durum !== 'IPTAL');
   const hepsiSecili = secilebilir.length > 0 && secilebilir.every((h) => selectedIds.has(h.id));
@@ -234,21 +272,25 @@ export default function MaasBordrosuClient() {
       showToast('err', 'Ödenecek kayıt yok. Yalnızca onaylanmış bordrolar işaretlenir.');
       return;
     }
-    setOdemeTarih(dayjs().format('YYYY-MM-DD'));
     setOdemeIds(ids);
   }
 
-  async function confirmOdeme() {
-    if (!odemeIds?.length || !odemeTarih) return;
+  async function handleOdemeIptal(h: Hakedis) {
+    const msg = h.finans_gider_id
+      ? `${h.personel_ad} bordro ödemesi iptal edilecek ve bağlı finans/kasa hareketleri terslenecek. Devam edilsin mi?`
+      : `${h.personel_ad} bordro ödemesi iptal edilip Onaylandı durumuna alınacak. Devam edilsin mi?`;
+    if (!window.confirm(msg)) return;
     setBusy(true);
     try {
-      if (odemeIds.length === 1) await odendiHakedis(odemeIds[0], odemeTarih);
-      else await topluOdendi(odemeIds, odemeTarih);
-      showToast('ok', odemeIds.length === 1 ? 'Ödendi olarak işaretlendi.' : `${odemeIds.length} bordro ödendi.`);
-      setOdemeIds(null);
-      load();
+      const res = await odemeIptalHakedis(h.id);
+      if (!res.success) {
+        showToast('err', res.error || 'Ödeme iptal edilemedi.');
+      } else {
+        showToast('ok', 'Bordro ödemesi iptal edildi.');
+        load();
+      }
     } catch (err) {
-      showToast('err', errMsg(err, 'İşaretlenemedi.'));
+      showToast('err', errMsg(err, 'Ödeme iptal edilemedi.'));
     }
     setBusy(false);
   }
@@ -279,16 +321,24 @@ export default function MaasBordrosuClient() {
   }
 
   async function openAvans(h: Hakedis) {
+    const seq = ++avansLoadSeq.current;
     setAvansHakedis(h);
     setAvansOpen(true);
     setAvansLoading(true);
+    setAvanslar([]);
     try {
       const res = await fetchAvanslar({ sozlesme_id: h.sozlesme_id });
-      if (res.success && res.data) setAvanslar(res.data);
+      if (seq !== avansLoadSeq.current) return;
+      if (!res.success || !res.data) throw new Error(res.error || 'Avanslar yüklenemedi.');
+      setAvanslar(res.data);
     } catch (err) {
-      showToast('err', errMsg(err, 'Avanslar yüklenemedi.'));
+      if (seq === avansLoadSeq.current) {
+        setAvanslar([]);
+        showToast('err', errMsg(err, 'Avanslar yüklenemedi.'));
+      }
+    } finally {
+      if (seq === avansLoadSeq.current) setAvansLoading(false);
     }
-    setAvansLoading(false);
   }
 
   async function handleAvansEkle(form: {
@@ -298,11 +348,16 @@ export default function MaasBordrosuClient() {
     mahsup_yil: number;
     mahsup_ay: number;
     taksit_sayisi: number;
+    avans_grup_id: string;
+    gider_kategorisi_id?: number;
+    odemeler?: FinansOdemeSatiri[];
+    skip_finans?: boolean;
+    skip_finans_nedeni?: string;
   }) {
     if (!avansHakedis) return false;
     const taksit = Math.min(24, Math.max(1, form.taksit_sayisi || 1));
     try {
-      await createAvans({
+      const payload: Record<string, unknown> = {
         sozlesme_id: avansHakedis.sozlesme_id,
         tarih: form.tarih,
         tutar: form.tutar,
@@ -310,7 +365,19 @@ export default function MaasBordrosuClient() {
         mahsup_yil: form.mahsup_yil,
         mahsup_ay: form.mahsup_ay,
         taksit_sayisi: taksit,
-      });
+        avans_grup_id: form.avans_grup_id,
+      };
+      if (form.gider_kategorisi_id) payload.gider_kategorisi_id = form.gider_kategorisi_id;
+      if (form.odemeler) payload.odemeler = form.odemeler;
+      if (form.skip_finans) {
+        payload.skip_finans = true;
+        payload.skip_finans_nedeni = form.skip_finans_nedeni || '';
+      }
+      const res = await createAvans(payload);
+      if (!res.success) {
+        showToast('err', res.error || 'Avans eklenemedi.');
+        return false;
+      }
       const plan = avansPlani(form.tutar, form.mahsup_yil, form.mahsup_ay, taksit);
       const ozet = plan.map((p) => `${AY_ADLARI[p.ay]} ${p.yil} ${fmtPara(p.tutar)}`).join(', ');
       showToast('ok', taksit === 1 ? `${ozet} bordrosundan düşülecek.` : `${taksit} aya bölündü: ${ozet}`);
@@ -324,10 +391,29 @@ export default function MaasBordrosuClient() {
     }
   }
 
-  async function handleAvansSil(avansId: number) {
+  async function handleAvansSil(avans: AvansKaydi) {
+    if (avans.finans_gider_id) {
+      if (!window.confirm('Bu avans finans kaydına bağlıdır. Avansa ait tüm taksitler silinecek ve kasa/banka ödemesi iptal edilerek iade edilecektir. Devam edilsin mi?')) return;
+      try {
+        const res = await iptalAvans(avans.id);
+        if (!res.success) {
+          showToast('err', res.error || 'Avans iptal edilemedi.');
+          return;
+        }
+        showToast('ok', `Avans grubu (${res.data?.silinen_adet ?? 1} kayıt) ve finans ödemesi iptal edildi.`);
+        if (avansHakedis) {
+          const aRes = await fetchAvanslar({ sozlesme_id: avansHakedis.sozlesme_id });
+          if (aRes.success && aRes.data) setAvanslar(aRes.data);
+        }
+        load();
+      } catch (err) {
+        showToast('err', errMsg(err, 'Avans iptal edilemedi.'));
+      }
+      return;
+    }
     if (!window.confirm('Bu avans kaydı silinsin mi?')) return;
     try {
-      await deleteAvans(avansId);
+      await deleteAvans(avans.id);
       showToast('ok', 'Avans silindi.');
       if (avansHakedis) {
         const aRes = await fetchAvanslar({ sozlesme_id: avansHakedis.sozlesme_id });
@@ -371,6 +457,12 @@ export default function MaasBordrosuClient() {
       )}
       {h.durum === 'ONAYLANDI' && (
         <button type="button" className={styles.textBtn} onClick={() => openOdeme([h.id])}>Ödendi</button>
+      )}
+      {h.durum === 'ODENDI' && (!h.finans_gider_id || finansWrite) && (
+        <button type="button" className={styles.textBtn} onClick={() => handleOdemeIptal(h)}>Ödeme iptal</button>
+      )}
+      {h.durum === 'ODENDI' && h.finans_gider_id && !finansWrite && (
+        <span className={styles.muted} title="Finans bağlantılı ödemeyi iptal etmek için finans.write yetkisi gerekir.">İptal yetkisi yok</span>
       )}
       <button type="button" className={styles.textBtn} onClick={() => openAvans(h)}>Avans</button>
       {(h.ozel_ders_hakedis_toplam || 0) > 0 && (
@@ -629,22 +721,18 @@ export default function MaasBordrosuClient() {
         />
       )}
 
-      {odemeIds && (
-        <div className={`${styles.backdrop} ${styles.backdropCenter}`} onClick={() => setOdemeIds(null)}>
-          <div className={styles.dialog} onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="odeme-baslik">
-            <h2 id="odeme-baslik" className={styles.dialogTitle}>Ödeme tarihi</h2>
-            <p className={styles.hint}>{odemeIds.length} bordro ödendi olarak işaretlenecek.</p>
-            <div className={styles.field} style={{ marginTop: 12 }}>
-              <label>Tarih</label>
-              <AppDatePicker value={odemeTarih} onChange={(iso) => setOdemeTarih(iso || odemeTarih)} allowClear={false} />
-            </div>
-            <div className={styles.sheetActions}>
-              <button type="button" className={styles.ghost} onClick={() => setOdemeIds(null)}>Vazgeç</button>
-              <button type="button" className={styles.primary} disabled={busy} onClick={confirmOdeme}>İşaretle</button>
-            </div>
-          </div>
-        </div>
-      )}
+      <BordroOdemeModal
+        open={Boolean(odemeIds && odemeIds.length > 0)}
+        hakedisler={odemeHakedisler}
+        subeId={activeSube?.id}
+        onClose={() => setOdemeIds(null)}
+        onRefresh={load}
+        onSuccess={(msg) => {
+          showToast('ok', msg);
+          setOdemeIds(null);
+          load();
+        }}
+      />
 
       {ozelDetayId != null && (
         <div className={`${styles.backdrop} ${styles.backdropCenter}`} onClick={() => setOzelDetayId(null)}>
@@ -681,6 +769,7 @@ export default function MaasBordrosuClient() {
           h={avansHakedis}
           rows={avanslar}
           loading={avansLoading}
+          canFinansCancel={finansWrite}
           onClose={() => setAvansOpen(false)}
           onSave={handleAvansEkle}
           onDelete={handleAvansSil}
@@ -691,11 +780,12 @@ export default function MaasBordrosuClient() {
 }
 
 function AvansDrawer({
-  h, rows, loading, onClose, onSave, onDelete,
+  h, rows, loading, canFinansCancel, onClose, onSave, onDelete,
 }: {
   h: Hakedis;
   rows: AvansKaydi[];
   loading: boolean;
+  canFinansCancel: boolean;
   onClose: () => void;
   onSave: (form: {
     tarih: string;
@@ -704,8 +794,13 @@ function AvansDrawer({
     mahsup_yil: number;
     mahsup_ay: number;
     taksit_sayisi: number;
+    avans_grup_id: string;
+    gider_kategorisi_id?: number;
+    odemeler?: FinansOdemeSatiri[];
+    skip_finans?: boolean;
+    skip_finans_nedeni?: string;
   }) => Promise<boolean>;
-  onDelete: (id: number) => void;
+  onDelete: (avans: AvansKaydi) => void;
 }) {
   const [tarih, setTarih] = useState(dayjs().format('YYYY-MM-DD'));
   const [tutar, setTutar] = useState('');
@@ -714,6 +809,14 @@ function AvansDrawer({
   const [offset, setOffset] = useState(0);
   const [taksit, setTaksit] = useState(2);
   const [saving, setSaving] = useState(false);
+  const [finansLoading, setFinansLoading] = useState(true);
+  const [secenekler, setSecenekler] = useState<FinansOdemeSecenekleri | null>(null);
+  const [kategoriId, setKategoriId] = useState<number | ''>('');
+  const [paymentLines, setPaymentLines] = useState<PaymentLineDraft[]>([]);
+  const [skipFinans, setSkipFinans] = useState(false);
+  const [skipNedeni, setSkipNedeni] = useState('');
+  const [finansErr, setFinansErr] = useState<string | null>(null);
+  const [avansGrupId, setAvansGrupId] = useState(newAvansGroupId);
   const railRef = useRef<HTMLDivElement>(null);
 
   const aylar = useMemo(
@@ -722,24 +825,113 @@ function AvansDrawer({
   );
   const hedef = aylar[Math.min(offset, aylar.length - 1)];
   const taksitSayisi = mod === 'toplu' ? 1 : taksit;
-  const tutarSayi = parseFloat(tutar) || 0;
+  const tutarSayi = parseMoneyInput(tutar);
   const plan = tutarSayi > 0 ? avansPlani(tutarSayi, hedef.yil, hedef.ay, taksitSayisi) : [];
   const sirali = [...rows].sort((a, b) => a.mahsup_yil - b.mahsup_yil || a.mahsup_ay - b.mahsup_ay || a.id - b.id);
+
+  useEffect(() => {
+    let active = true;
+    setFinansLoading(true);
+    fetchFinansOdemeSecenekleri()
+      .then((res) => {
+        if (!active) return;
+        if (!res.success || !res.data) {
+          setFinansErr(res.error || 'Finans ödeme seçenekleri yüklenemedi.');
+          return;
+        }
+        const data = res.data;
+        setSecenekler(data);
+        const defaultKat =
+          data.gider_kategorileri.find((k) => k.ad.toLowerCase().includes('avans') || k.ad.toLowerCase().includes('maaş'))?.id ??
+          data.gider_kategorileri[0]?.id ??
+          '';
+        setKategoriId(defaultKat);
+        const defaultHesap = data.mali_hesaplar[0]?.id ?? '';
+        const ms = defaultHesap ? data.odeme_yontemleri.filter((y) => y.mali_hesap_id === defaultHesap) : [];
+        setPaymentLines([
+          {
+            key: 'avans_line_1',
+            mali_hesap_id: defaultHesap,
+            odeme_yontemi_id: ms.length === 1 ? ms[0].id : '',
+            tutar: '',
+          },
+        ]);
+      })
+      .catch(() => {
+        if (active) setFinansErr('Finans ödeme seçenekleri yüklenemedi.');
+      })
+      .finally(() => {
+        if (active) setFinansLoading(false);
+      });
+    return () => { active = false; };
+  }, []);
+
+  useEffect(() => {
+    if (paymentLines.length === 1 && tutarSayi > 0) {
+      setPaymentLines((prev) =>
+        prev.length === 1 ? [{ ...prev[0], tutar: tutarSayi.toFixed(2) }] : prev,
+      );
+    }
+  }, [tutarSayi]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     railRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   }, [offset]);
 
+  const modelA = Boolean(secenekler?.model_a_enabled);
+  const canPayFinance = Boolean(secenekler?.finans_write || secenekler?.finans_manage);
+  const canSkipFinance = Boolean(secenekler?.finans_manage);
+
   async function kaydet() {
     if (tutarSayi <= 0) return;
+    setFinansErr(null);
+    if (!secenekler) {
+      setFinansErr('Finans ödeme seçenekleri yüklenmeden avans kaydedilemez.');
+      return;
+    }
+
+    let extra: {
+      gider_kategorisi_id?: number;
+      odemeler?: FinansOdemeSatiri[];
+      skip_finans?: boolean;
+      skip_finans_nedeni?: string;
+    } = {};
+
+    if (modelA) {
+      if (skipFinans) {
+        if (skipNedeni.trim().length < 3) {
+          setFinansErr('Finans kaydı olmadan avans girmek için gerekçe yazılmalıdır.');
+          return;
+        }
+        extra = { skip_finans: true, skip_finans_nedeni: skipNedeni.trim() };
+      } else {
+        if (!canPayFinance) {
+          setFinansErr('Kasadan/bankadan avans ödemesi için finans.write yetkisi gerekir.');
+          return;
+        }
+        if (!kategoriId) {
+          setFinansErr('Gider kategorisi seçilmelidir.');
+          return;
+        }
+        const checked = validatePaymentLines(paymentLines, tutarSayi);
+        if (!checked.ok) {
+          setFinansErr(checked.error);
+          return;
+        }
+        extra = { gider_kategorisi_id: Number(kategoriId), odemeler: checked.payload };
+      }
+    }
+
     setSaving(true);
     const ok = await onSave({
       tarih,
       tutar: tutarSayi,
+      avans_grup_id: avansGrupId,
       aciklama,
       mahsup_yil: hedef.yil,
       mahsup_ay: hedef.ay,
       taksit_sayisi: taksitSayisi,
+      ...extra,
     });
     if (ok) {
       setTutar('');
@@ -747,6 +939,19 @@ function AvansDrawer({
       setMod('toplu');
       setOffset(0);
       setTaksit(2);
+      setSkipFinans(false);
+      setSkipNedeni('');
+      setAvansGrupId(newAvansGroupId());
+      const defaultHesap = secenekler.mali_hesaplar[0]?.id ?? '';
+      const methods = defaultHesap
+        ? secenekler.odeme_yontemleri.filter((y) => y.mali_hesap_id === defaultHesap)
+        : [];
+      setPaymentLines([{
+        key: `avans_line_${Date.now()}`,
+        mali_hesap_id: defaultHesap,
+        odeme_yontemi_id: methods.length === 1 ? methods[0].id : '',
+        tutar: '',
+      }]);
     }
     setSaving(false);
   }
@@ -837,6 +1042,70 @@ function AvansDrawer({
                 ))}
               </div>
             )}
+
+            {finansLoading && (
+              <p className={styles.hint}>Finans ödeme seçenekleri yükleniyor…</p>
+            )}
+            {finansErr && !secenekler && (
+              <div className="mt-3 p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-[12px]">
+                {finansErr}
+              </div>
+            )}
+            {modelA && secenekler && (
+              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #e5e7eb' }}>
+                <p className={styles.groupLabel}>Finans Çıkışı (Bugün Kasadan/Bankadan Düşülecek)</p>
+                {finansErr && (
+                  <div className="mb-2 p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-[12px]">
+                    {finansErr}
+                  </div>
+                )}
+                {!skipFinans && (
+                  <>
+                    <div className={styles.field} style={{ marginBottom: 10 }}>
+                      <label>Gider Kategorisi</label>
+                      <select
+                        className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-[12px] bg-white"
+                        value={kategoriId}
+                        onChange={(e) => setKategoriId(e.target.value ? Number(e.target.value) : '')}
+                      >
+                        <option value="">Kategori seçin…</option>
+                        {secenekler.gider_kategorileri.map((k) => (
+                          <option key={k.id} value={k.id}>{k.ad}</option>
+                        ))}
+                      </select>
+                    </div>
+                    <PaymentLinesEditor
+                      expectedTotal={tutarSayi}
+                      lines={paymentLines}
+                      onChange={setPaymentLines}
+                      secenekler={secenekler}
+                      disabled={saving || !canPayFinance}
+                    />
+                  </>
+                )}
+                {canSkipFinance && (
+                  <div style={{ marginTop: 10 }}>
+                    <label className="inline-flex items-center gap-2 text-[12px] text-gray-600 cursor-pointer">
+                      <input
+                        type="checkbox"
+                        checked={skipFinans}
+                        onChange={(e) => setSkipFinans(e.target.checked)}
+                      />
+                      <span>İstisna: Finans kaydı olmadan avans gir</span>
+                    </label>
+                    {skipFinans && (
+                      <input
+                        type="text"
+                        className="mt-1.5 w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-[12px]"
+                        value={skipNedeni}
+                        onChange={(e) => setSkipNedeni(e.target.value)}
+                        placeholder="Gerekçe (zorunlu)…"
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
 
           <div>
@@ -850,12 +1119,23 @@ function AvansDrawer({
                     <div>
                       <b>{fmtKurus(a.tutar)}</b>
                       <span className={styles.meta}> · {a.mahsup_ay_display} {a.mahsup_yil}</span>
+                      {a.finans_gider_id && (
+                        <span className={styles.meta}> · Finans #{a.finans_gider_id}</span>
+                      )}
                       <div className={styles.meta}>
                         {new Date(a.tarih).toLocaleDateString('tr-TR')}
                         {a.aciklama ? ` — ${a.aciklama}` : ''}
                       </div>
                     </div>
-                    <button type="button" className={styles.textBtn} onClick={() => onDelete(a.id)}>Sil</button>
+                    {(!a.finans_gider_id || canFinansCancel) ? (
+                      <button type="button" className={styles.textBtn} onClick={() => onDelete(a)}>
+                        {a.finans_gider_id ? 'İptal et' : 'Sil'}
+                      </button>
+                    ) : (
+                      <span className={styles.muted} title="Finans bağlantılı avansı iptal etmek için finans.write yetkisi gerekir.">
+                        İptal yetkisi yok
+                      </span>
+                    )}
                   </div>
                 ))}
                 <p className={styles.hint}>Toplam {fmtPara(rows.reduce((s, a) => s + a.tutar, 0))}</p>
@@ -865,7 +1145,7 @@ function AvansDrawer({
         </div>
         <div className={styles.drawerFoot}>
           <button type="button" className={styles.ghost} onClick={onClose}>Vazgeç</button>
-          <button type="button" className={styles.primary} disabled={saving || tutarSayi <= 0} onClick={kaydet}>
+          <button type="button" className={styles.primary} disabled={saving || finansLoading || !secenekler || tutarSayi <= 0} onClick={kaydet}>
             {saving ? 'Kaydediliyor…' : 'Avansı kaydet'}
           </button>
         </div>
@@ -887,13 +1167,12 @@ function EditSheet({
   const [prim, setPrim] = useState(String(h.prim || ''));
   const [fazlaMesai, setFazlaMesai] = useState(String(h.fazla_mesai || ''));
   const [ekOdeme, setEkOdeme] = useState(String(h.ek_odeme || ''));
-  const [avans, setAvans] = useState(String(h.avans || ''));
   const [kesintiler, setKesintiler] = useState(String(h.kesintiler || ''));
 
   const saat = parseFloat(dersSaati) || 0;
   const dersUcret = h.ders_basi_ucret * saat;
   const ozel = h.ozel_ders_hakedis_toplam || 0;
-  const net = h.sabit_maas + dersUcret + (parseFloat(prim) || 0) + (parseFloat(fazlaMesai) || 0) + (parseFloat(ekOdeme) || 0) + ozel - (parseFloat(avans) || 0) - (parseFloat(kesintiler) || 0);
+  const net = h.sabit_maas + dersUcret + (parseFloat(prim) || 0) + (parseFloat(fazlaMesai) || 0) + (parseFloat(ekOdeme) || 0) + ozel - (h.avans || 0) - (parseFloat(kesintiler) || 0);
 
   return (
     <div className={styles.backdrop} onClick={onClose}>
@@ -947,8 +1226,8 @@ function EditSheet({
           <p className={styles.groupLabel}>Düşülecek</p>
           <div className={styles.grid2}>
             <div className={styles.field}>
-              <label>Avans</label>
-              <input inputMode="decimal" value={avans} onChange={(e) => setAvans(e.target.value)} />
+              <label>Avans (Avanslar sekmesinden yönetilir)</label>
+              <div className={styles.readonly}>{fmtPara(h.avans)}</div>
             </div>
             <div className={styles.field}>
               <label>Kesintiler</label>
@@ -969,7 +1248,6 @@ function EditSheet({
               prim: parseFloat(prim) || 0,
               fazla_mesai: parseFloat(fazlaMesai) || 0,
               ek_odeme: parseFloat(ekOdeme) || 0,
-              avans: parseFloat(avans) || 0,
               kesintiler: parseFloat(kesintiler) || 0,
             })}
           >

@@ -16,10 +16,13 @@ import {
   Circle,
   ClipboardList,
   Flame,
+  Gauge,
   MessageSquareQuote,
   Play,
   Plus,
+  RotateCcw,
   Send,
+  Sparkles,
   Timer,
   Trophy,
 } from 'lucide-react';
@@ -27,11 +30,15 @@ import {
   studentPortalApi,
   type StudyBlockItem,
   type StudyDayItem,
+  type StudentAchievementsResponse,
   type StudyWorkspaceResponse,
 } from '@/lib/student-portal-api';
 import { useStudentPortal } from '@/lib/student-portal-context';
 import StudentHomeworkWorkspace from '@/components/student/StudentHomeworkWorkspace';
 import StudentAchievementsArena from '@/components/student/StudentAchievementsArena';
+
+const GAMIFICATION_V2_ENABLED =
+  process.env.NEXT_PUBLIC_STUDENT_GAMIFICATION_V2 !== 'false';
 
 function StudentStudyAndFocusInner() {
   const router = useRouter();
@@ -44,15 +51,31 @@ function StudentStudyAndFocusInner() {
     pushCelebrationBadges,
   } = useStudentPortal();
 
+  type DevelopmentTab = 'today' | 'plan' | 'progress' | 'league';
   const rawTab = searchParams.get('tab');
-  const urlTab: 'plan' | 'odevler' | 'rozetler' =
-    rawTab === 'odevler' ? 'odevler' : rawTab === 'rozetler' ? 'rozetler' : 'plan';
+  const urlTab: DevelopmentTab =
+    rawTab === 'odevler' || rawTab === 'plan'
+      ? 'plan'
+      : rawTab === 'rozetler' || rawTab === 'ilerleme'
+        ? 'progress'
+        : rawTab === 'lig'
+          ? 'league'
+          : GAMIFICATION_V2_ENABLED
+            ? 'today'
+            : 'plan';
   const urlAssignmentId = searchParams.get('assignment')
     ? Number(searchParams.get('assignment'))
     : null;
 
-  const [mainTab, setMainTab] = useState<'plan' | 'odevler' | 'rozetler'>(urlTab);
+  const [mainTab, setMainTab] = useState<DevelopmentTab>(urlTab);
+  const [planView, setPlanView] = useState<'program' | 'homework'>(
+    rawTab === 'odevler' ? 'homework' : 'program',
+  );
   const [workspace, setWorkspace] = useState<StudyWorkspaceResponse | null>(null);
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null);
+  const [achievements, setAchievements] = useState<StudentAchievementsResponse | null>(null);
+  const [achievementsLoading, setAchievementsLoading] = useState(false);
+  const [achievementsError, setAchievementsError] = useState<string | null>(null);
   const [addingPreset, setAddingPreset] = useState(false);
   const [newPresetVal, setNewPresetVal] = useState('');
   const [selectedProgramId, setSelectedProgramId] = useState<number | undefined>(undefined);
@@ -70,19 +93,30 @@ function StudentStudyAndFocusInner() {
 
   useEffect(() => {
     setMainTab(urlTab);
-  }, [urlTab]);
+    if (rawTab === 'odevler') {
+      setPlanView('homework');
+    } else if (rawTab === 'plan' || rawTab === null) {
+      setPlanView('program');
+    }
+  }, [rawTab, urlTab]);
 
   const switchMainTab = (
-    nextTab: 'plan' | 'odevler' | 'rozetler',
+    nextTab: DevelopmentTab,
     assignmentId?: number,
+    nextPlanView?: 'program' | 'homework',
   ) => {
     setMainTab(nextTab);
+    if (nextTab === 'plan' && nextPlanView) setPlanView(nextPlanView);
     const qs = new URLSearchParams(searchParams.toString());
-    if (nextTab === 'odevler') {
-      qs.set('tab', 'odevler');
+    if (nextTab === 'plan') {
+      qs.set('tab', nextPlanView === 'homework' ? 'odevler' : 'plan');
       if (assignmentId) qs.set('assignment', String(assignmentId));
-    } else if (nextTab === 'rozetler') {
-      qs.set('tab', 'rozetler');
+      else if (nextPlanView !== 'homework') qs.delete('assignment');
+    } else if (nextTab === 'progress') {
+      qs.set('tab', 'ilerleme');
+      qs.delete('assignment');
+    } else if (nextTab === 'league') {
+      qs.set('tab', 'lig');
       qs.delete('assignment');
     } else {
       qs.delete('tab');
@@ -94,6 +128,7 @@ function StudentStudyAndFocusInner() {
 
   const loadWorkspace = useCallback(async () => {
     setLoading(true);
+    setWorkspaceError(null);
     try {
       const res = await studentPortalApi.studyWorkspace(selectedProgramId);
       setWorkspace(res);
@@ -103,14 +138,36 @@ function StudentStudyAndFocusInner() {
         const chosen = keep || todayDay || res.active_program.days[0];
         setSelectedDayId(chosen.id);
       }
+    } catch (err) {
+      setWorkspaceError(
+        err instanceof Error ? err.message : 'Çalışma alanı şu anda yüklenemedi.',
+      );
     } finally {
       setLoading(false);
     }
   }, [selectedDayId, selectedProgramId]);
 
+  const loadAchievements = useCallback(async () => {
+    setAchievementsLoading(true);
+    setAchievementsError(null);
+    try {
+      setAchievements(await studentPortalApi.achievements());
+    } catch (err) {
+      setAchievementsError(
+        err instanceof Error ? err.message : 'Gelişim verileri şu anda yüklenemedi.',
+      );
+    } finally {
+      setAchievementsLoading(false);
+    }
+  }, []);
+
   useEffect(() => {
     loadWorkspace();
   }, [loadWorkspace, studyRefreshNonce]);
+
+  useEffect(() => {
+    if (mainTab === 'today') loadAchievements();
+  }, [loadAchievements, mainTab, studyRefreshNonce]);
 
   const activeDay: StudyDayItem | null = useMemo(() => {
     if (!workspace?.active_program) return null;
@@ -174,17 +231,34 @@ function StudentStudyAndFocusInner() {
   const activeHwCount =
     workspace?.assignments_summary?.active_count ??
     (workspace?.assignments || []).filter((a) => !a.is_completed).length;
+  const todayDay =
+    workspace?.active_program?.days.find((day) => day.is_today) || activeDay;
+  const nextRequiredBlock = todayDay?.blocks.find((block) => !block.is_completed) || null;
+  const nextAssignment =
+    (workspace?.assignments || workspace?.manual_assignments || []).find(
+      (assignment) => !assignment.is_completed,
+    ) || null;
+  const weeklyPlanPercent = workspace?.active_program?.completion_percent || 0;
+  const weeklyPlanTarget = weeklyPlanPercent >= 80 ? 100 : 80;
+  const weeklyFocusMinutes = achievements?.leaderboard?.my_weekly_focus_minutes || 0;
+  const weeklyFocusTarget = Math.max(
+    75,
+    Math.min(workspace?.active_program?.total_planned_minutes || 75, 300),
+  );
+  const weeklyHomeworkPercent = workspace?.assignments_summary?.active_ready_percent || 0;
 
   return (
     <>
-      {/* Üst Kokpit, Ana Sekme Seçici ve Hızlı Odak Başlatıcı */}
-      <div className="sp-card">
+      <div className="sp-card sp-development-header">
         <div className="sp-card-header" style={{ flexWrap: 'wrap' }}>
           <div>
-            <span className="sp-eyebrow">Aktif Çalışma, Ödev & Pomodoro</span>
+            <span className="sp-eyebrow">Kişisel çalışma ve gelişim alanın</span>
             <h1 style={{ margin: '4px 0 0', fontSize: 22 }}>
-              Plan, Koç Ödevlerim & Odak Kokpiti
+              Gelişim Merkezi
             </h1>
+            <p className="sp-development-intro">
+              Bugünkü adımını seç, planını uygula ve ilerlemeni anlaşılır biçimde takip et.
+            </p>
           </div>
 
           <div className="sp-pill-bar">
@@ -274,49 +348,102 @@ function StudentStudyAndFocusInner() {
           </div>
         </div>
 
-        {/* İki Ana Sekme Çubuğu: Haftalık Çalışma Planı vs Koç Ödevlerim */}
         <div
-          className="sp-pill-bar"
+          className="sp-development-tabs"
+          role="tablist"
+          aria-label="Gelişim Merkezi bölümleri"
+          data-legacy={GAMIFICATION_V2_ENABLED ? '0' : '1'}
           style={{
             paddingTop: 4,
             borderTop: '1px solid var(--sp-border)',
             marginTop: 4,
           }}
         >
-          <button
-            type="button"
-            className="sp-pill"
-            data-active={mainTab === 'plan' ? '1' : '0'}
-            onClick={() => switchMainTab('plan')}
-            style={{ padding: '9px 16px', fontSize: 13.5 }}
-          >
-            <ClipboardList size={15} style={{ marginRight: 6, verticalAlign: -2 }} />
-            Haftalık Çalışma Planı
-          </button>
-          <button
-            type="button"
-            className="sp-pill"
-            data-active={mainTab === 'odevler' ? '1' : '0'}
-            onClick={() => switchMainTab('odevler')}
-            style={{ padding: '9px 16px', fontSize: 13.5 }}
-          >
-            <BookOpen size={15} style={{ marginRight: 6, verticalAlign: -2 }} />
-            Koç Ödevlerim & İçerik Ağacı
-            {activeHwCount > 0 ? ` (${activeHwCount} Aktif)` : ''}
-          </button>
-          <button
-            type="button"
-            className="sp-pill"
-            data-active={mainTab === 'rozetler' ? '1' : '0'}
-            onClick={() => switchMainTab('rozetler')}
-            style={{ padding: '9px 16px', fontSize: 13.5 }}
-          >
-            <Trophy size={15} style={{ marginRight: 6, verticalAlign: -2 }} />
-            Rozetler, Seviye & Odak Ligi
-            {identity?.gamification
-              ? ` (${identity.gamification.unlocked_count}/${identity.gamification.total_count})`
-              : ''}
-          </button>
+          {GAMIFICATION_V2_ENABLED ? (
+            <>
+              <button
+                type="button"
+                className="sp-development-tab"
+                role="tab"
+                aria-selected={mainTab === 'today'}
+                data-active={mainTab === 'today' ? '1' : '0'}
+                onClick={() => switchMainTab('today')}
+              >
+                <Sparkles size={16} />
+                Bugün
+              </button>
+              <button
+                type="button"
+                className="sp-development-tab"
+                role="tab"
+                aria-selected={mainTab === 'plan'}
+                data-active={mainTab === 'plan' ? '1' : '0'}
+                onClick={() => switchMainTab('plan', undefined, planView)}
+              >
+                <ClipboardList size={16} />
+                Plan &amp; Ödevler
+                {activeHwCount > 0 ? ` (${activeHwCount} Aktif)` : ''}
+              </button>
+              <button
+                type="button"
+                className="sp-development-tab"
+                role="tab"
+                aria-selected={mainTab === 'progress'}
+                data-active={mainTab === 'progress' ? '1' : '0'}
+                onClick={() => switchMainTab('progress')}
+              >
+                <Gauge size={16} />
+                İlerlemem
+                {identity?.gamification
+                  ? ` (${identity.gamification.unlocked_count}/${identity.gamification.total_count})`
+                  : ''}
+              </button>
+              <button
+                type="button"
+                className="sp-development-tab"
+                role="tab"
+                aria-selected={mainTab === 'league'}
+                data-active={mainTab === 'league' ? '1' : '0'}
+                onClick={() => switchMainTab('league')}
+              >
+                <Trophy size={16} />
+                Odak Ligi
+              </button>
+            </>
+          ) : (
+            <>
+              <button
+                type="button"
+                className="sp-development-tab"
+                role="tab"
+                aria-selected={mainTab === 'plan' && planView === 'program'}
+                data-active={mainTab === 'plan' && planView === 'program' ? '1' : '0'}
+                onClick={() => switchMainTab('plan', undefined, 'program')}
+              >
+                <ClipboardList size={16} /> Haftalık Plan
+              </button>
+              <button
+                type="button"
+                className="sp-development-tab"
+                role="tab"
+                aria-selected={mainTab === 'plan' && planView === 'homework'}
+                data-active={mainTab === 'plan' && planView === 'homework' ? '1' : '0'}
+                onClick={() => switchMainTab('plan', undefined, 'homework')}
+              >
+                <BookOpen size={16} /> Koç Ödevlerim
+              </button>
+              <button
+                type="button"
+                className="sp-development-tab"
+                role="tab"
+                aria-selected={mainTab === 'progress'}
+                data-active={mainTab === 'progress' ? '1' : '0'}
+                onClick={() => switchMainTab('progress')}
+              >
+                <Award size={16} /> Rozetler, Seviye &amp; Lig
+              </button>
+            </>
+          )}
         </div>
 
         {mainTab === 'plan' && workspace ? (
@@ -343,24 +470,254 @@ function StudentStudyAndFocusInner() {
               <small>Plan + ödev kayıtlı çalışma</small>
             </div>
             <div className="sp-kpi-box">
-              <span>Kazanılan Rozet</span>
+              <span>Haftalık Başarı</span>
               <strong>🏅 {workspace.badges.length}</strong>
-              <small>Kişisel başarı vitrini</small>
+              <small>Bu çalışma planından gelen eski başarı kayıtları</small>
             </div>
           </div>
         ) : null}
       </div>
 
-      {loading ? (
+      {GAMIFICATION_V2_ENABLED && mainTab === 'plan' ? (
+        <div className="sp-plan-switcher" aria-label="Plan ve ödev görünümü">
+          <button
+            type="button"
+            className="sp-pill"
+            data-active={planView === 'program' ? '1' : '0'}
+            onClick={() => switchMainTab('plan', undefined, 'program')}
+          >
+            <ClipboardList size={14} /> Haftalık Plan
+          </button>
+          <button
+            type="button"
+            className="sp-pill"
+            data-active={planView === 'homework' ? '1' : '0'}
+            onClick={() => switchMainTab('plan', undefined, 'homework')}
+          >
+            <BookOpen size={14} /> Koç Ödevlerim
+            {activeHwCount > 0 ? ` (${activeHwCount})` : ''}
+          </button>
+        </div>
+      ) : null}
+
+      {mainTab === 'progress' ? (
+        <StudentAchievementsArena mode={GAMIFICATION_V2_ENABLED ? 'progress' : 'all'} />
+      ) : mainTab === 'league' ? (
+        <StudentAchievementsArena mode="league" />
+      ) : mainTab === 'today' ? (
+        <div className="sp-today-layout" role="tabpanel">
+          <section className="sp-card">
+            <div className="sp-card-header">
+              <div>
+                <span className="sp-eyebrow">En fazla üç anlamlı adım</span>
+                <h2>Bugünün görevleri</h2>
+              </div>
+              <span className="sp-chip">Verilerinden türetildi</span>
+            </div>
+
+            {loading ? (
+              <div className="sp-skeleton" style={{ height: 260 }} />
+            ) : workspaceError ? (
+              <div className="sp-empty-box">
+                <p className="sp-inline-error">{workspaceError}</p>
+                <button type="button" className="sp-btn sp-btn-primary" onClick={loadWorkspace}>
+                  <RotateCcw size={15} /> Tekrar Dene
+                </button>
+              </div>
+            ) : (
+              <div className="sp-mission-grid">
+                {nextRequiredBlock || nextAssignment ? (
+                  <article className="sp-mission-card">
+                    <span className="sp-chip sp-chip-accent">Öncelikli</span>
+                    <h3>
+                      {nextRequiredBlock
+                        ? `${nextRequiredBlock.subject}${nextRequiredBlock.topic ? ` — ${nextRequiredBlock.topic}` : ''}`
+                        : nextAssignment?.title}
+                    </h3>
+                    <p>
+                      {nextRequiredBlock
+                        ? 'Bugünkü çalışma planında tamamlanmayı bekleyen ilk görev.'
+                        : 'Koçunun atadığı aktif ödevler içinde sıradaki çalışma.'}
+                    </p>
+                    <div className="sp-mission-meta">
+                      {nextRequiredBlock ? (
+                        <span>
+                          {todayDay?.completed_block_count || 0}/{todayDay?.total_block_count || 0}{' '}
+                          plan görevi
+                        </span>
+                      ) : (
+                        <span>
+                          {nextAssignment?.ready_task_count}/{nextAssignment?.task_count} test hazır
+                        </span>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      className="sp-btn sp-btn-primary"
+                      onClick={() =>
+                        nextRequiredBlock
+                          ? startFocus({ block: nextRequiredBlock, mode: 'pomodoro' })
+                          : switchMainTab('plan', nextAssignment?.id, 'homework')
+                      }
+                    >
+                      <Play size={14} />
+                      {nextRequiredBlock ? 'Odak Başlat' : 'Ödevi Aç'}
+                    </button>
+                  </article>
+                ) : null}
+
+                <article className="sp-mission-card">
+                  <span className="sp-chip sp-chip-emerald">Günlük alışkanlık</span>
+                  <h3>25 dakika kesintisiz odak</h3>
+                  <p>Kısa ve düzenli bir odak turuyla çalışma ritmini koru.</p>
+                  <div className="sp-mission-meta">
+                    <span>Bu görev için kalıcı tamamlanma verisi tutulmuyor.</span>
+                  </div>
+                  <button
+                    type="button"
+                    className="sp-btn sp-btn-secondary"
+                    onClick={() =>
+                      startFocus({
+                        mode: 'pomodoro',
+                        minutes: 25,
+                        customTitle: '25 dk Günlük Odak',
+                      })
+                    }
+                  >
+                    <Timer size={14} /> 25 dk Başlat
+                  </button>
+                </article>
+
+                {achievementsLoading ? (
+                  <div className="sp-skeleton" style={{ minHeight: 220 }} />
+                ) : achievementsError ? (
+                  <article className="sp-mission-card">
+                    <span className="sp-chip sp-chip-warm">Gelişim hedefi</span>
+                    <h3>Hedef yüklenemedi</h3>
+                    <p>{achievementsError}</p>
+                    <button
+                      type="button"
+                      className="sp-btn sp-btn-secondary"
+                      onClick={loadAchievements}
+                    >
+                      <RotateCcw size={14} /> Tekrar Dene
+                    </button>
+                  </article>
+                ) : achievements?.closest_target ? (
+                  <article className="sp-mission-card">
+                    <span className="sp-chip sp-chip-warm">En yakın gelişim hedefi</span>
+                    <h3>
+                      {achievements.closest_target.icon} {achievements.closest_target.title}
+                    </h3>
+                    <p>{achievements.closest_target.motivation_text}</p>
+                    <div className="sp-mission-progress">
+                      <div>
+                        <span>
+                          {achievements.closest_target.current_value}/
+                          {achievements.closest_target.target_value}{' '}
+                          {achievements.closest_target.unit}
+                        </span>
+                        <strong>%{achievements.closest_target.progress_percent}</strong>
+                      </div>
+                      <progress
+                        max={100}
+                        value={achievements.closest_target.progress_percent}
+                        aria-label={`${achievements.closest_target.title} ilerlemesi`}
+                      />
+                    </div>
+                    <span className="sp-mission-reward">
+                      Gerçek ödül: +{achievements.closest_target.xp_reward} XP
+                    </span>
+                    <button
+                      type="button"
+                      className="sp-btn sp-btn-secondary"
+                      onClick={() => switchMainTab('progress')}
+                    >
+                      Hedefi İncele
+                    </button>
+                  </article>
+                ) : null}
+              </div>
+            )}
+
+            {!loading && !workspaceError && workspace ? (
+              <div className="sp-weekly-route">
+                <div className="sp-weekly-route-heading">
+                  <div>
+                    <span className="sp-eyebrow">Yüküne göre haftalık rota</span>
+                    <h3>Bu haftayı nasıl tamamlayacaksın?</h3>
+                  </div>
+                  <span className="sp-chip">Takip hedefi · Ek XP vaadi yok</span>
+                </div>
+                <div className="sp-weekly-route-grid">
+                  <div className="sp-weekly-route-item">
+                    <div>
+                      <strong>Plan disiplini</strong>
+                      <span>
+                        %{weeklyPlanPercent} / %{weeklyPlanTarget}
+                      </span>
+                    </div>
+                    <progress
+                      max={weeklyPlanTarget}
+                      value={Math.min(weeklyPlanPercent, weeklyPlanTarget)}
+                      aria-label="Haftalık plan disiplini"
+                    />
+                    <small>
+                      {workspace.active_program
+                        ? 'Koçunun bu haftaya verdiği gerçek plan üzerinden hesaplanır.'
+                        : 'Aktif plan yayınlandığında hedef otomatik oluşur.'}
+                    </small>
+                  </div>
+                  <div className="sp-weekly-route-item">
+                    <div>
+                      <strong>Kayıtlı odak</strong>
+                      <span>
+                        {weeklyFocusMinutes} / {weeklyFocusTarget} dk
+                      </span>
+                    </div>
+                    <progress
+                      max={weeklyFocusTarget}
+                      value={Math.min(weeklyFocusMinutes, weeklyFocusTarget)}
+                      aria-label="Haftalık kayıtlı odak hedefi"
+                    />
+                    <small>
+                      Hedef, haftalık plan sürene göre 75–300 dakika arasında ölçeklenir.
+                    </small>
+                  </div>
+                  <div className="sp-weekly-route-item">
+                    <div>
+                      <strong>Ödev hazırlığı</strong>
+                      <span>%{weeklyHomeworkPercent}</span>
+                    </div>
+                    <progress
+                      max={100}
+                      value={Math.min(weeklyHomeworkPercent, 100)}
+                      aria-label="Aktif ödev hazırlık oranı"
+                    />
+                    <small>
+                      Yalnızca koçunun verdiği aktif ödevlerdeki hazır testler sayılır.
+                    </small>
+                  </div>
+                </div>
+              </div>
+            ) : null}
+          </section>
+        </div>
+      ) : loading ? (
         <div className="sp-skeleton" style={{ height: 320 }} />
-      ) : mainTab === 'rozetler' ? (
-        <StudentAchievementsArena />
-      ) : !workspace ? null : mainTab === 'odevler' ? (
+      ) : workspaceError ? (
+        <div className="sp-card sp-empty-box">
+          <p className="sp-inline-error">{workspaceError}</p>
+          <button type="button" className="sp-btn sp-btn-primary" onClick={loadWorkspace}>
+            <RotateCcw size={15} /> Tekrar Dene
+          </button>
+        </div>
+      ) : !workspace ? null : planView === 'homework' ? (
         <StudentHomeworkWorkspace
           assignments={workspace.assignments || workspace.manual_assignments || []}
           summary={workspace.assignments_summary}
           initialAssignmentId={urlAssignmentId}
-          onSelectAssignmentId={(id) => switchMainTab('odevler', id)}
+          onSelectAssignmentId={(id) => switchMainTab('plan', id, 'homework')}
           onAssignmentMutated={loadWorkspace}
         />
       ) : (
@@ -394,7 +751,7 @@ function StudentStudyAndFocusInner() {
                   <button
                     type="button"
                     className="sp-btn sp-btn-ghost sp-btn-sm"
-                    onClick={() => switchMainTab('odevler')}
+                    onClick={() => switchMainTab('plan', undefined, 'homework')}
                     style={{ display: 'inline-flex', verticalAlign: 'middle' }}
                   >
                     Koç Ödevlerim
@@ -652,7 +1009,7 @@ function StudentStudyAndFocusInner() {
                   <button
                     type="button"
                     className="sp-btn sp-btn-secondary sp-btn-sm"
-                    onClick={() => switchMainTab('odevler')}
+                    onClick={() => switchMainTab('plan', undefined, 'homework')}
                   >
                     İçerikleri Aç
                   </button>
@@ -663,7 +1020,7 @@ function StudentStudyAndFocusInner() {
                       key={hw.id}
                       type="button"
                       className="sp-row-card"
-                      onClick={() => switchMainTab('odevler', hw.id)}
+                      onClick={() => switchMainTab('plan', hw.id, 'homework')}
                       style={{ width: '100%', textAlign: 'left', cursor: 'pointer' }}
                     >
                       <div className="sp-row-copy">
@@ -690,19 +1047,19 @@ function StudentStudyAndFocusInner() {
               </section>
             ) : null}
 
-            {/* Rozet Vitrini */}
+            {/* Eski haftalık program başarıları, kalıcı katalog rozetlerinden ayrıdır. */}
             <section className="sp-card">
               <div className="sp-card-header">
                 <div>
-                  <span className="sp-eyebrow">Oyunlaştırma</span>
-                  <h2>Rozet Koleksiyonum</h2>
+                  <span className="sp-eyebrow">Haftalık plan kayıtları</span>
+                  <h2>Haftalık Başarılarım</h2>
                 </div>
                 <button
                   type="button"
                   className="sp-btn sp-btn-secondary sp-btn-sm"
-                  onClick={() => switchMainTab('rozetler')}
+                  onClick={() => switchMainTab('progress')}
                 >
-                  Tüm Hedefler & Lig
+                  Kalıcı Rozetleri Gör
                 </button>
               </div>
 
@@ -710,8 +1067,8 @@ function StudentStudyAndFocusInner() {
                 <div className="sp-empty-box" style={{ padding: '18px 10px' }}>
                   <Award size={26} />
                   <p>
-                    Günün tüm görevlerini tamamladığında veya 3 gün seri yaptığında ilk
-                    rozetin burada açılacak!
+                    Bu çalışma planına ait haftalık başarı kaydı henüz oluşmadı. Kalıcı
+                    katalog rozetlerini İlerlemem sekmesinden takip edebilirsin.
                   </p>
                 </div>
               ) : (

@@ -7,8 +7,12 @@ hak veren sözleşme kalmadıysa kapatır. Geçmiş yoklama ve finans belgesine 
 """
 from __future__ import annotations
 
+import logging
+
 from apps.odeme_takip.domain.enums import SozlesmeDurum
 from apps.ogrenci.interfaces.list_helpers import resolve_kalem_filter_turu
+
+logger = logging.getLogger(__name__)
 
 GRANTING_DURUMLAR = (
     SozlesmeDurum.AKTIF,
@@ -51,7 +55,10 @@ def close_revoked_sozlesme_erisim(sozlesme, *, dry_run=False) -> dict:
         return result
 
 
-def sync_sozlesme_erisim(sozlesme, *, user=None, dry_run=False, refresh_inclusions=None, preserve_coach_assignment=False) -> dict:
+def sync_sozlesme_erisim(
+    sozlesme, *, user=None, dry_run=False, refresh_inclusions=None,
+    refresh_inclusion_keys=None, preserve_coach_assignment=False,
+) -> dict:
     """Sözleşme kalemleri için eksik erişim kayıtlarını açar.
 
     refresh_inclusions True ise paket kataloğundaki güncel dahil hizmetler
@@ -85,39 +92,50 @@ def sync_sozlesme_erisim(sozlesme, *, user=None, dry_run=False, refresh_inclusio
             ek_hizmet_id__in=_kocluk_ek_hizmet_ids(),
         ).exists()
         sozlesme.refresh_from_db()
-        snap = _copy_snapshot(_snapshot_for(sozlesme, refresh_inclusions))
-        # Kataloga sonradan eklenen deneme buraya yazılmaz. Öğrencide zaten
-        # açık olan deneme görüntüye alınır; sonraki kayıt onu kapatmasın.
+        refresh_keys = (
+            {str(key) for key in refresh_inclusion_keys}
+            if refresh_inclusion_keys is not None
+            else None
+        )
+        snap = _copy_snapshot(
+            _snapshot_for(sozlesme, refresh_inclusions, refresh_keys),
+        )
+        # Kataloga sonradan eklenen hizmet buraya yazılmaz. Aynı paketten ve yıldan
+        # öğrencide zaten açık olan aktif dahil hizmetler görüntüye alınır; sonraki kayıt kapatmasın.
         snap = _absorb_open_package_denemeler(sozlesme, snap)
+        snap = _absorb_open_package_inclusions(sozlesme, snap)
         if not dry_run and sozlesme.erisim_kapsam_anlik != snap:
             sozlesme.erisim_kapsam_anlik = snap
             sozlesme.save(update_fields=['erisim_kapsam_anlik', 'updated_at'])
 
         for item in _contract_items(sozlesme):
             tur = item['tur']
+            item_key = _package_key(tur, item['kalem_id'])
+            live_for_item = bool(refresh_inclusions) and (
+                refresh_keys is None or item_key in refresh_keys
+            )
             if tur == 'ek_hizmet':
                 _ensure_ek_hizmet(sozlesme, item, result, dry_run=dry_run)
             elif tur == 'deneme':
                 _ensure_deneme(
                     sozlesme, item, result, dry_run=dry_run,
-                    include_children=bool(refresh_inclusions),
+                    include_children=live_for_item,
                 )
             elif tur == 'grup_dersi':
                 _ensure_grup_dersi(
                     sozlesme, item, result, dry_run=dry_run,
-                    live_inclusions=bool(refresh_inclusions),
+                    live_inclusions=live_for_item,
                 )
             elif tur == 'premium':
                 _ensure_premium(
                     sozlesme, item, result, user=user, dry_run=dry_run,
-                    live_inclusions=bool(refresh_inclusions),
+                    live_inclusions=live_for_item,
                 )
             elif tur == 'ozel_ders':
                 _ensure_ozel_ders(sozlesme, item, result, user=user, dry_run=dry_run)
             elif tur == 'yayin':
                 _ensure_yayin(sozlesme, item, result, dry_run=dry_run)
-        if not refresh_inclusions:
-            _apply_snapshot(sozlesme, snap, result, dry_run=dry_run)
+        _apply_snapshot(sozlesme, snap, result, dry_run=dry_run)
         access = _access_index(sozlesme.ogrenci_id, overlay={sozlesme.id: snap})
         _realign_ek_hizmet_years(sozlesme.ogrenci_id, access['ek_years'], result, dry_run=dry_run)
         closed = _close_stale_erisim(sozlesme, access=access, dry_run=dry_run)
@@ -128,6 +146,21 @@ def sync_sozlesme_erisim(sozlesme, *, user=None, dry_run=False, refresh_inclusio
             from apps.coaching.services.coach_student_visibility import reconcile_coaching_entitlement
             result['closed_coach_assignments'] = reconcile_coaching_entitlement(
                 sozlesme.ogrenci_id, had_coaching_access=had_coaching_access and not preserve_coach_assignment,
+            )
+            logger.info(
+                'sozlesme_erisim_sync applied sozlesme_id=%s ogrenci_id=%s '
+                'created_ek=%s created_paket=%s closed_ek=%s closed_paket=%s '
+                'closed_programs=%s closed_coach=%s ambiguous_ek=%s yili_bos=%s',
+                sozlesme.id,
+                sozlesme.ogrenci_id,
+                len(result['created_ek_hizmet']),
+                len(result['created_paket']),
+                len(result.get('closed_ek_hizmet') or []),
+                len(result.get('closed_paket') or []),
+                result.get('closed_programs', 0),
+                result.get('closed_coach_assignments', 0),
+                len(result['ambiguous_ek_hizmet']),
+                len(result.get('yili_bos') or []),
             )
     return result
 
@@ -298,6 +331,140 @@ def displayed_deneme_ids_for_package(ogrenci_id, egitim_yili_id, paket_turu, pak
     return sorted(set(frozen['deneme']) | active)
 
 
+def _active_ek_hizmet_ids_for_package(ogrenci_id, egitim_yili_id, paket_turu, paket_id) -> set[int]:
+    from apps.ogrenci.domain.models import OgrenciEkHizmet
+
+    tur = _NORMALIZE.get(paket_turu or '', paket_turu)
+    ids: set[int] = set()
+    rows = OgrenciEkHizmet.objects.filter(
+        ogrenci_id=ogrenci_id,
+        aktif_mi=True,
+        egitim_yili_id=egitim_yili_id,
+        ek_hizmet__deneme_paketi_id__isnull=True,
+        ek_hizmet__aktif_mi=True,
+    ).select_related('ek_hizmet')
+    for row in rows:
+        if row.kaynak_paket_turu == 'bireysel':
+            continue
+        kaynak = _NORMALIZE.get(row.kaynak_paket_turu or '', row.kaynak_paket_turu or '')
+        if (kaynak, row.kaynak_paket_id) != (tur, int(paket_id)):
+            continue
+        if row.ek_hizmet_id:
+            ids.add(int(row.ek_hizmet_id))
+    return ids
+
+
+def displayed_ek_hizmet_ids_for_package(ogrenci_id, egitim_yili_id, paket_turu, paket_id, catalog_ids):
+    """Sözleşme ekranında ücretsiz görünecek ek hizmetler (koçluk/kütüphane).
+
+    Dondurulmuş görüntü yoksa None (canlı katalog kullanılır).
+    Görüntü varsa yalnız sözleşmeye sabitlenmiş aktif katalog kalemleri veya bu paketten
+    öğrencide halen açık olan aktif hizmetler döner; arayüz ile sync birebir hizalanır.
+    """
+    from apps.egitim_paketleri.models import EkHizmet
+
+    frozen = frozen_inclusions_for_package(ogrenci_id, egitim_yili_id, paket_turu, paket_id)
+    if frozen is None:
+        return None
+    active = _active_ek_hizmet_ids_for_package(ogrenci_id, egitim_yili_id, paket_turu, paket_id)
+    candidate_ids = set(frozen['ek']) | active
+    if not candidate_ids:
+        return []
+    aktif_ids = set(
+        EkHizmet.objects.filter(id__in=candidate_ids, aktif_mi=True)
+        .exclude(hizmet_turu='deneme')
+        .values_list('id', flat=True)
+    )
+    return sorted(aktif_ids)
+
+
+def _active_yayin_ids_for_package(ogrenci_id, paket_turu, paket_id) -> set[int]:
+    from apps.ogrenci.domain.models import OgrenciEgitimPaketi
+
+    tur = _NORMALIZE.get(paket_turu or '', paket_turu)
+    ids: set[int] = set()
+    rows = OgrenciEgitimPaketi.objects.filter(
+        ogrenci_id=ogrenci_id,
+        paket_turu='yayin',
+        aktif_mi=True,
+        dahil_mi=True,
+    )
+    for row in rows:
+        kaynak = _NORMALIZE.get(row.kaynak_paket_turu or '', row.kaynak_paket_turu or '')
+        if (kaynak, row.kaynak_paket_id) != (tur, int(paket_id)):
+            continue
+        if row.paket_id:
+            ids.add(int(row.paket_id))
+    return ids
+
+
+def displayed_yayin_ids_for_package(ogrenci_id, egitim_yili_id, paket_turu, paket_id, catalog_ids):
+    """Sözleşme ekranında ücretsiz görünecek dahil yayın paketleri."""
+    frozen = frozen_inclusions_for_package(ogrenci_id, egitim_yili_id, paket_turu, paket_id)
+    if frozen is None:
+        return None
+    active = _active_yayin_ids_for_package(ogrenci_id, paket_turu, paket_id)
+    return sorted(set(frozen['yayin']) | active)
+
+
+def _absorb_open_package_inclusions(sozlesme, snap: dict) -> dict:
+    """Aynı paket ve aynı yıldan öğrencide halen açık olan aktif ek hizmet ve dahil yayınları
+    görüntüde koru. Bireysel satış, başka yıl veya başka paket satırları asla alınmaz.
+    """
+    from apps.ogrenci.domain.models import OgrenciEgitimPaketi, OgrenciEkHizmet
+
+    if not sozlesme.ogrenci_id or not sozlesme.egitim_yili_id:
+        return snap
+    paket, _ek = _explicit_sets(sozlesme)
+    if not paket:
+        return snap
+
+    ek_rows = OgrenciEkHizmet.objects.filter(
+        ogrenci_id=sozlesme.ogrenci_id,
+        aktif_mi=True,
+        egitim_yili_id=sozlesme.egitim_yili_id,
+        ek_hizmet__deneme_paketi_id__isnull=True,
+        ek_hizmet__aktif_mi=True,
+    ).select_related('ek_hizmet')
+    for row in ek_rows:
+        if row.kaynak_paket_turu == 'bireysel':
+            continue
+        kaynak = _NORMALIZE.get(row.kaynak_paket_turu or '', row.kaynak_paket_turu or '')
+        if (kaynak, row.kaynak_paket_id) not in paket:
+            continue
+        if not row.ek_hizmet_id:
+            continue
+        key = _package_key(kaynak, row.kaynak_paket_id)
+        spec = snap.setdefault(key, _empty_spec())
+        ek_set = {int(i) for i in spec.get('ek') or []}
+        ek_set.add(int(row.ek_hizmet_id))
+        spec['ek'] = sorted(ek_set)
+        spec.setdefault('deneme', [int(i) for i in spec.get('deneme') or []])
+        spec.setdefault('yayin', [int(i) for i in spec.get('yayin') or []])
+
+    yayin_rows = OgrenciEgitimPaketi.objects.filter(
+        ogrenci_id=sozlesme.ogrenci_id,
+        paket_turu='yayin',
+        aktif_mi=True,
+        dahil_mi=True,
+    )
+    for row in yayin_rows:
+        kaynak = _NORMALIZE.get(row.kaynak_paket_turu or '', row.kaynak_paket_turu or '')
+        if (kaynak, row.kaynak_paket_id) not in paket:
+            continue
+        if not row.paket_id:
+            continue
+        key = _package_key(kaynak, row.kaynak_paket_id)
+        spec = snap.setdefault(key, _empty_spec())
+        yayin_set = {int(i) for i in spec.get('yayin') or []}
+        yayin_set.add(int(row.paket_id))
+        spec['yayin'] = sorted(yayin_set)
+        spec.setdefault('ek', [int(i) for i in spec.get('ek') or []])
+        spec.setdefault('deneme', [int(i) for i in spec.get('deneme') or []])
+
+    return snap
+
+
 def _absorb_open_package_denemeler(sozlesme, snap: dict) -> dict:
     """Bu paketten açılmış denemeyi görüntüye yaz. Katalog okunmaz."""
     from apps.ogrenci.domain.models import OgrenciEkHizmet
@@ -390,16 +557,38 @@ def _derive_package_spec(sozlesme, tur, pid) -> dict:
     return {'ek': sorted(set(ek_ids)), 'deneme': sorted(set(deneme_ids)), 'yayin': []}
 
 
-def _snapshot_for(sozlesme, refresh_inclusions) -> dict:
+def _snapshot_for(sozlesme, refresh_inclusions, refresh_keys=None) -> dict:
     paket, _ek = _explicit_sets(sozlesme)
     keys = {_package_key(tur, pid) for tur, pid in paket}
     stored = sozlesme.erisim_kapsam_anlik or {}
     stored_keys = set(stored)
     scope_changed = stored_keys != keys
-    if refresh_inclusions is True or (
-        refresh_inclusions is None and (not stored or scope_changed)
-    ):
-        return _capture_live_snapshot(sozlesme)
+    if refresh_inclusions is True:
+        if refresh_keys is None:
+            return _capture_live_snapshot(sozlesme)
+        live = _capture_live_snapshot(sozlesme)
+        out = {}
+        for tur, pid in paket:
+            key = _package_key(tur, pid)
+            if key in refresh_keys:
+                out[key] = live.get(key, _empty_spec())
+            elif key in stored and isinstance(stored.get(key), dict):
+                out[key] = stored[key]
+            else:
+                out[key] = _derive_package_spec(sozlesme, tur, pid)
+        return out
+    if refresh_inclusions is None and (not stored or scope_changed):
+        # İlk senkron canlı kapsamı yakalar. Kapsam sonradan değişmiş ve eski
+        # snapshot varsa mevcut anahtarları koruyup yalnız yenileri canlı yakala.
+        if not stored:
+            return _capture_live_snapshot(sozlesme)
+        live = _capture_live_snapshot(sozlesme)
+        return {
+            key: stored[key]
+            if key in stored and isinstance(stored.get(key), dict)
+            else live.get(key, _empty_spec())
+            for key in keys
+        }
     out = {}
     for tur, pid in paket:
         key = _package_key(tur, pid)
@@ -415,7 +604,7 @@ def _apply_snapshot(sozlesme, snap, result, *, dry_run) -> None:
 
     snap = _merge_snapshot(snap)
     for ek_id in snap.get('ek') or []:
-        ek = EkHizmet.objects.filter(id=ek_id).first()
+        ek = EkHizmet.objects.filter(id=ek_id, aktif_mi=True).first()
         if not ek:
             result['missing_catalog'].append(f'ek_hizmet:{ek_id}')
             continue
@@ -644,7 +833,7 @@ def _expand_included_access(desired_paket, desired_ek, sozlesme):
 def _ensure_ek_hizmet(sozlesme, item, result, *, dry_run):
     from apps.egitim_paketleri.models import EkHizmet
 
-    ek = EkHizmet.objects.filter(id=item['kalem_id']).first()
+    ek = EkHizmet.objects.filter(id=item['kalem_id'], aktif_mi=True).first()
     if not ek:
         result['missing_catalog'].append(f"ek_hizmet:{item['kalem_id']}")
         return

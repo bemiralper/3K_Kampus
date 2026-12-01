@@ -66,6 +66,7 @@ class EkHizmetService:
         ek_hizmet = self.repository.create(data)
         return ek_hizmet, None
     
+    @transaction.atomic
     def update(self, id, data):
         ek_hizmet = self.repository.get_by_id(id)
         if not ek_hizmet:
@@ -73,8 +74,32 @@ class EkHizmetService:
         errors = self._validate(data, ek_hizmet)
         if errors:
             return None, errors
+        was_active = bool(ek_hizmet.aktif_mi)
+        from apps.coaching.services.eligibility import _kocluk_ek_hizmet_ids
+        was_coaching = ek_hizmet.id in set(_kocluk_ek_hizmet_ids())
         data = self._process_relations(data)
         ek_hizmet = self.repository.update(ek_hizmet, data)
+        if was_active and not ek_hizmet.aktif_mi:
+            from apps.ogrenci.domain.models import OgrenciEkHizmet
+            affected_qs = OgrenciEkHizmet.objects.filter(
+                ek_hizmet=ek_hizmet,
+                aktif_mi=True,
+            )
+            affected_student_ids = list(
+                affected_qs.values_list('ogrenci_id', flat=True).distinct()
+            )
+            if affected_student_ids:
+                affected_qs.update(aktif_mi=False)
+                if was_coaching:
+                    from apps.coaching.services.coach_student_visibility import (
+                        reconcile_coaching_entitlement,
+                    )
+                    for sid in affected_student_ids:
+                        reconcile_coaching_entitlement(
+                            sid,
+                            had_coaching_access=True,
+                            require_contract=False,
+                        )
         return ek_hizmet, None
     
     @transaction.atomic

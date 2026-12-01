@@ -1063,26 +1063,36 @@ export default function SozlesmelerTab({
       )}
 
       {/* Kalem Çıkarma Modal */}
-      {removeKalemId && (
-        <>
-          <div className="odeme-modal-overlay" onClick={() => setRemoveKalemId(null)} />
-          <div className="odeme-modal odeme-modal-sm">
-            <h3 style={{ color: "#dc2626" }}>⚠️ Kalem Çıkar</h3>
-            <p style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 16, lineHeight: 1.6 }}>
-              Bu kalemi sözleşmeden çıkarmak istediğinize emin misiniz? Sözleşme tutarı ve taksit planı otomatik güncellenecektir.
-            </p>
-            <div style={{ display: "flex", gap: 12 }}>
-              <button className="btn-modern btn-secondary" style={{ flex: 1 }} onClick={() => setRemoveKalemId(null)}>Vazgeç</button>
-              <button
-                className="btn-modern"
-                style={{ flex: 1, background: "#dc2626", color: "#fff" }}
-                onClick={() => handleKalemCikar(removeKalemId)}
-                disabled={removeSaving}
-              >{removeSaving ? "Çıkarılıyor..." : "Çıkar"}</button>
+      {removeKalemId && (() => {
+        const targetKalem = s.kalemler?.find((k) => k.id === removeKalemId);
+        return (
+          <>
+            <div className="odeme-modal-overlay" onClick={() => setRemoveKalemId(null)} />
+            <div className="odeme-modal odeme-modal-sm" role="dialog" aria-modal="true" aria-labelledby="kalem-cikar-title">
+              <h3 id="kalem-cikar-title" style={{ color: "#dc2626" }}>⚠️ Kalem Çıkar</h3>
+              <p style={{ fontSize: 13, color: "var(--text-muted)", marginBottom: 16, lineHeight: 1.6 }}>
+                {targetKalem ? (
+                  <>
+                    <strong>{targetKalem.kalem_adi}</strong> kalemini sözleşmeden çıkarmak istediğinize emin misiniz?
+                  </>
+                ) : (
+                  <>Bu kalemi sözleşmeden çıkarmak istediğinize emin misiniz?</>
+                )}{" "}
+                Sözleşme tutarı, taksit planı ve bu kaleme bağlı hizmet erişimleri (koçluk, kütüphane, deneme vb.) otomatik güncellenecektir.
+              </p>
+              <div style={{ display: "flex", gap: 12 }}>
+                <button className="btn-modern btn-secondary" style={{ flex: 1 }} onClick={() => setRemoveKalemId(null)}>Vazgeç</button>
+                <button
+                  className="btn-modern"
+                  style={{ flex: 1, background: "#dc2626", color: "#fff" }}
+                  onClick={() => handleKalemCikar(removeKalemId)}
+                  disabled={removeSaving}
+                >{removeSaving ? "Çıkarılıyor..." : "Çıkar"}</button>
+              </div>
             </div>
-          </div>
-        </>
-      )}
+          </>
+        );
+      })()}
     </div>
   );
 }

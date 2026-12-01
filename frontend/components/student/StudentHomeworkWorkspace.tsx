@@ -426,6 +426,15 @@ export default function StudentHomeworkWorkspace({
                 <div className="sp-empty-box">
                   <AlertTriangle size={28} />
                   <p>{detailError}</p>
+                  {selectedId ? (
+                    <button
+                      type="button"
+                      className="sp-btn sp-btn-primary sp-btn-sm"
+                      onClick={() => loadDetail(selectedId)}
+                    >
+                      Tekrar Dene
+                    </button>
+                  ) : null}
                 </div>
               </div>
             ) : !detail ? (
@@ -965,8 +974,9 @@ export default function StudentHomeworkWorkspace({
                                       onChange={(e) => setTaskNoteDraft(e.target.value)}
                                       placeholder="Örn: 4 soruda takıldım, kontrol gününde bakabilir miyiz?"
                                       style={{
-                                        flex: 1,
-                                        minWidth: 220,
+                                        flex: '1 1 160px',
+                                        minWidth: 0,
+                                        maxWidth: '100%',
                                         padding: '8px 11px',
                                         borderRadius: 10,
                                         border: '1px solid var(--sp-border-strong)',

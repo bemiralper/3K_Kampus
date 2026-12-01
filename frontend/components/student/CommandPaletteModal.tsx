@@ -67,6 +67,7 @@ export default function CommandPaletteModal() {
   const { identity, paletteOpen, setPaletteOpen, startFocus, openSplitNote } = useStudentPortal();
   const defaultFocusMins = identity?.preferences?.focus_minutes || 25;
   const [query, setQuery] = useState('');
+  const [activeIndex, setActiveIndex] = useState(0);
   const [dynamicItems, setDynamicItems] = useState<CommandPaletteItem[]>([]);
   const [notesCache, setNotesCache] = useState<Record<number, CourseNoteItem>>({});
   const inputRef = useRef<HTMLInputElement>(null);
@@ -74,6 +75,7 @@ export default function CommandPaletteModal() {
   useEffect(() => {
     if (!paletteOpen) return;
     setQuery('');
+    setActiveIndex(0);
     window.setTimeout(() => inputRef.current?.focus(), 20);
 
     studentPortalApi
@@ -122,6 +124,24 @@ export default function CommandPaletteModal() {
       )
       .slice(0, 18);
   }, [dynamicItems, query]);
+
+  useEffect(() => {
+    if (!paletteOpen) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+      event.preventDefault();
+      setActiveIndex((current) => {
+        const delta = event.key === 'ArrowDown' ? 1 : -1;
+        const next = (current + delta + filtered.length) % Math.max(1, filtered.length);
+        window.requestAnimationFrame(() => {
+          document.querySelector<HTMLElement>(`[data-sp-cmd-index="${next}"]`)?.focus();
+        });
+        return next;
+      });
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [filtered.length, paletteOpen]);
 
   if (!paletteOpen) return null;
 
@@ -177,11 +197,14 @@ export default function CommandPaletteModal() {
           {filtered.length === 0 ? (
             <div className="sp-cmd-empty">Eşleşen sonuç bulunamadı.</div>
           ) : (
-            filtered.map((item) => (
+            filtered.map((item, index) => (
               <button
                 key={item.id}
                 type="button"
                 className="sp-cmd-item"
+                data-sp-cmd-index={index}
+                data-active={activeIndex === index ? '1' : '0'}
+                onMouseEnter={() => setActiveIndex(index)}
                 onClick={() => handleSelect(item)}
               >
                 <div className="sp-cmd-item-copy">

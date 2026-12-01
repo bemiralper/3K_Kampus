@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   CheckCircle2,
   Flame,
@@ -33,6 +33,24 @@ export default function FocusModeOverlay() {
     dismissCelebration,
   } = useStudentPortal();
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      if (celebrationBadges.length > 0) {
+        dismissCelebration();
+      } else if (focusSession && !focusSession.minimized) {
+        setFocusMinimized(true);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    celebrationBadges.length,
+    dismissCelebration,
+    focusSession,
+    setFocusMinimized,
+  ]);
 
   const handleFinish = async (markDone: boolean) => {
     setSaving(true);

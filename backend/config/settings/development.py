@@ -10,6 +10,11 @@ MOBILE_IDENTITY_ENABLED = os.environ.get('MOBILE_IDENTITY_ENABLED', '1').lower()
     '0', 'false', 'no',
 )
 
+# Geliştirmede bordro/avans finans Model A varsayılan açık; PERSONEL_BORDRO_FINANS_MODELA_ENABLED=0 ile kapanır.
+PERSONEL_BORDRO_FINANS_MODELA_ENABLED = os.environ.get(
+    'PERSONEL_BORDRO_FINANS_MODELA_ENABLED', '1',
+).lower() not in ('0', 'false', 'no')
+
 LMS_ENVIRONMENT = 'development'
 # Geliştirmede varsayılan lms_db — demo seed kapalı (ayrı demo DB kullanın)
 DEMO_DATABASE_ALLOWED = os.environ.get('DEMO_DATABASE_ALLOWED', '').lower() in ('1', 'true', 'yes')

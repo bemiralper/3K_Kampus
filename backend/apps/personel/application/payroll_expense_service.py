@@ -12,6 +12,12 @@ from apps.finans.domain.payment_method import OdemeYontemi
 
 @transaction.atomic
 def export_payroll_expenses(ctx,body):
+    from apps.personel.application.payroll_finance_service import is_model_a_enabled
+    if is_model_a_enabled():
+        raise ValueError(
+            'Model A bordro ödeme entegrasyonu aktifken toplu brüt gider aktarımı devre dışıdır. '
+            'Maaş ödemelerini bordro ekranından yapınız.'
+        )
     year,month=int(body.get('yil',0)),int(body.get('ay',0))
     HakedisRepository.month_bounds(year,month)
     scope={'kurum_id':ctx['kurum_id'],'sube_id':ctx['sube_id']}

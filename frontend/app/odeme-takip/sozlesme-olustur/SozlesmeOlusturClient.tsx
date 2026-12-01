@@ -22,7 +22,17 @@ import {
 } from "../utils/taksitPlan";
 import type { Veli } from "../types";
 import { buildTaksitOdemeYontemleri, isCekSenetYontem } from "@/lib/finans/paymentMethodUtils";
-import { mapSelectionToKalemInputs, catalogFromKalemSecenekleri, mergePackageCatalogs, toggleEkHizmet, type StudentPackageSelection } from "@/lib/package-selection";
+import {
+  mapSelectionToKalemInputs,
+  catalogFromKalemSecenekleri,
+  mergePackageCatalogs,
+  toggleEkHizmet,
+  validateSelection,
+  findParentInCatalog,
+  deriveIncludedFromParent,
+  type PackageCatalog,
+  type StudentPackageSelection,
+} from "@/lib/package-selection";
 import {
   useContractPackageSelection,
   catalogFromPaketData,
@@ -177,7 +187,10 @@ function selectionFromKalemRows(rows: KalemRow[]): StudentPackageSelection {
  * Katalogda (kayıt paketleri + kalem-secenekleri) bulunmayan "yetim" kalemlerin
  * seçim yeniden kurulurken düşmemesi için katalağa enjekte edilir.
  */
-function catalogFromKalemRows(rows: KalemRow[]): import("@/lib/package-selection").PackageCatalog {
+function catalogFromKalemRows(
+  rows: KalemRow[],
+  ekHizmetTuruById?: Map<number, string>,
+): import("@/lib/package-selection").PackageCatalog {
   const catalog: import("@/lib/package-selection").PackageCatalog = {
     grupDersleri: [],
     premiumPaketler: [],
@@ -189,7 +202,13 @@ function catalogFromKalemRows(rows: KalemRow[]): import("@/lib/package-selection
   for (const k of rows) {
     const fiyat = k.brut_tutar;
     if (k.kalem_turu === "ek_hizmet") {
-      catalog.ekHizmetler.push({ id: k.kalem_id, ad: k.kalem_adi, hizmet_turu: "kutuphane", fiyat, kdv_orani: k.kdv_orani });
+      catalog.ekHizmetler.push({
+        id: k.kalem_id,
+        ad: k.kalem_adi,
+        hizmet_turu: ekHizmetTuruById?.get(k.kalem_id) || "kutuphane",
+        fiyat,
+        kdv_orani: k.kdv_orani,
+      });
       continue;
     }
     const tur = k.paket_turu;
@@ -206,6 +225,32 @@ function catalogFromKalemRows(rows: KalemRow[]): import("@/lib/package-selection
     }
   }
   return catalog;
+}
+
+function catalogHasKalem(catalog: PackageCatalog, row: KalemRow): boolean {
+  const tur = normalizePaketTuru(row.paket_turu);
+  if (row.kalem_turu === "ek_hizmet") {
+    return catalog.ekHizmetler.some((item) => item.id === row.kalem_id);
+  }
+  if (tur === "grup_dersi") return catalog.grupDersleri.some((item) => item.id === row.kalem_id);
+  if (tur === "premium") return catalog.premiumPaketler.some((item) => item.id === row.kalem_id);
+  if (tur === "ozel_ders") return catalog.ozelDersler.some((item) => item.id === row.kalem_id);
+  if (tur === "deneme") return catalog.denemeler.some((item) => item.id === row.kalem_id);
+  if (tur === "yayin") return catalog.yayinPaketleri.some((item) => item.id === row.kalem_id);
+  return false;
+}
+
+function isIncludedKalem(
+  row: KalemRow,
+  selection: StudentPackageSelection,
+  catalog: PackageCatalog,
+): boolean {
+  const included = deriveIncludedFromParent(findParentInCatalog(catalog, selection.parent));
+  const tur = normalizePaketTuru(row.paket_turu);
+  if (row.kalem_turu === "ek_hizmet") return included.ekHizmetIds.has(row.kalem_id);
+  if (tur === "deneme") return included.denemePaketiIds.has(row.kalem_id);
+  if (tur === "yayin") return included.yayinPaketiIds.has(row.kalem_id);
+  return false;
 }
 
 interface TaksitPreview {
@@ -280,6 +325,17 @@ function mergeKalemRow(
   };
 }
 
+const PACKAGE_KALEM_TURLERI = new Set([
+  "paket",
+  "grup_dersi",
+  "grup_dersleri",
+  "ozel_ders",
+  "premium",
+  "premium_paketler",
+  "deneme",
+  "yayin",
+]);
+
 function finalizeKalemPayload(k: KalemRow) {
   const indirim = k.indirim_tutari > 0
     ? Math.round(k.indirim_tutari)
@@ -287,8 +343,12 @@ function finalizeKalemPayload(k: KalemRow) {
   const net = k.net_tutar > 0
     ? Math.round(k.net_tutar)
     : Math.max(0, Math.round(k.brut_tutar - indirim));
+  const specificKalemTuru =
+    k.kalem_turu === "paket"
+      ? normalizePaketTuru(k.paket_turu) || "paket"
+      : "ek_hizmet";
   return {
-    kalem_turu: k.kalem_turu,
+    kalem_turu: specificKalemTuru,
     kalem_id: k.kalem_id,
     kalem_adi: k.kalem_adi,
     brut_tutar: Math.round(k.brut_tutar),
@@ -328,39 +388,6 @@ function paketKalemKey(paketTuru: string, paketId: number) {
   // deriveBillableItems ile aynı şema: seçim → kalem rebuild'inde key eşleşsin,
   // böylece düzenleme modunda girilen fiyat/indirim korunur.
   return `paket:${paketTuru}:${paketId}`;
-}
-
-// Net ödenecek tutardan liste fiyatını hesapla (ters hesaplama)
-function hesaplaBrutFromNet(odenecek: number, kdvOrani: number, indirimOrani: number) {
-  const indirimCarpan = 1 - indirimOrani / 100;
-  if (indirimCarpan <= 0) return 0;
-  return Math.round(odenecek / indirimCarpan);
-}
-
-function findEgitimPaketIdx(
-  paketList: EgitimPaketi[],
-  paketId: number | string,
-  paketTuru?: string,
-): number {
-  const id = Number(paketId);
-  if (Number.isNaN(id)) return -1;
-  const tur = paketTuru ? normalizePaketTuru(paketTuru) : undefined;
-
-  if (tur) {
-    const exact = paketList.findIndex(
-      (p) => paketIdsEqual(p.paket_id, id) && normalizePaketTuru(p.paket_turu) === tur,
-    );
-    if (exact !== -1) return exact;
-  }
-
-  if (tur === "grup_dersi" || tur === "premium") {
-    const byCategory = paketList.findIndex(
-      (p) => paketIdsEqual(p.paket_id, id) && normalizePaketTuru(p.paket_turu) === tur,
-    );
-    if (byCategory !== -1) return byCategory;
-  }
-
-  return paketList.findIndex((p) => paketIdsEqual(p.paket_id, id));
 }
 
 function resolvePaketTuruForKalem(
@@ -423,20 +450,16 @@ export default function SozlesmeOlusturClient() {
   const [selectedVeliId, setSelectedVeliId] = useState<number | "">("");
 
   // ─── Step 2: Paket + Kalemler ─────
-  const [selectedPaketIdx, setSelectedPaketIdx] = useState<number | null>(null); // Grup dersi (tek seçim)
-  const [selectedOzelDersIdxs, setSelectedOzelDersIdxs] = useState<Set<number>>(new Set()); // Özel dersler (çoklu seçim)
-  const [selectedDenemePaketIdxs, setSelectedDenemePaketIdxs] = useState<Set<number>>(new Set()); // Deneme paketleri (çoklu seçim)
-  const [selectedPremiumIdx, setSelectedPremiumIdx] = useState<number | null>(null); // Premium (tek seçim)
-  const [selectedYayinIdxs, setSelectedYayinIdxs] = useState<Set<number>>(new Set());
-  const [selectedEkHizmetIds, setSelectedEkHizmetIds] = useState<Set<number>>(new Set());
   const [kalemler, setKalemler] = useState<KalemRow[]>([]);
+  const [legacyDenemeWarning, setLegacyDenemeWarning] = useState<string | null>(null);
+  const protectedLegacyKalemKeysRef = useRef<Set<string>>(new Set());
   const skipKalemAutoBuild = useRef(false);
   const editSelectionSyncedRef = useRef(false);
   const editSeedCatalogRef = useRef<import("@/lib/package-selection").PackageCatalog | null>(null);
   const [kalemCatalog, setKalemCatalog] = useState<import("@/lib/package-selection").PackageCatalog | null>(null);
   const contractSel = useContractPackageSelection(paketData, kalemCatalog);
 
-  // ─── Step 3: Ödeme Bilgileri ──────
+  // ─── Step 3: Ödeme & Yasal Bilgiler ──────
   const [odemeTuru, setOdemeTuru] = useState("pesin");
   const [taksitSayisi, setTaksitSayisi] = useState(2);
   const [taksitPeriyodu, setTaksitPeriyodu] = useState("aylik");
@@ -452,12 +475,17 @@ export default function SozlesmeOlusturClient() {
     return `${year}-06-30`;
   });
   const [selectedOdemeYontemiId, setSelectedOdemeYontemiId] = useState<number | "">("");
+  const [maliHesapId, setMaliHesapId] = useState<number | null>(null);
+  const [egitimTuru, setEgitimTuru] = useState("diger");
+  const [muacceliyetDurumu, setMuacceliyetDurumu] = useState(false);
+  const [caymaSuresi, setCaymaSuresi] = useState(14);
   const [notlarJson, setNotlarJson] = useState<SozlesmeNot[]>([]);
 
   // ─── Taksit Planı (eşit başlangıç + düzenlenebilir) ────────
   const [pesinatTutar, setPesinatTutar] = useState("");
   const [manuelRows, setManuelRows] = useState<ManuelTaksitRow[]>([{ tutar: "", vade_tarihi: "" }]);
   const [taksitPlanDirty, setTaksitPlanDirty] = useState(false);
+  const editInitialPlanRef = useRef<string | null>(null);
 
   // ─── Yeni Paket/Hizmet Ekleme ─────
   const [showPaketEkle, setShowPaketEkle] = useState(false);
@@ -684,6 +712,10 @@ export default function SozlesmeOlusturClient() {
         baslangicTarihi,
         bitisTarihi,
         selectedOdemeYontemiId,
+        maliHesapId,
+        egitimTuru,
+        muacceliyetDurumu,
+        caymaSuresi,
         notlarJson,
         pesinatTutar,
         manuelRows,
@@ -701,6 +733,10 @@ export default function SozlesmeOlusturClient() {
       baslangicTarihi,
       bitisTarihi,
       selectedOdemeYontemiId,
+      maliHesapId,
+      egitimTuru,
+      muacceliyetDurumu,
+      caymaSuresi,
       notlarJson,
       pesinatTutar,
       manuelRows,
@@ -814,6 +850,11 @@ export default function SozlesmeOlusturClient() {
     }>;
     paket_id?: number;
     paket_turu?: string;
+    paket_adi?: string;
+    brut_tutar?: number;
+    kdv_orani?: number;
+    net_tutar?: number;
+    sozlesme_indirim_tutari?: number;
   }) => {
     setPaketLoading(true);
     try {
@@ -846,27 +887,39 @@ export default function SozlesmeOlusturClient() {
 
       // Düzenleme modu: mevcut sözleşme kalemlerini geri yükle
       if (contractRestore && (contractRestore.kalemler?.length || contractRestore.paket_id)) {
-        const ozelDersIdxs = new Set<number>();
-        const denemeIdxs = new Set<number>();
-        const yayinIdxs = new Set<number>();
-        let premiumIdx: number | null = null;
-        let grupDersiIdx: number | null = null;
-        const ekIds = new Set<number>();
         const restoredRows: KalemRow[] = [];
+        const ekHizmetTuruById = new Map<number, string>();
+        for (const e of (data.ek_hizmetler || []) as EkHizmet[]) {
+          if (e.ek_hizmet_id != null && e.hizmet_turu) {
+            ekHizmetTuruById.set(e.ek_hizmet_id, e.hizmet_turu);
+          }
+        }
+        for (const dh of (data.dahil_hizmetler || []) as DahilHizmet[]) {
+          if (dh.ek_hizmet_id != null && dh.hizmet_turu && !ekHizmetTuruById.has(dh.ek_hizmet_id)) {
+            ekHizmetTuruById.set(dh.ek_hizmet_id, dh.hizmet_turu);
+          }
+        }
 
+        let restoredDenemeCount = 0;
+        protectedLegacyKalemKeysRef.current = new Set();
         for (const k of contractRestore.kalemler || []) {
-          if (k.kalem_turu === "paket") {
-            const tur = resolvePaketTuruForKalem(
-              k,
-              data.egitim_paketleri,
-              { paket_id: contractRestore.paket_id, paket_turu: contractRestore.paket_turu }
-            );
-            const idx = findEgitimPaketIdx(data.egitim_paketleri, k.kalem_id, tur);
-            if (tur === "grup_dersi" && idx !== -1) grupDersiIdx = idx;
-            if (tur === "ozel_ders" && idx !== -1) ozelDersIdxs.add(idx);
-            if (tur === "deneme" && idx !== -1) denemeIdxs.add(idx);
-            if (tur === "premium" && idx !== -1 && premiumIdx === null) premiumIdx = idx;
-            if (tur === "yayin" && idx !== -1) yayinIdxs.add(idx);
+          const rawTur = (k.kalem_turu || "").trim();
+          const isPaketRow = PACKAGE_KALEM_TURLERI.has(rawTur);
+          if (isPaketRow) {
+            const tur =
+              rawTur === "paket"
+                ? resolvePaketTuruForKalem(
+                    k,
+                    data.egitim_paketleri,
+                    { paket_id: contractRestore.paket_id, paket_turu: contractRestore.paket_turu },
+                  )
+                : normalizePaketTuru(rawTur);
+            if (tur === "deneme") {
+              restoredDenemeCount += 1;
+              if (restoredDenemeCount > 1) {
+                protectedLegacyKalemKeysRef.current.add(paketKalemKey(tur, k.kalem_id));
+              }
+            }
             const kdvHaric = hesaplaKalem(k.brut_tutar, k.kdv_orani, 0).kdv_haric;
             restoredRows.push({
               key: paketKalemKey(tur, k.kalem_id),
@@ -883,8 +936,6 @@ export default function SozlesmeOlusturClient() {
               net_tutar: k.net_tutar,
             });
           } else {
-            const eh = data.ek_hizmetler.find((e: EkHizmet) => e.ek_hizmet_id === k.kalem_id);
-            if (eh) ekIds.add(eh.id);
             const kdvHaric = hesaplaKalem(k.brut_tutar, k.kdv_orani, 0).kdv_haric;
             restoredRows.push({
               key: `ek:${k.kalem_id}`,
@@ -902,110 +953,58 @@ export default function SozlesmeOlusturClient() {
           }
         }
 
-        // Ana paket sözleşme kökünde; kalemler listesinde eşleşmeyebilir
+        // Ana paket sözleşme kökünde; kalemler listesinde yoksa satır olarak üret
         if (contractRestore.paket_id) {
           const mainTur = normalizePaketTuru(contractRestore.paket_turu);
-          const mainIdx = findEgitimPaketIdx(data.egitim_paketleri, contractRestore.paket_id, mainTur);
-          if (mainTur === "grup_dersi" && mainIdx !== -1) grupDersiIdx = mainIdx;
-          if (mainTur === "premium" && mainIdx !== -1) premiumIdx = mainIdx;
-
-          // Ana paket kalem listesinde yoksa (yalnızca sözleşme kökünde saklanmışsa)
-          // finans/kalem satırını üret; aksi halde kartta "seçili" görünür ama listede çıkmaz.
           const mainKey = paketKalemKey(mainTur, contractRestore.paket_id);
           const mainAlreadyRow = restoredRows.some((r) => r.key === mainKey);
-          const mainPaket = mainIdx !== -1 ? data.egitim_paketleri[mainIdx] : null;
-          if (!mainAlreadyRow && mainPaket && (mainTur === "grup_dersi" || mainTur === "premium")) {
-            const kdvHaric = hesaplaKalem(mainPaket.fiyat, mainPaket.kdv_orani, 0).kdv_haric;
+          const mainPaket = (data.egitim_paketleri || []).find(
+            (p: EgitimPaketi) =>
+              paketIdsEqual(p.paket_id, contractRestore.paket_id) &&
+              normalizePaketTuru(p.paket_turu) === mainTur,
+          );
+          if (!mainAlreadyRow && (mainPaket || contractRestore.paket_adi) && (mainTur === "grup_dersi" || mainTur === "premium")) {
+            const childBrut = restoredRows.reduce((sum, row) => sum + Number(row.brut_tutar || 0), 0);
+            const childNet = restoredRows.reduce((sum, row) => sum + Number(row.net_tutar || 0), 0);
+            const contractBrut = Number(contractRestore.brut_tutar ?? 0);
+            const contractNet = Number(contractRestore.net_tutar ?? 0);
+            const contractLevelDiscount = Number(contractRestore.sozlesme_indirim_tutari ?? 0);
+            const mainBrut = contractRestore.brut_tutar != null
+              ? Math.max(0, contractBrut - childBrut)
+              : Number(mainPaket?.fiyat ?? 0);
+            const mainKdvOrani = Number(contractRestore.kdv_orani ?? mainPaket?.kdv_orani ?? 10);
+            const mainNet = contractRestore.net_tutar != null
+              ? Math.max(0, contractNet + contractLevelDiscount - childNet)
+              : mainBrut;
+            const mainIndirim = Math.max(0, mainBrut - mainNet);
+            const kdvHaric = hesaplaKalem(mainBrut, mainKdvOrani, 0).kdv_haric;
             restoredRows.unshift({
               key: mainKey,
               kalem_turu: "paket",
               paket_turu: mainTur,
               kalem_id: contractRestore.paket_id,
-              kalem_adi: mainPaket.paket_adi,
-              brut_tutar: mainPaket.fiyat,
-              kdv_orani: mainPaket.kdv_orani,
-              indirim_orani: 0,
+              kalem_adi: contractRestore.paket_adi || mainPaket?.paket_adi || "",
+              brut_tutar: mainBrut,
+              kdv_orani: mainKdvOrani,
+              indirim_orani: mainBrut > 0 ? Math.round((mainIndirim / mainBrut) * 10000) / 100 : 0,
               kdv_haric: kdvHaric,
-              kdv_tutari: hesaplaKalem(mainPaket.fiyat, mainPaket.kdv_orani, 0).kdv_tutari,
-              indirim_tutari: 0,
-              net_tutar: mainPaket.fiyat,
+              kdv_tutari: hesaplaKalem(mainBrut, mainKdvOrani, 0).kdv_tutari,
+              indirim_tutari: mainIndirim,
+              net_tutar: mainNet,
             });
           }
         }
 
-        // Kalem satırından grup/premium yakala (idx eşleşmesi kaçmışsa)
-        if (grupDersiIdx === null) {
-          const grupRow = restoredRows.find(
-            (r) => r.kalem_turu === "paket" && normalizePaketTuru(r.paket_turu) === "grup_dersi",
-          );
-          if (grupRow) {
-            const idx = findEgitimPaketIdx(data.egitim_paketleri, grupRow.kalem_id, "grup_dersi");
-            if (idx !== -1) grupDersiIdx = idx;
-          }
-        }
-        if (premiumIdx === null) {
-          const premiumRow = restoredRows.find(
-            (r) => r.kalem_turu === "paket" && normalizePaketTuru(r.paket_turu) === "premium",
-          );
-          if (premiumRow) {
-            const idx = findEgitimPaketIdx(data.egitim_paketleri, premiumRow.kalem_id, "premium");
-            if (idx !== -1) premiumIdx = idx;
-          }
-        }
+        setLegacyDenemeWarning(
+          restoredDenemeCount > 1
+            ? `Bu sözleşmede birden fazla (${restoredDenemeCount}) deneme paketi bulunuyor. Eski ek deneme kalemleri korunacaktır; değiştirmek için sözleşme detayındaki Kalemler bölümünü kullanın.`
+            : null,
+        );
 
-        // Kayıtlı paketlerden son çare (sözleşme–kayıt uyumsuzluğu)
-        if (grupDersiIdx === null && premiumIdx === null && data.egitim_paketleri?.length) {
-          const enrollGrupIdx = data.egitim_paketleri.findIndex(
-            (p: EgitimPaketi) => normalizePaketTuru(p.paket_turu) === "grup_dersi",
-          );
-          const enrollPremiumIdx = data.egitim_paketleri.findIndex(
-            (p: EgitimPaketi) => normalizePaketTuru(p.paket_turu) === "premium",
-          );
-          if (enrollGrupIdx !== -1) grupDersiIdx = enrollGrupIdx;
-          else if (enrollPremiumIdx !== -1) premiumIdx = enrollPremiumIdx;
-        }
-
-        setSelectedPaketIdx(grupDersiIdx);
-        setSelectedOzelDersIdxs(ozelDersIdxs);
-        setSelectedPremiumIdx(premiumIdx);
-        if (premiumIdx !== null) {
-          setSelectedPaketIdx(null);
-          setSelectedOzelDersIdxs(new Set());
-        }
-
-        const parentForDahil = grupDersiIdx !== null
-          ? data.egitim_paketleri[grupDersiIdx]
-          : premiumIdx !== null
-            ? data.egitim_paketleri[premiumIdx]
-            : null;
-        const dahilDenemeCatalogIds = new Set(parentForDahil?.dahil_deneme_paketi_ids || []);
-        const dahilYayinCatalogIds = new Set(parentForDahil?.dahil_yayin_paketi_ids || []);
-        const dahilEkCatalogIds = new Set(parentForDahil?.dahil_ek_hizmet_ids || []);
-
-        const filteredDenemeIdxs = new Set<number>();
-        denemeIdxs.forEach((idx) => {
-          const p = data.egitim_paketleri[idx];
-          if (p && !dahilDenemeCatalogIds.has(p.paket_id)) filteredDenemeIdxs.add(idx);
-        });
-        const filteredYayinIdxs = new Set<number>();
-        yayinIdxs.forEach((idx) => {
-          const p = data.egitim_paketleri[idx];
-          if (p && !dahilYayinCatalogIds.has(p.paket_id)) filteredYayinIdxs.add(idx);
-        });
-        const filteredEkIds = new Set<number>();
-        ekIds.forEach((ehId) => {
-          const eh = data.ek_hizmetler.find((e: EkHizmet) => e.id === ehId);
-          if (eh && dahilEkCatalogIds.has(eh.ek_hizmet_id)) return;
-          filteredEkIds.add(ehId);
-        });
-
-        setSelectedDenemePaketIdxs(filteredDenemeIdxs);
-        setSelectedYayinIdxs(filteredYayinIdxs);
-        setSelectedEkHizmetIds(filteredEkIds);
         skipKalemAutoBuild.current = true;
         // Mevcut kalemleri kataloğa seed'le: katalogda olmayan bir paket bile
         // seçim yeniden kurulurken düşmesin ve "seçili" görünsün.
-        const seed = catalogFromKalemRows(restoredRows);
+        const seed = catalogFromKalemRows(restoredRows, ekHizmetTuruById);
         editSeedCatalogRef.current = seed;
         setKalemCatalog(seed);
         setKalemler(restoredRows);
@@ -1013,99 +1012,7 @@ export default function SozlesmeOlusturClient() {
         return;
       }
 
-      // Öğrenci kaydındaki tüm paketleri kurallara göre otomatik seç
-      let grupDersiIdx = -1;
-      let premiumIdx = -1;
-      const ozelDersIdxs = new Set<number>();
-      const denemeIdxs = new Set<number>();
-      const yayinIdxs = new Set<number>();
-
-      if (data.egitim_paketleri && data.egitim_paketleri.length > 0) {
-        grupDersiIdx = data.egitim_paketleri.findIndex((p: EgitimPaketi) => p.paket_turu === "grup_dersi");
-        premiumIdx = data.egitim_paketleri.findIndex((p: EgitimPaketi) => p.paket_turu === "premium");
-        data.egitim_paketleri.forEach((p: EgitimPaketi, idx: number) => {
-          if (p.paket_turu === "ozel_ders") ozelDersIdxs.add(idx);
-          if (p.paket_turu === "deneme") denemeIdxs.add(idx);
-          if (p.paket_turu === "yayin") yayinIdxs.add(idx);
-        });
-
-        if (premiumIdx !== -1 && grupDersiIdx === -1) {
-          const parent = data.egitim_paketleri[premiumIdx] as EgitimPaketi;
-          const dahilDenemeIds = new Set(parent?.dahil_deneme_paketi_ids || []);
-          const dahilYayinIds = new Set(parent?.dahil_yayin_paketi_ids || []);
-          setSelectedPremiumIdx(premiumIdx);
-          setSelectedPaketIdx(null);
-          setSelectedOzelDersIdxs(new Set());
-          const filteredDeneme = new Set<number>();
-          denemeIdxs.forEach((idx) => {
-            const p = data.egitim_paketleri[idx];
-            if (p && !dahilDenemeIds.has(p.paket_id)) filteredDeneme.add(idx);
-          });
-          setSelectedDenemePaketIdxs(filteredDeneme);
-          const filteredYayin = new Set<number>();
-          yayinIdxs.forEach((idx) => {
-            const p = data.egitim_paketleri[idx];
-            if (p && !dahilYayinIds.has(p.paket_id)) filteredYayin.add(idx);
-          });
-          setSelectedYayinIdxs(filteredYayin);
-        } else if (grupDersiIdx !== -1) {
-          const parent = data.egitim_paketleri[grupDersiIdx] as EgitimPaketi;
-          const dahilDenemeIds = new Set(parent?.dahil_deneme_paketi_ids || []);
-          const dahilYayinIds = new Set(parent?.dahil_yayin_paketi_ids || []);
-          setSelectedPaketIdx(grupDersiIdx);
-          setSelectedPremiumIdx(null);
-          setSelectedOzelDersIdxs(ozelDersIdxs);
-          const filteredDeneme = new Set<number>();
-          denemeIdxs.forEach((idx) => {
-            const p = data.egitim_paketleri[idx];
-            if (p && !dahilDenemeIds.has(p.paket_id)) filteredDeneme.add(idx);
-          });
-          setSelectedDenemePaketIdxs(filteredDeneme);
-          const filteredYayin = new Set<number>();
-          yayinIdxs.forEach((idx) => {
-            const p = data.egitim_paketleri[idx];
-            if (p && !dahilYayinIds.has(p.paket_id)) filteredYayin.add(idx);
-          });
-          setSelectedYayinIdxs(filteredYayin);
-        } else {
-          setSelectedPaketIdx(null);
-          setSelectedPremiumIdx(null);
-          setSelectedOzelDersIdxs(ozelDersIdxs);
-          const dahilDenemeIds = new Set<number>(data.dahil_deneme_paket_ids || []);
-          const filteredDeneme = new Set<number>();
-          denemeIdxs.forEach(idx => {
-            const p = data.egitim_paketleri[idx];
-            if (p && !dahilDenemeIds.has(p.paket_id)) filteredDeneme.add(idx);
-          });
-          setSelectedDenemePaketIdxs(filteredDeneme);
-          setSelectedYayinIdxs(yayinIdxs);
-        }
-      } else {
-        setSelectedPaketIdx(null);
-        setSelectedPremiumIdx(null);
-        setSelectedOzelDersIdxs(new Set());
-        setSelectedDenemePaketIdxs(new Set());
-        setSelectedYayinIdxs(new Set());
-      }
-
-      if (data.ek_hizmetler && data.ek_hizmetler.length > 0) {
-        const parentPkg = grupDersiIdx !== -1
-          ? data.egitim_paketleri[grupDersiIdx] as EgitimPaketi
-          : premiumIdx !== -1 && grupDersiIdx === -1
-            ? data.egitim_paketleri[premiumIdx] as EgitimPaketi
-            : null;
-        const dahilEkCatalogIds = new Set(parentPkg?.dahil_ek_hizmet_ids || []);
-        const hasParent = parentPkg !== null;
-        const allEkIds = new Set<number>();
-        data.ek_hizmetler.forEach((eh: EkHizmet) => {
-          if (hasParent && eh.hizmet_turu === "deneme") return;
-          if (dahilEkCatalogIds.has(eh.ek_hizmet_id)) return;
-          allEkIds.add(eh.id);
-        });
-        setSelectedEkHizmetIds(allEkIds);
-      } else {
-        setSelectedEkHizmetIds(new Set());
-      }
+      setLegacyDenemeWarning(null);
     } catch (e: unknown) {
       const msg = e instanceof Error ? e.message : "Paket bilgisi alınamadı";
       setError(msg);
@@ -1117,20 +1024,16 @@ export default function SozlesmeOlusturClient() {
     setSelectedOgrenci(ogr);
     setSearchResults([]);
     setSearchQuery("");
-    // Seçimleri sıfırla — loadPaketData otomatik olarak hepsini işaretleyecek
-    setSelectedPaketIdx(null);
-    setSelectedOzelDersIdxs(new Set());
-    setSelectedDenemePaketIdxs(new Set());
-    setSelectedPremiumIdx(null);
-    setSelectedYayinIdxs(new Set());
-    setSelectedEkHizmetIds(new Set());
     contractSel.resetForNewStudent();
     editSeedCatalogRef.current = null;
     editSelectionSyncedRef.current = false;
+    protectedLegacyKalemKeysRef.current = new Set();
+    setLegacyDenemeWarning(null);
     setKalemCatalog(null);
     setTumPaketler(null);
     setKalemler([]);
     setSelectedOdemeYontemiId("");
+    setMaliHesapId(null);
     loadPaketData(ogr.id);
   };
 
@@ -1146,16 +1049,41 @@ export default function SozlesmeOlusturClient() {
   // ═════════════════════════════════════════
   const [editLoaded, setEditLoaded] = useState(false);
   const [editOdenenToplam, setEditOdenenToplam] = useState(0);
+  const [editVersiyon, setEditVersiyon] = useState<number | null>(null);
+  const [editInitialKalemNetTutar, setEditInitialKalemNetTutar] = useState<number | null>(null);
+  const [editInitialOdemeTuru, setEditInitialOdemeTuru] = useState<string | null>(null);
+
+  useEffect(() => {
+    setEditLoaded(false);
+    setEditVersiyon(null);
+    setEditInitialKalemNetTutar(null);
+    setEditInitialOdemeTuru(null);
+    setEditOdenenToplam(0);
+    editInitialPlanRef.current = null;
+    setLegacyDenemeWarning(null);
+    editSeedCatalogRef.current = null;
+    editSelectionSyncedRef.current = false;
+    initialSnapshotRef.current = null;
+    setSnapshotReady(false);
+    contractSel.resetForNewStudent();
+    setKalemCatalog(null);
+    setKalemler([]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [editId]);
+
   useEffect(() => {
     if (!isEditMode || editLoaded) return;
+    const controller = new AbortController();
     const loadEditData = async () => {
       try {
         const r = await fetch(`${API_BASE}/sozlesmeler/${editId}/`, {
           credentials: "include",
           headers: apiHeaders(),
+          signal: controller.signal,
         });
         if (!r.ok) { setError("Sözleşme bulunamadı"); return; }
         const sz = await r.json();
+        if (controller.signal.aborted) return;
         if (!(["taslak", "aktif"].includes(sz.durum))) { setError("Sadece taslak veya aktif sözleşmeler düzenlenebilir"); return; }
 
         // Öğrenci bilgisini set et
@@ -1165,10 +1093,28 @@ export default function SozlesmeOlusturClient() {
           kalemler: sz.kalemler,
           paket_id: sz.paket_id,
           paket_turu: sz.paket_turu,
+          paket_adi: sz.paket_adi,
+          brut_tutar: sz.brut_tutar,
+          kdv_orani: sz.kdv_orani,
+          net_tutar: sz.net_tutar,
+          sozlesme_indirim_tutari: (sz.indirimler || [])
+            .filter((i: { onay_durumu?: string }) => i.onay_durumu === "onaylandi")
+            .reduce((sum: number, i: { tutar?: number }) => sum + (Number(i.tutar) || 0), 0),
         });
+        if (controller.signal.aborted) return;
 
-        // Ödeme bilgileri
-        setOdemeTuru(sz.odeme_turu || "taksitli");
+        // Ödeme & yasal bilgiler
+        const loadedOdemeTuru = sz.odeme_turu || "taksitli";
+        setOdemeTuru(loadedOdemeTuru);
+        setEditInitialOdemeTuru(loadedOdemeTuru);
+        setEditInitialKalemNetTutar(
+          (sz.kalemler || []).reduce(
+            (sum: number, k: { net_tutar?: number }) => sum + (Number(k.net_tutar) || 0),
+            0,
+          ),
+        );
+        const parsedVersiyon = Number(sz.versiyon);
+        setEditVersiyon(Number.isFinite(parsedVersiyon) ? parsedVersiyon : null);
         setTaksitSayisi(sz.taksit_sayisi || 2);
         setTaksitPeriyodu(sz.taksit_periyodu || "aylik");
         if (sz.ilk_odeme_tarihi) setIlkOdemeTarihi(normalizeDateInput(sz.ilk_odeme_tarihi));
@@ -1176,6 +1122,10 @@ export default function SozlesmeOlusturClient() {
         if (sz.bitis_tarihi) setBitisTarihi(normalizeDateInput(sz.bitis_tarihi));
         setNotlarJson(parseNotlarJson(sz.notlar_json, sz.notlar));
         if (sz.odeme_yontemi_id) setSelectedOdemeYontemiId(sz.odeme_yontemi_id);
+        setMaliHesapId(sz.mali_hesap_id ?? null);
+        setEgitimTuru(sz.egitim_turu || "diger");
+        setMuacceliyetDurumu(Boolean(sz.muacceliyet_durumu));
+        setCaymaSuresi(typeof sz.cayma_suresi === "number" ? sz.cayma_suresi : 14);
         if (sz.veli_id) setSelectedVeliId(sz.veli_id);
 
         const odenenToplam = (sz.taksitler || []).reduce(
@@ -1193,23 +1143,29 @@ export default function SozlesmeOlusturClient() {
             }),
           );
           setManuelRows(loadedRows);
-          const matchesEqual = rowsMatchEqualPlan(
-            loadedRows,
-            sz.net_tutar || 0,
-            0,
-            sz.taksit_sayisi || 2,
-            normalizeDateInput(sz.ilk_odeme_tarihi) || normalizeDateInput(sz.baslangic_tarihi),
-            sz.taksit_periyodu || "aylik",
-          );
-          setTaksitPlanDirty(!matchesEqual);
+          editInitialPlanRef.current = JSON.stringify({
+            odemeTuru: loadedOdemeTuru,
+            taksitSayisi: sz.taksit_sayisi || 2,
+            taksitPeriyodu: sz.taksit_periyodu || "aylik",
+            ilkOdemeTarihi: normalizeDateInput(sz.ilk_odeme_tarihi),
+            pesinatTutar: "",
+            rows: loadedRows,
+          });
+          // Bu bayrak planın eşit olup olmadığını değil, kullanıcı tarafından
+          // değiştirildiğini ifade eder. Yüklenen manuel plan "kirli" değildir.
+          setTaksitPlanDirty(false);
         }
 
         // Tüm adımlardan başla (öğrenci ve kalemler yüklendi)
         setStep(1);
         setEditLoaded(true);
-      } catch { setError("Sözleşme bilgisi yüklenemedi"); }
+      } catch (err) {
+        if ((err as { name?: string })?.name === "AbortError") return;
+        setError("Sözleşme bilgisi yüklenemedi");
+      }
     };
     loadEditData();
+    return () => controller.abort();
   }, [isEditMode, editId, editLoaded, loadPaketData]);
 
   // ═════════════════════════════════════════
@@ -1268,21 +1224,10 @@ export default function SozlesmeOlusturClient() {
   // ═════════════════════════════════════════
   // Seçili ana paket — katalog dahil kalemleri (kayıt ekranı ile aynı mantık)
   // ═════════════════════════════════════════
-  const activeParentPackage = useMemo((): EgitimPaketi | null => {
-    if (!paketData || !contractSel.selection.parent) return null;
-    const parent = contractSel.selection.parent;
-    return (
-      paketData.egitim_paketleri.find(
-        (p) => normalizePaketTuru(p.paket_turu) === parent.tur && p.paket_id === parent.id,
-      ) || null
-    );
-  }, [paketData, contractSel.selection.parent]);
-
-  const hasGrupDersiSelected = activeParentPackage !== null
-    && normalizePaketTuru(activeParentPackage.paket_turu) === "grup_dersi";
-
-  const hasPremiumSelected = activeParentPackage !== null
-    && normalizePaketTuru(activeParentPackage.paket_turu) === "premium";
+  const activeParentPackage = useMemo(
+    () => findParentInCatalog(contractSel.catalog, contractSel.selection.parent),
+    [contractSel.catalog, contractSel.selection.parent],
+  );
 
   const derivedPaketView = useMemo(() => {
     if (!paketData) {
@@ -1411,77 +1356,6 @@ export default function SozlesmeOlusturClient() {
     return false;
   }, [paketData, kalemler, dahilEkHizmetIdSet, selectableEkHizmetler]);
 
-  useEffect(() => {
-    if (!paketData || dahilYayinPaketIdSet.size === 0) return;
-    setSelectedYayinIdxs((prev) => {
-      let changed = false;
-      const next = new Set<number>();
-      for (const idx of prev) {
-        const p = paketData.egitim_paketleri[idx];
-        if (p?.paket_turu === "yayin" && dahilYayinPaketIdSet.has(p.paket_id)) {
-          changed = true;
-          continue;
-        }
-        next.add(idx);
-      }
-      return changed ? next : prev;
-    });
-  }, [dahilYayinPaketIdSet, paketData]);
-
-  useEffect(() => {
-    if (!paketData || dahilDenemePaketIdSet.size === 0) return;
-    setSelectedDenemePaketIdxs((prev) => {
-      let changed = false;
-      const next = new Set<number>();
-      for (const idx of prev) {
-        const p = paketData.egitim_paketleri[idx];
-        if (p?.paket_turu === "deneme" && dahilDenemePaketIdSet.has(p.paket_id)) {
-          changed = true;
-          continue;
-        }
-        next.add(idx);
-      }
-      return changed ? next : prev;
-    });
-  }, [dahilDenemePaketIdSet, paketData]);
-
-  useEffect(() => {
-    if (dahilEkHizmetIdSet.size === 0) return;
-    setSelectedEkHizmetIds((prev) => {
-      let changed = false;
-      const next = new Set<number>();
-      for (const ehId of prev) {
-        const eh = selectableEkHizmetler.find((e) => e.id === ehId);
-        if (eh && dahilEkHizmetIdSet.has(eh.ek_hizmet_id)) {
-          changed = true;
-          continue;
-        }
-        next.add(ehId);
-      }
-      return changed ? next : prev;
-    });
-  }, [dahilEkHizmetIdSet, selectableEkHizmetler]);
-
-  // Deneme paketi seçildiğinde, deneme türündeki ek hizmetleri otomatik kaldır
-  useEffect(() => {
-    if (selectedDenemePaketIdxs.size > 0 && paketData) {
-      const denemeEkIds = new Set(
-        paketData.ek_hizmetler
-          .filter((h: any) => h.hizmet_turu === "deneme")
-          .map((h: any) => h.id)
-      );
-      if (denemeEkIds.size > 0) {
-        setSelectedEkHizmetIds(prev => {
-          const next = new Set(prev);
-          let changed = false;
-          denemeEkIds.forEach(id => { if (next.has(id)) { next.delete(id); changed = true; } });
-          return changed ? next : prev;
-        });
-      }
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedDenemePaketIdxs.size]);
-
   // Tam katalog (kalem-secenekleri) — düzenleme modunda da yüklenmeli
   useEffect(() => {
     if (!paketData?.kayit?.id) return;
@@ -1531,6 +1405,18 @@ export default function SozlesmeOlusturClient() {
         kalemler.find((k) => k.key === inp.key),
       ),
     );
+    const nextKeys = new Set(rows.map((row) => row.key));
+    for (const previous of kalemler) {
+      if (nextKeys.has(previous.key)) continue;
+      const protectedLegacy = protectedLegacyKalemKeysRef.current.has(previous.key);
+      const includedFreeRow = previous.net_tutar === 0
+        && isIncludedKalem(previous, contractSel.selection, contractSel.catalog);
+      const catalogOrphan = !catalogHasKalem(contractSel.catalog, previous);
+      if (protectedLegacy || includedFreeRow || catalogOrphan) {
+        rows.push(previous);
+        nextKeys.add(previous.key);
+      }
+    }
     setKalemler(rows);
     // Katalog adı (canlı deneme adı) satıra yansısın; fiyat birleştirmesi önceki satırdan gelir.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1708,6 +1594,11 @@ export default function SozlesmeOlusturClient() {
       fail("Öğrenci seçimi zorunludur.");
       return;
     }
+    const selErrors = validateSelection(contractSel.selection, contractSel.catalog);
+    if (selErrors.length > 0) {
+      fail(selErrors.map((e) => e.message).join(", "));
+      return;
+    }
     if (kalemler.length === 0) {
       fail("En az bir ücretli kalem (paket, özel ders, deneme paketi veya ek hizmet) seçilmelidir.");
       return;
@@ -1770,6 +1661,34 @@ export default function SozlesmeOlusturClient() {
       activeSube?.id ?? paketData.kayit.islem_sube_id ?? paketData.kayit.sube_id;
     const resolvedKurumId = paketData.kayit.kurum_id;
 
+    // Edit modunda taksit planı veya finansal toplam/ödeme türü değişmediyse gereksiz
+    // taksit planı yeniden oluşturmasını tetikleme (mevcut ödeme/taksitler korunur).
+    const editFinancialChanged =
+      editInitialKalemNetTutar !== null
+      && Math.abs(toplamlar.net - editInitialKalemNetTutar) >= 1;
+    const editOdemeTuruChanged =
+      editInitialOdemeTuru !== null && odemeTuru !== editInitialOdemeTuru;
+    const currentPlanFingerprint = JSON.stringify({
+      odemeTuru,
+      taksitSayisi,
+      taksitPeriyodu,
+      ilkOdemeTarihi,
+      pesinatTutar,
+      rows: manuelRows,
+    });
+    const editPlanChanged =
+      isEditMode
+      && editInitialPlanRef.current !== null
+      && editInitialPlanRef.current !== currentPlanFingerprint;
+    const shouldSendTaksitPlan =
+      isTaksitMode && (
+        !isEditMode
+        || taksitPlanDirty
+        || editPlanChanged
+        || editFinancialChanged
+        || editOdemeTuruChanged
+      );
+
     const body: any = {
       ogrenci_id: selectedOgrenci.id,
       ogrenci_kayit_id: paketData.kayit.id,
@@ -1790,23 +1709,27 @@ export default function SozlesmeOlusturClient() {
       taksit_sayisi: odemeTuru === "pesin" ? 1 : taksitSayisi,
       ilk_odeme_tarihi: ilkOdemeTarihi,
       taksit_periyodu: taksitPeriyodu,
-      taksit_yontemi: isTaksitMode ? ((isEditMode || !isEqualPlan) ? "manuel" : "esit") : undefined,
+      taksit_yontemi: shouldSendTaksitPlan ? ((isEditMode || !isEqualPlan) ? "manuel" : "esit") : undefined,
       pesinat: pesinatVal > 0 ? pesinatVal : undefined,
-      manuel_taksitler: isTaksitMode && (isEditMode || !isEqualPlan)
+      manuel_taksitler: shouldSendTaksitPlan && (isEditMode || !isEqualPlan)
         ? cekSenetRowsForSubmit.map((r) => ({
             tutar: parseFloat(r.tutar),
             vade_tarihi: r.vade_tarihi,
             ...(r.odeme_yontemi_id ? { odeme_yontemi_id: Number(r.odeme_yontemi_id) } : {}),
           }))
         : undefined,
-      taksit_odeme_yontemleri: isTaksitMode
+      taksit_odeme_yontemleri: shouldSendTaksitPlan
         ? buildTaksitOdemeYontemleri(cekSenetRowsForSubmit)
         : undefined,
       ...serializeNotlarForApi(notlarJson),
-      // Yeni alanlar
+      // Yeni & yasal alanlar
       veli_id: selectedVeliId || null,
       odeme_yontemi_id: isCekSenetMode ? null : selectedOdemeYontemiId || null,
-      mali_hesap_id: null,
+      mali_hesap_id: maliHesapId,
+      egitim_turu: egitimTuru,
+      muacceliyet_durumu: muacceliyetDurumu,
+      cayma_suresi: caymaSuresi,
+      ...(isEditMode && editVersiyon !== null ? { expected_versiyon: editVersiyon } : {}),
       // Tüm kalemler (ana paket hariç — ana paket kök alanlarda)
       kalemler: kalemler
         .filter((k) => anaKey == null || k.key !== anaKey)
@@ -1853,6 +1776,15 @@ export default function SozlesmeOlusturClient() {
       };
 
       if (!r.ok) {
+        if (r.status === 409 || data.code === "VERSION_CONFLICT") {
+          fail(
+            parseApiError(
+              data,
+              "Sözleşme başka bir kullanıcı veya sekme tarafından güncellendi. Sayfayı yenileyip tekrar deneyin.",
+            ),
+          );
+          return;
+        }
         const existingRaw = data.existing_id;
         const existingId = typeof existingRaw === "number"
           ? existingRaw
@@ -2053,7 +1985,7 @@ export default function SozlesmeOlusturClient() {
                     </span>
                   )}
                 </div>
-                <button onClick={() => { setSelectedOgrenci(null); setPaketData(null); setSelectedPaketIdx(null); setSelectedOzelDersIdxs(new Set()); setSelectedDenemePaketIdxs(new Set()); setKalemler([]); setSelectedVeliId(""); }}
+                <button onClick={() => { setSelectedOgrenci(null); setPaketData(null); contractSel.resetForNewStudent(); setKalemCatalog(null); setKalemler([]); setSelectedVeliId(""); setMaliHesapId(null); setLegacyDenemeWarning(null); }}
                   style={{ padding: "4px 12px", border: "1px solid #d1d5db", borderRadius: 6, background: "#fff", cursor: "pointer", fontSize: 13 }}>
                   Değiştir
                 </button>
@@ -2313,6 +2245,46 @@ export default function SozlesmeOlusturClient() {
                   />
                 </div>
               </div>
+
+              {/* Yasal Sözleşme Koşulları */}
+              <div>
+                <label style={labelStyle}>Eğitim Türü</label>
+                <select value={egitimTuru} onChange={(e) => setEgitimTuru(e.target.value)} style={inputStyle}>
+                  <option value="yks">YKS</option>
+                  <option value="lgs">LGS</option>
+                  <option value="ara_sinif">Ara Sınıf</option>
+                  <option value="mezun">Mezun</option>
+                  <option value="diger">Diğer</option>
+                </select>
+              </div>
+              <div>
+                <label style={labelStyle}>Muacceliyet Durumu</label>
+                <select
+                  value={muacceliyetDurumu ? "1" : "0"}
+                  onChange={(e) => setMuacceliyetDurumu(e.target.value === "1")}
+                  style={inputStyle}
+                >
+                  <option value="0">Muaccel Değil</option>
+                  <option value="1">Muaccel Olabilir</option>
+                </select>
+              </div>
+              <div>
+                <label style={labelStyle}>Cayma Süresi (Gün)</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={365}
+                  value={caymaSuresi}
+                  onChange={(e) => setCaymaSuresi(Math.max(0, parseInt(e.target.value, 10) || 0))}
+                  style={inputStyle}
+                />
+              </div>
+
+              {legacyDenemeWarning && (
+                <div style={{ gridColumn: "1 / -1", padding: "10px 14px", borderRadius: 8, background: "#fffbeb", border: "1px solid #fde68a", fontSize: 13, color: "#92400e" }}>
+                  ⚠️ {legacyDenemeWarning}
+                </div>
+              )}
 
               <div style={{ gridColumn: "1 / -1" }}>
                 <label style={labelStyle}>Notlar</label>

@@ -131,6 +131,7 @@ def _serialize_hakedis(h):
         'durum': h.durum,
         'durum_display': h.get_durum_display(),
         'odeme_tarihi': h.odeme_tarihi.isoformat() if h.odeme_tarihi else None,
+        'finans_gider_id': h.finans_gider_id,
         'notlar': h.notlar,
     }
 
@@ -719,15 +720,81 @@ def api_hakedis_odendi(request, pk):
     if not odeme_tarihi:
         return JsonResponse({'success': False, 'error': '"odeme_tarihi" zorunlu.'}, status=400)
 
+    ctx, err = _aktif_sube_ctx(request)
+    if err:
+        return err
+
     svc = HakedisService()
     existing = svc.get(pk)
     if existing:
         blocked = _reject_if_other_sube(request, existing)
         if blocked:
             return blocked
+
+    from apps.finans.application.finans_v2.audit import get_client_ip
+    from apps.personel.application.payroll_finance_service import (
+        is_model_a_enabled,
+        pay_hakedis_with_finance,
+    )
+
+    model_a_enabled = is_model_a_enabled()
+    model_a_fields = {'odemeler', 'gider_kategorisi_id', 'skip_finans', 'skip_finans_nedeni'}
+    if not model_a_enabled and model_a_fields.intersection(body):
+        return JsonResponse({
+            'success': False,
+            'error': 'Model A finans entegrasyonu bu ortamda kapalıdır.',
+        }, status=400)
+
+    if model_a_enabled:
+        try:
+            hakedis = pay_hakedis_with_finance(
+                ctx,
+                pk,
+                body,
+                user=request.user,
+                ip_adresi=get_client_ip(request),
+            )
+        except PermissionError as exc:
+            return JsonResponse({'success': False, 'error': str(exc)}, status=403)
+        except ValueError as exc:
+            return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+        return JsonResponse({'success': True, 'data': _serialize_hakedis(hakedis)})
+
     hakedis, err = svc.odendi_isaretle(pk, odeme_tarihi)
     if err:
         return JsonResponse({'success': False, 'error': err}, status=400)
+    return JsonResponse({'success': True, 'data': _serialize_hakedis(hakedis)})
+
+
+@require_module_permission("personel", manage_only=True)
+@require_http_methods(['POST'])
+def api_hakedis_odeme_iptal(request, pk):
+    ctx, err = _aktif_sube_ctx(request)
+    if err:
+        return err
+
+    svc = HakedisService()
+    existing = svc.get(pk)
+    if not existing:
+        return JsonResponse({'success': False, 'error': 'Hakediş bulunamadı.'}, status=404)
+    blocked = _reject_if_other_sube(request, existing)
+    if blocked:
+        return blocked
+
+    from apps.finans.application.finans_v2.audit import get_client_ip
+    from apps.personel.application.payroll_finance_service import cancel_hakedis_payment
+
+    try:
+        hakedis = cancel_hakedis_payment(
+            ctx,
+            pk,
+            user=request.user,
+            ip_adresi=get_client_ip(request),
+        )
+    except PermissionError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=403)
+    except ValueError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
     return JsonResponse({'success': True, 'data': _serialize_hakedis(hakedis)})
 
 
@@ -951,6 +1018,8 @@ def _serialize_avans(a):
         'mahsup_yil': a.mahsup_yil,
         'mahsup_ay': a.mahsup_ay,
         'mahsup_ay_display': _ay_adi(a.mahsup_ay),
+        'grup_id': str(a.grup_id),
+        'finans_gider_id': a.finans_gider_id,
         'olusturan': a.olusturan.get_full_name() if a.olusturan else None,
         'created_at': a.created_at.isoformat() if a.created_at else None,
     }
@@ -1008,6 +1077,7 @@ def api_avans_list_create(request):
 
     data = {
         'sozlesme_id': sozlesme.id,
+        'grup_id': body.get('avans_grup_id'),
         'tarih': body.get('tarih'),
         'tutar': _dec(body.get('tutar'), '0'),
         'aciklama': body.get('aciklama', ''),
@@ -1017,8 +1087,18 @@ def api_avans_list_create(request):
     if hasattr(request, 'user') and request.user.is_authenticated:
         data['olusturan'] = request.user
 
+    from apps.finans.application.finans_v2.audit import get_client_ip
+    from apps.personel.application.payroll_finance_service import create_avans_plan_with_finance
+
     try:
-        kayitlar = svc.create_plan(data, taksit_sayisi=body.get('taksit_sayisi', 1))
+        kayitlar = create_avans_plan_with_finance(
+            ctx,
+            data,
+            taksit_sayisi=body.get('taksit_sayisi', 1),
+            body=body,
+            user=request.user,
+            ip_adresi=get_client_ip(request),
+        )
         return JsonResponse({
             'success': True,
             'data': {
@@ -1026,10 +1106,43 @@ def api_avans_list_create(request):
                 'kayitlar': [_serialize_avans(a) for a in kayitlar],
             },
         }, status=201)
+    except PermissionError as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=403)
     except ValueError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
     except Exception as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
+
+
+@require_module_permission("personel", manage_only=True)
+@require_http_methods(['POST'])
+def api_avans_iptal(request, pk):
+    ctx, err = _aktif_sube_ctx(request)
+    if err:
+        return err
+
+    existing = AvansKaydi.objects.filter(pk=pk).first()
+    if not existing:
+        return JsonResponse({'success': False, 'error': 'Avans kaydı bulunamadı.'}, status=404)
+    blocked = _guard_contract(request, existing.sozlesme_id)
+    if blocked:
+        return blocked
+
+    from apps.finans.application.finans_v2.audit import get_client_ip
+    from apps.personel.application.payroll_finance_service import cancel_avans_group
+
+    try:
+        result = cancel_avans_group(
+            ctx,
+            pk,
+            user=request.user,
+            ip_adresi=get_client_ip(request),
+        )
+    except PermissionError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=403)
+    except ValueError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+    return JsonResponse({'success': True, 'data': result})
 
 
 @require_module_permission("personel", manage_only=True)
@@ -1126,11 +1239,57 @@ def api_hakedis_toplu_onayla(request):
 @require_module_permission("personel", manage_only=True)
 @require_http_methods(['POST'])
 def api_hakedis_toplu_odendi(request):
-    """Birden çok hakediş'i toplu ödendi olarak işaretle."""
+    """Birden çok hakediş'i toplu ödendi olarak işaretle (Model A'da kişi bazlı items[] ve atomik)."""
     try:
         body = json.loads(request.body)
     except json.JSONDecodeError:
         return JsonResponse({'success': False, 'error': 'Geçersiz JSON.'}, status=400)
+
+    ctx, err = _aktif_sube_ctx(request)
+    if err:
+        return err
+
+    from apps.finans.application.finans_v2.audit import get_client_ip
+    from apps.personel.application.payroll_finance_service import (
+        is_model_a_enabled,
+        pay_hakedisler_bulk_with_finance,
+    )
+
+    items = body.get('items')
+    model_a_enabled = is_model_a_enabled()
+    if not model_a_enabled and items is not None:
+        return JsonResponse({
+            'success': False,
+            'error': 'Model A finans entegrasyonu bu ortamda kapalıdır.',
+        }, status=400)
+
+    if model_a_enabled:
+        if not items:
+            return JsonResponse(
+                {'success': False, 'error': 'Model A aktifken toplu ödeme için kişi bazlı "items" listesi zorunludur.'},
+                status=400,
+            )
+        try:
+            paid = pay_hakedisler_bulk_with_finance(
+                ctx,
+                items,
+                default_odeme_tarihi=body.get('odeme_tarihi'),
+                default_gider_kategorisi_id=body.get('gider_kategorisi_id'),
+                user=request.user,
+                ip_adresi=get_client_ip(request),
+            )
+        except PermissionError as exc:
+            return JsonResponse({'success': False, 'error': str(exc)}, status=403)
+        except ValueError as exc:
+            return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+        return JsonResponse({
+            'success': True,
+            'data': {
+                'odenen': len(paid),
+                'hatalar': [],
+                'hakedisler': [_serialize_hakedis(h) for h in paid],
+            },
+        })
 
     ids = body.get('ids', [])
     odeme_tarihi = body.get('odeme_tarihi')
@@ -1139,9 +1298,6 @@ def api_hakedis_toplu_odendi(request):
     if not odeme_tarihi:
         return JsonResponse({'success': False, 'error': '"odeme_tarihi" zorunlu.'}, status=400)
 
-    ctx, err = _aktif_sube_ctx(request)
-    if err:
-        return err
     allowed = set(
         AylikHakedis.objects.filter(pk__in=ids, sozlesme__sube_id=ctx['sube_id'])
         .values_list('pk', flat=True)
@@ -1744,3 +1900,82 @@ def api_gider_kategorileri(request):
     if err:return err
     rows=GiderKategorisi.objects.filter(kurum_id=ctx['kurum_id'],sube_id=ctx['sube_id'],aktif_mi=True).order_by('siralama','ad').values('id','ad','ikon','renk',ust_kategori_id=F('parent_id'))
     return JsonResponse({'success':True,'data':list(rows)})
+
+
+@require_module_permission('personel', manage_only=True)
+@require_http_methods(['GET'])
+def api_finans_odeme_secenekleri(request):
+    """Bordro ve avans ödeme modalı için şube kapsamlı finans seçenekleri ve yetkiler."""
+    from apps.finans.application.cek_senet.cek_senet_helpers import (
+        cek_senet_v2_enabled,
+        is_cek_senet_yontemi,
+    )
+    from apps.finans.domain.financial_account import MaliHesap
+    from apps.finans.domain.gider_kategorisi import GiderKategorisi
+    from apps.finans.domain.payment_method import OdemeYontemi
+    from apps.personel.application.payroll_finance_service import is_model_a_enabled
+    from shared.permissions import user_has_any_permission, user_has_module_permission
+
+    ctx, err = _aktif_sube_ctx(request)
+    if err:
+        return err
+
+    finans_write = user_has_module_permission(request.user, 'finans', write=True)
+    finans_manage = user_has_any_permission(request.user, 'finans.manage')
+
+    kategoriler = list(
+        GiderKategorisi.objects.filter(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            aktif_mi=True,
+        )
+        .order_by('siralama', 'ad')
+        .values('id', 'ad', 'ikon', 'renk', ust_kategori_id=F('parent_id'))
+    )
+
+    mali_hesaplar = list(
+        MaliHesap.objects.filter(
+            sube_id=ctx['sube_id'],
+            sube__kurum_id=ctx['kurum_id'],
+            aktif_mi=True,
+        )
+        .order_by('tip', 'ad')
+        .values('id', 'ad', hesap_turu=F('tip'))
+    )
+
+    yontem_qs = OdemeYontemi.objects.filter(
+        kurum_id=ctx['kurum_id'],
+        mali_hesap__sube_id=ctx['sube_id'],
+        mali_hesap__aktif_mi=True,
+        aktif_mi=True,
+    ).select_related('mali_hesap').order_by('ad')
+
+    mali_hesap_id_param = request.GET.get('mali_hesap_id')
+    if mali_hesap_id_param:
+        try:
+            yontem_qs = yontem_qs.filter(mali_hesap_id=int(mali_hesap_id_param))
+        except (TypeError, ValueError):
+            return JsonResponse({'success': False, 'error': 'Geçersiz mali_hesap_id.'}, status=400)
+
+    filter_cek = cek_senet_v2_enabled()
+    odeme_yontemleri = [
+        {
+            'id': y.id,
+            'ad': y.ad,
+            'mali_hesap_id': y.mali_hesap_id,
+        }
+        for y in yontem_qs
+        if not (filter_cek and is_cek_senet_yontemi(y))
+    ]
+
+    return JsonResponse({
+        'success': True,
+        'data': {
+            'model_a_enabled': is_model_a_enabled(),
+            'finans_write': finans_write,
+            'finans_manage': finans_manage,
+            'gider_kategorileri': kategoriler,
+            'mali_hesaplar': mali_hesaplar,
+            'odeme_yontemleri': odeme_yontemleri,
+        },
+    })

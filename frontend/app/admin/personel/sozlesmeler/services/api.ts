@@ -3,7 +3,11 @@
    ═══════════════════════════════════════════ */
 import { apiGet, apiPost, apiPut, apiDelete, apiFetch, resolveApiUrl, getContextHeaders, type ApiResponse } from '@/lib/api';
 import { downloadPdfBlob } from '@/lib/download-file';
-import type { Sozlesme, SozlesmeFormData, SozlesmeStats, Hakedis, HakedisStats, HelperData, AvansKaydi, PersonelOdemeGecmisi, GiderKategorisi, FesihData, OzetMetrikleri } from '../types';
+import type {
+  Sozlesme, SozlesmeFormData, SozlesmeStats, Hakedis, HakedisStats, HelperData,
+  AvansKaydi, PersonelOdemeGecmisi, GiderKategorisi, FesihData, OzetMetrikleri,
+  FinansOdemeSecenekleri, HakedisOdemePayload, TopluOdemeItemPayload,
+} from '../types';
 
 const BASE = '/personel/api/sozlesmeler';
 
@@ -139,8 +143,19 @@ export async function onaylaHakedis(id: number): Promise<ApiResponse<Hakedis>> {
   return apiPost<Hakedis>(`${BASE}/hakedis/${id}/onayla/`, {});
 }
 
-export async function odendiHakedis(id: number, odeme_tarihi: string): Promise<ApiResponse<Hakedis>> {
-  return apiPost<Hakedis>(`${BASE}/hakedis/${id}/odendi/`, { odeme_tarihi });
+export async function odendiHakedis(
+  id: number,
+  odemeTarihiOrPayload: string | HakedisOdemePayload,
+): Promise<ApiResponse<Hakedis>> {
+  const payload =
+    typeof odemeTarihiOrPayload === 'string'
+      ? { odeme_tarihi: odemeTarihiOrPayload }
+      : odemeTarihiOrPayload;
+  return apiPost<Hakedis>(`${BASE}/hakedis/${id}/odendi/`, payload);
+}
+
+export async function odemeIptalHakedis(id: number): Promise<ApiResponse<Hakedis>> {
+  return apiPost<Hakedis>(`${BASE}/hakedis/${id}/odeme-iptal/`, {});
 }
 
 export async function topluHakedisOlustur(yil: number, ay: number): Promise<ApiResponse<{ olusturulan: number; hakedisler: Hakedis[] }>> {
@@ -216,8 +231,10 @@ export async function fetchAvanslar(params?: { sozlesme_id?: number; personel_id
   return apiGet<AvansKaydi[]>(`${BASE}/avans/${qs ? `?${qs}` : ''}`);
 }
 
-export async function createAvans(data: Record<string, unknown>): Promise<ApiResponse<AvansKaydi>> {
-  return apiPost<AvansKaydi>(`${BASE}/avans/`, data);
+export async function createAvans(
+  data: Record<string, unknown>,
+): Promise<ApiResponse<{ adet: number; kayitlar: AvansKaydi[] }>> {
+  return apiPost<{ adet: number; kayitlar: AvansKaydi[] }>(`${BASE}/avans/`, data);
 }
 
 export async function updateAvans(id: number, data: Record<string, unknown>): Promise<ApiResponse<AvansKaydi>> {
@@ -228,14 +245,37 @@ export async function deleteAvans(id: number): Promise<ApiResponse<void>> {
   return apiDelete<void>(`${BASE}/avans/${id}/`);
 }
 
+export async function iptalAvans(
+  id: number,
+): Promise<ApiResponse<{ silinen_adet: number; silinen_ids: number[]; iptal_gider_id: number | null }>> {
+  return apiPost<{ silinen_adet: number; silinen_ids: number[]; iptal_gider_id: number | null }>(
+    `${BASE}/avans/${id}/iptal/`,
+    {},
+  );
+}
+
 // ── Toplu İşlemler ──
 
 export async function topluOnayla(ids: number[]): Promise<ApiResponse<{ onaylanan: number; hatalar: string[] }>> {
   return apiPost<{ onaylanan: number; hatalar: string[] }>(`${BASE}/hakedis/toplu-onayla/`, { ids });
 }
 
-export async function topluOdendi(ids: number[], odeme_tarihi: string): Promise<ApiResponse<{ odenen: number; hatalar: string[] }>> {
+export async function topluOdendi(
+  ids: number[],
+  odeme_tarihi: string,
+): Promise<ApiResponse<{ odenen: number; hatalar: string[] }>> {
   return apiPost<{ odenen: number; hatalar: string[] }>(`${BASE}/hakedis/toplu-odendi/`, { ids, odeme_tarihi });
+}
+
+export async function topluOdendiModelA(payload: {
+  items: TopluOdemeItemPayload[];
+  odeme_tarihi?: string;
+  gider_kategorisi_id?: number;
+}): Promise<ApiResponse<{ odenen: number; hatalar: string[]; hakedisler: Hakedis[] }>> {
+  return apiPost<{ odenen: number; hatalar: string[]; hakedisler: Hakedis[] }>(
+    `${BASE}/hakedis/toplu-odendi/`,
+    payload,
+  );
 }
 
 // ── Personel Detay ──
@@ -295,6 +335,10 @@ export function downloadBordroPdfToplu(yil: number, ay: number): Promise<{ succe
 
 export async function fetchGiderKategorileri(): Promise<ApiResponse<GiderKategorisi[]>> {
   return apiGet<GiderKategorisi[]>(`${BASE}/finans/gider-kategorileri/`);
+}
+
+export async function fetchFinansOdemeSecenekleri(): Promise<ApiResponse<FinansOdemeSecenekleri>> {
+  return apiGet<FinansOdemeSecenekleri>(`${BASE}/finans/odeme-secenekleri/`);
 }
 
 export async function maasGiderKaydet(data: {

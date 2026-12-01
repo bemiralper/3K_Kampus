@@ -7,7 +7,7 @@ Decimal KULLANILMAZ.
 """
 import logging
 
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 logger = logging.getLogger(__name__)
@@ -124,10 +124,184 @@ class SozlesmeService:
         ])
 
     def _kapsam_anahtari(self, sozlesme):
+        from apps.ogrenci.interfaces.list_helpers import resolve_kalem_filter_turu
+
         kalemler = tuple(sorted(
-            (k.kalem_turu, k.kalem_id) for k in sozlesme.kalemler.all()
+            (resolve_kalem_filter_turu(k, sozlesme) or k.kalem_turu, k.kalem_id)
+            for k in SozlesmeKalemi.objects.filter(sozlesme_id=sozlesme.id)
         ))
         return (sozlesme.paket_turu or '', sozlesme.paket_id, kalemler)
+
+    def _contract_has_coaching(self, sozlesme) -> bool:
+        """Sözleşmenin mevcut kalemlerinde veya dondurulmuş kapsamında koçluk var mı?"""
+        from apps.coaching.services.eligibility import _kocluk_ek_hizmet_ids
+        from apps.odeme_takip.application.services.sozlesme_erisim_sync import (
+            _desired_from_contract,
+            _snapshot_for,
+        )
+
+        coaching_ids = set(_kocluk_ek_hizmet_ids())
+        if not coaching_ids:
+            return False
+        _packages, services = _desired_from_contract(sozlesme, _snapshot_for(sozlesme, False))
+        return bool(coaching_ids.intersection(services))
+
+    def _validate_tenant_payload(
+        self, data, *, ogrenci_id, kurum_id, sube_id=None,
+        egitim_yili_id=None, existing_sozlesme=None,
+    ):
+        """Payload içindeki yabancı/çapraz kurum-şube kimliklerini engeller."""
+        from apps.ogrenci.domain.models import Ogrenci, OgrenciKayit, OgrenciVeli
+        from apps.odeme_takip.domain.enums import EgitimTuru
+
+        if ogrenci_id:
+            ogr = Ogrenci.objects.filter(pk=ogrenci_id).first()
+            if ogr is None:
+                return 'Öğrenci bulunamadı'
+            if kurum_id and ogr.kurum_id and int(ogr.kurum_id) != int(kurum_id):
+                return 'Öğrenci bu kuruma ait değil'
+            if sube_id and ogr.sube_id and int(ogr.sube_id) != int(sube_id):
+                return 'Öğrenci bu şubeye ait değil'
+
+        veli_id = data.get('veli_id')
+        if veli_id:
+            if not OgrenciVeli.objects.filter(pk=veli_id, ogrenci_id=ogrenci_id).exists():
+                return 'Seçilen veli bu öğrenciye ait değil'
+
+        kayit_id = data.get('ogrenci_kayit_id')
+        if kayit_id:
+            kayit_qs = OgrenciKayit.objects.filter(pk=kayit_id, ogrenci_id=ogrenci_id)
+            if kurum_id:
+                kayit_qs = kayit_qs.filter(kurum_id=kurum_id)
+            if sube_id:
+                kayit_qs = kayit_qs.filter(sube_id=sube_id)
+            if egitim_yili_id:
+                kayit_qs = kayit_qs.filter(egitim_yili_id=egitim_yili_id)
+            if not kayit_qs.exists():
+                return 'Öğrenci kaydı bu öğrenci/kurum/şube/eğitim yılı ile uyuşmuyor'
+
+        if 'egitim_turu' in data and data.get('egitim_turu') not in dict(EgitimTuru.CHOICES):
+            return 'Geçersiz eğitim türü'
+        if 'muacceliyet_durumu' in data and not isinstance(data.get('muacceliyet_durumu'), bool):
+            return 'Muacceliyet durumu doğru/yanlış olmalıdır'
+        if 'cayma_suresi' in data:
+            try:
+                cayma_suresi = int(data.get('cayma_suresi'))
+            except (TypeError, ValueError):
+                return 'Cayma süresi geçersiz'
+            if cayma_suresi < 0 or cayma_suresi > 365:
+                return 'Cayma süresi 0-365 gün arasında olmalıdır'
+
+        from apps.egitim_paketleri.models import (
+            Deneme, EkHizmet, GrupDersi, OzelDers, PremiumPaket, YayinPaketi,
+        )
+        model_map = {
+            KalemTuru.EK_HIZMET: EkHizmet,
+            KalemTuru.EK_HIZMET_SATISI: EkHizmet,
+            KalemTuru.GRUP_DERSI: GrupDersi,
+            KalemTuru.OZEL_DERS: OzelDers,
+            KalemTuru.PREMIUM: PremiumPaket,
+            KalemTuru.DENEME: Deneme,
+            KalemTuru.YAYIN: YayinPaketi,
+        }
+        existing_catalog_keys = set()
+        if existing_sozlesme is not None:
+            if existing_sozlesme.paket_id and existing_sozlesme.paket_turu:
+                existing_catalog_keys.add((
+                    self._normalize_storage_kalem_turu(existing_sozlesme.paket_turu),
+                    int(existing_sozlesme.paket_id),
+                ))
+            for existing_kalem in existing_sozlesme.kalemler.all():
+                existing_tur = self._classify_kalem(
+                    existing_kalem, existing_sozlesme,
+                ) or existing_kalem.kalem_turu
+                if existing_kalem.kalem_id:
+                    existing_catalog_keys.add((
+                        self._normalize_storage_kalem_turu(existing_tur),
+                        int(existing_kalem.kalem_id),
+                    ))
+
+        def validate_catalog_item(raw_tur, item_id, label):
+            storage_tur = self._normalize_storage_kalem_turu(raw_tur)
+            model = model_map.get(storage_tur)
+            if model is None:
+                return f'Geçersiz kalem türü: {raw_tur}'
+            obj = model.objects.filter(pk=item_id).first()
+            if obj is None:
+                return f'Kalem ({label or item_id}) bulunamadı'
+            if kurum_id and getattr(obj, 'kurum_id', None) and int(obj.kurum_id) != int(kurum_id):
+                return f'Kalem ({label or item_id}) bu kuruma ait değil'
+            if sube_id and getattr(obj, 'sube_id', None) and int(obj.sube_id) != int(sube_id):
+                return f'Kalem ({label or item_id}) bu şubeye ait değil'
+            if (
+                egitim_yili_id
+                and getattr(obj, 'egitim_yili_id', None)
+                and int(obj.egitim_yili_id) != int(egitim_yili_id)
+            ):
+                return f'Kalem ({label or item_id}) bu eğitim yılına ait değil'
+            if (
+                hasattr(obj, 'aktif_mi')
+                and not obj.aktif_mi
+                and (storage_tur, int(item_id)) not in existing_catalog_keys
+            ):
+                return f'Kalem ({label or item_id}) aktif değil'
+            return None
+
+        root_paket_id = data.get('paket_id')
+        if root_paket_id:
+            root_error = validate_catalog_item(
+                data.get('paket_turu'),
+                root_paket_id,
+                data.get('paket_adi'),
+            )
+            if root_error:
+                return root_error
+
+        kalemler_raw = data.get('kalemler')
+        if kalemler_raw:
+            for k in kalemler_raw:
+                kid = k.get('kalem_id')
+                if not kid:
+                    return f'Kalem kimliği zorunludur ({k.get("kalem_adi") or "adsız kalem"})'
+                raw_tur = k.get('paket_turu') or k.get('kalem_turu')
+                if (
+                    raw_tur == KalemTuru.PAKET
+                    and root_paket_id
+                    and int(kid) == int(root_paket_id)
+                ):
+                    raw_tur = data.get('paket_turu')
+                item_error = validate_catalog_item(raw_tur, kid, k.get('kalem_adi'))
+                if item_error:
+                    return item_error
+
+        mali_hesap_id = data.get('mali_hesap_id')
+        if mali_hesap_id:
+            from apps.finans.domain.financial_account import MaliHesap
+            mali = MaliHesap.objects.filter(
+                pk=mali_hesap_id,
+                sube_id=sube_id,
+                aktif_mi=True,
+                silindi_mi=False,
+            ).select_related('sube').first()
+            if mali is None or (kurum_id and mali.sube.kurum_id != int(kurum_id)):
+                return 'Seçilen mali hesap bu kurum/şubeye ait değil'
+
+        odeme_yontemi_id = data.get('odeme_yontemi_id')
+        if odeme_yontemi_id:
+            from apps.finans.domain.payment_method import OdemeYontemi
+            odeme_yontemi = OdemeYontemi.objects.filter(
+                pk=odeme_yontemi_id,
+                kurum_id=kurum_id,
+                aktif_mi=True,
+            ).select_related('mali_hesap').first()
+            if odeme_yontemi is None:
+                return 'Seçilen ödeme yöntemi bu kuruma ait veya aktif değil'
+            if odeme_yontemi.mali_hesap_id:
+                if sube_id and odeme_yontemi.mali_hesap.sube_id != int(sube_id):
+                    return 'Seçilen ödeme yöntemi bu şubeye ait değil'
+                if mali_hesap_id and odeme_yontemi.mali_hesap_id != int(mali_hesap_id):
+                    return 'Ödeme yöntemi ile mali hesap uyuşmuyor'
+        return None
 
     def _sync_erisim(self, sozlesme, user=None, *, refresh_inclusions=False, preserve_coach_assignment=False):
         """Erişim kaydını sözleşme ile aynı işlemde günceller.
@@ -136,25 +310,30 @@ class SozlesmeService:
         refresh_inclusions yalnızca paket veya kalem kapsamı değişince True olur.
         """
         from apps.odeme_takip.application.services.sozlesme_erisim_sync import (
-            sync_sozlesme_erisim,
+            _explicit_sets, _package_key, sync_sozlesme_erisim,
         )
+        refresh_keys = None
+        if refresh_inclusions is True:
+            paketler, _ = _explicit_sets(sozlesme)
+            current_keys = {_package_key(tur, pid) for tur, pid in paketler}
+            stored = sozlesme.erisim_kapsam_anlik or {}
+            refresh_keys = current_keys - set(stored)
+            refresh_inclusions = bool(refresh_keys)
         sync_sozlesme_erisim(
             sozlesme, user=user, refresh_inclusions=refresh_inclusions,
+            refresh_inclusion_keys=refresh_keys,
             preserve_coach_assignment=preserve_coach_assignment,
         )
 
     def _sync_ozel_ders_kalem(self, sozlesme, kalem, *, removed=False, user=None):
-        try:
-            from apps.ozel_ders.services.sync_service import (
-                deactivate_program_for_sozlesme_kalem,
-                ensure_program_from_sozlesme_kalem,
-            )
-            if removed:
-                deactivate_program_for_sozlesme_kalem(sozlesme, kalem, user=user)
-            else:
-                ensure_program_from_sozlesme_kalem(sozlesme, kalem, user=user)
-        except Exception:
-            logger.exception('Özel ders program senkronu başarısız (sozlesme=%s kalem=%s)', sozlesme.id, getattr(kalem, 'id', None))
+        from apps.ozel_ders.services.sync_service import (
+            deactivate_program_for_sozlesme_kalem,
+            ensure_program_from_sozlesme_kalem,
+        )
+        if removed:
+            deactivate_program_for_sozlesme_kalem(sozlesme, kalem, user=user)
+        else:
+            ensure_program_from_sozlesme_kalem(sozlesme, kalem, user=user)
 
     def _normalize_storage_kalem_turu(self, raw):
         mapping = {
@@ -195,11 +374,11 @@ class SozlesmeService:
         return 0
 
     def _subtract_kalem_totals(self, sozlesme, kalem):
-        sozlesme.brut_tutar -= kalem.brut_tutar
-        sozlesme.kdv_tutari -= kalem.kdv_tutari
-        sozlesme.kdv_dahil_tutar -= kalem.brut_tutar
-        sozlesme.toplam_indirim_tutari -= kalem.indirim_tutari
-        sozlesme.net_tutar -= kalem.net_tutar
+        sozlesme.brut_tutar = max(0, (sozlesme.brut_tutar or 0) - (kalem.brut_tutar or 0))
+        sozlesme.kdv_tutari = max(0, (sozlesme.kdv_tutari or 0) - (kalem.kdv_tutari or 0))
+        sozlesme.kdv_dahil_tutar = max(0, (sozlesme.kdv_dahil_tutar or 0) - (kalem.brut_tutar or 0))
+        sozlesme.toplam_indirim_tutari = max(0, (sozlesme.toplam_indirim_tutari or 0) - (kalem.indirim_tutari or 0))
+        sozlesme.net_tutar = max(0, (sozlesme.net_tutar or 0) - (kalem.net_tutar or 0))
 
     def _remove_kalem_internal(self, sozlesme, kalem, user, aciklama):
         eski_net = sozlesme.net_tutar
@@ -321,6 +500,16 @@ class SozlesmeService:
                 payload['existing_id'] = existing_id
             return None, payload
 
+        tenant_err = self._validate_tenant_payload(
+            data,
+            ogrenci_id=data.get('ogrenci_id'),
+            kurum_id=data.get('kurum_id'),
+            sube_id=data.get('sube_id'),
+            egitim_yili_id=data.get('egitim_yili_id'),
+        )
+        if tenant_err:
+            return None, {'error': tenant_err}
+
         try:
             with transaction.atomic():
                 return self._create_atomic(data, user)
@@ -328,6 +517,24 @@ class SozlesmeService:
             return None, {'error': str(exc)}
 
     def _create_atomic(self, data, user=None):
+        # Aynı öğrenci+yıl için eşzamanlı sözleşme oluşturma yarışını kilitle
+        from apps.ogrenci.domain.models import Ogrenci
+        Ogrenci.objects.select_for_update().filter(pk=data['ogrenci_id']).exists()
+        aktif_durumlar = [
+            SozlesmeDurum.TASLAK,
+            SozlesmeDurum.AKTIF,
+            SozlesmeDurum.DONDURULMUS,
+        ]
+        mevcut = Sozlesme.objects.filter(
+            ogrenci_id=data['ogrenci_id'],
+            egitim_yili_id=data['egitim_yili_id'],
+            durum__in=aktif_durumlar,
+        ).first()
+        if mevcut:
+            raise ValueError(
+                f'Bu öğrencinin bu eğitim yılında zaten açık bir sözleşmesi var ({mevcut.sozlesme_no})'
+            )
+
         # Sözleşme no üret
         from apps.egitim_yili.domain.models import EgitimYili
         egitim_yili = EgitimYili.objects.get(id=data['egitim_yili_id'])
@@ -341,7 +548,7 @@ class SozlesmeService:
         ana_brut = int(data.get('brut_tutar', 0) or 0)
         ana_kdv_orani = int(data.get('kdv_orani', 10))
         ana_fiyat = {'kdv_tutari': 0, 'indirim_orani': 0, 'indirim_tutari': 0, 'net_tutar': 0}
-        if has_ana_paket and ana_brut > 0:
+        if has_ana_paket:
             ana_fiyat = self._kalem_fiyat_from_payload(data)
 
         toplam_brut = ana_brut if has_ana_paket else 0
@@ -354,8 +561,13 @@ class SozlesmeService:
         for k in kalemler_raw:
             if (
                 has_ana_paket
-                and k.get('kalem_turu') == KalemTuru.PAKET
                 and k.get('kalem_id') == ana_paket_id
+                and (
+                    k.get('kalem_turu') == KalemTuru.PAKET
+                    or self._normalize_storage_kalem_turu(
+                        k.get('paket_turu') or k.get('kalem_turu')
+                    ) == self._normalize_storage_kalem_turu(data.get('paket_turu'))
+                )
             ):
                 continue
             k_fiyat = self._kalem_fiyat_from_payload(k)
@@ -365,8 +577,10 @@ class SozlesmeService:
             toplam_kdv += k_fiyat['kdv_tutari']
             toplam_indirim += k_fiyat['indirim_tutari']
 
+            raw_tur = k.get('paket_turu') or k.get('kalem_turu', KalemTuru.EK_HIZMET)
+            storage_tur = self._normalize_storage_kalem_turu(raw_tur)
             kalem_objeleri.append({
-                'kalem_turu': k.get('kalem_turu', KalemTuru.EK_HIZMET),
+                'kalem_turu': storage_tur,
                 'kalem_id': k['kalem_id'],
                 'kalem_adi': k['kalem_adi'],
                 'brut_tutar': k_brut,
@@ -382,8 +596,7 @@ class SozlesmeService:
 
         notlar_json, notlar_text = self._resolve_notlar(data)
 
-        sozlesme = self.repo.create({
-            'sozlesme_no': sozlesme_no,
+        sozlesme_payload = {
             'ogrenci_id': data['ogrenci_id'],
             'ogrenci_kayit_id': self._resolve_ogrenci_kayit_id(data),
             'egitim_yili_id': data['egitim_yili_id'],
@@ -415,7 +628,17 @@ class SozlesmeService:
             'cayma_suresi': data.get('cayma_suresi', 14),
             'egitim_turu': data.get('egitim_turu', 'diger'),
             'yetkili_personel': user,
-        })
+        }
+        sozlesme = None
+        for _attempt in range(3):
+            try:
+                with transaction.atomic():
+                    sozlesme = self.repo.create({'sozlesme_no': sozlesme_no, **sozlesme_payload})
+                break
+            except IntegrityError:
+                sozlesme_no = self._generate_sozlesme_no(egitim_yili)
+        if sozlesme is None:
+            raise ValueError('Sözleşme numarası üretilemedi; lütfen tekrar deneyin.')
 
         # Ana paket kalem olarak ekle (varsa)
         if has_ana_paket:
@@ -454,11 +677,8 @@ class SozlesmeService:
         })
 
         # Özel ders / premium → birebir program (kök paket + kalemler)
-        try:
-            from apps.ozel_ders.services.sync_service import ensure_program_from_sozlesme
-            ensure_program_from_sozlesme(sozlesme, user=user)
-        except Exception:
-            logger.exception('Özel ders program senkronu başarısız (sozlesme=%s)', sozlesme.id)
+        from apps.ozel_ders.services.sync_service import ensure_program_from_sozlesme
+        ensure_program_from_sozlesme(sozlesme, user=user)
 
         return sozlesme, None
 
@@ -484,15 +704,39 @@ class SozlesmeService:
 
     # ─── UPDATE ──────────────────────────
     def update(self, id, data, user=None):
-        sozlesme = self.repo.get_by_id(id)
-        if not sozlesme:
-            return None, {'error': 'Sözleşme bulunamadı'}
-
-        if sozlesme.durum not in [SozlesmeDurum.TASLAK, SozlesmeDurum.AKTIF]:
-            return None, {'error': 'Sadece taslak veya aktif sözleşmeler düzenlenebilir'}
-
         try:
             with transaction.atomic():
+                sozlesme = Sozlesme.objects.select_for_update().filter(pk=id).first()
+                if not sozlesme:
+                    return None, {'error': 'Sözleşme bulunamadı'}
+
+                if sozlesme.durum not in [SozlesmeDurum.TASLAK, SozlesmeDurum.AKTIF]:
+                    return None, {'error': 'Sadece taslak veya aktif sözleşmeler düzenlenebilir'}
+
+                expected_version = data.get('expected_versiyon', data.get('versiyon'))
+                if expected_version is not None and str(expected_version).strip() != '':
+                    try:
+                        expected_int = int(expected_version)
+                    except (TypeError, ValueError):
+                        return None, {'error': 'Geçersiz sözleşme versiyonu'}
+                    if expected_int != int(sozlesme.versiyon or 1):
+                        return None, {
+                            'error': 'Sözleşme başka bir kullanıcı tarafından güncellenmiş. Lütfen sayfayı yenileyip tekrar deneyin.',
+                            'code': 'VERSION_CONFLICT',
+                            'current_versiyon': sozlesme.versiyon,
+                        }
+
+                tenant_err = self._validate_tenant_payload(
+                    data,
+                    ogrenci_id=sozlesme.ogrenci_id,
+                    kurum_id=sozlesme.kurum_id,
+                    sube_id=sozlesme.sube_id,
+                    egitim_yili_id=sozlesme.egitim_yili_id,
+                    existing_sozlesme=sozlesme,
+                )
+                if tenant_err:
+                    return None, {'error': tenant_err}
+
                 return self._update_atomic(sozlesme, data, user)
         except ValueError as exc:
             return None, {'error': str(exc)}
@@ -505,6 +749,13 @@ class SozlesmeService:
             'kdv_orani': sozlesme.kdv_orani,
             'net_tutar': sozlesme.net_tutar,
             'versiyon': sozlesme.versiyon,
+        }
+        eski_plan = {
+            'net_tutar': int(sozlesme.net_tutar or 0),
+            'odeme_turu': sozlesme.odeme_turu,
+            'taksit_sayisi': int(sozlesme.taksit_sayisi or 1),
+            'ilk_odeme_tarihi': sozlesme.ilk_odeme_tarihi,
+            'taksit_periyodu': sozlesme.taksit_periyodu,
         }
 
         update_fields = {}
@@ -526,6 +777,9 @@ class SozlesmeService:
             k in data for k in ('paket_id', 'paket_turu')
         )
         eski_kapsam = self._kapsam_anahtari(sozlesme) if kapsam_izlenir else None
+        had_contract_coaching_before = (
+            self._contract_has_coaching(sozlesme) if kapsam_izlenir else False
+        )
         if kalemler_raw is not None:
             # Mevcut kalemleri temizle ve yeniden oluştur
             SozlesmeKalemi.objects.filter(sozlesme=sozlesme).delete()
@@ -547,7 +801,7 @@ class SozlesmeService:
             ana_brut = int(data.get('brut_tutar', sozlesme.brut_tutar) or 0)
             ana_kdv_orani = int(data.get('kdv_orani', sozlesme.kdv_orani) or 0)
 
-            if has_ana_paket and ana_brut > 0:
+            if has_ana_paket:
                 ana_payload = {
                     'brut_tutar': ana_brut,
                     'kdv_orani': ana_kdv_orani,
@@ -577,16 +831,25 @@ class SozlesmeService:
             for k in kalemler_raw:
                 if (
                     has_ana_paket
-                    and k.get('kalem_turu') == KalemTuru.PAKET
                     and k.get('kalem_id') == ana_paket_id
+                    and (
+                        k.get('kalem_turu') == KalemTuru.PAKET
+                        or self._normalize_storage_kalem_turu(
+                            k.get('paket_turu') or k.get('kalem_turu')
+                        ) == self._normalize_storage_kalem_turu(
+                            data.get('paket_turu', sozlesme.paket_turu)
+                        )
+                    )
                 ):
                     continue
                 k_fiyat = self._kalem_fiyat_from_payload(k)
                 k_brut = k_fiyat['brut_tutar']
 
+                raw_tur = k.get('paket_turu') or k.get('kalem_turu', KalemTuru.EK_HIZMET)
+                storage_tur = self._normalize_storage_kalem_turu(raw_tur)
                 SozlesmeKalemi.objects.create(
                     sozlesme=sozlesme,
-                    kalem_turu=k.get('kalem_turu', KalemTuru.EK_HIZMET),
+                    kalem_turu=storage_tur,
                     kalem_id=k['kalem_id'],
                     kalem_adi=k['kalem_adi'],
                     brut_tutar=k_brut,
@@ -601,7 +864,10 @@ class SozlesmeService:
                 toplam_kdv += k_fiyat['kdv_tutari']
                 toplam_indirim += k_fiyat['indirim_tutari']
 
-            net_tutar = toplam_brut - toplam_indirim
+            # Onaylı sözleşme seviyesi indirimlerini (SozlesmeIndirimi) koru
+            onayli_sozlesme_indirim = int(self.indirim_repo.get_onaylanan_toplam(sozlesme.id) or 0)
+            toplam_indirim += onayli_sozlesme_indirim
+            net_tutar = max(0, toplam_brut - toplam_indirim)
             update_fields['brut_tutar'] = toplam_brut
             update_fields['kdv_tutari'] = toplam_kdv
             update_fields['kdv_dahil_tutar'] = toplam_brut
@@ -625,14 +891,30 @@ class SozlesmeService:
             update_fields['kdv_dahil_tutar'] = brut  # brut zaten KDV dahil
             update_fields['net_tutar'] = brut - sozlesme.toplam_indirim_tutari
 
+        update_fields['versiyon'] = int(sozlesme.versiyon or 1) + 1
         if is_aktif:
-            update_fields['versiyon'] = sozlesme.versiyon + 1
             update_fields['revizyon_tarihi'] = timezone.now()
 
         sozlesme = self.repo.update(sozlesme, update_fields)
 
-        # Taksit planını yeniden oluştur
-        if any(f in data for f in ['brut_tutar', 'taksit_sayisi', 'ilk_odeme_tarihi', 'taksit_periyodu', 'kalemler', 'taksit_yontemi', 'pesinat', 'manuel_taksitler', 'yuzde_dagilim']):
+        # Taksit planını yalnız finansal sonuç/plan parametresi gerçekten değiştiğinde
+        # veya istemci açıkça yeni bir plan istediğinde güncelle. Tam editörün aynı
+        # kalem listesini tekrar göndermesi not/veli/yasal alan kaydında planı bozmaz.
+        plan_changed = (
+            eski_plan['net_tutar'] != int(sozlesme.net_tutar or 0)
+            or eski_plan['odeme_turu'] != sozlesme.odeme_turu
+            or eski_plan['taksit_sayisi'] != int(sozlesme.taksit_sayisi or 1)
+            or eski_plan['ilk_odeme_tarihi'] != sozlesme.ilk_odeme_tarihi
+            or eski_plan['taksit_periyodu'] != sozlesme.taksit_periyodu
+        )
+        explicit_plan = any(
+            field in data
+            for field in (
+                'taksit_yontemi', 'pesinat', 'manuel_taksitler',
+                'yuzde_dagilim', 'taksit_odeme_yontemleri',
+            )
+        )
+        if plan_changed or explicit_plan:
             from apps.odeme_takip.domain.enums import TaksitDurum
             from apps.odeme_takip.domain.models import Taksit
             has_paid_taksit = Taksit.objects.filter(
@@ -689,52 +971,82 @@ class SozlesmeService:
         })
 
         if kalemler_raw is not None:
-            try:
-                from apps.ozel_ders.services.sync_service import ensure_program_from_sozlesme
-                ensure_program_from_sozlesme(sozlesme, user=user)
-            except Exception:
-                logger.exception('Özel ders program senkronu başarısız (sozlesme=%s)', sozlesme.id)
+            # Prefetch önbelleğini temizle ki özel ders ve kapsam analizi taze kalemleri okusun
+            sozlesme.refresh_from_db()
+            from apps.ozel_ders.services.sync_service import ensure_program_from_sozlesme
+            ensure_program_from_sozlesme(sozlesme, user=user)
         if kapsam_izlenir:
+            sozlesme.refresh_from_db()
             # Aynı kalem kümesiyle yeniden kaydetmek katalogdan yeni hak üretmez.
+            # Sözleşmede düzenleme öncesinde koçluk yoksa (manuel/dış kaynaklı koç),
+            # ilgisiz vade/kalem düzenlemesi mevcut koç atamasını düşürmez.
             self._sync_erisim(
                 sozlesme,
                 user=user,
                 refresh_inclusions=eski_kapsam != self._kapsam_anahtari(sozlesme),
+                preserve_coach_assignment=not had_contract_coaching_before,
             )
 
         return sozlesme, None
 
     # ─── DURUM DEĞİŞTİR (State Machine) ─
     def change_status(self, id, new_status, user=None, aciklama=''):
-        sozlesme = self.repo.get_by_id(id)
-        if not sozlesme:
-            return None, {'error': 'Sözleşme bulunamadı'}
-
-        eski_durum = sozlesme.durum
-
-        if not SozlesmeDurum.gecis_izinli_mi(eski_durum, new_status):
-            izinli = SozlesmeDurum.GECIS_KURALLARI.get(eski_durum, [])
+        if new_status == SozlesmeDurum.FESHEDILMIS:
             return None, {
-                'error': f'"{sozlesme.get_durum_display()}" durumundan '
-                         f'"{dict(SozlesmeDurum.CHOICES).get(new_status, new_status)}" durumuna geçiş yapılamaz. '
-                         f'İzin verilen geçişler: {", ".join(izinli) if izinli else "Yok"}'
+                'error': 'Sözleşme feshi yalnızca fesih işlemi (Fesih ekranı / API) üzerinden yapılabilir.',
+                'code': 'FESIH_SERVISI_GEREKLI',
             }
 
-        if new_status == SozlesmeDurum.TAMAMLANDI:
-            from apps.odeme_takip.domain.models import Taksit
-            unpaid = Taksit.objects.filter(sozlesme=sozlesme).exclude(
-                durum__in=[TaksitDurum.ODENDI, TaksitDurum.IPTAL]
-            ).exists()
-            if unpaid:
+        with transaction.atomic():
+            sozlesme = Sozlesme.objects.select_for_update().filter(pk=id).first()
+            if not sozlesme:
+                return None, {'error': 'Sözleşme bulunamadı'}
+
+            eski_durum = sozlesme.durum
+
+            if not SozlesmeDurum.gecis_izinli_mi(eski_durum, new_status):
+                izinli = SozlesmeDurum.GECIS_KURALLARI.get(eski_durum, [])
                 return None, {
-                    'error': 'Ödeme planı tamamlanmadan sözleşme "Tamamlandı" durumuna alınamaz. '
-                             'Lütfen önce tüm taksitlerin ödendiğinden emin olun.',
-                    'code': 'ODEME_PLANI_TAMAMLANMADI',
+                    'error': f'"{sozlesme.get_durum_display()}" durumundan '
+                             f'"{dict(SozlesmeDurum.CHOICES).get(new_status, new_status)}" durumuna geçiş yapılamaz. '
+                             f'İzin verilen geçişler: {", ".join(izinli) if izinli else "Yok"}'
                 }
 
-        with transaction.atomic():
+            if new_status == SozlesmeDurum.TAMAMLANDI:
+                from apps.odeme_takip.domain.models import Taksit
+                unpaid = Taksit.objects.filter(sozlesme=sozlesme).exclude(
+                    durum__in=[TaksitDurum.ODENDI, TaksitDurum.IPTAL]
+                ).exists()
+                if unpaid:
+                    return None, {
+                        'error': 'Ödeme planı tamamlanmadan sözleşme "Tamamlandı" durumuna alınamaz. '
+                                 'Lütfen önce tüm taksitlerin ödendiğinden emin olun.',
+                        'code': 'ODEME_PLANI_TAMAMLANMADI',
+                    }
+
             sozlesme.durum = new_status
             sozlesme.save(update_fields=['durum', 'updated_at'])
+
+            if new_status == SozlesmeDurum.IPTAL:
+                from apps.odeme_takip.domain.models import Taksit
+                Taksit.objects.filter(
+                    sozlesme=sozlesme,
+                    durum__in=[TaksitDurum.BEKLEMEDE, TaksitDurum.GECIKTI],
+                ).update(durum=TaksitDurum.IPTAL, kalan_tutar=0)
+                for kismi in Taksit.objects.select_for_update().filter(
+                    sozlesme=sozlesme,
+                    durum=TaksitDurum.KISMI_ODENDI,
+                ):
+                    odenen = int(kismi.odenen_tutar or 0)
+                    if odenen > 0:
+                        kismi.tutar = odenen
+                        kismi.kalan_tutar = 0
+                        kismi.durum = TaksitDurum.ODENDI
+                        kismi.save(update_fields=['tutar', 'kalan_tutar', 'durum', 'updated_at'])
+                    else:
+                        kismi.kalan_tutar = 0
+                        kismi.durum = TaksitDurum.IPTAL
+                        kismi.save(update_fields=['kalan_tutar', 'durum', 'updated_at'])
 
             self.gecmis_repo.create({
                 'sozlesme': sozlesme,
@@ -754,7 +1066,7 @@ class SozlesmeService:
                     refresh_inclusions=eski_durum == SozlesmeDurum.TASLAK,
                     preserve_coach_assignment=eski_durum == SozlesmeDurum.TASLAK,
                 )
-            elif new_status in (SozlesmeDurum.IPTAL, SozlesmeDurum.FESHEDILMIS):
+            elif new_status == SozlesmeDurum.IPTAL:
                 from apps.coaching.services.coach_student_visibility import (
                     release_student_after_contract_revoked,
                 )
@@ -780,30 +1092,48 @@ class SozlesmeService:
         if not user or not (getattr(user, 'is_superuser', False) or getattr(user, 'is_staff', False)):
             return None, {'error': 'Durum geri alma için yönetici yetkisi gerekir'}
 
-        sozlesme = self.repo.get_by_id(id)
-        if not sozlesme:
-            return None, {'error': 'Sözleşme bulunamadı'}
+        from apps.odeme_takip.domain.models import SozlesmeFesih
 
-        last_change = self.gecmis_repo.get_by_sozlesme(id).filter(
-            islem_turu=GecmisIslemTuru.DURUM_DEGISIKLIGI,
-        ).first()
-
-        if not last_change:
-            return None, {'error': 'Geri alınacak durum değişikliği bulunamadı'}
-
-        eski_durum = (last_change.eski_deger or {}).get('durum')
-        yeni_durum = (last_change.yeni_deger or {}).get('durum')
-
-        if not eski_durum:
-            return None, {'error': 'Önceki durum kaydı bulunamadı'}
-
-        if sozlesme.durum != yeni_durum:
-            return None, {
-                'error': 'Sözleşme durumu son değişiklikten sonra güncellenmiş. Geri alma uygulanamaz.',
-            }
-
-        onceki = sozlesme.durum
         with transaction.atomic():
+            sozlesme = Sozlesme.objects.select_for_update().filter(pk=id).first()
+            if not sozlesme:
+                return None, {'error': 'Sözleşme bulunamadı'}
+
+            if (
+                sozlesme.durum == SozlesmeDurum.FESHEDILMIS
+                or SozlesmeFesih.objects.filter(sozlesme=sozlesme).exists()
+            ):
+                return None, {
+                    'error': 'Feshedilmiş sözleşmenin durumu otomatik geri alınamaz.',
+                }
+            if sozlesme.durum == SozlesmeDurum.IPTAL:
+                return None, {
+                    'error': (
+                        'İptal edilmiş sözleşmenin taksit ve erişim etkileri otomatik '
+                        'geri kurulamadığı için durum geri alınamaz.'
+                    ),
+                    'code': 'IPTAL_GERI_ALINAMAZ',
+                }
+
+            last_change = self.gecmis_repo.get_by_sozlesme(id).filter(
+                islem_turu=GecmisIslemTuru.DURUM_DEGISIKLIGI,
+            ).first()
+
+            if not last_change:
+                return None, {'error': 'Geri alınacak durum değişikliği bulunamadı'}
+
+            eski_durum = (last_change.eski_deger or {}).get('durum')
+            yeni_durum = (last_change.yeni_deger or {}).get('durum')
+
+            if not eski_durum:
+                return None, {'error': 'Önceki durum kaydı bulunamadı'}
+
+            if sozlesme.durum != yeni_durum:
+                return None, {
+                    'error': 'Sözleşme durumu son değişiklikten sonra güncellenmiş. Geri alma uygulanamaz.',
+                }
+
+            onceki = sozlesme.durum
             sozlesme.durum = eski_durum
             sozlesme.save(update_fields=['durum', 'updated_at'])
 
@@ -824,7 +1154,7 @@ class SozlesmeService:
                 self._sync_erisim(
                     sozlesme,
                     user=user,
-                    refresh_inclusions=eski_durum == SozlesmeDurum.TASLAK,
+                    refresh_inclusions=None,
                 )
             elif eski_durum in (SozlesmeDurum.IPTAL, SozlesmeDurum.FESHEDILMIS):
                 from apps.coaching.services.coach_student_visibility import (
@@ -834,47 +1164,28 @@ class SozlesmeService:
 
         return sozlesme, None
 
-    # ─── NET TUTAR YENİDEN HESAPLA ──────
-    def recalculate_net(self, sozlesme_id, user=None):
-        """İndirim ekleme/silme sonrası net tutarı yeniden hesapla"""
-        sozlesme = self.repo.get_by_id(sozlesme_id)
-        if not sozlesme:
-            return
-
-        sozlesme_indirim = self.indirim_repo.get_onaylanan_toplam(sozlesme_id)
-        kalem_indirim = sum(
-            k.indirim_tutari or 0
-            for k in SozlesmeKalemi.objects.filter(sozlesme=sozlesme)
-        )
-        toplam_indirim = sozlesme_indirim + kalem_indirim
-        eski_net = sozlesme.net_tutar
-
-        sozlesme.toplam_indirim_tutari = toplam_indirim
-        sozlesme.net_tutar = sozlesme.kdv_dahil_tutar - toplam_indirim
-        sozlesme.save(update_fields=['toplam_indirim_tutari', 'net_tutar', 'updated_at'])
-
-        if sozlesme.durum == SozlesmeDurum.TASLAK:
-            self.taksit_service.recreate_plan(
-                sozlesme=sozlesme,
-                taksit_sayisi=sozlesme.taksit_sayisi,
-                ilk_odeme_tarihi=sozlesme.ilk_odeme_tarihi or sozlesme.baslangic_tarihi,
-                periyot=sozlesme.taksit_periyodu,
-            )
-
-        return sozlesme
-
     # ─── KALEM EKLE (Aktif sözleşmeye) ──
     def kalem_ekle(self, sozlesme_id, kalem_data, user=None):
         """Aktif sözleşmeye yeni kalem ekler — Integer-Only"""
-        sozlesme = self.repo.get_by_id(sozlesme_id)
-        if not sozlesme:
-            return None, {"error": "Sözleşme bulunamadı"}
-
-        if sozlesme.durum not in [SozlesmeDurum.TASLAK, SozlesmeDurum.AKTIF]:
-            return None, {"error": "Sadece taslak veya aktif sözleşmelere kalem eklenebilir"}
-
         try:
             with transaction.atomic():
+                sozlesme = Sozlesme.objects.select_for_update().filter(pk=sozlesme_id).first()
+                if not sozlesme:
+                    return None, {"error": "Sözleşme bulunamadı"}
+
+                if sozlesme.durum not in [SozlesmeDurum.TASLAK, SozlesmeDurum.AKTIF]:
+                    return None, {"error": "Sadece taslak veya aktif sözleşmelere kalem eklenebilir"}
+
+                tenant_err = self._validate_tenant_payload(
+                    {'kalemler': [kalem_data]},
+                    ogrenci_id=sozlesme.ogrenci_id,
+                    kurum_id=sozlesme.kurum_id,
+                    sube_id=sozlesme.sube_id,
+                    egitim_yili_id=sozlesme.egitim_yili_id,
+                )
+                if tenant_err:
+                    return None, {"error": tenant_err}
+
                 return self._kalem_ekle_atomic(sozlesme, kalem_data, user)
         except ValueError as exc:
             return None, {"error": str(exc)}
@@ -1040,7 +1351,7 @@ class SozlesmeService:
         )
 
         self._apply_totals_from_kalemler(sozlesme, extra)
-        sozlesme.refresh_from_db(fields=['brut_tutar', 'kdv_tutari', 'kdv_dahil_tutar', 'toplam_indirim_tutari', 'net_tutar'])
+        sozlesme.refresh_from_db()
 
         if sozlesme.durum == SozlesmeDurum.AKTIF:
             self._fark_dagit(sozlesme, sozlesme.net_tutar - eski_net)
@@ -1057,10 +1368,12 @@ class SozlesmeService:
             KalemTuru.PAKET, KalemTuru.GRUP_DERSI, KalemTuru.OZEL_DERS,
             KalemTuru.PREMIUM, KalemTuru.YAYIN, KalemTuru.DENEME,
         }
+        # Kalem ekleme mevcut devam eden koç atamasını düşürmez
         self._sync_erisim(
             sozlesme,
             user=user,
             refresh_inclusions=storage_turu in paket_kalemleri,
+            preserve_coach_assignment=True,
         )
 
         self.gecmis_repo.create(
@@ -1084,20 +1397,20 @@ class SozlesmeService:
     def kalem_cikar(self, kalem_id, user=None):
         """Sözleşmeden kalem çıkarır. Ana paket kalemi çıkarılamaz."""
         try:
-            kalem = SozlesmeKalemi.objects.select_related('sozlesme').get(id=kalem_id)
-        except SozlesmeKalemi.DoesNotExist:
-            return None, {'error': 'Kalem bulunamadı'}
-
-        sozlesme = kalem.sozlesme
-
-        if sozlesme.durum not in [SozlesmeDurum.TASLAK, SozlesmeDurum.AKTIF]:
-            return None, {'error': 'Sadece taslak veya aktif sözleşmelerden kalem çıkarılabilir'}
-
-        if kalem.kalem_turu == KalemTuru.PAKET:
-            return None, {'error': 'Ana paket kalemi çıkarılamaz'}
-
-        try:
             with transaction.atomic():
+                try:
+                    kalem = SozlesmeKalemi.objects.select_related('sozlesme').get(id=kalem_id)
+                except SozlesmeKalemi.DoesNotExist:
+                    return None, {'error': 'Kalem bulunamadı'}
+
+                sozlesme = Sozlesme.objects.select_for_update().get(pk=kalem.sozlesme_id)
+
+                if sozlesme.durum not in [SozlesmeDurum.TASLAK, SozlesmeDurum.AKTIF]:
+                    return None, {'error': 'Sadece taslak veya aktif sözleşmelerden kalem çıkarılabilir'}
+
+                if kalem.kalem_turu == KalemTuru.PAKET:
+                    return None, {'error': 'Ana paket kalemi çıkarılamaz'}
+
                 return self._kalem_cikar_atomic(sozlesme, kalem, user)
         except ValueError as exc:
             return None, {'error': str(exc)}
@@ -1157,7 +1470,7 @@ class SozlesmeService:
             return
 
         kalan_taksitler = list(
-            Taksit.objects.filter(
+            Taksit.objects.select_for_update().filter(
                 sozlesme_id=sozlesme.id,
                 durum__in=[TaksitDurum.BEKLEMEDE, TaksitDurum.GECIKTI, TaksitDurum.KISMI_ODENDI],
             ).order_by('taksit_no')
@@ -1185,7 +1498,17 @@ class SozlesmeService:
             yeni_tutar = max(odenen, (taksit.tutar or 0) + ek)
             taksit.tutar = yeni_tutar
             taksit.kalan_tutar = max(0, yeni_tutar - odenen)
-            taksit.save(update_fields=['tutar', 'kalan_tutar'])
+            update_fields = ['tutar', 'kalan_tutar', 'updated_at']
+            if taksit.kalan_tutar == 0 and odenen > 0 and taksit.durum != TaksitDurum.ODENDI:
+                taksit.durum = TaksitDurum.ODENDI
+                update_fields.append('durum')
+            taksit.save(update_fields=update_fields)
+
+        try:
+            from apps.finans.application.cek_senet.cek_senet_service import CekSenetService
+            CekSenetService().sync_sozlesme_plan(sozlesme)
+        except Exception:
+            logger.exception('Fark dağıtımı sonrası çek/senet plan senkronu başarısız (sozlesme=%s)', sozlesme.id)
 
     def _resolve_ogrenci_kayit_id(self, data):
         """Sözleşmeyi aynı yıl/şube kaydına bağlar — cari/ödeme yokluğu öğrenciyi gizlemesin."""

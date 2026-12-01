@@ -26,13 +26,23 @@ function mergeParentItems(enrolled: CatalogParentItem[], kalem: CatalogParentIte
   return Array.from(map.values());
 }
 
-/** Grup derslerini öğrenci alanına göre süz (sayısal öğrenciye EA paketi gösterme) */
-export function filterGrupCatalogByAlan(catalog: PackageCatalog, alanId?: number | null): PackageCatalog {
+/** Grup derslerini öğrenci alanına göre süz (sayısal öğrenciye EA paketi gösterme).
+ * Sözleşmede zaten seçili olan grup dersi (preserveGrupId), öğrencinin alanı sonradan
+ * değişse bile katalogdan düşürülmez.
+ */
+export function filterGrupCatalogByAlan(
+  catalog: PackageCatalog,
+  alanId?: number | null,
+  preserveGrupId?: number | null,
+): PackageCatalog {
   if (!alanId) return catalog;
   return {
     ...catalog,
     grupDersleri: catalog.grupDersleri.filter(
-      (g) => g.alan_id == null || g.alan_id === alanId,
+      (g) =>
+        g.alan_id == null ||
+        g.alan_id === alanId ||
+        (preserveGrupId != null && g.id === preserveGrupId),
     ),
   };
 }

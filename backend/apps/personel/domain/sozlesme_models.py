@@ -9,6 +9,7 @@ Varlıklar:
 from django.db import models
 from django.core.validators import MaxValueValidator, MinValueValidator
 from decimal import Decimal, ROUND_HALF_UP
+import uuid
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -677,6 +678,21 @@ class AvansKaydi(models.Model):
         related_name='avans_kayitlari',
         verbose_name='Sözleşme',
     )
+    finans_gider = models.ForeignKey(
+        'finans.GiderKaydi',
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+        related_name='personel_avanslari',
+        verbose_name='Finans Gider Kaydı',
+    )
+    grup_id = models.UUIDField(
+        default=uuid.uuid4,
+        db_index=True,
+        editable=False,
+        verbose_name='Avans Grup Kimliği',
+        help_text='Taksitli avans satırlarını ve tekrar eden istekleri aynı işlemde birleştirir.',
+    )
 
     tarih = models.DateField('Avans Tarihi')
     tutar = models.DecimalField(
@@ -713,6 +729,12 @@ class AvansKaydi(models.Model):
         ordering = ['-tarih']
         indexes = [
             models.Index(fields=['sozlesme', 'mahsup_yil', 'mahsup_ay']),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['grup_id', 'mahsup_yil', 'mahsup_ay'],
+                name='personel_avans_grup_ay_uniq',
+            ),
         ]
 
     def __str__(self):

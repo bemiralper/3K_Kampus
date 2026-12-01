@@ -1,13 +1,15 @@
 'use client';
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { useSearchParams } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Bell,
   BookOpen,
   CalendarCheck,
   Check,
   CheckCheck,
+  ChevronDown,
+  ChevronUp,
   Download,
   ExternalLink,
   FileText,
@@ -97,6 +99,7 @@ function categoryVisual(category?: string) {
 }
 
 function StudentCoachAndAnnouncementsInner() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const { setPortalCounters } = useStudentPortal();
   const explicitTab = searchParams.get('tab');
@@ -110,10 +113,21 @@ function StudentCoachAndAnnouncementsInner() {
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [onlyUnread, setOnlyUnread] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [expandedItemKey, setExpandedItemKey] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [sendError, setSendError] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+
+  const changeTab = useCallback(
+    (next: 'koc' | 'duyurular') => {
+      setTab(next);
+      router.replace(`/ogrenci/iletisim?tab=${next}`, { scroll: false });
+    },
+    [router],
+  );
 
   useEffect(() => {
     if (explicitTab === 'duyurular') {
@@ -125,6 +139,7 @@ function StudentCoachAndAnnouncementsInner() {
 
   const loadAll = useCallback(async () => {
     setLoading(true);
+    setLoadError(null);
     try {
       const [msgRes, annRes] = await Promise.all([
         studentPortalApi.messages(true),
@@ -146,6 +161,8 @@ function StudentCoachAndAnnouncementsInner() {
         setTab('duyurular');
         setAutoSwitchedOnce(true);
       }
+    } catch (err) {
+      setLoadError(err instanceof Error ? err.message : 'Mesajlar yüklenemedi.');
     } finally {
       setLoading(false);
     }
@@ -166,12 +183,15 @@ function StudentCoachAndAnnouncementsInner() {
     const text = draft.trim();
     if (!text || sending) return;
     setSending(true);
+    setSendError(null);
     try {
       const created = await studentPortalApi.sendMessage(text);
       setDraft('');
       setThread((prev) =>
         prev ? { ...prev, messages: [...prev.messages, created] } : prev,
       );
+    } catch (err) {
+      setSendError(err instanceof Error ? err.message : 'Mesaj gönderilemedi. Tekrar deneyin.');
     } finally {
       setSending(false);
     }
@@ -222,12 +242,14 @@ function StudentCoachAndAnnouncementsInner() {
             </h1>
           </div>
 
-          <div className="sp-pill-bar">
+          <div className="sp-pill-bar" role="tablist" aria-label="İletişim görünümü">
             <button
               type="button"
+              role="tab"
               className="sp-pill"
               data-active={tab === 'duyurular' ? '1' : '0'}
-              onClick={() => setTab('duyurular')}
+              aria-selected={tab === 'duyurular'}
+              onClick={() => changeTab('duyurular')}
             >
               <Bell size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
               Mesajlar & Duyurular
@@ -235,9 +257,11 @@ function StudentCoachAndAnnouncementsInner() {
             </button>
             <button
               type="button"
+              role="tab"
               className="sp-pill"
               data-active={tab === 'koc' ? '1' : '0'}
-              onClick={() => setTab('koc')}
+              aria-selected={tab === 'koc'}
+              onClick={() => changeTab('koc')}
             >
               <MessageCircle size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
               Koçumla Sohbet
@@ -249,6 +273,14 @@ function StudentCoachAndAnnouncementsInner() {
 
       {loading ? (
         <div className="sp-skeleton" style={{ height: 340 }} />
+      ) : loadError ? (
+        <div className="sp-card sp-empty-box" role="alert">
+          <Bell size={30} />
+          <p>{loadError}</p>
+          <button type="button" className="sp-btn sp-btn-primary" onClick={loadAll}>
+            Tekrar Dene
+          </button>
+        </div>
       ) : tab === 'koc' ? (
         <section className="sp-card">
           <div className="sp-card-header">
@@ -317,23 +349,31 @@ function StudentCoachAndAnnouncementsInner() {
                   <div ref={chatEndRef} />
                 </div>
 
-                <form onSubmit={handleSend} className="sp-chat-composer">
-                  <input
-                    type="text"
-                    value={draft}
-                    onChange={(e) => setDraft(e.target.value)}
-                    placeholder="Koçuna mesaj yaz…"
-                    maxLength={2000}
-                  />
-                  <button
-                    type="submit"
-                    className="sp-btn sp-btn-primary"
-                    disabled={sending || !draft.trim()}
-                  >
-                    <Send size={16} />
-                    <span>Gönder</span>
-                  </button>
-                </form>
+                <div>
+                  <form onSubmit={handleSend} className="sp-chat-composer">
+                    <textarea
+                      value={draft}
+                      onChange={(e) => setDraft(e.target.value)}
+                      placeholder="Koçuna mesaj yaz…"
+                      maxLength={2000}
+                      rows={2}
+                      aria-label="Koçuna mesaj yaz"
+                    />
+                    <button
+                      type="submit"
+                      className="sp-btn sp-btn-primary"
+                      disabled={sending || !draft.trim()}
+                    >
+                      <Send size={16} />
+                      <span>{sending ? 'Gönderiliyor…' : 'Gönder'}</span>
+                    </button>
+                  </form>
+                  {sendError ? (
+                    <div className="sp-inline-error" role="alert" aria-live="polite">
+                      {sendError}
+                    </div>
+                  ) : null}
+                </div>
               </div>
             </>
           )}
@@ -421,8 +461,9 @@ function StudentCoachAndAnnouncementsInner() {
               <div
                 style={{
                   position: 'relative',
-                  minWidth: 230,
-                  flex: '0 1 280px',
+                  flex: '1 1 200px',
+                  minWidth: 0,
+                  maxWidth: '100%',
                 }}
               >
                 <Search
@@ -547,8 +588,8 @@ function StudentCoachAndAnnouncementsInner() {
                         </div>
                       </div>
 
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                        <span style={{ fontSize: 12, color: 'var(--sp-muted)', whiteSpace: 'nowrap' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: 12, color: 'var(--sp-muted)' }}>
                           {formatTurkishDateTime(ann.published_date, ann.published_at)}
                         </span>
                         {!ann.is_read ? (
@@ -563,16 +604,26 @@ function StudentCoachAndAnnouncementsInner() {
                             <span>Okundu</span>
                           </button>
                         ) : null}
+                        <button
+                          type="button"
+                          className="sp-btn sp-btn-secondary sp-btn-sm"
+                          aria-expanded={expandedItemKey === itemKey}
+                          onClick={() =>
+                            setExpandedItemKey((current) => (current === itemKey ? null : itemKey))
+                          }
+                        >
+                          {expandedItemKey === itemKey ? (
+                            <ChevronUp size={13} />
+                          ) : (
+                            <ChevronDown size={13} />
+                          )}
+                          <span>{expandedItemKey === itemKey ? 'Kapat' : 'Detay'}</span>
+                        </button>
                       </div>
                     </div>
 
-                    <div
-                      style={{
-                        fontSize: 13.5,
-                        color: 'var(--sp-ink-2)',
-                        paddingLeft: 44,
-                      }}
-                    >
+                    {expandedItemKey === itemKey ? (
+                    <div className="sp-msg-body">
                       <FormattedPortalText text={ann.content || ann.summary} />
 
                       {attachments.length > 0 ? (
@@ -588,9 +639,12 @@ function StudentCoachAndAnnouncementsInner() {
                             <div
                               key={att.id}
                               style={{
-                                display: 'inline-flex',
+                                display: 'flex',
                                 alignItems: 'center',
+                                flexWrap: 'wrap',
                                 gap: 8,
+                                width: '100%',
+                                maxWidth: '100%',
                                 padding: '7px 11px',
                                 borderRadius: 10,
                                 border: '1px solid var(--sp-border-strong)',
@@ -607,7 +661,8 @@ function StudentCoachAndAnnouncementsInner() {
                                 style={{
                                   fontWeight: 600,
                                   color: 'var(--sp-ink)',
-                                  maxWidth: 240,
+                                  flex: '1 1 120px',
+                                  minWidth: 0,
                                   overflow: 'hidden',
                                   textOverflow: 'ellipsis',
                                   whiteSpace: 'nowrap',
@@ -643,6 +698,9 @@ function StudentCoachAndAnnouncementsInner() {
                         </div>
                       ) : null}
                     </div>
+                    ) : (
+                      <p className="sp-msg-preview">{ann.summary || ann.content}</p>
+                    )}
                   </article>
                 );
               })}
