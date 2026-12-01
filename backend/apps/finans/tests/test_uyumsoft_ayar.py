@@ -85,10 +85,13 @@ class UyumsoftClientTests(TestCase):
         with self.assertRaises(UyumsoftError):
             whoami('https://evil.example/Services/Integration', 'u', 'p')
 
-    def test_live_bad_credentials_are_rejected(self):
+    @patch('apps.finans.infrastructure.uyumsoft_client.urllib.request.urlopen')
+    def test_bad_credentials_are_rejected(self, urlopen):
+        urlopen.return_value.__enter__.return_value.read.return_value = WHOAMI_FAULT
         with self.assertRaises(UyumsoftError) as ctx:
             whoami(DEFAULT_WS_URL, 'invalid-user', 'invalid-pass', timeout=20)
         self.assertIn('yetkiniz yok', str(ctx.exception).lower())
+        urlopen.assert_called_once()
 
 
 class UyumsoftAyarApiTests(TestCase):

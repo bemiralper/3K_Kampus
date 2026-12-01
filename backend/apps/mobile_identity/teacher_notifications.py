@@ -19,7 +19,8 @@ from apps.ozel_ders.domain.models import (
 from apps.website.models import Duyuru
 
 from .services import MobileAuthError
-from .teacher_read import ISTANBUL, _now, _page, _slice
+from . import teacher_read
+from .teacher_read import ISTANBUL, _page, _slice
 
 CATEGORIES = (
     ('announcement', 'Kurum duyurusu'),
@@ -75,7 +76,7 @@ def _addressed_to_teacher(log: ClassScheduleNotifyLog, personel_id: int) -> bool
 
 
 def _announcements(scope) -> list[dict]:
-    today = _now().date()
+    today = teacher_read._now().date()
     rows = Duyuru.objects.filter(
         kurum_id=scope['context']['kurum_id'],
         aktif=True,

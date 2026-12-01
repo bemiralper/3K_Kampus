@@ -1,3 +1,5 @@
+from unittest.mock import patch
+
 from django.contrib.auth import get_user_model
 from django.test import TestCase
 from django.utils import timezone
@@ -109,7 +111,11 @@ class ResourceAnalyticsDataTest(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.data['data']['total_books'], 1)
 
-    def test_pdf_report_respects_publisher_filter_from_body(self):
+    @patch(
+        'apps.resources.application.analytics_pdf.render_html_to_pdf',
+        side_effect=lambda html_doc: html_doc.encode('utf-8'),
+    )
+    def test_pdf_report_respects_publisher_filter_from_body(self, _render_pdf):
         """PDF export ekrandaki filtreyi (POST body) uygulamalı — query_params boş olsa da."""
         res_all = self.client.post(
             f'{ANALYTICS_URL}report-pdf/', {'report_type': 'genel'}, format='json', **self.headers,
@@ -123,8 +129,8 @@ class ResourceAnalyticsDataTest(TestCase):
             **self.headers,
         )
         self.assertEqual(res_filtered.status_code, 200)
-        # Filtreli PDF, filtresizden daha küçük ya da eşit olmalı (daha az kitap içerir).
-        self.assertLessEqual(len(res_filtered.content), len(res_all.content) + 200)
+        self.assertNotIn('Yayınevi: Yayınevi A', res_all.content.decode('utf-8'))
+        self.assertIn('Yayınevi: Yayınevi A', res_filtered.content.decode('utf-8'))
 
     def test_usage_trend_excludes_inactive_assignments(self):
         res = self.client.get(f'{ANALYTICS_URL}usage-trend/', **self.headers)

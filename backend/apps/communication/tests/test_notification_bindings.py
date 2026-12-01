@@ -422,8 +422,9 @@ class BindingServiceTest(TestCase):
         hosgeldin = next(e for e in catalog['events'] if e['key'] == 'ogrenci.hosgeldin')
         self.assertEqual(hosgeldin['slots'][0]['recipient_type'], 'OGRENCI')
         self.assertEqual(hosgeldin['slots'][0]['suggested_meta_name'], 'hosgeldin_mesaji_ogrenci')
-        self.assertNotIn('devamsizlik', [m['key'] for m in catalog['modules']])
+        self.assertIn('devamsizlik.takvim', [e['key'] for e in catalog['events']])
         module_keys = [m['key'] for m in catalog['modules']]
+        self.assertIn('devamsizlik', module_keys)
         self.assertIn('yoklama:kutuphane', module_keys)
         self.assertIn('yoklama:sinif', module_keys)
         self.assertNotIn('yoklama', module_keys)
@@ -444,7 +445,7 @@ class BindingServiceTest(TestCase):
         self.assertIn('akademik:sinif_programi', group_keys)
         self.assertIn('akademik:ogretmen_programi', group_keys)
         self.assertNotIn('akademik', group_keys)
-        self.assertNotIn('devamsizlik', group_keys)
+        self.assertIn('devamsizlik', group_keys)
 
     def test_preview_fills_sample_variables(self):
         payload = preview_binding(

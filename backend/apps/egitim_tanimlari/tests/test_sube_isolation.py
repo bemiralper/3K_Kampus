@@ -4,9 +4,31 @@ from django.test import Client, TestCase
 
 from apps.egitim_tanimlari.models import SinifSeviyesi, Brans
 from apps.kurum.domain.models import Kurum
+from apps.roller.models import Permission, Role, RolePermission, UserRole
 from apps.sube.domain.models import Sube
 
 User = get_user_model()
+
+
+def _assign_tanim_permissions(user):
+    role, _ = Role.objects.get_or_create(
+        code='egitim_tanimlari_test',
+        defaults={'name': 'Eğitim Tanımları Test', 'level': 100, 'is_system_role': True},
+    )
+    for code, permission_type in (
+        ('egitim_tanimlari.read', 'read'),
+        ('egitim_tanimlari.write', 'write'),
+    ):
+        permission, _ = Permission.objects.get_or_create(
+            code=code,
+            defaults={
+                'name': code,
+                'module': 'egitim_tanimlari',
+                'permission_type': permission_type,
+            },
+        )
+        RolePermission.objects.get_or_create(role=role, permission=permission)
+    UserRole.objects.update_or_create(user=user, defaults={'role': role})
 
 
 class EgitimTanimlariSubeIsolationTest(TestCase):
@@ -16,6 +38,7 @@ class EgitimTanimlariSubeIsolationTest(TestCase):
         self.sube_a = Sube.objects.create(kurum=self.kurum, ad='Şube A', kod='TISO-A')
         self.sube_b = Sube.objects.create(kurum=self.kurum, ad='Şube B', kod='TISO-B')
         self.user = User.objects.create_user(username='tanimiso', password='test')
+        _assign_tanim_permissions(self.user)
         self.client.force_login(self.user)
 
         self.seviye_a = SinifSeviyesi.objects.create(

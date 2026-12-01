@@ -46,7 +46,13 @@ def _usage_label(event_key: str, recipient_type: str) -> str:
     event = get_event(event_key)
     role = _RECIPIENT_LABELS.get(recipient_type, recipient_type)
     if event:
-        return f'{event.label} ({role})'
+        group_label = template_group_label(template_group_for_event(event))
+        event_label = event.label
+        if event.group_label:
+            prefix = f'{event.group_label} — '
+            if event_label.startswith(prefix):
+                event_label = event_label[len(prefix):]
+        return f'{group_label} — {event_label} ({role})'
     return f'{event_key} ({role})'
 
 

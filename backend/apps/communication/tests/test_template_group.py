@@ -74,9 +74,11 @@ class TemplateGroupHelperTest(TestCase):
         self.assertEqual(template_group_for_event(None), '')
         self.assertEqual(template_group_label(''), 'Genel')
 
-    def test_list_excludes_hidden_legacy(self):
+    def test_list_keeps_module_with_visible_event_and_hidden_legacy_event(self):
         keys = [item['key'] for item in list_template_groups()]
-        self.assertNotIn('devamsizlik', keys)
+        self.assertIn('devamsizlik', keys)
+        self.assertFalse(get_event('devamsizlik.takvim').hidden_in_ui)
+        self.assertTrue(get_event('devamsizlik.bildirim').hidden_in_ui)
         self.assertIn('odev', keys)
 
 
