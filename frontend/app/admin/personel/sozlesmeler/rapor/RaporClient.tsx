@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   Area,
@@ -155,6 +155,7 @@ export default function RaporClient() {
   const [rapor, setRapor] = useState<YillikRapor | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const loadSeq = useRef(0);
 
   useEffect(() => {
     if (activeEgitimYili?.id) setYilId(activeEgitimYili.id);
@@ -179,6 +180,7 @@ export default function RaporClient() {
   }, [secili?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     if (!initialized || !activeSube?.id || !yilId) return;
     if (kapsam === 'aylar' && aylar.length === 0) {
       setRapor(null);
@@ -195,16 +197,18 @@ export default function RaporClient() {
         donem: kapsam === 'donem' ? donem : undefined,
         aylar: kapsam === 'aylar' ? aylar.join(',') : undefined,
       });
+      if (seq !== loadSeq.current) return;
       if (res.success && res.data) setRapor(res.data);
       else {
         setRapor(null);
         setError(res.error || 'Rapor yüklenemedi.');
       }
     } catch (err) {
+      if (seq !== loadSeq.current) return;
       setRapor(null);
       setError(err instanceof Error ? err.message : 'Rapor yüklenemedi.');
     }
-    setLoading(false);
+    if (seq === loadSeq.current) setLoading(false);
   }, [initialized, activeSube?.id, yilId, kapsam, donem, aylar]);
 
   useEffect(() => { load(); }, [load]);

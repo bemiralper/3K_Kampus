@@ -158,6 +158,15 @@ export async function odemeIptalHakedis(id: number): Promise<ApiResponse<Hakedis
   return apiPost<Hakedis>(`${BASE}/hakedis/${id}/odeme-iptal/`, {});
 }
 
+export async function geriAlOzelDersHakedis(
+  id: number,
+): Promise<ApiResponse<{ geri_alinan: number; aylik_hakedis_id: number }>> {
+  return apiPost<{ geri_alinan: number; aylik_hakedis_id: number }>(
+    `${BASE}/hakedis/${id}/ozel-ders-geri-al/`,
+    {},
+  );
+}
+
 export async function topluHakedisOlustur(yil: number, ay: number): Promise<ApiResponse<{ olusturulan: number; hakedisler: Hakedis[] }>> {
   return apiPost<{ olusturulan: number; hakedisler: Hakedis[] }>(`${BASE}/hakedis/toplu-olustur/`, { yil, ay });
 }
@@ -328,6 +337,13 @@ export function downloadBordroPdfToplu(yil: number, ay: number): Promise<{ succe
   return downloadBordroPdf(
     `${BASE}/hakedis/pdf-toplu/?yil=${yil}&ay=${ay}`,
     `bordro_listesi_${ay}_${yil}.pdf`,
+  );
+}
+
+export function downloadBordroPdfTekil(hakedisId: number): Promise<{ success: boolean; error?: string }> {
+  return downloadBordroPdf(
+    `${BASE}/hakedis/${hakedisId}/pdf/`,
+    `bordro_${hakedisId}.pdf`,
   );
 }
 

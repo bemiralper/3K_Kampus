@@ -40,34 +40,28 @@ def apply_approved_to_bordro(
     if ogretmen_id:
         qs = qs.filter(ogretmen_id=ogretmen_id)
 
-    by_teacher: dict[int, list[BirebirHakedis]] = {}
+    by_teacher: dict[tuple[int, int], list[BirebirHakedis]] = {}
     for h in qs:
-        by_teacher.setdefault(h.ogretmen_id, []).append(h)
+        by_teacher.setdefault((h.ogretmen_id, h.oturum.egitim_yili_id), []).append(h)
 
     ay_basi = date(yil, ay, 1)
     ay_sonu = date(yil, ay, calendar.monthrange(yil, ay)[1])
 
     updated = 0
     linked = 0
-    for teacher_id, items in sorted(by_teacher.items()):
+    for (teacher_id, egitim_yili_id), items in sorted(by_teacher.items()):
         base = PersonelSozlesme.objects.filter(
             personel_id=teacher_id,
             kurum_id=kurum_id,
             durum=SozlesmeDurumu.AKTIF,
-            egitim_yili_id__in={h.oturum.egitim_yili_id for h in items},
+            egitim_yili_id=egitim_yili_id,
+            sube_id=sube_id,
         )
         in_period = base.filter(
             baslangic_tarihi__lte=min(h.tarih for h in items),
             bitis_tarihi__gte=max(h.tarih for h in items),
         )
-        soz = None
-        for candidate in (
-            in_period.filter(sube_id=sube_id),
-            in_period.filter(sube__isnull=True),
-        ):
-            soz = candidate.order_by('-id').first()
-            if soz:
-                break
+        soz = in_period.order_by('-id').first()
         if not soz:
             raise OzelDersError(
                 f'Öğretmen #{teacher_id} için aktif sözleşme bulunamadı.',
@@ -75,8 +69,6 @@ def apply_approved_to_bordro(
             )
 
         toplam = sum((h.tutar for h in items), Decimal('0.00'))
-        if any(h.oturum.egitim_yili_id != soz.egitim_yili_id for h in items):
-            raise OzelDersError('Hakediş ve sözleşme eğitim yılı farklı.', 'contract_year')
         from apps.personel.infrastructure.sozlesme_repository import HakedisRepository
         bordro, _ = HakedisRepository().prepare_month(soz, yil, ay)
         if bordro.durum in ('ONAYLANDI', 'ODENDI', 'IPTAL'):
@@ -119,3 +111,52 @@ def list_for_bordro(aylik_hakedis_id: int) -> list[dict]:
         aylik_hakedis_id=aylik_hakedis_id,
     ).select_related('ogretmen', 'ders', 'oturum')
     return [serialize_hakedis(h) for h in qs]
+
+
+@transaction.atomic
+def unapply_from_open_bordro(*, aylik_hakedis_id: int, kurum_id: int, sube_id: int) -> dict:
+    """Ödeme/onay öncesinde özel ders aktarımını güvenle geri al."""
+    from apps.personel.domain.sozlesme_models import AylikHakedis
+
+    bordro = (
+        AylikHakedis.objects.select_for_update()
+        .select_related('sozlesme')
+        .filter(
+            pk=aylik_hakedis_id,
+            sozlesme__kurum_id=kurum_id,
+            sozlesme__sube_id=sube_id,
+        )
+        .first()
+    )
+    if not bordro:
+        raise OzelDersError('Bordro bulunamadı.', 'not_found', 404)
+    if bordro.durum != 'HESAPLANDI':
+        raise OzelDersError('Yalnız hesaplanmış bordronun özel ders aktarımı geri alınabilir.', 'locked')
+
+    rows = list(
+        BirebirHakedis.objects.select_for_update(of=('self',)).filter(
+            aylik_hakedis=bordro,
+            durum=HakedisDurumu.BORDOYA_ISLENDI,
+        )
+    )
+    if not rows:
+        return {'geri_alinan': 0, 'aylik_hakedis_id': bordro.pk}
+
+    BirebirHakedis.objects.filter(pk__in=[row.pk for row in rows]).update(
+        durum=HakedisDurumu.ONAYLANDI,
+        aylik_hakedis=None,
+    )
+    remaining = (
+        BirebirHakedis.objects.filter(
+            aylik_hakedis=bordro,
+            durum=HakedisDurumu.BORDOYA_ISLENDI,
+        ).aggregate(t=Sum('tutar'))['t']
+        or Decimal('0.00')
+    )
+    bordro.ozel_ders_hakedis_toplam = remaining
+    bordro.hesapla()
+    bordro.save(update_fields=[
+        'ozel_ders_hakedis_toplam', 'ders_ucreti_toplam',
+        'brut_toplam', 'net_hakedis', 'updated_at',
+    ])
+    return {'geri_alinan': len(rows), 'aylik_hakedis_id': bordro.pk}

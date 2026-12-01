@@ -4,17 +4,13 @@ import { useEffect, useState, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   PersonelOdemeGecmisi,
-  AvansKaydi,
   AY_ADLARI,
   HAKEDIS_DURUM_COLORS,
 } from '../../types';
 import {
   fetchPersonelOdemeGecmisi,
-  getBordroPdfTekilUrl,
-  createAvans,
-  deleteAvans,
+  downloadBordroPdfTekil,
 } from '../../services/api';
-import AppDatePicker from '@/components/ui/AppDatePicker';
 
 /* ═══════════════════════════════════════════
    Personel Detay — Ödeme Geçmişi Sayfası
@@ -25,7 +21,7 @@ const fmtPara = (n: number) =>
 
 const fmtTarih = (d: string) => {
   if (!d) return '—';
-  const dt = new Date(d);
+  const dt = new Date(`${d.slice(0, 10)}T12:00:00`);
   return dt.toLocaleDateString('tr-TR');
 };
 
@@ -40,11 +36,6 @@ export default function PersonelDetayClient({ personelId }: Props) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [tab, setTab] = useState<'hakedis' | 'avans'>('hakedis');
-
-  // Avans form
-  const [avansFormOpen, setAvansFormOpen] = useState(false);
-  const [avansForm, setAvansForm] = useState({ tarih: '', tutar: '', aciklama: '', mahsup_yil: new Date().getFullYear(), mahsup_ay: new Date().getMonth() + 1, sozlesme_id: 0 });
-  const [avansLoading, setAvansLoading] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -65,48 +56,6 @@ export default function PersonelDetayClient({ personelId }: Props) {
 
   useEffect(() => { load(); }, [load]);
 
-  // ── Avans Ekleme ──
-  const handleAvansEkle = async () => {
-    if (!avansForm.sozlesme_id || !avansForm.tarih || !avansForm.tutar) return;
-    setAvansLoading(true);
-    try {
-      const res = await createAvans({
-        sozlesme_id: avansForm.sozlesme_id,
-        tarih: avansForm.tarih,
-        tutar: parseFloat(avansForm.tutar),
-        aciklama: avansForm.aciklama,
-        mahsup_yil: avansForm.mahsup_yil,
-        mahsup_ay: avansForm.mahsup_ay,
-      });
-      if (res.success) {
-        setAvansForm({ ...avansForm, tarih: '', tutar: '', aciklama: '' });
-        setAvansFormOpen(false);
-        load();
-      } else {
-        alert(res.error || 'Avans eklenemedi');
-      }
-    } catch {
-      alert('Sunucu hatası');
-    } finally {
-      setAvansLoading(false);
-    }
-  };
-
-  // ── Avans Silme ──
-  const handleAvansSil = async (id: number) => {
-    if (!confirm('Bu avans kaydını silmek istediğinize emin misiniz?')) return;
-    try {
-      const res = await deleteAvans(id);
-      if (res.success) {
-        load();
-      } else {
-        alert(res.error || 'Avans silinemedi');
-      }
-    } catch {
-      alert('Sunucu hatası');
-    }
-  };
-
   if (loading) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -125,9 +74,6 @@ export default function PersonelDetayClient({ personelId }: Props) {
   }
 
   const { personel, hakedisler, avanslar, ozet } = data;
-
-  // Sözleşme ID'lerini topla (avans formu için)
-  const sozlesmeIds = [...new Set(hakedisler.map(h => h.sozlesme_id))];
 
   return (
     <div className="space-y-5">
@@ -244,7 +190,10 @@ export default function PersonelDetayClient({ personelId }: Props) {
                         <button
                           className="p-1 rounded-lg hover:bg-indigo-50 text-indigo-500 text-[14px]"
                           title="PDF İndir"
-                          onClick={() => window.open(getBordroPdfTekilUrl(h.id), '_blank')}
+                          onClick={async () => {
+                            const result = await downloadBordroPdfTekil(h.id);
+                            if (!result.success) alert(result.error || 'PDF indirilemedi.');
+                          }}
                         >
                           📄
                         </button>
@@ -278,107 +227,17 @@ export default function PersonelDetayClient({ personelId }: Props) {
       {/* ═══ Avans Tab ═══ */}
       {tab === 'avans' && (
         <div className="space-y-4">
-          {/* Avans Ekle Butonu */}
-          {sozlesmeIds.length > 0 && (
-            <div className="flex justify-end">
-              <button
-                onClick={() => {
-                  setAvansForm({ ...avansForm, sozlesme_id: sozlesmeIds[0] });
-                  setAvansFormOpen(!avansFormOpen);
-                }}
-                className="px-3 py-1.5 bg-purple-600 text-white text-xs rounded-lg hover:bg-purple-700 transition-colors"
-              >
-                + Avans Ekle
-              </button>
-            </div>
-          )}
-
-          {/* Avans Form */}
-          {avansFormOpen && (
-            <div className="bg-purple-50 rounded-xl p-4 border border-purple-100">
-              <h3 className="text-sm font-semibold text-purple-800 mb-3">Yeni Avans Kaydı</h3>
-              <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-                {sozlesmeIds.length > 1 && (
-                  <div>
-                    <label className="text-[10px] text-gray-500 block mb-1">Sözleşme</label>
-                    <select
-                      className="w-full px-2 py-1.5 text-xs border border-purple-200 rounded-lg"
-                      value={avansForm.sozlesme_id}
-                      onChange={e => setAvansForm({ ...avansForm, sozlesme_id: Number(e.target.value) })}
-                    >
-                      {sozlesmeIds.map(id => (
-                        <option key={id} value={id}>Sözleşme #{id}</option>
-                      ))}
-                    </select>
-                  </div>
-                )}
-                <div>
-                  <label className="text-[10px] text-gray-500 block mb-1">Tarih</label>
-                  <AppDatePicker
-                    size="small"
-                    value={avansForm.tarih}
-                    onChange={(iso) => setAvansForm({ ...avansForm, tarih: iso })}
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] text-gray-500 block mb-1">Tutar (₺)</label>
-                  <input
-                    type="number"
-                    className="w-full px-2 py-1.5 text-xs border border-purple-200 rounded-lg"
-                    value={avansForm.tutar}
-                    onChange={e => setAvansForm({ ...avansForm, tutar: e.target.value })}
-                    placeholder="0.00"
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] text-gray-500 block mb-1">Mahsup Yıl</label>
-                  <input
-                    type="number"
-                    className="w-full px-2 py-1.5 text-xs border border-purple-200 rounded-lg"
-                    value={avansForm.mahsup_yil}
-                    onChange={e => setAvansForm({ ...avansForm, mahsup_yil: Number(e.target.value) })}
-                  />
-                </div>
-                <div>
-                  <label className="text-[10px] text-gray-500 block mb-1">Mahsup Ay</label>
-                  <select
-                    className="w-full px-2 py-1.5 text-xs border border-purple-200 rounded-lg"
-                    value={avansForm.mahsup_ay}
-                    onChange={e => setAvansForm({ ...avansForm, mahsup_ay: Number(e.target.value) })}
-                  >
-                    {Object.entries(AY_ADLARI).map(([k, v]) => (
-                      <option key={k} value={k}>{v}</option>
-                    ))}
-                  </select>
-                </div>
-                <div>
-                  <label className="text-[10px] text-gray-500 block mb-1">Açıklama</label>
-                  <input
-                    type="text"
-                    className="w-full px-2 py-1.5 text-xs border border-purple-200 rounded-lg"
-                    value={avansForm.aciklama}
-                    onChange={e => setAvansForm({ ...avansForm, aciklama: e.target.value })}
-                    placeholder="İsteğe bağlı"
-                  />
-                </div>
-              </div>
-              <div className="mt-3 flex gap-2">
-                <button
-                  onClick={handleAvansEkle}
-                  disabled={avansLoading || !avansForm.tarih || !avansForm.tutar}
-                  className="px-4 py-1.5 bg-purple-600 text-white text-xs rounded-lg hover:bg-purple-700 disabled:opacity-50 transition-colors"
-                >
-                  {avansLoading ? 'Kaydediliyor...' : 'Kaydet'}
-                </button>
-                <button
-                  onClick={() => setAvansFormOpen(false)}
-                  className="px-4 py-1.5 bg-gray-200 text-gray-700 text-xs rounded-lg hover:bg-gray-300 transition-colors"
-                >
-                  İptal
-                </button>
-              </div>
-            </div>
-          )}
+          <div className="flex items-center justify-between rounded-xl border border-purple-100 bg-purple-50 p-3">
+            <p className="text-xs text-purple-800">
+              Avans ödeme, taksit ve finans hesabı işlemleri Maaş Bordrosu ekranından yönetilir.
+            </p>
+            <button
+              onClick={() => router.push('/admin/personel/sozlesmeler/puantaj')}
+              className="px-3 py-1.5 bg-purple-600 text-white text-xs rounded-lg hover:bg-purple-700 transition-colors"
+            >
+              Avans yönetimine git
+            </button>
+          </div>
 
           {/* Avans Tablosu */}
           <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
@@ -391,12 +250,11 @@ export default function PersonelDetayClient({ personelId }: Props) {
                     <th className="px-3 py-2.5 font-medium text-left">Açıklama</th>
                     <th className="px-3 py-2.5 font-medium text-left">Mahsup Dönemi</th>
                     <th className="px-3 py-2.5 font-medium text-left">Oluşturan</th>
-                    <th className="px-3 py-2.5 font-medium text-center">İşlem</th>
                   </tr>
                 </thead>
                 <tbody>
                   {avanslar.length === 0 ? (
-                    <tr><td colSpan={6} className="px-4 py-8 text-center text-gray-400">Henüz avans kaydı yok</td></tr>
+                    <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-400">Henüz avans kaydı yok</td></tr>
                   ) : (
                     avanslar.map(a => (
                       <tr key={a.id} className="border-t border-gray-50 hover:bg-gray-50/50 transition-colors">
@@ -407,15 +265,6 @@ export default function PersonelDetayClient({ personelId }: Props) {
                           {AY_ADLARI[a.mahsup_ay]} {a.mahsup_yil}
                         </td>
                         <td className="px-3 py-2.5 text-gray-500 text-[11px]">{a.olusturan || '—'}</td>
-                        <td className="px-3 py-2.5 text-center">
-                          <button
-                            className="p-1 rounded-lg hover:bg-red-50 text-red-500 text-[14px]"
-                            title="Sil"
-                            onClick={() => handleAvansSil(a.id)}
-                          >
-                            🗑️
-                          </button>
-                        </td>
                       </tr>
                     ))
                   )}
@@ -425,7 +274,7 @@ export default function PersonelDetayClient({ personelId }: Props) {
                     <tr className="bg-gray-50 font-semibold text-gray-700 text-[12px]">
                       <td className="px-3 py-2.5">TOPLAM</td>
                       <td className="px-3 py-2.5 text-right text-red-600">{fmtPara(avanslar.reduce((a, b) => a + b.tutar, 0))}</td>
-                      <td colSpan={4}></td>
+                      <td colSpan={3}></td>
                     </tr>
                   </tfoot>
                 )}

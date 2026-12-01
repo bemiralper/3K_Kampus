@@ -183,6 +183,7 @@ class SozlesmeRepository:
         self._apply_snapshots(data, sozlesme.personel_id)
         for k, v in data.items():
             setattr(sozlesme, k, v)
+        sozlesme.auto_save_rev += 1
         sozlesme.save()
 
         if nested:
@@ -259,6 +260,60 @@ class HakedisRepository:
         hakedis.save()
         return self.get_by_id(hakedis.pk)
 
+    @classmethod
+    def validate_contract_month(cls, sozlesme, yil, ay, *, require_active_personel=True):
+        """Bordro/avans için sözleşme ve takvim ayı bütünlüğünü tek noktada doğrula."""
+        start, end = cls.month_bounds(int(yil), int(ay))
+        if sozlesme.durum != SozlesmeDurumu.AKTIF:
+            raise ValueError('Sözleşme aktif olmadığı için bu ayda işlem yapılamaz.')
+        if require_active_personel and not sozlesme.personel.aktif_mi:
+            raise ValueError('Personel pasif olduğu için bordro veya avans işlemi yapılamaz.')
+        if sozlesme.baslangic_tarihi > end or sozlesme.bitis_tarihi < start:
+            raise ValueError('Sözleşme bu ay için aktif değil.')
+        return start, end
+
+    @staticmethod
+    def is_safe_empty_draft(hakedis):
+        """Bağlantı veya kullanıcı kalemi taşımayan taslak bordro otomatik temizlenebilir."""
+        return (
+            hakedis.durum == HakedisDurumu.HESAPLANDI
+            and not hakedis.finans_gider_id
+            and hakedis.toplam_ders_saati == 0
+            and hakedis.prim == 0
+            and hakedis.fazla_mesai == 0
+            and hakedis.ek_odeme == 0
+            and hakedis.avans == 0
+            and hakedis.kesintiler == 0
+            and hakedis.ozel_ders_hakedis_toplam == 0
+            and not hakedis.birebir_hakedisler.exists()
+        )
+
+    def reconcile_open_payrolls(self, sozlesme):
+        """Sözleşme değişikliğini yalnız açık bordrolara yansıtır; kilitli geçmişi korur."""
+        rows = list(
+            AylikHakedis.objects.select_for_update()
+            .filter(sozlesme=sozlesme, durum=HakedisDurumu.HESAPLANDI)
+            .order_by('yil', 'ay', 'pk')
+        )
+        updated = []
+        deleted = []
+        for row in rows:
+            try:
+                self.validate_contract_month(sozlesme, row.yil, row.ay)
+            except ValueError:
+                if not self.is_safe_empty_draft(row):
+                    raise ValueError(
+                        f'{row.ay:02d}/{row.yil} bordrosu sözleşme dışında kalıyor ve '
+                        'manuel/bağlı kalem taşıdığı için otomatik temizlenemez.'
+                    )
+                deleted.append(row.pk)
+                row.delete()
+                continue
+            refreshed, changed = self.prepare_month(sozlesme, row.yil, row.ay)
+            if changed:
+                updated.append(refreshed.pk)
+        return {'guncellenen': updated, 'silinen': deleted}
+
     def update(self, pk, data):
         hakedis = self.get_by_id(pk)
         if not hakedis:
@@ -278,10 +333,43 @@ class HakedisRepository:
 
     def bulk_create_for_month(self, kurum_id, egitim_yili_id, yil, ay, sube_id=None):
         month_start, month_end = self.month_bounds(yil, ay)
+        contract_scope = PersonelSozlesme.objects.filter(
+            kurum_id=kurum_id,
+            egitim_yili_id=egitim_yili_id,
+        )
+        if sube_id:
+            contract_scope = contract_scope.filter(sube_id=sube_id)
+        # Tüm yazma yollarında kilit sırası: sözleşme -> bordro.
+        list(
+            contract_scope.select_for_update()
+            .order_by('pk')
+            .values_list('pk', flat=True)
+        )
+        stale = AylikHakedis.objects.select_for_update().filter(
+            sozlesme__kurum_id=kurum_id,
+            sozlesme__egitim_yili_id=egitim_yili_id,
+            yil=yil,
+            ay=ay,
+            durum=HakedisDurumu.HESAPLANDI,
+        ).select_related('sozlesme', 'sozlesme__personel')
+        if sube_id:
+            stale = stale.filter(sozlesme__sube_id=sube_id)
+        for hakedis in list(stale):
+            try:
+                self.validate_contract_month(hakedis.sozlesme, yil, ay)
+            except ValueError:
+                if self.is_safe_empty_draft(hakedis):
+                    hakedis.delete()
+                else:
+                    raise ValueError(
+                        f'#{hakedis.pk}: Dönem dışı bordro bağlı/manuel kalem taşıyor; '
+                        'toplu güncelleme durduruldu.'
+                    )
         aktif_sozlesmeler = PersonelSozlesme.objects.filter(
             kurum_id=kurum_id,
             egitim_yili_id=egitim_yili_id,
             durum=SozlesmeDurumu.AKTIF,
+            personel__aktif_mi=True,
             baslangic_tarihi__lte=month_end,
             bitis_tarihi__gte=month_start,
         )
@@ -306,10 +394,9 @@ class HakedisRepository:
     @transaction.atomic
     def prepare_month(self, sozlesme, yil, ay):
         """Tek hesap yolu. Sözleşme kilidi, ilk bordro oluşumunu da serileştirir."""
-        start, end = self.month_bounds(yil, ay)
-        s = PersonelSozlesme.objects.select_for_update().get(pk=sozlesme.pk)
-        if s.baslangic_tarihi > end or s.bitis_tarihi < start or s.durum != SozlesmeDurumu.AKTIF:
-            raise ValueError('Sözleşme bu ay için aktif değil.')
+        self.month_bounds(yil, ay)
+        s = PersonelSozlesme.objects.select_for_update().select_related('personel').get(pk=sozlesme.pk)
+        self.validate_contract_month(s, yil, ay)
         h = AylikHakedis.objects.select_for_update().filter(sozlesme=s, yil=yil, ay=ay).first()
         if h and h.durum != HakedisDurumu.HESAPLANDI:
             return h, False
@@ -350,6 +437,19 @@ class HakedisRepository:
 
     def _get_donemsel_maas(self, sozlesme, yil, ay):
         baslangic = sozlesme.baslangic_tarihi
+        month_start, month_end = self.month_bounds(yil, ay)
+        dated_rows = list(
+            sozlesme.maas_plani.filter(
+                baslangic_tarihi__lte=month_end,
+                bitis_tarihi__gte=month_start,
+            ).order_by('baslangic_tarihi', 'sira_no')[:2]
+        )
+        if len(dated_rows) > 1:
+            raise ValueError(
+                f'{ay:02d}/{yil} için birden fazla maaş planı satırı kesişiyor.'
+            )
+        if dated_rows:
+            return dated_rows[0].maas
         if baslangic:
             ay_sirasi = (yil - baslangic.year) * 12 + (ay - baslangic.month) + 1
             if ay_sirasi >= 1:

@@ -156,6 +156,21 @@ sudo systemctl enable lms-backend lms-frontend
 
 Nginx, SSL ve WhatsApp cron: [whatsapp-production-setup.md](./whatsapp-production-setup.md)
 
+Personel sözleşme yaşam döngüsü (günlük, ör. 00:10):
+
+```cron
+10 0 * * * cd /var/www/lms/backend && set -a && . /etc/lms/env && set +a && DJANGO_ENV=production /var/www/lms/venv/bin/python manage.py expire_personel_contracts --apply >> /var/log/lms-contract-expiry.log 2>&1
+```
+
+Yayın/veri onarımı öncesi bütünlük komutu varsayılan olarak salt okunur çalışır:
+
+```bash
+python manage.py audit_payroll_integrity --kurum-id KURUM --sube-id SUBE
+# Yalnız doğrulanmış taslaklar için, önce yedek zorunludur:
+python manage.py audit_payroll_integrity --kurum-id KURUM --sube-id SUBE \
+  --backup-json /secure/path/payroll-integrity.json --apply
+```
+
 ---
 
 ## İş akışı özeti

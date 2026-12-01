@@ -633,6 +633,13 @@ def create_avans_plan_with_finance(
             or any(row.tarih != requested_date for row in existing)
         ):
             raise ValueError('Bu avans_grup_id daha önce farklı bilgilerle kullanılmış.')
+        if model_a_enabled:
+            gider_ids = {row.finans_gider_id for row in existing}
+            if None in gider_ids or len(gider_ids) != 1:
+                raise ValueError(
+                    'Avans kaydı bulundu ancak finans bağlantısı eksik veya tutarsız. '
+                    'Yeni ödeme oluşturulmadı; finans mutabakatı gereklidir.'
+                )
         return existing
 
     data = {**data, 'grup_id': grup_id}

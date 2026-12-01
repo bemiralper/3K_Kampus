@@ -4,6 +4,8 @@ DDD Pattern — Application Layer
 """
 from django.db import transaction
 from decimal import Decimal, ROUND_DOWN
+from datetime import date
+import calendar
 import uuid
 
 from apps.personel.infrastructure.sozlesme_repository import (
@@ -12,6 +14,10 @@ from apps.personel.infrastructure.sozlesme_repository import (
 from apps.personel.domain.sozlesme_models import (
     SozlesmeDurumu, HakedisDurumu, AylikHakedis, PersonelSozlesme, AvansKaydi,
 )
+
+
+class ContractRevisionConflict(ValueError):
+    """İstemci eski sözleşme revizyonunu kaydetmeye çalıştı."""
 
 
 class SozlesmeService:
@@ -32,7 +38,138 @@ class SozlesmeService:
 
     @transaction.atomic
     def update(self, pk, data):
-        return self.repo.update(pk, data)
+        contract = (
+            PersonelSozlesme.objects.select_for_update()
+            .prefetch_related('maas_plani', 'ucret_donemleri', 'ders_ucretleri')
+            .filter(pk=pk)
+            .first()
+        )
+        if not contract:
+            return None
+        expected_revision = data.pop('auto_save_rev', None)
+        if expected_revision is not None and int(expected_revision) != contract.auto_save_rev:
+            raise ContractRevisionConflict(
+                'Sözleşme başka bir işlemde güncellendi. Sayfayı yenileyip değişiklikleri tekrar uygulayın.'
+            )
+        self._validate_locked_history(contract, data)
+        updated = self.repo.update(pk, data)
+        HakedisRepository().reconcile_open_payrolls(updated)
+        return self.repo.get_by_id(pk)
+
+    @staticmethod
+    def _as_date(value):
+        if value in (None, ''):
+            return None
+        if isinstance(value, date):
+            return value
+        return date.fromisoformat(str(value)[:10])
+
+    def _validate_locked_history(self, contract, data):
+        """Kilitli bordro aylarına ait sözleşme geçmişinin yeniden yazılmasını engelle."""
+        locked = (
+            AylikHakedis.objects.filter(
+                sozlesme=contract,
+                durum__in=[HakedisDurumu.ONAYLANDI, HakedisDurumu.ODENDI],
+            )
+            .order_by('-yil', '-ay')
+            .first()
+        )
+        if not locked:
+            return
+        locked_end = date(locked.yil, locked.ay, calendar.monthrange(locked.yil, locked.ay)[1])
+        for field in (
+            'baslangic_tarihi', 'sozlesme_turu', 'ders_birim_ucret',
+            'brut_maas', 'net_maas',
+        ):
+            if field in data:
+                new_value = data[field]
+                old_value = getattr(contract, field)
+                if field.endswith('_tarihi'):
+                    new_value = self._as_date(new_value)
+                elif field in ('ders_birim_ucret', 'brut_maas', 'net_maas'):
+                    new_value = Decimal(str(new_value))
+                if new_value != old_value:
+                    raise ValueError(
+                        f'Ödenmiş/onaylanmış bordro geçmişi bulunduğu için {field} değiştirilemez. '
+                        'Gelecek dönem için yeni sözleşme veya zeyilname oluşturun.'
+                    )
+        if 'bitis_tarihi' in data:
+            new_end = self._as_date(data['bitis_tarihi'])
+            if new_end != contract.bitis_tarihi and new_end <= locked_end:
+                raise ValueError(
+                    f'Sözleşme bitişi kilitli bordro dönemi olan {locked.ay:02d}/{locked.yil} '
+                    'veya öncesine çekilemez.'
+                )
+
+        if 'ucret_donemleri' in data:
+            old_periods = [
+                (r.baslangic_ay, r.bitis_ay, r.brut_maas, r.net_maas, r.aciklama)
+                for r in contract.ucret_donemleri.all()
+            ]
+            new_periods = [
+                (
+                    int(r.get('baslangic_ay', 1)),
+                    int(r.get('bitis_ay', 0)),
+                    Decimal(str(r.get('brut_maas', 0))),
+                    Decimal(str(r.get('net_maas', 0))),
+                    r.get('aciklama', ''),
+                )
+                for r in data['ucret_donemleri']
+            ]
+            if old_periods != new_periods:
+                raise ValueError(
+                    'Kilitli bordro geçmişi bulunan sözleşmenin ücret dönemleri değiştirilemez.'
+                )
+
+        if 'ders_ucretleri' in data:
+            old_lesson_rates = [
+                (
+                    r.brans_id, r.ucret_tipi, r.birim_ucret, r.haftalik_saat,
+                    r.min_saat, r.max_saat, r.notlar,
+                )
+                for r in contract.ders_ucretleri.all()
+            ]
+            new_lesson_rates = [
+                (
+                    r.get('brans_id'), r.get('ucret_tipi'),
+                    Decimal(str(r.get('birim_ucret', 0))),
+                    Decimal(str(r.get('haftalik_saat', 0))),
+                    Decimal(str(r['min_saat'])) if r.get('min_saat') is not None else None,
+                    Decimal(str(r['max_saat'])) if r.get('max_saat') is not None else None,
+                    r.get('notlar', ''),
+                )
+                for r in data['ders_ucretleri']
+            ]
+            if old_lesson_rates != new_lesson_rates:
+                raise ValueError(
+                    'Kilitli bordro geçmişi bulunan sözleşmenin ders ücretleri değiştirilemez.'
+                )
+
+        if 'maas_plani' in data:
+            def past_rows(rows):
+                result = []
+                for row in rows:
+                    start = self._as_date(
+                        row.baslangic_tarihi if hasattr(row, 'baslangic_tarihi')
+                        else row.get('baslangic_tarihi')
+                    )
+                    if start and start <= locked_end:
+                        result.append((
+                            int(row.sira_no if hasattr(row, 'sira_no') else row.get('sira_no')),
+                            start,
+                            self._as_date(
+                                row.bitis_tarihi if hasattr(row, 'bitis_tarihi')
+                                else row.get('bitis_tarihi')
+                            ),
+                            Decimal(str(row.maas if hasattr(row, 'maas') else row.get('maas', 0))),
+                        ))
+                return result
+
+            if past_rows(contract.maas_plani.all()) != past_rows(data['maas_plani']):
+                raise ValueError(
+                    f'{locked.ay:02d}/{locked.yil} ve öncesindeki maaş planı kilitlidir. '
+                    'Yalnız gelecek ayların planı değiştirilebilir.'
+                )
 
     @transaction.atomic
     def delete(self, pk):
@@ -44,7 +181,7 @@ class SozlesmeService:
     @transaction.atomic
     def durum_degistir(self, pk, yeni_durum, fesih_sebebi='', fesih_tarihi=None):
         """Sözleşme durumunu değiştir (iş kuralları ile)."""
-        sozlesme = self.repo.get_by_id(pk)
+        sozlesme = PersonelSozlesme.objects.select_for_update().filter(pk=pk).first()
         if not sozlesme:
             return None, 'Sözleşme bulunamadı.'
 
@@ -69,7 +206,9 @@ class SozlesmeService:
             if fesih_tarihi:
                 update_data['fesih_tarihi'] = fesih_tarihi
 
-        return self.repo.update(pk, update_data), None
+        updated = self.repo.update(pk, update_data)
+        HakedisRepository().reconcile_open_payrolls(updated)
+        return self.repo.get_by_id(pk), None
 
     def stats(self, kurum_id, egitim_yili_id, sube_id=None):
         return self.repo.get_stats(kurum_id, egitim_yili_id, sube_id=sube_id)
@@ -89,8 +228,23 @@ class HakedisService:
 
     @transaction.atomic
     def create(self, data):
-        PersonelSozlesme.objects.select_for_update().get(pk=data['sozlesme_id'])
-        return self.repo.create(data)
+        contract = (
+            PersonelSozlesme.objects.select_for_update()
+            .select_related('personel')
+            .get(pk=data['sozlesme_id'])
+        )
+        hakedis, _ = self.repo.prepare_month(contract, int(data['yil']), int(data['ay']))
+        manual_fields = {
+            key: value
+            for key, value in data.items()
+            if key in {
+                'toplam_ders_saati', 'prim', 'fazla_mesai',
+                'ek_odeme', 'kesintiler', 'notlar',
+            }
+        }
+        if manual_fields:
+            hakedis = self.repo.update(hakedis.pk, manual_fields)
+        return hakedis
 
     @transaction.atomic
     def update(self, pk, data):
@@ -99,6 +253,12 @@ class HakedisService:
             return None, 'Hakediş bulunamadı.'
         if hakedis.durum in [HakedisDurumu.ONAYLANDI, HakedisDurumu.ODENDI]:
             return None, 'Onaylanmış veya ödenmiş hakediş düzenlenemez.'
+        forbidden = {'sabit_maas', 'ders_basi_ucret', 'ders_ucreti_toplam', 'avans', 'odeme_tarihi'}
+        if forbidden.intersection(data):
+            return None, (
+                'Maaş, ders birim ücreti, avans ve ödeme tarihi bordrodan doğrudan '
+                'değiştirilemez; bağlı sözleşme/avans/ödeme akışını kullanın.'
+            )
         return self.repo.update(pk, data), None
 
     @transaction.atomic
@@ -108,6 +268,10 @@ class HakedisService:
             return None, 'Hakediş bulunamadı.'
         if hakedis.durum != HakedisDurumu.HESAPLANDI:
             return None, 'Sadece "Hesaplandı" durumundaki hakedişler onaylanabilir.'
+        try:
+            self.repo.validate_contract_month(hakedis.sozlesme, hakedis.yil, hakedis.ay)
+        except ValueError as exc:
+            return None, str(exc)
         return self.repo.update(pk, {'durum': HakedisDurumu.ONAYLANDI}), None
 
     @transaction.atomic
@@ -138,8 +302,10 @@ class HakedisService:
         hakedis = self.repo.get_by_id(pk, lock=True)
         if not hakedis:
             return False, 'Hakediş bulunamadı.'
-        if hakedis.durum in [HakedisDurumu.ODENDI]:
-            return False, 'Ödenmiş hakediş silinemez.'
+        if hakedis.durum != HakedisDurumu.HESAPLANDI:
+            return False, 'Yalnızca "Hesaplandı" durumundaki bordro silinebilir.'
+        if hakedis.birebir_hakedisler.exists():
+            return False, 'Özel ders hakedişi bağlı bordro doğrudan silinemez.'
         return self.repo.delete(pk), None
 
 
@@ -288,7 +454,12 @@ class AvansService:
 
     def _ensure_avans_month_open(self, sozlesme_id, yil, ay):
         self.hakedis_repo.month_bounds(int(yil),int(ay))
-        PersonelSozlesme.objects.select_for_update().get(pk=sozlesme_id)
+        sozlesme = (
+            PersonelSozlesme.objects.select_for_update()
+            .select_related('personel')
+            .get(pk=sozlesme_id)
+        )
+        self.hakedis_repo.validate_contract_month(sozlesme, int(yil), int(ay))
         hakedis = AylikHakedis.objects.select_for_update().filter(
             sozlesme_id=sozlesme_id, yil=yil, ay=ay,
         ).first()

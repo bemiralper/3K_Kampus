@@ -3,7 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import {
   fetchHakedisler, onaylaHakedis, odemeIptalHakedis, fetchHakedisStats,
-  fetchFinansOdemeSecenekleri,
+  fetchFinansOdemeSecenekleri, topluOnayla,
 } from '../services/api';
 import BordroOdemeModal from '../components/BordroOdemeModal';
 import type { Hakedis, HakedisStats } from '../types';
@@ -20,7 +20,10 @@ const fmtPara = (n: number) =>
   new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n);
 const fmtTarih = (d: string | null) => {
   if (!d) return '—';
-  return new Date(d).toLocaleDateString('tr-TR', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  return new Date(`${d.slice(0, 10)}T12:00:00`).toLocaleDateString(
+    'tr-TR',
+    { day: '2-digit', month: '2-digit', year: 'numeric' },
+  );
 };
 
 /* ═══ Ana Bileşen ═══ */
@@ -121,13 +124,18 @@ export default function OdemeOnayClient() {
     });
     if (eligible.length === 0) { showToast('error', 'Onaylanacak kayıt seçilmedi.'); return; }
     if (!confirm(`${eligible.length} hakediş onaylanacak. Devam?`)) return;
-    let ok = 0;
-    for (const id of eligible) {
-      const res = await onaylaHakedis(id);
-      if (res.success) ok++;
+    try {
+      const res = await topluOnayla(eligible);
+      const errors = res.data?.hatalar || [];
+      if (errors.length) {
+        showToast('error', errors.join(' · '));
+      } else {
+        showToast('success', `${res.data?.onaylanan ?? eligible.length} hakediş onaylandı.`);
+      }
+      load();
+    } catch (error) {
+      showToast('error', error instanceof Error ? error.message : 'Toplu onay başarısız.');
     }
-    showToast('success', `${ok}/${eligible.length} hakediş onaylandı.`);
-    load();
   };
 
   // Toplu ödendi

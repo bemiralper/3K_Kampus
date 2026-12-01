@@ -309,7 +309,24 @@ class PersonelService:
         personel = self.repository.get_by_id(pk)
         if not personel:
             raise ValueError("Personel bulunamadı")
-        
+
+        if personel.aktif_mi:
+            from apps.personel.domain.sozlesme_models import PersonelSozlesme, SozlesmeDurumu
+
+            active_contracts = PersonelSozlesme.objects.filter(
+                personel=personel,
+                durum=SozlesmeDurumu.AKTIF,
+            )
+            active_assignments = PersonelGorevlendirme.objects.filter(
+                personel=personel,
+                aktif_mi=True,
+            )
+            if active_contracts.exists() or active_assignments.exists():
+                raise ValueError(
+                    'Personeli pasifleştirmeden önce aktif sözleşme ve görevlendirmelerini '
+                    'kontrollü olarak kapatın.'
+                )
+
         personel.aktif_mi = not personel.aktif_mi
         personel.save()
         

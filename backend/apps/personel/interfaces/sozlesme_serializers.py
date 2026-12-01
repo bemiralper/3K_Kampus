@@ -290,6 +290,7 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
         'haftalik_izin_gunleri': ('haftalik_izin_gunleri', body.get('haftalik_izin_gunleri', [])),
         'ders_ucret_tipi': ('ders_ucret_tipi', body.get('ders_ucret_tipi', '')),
         'ders_birim_ucret': ('ders_birim_ucret', _dec(body.get('ders_birim_ucret'))),
+        'auto_save_rev': ('auto_save_rev', int(body.get('auto_save_rev', 0))),
     }
     for key, (field, val) in scalar_fields.items():
         if not partial or key in body:

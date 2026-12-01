@@ -29,6 +29,7 @@ urlpatterns = [
     path('hakedis/<int:pk>/onayla/', v.api_hakedis_onayla, name='hakedis_onayla'),
     path('hakedis/<int:pk>/odendi/', v.api_hakedis_odendi, name='hakedis_odendi'),
     path('hakedis/<int:pk>/odeme-iptal/', v.api_hakedis_odeme_iptal, name='hakedis_odeme_iptal'),
+    path('hakedis/<int:pk>/ozel-ders-geri-al/', v.api_hakedis_ozel_ders_geri_al, name='hakedis_ozel_ders_geri_al'),
 
     # ── Avanslar ──
     path('avans/', v.api_avans_list_create, name='avans_list_create'),

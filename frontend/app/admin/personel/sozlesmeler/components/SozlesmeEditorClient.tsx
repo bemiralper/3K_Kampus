@@ -42,6 +42,7 @@ import {
   fmtAySuresi,
   formatCalismaGunu,
   parseCalismaGunu,
+  toIsoDate,
 } from '../lib/contractCalc';
 import { useMaasPlaniChainFill } from '../hooks/useMaasPlaniChainFill';
 import { useSozlesmeHesap } from '../hooks/useSozlesmeHesap';
@@ -68,13 +69,13 @@ const TABS: { id: EditorTab; label: string; icon: string }[] = [
 ];
 
 function todayIso(): string {
-  return new Date().toISOString().slice(0, 10);
+  return toIsoDate(new Date());
 }
 
 function defaultBitis(): string {
   const d = new Date();
   d.setFullYear(d.getFullYear() + 1);
-  return d.toISOString().slice(0, 10);
+  return toIsoDate(d);
 }
 
 function HaftalikCalismaGunField({
@@ -145,6 +146,7 @@ function emptyForm(): SozlesmeFormData {
 function sozlesmeToForm(s: Sozlesme): SozlesmeFormData {
   return {
     personel_id: s.personel_id,
+    auto_save_rev: s.auto_save_rev ?? 0,
     sozlesme_turu: s.sozlesme_turu,
     durum: s.durum,
     baslangic_tarihi: s.baslangic_tarihi,
@@ -586,6 +588,11 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
     isEdit,
     sozlesmeId,
     buildPayload,
+    onRevision: (revision) => {
+      setForm((prev) => (
+        prev.auto_save_rev === revision ? prev : { ...prev, auto_save_rev: revision }
+      ));
+    },
   });
 
   const patchForm = useCallback((patch: Partial<SozlesmeFormData>) => {
@@ -666,9 +673,15 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
     const bas = field === 'baslangic_tarihi' ? val : form.baslangic_tarihi;
     const bit = field === 'bitis_tarihi' ? val : form.bitis_tarihi;
     const firstMaas = form.maas_plani?.[0]?.maas ?? form.brut_maas;
+    const existing = form.maas_plani || [];
+    const resized = generateDefaultMaasPlani(bas, bit, firstMaas).map((row, index) => ({
+      ...row,
+      maas: existing[index]?.maas ?? row.maas,
+      aciklama: existing[index]?.aciklama ?? row.aciklama,
+    }));
     patchForm({
       [field]: val,
-      maas_plani: generateDefaultMaasPlani(bas, bit, firstMaas),
+      maas_plani: resized,
     });
   };
 
@@ -692,7 +705,9 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
     }
 
     setSaving(true);
-    const payload = buildPayload(asTaslak ? 'TASLAK' : 'AKTIF');
+    // Düzenlemede yaşam döngüsünü değiştirme; aktivasyon ayrı durum akışından yapılır.
+    const targetStatus = isEdit ? form.durum : (asTaslak ? 'TASLAK' : 'AKTIF');
+    const payload = buildPayload(targetStatus);
     if (activeSube?.id) {
       payload.sube_id = activeSube.id;
     }
@@ -833,7 +848,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
           <button
             type="button"
             className="se-btn se-btn-ghost"
-            disabled={saving}
+            disabled={saving || saveState === 'saving'}
             onClick={() => handleSave(true)}
           >
             Taslak Kaydet
@@ -841,7 +856,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
           <button
             type="button"
             className="se-btn se-btn-primary"
-            disabled={saving}
+            disabled={saving || saveState === 'saving'}
             onClick={() => handleSave(false)}
           >
             {saving ? 'Kaydediliyor...' : 'Kaydet'}

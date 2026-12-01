@@ -128,6 +128,7 @@ export interface Sozlesme {
 
 export interface SozlesmeFormData {
   personel_id: number;
+  auto_save_rev?: number;
   sozlesme_turu: SozlesmeTuru;
   durum?: SozlesmeDurumu;
   baslangic_tarihi: string;

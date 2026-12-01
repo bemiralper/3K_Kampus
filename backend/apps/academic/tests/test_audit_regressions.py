@@ -16,7 +16,7 @@ from apps.personel.infrastructure.sozlesme_repository import HakedisRepository
 from apps.personel.tests.test_sube_isolation import _assign_personel_manage
 from apps.sube.domain.models import Sube
 from apps.ozel_ders.domain.models import BirebirDersOturumu, BirebirHakedis
-from apps.ozel_ders.services.bordro_bridge import apply_approved_to_bordro
+from apps.ozel_ders.services.bordro_bridge import apply_approved_to_bordro, unapply_from_open_bordro
 from apps.ozel_ders.tests.test_ucret_engine import _fake_oturum, _fake_sozlesme
 from apps.ozel_ders.services.ucret_engine import evaluate
 
@@ -96,6 +96,25 @@ class AcademicAuditRegressionTests(TestCase):
         self.approved_individual()
         self.bridge()
         self.assertEqual(AylikHakedis.objects.get().avans, Decimal('100'))
+
+    def test_open_payroll_special_lesson_transfer_can_be_reversed(self):
+        self.contract()
+        source = self.approved_individual()
+        self.bridge()
+        payroll = AylikHakedis.objects.get()
+        self.assertEqual(payroll.ozel_ders_hakedis_toplam, Decimal('300'))
+
+        result = unapply_from_open_bordro(
+            aylik_hakedis_id=payroll.pk,
+            kurum_id=self.kurum.pk,
+            sube_id=self.sube.pk,
+        )
+        payroll.refresh_from_db()
+        source.refresh_from_db()
+        self.assertEqual(result['geri_alinan'], 1)
+        self.assertEqual(payroll.ozel_ders_hakedis_toplam, Decimal('0'))
+        self.assertEqual(source.durum, 'ONAYLANDI')
+        self.assertIsNone(source.aylik_hakedis_id)
 
     def test_payroll_create_denies_foreign_branch_contract(self):
         other = Sube.objects.create(kurum=self.kurum, ad='Other', kod='OTHER')

@@ -9,7 +9,7 @@ import {
   onaylaHakedis, odemeIptalHakedis, deleteHakedis, fetchHakedisStats,
   fetchAvanslar, createAvans, deleteAvans, iptalAvans,
   topluOnayla, fetchFinansOdemeSecenekleri,
-  downloadBordroPdfToplu,
+  downloadBordroPdfToplu, geriAlOzelDersHakedis,
 } from '../services/api';
 import BordroOdemeModal, {
   PaymentLinesEditor,
@@ -258,7 +258,12 @@ export default function MaasBordrosuClient() {
         showToast('ok', 'Onaylandı.');
       } else {
         const res = await topluOnayla(ids);
-        showToast('ok', `${res.data?.onaylanan ?? ids.length} bordro onaylandı.`);
+        const errors = res.data?.hatalar || [];
+        if (errors.length) {
+          showToast('err', errors.join(' · '));
+        } else {
+          showToast('ok', `${res.data?.onaylanan ?? ids.length} bordro onaylandı.`);
+        }
       }
       load();
     } catch (err) {
@@ -437,6 +442,19 @@ export default function MaasBordrosuClient() {
     setOzelDetayLoading(false);
   }
 
+  async function geriAlOzelDers() {
+    if (ozelDetayId == null) return;
+    if (!window.confirm('Özel ders satırları açık bordrodan geri alınsın mı?')) return;
+    try {
+      const result = await geriAlOzelDersHakedis(ozelDetayId);
+      showToast('ok', `${result.data?.geri_alinan ?? 0} özel ders satırı geri alındı.`);
+      setOzelDetayId(null);
+      load();
+    } catch (err) {
+      showToast('err', errMsg(err, 'Özel ders aktarımı geri alınamadı.'));
+    }
+  }
+
   async function indirPdf() {
     setPdfLoading(true);
     const res = await downloadBordroPdfToplu(yil, ay);
@@ -464,7 +482,9 @@ export default function MaasBordrosuClient() {
       {h.durum === 'ODENDI' && h.finans_gider_id && !finansWrite && (
         <span className={styles.muted} title="Finans bağlantılı ödemeyi iptal etmek için finans.write yetkisi gerekir.">İptal yetkisi yok</span>
       )}
-      <button type="button" className={styles.textBtn} onClick={() => openAvans(h)}>Avans</button>
+      {h.durum === 'HESAPLANDI' && (
+        <button type="button" className={styles.textBtn} onClick={() => openAvans(h)}>Avans</button>
+      )}
       {(h.ozel_ders_hakedis_toplam || 0) > 0 && (
         <button type="button" className={styles.textBtn} onClick={() => openOzel(h.id)}>Özel ders</button>
       )}
@@ -758,6 +778,13 @@ export default function MaasBordrosuClient() {
                   </li>
                 ))}
               </ul>
+            )}
+            {hakedisler.find((h) => h.id === ozelDetayId)?.durum === 'HESAPLANDI' && ozelDetayRows.length > 0 && (
+              <div className={styles.sheetFoot}>
+                <button type="button" className={styles.linkDanger} onClick={geriAlOzelDers}>
+                  Bordrodan geri al
+                </button>
+              </div>
             )}
           </div>
         </div>

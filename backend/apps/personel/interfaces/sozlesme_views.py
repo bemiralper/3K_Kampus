@@ -20,7 +20,9 @@ from apps.personel.interfaces.sozlesme_serializers import (
     parse_haftalik_calisma_gun,
 )
 from apps.personel.application.contract_calc_service import calc_ozet_metrikleri
-from apps.personel.application.sozlesme_service import SozlesmeService, HakedisService, AvansService
+from apps.personel.application.sozlesme_service import (
+    SozlesmeService, HakedisService, AvansService, ContractRevisionConflict,
+)
 from apps.personel.domain.sozlesme_models import (
     PersonelSozlesme, DersUcretTanim, AylikHakedis, AvansKaydi,
     UcretDonemi, SozlesmeTuru, SozlesmeDurumu, UcretTipi, HakedisDurumu,
@@ -267,6 +269,8 @@ def api_sozlesme_detail(request, pk):
             data = parse_sozlesme_body(body, kurum_id=None, ey_id=None, partial=True)
         except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        # Yaşam döngüsü yalnız /durum/ ucu üzerinden yönetilir.
+        data.pop('durum', None)
 
         blocked = _guard_contract_update(pk, data)
         if blocked:
@@ -276,6 +280,8 @@ def api_sozlesme_detail(request, pk):
             if not sozlesme:
                 return JsonResponse({'success': False, 'error': 'Bulunamadı.'}, status=404)
             return JsonResponse({'success': True, 'data': _serialize_sozlesme(sozlesme)})
+        except ContractRevisionConflict as e:
+            return JsonResponse({'success': False, 'error': str(e)}, status=409)
         except Exception as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
 
@@ -343,6 +349,8 @@ def api_sozlesme_taslak(request, pk):
         if not sozlesme:
             return JsonResponse({'success': False, 'error': 'Bulunamadı.'}, status=404)
         return JsonResponse({'success': True, 'data': _serialize_sozlesme(sozlesme)})
+    except ContractRevisionConflict as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=409)
     except Exception as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
 
@@ -523,6 +531,31 @@ def api_sozlesme_helper_data(request):
         }
         personeller.append(row)
 
+    # Düzenleme ekranında pasife alınmış mevcut personel seçimden kaybolmamalı.
+    if exclude_sozlesme_id:
+        try:
+            current_contract = PersonelSozlesme.objects.select_related('personel').get(
+                pk=int(exclude_sozlesme_id),
+                kurum_id=kurum_id,
+                sube_id=sube_id,
+            )
+        except (PersonelSozlesme.DoesNotExist, TypeError, ValueError):
+            current_contract = None
+        if current_contract and all(row['id'] != current_contract.personel_id for row in personeller):
+            p = current_contract.personel
+            personeller.append({
+                'id': p.id,
+                'ad': p.ad,
+                'soyad': p.soyad,
+                'tam_ad': f'{p.ad} {p.soyad}',
+                'tc_kimlik_no': p.tc_kimlik_no or '',
+                'sube_id': p.sube_id,
+                'fotograf': p.fotograf.url if p.fotograf else None,
+                'personel_no': personel_no_from_id(p.id),
+                'diger_sube_sozlesme': None,
+                'uyari': None if p.aktif_mi else 'Bu personel pasif; mevcut sözleşme salt okunur bağlantıyla gösteriliyor.',
+            })
+
     gorevlendirmeler = []
     gorev_filt = {
         'kurum_id': kurum_id,
@@ -659,14 +692,11 @@ def api_hakedis_detail(request, pk):
             return JsonResponse({'success': False, 'error': 'Geçersiz JSON.'}, status=400)
 
         data = {}
-        for field in ['sabit_maas', 'toplam_ders_saati', 'ders_basi_ucret', 'ders_ucreti_toplam',
-                       'prim', 'fazla_mesai', 'ek_odeme', 'avans', 'kesintiler']:
+        for field in ['toplam_ders_saati', 'prim', 'fazla_mesai', 'ek_odeme', 'kesintiler']:
             if field in body:
                 data[field] = _dec(body[field])
         if 'notlar' in body:
             data['notlar'] = body['notlar']
-        if 'odeme_tarihi' in body:
-            data['odeme_tarihi'] = body['odeme_tarihi'] or None
 
         existing = svc.get(pk)
         if not existing:
@@ -800,6 +830,29 @@ def api_hakedis_odeme_iptal(request, pk):
 
 @require_module_permission("personel", manage_only=True)
 @require_http_methods(['POST'])
+def api_hakedis_ozel_ders_geri_al(request, pk):
+    ctx, err = _aktif_sube_ctx(request)
+    if err:
+        return err
+    from apps.ozel_ders.services.bordro_bridge import unapply_from_open_bordro
+    from apps.ozel_ders.services.errors import OzelDersError
+
+    try:
+        result = unapply_from_open_bordro(
+            aylik_hakedis_id=pk,
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+        )
+    except OzelDersError as exc:
+        return JsonResponse(
+            {'success': False, 'error': str(exc)},
+            status=getattr(exc, 'status', 400),
+        )
+    return JsonResponse({'success': True, 'data': result})
+
+
+@require_module_permission("personel", manage_only=True)
+@require_http_methods(['POST'])
 def api_hakedis_toplu_olustur(request):
     """Aktif sözleşmeler için belirtilen aya toplu hakediş oluştur."""
     kurum_id, ey_id = _ctx(request)
@@ -818,7 +871,10 @@ def api_hakedis_toplu_olustur(request):
         return err
 
     svc = HakedisService()
-    created = svc.toplu_olustur(kurum_id, ey_id, yil, ay, sube_id=ctx['sube_id'])
+    try:
+        created = svc.toplu_olustur(kurum_id, ey_id, yil, ay, sube_id=ctx['sube_id'])
+    except ValueError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
     return JsonResponse({
         'success': True,
         'data': {
@@ -1198,6 +1254,7 @@ def api_avans_detail(request, pk):
 
 @require_module_permission("personel", manage_only=True)
 @require_http_methods(['POST'])
+@transaction.atomic
 def api_hakedis_toplu_onayla(request):
     """Birden çok hakediş'i toplu onayla."""
     try:
@@ -1230,14 +1287,23 @@ def api_hakedis_toplu_onayla(request):
         else:
             ok += 1
 
+    if errors:
+        transaction.set_rollback(True)
+        ok = 0
+
     return JsonResponse({
-        'success': True,
+        'success': not errors,
         'data': {'onaylanan': ok, 'hatalar': errors},
-    })
+        'error': (
+            'Toplu onay tamamlanamadı; hiçbir bordro değiştirilmedi. ' + ' · '.join(errors)
+            if errors else None
+        ),
+    }, status=400 if errors else 200)
 
 
 @require_module_permission("personel", manage_only=True)
 @require_http_methods(['POST'])
+@transaction.atomic
 def api_hakedis_toplu_odendi(request):
     """Birden çok hakediş'i toplu ödendi olarak işaretle (Model A'da kişi bazlı items[] ve atomik)."""
     try:
@@ -1316,10 +1382,18 @@ def api_hakedis_toplu_odendi(request):
         else:
             ok += 1
 
+    if errors:
+        transaction.set_rollback(True)
+        ok = 0
+
     return JsonResponse({
-        'success': True,
+        'success': not errors,
         'data': {'odenen': ok, 'hatalar': errors},
-    })
+        'error': (
+            'Toplu ödeme tamamlanamadı; hiçbir bordro değiştirilmedi. ' + ' · '.join(errors)
+            if errors else None
+        ),
+    }, status=400 if errors else 200)
 
 
 # ═══════════════════════════════════════════════════════════════

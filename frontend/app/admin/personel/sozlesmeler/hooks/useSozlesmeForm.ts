@@ -8,6 +8,7 @@ export function useSozlesmeForm(
     isEdit: boolean;
     sozlesmeId?: number;
     buildPayload: (durum?: string) => SozlesmeFormData;
+    onRevision?: (revision: number) => void;
   },
 ) {
   const [dirty, setDirty] = useState(false);
@@ -63,6 +64,9 @@ export function useSozlesmeForm(
         const result = await saveTaslak(id, latest.current.options.buildPayload());
         if (!mounted.current || id !== latest.current.options.sozlesmeId) return;
         if (!result.success) throw new Error(result.error || "Değişiklikler kaydedilemedi.");
+        if (typeof result.data?.auto_save_rev === "number") {
+          latest.current.options.onRevision?.(result.data.auto_save_rev);
+        }
         if (snapshot === latest.current.form) {
           initialRef.current = snapshot;
           setDirty(false);

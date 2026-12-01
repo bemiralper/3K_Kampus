@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { MesaiSaati, MaasPlaniSatiri, OzetMetrikleri } from "../types";
 import { calcOzetMetrikleri } from "../lib/contractCalc";
 import { previewHesap } from "../services/api";
@@ -31,8 +31,10 @@ export function useSozlesmeHesap(input: SozlesmeHesapInput, serverOzet?: OzetMet
   );
 
   const [serverSynced, setServerSynced] = useState<OzetMetrikleri | null>(null);
+  const requestSeq = useRef(0);
 
   useEffect(() => {
+    const seq = ++requestSeq.current;
     const timer = setTimeout(async () => {
       const res = await previewHesap({
         maas_plani: input.maas_plani,
@@ -44,13 +46,14 @@ export function useSozlesmeHesap(input: SozlesmeHesapInput, serverOzet?: OzetMet
         baslangic_tarihi: input.baslangic_tarihi,
         bitis_tarihi: input.bitis_tarihi,
       });
-      if (res.success && res.data) {
+      if (seq === requestSeq.current && res.success && res.data) {
         setServerSynced(res.data);
       }
     }, 400);
     return () => clearTimeout(timer);
   }, [input]);
 
-  const ozet = serverOzet || serverSynced || localOzet;
+  // İlk yükleme özeti yalnız sunucu yeniden hesaplaması gelene kadar yedektir.
+  const ozet = serverSynced || localOzet || serverOzet;
   return { ozet, localOzet };
 }
