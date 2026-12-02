@@ -17,6 +17,13 @@ class Command(BaseCommand):
         parser.add_argument('--kurum-id', type=int, required=True)
         parser.add_argument('--sube-id', type=int, required=True)
         parser.add_argument('--mali-hesap-id', type=int)
+        parser.add_argument('--yil', type=int)
+        parser.add_argument('--ay', type=int)
+        parser.add_argument(
+            '--bordro-only',
+            action='store_true',
+            help='Yalnız bordroları bağlar; avans kayıtlarına dokunmaz.',
+        )
         parser.add_argument(
             '--apply',
             action='store_true',
@@ -25,10 +32,16 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         try:
+            scope = dict(
+                yil=options.get('yil'),
+                ay=options.get('ay'),
+                include_advances=not options['bordro_only'],
+            )
             preview = preview_historical_payroll_reconciliation(
                 options['kurum_id'],
                 options['sube_id'],
                 options.get('mali_hesap_id'),
+                **scope,
             )
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
@@ -71,6 +84,7 @@ class Command(BaseCommand):
                     options['kurum_id'],
                     options['sube_id'],
                     options.get('mali_hesap_id'),
+                    **scope,
                 )
         except ValueError as exc:
             raise CommandError(str(exc)) from exc

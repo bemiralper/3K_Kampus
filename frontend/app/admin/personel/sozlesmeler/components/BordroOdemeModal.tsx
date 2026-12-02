@@ -57,6 +57,14 @@ function saveDefaults(subeId: number | null | undefined, val: { kategoriId?: num
   }
 }
 
+function hesapSecenekMetni(hesap: { ad: string; bakiye?: number }) {
+  const bakiye = new Intl.NumberFormat('tr-TR', {
+    style: 'currency',
+    currency: 'TRY',
+  }).format(hesap.bakiye ?? 0);
+  return `${hesap.ad} · Bakiye ${bakiye}`;
+}
+
 export function PaymentLinesEditor({
   expectedTotal,
   lines,
@@ -117,8 +125,10 @@ export function PaymentLinesEditor({
     <div className="space-y-2">
       {lines.map((line, idx) => {
         const methods = methodsFor(line.mali_hesap_id);
+        const hesap = secenekler.mali_hesaplar.find((item) => item.id === line.mali_hesap_id);
         return (
-          <div key={line.key} className="grid grid-cols-12 gap-2 items-center">
+          <div key={line.key} className="space-y-1">
+          <div className="grid grid-cols-12 gap-2 items-center">
             <select
               disabled={disabled}
               className="col-span-4 px-2.5 py-1.5 rounded-lg border border-gray-200 text-[12px] bg-white"
@@ -130,7 +140,7 @@ export function PaymentLinesEditor({
               <option value="">Mali hesap seçin…</option>
               {secenekler.mali_hesaplar.map((h) => (
                 <option key={h.id} value={h.id}>
-                  {h.ad}
+                  {hesapSecenekMetni(h)}
                 </option>
               ))}
             </select>
@@ -175,6 +185,12 @@ export function PaymentLinesEditor({
                 </button>
               )}
             </div>
+          </div>
+          {hesap && (
+            <p className="text-[12px] font-medium text-slate-700">
+              Seçilen hesap bakiyesi: {new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(hesap.bakiye ?? 0)}
+            </p>
+          )}
           </div>
         );
       })}
@@ -593,7 +609,7 @@ export default function BordroOdemeModal({
                   <option value="">Mali hesap seçin…</option>
                   {secenekler.mali_hesaplar.map((h) => (
                     <option key={h.id} value={h.id}>
-                      {h.ad}
+                      {hesapSecenekMetni(h)}
                     </option>
                   ))}
                 </select>
@@ -619,6 +635,14 @@ export default function BordroOdemeModal({
                   Tümüne Uygula
                 </button>
               </div>
+              {bulkHesapId && (
+                <p className="text-[12px] font-medium text-slate-700">
+                  Seçilen hesap bakiyesi:{' '}
+                  {new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(
+                    secenekler.mali_hesaplar.find((h) => h.id === bulkHesapId)?.bakiye ?? 0,
+                  )}
+                </p>
+              )}
             </div>
           )}
 

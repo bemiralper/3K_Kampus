@@ -373,6 +373,7 @@ export interface FinansMaliHesapSecenek {
   id: number;
   ad: string;
   hesap_turu: string;
+  bakiye: number;
 }
 
 export interface FinansOdemeYontemiSecenek {

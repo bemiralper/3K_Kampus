@@ -28,7 +28,7 @@ zincirinden geçirir. Maaş ve avans yalnız banka veya nakit kasa hesabından
 
 ## Değişmez kurallar
 
-- POS ve Sanal POS maaş/avans çıkış hesabı değildir.
+- POS hesabı maaş ve avans çıkışında seçilebilir; yöntem POS olmalıdır. Sanal POS bu listede yer almaz.
 - Banka hesabı yalnız Havale/EFT, kasa yalnız Nakit yöntemiyle kullanılır.
 - Gelecek tarihli ödeme tamamlanmış sayılamaz.
 - Negatif net bordro onaylanamaz veya ödenemez.

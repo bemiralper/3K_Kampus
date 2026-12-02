@@ -2148,18 +2148,28 @@ def api_finans_odeme_secenekleri(request):
             sube_id=ctx['sube_id'],
             sube__kurum_id=ctx['kurum_id'],
             aktif_mi=True,
-            tip__in=[MaliHesapTipi.KASA, MaliHesapTipi.BANKA],
+            tip__in=[MaliHesapTipi.KASA, MaliHesapTipi.BANKA, MaliHesapTipi.POS],
         )
         .order_by('tip', 'ad')
-        .values('id', 'ad', hesap_turu=F('tip'))
     )
+    from decimal import Decimal
+    from apps.finans.infrastructure.bakiye_hareketi_repository import BakiyeHareketiRepository
+    mali_hesaplar = [
+        {
+            'id': hesap.pk,
+            'ad': hesap.ad,
+            'hesap_turu': hesap.tip,
+            'bakiye': float(Decimal(BakiyeHareketiRepository.son_bakiye(hesap.pk)).quantize(Decimal('0.01'))),
+        }
+        for hesap in mali_hesaplar
+    ]
 
     yontem_qs = OdemeYontemi.objects.filter(
         kurum_id=ctx['kurum_id'],
         mali_hesap__sube_id=ctx['sube_id'],
         mali_hesap__aktif_mi=True,
-        mali_hesap__tip__in=[MaliHesapTipi.KASA, MaliHesapTipi.BANKA],
-        tip__in=[OdemeYontemiTipi.NAKIT, OdemeYontemiTipi.HAVALE_EFT],
+        mali_hesap__tip__in=[MaliHesapTipi.KASA, MaliHesapTipi.BANKA, MaliHesapTipi.POS],
+        tip__in=[OdemeYontemiTipi.NAKIT, OdemeYontemiTipi.HAVALE_EFT, OdemeYontemiTipi.POS],
         aktif_mi=True,
     ).select_related('mali_hesap').order_by('ad')
 

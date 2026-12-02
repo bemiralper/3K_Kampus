@@ -251,12 +251,21 @@ def _validate_and_normalize_odemeler(
         allowed = {
             MaliHesapTipi.KASA: {OdemeYontemiTipi.NAKIT},
             MaliHesapTipi.BANKA: {OdemeYontemiTipi.HAVALE_EFT},
+            MaliHesapTipi.POS: {OdemeYontemiTipi.POS},
+        }
+        method_labels = {
+            MaliHesapTipi.KASA: 'Nakit',
+            MaliHesapTipi.BANKA: 'Havale / EFT',
+            MaliHesapTipi.POS: 'POS',
         }
         if not hesap or hesap.tip not in allowed:
-            raise ValueError(f'{idx}. ödeme satırı: Maaş ve avans yalnız kasa veya banka hesabından ödenebilir.')
+            raise ValueError(
+                f'{idx}. ödeme satırı: Maaş ve avans yalnız kasa, banka veya POS hesabından ödenebilir.'
+            )
         if not yontem or yontem.tip not in allowed[hesap.tip]:
-            expected = 'Nakit' if hesap.tip == MaliHesapTipi.KASA else 'Havale / EFT'
-            raise ValueError(f'{idx}. ödeme satırı: Seçilen hesap için ödeme yöntemi {expected} olmalıdır.')
+            raise ValueError(
+                f'{idx}. ödeme satırı: Seçilen hesap için ödeme yöntemi {method_labels[hesap.tip]} olmalıdır.'
+            )
 
         running_total += tutar
         normalized.append({
@@ -913,8 +922,8 @@ def _personel_maas_category(kurum_id: int, sube_id: int) -> GiderKategorisi:
     )
 
 
-def _historical_payroll_qs(kurum_id: int, sube_id: int):
-    return (
+def _historical_payroll_qs(kurum_id: int, sube_id: int, yil: int | None = None, ay: int | None = None):
+    qs = (
         AylikHakedis.objects.select_related('sozlesme', 'sozlesme__personel')
         .filter(
             sozlesme__kurum_id=kurum_id,
@@ -922,8 +931,12 @@ def _historical_payroll_qs(kurum_id: int, sube_id: int):
             durum=HakedisDurumu.ODENDI,
             finans_gider__isnull=True,
         )
-        .order_by('odeme_tarihi', 'yil', 'ay', 'pk')
     )
+    if yil:
+        qs = qs.filter(yil=yil)
+    if ay:
+        qs = qs.filter(ay=ay)
+    return qs.order_by('odeme_tarihi', 'yil', 'ay', 'pk')
 
 
 def _historical_advance_qs(kurum_id: int, sube_id: int):
@@ -964,12 +977,19 @@ def preview_historical_payroll_reconciliation(
     kurum_id: int,
     sube_id: int,
     mali_hesap_id: int | None = None,
+    *,
+    yil: int | None = None,
+    ay: int | None = None,
+    include_advances: bool = True,
 ) -> dict:
     """Finans bağlantısı olmayan bordro/avansların kasa-banka çıkış önizlemesi."""
     account = resolve_payroll_outflow_account(sube_id, mali_hesap_id)
     method = _outflow_payment_method(kurum_id, account)
-    payrolls = [_payroll_row(h) for h in _historical_payroll_qs(kurum_id, sube_id)]
-    advances = [_advance_row(a) for a in _historical_advance_qs(kurum_id, sube_id)]
+    payrolls = [_payroll_row(h) for h in _historical_payroll_qs(kurum_id, sube_id, yil, ay)]
+    advances = (
+        [_advance_row(a) for a in _historical_advance_qs(kurum_id, sube_id)]
+        if include_advances else []
+    )
     payroll_total = sum((row['tutar'] for row in payrolls), _ZERO)
     advance_total = sum((row['tutar'] for row in advances), _ZERO)
     from apps.finans.infrastructure.bakiye_hareketi_repository import BakiyeHareketiRepository
@@ -999,6 +1019,9 @@ def apply_historical_payroll_reconciliation(
     sube_id: int,
     mali_hesap_id: int | None = None,
     *,
+    yil: int | None = None,
+    ay: int | None = None,
+    include_advances: bool = True,
     user=None,
     ip_adresi=None,
 ) -> dict:
@@ -1015,11 +1038,11 @@ def apply_historical_payroll_reconciliation(
     cari = get_or_create_personel_maas_cari(kurum_id, sube_id)
 
     payrolls = list(
-        _historical_payroll_qs(kurum_id, sube_id).select_for_update(of=('self',))
+        _historical_payroll_qs(kurum_id, sube_id, yil, ay).select_for_update(of=('self',))
     )
     advances = list(
         _historical_advance_qs(kurum_id, sube_id).select_for_update(of=('self',))
-    )
+    ) if include_advances else []
 
     for hakedis in payrolls:
         if not hakedis.odeme_tarihi:

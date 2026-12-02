@@ -161,6 +161,34 @@ class PayrollFinanceModelATest(TestCase):
         self.assertIn('Havale / EFT', response.json()['error'])
 
     @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)
+    def test_pos_account_payment_is_accepted(self):
+        pos = MaliHesap.objects.create(
+            sube=self.sube_a, ad='Vakıfbank POS', tip='pos', aktif_mi=True,
+        )
+        yontem = OdemeYontemi.objects.create(
+            kurum=self.kurum, mali_hesap=pos, ad='POS', tip='pos', aktif_mi=True,
+        )
+        h = self._hakedis(sabit_maas=Decimal('12000.00'))
+        response = self.client.post(
+            f'/personel/api/sozlesmeler/hakedis/{h.pk}/odendi/',
+            data={
+                'odeme_tarihi': date.today().isoformat(),
+                'gider_kategorisi_id': self.kategori.pk,
+                'odemeler': [{
+                    'mali_hesap_id': pos.pk,
+                    'odeme_yontemi_id': yontem.pk,
+                    'tutar': '12000.00',
+                }],
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.content.decode())
+        h.refresh_from_db()
+        self.assertEqual(h.durum, HakedisDurumu.ODENDI)
+        self.assertEqual(self._bakiye(pos.pk), Decimal('-12000.00'))
+
+    @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)
     def test_split_multi_account_payroll_payment_deducts_both_accounts(self):
         h = self._hakedis(sabit_maas=Decimal('50000.00'), kesintiler=Decimal('5000.00'))
         self.assertEqual(h.net_hakedis, Decimal('45000.00'))
@@ -797,6 +825,12 @@ class PayrollFinanceModelATest(TestCase):
 
     @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)
     def test_odeme_secenekleri_scoped_to_active_branch(self):
+        pos = MaliHesap.objects.create(
+            sube=self.sube_a, ad='Şube POS', tip='pos', aktif_mi=True,
+        )
+        pos_yontem = OdemeYontemi.objects.create(
+            kurum=self.kurum, mali_hesap=pos, ad='POS', tip='pos', aktif_mi=True,
+        )
         resp = self.client.get(
             '/personel/api/sozlesmeler/finans/odeme-secenekleri/',
             **self.headers,
@@ -807,8 +841,9 @@ class PayrollFinanceModelATest(TestCase):
         self.assertTrue(data['finans_write'])
         self.assertFalse(data['finans_manage'])
         self.assertEqual({k['id'] for k in data['gider_kategorileri']}, {self.kategori.pk})
-        self.assertEqual({h['id'] for h in data['mali_hesaplar']}, {self.kasa.pk, self.banka.pk})
-        self.assertEqual({y['id'] for y in data['odeme_yontemleri']}, {self.yontem_nakit.pk, self.yontem_havale.pk})
+        self.assertEqual({h['id'] for h in data['mali_hesaplar']}, {self.kasa.pk, self.banka.pk, pos.pk})
+        self.assertEqual({y['id'] for y in data['odeme_yontemleri']}, {self.yontem_nakit.pk, self.yontem_havale.pk, pos_yontem.pk})
+        self.assertTrue(all('bakiye' in h for h in data['mali_hesaplar']))
 
     @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)
     def test_closed_financial_period_rolls_back_payroll_payment(self):
