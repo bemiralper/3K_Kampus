@@ -11,34 +11,64 @@ import {
   topluOdendiModelA,
 } from '../services/api';
 import type {
+  FinansIslemMasrafiPayload,
+  FinansMasrafTuruSecenek,
   FinansOdemeSatiri,
   FinansOdemeSecenekleri,
   Hakedis,
   TopluOdemeItemPayload,
 } from '../types';
+import { AY_ADLARI } from '../types';
+
+export interface FeeLineDraft {
+  key: string;
+  masraf_turu_id: number | '';
+  kesinti_turu: string;
+  kesinti_tutar: string;
+  kesinti_aciklama: string;
+}
 
 export interface PaymentLineDraft {
   key: string;
   mali_hesap_id: number | '';
   odeme_yontemi_id: number | '';
   tutar: string;
+  masraflar?: FeeLineDraft[];
+}
+
+interface SavedFeeDefault {
+  masraf_turu_id?: number | null;
+  kesinti_turu?: string;
+  kesinti_tutar: string;
+  kesinti_aciklama?: string;
 }
 
 const fmtTL = (n: number) =>
-  new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(n) + ' ₺';
+  new Intl.NumberFormat('tr-TR', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  }).format(n) + ' ₺';
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
 const parseAmount = (s: string) => {
-  const cleaned = s.replace(',', '.').trim();
+  const cleaned = String(s || '').replace(',', '.').trim();
   const v = Number(cleaned);
   return Number.isFinite(v) ? round2(v) : 0;
 };
 
 let _seq = 1;
 const nextKey = () => `line_${_seq++}`;
+const nextFeeKey = () => `fee_${_seq++}`;
 
 const LS_KEY = 'personel_bordro_finans_defaults_v1';
+const LS_FEE_KEY = 'personel_bordro_last_fee_v1';
+
+const HESAP_TURU_ETIKET: Record<string, string> = {
+  kasa: 'Kasa',
+  banka: 'Banka',
+  pos: 'POS',
+};
 
 function readDefaults(subeId?: number | null): { kategoriId?: number; hesapId?: number } {
   try {
@@ -49,7 +79,10 @@ function readDefaults(subeId?: number | null): { kategoriId?: number; hesapId?: 
   }
 }
 
-function saveDefaults(subeId: number | null | undefined, val: { kategoriId?: number; hesapId?: number }) {
+function saveDefaults(
+  subeId: number | null | undefined,
+  val: { kategoriId?: number; hesapId?: number },
+) {
   try {
     localStorage.setItem(`${LS_KEY}_${subeId ?? 'default'}`, JSON.stringify(val));
   } catch {
@@ -57,12 +90,77 @@ function saveDefaults(subeId: number | null | undefined, val: { kategoriId?: num
   }
 }
 
-function hesapSecenekMetni(hesap: { ad: string; bakiye?: number }) {
-  const bakiye = new Intl.NumberFormat('tr-TR', {
-    style: 'currency',
-    currency: 'TRY',
-  }).format(hesap.bakiye ?? 0);
-  return `${hesap.ad} · Bakiye ${bakiye}`;
+function readLastFee(subeId?: number | null): SavedFeeDefault | null {
+  try {
+    const raw = localStorage.getItem(`${LS_FEE_KEY}_${subeId ?? 'default'}`);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && typeof parsed.kesinti_tutar === 'string' && parseAmount(parsed.kesinti_tutar) > 0) {
+      return parsed;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastFee(subeId: number | null | undefined, fee: SavedFeeDefault) {
+  if (parseAmount(fee.kesinti_tutar) <= 0) return;
+  try {
+    localStorage.setItem(`${LS_FEE_KEY}_${subeId ?? 'default'}`, JSON.stringify(fee));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function supportsBankFee(hesapTuru?: string): boolean {
+  return hesapTuru === 'banka' || hesapTuru === 'pos';
+}
+
+function buildDefaultFeeDraft(
+  masrafTurleri: FinansMasrafTuruSecenek[],
+  subeId?: number | null,
+  hesapTuru?: string,
+  extra = false,
+): FeeLineDraft {
+  const last = !extra ? readLastFee(subeId) : null;
+  if (last) {
+    const matched = last.masraf_turu_id
+      ? masrafTurleri.find((m) => m.id === last.masraf_turu_id)
+      : masrafTurleri.find((m) => m.kesinti_turu === last.kesinti_turu);
+    return {
+      key: nextFeeKey(),
+      masraf_turu_id: matched?.id ?? '',
+      kesinti_turu: matched?.kesinti_turu || last.kesinti_turu || 'eft_masrafi',
+      kesinti_tutar: last.kesinti_tutar,
+      kesinti_aciklama: last.kesinti_aciklama || '',
+    };
+  }
+  const preferred = extra
+    ? masrafTurleri.find((m) => m.kesinti_turu === 'diger_banka_masraflari') || masrafTurleri[0]
+    : hesapTuru === 'pos'
+      ? masrafTurleri.find((m) => m.kesinti_turu === 'pos_komisyonu') || masrafTurleri[0]
+      : masrafTurleri.find((m) => m.kesinti_turu === 'eft_masrafi') ||
+        masrafTurleri.find((m) => m.kesinti_turu === 'havale_masrafi') ||
+        masrafTurleri[0];
+  return {
+    key: nextFeeKey(),
+    masraf_turu_id: preferred?.id ?? '',
+    kesinti_turu: preferred?.kesinti_turu || (hesapTuru === 'pos' ? 'pos_komisyonu' : 'eft_masrafi'),
+    kesinti_tutar: preferred && preferred.varsayilan_tutar > 0 ? preferred.varsayilan_tutar.toFixed(2) : '',
+    kesinti_aciklama: '',
+  };
+}
+
+function sumFeesForLines(lines: PaymentLineDraft[]): number {
+  let total = 0;
+  for (const line of lines) {
+    for (const fee of line.masraflar || []) {
+      const v = parseAmount(fee.kesinti_tutar);
+      if (v > 0) total += v;
+    }
+  }
+  return round2(total);
 }
 
 export function PaymentLinesEditor({
@@ -71,17 +169,23 @@ export function PaymentLinesEditor({
   onChange,
   secenekler,
   disabled,
+  subeId,
+  projectedBalanceByAccount,
 }: {
   expectedTotal: number;
   lines: PaymentLineDraft[];
   onChange: (next: PaymentLineDraft[]) => void;
   secenekler: FinansOdemeSecenekleri;
   disabled?: boolean;
+  subeId?: number | null;
+  projectedBalanceByAccount?: Record<number, number>;
 }) {
+  const masrafTurleri = secenekler.masraf_turleri || [];
   const sum = useMemo(
     () => round2(lines.reduce((acc, l) => acc + parseAmount(l.tutar), 0)),
     [lines],
   );
+  const feeSum = useMemo(() => sumFeesForLines(lines), [lines]);
   const kalan = round2(expectedTotal - sum);
 
   const methodsFor = (hesapId: number | '') => {
@@ -96,6 +200,10 @@ export function PaymentLinesEditor({
       if ('mali_hesap_id' in patch) {
         const ms = methodsFor(merged.mali_hesap_id);
         merged.odeme_yontemi_id = ms.length === 1 ? ms[0].id : '';
+        const hesap = secenekler.mali_hesaplar.find((h) => h.id === merged.mali_hesap_id);
+        if (!supportsBankFee(hesap?.hesap_turu)) {
+          merged.masraflar = [];
+        }
       }
       return merged;
     });
@@ -112,6 +220,7 @@ export function PaymentLinesEditor({
         mali_hesap_id: defaultHesap,
         odeme_yontemi_id: ms.length === 1 ? ms[0].id : '',
         tutar: kalan > 0 ? kalan.toFixed(2) : '',
+        masraflar: [],
       },
     ]);
   };
@@ -121,96 +230,266 @@ export function PaymentLinesEditor({
     onChange(lines.filter((_, i) => i !== idx));
   };
 
+  const addFee = (lineIdx: number, hesapTuru?: string, extra = false) => {
+    const current = lines[lineIdx]?.masraflar || [];
+    const draft = buildDefaultFeeDraft(masrafTurleri, subeId, hesapTuru, extra);
+    updateLine(lineIdx, { masraflar: [...current, draft] });
+  };
+
+  const updateFee = (lineIdx: number, feeIdx: number, patch: Partial<FeeLineDraft>) => {
+    const current = lines[lineIdx]?.masraflar || [];
+    const nextFees = current.map((f, idx) => {
+      if (idx !== feeIdx) return f;
+      const merged = { ...f, ...patch };
+      if ('masraf_turu_id' in patch && merged.masraf_turu_id) {
+        const found = masrafTurleri.find((m) => m.id === merged.masraf_turu_id);
+        if (found) {
+          merged.kesinti_turu = found.kesinti_turu;
+          if (!merged.kesinti_tutar && found.varsayilan_tutar > 0) {
+            merged.kesinti_tutar = found.varsayilan_tutar.toFixed(2);
+          }
+        }
+      }
+      if (parseAmount(merged.kesinti_tutar) > 0) {
+        saveLastFee(subeId, {
+          masraf_turu_id: merged.masraf_turu_id ? Number(merged.masraf_turu_id) : null,
+          kesinti_turu: merged.kesinti_turu,
+          kesinti_tutar: merged.kesinti_tutar,
+          kesinti_aciklama: merged.kesinti_aciklama,
+        });
+      }
+      return merged;
+    });
+    updateLine(lineIdx, { masraflar: nextFees });
+  };
+
+  const removeFee = (lineIdx: number, feeIdx: number) => {
+    const current = lines[lineIdx]?.masraflar || [];
+    updateLine(lineIdx, { masraflar: current.filter((_, idx) => idx !== feeIdx) });
+  };
+
   return (
-    <div className="space-y-2">
+    <div className="space-y-3">
       {lines.map((line, idx) => {
         const methods = methodsFor(line.mali_hesap_id);
         const hesap = secenekler.mali_hesaplar.find((item) => item.id === line.mali_hesap_id);
+        const canFee = supportsBankFee(hesap?.hesap_turu);
+        const fees = line.masraflar || [];
+        const lineAmount = parseAmount(line.tutar);
+        const lineFeesTotal = round2(fees.reduce((acc, f) => acc + parseAmount(f.kesinti_tutar), 0));
+        const projected = hesap
+          ? projectedBalanceByAccount?.[hesap.id]
+            ?? round2((hesap.bakiye ?? 0) - lineAmount - lineFeesTotal)
+          : null;
+
         return (
-          <div key={line.key} className="space-y-1">
-          <div className="grid grid-cols-12 gap-2 items-center">
-            <select
-              disabled={disabled}
-              className="col-span-4 px-2.5 py-1.5 rounded-lg border border-gray-200 text-[12px] bg-white"
-              value={line.mali_hesap_id}
-              onChange={(e) =>
-                updateLine(idx, { mali_hesap_id: e.target.value ? Number(e.target.value) : '' })
-              }
-            >
-              <option value="">Mali hesap seçin…</option>
-              {secenekler.mali_hesaplar.map((h) => (
-                <option key={h.id} value={h.id}>
-                  {hesapSecenekMetni(h)}
-                </option>
-              ))}
-            </select>
-
-            <select
-              disabled={disabled || !line.mali_hesap_id}
-              className="col-span-4 px-2.5 py-1.5 rounded-lg border border-gray-200 text-[12px] bg-white disabled:bg-gray-50"
-              value={line.odeme_yontemi_id}
-              onChange={(e) =>
-                updateLine(idx, { odeme_yontemi_id: e.target.value ? Number(e.target.value) : '' })
-              }
-            >
-              <option value="">{line.mali_hesap_id ? 'Ödeme yöntemi…' : 'Önce hesap seçin'}</option>
-              {methods.map((y) => (
-                <option key={y.id} value={y.id}>
-                  {y.ad}
-                </option>
-              ))}
-            </select>
-
-            <input
-              type="number"
-              step="0.01"
-              min="0.01"
-              disabled={disabled}
-              className="col-span-3 px-2.5 py-1.5 rounded-lg border border-gray-200 text-[12px] text-right font-mono"
-              value={line.tutar}
-              onChange={(e) => updateLine(idx, { tutar: e.target.value })}
-              placeholder="0.00"
-            />
-
-            <div className="col-span-1 flex justify-end">
-              {lines.length > 1 && (
-                <button
-                  type="button"
+          <div
+            key={line.key}
+            className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 space-y-2.5"
+          >
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
+              <div className="sm:col-span-5">
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  Mali Hesap
+                </label>
+                <select
                   disabled={disabled}
-                  onClick={() => removeLine(idx)}
-                  className="text-red-500 hover:text-red-700 text-[12px] px-1.5 py-1"
-                  title="Satırı kaldır"
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 disabled:bg-slate-100"
+                  value={line.mali_hesap_id}
+                  onChange={(e) =>
+                    updateLine(idx, {
+                      mali_hesap_id: e.target.value ? Number(e.target.value) : '',
+                    })
+                  }
                 >
-                  ×
-                </button>
+                  <option value="">Hesap seçin…</option>
+                  {secenekler.mali_hesaplar.map((h) => (
+                    <option key={h.id} value={h.id}>
+                      {h.ad} ({HESAP_TURU_ETIKET[h.hesap_turu] || h.hesap_turu})
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="sm:col-span-3">
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  Ödeme Yöntemi
+                </label>
+                <select
+                  disabled={disabled || !line.mali_hesap_id}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 disabled:bg-slate-100"
+                  value={line.odeme_yontemi_id}
+                  onChange={(e) =>
+                    updateLine(idx, {
+                      odeme_yontemi_id: e.target.value ? Number(e.target.value) : '',
+                    })
+                  }
+                >
+                  <option value="">
+                    {line.mali_hesap_id ? 'Yöntem…' : 'Önce hesap seçin'}
+                  </option>
+                  {methods.map((y) => (
+                    <option key={y.id} value={y.id}>
+                      {y.ad}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className={lines.length > 1 ? 'sm:col-span-3' : 'sm:col-span-4'}>
+                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+                  Maaş Tutarı (₺)
+                </label>
+                <input
+                  type="number"
+                  step="0.01"
+                  min="0.01"
+                  disabled={disabled}
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] text-right font-mono tabular-nums text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 disabled:bg-slate-100"
+                  value={line.tutar}
+                  onChange={(e) => updateLine(idx, { tutar: e.target.value })}
+                  placeholder="0.00"
+                />
+              </div>
+
+              {lines.length > 1 && (
+                <div className="sm:col-span-1 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => removeLine(idx)}
+                    className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition-colors"
+                    title="Satırı kaldır"
+                  >
+                    ×
+                  </button>
+                </div>
               )}
             </div>
-          </div>
-          {hesap && (
-            <p className="text-[12px] font-medium text-slate-700">
-              Seçilen hesap bakiyesi: {new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(hesap.bakiye ?? 0)}
-            </p>
-          )}
+
+            {hesap && (
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[12px]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-md bg-white border border-slate-200 px-2 py-0.5 text-slate-600">
+                    <span className="text-slate-400">Mevcut bakiye:</span>
+                    <span className={`font-mono font-semibold tabular-nums ${(hesap.bakiye ?? 0) < 0 ? 'text-rose-600' : 'text-slate-800'}`}>
+                      {fmtTL(hesap.bakiye ?? 0)}
+                    </span>
+                  </span>
+                  {projected !== null && (lineAmount > 0 || lineFeesTotal > 0) && (
+                    <span
+                      className={`inline-flex items-center gap-1.5 rounded-md px-2 py-0.5 border font-mono tabular-nums ${
+                        projected < 0
+                          ? 'bg-rose-50 border-rose-200 text-rose-700'
+                          : 'bg-emerald-50/70 border-emerald-200 text-emerald-700'
+                      }`}
+                    >
+                      <span className="font-sans text-[11px] opacity-80">Sonrası:</span>
+                      <span className="font-semibold">{fmtTL(projected)}</span>
+                    </span>
+                  )}
+                </div>
+
+                {canFee && (
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => addFee(idx, hesap.hesap_turu, fees.length > 0)}
+                    className="inline-flex items-center gap-1 text-[12px] font-medium text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
+                  >
+                    + {fees.length === 0 ? 'Havale/EFT veya masraf ekle' : 'Ekstra masraf ekle'}
+                  </button>
+                )}
+              </div>
+            )}
+
+            {canFee && fees.length > 0 && (
+              <div className="mt-2 pt-2.5 border-t border-slate-200/80 space-y-2">
+                <div className="flex items-center justify-between text-[11px] font-medium text-slate-500">
+                  <span>Banka / Ekstra İşlem Masrafları (Bordroya yansımaz, Banka Giderleri olarak düşer)</span>
+                </div>
+                {fees.map((fee, fIdx) => (
+                  <div
+                    key={fee.key}
+                    className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white rounded-lg border border-amber-200/80 p-2"
+                  >
+                    <select
+                      disabled={disabled}
+                      className="sm:col-span-4 h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[12px] text-slate-800 outline-none focus:border-indigo-500"
+                      value={fee.masraf_turu_id}
+                      onChange={(e) =>
+                        updateFee(idx, fIdx, {
+                          masraf_turu_id: e.target.value ? Number(e.target.value) : '',
+                        })
+                      }
+                    >
+                      <option value="">Masraf türü seçin…</option>
+                      {masrafTurleri.map((m) => (
+                        <option key={m.id} value={m.id}>
+                          {m.ad}
+                        </option>
+                      ))}
+                    </select>
+                    <input
+                      type="number"
+                      step="0.01"
+                      min="0.01"
+                      disabled={disabled}
+                      className="sm:col-span-3 h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[12px] text-right font-mono tabular-nums text-slate-900 outline-none focus:border-indigo-500"
+                      value={fee.kesinti_tutar}
+                      onChange={(e) =>
+                        updateFee(idx, fIdx, { kesinti_tutar: e.target.value })
+                      }
+                      placeholder="Masraf (₺)"
+                    />
+                    <input
+                      type="text"
+                      disabled={disabled}
+                      className="sm:col-span-4 h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[12px] text-slate-700 outline-none focus:border-indigo-500"
+                      value={fee.kesinti_aciklama}
+                      onChange={(e) =>
+                        updateFee(idx, fIdx, { kesinti_aciklama: e.target.value })
+                      }
+                      placeholder="Açıklama (isteğe bağlı)"
+                    />
+                    <div className="sm:col-span-1 flex justify-end">
+                      <button
+                        type="button"
+                        disabled={disabled}
+                        onClick={() => removeFee(idx, fIdx)}
+                        className="h-8 w-8 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
+                        title="Masrafı kaldır"
+                      >
+                        ×
+                      </button>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
         );
       })}
 
-      <div className="flex items-center justify-between pt-1 text-[12px]">
+      <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[12px]">
         <button
           type="button"
           disabled={disabled}
           onClick={addLine}
-          className="text-indigo-600 hover:text-indigo-800 font-medium disabled:opacity-50"
+          className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-medium disabled:opacity-50"
         >
-          + Hesap Ekle
+          + Parçalı ödeme için hesap ekle
         </button>
-        <div className="flex items-center gap-3 font-mono">
-          <span className="text-gray-500">Girilen: {fmtTL(sum)}</span>
+        <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums">
+          <span className="text-slate-500">Maaş: {fmtTL(sum)}</span>
+          {feeSum > 0 && (
+            <span className="text-amber-700 font-medium">Masraf: +{fmtTL(feeSum)}</span>
+          )}
           <span
             className={
               Math.abs(kalan) < 0.005
                 ? 'text-emerald-600 font-semibold'
-                : 'text-red-600 font-semibold'
+                : 'text-rose-600 font-semibold'
             }
           >
             Kalan: {fmtTL(kalan)}
@@ -225,20 +504,49 @@ export function validatePaymentLines(
   lines: PaymentLineDraft[],
   expectedTotal: number,
 ): { ok: true; payload: FinansOdemeSatiri[] } | { ok: false; error: string } {
-  if (!lines.length) return { ok: false, error: 'En az bir ödeme satırı gerekir.' };
-  let sum = 0;
+  if (!lines.length) {
+    return { ok: false, error: 'En az bir ödeme satırı girilmelidir.' };
+  }
   const payload: FinansOdemeSatiri[] = [];
-  for (let i = 0; i < lines.length; i++) {
+  let sum = 0;
+  for (let i = 0; i < lines.length; i += 1) {
     const l = lines[i];
-    if (!l.mali_hesap_id) return { ok: false, error: `${i + 1}. satırda mali hesap seçilmelidir.` };
-    if (!l.odeme_yontemi_id) return { ok: false, error: `${i + 1}. satırda ödeme yöntemi seçilmelidir.` };
+    if (!l.mali_hesap_id) {
+      return { ok: false, error: `${i + 1}. satırda mali hesap seçilmelidir.` };
+    }
+    if (!l.odeme_yontemi_id) {
+      return { ok: false, error: `${i + 1}. satırda ödeme yöntemi seçilmelidir.` };
+    }
     const amt = parseAmount(l.tutar);
-    if (amt <= 0) return { ok: false, error: `${i + 1}. satır tutarı 0'dan büyük olmalıdır.` };
+    if (amt <= 0) {
+      return { ok: false, error: `${i + 1}. satır tutarı 0'dan büyük olmalıdır.` };
+    }
+
+    const masraflarPayload: FinansIslemMasrafiPayload[] = [];
+    for (let j = 0; j < (l.masraflar || []).length; j += 1) {
+      const f = l.masraflar![j];
+      const fAmt = parseAmount(f.kesinti_tutar);
+      if (fAmt < 0) {
+        return { ok: false, error: `${i + 1}. satır ${j + 1}. masraf tutarı negatif olamaz.` };
+      }
+      if (fAmt === 0) continue;
+      if (!f.masraf_turu_id && !f.kesinti_turu) {
+        return { ok: false, error: `${i + 1}. satır ${j + 1}. masraf için tür seçilmelidir.` };
+      }
+      masraflarPayload.push({
+        masraf_turu_id: f.masraf_turu_id ? Number(f.masraf_turu_id) : null,
+        kesinti_turu: f.kesinti_turu || undefined,
+        kesinti_tutar: fAmt.toFixed(2),
+        kesinti_aciklama: f.kesinti_aciklama.trim() || undefined,
+      });
+    }
+
     sum = round2(sum + amt);
     payload.push({
       mali_hesap_id: Number(l.mali_hesap_id),
       odeme_yontemi_id: Number(l.odeme_yontemi_id),
       tutar: amt.toFixed(2),
+      ...(masraflarPayload.length > 0 ? { masraflar: masraflarPayload } : {}),
     });
   }
   const expected = round2(expectedTotal);
@@ -272,6 +580,8 @@ export default function BordroOdemeModal({
   const [kategoriId, setKategoriId] = useState<number | ''>('');
   const [bulkHesapId, setBulkHesapId] = useState<number | ''>('');
   const [bulkYontemId, setBulkYontemId] = useState<number | ''>('');
+  const [bulkFeeEnabled, setBulkFeeEnabled] = useState(false);
+  const [bulkFees, setBulkFees] = useState<FeeLineDraft[]>([]);
   const [linesByHakedis, setLinesByHakedis] = useState<Record<number, PaymentLineDraft[]>>({});
   const [skipFinans, setSkipFinans] = useState(false);
   const [skipNedeni, setSkipNedeni] = useState('');
@@ -294,6 +604,8 @@ export default function BordroOdemeModal({
     setSecenekler(null);
     setSkipFinans(false);
     setSkipNedeni('');
+    setBulkFeeEnabled(false);
+    setBulkFees([]);
     setOdemeTarihi(dayjs().format('YYYY-MM-DD'));
     setLoadingOpts(true);
 
@@ -335,6 +647,7 @@ export default function BordroOdemeModal({
                 mali_hesap_id: validHesap,
                 odeme_yontemi_id: validYontem,
                 tutar: round2(h.net_hakedis).toFixed(2),
+                masraflar: [],
               },
             ];
           }
@@ -342,7 +655,7 @@ export default function BordroOdemeModal({
         setLinesByHakedis(initial);
       })
       .catch(() => {
-        if (active) setError('Finans ödeme seçenekleri yüklenemedi.');
+        if (active) setError('Finans ödeme seçenekleri yüklenirken bağlantı hatası oluştu.');
       })
       .finally(() => {
         if (active) setLoadingOpts(false);
@@ -353,13 +666,64 @@ export default function BordroOdemeModal({
     };
   }, [open, hakedisler, subeId]);
 
+  const modelA = Boolean(secenekler?.model_a_enabled);
+  const canPayFinance = Boolean(secenekler?.finans_write || secenekler?.finans_manage);
+  const canSkipFinance = Boolean(secenekler?.finans_manage);
+  const masrafTurleri = secenekler?.masraf_turleri || [];
+
   const bulkMethods = useMemo(() => {
     if (!secenekler || !bulkHesapId) return [];
     return secenekler.odeme_yontemleri.filter((y) => y.mali_hesap_id === bulkHesapId);
   }, [secenekler, bulkHesapId]);
 
+  const bulkHesap = useMemo(
+    () => secenekler?.mali_hesaplar.find((h) => h.id === bulkHesapId) || null,
+    [secenekler, bulkHesapId],
+  );
+  const bulkSupportsFee = supportsBankFee(bulkHesap?.hesap_turu);
+
+  const toggleBulkFee = (enabled: boolean) => {
+    setBulkFeeEnabled(enabled);
+    if (enabled && bulkFees.length === 0) {
+      setBulkFees([buildDefaultFeeDraft(masrafTurleri, subeId, bulkHesap?.hesap_turu, false)]);
+    }
+    if (!enabled) {
+      setBulkFees([]);
+    }
+  };
+
+  const updateBulkFee = (fIdx: number, patch: Partial<FeeLineDraft>) => {
+    setBulkFees((prev) =>
+      prev.map((f, idx) => {
+        if (idx !== fIdx) return f;
+        const merged = { ...f, ...patch };
+        if ('masraf_turu_id' in patch && merged.masraf_turu_id) {
+          const found = masrafTurleri.find((m) => m.id === merged.masraf_turu_id);
+          if (found) {
+            merged.kesinti_turu = found.kesinti_turu;
+            if (!merged.kesinti_tutar && found.varsayilan_tutar > 0) {
+              merged.kesinti_tutar = found.varsayilan_tutar.toFixed(2);
+            }
+          }
+        }
+        if (parseAmount(merged.kesinti_tutar) > 0) {
+          saveLastFee(subeId, {
+            masraf_turu_id: merged.masraf_turu_id ? Number(merged.masraf_turu_id) : null,
+            kesinti_turu: merged.kesinti_turu,
+            kesinti_tutar: merged.kesinti_tutar,
+            kesinti_aciklama: merged.kesinti_aciklama,
+          });
+        }
+        return merged;
+      }),
+    );
+  };
+
   const applyBulkToAll = () => {
     if (!bulkHesapId || !bulkYontemId) return;
+    const validBulkFees = bulkSupportsFee && bulkFeeEnabled
+      ? bulkFees.filter((f) => parseAmount(f.kesinti_tutar) > 0)
+      : [];
     const next: Record<number, PaymentLineDraft[]> = {};
     for (const h of pozitifHakedisler) {
       next[h.id] = [
@@ -368,23 +732,61 @@ export default function BordroOdemeModal({
           mali_hesap_id: bulkHesapId,
           odeme_yontemi_id: bulkYontemId,
           tutar: round2(h.net_hakedis).toFixed(2),
+          masraflar: validBulkFees.map((f) => ({ ...f, key: nextFeeKey() })),
         },
       ];
     }
     setLinesByHakedis(next);
   };
 
-  const modelA = Boolean(secenekler?.model_a_enabled);
-  const canPayFinance = Boolean(secenekler?.finans_write || secenekler?.finans_manage);
-  const canSkipFinance = Boolean(secenekler?.finans_manage);
+  const ozet = useMemo(() => {
+    let toplamNet = 0;
+    let toplamMasraf = 0;
+    const cikisByHesap: Record<number, number> = {};
+
+    for (const h of pozitifHakedisler) {
+      toplamNet = round2(toplamNet + round2(h.net_hakedis));
+      const lines = linesByHakedis[h.id] || [];
+      for (const l of lines) {
+        const amt = parseAmount(l.tutar);
+        const fees = round2((l.masraflar || []).reduce((acc, f) => acc + parseAmount(f.kesinti_tutar), 0));
+        toplamMasraf = round2(toplamMasraf + fees);
+        if (l.mali_hesap_id) {
+          const hid = Number(l.mali_hesap_id);
+          cikisByHesap[hid] = round2((cikisByHesap[hid] || 0) + amt + fees);
+        }
+      }
+    }
+
+    const hesapEtkileri = Object.entries(cikisByHesap)
+      .map(([hidStr, cikis]) => {
+        const h = secenekler?.mali_hesaplar.find((item) => item.id === Number(hidStr));
+        if (!h) return null;
+        return {
+          id: h.id,
+          ad: h.ad,
+          mevcut: round2(h.bakiye ?? 0),
+          cikis: round2(cikis),
+          sonrasi: round2((h.bakiye ?? 0) - cikis),
+        };
+      })
+      .filter((x): x is NonNullable<typeof x> => Boolean(x));
+
+    return {
+      toplamNet,
+      toplamMasraf,
+      toplamCikis: round2(toplamNet + toplamMasraf),
+      hesapEtkileri,
+    };
+  }, [pozitifHakedisler, linesByHakedis, secenekler]);
 
   const handleSubmit = async () => {
-    if (submitting || !odemeTarihi) return;
-    setError(null);
-    if (!secenekler) {
-      setError('Finans ödeme seçenekleri yüklenemedi. Pencereyi kapatıp yeniden deneyin.');
+    if (submitting) return;
+    if (!odemeTarihi) {
+      setError('Ödeme tarihi zorunludur.');
       return;
     }
+    setError(null);
 
     if (!modelA) {
       setSubmitting(true);
@@ -392,31 +794,26 @@ export default function BordroOdemeModal({
         if (hakedisler.length === 1) {
           const res = await odendiHakedis(hakedisler[0].id, odemeTarihi);
           if (!res.success) {
-            setError(res.error || 'Bordro işaretlenemedi.');
+            setError(res.error || 'Ödeme kaydedilemedi.');
             return;
           }
-          onSuccess('Bordro ödendi olarak işaretlendi.');
+          onSuccess('Ödendi olarak işaretlendi.');
         } else {
           const res = await topluOdendi(
             hakedisler.map((h) => h.id),
             odemeTarihi,
           );
           if (!res.success) {
-            setError(res.error || 'Toplu ödeme tamamlanamadı.');
+            setError(res.error || 'Toplu ödeme kaydedilemedi.');
             return;
           }
-          const odenen = res.data?.odenen ?? 0;
-          const hatalar = res.data?.hatalar ?? [];
-          if (hatalar.length > 0 || odenen !== hakedisler.length) {
+          const errors = res.data?.hatalar || [];
+          if (errors.length) {
             onRefresh?.();
-            setError(
-              `${odenen}/${hakedisler.length} bordro işlendi. ${
-                hatalar.join(' ') || 'Bazı kayıtlar işlenemedi.'
-              }`,
-            );
+            setError(errors.join(' · '));
             return;
           }
-          onSuccess(`${odenen} bordro ödendi olarak işaretlendi.`);
+          onSuccess(`${res.data?.odenen ?? hakedisler.length} hakediş ödendi olarak işaretlendi.`);
         }
         onClose();
       } finally {
@@ -425,20 +822,26 @@ export default function BordroOdemeModal({
       return;
     }
 
-    if (pozitifHakedisler.length > 0 && !skipFinans) {
-      if (!canPayFinance) {
-        setError('Finans bakiyesinden maaş ödemesi yapmak için finans.write yetkisi gerekir.');
-        return;
+    if (pozitifHakedisler.length > 0) {
+      if (skipFinans) {
+        if (!canSkipFinance) {
+          setError('Finans kaydı olmadan kapatmak için finans.manage yetkisi gerekir.');
+          return;
+        }
+        if (skipNedeni.trim().length < 3) {
+          setError('Finans kaydı olmadan kapatmak için gerekçe yazılmalıdır.');
+          return;
+        }
+      } else {
+        if (!canPayFinance) {
+          setError('Finans bakiyesinden maaş ödemesi yapmak için finans.write yetkisi gerekir.');
+          return;
+        }
+        if (!kategoriId) {
+          setError('Gider kategorisi seçilmelidir.');
+          return;
+        }
       }
-      if (!kategoriId) {
-        setError('Gider kategorisi seçilmelidir.');
-        return;
-      }
-    }
-
-    if (pozitifHakedisler.length > 0 && skipFinans && skipNedeni.trim().length < 3) {
-      setError('Finans kaydı olmadan kapatmak için gerekçe yazılmalıdır.');
-      return;
     }
 
     const items: TopluOdemeItemPayload[] = [];
@@ -461,6 +864,17 @@ export default function BordroOdemeModal({
       if (!checked.ok) {
         setError(`${h.personel_ad}: ${checked.error}`);
         return;
+      }
+      for (const line of checked.payload) {
+        const firstFee = line.masraflar?.[0];
+        if (firstFee && parseAmount(firstFee.kesinti_tutar) > 0) {
+          saveLastFee(subeId, {
+            masraf_turu_id: firstFee.masraf_turu_id ?? null,
+            kesinti_turu: firstFee.kesinti_turu,
+            kesinti_tutar: firstFee.kesinti_tutar,
+            kesinti_aciklama: firstFee.kesinti_aciklama,
+          });
+        }
       }
       items.push({
         hakedis_id: h.id,
@@ -489,7 +903,9 @@ export default function BordroOdemeModal({
         onSuccess(
           skipFinans || pozitifHakedisler.length === 0
             ? 'Bordro ödendi olarak kapatıldı.'
-            : 'Bordro ödendi ve seçilen mali hesaplardan düşüldü.',
+            : ozet.toplamMasraf > 0
+              ? `Bordro ödendi; ${fmtTL(ozet.toplamNet)} maaş ve ${fmtTL(ozet.toplamMasraf)} masraf hesaptan düşüldü.`
+              : 'Bordro ödendi ve seçilen mali hesaptan düşüldü.',
         );
       } else {
         const res = await topluOdendiModelA({
@@ -505,7 +921,9 @@ export default function BordroOdemeModal({
         onSuccess(
           skipFinans || pozitifHakedisler.length === 0
             ? `${count} bordro ödendi olarak kapatıldı.`
-            : `${count} bordro ödendi ve mali hesaplardan düşüldü.`,
+            : ozet.toplamMasraf > 0
+              ? `${count} bordro ödendi; ${fmtTL(ozet.toplamNet)} maaş ve ${fmtTL(ozet.toplamMasraf)} masraf hesaplardan düşüldü.`
+              : `${count} bordro ödendi ve mali hesaplardan düşüldü.`,
         );
       }
       onClose();
@@ -514,17 +932,35 @@ export default function BordroOdemeModal({
     }
   };
 
+  const primaryPeriod = hakedisler[0]
+    ? `${AY_ADLARI[hakedisler[0].ay] || hakedisler[0].ay} ${hakedisler[0].yil}`
+    : '';
+
   return (
     <Modal
       title={
-        hakedisler.length === 1
-          ? `Bordro Ödemesi — ${hakedisler[0].personel_ad}`
-          : `Toplu Bordro Ödemesi (${hakedisler.length} personel)`
+        <div className="pr-6">
+          <div className="text-[16px] font-semibold text-slate-900">
+            {hakedisler.length === 1
+              ? `Bordro Ödemesi — ${hakedisler[0].personel_ad}`
+              : `Toplu Bordro Ödemesi (${hakedisler.length} personel)`}
+          </div>
+          {primaryPeriod && (
+            <div className="text-[12px] font-normal text-slate-500 mt-0.5">
+              {primaryPeriod} dönemi · {modelA && !skipFinans ? 'Seçilen mali hesaplardan anlık bakiye düşülür' : 'Finans çıkışı olmadan kapatma'}
+            </div>
+          )}
+        </div>
       }
       open={open}
-      width={modelA ? 760 : 440}
+      width={modelA ? 860 : 460}
+      centered
       confirmLoading={submitting}
-      okText={modelA && !skipFinans && pozitifHakedisler.length > 0 ? 'Öde ve Bakiyeden Düş' : 'Ödendi Olarak İşaretle'}
+      okText={
+        modelA && !skipFinans && pozitifHakedisler.length > 0
+          ? `Öde ve Bakiyeden Düş (${fmtTL(ozet.toplamCikis)})`
+          : 'Ödendi Olarak İşaretle'
+      }
       cancelText="Vazgeç"
       onCancel={() => {
         if (!submitting) onClose();
@@ -532,38 +968,94 @@ export default function BordroOdemeModal({
       onOk={handleSubmit}
       okButtonProps={{
         disabled:
+          submitting ||
+          !odemeTarihi ||
           loadingOpts ||
           !secenekler ||
-          !odemeTarihi ||
           (modelA && pozitifHakedisler.length > 0 && !skipFinans && !canPayFinance),
       }}
+      destroyOnClose
     >
       {loadingOpts ? (
-        <div className="py-8 text-center text-gray-500 text-[13px]">Ödeme seçenekleri yükleniyor…</div>
+        <div className="py-12 text-center text-[13px] text-slate-500">
+          Mali hesaplar ve masraf türleri yükleniyor…
+        </div>
       ) : (
-        <div className="space-y-4 py-1">
+        <div className="space-y-4 pt-2">
           {error && (
-            <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-red-700 text-[12px]">
+            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[13px]">
               {error}
             </div>
           )}
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+          {modelA && pozitifHakedisler.length > 0 && !skipFinans && secenekler && (
+            <div className="rounded-2xl border border-slate-200 bg-slate-50/80 p-3.5 space-y-2.5">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                <div className="rounded-xl bg-white border border-slate-200/80 px-3 py-2">
+                  <div className="text-[11px] font-medium text-slate-500">Ödenecek Net Maaş</div>
+                  <div className="text-[16px] font-bold font-mono tabular-nums text-slate-900 mt-0.5">
+                    {fmtTL(ozet.toplamNet)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white border border-slate-200/80 px-3 py-2">
+                  <div className="text-[11px] font-medium text-slate-500">Banka / Ekstra Masraf</div>
+                  <div className="text-[16px] font-bold font-mono tabular-nums text-amber-700 mt-0.5">
+                    {fmtTL(ozet.toplamMasraf)}
+                  </div>
+                </div>
+                <div className="rounded-xl bg-indigo-50/70 border border-indigo-200/80 px-3 py-2">
+                  <div className="text-[11px] font-medium text-indigo-700">Finansa Yansıyacak Toplam</div>
+                  <div className="text-[16px] font-bold font-mono tabular-nums text-indigo-900 mt-0.5">
+                    {fmtTL(ozet.toplamCikis)}
+                  </div>
+                </div>
+              </div>
+
+              {ozet.hesapEtkileri.length > 0 && (
+                <div className="flex flex-wrap gap-2 pt-0.5">
+                  {ozet.hesapEtkileri.map((e) => (
+                    <div
+                      key={e.id}
+                      className={`inline-flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px] ${
+                        e.sonrasi < 0
+                          ? 'bg-rose-50 border-rose-200 text-rose-800'
+                          : 'bg-white border-slate-200 text-slate-700'
+                      }`}
+                    >
+                      <span className="font-semibold">{e.ad}</span>
+                      <span className="font-mono tabular-nums text-slate-500">{fmtTL(e.mevcut)}</span>
+                      <span className="text-slate-400">→</span>
+                      <span className={`font-mono font-semibold tabular-nums ${e.sonrasi < 0 ? 'text-rose-700' : 'text-emerald-700'}`}>
+                        {fmtTL(e.sonrasi)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[12px] font-medium text-gray-600 mb-1">Ödeme Tarihi</label>
+              <label className="block text-[12px] font-medium text-slate-600 mb-1">
+                Ödeme Tarihi
+              </label>
               <AppDatePicker
                 value={odemeTarihi}
-                onChange={(iso) => setOdemeTarihi(iso || odemeTarihi)}
+                onChange={(iso) => setOdemeTarihi(iso || '')}
                 allowClear={false}
                 disableFuture
+                className="w-full"
               />
             </div>
 
             {modelA && pozitifHakedisler.length > 0 && !skipFinans && secenekler && (
               <div>
-                <label className="block text-[12px] font-medium text-gray-600 mb-1">Gider Kategorisi</label>
+                <label className="block text-[12px] font-medium text-slate-600 mb-1">
+                  Gider Kategorisi
+                </label>
                 <select
-                  className="w-full px-3 py-1.5 rounded-lg border border-gray-200 text-[13px] bg-white"
+                  className="w-full h-[38px] px-3 rounded-lg border border-slate-200 text-[13px] bg-white text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
                   value={kategoriId}
                   onChange={(e) => setKategoriId(e.target.value ? Number(e.target.value) : '')}
                 >
@@ -579,23 +1071,41 @@ export default function BordroOdemeModal({
           </div>
 
           {!modelA && (
-            <p className="text-[12px] text-gray-500">
+            <p className="text-[13px] text-slate-500">
               {hakedisler.length} bordro ödendi olarak işaretlenecektir. Bu işlem banka/kasa hareketi oluşturmaz.
             </p>
           )}
 
           {modelA && pozitifHakedisler.length > 0 && !canPayFinance && !skipFinans && (
-            <div className="p-3 rounded-lg bg-amber-50 border border-amber-200 text-amber-800 text-[12px]">
+            <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-[12px]">
               Finans bakiyesinden maaş ödemesi yapmak için <b>finans.write</b> yetkisi gerekir.
             </div>
           )}
 
           {modelA && pozitifHakedisler.length > 1 && !skipFinans && secenekler && canPayFinance && (
-            <div className="p-3 rounded-xl bg-gray-50 border border-gray-200 space-y-2">
-              <div className="text-[12px] font-semibold text-gray-700">Tümüne Hızlı Hesap Uygula</div>
-              <div className="grid grid-cols-12 gap-2 items-center">
+            <div className="rounded-2xl border border-indigo-200/80 bg-indigo-50/40 p-3.5 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <div className="text-[13px] font-semibold text-indigo-950">
+                    Tümüne Hızlı Hesap &amp; Masraf Uygula
+                  </div>
+                  <div className="text-[11px] text-indigo-700/80">
+                    Seçtiğiniz hesap, yöntem ve varsa masraf tek tıkla {pozitifHakedisler.length} personele uygulanır.
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  disabled={!bulkHesapId || !bulkYontemId}
+                  onClick={applyBulkToAll}
+                  className="px-3.5 py-2 rounded-lg bg-indigo-600 text-white text-[12px] font-semibold hover:bg-indigo-700 disabled:opacity-40 transition-colors"
+                >
+                  Tümüne Uygula ({pozitifHakedisler.length})
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <select
-                  className="col-span-5 px-2.5 py-1.5 rounded-lg border border-gray-200 text-[12px] bg-white"
+                  className="h-9 px-3 rounded-lg border border-indigo-200 bg-white text-[13px] text-slate-800 outline-none focus:border-indigo-500"
                   value={bulkHesapId}
                   onChange={(e) => {
                     const hid = e.target.value ? Number(e.target.value) : '';
@@ -604,18 +1114,23 @@ export default function BordroOdemeModal({
                       ? secenekler.odeme_yontemleri.filter((y) => y.mali_hesap_id === hid)
                       : [];
                     setBulkYontemId(ms.length === 1 ? ms[0].id : '');
+                    const hObj = secenekler.mali_hesaplar.find((item) => item.id === hid);
+                    if (!supportsBankFee(hObj?.hesap_turu)) {
+                      setBulkFeeEnabled(false);
+                      setBulkFees([]);
+                    }
                   }}
                 >
                   <option value="">Mali hesap seçin…</option>
                   {secenekler.mali_hesaplar.map((h) => (
                     <option key={h.id} value={h.id}>
-                      {hesapSecenekMetni(h)}
+                      {h.ad} ({HESAP_TURU_ETIKET[h.hesap_turu] || h.hesap_turu})
                     </option>
                   ))}
                 </select>
                 <select
                   disabled={!bulkHesapId}
-                  className="col-span-4 px-2.5 py-1.5 rounded-lg border border-gray-200 text-[12px] bg-white disabled:bg-gray-100"
+                  className="h-9 px-3 rounded-lg border border-indigo-200 bg-white text-[13px] text-slate-800 outline-none focus:border-indigo-500 disabled:bg-slate-100"
                   value={bulkYontemId}
                   onChange={(e) => setBulkYontemId(e.target.value ? Number(e.target.value) : '')}
                 >
@@ -626,62 +1141,176 @@ export default function BordroOdemeModal({
                     </option>
                   ))}
                 </select>
-                <button
-                  type="button"
-                  disabled={!bulkHesapId || !bulkYontemId}
-                  onClick={applyBulkToAll}
-                  className="col-span-3 px-2.5 py-1.5 rounded-lg bg-indigo-600 text-white text-[12px] font-medium hover:bg-indigo-700 disabled:opacity-40"
-                >
-                  Tümüne Uygula
-                </button>
               </div>
-              {bulkHesapId && (
-                <p className="text-[12px] font-medium text-slate-700">
-                  Seçilen hesap bakiyesi:{' '}
-                  {new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(
-                    secenekler.mali_hesaplar.find((h) => h.id === bulkHesapId)?.bakiye ?? 0,
-                  )}
-                </p>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                {bulkHesap ? (
+                  <span className="text-slate-700">
+                    Mevcut bakiye:{' '}
+                    <strong className={`font-mono tabular-nums ${(bulkHesap.bakiye ?? 0) < 0 ? 'text-rose-600' : 'text-slate-900'}`}>
+                      {fmtTL(bulkHesap.bakiye ?? 0)}
+                    </strong>
+                  </span>
+                ) : (
+                  <span />
+                )}
+
+                {bulkSupportsFee && (
+                  <label className="inline-flex items-center gap-2 text-indigo-900 font-medium cursor-pointer">
+                    <input
+                      type="checkbox"
+                      className="rounded border-indigo-300"
+                      checked={bulkFeeEnabled}
+                      onChange={(e) => toggleBulkFee(e.target.checked)}
+                    />
+                    <span>Kişi başı Havale/EFT veya ekstra masraf ekle</span>
+                  </label>
+                )}
+              </div>
+
+              {bulkSupportsFee && bulkFeeEnabled && (
+                <div className="space-y-2 pt-1">
+                  {bulkFees.map((fee, fIdx) => (
+                    <div
+                      key={fee.key}
+                      className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white rounded-lg border border-indigo-200/80 p-2"
+                    >
+                      <select
+                        className="sm:col-span-4 h-8 px-2.5 rounded-md border border-slate-200 text-[12px] bg-white"
+                        value={fee.masraf_turu_id}
+                        onChange={(e) =>
+                          updateBulkFee(fIdx, {
+                            masraf_turu_id: e.target.value ? Number(e.target.value) : '',
+                          })
+                        }
+                      >
+                        <option value="">Masraf türü…</option>
+                        {masrafTurleri.map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {m.ad}
+                          </option>
+                        ))}
+                      </select>
+                      <input
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        className="sm:col-span-3 h-8 px-2.5 rounded-md border border-slate-200 text-[12px] text-right font-mono tabular-nums"
+                        value={fee.kesinti_tutar}
+                        onChange={(e) => updateBulkFee(fIdx, { kesinti_tutar: e.target.value })}
+                        placeholder="Tutar (₺)"
+                      />
+                      <input
+                        type="text"
+                        className="sm:col-span-4 h-8 px-2.5 rounded-md border border-slate-200 text-[12px]"
+                        value={fee.kesinti_aciklama}
+                        onChange={(e) => updateBulkFee(fIdx, { kesinti_aciklama: e.target.value })}
+                        placeholder="Açıklama (isteğe bağlı)"
+                      />
+                      <div className="sm:col-span-1 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = bulkFees.filter((_, idx) => idx !== fIdx);
+                            setBulkFees(next);
+                            if (next.length === 0) setBulkFeeEnabled(false);
+                          }}
+                          className="h-8 w-8 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setBulkFees((prev) => [
+                        ...prev,
+                        buildDefaultFeeDraft(masrafTurleri, subeId, bulkHesap?.hesap_turu, true),
+                      ])
+                    }
+                    className="text-[12px] font-medium text-indigo-700 hover:text-indigo-900"
+                  >
+                    + Ekstra masraf satırı ekle
+                  </button>
+                </div>
               )}
             </div>
           )}
 
           {modelA && pozitifHakedisler.length > 0 && !skipFinans && secenekler && canPayFinance && (
-            <div className="space-y-3 max-h-[360px] overflow-y-auto pr-1">
-              {pozitifHakedisler.map((h) => (
-                <div key={h.id} className="p-3 rounded-xl border border-gray-200 bg-white space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[13px] font-semibold text-gray-900">{h.personel_ad}</span>
-                    <span className="text-[13px] font-mono font-bold text-emerald-700">
-                      Net: {fmtTL(h.net_hakedis)}
-                    </span>
+            <div className="space-y-3 max-h-[380px] overflow-y-auto pr-1">
+              {pozitifHakedisler.map((h) => {
+                const personLines = linesByHakedis[h.id] || [];
+                const personFee = sumFeesForLines(personLines);
+                return (
+                  <div
+                    key={h.id}
+                    className="p-3.5 rounded-2xl border border-slate-200 bg-white space-y-3 shadow-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+                      <div className="flex items-center gap-2.5">
+                        <div className="w-8 h-8 rounded-full bg-indigo-50 text-indigo-700 font-semibold text-[12px] flex items-center justify-center">
+                          {h.personel_ad
+                            .split(' ')
+                            .slice(0, 2)
+                            .map((s) => s[0])
+                            .join('')
+                            .toUpperCase()}
+                        </div>
+                        <div>
+                          <div className="text-[13px] font-semibold text-slate-900">
+                            {h.personel_ad}
+                          </div>
+                          <div className="text-[11px] text-slate-400">
+                            {AY_ADLARI[h.ay] || h.ay} {h.yil}
+                          </div>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        {personFee > 0 && (
+                          <span className="px-2 py-0.5 rounded-md bg-amber-50 border border-amber-200 text-amber-800 text-[11px] font-mono tabular-nums font-medium">
+                            +{fmtTL(personFee)} masraf
+                          </span>
+                        )}
+                        <span className="px-2.5 py-1 rounded-lg bg-emerald-50 border border-emerald-200 text-emerald-800 text-[13px] font-mono tabular-nums font-bold">
+                          Net: {fmtTL(h.net_hakedis)}
+                        </span>
+                      </div>
+                    </div>
+
+                    <PaymentLinesEditor
+                      expectedTotal={round2(h.net_hakedis)}
+                      lines={personLines}
+                      onChange={(next) =>
+                        setLinesByHakedis((prev) => ({ ...prev, [h.id]: next }))
+                      }
+                      secenekler={secenekler}
+                      disabled={submitting}
+                      subeId={subeId}
+                      projectedBalanceByAccount={Object.fromEntries(
+                        ozet.hesapEtkileri.map((e) => [e.id, e.sonrasi]),
+                      )}
+                    />
                   </div>
-                  <PaymentLinesEditor
-                    expectedTotal={round2(h.net_hakedis)}
-                    lines={linesByHakedis[h.id] || []}
-                    onChange={(next) =>
-                      setLinesByHakedis((prev) => ({ ...prev, [h.id]: next }))
-                    }
-                    secenekler={secenekler}
-                    disabled={submitting}
-                  />
-                </div>
-              ))}
+                );
+              })}
             </div>
           )}
 
           {modelA && sifirHakedisler.length > 0 && (
-            <div className="p-3 rounded-lg bg-blue-50 border border-blue-200 text-blue-800 text-[12px]">
-              Net hakedişi 0,00 ₺ veya altında olan {sifirHakedisler.length} bordro (
-              {sifirHakedisler.map((h) => h.personel_ad).join(', ')}) kasa/banka çıkışı olmadan kapatılacaktır.
+            <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-slate-600 text-[12px]">
+              Net tutarı 0 veya altında olan {sifirHakedisler.length} bordro finans çıkışı oluşturulmadan kapatılacaktır.
             </div>
           )}
 
           {modelA && pozitifHakedisler.length > 0 && canSkipFinance && (
-            <div className="pt-2 border-t border-gray-100 space-y-2">
-              <label className="inline-flex items-center gap-2 text-[12px] text-gray-600 cursor-pointer">
+            <div className="pt-2 border-t border-slate-100 space-y-2">
+              <label className="inline-flex items-center gap-2 text-[12px] text-slate-500 cursor-pointer">
                 <input
                   type="checkbox"
+                  className="rounded border-slate-300"
                   checked={skipFinans}
                   onChange={(e) => setSkipFinans(e.target.checked)}
                 />
@@ -690,10 +1319,10 @@ export default function BordroOdemeModal({
               {skipFinans && (
                 <input
                   type="text"
-                  className="w-full px-3 py-1.5 rounded-lg border border-gray-200 text-[12px]"
+                  className="w-full h-9 px-3 rounded-lg border border-slate-200 text-[13px]"
                   value={skipNedeni}
                   onChange={(e) => setSkipNedeni(e.target.value)}
-                  placeholder="Finanssız kapatma gerekçesi (zorunlu)…"
+                  placeholder="Gerekçe yazın (zorunlu)…"
                 />
               )}
             </div>

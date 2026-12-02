@@ -648,6 +648,15 @@ export default function MaasBordrosuClient() {
             ) : null
           ))}
         </div>
+        {sayac.ONAYLANDI > 0 && (
+          <button
+            type="button"
+            className={styles.ok}
+            onClick={() => setSelectedIds(new Set(gorunen.filter((h) => h.durum === 'ONAYLANDI').map((h) => h.id)))}
+          >
+            Onaylıları seç ({gorunen.filter((h) => h.durum === 'ONAYLANDI').length})
+          </button>
+        )}
       </div>
 
       {selectedIds.size > 0 && (

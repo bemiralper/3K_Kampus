@@ -33,13 +33,33 @@ class SozlesmeService:
     def get(self, pk):
         return self.repo.get_by_id(pk)
 
+    @staticmethod
+    def _sync_personel_iban(personel, iban_payload):
+        if not iban_payload or not personel:
+            return
+        from apps.personel.application.iban import apply_iban_fields
+
+        merged = {
+            'iban': iban_payload.get('iban', personel.iban or ''),
+            'iban_ad': iban_payload.get('iban_ad', personel.iban_ad or ''),
+            'iban_soyad': iban_payload.get('iban_soyad', personel.iban_soyad or ''),
+        }
+        apply_iban_fields(merged, ad=personel.ad or '', soyad=personel.soyad or '')
+        personel.iban = merged['iban']
+        personel.iban_ad = merged['iban_ad']
+        personel.iban_soyad = merged['iban_soyad']
+        personel.save(update_fields=['iban', 'iban_ad', 'iban_soyad', 'updated_at'])
+
     @transaction.atomic
     def create(self, data):
         requested_status = data.get('durum', SozlesmeDurumu.TASLAK)
         if requested_status != SozlesmeDurumu.TASLAK:
             raise ValueError('Yeni sözleşme yalnız Taslak olarak oluşturulabilir.')
         data['durum'] = SozlesmeDurumu.TASLAK
-        return self.repo.create(data)
+        iban_payload = data.pop('personel_iban_payload', None)
+        created = self.repo.create(data)
+        self._sync_personel_iban(created.personel, iban_payload)
+        return self.repo.get_by_id(created.pk)
 
     @transaction.atomic
     def update(self, pk, data):
@@ -56,8 +76,10 @@ class SozlesmeService:
             raise ContractRevisionConflict(
                 'Sözleşme başka bir işlemde güncellendi. Sayfayı yenileyip değişiklikleri tekrar uygulayın.'
             )
+        iban_payload = data.pop('personel_iban_payload', None)
         self._validate_locked_history(contract, data)
         updated = self.repo.update(pk, data)
+        self._sync_personel_iban(updated.personel, iban_payload)
         HakedisRepository().reconcile_open_payrolls(updated)
         return self.repo.get_by_id(pk)
 

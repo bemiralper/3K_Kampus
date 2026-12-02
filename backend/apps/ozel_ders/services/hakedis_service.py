@@ -35,6 +35,11 @@ def serialize_hakedis(h: BirebirHakedis) -> dict:
         'session_date': h.oturum.session_date.isoformat() if h.oturum_id else None,
         'start_time': h.oturum.start_time.strftime('%H:%M') if h.oturum_id else None,
         'ogrenci': h.oturum.ogrenci_id if h.oturum_id else None,
+        'ogrenci_ad': (
+            getattr(h.oturum.ogrenci, 'tam_ad', '') or ''
+            if h.oturum_id and getattr(h.oturum, 'ogrenci_id', None)
+            else ''
+        ),
     }
 
 
@@ -157,7 +162,7 @@ def list_hakedis(
     qs = BirebirHakedis.objects.filter(
         oturum__kurum_id=kurum_id,
         oturum__sube_id=sube_id,
-    ).select_related('ogretmen', 'ders', 'oturum')
+    ).select_related('ogretmen', 'ders', 'oturum', 'oturum__ogrenci')
     if durum:
         qs = qs.filter(durum=durum)
     if ogretmen_id:

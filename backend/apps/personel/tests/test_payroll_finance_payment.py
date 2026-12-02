@@ -315,6 +315,12 @@ class PayrollFinanceModelATest(TestCase):
 
     @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)
     def test_bulk_payment_atomic_rollback_and_success(self):
+        from apps.finans.application.tanimlar.masraf_turu_seed import ensure_masraf_turleri
+        from apps.finans.domain.finansman_tanimlari import MasrafTuru
+        from apps.finans.domain.islem_masrafi import IslemMasrafi
+
+        ensure_masraf_turleri(self.kurum.pk)
+        eft_turu = MasrafTuru.objects.get(kurum=self.kurum, kesinti_turu='eft_masrafi')
         h1 = self._hakedis(sozlesme=self._contract(self.personel_home_a), sabit_maas=Decimal('25000.00'))
         h2 = self._hakedis(sozlesme=self._contract(self.personel_2), sabit_maas=Decimal('18000.00'))
 
@@ -328,7 +334,15 @@ class PayrollFinanceModelATest(TestCase):
                     {
                         'hakedis_id': h1.pk,
                         'odemeler': [
-                            {'mali_hesap_id': self.banka.pk, 'odeme_yontemi_id': self.yontem_havale.pk, 'tutar': '25000.00'},
+                            {
+                                'mali_hesap_id': self.banka.pk,
+                                'odeme_yontemi_id': self.yontem_havale.pk,
+                                'tutar': '25000.00',
+                                'masraflar': [{
+                                    'masraf_turu_id': eft_turu.pk,
+                                    'kesinti_tutar': '10.00',
+                                }],
+                            },
                         ],
                     },
                     {
@@ -348,6 +362,7 @@ class PayrollFinanceModelATest(TestCase):
         self.assertEqual(h1.durum, HakedisDurumu.ONAYLANDI)
         self.assertEqual(h2.durum, HakedisDurumu.ONAYLANDI)
         self.assertEqual(GiderKaydi.objects.count(), 0)
+        self.assertEqual(IslemMasrafi.objects.count(), 0)
         self.assertEqual(self._bakiye(self.banka.pk), Decimal('0.00'))
 
         # Doğru toplu ödeme (h1 bölünmüş, h2 tek hesap)
@@ -360,7 +375,15 @@ class PayrollFinanceModelATest(TestCase):
                     {
                         'hakedis_id': h1.pk,
                         'odemeler': [
-                            {'mali_hesap_id': self.banka.pk, 'odeme_yontemi_id': self.yontem_havale.pk, 'tutar': '20000.00'},
+                            {
+                                'mali_hesap_id': self.banka.pk,
+                                'odeme_yontemi_id': self.yontem_havale.pk,
+                                'tutar': '20000.00',
+                                'masraflar': [{
+                                    'masraf_turu_id': eft_turu.pk,
+                                    'kesinti_tutar': '10.00',
+                                }],
+                            },
                             {'mali_hesap_id': self.kasa.pk, 'odeme_yontemi_id': self.yontem_nakit.pk, 'tutar': '5000.00'},
                         ],
                     },
@@ -377,8 +400,9 @@ class PayrollFinanceModelATest(TestCase):
         )
         self.assertEqual(r_ok.status_code, 200, r_ok.content.decode())
         self.assertEqual(r_ok.json()['data']['odenen'], 2)
-        self.assertEqual(self._bakiye(self.banka.pk), Decimal('-20000.00'))
+        self.assertEqual(self._bakiye(self.banka.pk), Decimal('-20010.00'))
         self.assertEqual(self._bakiye(self.kasa.pk), Decimal('-23000.00'))
+        self.assertEqual(IslemMasrafi.objects.filter(kesinti_tutar=Decimal('10.00')).count(), 1)
         self.assertEqual(CariHesap.objects.filter(sube=self.sube_a, hesap_kodu=PERSONEL_MAAS_CARI_KODU).count(), 1)
 
     # ── 4. Net <= 0 Bordro, Yetki ve Finanssız İstisna ──
@@ -848,6 +872,126 @@ class PayrollFinanceModelATest(TestCase):
         self.assertEqual({y['id'] for y in data['odeme_yontemleri']}, {self.yontem_nakit.pk, self.yontem_havale.pk, pos_yontem.pk})
         self.assertNotIn(bank_pos.pk, {y['id'] for y in data['odeme_yontemleri']})
         self.assertTrue(all('bakiye' in h for h in data['mali_hesaplar']))
+        self.assertTrue(len(data.get('masraf_turleri', [])) > 0)
+
+    @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)
+    def test_bank_payment_with_eft_and_extra_fees_deducts_and_reverses_cleanly(self):
+        from apps.finans.application.tanimlar.masraf_turu_seed import ensure_masraf_turleri
+        from apps.finans.domain.finansman_tanimlari import MasrafTuru
+        from apps.finans.domain.islem_masrafi import IslemMasrafi, IslemMasrafiDurum
+
+        ensure_masraf_turleri(self.kurum.pk)
+        eft_turu = MasrafTuru.objects.filter(kurum=self.kurum, kesinti_turu='eft_masrafi').first()
+        diger_turu = MasrafTuru.objects.filter(kurum=self.kurum, kesinti_turu='diger_banka_masraflari').first()
+        self.assertIsNotNone(eft_turu)
+        self.assertIsNotNone(diger_turu)
+
+        h = self._hakedis(sabit_maas=Decimal('40000.00'))
+        resp = self.client.post(
+            f'/personel/api/sozlesmeler/hakedis/{h.pk}/odendi/',
+            data={
+                'odeme_tarihi': date.today().isoformat(),
+                'gider_kategorisi_id': self.kategori.pk,
+                'odemeler': [{
+                    'mali_hesap_id': self.banka.pk,
+                    'odeme_yontemi_id': self.yontem_havale.pk,
+                    'tutar': '40000.00',
+                    'masraflar': [
+                        {
+                            'masraf_turu_id': eft_turu.pk,
+                            'kesinti_tutar': '15.50',
+                            'kesinti_aciklama': 'EFT ücreti',
+                        },
+                        {
+                            'masraf_turu_id': diger_turu.pk,
+                            'kesinti_tutar': '9.50',
+                            'kesinti_aciklama': 'Ekstra işlem masrafı',
+                        },
+                    ],
+                }],
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(resp.status_code, 200, resp.content.decode())
+        body = resp.json()['data']
+        self.assertEqual(Decimal(str(body['net_hakedis'])), Decimal('40000.00'))
+        self.assertEqual(body['odeme_hesaplari'][0]['islem_masrafi_toplam'], 25.0)
+        # Banka bakiyesi 40.000 maaş + 15.50 + 9.50 = 40.025 düşmeli
+        self.assertEqual(self._bakiye(self.banka.pk), Decimal('-40025.00'))
+        self.assertEqual(IslemMasrafi.objects.filter(durum=IslemMasrafiDurum.AKTIF).count(), 2)
+
+        # Ödeme iptalinde maaş + tüm işlem masrafları geri alınmalı
+        cancel_resp = self.client.post(
+            f'/personel/api/sozlesmeler/hakedis/{h.pk}/odeme-iptal/',
+            data={},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(cancel_resp.status_code, 200, cancel_resp.content.decode())
+        self.assertEqual(self._bakiye(self.banka.pk), Decimal('0.00'))
+        self.assertEqual(IslemMasrafi.objects.filter(durum=IslemMasrafiDurum.AKTIF).count(), 0)
+
+    @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)
+    def test_cash_payment_rejects_bank_fee(self):
+        h = self._hakedis(sabit_maas=Decimal('10000.00'))
+        resp = self.client.post(
+            f'/personel/api/sozlesmeler/hakedis/{h.pk}/odendi/',
+            data={
+                'odeme_tarihi': date.today().isoformat(),
+                'gider_kategorisi_id': self.kategori.pk,
+                'odemeler': [{
+                    'mali_hesap_id': self.kasa.pk,
+                    'odeme_yontemi_id': self.yontem_nakit.pk,
+                    'tutar': '10000.00',
+                    'masraflar': [{
+                        'kesinti_turu': 'eft_masrafi',
+                        'kesinti_tutar': '12.00',
+                    }],
+                }],
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('masrafı girilemez', resp.json()['error'])
+
+    @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)
+    def test_fee_type_from_another_institution_is_rejected(self):
+        from apps.finans.domain.finansman_tanimlari import MasrafTuru
+        from apps.kurum.domain.models import Kurum
+
+        other_kurum = Kurum.objects.create(ad='Başka Kurum', kod='BASKA-KURUM')
+        foreign_fee = MasrafTuru.objects.create(
+            kurum=other_kurum,
+            ad='Yabancı EFT Masrafı',
+            kesinti_turu='eft_masrafi',
+            aktif_mi=True,
+        )
+        h = self._hakedis(sabit_maas=Decimal('10000.00'))
+        resp = self.client.post(
+            f'/personel/api/sozlesmeler/hakedis/{h.pk}/odendi/',
+            data={
+                'odeme_tarihi': date.today().isoformat(),
+                'gider_kategorisi_id': self.kategori.pk,
+                'odemeler': [{
+                    'mali_hesap_id': self.banka.pk,
+                    'odeme_yontemi_id': self.yontem_havale.pk,
+                    'tutar': '10000.00',
+                    'masraflar': [{
+                        'masraf_turu_id': foreign_fee.pk,
+                        'kesinti_tutar': '12.00',
+                    }],
+                }],
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('seçili kuruma ait', resp.json()['error'])
+        h.refresh_from_db()
+        self.assertEqual(h.durum, HakedisDurumu.ONAYLANDI)
+        self.assertEqual(self._bakiye(self.banka.pk), Decimal('0.00'))
 
     @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)
     def test_closed_financial_period_rolls_back_payroll_payment(self):

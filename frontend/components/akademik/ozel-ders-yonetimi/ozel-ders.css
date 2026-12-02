@@ -2171,3 +2171,177 @@ button.od-entity-card {
   margin-bottom: 0;
   padding-bottom: 0;
 }
+
+/* Hakediş takibi */
+.od-hakedis .od-hk-cards {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin: 4px 0 14px;
+}
+
+.od-hakedis .od-hk-card {
+  appearance: none;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  min-width: 0;
+  min-height: 92px;
+  padding: 14px 16px;
+  border: 1px solid var(--od-border);
+  border-radius: 14px;
+  background: var(--card-bg, #fff);
+  box-shadow: var(--od-shadow);
+  text-align: left;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.od-hakedis .od-hk-card span {
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: var(--od-muted);
+  line-height: 1.3;
+}
+
+.od-hakedis .od-hk-card strong {
+  max-width: 100%;
+  font-size: clamp(1.2rem, 1.5vw, 1.65rem);
+  font-weight: 750;
+  line-height: 1.15;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+  color: var(--od-text);
+  overflow-wrap: anywhere;
+}
+
+.od-hakedis .od-hk-card small {
+  font-size: 0.72rem;
+  color: var(--od-muted);
+  line-height: 1.3;
+}
+
+.od-hakedis .od-hk-card.is-money { border-top: 3px solid #059669; }
+.od-hakedis .od-hk-card.is-draft { border-top: 3px solid #0262a7; }
+.od-hakedis .od-hk-card.is-approved { border-top: 3px solid #7c3aed; }
+.od-hakedis .od-hk-card.is-posted { border-top: 3px solid #0d9488; }
+
+.od-hakedis .od-hk-card.is-active {
+  background: #f4f8fc;
+  box-shadow: 0 0 0 2px rgba(2, 98, 167, 0.18);
+}
+
+.od-hakedis .od-hk-card:hover {
+  border-color: #b9cbe0;
+}
+
+@container od (max-width: 860px) {
+  .od-hakedis .od-hk-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container od (max-width: 460px) {
+  .od-hakedis .od-hk-cards { grid-template-columns: 1fr; }
+}
+
+.od-hakedis .od-hk-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 14px;
+  background: var(--card-bg, #fff);
+  border: 1px solid var(--od-border);
+  border-radius: var(--od-radius-lg);
+  box-shadow: var(--od-shadow);
+}
+
+.od-hakedis .od-hk-period,
+.od-hakedis .od-hk-filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.od-hakedis .od-hk-period-label {
+  display: flex;
+  flex-direction: column;
+  min-width: 148px;
+  line-height: 1.2;
+}
+
+.od-hakedis .od-hk-period-label strong {
+  font-size: 0.95rem;
+}
+
+.od-hakedis .od-hk-period-label span,
+.od-hakedis .od-hk-meta,
+.od-hakedis .od-hk-note,
+.od-hakedis .od-hk-time {
+  color: var(--od-muted);
+  font-size: 0.75rem;
+}
+
+.od-hakedis .od-hk-mini {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--od-muted);
+}
+
+.od-hakedis .od-hk-mini .od-input,
+.od-hakedis .od-hk-mini .od-select {
+  width: 110px;
+  text-transform: none;
+  letter-spacing: 0;
+  font-weight: 500;
+}
+
+.od-hakedis .od-hk-search {
+  flex: 1 1 260px;
+  max-width: none;
+}
+
+.od-hakedis .od-hk-filters .od-select {
+  min-width: 170px;
+  flex: 1 1 170px;
+}
+
+.od-hakedis .od-hk-count {
+  display: inline-flex;
+  min-width: 18px;
+  height: 18px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  font-size: 0.72rem;
+}
+
+.od-hakedis .od-hk-meta-strong {
+  color: var(--od-text);
+  font-weight: 700;
+}
+
+.od-hakedis .od-hk-date {
+  display: block;
+  font-weight: 650;
+}
+
+.od-hakedis .od-hk-lesson {
+  font-weight: 650;
+}
+
+.od-hakedis .od-hk-note {
+  max-width: 280px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}

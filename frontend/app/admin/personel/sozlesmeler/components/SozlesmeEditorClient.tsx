@@ -117,6 +117,35 @@ function HaftalikCalismaGunField({
   );
 }
 
+function normalizeTrIban(value: string): string {
+  return value.replace(/\s+/g, '').toUpperCase();
+}
+
+function formatTrIban(value: string): string {
+  const compact = normalizeTrIban(value);
+  return compact.replace(/(.{4})/g, '$1 ').trim();
+}
+
+function validateTrIbanClient(value: string): string | null {
+  const compact = normalizeTrIban(value);
+  if (!compact) return null;
+  if (!compact.startsWith('TR') || compact.length !== 26 || !/^\d{24}$/.test(compact.slice(2))) {
+    return 'IBAN TR ile başlamalı ve boşluksuz 26 karakter olmalıdır.';
+  }
+  const rearranged = compact.slice(4) + compact.slice(0, 4);
+  let remainder = 0;
+  for (const ch of rearranged) {
+    const numStr = /[A-Z]/.test(ch) ? String(ch.charCodeAt(0) - 55) : ch;
+    for (const d of numStr) {
+      remainder = (remainder * 10 + Number(d)) % 97;
+    }
+  }
+  if (remainder !== 1) {
+    return 'IBAN doğrulanamadı. Banka hesap numarasını kontrol edin.';
+  }
+  return null;
+}
+
 function emptyForm(): SozlesmeFormData {
   const bas = todayIso();
   const bit = defaultBitis();
@@ -134,6 +163,9 @@ function emptyForm(): SozlesmeFormData {
     notlar: '',
     ders_ucretleri: [],
     ucret_donemleri: [],
+    iban: '',
+    iban_ad: '',
+    iban_soyad: '',
     haftalik_calisma_gun_sayisi: 5,
     haftalik_izin_gunleri: [6, 7],
     ders_ucret_tipi: '',
@@ -145,6 +177,9 @@ function emptyForm(): SozlesmeFormData {
 }
 
 function sozlesmeToForm(s: Sozlesme): SozlesmeFormData {
+  const parts = (s.personel_ad || '').trim().split(/\s+/);
+  const fallbackSoyad = parts.length > 1 ? parts[parts.length - 1] : '';
+  const fallbackAd = parts.length > 1 ? parts.slice(0, -1).join(' ') : (parts[0] || '');
   return {
     personel_id: s.personel_id,
     auto_save_rev: s.auto_save_rev ?? 0,
@@ -160,6 +195,9 @@ function sozlesmeToForm(s: Sozlesme): SozlesmeFormData {
     notlar: s.notlar,
     ders_ucretleri: s.ders_ucretleri || [],
     ucret_donemleri: s.ucret_donemleri || [],
+    iban: formatTrIban(s.personel_iban || ''),
+    iban_ad: (s.personel_iban_ad || fallbackAd).trim(),
+    iban_soyad: (s.personel_iban_soyad || fallbackSoyad).trim(),
     sube_id: s.sube_id,
     gorevlendirme_id: s.gorevlendirme_id,
     personel_no_snapshot: s.personel_no_snapshot,
@@ -674,6 +712,9 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
     patchForm({
       personel_id: personelId,
       personel_no_snapshot: p?.personel_no || '',
+      iban: formatTrIban(p?.iban || ''),
+      iban_ad: (p?.iban_ad || p?.ad || '').trim(),
+      iban_soyad: (p?.iban_soyad || p?.soyad || '').trim(),
       sube_id: currentSubeId ?? g?.sube_id ?? p?.sube_id ?? null,
       gorevlendirme_id: g?.id ?? null,
       brans_snapshot: g?.brans_ad || '',
@@ -706,6 +747,12 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
     }
     if (!form.baslangic_tarihi || !form.bitis_tarihi) {
       showToast('error', 'Başlangıç ve bitiş tarihleri zorunludur.');
+      setActiveTab('genel');
+      return;
+    }
+    const ibanError = validateTrIbanClient(form.iban || '');
+    if (ibanError) {
+      showToast('error', ibanError);
       setActiveTab('genel');
       return;
     }
@@ -948,6 +995,59 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                       {crossSubeUyari} Bu şubede de sözleşme oluşturabilirsiniz; kayıt sırasında onay istenecektir.
                     </div>
                   )}
+                </div>
+
+                <div
+                  style={{
+                    marginBottom: 16,
+                    padding: '14px 16px',
+                    borderRadius: 12,
+                    border: '1px solid #e2e8f0',
+                    background: '#f8fafc',
+                  }}
+                >
+                  <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a', marginBottom: 4 }}>
+                    Banka / IBAN Bilgileri
+                  </div>
+                  <div style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>
+                    Hesap sahibi varsayılan olarak seçilen personeldir; farklı birine ait IBAN kullanılacaksa adı ve soyadı değiştirebilirsiniz.
+                  </div>
+                  <div className="se-field" style={{ marginBottom: 10 }}>
+                    <label>IBAN</label>
+                    <input
+                      className="se-input"
+                      style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', letterSpacing: '0.03em' }}
+                      value={form.iban || ''}
+                      maxLength={32}
+                      onChange={(e) => patchForm({ iban: formatTrIban(e.target.value) })}
+                      placeholder="TR00 0000 0000 0000 0000 0000 00"
+                    />
+                    {form.iban && validateTrIbanClient(form.iban) && (
+                      <div style={{ marginTop: 4, fontSize: 12, color: '#dc2626' }}>
+                        {validateTrIbanClient(form.iban)}
+                      </div>
+                    )}
+                  </div>
+                  <div className="se-grid-2">
+                    <div className="se-field" style={{ marginBottom: 0 }}>
+                      <label>IBAN Sahibi Adı</label>
+                      <input
+                        className="se-input"
+                        value={form.iban_ad || ''}
+                        onChange={(e) => patchForm({ iban_ad: e.target.value })}
+                        placeholder={selectedPersonel?.ad || 'Personel adı'}
+                      />
+                    </div>
+                    <div className="se-field" style={{ marginBottom: 0 }}>
+                      <label>IBAN Sahibi Soyadı</label>
+                      <input
+                        className="se-input"
+                        value={form.iban_soyad || ''}
+                        onChange={(e) => patchForm({ iban_soyad: e.target.value })}
+                        placeholder={selectedPersonel?.soyad || 'Personel soyadı'}
+                      />
+                    </div>
+                  </div>
                 </div>
                 <div className="se-grid-2">
                   <div className="se-field">

@@ -151,6 +151,7 @@ export type BirebirHakedis = {
   aylik_hakedis: number | null;
   start_time?: string;
   ogrenci?: number;
+  ogrenci_ad?: string;
 };
 
 export type PremiumKota = {

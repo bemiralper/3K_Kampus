@@ -85,6 +85,9 @@ export interface Sozlesme {
   personel_id: number;
   personel_ad: string;
   personel_tc?: string;
+  personel_iban?: string;
+  personel_iban_ad?: string;
+  personel_iban_soyad?: string;
   personel_foto: string | null;
   personel_no_snapshot?: string;
   brans_snapshot?: string;
@@ -141,6 +144,9 @@ export interface SozlesmeFormData {
   notlar: string;
   ders_ucretleri: DersUcret[];
   ucret_donemleri: UcretDonemi[];
+  iban?: string;
+  iban_ad?: string;
+  iban_soyad?: string;
   sube_id?: number | null;
   gorevlendirme_id?: number | null;
   personel_no_snapshot?: string;
@@ -192,6 +198,7 @@ export interface HakedisOdemeHesabi {
   hesap_turu_ad: string;
   yontem_ad: string;
   tutar: number;
+  islem_masrafi_toplam?: number;
 }
 
 export function odemeHesapMetni(lines: HakedisOdemeHesabi[] | undefined, durum?: string): string {
@@ -203,7 +210,10 @@ export function odemeHesapMetni(lines: HakedisOdemeHesabi[] | undefined, durum?:
       const tutar = lines.length > 1
         ? ` ${new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(line.tutar)}`
         : '';
-      return `${ad}${yontem}${tutar}`.trim();
+      const masraf = Number(line.islem_masrafi_toplam || 0) > 0
+        ? ` · +${new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' }).format(Number(line.islem_masrafi_toplam))} masraf`
+        : '';
+      return `${ad}${yontem}${tutar}${masraf}`.trim();
     })
     .join('\n');
 }
@@ -240,6 +250,9 @@ export interface HelperPersonel {
   soyad: string;
   tam_ad: string;
   tc_kimlik_no: string;
+  iban?: string;
+  iban_ad?: string;
+  iban_soyad?: string;
   sube_id?: number;
   fotograf?: string;
   personel_no?: string;
@@ -380,6 +393,21 @@ export interface FinansOdemeYontemiSecenek {
   id: number;
   ad: string;
   mali_hesap_id: number | null;
+  tip?: string;
+}
+
+export interface FinansMasrafTuruSecenek {
+  id: number;
+  ad: string;
+  kesinti_turu: string;
+  varsayilan_tutar: number;
+}
+
+export interface FinansIslemMasrafiPayload {
+  masraf_turu_id?: number | null;
+  kesinti_turu?: string;
+  kesinti_tutar: string;
+  kesinti_aciklama?: string;
 }
 
 export interface FinansOdemeSecenekleri {
@@ -389,6 +417,7 @@ export interface FinansOdemeSecenekleri {
   gider_kategorileri: GiderKategorisi[];
   mali_hesaplar: FinansMaliHesapSecenek[];
   odeme_yontemleri: FinansOdemeYontemiSecenek[];
+  masraf_turleri?: FinansMasrafTuruSecenek[];
 }
 
 export interface FinansOdemeSatiri {
@@ -396,6 +425,7 @@ export interface FinansOdemeSatiri {
   odeme_yontemi_id: number;
   tutar: string;
   aciklama?: string;
+  masraflar?: FinansIslemMasrafiPayload[];
 }
 
 export interface HakedisOdemePayload {

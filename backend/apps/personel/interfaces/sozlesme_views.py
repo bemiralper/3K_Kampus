@@ -550,6 +550,9 @@ def api_sozlesme_helper_data(request):
             'soyad': p.soyad,
             'tam_ad': f'{p.ad} {p.soyad}',
             'tc_kimlik_no': p.tc_kimlik_no or '',
+            'iban': p.iban or '',
+            'iban_ad': p.iban_ad or '',
+            'iban_soyad': p.iban_soyad or '',
             'sube_id': p.sube_id,
             'fotograf': p.fotograf.url if p.fotograf else None,
             'personel_no': personel_no_from_id(p.id),
@@ -579,6 +582,9 @@ def api_sozlesme_helper_data(request):
                 'soyad': p.soyad,
                 'tam_ad': f'{p.ad} {p.soyad}',
                 'tc_kimlik_no': p.tc_kimlik_no or '',
+                'iban': p.iban or '',
+                'iban_ad': p.iban_ad or '',
+                'iban_soyad': p.iban_soyad or '',
                 'sube_id': p.sube_id,
                 'fotograf': p.fotograf.url if p.fotograf else None,
                 'personel_no': personel_no_from_id(p.id),
@@ -2194,6 +2200,23 @@ def api_finans_odeme_secenekleri(request):
         if not (filter_cek and is_cek_senet_yontemi(y))
     ]
 
+    from apps.finans.application.tanimlar.masraf_turu_seed import ensure_masraf_turleri
+    from apps.finans.domain.finansman_tanimlari import MasrafTuru
+
+    masraf_qs = MasrafTuru.objects.filter(kurum_id=ctx['kurum_id'], aktif_mi=True)
+    if not masraf_qs.exists():
+        ensure_masraf_turleri(ctx['kurum_id'])
+        masraf_qs = MasrafTuru.objects.filter(kurum_id=ctx['kurum_id'], aktif_mi=True)
+    masraf_turleri = [
+        {
+            'id': m.id,
+            'ad': m.ad,
+            'kesinti_turu': m.kesinti_turu,
+            'varsayilan_tutar': float(Decimal(m.varsayilan_tutar or 0).quantize(Decimal('0.01'))),
+        }
+        for m in masraf_qs.order_by('siralama', 'ad')
+    ]
+
     return JsonResponse({
         'success': True,
         'data': {
@@ -2203,5 +2226,6 @@ def api_finans_odeme_secenekleri(request):
             'gider_kategorileri': kategoriler,
             'mali_hesaplar': mali_hesaplar,
             'odeme_yontemleri': odeme_yontemleri,
+            'masraf_turleri': masraf_turleri,
         },
     })

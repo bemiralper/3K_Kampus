@@ -82,6 +82,11 @@ def load_odeme_hesaplari(hakedisler) -> dict[int, list[dict]]:
     from apps.finans.constants.gider_types import OdemeDurum
     from apps.finans.domain.gider_kaydi import GiderKaydi
     from apps.finans.domain.gider_odeme import GiderOdeme
+    from apps.finans.domain.islem_masrafi import (
+        IslemMasrafi,
+        IslemMasrafiDurum,
+        IslemMasrafiKaynakTipi,
+    )
 
     sonuc = {h.pk: [] for h in hakedisler}
     gider_sahipleri: dict[int, list[int]] = {}
@@ -92,7 +97,7 @@ def load_odeme_hesaplari(hakedisler) -> dict[int, list[dict]]:
         return sonuc
 
     odemesi_olan = set()
-    odemeler = (
+    odemeler = list(
         GiderOdeme.objects.filter(
             gider_kaydi_id__in=gider_sahipleri,
             durum=OdemeDurum.TAMAMLANDI,
@@ -100,9 +105,22 @@ def load_odeme_hesaplari(hakedisler) -> dict[int, list[dict]]:
         .select_related('mali_hesap', 'odeme_yontemi')
         .order_by('pk')
     )
+    odeme_ids = [o.pk for o in odemeler]
+    masraf_by_odeme: dict[int, Decimal] = {}
+    if odeme_ids:
+        for m in IslemMasrafi.objects.filter(
+            kaynak_tip=IslemMasrafiKaynakTipi.GIDER_ODEME,
+            kaynak_id__in=odeme_ids,
+            durum=IslemMasrafiDurum.AKTIF,
+        ).only('kaynak_id', 'kesinti_tutar'):
+            masraf_by_odeme[m.kaynak_id] = masraf_by_odeme.get(m.kaynak_id, _ZERO) + Decimal(m.kesinti_tutar or _ZERO)
+
     for odeme in odemeler:
         odemesi_olan.add(odeme.gider_kaydi_id)
         satir = _odeme_hesap_satiri(odeme.mali_hesap, odeme.odeme_yontemi, odeme.tutar)
+        masraf_toplam = masraf_by_odeme.get(odeme.pk, _ZERO)
+        if masraf_toplam > _ZERO:
+            satir = {**satir, 'islem_masrafi_toplam': float(masraf_toplam.quantize(_Q2, rounding=ROUND_HALF_UP))}
         for hakedis_id in gider_sahipleri[odeme.gider_kaydi_id]:
             sonuc[hakedis_id].append(satir)
 
@@ -267,12 +285,69 @@ def _validate_and_normalize_odemeler(
                 f'{idx}. ödeme satırı: Seçilen hesap için ödeme yöntemi {method_labels[hesap.tip]} olmalıdır.'
             )
 
+        from apps.finans.application.islem_masrafi_service import IslemMasrafiService
+
+        raw_masraflar = []
+        if isinstance(raw.get('masraflar'), list):
+            raw_masraflar.extend(raw['masraflar'])
+        elif raw.get('islem_masrafi') or raw.get('kesinti_tutar') not in (None, '', 0, '0'):
+            raw_masraflar.append(raw.get('islem_masrafi') or raw)
+
+        normalized_masraflar = []
+        for m_idx, raw_fee in enumerate(raw_masraflar, start=1):
+            if not isinstance(raw_fee, dict):
+                raise ValueError(f'{idx}. ödeme satırı {m_idx}. masraf bilgisi geçersiz.')
+            masraf_turu_id = raw_fee.get('masraf_turu_id')
+            if masraf_turu_id not in (None, '', 0, '0'):
+                from apps.finans.domain.finansman_tanimlari import MasrafTuru
+
+                try:
+                    masraf_turu_id = int(masraf_turu_id)
+                except (TypeError, ValueError) as exc:
+                    raise ValueError(
+                        f'{idx}. ödeme satırı {m_idx}. masraf türü geçersiz.'
+                    ) from exc
+                if not MasrafTuru.objects.filter(
+                    pk=masraf_turu_id,
+                    kurum_id=kurum_id,
+                    aktif_mi=True,
+                ).exists():
+                    raise ValueError(
+                        f'{idx}. ödeme satırı {m_idx}. masraf türü seçili kuruma ait veya aktif değil.'
+                    )
+            fee_raw_tutar = raw_fee.get('kesinti_tutar')
+            if fee_raw_tutar in (None, '', 0, '0', '0.00'):
+                continue
+            try:
+                fee_dec = Decimal(str(fee_raw_tutar).replace(',', '.').strip())
+            except (InvalidOperation, TypeError, ValueError) as exc:
+                raise ValueError(f'{idx}. ödeme satırı {m_idx}. masraf tutarı geçersiz.') from exc
+            if fee_dec < _ZERO:
+                raise ValueError(f'{idx}. ödeme satırı {m_idx}. masraf tutarı negatif olamaz.')
+            if fee_dec == _ZERO:
+                continue
+            extracted = IslemMasrafiService.extract_from_data({
+                'masraf_turu_id': masraf_turu_id,
+                'kesinti_turu': raw_fee.get('kesinti_turu'),
+                'kesinti_tutar': fee_dec.quantize(_Q2, rounding=ROUND_HALF_UP),
+                'kesinti_aciklama': (raw_fee.get('kesinti_aciklama') or '').strip(),
+            })
+            if not extracted:
+                continue
+            if extracted.get('error'):
+                raise ValueError(f'{idx}. ödeme satırı: {extracted["error"]}')
+            fee_err = IslemMasrafiService.validate_for_payment(yontem.tip, hesap.tip, extracted)
+            if fee_err:
+                raise ValueError(f'{idx}. ödeme satırı: {fee_err}')
+            normalized_masraflar.append(extracted)
+
         running_total += tutar
         normalized.append({
             'mali_hesap_id': int(mali_hesap_id),
             'odeme_yontemi_id': int(odeme_yontemi_id),
             'tutar': tutar,
             'aciklama': (raw.get('aciklama') or '').strip(),
+            'masraflar': normalized_masraflar,
         })
 
     expected_q = expected_total.quantize(_Q2, rounding=ROUND_HALF_UP)
@@ -339,9 +414,16 @@ def _create_and_pay_gider(
 
     ilk_taksit = gider.taksitler.order_by('taksit_no').first()
     created_payments = []
+    from apps.finans.application.islem_masrafi_service import IslemMasrafiService
+    from apps.finans.domain.islem_masrafi import IslemMasrafiKaynakTipi
+
+    masraf_svc = IslemMasrafiService()
+    islem_yapan = user if (user and getattr(user, 'is_authenticated', False)) else None
+
     for line in odemeler:
         line_note = line['aciklama'] or aciklama
-        odeme, od_err = odeme_svc.odeme_yap({
+        line_masraflar = list(line.get('masraflar') or [])
+        odeme_payload = {
             'gider_kaydi_id': gider.pk,
             'gider_taksit_id': ilk_taksit.pk if ilk_taksit else None,
             'mali_hesap_id': line['mali_hesap_id'],
@@ -349,11 +431,32 @@ def _create_and_pay_gider(
             'tutar': line['tutar'],
             'odeme_tarihi': odeme_tarihi,
             'aciklama': line_note,
-            'islem_yapan': user if (user and getattr(user, 'is_authenticated', False)) else None,
+            'islem_yapan': islem_yapan,
             'bakiyeden_mahsup': False,
-        })
+        }
+        if line_masraflar:
+            odeme_payload['islem_masrafi'] = line_masraflar[0]
+
+        odeme, od_err = odeme_svc.odeme_yap(odeme_payload)
         if od_err:
             raise ValueError(_flatten_errors(od_err))
+
+        for extra_fee in line_masraflar[1:]:
+            _, fee_err = masraf_svc.olustur(
+                kaynak_tip=IslemMasrafiKaynakTipi.GIDER_ODEME,
+                kaynak_id=odeme.pk,
+                kurum_id=kurum_id,
+                sube_id=sube_id,
+                egitim_yili_id=egitim_yili_id,
+                mali_hesap_id=line['mali_hesap_id'],
+                odeme_yontemi_id=line['odeme_yontemi_id'],
+                islem_tarihi=odeme_tarihi,
+                fee_data=extra_fee,
+                ana_islem_aciklama=line_note,
+                islem_yapan=islem_yapan,
+            )
+            if fee_err:
+                raise ValueError(_flatten_errors(fee_err))
 
         created_payments.append(odeme)
         FinansAuditService.log(
@@ -630,15 +733,36 @@ def _cancel_linked_gider(
 
     gider_svc = GiderService()
     odeme_svc = GiderOdemeService()
-    gider = GiderKaydi.objects.filter(pk=gider_id).first()
+    gider = GiderKaydi.objects.filter(
+        pk=gider_id,
+        kurum_id=kurum_id,
+        sube_id=sube_id,
+    ).first()
     if not gider:
-        return
+        raise ValueError('Bağlı finans gideri seçili kurum/şubeye ait değil veya bulunamadı.')
+
+    from apps.finans.application.islem_masrafi_service import IslemMasrafiService
+    from apps.finans.domain.islem_masrafi import IslemMasrafiKaynakTipi
+
+    masraf_svc = IslemMasrafiService()
+    islem_yapan = user if (user and getattr(user, 'is_authenticated', False)) else None
 
     aktif_odemeler = list(gider.odemeler.filter(durum=OdemeDurum.TAMAMLANDI).order_by('pk'))
     for odeme in aktif_odemeler:
         _, err = odeme_svc.odeme_iptal(odeme.pk, allow_personel_linked=True)
         if err:
             raise ValueError(_flatten_errors(err))
+        # Aynı ödemeye bağlı birden fazla işlem masrafı varsa kalanları da tersle.
+        while True:
+            cancelled_fee, fee_err = masraf_svc.iptal(
+                kaynak_tip=IslemMasrafiKaynakTipi.GIDER_ODEME,
+                kaynak_id=odeme.pk,
+                islem_yapan=islem_yapan,
+            )
+            if fee_err:
+                raise ValueError(_flatten_errors(fee_err))
+            if not cancelled_fee:
+                break
         FinansAuditService.log(
             kurum_id=kurum_id,
             sube_id=sube_id,

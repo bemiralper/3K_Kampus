@@ -148,6 +148,95 @@ class PersonelIbanExportAPITest(TestCase):
         self.same.refresh_from_db()
         self.assertEqual(self.same.iban, _valid_iban('0006100519786457841326'))
 
+    def test_contract_create_and_update_persists_personel_iban_and_holder(self):
+        from apps.personel.domain.models import PersonelGorevlendirme
+
+        _assign_personel_manage(self.user, self.kurum)
+        PersonelGorevlendirme.objects.create(
+            personel=self.missing,
+            kurum=self.kurum,
+            gorev_sube=self.sube,
+            egitim_yili=self.yil,
+            aktif_mi=True,
+        )
+        valid = _valid_iban('0006100519786457841999')
+        create_res = self.client.post(
+            '/personel/api/sozlesmeler/',
+            data=json.dumps({
+                'personel_id': self.missing.id,
+                'sozlesme_turu': 'TAM_ZAMANLI',
+                'durum': 'TASLAK',
+                'baslangic_tarihi': '2025-09-01',
+                'bitis_tarihi': '2026-06-30',
+                'net_maas': '30000',
+                'brut_maas': '30000',
+                'iban': valid,
+                'iban_ad': '',
+                'iban_soyad': '',
+            }),
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(create_res.status_code, 201, create_res.content.decode())
+        body = create_res.json()['data']
+        self.assertEqual(body['personel_iban'], valid)
+        self.assertEqual(body['personel_iban_ad'], 'Cem')
+        self.assertEqual(body['personel_iban_soyad'], 'Kaya')
+        self.missing.refresh_from_db()
+        self.assertEqual(self.missing.iban, valid)
+        self.assertEqual(self.missing.iban_ad, 'Cem')
+        self.assertEqual(self.missing.iban_soyad, 'Kaya')
+
+        # Hesap sahibi adı sözleşme güncellemesinde değiştirilebilmeli
+        upd_res = self.client.put(
+            f"/personel/api/sozlesmeler/{body['id']}/",
+            data=json.dumps({
+                'auto_save_rev': body['auto_save_rev'],
+                'iban': valid,
+                'iban_ad': 'Zeynep',
+                'iban_soyad': 'Kaya',
+            }),
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(upd_res.status_code, 200, upd_res.content.decode())
+        self.missing.refresh_from_db()
+        self.assertEqual(self.missing.iban_ad, 'Zeynep')
+        self.assertEqual(self.missing.iban_soyad, 'Kaya')
+
+        # Geçersiz IBAN reddedilmeli
+        bad_res = self.client.put(
+            f"/personel/api/sozlesmeler/{body['id']}/",
+            data=json.dumps({
+                'auto_save_rev': upd_res.json()['data']['auto_save_rev'],
+                'iban': 'TR0000',
+            }),
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(bad_res.status_code, 400)
+
+        # Taslak otomatik kayıtta yarım IBAN yok sayılır; hesap sahibi alanları
+        # ve sözleşmenin diğer değişiklikleri kaybolmadan kaydedilir.
+        draft_res = self.client.put(
+            f"/personel/api/sozlesmeler/{body['id']}/taslak/",
+            data=json.dumps({
+                'auto_save_rev': upd_res.json()['data']['auto_save_rev'],
+                'iban': 'TR0000',
+                'iban_ad': 'Nazlı',
+                'iban_soyad': 'Kaya',
+                'notlar': 'Taslak otomatik kayıt devam etti',
+            }),
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(draft_res.status_code, 200, draft_res.content.decode())
+        self.missing.refresh_from_db()
+        self.assertEqual(self.missing.iban, valid)
+        self.assertEqual(self.missing.iban_ad, 'Nazlı')
+        self.assertEqual(self.missing.iban_soyad, 'Kaya')
+        self.assertEqual(draft_res.json()['data']['notlar'], 'Taslak otomatik kayıt devam etti')
+
 
 class OnayGeriAlAPITest(TestCase):
     def setUp(self):

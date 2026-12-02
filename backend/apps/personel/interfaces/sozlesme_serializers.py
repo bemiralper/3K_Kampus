@@ -131,6 +131,9 @@ def serialize_sozlesme(s):
         'personel_id': s.personel_id,
         'personel_ad': s.personel.tam_ad,
         'personel_tc': s.personel.tc_kimlik_no or '',
+        'personel_iban': getattr(s.personel, 'iban', '') or '',
+        'personel_iban_ad': getattr(s.personel, 'iban_ad', '') or '',
+        'personel_iban_soyad': getattr(s.personel, 'iban_soyad', '') or '',
         'personel_foto': s.personel.fotograf.url if s.personel.fotograf else None,
         'personel_no_snapshot': s.personel_no_snapshot,
         'brans_snapshot': s.brans_snapshot,
@@ -338,6 +341,22 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
     for key, (field, val) in scalar_fields.items():
         if not partial or key in body:
             all_data[field] = val
+
+    iban_payload = {
+        key: body[key]
+        for key in ('iban', 'iban_ad', 'iban_soyad')
+        if key in body
+    }
+    if iban_payload:
+        if taslak and 'iban' in iban_payload:
+            from apps.personel.application.iban import normalize_tr_iban, validate_tr_iban
+            raw_iban = normalize_tr_iban(iban_payload.get('iban'))
+            if raw_iban and validate_tr_iban(raw_iban):
+                # Yarım/geçersiz IBAN taslak otomatik kaydını engellemesin.
+                # Hesap sahibi alanları bağımsız olarak kaydedilmeye devam etsin.
+                iban_payload.pop('iban', None)
+        if iban_payload:
+            all_data['personel_iban_payload'] = iban_payload
 
     if not partial or 'ders_ucretleri' in body:
         ders_ucretleri = []
