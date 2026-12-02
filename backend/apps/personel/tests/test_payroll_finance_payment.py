@@ -831,6 +831,9 @@ class PayrollFinanceModelATest(TestCase):
         pos_yontem = OdemeYontemi.objects.create(
             kurum=self.kurum, mali_hesap=pos, ad='POS', tip='pos', aktif_mi=True,
         )
+        bank_pos = OdemeYontemi.objects.create(
+            kurum=self.kurum, mali_hesap=self.banka, ad='Banka POS', tip='pos', aktif_mi=True,
+        )
         resp = self.client.get(
             '/personel/api/sozlesmeler/finans/odeme-secenekleri/',
             **self.headers,
@@ -843,6 +846,7 @@ class PayrollFinanceModelATest(TestCase):
         self.assertEqual({k['id'] for k in data['gider_kategorileri']}, {self.kategori.pk})
         self.assertEqual({h['id'] for h in data['mali_hesaplar']}, {self.kasa.pk, self.banka.pk, pos.pk})
         self.assertEqual({y['id'] for y in data['odeme_yontemleri']}, {self.yontem_nakit.pk, self.yontem_havale.pk, pos_yontem.pk})
+        self.assertNotIn(bank_pos.pk, {y['id'] for y in data['odeme_yontemleri']})
         self.assertTrue(all('bakiye' in h for h in data['mali_hesaplar']))
 
     @override_settings(PERSONEL_BORDRO_FINANS_MODELA_ENABLED=True)

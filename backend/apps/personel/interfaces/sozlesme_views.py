@@ -2168,9 +2168,11 @@ def api_finans_odeme_secenekleri(request):
         kurum_id=ctx['kurum_id'],
         mali_hesap__sube_id=ctx['sube_id'],
         mali_hesap__aktif_mi=True,
-        mali_hesap__tip__in=[MaliHesapTipi.KASA, MaliHesapTipi.BANKA, MaliHesapTipi.POS],
-        tip__in=[OdemeYontemiTipi.NAKIT, OdemeYontemiTipi.HAVALE_EFT, OdemeYontemiTipi.POS],
         aktif_mi=True,
+    ).filter(
+        Q(mali_hesap__tip=MaliHesapTipi.KASA, tip=OdemeYontemiTipi.NAKIT)
+        | Q(mali_hesap__tip=MaliHesapTipi.BANKA, tip=OdemeYontemiTipi.HAVALE_EFT)
+        | Q(mali_hesap__tip=MaliHesapTipi.POS, tip=OdemeYontemiTipi.POS)
     ).select_related('mali_hesap').order_by('ad')
 
     mali_hesap_id_param = request.GET.get('mali_hesap_id')
