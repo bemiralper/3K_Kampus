@@ -250,48 +250,6 @@ def resolve_exam_candidates(
     return recs
 
 
-def walk_in_candidates(
-    *,
-    kurum_id: int,
-    sube_id: int,
-    egitim_yili_id: int | None,
-    sinif_ids: Iterable[int] | None = None,
-    seviye_ids: Iterable[int] | None = None,
-) -> list[CandidateRec]:
-    """Tek deneme öğrencileri otomatik kitleye girmez; elle ekleme listesinde kalır.
-
-    Oturumdan çıkarılan öğrenci, sınıf seviyesi sınava uyuyorsa arama ve eksik
-    listesinde görünür. Böylece diğer oturuma tekrar eklenebilir.
-    """
-    from apps.ogrenci.services.kayit_turu import GUNU_BIRLIK_CODE
-
-    sinif_ids = set(_ids(*(sinif_ids or [])))
-    seviye_ids = set(_ids(*(seviye_ids or [])))
-    if not sinif_ids and not seviye_ids:
-        return []
-    kayitlar = _kayit_base(kurum_id, sube_id, egitim_yili_id).filter(
-        ogrenci__kayit_turu=GUNU_BIRLIK_CODE,
-    )
-    recs = []
-    seen: set[int] = set()
-    for kayit in kayitlar:
-        if kayit.ogrenci_id in seen:
-            continue
-        sev = _seviye_of(kayit)
-        if sinif_ids and kayit.sinif_id in sinif_ids:
-            matched = True
-        elif seviye_ids and sev in seviye_ids:
-            matched = True
-        else:
-            matched = False
-        if not matched:
-            continue
-        seen.add(kayit.ogrenci_id)
-        recs.append(_to_rec(kayit, source='manual'))
-    recs.sort(key=lambda r: (r.soyad.lower(), r.ad.lower(), r.student_id))
-    return recs
-
-
 def participant_student_ids(exam) -> set[int]:
     return set(
         ExamParticipant.objects.filter(exam=exam).values_list('student_id', flat=True)

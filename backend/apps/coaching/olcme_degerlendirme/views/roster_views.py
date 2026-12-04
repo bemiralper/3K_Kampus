@@ -237,19 +237,9 @@ def _audience_student_ids(exam) -> set[int] | None:
         seviye_ids=seviye_ids,
         paket_ids=paket_ids,
     )
-    ids = {rec.student_id for rec in recs}
-    from ..services.exam_roster import walk_in_candidates
-
-    ids.update(
-        rec.student_id for rec in walk_in_candidates(
-            kurum_id=exam.kurum_id,
-            sube_id=exam.sube_id,
-            egitim_yili_id=exam.egitim_yili_id,
-            sinif_ids=sinif_ids,
-            seviye_ids=seviye_ids,
-        )
-    )
-    return ids
+    # Tek deneme öğrencisi sınıf seviyesi uysa da bu kümeye girmez.
+    # Yalnız kaydı alınan sınavın katılımcı satırında durur.
+    return {rec.student_id for rec in recs}
 
 
 def _missing_student_rows(exam) -> list[dict]:
@@ -263,19 +253,6 @@ def _missing_student_rows(exam) -> list[dict]:
         seviye_ids=seviye_ids,
         paket_ids=paket_ids,
     )
-    seen = {rec.student_id for rec in recs}
-    from ..services.exam_roster import walk_in_candidates
-
-    for rec in walk_in_candidates(
-        kurum_id=exam.kurum_id,
-        sube_id=exam.sube_id,
-        egitim_yili_id=exam.egitim_yili_id,
-        sinif_ids=sinif_ids,
-        seviye_ids=seviye_ids,
-    ):
-        if rec.student_id not in seen:
-            recs.append(rec)
-            seen.add(rec.student_id)
     present = participant_student_ids(exam)
     missing = [r for r in recs if r.student_id not in present]
     names: dict[int, str] = {}

@@ -1152,6 +1152,14 @@ class ExamRosterAPITest(RosterFixtureMixin, TestCase):
         replace_auto_participants(self.exam, [])
         self.assertTrue(ExamParticipant.objects.filter(pk=row.pk, exam_session=ici).exists())
 
+        on_other = self.client.get(
+            f'{EXAMS_URL}{self.exam.id}/participants/search/',
+            {'q': 'Deniz', 'exam_session_id': sonu.id},
+            **self.headers,
+        )
+        listed = next(item for item in on_other.json() if item['id'] == guest.id)
+        self.assertTrue(listed['in_other_session'])
+
         removed = self.client.delete(
             f'{EXAMS_URL}{self.exam.id}/participants/{row.id}/',
             **self.headers,
@@ -1159,18 +1167,18 @@ class ExamRosterAPITest(RosterFixtureMixin, TestCase):
         self.assertEqual(removed.status_code, 204)
         self.assertFalse(ExamParticipant.objects.filter(exam=self.exam, student=guest).exists())
 
+        # Kaydı kalkınca başka oturumun eksik listesine kendiliğinden düşmez.
         missing = self.client.get(
             f'{EXAMS_URL}{self.exam.id}/participants/missing/',
             **self.headers,
         )
-        self.assertIn(guest.id, {item['student_id'] for item in missing.json()['students']})
+        self.assertNotIn(guest.id, {item['student_id'] for item in missing.json()['students']})
         search = self.client.get(
             f'{EXAMS_URL}{self.exam.id}/participants/search/',
             {'q': 'Deniz', 'exam_session_id': sonu.id},
             **self.headers,
         )
-        hit = next(item for item in search.json() if item['id'] == guest.id)
-        self.assertFalse(hit['on_list'])
+        self.assertNotIn(guest.id, {item['id'] for item in search.json()})
 
         added = self.client.post(
             f'{EXAMS_URL}{self.exam.id}/participants/add/',
@@ -1180,6 +1188,50 @@ class ExamRosterAPITest(RosterFixtureMixin, TestCase):
         self.assertEqual(added.status_code, 201, added.content[:300])
         placed = ExamParticipant.objects.get(exam=self.exam, student=guest)
         self.assertEqual(placed.exam_session_id, sonu.id)
+
+    def test_tek_deneme_baska_sinavin_listesinde_gorunmez(self):
+        from apps.ogrenci.services.kayit_turu import GUNU_BIRLIK_CODE
+
+        ExamAudience.objects.create(exam=self.exam, sinif_seviyesi=self.sev12)
+        guest = self._ogr('Gizem', 'Deneme', seviye=self.sev12)
+        guest.kayit_turu = GUNU_BIRLIK_CODE
+        guest.save(update_fields=['kayit_turu'])
+        ExamParticipant.objects.create(
+            exam=self.exam, student=guest, source=ExamParticipant.Source.MANUAL,
+            sinif_seviyesi=self.sev12,
+        )
+        other = Exam.objects.create(
+            name='Yeni Deneme', exam_type='YKS_TYT',
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.yil,
+        )
+        ExamAudience.objects.create(exam=other, sinif_seviyesi=self.sev12)
+
+        missing = self.client.get(
+            f'{EXAMS_URL}{other.id}/participants/missing/',
+            **self.headers,
+        )
+        self.assertEqual(missing.status_code, 200, missing.content[:300])
+        ids = {row['student_id'] for row in missing.json()['students']}
+        self.assertNotIn(guest.id, ids)
+        self.assertIn(self.classless_12.id, ids)
+        self.assertFalse(ExamParticipant.objects.filter(exam=other, student=guest).exists())
+
+        search = self.client.get(
+            f'{EXAMS_URL}{other.id}/participants/search/',
+            {'q': 'Gizem'},
+            **self.headers,
+        )
+        self.assertNotIn(guest.id, {row['id'] for row in search.json()})
+
+        copied = self.client.post(
+            f'{EXAMS_URL}{self.exam.id}/copy/',
+            {'name': 'Yeni Deneme Kopya'},
+            format='json', **self.headers,
+        )
+        self.assertEqual(copied.status_code, 201, copied.content[:400])
+        clone = Exam.objects.get(id=copied.json()['id'])
+        self.assertFalse(clone.participants.filter(student=guest).exists())
+        self.assertTrue(clone.participants.filter(student=self.classless_12).exists())
 
     def test_hatirlatma_preview_rejects_unknown_event(self):
         res = self.client.post(

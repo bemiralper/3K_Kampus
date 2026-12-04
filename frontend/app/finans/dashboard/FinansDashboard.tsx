@@ -98,7 +98,7 @@ export default function FinansDashboard() {
         <div>
           <h1 className="fdash-title">Finans Dashboard</h1>
           <p className="fdash-subtitle">
-            Sol: bugünün giren/çıkan/farkı · Orta: bu ayın toplamı · Sağ: kasa ve banka bakiyeleri
+            Sol: bugünün işlem tarihi · Orta: ay başından bugüne · Sağ: kasa ve banka bakiyeleri
             {activeSube ? ` · ${activeSube.ad}` : ""} — {activeKurum.ad}
           </p>
         </div>

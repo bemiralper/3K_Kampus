@@ -38,6 +38,16 @@ def parse_date(value: str | None) -> date | None:
         return None
 
 
+def _optional_scope(field: str, value, *, bos_kayit_dahil: bool) -> Q:
+    """Seçili şube/yıl. Dashboard kasa hareketinde yılı boş kayıtlar da aynı şubeye dahildir."""
+    if not value:
+        return Q()
+    q = Q(**{field: value})
+    if bos_kayit_dahil:
+        q |= Q(**{f'{field}__isnull': True})
+    return q
+
+
 def _sozlesme_ids(kurum_id, sube_id=None, egitim_yili_id=None) -> list[int]:
     f = Q(kurum_id=kurum_id, durum__in=[
         SozlesmeDurum.AKTIF, SozlesmeDurum.DONDURULMUS, SozlesmeDurum.TAMAMLANDI,
@@ -125,15 +135,16 @@ def _manual_cek_rows(*, kurum_id, baslangic, bitis, sube_id=None,
     from apps.odeme_takip.domain.cek_senet import CekSenetDetay
     movements = BakiyeHareketi.objects.filter(
         kurum_id=kurum_id, kaynak_tip='CekSenetDetay', kaynak='tahsilat', yon='giris')
+    bos = bool(kwargs.get('bos_kayit_dahil'))
     if egitim_yili_id:
-        movements = movements.filter(egitim_yili_id=egitim_yili_id)
+        movements = movements.filter(_optional_scope('egitim_yili_id', egitim_yili_id, bos_kayit_dahil=bos))
     qs = CekSenetDetay.objects.filter(
         kurum_id=kurum_id, yon='alinan', durum='tahsil_edildi', taksit__isnull=True,
         cari_hesap__isnull=True, tahsil_tarihi__range=(baslangic, bitis),
         pk__in=movements.values('kaynak_id'),
     ).filter(_yontem_filter(odeme_yontemi_tipi, odeme_yontemi_tipleri, odeme_yontemi_ids))
     if sube_id:
-        qs = qs.filter(sube_id=sube_id)
+        qs = qs.filter(_optional_scope('sube_id', sube_id, bos_kayit_dahil=bos))
     rows = []
     for det in qs.select_related('odeme_yontemi'):
         rows.append({
@@ -296,6 +307,7 @@ class PeriodService:
         odeme_yontemi_tipleri: list[str] | None = None,
         odeme_yontemi_ids: list[int] | None = None,
         kaynak: str | None = None,
+        bos_kayit_dahil: bool = False,
     ) -> dict:
         mode = (mode or 'alinan').lower()
         kaynak = _normalize_kaynak(kaynak)
@@ -320,6 +332,7 @@ class PeriodService:
             odeme_yontemi_tipleri=odeme_yontemi_tipleri,
             odeme_yontemi_ids=odeme_yontemi_ids,
             kaynak=kaynak,
+            bos_kayit_dahil=bos_kayit_dahil,
         )
 
     @classmethod
@@ -393,10 +406,9 @@ class PeriodService:
                 tahsilat_tarihi__gte=baslangic,
                 tahsilat_tarihi__lte=bitis,
             ) & gelir_gercek_tahsilat_q() & yontem_q
-            if sube_id:
-                gt_q &= Q(gelir_kaydi__sube_id=sube_id)
-            if egitim_yili_id:
-                gt_q &= Q(gelir_kaydi__egitim_yili_id=egitim_yili_id)
+            bos = bool(kwargs.get('bos_kayit_dahil'))
+            gt_q &= _optional_scope('gelir_kaydi__sube_id', sube_id, bos_kayit_dahil=bos)
+            gt_q &= _optional_scope('gelir_kaydi__egitim_yili_id', egitim_yili_id, bos_kayit_dahil=bos)
             agg = GelirTahsilat.objects.filter(gt_q).aggregate(t=Sum('tutar'), a=Count('id'))
             gelir_data = {'toplam': as_money(agg['t'] or 0), 'adet': int(agg['a'] or 0)}
             yontem_rows.extend(
@@ -414,10 +426,9 @@ class PeriodService:
                 islem_tarihi__gte=baslangic,
                 islem_tarihi__lte=bitis,
             ) & cari_bagimsiz_tahsilat_q()
-            if sube_id:
-                ch_q &= Q(sube_id=sube_id)
-            if egitim_yili_id:
-                ch_q &= Q(egitim_yili_id=egitim_yili_id)
+            bos = bool(kwargs.get('bos_kayit_dahil'))
+            ch_q &= _optional_scope('sube_id', sube_id, bos_kayit_dahil=bos)
+            ch_q &= _optional_scope('egitim_yili_id', egitim_yili_id, bos_kayit_dahil=bos)
             agg = CariHareket.objects.filter(ch_q).aggregate(t=Sum('tutar'), a=Count('id'))
             cari_data = {'toplam': as_money(agg['t'] or 0), 'adet': int(agg['a'] or 0)}
             for ch in CariHareket.objects.filter(ch_q).only('islem_tarihi', 'tutar'):
@@ -695,6 +706,7 @@ class PeriodService:
         odeme_yontemi_tipleri: list[str] | None = None,
         odeme_yontemi_ids: list[int] | None = None,
         kaynak: str | None = None,
+        bos_kayit_dahil: bool = False,
     ) -> list[dict]:
         mode = (mode or 'alinan').lower()
         kaynak = _normalize_kaynak(kaynak)
@@ -847,10 +859,8 @@ class PeriodService:
                 tahsilat_tarihi__gte=baslangic,
                 tahsilat_tarihi__lte=bitis,
             ) & gelir_gercek_tahsilat_q() & yontem_q
-            if sube_id:
-                gt_q &= Q(gelir_kaydi__sube_id=sube_id)
-            if egitim_yili_id:
-                gt_q &= Q(gelir_kaydi__egitim_yili_id=egitim_yili_id)
+            gt_q &= _optional_scope('gelir_kaydi__sube_id', sube_id, bos_kayit_dahil=bos_kayit_dahil)
+            gt_q &= _optional_scope('gelir_kaydi__egitim_yili_id', egitim_yili_id, bos_kayit_dahil=bos_kayit_dahil)
             for gt in GelirTahsilat.objects.filter(gt_q).select_related(
                 'gelir_kaydi__sube', 'gelir_kaydi__cari_hesap', 'odeme_yontemi',
             ):
@@ -886,10 +896,8 @@ class PeriodService:
                 islem_tarihi__gte=baslangic,
                 islem_tarihi__lte=bitis,
             ) & cari_bagimsiz_tahsilat_q()
-            if sube_id:
-                ch_q &= Q(sube_id=sube_id)
-            if egitim_yili_id:
-                ch_q &= Q(egitim_yili_id=egitim_yili_id)
+            ch_q &= _optional_scope('sube_id', sube_id, bos_kayit_dahil=bos_kayit_dahil)
+            ch_q &= _optional_scope('egitim_yili_id', egitim_yili_id, bos_kayit_dahil=bos_kayit_dahil)
             for ch in CariHareket.objects.filter(ch_q).select_related('sube', 'cari_hesap'):
                 rows.append({
                     'id': ch.id,
@@ -915,7 +923,8 @@ class PeriodService:
             rows.extend(_manual_cek_rows(
                 kurum_id=kurum_id, baslangic=baslangic, bitis=bitis, sube_id=sube_id,
                 egitim_yili_id=egitim_yili_id, odeme_yontemi_tipi=odeme_yontemi_tipi,
-                odeme_yontemi_tipleri=odeme_yontemi_tipleri, odeme_yontemi_ids=odeme_yontemi_ids))
+                odeme_yontemi_tipleri=odeme_yontemi_tipleri, odeme_yontemi_ids=odeme_yontemi_ids,
+                bos_kayit_dahil=bos_kayit_dahil))
         rows.sort(key=lambda r: (r['tarih'], r['id']))
         return rows
 

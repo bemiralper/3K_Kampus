@@ -747,11 +747,12 @@ class FinansExpansionTest(TestCase):
             any(r.get('kaynak') == 'gider' for r in response.data['bugunku_islemler']),
         )
 
-    def test_dashboard_bugun_counts_kayit_gunu(self):
-        """İşlem tarihi dün, kayıt bugün — bugün alınan kartında görünmeli."""
+    def test_dashboard_bugun_islem_tarihine_bakar(self):
+        """Dünün tahsilatı bugün kaydedilse de bugün kartına girmez; ayındaysa ay kartına girer."""
         from datetime import timedelta
 
-        yesterday = timezone.localdate() - timedelta(days=1)
+        bugun = timezone.localdate()
+        yesterday = bugun - timedelta(days=1)
         Tahsilat.objects.create(
             sozlesme=self.sozlesme,
             odeme_yontemi=self.odeme_yontemi,
@@ -765,11 +766,60 @@ class FinansExpansionTest(TestCase):
                 'kurum_id': self.kurum.id,
                 'sube_id': self.sube.id,
                 'egitim_yili_id': self.ey.id,
-                'referans_tarih': timezone.localdate().isoformat(),
+                'referans_tarih': bugun.isoformat(),
             },
         )
         self.assertEqual(response.status_code, 200)
-        self.assertGreaterEqual(response.data['ozet_kartlar']['bugun_alinan'], 2500)
+        self.assertEqual(response.data['ozet_kartlar']['bugun_alinan'], 0)
+        if yesterday.month == bugun.month and yesterday.year == bugun.year:
+            self.assertGreaterEqual(response.data['ozet_kartlar']['bu_ay_alinan'], 2500)
+        else:
+            self.assertEqual(response.data['ozet_kartlar']['bu_ay_alinan'], 0)
+
+    def test_dashboard_bos_yil_geliri_ayda_gorunur_ileri_tarih_girmez(self):
+        """Eğitim yılı boş gelir ay kartına girer; ayın ileri tarihi bugünden önce sayılmaz."""
+        from datetime import timedelta
+        from apps.finans.domain.cari_hesap import CariHesap
+        from apps.finans.domain.gelir_kaydi import GelirKaydi
+        from apps.finans.domain.gelir_tahsilat import GelirTahsilat
+        from apps.finans.constants.gider_types import OdemeDurum
+
+        bugun = timezone.localdate()
+        cari = CariHesap.objects.create(
+            kurum=self.kurum, sube=self.sube, unvan='Boş Yıl Gelir', hesap_turu='musteri',
+        )
+        kayit = GelirKaydi.objects.create(
+            kurum=self.kurum, sube=self.sube, cari_hesap=cari,
+            fatura_tarihi=bugun, vade_tarihi=bugun,
+            brut_tutar=700, net_tutar=700, kdv_tutar=0, durum='tahsil_edildi',
+        )
+        GelirTahsilat.objects.create(
+            gelir_kaydi=kayit, tutar=700, tahsilat_tarihi=bugun, durum=OdemeDurum.TAMAMLANDI,
+        )
+        ileri = bugun + timedelta(days=10)
+        if ileri.month == bugun.month:
+            kayit2 = GelirKaydi.objects.create(
+                kurum=self.kurum, sube=self.sube, cari_hesap=cari,
+                fatura_tarihi=ileri, vade_tarihi=ileri,
+                brut_tutar=900, net_tutar=900, kdv_tutar=0, durum='tahsil_edildi',
+            )
+            GelirTahsilat.objects.create(
+                gelir_kaydi=kayit2, tutar=900, tahsilat_tarihi=ileri, durum=OdemeDurum.TAMAMLANDI,
+            )
+        response = self.client.get(
+            '/finans/api/dashboard/overview/',
+            {
+                'kurum_id': self.kurum.id,
+                'sube_id': self.sube.id,
+                'egitim_yili_id': self.ey.id,
+                'referans_tarih': bugun.isoformat(),
+            },
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.data['ozet_kartlar']['bugun_alinan'], Decimal('700'))
+        self.assertEqual(response.data['ozet_kartlar']['bu_ay_alinan'], Decimal('700'))
+        chart_sum = sum(d['gelir'] for d in response.data['gunluk_gelir_gider_net'])
+        self.assertEqual(chart_sum, response.data['ozet_kartlar']['bu_ay_alinan'])
 
     def test_dashboard_bugun_gider_partial_taksit_odeme(self):
         """Kısmi taksit ödemesi bugün kaydedildiğinde kart ve grafik tutarlı olmalı."""
@@ -798,8 +848,8 @@ class FinansExpansionTest(TestCase):
             sube=self.sube,
             cari_hesap=cari,
             gider_kategorisi=kat,
-            fatura_tarihi=bugun,
-            vade_tarihi=bugun,
+            fatura_tarihi=dun,
+            vade_tarihi=dun,
             brut_tutar=3000,
             kdv_orani=0,
             kdv_tutar=0,
@@ -822,7 +872,6 @@ class FinansExpansionTest(TestCase):
             odenen_tutar=0,
             durum=GiderTaksitDurum.BEKLEMEDE,
         )
-        # Ödeme tarihi dün seçilmiş olsa bile kayıt bugün — bugün gider sayılmalı
         GiderOdeme.objects.create(
             gider_kaydi=gider,
             gider_taksit=taksit,
@@ -841,27 +890,25 @@ class FinansExpansionTest(TestCase):
             },
         )
         self.assertEqual(response.status_code, 200)
-        self.assertGreaterEqual(response.data['ozet_kartlar']['bugun_gider'], 1500)
-
+        self.assertEqual(response.data['ozet_kartlar']['bugun_gider'], Decimal('0'))
         chart_today = next(
             (d for d in response.data['gunluk_gelir_gider_net'] if d['tarih'] == bugun.isoformat()),
             None,
         )
         self.assertIsNotNone(chart_today)
-        self.assertGreaterEqual(chart_today['gider'], 1500)
+        self.assertEqual(chart_today['gider'], Decimal('0'))
+        if dun.month == bugun.month and dun.year == bugun.year:
+            self.assertGreaterEqual(response.data['ozet_kartlar']['bu_ay_gider'], 1500)
+            chart_dun = next(
+                (d for d in response.data['gunluk_gelir_gider_net'] if d['tarih'] == dun.isoformat()),
+                None,
+            )
+            self.assertIsNotNone(chart_dun)
+            self.assertGreaterEqual(chart_dun['gider'], 1500)
 
-        gider_kayit_rows = [
-            r for r in response.data['bugunku_islemler']
-            if r.get('kaynak') == 'gider_kayit' and r.get('gider_id') == gider.id
-        ]
-        self.assertEqual(len(gider_kayit_rows), 0, 'Ödeme yapılmış gider kaydı çift görünmemeli')
-
-        odeme_rows = [
-            r for r in response.data['bugunku_islemler']
-            if r.get('kaynak') == 'gider' and r.get('gider_id') == gider.id
-        ]
-        self.assertEqual(len(odeme_rows), 1)
-        self.assertEqual(odeme_rows[0]['tutar'], 1500)
+        self.assertFalse(any(
+            r.get('gider_id') == gider.id for r in response.data['bugunku_islemler']
+        ))
 
     def test_tam_odeme_sonrasi_acik_taksit_satirlari_kapanir(self):
         """Taksitsiz tam ödeme sonrası taksit satırları gider durumu ile hizalanmalı."""

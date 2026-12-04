@@ -4,8 +4,7 @@ Mevcut PeriodService, DonemBakiyeSelector ve gider aggregation'ları compose ede
 """
 from __future__ import annotations
 
-from calendar import monthrange
-from datetime import date, datetime, time, timedelta
+from datetime import date, timedelta
 
 from apps.finans.application.money import as_money
 
@@ -29,25 +28,9 @@ from apps.odeme_takip.domain.overdue import gecikme_gunu, get_overdue_taksit_que
 from apps.finans.application.period.period_service import parse_date
 
 
-def _month_end(d: date) -> date:
-    return d.replace(day=monthrange(d.year, d.month)[1])
-
-
-def _gun_datetime_araligi(gun: date) -> tuple[datetime, datetime]:
-    """Yerel iş günü için created_at aralığı (Europe/Istanbul)."""
-    tz = timezone.get_current_timezone()
-    baslangic = timezone.make_aware(datetime.combine(gun, time.min), tz)
-    bitis = timezone.make_aware(datetime.combine(gun, time.max), tz)
-    return baslangic, bitis
-
-
 def _bugun_islem_q(islem_tarihi_field: str, gun: date) -> Q:
-    """
-    İşlem tarihi = gun VEYA kayıt zamanı (created_at) aynı yerel gün.
-    Formda dünün tarihi seçilip bugün girilen kayıtları da 'bugün'e dahil eder.
-    """
-    start, end = _gun_datetime_araligi(gun)
-    return Q(**{islem_tarihi_field: gun}) | Q(created_at__gte=start, created_at__lte=end)
+    """Kartlar işlem tarihine bakar. Kayıt anı tutarı başka güne taşımaz."""
+    return Q(**{islem_tarihi_field: gun})
 
 
 def _vade_durumu(vade: date | None, bugun: date) -> str:
@@ -75,15 +58,13 @@ def _context_scope_q(*, sube_id=None, egitim_yili_id=None, sube_field: str, yil_
     return q
 
 
-def _gider_odeme_qs(kurum_id, baslangic, bitis, sube_id=None, egitim_yili_id=None, *, gun_dahil_kayit=False):
+def _gider_odeme_qs(kurum_id, baslangic, bitis, sube_id=None, egitim_yili_id=None):
     q = Q(
         gider_kaydi__kurum_id=kurum_id,
         durum=OdemeDurum.TAMAMLANDI,
+        odeme_tarihi__gte=baslangic,
+        odeme_tarihi__lte=bitis,
     )
-    if gun_dahil_kayit and baslangic == bitis:
-        q &= _bugun_islem_q('odeme_tarihi', baslangic)
-    else:
-        q &= Q(odeme_tarihi__gte=baslangic, odeme_tarihi__lte=bitis)
     q &= _context_scope_q(
         sube_id=sube_id,
         egitim_yili_id=egitim_yili_id,
@@ -96,7 +77,7 @@ def _gider_odeme_qs(kurum_id, baslangic, bitis, sube_id=None, egitim_yili_id=Non
 
 
 def _bugun_alinan_toplam(kurum_id, gun, sube_id=None, egitim_yili_id=None) -> int:
-    """Sözleşme + gelir + cari — işlem tarihi veya kayıt günü."""
+    """Sözleşme + gelir + cari. Tutar, tahsilatın işlem tarihindedir."""
     toplam = 0
     gun_q = _bugun_islem_q('tahsilat_tarihi', gun)
 
@@ -167,16 +148,12 @@ def _gider_kategori_dagilimi(kurum_id, baslangic, bitis, sube_id=None, egitim_yi
 
 
 def _gunluk_gider_seri(kurum_id, baslangic, bitis, sube_id=None, egitim_yili_id=None) -> dict[str, int]:
-    """
-    Günlük gider serisi — bugün kartı ile aynı mantık (ödeme tarihi veya kayıt günü).
-    """
+    """Günlük gider serisi — ödeme tarihine göre, ay kartıyla aynı kapsam."""
     result: dict[str, int] = {}
     cur = baslangic
     while cur <= bitis:
         result[cur.isoformat()] = _gider_odeme_toplam(
-            _gider_odeme_qs(
-                kurum_id, cur, cur, sube_id, egitim_yili_id, gun_dahil_kayit=True,
-            ),
+            _gider_odeme_qs(kurum_id, cur, cur, sube_id, egitim_yili_id),
         )
         cur += timedelta(days=1)
     return result
@@ -392,11 +369,10 @@ def _son_gider_kayitlari(kurum_id, limit=15, sube_id=None, egitim_yili_id=None):
 
 def _bugun_gider_kaydi_satirlari(kurum_id, gun, sube_id=None, egitim_yili_id=None) -> list[dict]:
     """
-    Bugün oluşturulan gider kayıtları — henüz bugün ödemesi yapılmamış olanlar.
-    Kısmi/tam ödeme aynı gün yapıldıysa yalnızca ödeme satırı gösterilir (çift sayım önlenir).
+    Faturası bugün olan ve bugün ödemesi olmayan gider kayıtları.
+    Aynı gün ödenen kayıt yalnız ödeme satırı olarak görünür.
     """
-    start, end = _gun_datetime_araligi(gun)
-    q = Q(kurum_id=kurum_id, created_at__gte=start, created_at__lte=end)
+    q = Q(kurum_id=kurum_id, fatura_tarihi=gun)
     q &= _context_scope_q(
         sube_id=sube_id,
         egitim_yili_id=egitim_yili_id,
@@ -405,7 +381,7 @@ def _bugun_gider_kaydi_satirlari(kurum_id, gun, sube_id=None, egitim_yili_id=Non
     )
     odendi_bugun_ids = set(
         _gider_odeme_qs(
-            kurum_id, gun, gun, sube_id, egitim_yili_id, gun_dahil_kayit=True,
+            kurum_id, gun, gun, sube_id, egitim_yili_id,
         ).values_list('gider_kaydi_id', flat=True),
     )
     rows = []
@@ -438,12 +414,10 @@ def _bugun_gider_kaydi_satirlari(kurum_id, gun, sube_id=None, egitim_yili_id=Non
     return rows
 
 
-def _gider_islem_satirlari(kurum_id, baslangic, bitis, sube_id=None, egitim_yili_id=None, *, gun_dahil_kayit=False) -> list[dict]:
+def _gider_islem_satirlari(kurum_id, baslangic, bitis, sube_id=None, egitim_yili_id=None) -> list[dict]:
     """Bugünkü işlemler / birleşik hareket listesi için gider ödeme satırları."""
     rows = []
-    for o in _gider_odeme_qs(
-        kurum_id, baslangic, bitis, sube_id, egitim_yili_id, gun_dahil_kayit=gun_dahil_kayit,
-    ):
+    for o in _gider_odeme_qs(kurum_id, baslangic, bitis, sube_id, egitim_yili_id):
         gk = o.gider_kaydi
         cari = gk.cari_hesap
         kisi = cari.gorunen_ad if cari else (gk.fatura_no or f'Gider #{gk.id}')
@@ -509,7 +483,7 @@ def _yaklasan_gider_satirlari(kurum_id, bugun, bitis, sube_id=None, egitim_yili_
 
 
 def _bugun_islem_satirlari(kurum_id, gun, sube_id=None, egitim_yili_id=None) -> list[dict]:
-    """Bugünkü tüm hareketler — işlem tarihi veya kayıt günü."""
+    """Bugünkü hareketler. Tarih, işlemin kendi tarihidir."""
     from apps.finans.application.period.period_service import KAYNAK_LABELS
 
     rows: list[dict] = []
@@ -601,9 +575,7 @@ def _bugun_islem_satirlari(kurum_id, gun, sube_id=None, egitim_yili_id=None) -> 
         })
 
     rows.extend(_bugun_gider_kaydi_satirlari(kurum_id, gun, sube_id, egitim_yili_id))
-    rows.extend(_gider_islem_satirlari(
-        kurum_id, gun, gun, sube_id, egitim_yili_id, gun_dahil_kayit=True,
-    ))
+    rows.extend(_gider_islem_satirlari(kurum_id, gun, gun, sube_id, egitim_yili_id))
     rows.sort(
         key=lambda r: (r.get('kayit_zamani') or r.get('tarih') or '', r.get('id', 0)),
         reverse=True,
@@ -663,7 +635,6 @@ class DashboardOverviewService:
     ) -> dict:
         bugun = referans_tarih or timezone.localdate()
         ay_basi = bugun.replace(day=1)
-        ay_sonu = _month_end(bugun)
         yedi_gun = bugun + timedelta(days=7)
 
         common = dict(
@@ -673,17 +644,15 @@ class DashboardOverviewService:
         )
 
         bu_ay_alinan = PeriodService.period_summary(
-            baslangic=ay_basi, bitis=ay_sonu, mode='alinan', **common,
+            baslangic=ay_basi, bitis=bugun, mode='alinan', bos_kayit_dahil=True, **common,
         )
 
         bugun_alinan_tutar = _bugun_alinan_toplam(kurum_id, bugun, sube_id, egitim_yili_id)
         bugun_gider = _gider_odeme_toplam(
-            _gider_odeme_qs(
-                kurum_id, bugun, bugun, sube_id, egitim_yili_id, gun_dahil_kayit=True,
-            ),
+            _gider_odeme_qs(kurum_id, bugun, bugun, sube_id, egitim_yili_id),
         )
         bu_ay_gider = _gider_odeme_toplam(
-            _gider_odeme_qs(kurum_id, ay_basi, ay_sonu, sube_id, egitim_yili_id),
+            _gider_odeme_qs(kurum_id, ay_basi, bugun, sube_id, egitim_yili_id),
         )
 
         bu_ay_alinan_tutar = as_money(bu_ay_alinan['ozet']['toplam_tutar'])
@@ -718,6 +687,7 @@ class DashboardOverviewService:
             baslangic=ay_basi - timedelta(days=90),
             bitis=bugun,
             mode='alinan',
+            bos_kayit_dahil=True,
             **common,
         )
         son_tahsilatlar.sort(
@@ -733,12 +703,12 @@ class DashboardOverviewService:
             )
         ]
 
-        gider_by_day = _gunluk_gider_seri(kurum_id, ay_basi, ay_sonu, sube_id, egitim_yili_id)
+        gider_by_day = _gunluk_gider_seri(kurum_id, ay_basi, bugun, sube_id, egitim_yili_id)
         gunluk_seri = _gunluk_gelir_gider_net(
             bu_ay_alinan['ozet'].get('grafik', []),
             gider_by_day,
             ay_basi,
-            ay_sonu,
+            bugun,
         )
 
         return {
@@ -766,7 +736,7 @@ class DashboardOverviewService:
             'tahsilat_dagilimi': bu_ay_alinan['ozet'].get('yontem_dagilimi', []),
             'gelir_kaynak_kirilimi': bu_ay_alinan['ozet'].get('kaynak_kirilimi', []),
             'gider_kategori_dagilimi': _gider_kategori_dagilimi(
-                kurum_id, ay_basi, ay_sonu, sube_id, egitim_yili_id,
+                kurum_id, ay_basi, bugun, sube_id, egitim_yili_id,
             ),
             'gunluk_gelir_gider_net': gunluk_seri,
         }

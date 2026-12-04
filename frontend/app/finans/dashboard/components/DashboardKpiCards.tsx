@@ -112,8 +112,8 @@ export default function DashboardKpiCards({
         Özet{referansTarih ? ` · ${formatRefDate(referansTarih)}` : ""}
       </h2>
       <p className="fdash-kpi-hint">
-        Sol blok <strong>bugünün</strong> hareketleri, orta blok <strong>bu ayın</strong> toplamı.
-        Sağda kasada / bankada şu an ne kadar olduğu hesap bazında görünür.
+        Tutarlar işlem tarihine göredir. Sol blok bugün, orta blok ayın başından bugüne.
+        Eğitim yılı boş olan bu şube kayıtları da dahildir. Sağda hesapların güncel bakiyesi görünür.
       </p>
 
       <div className="fdash-kpi-sections">

@@ -860,7 +860,7 @@ export default function ParticipantsTab({ exam }: { exam: ExamDetail }) {
       {panel?.kind === 'missing' && (
         <Window
           title="Listede olmayanlar"
-          hint="Sınıf seviyesi ve deneme paketine uyup listede olmayanlar. Eklenen öğrenci salonsuz kalır."
+          hint="Sınıf seviyesi ve deneme paketine uyup listede olmayan kayıtlı öğrenciler. Tek deneme öğrencisi yalnız bu denemeye kaydı alınca görünür. Eklenen öğrenci salonsuz kalır."
           wide
           onClose={closePanel}
           footer={(

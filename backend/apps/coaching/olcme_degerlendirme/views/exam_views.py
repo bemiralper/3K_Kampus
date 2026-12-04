@@ -359,7 +359,12 @@ class ExamViewSet(viewsets.ModelViewSet):
             .values_list('student_id', 'exam_session_id')
         }
         rows = []
-        manuals = original.participants.filter(source=ExamParticipant.Source.MANUAL)
+        from apps.ogrenci.services.kayit_turu import GUNU_BIRLIK_CODE
+
+        # Tek deneme kaydı yalnız alındığı sınavda kalır. Yeni kopyaya taşınmaz.
+        manuals = original.participants.filter(
+            source=ExamParticipant.Source.MANUAL,
+        ).exclude(student__kayit_turu=GUNU_BIRLIK_CODE)
         for participant in manuals.iterator():
             new_session = session_map.get(participant.exam_session_id) if participant.exam_session_id else None
             new_session_id = new_session.id if new_session else None
