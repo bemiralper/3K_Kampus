@@ -622,6 +622,8 @@ export const answerKeyApi = {
     request<{
       matched: number;
       created: number;
+      /** Maarif kataloğunda yoktu; birebir YKS (2018) kazanımına bağlandı */
+      yks_matched?: number;
       /** Başka derse ait olduğu için yazılmayan satır sayısı */
       foreign_subject: number;
       total: number;

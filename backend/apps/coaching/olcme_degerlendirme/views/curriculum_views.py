@@ -1335,23 +1335,107 @@ def _program_for_section(section) -> str:
     return curriculum_program_for_exam_type(getattr(exam, 'exam_type', None))
 
 
-def match_text_for_section(section, text: str):
-    """Önce bölümün kendi dersi, yoksa kitapçıkta ayrı bölümü olmayan kardeş ders."""
+# Maarif taramasında kalan satır yalnız birebir YKS kaydına düşer.
+# Konu başlığı veya kelime benzerliği 2018 kazanımına yapışmaz.
+_YKS_CATALOG = Topic.Program.PROGRAM_2018
+_YKS_FALLBACK_MIN_SCORE = 95
+_YKS_FALLBACK_TYPES = frozenset({'outcome', 'sub_outcome'})
+
+
+def _stamp_catalog(match: dict | None, catalog: str) -> dict | None:
+    if not match:
+        return None
+    stamped = dict(match)
+    stamped['catalog'] = catalog or ''
+    return stamped
+
+
+def _is_yks_identity_match(match) -> bool:
+    """YKS yedeği: tam kod veya normalleştirilmiş metin. Bulanık eşleşme değil."""
+    if not match or not match.get('outcome_id'):
+        return False
+    if match.get('match_type') not in _YKS_FALLBACK_TYPES:
+        return False
+    try:
+        score = int(match.get('match_score') or 0)
+    except (TypeError, ValueError):
+        return False
+    return score >= _YKS_FALLBACK_MIN_SCORE
+
+
+def resolve_subject_match(subject, text: str, program: str = ''):
+    """İstenen programda ara. Maarif boşsa birebir YKS (2018) kazanımını döndür.
+
+    Maarif bir konu başlığı veya kazanım döndürdüyse YKS'ye düşülmez.
+    YKS sınavı Maarif kataloğuna düşmez.
+    """
+    primary = _match_single_text(text, subject, program=program)
+    if primary and primary.get('outcome_id'):
+        return _stamp_catalog(primary, program)
+    if primary or program != Topic.Program.MAARIF:
+        return _stamp_catalog(primary, program)
+    fallback = _match_single_text(text, subject, program=_YKS_CATALOG)
+    if _is_yks_identity_match(fallback):
+        return _stamp_catalog(fallback, _YKS_CATALOG)
+    return None
+
+
+def _section_subjects(section) -> list:
     from ..services.exam_templates import companion_subjects_for_section
 
+    subjects = []
+    home = getattr(section, 'subject', None)
+    if home is not None:
+        subjects.append(home)
+    for extra in companion_subjects_for_section(section):
+        if all(extra.id != row.id for row in subjects):
+            subjects.append(extra)
+    return subjects
+
+
+def match_text_for_section(section, text: str):
+    """Önce bölümün kendi dersi, yoksa kardeş ders.
+
+    11. sınıf Maarif sınavında sıra: Maarif kataloğu, sonra aynı dersin
+    YKS (2018) kataloğunda birebir kod veya metin.
+    """
     if section is None:
         return None
     program = _program_for_section(section)
-    home = getattr(section, 'subject', None)
-    if home is not None:
-        match = _match_single_text(text, home, program=program)
+    subjects = _section_subjects(section)
+    saw_primary = False
+    for subject in subjects:
+        match = _match_single_text(text, subject, program=program)
         if match and match.get('outcome_id'):
-            return match
-    for extra in companion_subjects_for_section(section):
-        match = _match_single_text(text, extra, program=program)
-        if match and match.get('outcome_id'):
-            return match
+            return _stamp_catalog(match, program)
+        if match:
+            saw_primary = True
+    if saw_primary or program != Topic.Program.MAARIF:
+        return None
+    for subject in subjects:
+        match = _match_single_text(text, subject, program=_YKS_CATALOG)
+        if _is_yks_identity_match(match):
+            return _stamp_catalog(match, _YKS_CATALOG)
     return None
+
+
+def section_text_is_foreign(section, text: str) -> bool:
+    """Metin bu bölümün dersinde yok, başka derste var.
+
+    Maarif sınavında YKS metni de yabancı sayılır; eksik diye o dersin
+    ağacına kopyalanmaz. Ev dersinin kendi YKS kaydı yabancı değildir.
+    """
+    home = getattr(section, 'subject', None) if section is not None else None
+    if home is None:
+        return False
+    allowed = _section_allowed_subject_ids(section)
+    programs = [_program_for_section(section)]
+    if programs[0] == Topic.Program.MAARIF and _YKS_CATALOG not in programs:
+        programs.append(_YKS_CATALOG)
+    return any(
+        text_belongs_to_other_subject(text, home, allowed, program=program)
+        for program in programs
+    )
 
 
 def _section_allowed_subject_ids(section, cache: dict | None = None) -> set[int]:
@@ -1420,9 +1504,11 @@ def detach_polluted_text_binds(answer_key) -> int:
         section = getattr(item, 'section', None)
         home = getattr(section, 'subject', None)
         allowed = _section_allowed_subject_ids(section, allowed_cache)
+        from ..services.curriculum_band import topic_program
+        bound_program = topic_program(getattr(outcome, 'topic', None))
         stale = (not outcome.is_active) or (
             home is not None and text_belongs_to_other_subject(
-                outcome.text, home, allowed, program=_program_for_section(section),
+                outcome.text, home, allowed, program=bound_program,
             )
         )
         if not stale:
@@ -1941,7 +2027,7 @@ def match_outcomes(request, subject_pk):
             })
             continue
         
-        match = _match_single_text(text_str, subject, program=program)
+        match = resolve_subject_match(subject, text_str, program=program)
         if match:
             results.append({
                 'input_text': text_str,

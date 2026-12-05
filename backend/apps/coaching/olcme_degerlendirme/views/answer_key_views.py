@@ -527,7 +527,7 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'], url_path='bulk-assign-outcomes')
     def bulk_assign_outcomes(self, request, exam_pk=None, pk=None):
-        from ..views.curriculum_views import match_text_for_section
+        from ..views.curriculum_views import match_text_for_section, section_text_is_foreign
 
         _, err = self._gate_exam(request, exam_pk)
         if err:
@@ -549,6 +549,7 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
         results = []
         created_count = 0
         matched_count = 0
+        yks_matched = 0
         with transaction.atomic():
             for idx, item in enumerate(items):
                 text = str(texts[idx]).strip() if idx < len(texts) and texts[idx] else ''
@@ -565,6 +566,7 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
                     'topic_name': None,
                     'match_score': 0,
                     'match_type': None,
+                    'catalog': '',
                     'created': False,
                     'foreign_subject': False,
                 }
@@ -578,6 +580,7 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
                     item.sub_outcome_id = match.get('sub_outcome_id')
                     item.imported_outcome_text = text
                     item.save(update_fields=['outcome_id', 'sub_outcome_id', 'imported_outcome_text'])
+                    catalog = match.get('catalog') or ''
                     row.update({
                         'outcome_id': match['outcome_id'],
                         'sub_outcome_id': match.get('sub_outcome_id'),
@@ -586,8 +589,11 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
                         'topic_name': match.get('topic_name'),
                         'match_score': match.get('match_score') or 0,
                         'match_type': match.get('match_type'),
+                        'catalog': catalog,
                     })
                     matched_count += 1
+                    if catalog == 'program_2018':
+                        yks_matched += 1
                 elif create_if_missing and subject:
                     from ..services.curriculum_band import topic_display_name
                     from ..views.curriculum_views import (
@@ -595,16 +601,13 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
                         _is_heading_code,
                         _program_for_section,
                         _resolve_topic_for_import,
-                        text_belongs_to_other_subject,
                         topic_is_bulk_dump,
                     )
 
                     # Yanlış bölüme yapıştırılmış satır paylaşılan müfredata
                     # yazılmamalı: bir kez yazılınca o ders tüm kurumlarda
                     # başka dersin kazanımlarını göstermeye başlıyor.
-                    if text_belongs_to_other_subject(
-                        text, subject, program=_program_for_section(item.section),
-                    ):
+                    if section_text_is_foreign(item.section, text):
                         item.imported_outcome_text = text
                         item.save(update_fields=['imported_outcome_text'])
                         row['foreign_subject'] = True
@@ -667,22 +670,16 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
                     })
                     matched_count += 1
                 else:
-                    from ..views.curriculum_views import (
-                        _program_for_section,
-                        text_belongs_to_other_subject,
-                    )
-
                     item.imported_outcome_text = text
                     item.save(update_fields=['imported_outcome_text'])
-                    if subject and text_belongs_to_other_subject(
-                        text, subject, program=_program_for_section(item.section),
-                    ):
+                    if subject and section_text_is_foreign(item.section, text):
                         row['foreign_subject'] = True
                 results.append(row)
 
         return Response({
             'matched': matched_count,
             'created': created_count,
+            'yks_matched': yks_matched,
             'foreign_subject': sum(1 for r in results if r.get('foreign_subject')),
             'total': len(items),
             'results': results,

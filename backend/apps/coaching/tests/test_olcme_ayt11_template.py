@@ -2,7 +2,7 @@
 from django.test import TestCase
 
 from apps.coaching.olcme_degerlendirme.models.answer_key import AnswerKey, AnswerKeyItem
-from apps.coaching.olcme_degerlendirme.models.curriculum import Outcome, Subject, Topic
+from apps.coaching.olcme_degerlendirme.models.curriculum import Outcome, Subject, SubOutcome, Topic
 from apps.coaching.olcme_degerlendirme.models.exam import Exam, ExamSection
 from apps.coaching.olcme_degerlendirme.services.curriculum_band import (
     BAND_YKS,
@@ -20,7 +20,9 @@ from apps.coaching.olcme_degerlendirme.services.development_analysis import (
 from apps.coaching.olcme_degerlendirme.views.analysis_views import _section_name_key
 from apps.coaching.olcme_degerlendirme.views.curriculum_views import (
     detach_foreign_outcome_binds,
+    detach_polluted_text_binds,
     match_text_for_section,
+    relink_unbound_answer_key,
 )
 from apps.coaching.olcme_degerlendirme.services.exam_templates import (
     create_sections_from_template,
@@ -223,10 +225,15 @@ class Ayt11TemplateTest(TestCase):
         self.assertEqual(curriculum_program_for_exam_type('DENEME'), 'program_2018')
         self.assertEqual(curriculum_program_for_exam_type('LGS'), '')
 
-        self.assertEqual(match_text_for_section(maarif_sec, shared)['outcome_id'], maarif_out.id)
+        shared_match = match_text_for_section(maarif_sec, shared)
+        self.assertEqual(shared_match['outcome_id'], maarif_out.id)
+        self.assertEqual(shared_match['catalog'], 'maarif')
         self.assertEqual(match_text_for_section(yks_sec, shared)['outcome_id'], y2018_out.id)
         self.assertIsNone(match_text_for_section(yks_sec, 'MAT.8.1.1'))
-        self.assertIsNone(match_text_for_section(maarif_sec, '9.1.1'))
+        yks_code = match_text_for_section(maarif_sec, '9.1.1')
+        self.assertEqual(yks_code['outcome_id'], y2018_out.id)
+        self.assertEqual(yks_code['catalog'], 'program_2018')
+        self.assertEqual(yks_code['match_type'], 'outcome')
         self.assertIsNotNone(match_text_for_section(lgs_sec, shared))
 
     def test_ortaokul_maarif_without_program_field_is_still_maarif(self):
@@ -273,6 +280,104 @@ class Ayt11TemplateTest(TestCase):
         self.assertEqual(match_text_for_section(maarif_sec, 'MAT.8.1.1')['outcome_id'], orta_out.id)
         self.assertIsNone(match_text_for_section(yks_sec, text))
         self.assertIsNone(match_text_for_section(yks_sec, 'MAT.8.1.1'))
+
+    def test_maarif_falls_back_to_exact_yks_outcome_only(self):
+        subject = Subject.objects.create(
+            code='BIYFALL', name='Biyoloji', display_name='Biyoloji',
+            exam_type_filter='YKS_TYT',
+        )
+        maarif_topic = Topic.objects.create(
+            subject=subject, name='Maarif · 9. sınıf · Organizasyon', code='9.22',
+            program='maarif', order=1,
+        )
+        y2018_topic = Topic.objects.create(
+            subject=subject, name='9. sınıf · YAŞAM', code='9.1',
+            program='program_2018', order=2,
+        )
+        Outcome.objects.create(
+            topic=maarif_topic, code='9.22.2.1',
+            text='Organik moleküllerin yapısı ve çeşitleriyle ilgili bilgi toplayabilme',
+        )
+        parent = Outcome.objects.create(
+            topic=y2018_topic, code='9.1.2',
+            text='Canlıların Yapısında Bulunan Temel Bileşikler',
+        )
+        sub = SubOutcome.objects.create(
+            outcome=parent, code='9.1.2.1',
+            text='Canlıların yapısını oluşturan organik ve inorganik bileşikleri açıklar.',
+        )
+        Outcome.objects.create(
+            topic=y2018_topic, code='9.4.4',
+            text='Basınca yönelik bilimsel çıkarımlarda bulunabilme',
+        )
+        exam = Exam.objects.create(name='11 TYT biyoloji', exam_type='TYT_11')
+        section = ExamSection.objects.create(
+            exam=exam, name='Biyoloji', subject=subject,
+            question_start=106, question_end=111, order=0,
+        )
+
+        code_match = match_text_for_section(section, '9.1.2.1')
+        self.assertEqual(code_match['sub_outcome_id'], sub.id)
+        self.assertEqual(code_match['catalog'], 'program_2018')
+        text_match = match_text_for_section(
+            section, 'Canlıların yapısını oluşturan organik ve inorganik bileşikleri açıklar.',
+        )
+        self.assertEqual(text_match['sub_outcome_id'], sub.id)
+        self.assertIsNone(match_text_for_section(section, 'Basınç konusunda kısa bir yorum'))
+        self.assertEqual(
+            match_text_for_section(section, '9.22.2.1')['catalog'],
+            'maarif',
+        )
+
+        key = AnswerKey.objects.create(exam=exam, booklet='A', is_primary=True)
+        item = AnswerKeyItem.objects.create(
+            answer_key=key, section=section, question_number=106,
+            correct_answer='A', imported_outcome_text='9.1.2.1',
+        )
+        self.assertEqual(relink_unbound_answer_key(key), 1)
+        item.refresh_from_db()
+        self.assertEqual(item.sub_outcome_id, sub.id)
+        self.assertEqual(item.outcome_id, parent.id)
+        self.assertEqual(detach_polluted_text_binds(key), 0)
+        item.refresh_from_db()
+        self.assertEqual(item.sub_outcome_id, sub.id)
+
+    def test_official_maarif_code_does_not_attach_to_yks_digits(self):
+        subject = Subject.objects.create(
+            code='MATFALL', name='Matematik', display_name='Matematik',
+            exam_type_filter='YKS_AYT',
+        )
+        old = Topic.objects.create(
+            subject=subject, program='program_2018', code='11.3',
+            name='11. sınıf · FONKSİYONLARDA UYGULAMALAR', order=1,
+        )
+        Outcome.objects.create(
+            topic=old, code='11.3.1', text='Fonksiyonlarla İlgili Uygulamalar', order=1,
+        )
+        maarif = Topic.objects.create(
+            subject=subject, program='maarif', code='11.23',
+            name='Maarif · 11. sınıf · İstatistik', order=2,
+        )
+        Outcome.objects.create(
+            topic=maarif, code='11.23.1.1',
+            text='İki nicel değişkenli veri ile çalışabilme', order=1,
+        )
+        exam = Exam.objects.create(name='11 AYT mat', exam_type='AYT_11')
+        yks = Exam.objects.create(name='AYT', exam_type='YKS_AYT')
+        section = ExamSection.objects.create(
+            exam=exam, name='Matematik', subject=subject,
+            question_start=61, question_end=90, order=0,
+        )
+        yks_section = ExamSection.objects.create(
+            exam=yks, name='Matematik', subject=subject,
+            question_start=61, question_end=90, order=0,
+        )
+        match = match_text_for_section(section, 'MAT.11.3.1')
+        self.assertEqual(match['outcome_code'], '11.23.1.1')
+        self.assertEqual(match['catalog'], 'maarif')
+        self.assertIsNone(match_text_for_section(yks_section, 'MAT.11.3.1'))
+        maarif.outcomes.all().delete()
+        self.assertIsNone(match_text_for_section(section, 'MAT.11.3.1'))
 
 
 class Tyt11TemplateTest(TestCase):

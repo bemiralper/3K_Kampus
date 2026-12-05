@@ -688,6 +688,7 @@ function PasteModal({ scope, rows, sectionInfos, onScope, onClose, onDone, examI
       const unmatched = Math.max(0, sent - res.matched);
       const notes = [
         res.created ? `${res.created} yeni kazanım eklendi` : '',
+        res.yks_matched ? `${res.yks_matched} kazanım YKS kataloğundan bağlandı` : '',
         unmatched ? `${unmatched} satır eşleşmedi` : '',
         extra ? `${extra} satır fazla` : '',
         notInKey ? `${notInKey} soru anahtarda yok` : '',
