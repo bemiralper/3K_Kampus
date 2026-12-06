@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
-import { Modal } from 'antd';
+import { Alert, Button, Modal } from 'antd';
+import { BordroIbanLine } from './BordroIbanLine';
 import dayjs from 'dayjs';
 import AppDatePicker from '@/components/ui/AppDatePicker';
 import {
@@ -565,16 +566,16 @@ export default function BordroOdemeModal({
   subeId,
   onClose,
   onSuccess,
-  onRefresh,
 }: {
   open: boolean;
   hakedisler: Hakedis[];
   subeId?: number | null;
   onClose: () => void;
   onSuccess: (message: string) => void;
-  onRefresh?: () => void;
 }) {
+  const [ibanDialogOpen, setIbanDialogOpen] = useState(false);
   const [loadingOpts, setLoadingOpts] = useState(false);
+  const [optionsAttempt, setOptionsAttempt] = useState(0);
   const [secenekler, setSecenekler] = useState<FinansOdemeSecenekleri | null>(null);
   const [odemeTarihi, setOdemeTarihi] = useState(dayjs().format('YYYY-MM-DD'));
   const [kategoriId, setKategoriId] = useState<number | ''>('');
@@ -599,8 +600,9 @@ export default function BordroOdemeModal({
 
   useEffect(() => {
     if (!open || !hakedisler.length) return;
-    let active = true;
+    const request = new AbortController();
     setError(null);
+    setIbanDialogOpen(false);
     setSecenekler(null);
     setSkipFinans(false);
     setSkipNedeni('');
@@ -609,9 +611,9 @@ export default function BordroOdemeModal({
     setOdemeTarihi(dayjs().format('YYYY-MM-DD'));
     setLoadingOpts(true);
 
-    fetchFinansOdemeSecenekleri()
+    fetchFinansOdemeSecenekleri(request.signal)
       .then((res) => {
-        if (!active) return;
+        if (request.signal.aborted) return;
         const data = res.success && res.data ? res.data : null;
         setSecenekler(data);
         if (!data) {
@@ -655,16 +657,16 @@ export default function BordroOdemeModal({
         setLinesByHakedis(initial);
       })
       .catch(() => {
-        if (active) setError('Finans ödeme seçenekleri yüklenirken bağlantı hatası oluştu.');
+        if (!request.signal.aborted) setError('Finans ödeme seçenekleri yüklenirken bağlantı hatası oluştu.');
       })
       .finally(() => {
-        if (active) setLoadingOpts(false);
+        if (!request.signal.aborted) setLoadingOpts(false);
       });
 
     return () => {
-      active = false;
+      request.abort();
     };
-  }, [open, hakedisler, subeId]);
+  }, [open, hakedisler, subeId, optionsAttempt]);
 
   const modelA = Boolean(secenekler?.model_a_enabled);
   const canPayFinance = Boolean(secenekler?.finans_write || secenekler?.finans_manage);
@@ -807,15 +809,11 @@ export default function BordroOdemeModal({
             setError(res.error || 'Toplu ödeme kaydedilemedi.');
             return;
           }
-          const errors = res.data?.hatalar || [];
-          if (errors.length) {
-            onRefresh?.();
-            setError(errors.join(' · '));
-            return;
-          }
           onSuccess(`${res.data?.odenen ?? hakedisler.length} hakediş ödendi olarak işaretlendi.`);
         }
         onClose();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Ödeme kaydedilemedi.');
       } finally {
         setSubmitting(false);
       }
@@ -927,6 +925,8 @@ export default function BordroOdemeModal({
         );
       }
       onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Ödeme kaydedilemedi.');
     } finally {
       setSubmitting(false);
     }
@@ -974,7 +974,11 @@ export default function BordroOdemeModal({
           !secenekler ||
           (modelA && pozitifHakedisler.length > 0 && !skipFinans && !canPayFinance),
       }}
-      destroyOnClose
+      destroyOnHidden
+      maskClosable={false}
+      keyboard={!submitting && !ibanDialogOpen}
+      closable={!submitting}
+      styles={{ body: { maxHeight: '65dvh', overflowY: 'auto' } }}
     >
       {loadingOpts ? (
         <div className="py-12 text-center text-[13px] text-slate-500">
@@ -982,9 +986,13 @@ export default function BordroOdemeModal({
         </div>
       ) : (
         <div className="space-y-4 pt-2">
-          {error && (
-            <div className="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-[13px]">
-              {error}
+          {error && <Alert type="error" showIcon message={error} action={!secenekler && (
+            <Button onClick={() => setOptionsAttempt((n) => n + 1)}>Tekrar dene</Button>
+          )} />}
+          {hakedisler.length === 1 && hakedisler[0].personel_iban && (
+            <div className="flex flex-wrap items-center gap-2 rounded-xl border border-slate-200 bg-slate-50 p-3">
+              <p className="text-sm font-medium text-slate-800">Alıcı</p>
+              <BordroIbanLine iban={hakedisler[0].personel_iban} sahibi={hakedisler[0].personel_iban_sahibi} onDialogChange={setIbanDialogOpen} />
             </div>
           )}
 

@@ -71,13 +71,35 @@ def _login_logo_url(s) -> str | None:
     return None
 
 
+def serialize_sozlesme_list_item(s):
+    lowest = s.plan_en_dusuk_net
+    highest = s.plan_en_yuksek_net
+    return {
+        'id': s.pk,
+        'sozlesme_no': s.sozlesme_no or '',
+        'personel_ad': s.personel.tam_ad,
+        'personel_foto': s.personel.fotograf.url if s.personel.fotograf else None,
+        'brans_snapshot': s.brans_snapshot,
+        'gorev_snapshot': s.gorev_snapshot,
+        'egitim_yili_display': str(s.egitim_yili),
+        'sozlesme_turu': s.sozlesme_turu,
+        'durum': s.durum,
+        'baslangic_tarihi': s.baslangic_tarihi.isoformat() if s.baslangic_tarihi else None,
+        'bitis_tarihi': s.bitis_tarihi.isoformat() if s.bitis_tarihi else None,
+        'net_maas': float(s.net_maas),
+        'plan_donem_sayisi': s.plan_donem_sayisi,
+        'plan_en_dusuk_net': float(lowest) if lowest is not None else None,
+        'plan_en_yuksek_net': float(highest) if highest is not None else None,
+        'ders_ucreti_aktif': s.ders_ucreti_aktif,
+        'ders_birim_ucret': float(s.ders_birim_ucret or 0),
+        'ders_ucret_tipi': s.ders_ucret_tipi or '',
+        'brans_tarifesi_var': s.brans_tarifesi_var,
+    }
+
+
 def serialize_sozlesme(s):
     mesai = list(s.mesai_saatleri.all())
-    maas_qs = s.maas_plani.all()
-    if hasattr(maas_qs, 'order_by'):
-        plan = list(maas_qs.order_by('sira_no'))
-    else:
-        plan = sorted(list(maas_qs), key=lambda r: getattr(r, 'sira_no', 0))
+    plan = sorted(s.maas_plani.all(), key=lambda row: row.sira_no)
     ozet = calc_ozet_metrikleri(
         maas_plani=[
             {
@@ -163,8 +185,8 @@ def serialize_sozlesme(s):
         'ders_ucreti_aktif': s.ders_ucreti_aktif,
         'ders_ucret_tipi': s.ders_ucret_tipi or '',
         'ders_birim_ucret': float(s.ders_birim_ucret or 0),
-        'toplam_calisma_suresi_ay': float(s.toplam_calisma_suresi_ay or 0),
-        'toplam_sozlesme_bedeli': float(s.toplam_sozlesme_bedeli or 0),
+        'toplam_calisma_suresi_ay': ozet['toplam_calisma_suresi_ay'],
+        'toplam_sozlesme_bedeli': ozet['toplam_maas'],
         'auto_save_rev': s.auto_save_rev,
         'notlar': s.notlar,
         'sozlesme_dosya': s.sozlesme_dosya.url if s.sozlesme_dosya else None,

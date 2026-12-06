@@ -154,39 +154,20 @@ def calc_toplam_calisma_suresi(
     contract_start: date | str | None = None,
     contract_end: date | str | None = None,
 ) -> Decimal:
-    """
-    Sözleşme süresini ay cinsinden hesapla.
-    Maaş planı satır sayısı, plan tarih aralığı ve sözleşme tarihleri birlikte değerlendirilir;
-    en geniş kapsam kullanılır (12 satırlı plan + 1 aylık üst tarih → 12 ay).
-    """
-    candidates: list[Decimal] = []
-
-    if rows:
-        candidates.append(Decimal(len(rows)))
-        plan_start = _parse_date(rows[0].get('baslangic_tarihi'))
-        plan_end = _parse_date(rows[-1].get('bitis_tarihi'))
-        if plan_start and plan_end and plan_end >= plan_start:
-            candidates.append(_months_from_span(plan_start, plan_end))
-
-    start = _parse_date(contract_start)
-    end = _parse_date(contract_end)
-    if start and end and end >= start:
-        candidates.append(_months_from_span(start, end))
-
-    if not candidates:
-        return Decimal('0')
-    return max(candidates)
+    """Sözleşme tarihlerini kullan; eksik tarihleri maaş planından tamamla."""
+    starts = [value for row in rows if (value := _parse_date(row.get('baslangic_tarihi')))]
+    ends = [value for row in rows if (value := _parse_date(row.get('bitis_tarihi')))]
+    start = _parse_date(contract_start) or min(starts, default=None)
+    end = _parse_date(contract_end) or max(ends, default=None)
+    return _months_from_span(start, end) if start and end and end >= start else Decimal('0')
 
 
 def _months_from_span(start: date, end: date) -> Decimal:
     total_days = (end - start).days + 1
     if total_days <= 0:
         return Decimal('0')
-    raw = float(total_days) / float(AVG_MONTH_DAYS)
-    half = round(raw * 2) / 2
-    if abs(half - round(half)) < 0.001:
-        return Decimal(int(round(half)))
-    return Decimal(str(half))
+    half_steps = (Decimal(total_days) * 2 / AVG_MONTH_DAYS).quantize(Decimal('1'), rounding=ROUND_HALF_UP)
+    return max(Decimal('1'), half_steps) / 2
 
 
 def format_calisma_suresi_ay(months: Decimal | float | int) -> str:
@@ -292,10 +273,9 @@ def calc_ozet_metrikleri(
     bitis_tarihi: date | str | None = None,
 ) -> dict:
     toplam_maas = calc_toplam_maas(maas_plani)
-    contract_start = baslangic_tarihi or (maas_plani[0].get('baslangic_tarihi') if maas_plani else None)
     toplam_ay = calc_toplam_calisma_suresi(
         maas_plani,
-        contract_start=contract_start,
+        contract_start=baslangic_tarihi,
         contract_end=bitis_tarihi,
     )
     haftalik_saat = calc_haftalik_saat(mesai_saatleri)
@@ -308,8 +288,9 @@ def calc_ozet_metrikleri(
     gunluk_ucret = (toplam_maas / Decimal(total_days)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) if total_days else Decimal('0')
     saatlik_ucret = (gunluk_ucret / Decimal('8')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP) if gunluk_ucret else Decimal('0')
 
-    tahmini_aylik = resolve_nominal_monthly_salary(maas_plani).quantize(
-        Decimal('0.01'), rounding=ROUND_HALF_UP
+    tahmini_aylik = (
+        (toplam_maas / len(maas_plani)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        if maas_plani else Decimal('0')
     )
 
     kalan_gun = 0
@@ -342,11 +323,6 @@ def apply_computed_totals(sozlesme, maas_plani: list) -> None:
             'bitis_tarihi': r.bitis_tarihi if hasattr(r, 'bitis_tarihi') else r.get('bitis_tarihi'),
         })
     sozlesme.toplam_sozlesme_bedeli = calc_toplam_maas(rows)
-    sozlesme.toplam_calisma_suresi_ay = calc_toplam_calisma_suresi(
-        rows,
-        contract_start=sozlesme.baslangic_tarihi,
-        contract_end=sozlesme.bitis_tarihi,
-    )
     if rows:
         sozlesme.net_maas = resolve_nominal_monthly_salary(rows)
         last_end = _parse_date(rows[-1].get('bitis_tarihi'))
@@ -357,6 +333,11 @@ def apply_computed_totals(sozlesme, maas_plani: list) -> None:
         # Plan daha uzunsa sözleşme bitişi olduğu yerde kalır; kırpma kayıtta yapılır.
         if last_end and not sozlesme.bitis_tarihi:
             sozlesme.bitis_tarihi = last_end
+    sozlesme.toplam_calisma_suresi_ay = calc_toplam_calisma_suresi(
+        rows,
+        contract_start=sozlesme.baslangic_tarihi,
+        contract_end=sozlesme.bitis_tarihi,
+    )
 
 
 def generate_sozlesme_no(kurum_id: int, egitim_yili_id: int) -> str:

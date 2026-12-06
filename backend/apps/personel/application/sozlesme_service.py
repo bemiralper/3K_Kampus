@@ -9,6 +9,7 @@ from datetime import date
 import calendar
 import uuid
 
+from apps.personel.application.contract_calc_service import resolve_nominal_monthly_salary
 from apps.personel.infrastructure.sozlesme_repository import (
     SozlesmeRepository, HakedisRepository, AvansRepository,
 )
@@ -21,14 +22,23 @@ class ContractRevisionConflict(ValueError):
     """İstemci eski sözleşme revizyonunu kaydetmeye çalıştı."""
 
 
+_KILITLI_ALAN = {
+    'baslangic_tarihi': 'başlangıç tarihi',
+    'sozlesme_turu': 'sözleşme türü',
+    'ders_birim_ucret': 'ders birim ücreti',
+    'brut_maas': 'brüt maaş',
+    'net_maas': 'net maaş',
+}
+
+
 class SozlesmeService:
     """Sözleşme iş mantığı katmanı"""
 
     def __init__(self):
         self.repo = SozlesmeRepository()
 
-    def list(self, kurum_id, egitim_yili_id=None, filters=None):
-        return self.repo.get_all(kurum_id, egitim_yili_id, filters)
+    def list(self, kurum_id, egitim_yili_id=None, filters=None, *, summary=False):
+        return self.repo.get_all(kurum_id, egitim_yili_id, filters, summary=summary)
 
     def get(self, pk):
         return self.repo.get_by_id(pk)
@@ -77,6 +87,9 @@ class SozlesmeService:
                 'Sözleşme başka bir işlemde güncellendi. Sayfayı yenileyip değişiklikleri tekrar uygulayın.'
             )
         iban_payload = data.pop('personel_iban_payload', None)
+        # Düzenleme ekranı brüt/net'i maaş planının en uzun ayına eşitler.
+        # Plan aynıysa bu yankı maaş değişikliği değildir; IBAN kaydı kilide takılmasın.
+        self._drop_echoed_nominal_salary(contract, data)
         self._validate_locked_history(contract, data)
         updated = self.repo.update(pk, data)
         self._sync_personel_iban(updated.personel, iban_payload)
@@ -90,6 +103,48 @@ class SozlesmeService:
         if isinstance(value, date):
             return value
         return date.fromisoformat(str(value)[:10])
+
+    @staticmethod
+    def _money(value):
+        if value in (None, ''):
+            return Decimal('0.00')
+        return Decimal(str(value)).quantize(Decimal('0.01'))
+
+    def _plan_signature(self, rows):
+        signature = []
+        for row in rows:
+            if isinstance(row, dict):
+                sira = int(row.get('sira_no') or 0)
+                start = self._as_date(row.get('baslangic_tarihi'))
+                end = self._as_date(row.get('bitis_tarihi'))
+                amount = self._money(row.get('maas', 0))
+            else:
+                sira = int(row.sira_no)
+                start = self._as_date(row.baslangic_tarihi)
+                end = self._as_date(row.bitis_tarihi)
+                amount = self._money(row.maas)
+            signature.append((sira, start, end, amount))
+        return signature
+
+    def _drop_echoed_nominal_salary(self, contract, data):
+        if 'maas_plani' not in data:
+            return
+        locked = AylikHakedis.objects.filter(
+            sozlesme=contract,
+            durum__in=[HakedisDurumu.ONAYLANDI, HakedisDurumu.ODENDI],
+        ).exists()
+        if not locked:
+            return
+        if self._plan_signature(contract.maas_plani.all()) != self._plan_signature(data['maas_plani']):
+            return
+        nominal = self._money(resolve_nominal_monthly_salary(data['maas_plani']))
+        for field in ('brut_maas', 'net_maas'):
+            if field not in data:
+                continue
+            incoming = self._money(data[field])
+            stored = self._money(getattr(contract, field))
+            if incoming != stored and incoming == nominal:
+                data.pop(field)
 
     def _validate_locked_history(self, contract, data):
         """Kilitli bordro aylarına ait sözleşme geçmişinin yeniden yazılmasını engelle."""
@@ -116,8 +171,9 @@ class SozlesmeService:
                 elif field in ('ders_birim_ucret', 'brut_maas', 'net_maas'):
                     new_value = Decimal(str(new_value))
                 if new_value != old_value:
+                    label = _KILITLI_ALAN.get(field, field)
                     raise ValueError(
-                        f'Ödenmiş/onaylanmış bordro geçmişi bulunduğu için {field} değiştirilemez. '
+                        f'Ödenmiş/onaylanmış bordro geçmişi bulunduğu için {label} değiştirilemez. '
                         'Gelecek dönem için yeni sözleşme veya zeyilname oluşturun.'
                     )
         if 'bitis_tarihi' in data:
@@ -339,6 +395,28 @@ class HakedisService:
             return None, (
                 f'Net hakediş negatif olamaz ({hakedis.net_hakedis} ₺). '
                 'Avans ve kesintileri düzeltip bordroyu yeniden hesaplayın.'
+            )
+        from apps.ozel_ders.domain.models import BirebirDersOturumu, HakedisDurumu as BirebirDurum
+        contract = hakedis.sozlesme
+        sessions = BirebirDersOturumu.objects.filter(
+            kurum_id=contract.kurum_id, sube_id=contract.sube_id,
+            egitim_yili_id=contract.egitim_yili_id, ogretmen_id=contract.personel_id,
+            session_date__year=hakedis.yil, session_date__month=hakedis.ay,
+            session_date__range=(contract.baslangic_tarihi, contract.bitis_tarihi),
+            is_active=True, durum__in=('ISLENDI', 'ONLINE'),
+        )
+        from django.db.models import Q, Sum
+        pending = sessions.filter(
+            Q(hakedis__isnull=True) | Q(hakedis__durum__in=(
+                BirebirDurum.TASLAK, BirebirDurum.INCELEME, BirebirDurum.ONAYLANDI,
+            )),
+        )
+        count = pending.count()
+        if count:
+            total = pending.aggregate(total=Sum('hakedis__tutar'))['total'] or Decimal('0')
+            return None, (
+                f'{contract.personel.tam_ad}: {count} özel ders hakedişi bekliyor '
+                f'({total:.2f} ₺ bilinen tutar). Hakediş Takibi’nde inceleyin ve aktarın.'
             )
         return self.repo.update(pk, {'durum': HakedisDurumu.ONAYLANDI}), None
 

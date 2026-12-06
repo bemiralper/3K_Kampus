@@ -35,9 +35,16 @@ const STATIC_COMMANDS: CommandPaletteItem[] = [
   {
     id: 'nav-study',
     category: 'Hızlı Geçiş',
-    title: 'Çalışma Planı, Odak & Rozetler',
+    title: 'Çalışma Planı & Odak',
     subtitle: 'Koçunun haftalık programı ve gün sonu check-in',
     href: '/ogrenci/calisma',
+  },
+  {
+    id: 'nav-achievements',
+    category: 'Hızlı Geçiş',
+    title: 'YKS Başarı Merkezi',
+    subtitle: 'Rozetler, hedefler ve haftalık odak ligi',
+    href: '/ogrenci/basari-merkezi',
   },
   {
     id: 'nav-exams',

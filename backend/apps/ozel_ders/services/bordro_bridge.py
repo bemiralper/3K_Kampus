@@ -1,7 +1,6 @@
 """Onaylı birebir hakedişleri AylikHakedis.ozel_ders_hakedis_toplam alanına aktarır."""
 from __future__ import annotations
 
-import calendar
 from datetime import date
 from decimal import Decimal
 
@@ -12,96 +11,102 @@ from apps.ozel_ders.domain.models import BirebirHakedis, HakedisDurumu
 from apps.ozel_ders.services.errors import OzelDersError
 
 
+def _transfer_plan(*, kurum_id, sube_id, yil, ay, ogretmen_id=None, egitim_yili_id=None, lock=False):
+    from apps.personel.application.lesson_pay_service import active_lesson_contract
+    from apps.personel.domain.sozlesme_models import AylikHakedis, PersonelSozlesme
+    from apps.personel.infrastructure.sozlesme_repository import HakedisRepository
+
+    if not (2000 <= yil <= 2100 and 1 <= ay <= 12):
+        raise OzelDersError('Geçersiz bordro dönemi.', 'period')
+    start = date(yil, ay, 1)
+    end = date(yil + (ay == 12), 1 if ay == 12 else ay + 1, 1)
+    qs = BirebirHakedis.objects.filter(
+        oturum__kurum_id=kurum_id, oturum__sube_id=sube_id,
+        durum=HakedisDurumu.ONAYLANDI, tarih__gte=start, tarih__lt=end,
+    ).select_related('oturum', 'ogretmen').order_by('pk')
+    if egitim_yili_id:
+        qs = qs.filter(oturum__egitim_yili_id=egitim_yili_id)
+    if ogretmen_id is not None:
+        qs = qs.filter(ogretmen_id=ogretmen_id)
+    if lock:
+        qs = qs.select_for_update(of=('self',))
+
+    groups, errors = {}, []
+    for row in qs:
+        scope = (row.ogretmen_id, row.oturum.egitim_yili_id)
+        saved_contract = row.hesap_detayi.get('sozlesme_id')
+        if saved_contract:
+            contract = PersonelSozlesme.objects.filter(
+                pk=saved_contract, personel_id=scope[0], egitim_yili_id=scope[1],
+                kurum_id=kurum_id, sube_id=sube_id,
+                baslangic_tarihi__lte=row.tarih, bitis_tarihi__gte=row.tarih,
+            ).first()
+        else:
+            contract = active_lesson_contract(scope[0], row.tarih, kurum_id, sube_id, scope[1])
+        name = row.ogretmen.tam_ad
+        if not contract or contract.sube_id != sube_id:
+            errors.append({'ogretmen': name, 'hakedis_id': row.pk, 'tutar': str(row.tutar),
+                           'neden': 'Ders tarihinde geçerli şube sözleşmesi bulunamadı.'})
+            continue
+        groups.setdefault(contract.pk, (contract, name, []))[2].append(row)
+
+    preview = []
+    for contract_id, (contract, name, rows) in sorted(groups.items()):
+        total = sum((row.tutar for row in rows), Decimal('0'))
+        payroll = AylikHakedis.objects.filter(sozlesme_id=contract_id, yil=yil, ay=ay).first()
+        reason = ''
+        try:
+            HakedisRepository.validate_contract_month(contract, yil, ay)
+        except ValueError as exc:
+            reason = str(exc)
+        if payroll and payroll.durum != 'HESAPLANDI':
+            reason = f'Bordro kilitli ({payroll.get_durum_display()}).'
+        entry = {'ogretmen': name, 'sozlesme_id': contract_id, 'bordro_id': payroll.pk if payroll else None,
+                 'adet': len(rows), 'tutar': str(total), 'neden': reason}
+        preview.append(entry)
+        if reason:
+            errors.append(entry)
+    return groups, preview, errors
+
+
 @transaction.atomic
 def apply_approved_to_bordro(
-    *,
-    kurum_id: int,
-    sube_id: int,
-    yil: int,
-    ay: int,
-    ogretmen_id: int | None = None,
+    *, kurum_id: int, sube_id: int, yil: int, ay: int, ogretmen_id: int | None = None,
+    egitim_yili_id=None, preview=False, user_id=None,
 ) -> dict:
-    from apps.personel.domain.sozlesme_models import (
-        AylikHakedis,
-        PersonelSozlesme,
-        SozlesmeDurumu,
+    from apps.ozel_ders.services.hakedis_service import record_action
+    from apps.personel.infrastructure.sozlesme_repository import HakedisRepository
+
+    groups, entries, errors = _transfer_plan(
+        kurum_id=kurum_id, sube_id=sube_id, yil=yil, ay=ay, ogretmen_id=ogretmen_id,
+        egitim_yili_id=egitim_yili_id, lock=not preview,
     )
+    if preview:
+        return {'satirlar': entries, 'engeller': errors, 'yil': yil, 'ay': ay}
+    if errors:
+        raise OzelDersError(' '.join(f"{e['ogretmen']} — {e['neden']}" for e in errors), 'transfer_blocked')
 
-    if not (1 <= ay <= 12) or yil < 2000:
-        raise OzelDersError('Geçersiz yıl / ay.', 'period')
-
-    qs = BirebirHakedis.objects.filter(
-        oturum__kurum_id=kurum_id,
-        oturum__sube_id=sube_id,
-        durum=HakedisDurumu.ONAYLANDI,
-        tarih__year=yil,
-        tarih__month=ay,
-    ).select_for_update(of=('self',)).select_related('oturum')
-    if ogretmen_id:
-        qs = qs.filter(ogretmen_id=ogretmen_id)
-
-    by_teacher: dict[tuple[int, int], list[BirebirHakedis]] = {}
-    for h in qs:
-        by_teacher.setdefault((h.ogretmen_id, h.oturum.egitim_yili_id), []).append(h)
-
-    ay_basi = date(yil, ay, 1)
-    ay_sonu = date(yil, ay, calendar.monthrange(yil, ay)[1])
-
-    updated = 0
-    linked = 0
-    for (teacher_id, egitim_yili_id), items in sorted(by_teacher.items()):
-        base = PersonelSozlesme.objects.filter(
-            personel_id=teacher_id,
-            kurum_id=kurum_id,
-            durum=SozlesmeDurumu.AKTIF,
-            egitim_yili_id=egitim_yili_id,
-            sube_id=sube_id,
-        )
-        in_period = base.filter(
-            baslangic_tarihi__lte=min(h.tarih for h in items),
-            bitis_tarihi__gte=max(h.tarih for h in items),
-        )
-        soz = in_period.order_by('-id').first()
-        if not soz:
-            raise OzelDersError(
-                f'Öğretmen #{teacher_id} için aktif sözleşme bulunamadı.',
-                'no_contract',
-            )
-
-        toplam = sum((h.tutar for h in items), Decimal('0.00'))
-        from apps.personel.infrastructure.sozlesme_repository import HakedisRepository
-        bordro, _ = HakedisRepository().prepare_month(soz, yil, ay)
-        if bordro.durum in ('ONAYLANDI', 'ODENDI', 'IPTAL'):
-            raise OzelDersError(
-                f'Bordro kilitli ({teacher_id} {ay}/{yil}).',
-                'bordro_locked',
-            )
-
-        # Mevcut ozel_ders toplamını yeniden yaz (yalnızca bu ayın ONAYLANDI aktarımı)
-        # Daha önce BORDOYA_ISLENDI olanlar zaten toplamda — onları koru
-        already = BirebirHakedis.objects.filter(
-            aylik_hakedis=bordro,
+    for _, (contract, name, rows) in sorted(groups.items()):
+        try:
+            payroll, _ = HakedisRepository().prepare_month(contract, yil, ay)
+        except ValueError as exc:
+            raise OzelDersError(f'{name} — {exc}', 'payroll_invalid') from exc
+        if payroll.durum != 'HESAPLANDI':
+            raise OzelDersError(f'{name} — Bordro kilitli.', 'bordro_locked')
+        for row in rows:
+            row.durum = HakedisDurumu.BORDOYA_ISLENDI
+            row.aylik_hakedis = payroll
+            record_action(row, 'Bordroya aktarıldı', user_id=user_id)
+            row.save(update_fields=['durum', 'aylik_hakedis', 'islem_gecmisi', 'updated_at'])
+        payroll.ozel_ders_hakedis_toplam = payroll.birebir_hakedisler.filter(
             durum=HakedisDurumu.BORDOYA_ISLENDI,
-        ).aggregate(t=Sum('tutar'))['t'] or Decimal('0.00')
+        ).aggregate(total=Sum('tutar'))['total'] or Decimal('0')
+        payroll.hesapla()
+        payroll.save(update_fields=['ozel_ders_hakedis_toplam', 'ders_ucreti_toplam',
+                                    'brut_toplam', 'net_hakedis', 'updated_at'])
 
-        new_total = already + toplam
-        bordro.ozel_ders_hakedis_toplam = new_total
-        bordro.hesapla()
-        bordro.save()
-        updated += 1
-
-        for h in items:
-            h.durum = HakedisDurumu.BORDOYA_ISLENDI
-            h.aylik_hakedis = bordro
-            h.save(update_fields=['durum', 'aylik_hakedis', 'updated_at'])
-            linked += 1
-
-    return {
-        'bordro_updated': updated,
-        'hakedis_linked': linked,
-        'yil': yil,
-        'ay': ay,
-    }
+    return {'bordro_updated': len(groups), 'hakedis_linked': sum(len(group[2]) for group in groups.values()),
+            'yil': yil, 'ay': ay}
 
 
 def list_for_bordro(aylik_hakedis_id: int) -> list[dict]:
@@ -109,12 +114,12 @@ def list_for_bordro(aylik_hakedis_id: int) -> list[dict]:
 
     qs = BirebirHakedis.objects.filter(
         aylik_hakedis_id=aylik_hakedis_id,
-    ).select_related('ogretmen', 'ders', 'oturum')
+    ).select_related('ogretmen', 'ders', 'oturum', 'oturum__ogrenci')
     return [serialize_hakedis(h) for h in qs]
 
 
 @transaction.atomic
-def unapply_from_open_bordro(*, aylik_hakedis_id: int, kurum_id: int, sube_id: int) -> dict:
+def unapply_from_open_bordro(*, aylik_hakedis_id: int, kurum_id: int, sube_id: int, egitim_yili_id=None, user_id=None) -> dict:
     """Ödeme/onay öncesinde özel ders aktarımını güvenle geri al."""
     from apps.personel.domain.sozlesme_models import AylikHakedis
 
@@ -128,7 +133,7 @@ def unapply_from_open_bordro(*, aylik_hakedis_id: int, kurum_id: int, sube_id: i
         )
         .first()
     )
-    if not bordro:
+    if not bordro or (egitim_yili_id and bordro.sozlesme.egitim_yili_id != egitim_yili_id):
         raise OzelDersError('Bordro bulunamadı.', 'not_found', 404)
     if bordro.durum != 'HESAPLANDI':
         raise OzelDersError('Yalnız hesaplanmış bordronun özel ders aktarımı geri alınabilir.', 'locked')
@@ -142,10 +147,12 @@ def unapply_from_open_bordro(*, aylik_hakedis_id: int, kurum_id: int, sube_id: i
     if not rows:
         return {'geri_alinan': 0, 'aylik_hakedis_id': bordro.pk}
 
-    BirebirHakedis.objects.filter(pk__in=[row.pk for row in rows]).update(
-        durum=HakedisDurumu.ONAYLANDI,
-        aylik_hakedis=None,
-    )
+    from apps.ozel_ders.services.hakedis_service import record_action
+    for row in rows:
+        row.durum = HakedisDurumu.ONAYLANDI
+        row.aylik_hakedis = None
+        record_action(row, 'Bordro aktarımı geri alındı', user_id=user_id)
+        row.save(update_fields=['durum', 'aylik_hakedis', 'islem_gecmisi', 'updated_at'])
     remaining = (
         BirebirHakedis.objects.filter(
             aylik_hakedis=bordro,

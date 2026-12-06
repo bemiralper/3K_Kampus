@@ -406,6 +406,10 @@ export function telafiDurumTone(telafiDurumu: string): BadgeTone {
 
 export function hakedisDurumTone(durum: string): BadgeTone {
   switch (durum) {
+    case 'INCELEME':
+      return 'warning';
+    case 'UCRETSIZ':
+      return 'secondary';
     case 'ONAYLANDI':
       return 'success';
     case 'BORDOYA_ISLENDI':
@@ -423,6 +427,9 @@ export function feeStatus(oturum: {
   has_hakedis: boolean;
   hakedis_durum?: string | null;
 }): { tone: BadgeTone; label: string } {
+  if (oturum.hakedis_durum === 'INCELEME') return { tone: 'warning', label: 'Ücret incelemesi gerekli' };
+  if (oturum.hakedis_durum === 'UCRETSIZ') return { tone: 'secondary', label: 'Ücretsiz' };
+  if (oturum.hakedis_durum === 'IPTAL') return { tone: 'danger', label: 'Hakediş iptal' };
   if (oturum.hakedis_durum === 'BORDOYA_ISLENDI') {
     return { tone: 'purple', label: 'Bordroya İşlendi' };
   }
@@ -441,7 +448,7 @@ export function feeStatus(oturum: {
   if (oturum.has_hakedis) {
     return { tone: 'success', label: 'Hakediş Oluştu' };
   }
-  return { tone: 'info', label: 'Ücretsiz / Mesai İçi' };
+  return { tone: 'warning', label: 'Hakediş kaydı bulunamadı' };
 }
 
 const AVATAR_GRADIENTS = [

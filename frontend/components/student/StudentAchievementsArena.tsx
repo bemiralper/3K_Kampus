@@ -65,7 +65,7 @@ function rarityVisuals(rarity: AchievementCatalogItem['rarity']) {
 }
 
 interface StudentAchievementsArenaProps {
-  mode?: 'all' | 'progress' | 'league';
+  mode?: 'all' | 'progress' | 'league' | 'goals';
 }
 
 export default function StudentAchievementsArena({
@@ -75,9 +75,11 @@ export default function StudentAchievementsArena({
   const [data, setData] = useState<StudentAchievementsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [collection, setCollection] = useState<'exam' | 'study'>('exam');
   const [selectedCategory, setSelectedCategory] = useState<string>('all');
   const [statusFilter, setStatusFilter] = useState<'all' | 'unlocked' | 'locked'>('all');
   const [tierViewMode, setTierViewMode] = useState<'active' | 'marathon'>('active');
+  const [savingGoal, setSavingGoal] = useState(false);
   const [pinningCode, setPinningCode] = useState<string | null>(null);
   const [togglingOptIn, setTogglingOptIn] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -99,10 +101,43 @@ export default function StudentAchievementsArena({
     loadArena();
   }, [loadArena, studyRefreshNonce]);
 
+  const collectionBadges = useMemo(() => {
+    const badges = data?.badges ?? [];
+    if (mode !== 'goals') return badges;
+    return badges.filter(({ category }) => (
+      (category === 'exam' || category === 'track_exam') === (collection === 'exam')
+    ));
+  }, [data, mode, collection]);
+
   const filteredBadges = useMemo(() => {
-    if (!data) return [];
-    return data.badges
-      .filter((b) => (selectedCategory === 'all' ? true : b.category === selectedCategory))
+    const familiesWithPendingTier = new Set<string>();
+    const highestEarnedByFamily = new Map<string, AchievementCatalogItem>();
+    if (mode === 'goals' && tierViewMode === 'active' && statusFilter === 'all') {
+      for (const badge of collectionBadges) {
+        if (!badge.tier_group) continue;
+        if (!badge.is_unlocked) {
+          familiesWithPendingTier.add(badge.tier_group);
+          continue;
+        }
+        const previous = highestEarnedByFamily.get(badge.tier_group);
+        if (!previous || (badge.tier_level ?? 0) > (previous.tier_level ?? 0)) {
+          highestEarnedByFamily.set(badge.tier_group, badge);
+        }
+      }
+    }
+
+    return collectionBadges
+      .filter((badge) => {
+        if (!badge.is_unlocked || !badge.tier_group || !highestEarnedByFamily.has(badge.tier_group)) {
+          return true;
+        }
+        return !familiesWithPendingTier.has(badge.tier_group)
+          && highestEarnedByFamily.get(badge.tier_group)?.code === badge.code;
+      })
+      .filter((badge) => (
+        selectedCategory === 'all'
+        || (selectedCategory === 'plan' ? badge.category !== 'homework' : badge.category === selectedCategory)
+      ))
       .filter((b) => {
         if (tierViewMode === 'active' && !b.is_unlocked && b.is_active_tier === false) {
           return false;
@@ -122,7 +157,21 @@ export default function StudentAchievementsArena({
         if (aAct !== bAct) return bAct - aAct;
         return b.progress_percent - a.progress_percent;
       });
-  }, [data, selectedCategory, statusFilter, tierViewMode]);
+  }, [collectionBadges, mode, selectedCategory, statusFilter, tierViewMode]);
+
+  const changeGoal = async (action: 'add' | 'remove', code: string) => {
+    setSavingGoal(true);
+    setActionError(null);
+    try {
+      setData(await studentPortalApi.updateAchievementPreferences({
+        goal_change: { action, code },
+      }));
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : 'Rozet hedefi kaydedilemedi.');
+    } finally {
+      setSavingGoal(false);
+    }
+  };
 
   const handlePinBadge = async (code: string) => {
     setPinningCode(code);
@@ -175,6 +224,8 @@ export default function StudentAchievementsArena({
 
   const { level, summary, closest_target, pinned_badge, leaderboard, student_track, monthly_season } = data;
   const maxLevel = level.max_level || 50;
+  const selectedGoals = data.selected_goals ?? [];
+  const atGoalLimit = selectedGoals.length >= 3;
 
   return (
     <div className={`sp-stack sp-achievements-arena sp-achievements-${mode}`} style={{ gap: 18 }}>
@@ -183,6 +234,44 @@ export default function StudentAchievementsArena({
           {actionError}
         </div>
       ) : null}
+      {mode === 'goals' && (
+        <section className="sp-card">
+          <div className="sp-card-header">
+            <h2>Hedeflerim</h2>
+            <span className="sp-chip sp-chip-accent">{selectedGoals.length} / 3 hedef</span>
+          </div>
+          {selectedGoals.length === 0 && (
+            <p>Başlamak için koleksiyondan bir rozet seç.</p>
+          )}
+          <div className="sp-yks-goal-grid">
+            {selectedGoals.map((badge) => (
+              <article className="sp-row-card sp-yks-goal" key={badge.code}>
+                <h3>{badge.icon} {badge.title}</h3>
+                <p>{badge.description}</p>
+                <strong>
+                  {badge.is_unlocked ? 'Kazanıldı' : (
+                    `${badge.current_value} / ${badge.target_value} ${badge.unit}`
+                  )}
+                </strong>
+                <progress
+                  max={100}
+                  value={badge.is_unlocked ? 100 : badge.progress_percent}
+                  aria-label={`${badge.title} ilerlemesi`}
+                />
+                <button
+                  type="button"
+                  className="sp-btn sp-btn-secondary sp-btn-sm"
+                  disabled={savingGoal}
+                  onClick={() => changeGoal('remove', badge.code)}
+                  aria-label={`${badge.title} hedefini takipten çıkar`}
+                >
+                  Takipten çıkar
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
       {/* 1. Üst Seviye / XP Hero Kartı + Açılmaya En Yakın Hedef Rozet */}
       <div className="sp-bento-grid sp-achievements-overview">
         <section
@@ -589,7 +678,7 @@ export default function StudentAchievementsArena({
           <div className="sp-card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
             <div>
               <span className="sp-eyebrow">
-                {summary.total_count} Tam Sezon Kilidi · Bronz → Efsane Evrimli
+                {collectionBadges.length} rozet kademesi · Bronz → Efsane
               </span>
               <h2>Rozet Koleksiyonum & Alan Hedefleri</h2>
             </div>
@@ -598,11 +687,11 @@ export default function StudentAchievementsArena({
               {[
                 {
                   code: 'active' as const,
-                  label: `Sıradaki Kademeler (${summary.active_view_count ?? filteredBadges.length})`,
+                  label: 'Sıradaki Kademeler',
                 },
                 {
                   code: 'marathon' as const,
-                  label: `Tüm Maraton (${summary.total_count})`,
+                  label: `Tüm Kademeler (${collectionBadges.length})`,
                 },
               ].map((tm) => (
                 <button
@@ -624,27 +713,73 @@ export default function StudentAchievementsArena({
             </div>
           </div>
 
+          {mode === 'goals' && (
+            <div className="sp-pill-bar sp-yks-collections" role="group" aria-label="Rozet koleksiyonları">
+              {([
+                ['exam', 'Sınav'],
+                ['study', 'Ödev & Çalışma Planı'],
+              ] as const).map(([code, label]) => (
+                <button
+                  key={code}
+                  type="button"
+                  className="sp-pill"
+                  data-active={collection === code ? '1' : '0'}
+                  aria-pressed={collection === code}
+                  onClick={() => {
+                    setCollection(code);
+                    setSelectedCategory('all');
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {mode === 'goals' && collection === 'study' && (
+            <div className="sp-pill-bar sp-yks-collections" role="group" aria-label="Çalışma rozetleri">
+              {([
+                ['all', 'Tümü'],
+                ['homework', 'Ödev'],
+                ['plan', 'Çalışma Planı'],
+              ] as const).map(([code, label]) => (
+                <button
+                  key={code}
+                  type="button"
+                  className="sp-pill"
+                  data-active={selectedCategory === code ? '1' : '0'}
+                  aria-pressed={selectedCategory === code}
+                  onClick={() => setSelectedCategory(code)}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
           <details className="sp-achievement-filters">
             <summary>Filtreler ve kazanılan rozetler</summary>
             <div className="sp-achievement-filter-groups">
-              <div className="sp-pill-bar">
-                {data.categories.map((cat) => (
-                  <button
-                    key={cat.code}
-                    type="button"
-                    className="sp-pill"
-                    data-active={selectedCategory === cat.code ? '1' : '0'}
-                    onClick={() => setSelectedCategory(cat.code)}
-                  >
-                    {cat.label}
-                  </button>
-                ))}
-              </div>
+              {!(mode === 'goals' && collection === 'study') && (
+                <div className="sp-pill-bar">
+                  {data.categories.filter((cat) => (
+                    cat.code === 'all' || collectionBadges.some((badge) => badge.category === cat.code)
+                  )).map((cat) => (
+                    <button
+                      key={cat.code}
+                      type="button"
+                      className="sp-pill"
+                      data-active={selectedCategory === cat.code ? '1' : '0'}
+                      onClick={() => setSelectedCategory(cat.code)}
+                    >
+                      {cat.label}
+                    </button>
+                  ))}
+                </div>
+              )}
 
               <div className="sp-pill-bar">
                 {[
                   { code: 'all' as const, label: 'Tümü' },
-                  { code: 'unlocked' as const, label: `Kazanılanlar (${summary.unlocked_count})` },
+                  { code: 'unlocked' as const, label: `Kazanılanlar (${collectionBadges.filter((badge) => badge.is_unlocked).length})` },
                   { code: 'locked' as const, label: 'Aktif hedefler' },
                 ].map((st) => (
                   <button
@@ -664,13 +799,14 @@ export default function StudentAchievementsArena({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(255px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 255px), 1fr))',
               gap: 12,
             }}
           >
             {filteredBadges.map((b) => {
               const rv = rarityVisuals(b.rarity);
               const isPinned = pinned_badge?.code === b.code;
+              const isTracked = selectedGoals.some((goal) => goal.code === b.code);
 
               return (
                 <div
@@ -827,6 +963,18 @@ export default function StudentAchievementsArena({
                         >
                           {b.motivation_text}
                         </span>
+                        {mode === 'goals' && b.is_active_tier !== false && (
+                          <button
+                            type="button"
+                            className="sp-btn sp-btn-secondary sp-btn-sm"
+                            disabled={savingGoal || isTracked || atGoalLimit}
+                            onClick={() => changeGoal('add', b.code)}
+                            aria-label={`${b.title} · ${isTracked ? 'Takip ediliyor' : 'Hedefe ekle'}`}
+                          >
+                            {isTracked ? 'Takip ediliyor' : atGoalLimit ? 'Hedef sınırı dolu' : 'Hedefe ekle'}
+                          </button>
+                        )}
+
                       </>
                     ) : (
                       <div

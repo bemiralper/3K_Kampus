@@ -43,7 +43,7 @@ def iban_mod97_ok(iban: str) -> bool:
 def validate_tr_iban(iban: str) -> str | None:
     if not iban:
         return None
-    if not iban.startswith('TR') or len(iban) != 26 or not iban[2:].isdigit():
+    if not iban.startswith('TR') or len(iban) != 26 or not iban.isascii() or not iban[2:].isdigit():
         return 'IBAN TR ile başlamalı ve boşluksuz 26 karakter olmalıdır.'
     if not iban_mod97_ok(iban):
         return 'IBAN doğrulanamadı. Banka hesap numarasını kontrol edin.'

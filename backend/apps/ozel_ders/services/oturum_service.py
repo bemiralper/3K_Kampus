@@ -659,7 +659,7 @@ def set_durum(
             )
         if h and h.durum == HakedisDurumu.ONAYLANDI:
             raise OzelDersError(
-                'Bu dersin hakedişi onaylandı. Durumu değiştirmek için önce Hakediş Takibi’nden hakedişi iptal edin.',
+                'Bu dersin hakedişi onaylandı. Durumu değiştirmek için önce Hakediş Takibi’nden onayı geri alın.',
                 'hakedis_locked',
             )
 

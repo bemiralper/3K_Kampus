@@ -267,6 +267,8 @@ def format_cell_display(value: Any, column: ExportColumn) -> str:
 
 
 def excel_number_format(column: ExportColumn) -> str | None:
+    if column.type == "text":
+        return "@"
     if column.type == "date":
         return NUMFMT_DATE
     if column.type == "datetime":

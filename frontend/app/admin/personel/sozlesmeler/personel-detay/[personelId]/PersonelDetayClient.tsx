@@ -1,321 +1,349 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { useEffect, useState, type ReactNode } from 'react';
+import Link from 'next/link';
+import { Alert, Modal, Skeleton } from 'antd';
+import {
+  ArrowLeftOutlined,
+  CheckCircleOutlined,
+  ClockCircleOutlined,
+  DownOutlined,
+  DownloadOutlined,
+  EyeOutlined,
+  FileTextOutlined,
+  WalletOutlined,
+} from '@ant-design/icons';
 import { useKurum } from '@/lib/contexts/KurumContext';
-import {
-  PersonelOdemeGecmisi,
-  AY_ADLARI,
-  HAKEDIS_DURUM_COLORS,
-  odemeHesapMetni,
-} from '../../types';
-import {
-  fetchPersonelOdemeGecmisi,
-  downloadBordroPdfTekil,
-} from '../../services/api';
+import { AY_ADLARI, odemeHesapMetni, type Hakedis, type PersonelOdemeGecmisi } from '../../types';
+import { downloadPersonelOdemeGecmisiPdf, fetchBordroPdfTekil, fetchPersonelOdemeGecmisi } from '../../services/api';
+import styles from './payment-history.module.css';
 
-/* ═══════════════════════════════════════════
-   Personel Detay — Ödeme Geçmişi Sayfası
-   ═══════════════════════════════════════════ */
+const sozlesmelerUrl = '/admin/personel/sozlesmeler';
+const para = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
+const saat = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 4 });
+const tarih = (value: string) => value.slice(0, 10).split('-').reverse().join('.');
+const donem = (ay: number, yil: number) => `${AY_ADLARI[ay]} ${yil}`;
+const donemAnahtari = (yil: number, ay: number) => yil * 100 + ay;
 
-const fmtPara = (n: number) =>
-  n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + ' ₺';
-
-const fmtTarih = (d: string) => {
-  if (!d) return '—';
-  const dt = new Date(`${d.slice(0, 10)}T12:00:00`);
-  return dt.toLocaleDateString('tr-TR');
+const durumSiniflari = {
+  ODENDI: 'bg-emerald-50 text-emerald-800',
+  HESAPLANDI: 'bg-sky-50 text-sky-800',
+  ONAYLANDI: 'bg-amber-50 text-amber-900',
+  IPTAL: 'bg-rose-50 text-rose-800',
 };
 
-interface Props {
-  personelId: number;
+export default function PersonelDetayClient({ personelId, backHref }: { personelId: number; backHref: string }) {
+  const { activeKurum, activeSube, activeEgitimYili, loading } = useKurum();
+  const back = <Link href={backHref} className={styles.back}><ArrowLeftOutlined aria-hidden="true" /> Geri</Link>;
+  if (loading) return <div className={styles.page}>{back}<Skeleton active /></div>;
+  const yil = activeEgitimYili
+    ? `${activeEgitimYili.baslangic_yil}–${activeEgitimYili.bitis_yil}`
+    : null;
+
+  return (
+    <OdemeGecmisi
+      key={`${personelId}:${activeKurum?.id}:${activeSube?.id}:${activeEgitimYili?.id}`}
+      personelId={personelId}
+      yil={yil}
+      back={back}
+    />
+  );
 }
 
-export default function PersonelDetayClient({ personelId }: Props) {
-  const router = useRouter();
-  const { activeSube, activeEgitimYili } = useKurum();
-
+function OdemeGecmisi({ personelId, yil, back }: { personelId: number; yil: string | null; back: ReactNode }) {
   const [data, setData] = useState<PersonelOdemeGecmisi | null>(null);
-  const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const [tab, setTab] = useState<'hakedis' | 'avans'>('hakedis');
+  const [attempt, setAttempt] = useState(0);
+  const [tab, setTab] = useState<'bordro' | 'avans'>('bordro');
+  const [period, setPeriod] = useState('all');
+  const [status, setStatus] = useState('all');
+  const [expandedId, setExpandedId] = useState<number | null>(null);
+  const [exporting, setExporting] = useState<'ozet' | 'detay' | null>(null);
+  const [exportError, setExportError] = useState('');
+  const [pdf, setPdf] = useState<{ id: number; title: string } | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError('');
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchPersonelOdemeGecmisi(personelId, controller.signal)
+      .then((response) => {
+        if (controller.signal.aborted) return;
+        if (response.success && response.data) setData(response.data);
+        else setError(response.error || 'Ödeme geçmişi yüklenemedi.');
+      })
+      .catch(() => { if (!controller.signal.aborted) setError('Ödeme geçmişi yüklenemedi.'); });
+    return () => controller.abort();
+  }, [personelId, attempt]);
+
+  async function exportHistory(report: 'ozet' | 'detay') {
+    setExportError('');
+    setExporting(report);
     try {
-      const res = await fetchPersonelOdemeGecmisi(personelId);
-      if (res.success && res.data) {
-        setData(res.data);
-      } else {
-        setError(res.error || 'Veri yüklenemedi');
-      }
+      const result = await downloadPersonelOdemeGecmisiPdf(personelId, report);
+      if (!result.success) setExportError(result.error || 'Ödeme geçmişi indirilemedi.');
     } catch {
-      setError('Sunucu hatası');
+      setExportError('Ödeme geçmişi indirilemedi.');
     } finally {
-      setLoading(false);
+      setExporting(null);
     }
-  }, [personelId, activeSube?.id, activeEgitimYili?.id]);
-
-  useEffect(() => { load(); }, [load]);
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600" />
-      </div>
-    );
   }
 
-  if (error || !data) {
-    return (
-      <div className="p-6">
-        <div className="bg-red-50 text-red-700 p-4 rounded-xl text-sm">{error || 'Veri bulunamadı'}</div>
-        <button onClick={() => router.back()} className="mt-4 text-sm text-indigo-600 hover:underline">← Geri Dön</button>
-      </div>
-    );
+  if (!data) {
+    return error ? (
+      <section className={styles.page}>
+        {back}
+        <Alert type="error" showIcon message={error} />
+        <button className={styles.action} type="button" onClick={() => { setError(''); setAttempt(attempt + 1); }}>
+          Tekrar dene
+        </button>
+      </section>
+    ) : <div className={styles.page}>{back}<Skeleton active paragraph={{ rows: 7 }} /></div>;
   }
 
   const { personel, hakedisler, avanslar, ozet } = data;
+  const periods = new Map<number, string>();
+  for (const h of hakedisler) periods.set(donemAnahtari(h.yil, h.ay), donem(h.ay, h.yil));
+  for (const a of avanslar) periods.set(donemAnahtari(a.mahsup_yil, a.mahsup_ay), donem(a.mahsup_ay, a.mahsup_yil));
+  const matchesPeriod = (y: number, m: number) => period === 'all' || Number(period) === donemAnahtari(y, m);
+  const bordrolar = hakedisler.filter((h) => matchesPeriod(h.yil, h.ay) && (status === 'all' || h.durum === status));
+  const gorunenAvanslar = avanslar.filter((a) => matchesPeriod(a.mahsup_yil, a.mahsup_ay));
+  const progress = ozet.toplam_ay ? ozet.odenen_ay / ozet.toplam_ay * 100 : 0;
 
   return (
-    <div className="space-y-5">
-      {/* ── Üst Bar ── */}
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => router.back()}
-            className="p-2 rounded-lg hover:bg-gray-100 text-gray-500 text-lg"
-            title="Geri Dön"
-          >
-            ←
-          </button>
-          <div>
-            <h1 className="text-lg font-bold text-gray-900">{personel.tam_ad}</h1>
-            <p className="text-xs text-gray-500">Ödeme Geçmişi & Avans Kayıtları</p>
-          </div>
+    <section className={styles.page} aria-labelledby="odeme-gecmisi-baslik">
+      {back}
+      <header className={styles.hero}>
+        <span className={styles.avatar} aria-hidden="true">{personel.ad[0]}{personel.soyad[0]}</span>
+        <div className="min-w-0">
+          <h1 id="odeme-gecmisi-baslik" className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
+            Ödeme Geçmişi
+          </h1>
+          <p className="mt-1 break-words text-sm text-slate-100">{personel.tam_ad}</p>
+          {yil && <p className="mt-1 text-xs font-medium text-sky-200">{yil} eğitim yılı</p>}
         </div>
-      </div>
-
-      {/* ── Özet Kartları ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        <SummaryCard label="Toplam Ay" value={String(ozet.toplam_ay)} color="indigo" />
-        <SummaryCard label="Toplam Brüt" value={fmtPara(ozet.toplam_brut)} color="blue" />
-        <SummaryCard label="Toplam Net" value={fmtPara(ozet.toplam_net)} color="emerald" />
-        <SummaryCard label="Toplam Ders Saati" value={String(ozet.toplam_ders_saat)} color="purple" />
-        <SummaryCard label="Toplam Avans" value={fmtPara(ozet.toplam_avans)} color="red" />
-        <SummaryCard label="Ödenen Ay" value={`${ozet.odenen_ay} / ${ozet.toplam_ay}`} color="teal" />
-      </div>
-
-      {/* ── Tab Butonları ── */}
-      <div className="flex gap-1 bg-gray-100 rounded-xl p-1 w-fit">
-        <button
-          onClick={() => setTab('hakedis')}
-          className={`px-4 py-1.5 rounded-lg text-xs font-medium transition-all ${
-            tab === 'hakedis' ? 'bg-white shadow text-indigo-700' : 'text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          📊 Maaş Bordroları ({hakedisler.length})
-        </button>
-        <button
-          onClick={() => setTab('avans')}
-          className={`px-4 py-1.5 rounded-lg text-xs font-medium transition-all ${
-            tab === 'avans' ? 'bg-white shadow text-purple-700' : 'text-gray-500 hover:text-gray-700'
-          }`}
-        >
-          💸 Avans Kayıtları ({avanslar.length})
-        </button>
-      </div>
-
-      {/* ═══ Hakedis Tab ═══ */}
-      {tab === 'hakedis' && (
-        <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full text-[12px]">
-              <thead>
-                <tr className="bg-gray-50 text-gray-500 text-[11px] uppercase tracking-wider">
-                  <th className="px-3 py-2.5 font-medium text-left">Dönem</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Aylık Maaş</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Ders Saati</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Ders Ücreti</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Prim</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Fazla Mesai</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Ek Ödeme</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Avans</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Kesintiler</th>
-                  <th className="px-3 py-2.5 font-medium text-right">Net Ödeme</th>
-                  <th className="px-3 py-2.5 font-medium">Durum</th>
-                  <th className="px-3 py-2.5 font-medium text-center">PDF</th>
-                </tr>
-              </thead>
-              <tbody>
-                {hakedisler.length === 0 ? (
-                  <tr><td colSpan={12} className="px-4 py-8 text-center text-gray-400">Henüz bordro kaydı yok</td></tr>
-                ) : (
-                  hakedisler.map(h => (
-                    <tr key={h.id} className="border-t border-gray-50 hover:bg-gray-50/50 transition-colors">
-                      <td className="px-3 py-2.5 font-medium text-gray-900">
-                        {AY_ADLARI[h.ay]} {h.yil}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono text-gray-700">{fmtPara(h.sabit_maas)}</td>
-                      <td className="px-3 py-2.5 text-right font-mono text-gray-700">{h.toplam_ders_saati || '—'}</td>
-                      <td className="px-3 py-2.5 text-right font-mono text-gray-700">
-                        {h.ders_ucreti_toplam > 0 ? fmtPara(h.ders_ucreti_toplam) : '—'}
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono text-gray-700">{h.prim > 0 ? fmtPara(h.prim) : '—'}</td>
-                      <td className="px-3 py-2.5 text-right font-mono text-gray-700">{h.fazla_mesai > 0 ? fmtPara(h.fazla_mesai) : '—'}</td>
-                      <td className="px-3 py-2.5 text-right font-mono text-gray-700">{h.ek_odeme > 0 ? fmtPara(h.ek_odeme) : '—'}</td>
-                      <td className="px-3 py-2.5 text-right font-mono">
-                        <span className={h.avans > 0 ? 'text-red-600 font-medium' : 'text-gray-700'}>
-                          {h.avans > 0 ? fmtPara(h.avans) : '—'}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono">
-                        <span className={h.kesintiler > 0 ? 'text-red-600' : 'text-gray-700'}>
-                          {h.kesintiler > 0 ? fmtPara(h.kesintiler) : '—'}
-                        </span>
-                      </td>
-                      <td className="px-3 py-2.5 text-right font-mono font-semibold text-emerald-700">
-                        {fmtPara(h.net_hakedis)}
-                      </td>
-                      <td className="px-3 py-2.5">
-                        <span
-                          className="inline-block px-2 py-0.5 rounded-full text-[10px] font-medium text-white"
-                          style={{ backgroundColor: HAKEDIS_DURUM_COLORS[h.durum] }}
-                        >
-                          {h.durum_display}
-                        </span>
-                        {h.odeme_tarihi && (
-                          <div className="text-[9px] text-gray-400 mt-0.5">{fmtTarih(h.odeme_tarihi)}</div>
-                        )}
-                        {h.durum === 'ODENDI' && (
-                          <div className="text-[10px] text-gray-600 mt-0.5 whitespace-pre-line">{odemeHesapMetni(h.odeme_hesaplari, h.durum)}</div>
-                        )}
-                      </td>
-                      <td className="px-3 py-2.5 text-center">
-                        <button
-                          className="p-1 rounded-lg hover:bg-indigo-50 text-indigo-500 text-[14px]"
-                          title="PDF İndir"
-                          onClick={async () => {
-                            const result = await downloadBordroPdfTekil(h.id);
-                            if (!result.success) alert(result.error || 'PDF indirilemedi.');
-                          }}
-                        >
-                          📄
-                        </button>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-              {hakedisler.length > 0 && (
-                <tfoot>
-                  <tr className="bg-gray-50 font-semibold text-gray-700 text-[12px]">
-                    <td className="px-3 py-2.5">TOPLAM</td>
-                    <td className="px-3 py-2.5 text-right">{fmtPara(hakedisler.reduce((a, h) => a + h.sabit_maas, 0))}</td>
-                    <td className="px-3 py-2.5 text-right">{hakedisler.reduce((a, h) => a + h.toplam_ders_saati, 0).toFixed(1)}</td>
-                    <td className="px-3 py-2.5 text-right">{fmtPara(hakedisler.reduce((a, h) => a + h.ders_ucreti_toplam, 0))}</td>
-                    <td className="px-3 py-2.5 text-right">{fmtPara(hakedisler.reduce((a, h) => a + h.prim, 0))}</td>
-                    <td className="px-3 py-2.5 text-right">{fmtPara(hakedisler.reduce((a, h) => a + h.fazla_mesai, 0))}</td>
-                    <td className="px-3 py-2.5 text-right">{fmtPara(hakedisler.reduce((a, h) => a + h.ek_odeme, 0))}</td>
-                    <td className="px-3 py-2.5 text-right text-red-600">{fmtPara(hakedisler.reduce((a, h) => a + h.avans, 0))}</td>
-                    <td className="px-3 py-2.5 text-right text-red-600">{fmtPara(hakedisler.reduce((a, h) => a + h.kesintiler, 0))}</td>
-                    <td className="px-3 py-2.5 text-right text-emerald-700">{fmtPara(hakedisler.reduce((a, h) => a + h.net_hakedis, 0))}</td>
-                    <td colSpan={2}></td>
-                  </tr>
-                </tfoot>
-              )}
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* ═══ Avans Tab ═══ */}
-      {tab === 'avans' && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between rounded-xl border border-purple-100 bg-purple-50 p-3">
-            <p className="text-xs text-purple-800">
-              Avans ödeme, taksit ve finans hesabı işlemleri Maaş Bordrosu ekranından yönetilir.
-            </p>
-            <button
-              onClick={() => router.push('/admin/personel/sozlesmeler/puantaj')}
-              className="px-3 py-1.5 bg-purple-600 text-white text-xs rounded-lg hover:bg-purple-700 transition-colors"
-            >
-              Avans yönetimine git
+        {Boolean(hakedisler.length || avanslar.length) && (
+          <div className={styles.exportActions} role="group" aria-label="Ödeme raporları">
+            <button type="button" className={styles.action} disabled={exporting !== null} onClick={() => exportHistory('ozet')}>
+              <DownloadOutlined /> {exporting === 'ozet' ? 'Özet hazırlanıyor…' : 'Özet PDF indir'}
+            </button>
+            <button type="button" className={`${styles.action} ${styles.detailExport}`} disabled={exporting !== null} onClick={() => exportHistory('detay')}>
+              <DownloadOutlined /> {exporting === 'detay' ? 'Detay hazırlanıyor…' : 'Detaylı PDF indir'}
             </button>
           </div>
+        )}
+      </header>
+      {exportError && <Alert type="error" showIcon message={exportError} />}
 
-          {/* Avans Tablosu */}
-          <div className="bg-white rounded-2xl shadow-sm border border-gray-100 overflow-hidden">
-            <div className="overflow-x-auto">
-              <table className="w-full text-[12px]">
-                <thead>
-                  <tr className="bg-gray-50 text-gray-500 text-[11px] uppercase tracking-wider">
-                    <th className="px-3 py-2.5 font-medium text-left">Tarih</th>
-                    <th className="px-3 py-2.5 font-medium text-right">Tutar</th>
-                    <th className="px-3 py-2.5 font-medium text-left">Açıklama</th>
-                    <th className="px-3 py-2.5 font-medium text-left">Mahsup Dönemi</th>
-                    <th className="px-3 py-2.5 font-medium text-left">Oluşturan</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {avanslar.length === 0 ? (
-                    <tr><td colSpan={5} className="px-4 py-8 text-center text-gray-400">Henüz avans kaydı yok</td></tr>
-                  ) : (
-                    avanslar.map(a => (
-                      <tr key={a.id} className="border-t border-gray-50 hover:bg-gray-50/50 transition-colors">
-                        <td className="px-3 py-2.5 font-medium text-gray-900">{fmtTarih(a.tarih)}</td>
-                        <td className="px-3 py-2.5 text-right font-mono font-semibold text-red-600">{fmtPara(a.tutar)}</td>
-                        <td className="px-3 py-2.5 text-gray-600">{a.aciklama || '—'}</td>
-                        <td className="px-3 py-2.5 text-gray-700">
-                          {AY_ADLARI[a.mahsup_ay]} {a.mahsup_yil}
-                        </td>
-                        <td className="px-3 py-2.5 text-gray-500 text-[11px]">{a.olusturan || '—'}</td>
-                      </tr>
-                    ))
-                  )}
-                </tbody>
-                {avanslar.length > 0 && (
-                  <tfoot>
-                    <tr className="bg-gray-50 font-semibold text-gray-700 text-[12px]">
-                      <td className="px-3 py-2.5">TOPLAM</td>
-                      <td className="px-3 py-2.5 text-right text-red-600">{fmtPara(avanslar.reduce((a, b) => a + b.tutar, 0))}</td>
-                      <td colSpan={3}></td>
-                    </tr>
-                  </tfoot>
-                )}
-              </table>
-            </div>
+      <div className={styles.stats}>
+        <Metric label="Toplam ödenen" value={para.format(ozet.toplam_odenen)} icon={<CheckCircleOutlined />} tone="paid" />
+        <Metric label="Ödenecek tutar" value={para.format(ozet.toplam_odenecek)} icon={<ClockCircleOutlined />} tone="pending" />
+        <Metric label="Verilen avans" value={para.format(ozet.toplam_verilen_avans)} icon={<WalletOutlined />} />
+        <Metric label="Ödenen bordro" value={`${ozet.odenen_ay} / ${ozet.toplam_ay}`} icon={<FileTextOutlined />}>
+          <div className={styles.progress} aria-hidden="true"><span style={{ width: `${progress}%` }} /></div>
+        </Metric>
+      </div>
+
+      <details className={styles.summary}>
+        <summary>Dönem özeti <DownOutlined /></summary>
+        <dl className={styles.summaryGrid}>
+          <div><dt>Toplam brüt</dt><dd>{para.format(ozet.toplam_brut)}</dd></div>
+          <div><dt>Toplam net</dt><dd>{para.format(ozet.toplam_net)}</dd></div>
+          <div><dt>Mahsup edilen avans</dt><dd>{para.format(ozet.toplam_avans)}</dd></div>
+          <div><dt>Toplam ders saati</dt><dd>{saat.format(ozet.toplam_ders_saat)}</dd></div>
+        </dl>
+      </details>
+
+      <section className={styles.panel} aria-label="Ödeme kayıtları">
+        <div className={styles.toolbar}>
+          <div className={styles.switcher} role="group" aria-label="Kayıt türü">
+            <button type="button" aria-pressed={tab === 'bordro'} onClick={() => setTab('bordro')}>
+              Bordrolar <span>{hakedisler.length}</span>
+            </button>
+            <button type="button" aria-pressed={tab === 'avans'} onClick={() => setTab('avans')}>
+              Avanslar <span>{avanslar.length}</span>
+            </button>
+          </div>
+          <div className={styles.filters}>
+            <select aria-label={tab === 'avans' ? 'Mahsup dönemi' : 'Bordro dönemi'} value={period} onChange={(e) => setPeriod(e.target.value)}>
+              <option value="all">{tab === 'avans' ? 'Tüm mahsup dönemleri' : 'Tüm dönemler'}</option>
+              {[...periods].sort(([a], [b]) => b - a).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+            </select>
+            {tab === 'bordro' && (
+              <select aria-label="Bordro durumu" value={status} onChange={(e) => setStatus(e.target.value)}>
+                <option value="all">Tüm durumlar</option>
+                <option value="ODENDI">Ödendi</option>
+                <option value="ONAYLANDI">Onaylandı</option>
+                <option value="HESAPLANDI">Hesaplandı</option>
+              </select>
+            )}
           </div>
         </div>
-      )}
 
-      {/* ── Bilgi Notu ── */}
-      <div className="bg-blue-50 rounded-xl p-3 text-[11px] text-blue-700">
-        <strong>💡 Bilgi:</strong> Bu sayfada {personel.tam_ad} için tüm aylık maaş bordroları ve avans kayıtları listelenmektedir.
-        Avans kayıtları otomatik olarak ilgili ayın bordrosundaki avans alanına yansır.
+        {tab === 'bordro' ? (
+          bordrolar.length ? (
+            <>
+              <div className={`${styles.row} ${styles.columnHead}`} aria-hidden="true">
+                <span>Dönem</span><span className={styles.extra}>Brüt</span><span>Net ödeme</span><span>Durum</span><span />
+              </div>
+              <ul className={styles.list}>
+                {bordrolar.map((h) => {
+                  const expanded = expandedId === h.id;
+                  return (
+                    <li key={h.id}>
+                      <button
+                        type="button"
+                        className={styles.row}
+                        aria-expanded={expanded}
+                        aria-controls={expanded ? `bordro-dokum-${h.id}` : undefined}
+                        onClick={() => setExpandedId(expanded ? null : h.id)}
+                      >
+                        <span className={styles.period}>
+                          <strong>{donem(h.ay, h.yil)}</strong>
+                          {h.odeme_tarihi && <small>Ödeme · {tarih(h.odeme_tarihi)}</small>}
+                        </span>
+                        <span className={styles.extra}><span className="sr-only">Brüt </span>{para.format(h.brut_toplam)}</span>
+                        <strong className={styles.net}><span className="sr-only">Net ödeme </span>{para.format(h.net_hakedis)}</strong>
+                        <span className={styles.status}><span className={durumSiniflari[h.durum]}>{h.durum_display}</span></span>
+                        <DownOutlined className={styles.chevron} />
+                      </button>
+                      {expanded && (
+                        <BordroDokum h={h} onPdf={() => setPdf({ id: h.id, title: donem(h.ay, h.yil) })} />
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </>
+          ) : <p className={styles.empty}>{hakedisler.length ? 'Filtrelere uygun bordro bulunamadı.' : 'Bu eğitim yılında bordro kaydı yok.'}</p>
+        ) : (
+          <>
+            {gorunenAvanslar.length ? (
+              <ul className={styles.list}>
+                {gorunenAvanslar.map((a) => (
+                  <li className={styles.advance} key={a.id}>
+                    <div>
+                      <strong>{tarih(a.tarih)}</strong>
+                      <p>{a.aciklama || 'Avans ödemesi'}</p>
+                      <small>Mahsup dönemi · {donem(a.mahsup_ay, a.mahsup_yil)}</small>
+                    </div>
+                    <strong className={styles.net}>{para.format(a.tutar)}</strong>
+                  </li>
+                ))}
+              </ul>
+            ) : <p className={styles.empty}>{avanslar.length ? 'Seçili mahsup döneminde avans kaydı yok.' : 'Bu eğitim yılında avans kaydı yok.'}</p>}
+            <div className={styles.panelFooter}>
+              <Link className={styles.action} href={`${sozlesmelerUrl}/puantaj`}>Maaş bordrosuna git</Link>
+            </div>
+          </>
+        )}
+      </section>
+
+      {pdf && <PdfPreview id={pdf.id} title={pdf.title} onClose={() => setPdf(null)} />}
+    </section>
+  );
+}
+
+function Metric({ label, value, icon, tone, children }: {
+  label: string; value: string; icon: ReactNode; tone?: 'paid' | 'pending'; children?: ReactNode;
+}) {
+  return (
+    <div className={styles.metric}>
+      <span className={styles.metricIcon} data-tone={tone} aria-hidden="true">{icon}</span>
+      <div className={styles.metricLabel}>{label}</div>
+      <strong className={styles.metricValue}>{value}</strong>
+      {children}
+    </div>
+  );
+}
+
+function BordroDokum({ h, onPdf }: { h: Hakedis; onPdf: () => void }) {
+  const earnings: [string, number][] = [
+    ['Sabit maaş', h.sabit_maas],
+    ['Ders ücreti', h.ders_ucreti_toplam],
+    ['Özel ders', h.ozel_ders_hakedis_toplam ?? 0],
+    ['Prim', h.prim],
+    ['Fazla mesai', h.fazla_mesai],
+    ['Ek ödeme', h.ek_odeme],
+  ];
+  const deductions: [string, number][] = [['Avans mahsubu', h.avans], ['Diğer kesintiler', h.kesintiler]];
+  const payment = odemeHesapMetni(h.odeme_hesaplari, h.durum);
+
+  return (
+    <div className={styles.details} id={`bordro-dokum-${h.id}`}>
+      <div className={styles.detailGrid}>
+        <Breakdown title="Kazançlar" rows={earnings} empty="Kazanç kaydı yok.">
+          {h.toplam_ders_saati > 0 && (
+            <p>{saat.format(h.toplam_ders_saati)} saat{h.ders_basi_ucret > 0 && ` · ${para.format(h.ders_basi_ucret)} / saat`}</p>
+          )}
+        </Breakdown>
+        <Breakdown title="Kesintiler" rows={deductions} empty="Kesinti kaydı yok." />
+        <section className={styles.detailCard}>
+          <h3>Ödeme bilgileri</h3>
+          <p>{h.odeme_tarihi ? tarih(h.odeme_tarihi) : h.durum_display}</p>
+          {payment !== '—' && <p className="whitespace-pre-line">{payment}</p>}
+          {h.notlar && <p className="whitespace-pre-wrap">{h.notlar}</p>}
+        </section>
+      </div>
+      <div className={styles.detailFooter}>
+        <div><small>Net ödeme</small><strong>{para.format(h.net_hakedis)}</strong></div>
+        <button className={styles.action} type="button" onClick={onPdf}><EyeOutlined /> Bordro PDF</button>
       </div>
     </div>
   );
 }
 
-
-/* ═══ Özet Kart Bileşeni ═══ */
-const CARD_COLORS: Record<string, { bg: string; text: string; border: string }> = {
-  indigo: { bg: 'bg-indigo-50', text: 'text-indigo-700', border: 'border-indigo-100' },
-  blue: { bg: 'bg-blue-50', text: 'text-blue-700', border: 'border-blue-100' },
-  emerald: { bg: 'bg-emerald-50', text: 'text-emerald-700', border: 'border-emerald-100' },
-  purple: { bg: 'bg-purple-50', text: 'text-purple-700', border: 'border-purple-100' },
-  red: { bg: 'bg-red-50', text: 'text-red-700', border: 'border-red-100' },
-  teal: { bg: 'bg-teal-50', text: 'text-teal-700', border: 'border-teal-100' },
-};
-
-function SummaryCard({ label, value, color }: { label: string; value: string; color: string }) {
-  const c = CARD_COLORS[color] || CARD_COLORS.indigo;
+function Breakdown({ title, rows, empty, children }: {
+  title: string; rows: [string, number][]; empty: string; children?: ReactNode;
+}) {
+  const nonZero = rows.filter(([, value]) => value !== 0);
   return (
-    <div className={`${c.bg} ${c.border} border rounded-xl p-3`}>
-      <div className="text-[10px] text-gray-500 uppercase tracking-wider mb-1">{label}</div>
-      <div className={`text-sm font-bold ${c.text}`}>{value}</div>
-    </div>
+    <section className={styles.detailCard}>
+      <h3>{title}</h3>
+      {nonZero.length ? (
+        <dl>{nonZero.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{para.format(value)}</dd></div>)}</dl>
+      ) : <p>{empty}</p>}
+      {children}
+    </section>
+  );
+}
+
+function PdfPreview({ id, title, onClose }: { id: number; title: string; onClose: () => void }) {
+  const [file, setFile] = useState<{ url: string; filename: string } | null>(null);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let url: string | undefined;
+    fetchBordroPdfTekil(id, controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      if (!result.blob) {
+        setError(result.error || 'PDF oluşturulamadı.');
+        return;
+      }
+      url = URL.createObjectURL(result.blob);
+      setFile({ url, filename: result.filename });
+    });
+    return () => {
+      controller.abort();
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [id]);
+
+  return (
+    <Modal
+      open
+      onCancel={onClose}
+      title={`${title} bordrosu`}
+      width={920}
+      footer={file && (
+        <div className={styles.pdfActions}>
+          <a className={styles.action} href={file.url} target="_blank" rel="noopener noreferrer">Yeni sekmede aç</a>
+          <a className={styles.action} href={file.url} download={file.filename}><DownloadOutlined /> PDF indir</a>
+        </div>
+      )}
+    >
+      {error ? <Alert type="error" showIcon message={error} /> : file ? (
+        <iframe className={styles.pdfFrame} title={`${title} bordro PDF önizlemesi`} src={file.url} />
+      ) : <p role="status" className="py-6">Bordro PDF hazırlanıyor…</p>}
+    </Modal>
   );
 }

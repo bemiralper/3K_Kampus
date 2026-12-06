@@ -36,7 +36,7 @@ class PersonelRepository:
         except Personel.DoesNotExist:
             return None
     
-    def search(self, query, kurum_id=None, sube_id=None, limit=50, personel_ids=None):
+    def search(self, query, kurum_id=None, sube_id=None, limit=50, personel_ids=None, *, aktif_only=True):
         """Personel ara (ad, soyad, TC, telefon — akıllı arama)"""
         import re
         from django.db.models import Value, CharField, Func, F
@@ -44,7 +44,9 @@ class PersonelRepository:
         class RegexpReplace(Func):
             function = 'REGEXP_REPLACE'
         
-        queryset = Personel.objects.filter(aktif_mi=True)
+        queryset = Personel.objects.all()
+        if aktif_only:
+            queryset = queryset.filter(aktif_mi=True)
         
         if kurum_id:
             queryset = queryset.filter(kurum_id=kurum_id)

@@ -17,6 +17,7 @@ import {
   PanelLeftOpen,
   Search,
   Sun,
+  Trophy,
   UserCircle2,
 } from 'lucide-react';
 import { useAuth } from '@/lib/contexts/AuthContext';
@@ -49,6 +50,13 @@ const RAIL_LINKS = [
     label: 'Sınav Radarı',
     mobileLabel: 'Sınavlar',
     icon: BarChart3,
+    dock: true,
+  },
+  {
+    href: '/ogrenci/basari-merkezi',
+    label: 'YKS Başarı Merkezi',
+    mobileLabel: 'Başarı',
+    icon: Trophy,
     dock: true,
   },
   {
@@ -275,9 +283,9 @@ function AdaptiveStudentShell({ children }: { children: ReactNode }) {
 
           <div className="sp-rail-footer">
             <Link
-              href="/ogrenci/calisma?tab=rozetler"
+              href="/ogrenci/basari-merkezi"
               className="sp-rail-student"
-              title="Seviye, Rozetlerim & Odak Ligi"
+              title="YKS Başarı Merkezi"
             >
               <div
                 className="sp-avatar"

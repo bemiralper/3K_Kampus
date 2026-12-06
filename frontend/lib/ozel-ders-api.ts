@@ -149,6 +149,9 @@ export type BirebirHakedis = {
   durum: string;
   durum_display: string;
   aylik_hakedis: number | null;
+  hesap_detayi?: { ucret_tipi?: string; ucretli_dakika?: number; sozlesme_id?: number; tarife_id?: number; kural_id?: number; mesai_modu?: string };
+  islem_gecmisi?: { islem: string; kullanici_id: number | null; zaman: string; gerekce: string }[];
+  manuel_iptal?: boolean;
   start_time?: string;
   ogrenci?: number;
   ogrenci_ad?: string;
@@ -480,13 +483,13 @@ export type OgrenciDonemOzeti = {
   };
 };
 
-async function downloadPdfFrom(path: string, fallbackName: string) {
+async function downloadPdfFrom(path: string, fallbackName: string, fallbackError = 'PDF indirilemedi') {
   const res = await fetch(resolveApiUrl(path), {
     credentials: 'include',
     headers: getContextHeaders(),
   });
   if (!res.ok) {
-    let message = 'PDF indirilemedi';
+    let message = fallbackError;
     try {
       const data = await res.json();
       if (data?.error) message = String(data.error);
@@ -878,33 +881,63 @@ export async function vazgecTelafiToplu(ids: number[]) {
   return unwrap(res);
 }
 
-export async function fetchHakedis(params?: Record<string, string | number | undefined>) {
+type HakedisQuery = Record<string, string | number | undefined>;
+export type HakedisTransferLine = {
+  ogretmen: string; sozlesme_id?: number; bordro_id?: number | null;
+  adet?: number; tutar: string; neden: string; hakedis_id?: number;
+};
+export type HakedisTransferPreview = { satirlar: HakedisTransferLine[]; engeller: HakedisTransferLine[] };
+
+type HakedisPagination = {
+  page: number; filtered_count: number; period_count: number; filtered_total: number; period_total: number;
+  counts: Record<string, number>; approved_for_transfer: number;
+  teachers: [number, string][]; students: [number, string][];
+  lessons: [number, { ad: string; kisa_ad?: string }][];
+};
+
+export async function fetchHakedisPage(params: HakedisQuery) {
   const res = await apiFetch<BirebirHakedis[]>(withQuery(`${BASE}/hakedis/`, params));
-  return unwrap(res);
+  return {
+    rows: await unwrap(res),
+    pagination: res.pagination as HakedisPagination | undefined,
+    capabilities: res.capabilities as { can_manage: boolean; can_approve: boolean } | undefined,
+  };
 }
 
-export async function approveHakedis(id: number) {
-  const res = await apiFetch<BirebirHakedis>(`${BASE}/hakedis/${id}/onayla/`, {
-    method: 'POST',
-    body: '{}',
-  });
-  return unwrap(res);
+export async function fetchHakedis(params: HakedisQuery) {
+  return (await fetchHakedisPage(params)).rows;
 }
 
-export async function cancelHakedis(id: number) {
-  const res = await apiFetch<BirebirHakedis>(`${BASE}/hakedis/${id}/iptal/`, {
-    method: 'POST',
-    body: '{}',
-  });
-  return unwrap(res);
+async function postHakedis<T>(action: string, payload: object) {
+  return unwrap(await apiFetch<T>(`${BASE}/hakedis/${action}/`, {
+    method: 'POST', body: JSON.stringify(payload),
+  }));
 }
 
-export async function bordroAktar(yil: number, ay: number, ogretmen_id?: number) {
-  const res = await apiFetch<Record<string, unknown>>(`${BASE}/hakedis/bordro-aktar/`, {
-    method: 'POST',
-    body: JSON.stringify({ yil, ay, ogretmen_id }),
-  });
-  return unwrap(res);
+export function bulkApproveHakedis(ids: number[]) {
+  return postHakedis<{ id: number; ok: boolean; error?: string }[]>('toplu-onayla', { ids });
+}
+
+export function changeHakedisDecision(id: number, gerekce: string, action: 'cancel' | 'undo' | 'restore') {
+  return postHakedis<BirebirHakedis>(`${id}/${{ cancel: 'iptal', undo: 'onay-geri-al', restore: 'iptal-geri-al' }[action]}`, { gerekce });
+}
+
+export function recalculateHakedis(sessionId: number) {
+  return postHakedis<BirebirHakedis>(`oturum/${sessionId}/hesapla`, {});
+}
+
+export function previewHakedisTransfer(yil: number, ay: number, ogretmen_id?: number) {
+  return postHakedis<HakedisTransferPreview>('bordro-onizleme', { yil, ay, ogretmen_id });
+}
+
+export function bordroAktar(yil: number, ay: number, ogretmen_id?: number) {
+  return postHakedis<{ hakedis_linked: number; bordro_updated: number }>(
+    'bordro-aktar', { yil, ay, ogretmen_id },
+  );
+}
+
+export function downloadHakedisReport(params: HakedisQuery, format: 'pdf' | 'xlsx') {
+  return downloadPdfFrom(withQuery(`${BASE}/hakedis/`, { ...params, format }), `hakedis.${format}`, 'Hakediş raporu indirilemedi');
 }
 
 export async function fetchHakedisForBordro(aylikHakedisId: number) {
@@ -933,6 +966,12 @@ export async function suggestPremiumSlots(premiumPaketId: number) {
     `${BASE}/premium-paketler/${premiumPaketId}/kota/suggest/`,
   );
   return unwrap(res);
+}
+
+export async function fetchEffectiveUcretRules() {
+  return unwrap(await apiFetch<{
+    id: number | null; oturum: string; sozlesme: string; mesai: string; online: boolean; kaynak: string;
+  }[]>(`${BASE}/ucret-kurallari/`));
 }
 
 export async function seedUcretKurallari(scope: 'global' | 'kurum' | 'sube' = 'kurum') {

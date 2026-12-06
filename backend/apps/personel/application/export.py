@@ -128,51 +128,47 @@ def build_export_meta(request, ctx, *, report_title='PERSONEL LİSTESİ'):
     )
 
 
-def build_iban_export_rows(personeller):
-    """Personel IBAN listesi.
-
-    Hesap sahibi adı personel adıyla aynıysa sütun boş kalır. Farklıysa
-    (örneğin eş veya veli hesabı) listede ayrıca yazılır. IBAN'ı olmayan
-    personel de satırda kalır; eksik hesap bordro havalesinde görünsün.
-    """
-    from apps.personel.application.iban import account_holder_label, format_tr_iban
+def build_iban_export_rows(personeller, *, compact_iban=False):
+    from apps.personel.application.iban import account_holder_label, format_tr_iban, normalize_tr_iban, validate_tr_iban
 
     rows = []
     for person in personeller:
+        iban = normalize_tr_iban(person.iban)
         holder = account_holder_label(person)
+        iban_status = 'Eksik' if not iban else 'Geçersiz' if validate_tr_iban(iban) else 'Geçerli'
         rows.append({
             'tam_ad': person.tam_ad,
-            'iban': format_tr_iban(person.iban),
+            'iban': iban if compact_iban else format_tr_iban(iban),
             'hesap_sahibi': holder,
             'durum': 'Aktif' if person.aktif_mi else 'Pasif',
-            '_eksik_iban': not (person.iban or '').strip(),
-            '_farkli_hesap': bool(holder),
+            'iban_durumu': iban_status,
         })
     return rows
 
 
-def build_iban_export_columns():
+def build_iban_export_columns(*, for_excel=False):
     from shared.export.style_manager import ExportColumn
 
-    return [
-        ExportColumn(key='tam_ad', label='Personel', type='text'),
-        ExportColumn(key='iban', label='IBAN', type='text', width=36),
-        ExportColumn(key='hesap_sahibi', label='Hesap Sahibi', type='text'),
-        ExportColumn(key='durum', label='Durum', type='text'),
+    columns = [
+        ExportColumn(key='tam_ad', label='Personel', type='text', width=28 if for_excel else None, wrap=True),
+        ExportColumn(key='iban', label='IBAN', type='text', width=32, wrap=False),
+        ExportColumn(key='hesap_sahibi', label='Hesap Sahibi', type='text', width=28 if for_excel else None, wrap=True),
+        ExportColumn(key='durum', label='Personel Durumu' if for_excel else 'Durum', type='text', width=20 if for_excel else None),
     ]
+    if for_excel:
+        columns.append(ExportColumn(key='iban_durumu', label='IBAN Durumu', type='text', width=18))
+    return columns
 
 
 def build_iban_export_stats(rows):
     from shared.export.style_manager import ExportStat
 
-    toplam = len(rows)
-    eksik = sum(1 for row in rows if row.get('_eksik_iban'))
-    farkli = sum(1 for row in rows if row.get('_farkli_hesap'))
     return [
-        ExportStat(label='Toplam Personel', value=toplam, type='integer'),
-        ExportStat(label='IBAN Girilmiş', value=toplam - eksik, type='integer'),
-        ExportStat(label='IBAN Eksik', value=eksik, type='integer'),
-        ExportStat(label='Farklı Hesap Sahibi', value=farkli, type='integer'),
+        ExportStat(label='Toplam Personel', value=len(rows), type='integer'),
+        ExportStat(label='Geçerli IBAN', value=sum(row['iban_durumu'] == 'Geçerli' for row in rows), type='integer'),
+        ExportStat(label='Eksik IBAN', value=sum(row['iban_durumu'] == 'Eksik' for row in rows), type='integer'),
+        ExportStat(label='Geçersiz IBAN', value=sum(row['iban_durumu'] == 'Geçersiz' for row in rows), type='integer'),
+        ExportStat(label='Farklı Hesap', value=sum(bool(row['hesap_sahibi']) for row in rows), type='integer'),
     ]
 
 

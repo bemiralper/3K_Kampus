@@ -49,6 +49,8 @@ class SebepKodu(models.TextChoices):
 
 
 class HakedisDurumu(models.TextChoices):
+    INCELEME = 'INCELEME', 'İnceleme gerekli'
+    UCRETSIZ = 'UCRETSIZ', 'Ücretsiz'
     TASLAK = 'TASLAK', 'Taslak'
     ONAYLANDI = 'ONAYLANDI', 'Onaylandı'
     BORDOYA_ISLENDI = 'BORDOYA_ISLENDI', 'Bordroya İşlendi'
@@ -379,6 +381,9 @@ class BirebirHakedis(models.Model):
         default=Decimal('0.00'),
         validators=[MinValueValidator(Decimal('0.00'))],
     )
+    hesap_detayi = models.JSONField(default=dict, blank=True)
+    islem_gecmisi = models.JSONField(default=list, blank=True)
+    manuel_iptal = models.BooleanField(default=False)
     aciklama = models.CharField(max_length=255, blank=True, default='')
     durum = models.CharField(
         max_length=20,

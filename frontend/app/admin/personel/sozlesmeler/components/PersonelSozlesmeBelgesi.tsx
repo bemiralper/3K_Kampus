@@ -92,8 +92,8 @@ export default function PersonelSozlesmeBelgesi({ sozlesmeId, printToken }: Prop
     (async () => {
       try {
         const res = await fetch(
-          `${API_BASE}/${sozlesmeId}/print-data/?token=${encodeURIComponent(printToken)}`,
-          { credentials: "include" },
+          `${API_BASE}/${sozlesmeId}/print-data/`,
+          { credentials: "include", cache: "no-store", headers: { "X-Print-Token": printToken } },
         );
         const json = await res.json();
         if (!res.ok || !json.success) {
@@ -199,7 +199,7 @@ export default function PersonelSozlesmeBelgesi({ sozlesmeId, printToken }: Prop
   };
 
   return (
-    <div
+    <div data-pdf-ready="true"
       style={{
         fontFamily: '"Helvetica Neue", Helvetica, Arial, "Segoe UI", sans-serif',
         color: INK,

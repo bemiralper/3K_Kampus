@@ -2175,7 +2175,7 @@ button.od-entity-card {
 /* Hakediş takibi */
 .od-hakedis .od-hk-cards {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(5, minmax(0, 1fr));
   gap: 12px;
   margin: 4px 0 14px;
 }
@@ -2217,17 +2217,6 @@ button.od-entity-card {
   overflow-wrap: anywhere;
 }
 
-.od-hakedis .od-hk-card small {
-  font-size: 0.72rem;
-  color: var(--od-muted);
-  line-height: 1.3;
-}
-
-.od-hakedis .od-hk-card.is-money { border-top: 3px solid #059669; }
-.od-hakedis .od-hk-card.is-draft { border-top: 3px solid #0262a7; }
-.od-hakedis .od-hk-card.is-approved { border-top: 3px solid #7c3aed; }
-.od-hakedis .od-hk-card.is-posted { border-top: 3px solid #0d9488; }
-
 .od-hakedis .od-hk-card.is-active {
   background: #f4f8fc;
   box-shadow: 0 0 0 2px rgba(2, 98, 167, 0.18);
@@ -2242,7 +2231,8 @@ button.od-entity-card {
 }
 
 @container od (max-width: 460px) {
-  .od-hakedis .od-hk-cards { grid-template-columns: 1fr; }
+  .od-hakedis .od-hk-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .od-hakedis .od-hk-card:first-child { grid-column: 1 / -1; }
 }
 
 .od-hakedis .od-hk-panel {
@@ -2270,18 +2260,6 @@ button.od-entity-card {
   flex-direction: column;
   min-width: 148px;
   line-height: 1.2;
-}
-
-.od-hakedis .od-hk-period-label strong {
-  font-size: 0.95rem;
-}
-
-.od-hakedis .od-hk-period-label span,
-.od-hakedis .od-hk-meta,
-.od-hakedis .od-hk-note,
-.od-hakedis .od-hk-time {
-  color: var(--od-muted);
-  font-size: 0.75rem;
 }
 
 .od-hakedis .od-hk-mini {
@@ -2313,35 +2291,76 @@ button.od-entity-card {
   flex: 1 1 170px;
 }
 
-.od-hakedis .od-hk-count {
-  display: inline-flex;
-  min-width: 18px;
-  height: 18px;
-  align-items: center;
-  justify-content: center;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.22);
-  font-size: 0.72rem;
+.od-hk-table {
+  overflow-x: auto;
 }
 
-.od-hakedis .od-hk-meta-strong {
+.od-hk-table .od-table thead th {
+  position: static;
+}
+
+.od-hk-detail-link {
+  border: 0;
+  padding: 0;
+  background: transparent;
   color: var(--od-text);
+  font: inherit;
   font-weight: 700;
+  text-align: left;
+  cursor: pointer;
 }
 
-.od-hakedis .od-hk-date {
+.od-hk-detail-link:hover { text-decoration: underline; }
+
+.od-hk-row-meta {
   display: block;
-  font-weight: 650;
+  margin-top: 4px;
+  color: var(--od-muted);
+  font-size: 0.78rem;
 }
 
-.od-hakedis .od-hk-lesson {
-  font-weight: 650;
+.od-hk-row-tools,
+.od-hk-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 
-.od-hakedis .od-hk-note {
-  max-width: 280px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.od-hk-pagination {
+  justify-content: flex-end;
+  padding: 12px 16px;
+  border-top: 1px solid var(--od-border);
+}
+
+.od-hk-details {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 8px 14px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #f4f7fb;
+}
+
+.od-hk-details dt { font-weight: 650; }
+.od-hk-details dd { margin: 0; overflow-wrap: anywhere; }
+.od-hk-dialog-list { max-height: 40vh; overflow: auto; padding-left: 20px; }
+.od-hk-dialog-list li { margin-block: 6px; }
+.od-hakedis input[type="checkbox"] { width: 16px; height: 16px; accent-color: #0262a7; }
+
+@container od (max-width: 760px) {
+  .od-hk-table .od-hk-desktop { display: none; }
+  .od-hk-table .od-table th,
+  .od-hk-table .od-table td { padding: 10px 8px; }
+}
+
+@container od (max-width: 520px) {
+  .od-hk-table .od-table thead th { white-space: normal; }
+  .od-hk-table .od-table th,
+  .od-hk-table .od-table td { padding: 9px 5px; }
+  .od-hk-table .od-hk-row-tools { flex-direction: column; align-items: flex-start; }
+  .od-hk-table .od-btn { min-height: 36px; }
+  .od-hakedis .od-hk-filters .od-select { min-width: 0; flex-basis: 44%; }
+  .od-hakedis .od-hk-period-label { min-width: 108px; }
+  .od-hakedis .od-hk-card { min-height: 76px; }
 }

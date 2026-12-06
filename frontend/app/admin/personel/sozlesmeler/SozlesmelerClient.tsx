@@ -1,566 +1,392 @@
 'use client';
 
-import React, { useState, useEffect, useCallback, useRef } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useKurum } from '@/lib/contexts/KurumContext';
-import {
-  Table,
-  Button,
-  Input,
-  Select,
-  Dropdown,
-  Avatar,
-  Modal,
-  Typography,
-  Tooltip,
-  Checkbox,
-  Alert,
-  Empty,
-  message,
-} from 'antd';
-import type { ColumnsType } from 'antd/es/table';
+import { Alert, Button, Dropdown, Empty, Input, Modal, Pagination, Skeleton } from 'antd';
 import type { MenuProps } from 'antd';
 import {
-  PlusOutlined,
-  ReloadOutlined,
-  SearchOutlined,
-  FileTextOutlined,
-  EditOutlined,
-  EyeOutlined,
-  DownloadOutlined,
-  MoreOutlined,
-  CheckCircleOutlined,
-  PauseCircleOutlined,
-  CloseCircleOutlined,
-  DeleteOutlined,
-  DollarOutlined,
-  AuditOutlined,
-  BarChartOutlined,
+  AuditOutlined, BarChartOutlined, CheckCircleOutlined, CloseCircleOutlined,
+  DeleteOutlined, DollarOutlined, DownloadOutlined, EditOutlined, EyeOutlined,
+  FileTextOutlined, MoreOutlined, PauseCircleOutlined, PlusOutlined, ReloadOutlined, SearchOutlined,
 } from '@ant-design/icons';
-import dayjs from 'dayjs';
-import {
-  fetchSozlesmeler,
-  fetchSozlesmeStats,
-  fetchHelperData,
-  deleteSozlesme,
-  changeSozlesmeDurum,
-  downloadSozlesmePdf,
-  fetchPrintToken,
-  getPrintTokenUrl,
-} from './services/api';
-import type { Sozlesme, SozlesmeStats, HelperData, FesihData } from './types';
-import { DURUM_LABELS } from './types';
-import { contractNetMaas } from './lib/contractCalc';
+import { useKurum } from '@/lib/contexts/KurumContext';
 import AppDatePicker from '@/components/ui/AppDatePicker';
+import SozlesmePdfPreview from './components/SozlesmePdfPreview';
+import { changeSozlesmeDurum, deleteSozlesme, downloadSozlesmePdf, fetchSozlesmeler, fetchSozlesmeStats } from './services/api';
+import type { SozlesmeDurumu, SozlesmeListItem, SozlesmeStats, SozlesmeTuru } from './types';
+import { DURUM_LABELS, SOZLESME_TURU_LABELS } from './types';
+import { calcCalisilanGun, fmtTarih } from './lib/contractCalc';
 import styles from './sozlesmeler.module.css';
 
-const { Text } = Typography;
-const { TextArea } = Input;
+const baseUrl = '/admin/personel/sozlesmeler';
+const money = new Intl.NumberFormat('tr-TR', {
+  style: 'currency', currency: 'TRY', minimumFractionDigits: 0, maximumFractionDigits: 2,
+});
+const isoToday = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' });
+const units: Record<string, string> = { SAAT_BASI: 'saat başı', DERS_BASI: 'ders başı', AYLIK_PAKET: 'aylık paket' };
+const briefTypes: Record<SozlesmeTuru, string> = { KARMA: 'Karma', TAM_ZAMANLI: 'Tam zamanlı', DERS_UCRETLI: 'Ders ücretli' };
 
-const fmtPara = (n: number) =>
-  new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY', minimumFractionDigits: 0, maximumFractionDigits: 0 }).format(n);
-
-const fmtTarih = (d: string | null | undefined) => {
-  if (!d) return '—';
-  return dayjs(d).format('DD.MM.YYYY');
+type ContractAction = { item: SozlesmeListItem; type: 'delete' | 'activate' | 'pause' | 'terminate' };
+const actionTitles = {
+  delete: 'Sözleşmeyi sil', activate: 'Sözleşmeyi aktifleştir',
+  pause: 'Sözleşmeyi pasife al', terminate: 'Sözleşmeyi feshet',
 };
-
-const durumClass = (durum: string) => {
-  const map: Record<string, string> = {
-    TASLAK: styles.durum_TASLAK,
-    AKTIF: styles.durum_AKTIF,
-    PASIF: styles.durum_PASIF,
-    ASKIDA: styles.durum_ASKIDA,
-    FESHEDILDI: styles.durum_FESHEDILDI,
-    SURESI_DOLMU: styles.durum_SURESI_DOLMU,
-    SONA_ERDI: styles.durum_SONA_ERDI,
-  };
-  return map[durum] || styles.durum_TASLAK;
-};
-
-const turClass = (tur: string) => {
-  const map: Record<string, string> = {
-    TAM_ZAMANLI: styles.tur_TAM_ZAMANLI,
-    DERS_UCRETLI: styles.tur_DERS_UCRETLI,
-    KARMA: styles.tur_KARMA,
-  };
-  return map[tur] || styles.durum_TASLAK;
-};
+const targetStatus = { activate: 'AKTIF', pause: 'PASIF', terminate: 'FESHEDILDI' } as const;
 
 export default function SozlesmelerClient() {
-  const router = useRouter();
-  const { activeKurum, activeEgitimYili, activeSube, initialized } = useKurum();
+  const { activeKurum, activeSube, activeEgitimYili, initialized, loading, error } = useKurum();
+  if (!initialized || loading) return <Skeleton active />;
+  if (error) return <Alert type="error" showIcon message={error} />;
+  if (!activeKurum || !activeSube) return <Alert type="info" showIcon message="Sözleşmeleri görmek için kurum ve şube seçin." />;
 
-  const [sozlesmeler, setSozlesmeler] = useState<Sozlesme[]>([]);
+  const year = activeEgitimYili ? `${activeEgitimYili.baslangic_yil}–${activeEgitimYili.bitis_yil}` : '';
+  return <ContractList key={`${activeKurum.id}:${activeSube.id}:${activeEgitimYili?.id}`} branch={activeSube.ad} year={year} />;
+}
+
+function ContractList({ branch, year }: { branch: string; year: string }) {
+  const router = useRouter();
+  const [records, setRecords] = useState<SozlesmeListItem[]>([]);
   const [stats, setStats] = useState<SozlesmeStats | null>(null);
-  const [helper, setHelper] = useState<HelperData | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-
+  const [statsError, setStatsError] = useState('');
+  const [refresh, setRefresh] = useState(0);
+  const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
-  const [durumFiltre, setDurumFiltre] = useState('');
-  const [turFiltre, setTurFiltre] = useState('');
-  const [tumYillar, setTumYillar] = useState(false);
-
-  const [fesihItem, setFesihItem] = useState<Sozlesme | null>(null);
-  const [fesihSebebi, setFesihSebebi] = useState('');
-  const [fesihTarihi, setFesihTarihi] = useState(dayjs().format('YYYY-MM-DD'));
+  const [status, setStatus] = useState('');
+  const [type, setType] = useState('');
+  const [allYears, setAllYears] = useState(false);
+  const [sort, setSort] = useState('new');
+  const [page, setPage] = useState(1);
+  const [pageSize, setPageSize] = useState(20);
+  const [previewId, setPreviewId] = useState<number | null>(null);
+  const [downloadingId, setDownloadingId] = useState<number | null>(null);
+  const [action, setAction] = useState<ContractAction | null>(null);
+  const [notice, setNotice] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(search), 300);
-    return () => clearTimeout(t);
-  }, [search]);
+    const timeout = window.setTimeout(() => {
+      setSearch(query.trim().replace(/\s+/g, ' '));
+    }, 300);
+    return () => window.clearTimeout(timeout);
+  }, [query]);
 
-  const requestSeq = useRef(0);
-  const load = useCallback(async () => {
-    const seq = ++requestSeq.current;
-    setSozlesmeler([]);
-    setStats(null);
-    setHelper(null);
-    if (!initialized || !activeKurum) {
-      setLoading(false);
-      return;
-    }
+  useEffect(() => {
+    const controller = new AbortController();
     setLoading(true);
     setLoadError('');
+    setRecords([]);
+    setPage(1);
     const filters: Record<string, string> = {};
-    if (debouncedSearch) filters.search = debouncedSearch;
-    if (durumFiltre) filters.durum = durumFiltre;
-    if (turFiltre) filters.sozlesme_turu = turFiltre;
-    if (tumYillar) filters.tum_yillar = '1';
+    if (search) filters.search = search;
+    if (status) filters.durum = status;
+    if (type) filters.sozlesme_turu = type;
+    if (allYears) filters.tum_yillar = '1';
+    fetchSozlesmeler(filters, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (result.success && Array.isArray(result.data)) setRecords(result.data);
+        else setLoadError(result.error || 'Sözleşmeler yüklenemedi.');
+      })
+      .catch(() => { if (!controller.signal.aborted) setLoadError('Sözleşmeler yüklenemedi.'); })
+      .finally(() => { if (!controller.signal.aborted) setLoading(false); });
+    return () => controller.abort();
+  }, [search, status, type, allYears, refresh]);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setStats(null);
+    setStatsError('');
+    fetchSozlesmeStats(allYears ? { tum_yillar: '1' } : undefined, controller.signal)
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (result.success && result.data) setStats(result.data);
+        else setStatsError(result.error || 'Sözleşme özeti yüklenemedi.');
+      })
+      .catch(() => { if (!controller.signal.aborted) setStatsError('Sözleşme özeti yüklenemedi.'); });
+    return () => controller.abort();
+  }, [allYears, refresh]);
+
+  const sorted = useMemo(() => {
+    if (sort === 'person') return [...records].sort((a, b) => a.personel_ad.localeCompare(b.personel_ad, 'tr'));
+    if (sort === 'end') return [...records].sort((a, b) => (a.bitis_tarihi ?? '9999').localeCompare(b.bitis_tarihi ?? '9999'));
+    return records;
+  }, [records, sort]);
+
+  const filtered = Boolean(query.trim() || status || type);
+  const shown = sorted.slice((page - 1) * pageSize, page * pageSize);
+  const today = isoToday.format(new Date());
+
+  function resetFilters() {
+    setQuery('');
+    setSearch('');
+    setStatus('');
+    setType('');
+    setPage(1);
+  }
+
+  async function download(id: number) {
+    if (downloadingId !== null) return;
+    setDownloadingId(id);
+    setNotice(null);
     try {
-      const [sRes, stRes, hRes] = await Promise.all([
-        fetchSozlesmeler(filters),
-        fetchSozlesmeStats(tumYillar ? { tum_yillar: '1' } : undefined),
-        fetchHelperData(),
-      ]);
-      if (seq !== requestSeq.current) return;
-      if (sRes.success && Array.isArray(sRes.data)) {
-        setSozlesmeler(sRes.data);
-      } else {
-        setSozlesmeler([]);
-        setLoadError(sRes.error || 'Sözleşmeler yüklenemedi.');
-        if (sRes.error) message.error(sRes.error);
-      }
-      if (stRes.success && stRes.data) setStats(stRes.data);
-      if (hRes.success && hRes.data) setHelper(hRes.data);
+      const result = await downloadSozlesmePdf(id);
+      if (!result.success) setNotice({ type: 'error', text: result.error || 'PDF indirilemedi.' });
+    } catch {
+      setNotice({ type: 'error', text: 'PDF indirilemedi.' });
     } finally {
-      if (seq === requestSeq.current) setLoading(false);
+      setDownloadingId(null);
     }
-  }, [initialized, activeKurum, activeSube?.id, activeEgitimYili?.id, debouncedSearch, durumFiltre, turFiltre, tumYillar]);
+  }
 
-  useEffect(() => { load(); }, [load]);
-
-  const handleDelete = async (id: number) => {
-    Modal.confirm({
-      title: 'Sözleşmeyi sil',
-      content: 'Bu sözleşme kalıcı olarak silinecek. Devam etmek istiyor musunuz?',
-      okText: 'Sil',
-      okType: 'danger',
-      cancelText: 'İptal',
-      onOk: async () => {
-        const res = await deleteSozlesme(id);
-        if (res.success) {
-          message.success('Sözleşme silindi.');
-          load();
-        } else {
-          message.error(res.error || 'Silinemedi.');
-        }
+  function menu(item: SozlesmeListItem): MenuProps {
+    const canActivate = ['TASLAK', 'PASIF', 'ASKIDA'].includes(item.durum);
+    const canTerminate = canActivate || item.durum === 'AKTIF';
+    return {
+      items: [
+        { key: 'edit', icon: <EditOutlined />, label: 'Düzenle' },
+        { key: 'preview', icon: <EyeOutlined />, label: 'PDF önizle' },
+        { key: 'download', icon: <DownloadOutlined />, label: downloadingId === item.id ? 'PDF hazırlanıyor…' : 'PDF indir', disabled: downloadingId !== null },
+        { type: 'divider' },
+        ...(canActivate ? [{ key: 'activate', icon: <CheckCircleOutlined />, label: 'Aktifleştir' }] : []),
+        ...(item.durum === 'AKTIF' ? [{ key: 'pause', icon: <PauseCircleOutlined />, label: 'Pasife al' }] : []),
+        ...(canTerminate ? [{ key: 'terminate', icon: <CloseCircleOutlined />, label: 'Feshet', danger: true }] : []),
+        { key: 'delete', icon: <DeleteOutlined />, label: 'Sil', danger: true },
+      ],
+      onClick: ({ key }) => {
+        if (key === 'edit') router.push(`${baseUrl}/${item.id}/duzenle`);
+        if (key === 'preview') setPreviewId(item.id);
+        if (key === 'download') void download(item.id);
+        if (key === 'activate' || key === 'pause' || key === 'terminate' || key === 'delete') setAction({ item, type: key });
       },
-    });
-  };
-
-  const handleDurum = async (id: number, durum: string) => {
-    const res = await changeSozlesmeDurum(id, durum);
-    if (res.success) {
-      message.success('Durum güncellendi.');
-      load();
-    } else {
-      message.error(res.error || 'Durum değiştirilemedi.');
-    }
-  };
-
-  const handleFesih = async () => {
-    if (!fesihItem) return;
-    if (!fesihSebebi.trim()) {
-      message.warning('Fesih sebebi zorunludur.');
-      return;
-    }
-    const data: FesihData = {
-      fesih_sebebi: fesihSebebi.trim(),
-      fesih_tarihi: fesihTarihi,
     };
-    const res = await changeSozlesmeDurum(fesihItem.id, 'FESHEDILDI', data);
-    if (res.success) {
-      message.success('Sözleşme feshedildi.');
-      setFesihItem(null);
-      setFesihSebebi('');
-      load();
-    } else {
-      message.error(res.error || 'Fesih işlemi başarısız.');
-    }
-  };
-
-  const handlePdfDownload = async (id: number) => {
-    const res = await downloadSozlesmePdf(id);
-    if (!res.success) message.error(res.error || 'PDF indirilemedi.');
-  };
-
-  const handlePdfPreview = async (id: number) => {
-    const res = await fetchPrintToken(id);
-    if (res.success && res.token) {
-      window.open(getPrintTokenUrl(id, res.token), '_blank');
-    } else {
-      message.error(res.error || 'Önizleme açılamadı.');
-    }
-  };
-
-  const actionMenu = (s: Sozlesme): MenuProps => ({
-    items: [
-      { key: 'view', icon: <EyeOutlined />, label: 'Detay Görüntüle' },
-      { key: 'edit', icon: <EditOutlined />, label: 'Düzenle' },
-      { type: 'divider' },
-      { key: 'pdf', icon: <DownloadOutlined />, label: 'PDF İndir' },
-      { key: 'preview', icon: <FileTextOutlined />, label: 'PDF Önizle' },
-      ...(s.durum === 'TASLAK'
-        ? [{ key: 'activate', icon: <CheckCircleOutlined />, label: 'Aktifleştir' }]
-        : []),
-      ...(s.durum === 'AKTIF'
-        ? [{ key: 'pause', icon: <PauseCircleOutlined />, label: 'Pasife Al' }]
-        : []),
-      ...(s.durum === 'ASKIDA' || s.durum === 'PASIF'
-        ? [{ key: 'resume', icon: <CheckCircleOutlined />, label: 'Aktif Et' }]
-        : []),
-      ...(s.durum === 'AKTIF' || s.durum === 'ASKIDA' || s.durum === 'TASLAK' || s.durum === 'PASIF'
-        ? [{ type: 'divider' as const }, { key: 'terminate', icon: <CloseCircleOutlined />, label: 'Feshet', danger: true }]
-        : []),
-      { type: 'divider' },
-      { key: 'delete', icon: <DeleteOutlined />, label: 'Sil', danger: true },
-    ],
-    onClick: ({ key }) => {
-      if (key === 'view') router.push(`/admin/personel/sozlesmeler/${s.id}`);
-      else if (key === 'edit') router.push(`/admin/personel/sozlesmeler/${s.id}/duzenle`);
-      else if (key === 'pdf') handlePdfDownload(s.id);
-      else if (key === 'preview') handlePdfPreview(s.id);
-      else if (key === 'activate' || key === 'resume') handleDurum(s.id, 'AKTIF');
-      else if (key === 'pause') handleDurum(s.id, 'PASIF');
-      else if (key === 'terminate') {
-        setFesihItem(s);
-        setFesihSebebi('');
-        setFesihTarihi(dayjs().format('YYYY-MM-DD'));
-      }
-      else if (key === 'delete') handleDelete(s.id);
-    },
-  });
-
-  const columns: ColumnsType<Sozlesme> = [
-    {
-      title: 'Personel',
-      key: 'personel',
-      fixed: 'left',
-      width: 260,
-      render: (_, s) => (
-        <div className={styles.person}>
-          <Avatar
-            className={styles.avatar}
-            size={40}
-            src={s.personel_foto || undefined}
-          >
-            {s.personel_ad.charAt(0)}
-          </Avatar>
-          <div style={{ minWidth: 0 }}>
-            <div className={styles.personName}>{s.personel_ad}</div>
-            <div className={styles.personMeta}>
-              {s.sozlesme_no || 'Numarasız'}
-              {s.brans_snapshot ? ` · ${s.brans_snapshot}` : ''}
-              {s.gorev_snapshot ? ` · ${s.gorev_snapshot}` : ''}
-            </div>
-          </div>
-        </div>
-      ),
-    },
-    {
-      title: 'Tür',
-      dataIndex: 'sozlesme_turu',
-      width: 130,
-      render: (_, s) => (
-        <span className={`${styles.pill} ${turClass(s.sozlesme_turu)}`}>
-          {s.sozlesme_turu_display}
-        </span>
-      ),
-    },
-    {
-      title: 'Durum',
-      dataIndex: 'durum',
-      width: 110,
-      render: (_, s) => (
-        <span className={`${styles.pill} ${durumClass(s.durum)}`}>
-          {DURUM_LABELS[s.durum] || s.durum_display}
-        </span>
-      ),
-    },
-    {
-      title: 'Net Maaş',
-      key: 'net_maas',
-      width: 120,
-      align: 'right',
-      render: (_, s) => (
-        <span className={styles.money}>{fmtPara(contractNetMaas(s))}</span>
-      ),
-    },
-    {
-      title: 'Süre',
-      key: 'tarih',
-      width: 180,
-      render: (_, s) => (
-        <div className={styles.range}>
-          <span>{fmtTarih(s.baslangic_tarihi)}</span>
-          <span className={styles.rangeEnd}>{fmtTarih(s.bitis_tarihi)}</span>
-        </div>
-      ),
-    },
-    {
-      title: 'Detay',
-      key: 'meta',
-      width: 140,
-      render: (_, s) => {
-        const plan = s.maas_plani?.length ?? 0;
-        if (!plan && !s.ders_ucreti_aktif) {
-          return <span className={styles.personMeta}>—</span>;
-        }
-        return (
-          <div className={styles.meta}>
-            {plan > 0 && (
-              <span className={`${styles.pill} ${styles.tur_TAM_ZAMANLI}`}>{plan} aylık plan</span>
-            )}
-            {s.ders_ucreti_aktif && (
-              <span className={`${styles.pill} ${styles.tur_DERS_UCRETLI}`}>Ders ücreti</span>
-            )}
-          </div>
-        );
-      },
-    },
-    {
-      title: '',
-      key: 'actions',
-      width: 120,
-      fixed: 'right',
-      align: 'right',
-      render: (_, s) => (
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 2 }}>
-          <Tooltip title="PDF İndir">
-            <Button
-              type="text"
-              size="small"
-              icon={<DownloadOutlined />}
-              onClick={() => handlePdfDownload(s.id)}
-            />
-          </Tooltip>
-          <Tooltip title="Düzenle">
-            <Button
-              type="text"
-              size="small"
-              icon={<EditOutlined />}
-              onClick={() => router.push(`/admin/personel/sozlesmeler/${s.id}/duzenle`)}
-            />
-          </Tooltip>
-          <Dropdown menu={actionMenu(s)} trigger={['click']} placement="bottomRight">
-            <Button type="text" size="small" icon={<MoreOutlined />} />
-          </Dropdown>
-        </div>
-      ),
-    },
-  ];
-
-  const yilEtiket = activeEgitimYili
-    ? `${activeEgitimYili.baslangic_yil}–${activeEgitimYili.bitis_yil}`
-    : '';
-  const konum = [activeSube?.ad, tumYillar ? 'Tüm yıllar' : yilEtiket].filter(Boolean).join(' · ');
+  }
 
   return (
     <div className={styles.page}>
-      <header className={styles.header}>
-        <div className={styles.headerTop}>
-          <div className={styles.titleBlock}>
-            <div className={styles.titleIcon} aria-hidden>
-              <FileTextOutlined />
-            </div>
-            <div>
-              <h1 className={styles.title}>Personel Sözleşmeleri</h1>
-              <p className={styles.subtitle}>
-                {konum || 'Sözleşme, maaş planı ve belge'}
-              </p>
-            </div>
-          </div>
-          <div className={styles.actions}>
-            <button type="button" className={styles.action} onClick={() => router.push('/admin/personel/sozlesmeler/rapor')}>
-              <BarChartOutlined /> Rapor
-            </button>
-            <button type="button" className={styles.action} onClick={() => router.push('/admin/personel/sozlesmeler/odeme-onay')}>
-              <AuditOutlined /> Ödeme Onay
-            </button>
-            <button type="button" className={styles.action} onClick={() => router.push('/admin/personel/sozlesmeler/puantaj')}>
-              <DollarOutlined /> Maaş Bordrosu
-            </button>
-            <button type="button" className={`${styles.action} ${styles.actionPrimary}`} onClick={() => router.push('/admin/personel/sozlesmeler/yeni')}>
-              <PlusOutlined /> Yeni Sözleşme
-            </button>
+      <header className={styles.hero}>
+        <div className={styles.identity}>
+          <span className={styles.heroIcon} aria-hidden="true"><FileTextOutlined /></span>
+          <div>
+            <h1>Personel Sözleşmeleri</h1>
+            <p>{[branch, allYears ? 'Tüm eğitim yılları' : year].filter(Boolean).join(' · ')}</p>
           </div>
         </div>
-        <div className={styles.metrics}>
-          <button
-            type="button"
-            className={`${styles.metric} ${!durumFiltre ? styles.metricActive : ''}`}
-            onClick={() => setDurumFiltre('')}
-          >
-            <span className={styles.metricValue}>{stats?.toplam ?? '—'}</span>
-            <span className={styles.metricLabel}>Toplam sözleşme</span>
-          </button>
-          <button
-            type="button"
-            className={`${styles.metric} ${durumFiltre === 'AKTIF' ? styles.metricActive : ''}`}
-            onClick={() => setDurumFiltre(durumFiltre === 'AKTIF' ? '' : 'AKTIF')}
-          >
-            <span className={styles.metricValue}>{stats?.aktif ?? '—'}</span>
-            <span className={styles.metricLabel}>Aktif</span>
-          </button>
-          <button
-            type="button"
-            className={`${styles.metric} ${durumFiltre === 'TASLAK' ? styles.metricActive : ''}`}
-            onClick={() => setDurumFiltre(durumFiltre === 'TASLAK' ? '' : 'TASLAK')}
-          >
-            <span className={styles.metricValue}>{stats?.taslak ?? '—'}</span>
-            <span className={styles.metricLabel}>Taslak</span>
-          </button>
-          <div className={styles.metric}>
-            <span className={styles.metricValue}>{stats ? fmtPara(stats.toplam_brut_maas) : '—'}</span>
-            <span className={styles.metricLabel}>Aktif sözleşme bedeli</span>
-          </div>
-        </div>
+        <Link href={`${baseUrl}/yeni`} className={styles.create}><PlusOutlined /> Yeni sözleşme</Link>
       </header>
 
-      {loadError && (
-        <Alert
-          className={styles.error}
-          type="error"
-          showIcon
-          message={loadError}
-          action={<Button size="small" onClick={load}>Tekrar dene</Button>}
-        />
-      )}
+      <nav className={styles.shortcuts} aria-label="Bordro ve raporlar">
+        <Link href={`${baseUrl}/puantaj`}><DollarOutlined /> Maaş bordrosu</Link>
+        <Link href={`${baseUrl}/odeme-onay`}><AuditOutlined /> Ödeme onayı</Link>
+        <Link href={`${baseUrl}/rapor`}><BarChartOutlined /> Raporlar</Link>
+      </nav>
 
-      <div className={styles.toolbar}>
-        <Input
-          className={styles.search}
-          allowClear
-          prefix={<SearchOutlined style={{ color: '#94a3b8' }} />}
-          placeholder="Personel veya sözleşme no ara"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <Select
-          className={styles.filter}
-          allowClear
-          placeholder="Durum"
-          value={durumFiltre || undefined}
-          onChange={(v) => setDurumFiltre(v || '')}
-          options={helper?.sozlesme_durumlari.map((d) => ({ value: d.value, label: d.label }))}
-        />
-        <Select
-          className={styles.filter}
-          allowClear
-          placeholder="Çalışma tipi"
-          value={turFiltre || undefined}
-          onChange={(v) => setTurFiltre(v || '')}
-          options={helper?.sozlesme_turleri.map((t) => ({ value: t.value, label: t.label }))}
-        />
-        <label className={styles.yearToggle}>
-          <Checkbox checked={tumYillar} onChange={(e) => setTumYillar(e.target.checked)} />
-          Tüm yıllar
-        </label>
-        <button type="button" className={styles.refresh} onClick={load}>
-          <ReloadOutlined spin={loading} /> Yenile
-        </button>
+      <div className={styles.metrics} aria-label="Sözleşme özeti">
+        {[
+          { key: '', label: 'Toplam sözleşme', value: stats?.toplam },
+          { key: 'AKTIF', label: 'Aktif', value: stats?.aktif },
+          { key: 'TASLAK', label: 'Taslak', value: stats?.taslak },
+        ].map((item) => (
+          <button key={item.label} type="button" className={styles.metric} aria-pressed={status === item.key}
+            onClick={() => setStatus(status === item.key ? '' : item.key)}>
+            <small>{item.label}</small><strong>{item.value ?? '—'}</strong>
+          </button>
+        ))}
+        <div className={styles.metric}>
+          <small>Aktif sözleşmelerin net plan toplamı</small>
+          <strong>{stats ? money.format(stats.aktif_net_plan_toplami) : '—'}</strong>
+        </div>
       </div>
+      {notice && <Alert type={notice.type} showIcon closable onClose={() => setNotice(null)} message={notice.text} />}
+      {statsError && !loadError && <Alert type="warning" showIcon message={statsError} action={<Button size="small" onClick={() => setRefresh((n) => n + 1)}>Yenile</Button>} />}
 
-      <div className={styles.tableCard}>
-        <Table
-          rowKey="id"
-          columns={columns}
-          dataSource={sozlesmeler}
-          loading={loading}
-          pagination={{
-            pageSize: 20,
-            showSizeChanger: true,
-            showTotal: (total) => `${total} sözleşme`,
-            style: { padding: '12px 16px' },
-          }}
-          scroll={{ x: 1100 }}
-          locale={{
-            emptyText: (
-              <Empty
-                image={Empty.PRESENTED_IMAGE_SIMPLE}
-                description="Henüz sözleşme bulunmuyor"
-              >
-                <Button
-                  type="primary"
-                  icon={<PlusOutlined />}
-                  onClick={() => router.push('/admin/personel/sozlesmeler/yeni')}
-                >
-                  İlk Sözleşmeyi Oluştur
-                </Button>
-              </Empty>
-            ),
-          }}
-          onRow={(record) => ({
-            style: { cursor: 'pointer' },
-            onClick: (e) => {
-              const target = e.target as HTMLElement;
-              if (target.closest('button') || target.closest('.ant-dropdown')) return;
-              router.push(`/admin/personel/sozlesmeler/${record.id}`);
-            },
-          })}
-        />
-      </div>
-
-      {/* Fesih Modal */}
-      <Modal
-        title="Sözleşme Fesih"
-        open={!!fesihItem}
-        onCancel={() => setFesihItem(null)}
-        onOk={handleFesih}
-        okText="Feshet"
-        okButtonProps={{ danger: true }}
-        cancelText="İptal"
-        destroyOnClose
-      >
-        {fesihItem && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-            <Text type="secondary">
-              <strong>{fesihItem.personel_ad}</strong> adlı personelin sözleşmesi feshedilecek.
-            </Text>
-            <div>
-              <Text style={{ display: 'block', marginBottom: 6, fontSize: 12 }}>Fesih Tarihi</Text>
-              <AppDatePicker
-                value={fesihTarihi}
-                onChange={(iso) => setFesihTarihi(iso || dayjs().format('YYYY-MM-DD'))}
-                allowClear={false}
-              />
-            </div>
-            <div>
-              <Text style={{ display: 'block', marginBottom: 6, fontSize: 12 }}>Fesih Sebebi</Text>
-              <TextArea
-                rows={4}
-                value={fesihSebebi}
-                onChange={(e) => setFesihSebebi(e.target.value)}
-                placeholder="Fesih gerekçesini yazınız..."
-              />
-            </div>
+      <section className={styles.panel} aria-label="Sözleşme listesi">
+        <div className={styles.toolbar}>
+          <Input className={styles.search} allowClear prefix={<SearchOutlined />} aria-label="Personel veya sözleşme numarası ara"
+            placeholder="Personel veya sözleşme no ara" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <div className={styles.filters}>
+            <select aria-label="Durum" value={status} onChange={(event) => setStatus(event.target.value)}>
+              <option value="">Tüm durumlar</option>
+              {Object.entries(DURUM_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <select aria-label="Çalışma tipi" value={type} onChange={(event) => setType(event.target.value)}>
+              <option value="">Tüm çalışma tipleri</option>
+              {Object.entries(SOZLESME_TURU_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+            </select>
+            <select aria-label="Sıralama" value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }}>
+              <option value="new">En yeni kayıt</option>
+              <option value="end">Bitiş tarihi yakın</option>
+              <option value="person">Personel A–Z</option>
+            </select>
+            <label className={styles.year}><input type="checkbox" checked={allYears} onChange={(event) => setAllYears(event.target.checked)} /> Tüm yıllar</label>
+            <Button icon={<ReloadOutlined />} aria-label="Listeyi yenile" onClick={() => setRefresh((n) => n + 1)} disabled={loading} />
+          </div>
+        </div>
+        {!loading && !loadError && (
+          <div className={styles.results}>
+            <span role="status">{sorted.length} sözleşme</span>
+            {filtered && <button type="button" onClick={resetFilters}>Filtreleri temizle</button>}
           </div>
         )}
-      </Modal>
+        {loading ? (
+          <div className={styles.placeholder} role="status" aria-label="Sözleşmeler yükleniyor"><Skeleton active paragraph={{ rows: 5 }} /></div>
+        ) : loadError ? (
+          <div className={styles.placeholder}>
+            <Alert type="error" showIcon message={loadError} action={<Button onClick={() => setRefresh((n) => n + 1)}>Tekrar dene</Button>} />
+          </div>
+        ) : shown.length ? (
+          <>
+            <div className={`${styles.row} ${styles.head}`} aria-hidden="true">
+              <span>Personel</span><span>Durum</span><span>Sözleşme dönemi</span><span>Ücret</span><span>İşlem</span>
+            </div>
+            <ul className={styles.records}>
+              {shown.map((item) => {
+                const remaining = calcCalisilanGun(today, item.bitis_tarihi) - 1;
+                const endsSoon = item.durum === 'AKTIF' && remaining >= 0 && remaining <= 30;
+                const subtitle = [item.sozlesme_no, item.brans_snapshot, item.gorev_snapshot].filter(Boolean).join(' · ');
+                return (
+                  <li className={styles.row} key={item.id}>
+                    <div className={styles.person}>
+                      <span className={styles.avatar} aria-hidden="true">
+                        {item.personel_foto ? <img src={item.personel_foto} alt="" /> : item.personel_ad.slice(0, 1)}
+                      </span>
+                      <div className={styles.personText}>
+                        <Link href={`${baseUrl}/${item.id}`} className={styles.name}>{item.personel_ad}</Link>
+                        {subtitle && <small>{subtitle}</small>}
+                      </div>
+                    </div>
+                    <div className={styles.status}>
+                      <span className={styles.badge} data-status={item.durum}>{DURUM_LABELS[item.durum]}</span>
+                      <small>{briefTypes[item.sozlesme_turu]}</small>
+                    </div>
+                    <div className={styles.period}>
+                      <span>{fmtTarih(item.baslangic_tarihi)} – {fmtTarih(item.bitis_tarihi)}</span>
+                      {allYears && <small>{item.egitim_yili_display} eğitim yılı</small>}
+                      {endsSoon && <small className={styles.warning}>{remaining === 0 ? 'Bugün bitiyor' : `${remaining} gün kaldı`}</small>}
+                    </div>
+                    <ContractPay item={item} />
+                    <div className={styles.rowActions}>
+                      <Dropdown menu={menu(item)} trigger={['click']} placement="bottomRight">
+                        <Button icon={<MoreOutlined />} aria-label={`${item.personel_ad} işlemleri`} />
+                      </Dropdown>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            {sorted.length > 20 && (
+              <div className={styles.pager}>
+                <Pagination current={page} pageSize={pageSize} total={sorted.length} pageSizeOptions={[20, 40, 80]}
+                  showSizeChanger showLessItems onChange={(next, size) => { setPage(size === pageSize ? next : 1); setPageSize(size); }}
+                  locale={{ items_per_page: '/ sayfa', prev_page: 'Önceki sayfa', next_page: 'Sonraki sayfa' }} />
+              </div>
+            )}
+          </>
+        ) : (
+          <div className={styles.placeholder}>
+            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filtered ? 'Filtrelere uygun sözleşme bulunamadı.' : 'Bu kapsamda sözleşme bulunmuyor.'}>
+              {filtered && <Button onClick={resetFilters}>Filtreleri temizle</Button>}
+            </Empty>
+          </div>
+        )}
+      </section>
+
+      {previewId !== null && <SozlesmePdfPreview id={previewId} onClose={() => setPreviewId(null)} />}
+      {action && <ContractActionDialog action={action} today={today} onClose={() => setAction(null)} onSuccess={(text) => {
+        setAction(null);
+        setNotice({ type: 'success', text });
+        setRefresh((n) => n + 1);
+      }} />}
     </div>
+  );
+}
+
+function ContractPay({ item }: { item: SozlesmeListItem }) {
+  const low = item.plan_en_dusuk_net ?? item.net_maas;
+  const high = item.plan_en_yuksek_net ?? item.net_maas;
+  const showSalary = item.sozlesme_turu !== 'DERS_UCRETLI';
+  const rate = item.ders_birim_ucret ?? 0;
+  const hasLesson = item.ders_ucreti_aktif || item.sozlesme_turu !== 'TAM_ZAMANLI' || item.brans_tarifesi_var;
+  const unit = item.ders_ucret_tipi ? units[item.ders_ucret_tipi] : undefined;
+  return (
+    <div className={styles.pay}>
+      {showSalary && <strong>{low !== high ? `${money.format(low)} – ${money.format(high)}` : money.format(low)}</strong>}
+      {showSalary && <small>{low !== high ? 'Net plan aralığı' : 'Net maaş'}{item.plan_donem_sayisi > 0 && ` · ${item.plan_donem_sayisi} dönem`}</small>}
+      {hasLesson && (
+        <small>{rate > 0 ? `${money.format(rate)} ${unit || 'birim ders ücreti'}`
+          : item.brans_tarifesi_var ? 'Branşa özel ders tarifesi' : 'Ders ücreti tanımlı değil'}</small>
+      )}
+    </div>
+  );
+}
+
+function ContractActionDialog({ action, today, onClose, onSuccess }: {
+  action: ContractAction;
+  today: string;
+  onClose: () => void;
+  onSuccess: (message: string) => void;
+}) {
+  const { item, type } = action;
+  const [terminationDate, setTerminationDate] = useState(item.bitis_tarihi && item.bitis_tarihi < today ? item.bitis_tarihi : today);
+  const [reason, setReason] = useState('');
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const dangerous = type === 'delete' || type === 'terminate';
+  const invalidDate = !terminationDate || terminationDate > today
+    || (item.baslangic_tarihi && terminationDate < item.baslangic_tarihi)
+    || (item.bitis_tarihi && terminationDate > item.bitis_tarihi);
+
+  async function save() {
+    if (saving) return;
+    if (type === 'terminate' && (invalidDate || !reason.trim())) {
+      setError('Sözleşme aralığında, gelecekte olmayan bir fesih tarihi ve gerekçe girin.');
+      return;
+    }
+    setSaving(true);
+    setError('');
+    try {
+      const result = type === 'delete' ? await deleteSozlesme(item.id)
+        : await changeSozlesmeDurum(item.id, targetStatus[type], type === 'terminate' ? {
+          fesih_tarihi: terminationDate, fesih_sebebi: reason.trim(),
+        } : undefined);
+      if (!result.success) {
+        setError(result.error || 'İşlem tamamlanamadı.');
+        return;
+      }
+      const messages = {
+        delete: 'Sözleşme silindi.', activate: 'Sözleşme aktifleştirildi.',
+        pause: 'Sözleşme pasife alındı.', terminate: 'Sözleşme feshedildi.',
+      };
+      onSuccess(messages[type]);
+    } catch {
+      setError('İşlem tamamlanamadı.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal open title={actionTitles[type]} onCancel={() => { if (!saving) onClose(); }} onOk={save}
+      cancelText="Vazgeç" okText={type === 'delete' ? 'Sil' : type === 'terminate' ? 'Feshet' : 'Onayla'}
+      confirmLoading={saving} closable={!saving} keyboard={!saving} maskClosable={false}
+      cancelButtonProps={{ disabled: saving }}
+      okButtonProps={{ danger: dangerous, disabled: type === 'terminate' && (Boolean(invalidDate) || !reason.trim()) }}>
+      <div className={styles.dialogBody}>
+        <p><strong>{item.personel_ad}</strong>{item.sozlesme_no && ` · ${item.sozlesme_no}`}</p>
+        {type === 'delete' && <p>Sözleşme kalıcı olarak silinecek.</p>}
+        {type === 'terminate' && (
+          <>
+            <p>{fmtTarih(item.baslangic_tarihi)} – {fmtTarih(item.bitis_tarihi)}</p>
+            <label htmlFor="contract-termination-date">Fesih tarihi</label>
+            <AppDatePicker id="contract-termination-date" value={terminationDate} onChange={setTerminationDate} disableFuture disabled={saving} />
+            <label htmlFor="contract-termination-reason">Fesih gerekçesi</label>
+            <Input.TextArea id="contract-termination-reason" value={reason} onChange={(event) => setReason(event.target.value)} rows={3} disabled={saving} />
+            {invalidDate && <p className={styles.warning}>Sözleşme aralığında bir tarih seçin.</p>}
+          </>
+        )}
+        {error && <Alert type="error" showIcon message={error} />}
+      </div>
+    </Modal>
   );
 }

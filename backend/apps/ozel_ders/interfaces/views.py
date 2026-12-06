@@ -27,6 +27,7 @@ from apps.ozel_ders.services import ders_rapor_pdf, ders_tatil_service, haftalik
 from apps.ozel_ders.services.errors import OzelDersError
 from django.db import IntegrityError
 
+from shared.api_helpers import require_api_login
 from shared.permissions import (
     require_module_permission,
     user_has_module_permission,
@@ -877,63 +878,161 @@ def oturum_change_teacher(request, oturum_id):
 
 # ─── Hakediş ────────────────────────────────────────────────
 
-@ozel_ders_api(methods=['GET'])
+def _hakedis_access(user):
+    return {
+        'can_manage': user_has_permission(user, 'ozel_ders.manage'),
+        'can_approve': user_has_permission(user, 'ozel_ders.hakedis_approve'),
+    }
+
+
+@require_api_login
+@require_http_methods(['GET'])
+@guard_bad_input
 def hakedis_list(request):
+    access = _hakedis_access(request.user)
+    if not (access['can_approve'] or user_has_module_permission(request.user, 'ozel_ders')):
+        return JsonResponse({'success': False, 'error': 'Hakediş görüntüleme yetkisi yok.'}, status=403)
     ctx, err = mandatory_ozel_ders_context(request)
     if err:
         return err
-    yil = request.GET.get('yil')
-    ay = request.GET.get('ay')
+    from apps.ozel_ders.domain.models import HakedisDurumu
+    yil = _int_or_none(request.GET.get('yil'))
+    ay = _int_or_none(request.GET.get('ay'))
+    durum = request.GET.get('durum')
+    teacher = _int_or_none(request.GET.get('ogretmen_id'))
+    if (
+        (yil is not None and not 2000 <= yil <= 2100)
+        or (ay is not None and not 1 <= ay <= 12)
+        or (durum and durum not in HakedisDurumu.values)
+        or (teacher is not None and teacher <= 0)
+        or any(request.GET.get(key) and value is None for key, value in (
+            ('yil', yil), ('ay', ay), ('ogretmen_id', teacher),
+        ))
+    ):
+        return JsonResponse({'success': False, 'error': 'Dönem veya filtre geçersiz.'}, status=400)
+    kind = request.GET.get('format')
+    page_number = _int_or_none(request.GET.get('page'))
+    student = _int_or_none(request.GET.get('ogrenci_id'))
+    lesson = _int_or_none(request.GET.get('ders_id'))
+    if (
+        (kind and kind not in ('pdf', 'xlsx'))
+        or (page_number is not None and page_number < 1)
+        or ((kind or page_number is not None) and not (yil and ay))
+        or any(request.GET.get(key) and (value is None or value <= 0) for key, value in (
+            ('ogrenci_id', student), ('ders_id', lesson), ('page', page_number),
+        ))
+    ):
+        return JsonResponse({'success': False, 'error': 'Rapor biçimi, dönemi veya sayfası geçersiz.'}, status=400)
     data = hakedis_service.list_hakedis(
-        kurum_id=ctx['kurum_id'],
-        sube_id=ctx['sube_id'],
-        durum=request.GET.get('durum'),
-        ogretmen_id=request.GET.get('ogretmen_id'),
-        yil=int(yil) if yil else None,
-        ay=int(ay) if ay else None,
+        **ctx, durum=durum if page_number is None else None,
+        ogretmen_id=teacher if page_number is None else None, yil=yil, ay=ay, include_missing=True,
+        include_history=page_number is None and not kind,
     )
-    return JsonResponse({'success': True, 'data': data})
+    if kind or page_number is not None:
+        def tr_lower(value):
+            return value.replace('I', 'ı').replace('İ', 'i').lower()
+
+        query = tr_lower(request.GET.get('q', '').strip())
+        filtered = [
+            row for row in data
+            if (not durum or row['durum'] == durum)
+            and (not teacher or row['ogretmen'] == teacher)
+            and (not student or row['ogrenci'] == student)
+            and (not lesson or row['ders'] == lesson)
+            and (not query or query in tr_lower(' '.join(str(row[key] or '') for key in (
+                'ogretmen_ad', 'ogrenci_ad', 'ders_ad', 'ders_kisa_ad', 'aciklama', 'durum_display',
+            ))))
+        ]
+        if kind:
+            from apps.ozel_ders.services.hakedis_report import build_report
+            return build_report(filtered, yil, ay, kind)
+        start = (page_number - 1) * 25
+        page_rows = filtered[start:start + 25]
+        from apps.ozel_ders.domain.models import BirebirHakedis
+        histories = dict(BirebirHakedis.objects.filter(
+            pk__in=[row['id'] for row in page_rows if row['id'] > 0],
+        ).values_list('pk', 'islem_gecmisi'))
+        for row in page_rows:
+            row['islem_gecmisi'] = histories.get(row['id'], [])
+        counts = {key: 0 for key in HakedisDurumu.values}
+        teachers, students, lessons = {}, {}, {}
+        approved_for_transfer = 0
+        for row in data:
+            counts[row['durum']] = counts.get(row['durum'], 0) + 1
+            teachers[row['ogretmen']] = row['ogretmen_ad']
+            if row['ogrenci']:
+                students[row['ogrenci']] = row['ogrenci_ad']
+            lessons[row['ders']] = {'ad': row['ders_ad'], 'kisa_ad': row['ders_kisa_ad']}
+            if row['durum'] == 'ONAYLANDI' and (not teacher or row['ogretmen'] == teacher):
+                approved_for_transfer += 1
+        metadata = {
+            'page': page_number, 'filtered_count': len(filtered), 'period_count': len(data),
+            'filtered_total': sum(round(row['tutar'] * 100) for row in filtered if row['durum'] != 'IPTAL') / 100,
+            'period_total': sum(round(row['tutar'] * 100) for row in data if row['durum'] != 'IPTAL') / 100,
+            'counts': counts, 'approved_for_transfer': approved_for_transfer,
+            'teachers': list(teachers.items()), 'students': list(students.items()),
+            'lessons': list(lessons.items()),
+        }
+        response = JsonResponse({'success': True, 'data': page_rows, 'capabilities': access, 'pagination': metadata})
+    else:
+        response = JsonResponse({'success': True, 'data': data, 'capabilities': access})
+    response['Cache-Control'] = 'private, no-store'
+    return response
 
 
-@require_module_permission('ozel_ders')
+@require_api_login
 @require_http_methods(['POST'])
 @guard_bad_input
 def hakedis_approve(request, hakedis_id):
-    if not (
-        user_has_permission(request.user, 'ozel_ders.manage')
-        or user_has_permission(request.user, 'ozel_ders.hakedis_approve')
-    ):
+    if not _hakedis_access(request.user)['can_approve']:
         return JsonResponse({'success': False, 'error': 'Hakediş onay yetkisi yok.'}, status=403)
     ctx, err = mandatory_ozel_ders_context(request)
     if err:
         return err
     try:
-        h = hakedis_service.approve_hakedis(
-            hakedis_id, kurum_id=ctx['kurum_id'], sube_id=ctx['sube_id'],
-        )
-        return JsonResponse({'success': True, 'data': hakedis_service.serialize_hakedis(h)})
+        row = hakedis_service.approve_hakedis(hakedis_id, **ctx, user_id=request.user.pk)
+        return JsonResponse({'success': True, 'data': hakedis_service.serialize_hakedis(row)})
     except OzelDersError as exc:
         return error_response(exc)
 
 
-@require_module_permission('ozel_ders')
+@require_api_login
 @require_http_methods(['POST'])
 @guard_bad_input
-def hakedis_cancel(request, hakedis_id):
-    """İptal, onay kadar kritik bir işlem olduğu için aynı yetki barını kullanır."""
-    if not (
-        user_has_permission(request.user, 'ozel_ders.manage')
-        or user_has_permission(request.user, 'ozel_ders.hakedis_approve')
-    ):
-        return JsonResponse({'success': False, 'error': 'Hakediş iptal yetkisi yok.'}, status=403)
+def hakedis_bulk_approve(request):
+    if not _hakedis_access(request.user)['can_approve']:
+        return JsonResponse({'success': False, 'error': 'Hakediş onay yetkisi yok.'}, status=403)
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    ids = json_body(request).get('ids')
+    if not isinstance(ids, list) or not 1 <= len(ids) <= 100 or any(type(pk) is not int or pk <= 0 for pk in ids):
+        return JsonResponse({'success': False, 'error': '1–100 geçerli hakediş seçin.'}, status=400)
+    results = []
+    for pk in dict.fromkeys(ids):
+        try:
+            hakedis_service.approve_hakedis(pk, **ctx, user_id=request.user.pk)
+            results.append({'id': pk, 'ok': True})
+        except OzelDersError as exc:
+            results.append({'id': pk, 'ok': False, 'error': exc.message})
+    return JsonResponse({'success': True, 'data': results})
+
+
+@require_api_login
+@require_http_methods(['POST'])
+@guard_bad_input
+def hakedis_cancel(request, hakedis_id, undo=False, restore=False):
+    if not _hakedis_access(request.user)['can_approve']:
+        return JsonResponse({'success': False, 'error': 'Hakediş işlem yetkisi yok.'}, status=403)
     ctx, err = mandatory_ozel_ders_context(request)
     if err:
         return err
     try:
-        h = hakedis_service.cancel_hakedis(
-            hakedis_id, kurum_id=ctx['kurum_id'], sube_id=ctx['sube_id'],
+        row = hakedis_service.cancel_hakedis(
+            hakedis_id, **ctx, user_id=request.user.pk, reason=json_body(request).get('gerekce', ''),
+            undo=undo, restore=restore,
         )
-        return JsonResponse({'success': True, 'data': hakedis_service.serialize_hakedis(h)})
+        return JsonResponse({'success': True, 'data': hakedis_service.serialize_hakedis(row)})
     except OzelDersError as exc:
         return error_response(exc)
 
@@ -941,42 +1040,61 @@ def hakedis_cancel(request, hakedis_id):
 @require_module_permission('ozel_ders', manage_only=True)
 @require_http_methods(['POST'])
 @guard_bad_input
-def hakedis_bordro_aktar(request):
+def hakedis_recalculate(request, oturum_id):
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    try:
+        row = hakedis_service.recalculate_for_session(oturum_id, **ctx, user_id=request.user.pk)
+        return JsonResponse({'success': True, 'data': hakedis_service.serialize_hakedis(row)})
+    except OzelDersError as exc:
+        return error_response(exc)
+
+
+@require_module_permission('ozel_ders', manage_only=True)
+@require_http_methods(['POST'])
+@guard_bad_input
+def hakedis_bordro_aktar(request, preview=False):
     ctx, err = mandatory_ozel_ders_context(request)
     if err:
         return err
     try:
         body = json_body(request)
+        yil, ay = body.get('yil'), body.get('ay')
+        teacher = body.get('ogretmen_id')
+        if type(yil) is not int or type(ay) is not int or (
+            teacher is not None and (type(teacher) is not int or teacher <= 0)
+        ):
+            raise OzelDersError('Geçerli yıl, ay ve öğretmen bilgisi girin.', 'period')
         result = bordro_bridge.apply_approved_to_bordro(
-            kurum_id=ctx['kurum_id'],
-            sube_id=ctx['sube_id'],
-            yil=int(body['yil']),
-            ay=int(body['ay']),
-            ogretmen_id=body.get('ogretmen_id'),
+            **ctx, yil=yil, ay=ay, ogretmen_id=teacher, preview=preview, user_id=request.user.pk,
         )
         return JsonResponse({'success': True, 'data': result})
-    except (KeyError, ValueError, TypeError):
-        return JsonResponse({'success': False, 'error': 'yil ve ay zorunlu.'}, status=400)
     except OzelDersError as exc:
         return error_response(exc)
 
 
-@ozel_ders_api(methods=['GET'])
+@require_api_login
+@require_http_methods(['GET'])
+@guard_bad_input
 def hakedis_for_bordro(request, aylik_hakedis_id):
     from apps.personel.domain.sozlesme_models import AylikHakedis
 
+    if not (user_has_permission(request.user, 'personel.manage')
+            or user_has_module_permission(request.user, 'ozel_ders')
+            or _hakedis_access(request.user)['can_approve']):
+        return JsonResponse({'success': False, 'error': 'Bordro ayrıntısı yetkisi yok.'}, status=403)
     ctx, err = mandatory_ozel_ders_context(request)
     if err:
         return err
-    try:
-        aylik = AylikHakedis.objects.select_related('sozlesme').get(pk=aylik_hakedis_id)
-    except AylikHakedis.DoesNotExist:
+    qs = AylikHakedis.objects.filter(
+        pk=aylik_hakedis_id, sozlesme__kurum_id=ctx['kurum_id'], sozlesme__sube_id=ctx['sube_id'],
+    )
+    if ctx['egitim_yili_id']:
+        qs = qs.filter(sozlesme__egitim_yili_id=ctx['egitim_yili_id'])
+    if not qs.exists():
         return JsonResponse({'success': False, 'error': 'Aylık hakediş bulunamadı.'}, status=404)
-    if aylik.sozlesme.kurum_id != ctx['kurum_id'] or aylik.sozlesme.sube_id != ctx['sube_id']:
-        return JsonResponse({'success': False, 'error': 'Bu kayda erişim yetkiniz yok.'}, status=403)
-
-    data = bordro_bridge.list_for_bordro(aylik_hakedis_id)
-    return JsonResponse({'success': True, 'data': data})
+    return JsonResponse({'success': True, 'data': bordro_bridge.list_for_bordro(aylik_hakedis_id)})
 
 
 # ─── Premium kota ───────────────────────────────────────────
@@ -1046,6 +1164,16 @@ def premium_kota_suggest(request, premium_paket_id):
 
 # ─── Ücret kuralları seed ───────────────────────────────────
 
+@ozel_ders_api(methods=['GET'])
+def effective_ucret_rules(request):
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    return JsonResponse({
+        'success': True, 'data': ucret_engine.effective_rules(ctx['kurum_id'], ctx['sube_id']),
+    })
+
+
 @require_module_permission('ozel_ders', manage_only=True)
 @require_http_methods(['POST'])
 def seed_ucret_kurallari(request):
@@ -1054,6 +1182,8 @@ def seed_ucret_kurallari(request):
         return err
     body = json_body(request)
     scope = body.get('scope') or 'kurum'
+    if scope not in ('global', 'kurum', 'sube'):
+        return JsonResponse({'success': False, 'error': 'Ücret kuralı kapsamı geçersiz.'}, status=400)
     if scope == 'sube':
         created = ucret_engine.seed_default_rules(
             kurum_id=ctx['kurum_id'], sube_id=ctx['sube_id'],

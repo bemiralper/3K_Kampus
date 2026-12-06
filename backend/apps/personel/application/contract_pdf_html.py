@@ -6,7 +6,7 @@ from __future__ import annotations
 
 import html
 from datetime import datetime
-from decimal import Decimal
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Any
 
 from apps.personel.application.contract_calc_service import format_calisma_suresi_ay, sozlesme_belge_basligi
@@ -25,22 +25,14 @@ def _esc(value: Any) -> str:
     return html.escape(str(value))
 
 
-def _fmt_tl(amount: float | int) -> str:
+def _fmt_tl(amount: float | int, *, fixed: bool = False) -> str:
     try:
-        n = float(amount)
-    except (TypeError, ValueError):
-        return '0 ₺'
-    return f'{n:,.0f} ₺'.replace(',', '.')
-
-
-def _fmt_tl_dec(amount: float | int) -> str:
-    try:
-        n = float(amount)
-    except (TypeError, ValueError):
-        return '0,00 ₺'
-    whole = int(n)
-    frac = int(round((n - whole) * 100))
-    return f'{whole:,}'.replace(',', '.') + f',{frac:02d} ₺'
+        value = Decimal(str(amount)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    except (InvalidOperation, ValueError, TypeError):
+        value = Decimal('0')
+    digits = 2 if fixed or value != value.to_integral_value() else 0
+    text = f'{value:,.{digits}f}'.translate(str.maketrans(',.', '.,'))
+    return f'{text} ₺'
 
 
 def _fmt_gun(value) -> str:
@@ -84,16 +76,6 @@ def _kv_rows(rows: list[tuple[str, Any]]) -> str:
     )
 
 
-def _contract_net_maas(data: dict) -> float:
-    net = data.get('net_maas')
-    if net:
-        return float(net)
-    plan = data.get('maas_plani') or []
-    if plan and plan[0].get('maas'):
-        return float(plan[0]['maas'])
-    return float(data.get('brut_maas') or 0)
-
-
 def build_personel_sozlesme_html(data: dict) -> str:
     kurum = data.get('kurum') or {}
     kurum_ad = _esc(kurum.get('ad') or data.get('sube_ad') or 'Kurum')
@@ -134,7 +116,7 @@ def build_personel_sozlesme_html(data: dict) -> str:
         mesai_rows += (
             f'<tr>'
             f'<td>{_esc(gun_ad)}</td>'
-            f'<td>{_esc(m.get("baslangic") if aktif else "İzin")}</td>'
+            f'<td>{_esc((m.get("baslangic") or "Saat tanımlı değil") if aktif else "İzin")}</td>'
             f'<td>{_esc(m.get("bitis") if aktif else "—")}</td>'
             f'<td class="c">{m.get("mola_dakika", 0) if aktif else "—"}</td>'
             f'</tr>'
@@ -149,19 +131,22 @@ def build_personel_sozlesme_html(data: dict) -> str:
 
     tur_raw = data.get('sozlesme_turu') or ''
     ders_html = ''
-    if tur_raw in ('DERS_UCRETLI', 'KARMA'):
-        tip = 'Saatlik' if data.get('ders_ucret_tipi') == 'SAAT_BASI' else (
-            'Ders başı' if data.get('ders_ucret_tipi') == 'DERS_BASI' else '—'
-        )
+    if tur_raw in ('DERS_UCRETLI', 'KARMA') or data.get('ders_ucreti_aktif') or data.get('ders_ucretleri'):
+        fee_labels = {'SAAT_BASI': 'Saat başı', 'DERS_BASI': 'Ders başı', 'AYLIK_PAKET': 'Aylık paket'}
+        rate = data.get('ders_birim_ucret')
+        fees = [
+            ('Ücret tipi', _esc(fee_labels.get(data.get('ders_ucret_tipi')))),
+            ('Birim ücret', _fmt_tl(rate, fixed=True) if rate else 'Tanımlı değil'),
+        ]
+        for fee in data.get('ders_ucretleri') or []:
+            unit = fee.get('ucret_tipi_display') or fee_labels.get(fee.get('ucret_tipi'))
+            rate_text = _fmt_tl(fee.get('birim_ucret') or 0, fixed=True)
+            description = ' · '.join(_esc(value) for value in (unit, rate_text, fee.get('notlar')) if value)
+            fees.append((fee.get('brans_ad') or 'Genel tarife', description))
         ders_html = f'''
         <section>
           <h2>Ders Ücreti</h2>
-          <table class="kv">
-            {_kv_rows([
-                ('Ücret tipi', _esc(tip)),
-                ('Birim ücret', _fmt_tl_dec(data.get('ders_birim_ucret') or 0)),
-            ])}
-          </table>
+          <table class="kv">{_kv_rows(fees)}</table>
         </section>'''
 
     ders_ucretli = tur_raw == 'DERS_UCRETLI'
@@ -224,7 +209,12 @@ def build_personel_sozlesme_html(data: dict) -> str:
         ('Toplam süre', sure),
     ]
     if show_maas:
-        fact_cells.append(('Net maaş', _fmt_tl(_contract_net_maas(data))))
+        plan_amounts = [Decimal(str(row.get('maas') or 0)) for row in data.get('maas_plani') or []]
+        if len(set(plan_amounts)) > 1:
+            fact_cells.append(('Plan dönemi ortalaması', _fmt_tl(sum(plan_amounts) / len(plan_amounts))))
+        else:
+            fixed_salary = plan_amounts[0] if plan_amounts else data.get('net_maas') or 0
+            fact_cells.append(('Sabit aylık net ücret', _fmt_tl(fixed_salary)))
         fact_cells.append(('Toplam net bedel', _fmt_tl(data.get('toplam_sozlesme_bedeli') or 0)))
     if sgk:
         fact_cells.append(('Haftalık / SGK', f'{haftalik_gun} gün · {sgk} SGK'))

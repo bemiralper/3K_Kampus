@@ -4,7 +4,7 @@
 import { apiGet, apiPost, apiPut, apiDelete, apiFetch, resolveApiUrl, getContextHeaders, type ApiResponse } from '@/lib/api';
 import { downloadPdfBlob } from '@/lib/download-file';
 import type {
-  Sozlesme, SozlesmeFormData, SozlesmeStats, Hakedis, HakedisStats, HelperData,
+  Sozlesme, SozlesmeFormData, SozlesmeListItem, SozlesmeStats, Hakedis, HakedisStats, HelperData,
   AvansKaydi, PersonelOdemeGecmisi, GiderKategorisi, FesihData, OzetMetrikleri,
   FinansOdemeSecenekleri, HakedisOdemePayload, TopluOdemeItemPayload,
 } from '../types';
@@ -13,13 +13,13 @@ const BASE = '/personel/api/sozlesmeler';
 
 // ── Sözleşmeler ──
 
-export async function fetchSozlesmeler(filters?: Record<string, string>): Promise<ApiResponse<Sozlesme[]>> {
-  const params = new URLSearchParams(filters || {}).toString();
-  return apiGet<Sozlesme[]>(`${BASE}/${params ? `?${params}` : ''}`);
+export function fetchSozlesmeler(filters: Record<string, string>, signal?: AbortSignal) {
+  const params = new URLSearchParams({ ...filters, gorunum: 'liste' });
+  return apiGet<SozlesmeListItem[]>(`${BASE}/?${params}`, { signal });
 }
 
-export async function fetchSozlesme(id: number): Promise<ApiResponse<Sozlesme>> {
-  return apiGet<Sozlesme>(`${BASE}/${id}/`);
+export async function fetchSozlesme(id: number, signal?: AbortSignal): Promise<ApiResponse<Sozlesme>> {
+  return apiGet<Sozlesme>(`${BASE}/${id}/`, { signal, cache: 'no-store' });
 }
 
 export async function createSozlesme(data: SozlesmeFormData): Promise<ApiResponse<Sozlesme>> {
@@ -38,59 +38,12 @@ export async function previewHesap(payload: Partial<SozlesmeFormData>): Promise<
   return apiPost<OzetMetrikleri>(`${BASE}/preview-hesap/`, payload);
 }
 
-export async function fetchPrintToken(id: number): Promise<{ success: boolean; token?: string; error?: string }> {
-  const res = await apiFetch<Record<string, unknown>>(`${BASE}/${id}/print-token/`, {
-    method: 'POST',
-    body: JSON.stringify({}),
-  });
-  const token = typeof res.token === 'string' ? res.token : undefined;
-  if (res.success && token) {
-    return { success: true, token };
-  }
-  return { success: false, error: res.error || 'Print token alınamadı.' };
+export function fetchSozlesmePdf(id: number, signal?: AbortSignal) {
+  return fetchPdf(`${BASE}/${id}/pdf/`, `personel_sozlesme_${id}.pdf`, signal);
 }
 
-export function getSozlesmePdfUrl(id: number): string {
-  return resolveApiUrl(`${BASE}/${id}/pdf/`);
-}
-
-export async function downloadSozlesmePdf(id: number): Promise<{ success: boolean; error?: string }> {
-  try {
-    const url = resolveApiUrl(`${BASE}/${id}/pdf/`);
-    const res = await fetch(url, {
-      method: 'GET',
-      credentials: 'include',
-      headers: getContextHeaders(),
-    });
-    if (!res.ok) {
-      const ct = res.headers.get('content-type') || '';
-      if (ct.includes('application/json')) {
-        const json = await res.json();
-        return { success: false, error: (json.error as string) || 'PDF oluşturulamadı.' };
-      }
-      return { success: false, error: `PDF indirilemedi (${res.status})` };
-    }
-    const blob = await res.blob();
-    if (!blob.size) {
-      return { success: false, error: 'PDF dosyası boş.' };
-    }
-    const disposition = res.headers.get('content-disposition') || '';
-    const match = disposition.match(/filename="?([^";]+)"?/);
-    const filename = match?.[1] || `personel_sozlesme_${id}.pdf`;
-    await downloadPdfBlob(blob, filename);
-    return { success: true };
-  } catch {
-    return { success: false, error: 'Bağlantı hatası.' };
-  }
-}
-
-export function getPrintTokenUrl(id: number, token: string): string {
-  const qs = `token=${encodeURIComponent(token)}`;
-  if (typeof window !== 'undefined') {
-    return `/print/personel/sozlesme/${id}?${qs}`;
-  }
-  const frontendUrl = process.env.NEXT_PUBLIC_FRONTEND_URL || 'http://localhost:3000';
-  return `${frontendUrl}/print/personel/sozlesme/${id}?${qs}`;
+export function downloadSozlesmePdf(id: number) {
+  return downloadPdf(`${BASE}/${id}/pdf/`, `personel_sozlesme_${id}.pdf`);
 }
 
 export async function deleteSozlesme(id: number): Promise<ApiResponse<void>> {
@@ -101,9 +54,9 @@ export async function changeSozlesmeDurum(id: number, durum: string, fesihData?:
   return apiPost<Sozlesme>(`${BASE}/${id}/durum/`, { durum, ...fesihData });
 }
 
-export async function fetchSozlesmeStats(filters?: Record<string, string>): Promise<ApiResponse<SozlesmeStats>> {
+export async function fetchSozlesmeStats(filters?: Record<string, string>, signal?: AbortSignal): Promise<ApiResponse<SozlesmeStats>> {
   const qs = filters ? `?${new URLSearchParams(filters).toString()}` : '';
-  return apiGet<SozlesmeStats>(`${BASE}/stats/${qs}`);
+  return apiGet<SozlesmeStats>(`${BASE}/stats/${qs}`, { signal });
 }
 
 export async function fetchHelperData(excludeSozlesmeId?: number): Promise<ApiResponse<HelperData>> {
@@ -115,13 +68,13 @@ export async function fetchHelperData(excludeSozlesmeId?: number): Promise<ApiRe
 
 // ── Hakedişler ──
 
-export async function fetchHakedisler(yil?: number, ay?: number, durum?: string): Promise<ApiResponse<Hakedis[]>> {
+export async function fetchHakedisler(yil?: number, ay?: number, durum?: string, signal?: AbortSignal): Promise<ApiResponse<Hakedis[]>> {
   const params = new URLSearchParams();
   if (yil) params.set('yil', String(yil));
   if (ay) params.set('ay', String(ay));
   if (durum) params.set('durum', durum);
   const qs = params.toString();
-  return apiGet<Hakedis[]>(`${BASE}/hakedis/${qs ? `?${qs}` : ''}`);
+  return apiGet<Hakedis[]>(`${BASE}/hakedis/${qs ? `?${qs}` : ''}`, { signal });
 }
 
 export async function fetchHakedis(id: number): Promise<ApiResponse<Hakedis>> {
@@ -298,26 +251,22 @@ export async function topluOdendiModelA(payload: {
 
 // ── Personel Detay ──
 
-export async function fetchPersonelOdemeGecmisi(personelId: number): Promise<ApiResponse<PersonelOdemeGecmisi>> {
-  return apiGet<PersonelOdemeGecmisi>(`${BASE}/personel/${personelId}/odeme-gecmisi/`);
+export async function fetchPersonelOdemeGecmisi(personelId: number, signal?: AbortSignal): Promise<ApiResponse<PersonelOdemeGecmisi>> {
+  return apiGet<PersonelOdemeGecmisi>(`${BASE}/personel/${personelId}/odeme-gecmisi/`, { signal });
 }
 
 // ── PDF Export ──
 
-export function getBordroPdfTekilUrl(hakedisId: number): string {
-  const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
-  return `${backendUrl}${BASE}/hakedis/${hakedisId}/pdf/`;
-}
-
-export function getBordroPdfTopluUrl(yil: number, ay: number): string {
-  const backendUrl = process.env.NEXT_PUBLIC_BACKEND_URL || 'http://localhost:8000';
-  return `${backendUrl}${BASE}/hakedis/pdf-toplu/?yil=${yil}&ay=${ay}`;
-}
-
-async function downloadBordroPdf(url: string, fallbackName: string): Promise<{ success: boolean; error?: string }> {
+async function fetchPdf(
+  url: string,
+  fallbackName: string,
+  signal?: AbortSignal,
+): Promise<{ blob?: Blob; filename: string; error?: string }> {
   try {
     const res = await fetch(resolveApiUrl(url), {
       method: 'GET',
+      signal,
+      cache: 'no-store',
       credentials: 'include',
       headers: getContextHeaders(),
     });
@@ -325,34 +274,60 @@ async function downloadBordroPdf(url: string, fallbackName: string): Promise<{ s
       const ct = res.headers.get('content-type') || '';
       if (ct.includes('application/json')) {
         const json = await res.json();
-        return { success: false, error: (json.error as string) || 'PDF oluşturulamadı.' };
+        return { filename: fallbackName, error: (json.error as string) || 'PDF oluşturulamadı.' };
       }
-      return { success: false, error: `PDF indirilemedi (${res.status})` };
+      return { filename: fallbackName, error: `PDF indirilemedi (${res.status})` };
+    }
+    if (res.headers.get('content-type')?.split(';')[0].trim() !== 'application/pdf') {
+      return { filename: fallbackName, error: 'Sunucu PDF belgesi döndürmedi.' };
     }
     const blob = await res.blob();
     if (!blob.size) {
-      return { success: false, error: 'PDF dosyası boş.' };
+      return { filename: fallbackName, error: 'PDF dosyası boş.' };
     }
     const disposition = res.headers.get('content-disposition') || '';
+    const encoded = disposition.match(/filename\*=utf-8''([^;]+)/i)?.[1];
     const match = disposition.match(/filename="?([^";]+)"?/);
-    await downloadPdfBlob(blob, match?.[1] || fallbackName);
-    return { success: true };
+    if (encoded) {
+      try {
+        return { blob, filename: decodeURIComponent(encoded) || fallbackName };
+      } catch {
+        return { blob, filename: fallbackName };
+      }
+    }
+    return { blob, filename: match?.[1] || fallbackName };
   } catch {
-    return { success: false, error: 'Bağlantı hatası.' };
+    return { filename: fallbackName, error: 'Bağlantı hatası.' };
   }
 }
 
+async function downloadPdf(url: string, fallbackName: string): Promise<{ success: boolean; error?: string }> {
+  const loaded = await fetchPdf(url, fallbackName);
+  if (!loaded.blob) return { success: false, error: loaded.error || 'PDF oluşturulamadı.' };
+  await downloadPdfBlob(loaded.blob, loaded.filename);
+  return { success: true };
+}
+
+export function downloadPersonelOdemeGecmisiPdf(personelId: number, report: 'ozet' | 'detay') {
+  const prefix = report === 'detay' ? 'odeme_gecmisi_detay' : 'odeme_gecmisi';
+  return downloadPdf(
+    `${BASE}/personel/${personelId}/odeme-gecmisi/pdf/?rapor=${report}`,
+    `${prefix}_${personelId}.pdf`,
+  );
+}
+
 export function downloadBordroPdfToplu(yil: number, ay: number): Promise<{ success: boolean; error?: string }> {
-  return downloadBordroPdf(
+  return downloadPdf(
     `${BASE}/hakedis/pdf-toplu/?yil=${yil}&ay=${ay}`,
     `bordro_listesi_${ay}_${yil}.pdf`,
   );
 }
 
-export function downloadBordroPdfTekil(hakedisId: number): Promise<{ success: boolean; error?: string }> {
-  return downloadBordroPdf(
+export function fetchBordroPdfTekil(hakedisId: number, signal?: AbortSignal) {
+  return fetchPdf(
     `${BASE}/hakedis/${hakedisId}/pdf/`,
     `bordro_${hakedisId}.pdf`,
+    signal,
   );
 }
 
@@ -362,6 +337,6 @@ export async function fetchGiderKategorileri(): Promise<ApiResponse<GiderKategor
   return apiGet<GiderKategorisi[]>(`${BASE}/finans/gider-kategorileri/`);
 }
 
-export async function fetchFinansOdemeSecenekleri(): Promise<ApiResponse<FinansOdemeSecenekleri>> {
-  return apiGet<FinansOdemeSecenekleri>(`${BASE}/finans/odeme-secenekleri/`);
+export async function fetchFinansOdemeSecenekleri(signal?: AbortSignal): Promise<ApiResponse<FinansOdemeSecenekleri>> {
+  return apiGet<FinansOdemeSecenekleri>(`${BASE}/finans/odeme-secenekleri/`, { signal });
 }

@@ -36,7 +36,8 @@ export function calcCalisilanGun(
   const b = parseDate(baslangic);
   const e = parseDate(bitis);
   if (!b || !e || e < b) return 0;
-  const diff = Math.floor((e.getTime() - b.getTime()) / 86400000);
+  const utcDay = (d: Date) => Date.UTC(d.getFullYear(), d.getMonth(), d.getDate());
+  const diff = (utcDay(e) - utcDay(b)) / 86400000;
   return diff + 1;
 }
 
@@ -138,32 +139,22 @@ export function calcToplamCalismaSuresi(
   contractStart?: string | null,
   contractEnd?: string | null,
 ): number {
-  const candidates: number[] = [];
-
-  if (rows.length) {
-    candidates.push(rows.length);
-    const planStart = parseDate(rows[0]?.baslangic_tarihi);
-    const planEnd = parseDate(rows[rows.length - 1]?.bitis_tarihi);
-    if (planStart && planEnd && planEnd >= planStart) {
-      candidates.push(monthsFromSpan(planStart, planEnd));
-    }
-  }
-
-  const start = parseDate(contractStart ?? null);
-  const end = parseDate(contractEnd ?? null);
-  if (start && end && end >= start) {
-    candidates.push(monthsFromSpan(start, end));
-  }
-
-  if (!candidates.length) return 0;
-  return Math.max(...candidates);
+  const start = parseDate(contractStart) ?? rows.reduce<Date | null>((earliest, row) => {
+    const date = parseDate(row.baslangic_tarihi);
+    return date && (!earliest || date < earliest) ? date : earliest;
+  }, null);
+  const end = parseDate(contractEnd) ?? rows.reduce<Date | null>((latest, row) => {
+    const date = parseDate(row.bitis_tarihi);
+    return date && (!latest || date > latest) ? date : latest;
+  }, null);
+  return start && end && end >= start ? monthsFromSpan(start, end) : 0;
 }
 
 function monthsFromSpan(start: Date, end: Date): number {
   const totalDays = calcCalisilanGun(toIsoDate(start), toIsoDate(end));
   if (totalDays <= 0) return 0;
   const raw = totalDays / AVG_MONTH_DAYS;
-  const half = Math.round(raw * 2) / 2;
+  const half = Math.max(0.5, Math.round(raw * 2) / 2);
   if (Math.abs(half - Math.round(half)) < 0.001) return Math.round(half);
   return half;
 }
@@ -245,7 +236,7 @@ export function calcOzetMetrikleri(params: {
   const toplamMaas = calcToplamMaas(maas_plani);
   const toplamAy = calcToplamCalismaSuresi(
     maas_plani,
-    baslangic_tarihi ?? maas_plani[0]?.baslangic_tarihi,
+    baslangic_tarihi,
     bitis_tarihi,
   );
   const haftalikSaat = calcHaftalikSaat(mesai_saatleri);
@@ -258,7 +249,7 @@ export function calcOzetMetrikleri(params: {
   const gunlukUcret = totalDays ? round2(toplamMaas / totalDays) : 0;
   const saatlikUcret = gunlukUcret ? round2(gunlukUcret / 8) : 0;
 
-  const tahminiAylik = contractNetMaas({ maas_plani });
+  const tahminiAylik = maas_plani.length ? round2(toplamMaas / maas_plani.length) : 0;
 
   let kalanGun = 0;
   const bitis = parseDate(bitis_tarihi);

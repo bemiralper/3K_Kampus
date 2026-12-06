@@ -1,5 +1,7 @@
 'use client';
 
+import SozlesmePdfPreview from './SozlesmePdfPreview';
+import { formatTrIban, validateTrIbanClient } from './tr-iban';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
 import { useKurum } from '@/lib/contexts/KurumContext';
@@ -7,10 +9,9 @@ import {
   fetchSozlesme,
   fetchHelperData,
   createSozlesme,
+  changeSozlesmeDurum,
   updateSozlesme,
   saveTaslak,
-  fetchPrintToken,
-  getPrintTokenUrl,
   downloadSozlesmePdf,
 } from '../services/api';
 import type {
@@ -115,35 +116,6 @@ function HaftalikCalismaGunField({
       </p>
     </div>
   );
-}
-
-function normalizeTrIban(value: string): string {
-  return value.replace(/\s+/g, '').toUpperCase();
-}
-
-function formatTrIban(value: string): string {
-  const compact = normalizeTrIban(value);
-  return compact.replace(/(.{4})/g, '$1 ').trim();
-}
-
-function validateTrIbanClient(value: string): string | null {
-  const compact = normalizeTrIban(value);
-  if (!compact) return null;
-  if (!compact.startsWith('TR') || compact.length !== 26 || !/^\d{24}$/.test(compact.slice(2))) {
-    return 'IBAN TR ile başlamalı ve boşluksuz 26 karakter olmalıdır.';
-  }
-  const rearranged = compact.slice(4) + compact.slice(0, 4);
-  let remainder = 0;
-  for (const ch of rearranged) {
-    const numStr = /[A-Z]/.test(ch) ? String(ch.charCodeAt(0) - 55) : ch;
-    for (const d of numStr) {
-      remainder = (remainder * 10 + Number(d)) % 97;
-    }
-  }
-  if (remainder !== 1) {
-    return 'IBAN doğrulanamadı. Banka hesap numarasını kontrol edin.';
-  }
-  return null;
 }
 
 function emptyForm(): SozlesmeFormData {
@@ -256,7 +228,7 @@ function SozlesmeOzetiPanel({
               <span className="sozlesme-editor__ozet-value">{fmtTLDec(ozet.saatlik_ucret)}</span>
             </div>
             <div className="sozlesme-editor__ozet-row">
-              <span className="sozlesme-editor__ozet-label">Tahmini Aylık</span>
+              <span className="sozlesme-editor__ozet-label">Plan dönemi ortalaması</span>
               <span className="sozlesme-editor__ozet-value">{fmtTL(ozet.tahmini_aylik_maliyet)}</span>
             </div>
           </>
@@ -611,6 +583,10 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
     const dersUcretli = form.sozlesme_turu === 'DERS_UCRETLI';
     const dersAktif = dersUcretli || form.sozlesme_turu === 'KARMA';
     const nominalMaas = contractNetMaas(form);
+    // Düzenlemede kayıtlı brüt/net korunur. Planın en uzun ayına yazmak,
+    // onaylı bordrosu olan sözleşmede IBAN kaydını maaş değişikliği sanır.
+    const netMaas = isEdit ? form.net_maas : (dersUcretli ? 0 : nominalMaas);
+    const brutMaas = isEdit ? form.brut_maas : (dersUcretli ? 0 : nominalMaas);
     return {
       ...form,
       durum: (durum || form.durum || 'TASLAK') as SozlesmeFormData['durum'],
@@ -618,10 +594,10 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
       ders_ucretleri: dersAktif ? form.ders_ucretleri : [],
       maas_plani: dersUcretli ? [] : form.maas_plani,
       mesai_saatleri: dersUcretli ? [] : form.mesai_saatleri,
-      net_maas: dersUcretli ? 0 : nominalMaas,
-      brut_maas: dersUcretli ? 0 : nominalMaas,
+      net_maas: dersUcretli && !isEdit ? 0 : netMaas,
+      brut_maas: dersUcretli && !isEdit ? 0 : brutMaas,
     };
-  }, [form]);
+  }, [form, isEdit]);
 
   const { setDirty, markClean, dirty, saveState, saveError, retrySave } = useSozlesmeForm(form, {
     isEdit: isEdit && form.durum === 'TASLAK',
@@ -765,8 +741,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
     }
 
     setSaving(true);
-    // Düzenlemede yaşam döngüsünü değiştirme; aktivasyon ayrı durum akışından yapılır.
-    const targetStatus = isEdit ? form.durum : (asTaslak ? 'TASLAK' : 'AKTIF');
+    const targetStatus = isEdit ? form.durum : 'TASLAK';
     const payload = buildPayload(targetStatus);
     if (activeSube?.id) {
       payload.sube_id = activeSube.id;
@@ -783,29 +758,36 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
       }
 
       if (res.success && res.data) {
+        const id = res.data.id;
         markClean(payload);
+        if (!isEdit && !asTaslak) {
+          try {
+            const activation = await changeSozlesmeDurum(id, 'AKTIF');
+            if (!activation.success) {
+              router.push(`/admin/personel/sozlesmeler/${id}?aktivasyon=1`);
+              return;
+            }
+          } catch {
+            router.push(`/admin/personel/sozlesmeler/${id}?aktivasyon=1`);
+            return;
+          }
+        }
         showToast('success', isEdit ? 'Sözleşme güncellendi.' : 'Sözleşme oluşturuldu.');
-        router.push(`/admin/personel/sozlesmeler/${res.data.id}`);
+        router.push(`/admin/personel/sozlesmeler/${id}`);
       } else {
         showToast('error', res.error || 'Kayıt başarısız.');
       }
     } catch {
       showToast('error', 'Sunucu hatası.');
+    } finally {
+      setSaving(false);
     }
-    setSaving(false);
   };
 
-  const handlePdfPreview = async () => {
-    if (!sozlesmeId) {
-      showToast('error', 'Önce sözleşmeyi kaydedin.');
-      return;
-    }
-    const res = await fetchPrintToken(sozlesmeId);
-    if (res.success && res.token) {
-      window.open(getPrintTokenUrl(sozlesmeId, res.token), '_blank');
-    } else {
-      showToast('error', res.error || 'PDF token alınamadı.');
-    }
+  const [previewId, setPreviewId] = useState<number | null>(null);
+  const handlePdfPreview = () => {
+    if (sozlesmeId) setPreviewId(sozlesmeId);
+    else showToast('error', 'Önce sözleşmeyi kaydedin.');
   };
 
   const handlePdfDownload = async () => {
@@ -850,6 +832,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
 
   return (
     <div className="sozlesme-editor">
+      {previewId !== null && <SozlesmePdfPreview key={previewId} id={previewId} onClose={() => setPreviewId(null)} />}
       {toast && (
         <div className={`se-toast se-toast--${toast.type}`}>{toast.msg}</div>
       )}
@@ -905,21 +888,23 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
               </button>
             </>
           )}
-          <button
-            type="button"
-            className="se-btn se-btn-ghost"
-            disabled={saving || saveState === 'saving'}
-            onClick={() => handleSave(true)}
-          >
-            Taslak Kaydet
-          </button>
+          {(!isEdit || form.durum === 'TASLAK') && (
+            <button
+              type="button"
+              className="se-btn se-btn-ghost"
+              disabled={saving || saveState === 'saving'}
+              onClick={() => handleSave(true)}
+            >
+              Taslak kaydet
+            </button>
+          )}
           <button
             type="button"
             className="se-btn se-btn-primary"
             disabled={saving || saveState === 'saving'}
             onClick={() => handleSave(false)}
           >
-            {saving ? 'Kaydediliyor...' : 'Kaydet'}
+            {saving ? 'Kaydediliyor…' : isEdit ? 'Kaydet' : 'Kaydet ve aktifleştir'}
           </button>
         </div>
       </header>

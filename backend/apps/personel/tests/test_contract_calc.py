@@ -62,14 +62,25 @@ class ContractCalcTests(SimpleTestCase):
             Decimal('12'),
         )
 
-    def test_toplam_calisma_suresi_prefers_maas_plani_rows_over_short_contract_dates(self):
+    def test_toplam_calisma_suresi_prefers_contract_dates_over_plan(self):
         rows = [{'baslangic_tarihi': f'2026-{m:02d}-01', 'bitis_tarihi': f'2026-{m:02d}-28', 'maas': 1} for m in range(9, 13)]
         rows += [{'baslangic_tarihi': f'2027-{m:02d}-01', 'bitis_tarihi': f'2027-{m:02d}-28', 'maas': 1} for m in range(1, 9)]
         self.assertEqual(len(rows), 12)
         self.assertEqual(
             calc_toplam_calisma_suresi(rows, '2026-09-01', '2026-09-30'),
-            Decimal('12'),
+            Decimal('1'),
         )
+
+    def test_partial_month_is_not_counted_as_a_full_month(self):
+        rows = [{'baslangic_tarihi': '2026-09-01', 'bitis_tarihi': '2026-09-15'}]
+        self.assertEqual(calc_toplam_calisma_suresi(rows, '2026-09-01', '2026-09-15'), Decimal('0.5'))
+
+    def test_summary_averages_salary_plan_rows(self):
+        summary = _calc.calc_ozet_metrikleri(
+            maas_plani=[{'maas': 63000}, {'maas': 70000}],
+            mesai_saatleri=[],
+        )
+        self.assertEqual(summary['tahmini_aylik_maliyet'], 66500)
 
     def test_toplam_maas(self):
         rows = [{'maas': 50000}, {'maas': 55000}]

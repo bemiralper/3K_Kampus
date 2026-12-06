@@ -107,7 +107,7 @@ class ExcelExportService:
         from openpyxl.styles import Alignment, Font
         from openpyxl.drawing.image import Image as XLImage
 
-        total_cols = max(num_cols, 6)
+        total_cols = max(num_cols, 2)
         text_start_col = 1
         logo_path = sm.resolve_logo_path()
         if logo_path is not None:
@@ -160,6 +160,7 @@ class ExcelExportService:
             label_cell.alignment = Alignment(horizontal="left")
             ws.merge_cells(start_row=row, start_column=2, end_row=row, end_column=max(total_cols, 2))
             value_cell = ws.cell(row=row, column=2, value=value)
+            value_cell.data_type = "s"
             value_cell.font = Font(name=sm.FONT_NAME, size=10, color="1E293B")
             value_cell.alignment = Alignment(horizontal="left")
             row += 1
@@ -194,7 +195,7 @@ class ExcelExportService:
             ws.merge_cells(start_row=label_row, start_column=col, end_row=label_row, end_column=end_col)
             lc = ws.cell(row=label_row, column=col, value=sm.tr_upper(stat.label))
             lc.font = Font(name=sm.FONT_NAME, size=8, bold=True, color="64748B")
-            lc.alignment = Alignment(horizontal="center", vertical="center")
+            lc.alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
             lc.fill = PatternFill("solid", fgColor=sm.STAT_LABEL_FILL_HEX)
             lc.border = border
             for cc in range(col, end_col + 1):
@@ -220,7 +221,7 @@ class ExcelExportService:
 
             col = end_col + 1
 
-        ws.row_dimensions[label_row].height = 16
+        ws.row_dimensions[label_row].height = 26
         ws.row_dimensions[value_row].height = 22
         return value_row + 2  # bir boş satır bırak
 
@@ -255,6 +256,8 @@ class ExcelExportService:
                 raw = row.get(col.key)
                 excel_value = sm.excel_cell_value(raw, col)
                 cell = ws.cell(row=data_row, column=col_idx, value=excel_value)
+                if isinstance(excel_value, str):
+                    cell.data_type = "s"
                 numfmt = sm.excel_number_format(col)
                 if numfmt:
                     cell.number_format = numfmt
@@ -277,7 +280,7 @@ class ExcelExportService:
         for col_idx, col in enumerate(cols):
             if col.width:
                 col_widths.append(col.width)
-                col_needs_wrap.append(False)
+                col_needs_wrap.append(bool(col.wrap and any(len(text) > col.width for text in display_values_per_col[col_idx])))
                 continue
             width, needs_wrap = sm.compute_column_width(col.label, display_values_per_col[col_idx])
             col_widths.append(width)

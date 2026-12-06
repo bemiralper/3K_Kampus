@@ -7,7 +7,8 @@ import calendar
 
 from django.db import transaction
 
-from django.db.models import Q, Sum, Count, Prefetch
+from django.db.models import Q, Sum, Count, Exists, Max, Min, OuterRef, Prefetch, Value
+from django.db.models.functions import Concat
 from decimal import Decimal
 
 from apps.personel.domain.sozlesme_models import (
@@ -24,6 +25,28 @@ from apps.personel.application.contract_calc_service import (
     calc_calisilan_gun,
     default_mesai_saatleri,
 )
+
+
+def _plan_signature(rows):
+    """Maaş planı satırlarını sıra, tarih ve tutar olarak karşılaştırır."""
+    signature = []
+    for row in rows:
+        if isinstance(row, dict):
+            sira = int(row.get('sira_no') or 0)
+            start = row.get('baslangic_tarihi')
+            end = row.get('bitis_tarihi')
+            amount = row.get('maas', 0)
+        else:
+            sira = int(row.sira_no)
+            start = row.baslangic_tarihi
+            end = row.bitis_tarihi
+            amount = row.maas
+        if isinstance(start, str):
+            start = date.fromisoformat(start[:10])
+        if isinstance(end, str):
+            end = date.fromisoformat(end[:10])
+        signature.append((sira, start, end, Decimal(str(amount or 0))))
+    return signature
 
 
 def _parse_time(val):
@@ -52,8 +75,23 @@ class SozlesmeRepository:
         'gorevlendirme__brans', 'gorevlendirme__rol', 'gorevlendirme__gorev_sube',
     ).prefetch_related(*_prefetch)
 
-    def get_all(self, kurum_id, egitim_yili_id=None, filters=None):
-        qs = self._base_qs.filter(kurum_id=kurum_id)
+    def get_all(self, kurum_id, egitim_yili_id=None, filters=None, *, summary=False):
+        if summary:
+            qs = PersonelSozlesme.objects.select_related('personel', 'egitim_yili').only(
+                'personel__ad', 'personel__soyad', 'personel__fotograf',
+                'egitim_yili__baslangic_yil', 'egitim_yili__bitis_yil',
+                'sozlesme_no', 'sozlesme_turu', 'durum', 'baslangic_tarihi',
+                'bitis_tarihi', 'net_maas', 'ders_ucreti_aktif', 'ders_ucret_tipi',
+                'ders_birim_ucret', 'brans_snapshot', 'gorev_snapshot',
+            ).annotate(
+                plan_donem_sayisi=Count('maas_plani'),
+                plan_en_dusuk_net=Min('maas_plani__maas'),
+                plan_en_yuksek_net=Max('maas_plani__maas'),
+                brans_tarifesi_var=Exists(DersUcretTanim.objects.filter(sozlesme_id=OuterRef('pk'))),
+            )
+        else:
+            qs = self._base_qs
+        qs = qs.filter(kurum_id=kurum_id)
         if egitim_yili_id:
             qs = qs.filter(egitim_yili_id=egitim_yili_id)
         if filters:
@@ -62,12 +100,11 @@ class SozlesmeRepository:
             if filters.get('sozlesme_turu'):
                 qs = qs.filter(sozlesme_turu=filters['sozlesme_turu'])
             if filters.get('search'):
-                s = filters['search']
-                qs = qs.filter(
-                    Q(personel__ad__icontains=s)
-                    | Q(personel__soyad__icontains=s)
-                    | Q(personel__tc_kimlik_no__icontains=s)
-                    | Q(sozlesme_no__icontains=s)
+                search = ' '.join(filters['search'].split())
+                qs = qs.alias(personel_tam_ad=Concat('personel__ad', Value(' '), 'personel__soyad')).filter(
+                    Q(personel_tam_ad__icontains=search)
+                    | Q(personel__tc_kimlik_no__icontains=search)
+                    | Q(sozlesme_no__icontains=search)
                 )
             if filters.get('sube_id'):
                 qs = qs.filter(sube_id=filters['sube_id'])
@@ -186,9 +223,20 @@ class SozlesmeRepository:
         sozlesme.auto_save_rev += 1
         sozlesme.save()
 
+        plan_same = 'maas_plani' not in nested or _plan_signature(
+            sozlesme.maas_plani.all()
+        ) == _plan_signature(nested['maas_plani'])
+        previous_net = sozlesme.net_maas
         if nested:
             self._sync_nested(sozlesme, nested)
         self._recompute_totals(sozlesme)
+        # Kilitli bordroda, değişmeyen plan net maaşı yeniden hesaplayıp ezmesin.
+        if plan_same and sozlesme.net_maas != previous_net and AylikHakedis.objects.filter(
+            sozlesme=sozlesme,
+            durum__in=[HakedisDurumu.ONAYLANDI, HakedisDurumu.ODENDI],
+        ).exists():
+            sozlesme.net_maas = previous_net
+            sozlesme.save(update_fields=['net_maas'])
         return self.get_by_id(pk)
 
     def delete(self, pk):
@@ -204,21 +252,20 @@ class SozlesmeRepository:
             qs = qs.filter(egitim_yili_id=egitim_yili_id)
         if sube_id:
             qs = qs.filter(sube_id=sube_id)
-        toplam = qs.count()
-        aktif = qs.filter(durum=SozlesmeDurumu.AKTIF).count()
-        taslak = qs.filter(durum=SozlesmeDurumu.TASLAK).count()
-        tur_dagilimi = dict(
-            qs.values_list('sozlesme_turu').annotate(c=Count('id')).values_list('sozlesme_turu', 'c')
+        counts = qs.aggregate(
+            toplam=Count('id'),
+            aktif=Count('id', filter=Q(durum=SozlesmeDurumu.AKTIF)),
+            taslak=Count('id', filter=Q(durum=SozlesmeDurumu.TASLAK)),
         )
-        toplam_maas = qs.filter(durum=SozlesmeDurumu.AKTIF).aggregate(
-            t=Sum('toplam_sozlesme_bedeli'),
-        )['t'] or Decimal('0')
+        tur_dagilimi = dict(qs.values('sozlesme_turu').annotate(c=Count('id')).values_list('sozlesme_turu', 'c'))
+        toplam_maas = MaasPlaniSatiri.objects.filter(
+            sozlesme__in=qs.filter(durum=SozlesmeDurumu.AKTIF),
+        ).aggregate(t=Sum('maas'))['t'] or Decimal('0')
 
         return {
-            'toplam': toplam,
-            'aktif': aktif,
-            'taslak': taslak,
+            **counts,
             'tur_dagilimi': tur_dagilimi,
+            'aktif_net_plan_toplami': float(toplam_maas),
             'toplam_brut_maas': float(toplam_maas),
         }
 

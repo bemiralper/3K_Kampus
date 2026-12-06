@@ -2,6 +2,7 @@
 import json
 from datetime import date
 from decimal import Decimal
+from io import BytesIO
 
 from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
@@ -136,6 +137,54 @@ class PersonelIbanExportAPITest(TestCase):
         self.assertIn(format_tr_iban(self.different.iban), content)
         self.assertIn('Cem Kaya', content)
         self.assertNotIn('Pasif Kayıt', content)
+
+    def test_xlsx_keeps_iban_as_text_and_labels_missing_and_invalid_values(self):
+        from openpyxl import load_workbook
+
+        invalid = Personel.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Hatalı', soyad='Kayıt',
+            aktif_mi=True,
+        )
+        Personel.objects.filter(pk=invalid.pk).update(iban='TR123')
+        res = self.client.get('/personel/api/export/iban/?format=xlsx', **self.headers)
+        self.assertEqual(res.status_code, 200)
+        self.assertIn('no-store', res['Cache-Control'])
+        sheet = load_workbook(BytesIO(res.content)).active
+        self.assertEqual(sheet.title, 'IBAN Listesi')
+        columns = next(cells for cells in sheet.iter_rows() if cells[0].value == 'Personel')
+        self.assertEqual([cell.value for cell in columns], ['Personel', 'IBAN', 'Hesap Sahibi', 'Personel Durumu', 'IBAN Durumu'])
+        first = columns[0].row + 1
+        self.assertEqual(sheet.freeze_panes, f'A{first}')
+        self.assertEqual(sheet.auto_filter.ref, f'A{first - 1}:E{sheet.max_row}')
+        self.assertEqual(sheet.max_column, 5)
+        self.assertEqual(str(sheet.page_setup.paperSize), sheet.PAPERSIZE_A4)
+        self.assertEqual(sheet.page_setup.orientation, 'portrait')
+        self.assertTrue(sheet.sheet_properties.pageSetUpPr.fitToPage)
+        self.assertEqual(sheet.page_setup.fitToWidth, 1)
+        self.assertEqual(sheet.page_setup.fitToHeight, 0)
+        self.assertIn(f'$A$1:$E${sheet.max_row}', sheet.print_area)
+        self.assertIn(f'${first - 1}:${first - 1}', sheet.print_title_rows)
+        rows = {cells[0].value: cells for cells in sheet.iter_rows(min_row=first)}
+        iban = rows['Ayşe Yılmaz'][1]
+        self.assertEqual(iban.value, self.same.iban)
+        self.assertEqual(iban.data_type, 's')
+        self.assertEqual(iban.number_format, '@')
+        self.assertIsNone(rows['Ayşe Yılmaz'][2].value)
+        self.assertEqual(rows['Mehmet Demir'][2].value, 'Ali Demir')
+        self.assertEqual(rows['Cem Kaya'][4].value, 'Eksik')
+        self.assertEqual(rows['Hatalı Kayıt'][4].value, 'Geçersiz')
+        self.assertNotIn('Pasif Kayıt', rows)
+
+    def test_search_export_includes_all_matching_records_and_respects_inactive_filter(self):
+        Personel.objects.bulk_create([
+            Personel(kurum=self.kurum, sube=self.sube, ad='Ortak', soyad=f'Test {index:02d}', aktif_mi=index < 51)
+            for index in range(52)
+        ])
+        url = '/personel/api/export/iban/?format=csv&q=Ortak'
+        active = self.client.get(url, **self.headers).content.decode('utf-8-sig')
+        all_rows = self.client.get(f'{url}&show_inactive=true', **self.headers).content.decode('utf-8-sig')
+        self.assertEqual(active.count('Ortak Test'), 51)
+        self.assertEqual(all_rows.count('Ortak Test'), 52)
 
     def test_update_api_rejects_invalid_iban(self):
         res = self.client.put(

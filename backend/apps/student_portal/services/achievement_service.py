@@ -19,9 +19,10 @@ import calendar
 import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta
+from statistics import mean
 
 from django.db import transaction
-from django.db.models import Max, Sum
+from django.db.models import Max, Q, Sum
 from django.utils import timezone
 
 from apps.coaching.assignment_manual.models import AssignmentLesson, AssignmentTask, ManualAssignment
@@ -41,7 +42,7 @@ from apps.coaching.study_program.models import Badge, ProgramBlock, ProgramDay, 
 from apps.ogrenci.domain.models import Ogrenci, OgrenciKayit
 
 from ..auth import ISTANBUL, StudentPortalError
-from ..models import StudentPortalAccount
+from ..models import StudentFocusSession, StudentPortalAccount
 from .exam_service import _student_published_answers
 from .schedule_service import build_campus_life_and_attendance
 from .study_service import _compute_global_streak
@@ -236,13 +237,14 @@ def _resolve_student_track_profile(scope: dict, answers: list) -> dict:
     }
 
 
-def _extract_ayt_sections(section_scores) -> dict[str, float]:
+def _extract_ayt_sections(section_scores, *, preserve_negative: bool = False) -> dict[str, float]:
     """
     Bir AYT oturumundaki bölüm netlerini ÖSYM alan anahtarlarına normaller.
     Matematik (30q) + Geometri (10q) ayrı verilmişse 40 soruluk `Matematik` netinde birleştirir.
     """
     by_name: dict[str, float] = {}
-    mat_parent = 0.0
+    mat_parent = None if preserve_negative else 0.0
+    has_mat_sub = False
     mat_sub = 0.0
     geo_net = 0.0
     mat_parent_q = 0
@@ -255,15 +257,24 @@ def _extract_ayt_sections(section_scores) -> dict[str, float]:
         q_cnt = int((ss.correct or 0) + (ss.wrong or 0) + (ss.empty or 0))
 
         if norm == 'Matematik':
-            if net_val > mat_parent:
+            if mat_parent is None or net_val > mat_parent:
                 mat_parent = net_val
                 mat_parent_q = q_cnt
         elif compact in {'matematik2', 'mat2', 'temelmatematik'}:
             mat_sub += net_val
+            has_mat_sub = True
         elif norm == 'Geometri':
             geo_net += net_val
         else:
-            by_name[norm] = max(by_name.get(norm, 0.0), net_val)
+            default_net = net_val if preserve_negative else 0.0
+            by_name[norm] = max(by_name.get(norm, default_net), net_val)
+
+    if preserve_negative:
+        if mat_parent is None and has_mat_sub:
+            by_name['Matematik'] = round(mat_sub + geo_net, 2)
+        elif mat_parent is not None:
+            by_name['Matematik'] = round(mat_parent + (geo_net if mat_parent_q <= 32 else 0), 2)
+        return by_name
 
     if mat_sub > 0 and (mat_sub + geo_net) > mat_parent:
         by_name['Matematik'] = round(mat_sub + geo_net, 2)
@@ -274,6 +285,89 @@ def _extract_ayt_sections(section_scores) -> dict[str, float]:
 
     by_name['Geometri'] = round(geo_net, 2)
     return by_name
+
+
+def _exam_series_metrics(results: list[tuple[date, int, float]]) -> dict:
+    nets = [net for _, _, net in sorted(results)]
+    initial_average = mean(nets[:3]) if len(nets) >= 6 else 0
+    return {
+        'count': len(nets),
+        'best_average': max(
+            (mean(nets[end - 5:end]) for end in range(5, len(nets) + 1)), default=0,
+        ),
+        'best_growth': max(
+            (mean(nets[end - 3:end]) - initial_average for end in range(6, len(nets) + 1)),
+            default=0,
+        ),
+        'best_jump': max((after - before for before, after in zip(nets, nets[1:])), default=0),
+    }
+
+
+def _collect_plan_badge_metrics(scope: dict, today: date) -> dict:
+    student_id = scope['ogrenci'].id
+    planned_blocks = ProgramBlock.objects.filter(
+        day__program__student_id=student_id,
+        day__program__is_template=False,
+        day__program__week_end__lt=today,
+        day__day_date__lt=today,
+    ).exclude(
+        source_assignment__status=ManualAssignment.Status.CANCELLED,
+    ).exclude(
+        source_assignment__non_submission_reason='CONTROL_NOT_POSSIBLE',
+    )
+
+    programs = defaultdict(list)
+    for block in planned_blocks.values(
+        'day__program_id', 'day__program__week_end',
+        'is_completed', 'completed_at', 'question_count',
+    ).iterator():
+        completed_day = _as_local_date(block['completed_at'])
+        completed = block['is_completed'] and (
+            completed_day is None or completed_day <= block['day__program__week_end']
+        )
+        programs[block['day__program_id']].append((block['question_count'], completed))
+
+    plan_weeks = 0
+    question_weeks = 0
+    for blocks in programs.values():
+        plan_weeks += sum(done for _, done in blocks) * 5 >= len(blocks) * 4
+        if any(questions for questions, _ in blocks):
+            question_weeks += all(done for questions, done in blocks if questions)
+
+    focus_dates = StudentFocusSession.objects.filter(
+        student_id=student_id,
+        kurum_id=scope['kurum_id'],
+        egitim_yili_id=scope['egitim_yili_id'],
+        status=StudentFocusSession.Status.FINISHED,
+        context_type=StudentFocusSession.ContextType.STUDY_BLOCK,
+        verified_minutes__gte=5,
+        finished_at__isnull=False,
+        finished_at__lte=timezone.now(),
+    ).values_list('finished_at', flat=True)
+    focus_days = {_as_local_date(finished_at) for finished_at in focus_dates}
+
+    return {
+        'plan_weeks': plan_weeks,
+        'question_weeks': question_weeks,
+        'planned_focus_days': len(focus_days),
+    }
+
+
+AYT_AREA_SECTIONS = {
+    'SAYISAL': ('Matematik', 'Fizik', 'Kimya', 'Biyoloji'),
+    'ESIT_AGIRLIK': ('Matematik', 'Edebiyat', 'Tarih-1', 'Coğrafya-1'),
+    'SOZEL': ('Edebiyat', 'Tarih-1', 'Coğrafya-1', 'Tarih-2', 'Coğrafya-2', 'Felsefe Grubu', 'DKAB'),
+}
+
+
+def _ayt_area_net(assessment_sections, track_code: str) -> float | None:
+    required = AYT_AREA_SECTIONS.get(track_code)
+    if not required:
+        return None
+    nets = _extract_ayt_sections(assessment_sections, preserve_negative=True)
+    if not all(name in nets for name in required):
+        return None
+    return sum(nets[name] for name in required)
 
 
 def _collect_raw_metrics(scope: dict, today: date) -> dict:
@@ -339,14 +433,19 @@ def _collect_raw_metrics(scope: dict, today: date) -> dict:
     )
     completed_blocks_count = completed_blocks_qs.count()
 
-    total_block_questions = int(completed_blocks_qs.aggregate(s=Sum('question_count'))['s'] or 0)
+    # Göreve bağlı kartlarda koçun doğruladığı soru sayısı tek kaynak olarak kullanılır.
+    question_blocks_qs = completed_blocks_qs.exclude(
+        source_task__completed_question_count__gt=0,
+        source_task__lesson_block__assignment__is_active=True,
+    )
+    total_block_questions = int(question_blocks_qs.aggregate(s=Sum('question_count'))['s'] or 0)
     week_solved_block_q = int(
-        completed_blocks_qs.filter(day__day_date__gte=monday, day__day_date__lte=sunday)
+        question_blocks_qs.filter(day__day_date__gte=monday, day__day_date__lte=sunday)
         .aggregate(s=Sum('question_count'))['s']
         or 0
     )
     month_block_questions = int(
-        completed_blocks_qs.filter(day__day_date__gte=month_start, day__day_date__lte=month_end)
+        question_blocks_qs.filter(day__day_date__gte=month_start, day__day_date__lte=month_end)
         .aggregate(s=Sum('question_count'))['s']
         or 0
     )
@@ -415,47 +514,49 @@ def _collect_raw_metrics(scope: dict, today: date) -> dict:
     max_single_day_focus = max(daily_focus_map.values(), default=0)
 
     # 3. Koç Ödev (`ManualAssignment`) & 3K Soru metrikleri
-    completed_hw_rows = list(
-        ManualAssignment.objects.filter(
-            student_id=ogrenci.id,
-            is_active=True,
-            status=ManualAssignment.Status.COMPLETED,
-        )
-        .order_by('-completed_date', '-id')
-        .values('id', 'completion_percent', 'completed_date', 'due_date', 'non_submission_reason')[:250]
-    )
+    homework = ManualAssignment.objects.filter(student_id=ogrenci.id, is_active=True)
+    completed_hw_rows = list(homework.filter(
+        status=ManualAssignment.Status.COMPLETED,
+        non_submission_reason='',
+        completion_percent__gte=90,
+    ).values_list('completed_date', flat=True))
     completed_hw_count = len(completed_hw_rows)
-    ontime_full_streak = 0
-    best_ontime_hw_streak = 0
-    running_hw_streak = 0
-    streak_broken = False
-    month_completed_hw = 0
+    month_completed_hw = sum(
+        month_start <= _as_local_date(completed_date) <= month_end
+        for completed_date in completed_hw_rows if completed_date
+    )
 
-    for hw in completed_hw_rows:
-        comp_d = hw['completed_date']
-        due_d = hw['due_date']
-        comp_day = _as_local_date(comp_d)
-        due_day = _as_local_date(due_d)
-        if comp_day and month_start <= comp_day <= month_end:
-            month_completed_hw += 1
-        try:
-            is_late = bool(comp_d and due_d and comp_d > due_d)
-        except TypeError:
-            is_late = bool(comp_day and due_day and comp_day > due_day)
-        is_clean = (
-            not is_late
-            and not hw['non_submission_reason']
-            and int(hw['completion_percent'] or 0) >= 90
+    ontime_full_streak = 0
+    running_hw_streak = 0
+    now = timezone.now()
+    due_homework = homework.exclude(
+        status__in=(ManualAssignment.Status.DRAFT, ManualAssignment.Status.CANCELLED),
+    ).exclude(
+        non_submission_reason='CONTROL_NOT_POSSIBLE',
+    ).filter(
+        Q(due_date__lte=now) | Q(status=ManualAssignment.Status.COMPLETED),
+    ).order_by('due_date', 'id').values(
+        'status', 'completion_percent', 'completed_date', 'due_date', 'non_submission_reason',
+    )
+    for row in due_homework.iterator():
+        on_time = (
+            row['status'] == ManualAssignment.Status.COMPLETED
+            and row['completed_date'] is not None
+            and row['completed_date'] <= row['due_date']
+            and not row['non_submission_reason']
+            and row['completion_percent'] >= 90
         )
-        if is_clean:
-            running_hw_streak += 1
-            if running_hw_streak > best_ontime_hw_streak:
-                best_ontime_hw_streak = running_hw_streak
-            if not streak_broken:
-                ontime_full_streak += 1
-        else:
-            streak_broken = True
-            running_hw_streak = 0
+        running_hw_streak = running_hw_streak + 1 if on_time else 0
+        ontime_full_streak = max(ontime_full_streak, running_hw_streak)
+
+    verified_review_tasks = AssignmentTask.objects.filter(
+        lesson_block__assignment__in=homework.filter(non_submission_reason='').exclude(
+            status__in=(ManualAssignment.Status.DRAFT, ManualAssignment.Status.CANCELLED),
+        ),
+        lesson_block__k3_mode=AssignmentLesson.K3Mode.TEKRARLA,
+        completion_status=AssignmentTask.CompletionStatus.DONE,
+        evaluated_at__isnull=False,
+    ).count()
 
     evaluated_tasks_qs = AssignmentTask.objects.filter(
         lesson_block__assignment__student_id=ogrenci.id,
@@ -509,6 +610,12 @@ def _collect_raw_metrics(scope: dict, today: date) -> dict:
 
     # Tür bazlı geçmiş (TYT ile AYT netleri birbirine karışmasın!)
     nets_by_type: dict[str, list[float]] = defaultdict(list)
+
+    tyt_results = []
+    tyt_exam_count = 0
+    ayt_results = []
+    best_tyt_score = 0.0
+    best_ayt_score = 0.0
 
     # YKS - TYT metrikleri
     max_tyt_net = 0.0
@@ -637,6 +744,14 @@ def _collect_raw_metrics(scope: dict, today: date) -> dict:
             sos2_total = round(tar2_n + cog2_n + fel_n + dkab_n, 2)
             soz_total = round(ed_sos1 + sos2_total, 2)
 
+            if ex_type == 'YKS_AYT' and ex_date:
+                area_net = _ayt_area_net(sec_scores, track['code'])
+                if area_net is not None:
+                    ayt_results.append((ex_date, exam.id, area_net))
+                    score = (by_year.get(year_key) or {}).get('puan_turleri', {}).get(pt_for_rank, {})
+                    if score.get('tyt_net', 0) > 0:
+                        best_ayt_score = max(best_ayt_score, float(score.get('puan') or 0))
+
             max_ayt_mat = max(max_ayt_mat, mat_n)
             max_ayt_fizik = max(max_ayt_fizik, fiz_n)
             max_ayt_kimya = max(max_ayt_kimya, kim_n)
@@ -659,9 +774,15 @@ def _collect_raw_metrics(scope: dict, today: date) -> dict:
             soz_parts = (1 if ed_sos1 >= 34 else 0) + (1 if sos2_total >= 34 else 0)
             best_soz_full_parts = max(best_soz_full_parts, soz_parts)
 
-        # C) YKS TYT & Genel Deneme Analizi
-        elif ex_type in ('YKS_TYT', 'TYT_11', 'DENEME', 'KURUM_ICI'):
-            max_tyt_net = max(max_tyt_net, net_val)
+        # C) TYT genel net ve puan yalnızca tam kapsamlı TYT sonuçlarından gelir.
+        elif ex_type == 'YKS_TYT':
+            question_count = (ans.total_correct or 0) + (ans.total_wrong or 0) + (ans.total_empty or 0)
+            tyt_exam_count += 1
+            if question_count == 120 and ex_date:
+                tyt_results.append((ex_date, exam.id, net_val))
+                max_tyt_net = max(max_tyt_net, net_val)
+                best_tyt_score = max(best_tyt_score, float((by_year.get(year_key) or {}).get('puan') or 0))
+
             for ss in sec_scores:
                 norm_tyt = _normalize_section_name(ss.section.name or '', context='tyt')
                 s_net = round(float(ss.net or 0.0), 2)
@@ -694,10 +815,16 @@ def _collect_raw_metrics(scope: dict, today: date) -> dict:
         'early_bird_hits': early_bird_hits,
         'night_owl_hits': night_owl_hits,
         'completed_hw_count': completed_hw_count,
-        'ontime_full_streak': max(ontime_full_streak, best_ontime_hw_streak),
+        'ontime_full_streak': ontime_full_streak,
+        'verified_review_tasks': verified_review_tasks,
+        **_collect_plan_badge_metrics(scope, today),
         'hizlan_focus_count': hizlan_focus_count,
         'tekrarla_focus_count': tekrarla_focus_count,
         'exam_count': exam_count,
+        'tyt_series': {**_exam_series_metrics(tyt_results), 'count': tyt_exam_count},
+        'ayt_series': _exam_series_metrics(ayt_results),
+        'best_tyt_score': best_tyt_score,
+        'best_ayt_score': best_ayt_score,
         'max_net_jump': round(max_net_jump, 2),
         'beat_prev_best': beat_prev_best,
         'max_rising_exam_streak': max_rising_exam_streak,
@@ -965,6 +1092,18 @@ def _build_catalog(metrics: dict, unlocked_history: dict[str, str], today_iso: s
             )
         return out
 
+    def _badge_steps(code, label, icon, thresholds, unit, condition, rewards=(60, 120, 220, 350)):
+        tiers = ('Bronz', 'Gümüş', 'Altın', 'Efsane')
+        rarities = ('common', 'rare', 'epic', 'mythic')
+        return [
+            (
+                f'{code}_{threshold}', tier, rarity, xp, icon,
+                f'{label} · {threshold} {unit}', condition.format(target=threshold), threshold,
+                '{remaining} ' + unit + ' kaldı.',
+            )
+            for threshold, tier, rarity, xp in zip(thresholds, tiers, rarities, rewards)
+        ]
+
     catalog: list[dict] = []
 
     # ═══════════════════════════════════════════════════════════════════════════
@@ -1153,6 +1292,8 @@ def _build_catalog(metrics: dict, unlocked_history: dict[str, str], today_iso: s
             current=metrics['ontime_full_streak'],
             unit='ödev',
             steps=[
+                ('SIFIR_ROTAR_1', 'Başlangıç', 'common', 60, '🎯', 'İlk Zamanında Ödev',
+                 'Bir ödevi son teslim tarihine kadar en az %90 tamamla.', 1, '{remaining} ödev kaldı!'),
                 ('SIFIR_ROTAR_3', 'Bronz', 'epic', 240, '🎯', 'Sıfır Rötar (3/3 Ödev)', 'Üst üste 3 koç ödevini geciktirmeden %90+ başarıyla teslim et.', 3, 'Sıfır Rötar serisi için {remaining} eksiksiz ödev kaldı!'),
                 ('SIFIR_ROTAR_7', 'Altın', 'legendary', 460, '⚡', 'Sıfır Rötar (7/7 Kusursuz Seri)', 'Üst üste 7 koç ödevini gecikmesiz ve %90+ başarıyla bitir.', 7, '7/7 kusursuz seri için {remaining} ödev kaldı!'),
                 ('SIFIR_ROTAR_15', 'Efsane', 'mythic', 800, '💎', 'Sıfır Rötar (15/15 Demir Söz)', 'Üst üste 15 koç ödevinde tek bir gecikme bile yaşama.', 15, '15/15 Demir Söz serisine {remaining} ödev kaldı!'),
@@ -1174,6 +1315,26 @@ def _build_catalog(metrics: dict, unlocked_history: dict[str, str], today_iso: s
             ],
         )
     )
+
+    study_families = (
+        ('ONAYLI_TEKRAR', 'Koç Onaylı Tekrar', '🔁', 'homework', 'verified_review_tasks',
+         (1, 3, 8, 15), 'görev', 'Koçunun tamamlandı olarak değerlendirdiği {target} tekrar görevine ulaş.'),
+        ('PLANLI_HAFTA', 'Planlı Hafta', '📅', 'streak', 'plan_weeks',
+         (1, 2, 4, 8), 'hafta', 'Kapanan {target} haftada planındaki görevlerin en az %80’ini tamamla.'),
+        ('KISISEL_SORU_HEDEFI', 'Kişisel Soru Hedefi', '🎯', 'focus', 'question_weeks',
+         (1, 2, 4, 8), 'hafta', 'Kapanan {target} haftada kendi çalışma planındaki soru hedefine ulaş.'),
+        ('PLANLI_ODAK', 'Planlı Odak', '⏱️', 'focus', 'planned_focus_days',
+         (1, 3, 7, 15), 'gün', '{target} farklı günde bir plan görevi için en az 5 dakika doğrulanmış odak kaydet.'),
+    )
+    for code, title, icon, category, metric, thresholds, unit, condition in study_families:
+        catalog.extend(_chain(
+            group_code=f'{code}_CHAIN',
+            category=category,
+            category_label='Ödev' if category == 'homework' else 'Çalışma Planı',
+            current=metrics[metric],
+            unit=unit,
+            steps=_badge_steps(code, title, icon, thresholds, unit, condition),
+        ))
 
     # ═══════════════════════════════════════════════════════════════════════════
     # 4. ÖĞRENCİNİN KENDİ ALANINA ÖZEL DENEME & BRANŞ ROZETLERİ (`track_exam`)
@@ -1259,6 +1420,38 @@ def _build_catalog(metrics: dict, unlocked_history: dict[str, str], today_iso: s
             ),
         ])
     else:
+        exam_profiles = [('TYT', 'TYT', metrics['tyt_series'], (40, 55, 75, 95), metrics['best_tyt_score'])]
+        if track_code in ('SAYISAL', 'ESIT_AGIRLIK', 'SOZEL'):
+            exam_profiles.append((
+                f'AYT_{track_code}', f"AYT {metrics['track']['short_label']}",
+                metrics['ayt_series'], (25, 40, 55, 70), metrics['best_ayt_score'],
+            ))
+
+        for prefix, label, series, average_thresholds, best_score in exam_profiles:
+            families = [
+                ('KATILIM', 'Deneme Maratonu', '🗓️', series['count'], (1, 5, 12, 25), 'deneme',
+                 f'Sonucu yayımlanan {{target}} farklı {label} denemesini tamamla.'),
+                ('ORTALAMA', 'Beş Deneme Ortalaması', '📊', series['best_average'], average_thresholds, 'net',
+                 f'Art arda beş tam kapsamlı {label} denemesinde ortalama {{target}} nete ulaş.'),
+                ('GELISIM', 'Kalıcı Net Gelişimi', '📈', series['best_growth'], (3, 6, 10, 15), 'net',
+                 f'İlk üç {label} denemene göre sonraki üç denemenin ortalamasını {{target}} net yükselt.'),
+                ('ARTIS', 'En Büyük Net Artışı', '⚡', series['best_jump'], (3, 6, 10, 15), 'net',
+                 f'Ardışık iki {label} denemesi arasında netini {{target}} artır.'),
+                ('PUAN', 'Puan Hedefi', '🎯', best_score, (250, 300, 350, 420), 'puan',
+                 f'Yayımlanan bir {label} denemesinde en az {{target}} puan al.'),
+            ]
+            for suffix, family, icon, current, thresholds, unit, condition in families:
+                code = f'{prefix}_{suffix}'
+                catalog.extend(_chain(
+                    group_code=f'{code}_CHAIN',
+                    category='track_exam',
+                    category_label=track_cat_label,
+                    current=current,
+                    unit=unit,
+                    track_badge_label=label,
+                    steps=_badge_steps(code, f'{label} {family}', icon, thresholds, unit, condition),
+                ))
+
         # ── YKS Ortak TYT Merdiveni & TYT Branş Kaleleri (Tüm YKS Öğrencileri) ─
         catalog.extend(
             _chain(
@@ -1269,6 +1462,7 @@ def _build_catalog(metrics: dict, unlocked_history: dict[str, str], today_iso: s
                 unit='net',
                 track_badge_label='TYT Ortak',
                 steps=[
+                    ('TYT_NET_30', 'Başlangıç', 'common', 50, '🧭', 'TYT Genel Net 30+ Net', 'Bir denemede 30 nete ulaş.', 30, '{remaining} net kaldı.'),
                     ('TYT_NET_55', 'Bronz', 'common', 160, '🧭', 'TYT 55+ Net Barajı', '120 soruluk TYT denemesinde 55 ve üzeri nete ulaş.', 55, 'En yüksek TYT netin {current} · 55 barajına {remaining} net kaldı!'),
                     ('TYT_NET_70', 'Gümüş', 'rare', 260, '⚡', 'TYT 70+ Net İvmesi', 'TYT denemesinde 70 net barajını aşarak üst lige adım at.', 70, 'TYT 70+ Net için {remaining} net kaldı!'),
                     ('TYT_NET_85', 'Altın', 'epic', 420, '🔥', 'TYT 85+ Net Kulübü', 'TYT denemesinde 85 ve üzeri net yakala.', 85, 'TYT 85+ Net Kulübü’ne {remaining} net kaldı!'),
@@ -1288,6 +1482,7 @@ def _build_catalog(metrics: dict, unlocked_history: dict[str, str], today_iso: s
                 unit='net',
                 track_badge_label='TYT Branş',
                 steps=[
+                    ('TYT_TURKCE_15', 'Başlangıç', 'common', 50, '📖', 'TYT Türkçe 15+ Net', 'Bir denemede 15 nete ulaş.', 15, '{remaining} net kaldı.'),
                     ('TYT_TURKCE_32', 'Gümüş', 'rare', 220, '📖', 'Paragraf Avcısı (TYT Türkçe 32+)', 'TYT Türkçe testinde 40 soruda 32+ nete ulaş.', 32, 'En iyi TYT Türkçe netin {current}/40 · {remaining} net kaldı!'),
                     ('TYT_TURKCE_36', 'Altın', 'epic', 380, '🖋️', 'Dil & Anlam Ustası (TYT Türkçe 36+)', 'TYT Türkçe testinde 36+ net yakala.', 36, 'TYT Türkçe 36+ nete {remaining} net kaldı!'),
                     ('TYT_TURKCE_40', 'Efsane', 'mythic', 700, '👑', 'TYT Türkçe 40/40 Full!', 'TYT Türkçe testini sıfır yanlış ve sıfır boşla tam kapat!', 40, '40/40 Full Türkçe rekoruna {remaining} net kaldı!'),
@@ -1304,6 +1499,7 @@ def _build_catalog(metrics: dict, unlocked_history: dict[str, str], today_iso: s
                 unit='net',
                 track_badge_label='TYT Branş',
                 steps=[
+                    ('TYT_MAT_5', 'Başlangıç', 'common', 50, '📐', 'TYT Matematik 5+ Net', 'Bir denemede 5 nete ulaş.', 5, '{remaining} net kaldı.'),
                     ('TYT_MAT_25', 'Bronz', 'rare', 220, '📐', 'Problem Çözücü (TYT Mat 25+)', 'TYT Temel Matematik testinde 40 soruda 25+ net yap.', 25, 'En iyi TYT Mat netin {current}/40 · {remaining} net kaldı!'),
                     ('TYT_MAT_33', 'Altın', 'epic', 400, '🧠', 'Sayısal Zeka (TYT Mat 33+)', 'TYT Temel Matematik testinde 33+ net barajını aş.', 33, 'TYT Mat 33+ nete {remaining} net kaldı!'),
                     ('TYT_MAT_38', 'Efsane', 'mythic', 750, '👑', 'TYT Matematik Kalesi (38+/40)', 'TYT Matematikte 38 ve üzeri netle kusursuza yaklaş!', 38, 'TYT Mat 38+ hedefine {remaining} net kaldı!'),
@@ -1311,38 +1507,22 @@ def _build_catalog(metrics: dict, unlocked_history: dict[str, str], today_iso: s
             )
         )
 
-        catalog.extend([
-            _entry(
-                code='TYT_FEN_16',
+        for code, label, icon, current, legacy_xp in (
+            ('TYT_FEN', 'TYT Fen', '🧪', metrics['max_tyt_fen'], 300),
+            ('TYT_SOSYAL', 'TYT Sosyal', '🌍', metrics['max_tyt_sosyal'], 280),
+        ):
+            catalog.extend(_chain(
+                group_code=f'{code}_CHAIN',
                 category='track_exam',
                 category_label=track_cat_label,
-                rarity='epic',
-                xp_reward=300,
-                icon='🧪',
-                title='TYT Fen Kalkanı (16+/20)',
-                description='20 soruluk TYT Fen Bilimleri testinde en az 16 nete ulaş.',
-                current=metrics['max_tyt_fen'],
-                target=16,
+                current=current,
                 unit='net',
-                hint_when_locked='En iyi TYT Fen netin {current}/20 · {remaining} net kaldı!',
                 track_badge_label='TYT Branş',
-            ),
-            _entry(
-                code='TYT_SOSYAL_16',
-                category='track_exam',
-                category_label=track_cat_label,
-                rarity='epic',
-                xp_reward=280,
-                icon='🌍',
-                title='TYT Sosyal Kalkanı (16+/20)',
-                description='20 soruluk TYT Sosyal Bilimler testinde en az 16 nete ulaş.',
-                current=metrics['max_tyt_sosyal'],
-                target=16,
-                unit='net',
-                hint_when_locked='En iyi TYT Sosyal netin {current}/20 · {remaining} net kaldı!',
-                track_badge_label='TYT Branş',
-            ),
-        ])
+                steps=_badge_steps(
+                    code, label, icon, (5, 10, 16, 19), 'net',
+                    f'{label} testinde {{target}} nete ulaş.', (60, 140, legacy_xp, 420),
+                ),
+            ))
 
         # ── AYT SAYISAL (`SAY`) Öğrencisine Özel Rozetler ──────────────────────
         if track_code == 'SAYISAL':
@@ -1355,6 +1535,7 @@ def _build_catalog(metrics: dict, unlocked_history: dict[str, str], today_iso: s
                     unit='net',
                     track_badge_label='AYT SAY',
                     steps=[
+                        ('AYT_SAY_20', 'Başlangıç', 'common', 80, '🎯', 'AYT Sayısal 20+ Net', 'Alan testlerinde toplam 20 nete ulaş.', 20, '{remaining} net kaldı.'),
                         ('AYT_SAY_35', 'Bronz', 'common', 200, '🔬', 'AYT Sayısal 35+ Net', '80 soruluk AYT Sayısal alanında 35+ toplam nete ulaş.', 35, 'En iyi AYT SAY netin {current}/80 · {remaining} net kaldı!'),
                         ('AYT_SAY_50', 'Gümüş', 'rare', 340, '⚙️', 'AYT Sayısal 50+ Net', 'AYT Sayısal alanında 50 net barajını devir.', 50, 'AYT SAY 50+ Net için {remaining} net kaldı!'),
                         ('AYT_SAY_62', 'Altın', 'epic', 520, '🚀', 'AYT Sayısal 62+ Net (Mühendislik/Tıp Rotası)', 'AYT Sayısal alanında 62+ net yakala.', 62, 'AYT SAY 62+ Net hedefine {remaining} net kaldı!'),
@@ -1452,6 +1633,7 @@ def _build_catalog(metrics: dict, unlocked_history: dict[str, str], today_iso: s
                     unit='net',
                     track_badge_label='AYT EA',
                     steps=[
+                        ('AYT_EA_20', 'Başlangıç', 'common', 80, '🎯', 'AYT Eşit Ağırlık 20+ Net', 'Alan testlerinde toplam 20 nete ulaş.', 20, '{remaining} net kaldı.'),
                         ('AYT_EA_35', 'Bronz', 'common', 200, '⚖️', 'AYT Eşit Ağırlık 35+ Net', '80 soruluk AYT EA alanında 35+ toplam nete ulaş.', 35, 'En iyi AYT EA netin {current}/80 · {remaining} net kaldı!'),
                         ('AYT_EA_50', 'Gümüş', 'rare', 340, '🏛️', 'AYT Eşit Ağırlık 50+ Net', 'AYT EA alanında 50 net barajını aş.', 50, 'AYT EA 50+ Net için {remaining} net kaldı!'),
                         ('AYT_EA_62', 'Altın', 'epic', 520, '🚀', 'AYT EA 62+ Net (Hukuk/İktisat Rotası)', 'AYT EA alanında 62+ net yakala.', 62, 'AYT EA 62+ Net hedefine {remaining} net kaldı!'),
@@ -1534,6 +1716,7 @@ def _build_catalog(metrics: dict, unlocked_history: dict[str, str], today_iso: s
                     unit='net',
                     track_badge_label='AYT SÖZ',
                     steps=[
+                        ('AYT_SOZ_20', 'Başlangıç', 'common', 80, '🎯', 'AYT Sözel 20+ Net', 'Alan testlerinde toplam 20 nete ulaş.', 20, '{remaining} net kaldı.'),
                         ('AYT_SOZ_40', 'Bronz', 'common', 200, '📜', 'AYT Sözel 40+ Net', '80 soruluk AYT Sözel alanında 40+ toplam nete ulaş.', 40, 'En iyi AYT SÖZ netin {current}/80 · {remaining} net kaldı!'),
                         ('AYT_SOZ_55', 'Gümüş', 'rare', 350, '🏛️', 'AYT Sözel 55+ Net', 'AYT Sözel alanında 55 net barajını aş.', 55, 'AYT SÖZ 55+ Net için {remaining} net kaldı!'),
                         ('AYT_SOZ_66', 'Altın', 'epic', 560, '💎', 'AYT Sözel 66+ Net (Derece Rotası)', 'AYT Sözel alanında 66+ net yakala.', 66, 'AYT SÖZ 66+ Net hedefine {remaining} net kaldı!'),
@@ -1938,6 +2121,14 @@ def build_weekly_focus_leaderboard(scope: dict, today: date) -> dict:
     }
 
 
+MAX_ACHIEVEMENT_GOALS = 3
+
+
+def _selected_achievement_goals(catalog: list[dict], codes: list[str]) -> list[dict]:
+    badges_by_code = {badge['code']: badge for badge in catalog}
+    return [badges_by_code[code] for code in codes if code in badges_by_code]
+
+
 def build_student_achievements(scope: dict, *, include_leaderboard: bool = True) -> dict:
     """
     Öğrencinin tam başarı profilini (50 Seviye/XP, Alanına Özel Rozetler, Kademeli Zincirler,
@@ -2037,6 +2228,9 @@ def build_student_achievements(scope: dict, *, include_leaderboard: bool = True)
         },
         'pinned_badge': pinned_badge,
         'closest_target': closest_locked,
+        'selected_goals': _selected_achievement_goals(
+            catalog, account.achievement_goal_codes if account else [],
+        ),
         'newly_unlocked': newly_minted,
         'categories': [
             {'code': 'all', 'label': 'Tüm Rozetler'},
@@ -2057,8 +2251,37 @@ def update_student_achievement_preferences(
     *,
     pinned_badge_code: str | None = None,
     leaderboard_opt_in: bool | None = None,
+    goal_change: tuple[str, str] | None = None,
 ) -> dict:
     account: StudentPortalAccount = scope['account']
+    if goal_change is not None:
+        account = StudentPortalAccount.objects.select_for_update().get(pk=account.pk)
+        goal_scope = {**scope, 'account': account}
+        action, code = goal_change
+        bundle = build_student_achievements(goal_scope)
+        goals = [badge['code'] for badge in bundle['selected_goals']]
+        if action == 'remove':
+            goals = [selected for selected in goals if selected != code]
+        elif code not in goals:
+            eligible = any(
+                badge['code'] == code and not badge['is_unlocked']
+                and badge.get('is_active_tier', True)
+                for badge in bundle['badges']
+            )
+            if not eligible:
+                raise StudentPortalError(
+                    'invalid_goal', 'Sıradaki açık hedef kademelerinden birini seç.', 400,
+                )
+            if len(goals) >= MAX_ACHIEVEMENT_GOALS:
+                raise StudentPortalError(
+                    'goal_limit', 'En fazla üç rozet hedefi takip edebilirsin.', 400,
+                )
+            goals.append(code)
+        account.achievement_goal_codes = goals
+        account.save(update_fields=['achievement_goal_codes'])
+        bundle['selected_goals'] = _selected_achievement_goals(bundle['badges'], goals)
+        return bundle
+
     prefs = dict(account.preferences) if isinstance(account.preferences, dict) else {}
 
     if pinned_badge_code is not None:

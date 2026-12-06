@@ -25,6 +25,11 @@ urlpatterns = [
     path('hakedis/', views.hakedis_list, name='ozel-ders-hakedis'),
     path('hakedis/<int:hakedis_id>/onayla/', views.hakedis_approve, name='ozel-ders-hakedis-onayla'),
     path('hakedis/<int:hakedis_id>/iptal/', views.hakedis_cancel, name='ozel-ders-hakedis-iptal'),
+    path('hakedis/toplu-onayla/', views.hakedis_bulk_approve),
+    path('hakedis/<int:hakedis_id>/onay-geri-al/', views.hakedis_cancel, {'undo': True}),
+    path('hakedis/<int:hakedis_id>/iptal-geri-al/', views.hakedis_cancel, {'restore': True}),
+    path('hakedis/oturum/<int:oturum_id>/hesapla/', views.hakedis_recalculate),
+    path('hakedis/bordro-onizleme/', views.hakedis_bordro_aktar, {'preview': True}),
     path('hakedis/bordro-aktar/', views.hakedis_bordro_aktar, name='ozel-ders-hakedis-bordro'),
     path('hakedis/bordro/<int:aylik_hakedis_id>/', views.hakedis_for_bordro, name='ozel-ders-hakedis-bordro-list'),
 
@@ -35,6 +40,7 @@ urlpatterns = [
         name='ozel-ders-premium-kota-suggest',
     ),
 
+    path('ucret-kurallari/', views.effective_ucret_rules),
     path('ucret-kurallari/seed/', views.seed_ucret_kurallari, name='ozel-ders-ucret-seed'),
 
     path('tatiller/', views.tatil_list, name='ozel-ders-tatiller'),

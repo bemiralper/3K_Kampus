@@ -408,7 +408,7 @@ export default function StudentLivingHomePage() {
             </div>
 
             <Link
-              href="/ogrenci/calisma?tab=ilerleme"
+              href="/ogrenci/basari-merkezi"
               className="sp-btn sp-btn-primary sp-btn-sm"
             >
               <span>Gelişim Merkezine Git</span>

@@ -115,16 +115,16 @@ class PersonelService:
         """TC Kimlik No'ya göre personel getir"""
         return self.repository.get_by_tc(tc_kimlik_no, kurum_id)
     
-    def search(self, query, kurum_id=None, sube_id=None, limit=50, egitim_yili_id=None):
+    def search(self, query, kurum_id=None, sube_id=None, limit=50, egitim_yili_id=None, *, aktif_only=True):
         """Personel ara"""
         if sube_id and kurum_id:
             visible_ids = personel_queryset_for_sube(
-                kurum_id, sube_id, egitim_yili_id, aktif_only=True,
+                kurum_id, sube_id, egitim_yili_id, aktif_only=aktif_only,
             ).values_list('id', flat=True)
             return self.repository.search(
-                query, kurum_id, sube_id=None, limit=limit, personel_ids=visible_ids,
+                query, kurum_id, sube_id=None, limit=limit, personel_ids=visible_ids, aktif_only=aktif_only,
             )
-        return self.repository.search(query, kurum_id, sube_id, limit)
+        return self.repository.search(query, kurum_id, sube_id, limit, aktif_only=aktif_only)
     
     def get_count(self, kurum_id=None, sube_id=None, aktif_only=True, egitim_yili_id=None):
         """Personel sayısını getir"""

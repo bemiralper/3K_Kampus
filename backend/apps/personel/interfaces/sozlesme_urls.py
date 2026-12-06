@@ -44,6 +44,7 @@ urlpatterns = [
 
     # ── Personel Detay ──
     path('personel/<int:personel_id>/odeme-gecmisi/', v.api_personel_odeme_gecmisi, name='personel_odeme_gecmisi'),
+    path('personel/<int:personel_id>/odeme-gecmisi/pdf/', v.api_personel_odeme_gecmisi_pdf, name='personel_odeme_gecmisi_pdf'),
 
     # ── Raporlar ──
     path('rapor/yillik/', v.api_rapor_yillik, name='rapor_yillik'),

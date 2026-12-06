@@ -196,6 +196,71 @@ class ContractPayrollIntegrityTest(TestCase):
         })
         self.assertEqual(updated.maas_plani.get(sira_no=2).maas, Decimal('47000'))
 
+    def test_iban_save_ignores_nominal_salary_echo_on_locked_contract(self):
+        september, _ = HakedisRepository().prepare_month(self.contract, 2026, 9)
+        september.durum = HakedisDurumu.ONAYLANDI
+        september.save(update_fields=['durum'])
+        plan = [
+            {
+                'sira_no': 1, 'baslangic_tarihi': '2026-09-01',
+                'bitis_tarihi': '2026-09-30', 'calisilan_gun': 30,
+                'maas': Decimal('40000'), 'aciklama': '',
+            },
+            {
+                'sira_no': 2, 'baslangic_tarihi': '2026-10-01',
+                'bitis_tarihi': '2026-10-31', 'calisilan_gun': 31,
+                'maas': Decimal('45000'), 'aciklama': '',
+            },
+        ]
+        updated = SozlesmeService().update(self.contract.pk, {
+            'brut_maas': Decimal('45000'),
+            'net_maas': Decimal('45000'),
+            'maas_plani': plan,
+            'personel_iban_payload': {
+                'iban': 'TR330006100519786457841326',
+                'iban_ad': 'Test',
+                'iban_soyad': 'Personel',
+            },
+        })
+        self.contract.refresh_from_db()
+        self.personel.refresh_from_db()
+        self.assertEqual(updated.brut_maas, Decimal('0'))
+        self.assertEqual(self.contract.net_maas, Decimal('40000'))
+        self.assertEqual(self.personel.iban, 'TR330006100519786457841326')
+
+    def test_payroll_row_includes_personel_iban(self):
+        from apps.personel.interfaces.sozlesme_views import _serialize_hakedis
+
+        self.personel.iban = 'TR330006100519786457841326'
+        self.personel.iban_ad = 'Test'
+        self.personel.iban_soyad = 'Personel'
+        self.personel.save(update_fields=['iban', 'iban_ad', 'iban_soyad'])
+        row, _ = HakedisRepository().prepare_month(self.contract, 2026, 9)
+        payload = _serialize_hakedis(row)
+        self.assertEqual(payload['personel_iban'], 'TR33 0006 1005 1978 6457 8413 26')
+        self.assertEqual(payload['personel_iban_sahibi'], 'Test Personel')
+
+    def test_locked_contract_still_rejects_real_salary_change(self):
+        september, _ = HakedisRepository().prepare_month(self.contract, 2026, 9)
+        september.durum = HakedisDurumu.ONAYLANDI
+        september.save(update_fields=['durum'])
+        with self.assertRaisesMessage(ValueError, 'brüt maaş'):
+            SozlesmeService().update(self.contract.pk, {
+                'brut_maas': Decimal('50000'),
+                'maas_plani': [
+                    {
+                        'sira_no': 1, 'baslangic_tarihi': '2026-09-01',
+                        'bitis_tarihi': '2026-09-30', 'calisilan_gun': 30,
+                        'maas': Decimal('40000'), 'aciklama': '',
+                    },
+                    {
+                        'sira_no': 2, 'baslangic_tarihi': '2026-10-01',
+                        'bitis_tarihi': '2026-10-31', 'calisilan_gun': 31,
+                        'maas': Decimal('45000'), 'aciklama': '',
+                    },
+                ],
+            })
+
     def test_onaylandi_payroll_cannot_be_deleted(self):
         row, _ = HakedisRepository().prepare_month(self.contract, 2026, 9)
         row.durum = HakedisDurumu.ONAYLANDI

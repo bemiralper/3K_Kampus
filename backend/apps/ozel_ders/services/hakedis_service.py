@@ -1,9 +1,10 @@
 from __future__ import annotations
 
+from datetime import date
 from typing import Optional
 
 from django.db import transaction
-from django.db.models import Sum
+from django.utils import timezone
 
 from apps.ozel_ders.domain.models import (
     BirebirDersOturumu,
@@ -15,9 +16,12 @@ from apps.ozel_ders.services.errors import OzelDersError
 from apps.ozel_ders.services.ucret_engine import evaluate
 
 
-def serialize_hakedis(h: BirebirHakedis) -> dict:
+def serialize_hakedis(h: BirebirHakedis, *, include_history=True) -> dict:
     return {
-        'id': h.id,
+        'id': h.id or -h.oturum_id,
+        'hesap_detayi': h.hesap_detayi,
+        'islem_gecmisi': h.islem_gecmisi if include_history else [],
+        'manuel_iptal': h.manuel_iptal,
         'oturum': h.oturum_id,
         'ogretmen': h.ogretmen_id,
         'ogretmen_ad': getattr(h.ogretmen, 'tam_ad', str(h.ogretmen_id)),
@@ -50,52 +54,69 @@ def sync_hakedis_for_oturum(oturum: BirebirDersOturumu) -> Optional[BirebirHaked
     Ücretlenebilir durumdaysa TASLAK hakediş oluştur/güncelle;
     değilse henüz bordroya işlenmemiş hakedişi iptal et.
     """
-    existing = BirebirHakedis.objects.filter(oturum=oturum).first()
-    if existing and existing.durum in (
-        HakedisDurumu.ONAYLANDI,
-        HakedisDurumu.BORDOYA_ISLENDI,
+    existing = BirebirHakedis.objects.select_for_update().filter(oturum=oturum).first()
+    if existing and (existing.manuel_iptal or existing.durum in (
+        HakedisDurumu.ONAYLANDI, HakedisDurumu.BORDOYA_ISLENDI,
+    )):
+        return existing
+
+    attended = oturum.durum in (OturumDurumu.ISLENDI, OturumDurumu.ONLINE)
+    if not attended:
+        if existing:
+            existing.durum = HakedisDurumu.IPTAL
+            existing.aciklama = 'Yoklama durumu ücretlendirmeye uygun değil.'
+            existing.save(update_fields=['durum', 'aciklama', 'updated_at'])
+        return existing
+    # Olağan yoklama tekrarında tarihsel tarife kaydını koru. Durum değişince
+    # (örneğin yüz yüze dersten çevrimiçi derse) kural yeniden değerlendirilir.
+    if existing and existing.durum == HakedisDurumu.TASLAK and (
+        not existing.hesap_detayi or existing.hesap_detayi.get('oturum_durumu') == oturum.durum
     ):
-        # Kilitli — durum değişikliğinde hakedişe dokunma
         return existing
 
     sonuc = evaluate(oturum)
-    if not sonuc.payable:
-        if existing and existing.durum == HakedisDurumu.TASLAK:
-            existing.durum = HakedisDurumu.IPTAL
-            existing.aciklama = sonuc.reason
-            existing.tutar = sonuc.tutar
-            existing.birim_ucret = sonuc.birim_ucret
-            existing.sure_dk = sonuc.sure_dk
-            existing.save()
-        return existing
-
-    aciklama = (
-        f'{oturum.get_oturum_turu_display()} · {sonuc.sozlesme_turu} · '
-        f'{sonuc.mesai_modu} · {sonuc.reason}'
+    state = HakedisDurumu.TASLAK if sonuc.payable else (
+        HakedisDurumu.INCELEME if sonuc.inceleme else HakedisDurumu.UCRETSIZ
     )
-    if existing:
-        existing.ogretmen_id = oturum.ogretmen_id
-        existing.ders_id = oturum.ders_id
-        existing.tarih = oturum.session_date
-        existing.sure_dk = sonuc.sure_dk
-        existing.birim_ucret = sonuc.birim_ucret
-        existing.tutar = sonuc.tutar
-        existing.aciklama = aciklama
-        existing.durum = HakedisDurumu.TASLAK
-        existing.save()
-        return existing
+    row = existing or BirebirHakedis(oturum=oturum)
+    row.ogretmen_id = oturum.ogretmen_id
+    row.ders_id = oturum.ders_id
+    row.tarih = oturum.session_date
+    row.sure_dk = sonuc.sure_dk
+    row.birim_ucret = sonuc.birim_ucret
+    row.tutar = sonuc.tutar
+    row.aciklama = sonuc.reason
+    row.durum = state
+    row.hesap_detayi = {**(sonuc.detay or {}), 'oturum_durumu': oturum.durum}
+    row.save()
+    return row
 
-    return BirebirHakedis.objects.create(
-        oturum=oturum,
-        ogretmen_id=oturum.ogretmen_id,
-        ders_id=oturum.ders_id,
-        tarih=oturum.session_date,
-        sure_dk=sonuc.sure_dk,
-        birim_ucret=sonuc.birim_ucret,
-        tutar=sonuc.tutar,
-        aciklama=aciklama,
-        durum=HakedisDurumu.TASLAK,
+
+def record_action(row, action, *, user_id=None, reason=''):
+    row.islem_gecmisi = [
+        *row.islem_gecmisi,
+        {'islem': action, 'kullanici_id': user_id, 'zaman': timezone.now().isoformat(), 'gerekce': reason},
+    ]
+
+
+@transaction.atomic
+def recalculate_for_session(oturum_id, *, kurum_id, sube_id, egitim_yili_id=None, user_id=None):
+    qs = BirebirDersOturumu.objects.select_for_update().filter(
+        pk=oturum_id, kurum_id=kurum_id, sube_id=sube_id, is_active=True,
+        durum__in=(OturumDurumu.ISLENDI, OturumDurumu.ONLINE),
     )
+    if egitim_yili_id:
+        qs = qs.filter(egitim_yili_id=egitim_yili_id)
+    oturum = qs.first()
+    if not oturum:
+        raise OzelDersError('Tamamlanmış ders bulunamadı.', 'not_found', 404)
+    existing = BirebirHakedis.objects.filter(oturum=oturum).first()
+    if existing and existing.durum not in (HakedisDurumu.INCELEME, HakedisDurumu.UCRETSIZ):
+        raise OzelDersError('Bu kayıt yeniden hesaplamaya açık değil.', 'locked')
+    row = sync_hakedis_for_oturum(oturum)
+    record_action(row, 'Yeniden hesaplandı', user_id=user_id)
+    row.save(update_fields=['islem_gecmisi', 'updated_at'])
+    return row
 
 
 def _lock_entitlement_session(hakedis_id, kurum_id, sube_id):
@@ -107,7 +128,7 @@ def _lock_entitlement_session(hakedis_id, kurum_id, sube_id):
 
 
 @transaction.atomic
-def approve_hakedis(hakedis_id: int, *, kurum_id: int, sube_id: int) -> BirebirHakedis:
+def approve_hakedis(hakedis_id: int, *, kurum_id: int, sube_id: int, egitim_yili_id=None, user_id=None) -> BirebirHakedis:
     _lock_entitlement_session(hakedis_id, kurum_id, sube_id)
     try:
         h = BirebirHakedis.objects.select_for_update(of=('self',)).select_related('oturum', 'ogretmen', 'ders').get(
@@ -118,6 +139,9 @@ def approve_hakedis(hakedis_id: int, *, kurum_id: int, sube_id: int) -> BirebirH
     except BirebirHakedis.DoesNotExist:
         raise OzelDersError('Hakediş bulunamadı.', 'not_found', 404)
 
+    if egitim_yili_id and h.oturum.egitim_yili_id != egitim_yili_id:
+        raise OzelDersError('Hakediş seçili eğitim yılına ait değil.', 'not_found', 404)
+
     if h.durum == HakedisDurumu.BORDOYA_ISLENDI:
         raise OzelDersError('Bordroya işlenmiş hakediş onaylanamaz.', 'locked')
     if h.durum == HakedisDurumu.IPTAL:
@@ -125,13 +149,22 @@ def approve_hakedis(hakedis_id: int, *, kurum_id: int, sube_id: int) -> BirebirH
     if h.tutar <= 0:
         raise OzelDersError('Sıfır tutarlı hakediş onaylanamaz.', 'zero_amount')
 
+    if h.durum == HakedisDurumu.ONAYLANDI:
+        return h
+    if h.durum != HakedisDurumu.TASLAK:
+        raise OzelDersError('Yalnız taslak kayıt onaylanabilir.', 'invalid_state')
+    if not h.oturum.is_active or h.oturum.durum not in (OturumDurumu.ISLENDI, OturumDurumu.ONLINE):
+        raise OzelDersError('Dersin yoklama durumu onaya uygun değil.', 'attendance')
+    if not h.ogretmen.aktif_mi:
+        raise OzelDersError(f'{h.ogretmen.tam_ad} — Personel pasif.', 'inactive_teacher')
     h.durum = HakedisDurumu.ONAYLANDI
-    h.save(update_fields=['durum', 'updated_at'])
+    record_action(h, 'Onaylandı', user_id=user_id)
+    h.save(update_fields=['durum', 'islem_gecmisi', 'updated_at'])
     return h
 
 
 @transaction.atomic
-def cancel_hakedis(hakedis_id: int, *, kurum_id: int, sube_id: int) -> BirebirHakedis:
+def cancel_hakedis(hakedis_id: int, *, kurum_id: int, sube_id: int, egitim_yili_id=None, user_id=None, reason='', undo=False, restore=False) -> BirebirHakedis:
     _lock_entitlement_session(hakedis_id, kurum_id, sube_id)
     try:
         h = BirebirHakedis.objects.select_for_update(of=('self',)).select_related('oturum').get(
@@ -142,11 +175,32 @@ def cancel_hakedis(hakedis_id: int, *, kurum_id: int, sube_id: int) -> BirebirHa
     except BirebirHakedis.DoesNotExist:
         raise OzelDersError('Hakediş bulunamadı.', 'not_found', 404)
 
-    if h.durum == HakedisDurumu.BORDOYA_ISLENDI:
-        raise OzelDersError('Bordroya işlenmiş hakediş iptal edilemez.', 'locked')
-
-    h.durum = HakedisDurumu.IPTAL
-    h.save(update_fields=['durum', 'updated_at'])
+    if egitim_yili_id and h.oturum.egitim_yili_id != egitim_yili_id:
+        raise OzelDersError('Hakediş seçili eğitim yılına ait değil.', 'not_found', 404)
+    if not isinstance(reason, str) or not reason.strip() or len(reason) > 500:
+        raise OzelDersError('1–500 karakterlik işlem gerekçesi girin.', 'reason')
+    if restore:
+        if h.durum != HakedisDurumu.IPTAL or not h.manuel_iptal:
+            raise OzelDersError('Yalnız manuel iptal edilen kayıt geri açılabilir.', 'locked')
+        if h.oturum.durum not in (OturumDurumu.ISLENDI, OturumDurumu.ONLINE) or not h.oturum.is_active:
+            raise OzelDersError('Yoklama ücretlendirmeye uygun olmadığı için kayıt geri açılamaz.', 'attendance')
+        h.manuel_iptal = False
+        # Eski tutarı yalnızca bilinen bir tarife kaydı varsa koru.
+        h.durum = HakedisDurumu.TASLAK if h.hesap_detayi.get('ucret_tipi') and h.tutar > 0 else HakedisDurumu.INCELEME
+        action = 'İptal geri alındı'
+    elif undo:
+        if h.durum != HakedisDurumu.ONAYLANDI:
+            raise OzelDersError('Yalnız onaylı hakedişin onayı geri alınabilir.', 'locked')
+        h.durum = HakedisDurumu.TASLAK
+        action = 'Onay geri alındı'
+    else:
+        if h.durum not in (HakedisDurumu.TASLAK, HakedisDurumu.ONAYLANDI):
+            raise OzelDersError('Yalnız taslak veya onaylı hakediş iptal edilebilir.', 'locked')
+        h.durum = HakedisDurumu.IPTAL
+        h.manuel_iptal = True
+        action = 'İptal edildi'
+    record_action(h, action, user_id=user_id, reason=reason.strip())
+    h.save(update_fields=['durum', 'manuel_iptal', 'islem_gecmisi', 'updated_at'])
     return h
 
 
@@ -158,17 +212,44 @@ def list_hakedis(
     ogretmen_id: Optional[int] = None,
     yil: Optional[int] = None,
     ay: Optional[int] = None,
+    egitim_yili_id=None,
+    include_missing=False,
+    include_history=True,
 ) -> list[dict]:
     qs = BirebirHakedis.objects.filter(
         oturum__kurum_id=kurum_id,
         oturum__sube_id=sube_id,
     ).select_related('ogretmen', 'ders', 'oturum', 'oturum__ogrenci')
+    if egitim_yili_id:
+        qs = qs.filter(oturum__egitim_yili_id=egitim_yili_id)
     if durum:
         qs = qs.filter(durum=durum)
     if ogretmen_id:
         qs = qs.filter(ogretmen_id=ogretmen_id)
-    if yil:
+    if yil and ay:
+        start = date(yil, ay, 1)
+        end = date(yil + (ay == 12), 1 if ay == 12 else ay + 1, 1)
+        qs = qs.filter(tarih__gte=start, tarih__lt=end)
+    elif yil:
         qs = qs.filter(tarih__year=yil)
-    if ay:
+    elif ay:
         qs = qs.filter(tarih__month=ay)
-    return [serialize_hakedis(h) for h in qs]
+    if not include_history:
+        qs = qs.defer('islem_gecmisi')
+    rows = [serialize_hakedis(h, include_history=include_history) for h in qs]
+    if include_missing and yil and ay and durum in (None, '', HakedisDurumu.INCELEME):
+        missing = BirebirDersOturumu.objects.filter(
+            kurum_id=kurum_id, sube_id=sube_id, session_date__gte=start, session_date__lt=end,
+            is_active=True, hakedis__isnull=True, durum__in=(OturumDurumu.ISLENDI, OturumDurumu.ONLINE),
+        ).select_related('ogretmen', 'ders', 'ogrenci')
+        if egitim_yili_id:
+            missing = missing.filter(egitim_yili_id=egitim_yili_id)
+        if ogretmen_id:
+            missing = missing.filter(ogretmen_id=ogretmen_id)
+        for oturum in missing:
+            rows.append(serialize_hakedis(BirebirHakedis(
+                oturum=oturum, ogretmen=oturum.ogretmen, ders=oturum.ders,
+                tarih=oturum.session_date, sure_dk=oturum.duration_minutes(),
+                durum=HakedisDurumu.INCELEME, aciklama='Geçmiş oturum için kayıt yok. Tarife doğrulanmalı.',
+            )))
+    return sorted(rows, key=lambda row: (row['tarih'], row['start_time'] or '', row['id']), reverse=True)

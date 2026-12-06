@@ -13,6 +13,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError
 from django.http import HttpResponse, JsonResponse
 from django.utils import timezone
+from django.views.decorators.cache import never_cache
 from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from django.views.decorators.http import require_GET, require_http_methods, require_POST
 
@@ -67,6 +68,7 @@ from .services.achievement_service import (
     build_student_achievements,
     update_student_achievement_preferences,
 )
+from .services.area_league_service import build_area_league
 from .services.focus_service import (
     cancel_focus_session,
     finish_focus_session,
@@ -771,10 +773,40 @@ def student_achievements_api(request, scope: dict):
 
 
 @csrf_exempt
+@require_http_methods(['GET', 'PATCH'])
+@never_cache
+@student_endpoint
+def student_area_league_api(request, scope: dict):
+    if request.method == 'PATCH':
+        body = parse_json_body(request)
+        opt_in = body.get('opt_in')
+        if not isinstance(opt_in, bool):
+            raise StudentPortalError('validation_error', 'Lig görünürlüğü için geçerli bir seçim yap.', 400)
+        account = scope['account']
+        account.area_league_opt_in = opt_in
+        account.save(update_fields=['area_league_opt_in'])
+    return JsonResponse({'success': True, 'data': build_area_league(scope)})
+
+
+@csrf_exempt
 @require_http_methods(['PATCH', 'POST'])
 @student_endpoint
 def student_achievements_preferences_api(request, scope: dict):
     body = parse_json_body(request)
+    if 'goal_change' in body:
+        change = body['goal_change']
+        if (
+            len(body) != 1 or not isinstance(change, dict)
+            or change.get('action') not in ('add', 'remove')
+            or not isinstance(change.get('code'), str) or not change['code'].strip()
+        ):
+            raise StudentPortalError('validation_error', 'Geçersiz rozet hedefi işlemi.', 400)
+        return JsonResponse({
+            'success': True,
+            'data': update_student_achievement_preferences(
+                scope, goal_change=(change['action'], change['code'].strip()),
+            ),
+        })
     pinned = body.get('pinned_badge_code') if 'pinned_badge_code' in body else None
     opt_in = body.get('leaderboard_opt_in') if 'leaderboard_opt_in' in body else None
     if opt_in is not None and not isinstance(opt_in, bool):

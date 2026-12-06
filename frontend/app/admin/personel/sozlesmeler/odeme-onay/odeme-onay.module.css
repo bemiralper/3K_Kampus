@@ -1,0 +1,113 @@
+.page {
+  container: payment-approval / inline-size;
+  display: grid;
+  gap: 14px;
+  max-width: 1440px;
+  min-width: 0;
+  margin-inline: auto;
+  color: #192f47;
+}
+
+.back, .link { display: inline-flex; align-items: center; gap: 7px; color: #19517a; font-size: .875rem; font-weight: 650; }
+.back { width: fit-content; min-height: 36px; }
+.link { min-height: 40px; padding: 6px 11px; border: 1px solid #c8ddeb; border-radius: 9px; background: #fff; }
+.link:hover, .back:hover { color: #0b3b61; text-decoration: underline; }
+
+.hero, .actions, .period, .controls, .toolbar, .meta, .rowActions, .bulk, .footer { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.hero { justify-content: space-between; gap: 16px; padding: clamp(16px, 3cqi, 28px); border-radius: 17px; background: linear-gradient(115deg, #112d49, #165681); color: #fff; }
+.hero h1 { margin: 0; color: inherit; font-size: clamp(1.3rem, 2.7cqi, 1.8rem); font-weight: 700; }
+.hero p { margin: 5px 0 0; color: #d7ebf9; font-size: .875rem; }
+.actions button, .period button, .toolbar :is(select, input), .bulk button, .rowActions button { min-height: 38px; }
+.period, .panel { min-width: 0; border: 1px solid #dce6ef; border-radius: 14px; background: #fff; }
+.period { justify-content: space-between; padding: 10px 12px; }
+.period strong { font-size: .9375rem; }
+.controls > button { min-width: 38px; }
+
+.period select, .toolbar select {
+  appearance: auto;
+  max-width: 100%;
+  min-height: 38px;
+  padding: 6px 8px;
+  border: 1px solid #d6e2ed;
+  border-radius: 8px;
+  background: #fff;
+  color: #273f57;
+  font: inherit;
+  font-size: .875rem;
+}
+
+.metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.metrics > :is(button, div) {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 5px;
+  padding: clamp(10px, 2cqi, 18px);
+  border: 1px solid #dce6ef;
+  border-radius: 13px;
+  background: #fff;
+  color: inherit;
+  text-align: left;
+  font: inherit;
+}
+.metrics button { cursor: pointer; }
+.metrics button:hover, .metrics button[aria-pressed='true'] { border-color: #80afd1; background: #edf6ff; }
+.metrics small, .metrics span, .row small, .head, .footer span { color: #49617a; font-size: .8125rem; }
+.metrics strong { font-size: clamp(.9375rem, 2.4cqi, 1.35rem); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.toolbar { padding: 12px; border-bottom: 1px solid #e9eff5; }
+.search { flex: 1 1 200px; min-width: 0; }
+.selectAll { display: inline-flex; align-items: center; gap: 7px; color: #344d65; font-size: .8125rem; cursor: pointer; }
+.page input[type='checkbox'] { min-height: 16px; width: 16px; height: 16px; accent-color: #12639b; }
+.bulk { padding: 10px 12px; background: #f0f7fe; border-bottom: 1px solid #e1edf8; font-size: .875rem; font-weight: 650; }
+.records { list-style: none; margin: 0; padding: 0; }
+.records > li + li { border-top: 1px solid #e9eff5; }
+
+.row { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, .8fr); gap: 8px; align-items: start; padding: 13px; font-size: .875rem; }
+.row[data-selected='true'] { background: #f0f7fe; }
+.row small { display: block; }
+.head { display: none; }
+.person { min-width: 0; display: flex; gap: 7px; align-items: flex-start; }
+.person input { margin-top: 3px; flex-shrink: 0; }
+.personText { min-width: 0; overflow-wrap: anywhere; }
+.personText > a { color: #154567; font-weight: 700; }
+.personText > a:hover { text-decoration: underline; }
+.meta { gap: 3px 6px; margin-top: 2px; }
+.net { justify-self: end; text-align: right; color: #116348; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.net[data-negative='true'] { color: #9f2929; }
+.status { grid-column: 1 / -1; overflow-wrap: anywhere; }
+.status small { margin-top: 4px; white-space: pre-line; }
+.badge { display: inline-block; padding: 3px 8px; border-radius: 10px; background: #eef3f7; color: #405b72; font-size: .75rem; font-weight: 650; }
+.badge[data-status='HESAPLANDI'] { background: #e7f3fd; color: #1d537d; }
+.badge[data-status='ONAYLANDI'] { background: #fff1d8; color: #7e4409; }
+.badge[data-status='ODENDI'] { background: #e5f6ec; color: #135f45; }
+.badge[data-status='IPTAL'] { background: #fbeded; color: #8a3d3d; }
+.status .warning { color: #8b4214; }
+.rowActions { grid-column: 1 / -1; align-items: flex-start; gap: 4px; }
+.rowActions button { font-size: .8125rem; padding-inline: 8px; }
+
+.breakdown { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(134px, 100%), 1fr)); gap: 10px; margin: 0; padding: 12px; border-top: 1px solid #e2edf7; background: #f4f8fc; }
+.breakdown > div { min-width: 0; padding: 9px; border-radius: 8px; background: #fff; font-size: .8125rem; }
+.breakdown dt { color: #49617a; }
+.breakdown dd { margin: 3px 0 0; font-weight: 650; white-space: pre-wrap; overflow-wrap: anywhere; }
+.empty { margin: 0; padding: 24px 14px; color: #49617a; }
+.footer { justify-content: space-between; padding: 12px; border-top: 1px solid #e8eef5; font-size: .875rem; }
+.footer strong { overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.confirmation ul { max-height: 34dvh; overflow: auto; list-style: none; margin: 8px 0; padding: 0; }
+.confirmation li { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px solid #e8eef5; }
+.confirmation li > :first-child { overflow-wrap: anywhere; }
+.confirmation li strong { white-space: nowrap; }
+.page :is(a, button, select, input):focus-visible { outline: 2px solid #096ba6; outline-offset: -2px; }
+
+@container payment-approval (min-width: 575px) {
+  .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .row { grid-template-columns: minmax(0, 1.25fr) minmax(0, .75fr) minmax(0, 1fr); gap: 12px; }
+  .status { grid-column: 3; }
+  .rowActions { grid-column: 1 / -1; justify-content: flex-end; }
+}
+
+@container payment-approval (min-width: 850px) {
+  .row { grid-template-columns: minmax(0, 1.15fr) minmax(0, .65fr) minmax(0, .92fr) minmax(0, 1.2fr); align-items: center; padding-inline: 16px; }
+  .head { display: grid; background: #f3f7fb; }
+  .head > span:nth-child(2), .head > span:last-child { text-align: right; }
+  .rowActions { grid-column: 4; }
+}

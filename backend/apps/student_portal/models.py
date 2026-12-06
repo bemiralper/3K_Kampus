@@ -37,6 +37,8 @@ class StudentPortalAccount(models.Model):
         default=dict,
         blank=True,
     )
+    achievement_goal_codes = models.JSONField(default=list, blank=True)
+    area_league_opt_in = models.BooleanField(null=True, default=None, blank=True)
     read_announcement_ids = models.JSONField(
         'Okunan Duyuru Kimlikleri',
         default=list,

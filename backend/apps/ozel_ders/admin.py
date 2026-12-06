@@ -23,6 +23,15 @@ class BirebirHaftalikSlotAdmin(admin.ModelAdmin):
 
 @admin.register(BirebirDersOturumu)
 class BirebirDersOturumuAdmin(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
     list_display = (
         'id', 'session_date', 'start_time', 'ogrenci', 'ders', 'ogretmen', 'durum', 'oturum_turu',
     )
@@ -31,6 +40,15 @@ class BirebirDersOturumuAdmin(admin.ModelAdmin):
 
 @admin.register(BirebirHakedis)
 class BirebirHakedisAdmin(admin.ModelAdmin):
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
     list_display = ('id', 'ogretmen', 'tarih', 'tutar', 'durum')
     list_filter = ('durum',)
 

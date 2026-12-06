@@ -7,6 +7,7 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST, require_http_methods
+from django.views.decorators.cache import never_cache
 from django.db import models, transaction
 from django.core.exceptions import PermissionDenied
 from django.utils.crypto import get_random_string
@@ -795,7 +796,9 @@ def personel_export_api(request):
     return CsvExportService.export(rows, columns, meta=meta, filename='personel_listesi')
 
 
+@never_cache
 @require_module_permission("personel")
+@require_http_methods(["GET"])
 def personel_iban_export_api(request):
     """Personel IBAN listesi. Hesap sahibi personelle aynıysa sütun boş gelir."""
     from apps.personel.application.export import (
@@ -811,7 +814,7 @@ def personel_iban_export_api(request):
     if err:
         return err
 
-    search_query = request.GET.get('q', '')
+    search_query = request.GET.get('q', '').strip()
     show_inactive = request.GET.get('show_inactive', 'false') == 'true'
     export_format = (request.GET.get('format') or 'xlsx').lower()
 
@@ -822,19 +825,20 @@ def personel_iban_export_api(request):
         'egitim_yili_id': ctx.get('egitim_yili_id'),
     }
     if search_query:
-        personeller = service.search(search_query, **sube_kw)
+        personeller = service.search(search_query, **sube_kw, limit=None, aktif_only=not show_inactive)
     else:
         personeller = service.get_all(**sube_kw, aktif_only=not show_inactive)
 
-    rows = build_iban_export_rows(personeller)
-    columns = build_iban_export_columns()
+    for_excel = export_format != 'csv'
+    rows = build_iban_export_rows(personeller, compact_iban=for_excel)
+    columns = build_iban_export_columns(for_excel=for_excel)
     meta = build_export_meta(request, ctx, report_title='PERSONEL IBAN LİSTESİ')
-    stats = build_iban_export_stats(rows)
 
     if export_format == 'csv':
         return CsvExportService.export(rows, columns, meta=meta, filename='personel_iban_listesi')
     return ExcelExportService.export(
-        rows, columns, meta=meta, stats=stats, filename='personel_iban_listesi',
+        rows, columns, meta=meta, stats=build_iban_export_stats(rows),
+        orientation='portrait', sheet_name='IBAN Listesi', filename='personel_iban_listesi',
     )
 
 

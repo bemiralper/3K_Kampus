@@ -6,7 +6,7 @@ Kural tablosu (UcretKurali) + PersonelSozlesme mesai / birim ücret.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, time
+from datetime import date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Optional
 
@@ -45,11 +45,16 @@ class UcretSonuc:
     reason: str
     mesai_modu: str
     sozlesme_turu: str
+    inceleme: bool = False
+    detay: dict | None = None
 
 
 def seed_default_rules(*, kurum_id: Optional[int] = None, sube_id: Optional[int] = None) -> int:
     created = 0
     for oturum_turu, sozlesme_turu, mesai_modu in DEFAULT_RULES:
+        if kurum_id and _resolve_rule(kurum_id=kurum_id, sube_id=sube_id,
+                                       oturum_turu=oturum_turu, sozlesme_turu=sozlesme_turu):
+            continue
         _, was_created = UcretKurali.objects.get_or_create(
             kurum_id=kurum_id,
             sube_id=sube_id,
@@ -66,9 +71,9 @@ def seed_default_rules(*, kurum_id: Optional[int] = None, sube_id: Optional[int]
     return created
 
 
-def _get_active_contract(ogretmen_id: int, day: date, kurum_id: int, sube_id: Optional[int]):
+def _get_active_contract(ogretmen_id: int, day: date, kurum_id: int, sube_id: Optional[int], egitim_yili_id=None):
     from apps.personel.application.lesson_pay_service import active_lesson_contract
-    return active_lesson_contract(ogretmen_id, day, kurum_id, sube_id)
+    return active_lesson_contract(ogretmen_id, day, kurum_id, sube_id, egitim_yili_id)
 
 
 def _resolve_rule(
@@ -95,56 +100,49 @@ def _resolve_rule(
     return None
 
 
-def _is_outside_mesai(sozlesme, day: date, start: time) -> bool:
-    """Ders başlangıcı mesai aralığının dışındaysa True."""
-    weekday = day.isoweekday()
-    mesai = None
-    for row in sozlesme.mesai_saatleri.all():
-        if row.gun == weekday:
-            mesai = row
-            break
-
-    if not mesai or not mesai.aktif:
-        # Çalışma günü değil → mesai dışı say
-        return True
-    if not mesai.bitis:
-        return True
-    return (mesai.baslangic is not None and start < mesai.baslangic) or start >= mesai.bitis
+def _outside_mesai_minutes(sozlesme, day: date, start: time, end: time, duration: int) -> int:
+    """Ders aralığının mesai ile çakışmayan kısmı."""
+    mesai = next((row for row in sozlesme.mesai_saatleri.all() if row.gun == day.isoweekday()), None)
+    if not mesai or not mesai.aktif or not mesai.bitis:
+        return duration
+    overlap_start = max(start, mesai.baslangic or time.min)
+    overlap_end = min(end, mesai.bitis)
+    overlap = (datetime.combine(day, overlap_end) - datetime.combine(day, overlap_start)).total_seconds()
+    return max(0, duration - max(0, int(overlap // 60)))
 
 
 def _norm(value) -> str:
     return ' '.join(str(value or '').replace('İ', 'i').replace('I', 'ı').lower().split())
 
 
-def _row_matches_ders(row, ders) -> bool:
+def _match_priority(row, ders) -> int:
     brans = getattr(row, 'brans', None)
     if brans is None or ders is None:
-        return False
-    brans_ad, brans_kod = _norm(getattr(brans, 'ad', '')), _norm(getattr(brans, 'kod', ''))
-    ders_ad, ders_kod = _norm(getattr(ders, 'ad', '')), _norm(getattr(ders, 'kod', ''))
-    kisa = _norm(getattr(ders, 'kisa_ad', ''))
-    if brans_kod and brans_kod == ders_kod:
-        return True
-    if not brans_ad:
-        return False
-    return any(name and (name == brans_ad or name.startswith(brans_ad)) for name in (ders_ad, kisa))
+        return 0
+    code = _norm(getattr(brans, 'kod', ''))
+    if code and code == _norm(getattr(ders, 'kod', '')):
+        return 3
+    branch = _norm(getattr(brans, 'ad', ''))
+    names = [_norm(getattr(ders, key, '')) for key in ('ad', 'kisa_ad')]
+    if branch and branch in names:
+        return 2
+    if branch and any(name.startswith((branch + ' ', branch + '-')) for name in names):
+        return 1
+    return 0
 
 
 def _rate_row(sozlesme, ders=None):
-    """Oturumun dersine uyan ücret satırı; eşleşme yoksa branşsız satır.
-
-    Farklı ücretli birden fazla satır varsa ve hiçbiri derse uymuyorsa None döner —
-    yanlış branşın ücretiyle ödeme yapılmasın.
-    """
     rows = [r for r in sozlesme.ders_ucretleri.all() if r.birim_ucret and r.birim_ucret > 0]
     if not rows:
         return None
-    for row in rows:
-        if _row_matches_ders(row, ders):
-            return row
+    ranked = [(_match_priority(row, ders), row) for row in rows]
+    best = max(priority for priority, _ in ranked)
+    if best:
+        candidates = [row for priority, row in ranked if priority == best]
+        return candidates[0] if len({(r.birim_ucret, r.ucret_tipi) for r in candidates}) == 1 else None
     generic = [r for r in rows if getattr(r, 'brans_id', None) is None and getattr(r, 'brans', None) is None]
     if generic:
-        return generic[0]
+        return generic[0] if len({(r.birim_ucret, r.ucret_tipi) for r in generic}) == 1 else None
     if len({(Decimal(r.birim_ucret), r.ucret_tipi) for r in rows}) == 1:
         return rows[0]
     return None
@@ -192,6 +190,7 @@ def evaluate(oturum: BirebirDersOturumu) -> UcretSonuc:
         oturum.session_date,
         oturum.kurum_id,
         oturum.sube_id,
+        getattr(oturum, 'egitim_yili_id', None),
     )
     if not soz:
         return UcretSonuc(
@@ -199,10 +198,15 @@ def evaluate(oturum: BirebirDersOturumu) -> UcretSonuc:
             tutar=Decimal('0.00'),
             birim_ucret=Decimal('0.00'),
             sure_dk=sure_dk,
-            reason='Aktif sözleşme yok',
+            reason='Ders tarihinde geçerli aktif sözleşme yok',
+            inceleme=True,
             mesai_modu='',
             sozlesme_turu='',
         )
+
+    if isinstance(getattr(soz, 'pk', None), int) and soz.sube_id != oturum.sube_id:
+        return UcretSonuc(False, Decimal('0'), Decimal('0'), sure_dk,
+                         'Bu ders için şubeye ait bir bordro sözleşmesi gerekli', '', soz.sozlesme_turu, inceleme=True)
 
     sozlesme_turu = soz.sozlesme_turu
     rule = _resolve_rule(
@@ -256,8 +260,12 @@ def evaluate(oturum: BirebirDersOturumu) -> UcretSonuc:
             sozlesme_turu=sozlesme_turu,
         )
 
+    payable_minutes = sure_dk
     if mesai_modu == MesaiModu.MESAI_DISI_SADECE:
-        if not _is_outside_mesai(soz, oturum.session_date, oturum.start_time):
+        payable_minutes = _outside_mesai_minutes(
+            soz, oturum.session_date, oturum.start_time, oturum.end_time, sure_dk,
+        )
+        if payable_minutes <= 0:
             return UcretSonuc(
                 payable=False,
                 tutar=Decimal('0.00'),
@@ -275,6 +283,7 @@ def evaluate(oturum: BirebirDersOturumu) -> UcretSonuc:
             tutar=Decimal('0.00'),
             birim_ucret=birim,
             sure_dk=sure_dk,
+            inceleme=True,
             reason=(
                 'Bu derse uyan ders ücreti satırı yok (sözleşmede farklı branş ücretleri var)'
                 if _has_ambiguous_rates(soz)
@@ -284,13 +293,47 @@ def evaluate(oturum: BirebirDersOturumu) -> UcretSonuc:
             sozlesme_turu=sozlesme_turu,
         )
 
-    tutar = _calc_amount(soz, birim, sure_dk, ders)
+    if sure_dk <= 0:
+        return UcretSonuc(False, Decimal('0'), birim, sure_dk,
+                         'Ders süresi geçersiz', mesai_modu, sozlesme_turu, inceleme=True)
+    tutar = _calc_amount(soz, birim, payable_minutes, ders)
+    rate_row = None if soz.ders_birim_ucret and soz.ders_birim_ucret > 0 else _rate_row(soz, ders)
     return UcretSonuc(
         payable=True,
         tutar=tutar,
         birim_ucret=birim,
         sure_dk=sure_dk,
         reason='Ücret hesaplandı',
+        detay={
+            'sozlesme_id': soz.pk if isinstance(getattr(soz, 'pk', None), int) else None,
+            'tarife_id': getattr(rate_row, 'pk', None),
+            'kural_id': getattr(rule, 'pk', None),
+            'ucret_tipi': _ucret_tipi(soz, ders),
+            'ucretli_dakika': payable_minutes,
+            'mesai_modu': str(mesai_modu),
+            'sozlesme_turu': str(sozlesme_turu),
+        },
         mesai_modu=mesai_modu,
         sozlesme_turu=sozlesme_turu,
     )
+
+
+def effective_rules(kurum_id, sube_id):
+    from apps.personel.domain.sozlesme_models import SozlesmeTuru
+
+    type_names = dict(SozlesmeTuru.choices)
+    rules = []
+    for session_type, contract_type, default_mode in DEFAULT_RULES:
+        rule = _resolve_rule(
+            kurum_id=kurum_id, sube_id=sube_id, oturum_turu=session_type, sozlesme_turu=contract_type,
+        )
+        source = 'Uygulama varsayılanı'
+        if rule:
+            source = 'Şube' if rule.sube_id else ('Kurum' if rule.kurum_id else 'Genel')
+        rules.append({
+            'id': rule.pk if rule else None, 'oturum': session_type.label,
+            'sozlesme': type_names.get(contract_type, contract_type),
+            'mesai': rule.get_mesai_modu_display() if rule else default_mode.label,
+            'online': rule.online_ucretlendir if rule else True, 'kaynak': source,
+        })
+    return rules

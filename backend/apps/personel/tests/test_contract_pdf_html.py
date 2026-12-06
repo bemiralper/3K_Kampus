@@ -87,6 +87,7 @@ class ContractPdfHtmlTests(SimpleTestCase):
             'toplam_sozlesme_bedeli': 450000,
             'ders_ucret_tipi': 'SAAT_BASI',
             'ders_birim_ucret': 500,
+            'ders_ucretleri': [{'brans_ad': 'Matematik', 'birim_ucret': 625.50, 'ucret_tipi': 'DERS_BASI'}],
             'maas_plani': [
                 {
                     'sira_no': 1,
@@ -111,7 +112,9 @@ class ContractPdfHtmlTests(SimpleTestCase):
         self.assertNotIn('09:00', html)
         self.assertNotIn('Haftalık izin', html)
         self.assertIn('Ders Ücreti', html)
-        self.assertIn('Saatlik', html)
+        self.assertIn('Saat başı', html)
+        self.assertIn('Matematik', html)
+        self.assertIn('625,50 ₺', html)
 
     def test_half_day_renders_with_turkish_comma(self):
         mod = _load_html_module()

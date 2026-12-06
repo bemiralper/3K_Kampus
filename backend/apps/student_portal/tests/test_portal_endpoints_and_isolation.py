@@ -7,6 +7,7 @@
 5. `STUDENT_PORTAL_ENABLED=False` acil geri dönüş (rollback) bayrağı
 """
 from datetime import date, datetime, time, timedelta
+import json
 
 from django.contrib.auth.models import User
 from django.test import Client, TestCase, override_settings
@@ -23,7 +24,9 @@ from apps.coaching.olcme_degerlendirme.models import (
     ExamSessionModel,
     StudentAnswer,
     StudentSectionScore,
+    StudentStoredScore,
 )
+from apps.coaching.olcme_degerlendirme.services.scoring_settings import resolve_puan_yili
 from apps.takvim.domain.models import Event, EventType
 from apps.coaching.study_program.models import (
     Badge,
@@ -642,6 +645,218 @@ class StudentPortalEndToEndAndIsolationTests(TestCase):
         )
         self.assertIn(coach_blocked.status_code, (403, 404))
 
+    def test_student_can_track_up_to_three_active_badge_goals(self):
+        client = self._logged_in_client(self.user_a)
+        achievements_url = '/api/student/achievements/'
+        preferences_url = '/api/student/achievements/preferences/'
+        bundle = client.get(achievements_url).json()['data']
+        codes = [
+            badge['code'] for badge in bundle['badges']
+            if not badge['is_unlocked'] and badge.get('is_active_tier', True)
+        ][:4]
+        self.assertEqual(len(codes), 4)
+
+        for code in codes[:3]:
+            response = client.patch(
+                preferences_url,
+                data=json.dumps({'goal_change': {'action': 'add', 'code': code}}),
+                content_type='application/json',
+            )
+            self.assertEqual(response.status_code, 200)
+
+        overflow = client.patch(
+            preferences_url,
+            data=json.dumps({'goal_change': {'action': 'add', 'code': codes[3]}}),
+            content_type='application/json',
+        )
+        self.assertEqual(overflow.status_code, 400)
+        selected = client.get(achievements_url).json()['data']['selected_goals']
+        self.assertEqual([badge['code'] for badge in selected], codes[:3])
+
+        other_client = self._logged_in_client(self.user_b)
+        self.assertEqual(other_client.get(achievements_url).json()['data']['selected_goals'], [])
+
+        removed = client.patch(
+            preferences_url,
+            data=json.dumps({'goal_change': {'action': 'remove', 'code': codes[0]}}),
+            content_type='application/json',
+        )
+        self.assertEqual(removed.status_code, 200)
+        selected = removed.json()['data']['selected_goals']
+        self.assertEqual([badge['code'] for badge in selected], codes[1:3])
+
+    def test_area_league_shares_only_current_month_same_area_with_private_breakdown(self):
+        say = Alan.objects.create(kurum=self.kurum, sube=self.sube_a, ad='Sayısal', kod='SAY')
+        ea = Alan.objects.create(kurum=self.kurum, sube=self.sube_b, ad='Eşit Ağırlık', kod='EA')
+        OgrenciKayit.objects.filter(ogrenci__in=[self.student_a, self.student_b]).update(alan=say)
+
+        other_kurum = Kurum.objects.create(ad='Başka Kurum', kod='BASKA-LIG')
+        other_sube = Sube.objects.create(kurum=other_kurum, ad='Merkez', kod='MERKEZ')
+        other_alan = Alan.objects.create(kurum=other_kurum, sube=other_sube, ad='Sayısal', kod='SAY')
+        outsider = Ogrenci.objects.create(
+            kurum=other_kurum, sube=other_sube, ad='Dış', soyad='Öğrenci',
+            tc_kimlik_no='56789012345', aktif_mi=True,
+        )
+        OgrenciKayit.objects.create(
+            ogrenci=outsider, kurum=other_kurum, sube=other_sube,
+            egitim_yili=self.yil, alan=other_alan, aktif_mi=True,
+        )
+        create_portal_account_for_student(outsider)
+
+        today = timezone.localdate()
+        for kurum, day, scores in (
+            (self.kurum, today.replace(day=1) - timedelta(days=1), [(self.student_a, 105)]),
+            (self.kurum, today, [(self.student_a, 40), (self.student_b, 80)]),
+            (other_kurum, today, [(outsider, 115)]),
+        ):
+            exam = Exam.objects.create(
+                name='Alan ligi TYT', exam_type='YKS_TYT', status='COMPLETED',
+                kurum=kurum, egitim_yili=self.yil, exam_date=day,
+            )
+            session = ExamSession.objects.create(exam=exam, status='COMPLETED')
+            for student, net in scores:
+                StudentAnswer.objects.create(
+                    session=session, student=student, total_correct=net, total_empty=120 - net,
+                    total_net=net, is_processed=True,
+                )
+
+        url = '/api/student/achievements/area-league/'
+        client_a = self._logged_in_client(self.user_a)
+        client_b = self._logged_in_client(self.user_b)
+        response = client_a.get(url)
+        self.assertEqual(response.status_code, 200)
+        result = response.json()['data']
+        self.assertEqual(result['track_label'], 'Sayısal')
+        self.assertEqual(result['my_points'], {'exam': 20, 'growth': 15, 'homework': 0, 'plan': 0})
+        self.assertEqual(result['my_rank'], 2)
+        self.assertEqual(result['points_to_next_rank'], 51)
+        self.assertEqual([entry['points'] for entry in result['entries']], [85, 35])
+        self.assertEqual(len(result['nearby']), 2)
+        self.assertEqual(set(result['entries'][0]), {'rank', 'label', 'points', 'is_me'})
+        self.assertTrue(result['entries'][0]['label'].startswith('Öğrenci '))
+        self.assertNotContains(response, self.student_b.soyad)
+
+        hidden = client_b.patch(url, data='{"opt_in": false}', content_type='application/json')
+        self.assertEqual(hidden.status_code, 200)
+        hidden_data = hidden.json()['data']
+        self.assertIsNone(hidden_data['my_rank'])
+        self.assertEqual(hidden_data['my_points']['exam'], 70)
+        self.assertEqual([entry['points'] for entry in client_a.get(url).json()['data']['entries']], [35])
+
+        client_b.patch(url, data='{"opt_in": true}', content_type='application/json')
+        OgrenciKayit.objects.filter(ogrenci=self.student_b).update(alan=ea)
+        self.assertEqual(len(client_a.get(url).json()['data']['entries']), 1)
+        self.assertEqual(client_b.get(url).json()['data']['track_label'], 'Eşit Ağırlık')
+
+    def test_study_badges_use_closed_plans_and_valid_coach_reviews(self):
+        from apps.coaching.assignment_manual.models import AssignmentLesson, AssignmentTask
+        from apps.student_portal.models import StudentFocusSession
+
+        now = timezone.now()
+        today = timezone.localdate()
+        for index, completed in enumerate((True, False, True, True)):
+            due_date = now - timedelta(days=12 - index)
+            assignment = ManualAssignment.objects.create(
+                coach=self.coach_user, student=self.student_a,
+                title=f'Ödev {index}', due_date=due_date,
+                status=ManualAssignment.Status.COMPLETED if completed else ManualAssignment.Status.OVERDUE,
+                completed_date=due_date if completed else None,
+                completion_percent=100 if completed else 0,
+            )
+        lesson = AssignmentLesson.objects.create(
+            assignment=assignment, k3_mode=AssignmentLesson.K3Mode.TEKRARLA,
+        )
+        AssignmentTask.objects.create(
+            lesson_block=lesson, task_type=AssignmentTask.TaskType.SOLVE_TEST,
+            title='Onaylı tekrar', completion_status=AssignmentTask.CompletionStatus.DONE,
+            evaluated_at=now,
+        )
+        AssignmentTask.objects.create(
+            lesson_block=lesson, task_type=AssignmentTask.TaskType.SOLVE_TEST,
+            title='Kontrol bekleyen tekrar', completion_status=AssignmentTask.CompletionStatus.PENDING,
+        )
+
+        for week_offset, incomplete in ((14, True), (7, False), (0, False)):
+            start = today - timedelta(days=week_offset)
+            program = WeeklyProgram.objects.create(
+                student=self.student_a, coach=self.coach_user,
+                week_start=start, week_end=start + timedelta(days=6),
+            )
+            day = ProgramDay.objects.create(program=program, day_date=start, weekday=start.weekday())
+            ProgramDay.objects.create(
+                program=program, day_date=start + timedelta(days=1), weekday=(start.weekday() + 1) % 7,
+            )
+            for index in range(5):
+                block = ProgramBlock.objects.create(
+                    day=day, title=f'Plan görevi {index}', order=index,
+                    question_count=20, is_completed=not incomplete or index != 4,
+                )
+
+        for minutes in (10, 15, 3):
+            StudentFocusSession.objects.create(
+                account=self.student_a.portal_account, student=self.student_a,
+                kurum=self.kurum, sube=self.sube_a, egitim_yili=self.yil,
+                context_type=StudentFocusSession.ContextType.STUDY_BLOCK, context_id=block.id,
+                mode='pomodoro', target_minutes=minutes, verified_minutes=minutes,
+                started_at=now - timedelta(minutes=minutes), finished_at=now,
+                status=StudentFocusSession.Status.FINISHED,
+            )
+
+        response = self._logged_in_client(self.user_a).get('/api/student/achievements/')
+        self.assertEqual(response.status_code, 200)
+        badges = {badge['code']: badge for badge in response.json()['data']['badges']}
+        self.assertEqual(badges['SIFIR_ROTAR_3']['current_value'], 2)
+        self.assertEqual(badges['ODEV_5']['current_value'], 3)
+        self.assertEqual(badges['ONAYLI_TEKRAR_3']['current_value'], 1)
+        self.assertEqual(badges['PLANLI_HAFTA_4']['current_value'], 2)
+        self.assertEqual(badges['KISISEL_SORU_HEDEFI_2']['current_value'], 1)
+        self.assertEqual(badges['PLANLI_ODAK_3']['current_value'], 1)
+
+    def test_tyt_series_uses_only_comparable_full_published_exams(self):
+        today = timezone.localdate()
+        results = [
+            ('YKS_TYT', 'COMPLETED', 40, 120),
+            ('YKS_TYT', 'COMPLETED', 42, 120),
+            ('YKS_TYT', 'COMPLETED', 44, 120),
+            ('YKS_TYT', 'COMPLETED', 53, 120),
+            ('YKS_TYT', 'COMPLETED', 55, 120),
+            ('YKS_TYT', 'COMPLETED', 57, 120),
+            ('YKS_TYT', 'COMPLETED', 75, 80),
+            ('TYT_11', 'COMPLETED', 95, 120),
+            ('KURUM_ICI', 'COMPLETED', 100, 120),
+            ('YKS_TYT', 'DRAFT', 120, 120),
+        ]
+        for offset, (exam_type, status, net, question_count) in enumerate(results):
+            exam = Exam.objects.create(
+                name=f'Deneme {offset}',
+                exam_type=exam_type,
+                status=status,
+                kurum=self.kurum,
+                sube=self.sube_a,
+                egitim_yili=self.yil,
+                exam_date=today - timedelta(days=len(results) - offset),
+            )
+            session = ExamSession.objects.create(exam=exam, status='COMPLETED')
+            answer = StudentAnswer.objects.create(
+                session=session, student=self.student_a, total_correct=net,
+                total_empty=question_count - net, total_net=net, is_processed=True,
+            )
+            StudentStoredScore.objects.create(
+                student_answer=answer,
+                by_year={str(resolve_puan_yili(exam)): {'puan': 200 + net * 2}},
+            )
+
+        response = self._logged_in_client(self.user_a).get('/api/student/achievements/')
+        self.assertEqual(response.status_code, 200)
+        badges = {badge['code']: badge for badge in response.json()['data']['badges']}
+        self.assertEqual(badges['TYT_KATILIM_12']['current_value'], 7)
+        self.assertEqual(badges['TYT_NET_70']['current_value'], 57)
+        self.assertEqual(badges['TYT_PUAN_350']['current_value'], 314)
+        self.assertEqual(badges['TYT_ORTALAMA_55']['current_value'], 50.2)
+        self.assertEqual(badges['TYT_ARTIS_10']['current_value'], 9)
+        self.assertEqual(badges['TYT_GELISIM_15']['current_value'], 13)
+        self.assertTrue(badges['TYT_GELISIM_15']['is_active_tier'])
+
     def test_sayisal_vs_esit_agirlik_track_badges_and_ayt_triathlon(self):
         alan_say = Alan.objects.create(
             kurum=self.kurum, sube=self.sube_a, ad='Sayısal', kod='SAY',
@@ -741,6 +956,8 @@ class StudentPortalEndToEndAndIsolationTests(TestCase):
         self.assertEqual(say_data['student_track']['code'], 'SAYISAL')
         say_map = {b['code']: b for b in say_data['badges']}
         self.assertTrue(say_map['AYT_SAY_62']['is_unlocked'])
+        self.assertTrue(say_map['AYT_SAYISAL_KATILIM_1']['is_unlocked'])
+        self.assertNotIn('AYT_ESIT_AGIRLIK_KATILIM_1', say_map)
         self.assertFalse(say_map['AYT_SAY_70']['is_unlocked'])
         self.assertTrue(say_map['AYT_SAY_70']['is_active_tier'])
         self.assertFalse(say_map['AYT_SAY_76']['is_active_tier'])

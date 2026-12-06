@@ -27,7 +27,11 @@ export default function AkademikGroupLayout({ group, children }: Props) {
   const homeHref = akademikPortalHomeHref(basePath);
   const { user } = useAuth();
 
-  if (user && !canReadAkademik(user.permissions || [], user)) {
+  const entitlementOnly = Boolean(user?.permissions?.includes('ozel_ders.hakedis_approve')
+    && !canReadAkademik(user.permissions, user));
+  const entitlementTab = group.slug === 'ozel-ders-yonetimi' && pathname?.endsWith('/hakedis-takibi');
+
+  if (user && !canReadAkademik(user.permissions || [], user) && !(entitlementOnly && entitlementTab)) {
     return (
       <div className="akademik-page">
         <Result
@@ -58,7 +62,7 @@ export default function AkademikGroupLayout({ group, children }: Props) {
 
         <nav className="akademik-tab-nav" aria-label={`${group.label} sekmeleri`}>
           <div className="akademik-tab-nav-scroll">
-            {group.tabs.filter((tab) => !tab.hidden).map((tab) => {
+            {group.tabs.filter((tab) => !tab.hidden && (!entitlementOnly || tab.segment === "hakedis-takibi")).map((tab) => {
               const href = akademikTabHref(group.slug, tab.segment, basePath);
               const isMergedStudentTab =
                 group.slug === "ozel-ders-yonetimi" &&

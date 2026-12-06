@@ -174,6 +174,28 @@ export interface WeeklyFocusLeaderboard {
   }>;
 }
 
+export interface AreaLeagueEntry {
+  rank: number;
+  label: string;
+  points: number;
+  is_me: boolean;
+}
+
+export type AreaLeaguePoints = Record<'exam' | 'growth' | 'homework' | 'plan', number>;
+
+export interface AreaLeagueResponse {
+  track_label: string | null;
+  month_label: string;
+  days_left: number;
+  opt_in: boolean;
+  point_limits: AreaLeaguePoints;
+  my_points: AreaLeaguePoints;
+  my_rank: number | null;
+  points_to_next_rank: number | null;
+  nearby: AreaLeagueEntry[];
+  entries: AreaLeagueEntry[];
+}
+
 export interface StudentAchievementsResponse {
   level: StudentLevelInfo;
   student_track?: StudentTrackProfile;
@@ -191,6 +213,7 @@ export interface StudentAchievementsResponse {
   };
   pinned_badge: AchievementCatalogItem | null;
   closest_target: AchievementCatalogItem | null;
+  selected_goals?: AchievementCatalogItem[];
   newly_unlocked: BadgeItem[];
   categories: Array<{ code: string; label: string }>;
   badges: AchievementCatalogItem[];
@@ -532,6 +555,7 @@ export interface LivingHomeResponse {
     };
     pinned_badge: AchievementCatalogItem | null;
     closest_target: AchievementCatalogItem | null;
+  selected_goals?: AchievementCatalogItem[];
     unlocked_count: number;
     total_count: number;
     league: {
@@ -1024,9 +1048,17 @@ export const studentPortalApi = {
   ) =>
     `/api/student/assignments/${assignmentId}/pdf/?kind=${kind}${download ? '&download=1' : ''}`,
   achievements: () => spFetch<StudentAchievementsResponse>('/api/student/achievements/'),
+  areaLeague: () => spFetch<AreaLeagueResponse>('/api/student/achievements/area-league/'),
+  updateAreaLeagueVisibility: (opt_in: boolean) =>
+    spFetch<AreaLeagueResponse>('/api/student/achievements/area-league/', {
+      method: 'PATCH',
+      body: JSON.stringify({ opt_in }),
+    }),
+
   updateAchievementPreferences: (body: {
     pinned_badge_code?: string;
     leaderboard_opt_in?: boolean;
+    goal_change?: { action: 'add' | 'remove'; code: string };
   }) =>
     spFetch<StudentAchievementsResponse>('/api/student/achievements/preferences/', {
       method: 'PATCH',

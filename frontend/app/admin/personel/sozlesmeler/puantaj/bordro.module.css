@@ -41,10 +41,8 @@
 .back,
 .ghost,
 .primary,
-.danger,
 .step,
 .chip,
-.iconBtn,
 .textBtn {
   font: inherit;
   cursor: pointer;
@@ -63,8 +61,7 @@
 }
 
 .back:hover,
-.ghost:hover,
-.iconBtn:hover {
+.ghost:hover {
   background: #f5f8fb;
 }
 
@@ -82,17 +79,6 @@
 .primary:hover { background: #014e86; }
 .primary:disabled,
 .ghost:disabled { opacity: 0.55; cursor: default; }
-
-.danger {
-  height: 40px;
-  padding: 0 14px;
-  border-radius: 12px;
-  border: none;
-  background: #b91c1c;
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
-}
 
 .monthBar {
   background: #fff;
@@ -179,17 +165,6 @@
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
-}
-
-.payNote {
-  margin: 0;
-  padding: 10px 14px;
-  border-radius: 14px;
-  background: #fff7ed;
-  border: 1px solid #fed7aa;
-  color: #9a3412;
-  font-size: 13px;
-  line-height: 1.45;
 }
 
 .kpi {
@@ -362,36 +337,6 @@
   color: #0f766e;
 }
 
-.facts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-}
-
-.fact {
-  background: #f7fafc;
-  border-radius: 12px;
-  padding: 8px 10px;
-  min-width: 0;
-}
-
-.fact span {
-  display: block;
-  font-size: 11px;
-  color: #7088a4;
-  font-weight: 600;
-}
-
-.fact b {
-  display: block;
-  margin-top: 2px;
-  font-size: 13px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .cardActions {
   display: flex;
   flex-wrap: wrap;
@@ -489,17 +434,6 @@
   gap: 4px;
 }
 
-.iconBtn {
-  height: 32px;
-  padding: 0 8px;
-  border-radius: 8px;
-  border: none;
-  background: transparent;
-  color: #1e3352;
-  font-size: 12px;
-  font-weight: 600;
-}
-
 .neg { color: #b91c1c; }
 .net { color: #0f766e; font-weight: 700; }
 .muted { color: #b0c0d0; }
@@ -516,37 +450,6 @@
   color: #7088a4;
   padding: 24px;
   font-size: 14px;
-}
-
-.backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 1100;
-  background: rgba(18, 38, 63, 0.46);
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-
-.sheet {
-  width: min(640px, 100%);
-  max-height: min(92vh, 860px);
-  overflow: hidden;
-  background: #fff;
-  border-radius: 22px 22px 0 0;
-  display: flex;
-  flex-direction: column;
-}
-
-.sheetHead {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0;
-  padding: 14px 18px;
-  border-bottom: 1px solid #eef3f8;
-  flex-shrink: 0;
 }
 
 .sheetBody {
@@ -566,30 +469,9 @@
   background: #fff;
 }
 
-.sheetHead .netBanner {
-  margin: 0;
-  padding: 8px 12px;
-  flex-shrink: 0;
-}
-
-.sheetHead .netBanner strong {
-  font-size: 18px;
-}
-
-.sheetHead h2 {
-  margin: 0;
-  font-size: 18px;
-  letter-spacing: -0.3px;
-}
-
-.sheetHead p {
-  margin: 4px 0 0;
-  font-size: 12.5px;
-  color: #7088a4;
-}
-
 .netBanner {
   background: #f3faf7;
+  padding: 12px 14px;
   border-radius: 16px;
   padding: 12px 14px;
   margin-bottom: 14px;
@@ -627,74 +509,6 @@
   color: #3d5270;
   font-variant-numeric: tabular-nums;
   font-size: 13.5px;
-}
-
-.sheetActions {
-  display: flex;
-  gap: 8px;
-  margin-top: 16px;
-}
-
-.sheetActions .primary,
-.sheetActions .ghost { flex: 1; }
-
-.drawer {
-  position: fixed;
-  inset: 0;
-  z-index: 1100;
-}
-
-.drawerBg {
-  position: absolute;
-  inset: 0;
-  background: rgba(18, 38, 63, 0.46);
-  border: none;
-  width: 100%;
-}
-
-.drawerPanel {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  width: min(820px, 100%);
-  background: #fff;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-}
-
-.drawerHead,
-.drawerFoot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 18px;
-  flex-shrink: 0;
-  background: #fff;
-}
-
-.drawerHead {
-  border-bottom: 1px solid #eef3f8;
-}
-
-.drawerHead h2 {
-  margin: 0;
-  font-size: 18px;
-  letter-spacing: -0.3px;
-}
-
-.drawerHead p {
-  margin: 3px 0 0;
-  font-size: 12.5px;
-  color: #7088a4;
-}
-
-.drawerFoot {
-  border-top: 1px solid #eef3f8;
-  justify-content: flex-end;
-  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
 }
 
 .drawerBody {
@@ -837,34 +651,6 @@
   box-shadow: 0 1px 2px rgba(16, 40, 70, 0.08);
 }
 
-.backdropCenter {
-  align-items: center;
-  padding: 16px;
-}
-
-.dialog {
-  width: min(420px, 100%);
-  max-height: min(86vh, 640px);
-  overflow: auto;
-  background: #fff;
-  border-radius: 20px;
-  padding: 18px;
-}
-
-.dialog .sheetHead {
-  margin: -18px -18px 8px;
-}
-
-.dialogWide {
-  width: min(520px, 100%);
-}
-
-.dialogTitle {
-  margin: 0;
-  font-size: 18px;
-  letter-spacing: -0.3px;
-}
-
 .lineList {
   list-style: none;
   margin: 12px 0 0;
@@ -952,8 +738,6 @@
 }
 
 @media (min-width: 800px) {
-  .backdrop { align-items: center; padding: 24px; }
-  .sheet { border-radius: 22px; }
   .toast {
     left: auto;
     right: 20px;
@@ -976,3 +760,50 @@
   .monthActions .primary,
   .monthActions .ghost { flex: 1; }
 }
+
+.paymentSummary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 20px;
+  padding: 11px 14px;
+  border: 1px solid #dbe7f3;
+  border-radius: 12px;
+  background: #f8fbff;
+  color: #425c78;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.paymentSummary b { color: #183d60; margin-inline-end: 4px; }
+.overlaySubtitle { margin-top: 3px; font-size: 12px; font-weight: 400; color: #49617b; }
+.desktopOnly { display: none; }
+button.selectApproved {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  color: #12644f;
+}
+button.selectApproved[aria-pressed="true"] {
+  background: #e8f7ef;
+  border-color: #7eb9a8;
+}
+button.desktopOnly[aria-pressed="true"] { border-color: #0262a7; background: #edf6ff; }
+
+@media (min-width: 1100px) {
+  button.desktopOnly {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 480px) {
+  .sheetFoot { flex-wrap: wrap; padding-inline: 4px; }
+  .sheetBody { padding-inline: 0; }
+}
+
+
+.textBtn:disabled, .linkDanger:disabled { opacity: .55; cursor: default; }
+.page :is(button, input, select, a):focus-visible { outline: 2px solid #086bb0; outline-offset: 2px; }

@@ -46,12 +46,21 @@ async function downloadPersonelIbanExport(
   const params = buildExportParams(filters, format);
   const res = await fetch(`/api/personel/api/export/iban/?${params.toString()}`, {
     credentials: "include",
+    cache: "no-store",
     headers: getContextHeaders(),
   });
+  const contentType = res.headers.get("content-type")?.split(";")[0].trim();
   if (!res.ok) {
-    throw new Error("IBAN listesi indirilemedi");
+    const details = contentType === "application/json" ? await res.json().catch(() => null) : null;
+    throw new Error(details?.error || "IBAN listesi indirilemedi.");
   }
-  return res.blob();
+  const expectedType = format === "xlsx"
+    ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    : "text/csv";
+  if (contentType !== expectedType) throw new Error("Sunucu beklenen IBAN dosyasını döndürmedi.");
+  const blob = await res.blob();
+  if (!blob.size) throw new Error("IBAN dosyası boş.");
+  return blob;
 }
 
 export async function downloadPersonelIbanExportCsv(filters: PersonelExportFilters): Promise<Blob> {

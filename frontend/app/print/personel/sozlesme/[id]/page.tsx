@@ -24,9 +24,7 @@ function PrintContent() {
 export default function PrintPersonelSozlesmePage() {
   return (
     <Suspense fallback={<div style={{ padding: 40 }}>Sözleşme yükleniyor…</div>}>
-      <div data-pdf-ready="true">
-        <PrintContent />
-      </div>
+      <PrintContent />
     </Suspense>
   );
 }

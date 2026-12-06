@@ -90,8 +90,8 @@ class SozlesmeSerializeTests(SimpleTestCase):
             ders_ucreti_aktif=False,
             ders_ucret_tipi='',
             ders_birim_ucret=0,
-            toplam_calisma_suresi_ay=10,
-            toplam_sozlesme_bedeli=500000,
+            toplam_calisma_suresi_ay=10.5,
+            toplam_sozlesme_bedeli=499000,
             auto_save_rev=0,
             notlar='',
             sozlesme_dosya=None,
@@ -133,6 +133,8 @@ class SozlesmeSerializeTests(SimpleTestCase):
             }
             data = serialize_sozlesme(sozlesme)
 
+        self.assertEqual(data['toplam_calisma_suresi_ay'], 10)
+        self.assertEqual(data['toplam_sozlesme_bedeli'], 500000)
         self.assertEqual(data['is_ogretmen'], True)
         self.assertEqual(data['belge_basligi'], 'Öğretmen İş Sözleşmesi')
 

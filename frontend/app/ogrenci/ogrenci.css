@@ -234,7 +234,8 @@
   bottom: calc(10px + env(safe-area-inset-bottom, 0px));
   z-index: 40;
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
   gap: 4px;
   padding: 6px;
   border-radius: 22px;
@@ -2576,4 +2577,115 @@
   100% {
     background-position: -200% 0;
   }
+}
+
+.sp-yks-header {
+  display: grid;
+  gap: 16px;
+  background: radial-gradient(ellipse at top right, rgba(108, 85, 235, 0.17), transparent 65%),
+    var(--sp-surface);
+}
+
+.sp-yks-header h1 {
+  margin: 0;
+  font-size: clamp(22px, 4vw, 34px);
+  letter-spacing: -0.035em;
+}
+
+.sp-yks-collections {
+  margin-bottom: 12px;
+}
+
+.sp-achievements-goals .sp-achievements-overview,
+.sp-achievements-goals .sp-achievements-league {
+  display: none;
+}
+
+.sp-achievements-goals .sp-achievements-catalog {
+  grid-column: 1 / -1;
+}
+
+.sp-achievements-goals .sp-achievements-season {
+  order: 1;
+}
+
+.sp-yks-goal-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
+  gap: 12px;
+}
+
+.sp-yks-goal {
+  flex-direction: column;
+  align-items: flex-start;
+}
+
+.sp-yks-goal h3,
+.sp-yks-goal p {
+  margin: 0;
+}
+
+.sp-yks-goal progress {
+  width: 100%;
+  accent-color: var(--sp-accent);
+}
+
+.sp-area-league-loading {
+  min-height: 180px;
+}
+
+.sp-area-league h2 svg {
+  vertical-align: middle;
+  color: var(--sp-warm);
+}
+
+.sp-area-league-table {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: start;
+  font-variant-numeric: tabular-nums;
+}
+
+.sp-area-league-table :is(th, td) {
+  padding: 9px;
+  border-bottom: 1px solid var(--sp-border);
+  text-align: start;
+}
+
+.sp-area-league-table :is(th, td):last-child {
+  text-align: end;
+}
+
+.sp-area-league-table [data-current='1'] {
+  background: var(--sp-accent-soft);
+  font-weight: 700;
+}
+
+.sp-area-league-table + :is(h3, button),
+.sp-area-league-breakdown + details {
+  margin-top: 14px;
+}
+
+.sp-area-league-visibility {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sp-area-league-breakdown {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 14px;
+}
+
+.sp-area-league-breakdown > div > div {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.sp-area-league-breakdown progress {
+  width: 100%;
+  accent-color: var(--sp-accent);
 }

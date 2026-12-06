@@ -1,0 +1,102 @@
+.page {
+  container: contract-detail / inline-size;
+  display: grid;
+  gap: 16px;
+  max-width: 1220px;
+  margin-inline: auto;
+  color: #172a42;
+}
+
+.back {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 40px;
+  align-items: center;
+  gap: 8px;
+  color: #15527d;
+  font-weight: 600;
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 18px;
+  padding: clamp(16px, 3cqi, 30px);
+  border-radius: 18px;
+  background: linear-gradient(115deg, #112b47, #165781);
+  color: #fff;
+}
+
+.identity { display: flex; min-width: 0; align-items: center; gap: 12px; }
+.avatar {
+  display: grid;
+  flex: 0 0 auto;
+  width: 48px;
+  aspect-ratio: 1;
+  overflow: hidden;
+  place-items: center;
+  border-radius: 14px;
+  background: #ffffff2b;
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.avatar img { width: 100%; height: 100%; object-fit: cover; }
+.identity h1 { margin: 0; color: inherit; font-size: clamp(1.35rem, 3cqi, 1.85rem); font-weight: 700; overflow-wrap: anywhere; }
+.identity p { margin: 3px 0 0; color: #e0effe; font-size: .8125rem; overflow-wrap: anywhere; }
+.tags, .actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.tags { margin-top: 7px; }
+.tags > span { margin-inline-end: 0; }
+.actions { gap: 8px; }
+.actions > :is(button, a) { min-height: 42px; }
+
+.metrics, .twoColumns { display: grid; gap: 12px; min-width: 0; }
+.metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 0; }
+.metrics > div, .panel { min-width: 0; padding: clamp(13px, 2cqi, 22px); border: 1px solid #dce6f1; border-radius: 15px; background: #fff; }
+.metrics dt, .metrics small, .sectionHint, .sectionHeading span, .footer span { color: #4f637a; font-size: .8125rem; }
+.metrics dd { margin: 5px 0 0; font-size: clamp(1rem, 2.3cqi, 1.35rem); font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.panelTitle { margin: 0 0 12px; color: #193b56; font-size: 1rem; font-weight: 700; }
+summary.panelTitle { margin: 0; cursor: pointer; }
+.sectionHint { margin: 0 0 10px; }
+.fields, .schedule { display: grid; gap: 0; margin: 0; }
+.fields > div, .schedule > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr);
+  gap: 8px;
+  padding-block: 7px;
+  border-bottom: 1px solid #e9eff5;
+}
+.fields dt, .schedule dt { color: #4f637a; font-size: .8125rem; }
+.fields dd, .schedule dd { margin: 0; font-size: .875rem; overflow-wrap: anywhere; }
+.schedule small, .tariffs small { display: block; color: #4f637a; }
+.note, .tariffs p, .planNote { white-space: pre-wrap; overflow-wrap: anywhere; }
+.note { margin-top: 13px; padding: 10px 12px; border-radius: 8px; background: #f4f8fc; font-size: .875rem; }
+
+.sectionHeading, .footer { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
+.sectionHeading { align-items: baseline; margin-bottom: 10px; }
+.sectionHeading h2 { margin-bottom: 0; }
+.plan, .tariffs { list-style: none; margin: 0; padding: 0; }
+.planHead { display: none; }
+.planRow, .tariffs li { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 4px 10px; padding: 12px 4px; border-bottom: 1px solid #e5edf5; font-size: .875rem; }
+.planAmount, .tariffs li > strong { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.planDate { grid-column: 1 / -1; grid-row: 2; color: #4f637a; }
+.planAmount { grid-column: 2; grid-row: 1; }
+.planDays { color: #4f637a; }
+.planNote, .tariffs p { grid-column: 1 / -1; margin: 0; color: #4f637a; }
+.clauses { margin: 10px 0 0; padding-inline-start: 22px; list-style-type: decimal; }
+.clauses li { padding-block: 4px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.footer a { color: #15527d; font-weight: 600; }
+
+@container contract-detail (min-width: 540px) {
+  .planHead, .planRow { display: grid; grid-template-columns: minmax(85px, 1fr) minmax(182px, 1.6fr) minmax(60px, .65fr) minmax(80px, 1fr); gap: 8px; padding-inline: 8px; }
+  .planHead { padding-block: 8px; border-radius: 7px; background: #f3f7fb; color: #4f637a; font-size: .8125rem; font-weight: 600; }
+  .planHead span:last-child { text-align: right; }
+  .planDate, .planAmount { grid-column: auto; grid-row: auto; }
+}
+
+@container contract-detail (min-width: 630px) {
+  .twoColumns { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .twoColumns > :only-child { grid-column: 1 / -1; }
+  .metrics { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); }
+}

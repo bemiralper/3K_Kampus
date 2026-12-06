@@ -166,7 +166,10 @@ export interface Hakedis {
   id: number;
   sozlesme_id: number;
   personel_ad: string;
+  personel_aktif?: boolean;
   personel_id: number;
+  personel_iban?: string;
+  personel_iban_sahibi?: string;
   sozlesme_turu: SozlesmeTuru;
   sozlesme_turu_display: string;
   yil: number;
@@ -218,11 +221,25 @@ export function odemeHesapMetni(lines: HakedisOdemeHesabi[] | undefined, durum?:
     .join('\n');
 }
 
+export type SozlesmeListItem = Pick<Sozlesme,
+  'id' | 'sozlesme_no' | 'personel_ad' | 'personel_foto' | 'brans_snapshot' | 'gorev_snapshot' |
+  'egitim_yili_display' | 'sozlesme_turu' | 'durum' | 'net_maas' | 'ders_ucreti_aktif' |
+  'ders_birim_ucret' | 'ders_ucret_tipi'
+> & {
+  baslangic_tarihi: string | null;
+  bitis_tarihi: string | null;
+  plan_donem_sayisi: number;
+  plan_en_dusuk_net: number | null;
+  plan_en_yuksek_net: number | null;
+  brans_tarifesi_var: boolean;
+};
+
 export interface SozlesmeStats {
   toplam: number;
   aktif: number;
   taslak: number;
   tur_dagilimi: Record<string, number>;
+  aktif_net_plan_toplami: number;
   toplam_brut_maas: number;
 }
 
@@ -368,6 +385,8 @@ export interface PersonelOdemeGecmisi {
     toplam_net: number;
     toplam_ders_saat: number;
     toplam_avans: number;
+    toplam_verilen_avans: number;
+    toplam_odenecek: number;
     toplam_odenen: number;
     odenen_ay: number;
   };
