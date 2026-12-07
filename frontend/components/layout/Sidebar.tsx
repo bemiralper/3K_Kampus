@@ -191,7 +191,7 @@ const navItems: MenuItem[] = [
   },
   {
     id: "akademik",
-    label: "Akademik Operasyon",
+    label: "Akademik",
     emoji: "📚",
     icon: icons.calendar,
     requiredPermissions: [

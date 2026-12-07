@@ -103,7 +103,7 @@ Background workers are management commands by default; optional Celery + Redis w
 |---------|---------|----------------|
 | `python manage.py process_communication_queue` | Sends queued WhatsApp/SMS outbound messages | Every 1 min |
 | `python manage.py check_conversation_sla` | Marks unanswered coach threads as NEEDS_SUPPORT (default 30 min) | Every 1 min |
-| `python manage.py send_payment_reminders` | Enqueues overdue/upcoming taksit reminders (`--days-ahead=3`, `--dry-run`) | Daily 09:00 |
+| `python manage.py send_payment_reminders --send` | Manuel taksit hatırlatması. Bayrak yoksa göndermez. Ekrandan tekli/toplu gönderim esastır | Zamanlanmaz |
 | `python manage.py send_gun_sonu_reports` | Saat gelen gün sonu raporlarını (özet / detay / ikisi) yetkililere gönderir (`--dry-run`, `--date`) | Every 5 min |
 | `python manage.py send_birthday_wishes` | Doğum günü olan öğrencilere IMAGE Meta/şablon + havuz görseli gönderir (`--dry-run`, `--date`, `--kurum-id`) | Daily 00:01 |
 | `python manage.py archive_campaign_deliveries --days 180 --purge-archive-days 730` | Bitmiş kampanyaların teslimat satırlarını arşivler (MessageStatusEvent silinir, Message korunur), eski arşivi siler (`--dry-run`, `--delete-messages`) | Weekly 03:45 |

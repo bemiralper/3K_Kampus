@@ -11,9 +11,12 @@ class BaseChannelClient(ABC):
     """WhatsApp / SMS / Email kanalları için ortak arayüz."""
 
     channel: str = ''
+    unavailable_reason: str = ''
 
     @abstractmethod
-    def send_text(self, kurum_id: int, to_e164: str, text: str) -> dict[str, Any]:
+    def send_text(
+        self, kurum_id: int, to_e164: str, text: str, *, context_message_id: str | None = None,
+    ) -> dict[str, Any]:
         ...
 
     @abstractmethod

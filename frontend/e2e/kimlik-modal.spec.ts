@@ -11,13 +11,12 @@ import { test, expect } from '@playwright/test';
 test.describe('Kimlik birleştirme modal', () => {
   test.skip(!process.env.E2E_AUTH_COOKIE, 'E2E_AUTH_COOKIE tanımlı değil — atlanıyor');
 
-  test.beforeEach(async ({ context }) => {
+  test.beforeEach(async ({ context, baseURL }) => {
     await context.addCookies([
       {
-        name: 'sessionid',
+        name: 'lms_sessionid',
         value: process.env.E2E_AUTH_COOKIE as string,
-        domain: 'localhost',
-        path: '/',
+        url: baseURL,
       },
     ]);
   });

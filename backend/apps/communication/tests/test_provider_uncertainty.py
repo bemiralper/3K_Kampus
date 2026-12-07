@@ -34,7 +34,7 @@ class ProviderQueueTests(TestCase):
 
     def test_uncertain_response_stops_automatic_retry(self):
         item = fixtures.QueueRecoveryTest._item(self)
-        client = MagicMock()
+        client = MagicMock(spec=WhatsAppCloudClient, unavailable_reason='')
         client.send_text.return_value = {'success': False, 'uncertain': True, 'error': 'connection lost'}
         self.assertFalse(process_queue_item(item, client))
         item.refresh_from_db()
@@ -46,7 +46,7 @@ class ProviderQueueTests(TestCase):
 
     def test_rate_limit_defers_without_exhausting_attempts(self):
         item = fixtures.QueueRecoveryTest._item(self)
-        client = MagicMock()
+        client = MagicMock(spec=WhatsAppCloudClient, unavailable_reason='')
         client.send_text.return_value = {'success': False, 'status_code': 429, 'error_code': 130429}
         self.assertFalse(process_queue_item(item, client))
         item.refresh_from_db()

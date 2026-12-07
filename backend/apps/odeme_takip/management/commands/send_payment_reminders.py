@@ -1,11 +1,12 @@
 """
 Vadesi geçmiş veya yaklaşan taksitler için WhatsApp ödeme hatırlatması.
 
+Otomatik çalışmaz. Gönderim için --send gerekir. Eski cron satırı bu bayrak
+olmadan çağırırsa mesaj yazıp çıkar.
+
 Kullanım:
-    python manage.py send_payment_reminders
     python manage.py send_payment_reminders --dry-run
-    python manage.py send_payment_reminders --days-ahead=3 --kurum-id=1
-    python manage.py send_payment_reminders --with-pdf
+    python manage.py send_payment_reminders --send --days-ahead=3 --kurum-id=1
 """
 from datetime import timedelta
 
@@ -18,9 +19,14 @@ from apps.odeme_takip.domain.models import Taksit
 
 
 class Command(BaseCommand):
-    help = 'Vadesi geçmiş / yaklaşan taksitler için WhatsApp ödeme hatırlatması kuyruğa alır'
+    help = 'Manuel ödeme hatırlatması. --send verilmezse hiçbir mesaj kuyruğa yazılmaz.'
 
     def add_arguments(self, parser):
+        parser.add_argument(
+            '--send',
+            action='store_true',
+            help='Eşleşen taksitler için hatırlatmayı kuyruğa yaz',
+        )
         parser.add_argument(
             '--dry-run',
             action='store_true',
@@ -45,6 +51,14 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        if not options['send'] and not options['dry_run']:
+            self.stdout.write(
+                'Ödeme hatırlatması otomatik gönderilmez. '
+                'Tekli gönderim ödeme planından, toplu gönderim gecikmiş ödemelerdendir. '
+                'Komutla göndermek için --send ekleyin.'
+            )
+            return
+
         today = timezone.localdate()
         days_ahead = max(0, options['days_ahead'])
         end_date = today + timedelta(days=days_ahead)

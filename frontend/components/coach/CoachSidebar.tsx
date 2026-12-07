@@ -11,6 +11,7 @@ import {
   type CoachNavItemDef,
   type CoachNavChildDef,
 } from "@/components/coach/coachNavItems";
+import { useAuth } from "@/lib/contexts/AuthContext";
 import { useCoachMenuOrder } from "@/hooks/useCoachMenuOrder";
 import { useCoachNavBadges } from "@/hooks/useCoachNavBadges";
 
@@ -44,6 +45,7 @@ export default function CoachSidebar({
   onLogout,
 }: CoachSidebarProps) {
   const pathname = usePathname();
+  const { user } = useAuth();
   const { reorder, getOrderedItems } = useCoachMenuOrder();
   const asideRef = useRef<HTMLElement | null>(null);
   const { homework: kontrolBadge, messages: mesajlarBadge } = useCoachNavBadges();
@@ -98,6 +100,10 @@ export default function CoachSidebar({
     }
     return item;
   }).filter((item) => {
+    if (item.requiredPermissions && !user?.is_superuser &&
+        !item.requiredPermissions.some((permission) => user?.permissions?.includes(permission))) {
+      return false;
+    }
     const query = menuQuery.trim().toLocaleLowerCase("tr");
     return !query || item.label.toLocaleLowerCase("tr").includes(query)
       || item.children?.some((child) => child.label.toLocaleLowerCase("tr").includes(query));

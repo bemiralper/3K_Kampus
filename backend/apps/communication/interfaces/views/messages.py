@@ -164,6 +164,7 @@ class ConversationMessagesView(CommunicationAPIView):
 
         payload = {
             'text': request.data.get('text', ''),
+            'process_immediately': request.data.get('process_immediately', True),
             'message_type': request.data.get('message_type', 'TEXT'),
             'attachment_id': attachment_id,
             'reply_to_message_id': request.data.get('reply_to_message_id'),
@@ -228,7 +229,6 @@ class ConversationMessagesView(CommunicationAPIView):
             },
         )
 
-        process_immediately = request.data.get('process_immediately', True)
         service = CommunicationService()
         result = service.send(
             kurum_id,
@@ -248,7 +248,7 @@ class ConversationMessagesView(CommunicationAPIView):
             ),
             source=MessageSource(module='manual', ref_id=str(conversation_id)),
             sender_user_id=request.user.id,
-            process_immediately=bool(process_immediately),
+            process_immediately=input_serializer.validated_data['process_immediately'],
         )
 
         if result.success:

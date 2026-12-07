@@ -1312,11 +1312,21 @@ class CampaignService:
             already = int(locked.materialized_count or 0)
 
         # --- Adım 2: alıcı listesi (salt okuma; kilit dışında)
+        materialized_keys = set()
+        if already:
+            rows = Message.objects.filter(campaign=locked).order_by().values_list(
+                'queue_item__send_options', 'conversation__contact_phone',
+                'conversation__contact_type', 'conversation__ogrenci_id',
+            )
+            for options, phone, recipient_type, student_id in rows.iterator():
+                key = (options or {}).get('campaign_recipient_key')
+                materialized_keys.add(tuple(key) if key else dedupe_key(phone, recipient_type, student_id))
+
         preview = AudienceResolver.resolve(
             locked.kurum_id,
             locked.recipient_filter_json,
         )
-        if preview.total_recipients == 0:
+        if preview.total_recipients == 0 and not already:
             self._fail_materialize(locked, 'Alıcı listesi boş.')
             raise ValidationError('Alıcı listesi boş.')
 
@@ -1354,7 +1364,7 @@ class CampaignService:
         campaign_attachments = list(locked.attachments.all())
 
         # Tekilleştirme (ikinci savunma, C-01) ve devam noktası
-        seen_keys: set[tuple] = set()
+        seen_keys = materialized_keys.copy()
         recipients = []
         for recipient in preview.recipients:
             key = dedupe_key(recipient.e164, recipient.recipient_type, recipient.ogrenci_id)
@@ -1362,8 +1372,8 @@ class CampaignService:
                 continue
             seen_keys.add(key)
             recipients.append(recipient)
-        total = len(recipients)
-        remaining = recipients[already:]
+        remaining = recipients
+        total = already + len(remaining)
 
         ogrenci_ids = {r.ogrenci_id for r in remaining if r.ogrenci_id and r.recipient_type != RecipientType.PERSONEL}
         veli_ids = {r.veli_id for r in remaining if r.veli_id and r.recipient_type != RecipientType.PERSONEL}
@@ -1495,7 +1505,12 @@ class CampaignService:
                         message=message,
                         campaign=locked,
                         next_attempt_at=timezone.now(),
-                        send_options=dict(locked.send_options_json or {}),
+                        send_options={
+                            **(locked.send_options_json or {}),
+                            'campaign_recipient_key': dedupe_key(
+                                recipient.e164, recipient.recipient_type, recipient.ogrenci_id,
+                            ),
+                        },
                     )
                 done += len(batch)
                 OutboundCampaign.objects.filter(pk=locked.pk).update(

@@ -196,6 +196,20 @@ class QueueMonitorServiceTest(TestCase):
         self.assertEqual(item.attempt_count, 0)
         self.assertEqual(item.message.status, MessageStatus.PENDING)
 
+    def test_unconfigured_channels_do_not_report_success(self):
+        from apps.communication.application.outbound_processor import process_queue_item
+
+        for channel, label in ((Channel.SMS, 'SMS'), (Channel.EMAIL, 'E-posta')):
+            with self.subTest(channel=channel):
+                self.conv.channel = channel
+                self.conv.save(update_fields=['channel'])
+                item = self._item(status=MessageStatus.PENDING, attempts=0)
+                self.assertFalse(process_queue_item(item))
+                item.message.refresh_from_db()
+                self.assertEqual(item.message.status, MessageStatus.FAILED)
+                self.assertIn(label, item.message.failed_reason)
+                self.assertNotIn('WhatsApp', item.message.failed_reason)
+
     def test_exhausted_failed_not_in_pending_batch(self):
         self._item(status=MessageStatus.FAILED, attempts=5)
         batch = OutboundQueueRepository.get_pending_batch(limit=10)

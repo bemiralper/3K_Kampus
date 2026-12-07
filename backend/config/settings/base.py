@@ -102,10 +102,6 @@ LMS_ENVIRONMENT = os.environ.get('LMS_ENVIRONMENT', 'development')
 DEMO_DATABASE_ALLOWED = os.environ.get('DEMO_DATABASE_ALLOWED', '').lower() in ('1', 'true', 'yes')
 ENVIRONMENT_LABEL = os.environ.get('ENVIRONMENT_LABEL', LMS_ENVIRONMENT.title())
 
-# AI asistan (varsayılan kapalı — OpenAI entegrasyonu yok)
-COMMUNICATION_AI_ENABLED = os.environ.get('COMMUNICATION_AI_ENABLED', 'False').lower() in (
-    '1', 'true', 'yes',
-)
 # SSE: 0 = sınırsız (Gunicorn sync worker + --timeout ile çakışır → WORKER TIMEOUT).
 # Varsayılan ~90 sn (18×5s heartbeat); istemci yeniden bağlanır. Env ile değiştirilebilir.
 # Sync gunicorn (3 worker): uzun SSE bağlantısı API'yi kilitlemesin.

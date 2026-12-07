@@ -11,7 +11,6 @@ import {
   coachingHref,
 } from "@/lib/coaching-routes";
 import {
-  AKADEMIK_MODULE_LABEL,
   MUHASEBE_AKADEMIK_BASE,
   akademikSidebarChildren,
 } from "@/lib/akademik-routes";
@@ -258,7 +257,7 @@ export const MUHASEBE_NAV_ITEMS: MuhasebeNavItemDef[] = [
   {
     id: "akademik",
     href: MUHASEBE_AKADEMIK_CHILDREN[0]?.href || MUHASEBE_AKADEMIK_BASE,
-    label: AKADEMIK_MODULE_LABEL,
+    label: "Akademik",
     matchPrefix: MUHASEBE_AKADEMIK_BASE,
     icon: AKADEMIK_ICON,
     children: MUHASEBE_AKADEMIK_CHILDREN,

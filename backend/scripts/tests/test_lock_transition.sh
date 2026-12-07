@@ -23,7 +23,8 @@ expected = {
     'lms-sistem': ['system-metrics', 'olcme-publish'],
     'lms-iletisim': [
         'comm-queue', 'comm-sla', 'comm-campaigns',
-        'comm-payment-reminders', 'comm-purge', 'comm-archive',
+        'comm-purge', 'comm-archive',
+        'comm-birthdays', 'comm-gun-sonu',
     ],
     'lms-yedekleme': ['backup', 'backup'],
     'lms-backup-gdrive': ['backup-gdrive'],
@@ -62,7 +63,7 @@ export PATH="$TMP:$PATH"
 export LMS_LOCK_DIR="$LOCK_DIR"
 export LMS_CRON_STATE_DIR="$TMP/state"
 
-for name in system-metrics olcme-publish comm-queue comm-sla comm-campaigns comm-payment-reminders comm-purge comm-archive backup backup-gdrive; do
+for name in system-metrics olcme-publish comm-queue comm-sla comm-campaigns comm-purge comm-archive comm-birthdays comm-gun-sonu backup backup-gdrive; do
   lock="$LOCK_DIR/lms-${name}.lock"
   marker="$TMP/started-$name"
   rm -f "$marker"

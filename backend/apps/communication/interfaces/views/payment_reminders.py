@@ -68,10 +68,6 @@ class PaymentReminderSendView(CommunicationAPIView):
             )
             return Response({'error': first_error}, status=http_status)
 
-        from apps.communication.application.celery_dispatch import dispatch_process_outbound_queue
-
-        dispatch_process_outbound_queue()
-
         return Response({
             'success': True,
             'message_id': result.message_id,

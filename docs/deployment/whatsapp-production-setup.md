@@ -59,7 +59,6 @@ CELERY_BROKER_URL=redis://127.0.0.1:6379/0
 CELERY_RESULT_BACKEND=redis://127.0.0.1:6379/0
 
 # Opsiyonel — AI asistan (varsayılan kapalı)
-COMMUNICATION_AI_ENABLED=False
 
 # Django genel
 SECRET_KEY=
@@ -130,8 +129,7 @@ location /api/communication/events/stream/ {
 # Her 5 dakika — zamanlanmış toplu gönderim kampanyaları
 */5 * * * * cd /var/www/lms/backend && DJANGO_ENV=production /var/www/lms/venv/bin/python manage.py process_scheduled_campaigns >> /var/log/lms/scheduled_campaigns.log 2>&1
 
-# Her gün 09:00 — otomatik ödeme hatırlatmaları
-0 9 * * * cd /var/www/lms/backend && DJANGO_ENV=production /var/www/lms/venv/bin/python manage.py send_payment_reminders --days-ahead=3 >> /var/log/lms/payment_reminders.log 2>&1
+# Ödeme hatırlatması cron'a yazılmaz. Tekli ve toplu gönderim finans ekranındadır.
 
 # Takvim hatırlatmaları (mevcut)
 * * * * * cd /var/www/lms/backend && DJANGO_ENV=production /var/www/lms/venv/bin/python manage.py process_reminders >> /var/log/lms/reminders.log 2>&1
@@ -159,7 +157,7 @@ celery -A config beat -l info
 Beat schedule örneği (`config/settings/production.py` veya celery beat config):
 
 - `communication.process_outbound_queue` — her 60 saniye
-- `send_payment_reminders` — günlük 09:00 (management command wrapper task ile)
+- Ödeme hatırlatması Beat'e yazılmaz. Gönderim finans ekranından yapılır.
 
 Celery yoksa sistem **cron fallback** ile çalışmaya devam eder.
 

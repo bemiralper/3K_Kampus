@@ -114,3 +114,13 @@ class CommunicationDashboardAPITest(TestCase):
         self.assertIn('daily_trend', body)
         self.assertIn('alerts', body)
         self.assertEqual(len(body['daily_trend']), 14)
+
+    def test_unconfigured_ai_returns_not_implemented(self):
+        response = self.client.post(
+            '/api/communication/ai/suggest-reply/',
+            {},
+            format='json',
+            HTTP_X_KURUM_ID=str(self.kurum.id),
+            HTTP_X_SUBE_ID=str(self.sube.id),
+        )
+        self.assertEqual(response.status_code, 501)

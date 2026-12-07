@@ -22,12 +22,33 @@ services:
     volumes:
       - media_prod:/app/backend/media
       - static_prod:/app/backend/staticfiles
+      - log_prod:/var/log/lms
     expose:
       - "8000"
     depends_on:
       db:
         condition: service_healthy
         required: false
+
+  communication-cron:
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+      target: communication-cron
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env.production.docker
+    environment:
+      DJANGO_ENV: production
+      PDF_RENDER_BASE_URL: ${PDF_RENDER_BASE_URL:-http://frontend:3000}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - media_prod:/app/backend/media
+      - log_prod:/var/log/lms
+    depends_on:
+      - backend
 
   frontend:
     build:
@@ -109,3 +130,4 @@ volumes:
   media_prod:
   static_prod:
   pgdata_prod:
+  log_prod:

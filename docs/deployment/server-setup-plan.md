@@ -426,8 +426,7 @@ sudo crontab -e -u lms
 30 3 * * * cd /var/www/lms/backend && set -a && . /etc/lms/env && set +a && /var/www/lms/venv/bin/python manage.py purge_communication_logs --days 90 >> /var/log/lms/comm_purge.log 2>&1
 45 3 * * 0 cd /var/www/lms/backend && set -a && . /etc/lms/env && set +a && /var/www/lms/venv/bin/python manage.py archive_campaign_deliveries --days 180 --purge-archive-days 730 >> /var/log/lms/comm_archive.log 2>&1
 
-# Ödeme hatırlatmaları (günlük 09:00)
-0 9 * * * cd /var/www/lms/backend && set -a && . /etc/lms/env && set +a && /var/www/lms/venv/bin/python manage.py send_payment_reminders --days-ahead=3 >> /var/log/lms/payment_reminders.log 2>&1
+# Ödeme hatırlatması cron'a yazılmaz. Tekli ve toplu gönderim finans ekranındadır.
 
 # Takvim hatırlatmaları
 * * * * * cd /var/www/lms/backend && set -a && . /etc/lms/env && set +a && /var/www/lms/venv/bin/python manage.py process_reminders >> /var/log/lms/reminders.log 2>&1

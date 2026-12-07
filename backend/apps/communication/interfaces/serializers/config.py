@@ -458,6 +458,7 @@ class MessageSerializer(serializers.ModelSerializer):
 
 
 class MessageCreateSerializer(serializers.Serializer):
+    process_immediately = serializers.BooleanField(default=True)
     text = serializers.CharField(required=False, allow_blank=True, default='')
     message_type = serializers.CharField(required=False, default='TEXT')
     attachment_id = serializers.UUIDField(required=False, allow_null=True)

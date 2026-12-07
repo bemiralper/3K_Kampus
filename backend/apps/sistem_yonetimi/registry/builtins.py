@@ -259,8 +259,9 @@ def _register_jobs():
         JobSpec('backup_purge', 'Eski yedek temizliği', 'purge_expired_backups', 'Saklama politikasına göre siler', '0 4 * * *', 'backup'),
         JobSpec('comm_queue', 'İletişim kuyruğu', 'process_communication_queue', 'WhatsApp/SMS gönderim kuyruğu', '* * * * *', 'comm'),
         JobSpec('olcme_publish', 'Sınav yayın gönderimi', 'process_olcme_publish', 'Zamanlı karne ve cevap anahtarı', '* * * * *', 'comm'),
-        JobSpec('campaigns', 'Zamanlanmış kampanyalar', 'process_scheduled_campaigns', 'Kampanya onay/kuyruk', '*/5 * * * *', 'comm'),
-        JobSpec('payment_reminders', 'Ödeme hatırlatmaları', 'send_payment_reminders', 'Taksit hatırlatma kuyruğu', '0 9 * * *', 'comm'),
+        JobSpec('campaigns', 'Zamanlanmış kampanyalar', 'process_scheduled_campaigns', 'Kampanya onay/kuyruk', '* * * * *', 'comm'),
+        JobSpec('birthday_wishes', 'Doğum günü mesajları', 'send_birthday_wishes', 'İstanbul saatiyle günlük doğum günü gönderimi', '1 0 * * *', 'comm'),
+        JobSpec('gun_sonu_reports', 'Gün Sonu raporları', 'send_gun_sonu_reports', 'Saati gelen WhatsApp raporları', '*/5 * * * *', 'comm'),
         JobSpec('reminders', 'Takvim hatırlatmaları', 'process_reminders', 'Takvim bildirimleri', '* * * * *', 'system'),
         JobSpec('collect_metrics', 'Sistem metrik toplama', 'collect_system_metrics', 'CPU/RAM/disk örnekleri', '* * * * *', 'system'),
     ]

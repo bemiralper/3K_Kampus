@@ -105,6 +105,15 @@ cp .env.production.docker.example .env.production.docker
 
 HTTP: `http://SUNUCU:8080` (varsayılan; host nginx ile çakışmaması için). Cutover sonrası `LMS_DOCKER_HTTP_PORT=80` veya host nginx → container proxy.
 
+### İletişim zamanlayıcısı
+
+Production Compose, Celery profili kapalıyken de `communication-cron` servisini
+başlatır. Servis systemd dağıtımıyla aynı `deploy/cron/lms-iletisim` şablonunu
+kullanır. Kuyruk, kampanya, SLA, ödeme, doğum günü, gün sonu ve temizlik işleri
+buradan çalışır. İş günlükleri paylaşılan `log_prod` volume'ünde `/var/log/lms`
+altına yazılır. Docker'a geçerken aynı veritabanını işleyen eski iletişim
+cron'unu devreden çıkarın.
+
 ### PostgreSQL container içinde (alternatif)
 
 ```bash

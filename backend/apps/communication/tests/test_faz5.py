@@ -176,7 +176,7 @@ class Faz5CommunicationAPITest(TestCase):
             self.assertTrue(slots.acquire())
 
     @patch.object(WhatsAppCloudClient, 'send_text')
-    def test_payment_reminder_api_sends_message(self, mock_send):
+    def test_payment_reminder_api_queues_message(self, mock_send):
         mock_send.return_value = {'success': True, 'messages': [{'id': 'wamid.pay1'}]}
         response = self.client.post(
             '/api/communication/payment-reminders/send/',
@@ -191,8 +191,8 @@ class Faz5CommunicationAPITest(TestCase):
         self.assertTrue(response.data.get('success'))
         msg = Message.objects.filter(source_module='odeme').first()
         self.assertIsNotNone(msg)
-        self.assertEqual(msg.status, MessageStatus.SENT)
-        mock_send.assert_called_once()
+        self.assertEqual(msg.status, MessageStatus.PENDING)
+        mock_send.assert_not_called()
 
     def test_payment_reminder_duplicate_rejected(self):
         self.client.post(

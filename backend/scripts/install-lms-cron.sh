@@ -123,7 +123,8 @@ expected = {
     "lms-sistem": ["system-metrics", "olcme-publish"],
     "lms-iletisim": [
         "comm-queue", "comm-sla", "comm-campaigns",
-        "comm-payment-reminders", "comm-purge", "comm-archive",
+        "comm-purge", "comm-archive",
+        "comm-birthdays", "comm-gun-sonu",
     ],
     "lms-yedekleme": ["backup", "backup"],
     "lms-backup-gdrive": ["backup-gdrive"],

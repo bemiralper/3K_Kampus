@@ -12,6 +12,7 @@ from django.db.models import F, Q
 from django.utils import timezone
 
 from apps.communication.domain.enums import (
+    CampaignStatus,
     Channel,
     CommunicationDepartment,
     ConversationStatus,
@@ -1305,6 +1306,8 @@ class OutboundQueueRepository:
         retryable = Q(message__status=MessageStatus.FAILED, attempt_count__lt=F('max_attempts'))
         return (
             Q(next_attempt_at__lte=now)
+            # Campaign batches become sendable only once all recipients are queued.
+            & ~Q(campaign__status__in=(CampaignStatus.DRAFT, CampaignStatus.CONFIRMED))
             & (
                 ((unlocked | stale_locked) & (Q(message__status=MessageStatus.PENDING) | retryable))
                 # Gönderim sırasında düşen süreç: kilit bayat ya da hiç yazılmamış
@@ -1335,7 +1338,7 @@ class OutboundQueueRepository:
         """
         rows = list(
             OutboundQueueItem.objects.filter(OutboundQueueRepository._eligible_filter())
-            .select_for_update(skip_locked=True)
+            .select_for_update(skip_locked=True, of=("self",))
             .order_by('priority', 'next_attempt_at')
             .values_list('id', 'locked_by', 'locked_at')[:limit]
         )

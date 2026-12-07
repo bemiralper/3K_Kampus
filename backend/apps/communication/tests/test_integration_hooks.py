@@ -98,7 +98,7 @@ class IntegrationHooksTest(TestCase):
         )
 
     @patch.object(WhatsAppCloudClient, 'send_text')
-    def test_gorusme_hook_sends_message(self, mock_send):
+    def test_gorusme_hook_queues_message_for_worker(self, mock_send):
         mock_send.return_value = {'success': True, 'messages': [{'id': 'wamid.gor1'}]}
         future = timezone.localdate() + timedelta(days=7)
         gorusme = GorusmeKaydi.objects.create(
@@ -115,7 +115,14 @@ class IntegrationHooksTest(TestCase):
 
         msg = Message.objects.filter(source_module=SOURCE_GORUSME).first()
         self.assertIsNotNone(msg)
-        self.assertEqual(msg.status, MessageStatus.SENT, 'Hook mesajı iletmeli')
+        self.assertEqual(msg.status, MessageStatus.PENDING)
+        mock_send.assert_not_called()
+
+        from apps.communication.application.outbound_processor import process_pending_batch
+
+        process_pending_batch()
+        msg.refresh_from_db()
+        self.assertEqual(msg.status, MessageStatus.SENT)
         self.assertTrue(msg.source_ref_id.startswith(str(gorusme.id)))
 
     @patch.object(WhatsAppCloudClient, 'send_text')
@@ -180,7 +187,7 @@ class IntegrationHooksTest(TestCase):
         mock_send.assert_not_called()
 
     @patch.object(WhatsAppCloudClient, 'send_text')
-    def test_absence_hook_sends_when_called(self, mock_send):
+    def test_absence_hook_queues_message(self, mock_send):
         mock_send.return_value = {'success': True, 'messages': [{'id': 'wamid.dev1'}]}
         notify_absence(
             self.kurum.id,
@@ -191,7 +198,8 @@ class IntegrationHooksTest(TestCase):
 
         msg = Message.objects.filter(source_module=SOURCE_DEVAMSIZLIK).first()
         self.assertIsNotNone(msg)
-        self.assertEqual(msg.status, MessageStatus.SENT)
+        self.assertEqual(msg.status, MessageStatus.PENDING)
+        mock_send.assert_not_called()
 
 
 class KayitSozlesmeNotifyTests(TestCase):

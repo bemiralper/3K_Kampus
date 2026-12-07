@@ -56,7 +56,6 @@ def _observed_last_run(job_code: str) -> dict | None:
             'comm_queue': 'comm_queue.log',
             'olcme_publish': 'olcme_publish.log',
             'campaigns': 'comm_campaigns.log',
-            'payment_reminders': 'comm_payment_reminders.log',
             'reminders': 'reminders.log',
         }.get(job_code)
         if log_name:

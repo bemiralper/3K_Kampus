@@ -541,9 +541,14 @@ def process_queue_item(item, client: BaseChannelClient | None = None) -> bool:
         _safe_refresh_campaign_stats(item.campaign_id)
         return False
 
+    if client.unavailable_reason:
+        OutboundQueueRepository.mark_failed(item, client.unavailable_reason, permanent=True)
+        _safe_refresh_campaign_stats(item.campaign_id)
+        return False
+
     if item.campaign_id and item.campaign:
         campaign = item.campaign
-        if campaign.status in (CampaignStatus.QUEUED, CampaignStatus.CONFIRMED):
+        if campaign.status == CampaignStatus.QUEUED:
             campaign.status = CampaignStatus.PROCESSING
             campaign.save(update_fields=['status', 'updated_at'])
 

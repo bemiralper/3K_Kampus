@@ -117,6 +117,8 @@ function StudentCoachAndAnnouncementsInner() {
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
   const [loading, setLoading] = useState(true);
+  const [markingAnnouncementsRead, setMarkingAnnouncementsRead] = useState(false);
+  const [announcementReadError, setAnnouncementReadError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
@@ -197,18 +199,19 @@ function StudentCoachAndAnnouncementsInner() {
     }
   };
 
-  const handleMarkAllRead = async () => {
-    const updated = await studentPortalApi.markAnnouncementsRead();
-    setAnnouncements(updated);
-    setPortalCounters({ unreadAnnouncements: updated.unread_count });
-  };
-
-  const handleMarkSingleRead = async (item: AnnouncementFeedItem) => {
-    if (item.is_read) return;
-    const key = item.item_key || item.id;
-    const updated = await studentPortalApi.markAnnouncementsRead([key]);
-    setAnnouncements(updated);
-    setPortalCounters({ unreadAnnouncements: updated.unread_count });
+  const markAnnouncementsRead = async (ids?: Array<number | string>) => {
+    if (markingAnnouncementsRead) return;
+    setMarkingAnnouncementsRead(true);
+    setAnnouncementReadError(null);
+    try {
+      const updated = await studentPortalApi.markAnnouncementsRead(ids);
+      setAnnouncements(updated);
+      setPortalCounters({ unreadAnnouncements: updated.unread_count });
+    } catch {
+      setAnnouncementReadError('Duyurular okundu olarak işaretlenemedi. Tekrar deneyin.');
+    } finally {
+      setMarkingAnnouncementsRead(false);
+    }
   };
 
   const filteredItems = useMemo(() => {
@@ -414,7 +417,8 @@ function StudentCoachAndAnnouncementsInner() {
                   <button
                     type="button"
                     className="sp-btn sp-btn-secondary sp-btn-sm"
-                    onClick={handleMarkAllRead}
+                    onClick={() => void markAnnouncementsRead()}
+                    disabled={markingAnnouncementsRead}
                   >
                     <CheckCheck size={15} />
                     <span>Tümünü Okundu İşaretle</span>
@@ -425,6 +429,7 @@ function StudentCoachAndAnnouncementsInner() {
           </div>
 
           {/* Kategori Şeridi + Hızlı Arama */}
+          {announcementReadError && <p role="alert">{announcementReadError}</p>}
           {announcements && announcements.items.length > 0 ? (
             <div
               style={{
@@ -597,7 +602,8 @@ function StudentCoachAndAnnouncementsInner() {
                             type="button"
                             className="sp-btn sp-btn-secondary sp-btn-sm"
                             style={{ padding: '4px 9px', fontSize: 11.5 }}
-                            onClick={() => handleMarkSingleRead(ann)}
+                            onClick={() => void markAnnouncementsRead([ann.item_key || ann.id])}
+                            disabled={markingAnnouncementsRead}
                             title="Okundu olarak işaretle"
                           >
                             <Check size={13} />

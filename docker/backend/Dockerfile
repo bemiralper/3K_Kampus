@@ -60,3 +60,21 @@ ENTRYPOINT ["/entrypoint.sh"]
 # tutar; sync worker'da birkaç açık sekme tüm worker'ları kilitleyip 503 üretiyordu.
 CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", \
      "--worker-class", "gthread", "--workers", "3", "--threads", "8", "--timeout", "120"]
+
+
+# ─── Production communication scheduler ────────────────────────────────────
+FROM prod AS communication-cron
+
+RUN apt-get update && apt-get install -y --no-install-recommends cron util-linux \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY deploy/cron/lms-iletisim /etc/cron.d/lms-iletisim
+COPY docker/backend/entrypoint.communication-cron.sh /entrypoint.communication-cron.sh
+RUN sed -i \
+    -e 's|LMS_ROOT=/var/www/lms|LMS_ROOT=/app|' \
+    -e 's|"$LMS_ROOT/venv/bin/python"|/usr/local/bin/python|g' \
+    -e 's| lms | root |g' /etc/cron.d/lms-iletisim \
+    && chmod 0644 /etc/cron.d/lms-iletisim
+
+ENTRYPOINT ["/bin/bash", "/entrypoint.communication-cron.sh"]
+CMD ["cron", "-f"]

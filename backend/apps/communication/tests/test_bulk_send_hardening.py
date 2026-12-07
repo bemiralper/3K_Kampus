@@ -304,8 +304,10 @@ class QueueHardeningTest(_Base):
             return {'success': True, 'messages': [{'id': f'wamid.{calls["n"]}'}]}
 
         with patch('apps.communication.application.outbound_processor.ChannelDispatcher') as disp:
-            disp.return_value.get_client.return_value.send_text.side_effect = boom
-            disp.return_value.get_client.return_value.send_template.side_effect = boom
+            client = disp.return_value.get_client.return_value
+            client.unavailable_reason = ''
+            client.send_text.side_effect = boom
+            client.send_template.side_effect = boom
             result = process_pending_batch(limit=2)
         self.assertEqual(result['processed'], 2)
         self.assertEqual(result['sent'], 1)

@@ -99,6 +99,7 @@ class CommunicationService:
         source: MessageSource | None = None,
         sender_user_id: int | None = None,
         process_immediately: bool = True,
+        defer_to_worker: bool = False,
     ) -> SendResult:
         """
         Tekli mesaj gönderimi — kuyruğa alır, isteğe bağlı anında işler.
@@ -107,11 +108,7 @@ class CommunicationService:
         content = content or MessageContent()
         source = source or MessageSource()
 
-        # Homework dispatch must not contact the provider before its transaction
-        # commits. Existing callers keep their result fields; QUEUED is explicit.
-        defer_homework = source.module == 'odev'
-        if defer_homework:
-            process_immediately = False
+        defer_to_worker = defer_to_worker or source.module == 'odev'
 
         if not content.text and not content.attachment_path and not content.template_name:
             return SendResult(success=False, errors=['Mesaj içeriği boş olamaz.'])
@@ -338,7 +335,7 @@ class CommunicationService:
         from apps.communication.application.conversation_phone_sync import resolve_outbound_phone
 
         provider_response: dict[str, Any] = {}
-        if defer_homework:
+        if defer_to_worker:
             from apps.communication.application.celery_dispatch import schedule_outbound_after_commit
             schedule_outbound_after_commit()
             return SendResult(

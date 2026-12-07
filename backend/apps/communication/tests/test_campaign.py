@@ -274,6 +274,63 @@ class CampaignAudienceTest(TestCase):
         self.assertEqual(campaign.status, CampaignStatus.QUEUED)
         self.assertEqual(OutboundQueueItem.objects.filter(campaign=campaign).count(), 2)
 
+    def test_worker_leaves_partial_campaign_for_cron_to_resume(self):
+        from datetime import timedelta
+
+        from django.core.management import call_command
+        from django.utils import timezone
+
+        from apps.communication.infrastructure.repository import OutboundQueueRepository
+
+        service = CampaignService()
+        campaign = service.create_draft(
+            self.kurum.id,
+            sube_id=self.sube.id,
+            created_by_id=None,
+            body='Kısmi kampanya',
+            audience_filter={
+                'audience_type': 'sinif',
+                'sinif_id': self.sinif_a.id,
+                'egitim_yili_id': self.egitim_yili.id,
+            },
+        )
+        campaign.status = CampaignStatus.CONFIRMED
+        campaign.save(update_fields=['status'])
+        original_enqueue = OutboundQueueRepository.enqueue
+
+        def enqueue_first(**kwargs):
+            if OutboundQueueItem.objects.filter(campaign=campaign).exists():
+                raise RuntimeError('Worker stopped')
+            return original_enqueue(**kwargs)
+
+        with patch.object(OutboundQueueRepository, 'enqueue', side_effect=enqueue_first):
+            with self.assertRaisesMessage(RuntimeError, 'Worker stopped'):
+                service.materialize_queue(campaign, chunk_size=1)
+
+        self.assertEqual(OutboundQueueItem.objects.filter(campaign=campaign).count(), 1)
+        self.assertEqual(OutboundQueueRepository.get_pending_batch(), [])
+        OutboundCampaign.objects.filter(pk=campaign.pk).update(
+            updated_at=timezone.now() - timedelta(minutes=5),
+        )
+        original_resolve = AudienceResolver.resolve
+
+        def resolve_in_reverse(*args, **kwargs):
+            preview = original_resolve(*args, **kwargs)
+            preview.recipients.reverse()
+            return preview
+
+        with patch.object(AudienceResolver, 'resolve', side_effect=resolve_in_reverse), patch(
+            'apps.communication.application.celery_dispatch.dispatch_process_outbound_queue',
+        ):
+            call_command('process_scheduled_campaigns')
+
+        campaign.refresh_from_db()
+        self.assertEqual(campaign.status, CampaignStatus.QUEUED)
+        self.assertEqual(campaign.materialized_count, 2)
+        items = OutboundQueueRepository.get_pending_batch()
+        self.assertEqual(len(items), 2)
+        self.assertEqual(len({item.message.conversation.contact_phone for item in items}), 2)
+
     def test_confirm_is_noop_when_already_queued(self):
         service = CampaignService()
         campaign = service.create_draft(

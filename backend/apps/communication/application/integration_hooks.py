@@ -47,10 +47,8 @@ HOSGELDIN_OGRENCI_EVENT = 'ogrenci.hosgeldin'
 def _safe_hook(fn, *args, **kwargs) -> SendResult | None:
     try:
         from django.db import transaction
-        if getattr(kwargs.get('source'), 'module', '') == SOURCE_ODEV:
-            with transaction.atomic():
-                return fn(*args, **kwargs)
-        return fn(*args, **kwargs)
+        with transaction.atomic():
+            return fn(*args, **kwargs)
     except Exception:
         logger.exception('Communication integration hook failed: %s', fn.__name__)
         return None
@@ -124,7 +122,7 @@ def send_text_to_veli(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -157,7 +155,7 @@ def send_text_to_ogrenci(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -208,7 +206,7 @@ def send_document_to_ogrenci(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -257,7 +255,7 @@ def send_document_to_veli(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -341,7 +339,7 @@ def send_template_document_to_ogrenci(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -397,7 +395,7 @@ def send_template_image_to_ogrenci(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -450,7 +448,7 @@ def send_template_image_to_veli(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -499,7 +497,7 @@ def send_image_to_ogrenci(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -546,7 +544,7 @@ def send_image_to_veli(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -599,7 +597,7 @@ def send_template_document_to_veli(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -657,7 +655,7 @@ def send_text_to_personel(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -701,7 +699,7 @@ def send_document_to_personel(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -766,7 +764,7 @@ def send_template_text_to_veli(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -807,7 +805,7 @@ def send_template_text_to_ogrenci(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -845,7 +843,7 @@ def send_template_text_to_personel(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
@@ -894,7 +892,7 @@ def send_template_document_to_personel(
         ),
         source=MessageSource(module=source_module, ref_id=source_id),
         sender_user_id=sent_by_user_id,
-        process_immediately=True,
+        defer_to_worker=True,
     )
 
 
