@@ -614,6 +614,40 @@ class ClassPeriodAttendanceApiTest(TestCase):
     @patch(
         'apps.academic.application.class_attendance_notify_service.dispatch_event',
     )
+    def test_notify_rejects_session_outside_active_sube(self, mock_dispatch):
+        ensure = self.client.post(
+            '/api/academic/class-period-attendance/',
+            data={
+                'term_id': self.term.id,
+                'classroom_id': self.sinif.id,
+                'date': self.monday.isoformat(),
+                'version_id': self.version.id,
+            },
+            content_type='application/json',
+            **self.headers,
+        ).json()
+        morning_id = ensure['sessions'][0]['id']
+        other_sube = Sube.objects.create(kurum=self.kurum, ad='Diğer', kod='CPA-B')
+        other_kurum = Kurum.objects.create(ad='Başka Kurum', kod='CPX')
+        other_kurum_sube = Sube.objects.create(kurum=other_kurum, ad='X', kod='CPX-A')
+        cases = (
+            ({**self.headers, 'HTTP_X_SUBE_ID': str(other_sube.id)}, 403),
+            ({**self.headers, 'HTTP_X_KURUM_ID': str(other_kurum.id),
+              'HTTP_X_SUBE_ID': str(other_kurum_sube.id)}, 404),
+        )
+        payload = {'source_type': 'PERIOD', 'source_id': morning_id, 'recipient_types': ['VELI']}
+        for headers, expected in cases:
+            for path in ('preview', 'send'):
+                response = self.client.post(
+                    f'/api/academic/class-attendance/notify/{path}/',
+                    data=payload, content_type='application/json', **headers,
+                )
+                self.assertEqual(response.status_code, expected, (path, response.content))
+        mock_dispatch.assert_not_called()
+
+    @patch(
+        'apps.academic.application.class_attendance_notify_service.dispatch_event',
+    )
     def test_notify_send_skips_present(self, mock_dispatch):
         from types import SimpleNamespace
 

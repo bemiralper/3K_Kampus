@@ -24,6 +24,7 @@ from apps.academic.interfaces.teacher_write_scope import (
 from rest_framework.response import Response
 
 from apps.academic.interfaces.sube_context import (
+    assert_academic_sube_access_drf,
     gate_lesson_session_drf,
     gate_sinif_drf,
     gate_term_drf,
@@ -437,6 +438,21 @@ def _forbid_classroom(request, classroom_id: int):
     return Response({'error': 'Bu sınıfa erişim yok.'}, status=403)
 
 
+def _forbid_notify_source(request, ctx, source_type: str, source_id: int):
+    if source_type == ClassAttendanceNotifySource.LESSON:
+        _, _, denied = gate_lesson_session_drf(request, source_id)
+    else:
+        source = ClassPeriodAttendanceSession.objects.filter(
+            pk=source_id, is_active=True, sinif__kurum_id=ctx['kurum_id'],
+        ).values('sinif__sube_id').first()
+        denied = Response({'error': 'Oturum bulunamadı.'}, status=404) if source is None else (
+            assert_academic_sube_access_drf(
+                request, ctx['kurum_id'], source['sinif__sube_id'], allow_null_sube=True,
+            )
+        )
+    return denied or _forbid_coach_notify(request, source_type, source_id)
+
+
 def _forbid_coach_notify(request, source_type: str, source_id: int):
     """Koç, kurumunun aktif yılındaki sınıfların günlük yoklama bildirimini gönderir."""
     if user_can_write_academic(request.user):
@@ -677,7 +693,7 @@ def class_attendance_notify_preview_api(request):
         return Response({'error': 'source_id zorunludur.'}, status=400)
     if source_type not in ClassAttendanceNotifySource.values:
         return Response({'error': 'source_type LESSON veya PERIOD olmalı.'}, status=400)
-    denied = _forbid_coach_notify(request, source_type, source_id)
+    denied = _forbid_notify_source(request, ctx, source_type, source_id)
     if denied:
         return denied
 
@@ -731,7 +747,7 @@ def class_attendance_notify_send_api(request):
         return Response({'error': 'source_id zorunludur.'}, status=400)
     if source_type not in ClassAttendanceNotifySource.values:
         return Response({'error': 'source_type LESSON veya PERIOD olmalı.'}, status=400)
-    denied = _forbid_coach_notify(request, source_type, source_id)
+    denied = _forbid_notify_source(request, ctx, source_type, source_id)
     if denied:
         return denied
 

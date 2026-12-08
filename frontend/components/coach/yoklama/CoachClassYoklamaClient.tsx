@@ -318,7 +318,7 @@ export default function CoachClassYoklamaClient({
 
   const markAllPresent = () => {
     setRoster((prev) =>
-      prev.map((r) => ({
+      prev.map((r) => (r.izinli_mi ? r : {
         ...r,
         status: "PRESENT",
         status_display: "Var",
@@ -526,7 +526,6 @@ export default function CoachClassYoklamaClient({
         </div>
       ) : (
         <ClassYoklamaConsole
-          embedded={Boolean(onExit)}
           className={selectedClass?.ad || selected?.sinif_name || "Sınıf"}
           dateLabel={formatLongDate(date)}
           sessions={sessions}

@@ -40,7 +40,6 @@ function liveLessonLine(info?: LiveLessonInfo | null) {
 
 export default function ClassYoklamaConsole({
   className,
-  embedded = false,
   dateLabel,
   sessions,
   session,
@@ -56,7 +55,6 @@ export default function ClassYoklamaConsole({
   onNotify,
 }: {
   className: string;
-  embedded?: boolean;
   dateLabel: string;
   sessions: ClassPeriodSession[];
   session: ClassPeriodSession | null;
@@ -160,17 +158,17 @@ export default function ClassYoklamaConsole({
     present: roster.filter((r) => r.status === "PRESENT").length,
     late: roster.filter((r) => r.status === "LATE").length,
     absent: roster.filter((r) => r.status === "ABSENT").length,
-    excused: roster.filter((r) => r.izinli_mi || r.status === "EXCUSED").length,
+    excused: roster.filter((r) => r.status === "EXCUSED").length,
   }), [roster]);
 
   const call = active ? telHref(active.veli_telefon) : null;
+  const taken = Boolean(session?.taken);
 
   return (
-    <div className={`yc-root${embedded ? " yc-root--embedded" : ""}`}
-      role={embedded ? "region" : "dialog"} aria-modal={embedded ? undefined : true} aria-labelledby="yc-title">
+    <div className="yc-root" role="dialog" aria-modal aria-labelledby="yc-title">
       <header className="yc-top">
         <div>
-          <p className="yc-kicker">{session?.period_label || "Periyot"} · {session?.taken ? "Alındı" : "Canlı"}</p>
+          <p className="yc-kicker">{session?.period_label || "Periyot"} · {taken ? "Alındı" : "Henüz kaydedilmedi"}</p>
           <h1 className="yc-title" id="yc-title">{className}</h1>
           <div className="yc-sub">
             {dateLabel} · {roster.length} öğrenci
@@ -357,7 +355,7 @@ export default function ClassYoklamaConsole({
           <button
             type="button"
             className="yc-btn plain"
-            disabled={dirty || loading}
+            disabled={dirty || loading || !taken}
             onClick={onNotify}
           >
             <span className="yc-label-full">Veli bildirimi</span>
@@ -368,8 +366,8 @@ export default function ClassYoklamaConsole({
           </button>
         </div>
         <div className="yc-dock-right">
-          <button type="button" className="yc-btn save" onClick={onSave} disabled={!dirty || saving}>
-            {saving ? "Kaydediliyor" : "Kaydet"}
+          <button type="button" className="yc-btn save" onClick={onSave} disabled={(taken && !dirty) || saving || loading}>
+            {saving ? "Kaydediliyor" : taken ? "Kaydet" : "Yoklamayı kaydet"}
           </button>
         </div>
       </footer>
