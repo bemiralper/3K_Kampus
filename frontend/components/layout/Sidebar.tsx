@@ -223,6 +223,17 @@ const navItems: MenuItem[] = [
     ],
   },
   {
+    id: "yoklama",
+    label: "Yoklama",
+    emoji: "",
+    icon: icons.coaching,
+    children: [
+      { label: "Yoklama Merkezi", href: "/admin/yoklama" },
+      { label: "Sınıf Yoklaması", href: "/admin/yoklama/oturumlar" },
+      { label: "Devamsızlık Takibi", href: "/admin/yoklama/takip" },
+    ],
+  },
+  {
     id: "kocluk",
     label: "Koçluk",
     emoji: "",
@@ -235,7 +246,6 @@ const navItems: MenuItem[] = [
       { label: "Çalışma Programı", href: "/admin/coaching/study-program", group: "Takip" },
       { label: "Görüşmeler", href: "/admin/coaching/meetings", group: "Takip" },
       { label: "Hedefler", href: "/admin/coaching/goals", group: "Takip" },
-      { label: "Yoklama Takibi", href: "/admin/coaching/attendance", group: "Takip" },
       { label: "Risk Merkezi", href: "/admin/coaching/risk", group: "Takip" },
       // Analiz grubu
       { label: "Tahminsel Skor", href: "/admin/coaching/predictive", group: "Analiz" },

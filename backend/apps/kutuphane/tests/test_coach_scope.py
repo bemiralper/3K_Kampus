@@ -213,3 +213,44 @@ class KutuphaneCoachScopeTest(TestCase):
         res = self.client.get('/kutuphane/api/salon/', **self.headers)
         self.assertEqual(res.status_code, 200)
         self.assertGreaterEqual(len(res.json()['data']), 1)
+
+    def test_salon_attendance_summary_is_scoped_by_branch_and_date(self):
+        from apps.kutuphane.domain.models import AttendanceSession
+
+        day = date(2026, 9, 7)
+        other_branch = Sube.objects.create(kurum=self.kurum, ad='Diğer şube', kod='DGR')
+        other_room = Library.objects.create(
+            kurum_id=self.kurum.pk, sube_id=other_branch.pk, ad='Diğer salon', kod='DS', kapasite=10,
+        )
+        for room, session_day, period, status in (
+            (self.library, day, 'MORNING', 'OPEN'),
+            (self.library, day, 'AFTERNOON', 'CLOSED'),
+            (self.library, date(2026, 9, 8), 'MORNING', 'OPEN'),
+            (other_room, day, 'MORNING', 'OPEN'),
+        ):
+            AttendanceSession.objects.create(
+                library=room, tarih=session_day, periyot_kodu=period,
+                durum=status, acan_id=self.admin_user.pk,
+            )
+        self.client.force_login(self.coach_user)
+        response = self.client.get('/kutuphane/api/salon/', {'yoklama_tarihi': day.isoformat()}, **self.headers)
+        self.assertEqual(response.status_code, 200)
+        rooms = {room['id']: room for room in response.json()['data']}
+        self.assertEqual(rooms[str(self.library.pk)]['attendance_summary'], {'open': 1, 'closed': 1})
+        self.assertNotIn(str(other_room.pk), rooms)
+        invalid = self.client.get('/kutuphane/api/salon/', {'yoklama_tarihi': '2026-09-31'}, **self.headers)
+        self.assertEqual(invalid.status_code, 400)
+
+    def test_attendance_editor_requires_session_to_belong_to_selected_library(self):
+        from apps.kutuphane.domain.models import AttendanceSession
+
+        another_room = Library.objects.create(
+            kurum_id=self.kurum.pk, sube_id=self.sube.pk, ad='Başka salon', kod='BS', kapasite=10,
+        )
+        session = AttendanceSession.objects.create(
+            library=another_room, tarih=date(2026, 9, 7), acan_id=self.admin_user.pk,
+        )
+        self.client.force_login(self.coach_user)
+        url = f'/kutuphane/api/salon/{self.library.pk}/yoklama/{session.pk}/'
+        self.assertEqual(self.client.get(url, **self.headers).status_code, 404)
+        self.assertEqual(self.client.get(f'{url}kayit/', **self.headers).status_code, 404)

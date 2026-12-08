@@ -9,7 +9,10 @@ from django.db.models import Count, F, Q
 from django.utils import timezone
 
 from apps.communication.application.dashboard_service import SOURCE_LABELS
-from apps.communication.application.delivery_error import explain_delivery_failure
+from apps.communication.application.delivery_error import (
+    UNCERTAIN_SEND_ERROR_PREFIX,
+    explain_delivery_failure,
+)
 from apps.communication.domain.enums import MessageStatus
 from apps.communication.domain.models import CommunicationChannelConfig, OutboundQueueItem
 
@@ -81,7 +84,9 @@ def serialize_queue_item(item: OutboundQueueItem) -> dict:
         'body_preview': (msg.body or '')[:120] if msg else '',
         'created_at': item.created_at.isoformat() if item.created_at else None,
         'updated_at': item.updated_at.isoformat() if item.updated_at else None,
-        'can_retry': status == MessageStatus.FAILED,
+        'can_retry': status == MessageStatus.FAILED and not (msg.failed_reason or '').startswith(
+            UNCERTAIN_SEND_ERROR_PREFIX,
+        ),
         'can_cancel': status in (MessageStatus.PENDING, MessageStatus.SENDING),
     }
 
@@ -236,6 +241,8 @@ def retry_queue_item(kurum_id: int, item_id, sube_id: int | None = None, *, user
         raise ValueError('Kuyruk kaydı bulunamadı.')
     _assert_can_touch(item, user)
     msg = item.message
+    if (msg.failed_reason or '').startswith(UNCERTAIN_SEND_ERROR_PREFIX):
+        raise ValueError('Gönderim durumu belirsiz olduğu için mesaj yeniden gönderilemez.')
     if msg.status not in (MessageStatus.FAILED, MessageStatus.PENDING):
         raise ValueError('Yalnızca bekleyen veya başarısız kayıt yeniden denenir.')
     if item.locked_at is not None and msg.status == MessageStatus.PENDING:
@@ -397,8 +404,9 @@ def retry_failed_message(kurum_id: int, conversation, message, *, user=None) -> 
         item = OutboundQueueItem.objects.create(
             kurum_id=kurum_id,
             message=message,
+            campaign_id=message.campaign_id,
             next_attempt_at=timezone.now(),
-            send_options={},
+            send_options=message.send_options or {},
         )
     opts = item.send_options if isinstance(item.send_options, dict) else {}
     if not opts.get('template_name'):

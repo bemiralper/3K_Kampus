@@ -40,6 +40,7 @@ function liveLessonLine(info?: LiveLessonInfo | null) {
 
 export default function ClassYoklamaConsole({
   className,
+  embedded = false,
   dateLabel,
   sessions,
   session,
@@ -53,9 +54,9 @@ export default function ClassYoklamaConsole({
   onMarkAllPresent,
   onSave,
   onNotify,
-  notifyEligible,
 }: {
   className: string;
+  embedded?: boolean;
   dateLabel: string;
   sessions: ClassPeriodSession[];
   session: ClassPeriodSession | null;
@@ -69,7 +70,6 @@ export default function ClassYoklamaConsole({
   onMarkAllPresent: () => void;
   onSave: () => void;
   onNotify: () => void;
-  notifyEligible: boolean;
 }) {
   const [query, setQuery] = useState("");
   const [activeId, setActiveId] = useState<number | null>(null);
@@ -166,7 +166,8 @@ export default function ClassYoklamaConsole({
   const call = active ? telHref(active.veli_telefon) : null;
 
   return (
-    <div className="yc-root" role="dialog" aria-modal="true" aria-labelledby="yc-title">
+    <div className={`yc-root${embedded ? " yc-root--embedded" : ""}`}
+      role={embedded ? "region" : "dialog"} aria-modal={embedded ? undefined : true} aria-labelledby="yc-title">
       <header className="yc-top">
         <div>
           <p className="yc-kicker">{session?.period_label || "Periyot"} · {session?.taken ? "Alındı" : "Canlı"}</p>
@@ -356,7 +357,7 @@ export default function ClassYoklamaConsole({
           <button
             type="button"
             className="yc-btn plain"
-            disabled={!notifyEligible || dirty}
+            disabled={dirty || loading}
             onClick={onNotify}
           >
             <span className="yc-label-full">Veli bildirimi</span>

@@ -91,6 +91,9 @@ class AudiencePerson:
     e164: str = ''
     deliverable: bool = False
     skip_reason: str = ''
+    linked_ogrenci_ids: list[int] = field(default_factory=list)
+    student_links: list[tuple[int, int | None]] = field(default_factory=list)
+    student_names: list[str] = field(default_factory=list)
 
     @property
     def key(self) -> str:
@@ -115,6 +118,7 @@ class AudiencePerson:
             'e164': self.e164,
             'deliverable': self.deliverable,
             'skip_reason': self.skip_reason,
+            'covered_students': ', '.join(self.student_names) if len(self.student_names) > 1 else '',
         }
 
 
@@ -128,6 +132,7 @@ class AudienceQueryResult:
     deliverable_count: int = 0
     unsuitable_count: int = 0
     label: str = ''
+    merged_count: int = 0
 
     def to_preview_dict(self) -> dict[str, Any]:
         return {
@@ -140,8 +145,23 @@ class AudienceQueryResult:
             'unsuitable_count': self.unsuitable_count,
             'invalid_phones': self.unsuitable_count,
             'estimated_messages': self.deliverable_count,
+            'merged_count': self.merged_count,
             'label': self.label,
         }
+
+
+def _student_ids(person: AudiencePerson) -> list[int]:
+    ids: list[int] = []
+    if person.person_type != PERSON_PERSONEL and person.ogrenci_id:
+        ids.append(int(person.ogrenci_id))
+    for raw in person.linked_ogrenci_ids or []:
+        try:
+            oid = int(raw)
+        except (TypeError, ValueError):
+            continue
+        if oid not in ids:
+            ids.append(oid)
+    return ids
 
 
 def empty_query(person_types: list[str] | None = None) -> dict[str, Any]:
@@ -301,6 +321,7 @@ class AudienceQueryService:
         context_sube_id: int | None = None,
         context_egitim_yili_id: int | None = None,
         include_unsuitable: bool = True,
+        allowed_student_ids: set[int] | None = None,
     ) -> AudienceQueryResult:
         query = normalize_query(filter_json)
         person_types = set(query['person_types'])
@@ -312,7 +333,10 @@ class AudienceQueryService:
         if not person_types and not has_includes:
             return AudienceQueryResult(label=describe_query(query))
 
-        allowed = cls._scope_student_ids(user, kurum_id)
+        if allowed_student_ids is not None:
+            allowed = set(allowed_student_ids)
+        else:
+            allowed = cls._scope_student_ids(user, kurum_id)
         if allowed is not None and not allowed and person_types & {PERSON_OGRENCI, PERSON_VELI}:
             if PERSON_PERSONEL not in person_types:
                 return AudienceQueryResult(label=describe_query(query))
@@ -353,7 +377,10 @@ class AudienceQueryService:
         people = cls._dedupe(people)
         if not include_unsuitable:
             people = [p for p in people if p.deliverable]
-        return cls._to_result(people, describe_query(query))
+        people, merged = cls._collapse_same_phone(people)
+        result = cls._to_result(people, describe_query(query))
+        result.merged_count = merged
+        return result
 
     @classmethod
     def to_audience_preview(cls, result: AudienceQueryResult):
@@ -371,7 +398,7 @@ class AudienceQueryService:
                 PERSON_VELI: RecipientType.VELI,
                 PERSON_PERSONEL: RecipientType.PERSONEL,
             }[person.person_type]
-            # Aynı telefon + aynı öğrenci → tek mesaj (C-01, ürün kararı 1)
+            # Aynı telefon (çok çocuklu veli veya personel+veli) → tek mesaj
             key = dedupe_key(person.e164, rtype, person.ogrenci_id)
             if key in seen_keys:
                 continue
@@ -384,6 +411,8 @@ class AudienceQueryService:
                 personel_id=person.personel_id,
                 display_name=person.display_name,
                 raw_phone=person.phone,
+                linked_ogrenci_ids=list(person.linked_ogrenci_ids or []),
+                student_links=list(person.student_links or []),
             ))
         return AudiencePreview(
             total_recipients=len(recipients),
@@ -392,6 +421,7 @@ class AudienceQueryService:
             personel_count=sum(1 for r in recipients if r.recipient_type == RecipientType.PERSONEL),
             estimated_messages=len(recipients),
             invalid_phones=result.unsuitable_count,
+            merged_count=result.merged_count,
             recipients=recipients,
         )
 
@@ -741,19 +771,23 @@ class AudienceQueryService:
     @classmethod
     def _person_from_student(cls, ogrenci, info: dict) -> AudiencePerson:
         allowed = bool(getattr(ogrenci, 'whatsapp_uygun', True))
+        name = (getattr(ogrenci, 'tam_ad', '') or '').strip()
         return cls._apply_deliverability(AudiencePerson(
             person_type=PERSON_OGRENCI,
             ogrenci_id=ogrenci.id,
-            display_name=ogrenci.tam_ad,
+            display_name=name,
             class_or_role=info.get('class_or_role', ''),
             sube_name=info.get('sube_name', ''),
             coach_name=info.get('coach_name', ''),
             phone=(ogrenci.telefon or '').strip(),
+            student_names=[name] if name else [],
         ), opt_in_ok=allowed, opt_out_reason=ContactResolver.FEATURE_PHONE_SKIP)
 
     @classmethod
     def _person_from_parent(cls, veli, info: dict) -> AudiencePerson:
         opt_in = ContactResolver.veli_allows_outbound(veli, OPT_IN_CATEGORY)
+        student = getattr(veli, 'ogrenci', None)
+        student_name = (getattr(student, 'tam_ad', '') or '').strip() if student is not None else ''
         return cls._apply_deliverability(AudiencePerson(
             person_type=PERSON_VELI,
             ogrenci_id=veli.ogrenci_id,
@@ -763,6 +797,7 @@ class AudienceQueryService:
             sube_name=info.get('sube_name', ''),
             coach_name=info.get('coach_name', ''),
             phone=(veli.telefon or '').strip(),
+            student_names=[student_name] if student_name else [],
         ), opt_in_ok=opt_in)
 
     @classmethod
@@ -844,6 +879,79 @@ class AudienceQueryService:
             seen.add(person.key)
             result.append(person)
         return result
+
+    @classmethod
+    def _collapse_same_phone(cls, people: list[AudiencePerson]) -> tuple[list[AudiencePerson], int]:
+        """Aynı WhatsApp numarasına bir satır. Veli, öğrenci ve personelden önce gelir."""
+        rank = {PERSON_VELI: 0, PERSON_OGRENCI: 1, PERSON_PERSONEL: 2}
+        by_phone: dict[str, AudiencePerson] = {}
+        order: list[str] = []
+        rest: list[AudiencePerson] = []
+        merged = 0
+        for person in people:
+            phone = (person.e164 or '').strip()
+            if not person.deliverable or not phone:
+                rest.append(person)
+                continue
+            current = by_phone.get(phone)
+            if current is None:
+                person.linked_ogrenci_ids = _student_ids(person)
+                if person.ogrenci_id:
+                    person.linked_ogrenci_ids = [
+                        oid for oid in person.linked_ogrenci_ids if oid != person.ogrenci_id
+                    ]
+                by_phone[phone] = person
+                order.append(phone)
+                continue
+            merged += 1
+            current_rank = rank.get(current.person_type, 9)
+            incoming_rank = rank.get(person.person_type, 9)
+            if incoming_rank < current_rank:
+                winner, loser = person, current
+            else:
+                winner, loser = current, person
+            ids = _student_ids(winner)
+            loser_ids = _student_ids(loser)
+            winner.linked_ogrenci_ids = [oid for oid in ids if oid != winner.ogrenci_id]
+            for oid in loser_ids:
+                if oid not in ids and oid != winner.ogrenci_id:
+                    winner.linked_ogrenci_ids.append(oid)
+                    ids.append(oid)
+            if (
+                loser.person_type == PERSON_VELI
+                and loser.ogrenci_id
+                and int(loser.ogrenci_id) != winner.ogrenci_id
+            ):
+                pair = (int(loser.ogrenci_id), int(loser.veli_id) if loser.veli_id else None)
+                if pair not in winner.student_links:
+                    winner.student_links.append(pair)
+            names: list[str] = []
+            for person in (winner, loser):
+                for name in person.student_names or []:
+                    if name and name not in names:
+                        names.append(name)
+            winner.student_names = names
+            if loser.personel_id and not winner.personel_id:
+                winner.personel_id = loser.personel_id
+            if winner.person_type != PERSON_PERSONEL and loser.person_type != PERSON_PERSONEL:
+                classes: list[str] = []
+                for label in (winner.class_or_role, loser.class_or_role):
+                    for part in (label or '').split(','):
+                        part = part.strip()
+                        if part and part not in classes:
+                            classes.append(part)
+                if classes:
+                    winner.class_or_role = ', '.join(classes)
+                subes: list[str] = []
+                for label in (winner.sube_name, loser.sube_name):
+                    for part in (label or '').split(','):
+                        part = part.strip()
+                        if part and part not in subes:
+                            subes.append(part)
+                if subes:
+                    winner.sube_name = ', '.join(subes)
+            by_phone[phone] = winner
+        return [by_phone[phone] for phone in order] + rest, merged
 
     @classmethod
     def _to_result(cls, people: list[AudiencePerson], label: str) -> AudienceQueryResult:

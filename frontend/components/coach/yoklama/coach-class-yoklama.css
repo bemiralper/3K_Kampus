@@ -494,6 +494,37 @@
   font-weight: 600;
 }
 
+.cyc-notification-plan {
+  display: grid;
+  gap: 8px;
+  min-inline-size: 0;
+  margin: 12px 0;
+  border: 1px solid #d4dfeb;
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.cyc-notification-plan legend {
+  padding: 0 4px;
+  font-weight: 700;
+}
+
+.cyc-notification-plan label {
+  display: grid;
+  gap: 4px;
+}
+
+.cyc-notification-plan input {
+  max-width: 100%;
+  border: 1px solid #a8bacf;
+  border-radius: 6px;
+  padding: 6px;
+}
+
+.cyc-notification-plan button {
+  justify-self: start;
+}
+
 .cyc-error {
   color: #b91c1c;
   font-size: 13px;
@@ -1289,3 +1320,41 @@
     font-size: 14px;
   }
 }
+
+.cyc-message-sheet { color: #172e46; }
+.cyc-message-header, .cyc-message-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.cyc-message-header .cyc-sheet-sub { margin: 4px 0 0; }
+.cyc-message-close {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  border: 1px solid #dbe5ef;
+  background: #f5f9fd;
+  border-radius: 8px;
+  font-size: 21px;
+  cursor: pointer;
+}
+.cyc-message-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 3px;
+  margin: 14px 0;
+  padding: 4px;
+  border-radius: 10px;
+  background: #edf3f8;
+}
+.cyc-message-modes button {
+  min-height: 38px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-weight: 650;
+  color: #3c536a;
+}
+.cyc-message-modes button[aria-pressed="true"] { border-color: #d7e4ef; background: #fff; color: #075b87; }
+.cyc-message-actions { justify-content: flex-end; margin-top: 12px; }
+.cyc-message-sheet :is(button, input):focus-visible { outline: 2px solid #0478b7; outline-offset: 2px; }

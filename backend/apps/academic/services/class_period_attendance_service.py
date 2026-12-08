@@ -426,7 +426,7 @@ def save_period_attendance(
     user=None,
 ) -> list[dict[str, Any]]:
     try:
-        session = ClassPeriodAttendanceSession.objects.select_related('sinif').get(
+        session = ClassPeriodAttendanceSession.objects.select_for_update(of=('self',)).select_related('sinif').get(
             pk=session_id, is_active=True,
         )
     except ClassPeriodAttendanceSession.DoesNotExist as exc:

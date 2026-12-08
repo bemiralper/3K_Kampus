@@ -689,10 +689,27 @@ def api_library_list_create(request):
     if request.method == 'GET':
         service = LibraryService()
         libraries = service.list_libraries(ctx['kurum_id'], ctx['sube_id'])
-        return JsonResponse({
-            'success': True,
-            'data': [_serialize_library(lib, include_stats=True) for lib in libraries]
-        })
+        data = [_serialize_library(lib, include_stats=True) for lib in libraries]
+        attendance_date = request.GET.get('yoklama_tarihi')
+        if attendance_date is not None:
+            try:
+                day = date.fromisoformat(attendance_date)
+            except ValueError:
+                return JsonResponse({'success': False, 'error': 'Geçerli bir yoklama tarihi seçin.'}, status=400)
+            summaries = {
+                str(row['library_id']): {
+                    'open': row['open_count'], 'closed': row['closed_count'],
+                }
+                for row in AttendanceSession.objects.filter(
+                    library_id__in=[library.pk for library in libraries], tarih=day,
+                ).order_by().values('library_id').annotate(
+                    open_count=Count('pk', filter=Q(durum=AttendanceSessionStatus.OPEN)),
+                    closed_count=Count('pk', filter=Q(durum=AttendanceSessionStatus.CLOSED)),
+                )
+            }
+            for row in data:
+                row['attendance_summary'] = summaries.get(str(row['id']), {'open': 0, 'closed': 0})
+        return JsonResponse({'success': True, 'data': data})
 
     elif request.method == 'POST':
         denied = require_infra_admin(request)
@@ -1506,6 +1523,8 @@ def api_attendance_session_detail(request, library_id, pk):
     _, _, err = _resolve_library(request, library_id)
     if err:
         return err
+    if not AttendanceSession.objects.filter(pk=pk, library_id=library_id).exists():
+        return JsonResponse({'success': False, 'error': 'Oturum bulunamadı'}, status=404)
 
     if request.method == 'GET':
         service = AttendanceService()
@@ -1531,6 +1550,8 @@ def api_attendance_close(request, library_id, pk):
     _, _, err = _resolve_library(request, library_id)
     if err:
         return err
+    if not AttendanceSession.objects.filter(pk=pk, library_id=library_id).exists():
+        return JsonResponse({'success': False, 'error': 'Oturum bulunamadı'}, status=404)
 
     try:
         user_id = _get_user_id(request)
@@ -1554,6 +1575,8 @@ def api_attendance_reopen(request, library_id, pk):
     _, _, err = _resolve_library(request, library_id)
     if err:
         return err
+    if not AttendanceSession.objects.filter(pk=pk, library_id=library_id).exists():
+        return JsonResponse({'success': False, 'error': 'Oturum bulunamadı'}, status=404)
 
     try:
         user_id = _get_user_id(request)
@@ -1574,6 +1597,8 @@ def api_attendance_records(request, library_id, session_id):
     _, _, err = _resolve_library(request, library_id)
     if err:
         return err
+    if not AttendanceSession.objects.filter(pk=session_id, library_id=library_id).exists():
+        return JsonResponse({'success': False, 'error': 'Oturum bulunamadı'}, status=404)
 
     if request.method == 'GET':
         records = AttendanceRepository.get_records(session_id)

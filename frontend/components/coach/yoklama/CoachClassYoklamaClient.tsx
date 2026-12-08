@@ -1,12 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ensureClassPeriodAttendance,
   fetchClassPeriodStudentAttendance,
   fetchCoachPeriodAttendanceContext,
   fetchCoachPeriodDayRoster,
   previewClassAttendanceNotify,
+  periodAttendanceNotificationPlan,
+  type PeriodAttendanceNotificationPlan,
   saveClassPeriodStudentAttendance,
   sendClassAttendanceNotify,
   type AttendanceRosterRow,
@@ -153,7 +155,11 @@ function groupClassrooms(rows: CoachPeriodClassroom[]) {
   return [{ title: "", items: sortClassrooms(rows) }];
 }
 
-export default function CoachClassYoklamaClient() {
+export default function CoachClassYoklamaClient({
+  initialDate,
+  initialClassroomId,
+  onExit,
+}: { initialDate?: string; initialClassroomId?: number; onExit?: () => void }) {
   const [ctx, setCtx] = useState<CoachPeriodAttendanceContext | null>(null);
   const [view, setView] = useState<"list" | "detail">("list");
   const [pageTab, setPageTab] = useState<"classes" | "status">("classes");
@@ -161,7 +167,8 @@ export default function CoachClassYoklamaClient() {
   const [dayRosterLoading, setDayRosterLoading] = useState(false);
   const [classroomId, setClassroomId] = useState<number | null>(null);
   const [termId, setTermId] = useState<number | null>(null);
-  const [date, setDate] = useState(todayISO);
+  const [date, setDate] = useState(() => initialDate ?? todayISO());
+  const initialClassroom = useRef(initialClassroomId);
   const [filter, setFilter] = useState<ListFilter>("all");
   const [query, setQuery] = useState("");
   const [sessions, setSessions] = useState<ClassPeriodSession[]>([]);
@@ -201,7 +208,16 @@ export default function CoachClassYoklamaClient() {
       setError("");
       try {
         const data = await loadContext();
-        if (!cancelled) setCtx(data);
+        if (!cancelled) {
+          setCtx(data);
+          const initialClass = data.classrooms.find((row) => row.id === initialClassroom.current);
+          initialClassroom.current = undefined;
+          if (initialClass?.term_id) {
+            setClassroomId(initialClass.id);
+            setTermId(initialClass.term_id);
+            setView("detail");
+          }
+        }
       } catch (e) {
         if (!cancelled) setError(e instanceof Error ? e.message : "Sınıf listesi yüklenemedi");
       } finally {
@@ -342,7 +358,6 @@ export default function CoachClassYoklamaClient() {
   const classrooms = ctx?.classrooms || [];
   const selectedClass = classrooms.find((c) => c.id === classroomId) || null;
   const selected = sessions.find((s) => s.id === sessionId);
-  const notifyEligible = roster.some((r) => r.status === "ABSENT" || r.status === "LATE");
 
   const summary = useMemo(() => {
     const pending = classrooms.filter((c) => !isCompleteClass(c) && c.attendance_state !== "no_lesson").length;
@@ -371,6 +386,11 @@ export default function CoachClassYoklamaClient() {
   };
 
   const backToList = async () => {
+    if (dirty && !window.confirm("Kaydedilmemiş yoklama değişiklikleri var. Çıkmak istiyor musunuz?")) return;
+    if (onExit) {
+      onExit();
+      return;
+    }
     setView("list");
     setClassroomId(null);
     setSessions([]);
@@ -506,6 +526,7 @@ export default function CoachClassYoklamaClient() {
         </div>
       ) : (
         <ClassYoklamaConsole
+          embedded={Boolean(onExit)}
           className={selectedClass?.ad || selected?.sinif_name || "Sınıf"}
           dateLabel={formatLongDate(date)}
           sessions={sessions}
@@ -520,12 +541,12 @@ export default function CoachClassYoklamaClient() {
           onMarkAllPresent={markAllPresent}
           onSave={save}
           onNotify={() => setNotifyOpen(true)}
-          notifyEligible={notifyEligible}
         />
       )}
 
       {notifyOpen && sessionId ? (
         <CoachNotifySheet
+          key={sessionId}
           sourceId={sessionId}
           title={selected ? `${selected.period_label} bildirimi` : "Yoklama bildirimi"}
           onClose={() => setNotifyOpen(false)}
@@ -653,6 +674,15 @@ function CoachNotifySheet({
   onClose: () => void;
   onSent: (sent: number) => void;
 }) {
+  const [mode, setMode] = useState<"now" | "schedule">("now");
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const previous = document.activeElement;
+    closeButton.current?.focus();
+    return () => { if (previous instanceof HTMLElement) previous.focus(); };
+  }, []);
+
   const [sendVeli, setSendVeli] = useState(true);
   const [sendOgrenci, setSendOgrenci] = useState(false);
   const [loading, setLoading] = useState(false);
@@ -660,6 +690,38 @@ function CoachNotifySheet({
   const [error, setError] = useState("");
   const [oturumAd, setOturumAd] = useState("");
   const [recipients, setRecipients] = useState<ClassAttendanceNotifyRecipient[]>([]);
+  const [plan, setPlan] = useState<PeriodAttendanceNotificationPlan | null>(null);
+  const [scheduledFor, setScheduledFor] = useState("");
+  const [planBusy, setPlanBusy] = useState(true);
+  const [planError, setPlanError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    setPlanBusy(true);
+    setPlanError("");
+    periodAttendanceNotificationPlan(sourceId).then((value) => {
+      if (active) setPlan(value);
+    }).catch(() => {
+      if (active) setPlanError("Gönderim planı yüklenemedi. Pencereyi yeniden açıp deneyin.");
+    }).finally(() => {
+      if (active) setPlanBusy(false);
+    });
+    return () => { active = false; };
+  }, [sourceId]);
+
+  async function updatePlan(action: { scheduledFor: string } | "cancel") {
+    setPlanBusy(true);
+    setPlanError("");
+    try {
+      setPlan(await periodAttendanceNotificationPlan(sourceId, action));
+      setScheduledFor("");
+    } catch (reason) {
+      setPlanError(reason instanceof Error ? reason.message : "Gönderim planı güncellenemedi.");
+    } finally {
+      setPlanBusy(false);
+    }
+  }
+
 
   const types = useMemo(() => {
     const t: Array<"VELI" | "OGRENCI"> = [];
@@ -724,52 +786,100 @@ function CoachNotifySheet({
   return (
     <>
       <button type="button" className="cyc-sheet-backdrop" aria-label="Kapat" onClick={onClose} />
-      <div className="cyc-sheet" role="dialog" aria-modal="true">
-        <h3>{title}</h3>
-        <p className="cyc-sheet-sub">
-          {oturumAd ? `${oturumAd} · ` : ""}
-          Şu an gelmedi / geç olanlar. Daha önce gönderilenler tekrar gitmez.
-        </p>
-        <div className="cyc-checks">
-          <label>
-            <input type="checkbox" checked={sendVeli} onChange={(e) => setSendVeli(e.target.checked)} /> Veli
-          </label>
-          <label>
-            <input type="checkbox" checked={sendOgrenci} onChange={(e) => setSendOgrenci(e.target.checked)} /> Öğrenci
-          </label>
+      <div className="cyc-sheet cyc-message-sheet" role="dialog" aria-modal="true" aria-label={title}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") onClose();
+          if (event.key !== "Tab") return;
+          const controls = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("button:not(:disabled), input:not(:disabled)"));
+          const first = controls[0];
+          const last = controls.at(-1);
+          if (event.shiftKey && document.activeElement === first && last) {
+            event.preventDefault();
+            last.focus();
+          } else if (!event.shiftKey && document.activeElement === last && first) {
+            event.preventDefault();
+            first.focus();
+          }
+        }}>
+        <header className="cyc-message-header">
+          <div><h3>{title}</h3>{oturumAd && <p className="cyc-sheet-sub">{oturumAd}</p>}</div>
+          <button ref={closeButton} type="button" className="cyc-message-close" onClick={onClose} aria-label="Bildirim penceresini kapat">×</button>
+        </header>
+        <div className="cyc-message-modes" aria-label="Gönderim seçeneği">
+          <button type="button" aria-pressed={mode === "now"} onClick={() => setMode("now")}>Şimdi gönder</button>
+          <button type="button" aria-pressed={mode === "schedule"} onClick={() => setMode("schedule")}>Planla</button>
         </div>
-        {error ? <div className="cyc-error">{error}</div> : null}
-        {loading ? <p className="cyc-sheet-sub">Önizleme yükleniyor…</p> : null}
-        <div className="cyc-recip">
-          {listed.map((r, i) => (
-            <div key={`${r.recipient_type}-${r.recipient_id}-${i}`} className={`cyc-recip-item${r.skip_reason ? " is-skip" : ""}`}>
-              <div className="cyc-recip-name">
-                {r.ogrenci_ad} · {r.recipient_type === "VELI" ? "Veli" : "Öğrenci"}
+        {mode === "now" ? (
+          <section aria-label="Anında gönderim">
+          <div className="cyc-checks">
+            <label>
+              <input type="checkbox" checked={sendVeli} onChange={(e) => setSendVeli(e.target.checked)} /> Veli
+            </label>
+            <label>
+              <input type="checkbox" checked={sendOgrenci} onChange={(e) => setSendOgrenci(e.target.checked)} /> Öğrenci
+            </label>
+          </div>
+          {error ? <div className="cyc-error">{error}</div> : null}
+          {loading ? <p className="cyc-sheet-sub">Önizleme yükleniyor…</p> : null}
+          <div className="cyc-recip">
+            {listed.map((r, i) => (
+              <div key={`${r.recipient_type}-${r.recipient_id}-${i}`} className={`cyc-recip-item${r.skip_reason ? " is-skip" : ""}`}>
+                <div className="cyc-recip-name">
+                  {r.ogrenci_ad} · {r.recipient_type === "VELI" ? "Veli" : "Öğrenci"}
+                </div>
+                <div className="cyc-recip-meta">
+                  {r.telefon || "Telefon yok"}
+                  {r.skip_reason ? ` · ${r.skip_reason}` : ""}
+                </div>
+                {r.body ? <p className="cyc-recip-body">{r.body}</p> : null}
               </div>
-              <div className="cyc-recip-meta">
-                {r.telefon || "Telefon yok"}
-                {r.skip_reason ? ` · ${r.skip_reason}` : ""}
-              </div>
-              {r.body ? <p className="cyc-recip-body">{r.body}</p> : null}
-            </div>
-          ))}
-          {!loading && recipients.length === 0 ? (
-            <p className="cyc-sheet-sub">Gönderilecek gelmedi / geç kaydı yok.</p>
-          ) : null}
-        </div>
-        <div className="cyc-bar" style={{ position: "static" }}>
-          <button type="button" className="coach-btn coach-btn-secondary" onClick={onClose}>
-            Vazgeç
-          </button>
-          <button
-            type="button"
-            className="coach-btn coach-btn-primary"
-            disabled={!pending.length || sending}
-            onClick={send}
-          >
-            {sending ? "Gönderiliyor…" : `Gönder (${pending.length})`}
-          </button>
-        </div>
+            ))}
+            {!loading && recipients.length === 0 ? (
+              <p className="cyc-sheet-sub">Gönderilecek gelmedi / geç kaydı yok.</p>
+            ) : null}
+          </div>
+          <div className="cyc-message-actions">
+            <button type="button" className="coach-btn coach-btn-secondary" onClick={onClose}>
+              Kapat
+            </button>
+            <button
+              type="button"
+              className="coach-btn coach-btn-primary"
+              disabled={!pending.length || sending || planBusy}
+              onClick={send}
+            >
+              {sending ? "Gönderiliyor…" : `Gönder (${pending.length})`}
+            </button>
+          </div>
+          </section>
+        ) : (
+          <fieldset className="cyc-notification-plan">
+            <legend>Veli devamsızlık mesajını planla</legend>
+            <p className="cyc-sheet-sub">Plan, uygun velilere yalnızca devamsızlık mesajı gönderir.</p>
+            {plan && (
+              <p role="status">
+                {new Date(plan.scheduled_for).toLocaleString("tr-TR", { timeZone: "Europe/Istanbul" })}
+                {" · "}{plan.finished
+                  ? `${plan.queued} kuyruğa alındı, ${plan.skipped} atlandı`
+                  : `${plan.recipient_count} veli için planlandı`}
+              </p>
+            )}
+            {plan?.errors.map((message) => <p key={message} className="cyc-error">{message}</p>)}
+            {planError && <p role="alert" className="cyc-error">{planError}</p>}
+            <label>
+              Tarih ve saat (İstanbul)
+              <input type="datetime-local" value={scheduledFor} onChange={(event) => setScheduledFor(event.target.value)} />
+            </label>
+            <button type="button" className="coach-btn coach-btn-primary" disabled={!scheduledFor || planBusy || sending}
+              onClick={() => void updatePlan({ scheduledFor })}>
+              {plan && !plan.finished ? "Planı güncelle" : "Gönderimi planla"}
+            </button>
+            {plan && !plan.finished && (
+              <button type="button" className="coach-btn coach-btn-secondary" disabled={planBusy || sending}
+                onClick={() => void updatePlan("cancel")}>Planı iptal et</button>
+            )}
+          </fieldset>
+        )}
       </div>
     </>
   );

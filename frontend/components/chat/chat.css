@@ -1192,6 +1192,17 @@
   overflow-wrap: anywhere;
 }
 
+/* Sohbet sayfası communication.css yüklemez. İfade paneli bu yüzden
+   position almadan sayfanın akışına düşüp sol menünün üzerine biniyordu. */
+.comm-emoji-portal {
+  position: fixed;
+  z-index: 100000;
+  background: #fff;
+  border-radius: 12px;
+  overflow: hidden;
+  box-shadow: 0 12px 40px rgba(16, 40, 66, 0.18);
+}
+
 /* FormattedWhatsAppText her satırı .wa-line span'ına böler. Bu kurallar
    communication.css içindedir; sohbet sayfası o dosyayı yüklemez. Span
    inline kalırsa şablon gövdesindeki satır sonları yan yana yapışır

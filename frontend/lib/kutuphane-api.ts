@@ -43,6 +43,7 @@ export interface Library {
   dolap_sayisi: number;
   created_at: string;
   updated_at: string;
+  attendance_summary?: { open: number; closed: number };
   // Stats (get_with_stats)
   toplam_masa?: number;
   aktif_masa?: number;
@@ -338,10 +339,11 @@ export async function fetchDashboard(): Promise<ApiResponse<DashboardData>> {
 }
 
 // --- Kütüphane (Salon) ---
-export async function fetchLibraries(params?: { search?: string; durum?: string }): Promise<ApiResponse<Library[]>> {
+export async function fetchLibraries(params?: { search?: string; durum?: string; attendanceDate?: string }): Promise<ApiResponse<Library[]>> {
   const query = new URLSearchParams();
   if (params?.search) query.set('search', params.search);
   if (params?.durum) query.set('durum', params.durum);
+  if (params?.attendanceDate) query.set('yoklama_tarihi', params.attendanceDate);
   const qs = query.toString();
   return apiGet<Library[]>(`${BASE}/salon/${qs ? '?' + qs : ''}`);
 }

@@ -480,6 +480,7 @@ function AudienceInsight({
   const deliverable = preview?.deliverable_count ?? 0;
   const matched = preview?.matched_count ?? 0;
   const unsuitable = preview?.unsuitable_count ?? 0;
+  const merged = preview?.merged_count ?? 0;
 
   const rows = [
     { label: "Öğrenci", value: preview?.ogrenci_count ?? 0 },
@@ -502,6 +503,11 @@ function AudienceInsight({
             )}
             <span>kişiye gidecek</span>
           </div>
+          {merged > 0 && (
+            <p className="bss-side-sub">
+              {merged.toLocaleString("tr-TR")} kayıt aynı telefon numarasında olduğu için tek mesaja indirildi.
+            </p>
+          )}
           <p className="bss-side-sub">{querySummary(query, catalog)}</p>
 
           {rows.length > 0 && (

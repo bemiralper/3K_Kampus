@@ -17,6 +17,8 @@ from rest_framework.test import APIClient
 
 from apps.coaching.models import CoachProfile, CoachStudentAssignment
 from apps.communication.application.campaign_service import (
+    AudiencePreview,
+    AudienceRecipient,
     AudienceResolver,
     CampaignService,
     CampaignStatsService,
@@ -116,27 +118,51 @@ class _Base(TestCase):
 # ---------------------------------------------------------------- C-01
 @override_settings(COMMUNICATION_CAMPAIGN_REQUIRE_TEMPLATE=False)
 class DedupeTest(_Base):
-    def test_same_phone_two_students_two_messages_same_phone_same_student_one(self):
+    def test_same_phone_two_students_one_message_names_both(self):
         a = self._student('Ali', '05321000001')
         b = self._student('Ayşe', '05321000002')
         shared = '05329999999'
         self._veli(a, shared, 'anne')
         self._veli(a, shared, 'baba')   # aynı öğrenci, aynı numara → tek
-        self._veli(b, shared, 'anne')   # farklı öğrenci → ayrı mesaj (ürün kararı 1)
+        self._veli(b, shared, 'anne')   # farklı öğrenci, aynı numara → yine tek
 
         preview = AudienceResolver.resolve(self.kurum.id, self._query_filter(), user=self.admin)
-        phones = [(r.e164, r.ogrenci_id) for r in preview.recipients]
-        self.assertEqual(len(phones), 2)
-        self.assertEqual({p[1] for p in phones}, {a.id, b.id})
+        self.assertEqual(preview.total_recipients, 1)
+        self.assertEqual(preview.merged_count, 2)
+        self.assertEqual(set(preview.recipients[0].linked_ogrenci_ids + [preview.recipients[0].ogrenci_id]), {a.id, b.id})
 
         service = CampaignService()
         campaign = service.create_draft(
-            self.kurum.id, sube_id=self.sube.id, created_by_id=self.admin.id, body='m',
+            self.kurum.id, sube_id=self.sube.id, created_by_id=self.admin.id,
+            body='Çocuklar: {{ogrenci_ad}}',
             audience_filter=self._query_filter(), user=self.admin,
         )
         with patch('apps.communication.application.celery_dispatch.dispatch_process_outbound_queue', return_value=True):
             service.confirm(campaign)
-        self.assertEqual(Message.objects.filter(campaign=campaign).count(), 2)
+        messages = list(Message.objects.filter(campaign=campaign))
+        self.assertEqual(len(messages), 1)
+        self.assertIn('Ali Öğr', messages[0].body)
+        self.assertIn('Ayşe Öğr', messages[0].body)
+
+    def test_parent_and_staff_same_phone_one_message(self):
+        student = self._student('Ali', '05321000001')
+        veli = self._veli(student, '05329999999')
+        staff = Personel.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Tuba', soyad='Korkmaz',
+            cep_telefon='05329999999', aktif_mi=True,
+        )
+        preview = AudienceResolver.resolve(
+            self.kurum.id,
+            {
+                'audience_type': 'custom_ids',
+                'veli_ids': [veli.id],
+                'personel_ids': [staff.id],
+            },
+            user=self.admin,
+        )
+        self.assertEqual(preview.total_recipients, 1)
+        self.assertEqual(preview.recipients[0].recipient_type, 'VELI')
+        self.assertEqual(preview.merged_count, 1)
 
     def test_legacy_all_veliler_uses_same_rule(self):
         a = self._student('Ali', '05321000001')
@@ -147,7 +173,59 @@ class DedupeTest(_Base):
         preview = AudienceResolver.resolve(
             self.kurum.id, {'audience_type': 'all_veliler', 'sube_id': self.sube.id}, user=self.admin,
         )
-        self.assertEqual(preview.total_recipients, 2)
+        self.assertEqual(preview.total_recipients, 1)
+
+    def test_scope_drops_out_of_scope_sibling_but_keeps_the_phone(self):
+        a = self._student('Ali', '05321000001')
+        b = self._student('Ayşe', '05321000002')
+        self._veli(b, '05329999999', 'anne')
+        self._veli(a, '05329999999', 'anne')
+        filt = self._query_filter()
+        filt['scope_student_ids'] = [a.id]
+
+        preview = AudienceResolver.resolve(self.kurum.id, filt, user=self.admin)
+        self.assertEqual(preview.total_recipients, 1)
+        self.assertEqual(preview.recipients[0].ogrenci_id, a.id)
+        self.assertNotIn(b.id, preview.recipients[0].linked_ogrenci_ids)
+
+        # Birincil kayıt kapsam dışındaysa numara silinmez; kapsam içindeki çocuğa bağlanır.
+        outside = AudienceRecipient(
+            e164='+905329999999',
+            recipient_type='VELI',
+            ogrenci_id=b.id,
+            veli_id=99,
+            linked_ogrenci_ids=[a.id],
+            student_links=[(a.id, 77)],
+        )
+        restricted = AudienceResolver._restrict_preview_to_scope(
+            AudiencePreview(recipients=[outside]),
+            {a.id},
+        )
+        self.assertEqual(len(restricted.recipients), 1)
+        self.assertEqual(restricted.recipients[0].ogrenci_id, a.id)
+        self.assertEqual(restricted.recipients[0].veli_id, 77)
+        self.assertEqual(restricted.recipients[0].linked_ogrenci_ids, [])
+
+    def test_merged_message_names_both_branches(self):
+        a = self._student('Ali', '05321000001')
+        b = self._student('Ayşe', '05321000002')
+        other = Sube.objects.create(kurum=self.kurum, ad='İkinci Şube', kod='HRD-2')
+        b.sube = other
+        b.save(update_fields=['sube'])
+        self._veli(a, '05329999999', 'anne')
+        self._veli(b, '05329999999', 'anne')
+
+        service = CampaignService()
+        campaign = service.create_draft(
+            self.kurum.id, sube_id=self.sube.id, created_by_id=self.admin.id,
+            body='Şubeler: {{sube}}',
+            audience_filter=self._query_filter(), user=self.admin,
+        )
+        with patch('apps.communication.application.celery_dispatch.dispatch_process_outbound_queue', return_value=True):
+            service.confirm(campaign)
+        body = Message.objects.get(campaign=campaign).body
+        self.assertIn(self.sube.ad, body)
+        self.assertIn(other.ad, body)
 
 
 # ---------------------------------------------------------------- karar 3/4
@@ -336,6 +414,46 @@ class QueueHardeningTest(_Base):
         self.assertIn('belirsiz', msg.failed_reason.lower())
         self.assertEqual(msg.failed_reason, UNCERTAIN_SEND_ERROR)
 
+        from apps.communication.application.queue_monitor_service import (
+            retry_failed_message,
+            retry_queue_item,
+        )
+
+        self.assertEqual(CampaignService().retry_failed(campaign)['retried_count'], 0)
+        with self.assertRaisesMessage(ValueError, 'Gönderim durumu belirsiz'):
+            retry_queue_item(self.kurum.id, item.id)
+        # Geçmişte farklı açıklamayla saklanan belirsiz gönderimler de korunur.
+        msg.failed_reason = 'Gönderim durumu belirsiz: önceki sürümün hata metni'
+        msg.save(update_fields=['failed_reason'])
+        item.delete()
+        self.assertEqual(CampaignService().retry_failed(campaign, [msg.id])['retried_count'], 0)
+        with self.assertRaisesMessage(ValueError, 'Gönderim durumu belirsiz'):
+            retry_failed_message(self.kurum.id, msg.conversation, msg)
+        self.assertFalse(OutboundQueueItem.objects.filter(message=msg).exists())
+
+    def test_changed_phone_cannot_receive_two_messages_from_same_campaign(self):
+        from apps.communication.application.queue_monitor_service import retry_failed_message
+
+        campaign = self._campaign_with_queue(2)
+        items = list(OutboundQueueItem.objects.filter(campaign=campaign))
+        changed = items[0].message.conversation.veli
+        changed.telefon = items[1].message.conversation.veli.telefon
+        changed.save(update_fields=['telefon'])
+
+        with patch('apps.communication.application.outbound_processor.ChannelDispatcher') as disp:
+            client = disp.return_value.get_client.return_value
+            client.unavailable_reason = ''
+            client.send_text.return_value = {'success': True, 'messages': [{'id': 'wamid.single'}]}
+            self.assertFalse(process_queue_item(items[0], client))
+            self.assertTrue(process_queue_item(items[1], client))
+            failed_message = items[0].message
+            failed_message.refresh_from_db()
+            self.assertIn('telefon numarası', failed_message.failed_reason)
+            items[0].delete()
+            retried = retry_failed_message(self.kurum.id, failed_message.conversation, failed_message)
+            self.assertFalse(process_queue_item(retried, client))
+            client.send_text.assert_called_once()
+
     def test_campaign_retry_failed_resets_exhausted_items(self):
         campaign = self._campaign_with_queue(2)
         for item in OutboundQueueItem.objects.filter(campaign=campaign):
@@ -416,6 +534,38 @@ class WebhookStatusTest(_Base):
 
 # ---------------------------------------------------------------- M-01 / M-02
 class TemplateRenderTest(_Base):
+    def test_meta_receives_both_student_names_for_shared_number(self):
+        for name, phone in [('Ali', '05321000001'), ('Ayşe', '05321000002')]:
+            self._veli(self._student(name, phone), '05329000001')
+        cfg = CommunicationChannelConfig.objects.create(
+            kurum=self.kurum, channel=Channel.WHATSAPP, name='Hat', phone_number_id='PN-1', is_active=True,
+        )
+        WhatsAppMetaTemplate.objects.create(
+            kurum=self.kurum, channel_config=cfg, name='duyuru_genel', language='tr',
+            status=MetaTemplateStatus.APPROVED, body_named='Öğrenciler: {{ogrenci_ad}}',
+        )
+        service = CampaignService()
+        campaign = service.create_draft(
+            self.kurum.id, sube_id=self.sube.id, created_by_id=self.admin.id,
+            template_name='duyuru_genel', template_language='tr', channel_config_id=cfg.id,
+            audience_filter=self._query_filter(), user=self.admin,
+        )
+        with patch('apps.communication.application.celery_dispatch.dispatch_process_outbound_queue', return_value=True):
+            service.confirm(campaign)
+        item = OutboundQueueItem.objects.get(campaign=campaign)
+        with patch('apps.communication.application.outbound_processor.ChannelDispatcher') as disp:
+            client = disp.return_value.get_client.return_value
+            client.unavailable_reason = ''
+            client.send_template.return_value = {'success': True, 'messages': [{'id': 'wamid.siblings'}]}
+            self.assertTrue(process_queue_item(item, client))
+            client.send_template.assert_called_once()
+            components = client.send_template.call_args.kwargs['components']
+        body_component = next(part for part in components if part['type'] == 'body')
+        text = body_component['parameters'][0]['text']
+        self.assertIn('Ali Öğr', text)
+        self.assertIn('Ayşe Öğr', text)
+        self.assertEqual(item.message.body, f'Öğrenciler: {text}')
+
     def test_render_matches_meta_parameters(self):
         body = 'Sayın {{veli_ad}}, {{ogrenci_ad}} için {{sinif}} sınıfı bilgisi.'
         vmap = {'1': 'veli_ad', '2': 'ogrenci_ad', '3': 'sinif'}

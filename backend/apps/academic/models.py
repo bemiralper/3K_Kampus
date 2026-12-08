@@ -19,6 +19,8 @@ from apps.academic.domain.class_period_attendance import (
     ClassPeriodAttendanceRecord,
     ClassAttendanceNotifySource,
     ClassAttendanceNotificationLog,
+    PeriodAttendanceNotificationPlan,
+    AttendanceAutomationSetting,
 )
 from apps.academic.domain.teacher_availability import (
     TeacherAvailabilitySet,
@@ -45,6 +47,8 @@ __all__ = [
     'ClassPeriodAttendanceRecord',
     'ClassAttendanceNotifySource',
     'ClassAttendanceNotificationLog',
+    'PeriodAttendanceNotificationPlan',
+    'AttendanceAutomationSetting',
     'TeacherAvailabilitySet',
     'TeacherAvailabilityCalendar',
     'TeacherAvailabilityCell',

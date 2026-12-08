@@ -29,6 +29,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/coach/odev/kaynaklar": "Eğitim Kaynakları",
   "/coach/odev/kaynak-havuzu": "Kitap Atamaları",
   "/coach/yoklama": "Sınıf Yoklaması",
+  "/coach/yoklama-merkezi": "Yoklama Merkezi",
   "/coach/yoklama-takibi": "Yoklama Takibi",
   "/coach/olcme-degerlendirme": "Sınav Listesi",
   "/coach/olcme-degerlendirme/yeni": "Yeni Sınav Oluştur",

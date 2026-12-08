@@ -14,7 +14,7 @@ import YoklamaStudentDrawer from '@/components/gorev/YoklamaStudentDrawer';
 import './attendance-followup-admin.css';
 
 type Tab = 'ozet' | 'ogrenciler' | 'tekrarlayan' | 'takip';
-type RangePreset = 'today' | 'week' | 'month' | 'term' | 'all' | 'custom';
+type RangePreset = 'today' | 'week' | 'calendar-week' | 'month' | 'term' | 'all' | 'custom';
 type FrequencyFilter = '' | 'tek_seferlik' | 'tekrarlayan' | 'art_arda';
 type FollowupFilter = '' | 'normal' | 'takip' | 'incelenecek';
 type FocusFilter = '' | 'absent' | 'late';
@@ -99,7 +99,7 @@ function AttendanceFollowupAdmin() {
   const router = useRouter();
   const basePath = pathname.startsWith('/coach')
     ? '/coach/yoklama-takibi'
-    : '/admin/coaching/attendance';
+    : pathname.startsWith('/admin/yoklama') ? '/admin/yoklama/takip' : '/admin/coaching/attendance';
   const [tab, setTab] = useState<Tab>((searchParams.get('tab') as Tab) || 'ozet');
   const [date, setDate] = useState(searchParams.get('date') || todayISO());
   const [range, setRange] = useState<RangePreset>((searchParams.get('range') as RangePreset) || 'week');
@@ -121,6 +121,11 @@ function AttendanceFollowupAdmin() {
   const rangeParams = useMemo<AttendanceRangeParams>(() => {
     if (range === 'today') return { date, range: 'today', start_date: date, end_date: date };
     if (range === 'week') return { date, range: 'week', start_date: shiftISO(date, -6), end_date: date };
+    if (range === 'calendar-week') {
+      const day = new Date(`${date}T00:00:00`).getDay();
+      const monday = shiftISO(date, -((day + 6) % 7));
+      return { date, range: 'custom', start_date: monday, end_date: shiftISO(monday, 6) };
+    }
     if (range === 'month') return { date, range: 'month', start_date: monthStart(date), end_date: date };
     if (range === 'all') return { date, range: 'all' };
     if (range === 'custom') return { date: endDate || date, range: 'custom', start_date: startDate, end_date: endDate };
@@ -330,7 +335,8 @@ function AttendanceFollowupAdmin() {
         <div className="afa-preset" aria-label="Tarih aralığı">
           {([
             ['today', 'Bugün'],
-            ['week', 'Bu hafta'],
+            ['week', 'Son 7 gün'],
+            ['calendar-week', 'Takvim haftası'],
             ['month', 'Bu ay'],
             ['term', 'Dönem'],
             ['all', 'Tüm zaman'],

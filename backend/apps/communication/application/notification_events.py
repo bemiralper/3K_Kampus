@@ -345,6 +345,21 @@ NOTIFICATION_EVENTS: tuple[NotificationEvent, ...] = (
         }),
     ),
     NotificationEvent(
+        key='sinif.yoklama.gunluk_ozet',
+        module=MODULE_YOKLAMA,
+        label='Sınıf — günlük devamsızlık özeti',
+        group='sinif',
+        group_label='Sınıf',
+        description='Gün içinde katılım sağlanmayan sınıf periyotlarının veli özeti.',
+        recipients=(VELI,),
+        opt_in_category='devamsizlik',
+        variables=('ogrenci_ad', 'tarih', 'oturumlar'),
+        meta_name_base='sinif_yoklama_gunluk_ozet',
+        default_bodies=MappingProxyType({
+            VELI: '{{ogrenci_ad}} adlı öğrencimizin {{tarih}} tarihinde katılmadığı periyotlar: {{oturumlar}}.',
+        }),
+    ),
+    NotificationEvent(
         key='sinif.yoklama.gec',
         module=MODULE_YOKLAMA,
         label='Sınıf — geç kalma',

@@ -420,6 +420,7 @@ class ClassAttendanceNotificationService:
         )
 
     @transaction.atomic
+    @transaction.atomic
     def send(
         self,
         kurum_id: int,
@@ -429,10 +430,17 @@ class ClassAttendanceNotificationService:
         recipient_types: Iterable[str] | None = None,
         sent_by_user_id: int | None = None,
         force_resend: bool = False,
+        eligible_guardian_ids: set[int] | None = None,
     ) -> ClassNotifySendResult:
         from apps.kurum.domain.models import Kurum
         from apps.ogrenci.domain.models import Ogrenci, OgrenciVeli
         from apps.communication.domain.models import Message
+
+        if source_type == ClassAttendanceNotifySource.PERIOD:
+            if not ClassPeriodAttendanceSession.objects.select_for_update(of=('self',)).filter(
+                pk=source_id, is_active=True, sinif__kurum_id=kurum_id,
+            ).first():
+                raise ValueError('Günlük yoklama oturumu bulunamadı.')
 
         preview = self.preview(
             kurum_id,
@@ -450,6 +458,12 @@ class ClassAttendanceNotificationService:
         result = ClassNotifySendResult()
 
         for item in preview.recipients:
+            if eligible_guardian_ids is not None and (
+                item.status != StudentAttendanceStatus.ABSENT
+                or item.recipient_type != RecipientType.VELI
+                or item.recipient_id not in eligible_guardian_ids
+            ):
+                continue
             if item.skip_reason and not (force_resend and item.recipient_id):
                 result.skipped += 1
                 continue

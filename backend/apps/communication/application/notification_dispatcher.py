@@ -502,6 +502,7 @@ def dispatch_event(
     sent_by_user_id: int | None = None,
     fallback_body: str = '',
     dry_run: bool = False,
+    require_meta: bool = False,
 ) -> SendResult | NotificationPreview | None:
     """
     Olay bazlı gönderim.
@@ -564,6 +565,9 @@ def dispatch_event(
             'Bildirim gönderilmedi event=%s kurum=%s neden=%s', event_key, kurum_id, reason,
         )
         return SendResult(success=False, errors=[reason])
+
+    if require_meta and not preview.uses_meta:
+        return SendResult(success=False, errors=['Onaylı WhatsApp şablonu gerekli.'])
 
     from apps.communication.application import integration_hooks as hooks
 

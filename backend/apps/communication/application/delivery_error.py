@@ -7,6 +7,13 @@ import re
 from typing import Any
 
 
+UNCERTAIN_SEND_ERROR_PREFIX = 'Gönderim durumu belirsiz:'
+UNCERTAIN_SEND_ERROR = (
+    f'{UNCERTAIN_SEND_ERROR_PREFIX} sağlayıcı çağrısı başladıktan sonra işlem yarıda kesildi. '
+    'Çift teslim riski nedeniyle bu mesaj yeniden gönderilemez.'
+)
+
+
 _CODE_MAP: dict[int, str] = {
     131026: (
         'Mesaj iletilemedi. Numara WhatsApp’te kayıtlı değil, kurum '

@@ -7,8 +7,11 @@ import logging
 import time
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 
 from apps.communication.application.campaign_service import CampaignStatsService
+from apps.communication.application.contact_resolver import ContactResolver
+from apps.communication.application.delivery_error import UNCERTAIN_SEND_ERROR
 from apps.communication.application.meta_template_mapper import build_send_body_parameters
 from apps.communication.application.meta_template_service import MetaTemplateService
 from apps.communication.application.session_window import (
@@ -63,12 +66,6 @@ def _start_provider_call(item) -> None:
     now = timezone.now()
     item.provider_call_started_at = now
     OutboundQueueItem.objects.filter(pk=item.pk).update(provider_call_started_at=now, updated_at=now)
-
-
-UNCERTAIN_SEND_ERROR = (
-    'Gönderim durumu belirsiz: sağlayıcı çağrısı başladıktan sonra işlem yarıda kesildi. '
-    'Çift teslim riski nedeniyle otomatik yeniden denenmedi; gerekirse kuyruktan elle yeniden deneyin.'
-)
 
 
 def account_error_cache_key(channel_config_id) -> str:
@@ -224,7 +221,7 @@ def _send_options(item) -> dict:
         return opts
     message = getattr(item, 'message', None)
     stored = getattr(message, 'send_options', None) if message is not None else None
-    if isinstance(stored, dict) and (stored.get('template_name') or stored.get('session_fallback')):
+    if isinstance(stored, dict) and stored:
         merged = dict(stored)
         for key, value in opts.items():
             if value not in (None, '', [], {}):
@@ -473,6 +470,7 @@ def _retry_as_template(client, item, message, phone, opts) -> dict | None:
             **context,
             **{k: str(v) if v is not None else '' for k, v in extra_ctx.items()},
         }
+    context.update(opts.get('campaign_recipient_context') or {})
 
     components: list[dict] = []
     media_header = _build_template_media_header(client, item.kurum_id, message, meta_tpl)
@@ -561,11 +559,26 @@ def process_queue_item(item, client: BaseChannelClient | None = None) -> bool:
     )
     from apps.communication.application.debug_trace import debug_trace, mask_phone
 
-    conversation = sync_conversation_linked_phone(message.conversation)
-    phone = resolve_outbound_phone(conversation)
-    if getattr(conversation, 'channel', None) == Channel.WHATSAPP and phone:
-        from apps.communication.application.contact_resolver import ContactResolver
+    opts = _send_options(item)
+    conversation = message.conversation
+    recipient_key = opts.get('campaign_recipient_key')
+    if message.campaign_id and isinstance(recipient_key, (list, tuple)) and recipient_key:
+        try:
+            phone = ContactResolver.normalize(resolve_outbound_phone(conversation))
+            queued_phone = ContactResolver.normalize(recipient_key[0])
+        except ValidationError:
+            phone = queued_phone = None
+        if not phone or phone != queued_phone:
+            OutboundQueueRepository.mark_failed(
+                item, 'Alıcının telefon numarası kuyruktaki numarayla eşleşmiyor.', permanent=True,
+            )
+            _safe_refresh_campaign_stats(item.campaign_id)
+            return False
+    else:
+        conversation = sync_conversation_linked_phone(conversation)
+        phone = resolve_outbound_phone(conversation)
 
+    if getattr(conversation, 'channel', None) == Channel.WHATSAPP and phone:
         if not ContactResolver.whatsapp_number_allowed(item.kurum_id, phone):
             OutboundQueueRepository.mark_failed(
                 item,
@@ -589,7 +602,6 @@ def process_queue_item(item, client: BaseChannelClient | None = None) -> bool:
     )
     try:
         filter_json = (item.campaign.recipient_filter_json or {}) if item.campaign_id else {}
-        opts = _send_options(item)
         template_name = opts.get('template_name') or filter_json.get('template_name', '')
         template_language = (
             opts.get('template_language')
@@ -621,17 +633,12 @@ def process_queue_item(item, client: BaseChannelClient | None = None) -> bool:
             else:
                 result = {'success': False, 'error': 'Belge eki bulunamadı.'}
         elif message.message_type == MessageType.TEMPLATE and template_name:
-            context = _build_recipient_context_from_message(message)
-            extra_ctx = (
-                opts.get('template_context')
-                or filter_json.get('template_context')
-                or {}
-            )
-            if isinstance(extra_ctx, dict):
-                context = {
-                    **context,
-                    **{k: str(v) if v is not None else '' for k, v in extra_ctx.items()},
-                }
+            context = opts.get('campaign_recipient_context')
+            if not isinstance(context, dict):
+                context = _build_recipient_context_from_message(message)
+                extra_ctx = opts.get('template_context') or filter_json.get('template_context') or {}
+                if isinstance(extra_ctx, dict):
+                    context.update({k: str(v) if v is not None else '' for k, v in extra_ctx.items()})
             channel_config_id = (
                 opts.get('channel_config_id')
                 or opts.get('account_id')
@@ -759,7 +766,7 @@ def process_queue_item(item, client: BaseChannelClient | None = None) -> bool:
                 context_message_id=_reply_context_id(message),
             )
 
-        if not result.get('success') and is_session_error(result):
+        if not result.get('success') and not result.get('uncertain') and is_session_error(result):
             retried = _retry_as_template(client, item, message, phone, opts)
             if retried is not None:
                 result = retried

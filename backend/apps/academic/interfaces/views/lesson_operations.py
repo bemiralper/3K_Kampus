@@ -754,3 +754,67 @@ def class_attendance_notify_send_api(request):
         'skipped': result.skipped,
         'errors': result.errors,
     })
+
+
+@api_view(['GET', 'PUT', 'DELETE'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([ClassPeriodAttendancePermission])
+def period_attendance_notification_plan_api(request, pk):
+    from zoneinfo import ZoneInfo
+
+    from django.db import transaction
+    from django.utils import timezone
+    from django.utils.dateparse import parse_datetime
+
+    from apps.academic.application.period_notification_plan import eligible_guardians
+    from apps.academic.domain.class_period_attendance import PeriodAttendanceNotificationPlan
+
+    ctx, err = mandatory_academic_context_drf(request)
+    if err:
+        return err
+    with transaction.atomic():
+        session = ClassPeriodAttendanceSession.objects.select_for_update(of=('self',)).select_related('sinif').filter(
+            pk=pk, is_active=True, sinif__kurum_id=ctx['kurum_id'], sinif__sube_id=ctx['sube_id'],
+        ).first()
+        if session is None:
+            return Response({'error': 'Oturum bulunamadı.'}, status=404)
+        denied = _forbid_classroom(request, session.sinif_id)
+        if denied and not user_can_write_academic(request.user):
+            return denied
+
+        plans = PeriodAttendanceNotificationPlan.objects.filter(session=session)
+        plan = plans.first()
+        if request.method == 'DELETE':
+            if plan is not None and plan.finished_at is not None:
+                return Response({'error': 'Bu plan işlendi. Durumu görmek için ekranı yenileyin.'}, status=409)
+            plans.delete()
+            return Response({'plan': None})
+        if request.method == 'PUT':
+            value = request.data.get('scheduled_for')
+            try:
+                when = parse_datetime(value) if isinstance(value, str) else None
+            except ValueError:
+                when = None
+            if when is not None and timezone.is_naive(when):
+                when = timezone.make_aware(when, ZoneInfo('Europe/Istanbul'))
+            if when is None or when <= timezone.now():
+                return Response({'error': 'İleri bir tarih ve saat seçin.'}, status=400)
+            if timezone.localtime(when, ZoneInfo('Europe/Istanbul')).date() < session.session_date:
+                return Response({'error': 'Gönderim tarihi yoklama gününden önce olamaz.'}, status=400)
+            guardians = eligible_guardians(session)
+            if not guardians:
+                return Response({
+                    'error': 'Yoklama listesi tamamlanmalı ve bildirime uygun bir veli bulunmalı.',
+                }, status=400)
+            plan, _ = PeriodAttendanceNotificationPlan.objects.update_or_create(
+                session=session, defaults={
+                    'scheduled_for': when, 'guardian_ids': sorted(guardians),
+                    'requested_by': request.user, 'finished_at': None,
+                    'queued': 0, 'skipped': 0, 'errors': [],
+                },
+            )
+        return Response({'plan': {
+            'scheduled_for': timezone.localtime(plan.scheduled_for, ZoneInfo('Europe/Istanbul')).isoformat(),
+            'recipient_count': len(plan.guardian_ids), 'finished': plan.finished_at is not None,
+            'queued': plan.queued, 'skipped': plan.skipped, 'errors': plan.errors,
+        } if plan else None})

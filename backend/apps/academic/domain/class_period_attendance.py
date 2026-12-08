@@ -1,6 +1,7 @@
 """
 Günlük sınıf yoklama — sabah / öğle / akşam periyot oturumu.
 """
+from django.conf import settings
 from django.db import models
 
 from apps.academic.domain.lesson_attendance import StudentAttendanceStatus
@@ -187,3 +188,27 @@ class ClassAttendanceNotificationLog(models.Model):
                 name='acad_att_notify_src_idx',
             ),
         ]
+
+
+class PeriodAttendanceNotificationPlan(models.Model):
+    """Bir sınıf periyodunun ileri tarihli veli devamsızlık bildirimi."""
+
+    session = models.OneToOneField(ClassPeriodAttendanceSession, on_delete=models.CASCADE)
+    scheduled_for = models.DateTimeField(db_index=True)
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    guardian_ids = models.JSONField(default=list)
+    finished_at = models.DateTimeField(null=True, blank=True)
+    queued = models.PositiveIntegerField(default=0)
+    skipped = models.PositiveIntegerField(default=0)
+    errors = models.JSONField(default=list)
+
+
+class AttendanceAutomationSetting(models.Model):
+    sube = models.OneToOneField('sube.Sube', on_delete=models.CASCADE)
+    parent_time = models.TimeField(null=True, blank=True)
+    daily_time = models.TimeField(null=True, blank=True)
+    weekly_time = models.TimeField(null=True, blank=True)
+    monthly_time = models.TimeField(null=True, blank=True)
+    manager = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
+    coach_reports = models.BooleanField(default=False)
+    last_runs = models.JSONField(default=dict)

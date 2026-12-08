@@ -658,6 +658,147 @@ class ClassPeriodAttendanceApiTest(TestCase):
         self.assertEqual(preview['recipients'], [])
         self.assertEqual(preview['pending_count'], 0)
 
+    @patch('apps.academic.application.class_attendance_notify_service.dispatch_event')
+    def test_scheduled_absence_rechecks_saved_roster_and_does_not_repeat(self, dispatch):
+        from datetime import timedelta
+        from types import SimpleNamespace
+
+        from django.core.management import call_command
+
+        from apps.academic.domain.class_period_attendance import PeriodAttendanceNotificationPlan
+
+        dispatch.return_value = SimpleNamespace(success=True, message_id=None, errors=[])
+        session = ClassPeriodAttendanceSession.objects.create(
+            sinif=self.sinif, term=self.term, egitim_yili=self.year,
+            session_date=self.monday, period=ClassPeriodCode.MORNING,
+        )
+        url = f'/api/academic/class-period-attendance/{session.pk}/notification-plan/'
+        future = timezone.now() + timedelta(days=3)
+
+        def schedule():
+            return self.client.put(
+                url, {'scheduled_for': future.isoformat()},
+                content_type='application/json', **self.headers,
+            )
+
+        self.assertEqual(schedule().status_code, 400)
+        record = ClassPeriodAttendanceRecord.objects.create(
+            session=session, student=self.ogrenci, status=StudentAttendanceStatus.ABSENT,
+        )
+        response = schedule()
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['plan']['recipient_count'], 1)
+        plans = PeriodAttendanceNotificationPlan.objects.filter(session=session)
+        call_command('send_period_attendance_plans')
+        dispatch.assert_not_called()
+
+        plans.update(scheduled_for=timezone.now())
+        record.status = StudentAttendanceStatus.LATE
+        record.save(update_fields=['status'])
+        call_command('send_period_attendance_plans')
+        self.assertEqual(plans.get().skipped, 1)
+        dispatch.assert_not_called()
+
+        record.status = StudentAttendanceStatus.ABSENT
+        record.save(update_fields=['status'])
+        self.assertEqual(schedule().status_code, 200)
+        self.veli.sms_bildirimleri = ['duyuru']
+        self.veli.save(update_fields=['sms_bildirimleri'])
+        plans.update(scheduled_for=timezone.now())
+        call_command('send_period_attendance_plans')
+        self.assertEqual(plans.get().skipped, 1)
+        dispatch.assert_not_called()
+
+        self.veli.sms_bildirimleri = ['devamsizlik']
+        self.veli.save(update_fields=['sms_bildirimleri'])
+        self.assertEqual(schedule().status_code, 200)
+        self.assertEqual(self.client.delete(url, **self.headers).json(), {'plan': None})
+        call_command('send_period_attendance_plans')
+        dispatch.assert_not_called()
+
+        self.assertEqual(schedule().status_code, 200)
+        plans.update(scheduled_for=timezone.now())
+        call_command('send_period_attendance_plans')
+        call_command('send_period_attendance_plans')
+        self.assertEqual(plans.get().queued, 1)
+        dispatch.assert_called_once()
+
+        response = self.client.post(
+            '/api/academic/class-attendance/notify/send/',
+            {'source_type': 'PERIOD', 'source_id': session.pk, 'recipient_types': ['VELI']},
+            content_type='application/json', **self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['sent'], 0)
+        dispatch.assert_called_once()
+
+    @patch('apps.academic.application.attendance_automation.dispatch_event')
+    def test_automatic_daily_digest_groups_periods_and_sends_reports_once(self, dispatch):
+        from datetime import datetime
+        from types import SimpleNamespace
+
+        from apps.academic.application.attendance_automation import ISTANBUL, run_automation
+        from apps.academic.domain.class_period_attendance import (
+            AttendanceAutomationSetting, ClassAttendanceNotificationLog,
+        )
+        from apps.coaching.models import CoachProfile, CoachStudentAssignment
+        from apps.takvim.domain.models import AppNotification
+
+        dispatch.side_effect = lambda *args, **kwargs: (
+            SimpleNamespace(would_send=True, uses_meta=True, body='Periyot özeti') if kwargs.get('dry_run')
+            else SimpleNamespace(success=True, message_id=None)
+        )
+        self.teacher.user = User.objects.create_user(username='digest-coach')
+        self.teacher.sube = self.sube
+        self.teacher.save(update_fields=['user', 'sube'])
+        coach = CoachProfile.objects.create(teacher=self.teacher)
+        CoachStudentAssignment.objects.create(
+            coach=coach, student=self.ogrenci, start_date=self.monday,
+        )
+        for period in (ClassPeriodCode.MORNING, ClassPeriodCode.AFTERNOON):
+            session = ClassPeriodAttendanceSession.objects.create(
+                sinif=self.sinif, term=self.term, egitim_yili=self.year,
+                session_date=self.monday, period=period,
+            )
+            ClassPeriodAttendanceRecord.objects.create(
+                session=session, student=self.ogrenci, status=StudentAttendanceStatus.ABSENT,
+            )
+
+        url = '/api/academic/attendance-automation/'
+        response = self.client.put(
+            url,
+            {'parent_time': '17:00', 'daily_time': '17:00', 'weekly_time': '17:00',
+             'monthly_time': '17:00', 'coach_reports': True},
+            content_type='application/json', **self.headers,
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.json()['manager'], self.user.username)
+        setting = AttendanceAutomationSetting.objects.get(sube=self.sube)
+        with patch('apps.academic.interfaces.views.attendance_automation.timezone.localdate', return_value=self.monday):
+            preview = self.client.get(f'{url}?preview=1', **self.headers)
+        self.assertEqual(preview.status_code, 200, preview.content)
+        self.assertEqual(preview.json()['preview']['recipients'][0]['body'], 'Periyot özeti')
+        self.assertFalse(ClassAttendanceNotificationLog.objects.exists())
+        dispatch.reset_mock()
+        early = datetime.combine(self.monday, time(16), tzinfo=ISTANBUL)
+        due = datetime.combine(self.monday, time(17), tzinfo=ISTANBUL)
+        run_automation(setting.pk, now=early)
+        dispatch.assert_not_called()
+        run_automation(setting.pk, now=due)
+        run_automation(setting.pk, now=due)
+        sends = [call for call in dispatch.call_args_list if not call.kwargs.get('dry_run')]
+        self.assertEqual(len(sends), 1)
+        context = sends[0].kwargs['context']
+        self.assertIn('Sabah', context['oturumlar'])
+        self.assertIn('Öğle', context['oturumlar'])
+        self.assertEqual(ClassAttendanceNotificationLog.objects.filter(
+            event_key='sinif.yoklama.gelmedi', recipient_id=self.veli.pk,
+        ).count(), 2)
+        self.assertEqual(AppNotification.objects.filter(user_id=self.user.pk, sube_id=self.sube.pk).count(), 3)
+        coach_report = AppNotification.objects.get(user_id=self.teacher.user_id, baslik__startswith='Günlük')
+        self.assertIn('1 öğrenci, 1 devamsızlığı olan', coach_report.mesaj)
+        self.assertIn('/coach/yoklama-takibi?', coach_report.url)
+
     def test_late_time_saved_and_used_in_notify_body(self):
         ensure = self.client.post(
             '/api/academic/class-period-attendance/',

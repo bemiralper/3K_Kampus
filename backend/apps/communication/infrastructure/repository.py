@@ -1272,7 +1272,7 @@ class OutboundQueueRepository:
         send_options: dict | None = None,
     ) -> OutboundQueueItem:
         options = send_options or {}
-        if options.get('template_name') or options.get('session_fallback'):
+        if options.get('template_name') or options.get('session_fallback') or options.get('campaign_recipient_key'):
             message.send_options = options
             message.save(update_fields=['send_options', 'updated_at'])
         return OutboundQueueItem.objects.create(
@@ -1492,7 +1492,7 @@ class OutboundQueueRepository:
         Çağrı başlamış ama sonuç yoksa yeniden gönderme (çift mesaj) → başarısız.
         Çağrı hiç başlamamışsa kuyruğa geri al.
         """
-        from apps.communication.application.outbound_processor import UNCERTAIN_SEND_ERROR
+        from apps.communication.application.delivery_error import UNCERTAIN_SEND_ERROR
 
         timeout = int(getattr(settings, 'COMMUNICATION_QUEUE_LOCK_TIMEOUT_SECONDS', 600) or 600)
         stale_before = timezone.now() - timedelta(seconds=timeout)
@@ -1672,7 +1672,7 @@ def _retry_send_options(message, campaign) -> dict:
         return dict(stored)
     opts = campaign.send_options_json if isinstance(getattr(campaign, 'send_options_json', None), dict) else {}
     if opts.get('template_name') or opts.get('session_fallback'):
-        return dict(opts)
+        return {**opts, **stored}
     filt = campaign.recipient_filter_json if isinstance(getattr(campaign, 'recipient_filter_json', None), dict) else {}
     name = (filt.get('template_name') or '').strip()
     if not name:
@@ -1682,6 +1682,7 @@ def _retry_send_options(message, campaign) -> dict:
         'template_language': filt.get('template_language') or 'tr',
         'channel_config_id': str(filt.get('channel_config_id') or filt.get('account_id') or ''),
         'template_context': dict(filt.get('template_context') or {}),
+        **stored,
     }
 
 
@@ -1727,12 +1728,14 @@ class OutboundQueueRepositoryExtensions:
         uygulama ("kuyruk kaydı varsa atla") hiçbir şeyi yeniden denemiyordu
         (H-03). Var olan satır sıfırlanır, yoksa yeni satır açılır.
         """
+        from apps.communication.application.delivery_error import UNCERTAIN_SEND_ERROR_PREFIX
+
         now = timezone.now()
         failed_messages = Message.objects.filter(
             campaign=campaign,
             direction=MessageDirection.OUTBOUND,
             status=MessageStatus.FAILED,
-        )
+        ).exclude(failed_reason__startswith=UNCERTAIN_SEND_ERROR_PREFIX)
         if message_ids:
             failed_messages = failed_messages.filter(id__in=list(message_ids))
         failed_ids = list(failed_messages.values_list('id', flat=True))
@@ -1760,7 +1763,7 @@ class OutboundQueueRepositoryExtensions:
                 continue
             restored = _retry_send_options(item.message, campaign)
             if restored:
-                item.send_options = restored
+                item.send_options = {**opts, **restored}
                 item.save(update_fields=['send_options', 'updated_at'])
         with_item = set(existing.values_list('message_id', flat=True))
         missing_ids = [mid for mid in failed_ids if mid not in with_item]

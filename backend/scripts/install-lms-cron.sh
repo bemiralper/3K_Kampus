@@ -124,7 +124,7 @@ expected = {
     "lms-iletisim": [
         "comm-queue", "comm-sla", "comm-campaigns",
         "comm-purge", "comm-archive",
-        "comm-birthdays", "comm-gun-sonu",
+        "comm-birthdays", "comm-gun-sonu", "comm-attendance-plans",
     ],
     "lms-yedekleme": ["backup", "backup"],
     "lms-backup-gdrive": ["backup-gdrive"],

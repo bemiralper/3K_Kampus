@@ -244,7 +244,7 @@ export default function StepReview({
             {sample.map((row) => (
               <li key={row.key}>
                 <strong>{row.display_name}</strong>
-                <span>{[row.phone, row.class_or_role, row.sube_name].filter(Boolean).join(" · ") || "—"}</span>
+                <span>{[row.covered_students, row.phone, row.class_or_role, row.sube_name].filter(Boolean).join(" · ") || "—"}</span>
               </li>
             ))}
             {deliverable > sample.length && (

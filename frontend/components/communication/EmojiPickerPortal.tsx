@@ -90,7 +90,18 @@ export default function EmojiPickerPortal({
     <div
       ref={popoverRef}
       className="comm-emoji-portal"
-      style={{ top: position.top, left: position.left, width }}
+      style={{
+        position: "fixed",
+        zIndex: 100000,
+        top: position.top,
+        left: position.left,
+        width,
+        height,
+        background: "#fff",
+        borderRadius: 12,
+        overflow: "hidden",
+        boxShadow: "0 12px 40px rgba(16, 40, 66, 0.18)",
+      }}
       onMouseDown={(e) => e.stopPropagation()}
     >
       <EmojiPicker
@@ -100,7 +111,8 @@ export default function EmojiPickerPortal({
         }}
         width={width}
         height={height}
-        lazyLoadEmojis
+        emojiStyle={"native" as import("emoji-picker-react").EmojiStyle}
+        lazyLoadEmojis={false}
       />
     </div>,
     document.body,

@@ -163,9 +163,12 @@ from apps.academic.interfaces.views.lesson_operations import (
     class_period_student_attendance_api,
     class_attendance_notify_preview_api,
     class_attendance_notify_send_api,
+    period_attendance_notification_plan_api,
 )
 
 app_name = 'academic'
+
+from apps.academic.interfaces.views.attendance_automation import attendance_automation_api
 
 urlpatterns = [
     # Schedule Template endpoints
@@ -364,4 +367,10 @@ urlpatterns = [
         class_attendance_notify_send_api,
         name='class-attendance-notify-send',
     ),
+    path(
+        'class-period-attendance/<int:pk>/notification-plan/',
+        period_attendance_notification_plan_api,
+        name='period-attendance-notification-plan',
+    ),
+    path('attendance-automation/', attendance_automation_api, name='attendance-automation'),
 ]

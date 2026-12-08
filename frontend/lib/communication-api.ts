@@ -1874,6 +1874,8 @@ export interface AudienceQueryPreview {
   unsuitable_count: number;
   invalid_phones?: number;
   estimated_messages?: number;
+  /** Aynı telefona düşen fazla kayıt sayısı (çok çocuklu veli, personel+veli). */
+  merged_count?: number;
   label?: string;
 }
 
@@ -1891,6 +1893,8 @@ export interface AudienceRecipientRow {
   e164?: string;
   deliverable: boolean;
   skip_reason?: string;
+  /** Aynı numarada birleşen öğrencilerin adları. Tek öğrencide boş. */
+  covered_students?: string;
 }
 
 export interface AudienceRecipientsPage extends AudienceQueryPreview {

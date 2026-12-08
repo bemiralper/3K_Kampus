@@ -57,6 +57,9 @@ class AudienceRecipient:
     personel_id: int | None = None
     display_name: str = ''
     raw_phone: str = ''
+    # Aynı numaraya bağlı diğer öğrenciler: (ogrenci_id, veli_id).
+    linked_ogrenci_ids: list[int] = field(default_factory=list)
+    student_links: list[tuple[int, int | None]] = field(default_factory=list)
 
 
 @dataclass
@@ -70,6 +73,7 @@ class AudiencePreview:
     attachment_count: int = 0
     estimated_cost_usd: str = '0'
     ai_used: bool = False
+    merged_count: int = 0
     recipients: list[AudienceRecipient] = field(default_factory=list)
 
     def to_dict(self, *, include_recipients: bool = False) -> dict[str, Any]:
@@ -80,6 +84,7 @@ class AudiencePreview:
             'personel_count': self.personel_count,
             'estimated_messages': self.estimated_messages,
             'invalid_phones': self.invalid_phones,
+            'merged_count': self.merged_count,
             'attachment_count': self.attachment_count,
             'estimated_cost_usd': self.estimated_cost_usd,
             'ai_used': self.ai_used,
@@ -110,16 +115,127 @@ ADVANCED_FILTER_KEYS = frozenset({
 })
 
 
-def dedupe_key(e164: str, recipient_type: str, ogrenci_id) -> tuple:
-    """Kampanya içinde tekilleştirme anahtarı (ürün kararı 1).
+_ROLE_RANK = {
+    RecipientType.VELI: 0,
+    RecipientType.OGRENCI: 1,
+    RecipientType.PERSONEL: 2,
+}
 
-    Öğrenci/veli alıcılarında `(telefon, öğrenci)`: iki çocuğu olan veli her
-    çocuk için ayrı mesaj alır, aynı çocuğun aynı numaralı iki velisi tek
-    mesaj alır. Personelde yalnız telefon.
+
+def dedupe_key(e164: str, recipient_type: str, ogrenci_id) -> tuple:
+    """Kampanya içinde tek WhatsApp anahtarı: normalize telefon.
+
+    Aynı numara birden fazla öğrencinin velisiyse veya hem personel hem veli
+    kaydıysa tek mesaj gider. `recipient_type` ve `ogrenci_id` çağrı
+    uyumluluğu için durur; anahtara girmez.
     """
-    if recipient_type == RecipientType.PERSONEL:
-        return (e164, 'P', None)
-    return (e164, 'S', int(ogrenci_id) if ogrenci_id else None)
+    del recipient_type, ogrenci_id
+    phone = (e164 or '').strip()
+    if phone:
+        try:
+            phone = ContactResolver.normalize(phone)
+        except (ValidationError, Exception):
+            pass
+    return (phone,)
+
+
+def recipient_links(recipient: AudienceRecipient) -> list[tuple[int, int | None]]:
+    """(öğrenci, veli) çiftleri. Birincil kayıt önce gelir."""
+    links: list[tuple[int, int | None]] = []
+    seen: set[int] = set()
+
+    def add(ogrenci_id, veli_id) -> None:
+        if ogrenci_id is None:
+            return
+        try:
+            oid = int(ogrenci_id)
+        except (TypeError, ValueError):
+            return
+        if oid in seen:
+            return
+        seen.add(oid)
+        vid: int | None
+        try:
+            vid = int(veli_id) if veli_id else None
+        except (TypeError, ValueError):
+            vid = None
+        links.append((oid, vid))
+
+    if recipient.recipient_type != RecipientType.PERSONEL:
+        add(
+            recipient.ogrenci_id,
+            recipient.veli_id if recipient.recipient_type == RecipientType.VELI else None,
+        )
+    for item in recipient.student_links or []:
+        if isinstance(item, (list, tuple)) and item:
+            add(item[0], item[1] if len(item) > 1 else None)
+        else:
+            add(item, None)
+    for oid in recipient.linked_ogrenci_ids or []:
+        add(oid, None)
+    return links
+
+
+def apply_student_links(recipient: AudienceRecipient, links: list[tuple[int, int | None]]) -> None:
+    """Birincil öğrenciyi ilk çift yapar; kalanı bağlı listeye yazar."""
+    if recipient.recipient_type == RecipientType.PERSONEL or not links:
+        recipient.student_links = list(links)
+        recipient.linked_ogrenci_ids = [oid for oid, _vid in links]
+        return
+    primary_ogrenci, primary_veli = links[0]
+    recipient.ogrenci_id = primary_ogrenci
+    if recipient.recipient_type == RecipientType.VELI:
+        recipient.veli_id = primary_veli
+    recipient.student_links = list(links[1:])
+    recipient.linked_ogrenci_ids = [oid for oid, _vid in links[1:]]
+
+
+def recipient_student_ids(recipient: AudienceRecipient) -> list[int]:
+    """Mesajda adı geçecek öğrenciler."""
+    return [oid for oid, _vid in recipient_links(recipient)]
+
+
+def join_tr(parts: list[str]) -> str:
+    """'Ali', 'Ayşe' ve 'Mehmet' → 'Ali, Ayşe ve Mehmet'."""
+    names = [p.strip() for p in parts if p and str(p).strip()]
+    if not names:
+        return ''
+    if len(names) == 1:
+        return names[0]
+    if len(names) == 2:
+        return f'{names[0]} ve {names[1]}'
+    return ', '.join(names[:-1]) + f' ve {names[-1]}'
+
+
+def _merge_recipients(current: AudienceRecipient, incoming: AudienceRecipient) -> AudienceRecipient:
+    """Aynı numarada veli kaydı personel ve öğrenci kaydının önüne geçer."""
+    current_rank = _ROLE_RANK.get(current.recipient_type, 9)
+    incoming_rank = _ROLE_RANK.get(incoming.recipient_type, 9)
+    if incoming_rank < current_rank:
+        winner, loser = incoming, current
+    else:
+        winner, loser = current, incoming
+    links = recipient_links(winner)
+    seen = {oid for oid, _vid in links}
+    for oid, vid in recipient_links(loser):
+        if oid not in seen:
+            links.append((oid, vid))
+            seen.add(oid)
+    apply_student_links(winner, links)
+    if loser.personel_id and not winner.personel_id:
+        winner.personel_id = loser.personel_id
+    return winner
+
+
+def remember_phone_key(seen: set[tuple], stored) -> None:
+    """Eski (telefon, öğrenci) anahtarlarını da telefon bazında kapatır."""
+    if not stored:
+        return
+    tup = tuple(stored) if not isinstance(stored, tuple) else stored
+    seen.add(tup)
+    phone = tup[0] if tup else None
+    if isinstance(phone, str) and phone:
+        seen.add(dedupe_key(phone, '', None))
 
 
 class AudienceResolver:
@@ -163,6 +279,7 @@ class AudienceResolver:
                 context_sube_id=scope_sube_id,
                 context_egitim_yili_id=egitim_yili_id,
                 include_unsuitable=include_invalid,
+                allowed_student_ids=allowed_student_ids,
             )
             preview = AudienceQueryService.to_audience_preview(result)
             if frozen_scope is not None:
@@ -276,7 +393,13 @@ class AudienceResolver:
     @staticmethod
     def _restrict_preview_to_scope(preview: AudiencePreview, scope: set[int]) -> AudiencePreview:
         """Öğrenci bağı olmayan (personel vb.) alıcılar koç kapsamında yer almaz."""
-        kept = [r for r in preview.recipients if r.ogrenci_id is not None and r.ogrenci_id in scope]
+        kept = []
+        for recipient in preview.recipients:
+            in_scope = [link for link in recipient_links(recipient) if link[0] in scope]
+            if not in_scope:
+                continue
+            apply_student_links(recipient, in_scope)
+            kept.append(recipient)
         return AudiencePreview(
             total_recipients=len(kept),
             ogrenci_count=sum(1 for r in kept if r.recipient_type == RecipientType.OGRENCI),
@@ -287,6 +410,7 @@ class AudienceResolver:
             attachment_count=preview.attachment_count,
             estimated_cost_usd=preview.estimated_cost_usd,
             ai_used=preview.ai_used,
+            merged_count=preview.merged_count,
             recipients=kept,
         )
 
@@ -813,12 +937,10 @@ class AudienceResolver:
         *,
         include_invalid: bool = False,
     ) -> AudiencePreview:
-        seen_keys: set[tuple] = set()
-        recipients: list[AudienceRecipient] = []
+        by_phone: dict[str, AudienceRecipient] = {}
+        order: list[str] = []
         invalid = 0
-        ogrenci_count = 0
-        veli_count = 0
-        personel_count = 0
+        merged = 0
 
         for entry in raw_entries:
             if len(entry) >= 6:
@@ -831,13 +953,7 @@ class AudienceResolver:
             except (ValidationError, Exception):
                 invalid += 1
                 continue
-            # Ürün kararı 1: aynı telefon, farklı öğrenci → ayrı mesaj; aynı telefon
-            # aynı öğrenci (anne+baba aynı numara, veli+öğrenci aynı numara) → tek mesaj.
-            key = dedupe_key(e164, rtype, ogrenci_id)
-            if key in seen_keys:
-                continue
-            seen_keys.add(key)
-            recipients.append(AudienceRecipient(
+            candidate = AudienceRecipient(
                 e164=e164,
                 recipient_type=rtype,
                 ogrenci_id=ogrenci_id,
@@ -845,13 +961,19 @@ class AudienceResolver:
                 personel_id=personel_id,
                 display_name=display_name,
                 raw_phone=phone,
-            ))
-            if rtype == RecipientType.OGRENCI:
-                ogrenci_count += 1
-            elif rtype == RecipientType.VELI:
-                veli_count += 1
-            elif rtype == RecipientType.PERSONEL:
-                personel_count += 1
+            )
+            current = by_phone.get(e164)
+            if current is None:
+                by_phone[e164] = candidate
+                order.append(e164)
+                continue
+            merged += 1
+            by_phone[e164] = _merge_recipients(current, candidate)
+
+        recipients = [by_phone[phone] for phone in order]
+        ogrenci_count = sum(1 for r in recipients if r.recipient_type == RecipientType.OGRENCI)
+        veli_count = sum(1 for r in recipients if r.recipient_type == RecipientType.VELI)
+        personel_count = sum(1 for r in recipients if r.recipient_type == RecipientType.PERSONEL)
 
         preview = AudiencePreview(
             total_recipients=len(recipients),
@@ -860,6 +982,7 @@ class AudienceResolver:
             personel_count=personel_count,
             estimated_messages=len(recipients),
             invalid_phones=invalid,
+            merged_count=merged,
             recipients=recipients,
         )
         return preview
@@ -1315,12 +1438,20 @@ class CampaignService:
         materialized_keys = set()
         if already:
             rows = Message.objects.filter(campaign=locked).order_by().values_list(
-                'queue_item__send_options', 'conversation__contact_phone',
+                'send_options', 'queue_item__send_options', 'conversation__contact_phone',
                 'conversation__contact_type', 'conversation__ogrenci_id',
             )
-            for options, phone, recipient_type, student_id in rows.iterator():
-                key = (options or {}).get('campaign_recipient_key')
-                materialized_keys.add(tuple(key) if key else dedupe_key(phone, recipient_type, student_id))
+            for options, queue_options, phone, recipient_type, student_id in rows.iterator():
+                key = (options or {}).get('campaign_recipient_key') or (
+                    queue_options or {}
+                ).get('campaign_recipient_key')
+                if key:
+                    remember_phone_key(materialized_keys, key)
+                else:
+                    remember_phone_key(
+                        materialized_keys,
+                        dedupe_key(phone, recipient_type, student_id),
+                    )
 
         preview = AudienceResolver.resolve(
             locked.kurum_id,
@@ -1363,19 +1494,26 @@ class CampaignService:
         kurum = Kurum.objects.filter(id=locked.kurum_id).first()
         campaign_attachments = list(locked.attachments.all())
 
-        # Tekilleştirme (ikinci savunma, C-01) ve devam noktası
-        seen_keys = materialized_keys.copy()
-        recipients = []
+        # Aynı numara önizlemede iki satır kaldıysa burada da birleşir.
+        by_phone: dict[str, AudienceRecipient] = {}
+        remaining = []
         for recipient in preview.recipients:
             key = dedupe_key(recipient.e164, recipient.recipient_type, recipient.ogrenci_id)
-            if key in seen_keys:
+            if key in materialized_keys:
                 continue
-            seen_keys.add(key)
-            recipients.append(recipient)
-        remaining = recipients
+            current = by_phone.get(key[0])
+            if current is None:
+                by_phone[key[0]] = recipient
+                remaining.append(recipient)
+                continue
+            winner = _merge_recipients(current, recipient)
+            by_phone[key[0]] = winner
+            remaining[remaining.index(current)] = winner
         total = already + len(remaining)
 
-        ogrenci_ids = {r.ogrenci_id for r in remaining if r.ogrenci_id and r.recipient_type != RecipientType.PERSONEL}
+        ogrenci_ids = set()
+        for recipient in remaining:
+            ogrenci_ids.update(recipient_student_ids(recipient))
         veli_ids = {r.veli_id for r in remaining if r.veli_id and r.recipient_type != RecipientType.PERSONEL}
         personel_ids = {r.personel_id for r in remaining if r.personel_id}
         ogrenciler = {o.id: o for o in Ogrenci.objects.select_related('sube').filter(id__in=ogrenci_ids)}
@@ -1395,7 +1533,7 @@ class CampaignService:
             updated_at=timezone.now(),
         )
 
-        def _body_for(recipient, ogrenci, veli, personel) -> str:
+        def _context_for(recipient, ogrenci, veli, personel) -> dict:
             sube_ad = ''
             if ogrenci and getattr(ogrenci, 'sube', None):
                 sube_ad = getattr(ogrenci.sube, 'ad', '') or ''
@@ -1415,9 +1553,33 @@ class CampaignService:
                 if value is None or str(value).strip() == '':
                     continue
                 ctx[str(key)] = str(value)
-            if meta_tpl is not None and (meta_tpl.body_named or ''):
-                return render_body_with_parameters(meta_tpl.body_named, vmap, ctx)
-            return resolve_variables(body_template, ctx)
+            student_ids = recipient_student_ids(recipient)
+            if len(student_ids) > 1:
+                names = []
+                classes = []
+                subes = []
+                for oid in student_ids:
+                    student = ogrenciler.get(oid)
+                    if student is None:
+                        continue
+                    label = f'{getattr(student, "ad", "")} {getattr(student, "soyad", "")}'.strip()
+                    if label and label not in names:
+                        names.append(label)
+                    class_name = aktif_sinif_ad(student)
+                    if class_name and class_name not in classes:
+                        classes.append(class_name)
+                    sube_name = ''
+                    if getattr(student, 'sube', None):
+                        sube_name = getattr(student.sube, 'ad', '') or ''
+                    if sube_name and sube_name not in subes:
+                        subes.append(sube_name)
+                if names:
+                    ctx['ogrenci_ad'] = join_tr(names)
+                if classes:
+                    ctx['sinif'] = join_tr(classes)
+                if subes:
+                    ctx['sube'] = join_tr(subes)
+            return ctx
 
         # --- Adım 4: dilimler
         done = already
@@ -1434,7 +1596,11 @@ class CampaignService:
                     ogrenci = None if is_personel else ogrenciler.get(recipient.ogrenci_id)
                     veli = None if is_personel else veliler.get(recipient.veli_id)
                     personel = personeller.get(recipient.personel_id) if recipient.personel_id else None
-                    body = _body_for(recipient, ogrenci, veli, personel)
+                    context = _context_for(recipient, ogrenci, veli, personel)
+                    if meta_tpl is not None and meta_tpl.body_named:
+                        body = render_body_with_parameters(meta_tpl.body_named, vmap, context)
+                    else:
+                        body = resolve_variables(body_template, context)
                     resolved = ContactResolver.resolve_contact(locked.kurum_id, recipient.e164)
                     conversation, _ = ConversationRepository.get_or_create_for_contact(
                         kurum_id=locked.kurum_id,
@@ -1510,6 +1676,7 @@ class CampaignService:
                             'campaign_recipient_key': dedupe_key(
                                 recipient.e164, recipient.recipient_type, recipient.ogrenci_id,
                             ),
+                            'campaign_recipient_context': context,
                         },
                     )
                 done += len(batch)

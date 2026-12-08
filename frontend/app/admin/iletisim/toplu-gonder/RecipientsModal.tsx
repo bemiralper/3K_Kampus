@@ -254,6 +254,7 @@ export default function RecipientsModal({
                       </td>
                       <td>
                         <strong>{row.display_name}</strong>
+                        {row.covered_students ? <em>{row.covered_students}</em> : null}
                         {!row.deliverable && (
                           <em>{row.skip_reason || "Uygun değil"}</em>
                         )}

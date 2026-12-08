@@ -1898,3 +1898,25 @@ export async function fetchScheduleRevisions(params?: {
   );
   return unwrap(res).logs || [];
 }
+
+export interface PeriodAttendanceNotificationPlan {
+  scheduled_for: string;
+  recipient_count: number;
+  finished: boolean;
+  queued: number;
+  skipped: number;
+  errors: string[];
+}
+
+export async function periodAttendanceNotificationPlan(
+  sessionId: number,
+  action?: { scheduledFor: string } | 'cancel',
+): Promise<PeriodAttendanceNotificationPlan | null> {
+  const response = await apiFetch<{ plan: PeriodAttendanceNotificationPlan | null }>(
+    `/api/academic/class-period-attendance/${sessionId}/notification-plan/`,
+    action === 'cancel' ? { method: 'DELETE' } : action
+      ? { method: 'PUT', body: JSON.stringify({ scheduled_for: action.scheduledFor }) }
+      : undefined,
+  );
+  return unwrap(response).plan;
+}
