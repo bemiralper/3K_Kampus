@@ -97,6 +97,9 @@ for (const viewport of [{ width: 1024, height: 560 }, { width: 820, height: 600 
     await setSidebar(page, false);
 
     const nav = page.locator('.coach-nav-sidebar');
+    await expect(nav.locator('[title]'), 'tarayıcı ipucu çift pencere açar').toHaveCount(0);
+    await expect(nav.getByRole('button', { name: 'Ödevler' })).toBeVisible();
+    await expect(nav.getByRole('link', { name: 'Raporlar' })).toBeVisible();
     await nav.evaluate((el) => { el.scrollTop = el.scrollHeight; });
     const geo = await page.evaluate(() => {
       const items = [...document.querySelectorAll('.coach-nav-sidebar .coach-nav-item')];
@@ -107,10 +110,11 @@ for (const viewport of [{ width: 1024, height: 560 }, { width: 820, height: 600 
     expect(geo.lastBottom).toBeLessThanOrEqual(geo.footerTop + 1);
 
     for (const label of ['Kütüphane', 'İletişim']) {
-      const group = page.locator('.coach-nav-group').filter({ has: page.locator(`[title="${label}"]`) });
+      const group = page.locator('.coach-nav-group').filter({ has: page.locator(`[aria-label="${label}"]`) });
       await group.hover();
       const sub = group.locator('.coach-nav-submenu-tooltip');
       await expect(sub).toBeVisible();
+      await expect(group.locator('.coach-nav-tooltip'), `${label} tek pencere`).toHaveCSS('opacity', '0');
       const box = (await sub.boundingBox())!;
       expect(box.y, `${label} alt menü üst`).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height, `${label} alt menü alt`).toBeLessThanOrEqual(viewport.height);
@@ -118,7 +122,7 @@ for (const viewport of [{ width: 1024, height: 560 }, { width: 820, height: 600 
       await expect(sub).toBeVisible();
     }
 
-    const reports = page.locator('.coach-nav-item').filter({ has: page.locator('[title="Raporlar"]') });
+    const reports = page.locator('.coach-nav-item').filter({ has: page.locator('[aria-label="Raporlar"]') });
     await reports.hover();
     const tip = reports.locator('.coach-nav-tooltip');
     await expect(tip).toHaveCSS('opacity', '1');

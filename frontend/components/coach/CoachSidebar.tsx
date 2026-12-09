@@ -194,7 +194,7 @@ export default function CoachSidebar({
             className={`coach-nav-link coach-nav-group-toggle${active ? " is-active" : ""}`}
             onClick={() => toggleSubmenu(item.id)}
             aria-expanded={isExpanded}
-            title={!isOpen ? item.label : undefined}
+            aria-label={!isOpen ? item.label : undefined}
           >
             {active && <span className="coach-nav-active-bar" aria-hidden />}
             <span className="coach-nav-icon">{item.icon}</span>
@@ -257,7 +257,7 @@ export default function CoachSidebar({
           href={item.href}
           className={`coach-nav-link${active ? " is-active" : ""}`}
           aria-current={active ? "page" : undefined}
-          title={!isOpen ? item.label : undefined}
+          aria-label={!isOpen ? item.label : undefined}
           onClick={closeMobileIfNeeded}
         >
           {active && <span className="coach-nav-active-bar" aria-hidden />}
