@@ -93,7 +93,7 @@ for (const viewport of [{ width: 1024, height: 560 }, { width: 820, height: 600 
   test(`daraltılmış koç menüsü kaydırılır, ipuçları ekranda kalır ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await mockCoach(page);
-    await page.goto('/coach/yoklama');
+    await page.goto('/coach/ogrenciler');
     await setSidebar(page, false);
 
     const nav = page.locator('.coach-nav-sidebar');
@@ -118,6 +118,16 @@ for (const viewport of [{ width: 1024, height: 560 }, { width: 820, height: 600 
       const box = (await sub.boundingBox())!;
       expect(box.y, `${label} alt menü üst`).toBeGreaterThanOrEqual(0);
       expect(box.y + box.height, `${label} alt menü alt`).toBeLessThanOrEqual(viewport.height);
+      const coveredBy = await sub.evaluate((el) => {
+        const rect = el.getBoundingClientRect();
+        const hits: string[] = [];
+        for (let i = 1; i < 6; i++) for (let j = 1; j < 6; j++) {
+          const hit = document.elementFromPoint(rect.left + (rect.width * i) / 6, rect.top + (rect.height * j) / 6);
+          if (hit && !el.contains(hit)) hits.push(`${hit.tagName}.${String(hit.className).slice(0, 40)}`);
+        }
+        return [...new Set(hits)];
+      });
+      expect(coveredBy, `${label} alt menü sayfa içeriğinin altında`).toEqual([]);
       await sub.getByRole('link').first().hover();
       await expect(sub).toBeVisible();
     }

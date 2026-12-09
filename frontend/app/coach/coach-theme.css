@@ -339,7 +339,14 @@ html:has(.coach-shell) {
   color: var(--coach-bad);
 }
 
-/* Daraltılmış menü: liste kaydırılır, ipuçları kesilmesin diye sabit konumda açılır */
+/* Daraltılmış menü: liste kaydırılır, ipuçları kesilmesin diye sabit konumda açılır.
+   Sticky kenar çubuğu kendi katman bağlamını kurar; ipucu sayfa içeriğinin üstüne çıksın diye
+   yalnız etkileşim sırasında öne alınır (sayfa pencereleri/perdeleri etkilenmez). */
+.coach-shell .coach-sidebar.is-collapsed:hover,
+.coach-shell .coach-sidebar.is-collapsed:focus-within {
+  z-index: var(--coach-z-sidebar);
+}
+
 .coach-shell .coach-sidebar.is-collapsed .coach-nav-sidebar {
   overflow-x: hidden;
   overflow-y: auto;
