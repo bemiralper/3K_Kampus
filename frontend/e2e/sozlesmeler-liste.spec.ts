@@ -98,6 +98,11 @@ test('yeni sözleşme önce taslak kaydedilir ve aktivasyon başarısızsa mevcu
       personeller: [{ id: 1, ad: 'Deneme', soyad: 'Personel', tam_ad: 'Deneme Personel' }],
       sozlesme_turleri: [{ value: 'TAM_ZAMANLI', label: 'Tam zamanlı' }],
     } } });
+    if (path.endsWith('/sozlesmeler/preview-hesap/')) return route.fulfill({ json: { success: true, data: {
+      toplam_maas: 0, toplam_calisma_suresi_ay: 9, haftalik_calisma_saati: 40, ders_ucreti: 0,
+      ders_ucret_tipi: '', sgk_gun: 30, haftalik_calisma_gun: 5, gunluk_ucret: 0, saatlik_ucret: 0,
+      tahmini_aylik_maliyet: 0, kalan_gun: 0,
+    } } });
     if (path.endsWith('/sozlesmeler/') && route.request().method() === 'POST') {
       writes.push(route.request().postDataJSON().durum);
       return route.fulfill({ status: 201, json: { success: true, data: { id: 9 } } });
@@ -112,8 +117,10 @@ test('yeni sözleşme önce taslak kaydedilir ve aktivasyon başarısızsa mevcu
     return route.fulfill({ json: { success: true, data: [] } });
   });
 
+  const previewed = page.waitForResponse((r) => r.url().includes('/sozlesmeler/preview-hesap/'));
   await page.goto('/admin/personel/sozlesmeler/yeni');
   await page.locator('select').filter({ has: page.getByRole('option', { name: 'Deneme Personel' }) }).selectOption('1');
+  await previewed;
   await page.getByRole('button', { name: 'Kaydet ve aktifleştir', exact: true }).click();
   await expect.poll(() => writes).toEqual(['TASLAK', 'AKTIF']);
   await expect(page).toHaveURL(/\/sozlesmeler\/9\?aktivasyon=1$/);

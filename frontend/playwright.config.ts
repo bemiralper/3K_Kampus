@@ -7,8 +7,13 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: Boolean(process.env.CI),
   retries: process.env.CI ? 1 : 0,
-  workers: process.env.CI ? 1 : undefined,
+  // Testler next dev'e karşı koşar. 4+ işçide sunucu 4-5 GB'a çıkıp yeniden
+  // başlayabiliyor ve testler chrome-error ile düşüyor.
+  workers: process.env.CI ? 1 : 2,
   reporter: [['list']],
+  // next dev sayfayı ilk ziyarette derler; paralel testlerde bu 5 sn'yi aşabiliyor.
+  // API'ler sahte olduğu için daha uzun bekleme gerçek hatayı gizlemez.
+  expect: { timeout: 15_000 },
   use: {
     baseURL,
     trace: 'on-first-retry',
