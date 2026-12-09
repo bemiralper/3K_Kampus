@@ -3,6 +3,7 @@
 import { useCallback } from "react";
 import {
   MUHASEBE_NAV_ITEMS,
+  migrateMuhasebeNavIds,
   type MuhasebeNavItemDef,
 } from "@/components/muhasebe/muhasebeNavItems";
 import { useMenuOrder, useSubmenuOrderMap } from "@/hooks/useMenuOrder";
@@ -12,7 +13,7 @@ const SUB_STORAGE = "muhasebe-sidebar-submenu-order";
 
 export function useMuhasebeMenuOrder() {
   const defaultIds = MUHASEBE_NAV_ITEMS.map((i) => i.id);
-  const { reorder, getOrdered } = useMenuOrder(MAIN_STORAGE, defaultIds);
+  const { reorder, getOrdered } = useMenuOrder(MAIN_STORAGE, defaultIds, migrateMuhasebeNavIds);
 
   const submenuParents = MUHASEBE_NAV_ITEMS.filter((i) => i.children?.length).map((i) => ({
     id: i.id,

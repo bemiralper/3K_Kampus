@@ -6,6 +6,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   MUHASEBE_NAV_ITEMS,
+  findMuhasebeNavEntry,
+  migrateMuhasebeNavIds,
   isMuhasebeNavActive,
   isMuhasebeNavChildActive,
   type MuhasebeNavItemDef,
@@ -32,7 +34,7 @@ function usePinnedItems() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem(PIN_STORAGE);
-      if (saved) setPinnedIds(JSON.parse(saved));
+      if (saved) setPinnedIds(migrateMuhasebeNavIds(JSON.parse(saved)));
     } catch {
       /* ignore */
     }
@@ -86,6 +88,7 @@ export default function MuhasebeSidebar({
   const [subDragOver, setSubDragOver] = useState<{ parentId: string; id: string } | null>(null);
   const [subDragPosition, setSubDragPosition] = useState<"before" | "after">("after");
   const pendingExpandRef = useRef<string | null>(null);
+  const asideRef = useRef<HTMLElement | null>(null);
   const [mesajlarBadge, setMesajlarBadge] = useState(0);
 
   const navItems = useMemo(() => getOrderedItems(), [getOrderedItems]);
@@ -171,6 +174,18 @@ export default function MuhasebeSidebar({
       router.push(item.href);
     }
     closeMobileIfNeeded();
+  };
+
+  const placeTooltip = (event: { currentTarget: HTMLLIElement }) => {
+    if (isOpen) return;
+    const item = event.currentTarget;
+    const rect = item.getBoundingClientRect();
+    const asideRight = asideRef.current?.getBoundingClientRect().right ?? rect.right;
+    item.style.setProperty("--muhasebe-tip-x", `${asideRight}px`);
+    item.style.setProperty("--muhasebe-tip-y", `${rect.top + rect.height / 2}px`);
+    item.style.setProperty("--muhasebe-tip-top", `${rect.top}px`);
+    item.style.setProperty("--muhasebe-tip-bottom", `${window.innerHeight - rect.bottom}px`);
+    item.toggleAttribute("data-tip-up", rect.top > window.innerHeight / 2);
   };
 
   const handleDragStart = (e: React.DragEvent, id: string) => {
@@ -303,6 +318,8 @@ export default function MuhasebeSidebar({
           onDragStart={(e) => handleDragStart(e, item.id)}
           onDragEnd={handleDragEnd}
           onDragOver={(e) => handleDragOver(e, item.id)}
+          onMouseEnter={placeTooltip}
+          onFocus={placeTooltip}
         >
           <div className="muhasebe-nav-link-row">
             <button
@@ -322,7 +339,7 @@ export default function MuhasebeSidebar({
                 toggleSubmenu(item.id);
               }}
               aria-expanded={isExpanded}
-              title={!isOpen ? item.label : undefined}
+              aria-label={!isOpen ? item.label : undefined}
             >
               {active && <span className="muhasebe-nav-active-bar" aria-hidden />}
               <span className="muhasebe-nav-icon">{item.icon}</span>
@@ -399,13 +416,15 @@ export default function MuhasebeSidebar({
         onDragStart={(e) => handleDragStart(e, item.id)}
         onDragEnd={handleDragEnd}
         onDragOver={(e) => handleDragOver(e, item.id)}
+        onMouseEnter={placeTooltip}
+        onFocus={placeTooltip}
       >
         <div className="muhasebe-nav-link-row">
           <Link
             href={item.href}
             className={`muhasebe-nav-link${active ? " is-active" : ""}`}
             aria-current={active ? "page" : undefined}
-            title={!isOpen ? item.label : undefined}
+            aria-label={!isOpen ? item.label : undefined}
             onClick={(e) => handleNavLinkClick(e, item)}
           >
             {active && <span className="muhasebe-nav-active-bar" aria-hidden />}
@@ -434,6 +453,7 @@ export default function MuhasebeSidebar({
 
   return (
     <aside
+      ref={asideRef}
       className={`muhasebe-sidebar${isOpen ? " is-open" : " is-collapsed"}`}
       id="muhasebe-sidebar"
       aria-hidden={!isDesktop && !mobileDrawerOpen}
@@ -516,8 +536,12 @@ export default function MuhasebeSidebar({
       </nav>
 
       <div className="muhasebe-sidebar-footer">
-        <button type="button" className="muhasebe-logout-btn" onClick={onLogout} title="Çıkış Yap">
-          {isOpen ? "Çıkış Yap" : "⎋"}
+        <button type="button" className="muhasebe-logout-btn" onClick={onLogout} title="Çıkış Yap" aria-label="Çıkış Yap">
+          {isOpen ? "Çıkış Yap" : (
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 17l5-5-5-5M20 12H9M12 21H6a2 2 0 01-2-2V5a2 2 0 012-2h6" />
+            </svg>
+          )}
         </button>
       </div>
     </aside>
@@ -534,8 +558,8 @@ type MuhasebeBottomNavProps = {
 export function MuhasebeBottomNav({ onMenuClick, menuOpen }: MuhasebeBottomNavProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const mobileItems = MUHASEBE_NAV_ITEMS.filter((item) =>
-    MOBILE_BOTTOM_IDS.includes(item.id as (typeof MOBILE_BOTTOM_IDS)[number]),
+  const mobileItems = MOBILE_BOTTOM_IDS.map(findMuhasebeNavEntry).filter(
+    (item): item is MuhasebeNavItemDef => Boolean(item),
   );
 
   return (

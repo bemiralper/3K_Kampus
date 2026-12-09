@@ -9,7 +9,11 @@ function mergeOrder(saved: string[], defaultIds: string[]): string[] {
 }
 
 /** Ana menü sırası — localStorage + sürükle-bırak */
-export function useMenuOrder(storageKey: string, defaultIds: string[]) {
+export function useMenuOrder(
+  storageKey: string,
+  defaultIds: string[],
+  migrateSaved?: (saved: string[]) => string[],
+) {
   const [orderedIds, setOrderedIds] = useState<string[]>(() => defaultIds);
 
   useEffect(() => {
@@ -17,7 +21,7 @@ export function useMenuOrder(storageKey: string, defaultIds: string[]) {
     if (!saved) return;
     try {
       const parsed: string[] = JSON.parse(saved);
-      setOrderedIds(mergeOrder(parsed, defaultIds));
+      setOrderedIds(mergeOrder(migrateSaved ? migrateSaved(parsed) : parsed, defaultIds));
     } catch {
       /* ignore */
     }

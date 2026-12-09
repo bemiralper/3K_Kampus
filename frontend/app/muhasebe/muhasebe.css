@@ -808,11 +808,23 @@
     padding: 10px 8px;
   }
 
-  /* Daraltılmış menüde alt menü (flyout) sidebar dışına taşar; overflow-y: auto
-     tarayıcıda overflow-x'i de auto yaptığından taşan flyout kırpılıp görünmez
-     oluyordu. Daraltılmış modda dikey scroll'a ihtiyaç olmadığından kapatıyoruz. */
+  /* Daraltılmış menü kısa ekranda sığmayabilir; liste kaydırılır. İpucu ve alt menü
+     position: fixed ile açıldığından kaydırma kabı onları kırpmaz. */
   .muhasebe-shell.muhasebe-shell-collapsed .muhasebe-nav-sidebar {
-    overflow: visible;
+    overflow-x: hidden;
+    overflow-y: auto;
+    scrollbar-width: none;
+  }
+
+  .muhasebe-shell.muhasebe-shell-collapsed .muhasebe-nav-sidebar::-webkit-scrollbar {
+    display: none;
+  }
+
+  /* Sticky kenar çubuğu kendi katman bağlamını kurar; açılır pencere sayfa içeriğinin
+     üstüne çıksın diye yalnız etkileşim sırasında öne alınır. */
+  .muhasebe-shell.muhasebe-shell-collapsed .muhasebe-sidebar:hover,
+  .muhasebe-shell.muhasebe-shell-collapsed .muhasebe-sidebar:focus-within {
+    z-index: 1000;
   }
 
   .muhasebe-nav-bottom {
@@ -837,9 +849,9 @@
 
   .muhasebe-shell.muhasebe-shell-collapsed .muhasebe-nav-item:hover .muhasebe-nav-tooltip {
     display: block;
-    position: absolute;
-    left: calc(100% + 8px);
-    top: 50%;
+    position: fixed;
+    left: calc(var(--muhasebe-tip-x, 72px) + 8px);
+    top: var(--muhasebe-tip-y, 50%);
     transform: translateY(-50%);
     background: #1e3a5f;
     color: #fff;
@@ -857,15 +869,27 @@
   .muhasebe-shell.muhasebe-shell-collapsed .muhasebe-nav-group:hover .muhasebe-nav-submenu-tooltip,
   .muhasebe-shell.muhasebe-shell-collapsed .muhasebe-nav-group.is-open .muhasebe-nav-submenu-tooltip {
     display: block;
-    position: absolute;
-    left: calc(100% + 8px);
-    top: 0;
-    min-width: 180px;
+    position: fixed;
+    /* Şeffaf sol kenar, imleç menüden pencereye geçerken boşlukta hover'ı kaybetmesin diye */
+    left: var(--muhasebe-tip-x, 72px);
+    top: var(--muhasebe-tip-top, 8px);
+    max-height: calc(100vh - var(--muhasebe-tip-top, 8px) - 8px);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    min-width: 188px;
     background: #1e3a5f;
+    background-clip: padding-box;
+    border-left: 8px solid transparent;
     border-radius: 10px;
     padding: 8px 0;
     box-shadow: 0 8px 24px rgba(15, 23, 42, 0.25);
     z-index: 30;
+  }
+
+  .muhasebe-shell.muhasebe-shell-collapsed .muhasebe-nav-group[data-tip-up] .muhasebe-nav-submenu-tooltip {
+    top: auto;
+    bottom: var(--muhasebe-tip-bottom, 8px);
+    max-height: calc(100vh - var(--muhasebe-tip-bottom, 8px) - 8px);
   }
 
   .muhasebe-nav-submenu-tooltip .muhasebe-nav-sublink {

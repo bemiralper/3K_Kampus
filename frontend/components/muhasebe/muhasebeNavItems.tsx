@@ -27,6 +27,8 @@ export type MuhasebeNavChildDef = {
   group?: string;
   /** Next.js client router yerine tam sayfa yükle (parallelRoutes atmasını önler). */
   hardNav?: boolean;
+  /** Mobil alt çubukta kısayol olarak gösterilen alt öğeler için. */
+  icon?: ReactNode;
 };
 
 export type MuhasebeNavItemDef = {
@@ -242,6 +244,24 @@ const AKADEMIK_ICON = (
   </svg>
 );
 
+const OGRENCI_ICON = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
+  </svg>
+);
+
+export const YENI_KAYIT_ICON = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
+  </svg>
+);
+
+const PERSONEL_ICON = (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+    <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
+  </svg>
+);
+
 export const MUHASEBE_NAV_ITEMS: MuhasebeNavItemDef[] = [
   {
     id: "dashboard",
@@ -263,37 +283,15 @@ export const MUHASEBE_NAV_ITEMS: MuhasebeNavItemDef[] = [
     children: MUHASEBE_AKADEMIK_CHILDREN,
   },
   {
-    id: "ogrenci-liste",
+    id: "ogrenciler",
     href: "/muhasebe/ogrenci/liste",
-    label: "Öğrenci Listesi",
-    matchPrefix: "/muhasebe/ogrenci/liste",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
-      </svg>
-    ),
-  },
-  {
-    id: "yeni-kayit",
-    href: "/muhasebe/ogrenci/yeni-kayit",
-    label: "Yeni Kayıt",
-    matchPrefix: "/muhasebe/ogrenci/yeni-kayit",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M18 9v3m0 0v3m0-3h3m-3 0h-3m-2-5a4 4 0 11-8 0 4 4 0 018 0zM3 20a6 6 0 0112 0v1H3v-1z" />
-      </svg>
-    ),
-  },
-  {
-    id: "deneme-ogrencileri",
-    href: "/muhasebe/ogrenci/misafir",
-    label: "Deneme Öğrencileri",
-    matchPrefix: "/muhasebe/ogrenci/misafir",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-      </svg>
-    ),
+    label: "Öğrenciler",
+    icon: OGRENCI_ICON,
+    children: [
+      { id: "ogrenci-liste", href: "/muhasebe/ogrenci/liste", label: "Öğrenci Listesi", matchPrefix: "/muhasebe/ogrenci/liste" },
+      { id: "yeni-kayit", href: "/muhasebe/ogrenci/yeni-kayit", label: "Yeni Kayıt", matchPrefix: "/muhasebe/ogrenci/yeni-kayit", icon: YENI_KAYIT_ICON },
+      { id: "deneme-ogrencileri", href: "/muhasebe/ogrenci/misafir", label: "Deneme Öğrencileri", matchPrefix: "/muhasebe/ogrenci/misafir" },
+    ],
   },
   {
     id: "olcme",
@@ -412,28 +410,43 @@ export const MUHASEBE_NAV_ITEMS: MuhasebeNavItemDef[] = [
     children: MUHASEBE_COACHING_CHILDREN,
   },
   {
-    id: "personel",
+    id: "personel-grubu",
     href: "/muhasebe/personel",
     label: "Personel",
-    matchPrefix: "/muhasebe/personel",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z" />
-      </svg>
-    ),
-  },
-  {
-    id: "gorevlendirmeler",
-    href: "/muhasebe/personel/gorevlendirmeler",
-    label: "Görevlendirmeler",
-    matchPrefix: "/muhasebe/personel/gorevlendirmeler",
-    icon: (
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-        <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
-      </svg>
-    ),
+    icon: PERSONEL_ICON,
+    children: [
+      { id: "personel", href: "/muhasebe/personel", label: "Personel Tanımları", matchPrefix: "/muhasebe/personel" },
+      { id: "gorevlendirmeler", href: "/muhasebe/personel/gorevlendirmeler", label: "Görevlendirmeler", matchPrefix: "/muhasebe/personel/gorevlendirmeler" },
+    ],
   },
 ];
+
+/** Gruba taşınan eski üst düzey öğeler: kayıtlı menü sırası ve sabitlemeler grup kimliğine aktarılır. */
+export const MUHASEBE_NAV_ALIASES: Record<string, string> = {
+  "ogrenci-liste": "ogrenciler",
+  "yeni-kayit": "ogrenciler",
+  "deneme-ogrencileri": "ogrenciler",
+  personel: "personel-grubu",
+  gorevlendirmeler: "personel-grubu",
+};
+
+export function migrateMuhasebeNavIds(ids: string[]): string[] {
+  const out: string[] = [];
+  for (const id of ids) {
+    const next = MUHASEBE_NAV_ALIASES[id] ?? id;
+    if (!out.includes(next)) out.push(next);
+  }
+  return out;
+}
+
+export function findMuhasebeNavEntry(id: string): MuhasebeNavItemDef | undefined {
+  for (const item of MUHASEBE_NAV_ITEMS) {
+    if (item.id === id) return item;
+    const child = item.children?.find((c) => c.id === id);
+    if (child) return { id: child.id, href: child.href, label: child.label, matchPrefix: child.matchPrefix, icon: child.icon ?? item.icon };
+  }
+  return undefined;
+}
 
 function childMatchScore(pathname: string, sibling: MuhasebeNavChildDef): number {
   if (sibling.id === "tahsilat-raporlar" && !isTahsilatRaporlarFinansPath(pathname, MUHASEBE_FINANS_BASE)) {
