@@ -57,6 +57,9 @@ services:
       - .env.docker
     environment:
       NEXT_PUBLIC_BACKEND_URL: http://backend:8000
+      # next dev, heap sınırın %80'ini geçince kendini yeniden başlatır.
+      # Varsayılan ~2,2 GB uzun oturumlarda ve e2e koşularında yetmiyor.
+      NODE_OPTIONS: --max-old-space-size=4096
     volumes:
       - ./frontend:/app
       - frontend_node_modules:/app/node_modules
