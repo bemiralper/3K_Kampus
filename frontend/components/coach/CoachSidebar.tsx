@@ -135,6 +135,18 @@ export default function CoachSidebar({
     if (mobileDrawerOpen) onCloseMobile();
   };
 
+  const placeTooltip = (event: { currentTarget: HTMLLIElement }) => {
+    if (isOpen) return;
+    const item = event.currentTarget;
+    const rect = item.getBoundingClientRect();
+    const asideRight = asideRef.current?.getBoundingClientRect().right ?? rect.right;
+    item.style.setProperty("--coach-tip-x", `${asideRight + 10}px`);
+    item.style.setProperty("--coach-tip-y", `${rect.top + rect.height / 2}px`);
+    item.style.setProperty("--coach-tip-top", `${rect.top}px`);
+    item.style.setProperty("--coach-tip-bottom", `${window.innerHeight - rect.bottom}px`);
+    item.toggleAttribute("data-tip-up", rect.top > window.innerHeight / 2);
+  };
+
   const renderSubmenuLink = (child: CoachNavChildDef) => {
     const childActive = isCoachNavChildActive(pathname, child);
     return (
@@ -167,6 +179,8 @@ export default function CoachSidebar({
           onDragStart={(e) => handleDragStart(e, item.id)}
           onDragEnd={handleDragEnd}
           onDragOver={(e) => handleDragOver(e, item.id)}
+          onMouseEnter={placeTooltip}
+          onFocus={placeTooltip}
         >
           <button
             type="button"
@@ -222,6 +236,8 @@ export default function CoachSidebar({
         onDragStart={(e) => handleDragStart(e, item.id)}
         onDragEnd={handleDragEnd}
         onDragOver={(e) => handleDragOver(e, item.id)}
+        onMouseEnter={placeTooltip}
+        onFocus={placeTooltip}
       >
         <Link
           href={item.href}
@@ -247,7 +263,7 @@ export default function CoachSidebar({
       ref={asideRef}
       className={`coach-sidebar${isOpen ? " is-open" : " is-collapsed"}`}
       id="coach-sidebar"
-      aria-hidden={!isDesktop && !mobileDrawerOpen}
+      aria-hidden={isPhone && !mobileDrawerOpen}
     >
       <div className="coach-sidebar-header">
         <div className="coach-logo-container">
@@ -283,8 +299,12 @@ export default function CoachSidebar({
         {isDesktop && isOpen && (
           <p className="coach-sidebar-hint">Menü sırasını sürükleyerek değiştirebilirsiniz.</p>
         )}
-        <button type="button" className="coach-logout-btn" onClick={onLogout} title="Çıkış Yap">
-          {isOpen ? "Çıkış Yap" : "⎋"}
+        <button type="button" className="coach-logout-btn" onClick={onLogout} title="Çıkış Yap" aria-label="Çıkış Yap">
+          {isOpen ? "Çıkış Yap" : (
+            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+              <path strokeLinecap="round" strokeLinejoin="round" d="M15 17l5-5-5-5M20 12H9M12 21H6a2 2 0 01-2-2V5a2 2 0 012-2h6" />
+            </svg>
+          )}
         </button>
       </div>
     </aside>

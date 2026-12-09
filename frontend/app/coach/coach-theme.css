@@ -333,6 +333,64 @@ html:has(.coach-shell) {
   color: var(--coach-bad);
 }
 
+/* Daraltılmış menü: liste kaydırılır, ipuçları kesilmesin diye sabit konumda açılır */
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-sidebar {
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-sidebar::-webkit-scrollbar {
+  display: none;
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-tooltip {
+  position: fixed;
+  left: var(--coach-tip-x, 82px);
+  top: var(--coach-tip-y, 50%);
+  z-index: 1200;
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-group:hover .coach-nav-submenu-tooltip,
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-group.is-open .coach-nav-submenu-tooltip,
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-group:focus-within .coach-nav-submenu-tooltip {
+  display: block;
+  position: fixed;
+  left: var(--coach-tip-x, 82px);
+  top: var(--coach-tip-top, 12px);
+  bottom: auto;
+  z-index: 1200;
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-group[data-tip-up] .coach-nav-submenu-tooltip {
+  top: auto;
+  bottom: var(--coach-tip-bottom, 12px);
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-submenu-tooltip::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 100%;
+  width: 12px;
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-sidebar-footer {
+  display: flex;
+  justify-content: center;
+  padding: 12px 8px;
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-logout-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+}
+
 /* ───────────── Mobil alt sekme çubuğu ───────────── */
 
 .coach-shell .coach-nav-bottom {
