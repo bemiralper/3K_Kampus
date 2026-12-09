@@ -1,51 +1,122 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
+
+async function mockCoach(page: Page, permissions: string[] = []) {
+  await page.addInitScript(() => {
+    for (const key of ['kurum', 'sube', 'egitim_yili']) localStorage.setItem(`3k_active_${key}`, '1');
+  });
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.includes('/auth/api/me')) {
+      await route.fulfill({ json: { authenticated: true, user: {
+        id: 2, username: 'koc', is_staff: false, is_superuser: false, role_code: 'koc', is_coach: true,
+        portals: [{ code: 'coach' }], active_portal: 'coach', permissions,
+      } } });
+      return;
+    }
+    if (path.endsWith('/kontrol_badge/')) {
+      await route.fulfill({ json: { success: true, data: { count: 44 } } });
+      return;
+    }
+    await route.fulfill({ json: { success: true, data: [] } });
+  });
+}
+
+async function setSidebar(page: Page, expanded: boolean) {
+  const toggle = page.getByRole('button', { name: /Menüyü (daralt|genişlet)/ });
+  await expect(toggle).toBeVisible();
+  const isExpanded = (await toggle.getAttribute('aria-label')) === 'Menüyü daralt';
+  if (isExpanded !== expanded) await toggle.click();
+  await expect(page.locator(`.coach-sidebar.${expanded ? 'is-open' : 'is-collapsed'}`)).toBeVisible();
+}
+
+test('koç menüsü gruplu: aktif grup açılır, rozet ve yetki doğru', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockCoach(page);
+  await page.goto('/coach/yoklama-takibi');
+  await setSidebar(page, true);
+  const nav = page.getByRole('navigation', { name: 'Koç menüsü', exact: true });
+
+  const topLevel = await nav.locator('.coach-nav-list > li > :is(a, button) .coach-nav-label').allTextContents();
+  expect(topLevel).toEqual([
+    'Bugün', 'Öğrencilerim', 'Haftalık Program', 'Takvim', 'Görevler',
+    'Ödevler', 'Yoklama', 'Ölçme & Değerlendirme', 'Kütüphane', 'İletişim', 'Raporlar',
+  ]);
+
+  await expect(nav.getByRole('button', { name: 'Yoklama' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'Devamsızlık Takibi' })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', { name: 'Yoklama Al' })).not.toHaveAttribute('aria-current', 'page');
+
+  await expect(nav.getByRole('button', { name: /Ödevler/ }).locator('.coach-nav-badge')).toHaveText('44');
+  await nav.getByRole('button', { name: /Ödevler/ }).click();
+  await expect(nav.getByRole('link', { name: /Ödev Kontrol/ }).locator('.coach-nav-badge')).toHaveText('44');
+  await expect(nav.getByRole('button', { name: 'Yoklama' })).toHaveAttribute('aria-expanded', 'false');
+
+  await nav.getByRole('button', { name: 'İletişim' }).click();
+  await expect(nav.getByRole('link', { name: 'Toplu Gönder' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Bildirim Şablonları' })).toHaveCount(0);
+
+  await nav.getByRole('link', { name: 'Yoklama Al' }).waitFor({ state: 'detached' });
+  await nav.getByRole('button', { name: 'Yoklama' }).click();
+  await nav.getByRole('link', { name: 'Yoklama Al' }).click();
+  await expect(page).toHaveURL(/\/coach\/yoklama$/);
+  await expect(nav.getByRole('link', { name: 'Yoklama Al' })).toHaveAttribute('aria-current', 'page');
+});
+
+test('yetkili koç bildirim şablonlarını İletişim altında görür', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await mockCoach(page, ['communication.config']);
+  await page.goto('/coach/sohbetler');
+  await setSidebar(page, true);
+  const nav = page.getByRole('navigation', { name: 'Koç menüsü', exact: true });
+  await expect(nav.getByRole('button', { name: 'İletişim' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'Bildirim Şablonları' })).toBeVisible();
+});
+
+test('telefonda alt çubuk kısayolları ve menü araması', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockCoach(page);
+  await page.goto('/coach/odev/kontrol');
+  const bottom = page.getByRole('navigation', { name: 'Koç menüsü mobil' });
+  await expect(bottom.getByRole('link')).toHaveText([/Bugün/, /Öğrenciler/, /Ödev/, /Sohbet/]);
+  await expect(bottom.getByRole('link', { name: /Ödev/ })).toHaveAttribute('aria-current', 'page');
+  await expect(bottom.getByRole('link', { name: /Ödev/ })).toContainText('44');
+
+  await bottom.getByRole('button', { name: 'Tüm menü' }).click();
+  const nav = page.getByRole('navigation', { name: 'Koç menüsü', exact: true });
+  await nav.getByLabel('Menüde ara').fill('toplu');
+  await expect(nav.getByRole('link', { name: 'Toplu Gönder' })).toBeVisible();
+  await expect(nav.getByRole('link', { name: 'Sohbetler' })).toHaveCount(0);
+  await expect(nav.getByRole('link', { name: 'Bugün' })).toHaveCount(0);
+});
 
 for (const viewport of [{ width: 1024, height: 560 }, { width: 820, height: 600 }, { width: 1440, height: 900 }]) {
   test(`daraltılmış koç menüsü kaydırılır, ipuçları ekranda kalır ${viewport.width}x${viewport.height}`, async ({ page }) => {
     await page.setViewportSize(viewport);
-    await page.addInitScript(() => {
-      for (const key of ['kurum', 'sube', 'egitim_yili']) localStorage.setItem(`3k_active_${key}`, '1');
-    });
-    await page.route('**/api/**', async (route) => {
-      const path = new URL(route.request().url()).pathname;
-      if (path.includes('/auth/api/me')) {
-        await route.fulfill({ json: { authenticated: true, user: {
-          id: 2, username: 'koc', is_staff: false, is_superuser: false, role_code: 'koc', is_coach: true,
-          portals: [{ code: 'coach' }], active_portal: 'coach', permissions: [],
-        } } });
-        return;
-      }
-      await route.fulfill({ json: { success: true, data: [] } });
-    });
+    await mockCoach(page);
     await page.goto('/coach/yoklama');
-    const toggle = page.getByRole('button', { name: /Menüyü (daralt|genişlet)/ });
-    await expect(toggle).toBeVisible();
-    if ((await toggle.getAttribute('aria-label')) === 'Menüyü daralt') await toggle.click();
-    await expect(page.locator('.coach-sidebar.is-collapsed')).toBeVisible();
-    await page.waitForTimeout(400);
+    await setSidebar(page, false);
 
     const nav = page.locator('.coach-nav-sidebar');
     await nav.evaluate((el) => { el.scrollTop = el.scrollHeight; });
-    await page.waitForTimeout(200);
     const geo = await page.evaluate(() => {
       const items = [...document.querySelectorAll('.coach-nav-sidebar .coach-nav-item')];
       const last = items[items.length - 1].getBoundingClientRect();
-      const nav = document.querySelector('.coach-nav-sidebar')!.getBoundingClientRect();
       const footer = document.querySelector('.coach-sidebar-footer')!.getBoundingClientRect();
-      const logout = document.querySelector('.coach-logout-btn')!.getBoundingClientRect();
-      return { lastBottom: last.bottom, navBottom: nav.bottom, footerTop: footer.top, logoutW: logout.width, logoutH: logout.height };
+      return { lastBottom: last.bottom, footerTop: footer.top };
     });
     expect(geo.lastBottom).toBeLessThanOrEqual(geo.footerTop + 1);
 
-    const library = page.locator('.coach-nav-group').filter({ has: page.locator('[title="Kütüphane"]') });
-    await library.hover();
-    const sub = library.locator('.coach-nav-submenu-tooltip');
-    await expect(sub).toBeVisible();
-    const box = (await sub.boundingBox())!;
-    expect(box.y).toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height).toBeLessThanOrEqual(viewport.height);
-    await sub.getByRole('link').first().hover();
-    await expect(sub).toBeVisible();
+    for (const label of ['Kütüphane', 'İletişim']) {
+      const group = page.locator('.coach-nav-group').filter({ has: page.locator(`[title="${label}"]`) });
+      await group.hover();
+      const sub = group.locator('.coach-nav-submenu-tooltip');
+      await expect(sub).toBeVisible();
+      const box = (await sub.boundingBox())!;
+      expect(box.y, `${label} alt menü üst`).toBeGreaterThanOrEqual(0);
+      expect(box.y + box.height, `${label} alt menü alt`).toBeLessThanOrEqual(viewport.height);
+      await sub.getByRole('link').first().hover();
+      await expect(sub).toBeVisible();
+    }
 
     const reports = page.locator('.coach-nav-item').filter({ has: page.locator('[title="Raporlar"]') });
     await reports.hover();

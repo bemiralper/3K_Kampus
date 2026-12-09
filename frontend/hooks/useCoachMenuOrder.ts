@@ -3,7 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { COACH_NAV_ITEMS, type CoachNavItemDef } from "@/components/coach/coachNavItems";
 
-const STORAGE_KEY = "coach-sidebar-menu-order";
+const STORAGE_KEY = "coach-sidebar-menu-order-v2";
 
 export function useCoachMenuOrder() {
   const defaultIds = COACH_NAV_ITEMS.map((i) => i.id);

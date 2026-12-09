@@ -6,8 +6,10 @@ import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type DragEvent } from "react";
 import {
   COACH_NAV_ITEMS,
+  canSeeCoachNavEntry,
   isCoachNavActive,
   isCoachNavChildActive,
+  type CoachNavBadgeKey,
   type CoachNavItemDef,
   type CoachNavChildDef,
 } from "@/components/coach/coachNavItems";
@@ -24,6 +26,10 @@ type CoachSidebarProps = {
   onCloseMobile: () => void;
   onLogout: () => void;
 };
+
+function formatBadge(count: number) {
+  return count > 99 ? "99+" : String(count);
+}
 
 function NavChevron({ expanded }: { expanded: boolean }) {
   return (
@@ -91,22 +97,20 @@ export default function CoachSidebar({
     setExpandedMenus((prev) => (prev.includes(id) ? [] : [id]));
   };
 
-  const items = getOrderedItems().map((item) => {
-    if (item.id === "odev-kontrol" && kontrolBadge > 0) {
-      return { ...item, badge: kontrolBadge };
+  const badgeCounts: Record<CoachNavBadgeKey, number> = { homework: kontrolBadge, messages: mesajlarBadge };
+  const query = menuQuery.trim().toLocaleLowerCase("tr");
+  const matches = (label: string) => label.toLocaleLowerCase("tr").includes(query);
+
+  const items = getOrderedItems().flatMap((item) => {
+    if (!canSeeCoachNavEntry(item, user)) return [];
+    if (!item.children?.length) {
+      return !query || matches(item.label) ? [item] : [];
     }
-    if (item.id === "mesajlar" && mesajlarBadge > 0) {
-      return { ...item, badge: mesajlarBadge };
-    }
-    return item;
-  }).filter((item) => {
-    if (item.requiredPermissions && !user?.is_superuser &&
-        !item.requiredPermissions.some((permission) => user?.permissions?.includes(permission))) {
-      return false;
-    }
-    const query = menuQuery.trim().toLocaleLowerCase("tr");
-    return !query || item.label.toLocaleLowerCase("tr").includes(query)
-      || item.children?.some((child) => child.label.toLocaleLowerCase("tr").includes(query));
+    const visible = item.children.filter((child) => canSeeCoachNavEntry(child, user));
+    const children = query && !matches(item.label) ? visible.filter((child) => matches(child.label)) : visible;
+    if (!children.length) return [];
+    const badge = children.reduce((sum, child) => sum + (child.badgeKey ? badgeCounts[child.badgeKey] : 0), 0);
+    return [{ ...item, children, badge }];
   });
 
   const handleDragStart = (e: DragEvent, id: string) => {
@@ -158,6 +162,9 @@ export default function CoachSidebar({
           onClick={closeMobileIfNeeded}
         >
           {child.label}
+          {child.badgeKey && badgeCounts[child.badgeKey] > 0 && (
+            <span className="coach-nav-badge">{formatBadge(badgeCounts[child.badgeKey])}</span>
+          )}
         </Link>
       </li>
     );
@@ -167,7 +174,7 @@ export default function CoachSidebar({
     const hasChildren = !!item.children?.length;
     const active = isCoachNavActive(pathname, item);
     const badge = item.badge;
-    const isExpanded = expandedMenus.includes(item.id);
+    const isExpanded = Boolean(query) || expandedMenus.includes(item.id);
     const isDragOver = dragOverId === item.id;
 
     if (hasChildren) {
@@ -194,6 +201,9 @@ export default function CoachSidebar({
             {isOpen && (
               <>
                 <span className="coach-nav-label">{item.label}</span>
+                {!isExpanded && badge != null && badge > 0 && (
+                  <span className="coach-nav-badge">{formatBadge(badge)}</span>
+                )}
                 <NavChevron expanded={isExpanded} />
               </>
             )}
@@ -215,9 +225,13 @@ export default function CoachSidebar({
                       key={child.id}
                       href={child.href}
                       className={`coach-nav-sublink${childActive ? " is-active" : ""}`}
+                      aria-current={childActive ? "page" : undefined}
                       onClick={closeMobileIfNeeded}
                     >
                       {child.label}
+                      {child.badgeKey && badgeCounts[child.badgeKey] > 0 && (
+                        <span className="coach-nav-badge">{formatBadge(badgeCounts[child.badgeKey])}</span>
+                      )}
                     </Link>
                   );
                 })}
@@ -250,7 +264,7 @@ export default function CoachSidebar({
           <span className="coach-nav-icon">{item.icon}</span>
           {isOpen && <span className="coach-nav-label">{item.label}</span>}
           {isOpen && badge != null && badge > 0 && (
-            <span className="coach-nav-badge">{badge > 99 ? "99+" : badge}</span>
+            <span className="coach-nav-badge">{formatBadge(badge)}</span>
           )}
         </Link>
         {!isOpen && <span className="coach-nav-tooltip">{item.label}</span>}
@@ -311,7 +325,14 @@ export default function CoachSidebar({
   );
 }
 
-const MOBILE_BOTTOM_IDS = ["dashboard", "ogrenciler", "odev-kontrol", "mesajlar"] as const;
+const navIcon = (id: string) => COACH_NAV_ITEMS.find((item) => item.id === id)?.icon;
+
+const MOBILE_BOTTOM_ITEMS: { id: string; href: string; label: string; iconId: string; badgeKey?: CoachNavBadgeKey }[] = [
+  { id: "dashboard", href: "/coach/dashboard", label: "Bugün", iconId: "dashboard" },
+  { id: "ogrenciler", href: "/coach/ogrenciler", label: "Öğrenciler", iconId: "ogrenciler" },
+  { id: "odev-kontrol", href: "/coach/odev/kontrol", label: "Ödev", iconId: "gorevler", badgeKey: "homework" },
+  { id: "mesajlar", href: "/coach/sohbetler", label: "Sohbet", iconId: "iletisim", badgeKey: "messages" },
+];
 
 type CoachBottomNavProps = {
   onMenuClick: () => void;
@@ -321,15 +342,13 @@ type CoachBottomNavProps = {
 export function CoachBottomNav({ onMenuClick, menuOpen }: CoachBottomNavProps) {
   const pathname = usePathname();
   const badges = useCoachNavBadges();
-  const mobileItems = COACH_NAV_ITEMS.filter((item) =>
-    MOBILE_BOTTOM_IDS.includes(item.id as (typeof MOBILE_BOTTOM_IDS)[number]),
-  );
 
   return (
     <nav className="coach-nav-bottom" aria-label="Koç menüsü mobil">
       <ul className="coach-nav-list">
-        {mobileItems.map((item) => {
-          const active = isCoachNavActive(pathname, item);
+        {MOBILE_BOTTOM_ITEMS.map((item) => {
+          const active = isCoachNavActive(pathname, { ...item, icon: null });
+          const badge = item.badgeKey ? badges[item.badgeKey] : 0;
           return (
             <li key={item.id}>
               <Link
@@ -337,18 +356,9 @@ export function CoachBottomNav({ onMenuClick, menuOpen }: CoachBottomNavProps) {
                 className={`coach-nav-link${active ? " is-active" : ""}`}
                 aria-current={active ? "page" : undefined}
               >
-                <span className="coach-nav-icon">{item.icon}</span>
-                {((item.id === "odev-kontrol" && badges.homework > 0) ||
-                  (item.id === "mesajlar" && badges.messages > 0)) && (
-                  <span className="coach-nav-bottom-badge">
-                    {(item.id === "odev-kontrol" ? badges.homework : badges.messages) > 99
-                      ? "99+"
-                      : item.id === "odev-kontrol" ? badges.homework : badges.messages}
-                  </span>
-                )}
-                <span className="coach-nav-label">
-                  {item.id === "dashboard" ? "Bugün" : item.id === "ogrenciler" ? "Öğrenciler" : item.id === "odev-kontrol" ? "Ödev" : "Sohbet"}
-                </span>
+                <span className="coach-nav-icon">{navIcon(item.iconId)}</span>
+                {badge > 0 && <span className="coach-nav-bottom-badge">{formatBadge(badge)}</span>}
+                <span className="coach-nav-label">{item.label}</span>
               </Link>
             </li>
           );

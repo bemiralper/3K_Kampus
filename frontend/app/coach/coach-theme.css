@@ -259,6 +259,12 @@ html:has(.coach-shell) {
   color: var(--coach-text);
 }
 
+.coach-shell .coach-nav-sublink:has(.coach-nav-badge) {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .coach-shell .coach-nav-sublink.is-active {
   background: transparent;
   color: var(--coach-primary);
