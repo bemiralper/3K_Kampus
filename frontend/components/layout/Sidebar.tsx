@@ -228,8 +228,7 @@ const navItems: MenuItem[] = [
     emoji: "",
     icon: icons.coaching,
     children: [
-      { label: "Yoklama Merkezi", href: "/admin/yoklama" },
-      { label: "Sınıf Yoklaması", href: "/admin/yoklama/oturumlar" },
+      { label: "Yoklama Al", href: "/admin/yoklama" },
       { label: "Devamsızlık Takibi", href: "/admin/yoklama/takip" },
     ],
   },

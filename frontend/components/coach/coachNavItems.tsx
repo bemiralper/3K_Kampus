@@ -153,7 +153,7 @@ export const COACH_NAV_ITEMS: CoachNavItemDef[] = [
   {
     id: "yoklama",
     href: "/coach/yoklama",
-    label: "Sınıf Yoklaması",
+    label: "Yoklama",
     matchPrefix: "/coach/yoklama",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
@@ -163,9 +163,9 @@ export const COACH_NAV_ITEMS: CoachNavItemDef[] = [
   },
   {
     id: "yoklama-takibi",
-    href: "/coach/yoklama-merkezi",
-    label: "Yoklama Merkezi",
-    matchPrefix: "/coach/yoklama-merkezi",
+    href: "/coach/yoklama-takibi",
+    label: "Devamsızlık Takibi",
+    matchPrefix: "/coach/yoklama-takibi",
     icon: (
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
         <path strokeLinecap="round" strokeLinejoin="round" d="M9 17v-6m4 6V7m4 10v-3M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z" />
