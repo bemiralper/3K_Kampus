@@ -1115,7 +1115,8 @@
 /* ----------------------------------------------------------------
    Alt Menü Grup Başlıkları
    ---------------------------------------------------------------- */
-.submenu-group {
+.submenu-group,
+.submenu-group-list {
   list-style: none;
   margin: 0;
   padding: 0;

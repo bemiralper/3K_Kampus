@@ -1,6 +1,15 @@
+// lib/site-url.ts sunucuda FRONTEND_URL'i görür, tarayıcı göremez. Aynı kökü
+// iki tarafa da vermezsek paylaşım bağlantıları hidrasyon uyuşmazlığı üretir.
+const siteUrl =
+  process.env.NEXT_PUBLIC_SITE_URL ||
+  process.env.PUBLIC_SITE_URL ||
+  process.env.FRONTEND_URL ||
+  '';
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   reactStrictMode: true,
+  env: siteUrl ? { NEXT_PUBLIC_SITE_URL: siteUrl } : {},
   // 4GB canlıda ağır iletişim sayfaları 60s worker’ı düşürüyordu
   staticPageGenerationTimeout: 180,
   // Django API URL'leri trailing slash kullanır. Next.js varsayılan olarak

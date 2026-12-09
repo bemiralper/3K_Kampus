@@ -186,7 +186,7 @@ export default function LoginModal({ open, onClose, branding, kurumKod = '3K' }:
           </p>
 
           <div className="mt-6">
-            <LoginForm branding={branding} kurumKod={kurumKod} onSuccess={handleClose} compact />
+            <LoginForm branding={branding} kurumKod={kurumKod} compact />
           </div>
 
           <div className="mt-6 flex items-center justify-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-400">

@@ -893,7 +893,7 @@ export default function Sidebar({
     return Object.entries(groups).map(([groupName, children]) => (
       <li key={groupName} className="submenu-group">
         <div className="submenu-group-title">{groupName}</div>
-        {children.map(renderSubLink)}
+        <ul className="submenu-group-list">{children.map(renderSubLink)}</ul>
       </li>
     ));
   };

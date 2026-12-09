@@ -245,11 +245,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           console.error("Login JSON parse failed:", parseError);
           return {
             success: false,
-            error: response.ok ? "Giris basarisiz" : `Sunucu yaniti okunamadi (${response.status})`,
+            error: response.ok ? "Giriş başarısız" : `Sunucu yanıtı okunamadı (${response.status})`,
           };
         }
       } else if (!response.ok) {
-        return { success: false, error: `Sunucu hatasi (${response.status})` };
+        return { success: false, error: `Sunucu hatası (${response.status})` };
       }
 
       if (response.ok && data.success && data.user) {
@@ -258,11 +258,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         touchActivity();
         return { success: true, user: data.user };
       } else {
-        return { success: false, error: data.error || "Giris basarisiz" };
+        return { success: false, error: data.error || "Giriş başarısız" };
       }
     } catch (error) {
       console.error("Login failed:", error);
-      return { success: false, error: "Baglanti hatasi. Lutfen tekrar deneyin." };
+      return { success: false, error: "Bağlantı hatası. Lütfen tekrar deneyin." };
     }
   }, [apiBaseUrl]);
 
