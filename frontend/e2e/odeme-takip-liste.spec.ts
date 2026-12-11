@@ -171,9 +171,9 @@ for (const width of [360, 768, 1024, 1440, 1920]) {
     await page.goto('/odeme-takip');
     await expect(page.getByRole('heading', { name: 'Sözleşme / Tahsilat' })).toBeVisible();
 
-    // 1. Sözleşmeler sekmesi: feshedilmiş sözleşme Açık Alacak'a eklenmez (yalnızca aktif 200.000)
-    await expect(page.getByText('Net Sözleşme Hacmi')).toBeVisible();
-    await expect(page.getByText('1 fesih/iptal hariç')).toBeVisible();
+    // 1. Sözleşmeler sekmesi: üst modern header kartı + kısayol + feshedilmiş sözleşme satırında sözleşme no görünür, KPI kartları yok
+    await expect(page.getByText('Net Sözleşme Hacmi')).toHaveCount(0);
+    await expect(page.getByRole('link', { name: 'Gecikmiş Ödemeler' })).toHaveAttribute('href', '/finans/gecikmis-odemeler');
     await expect(page.locator('text=SZL-2627-0187 >> visible=true').first()).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 

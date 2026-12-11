@@ -325,29 +325,6 @@ export default function SozlesmelerTab({
     });
   }, [searchMatchedSozlesmeler, durumFilter, odemesizOnly, sortField, sortDir]);
 
-  const listSummary = useMemo(() => {
-    let aktifCount = 0;
-    let odemesizCount = 0;
-    let closedCount = 0;
-    let netToplam = 0;
-    let odenenToplam = 0;
-    let acikAlacak = 0;
-    for (const s of filteredSozlesmeler) {
-      const isClosed = s.durum === "feshedilmis" || s.durum === "iptal";
-      if (isClosed) {
-        closedCount += 1;
-        continue;
-      }
-      if (s.durum === "aktif") aktifCount += 1;
-      if (Number(s.toplam_odenen || 0) === 0) odemesizCount += 1;
-      netToplam += Number(s.net_tutar || 0);
-      odenenToplam += Number(s.toplam_odenen || 0);
-      acikAlacak += Math.max(0, Number(s.kalan_borc || 0));
-    }
-    const oran = netToplam > 0 ? Math.round((odenenToplam / netToplam) * 100) : 0;
-    return { aktifCount, odemesizCount, closedCount, netToplam, odenenToplam, acikAlacak, oran };
-  }, [filteredSozlesmeler]);
-
   const handleExportSozlesmelerCsv = () => {
     const header = ["Sözleşme No", "Öğrenci", "Öğrenci No", "Paket", "Durum", "Net Tutar", "Ödenen", "Kalan", "İlerleme (%)", "Tarih"];
     const esc = (v: string | number) => `"${String(v ?? "").replace(/"/g, '""')}"`;
@@ -610,48 +587,6 @@ export default function SozlesmelerTab({
 
     return (
       <div className="ot-list-wrap">
-        {/* Özet KPI Şeridi */}
-        <div className="ot-list-kpi-grid">
-          <div className="ot-kpi-card">
-            <div className="ot-kpi-label">Aktif Sözleşme</div>
-            <div className="ot-kpi-value">{listSummary.aktifCount}</div>
-            <div className="ot-kpi-sub">
-              {listSummary.odemesizCount > 0
-                ? `${listSummary.odemesizCount} ödemesiz · ${filteredSozlesmeler.length} toplam`
-                : `${filteredSozlesmeler.length} sözleşme listeleniyor`}
-            </div>
-          </div>
-          <div className="ot-kpi-card">
-            <div className="ot-kpi-label">Net Sözleşme Hacmi</div>
-            <div className="ot-kpi-value">{formatCurrency(listSummary.netToplam)}</div>
-            <div className="ot-kpi-sub">
-              {listSummary.closedCount > 0
-                ? `${listSummary.closedCount} fesih/iptal hariç`
-                : "Açık sözleşmeler toplamı"}
-            </div>
-          </div>
-          <div className="ot-kpi-card is-success">
-            <div className="ot-kpi-label">Toplam Tahsilat</div>
-            <div className="ot-kpi-value">{formatCurrency(listSummary.odenenToplam)}</div>
-            <div className="ot-kpi-progress">
-              <div className="ot-kpi-progress-track">
-                <div
-                  className="ot-kpi-progress-fill"
-                  style={{ width: `${Math.min(listSummary.oran, 100)}%` }}
-                />
-              </div>
-              <span>%{listSummary.oran}</span>
-            </div>
-          </div>
-          <div className={`ot-kpi-card${listSummary.acikAlacak > 0 ? " is-danger" : " is-success"}`}>
-            <div className="ot-kpi-label">Açık Alacak</div>
-            <div className="ot-kpi-value">{formatCurrency(listSummary.acikAlacak)}</div>
-            <div className="ot-kpi-sub">
-              {listSummary.acikAlacak > 0 ? "Fesih/iptal hariç kalan" : "Açık bakiye yok"}
-            </div>
-          </div>
-        </div>
-
         <div className="card-modern ot-sozlesme-panel">
           <div className="ot-list-toolbar">
             <div className="ot-list-toolbar-top">

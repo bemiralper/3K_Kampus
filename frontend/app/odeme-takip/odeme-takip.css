@@ -2692,12 +2692,81 @@
 }
 
 /* ─── Main Page & List Modernization (Fluid Responsive) ─── */
-.ot-head-row {
+.ot-page-header-card {
+  background: linear-gradient(180deg, #ffffff 0%, #fbfdff 100%);
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04), 0 8px 24px -16px rgba(15, 23, 42, 0.08);
+  margin-bottom: 16px;
+  overflow: hidden;
+}
+
+.ot-page-header-top {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
+  padding: 18px 22px 16px;
+}
+
+.ot-page-header-brand {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ot-page-header-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+  border: 1px solid #bfdbfe;
+  color: #1d4ed8;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ot-page-header-copy {
+  min-width: 0;
+}
+
+.ot-crumb--top {
+  margin-top: 0;
+  margin-bottom: 4px;
+  font-size: 11.5px;
+  font-weight: 500;
+}
+
+.ot-page-header-copy h1 {
+  margin: 0;
+  font-size: 1.38rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  line-height: 1.2;
+  color: #0f172a;
+}
+
+.ot-page-header-copy p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+.ot-page-header-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 18px 12px;
+  border-top: 1px solid #f1f5f9;
+  background: #f8fafc;
 }
 
 .ot-head-actions {
@@ -2712,15 +2781,52 @@
   align-items: center;
   gap: 7px;
   height: 40px;
-  padding: 0 16px;
+  padding: 0 18px;
   border-radius: 10px;
   font-size: 13.5px;
   font-weight: 600;
   white-space: nowrap;
+  box-shadow: 0 2px 8px rgba(2, 98, 167, 0.22);
 }
 
 .ot-main-tabs {
-  margin-bottom: 18px;
+  margin-bottom: 0;
+  background: #eef2f6;
+  padding: 4px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  width: fit-content;
+  max-width: 100%;
+}
+
+.ot-header-shortcut {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.ot-header-shortcut:hover {
+  border-color: #cbd5e1;
+  color: #0f172a;
+  background: #f8fafc;
+}
+
+.ot-header-shortcut-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #dc2626;
+  flex-shrink: 0;
 }
 
 .ot-pill-tab-count.is-warn {
@@ -3072,6 +3178,23 @@
 }
 
 @media (max-width: 640px) {
+  .ot-page-header-top {
+    padding: 14px 16px 12px;
+  }
+  .ot-page-header-nav {
+    padding: 10px 12px;
+  }
+  .ot-page-header-icon {
+    width: 36px;
+    height: 36px;
+  }
+  .ot-main-tabs {
+    width: 100%;
+  }
+  .ot-header-shortcut {
+    width: 100%;
+    justify-content: center;
+  }
   .ot-list-toolbar {
     padding: 12px 14px;
   }

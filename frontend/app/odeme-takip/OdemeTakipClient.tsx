@@ -641,54 +641,74 @@ export default function OdemeTakipClient() {
 
   return (
     <div className="section ot-page">
-      <header className="ot-head ot-head-row">
-        <div>
-          <h1>Sözleşme / Tahsilat</h1>
-          <p>Öğrenci sözleşmeleri, tahsilat kayıtları ve risk raporları</p>
-          <nav className="ot-crumb" aria-label="Konum">
-            <a href={portalHomeHref}>Ana sayfa</a>
-            <span aria-hidden="true">/</span>
-            <span>Sözleşme / Tahsilat</span>
-          </nav>
-        </div>
-        {!selectedSozlesme && (
-          <div className="ot-head-actions">
-            <Link href={href("sozlesme-olustur")} className="btn-modern btn-primary ot-head-cta">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+      <header className="ot-page-header-card">
+        <div className="ot-page-header-top">
+          <div className="ot-page-header-brand">
+            <div className="ot-page-header-icon" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
               </svg>
-              Yeni sözleşme
-            </Link>
+            </div>
+            <div className="ot-page-header-copy">
+              <nav className="ot-crumb ot-crumb--top" aria-label="Konum">
+                <a href={portalHomeHref}>Ana sayfa</a>
+                <span aria-hidden="true">/</span>
+                <span>Sözleşme / Tahsilat</span>
+              </nav>
+              <h1>Sözleşme / Tahsilat</h1>
+              <p>Öğrenci sözleşmeleri, tahsilat kayıtları ve risk raporları</p>
+            </div>
           </div>
-        )}
-      </header>
 
-      <div className="ot-pill-tabs ot-main-tabs" role="tablist" aria-label="Sözleşme ve tahsilat">
-        {tabs.map((tab) => {
-          const count = tab.key === "sozlesmeler"
-            ? sozlesmeler.length
-            : tab.key === "tahsilatlar"
-              ? tahsilatlar.length
-              : vadesiGecenler.length;
-          const isWarn = tab.key === "raporlar" && vadesiGecenler.length > 0;
-          return (
-            <button
-              key={tab.key}
-              type="button"
-              role="tab"
-              aria-selected={activeTab === tab.key}
-              className={`ot-pill-tab${activeTab === tab.key ? " is-active" : ""}`}
-              onClick={() => setActiveTab(tab.key)}
-            >
-              <span className="ot-pill-tab-icon">{tab.icon}</span>
-              <span>{tab.label}</span>
-              {count > 0 && (
-                <span className={`ot-pill-tab-count${isWarn ? " is-warn" : ""}`}>{count}</span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+          {!selectedSozlesme && (
+            <div className="ot-head-actions">
+              <Link href={href("sozlesme-olustur")} className="btn-modern btn-primary ot-head-cta">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+                </svg>
+                Yeni sözleşme
+              </Link>
+            </div>
+          )}
+        </div>
+
+        <div className="ot-page-header-nav">
+          <div className="ot-pill-tabs ot-main-tabs" role="tablist" aria-label="Sözleşme ve tahsilat">
+            {tabs.map((tab) => {
+              const count = tab.key === "sozlesmeler"
+                ? sozlesmeler.length
+                : tab.key === "tahsilatlar"
+                  ? tahsilatlar.length
+                  : vadesiGecenler.length;
+              const isWarn = tab.key === "raporlar" && vadesiGecenler.length > 0;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  aria-selected={activeTab === tab.key}
+                  className={`ot-pill-tab${activeTab === tab.key ? " is-active" : ""}`}
+                  onClick={() => setActiveTab(tab.key)}
+                >
+                  <span className="ot-pill-tab-icon">{tab.icon}</span>
+                  <span>{tab.label}</span>
+                  {count > 0 && (
+                    <span className={`ot-pill-tab-count${isWarn ? " is-warn" : ""}`}>{count}</span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+
+          <Link href="/finans/gecikmis-odemeler" className="ot-header-shortcut">
+            <span className="ot-header-shortcut-dot" aria-hidden="true" />
+            Gecikmiş Ödemeler
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+            </svg>
+          </Link>
+        </div>
+      </header>
 
       {/* ─── Tab Content ──────────────────────────────── */}
       {activeTab === "sozlesmeler" && (
