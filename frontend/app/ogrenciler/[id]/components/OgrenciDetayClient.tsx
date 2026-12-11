@@ -160,16 +160,16 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
       setActiveTab('veli');
     } else if (searchParams.get('akademik') && tabs.some((x) => x.id === 'akademik')) {
       setActiveTab('akademik');
-    } else if (!tabs.some((x) => x.id === activeTab)) {
-      setActiveTab(tabs[0]?.id || 'veli');
     }
-  }, [searchParams, tabs, canViewNotes, activeTab]);
+  }, [searchParams, tabs, canViewNotes]);
 
   useEffect(() => {
     if (activeTab === 'notlar' && !canViewNotes) {
       setActiveTab('veli');
+    } else if (!tabs.some((x) => x.id === activeTab)) {
+      setActiveTab(tabs[0]?.id || 'veli');
     }
-  }, [activeTab, canViewNotes]);
+  }, [activeTab, tabs, canViewNotes]);
 
   function renderTabContent(tab: TabType) {
     switch (tab) {
