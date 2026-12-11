@@ -208,3 +208,23 @@ test('okuma yetkili kullanıcıda veli düzenleme/silme/ekleme butonları gizlen
   await expect(page.getByRole('button', { name: 'Veli Ekle' })).toHaveCount(0);
   await expect(page.locator('.veli-card-top-right')).toHaveCount(0);
 });
+
+test('notlar sekmesinden akademik alt sekmelerine geçince notlara geri atmaz', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await setupRoutes(page, { canWrite: true });
+
+  await page.goto('/ogrenciler/58?tab=notlar');
+  const tablist = page.getByRole('tablist', { name: 'Öğrenci detay sekmeleri' });
+  await expect(tablist.getByRole('tab', { name: 'Notlar' })).toHaveAttribute('aria-selected', 'true');
+
+  await tablist.getByRole('tab', { name: 'Akademik' }).click();
+  await expect(tablist.getByRole('tab', { name: 'Akademik' })).toHaveAttribute('aria-selected', 'true');
+
+  await page.getByRole('button', { name: 'Ödevler' }).click();
+  await expect(tablist.getByRole('tab', { name: 'Akademik' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/tab=akademik.*akademik=odevler/);
+
+  await page.getByRole('button', { name: 'Genel Bakış' }).click();
+  await expect(tablist.getByRole('tab', { name: 'Akademik' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/tab=akademik.*akademik=genel/);
+});

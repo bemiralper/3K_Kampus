@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useSearchParams } from 'next/navigation';
 import { apiGet } from '@/lib/api';
 import { fetchProgramlar } from '@/lib/ozel-ders-api';
 import '../../ogrenci-akademik.css';
@@ -30,8 +30,6 @@ const VALID_SUB: AkademikSubId[] = [
 const VALID_OD: OzelDersInnerTab[] = ['ozet', 'program', 'gecmis', 'paket'];
 
 export default function AkademikTab({ ogrenciId, onSwitchTopTab }: AkademikTabProps) {
-  const router = useRouter();
-  const pathname = usePathname();
   const searchParams = useSearchParams();
 
   const [kayitlar, setKayitlar] = useState<AkademikKayit[]>([]);
@@ -39,24 +37,31 @@ export default function AkademikTab({ ogrenciId, onSwitchTopTab }: AkademikTabPr
   const [error, setError] = useState<string | null>(null);
   const [hasOzelProgram, setHasOzelProgram] = useState(false);
 
-  const rawSub = searchParams.get('akademik') || 'genel';
-  const activeSub: AkademikSubId = VALID_SUB.includes(rawSub as AkademikSubId)
-    ? (rawSub as AkademikSubId)
-    : 'genel';
+  const initialSub = (() => {
+    const raw = searchParams.get('akademik') || 'genel';
+    return VALID_SUB.includes(raw as AkademikSubId) ? (raw as AkademikSubId) : 'genel';
+  })();
+  const initialOd = (() => {
+    const raw = searchParams.get('od') || 'ozet';
+    return VALID_OD.includes(raw as OzelDersInnerTab) ? (raw as OzelDersInnerTab) : 'ozet';
+  })();
 
-  const rawOd = searchParams.get('od') || 'ozet';
-  const innerTab: OzelDersInnerTab = VALID_OD.includes(rawOd as OzelDersInnerTab)
-    ? (rawOd as OzelDersInnerTab)
-    : 'ozet';
+  const [activeSub, setActiveSub] = useState<AkademikSubId>(initialSub);
+  const [innerTab, setInnerTab] = useState<OzelDersInnerTab>(initialOd);
 
   const setQuery = useCallback(
     (patch: { akademik?: AkademikSubId; od?: OzelDersInnerTab }) => {
-      const next = new URLSearchParams(searchParams.toString());
-      if (patch.akademik) next.set('akademik', patch.akademik);
-      if (patch.od) next.set('od', patch.od);
-      router.replace(`${pathname}?${next.toString()}`, { scroll: false });
+      if (patch.akademik) setActiveSub(patch.akademik);
+      if (patch.od) setInnerTab(patch.od);
+      if (typeof window === 'undefined') return;
+      const url = new URL(window.location.href);
+      url.searchParams.set('tab', 'akademik');
+      if (patch.akademik) url.searchParams.set('akademik', patch.akademik);
+      if (patch.od) url.searchParams.set('od', patch.od);
+      else if (patch.akademik && patch.akademik !== 'ozel-dersler') url.searchParams.delete('od');
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
     },
-    [pathname, router, searchParams],
+    [],
   );
 
   useEffect(() => {
@@ -99,10 +104,10 @@ export default function AkademikTab({ ogrenciId, onSwitchTopTab }: AkademikTabPr
 
   // Eski ?akademik=sinavlar bağlantısını doğrudan üst Sınav sekmesine yönlendir
   useEffect(() => {
-    if (rawSub === 'sinavlar' && onSwitchTopTab) {
+    if (searchParams.get('akademik') === 'sinavlar' && onSwitchTopTab) {
       onSwitchTopTab('sinav');
     }
-  }, [rawSub, onSwitchTopTab]);
+  }, [searchParams, onSwitchTopTab]);
 
   // Geçersiz seçili alt menüyü düzelt
   useEffect(() => {
