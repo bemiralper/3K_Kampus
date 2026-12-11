@@ -318,6 +318,20 @@ class FinansExpansionTest(TestCase):
         only_16 = self.client.get(url, {**base, 'gecikme_araligi': '16-30'}).data
         self.assertEqual([r['ogrenci_id'] for r in only_16['results']], [self.ogrenci.id])
 
+    def test_overdue_payment_detail_includes_overdue_installments(self):
+        extra = self._add_overdue(self.sozlesme, 3, 20, 2500)
+        response = self.client.get(
+            f'/finans/api/overdue-payments/{self.overdue_taksit.id}/',
+            {'kurum_id': self.kurum.id, 'sube_id': self.sube.id},
+        )
+        self.assertEqual(response.status_code, 200)
+        taksitler = response.data['geciken_taksitler']
+        self.assertEqual([t['taksit_id'] for t in taksitler], [extra.id, self.overdue_taksit.id])
+        self.assertEqual(taksitler[0]['kalan_tutar'], 2500)
+        self.assertEqual(taksitler[0]['gecikme_gun'], 20)
+        self.assertEqual(response.data['finans']['geciken_tutar'], 7500)
+        self.assertEqual(response.data['finans']['geciken_taksit_sayisi'], 2)
+
     def test_overdue_payments_csv_export(self):
         response = self.client.get(
             '/finans/api/overdue-payments/',

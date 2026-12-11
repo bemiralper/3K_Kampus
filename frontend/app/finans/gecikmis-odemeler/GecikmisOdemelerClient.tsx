@@ -34,7 +34,6 @@ import {
 } from "@ant-design/icons";
 import dayjs from "dayjs";
 import { useKurum } from "@/lib/contexts/KurumContext";
-import { useFinansPath } from "@/components/finans/FinansPathProvider";
 import { useOdemePath } from "@/components/odeme-takip/OdemePathProvider";
 import ExportDropdown from "@/components/finans/ExportDropdown";
 import TopluGecikmeMesajModal from "@/components/finans/TopluGecikmeMesajModal";
@@ -281,7 +280,6 @@ function exportKeysFromVisible(visible: GecikenColumnKey[]): string[] {
 function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
   const { message } = AntApp.useApp();
   const { activeKurum, activeSube, activeEgitimYili } = useKurum();
-  const { homeHref } = useFinansPath();
   const { href: odemeHref } = useOdemePath();
   const screens = Grid.useBreakpoint();
   const isMobile = screens.md === false;
@@ -719,9 +717,8 @@ function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
           detail={detailData}
           loading={detailLoading}
           odemeHref={odemeHref}
-          homeHref={homeHref}
           onClose={() => { setDetailItem(null); setDetailData(null); }}
-          onTahsilat={() => setTahsilatHedef({ sozlesmeId: detailItem.sozlesme_id, taksitId: detailItem.taksit_id })}
+          onTahsilat={(taksitId) => setTahsilatHedef({ sozlesmeId: detailItem.sozlesme_id, taksitId: taksitId ?? detailItem.taksit_id })}
           onWhatsapp={() => { setSelectedKeys([rowSelectKey(detailItem)]); setShowBulkModal(true); }}
           onCall={() => handleCall(detailItem.veli_telefon)}
         />

@@ -98,6 +98,16 @@ export interface OverduePaymentsParams {
   orientation?: "portrait" | "landscape";
 }
 
+export interface OverdueDetailInstallment {
+  taksit_id: number;
+  taksit_no: number;
+  vade_tarihi: string;
+  tutar: number;
+  odenen_tutar: number;
+  kalan_tutar: number;
+  gecikme_gun: number;
+}
+
 export interface OverduePaymentDetail extends OverduePaymentItem {
   ogrenci: {
     id: number | null;
@@ -114,7 +124,9 @@ export interface OverduePaymentDetail extends OverduePaymentItem {
     geciken_tutar: number;
     geciken_taksit_sayisi: number;
     son_tahsilat_tarihi: string | null;
+    son_tahsilat_tutari?: number | null;
   };
+  geciken_taksitler?: OverdueDetailInstallment[];
   iletisim: {
     veli: string | null;
     telefon: string | null;

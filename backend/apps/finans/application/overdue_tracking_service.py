@@ -537,9 +537,10 @@ class OverdueTrackingService:
         geciken_qs = Taksit.objects.filter(
             overdue_base_q(),
             sozlesme_id=soz.id,
-        )
-        geciken_tutar = int(geciken_qs.aggregate(t=Sum('kalan_tutar'))['t'] or 0)
-        geciken_adet = geciken_qs.count()
+        ).order_by('vade_tarihi', 'taksit_no')
+        geciken_list = list(geciken_qs)
+        geciken_tutar = sum(int(t.kalan_tutar or 0) for t in geciken_list)
+        geciken_adet = len(geciken_list)
 
         gecmis = self._communication_history(taksit.id, kurum_id, soz.veli_id)
 
@@ -560,7 +561,20 @@ class OverdueTrackingService:
                 'geciken_tutar': geciken_tutar,
                 'geciken_taksit_sayisi': geciken_adet,
                 'son_tahsilat_tarihi': row['son_tahsilat_tarihi'],
+                'son_tahsilat_tutari': row['son_tahsilat_tutari'],
             },
+            'geciken_taksitler': [
+                {
+                    'taksit_id': t.id,
+                    'taksit_no': t.taksit_no,
+                    'vade_tarihi': t.vade_tarihi.isoformat(),
+                    'tutar': int(t.tutar or 0),
+                    'odenen_tutar': int(t.odenen_tutar or 0),
+                    'kalan_tutar': int(t.kalan_tutar or 0),
+                    'gecikme_gun': gecikme_gunu(t),
+                }
+                for t in geciken_list
+            ],
             'iletisim': {
                 'veli': row['veli_adi'],
                 'telefon': row['veli_telefon'],

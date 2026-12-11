@@ -54,8 +54,11 @@ for (const width of [390, 820, 1440]) {
       if (/\/overdue-payments\/\d+\/$/.test(path)) {
         return route.fulfill({ json: { ...results[0], finans: {
           sozlesme_no: 'SZ-1', sozlesme_tutari: 40000, toplam_odenen: 10000, kalan_borc: 30000,
-          geciken_tutar: 7500, geciken_taksit_sayisi: 2, son_tahsilat_tarihi: '2026-10-15',
-        }, iletisim: { veli: 'Fatma Yılmaz', telefon: '05321112233', email: null },
+          geciken_tutar: 7500, geciken_taksit_sayisi: 2, son_tahsilat_tarihi: '2026-10-15', son_tahsilat_tutari: 2500,
+        }, geciken_taksitler: [
+          { taksit_id: 11, taksit_no: 1, vade_tarihi: '2026-11-01', tutar: 5000, odenen_tutar: 0, kalan_tutar: 5000, gecikme_gun: 41 },
+          { taksit_id: 12, taksit_no: 2, vade_tarihi: '2026-12-01', tutar: 2500, odenen_tutar: 0, kalan_tutar: 2500, gecikme_gun: 11 },
+        ], iletisim: { veli: 'Fatma Yılmaz', telefon: '05321112233', email: null },
         gecmis: { son_arama: null, son_whatsapp: null, son_not: null } } });
       }
       if (path.endsWith('/overdue-payments/')) {
@@ -111,10 +114,18 @@ for (const width of [390, 820, 1440]) {
     await expect(page.getByTestId('filtre-toplam')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Detay' }).first().click();
-    const drawer = page.locator('.ant-drawer-content, [role="dialog"]').filter({ hasText: 'Finans Bilgileri' });
+    const drawer = page.locator('.fd-panel').filter({ hasText: 'Geciken Taksitler' });
     await expect(drawer).toBeVisible();
     await expect(drawer).toContainText('2 geciken taksit');
+    await expect(drawer.getByTestId('drawer-taksit-11')).toContainText('Taksit #1');
+    await expect(drawer.getByTestId('drawer-taksit-12')).toContainText('Taksit #2');
     await expect(drawer.getByRole('button', { name: 'Tahsilat Al' })).toBeVisible();
+    await expect(drawer.getByRole('button', { name: 'Telefonu kopyala' })).toBeVisible();
+    await expect(drawer.getByRole('link', { name: /Ödeme Planı/ })).toHaveAttribute('href', /sozlesme=1&sub=odeme-plani/);
+    await expect(drawer.getByRole('link', { name: /Tahsilat Geçmişi/ })).toHaveAttribute('href', /sozlesme=1&sub=tahsilatlar/);
+    await expect(drawer.getByRole('link', { name: /Öğrenci Finansı/ })).toHaveAttribute('href', /\/1\?tab=finans$/);
+    await expect(drawer.getByRole('link', { name: /Öğrenci Profili/ })).toBeVisible();
+    await expect(drawer.getByRole('link', { name: /Cari Hesaplar/ })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'Not Ekle' })).toHaveCount(0);
     expect(listQueries.length).toBeGreaterThan(0);
   });
