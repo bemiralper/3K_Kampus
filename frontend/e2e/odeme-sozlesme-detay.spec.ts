@@ -116,6 +116,17 @@ for (const width of [390, 820, 1440]) {
     await expect(page.getByTestId('sozlesme-islem-gecmisi')).toContainText('Veli talebi ile feshedildi.');
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 
+    // Sekme geçişleri: Kalemler, Belgeler, Tahsilatlar, Genel Bilgiler
+    const subTabs = page.getByRole('tablist', { name: 'Sözleşme bölümleri' });
+    await subTabs.getByRole('tab', { name: /Kalemler/ }).click();
+    await expect(page.getByRole('heading', { name: 'Sözleşme Kalemleri' })).toBeVisible();
+    await subTabs.getByRole('tab', { name: /Belgeler/ }).click();
+    await expect(page.getByRole('heading', { name: 'Sözleşme Belgeleri' })).toBeVisible();
+    await expect(page.getByText('Fesih Belgesi', { exact: true }).first()).toBeVisible();
+    await subTabs.getByRole('tab', { name: /Tahsilatlar/ }).click();
+    await expect(page.getByRole('heading', { name: 'Tahsilat Geçmişi' })).toBeVisible();
+    await subTabs.getByRole('tab', { name: /Genel Bilgiler/ }).click();
+
     // 2. Aktif sözleşme: üstten hızlı Tahsilat Al ve Belgeler menüsü
     await page.goto('/odeme-takip?sozlesme=188');
     await expect(page.getByRole('button', { name: 'Tahsilat Al' })).toBeVisible();

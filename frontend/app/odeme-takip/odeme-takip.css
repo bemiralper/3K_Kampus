@@ -2322,3 +2322,371 @@
     right: auto;
   }
 }
+
+/* ═══ Modern Pill Sub-Tabs & Geçiş Animasyonu ═══ */
+.ot-pill-tabs {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 5px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ot-pill-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ot-pill-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: #475569;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.12s ease;
+}
+
+.ot-pill-tab:hover {
+  color: #0f172a;
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.ot-pill-tab.is-active {
+  background: #ffffff;
+  color: #1d4ed8;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08), 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.ot-pill-tab-icon {
+  display: inline-flex;
+  opacity: 0.72;
+}
+
+.ot-pill-tab.is-active .ot-pill-tab-icon {
+  opacity: 1;
+  color: #2563eb;
+}
+
+.ot-pill-tab-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #475569;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ot-pill-tab-count.is-active {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.ot-tab-shell {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 22px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+}
+
+@keyframes otFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.ot-tab-panel {
+  animation: otFadeSlide 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+/* ═══ Alt Sekme Ortak Başlık, Özet Şeridi, Boş Durum & Belgeler ═══ */
+.ot-sub-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ot-sub-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ot-sub-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.ot-sub-desc {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+.ot-summary-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.ot-summary-chip {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  padding: 8px 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.ot-summary-chip span {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+.ot-summary-chip strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.ot-summary-chip.is-accent {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+.ot-summary-chip.is-accent strong { color: #1d4ed8; }
+
+.ot-summary-chip.is-success {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+}
+.ot-summary-chip.is-success strong { color: #059669; }
+
+.ot-summary-chip.is-danger {
+  background: #fef2f2;
+  border-color: #fecaca;
+}
+.ot-summary-chip.is-danger strong { color: #b91c1c; }
+
+.ot-table-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  overflow: hidden;
+  background: #ffffff;
+}
+
+.ot-modern-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 40px 20px;
+  border-radius: 14px;
+  border: 1px dashed #cbd5e1;
+  background: #f8fafc;
+}
+
+.ot-modern-empty.is-compact {
+  padding: 26px 16px;
+}
+
+.ot-modern-empty-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  color: #64748b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 12px;
+}
+
+.ot-modern-empty h4 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #1e293b;
+}
+
+.ot-modern-empty p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #64748b;
+  max-width: 380px;
+}
+
+.ot-mini-btn.is-primary {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.ot-mini-btn.is-primary:hover {
+  background: #dbeafe;
+}
+
+.ot-doc-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+}
+
+.ot-doc-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 16px;
+  background: #ffffff;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 14px;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.ot-doc-card:hover {
+  border-color: #cbd5e1;
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.05);
+}
+
+.ot-doc-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.ot-doc-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.ot-doc-icon.is-blue { background: #eff6ff; color: #2563eb; }
+.ot-doc-icon.is-emerald { background: #ecfdf5; color: #059669; }
+.ot-doc-icon.is-red { background: #fef2f2; color: #dc2626; }
+
+.ot-doc-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.ot-doc-desc {
+  margin-top: 2px;
+  font-size: 12.5px;
+  color: #64748b;
+  line-height: 1.4;
+}
+
+.ot-doc-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.ot-receipt-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ot-receipt-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  transition: border-color 0.15s;
+}
+
+.ot-receipt-row:hover {
+  border-color: #cbd5e1;
+}
+
+.ot-receipt-main {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 200px;
+  cursor: pointer;
+}
+
+.ot-receipt-no {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.ot-receipt-no span {
+  font-weight: 500;
+  color: #64748b;
+}
+
+.ot-receipt-meta {
+  font-size: 12px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+.ot-receipt-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.ot-receipt-amount {
+  font-size: 14px;
+  font-weight: 800;
+  color: #059669;
+  font-variant-numeric: tabular-nums;
+  margin-right: 4px;
+}
+
+@media (max-width: 640px) {
+  .ot-tab-shell {
+    padding: 14px;
+  }
+}

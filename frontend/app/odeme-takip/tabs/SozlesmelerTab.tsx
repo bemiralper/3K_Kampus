@@ -603,13 +603,65 @@ export default function SozlesmelerTab({
   const s = selectedSozlesme;
   const parsedNotlar = parseNotlarJson(s.notlar_json, s.notlar);
   const notlarCount = parsedNotlar.length;
-  const subTabs: { key: SozlesmeSubTab; label: string }[] = [
-    { key: "genel", label: "Genel Bilgiler" },
-    { key: "kalemler", label: `Kalemler (${s.kalemler?.length || 0})` },
-    { key: "odeme-plani", label: `Ödeme Planı (${s.taksitler?.length || 0})` },
-    { key: "tahsilatlar", label: `Tahsilatlar (${s.tahsilatlar?.length || 0})` },
-    { key: "notlar", label: `Notlar (${notlarCount})` },
-    { key: "belgeler", label: "Belgeler" },
+  const subTabs: { key: SozlesmeSubTab; label: string; count?: number; icon: React.ReactNode }[] = [
+    {
+      key: "genel",
+      label: "Genel Bilgiler",
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+      ),
+    },
+    {
+      key: "kalemler",
+      label: "Kalemler",
+      count: s.kalemler?.length || 0,
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+        </svg>
+      ),
+    },
+    {
+      key: "odeme-plani",
+      label: "Ödeme Planı",
+      count: s.taksitler?.length || 0,
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        </svg>
+      ),
+    },
+    {
+      key: "tahsilatlar",
+      label: "Tahsilatlar",
+      count: s.tahsilatlar?.length || 0,
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+        </svg>
+      ),
+    },
+    {
+      key: "notlar",
+      label: "Notlar",
+      count: notlarCount,
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M11 5H6a2 2 0 00-2 2v11a2 2 0 002 2h11a2 2 0 002-2v-5m-1.414-9.414a2 2 0 112.828 2.828L11.828 15H9v-2.828l8.586-8.586z" />
+        </svg>
+      ),
+    },
+    {
+      key: "belgeler",
+      label: "Belgeler",
+      icon: (
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M7 21h10a2 2 0 002-2V9.414a1 1 0 00-.293-.707l-5.414-5.414A1 1 0 0012.586 3H7a2 2 0 00-2 2v14a2 2 0 002 2z" />
+        </svg>
+      ),
+    },
   ];
 
   const durumGecisleri: Record<string, { label: string; color: string; durum: string }[]> = {
@@ -957,25 +1009,32 @@ export default function SozlesmelerTab({
         </div>
       </div>
 
-      {/* Sub-tabs */}
-      <div className="ot-tabs ot-subtabs" role="tablist" aria-label="Sözleşme bölümleri">
-        {subTabs.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            role="tab"
-            aria-selected={subTab === tab.key}
-            onClick={() => setSubTab(tab.key)}
-            className={`ot-tab${subTab === tab.key ? " is-active" : ""}`}
-          >
-            {tab.label}
-          </button>
-        ))}
+      {/* Modern Pill Sub-tabs */}
+      <div className="ot-pill-tabs" role="tablist" aria-label="Sözleşme bölümleri">
+        {subTabs.map((tab) => {
+          const active = subTab === tab.key;
+          return (
+            <button
+              key={tab.key}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setSubTab(tab.key)}
+              className={`ot-pill-tab${active ? " is-active" : ""}`}
+            >
+              <span className="ot-pill-tab-icon" aria-hidden="true">{tab.icon}</span>
+              <span>{tab.label}</span>
+              {typeof tab.count === "number" && (
+                <span className={`ot-pill-tab-count${active ? " is-active" : ""}`}>{tab.count}</span>
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {/* Sub-tab content */}
-      <div className="card-modern">
-        <div className="card-modern-body" style={{ padding: 24 }}>
+      <div className="ot-tab-shell">
+        <div key={subTab} className="ot-tab-panel" role="tabpanel">
           {subTab === "genel" && (
             <GenelSubTab
               sozlesme={s}
@@ -1915,14 +1974,21 @@ function GenelSubTab({
 
 function KalemlerSubTab({ sozlesme: s, onAddClick, onRemoveClick }: { sozlesme: Sozlesme; onAddClick: () => void; onRemoveClick: (id: number) => void }) {
   const canEdit = s.durum === "taslak" || s.durum === "aktif";
+  const kalemler = s.kalemler || [];
+  const toplamBrut = kalemler.reduce((t, k) => t + (k.brut_tutar || 0), 0);
+  const toplamIndirim = kalemler.reduce((t, k) => t + (k.indirim_tutari || 0), 0);
+  const toplamNet = kalemler.reduce((t, k) => t + (k.net_tutar || 0), 0);
 
   return (
-    <div>
-      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 16 }}>
-        <h4 style={{ margin: 0, fontSize: 14, fontWeight: 700 }}>📦 Sözleşme Kalemleri</h4>
+    <div className="ot-sub-stack">
+      <div className="ot-sub-head">
+        <div>
+          <h4 className="ot-sub-title">Sözleşme Kalemleri</h4>
+          <p className="ot-sub-desc">Sözleşmeye dahil edilen eğitim paketi ve ek hizmetler</p>
+        </div>
         {canEdit && (
-          <button className="btn-modern btn-primary" onClick={onAddClick}>
-            <svg width="16" height="16" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+          <button type="button" className="btn-modern btn-primary" onClick={onAddClick}>
+            <svg width="15" height="15" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
               <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
             </svg>
             Kalem Ekle
@@ -1930,63 +1996,81 @@ function KalemlerSubTab({ sozlesme: s, onAddClick, onRemoveClick }: { sozlesme: 
         )}
       </div>
 
-      {!s.kalemler || s.kalemler.length === 0 ? (
-        <div className="empty-state">
-          <div className="empty-state-icon">📦</div>
+      {kalemler.length > 0 && (
+        <div className="ot-summary-strip">
+          <div className="ot-summary-chip">
+            <span>Kalem Sayısı</span>
+            <strong>{kalemler.length}</strong>
+          </div>
+          <div className="ot-summary-chip">
+            <span>Toplam Brüt</span>
+            <strong>{formatCurrency(toplamBrut)}</strong>
+          </div>
+          {toplamIndirim > 0 && (
+            <div className="ot-summary-chip is-danger">
+              <span>Kalem İndirimi</span>
+              <strong>-{formatCurrency(toplamIndirim)}</strong>
+            </div>
+          )}
+          <div className="ot-summary-chip is-accent">
+            <span>Toplam Net</span>
+            <strong>{formatCurrency(toplamNet)}</strong>
+          </div>
+        </div>
+      )}
+
+      {kalemler.length === 0 ? (
+        <div className="ot-modern-empty">
+          <div className="ot-modern-empty-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4" />
+            </svg>
+          </div>
           <h4>Henüz kalem eklenmemiş</h4>
-          <p>Sözleşmeye kalem eklemek için yukarıdaki butonu kullanın</p>
+          <p>Sözleşmeye paket veya ek hizmet eklemek için yukarıdaki butonu kullanabilirsiniz.</p>
         </div>
       ) : (
-        <div className="ot-scroll">
-        <table className="table-modern">
-          <thead>
-            <tr>
-              <th>Kalem Adı</th>
-              <th>Tür</th>
-              <th style={{ textAlign: "right" }}>Brüt</th>
-              <th style={{ textAlign: "right" }}>KDV</th>
-              <th style={{ textAlign: "right" }}>İndirim</th>
-              <th style={{ textAlign: "right" }}>Net</th>
-              {canEdit && <th style={{ textAlign: "center", width: 60 }}>İşlem</th>}
-            </tr>
-          </thead>
-          <tbody>
-            {s.kalemler.map((k) => (
-              <tr key={k.id}>
-                <td style={{ fontWeight: 600 }}>{k.kalem_adi}</td>
-                <td><span className="badge-modern primary">{kalemTuruLabel[k.kalem_turu] || k.kalem_turu}</span></td>
-                <td style={{ textAlign: "right" }}>{formatCurrency(k.brut_tutar)}</td>
-                <td style={{ textAlign: "right", color: "var(--text-muted)" }}>
-                  {formatCurrency(k.kdv_tutari)} <span style={{ fontSize: 10 }}>(%{k.kdv_orani})</span>
-                </td>
-                <td style={{ textAlign: "right", color: k.indirim_tutari > 0 ? "#dc2626" : "var(--text-muted)" }}>
-                  {k.indirim_tutari > 0 ? `-${formatCurrency(k.indirim_tutari)} (%${k.indirim_orani})` : "-"}
-                </td>
-                <td style={{ textAlign: "right", fontWeight: 700 }}>{formatCurrency(k.net_tutar)}</td>
-                {canEdit && (
-                  <td style={{ textAlign: "center" }}>
-                    <div className="row-actions" style={{ opacity: 1 }}>
-                      <button className="row-action-btn danger" title="Kalemi çıkar" onClick={() => onRemoveClick(k.id)}>
-                        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
-                        </svg>
-                      </button>
-                    </div>
-                  </td>
-                )}
-              </tr>
-            ))}
-          </tbody>
-          <tfoot>
-            <tr style={{ background: "linear-gradient(135deg, #f8f9fb 0%, #f1f4f9 100%)" }}>
-              <td colSpan={canEdit ? 5 : 5} style={{ textAlign: "right", fontWeight: 700, padding: "14px 20px" }}>Toplam Net:</td>
-              <td style={{ textAlign: "right", fontWeight: 700, color: "var(--primary)", fontSize: 15, padding: "14px 20px" }}>
-                {formatCurrency(s.kalemler.reduce((t, k) => t + k.net_tutar, 0))}
-              </td>
-              {canEdit && <td style={{ padding: "14px 20px" }}></td>}
-            </tr>
-          </tfoot>
-        </table>
+        <div className="ot-table-card">
+          <div className="ot-scroll">
+            <table className="table-modern">
+              <thead>
+                <tr>
+                  <th>Kalem Adı</th>
+                  <th>Tür</th>
+                  <th style={{ textAlign: "right" }}>Brüt</th>
+                  <th style={{ textAlign: "right" }}>KDV</th>
+                  <th style={{ textAlign: "right" }}>İndirim</th>
+                  <th style={{ textAlign: "right" }}>Net</th>
+                  {canEdit && <th style={{ textAlign: "center", width: 64 }}>İşlem</th>}
+                </tr>
+              </thead>
+              <tbody>
+                {kalemler.map((k) => (
+                  <tr key={k.id}>
+                    <td style={{ fontWeight: 600, color: "#0f172a" }}>{k.kalem_adi}</td>
+                    <td><span className="badge-modern primary">{kalemTuruLabel[k.kalem_turu] || k.kalem_turu}</span></td>
+                    <td style={{ textAlign: "right", fontVariantNumeric: "tabular-nums" }}>{formatCurrency(k.brut_tutar)}</td>
+                    <td style={{ textAlign: "right", color: "#64748b", fontVariantNumeric: "tabular-nums" }}>
+                      {formatCurrency(k.kdv_tutari)} <span style={{ fontSize: 11 }}>(%{k.kdv_orani})</span>
+                    </td>
+                    <td style={{ textAlign: "right", color: k.indirim_tutari > 0 ? "#dc2626" : "#94a3b8", fontVariantNumeric: "tabular-nums" }}>
+                      {k.indirim_tutari > 0 ? `-${formatCurrency(k.indirim_tutari)} (%${k.indirim_orani})` : "—"}
+                    </td>
+                    <td style={{ textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{formatCurrency(k.net_tutar)}</td>
+                    {canEdit && (
+                      <td style={{ textAlign: "center" }}>
+                        <button type="button" className="row-action-btn danger" title="Kalemi çıkar" onClick={() => onRemoveClick(k.id)}>
+                          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
+                          </svg>
+                        </button>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
@@ -2245,17 +2329,16 @@ function OdemePlaniSubTab({
                 setShowCreator(!showCreator);
               }}
             >
-              {showCreator ? "✕ Kapat" : "🔧 Taksit Planı Oluştur"}
+              {showCreator ? "Kapat" : "Taksit Planı Oluştur"}
             </button>
           )}
-          <button className="btn-modern btn-secondary" onClick={() => onOdemePlani(s.id)}>🖨️ Yazdır</button>
+          <button type="button" className="ot-mini-btn" onClick={() => onOdemePlani(s.id)}>Planı Yazdır</button>
           <button
             type="button"
-            className="btn-modern"
-            style={{ background: "#25D366", color: "#fff" }}
+            className="ot-mini-btn is-whatsapp"
             onClick={(e) => { e.stopPropagation(); onWhatsAppPlan(); }}
           >
-            WhatsApp
+            WhatsApp Gönder
           </button>
         </div>
       </div>
@@ -2533,7 +2616,7 @@ function OdemePlaniSubTab({
                                 referans_no: "",
                                 aciklama: "",
                               })}
-                            >💰 Tahsil</button>
+                            >Tahsil Et</button>
                           )}
                         </>
                       )}
@@ -2570,89 +2653,125 @@ function TahsilatlarSubTab({
   onFatura: (id: number) => void;
   onWhatsAppMakbuz: (tahsilatId: number) => void;
 }) {
-  return (
-    <div>
-      <h4 style={{ margin: "0 0 16px", fontSize: 14, fontWeight: 700 }}>💰 Tahsilat Geçmişi</h4>
+  const tahsilatlar = s.tahsilatlar || [];
+  const aktifler = tahsilatlar.filter((t) => t.durum === "aktif" && t.tahsilat_turu !== "iade");
+  const aktifToplam = aktifler.reduce((sum, t) => sum + (t.tutar || 0), 0);
+  const iptaller = tahsilatlar.filter((t) => t.durum === "iptal_edildi");
 
-      {!s.tahsilatlar || s.tahsilatlar.length === 0 ? (
-        <div className="empty-state">
-          <div className="empty-state-icon">💰</div>
+  return (
+    <div className="ot-sub-stack">
+      <div className="ot-sub-head">
+        <div>
+          <h4 className="ot-sub-title">Tahsilat Geçmişi</h4>
+          <p className="ot-sub-desc">Sözleşmeye ait tüm ödemeler, makbuzlar ve e-belge işlemleri</p>
+        </div>
+      </div>
+
+      {tahsilatlar.length > 0 && (
+        <div className="ot-summary-strip">
+          <div className="ot-summary-chip is-success">
+            <span>Aktif Tahsilat</span>
+            <strong>{formatCurrency(aktifToplam)}</strong>
+          </div>
+          <div className="ot-summary-chip">
+            <span>İşlem Adedi</span>
+            <strong>{aktifler.length}</strong>
+          </div>
+          {iptaller.length > 0 && (
+            <div className="ot-summary-chip is-danger">
+              <span>İptal Edilen</span>
+              <strong>{iptaller.length}</strong>
+            </div>
+          )}
+        </div>
+      )}
+
+      {tahsilatlar.length === 0 ? (
+        <div className="ot-modern-empty">
+          <div className="ot-modern-empty-icon" aria-hidden="true">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+              <path strokeLinecap="round" strokeLinejoin="round" d="M17 9V7a2 2 0 00-2-2H5a2 2 0 00-2 2v6a2 2 0 002 2h2m2 4h10a2 2 0 002-2v-6a2 2 0 00-2-2H9a2 2 0 00-2 2v6a2 2 0 002 2zm7-5a2 2 0 11-4 0 2 2 0 014 0z" />
+            </svg>
+          </div>
           <h4>Henüz tahsilat kaydı yok</h4>
-          <p>Taksit planından tahsilat kaydı oluşturabilirsiniz</p>
+          <p>Üstteki Tahsilat Al butonundan veya Ödeme Planı sekmesinden ödeme alabilirsiniz.</p>
         </div>
       ) : (
-        <div className="ot-scroll">
-        <table className="table-modern">
-          <thead>
-            <tr>
-              <th>Tarih</th>
-              <th style={{ textAlign: "center" }}>Taksit</th>
-              <th style={{ textAlign: "right" }}>Tutar</th>
-              <th>Tür</th>
-              <th>Ödeme Yöntemi</th>
-              <th>Referans</th>
-              <th style={{ textAlign: "center" }}>Durum</th>
-              <th style={{ textAlign: "center" }}>İşlem</th>
-            </tr>
-          </thead>
-          <tbody>
-            {s.tahsilatlar.map((th) => (
-              <tr key={th.id} style={{ opacity: th.durum === "iptal_edildi" ? 0.5 : 1 }}>
-                <td>{formatDate(th.tahsilat_tarihi)}</td>
-                <td style={{ textAlign: "center", fontWeight: 600 }}>
-                  {th.dagitim && th.dagitim.length > 1
-                    ? th.dagitim.map((d: any) => `#${d.taksit_no}`).join(", ")
-                    : th.dagitim && th.dagitim.length === 1
-                      ? `#${th.dagitim[0].taksit_no}`
-                      : th.taksit_no ? `#${th.taksit_no}` : "-"
-                  }
-                </td>
-                <td style={{ textAlign: "right", fontWeight: 700 }}>{formatCurrency(th.tutar)}</td>
-                <td><span className="badge-modern primary" style={{ fontSize: 11 }}>{tahsilatTuruLabel[th.tahsilat_turu] || th.tahsilat_turu}</span></td>
-                <td>{th.odeme_yontemi?.ad || "-"}</td>
-                <td style={{ fontSize: 12, color: "var(--text-muted)" }}>{th.referans_no || "-"}</td>
-                <td style={{ textAlign: "center" }}>
-                  <DurumBadgeModern durum={th.durum} map={tahsilatDurumLabel} />
-                </td>
-                <td style={{ textAlign: "center" }}>
-                  <div style={{ display: "flex", gap: 4, justifyContent: "center" }}>
-                    {th.durum === "aktif" && th.tahsilat_turu !== "iade" && (
-                      <FaturaRowButton
-                        taslak={th.e_belge?.durum === "uyumsoft_taslak"}
-                        onClick={() => onFatura(th.id)}
-                      />
-                    )}
-                    <button className="row-action-btn" onClick={() => onMakbuz(th.id)} title="Makbuz">
-                      <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                        <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
-                      </svg>
-                    </button>
-                    {th.durum === "aktif" && (
-                      <button
-                        className="row-action-btn"
-                        onClick={() => onWhatsAppMakbuz(th.id)}
-                        title="WhatsApp"
-                        style={{ color: "#25D366" }}
-                      >
-                        <svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24">
-                          <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z" />
-                          <path d="M12 0C5.373 0 0 5.373 0 12c0 2.625.846 5.059 2.284 7.034L.789 23.492a.75.75 0 00.917.917l4.458-1.495A11.95 11.95 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.75a9.714 9.714 0 01-4.95-1.35l-.355-.21-3.131 1.05 1.05-3.131-.21-.355A9.714 9.714 0 012.25 12C2.25 6.615 6.615 2.25 12 2.25S21.75 6.615 21.75 12 17.385 21.75 12 21.75z" />
-                        </svg>
-                      </button>
-                    )}
-                    {th.durum === "aktif" && (
-                      <button className="row-action-btn danger" onClick={() => onTahsilatCancel(th.id)} title="İptal Et">
-                        <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
-                          <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
-                        </svg>
-                      </button>
-                    )}
-                  </div>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
+        <div className="ot-table-card">
+          <div className="ot-scroll">
+            <table className="table-modern">
+              <thead>
+                <tr>
+                  <th>Tarih</th>
+                  <th style={{ textAlign: "center" }}>Taksit</th>
+                  <th style={{ textAlign: "right" }}>Tutar</th>
+                  <th>Tür</th>
+                  <th>Ödeme Yöntemi</th>
+                  <th>Referans</th>
+                  <th style={{ textAlign: "center" }}>Durum</th>
+                  <th style={{ textAlign: "center" }}>İşlem</th>
+                </tr>
+              </thead>
+              <tbody>
+                {tahsilatlar.map((th) => (
+                  <tr key={th.id} style={{ opacity: th.durum === "iptal_edildi" ? 0.55 : 1 }}>
+                    <td style={{ whiteSpace: "nowrap" }}>{formatDate(th.tahsilat_tarihi)}</td>
+                    <td style={{ textAlign: "center", fontWeight: 600 }}>
+                      {th.dagitim && th.dagitim.length > 1
+                        ? th.dagitim.map((d: any) => `#${d.taksit_no}`).join(", ")
+                        : th.dagitim && th.dagitim.length === 1
+                          ? `#${th.dagitim[0].taksit_no}`
+                          : th.taksit_no ? `#${th.taksit_no}` : "—"
+                      }
+                    </td>
+                    <td style={{ textAlign: "right", fontWeight: 700, fontVariantNumeric: "tabular-nums" }}>{formatCurrency(th.tutar)}</td>
+                    <td><span className="badge-modern primary" style={{ fontSize: 11 }}>{tahsilatTuruLabel[th.tahsilat_turu] || th.tahsilat_turu}</span></td>
+                    <td>{th.odeme_yontemi?.ad || "—"}</td>
+                    <td style={{ fontSize: 12, color: "#64748b" }}>{th.referans_no || "—"}</td>
+                    <td style={{ textAlign: "center" }}>
+                      <DurumBadgeModern durum={th.durum} map={tahsilatDurumLabel} />
+                    </td>
+                    <td style={{ textAlign: "center" }}>
+                      <div style={{ display: "flex", gap: 4, justifyContent: "center" }}>
+                        {th.durum === "aktif" && th.tahsilat_turu !== "iade" && (
+                          <FaturaRowButton
+                            taslak={th.e_belge?.durum === "uyumsoft_taslak"}
+                            onClick={() => onFatura(th.id)}
+                          />
+                        )}
+                        <button type="button" className="row-action-btn" onClick={() => onMakbuz(th.id)} title="Makbuz">
+                          <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                            <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                          </svg>
+                        </button>
+                        {th.durum === "aktif" && (
+                          <button
+                            type="button"
+                            className="row-action-btn"
+                            onClick={() => onWhatsAppMakbuz(th.id)}
+                            title="WhatsApp"
+                            style={{ color: "#16a34a" }}
+                          >
+                            <svg width="14" height="14" fill="currentColor" viewBox="0 0 24 24">
+                              <path d="M17.472 14.382c-.297-.149-1.758-.867-2.03-.967-.273-.099-.471-.148-.67.15-.197.297-.767.966-.94 1.164-.173.199-.347.223-.644.075-.297-.15-1.255-.463-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.298-.347.446-.52.149-.174.198-.298.298-.497.099-.198.05-.371-.025-.52-.075-.149-.669-1.612-.916-2.207-.242-.579-.487-.5-.669-.51-.173-.008-.371-.01-.57-.01-.198 0-.52.074-.792.372-.272.297-1.04 1.016-1.04 2.479 0 1.462 1.065 2.875 1.213 3.074.149.198 2.096 3.2 5.077 4.487.709.306 1.262.489 1.694.625.712.227 1.36.195 1.871.118.571-.085 1.758-.719 2.006-1.413.248-.694.248-1.289.173-1.413-.074-.124-.272-.198-.57-.347z" />
+                              <path d="M12 0C5.373 0 0 5.373 0 12c0 2.625.846 5.059 2.284 7.034L.789 23.492a.75.75 0 00.917.917l4.458-1.495A11.95 11.95 0 0012 24c6.627 0 12-5.373 12-12S18.627 0 12 0zm0 21.75a9.714 9.714 0 01-4.95-1.35l-.355-.21-3.131 1.05 1.05-3.131-.21-.355A9.714 9.714 0 012.25 12C2.25 6.615 6.615 2.25 12 2.25S21.75 6.615 21.75 12 17.385 21.75 12 21.75z" />
+                            </svg>
+                          </button>
+                        )}
+                        {th.durum === "aktif" && (
+                          <button type="button" className="row-action-btn danger" onClick={() => onTahsilatCancel(th.id)} title="İptal Et">
+                            <svg width="14" height="14" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M6 18L18 6M6 6l12 12" />
+                            </svg>
+                          </button>
+                        )}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         </div>
       )}
     </div>
@@ -2682,69 +2801,128 @@ function BelgelerSubTab({
     });
 
   const belgeler = [
-    { icon: "📄", label: "Sözleşme Belgesi", desc: "Detaylı sözleşme metni ve imza alanları", action: () => onSozlesmeBelgesi(s.id), whatsapp: onWhatsAppSozlesme, always: true },
-    { icon: "📅", label: "Ödeme Planı", desc: "Taksit tablosu ve ödeme takvimi", action: () => onOdemePlani(s.id), whatsapp: onWhatsAppPlan, always: true },
-    { icon: "📋", label: "Fesih Belgesi", desc: "Fesih detayları ve iade hesabı", action: () => onFesihBelgesi(s.id), always: s.durum === "feshedilmis" },
+    {
+      tone: "blue",
+      label: "Sözleşme Belgesi",
+      desc: "Resmi sözleşme metni, kalem dökümü ve imza alanları",
+      action: () => onSozlesmeBelgesi(s.id),
+      whatsapp: onWhatsAppSozlesme,
+      always: true,
+      icon: (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+        </svg>
+      ),
+    },
+    {
+      tone: "emerald",
+      label: "Ödeme Planı PDF",
+      desc: "Taksit tablosu, vade tarihleri ve ödeme takvimi",
+      action: () => onOdemePlani(s.id),
+      whatsapp: onWhatsAppPlan,
+      always: true,
+      icon: (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z" />
+        </svg>
+      ),
+    },
+    {
+      tone: "red",
+      label: "Fesih Belgesi",
+      desc: "Fesih tutanağı, kesinti dökümü ve iade hesabı",
+      action: () => onFesihBelgesi(s.id),
+      always: s.durum === "feshedilmis",
+      icon: (
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9">
+          <path strokeLinecap="round" strokeLinejoin="round" d="M12 9v2m0 4h.01M5 19h14a2 2 0 001.732-3l-7-12a2 2 0 00-3.464 0l-7 12A2 2 0 005 19z" />
+        </svg>
+      ),
+    },
   ];
 
   return (
-    <div>
-      <h4 style={{ margin: "0 0 16px", fontSize: 14, fontWeight: 700 }}>📄 Belgeler</h4>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 16, marginBottom: 24 }}>
-        {belgeler.filter(b => b.always).map((b, i) => (
-          <div key={i} className="odeme-belge-card" onClick={b.action} role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") b.action(); }}>
-            <div>
-              <div className="odeme-belge-icon">{b.icon}</div>
-              <div className="odeme-belge-label">{b.label}</div>
-              <div className="odeme-belge-desc">{b.desc}</div>
+    <div className="ot-sub-stack">
+      <div className="ot-sub-head">
+        <div>
+          <h4 className="ot-sub-title">Sözleşme Belgeleri</h4>
+          <p className="ot-sub-desc">Belgeleri önizleyin, yazdırın veya veliye WhatsApp ile gönderin</p>
+        </div>
+      </div>
+
+      <div className="ot-doc-grid">
+        {belgeler.filter((b) => b.always).map((b, i) => (
+          <div key={i} className="ot-doc-card">
+            <div className="ot-doc-card-top">
+              <span className={`ot-doc-icon is-${b.tone}`} aria-hidden="true">{b.icon}</span>
+              <div className="ot-doc-copy">
+                <div className="ot-doc-title">{b.label}</div>
+                <div className="ot-doc-desc">{b.desc}</div>
+              </div>
             </div>
-            {b.whatsapp && (
-              <button
-                type="button"
-                className="btn-modern"
-                style={{ marginTop: 10, width: "100%", background: "#25D366", color: "#fff", justifyContent: "center" }}
-                onClick={(e) => { e.stopPropagation(); b.whatsapp?.(); }}
-              >
-                WhatsApp
+            <div className="ot-doc-actions">
+              <button type="button" className="ot-mini-btn is-primary" onClick={b.action}>
+                Görüntüle / Yazdır
               </button>
-            )}
+              {b.whatsapp && (
+                <button
+                  type="button"
+                  className="ot-mini-btn is-whatsapp"
+                  onClick={b.whatsapp}
+                >
+                  WhatsApp
+                </button>
+              )}
+            </div>
           </div>
         ))}
       </div>
 
-      <h4 style={{ margin: "0 0 12px", fontSize: 14, fontWeight: 700 }}>🧾 Tahsilat Makbuzları</h4>
+      <div className="ot-sub-head" style={{ marginTop: 8 }}>
+        <div>
+          <h4 className="ot-sub-title">Tahsilat Makbuzları ({aktifTahsilatlar.length})</h4>
+          <p className="ot-sub-desc">Aktif ödemelere ait yazdırılabilir makbuzlar</p>
+        </div>
+      </div>
+
       {aktifTahsilatlar.length === 0 ? (
-        <div className="empty-state" style={{ padding: 32 }}>
-          <div className="empty-state-icon" style={{ width: 60, height: 60, fontSize: 24 }}>🧾</div>
-          <h4 style={{ fontSize: 15 }}>Henüz aktif tahsilat kaydı yok</h4>
+        <div className="ot-modern-empty is-compact">
+          <h4>Henüz aktif tahsilat makbuzu yok</h4>
+          <p>Tahsilat alındığında makbuzlar burada otomatik listelenir.</p>
         </div>
       ) : (
-        <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+        <div className="ot-receipt-list">
           {aktifTahsilatlar.map((th: any) => (
-            <div key={th.id} className="odeme-makbuz-item">
-              <div onClick={() => onMakbuz(th.id)} style={{ display: "flex", alignItems: "center", gap: 12, flex: 1, cursor: "pointer" }}>
-                <div className="cell-icon blue" style={{ width: 36, height: 36, fontSize: 18, borderRadius: 8 }}>🧾</div>
-                <div>
-                  <div style={{ fontSize: 13, fontWeight: 600 }}>
+            <div key={th.id} className="ot-receipt-row">
+              <div onClick={() => onMakbuz(th.id)} className="ot-receipt-main" role="button" tabIndex={0} onKeyDown={(e) => { if (e.key === "Enter") onMakbuz(th.id); }}>
+                <span className="ot-doc-icon is-blue" style={{ width: 34, height: 34 }} aria-hidden="true">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                </span>
+                <div className="ot-receipt-info">
+                  <div className="ot-receipt-no">
                     MKB-{String(th.id).padStart(6, '0')}
                     {th.dagitim && th.dagitim.length > 0
-                      ? <span style={{ color: "var(--text-muted)", fontWeight: 400 }}> • Taksit {th.dagitim.map((d: any) => `#${d.taksit_no}`).join(", ")}</span>
-                      : th.taksit_no && <span style={{ color: "var(--text-muted)", fontWeight: 400 }}> • Taksit #{th.taksit_no}</span>
+                      ? <span> · Taksit {th.dagitim.map((d: any) => `#${d.taksit_no}`).join(", ")}</span>
+                      : th.taksit_no && <span> · Taksit #{th.taksit_no}</span>
                     }
                   </div>
-                  <div style={{ fontSize: 11, color: "var(--text-muted)" }}>
-                    {th.tahsilat_tarihi ? new Date(th.tahsilat_tarihi).toLocaleDateString("tr-TR") : "-"}
-                    {th.odeme_yontemi?.ad && ` • ${th.odeme_yontemi.ad}`}
+                  <div className="ot-receipt-meta">
+                    {th.tahsilat_tarihi ? new Date(th.tahsilat_tarihi).toLocaleDateString("tr-TR") : "—"}
+                    {th.odeme_yontemi?.ad && ` · ${th.odeme_yontemi.ad}`}
                   </div>
                 </div>
               </div>
-              <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                <div style={{ fontSize: 14, fontWeight: 700, color: "#059669" }}>{formatCurrency(th.tutar)}</div>
+              <div className="ot-receipt-right">
+                <span className="ot-receipt-amount">{formatCurrency(th.tutar)}</span>
+                <button type="button" className="ot-mini-btn" onClick={() => onMakbuz(th.id)}>
+                  Makbuz
+                </button>
                 <button
                   type="button"
-                  className="btn-modern"
-                  style={{ background: "#25D366", color: "#fff", padding: "4px 10px", fontSize: 12 }}
-                  onClick={(e) => { e.stopPropagation(); onWhatsAppMakbuz(th.id); }}
+                  className="ot-mini-btn is-whatsapp"
+                  onClick={() => onWhatsAppMakbuz(th.id)}
                 >
                   WhatsApp
                 </button>
