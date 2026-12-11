@@ -2791,12 +2791,49 @@
 
 .ot-main-tabs {
   margin-bottom: 0;
-  background: #eef2f6;
-  padding: 4px;
+  padding: 5px;
   border-radius: 12px;
   border: 1px solid #e2e8f0;
+  box-shadow: none;
+  background: #ffffff;
   width: fit-content;
   max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ot-main-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.ot-main-tabs .tab-modern {
+  border: 0;
+  background: transparent;
+  padding: 9px 16px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ot-main-tabs .tab-modern.active {
+  background: linear-gradient(135deg, var(--primary, #0262a7) 0%, var(--primary-hover, #0377cc) 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 82, 204, 0.25);
+}
+
+.ot-main-tabs .tab-modern .tab-count.is-warn {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.ot-pill-tab.is-active {
+  background: linear-gradient(135deg, var(--primary, #0262a7) 0%, var(--primary-hover, #0377cc) 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 14px rgba(0, 82, 204, 0.25);
+}
+
+.ot-pill-tab.is-active .ot-pill-tab-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
 }
 
 .ot-header-shortcut {

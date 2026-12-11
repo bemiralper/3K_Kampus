@@ -93,9 +93,6 @@ export default function RaporlarTab({
               <h3 className="ot-section-title">Finans Özeti</h3>
               <p className="ot-section-sub">Kurum genelindeki sözleşme hacmi, tahsilat ve gecikme göstergeleri</p>
             </div>
-            <Link href="/finans/gecikmis-odemeler" className="ot-ghost">
-              Gecikmiş Ödemeler Takibi →
-            </Link>
           </div>
 
           {/* 6'lı Akışkan Finans Özeti */}

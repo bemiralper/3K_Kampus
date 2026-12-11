@@ -673,7 +673,7 @@ export default function OdemeTakipClient() {
         </div>
 
         <div className="ot-page-header-nav">
-          <div className="ot-pill-tabs ot-main-tabs" role="tablist" aria-label="Sözleşme ve tahsilat">
+          <div className="tabs-modern ot-main-tabs" role="tablist" aria-label="Sözleşme ve tahsilat">
             {tabs.map((tab) => {
               const count = tab.key === "sozlesmeler"
                 ? sozlesmeler.length
@@ -681,19 +681,20 @@ export default function OdemeTakipClient() {
                   ? tahsilatlar.length
                   : vadesiGecenler.length;
               const isWarn = tab.key === "raporlar" && vadesiGecenler.length > 0;
+              const isActive = activeTab === tab.key;
               return (
                 <button
                   key={tab.key}
                   type="button"
                   role="tab"
-                  aria-selected={activeTab === tab.key}
-                  className={`ot-pill-tab${activeTab === tab.key ? " is-active" : ""}`}
+                  aria-selected={isActive}
+                  className={`tab-modern${isActive ? " active" : ""}`}
                   onClick={() => setActiveTab(tab.key)}
                 >
-                  <span className="ot-pill-tab-icon">{tab.icon}</span>
+                  {tab.icon}
                   <span>{tab.label}</span>
                   {count > 0 && (
-                    <span className={`ot-pill-tab-count${isWarn ? " is-warn" : ""}`}>{count}</span>
+                    <span className={`tab-count${isWarn && !isActive ? " is-warn" : ""}`}>{count}</span>
                   )}
                 </button>
               );
