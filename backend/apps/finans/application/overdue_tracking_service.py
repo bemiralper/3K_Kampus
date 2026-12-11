@@ -86,24 +86,36 @@ def resolve_export_columns(
     return filtered if filtered else all_columns
 
 
+# Filtre, özet kartı, dağılım ve durum etiketi aynı sınırları kullanır.
+# None üst sınır = sınırsız. "30+" 31. günden başlar.
+GECIKME_ARALIKLARI: dict[str, tuple[int, int | None]] = {
+    '1-7': (1, 7),
+    '8-15': (8, 15),
+    '16-30': (16, 30),
+    '30+': (31, None),
+}
+
+
+def _gecikme_araligi(gecikme: int) -> str | None:
+    for key, (alt, ust) in GECIKME_ARALIKLARI.items():
+        if gecikme >= alt and (ust is None or gecikme <= ust):
+            return key
+    return None
+
+
 def _durum_label(gecikme: int, *, liste_durumu: str) -> str:
     if liste_durumu == 'bugun_vadeli':
         return 'Bugün Vadeli'
     if liste_durumu == 'yaklasan':
         return 'Yaklaşan Vade'
-    if gecikme >= 30:
-        return '30+ Gün Gecikmiş'
-    if gecikme >= 8:
-        return '8-30 Gün Gecikmiş'
-    if gecikme >= 1:
-        return '1-7 Gün Gecikmiş'
-    return 'Gecikmiş'
+    aralik = _gecikme_araligi(gecikme)
+    return f'{aralik} Gün Gecikmiş' if aralik else 'Gecikmiş'
 
 
 def _durum_renk(gecikme: int, *, liste_durumu: str) -> str:
     if liste_durumu in ('bugun_vadeli', 'yaklasan'):
         return 'blue'
-    if gecikme >= 30:
+    if gecikme >= GECIKME_ARALIKLARI['30+'][0]:
         return 'red'
     if gecikme >= 8:
         return 'orange'
@@ -187,11 +199,6 @@ class OverdueTrackingService:
         if params.gecikme_araligi and durum == 'gecikmis':
             qs = self._apply_gecikme_araligi(qs, params.gecikme_araligi, today)
 
-        if params.min_tutar:
-            qs = qs.filter(kalan_tutar__gte=params.min_tutar)
-        if params.max_tutar:
-            qs = qs.filter(kalan_tutar__lte=params.max_tutar)
-
         arama = (params.arama or '').strip()
         if arama:
             qs = qs.filter(
@@ -220,20 +227,88 @@ class OverdueTrackingService:
 
     @staticmethod
     def _apply_gecikme_araligi(qs: QuerySet, aralik: str, today: date) -> QuerySet:
-        buckets = {
-            '1-7': (1, 7),
-            '8-15': (8, 15),
-            '16-30': (16, 30),
-            '30+': (31, 9999),
-        }
-        bounds = buckets.get(aralik)
+        bounds = GECIKME_ARALIKLARI.get(aralik)
         if not bounds:
             return qs
         min_g, max_g = bounds
         qs = qs.filter(vade_tarihi__lte=today - timedelta(days=min_g))
-        if max_g < 9999:
+        if max_g is not None:
             qs = qs.filter(vade_tarihi__gte=today - timedelta(days=max_g))
         return qs
+
+    @staticmethod
+    def _filter_groups_by_tutar(groups: list[dict], params: OverdueTrackingParams) -> list[dict]:
+        """Min/Max tutar, satırda görünen öğrenci toplamına uygulanır."""
+        if params.min_tutar:
+            groups = [g for g in groups if (g.get('grup_kalan') or 0) >= params.min_tutar]
+        if params.max_tutar:
+            groups = [g for g in groups if (g.get('grup_kalan') or 0) <= params.max_tutar]
+        return groups
+
+    @staticmethod
+    def _attach_group_kalan_borc(qs: QuerySet, groups: list[dict]) -> None:
+        """Satırdaki "Toplam Kalan Borç" ile aynı değeri sıralama için gruplara yazar."""
+        from apps.odeme_takip.domain.contract_scope import DENEME_SATIS_MARKER
+        from apps.odeme_takip.domain.models import Sozlesme
+
+        pairs = list(
+            qs.order_by().values_list('sozlesme__ogrenci_id', 'sozlesme_id').distinct()
+        )
+        sozlesme_ids = {sid for _, sid in pairs}
+        if not sozlesme_ids:
+            return
+        odenen = {
+            row['sozlesme_id']: int(row['toplam'] or 0)
+            for row in Tahsilat.objects.filter(
+                sozlesme_id__in=sozlesme_ids,
+                durum=TahsilatDurum.AKTIF,
+            ).exclude(tahsilat_turu=TahsilatTuru.IADE)
+            .values('sozlesme_id').annotate(toplam=Sum('tutar'))
+        }
+        kalan: dict[int, int] = {}
+        for soz in Sozlesme.objects.filter(id__in=sozlesme_ids).only('id', 'net_tutar', 'notlar'):
+            if DENEME_SATIS_MARKER in (soz.notlar or ''):
+                kalan[soz.id] = int(soz.kalan_borc or 0)
+            else:
+                kalan[soz.id] = int(soz.net_tutar or 0) - odenen.get(soz.id, 0)
+        by_ogrenci: dict[int | None, int] = defaultdict(int)
+        for oid, sid in pairs:
+            by_ogrenci[oid] += kalan.get(sid, 0)
+        for g in groups:
+            g['grup_kalan_borc'] = by_ogrenci.get(g.get('sozlesme__ogrenci_id'), 0)
+
+    def _ordered_groups(self, qs: QuerySet, params: OverdueTrackingParams) -> list[dict]:
+        groups = self._filter_groups_by_tutar(self._student_groups(qs), params)
+        if (params.ordering or '').lstrip('-') == 'toplam_kalan_borc':
+            self._attach_group_kalan_borc(qs, groups)
+        return self._sort_student_groups(groups, params.ordering)
+
+    @staticmethod
+    def _qs_for_groups(qs: QuerySet, groups: list[dict]) -> QuerySet:
+        ogrenci_ids = [g.get('sozlesme__ogrenci_id') for g in groups]
+        known_ids = [oid for oid in ogrenci_ids if oid is not None]
+        filt = Q()
+        if known_ids:
+            filt |= Q(sozlesme__ogrenci_id__in=known_ids)
+        if any(oid is None for oid in ogrenci_ids):
+            filt |= Q(sozlesme__ogrenci_id__isnull=True)
+        return qs.filter(filt) if ogrenci_ids else qs.none()
+
+    def _yaslandirma(self, overdue_qs: QuerySet, today: date) -> list[dict[str, Any]]:
+        sonuc = []
+        for key in GECIKME_ARALIKLARI:
+            agg = self._apply_gecikme_araligi(overdue_qs, key, today).aggregate(
+                tutar=Sum('kalan_tutar'),
+                taksit=Count('id'),
+                ogrenci=Count('sozlesme__ogrenci_id', distinct=True),
+            )
+            sonuc.append({
+                'aralik': key,
+                'tutar': int(agg['tutar'] or 0),
+                'taksit_sayisi': agg['taksit'] or 0,
+                'ogrenci_sayisi': agg['ogrenci'] or 0,
+            })
+        return sonuc
 
     def compute_ozet(self, params: OverdueTrackingParams) -> dict[str, Any]:
         today = timezone.localdate()
@@ -259,9 +334,9 @@ class OverdueTrackingService:
             egitim_yili_id=params.egitim_yili_id,
         )).aggregate(toplam=Sum('kalan_tutar'))
 
-        otuz_artı = overdue_qs.filter(
-            vade_tarihi__lte=today - timedelta(days=30),
-        ).aggregate(toplam=Sum('kalan_tutar'))
+        otuz_artı = self._apply_gecikme_araligi(overdue_qs, '30+', today).aggregate(
+            toplam=Sum('kalan_tutar'),
+        )
 
         gecikme_sum = 0
         for vade in overdue_qs.values_list('vade_tarihi', flat=True)[:5000]:
@@ -286,6 +361,7 @@ class OverdueTrackingService:
             'otuz_artı_geciken': int(otuz_artı['toplam'] or 0),
             'ortalama_gecikme_gun': ortalama,
             'tahsilat_basarisi_orani': basari_orani,
+            'yaslandirma': self._yaslandirma(overdue_qs, today),
             # geriye dönük uyumluluk
             'toplam_kalan_tutar': int(agg['toplam'] or 0),
             'toplam_taksit_sayisi': adet,
@@ -295,17 +371,15 @@ class OverdueTrackingService:
 
     def list_page(self, params: OverdueTrackingParams) -> dict[str, Any]:
         qs = self.build_queryset(params)
-        liste_toplam = qs.aggregate(toplam=Sum('kalan_tutar'))
-        groups = self._student_groups(qs)
-        groups = self._sort_student_groups(groups, params.ordering)
+        groups = self._ordered_groups(qs, params)
+        liste_toplam = sum(int(g.get('grup_kalan') or 0) for g in groups)
 
         total = len(groups)
         page = max(1, params.page)
         page_size = min(max(1, params.page_size), 500)
         start = (page - 1) * page_size
         page_groups = groups[start:start + page_size]
-        ogrenci_ids = [g['sozlesme__ogrenci_id'] for g in page_groups]
-        taksitler = list(qs.filter(sozlesme__ogrenci_id__in=ogrenci_ids)) if ogrenci_ids else []
+        taksitler = list(self._qs_for_groups(qs, page_groups))
 
         rows = self._serialize_grouped_rows(
             taksitler, page_groups, params.kurum_id, params.durum,
@@ -318,7 +392,7 @@ class OverdueTrackingService:
             'page': page,
             'page_size': page_size,
             'total_pages': total_pages,
-            'liste_toplam_geciken_tutar': int(liste_toplam['toplam'] or 0),
+            'liste_toplam_geciken_tutar': liste_toplam,
             'results': rows,
         }
 
@@ -355,6 +429,8 @@ class OverdueTrackingService:
                 return g.get('min_vade') or date.max
             if key == 'kalan_tutar':
                 return g.get('grup_kalan') or 0
+            if key == 'toplam_kalan_borc':
+                return g.get('grup_kalan_borc') or 0
             if key == 'ogrenci_adi':
                 return (
                     (g.get('ogrenci_ad') or '').casefold(),
@@ -369,17 +445,10 @@ class OverdueTrackingService:
     def export_rows(self, params: OverdueTrackingParams) -> list[dict]:
         """PDF/CSV/Excel: öğrenci adı bir kez, taksitler ayrı satır, sonra toplam."""
         qs = self.build_queryset(params)
-        groups = self._sort_student_groups(self._student_groups(qs), params.ordering)
+        groups = self._ordered_groups(qs, params)
         if len(groups) > 5000:
             groups = groups[:5000]
-        ogrenci_ids = [g.get('sozlesme__ogrenci_id') for g in groups]
-        known_ids = [oid for oid in ogrenci_ids if oid is not None]
-        filt = Q()
-        if known_ids:
-            filt |= Q(sozlesme__ogrenci_id__in=known_ids)
-        if any(oid is None for oid in ogrenci_ids):
-            filt |= Q(sozlesme__ogrenci_id__isnull=True)
-        taksitler = list(qs.filter(filt)) if (known_ids or any(oid is None for oid in ogrenci_ids)) else []
+        taksitler = list(self._qs_for_groups(qs, groups))
         return self._serialize_export_grouped_rows(
             taksitler, groups, params.kurum_id, params.durum,
         )

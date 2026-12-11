@@ -48,10 +48,18 @@ export interface OverduePaymentsSummary {
   otuz_artı_geciken: number;
   ortalama_gecikme_gun: number;
   tahsilat_basarisi_orani: number;
+  yaslandirma?: OverdueAgingBucket[];
   // geriye dönük
   toplam_kalan_tutar?: number;
   toplam_taksit_sayisi?: number;
   kisi_sayisi?: number;
+}
+
+export interface OverdueAgingBucket {
+  aralik: GecikmeAraligi;
+  tutar: number;
+  taksit_sayisi: number;
+  ogrenci_sayisi: number;
 }
 
 export interface OverduePaymentsResponse {
@@ -198,20 +206,20 @@ export type GecikenColumnKey =
 
 /** UI kolon anahtarı → export API sütun anahtarları */
 export const GECIKEN_COLUMN_EXPORT_KEYS: Record<GecikenColumnKey, string[]> = {
-  ogrenci: ["ogrenci_adi", "ogrenci_no", "taksit_no"],
+  ogrenci: ["ogrenci_adi", "ogrenci_no", "taksit_no", "veli_adi", "veli_telefon"],
   veli: ["veli_adi"],
   telefon: ["veli_telefon"],
   sube: ["sube_ad"],
   sinif: ["sinif_ad"],
   rehber: ["rehber_ogretmen"],
   vade: ["vade_tarihi"],
-  gecikme: ["gecikme_gun"],
+  gecikme: ["gecikme_gun", "vade_tarihi"],
   taksit_tutari: ["taksit_tutari"],
   sozlesme_tutari: ["sozlesme_tutari"],
   son_odeme: ["son_tahsilat_tutari"],
   toplam_gecikmis: ["toplam_gecikmis_tutar"],
   toplam_kalan: ["toplam_kalan_borc"],
   kalan: ["kalan_tutar"],
-  son_tahsilat: ["son_tahsilat_tarihi"],
+  son_tahsilat: ["son_tahsilat_tarihi", "son_tahsilat_tutari"],
   durum: ["durum_label"],
 };

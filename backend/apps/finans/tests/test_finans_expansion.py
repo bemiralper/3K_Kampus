@@ -234,6 +234,90 @@ class FinansExpansionTest(TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.data['count'], 0)
 
+    def _add_overdue(self, sozlesme, taksit_no, days, tutar):
+        return Taksit.objects.create(
+            sozlesme=sozlesme,
+            taksit_no=taksit_no,
+            vade_tarihi=timezone.localdate() - timedelta(days=days),
+            tutar=tutar,
+            odenen_tutar=0,
+            kalan_tutar=tutar,
+            durum=TaksitDurum.BEKLEMEDE,
+        )
+
+    def _second_student(self, net_tutar=4000):
+        other = Ogrenci.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Berk', soyad='Test', aktif_mi=True,
+        )
+        soz = Sozlesme.objects.create(
+            sozlesme_no='SZ-FEXP-009',
+            ogrenci=other,
+            egitim_yili=self.ey,
+            kurum=self.kurum,
+            sube=self.sube,
+            veli=self.veli,
+            baslangic_tarihi=timezone.localdate(),
+            bitis_tarihi=timezone.localdate() + timedelta(days=365),
+            brut_tutar=net_tutar,
+            net_tutar=net_tutar,
+            durum=SozlesmeDurum.AKTIF,
+        )
+        return other, soz
+
+    def test_overdue_payments_tutar_filter_uses_student_total(self):
+        self._add_overdue(self.sozlesme, 3, 3, 2500)
+        url = '/finans/api/overdue-payments/'
+        base = {'kurum_id': self.kurum.id, 'sube_id': self.sube.id}
+
+        response = self.client.get(url, {**base, 'min_tutar': 6000})
+        self.assertEqual(response.data['count'], 1)
+        self.assertEqual(response.data['results'][0]['toplam_gecikmis_tutar'], 7500)
+        self.assertEqual(response.data['results'][0]['taksit_sayisi'], 2)
+        self.assertEqual(response.data['liste_toplam_geciken_tutar'], 7500)
+
+        response = self.client.get(url, {**base, 'max_tutar': 6000})
+        self.assertEqual(response.data['count'], 0)
+        self.assertEqual(response.data['liste_toplam_geciken_tutar'], 0)
+
+    def test_overdue_payments_sort_by_toplam_kalan_borc(self):
+        other, soz = self._second_student(net_tutar=4000)
+        self._add_overdue(soz, 1, 3, 4000)
+        url = '/finans/api/overdue-payments/'
+        base = {'kurum_id': self.kurum.id, 'sube_id': self.sube.id}
+
+        desc = self.client.get(url, {**base, 'ordering': '-toplam_kalan_borc'}).data['results']
+        self.assertEqual([r['ogrenci_id'] for r in desc], [self.ogrenci.id, other.id])
+        self.assertEqual([r['toplam_kalan_borc'] for r in desc], [10000, 4000])
+
+        asc = self.client.get(url, {**base, 'ordering': 'toplam_kalan_borc'}).data['results']
+        self.assertEqual([r['ogrenci_id'] for r in asc], [other.id, self.ogrenci.id])
+
+    def test_overdue_payments_30_day_boundary_is_consistent(self):
+        self.overdue_taksit.vade_tarihi = timezone.localdate() - timedelta(days=30)
+        self.overdue_taksit.save(update_fields=['vade_tarihi'])
+        other, soz = self._second_student()
+        self._add_overdue(soz, 1, 31, 4000)
+        url = '/finans/api/overdue-payments/'
+        base = {'kurum_id': self.kurum.id, 'sube_id': self.sube.id}
+
+        data = self.client.get(url, base).data
+        self.assertEqual(data['ozet']['otuz_artı_geciken'], 4000)
+        aging = {b['aralik']: b for b in data['ozet']['yaslandirma']}
+        self.assertEqual(list(aging), ['1-7', '8-15', '16-30', '30+'])
+        self.assertEqual(aging['16-30']['tutar'], 5000)
+        self.assertEqual(aging['16-30']['ogrenci_sayisi'], 1)
+        self.assertEqual(aging['30+']['tutar'], 4000)
+        self.assertEqual(aging['30+']['taksit_sayisi'], 1)
+        self.assertEqual(aging['1-7']['tutar'], 0)
+        labels = {r['ogrenci_id']: r['durum_label'] for r in data['results']}
+        self.assertEqual(labels[self.ogrenci.id], '16-30 Gün Gecikmiş')
+        self.assertEqual(labels[other.id], '30+ Gün Gecikmiş')
+
+        only_30 = self.client.get(url, {**base, 'gecikme_araligi': '30+'}).data
+        self.assertEqual([r['ogrenci_id'] for r in only_30['results']], [other.id])
+        only_16 = self.client.get(url, {**base, 'gecikme_araligi': '16-30'}).data
+        self.assertEqual([r['ogrenci_id'] for r in only_16['results']], [self.ogrenci.id])
+
     def test_overdue_payments_csv_export(self):
         response = self.client.get(
             '/finans/api/overdue-payments/',

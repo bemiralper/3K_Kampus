@@ -10,13 +10,15 @@ import {
   DatePicker,
   Dropdown,
   Empty,
+  Grid,
   Input,
   InputNumber,
+  Pagination,
   Row,
   Segmented,
+  Select,
   Space,
   Spin,
-  Statistic,
   Table,
   Tag,
   Tooltip,
@@ -44,6 +46,7 @@ import {
   GECIKEN_COLUMN_EXPORT_KEYS,
   type GecikenColumnKey,
   type GecikmeAraligi,
+  type OverdueAgingBucket,
   type OverdueDurumFilter,
   type OverduePaymentDetail,
   type OverduePaymentItem,
@@ -52,7 +55,51 @@ import {
 import GecikenDetayDrawer from "./GecikenDetayDrawer";
 
 const { RangePicker } = DatePicker;
-const COLUMN_STORAGE_KEY = "geciken_taksitler_columns_v5";
+const COLUMN_STORAGE_KEY = "geciken_taksitler_columns_v6";
+
+const MUTED = "#64748b";
+const INK = "#0f172a";
+const DANGER = "#b91c1c";
+
+const AGING: { key: GecikmeAraligi; label: string; color: string }[] = [
+  { key: "1-7", label: "1-7 gün", color: "#f59e0b" },
+  { key: "8-15", label: "8-15 gün", color: "#f97316" },
+  { key: "16-30", label: "16-30 gün", color: "#ef4444" },
+  { key: "30+", label: "30+ gün", color: "#991b1b" },
+];
+
+function gecikmeTagColor(gun: number): string {
+  if (gun > 30) return "red";
+  if (gun >= 16) return "volcano";
+  if (gun >= 8) return "orange";
+  return "gold";
+}
+
+function GecikmeCell({ item }: { item: OverduePaymentItem }) {
+  if (item.gecikme_gun <= 0) {
+    return <span style={{ fontSize: 12, color: MUTED }}>Vade {fmtDate(item.vade_tarihi)}</span>;
+  }
+  return (
+    <div style={{ lineHeight: 1.25 }}>
+      <Tag color={gecikmeTagColor(item.gecikme_gun)} style={{ marginInlineEnd: 0, fontWeight: 600 }}>
+        {item.gecikme_gun} gün
+      </Tag>
+      <div style={{ fontSize: 11, color: MUTED, marginTop: 3 }}>İlk vade {fmtDate(item.vade_tarihi)}</div>
+    </div>
+  );
+}
+
+function SonTahsilatCell({ item }: { item: OverduePaymentItem }) {
+  if (!item.son_tahsilat_tarihi) return <span style={{ color: MUTED }}>Hiç ödeme yok</span>;
+  return (
+    <div style={{ lineHeight: 1.25 }}>
+      <div>{fmtDate(item.son_tahsilat_tarihi)}</div>
+      {item.son_tahsilat_tutari != null && (
+        <div style={{ fontSize: 11, color: MUTED }}>{fmtTL(item.son_tahsilat_tutari)}</div>
+      )}
+    </div>
+  );
+}
 
 type ColDef = {
   key: GecikenColumnKey;
@@ -68,35 +115,45 @@ const ALL_COLUMNS: ColDef[] = [
     label: "Öğrenci",
     sortField: "ogrenci_adi",
     render: (i) => (
-      <span style={{ fontWeight: 600, color: "#0f172a" }}>
-        {i.ogrenci_adi}
+      <div style={{ lineHeight: 1.3 }}>
+        <span style={{ fontWeight: 600, color: INK }}>{i.ogrenci_adi}</span>
         {(i.taksit_sayisi ?? 1) > 1 && (
-          <Tag color="default" style={{ marginLeft: 8, fontWeight: 600 }}>{i.taksit_sayisi} taksit</Tag>
+          <Tag style={{ marginLeft: 6, fontSize: 11 }}>{i.taksit_sayisi} taksit</Tag>
         )}
-      </span>
+        <div style={{ fontSize: 12, color: MUTED }}>
+          {[i.veli_adi, i.veli_telefon].filter(Boolean).join(" · ") || "Veli bilgisi yok"}
+        </div>
+      </div>
     ),
   },
+  { key: "gecikme", label: "Gecikme", sortField: "gecikme_gun", render: (i) => <GecikmeCell item={i} /> },
+  {
+    key: "toplam_gecikmis",
+    label: "Geciken Tutar",
+    sortField: "kalan_tutar",
+    align: "right",
+    render: (i) => <span style={{ fontWeight: 700, color: DANGER }}>{fmtTL(i.toplam_gecikmis_tutar)}</span>,
+  },
+  {
+    key: "toplam_kalan",
+    label: "Toplam Kalan Borç",
+    sortField: "toplam_kalan_borc",
+    align: "right",
+    render: (i) => <span style={{ fontWeight: 600, color: INK }}>{fmtTL(i.toplam_kalan_borc)}</span>,
+  },
+  { key: "son_tahsilat", label: "Son Tahsilat", render: (i) => <SonTahsilatCell item={i} /> },
   { key: "veli", label: "Veli", render: (i) => i.veli_adi || "—" },
   { key: "telefon", label: "Telefon", render: (i) => i.veli_telefon || "—" },
   { key: "sube", label: "Şube", render: (i) => i.sube_ad || "—" },
   { key: "sinif", label: "Sınıf", render: (i) => i.sinif_ad || "—" },
   { key: "rehber", label: "Rehber Öğretmen", render: (i) => i.rehber_ogretmen || "—" },
-  { key: "vade", label: "Son Ödeme", sortField: "vade_tarihi", render: (i) => fmtDate(i.vade_tarihi) },
-  { key: "gecikme", label: "Gecikme", sortField: "gecikme_gun", align: "center", render: (i) => (i.gecikme_gun > 0 ? <Tag color="volcano">{i.gecikme_gun} gün</Tag> : "—") },
-  { key: "taksit_tutari", label: "Taksit Tutarı", align: "right", render: (i) => fmtTL(i.taksit_tutari) },
-  { key: "sozlesme_tutari", label: "Toplam Sözleşme", align: "right", render: (i) => fmtTL(i.sozlesme_tutari) },
-  { key: "son_odeme", label: "Son Ödeme", align: "right", render: (i) => (i.son_tahsilat_tutari != null ? fmtTL(i.son_tahsilat_tutari) : "—") },
-  { key: "toplam_gecikmis", label: "Geciken Toplam Tutar", align: "right", render: (i) => <span style={{ fontWeight: 700, color: "#b91c1c" }}>{fmtTL(i.toplam_gecikmis_tutar)}</span> },
-  { key: "toplam_kalan", label: "Toplam Kalan Borç", sortField: "toplam_kalan_borc", align: "right", render: (i) => <span style={{ fontWeight: 700, color: "#dc2626" }}>{fmtTL(i.toplam_kalan_borc)}</span> },
-  { key: "kalan", label: "Taksit Kalan", sortField: "kalan_tutar", align: "right", render: (i) => fmtTL(i.kalan_tutar) },
-  { key: "son_tahsilat", label: "Son Tahsilat", render: (i) => (i.son_tahsilat_tarihi ? fmtDate(i.son_tahsilat_tarihi) : "—") },
+  { key: "taksit_tutari", label: "Geciken Taksitlerin Tutarı", align: "right", render: (i) => fmtTL(i.taksit_tutari) },
+  { key: "sozlesme_tutari", label: "Sözleşme Tutarı", align: "right", render: (i) => fmtTL(i.sozlesme_tutari) },
   { key: "durum", label: "Durum", render: (i) => <Tag color={durumRenkToAntd(i.durum_renk)}>{i.durum_label}</Tag> },
 ];
 
 const DEFAULT_VISIBLE: GecikenColumnKey[] = [
-  "ogrenci", "veli", "telefon",
-  "vade", "gecikme", "taksit_tutari", "sozlesme_tutari", "son_odeme",
-  "toplam_gecikmis", "toplam_kalan", "kalan", "son_tahsilat", "durum",
+  "ogrenci", "gecikme", "toplam_gecikmis", "toplam_kalan", "son_tahsilat",
 ];
 
 const VALID_KEYS = new Set<GecikenColumnKey>(ALL_COLUMNS.map((c) => c.key));
@@ -106,6 +163,89 @@ function durumRenkToAntd(renk: string): string {
   if (renk === "orange") return "orange";
   if (renk === "blue") return "blue";
   return "gold";
+}
+
+function KpiCard({ label, value, color = INK, hint }: { label: string; value: React.ReactNode; color?: string; hint?: string }) {
+  return (
+    <Card size="small" style={{ height: "100%" }}>
+      <div style={{ fontSize: 12, color: MUTED }}>{label}</div>
+      <div style={{ fontSize: 18, fontWeight: 700, color, marginTop: 2, fontVariantNumeric: "tabular-nums" }}>{value}</div>
+      {hint && <div style={{ fontSize: 11, color: MUTED, marginTop: 2 }}>{hint}</div>}
+    </Card>
+  );
+}
+
+function AgingBar({
+  buckets,
+  active,
+  onSelect,
+}: {
+  buckets: OverdueAgingBucket[];
+  active: GecikmeAraligi | "";
+  onSelect: (key: GecikmeAraligi | "") => void;
+}) {
+  const byKey = new Map(buckets.map((b) => [b.aralik, b]));
+  const total = buckets.reduce((s, b) => s + b.tutar, 0);
+  return (
+    <Card size="small" style={{ marginBottom: 16 }} styles={{ body: { padding: "12px 14px" } }}>
+      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", marginBottom: 8, gap: 8 }}>
+        <span style={{ fontSize: 13, fontWeight: 600, color: INK }}>Gecikme dağılımı</span>
+        {active ? (
+          <Button size="small" type="link" style={{ padding: 0 }} onClick={() => onSelect("")}>Tümünü göster</Button>
+        ) : (
+          <span style={{ fontSize: 11, color: MUTED }}>Filtrelemek için bir aralığa tıklayın</span>
+        )}
+      </div>
+      <div style={{ display: "flex", height: 10, borderRadius: 999, overflow: "hidden", background: "#f1f5f9" }}>
+        {total > 0 && AGING.map((a) => {
+          const tutar = byKey.get(a.key)?.tutar ?? 0;
+          if (!tutar) return null;
+          return (
+            <div
+              key={a.key}
+              style={{
+                width: `${(tutar / total) * 100}%`,
+                background: a.color,
+                opacity: active && active !== a.key ? 0.25 : 1,
+                transition: "opacity .15s",
+              }}
+            />
+          );
+        })}
+      </div>
+      <div className="aging-legend" style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(140px, 1fr))", gap: 6, marginTop: 10 }}>
+        {AGING.map((a) => {
+          const b = byKey.get(a.key);
+          const selected = active === a.key;
+          return (
+            <button
+              key={a.key}
+              type="button"
+              aria-pressed={selected}
+              data-testid={`aging-${a.key}`}
+              onClick={() => onSelect(selected ? "" : a.key)}
+              style={{
+                textAlign: "left",
+                border: `1px solid ${selected ? a.color : "#e2e8f0"}`,
+                background: selected ? `${a.color}14` : "#fff",
+                borderRadius: 8,
+                padding: "6px 10px",
+                cursor: "pointer",
+                opacity: active && !selected ? 0.6 : 1,
+              }}
+            >
+              <div style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 12, color: MUTED }}>
+                <span style={{ width: 8, height: 8, borderRadius: 2, background: a.color, display: "inline-block" }} />
+                {a.label}
+              </div>
+              <div style={{ fontSize: 14, fontWeight: 700, color: INK, fontVariantNumeric: "tabular-nums" }}>{fmtTL(b?.tutar ?? 0)}</div>
+              <div style={{ fontSize: 11, color: MUTED }}>{b?.ogrenci_sayisi ?? 0} öğrenci</div>
+            </button>
+          );
+        })}
+      </div>
+    </Card>
+  );
 }
 
 function loadVisibleColumns(): GecikenColumnKey[] {
@@ -127,7 +267,10 @@ function rowSelectKey(item: OverduePaymentItem): number {
 function exportKeysFromVisible(visible: GecikenColumnKey[]): string[] {
   const keys: string[] = [];
   for (const col of ALL_COLUMNS) {
-    if (visible.includes(col.key)) keys.push(...GECIKEN_COLUMN_EXPORT_KEYS[col.key]);
+    if (!visible.includes(col.key)) continue;
+    for (const k of GECIKEN_COLUMN_EXPORT_KEYS[col.key]) {
+      if (!keys.includes(k)) keys.push(k);
+    }
   }
   for (const extra of ["taksit_no", "vade_tarihi", "gecikme_gun", "taksit_tutari", "kalan_tutar"]) {
     if (!keys.includes(extra)) keys.push(extra);
@@ -140,6 +283,10 @@ function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
   const { activeKurum, activeSube, activeEgitimYili } = useKurum();
   const { homeHref } = useFinansPath();
   const { href: odemeHref } = useOdemePath();
+  const screens = Grid.useBreakpoint();
+  const isMobile = screens.md === false;
+  // Finans düzeni 900px altındaki tabloları genel kart görünümüne çevirip başlıkları gizler.
+  const cardView = screens.lg === false;
 
   const [items, setItems] = useState<OverduePaymentItem[]>([]);
   const [ozet, setOzet] = useState<OverduePaymentsSummary | null>(null);
@@ -257,6 +404,23 @@ function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
     window.open(`tel:${phone.replace(/\s/g, "")}`, "_self");
   };
 
+  const renderActions = (item: OverduePaymentItem) => (
+    <Space size={2} onClick={(e) => e.stopPropagation()}>
+      <Tooltip title="Tahsilat Al">
+        <Button size="small" type="text" aria-label="Tahsilat Al" icon={<DollarOutlined />} onClick={() => setTahsilatHedef({ sozlesmeId: item.sozlesme_id, taksitId: item.taksit_id })} />
+      </Tooltip>
+      <Tooltip title="WhatsApp">
+        <Button size="small" type="text" aria-label="WhatsApp" icon={<WhatsAppOutlined />} style={{ color: "#25D366" }} onClick={() => { setSelectedKeys([rowSelectKey(item)]); setShowBulkModal(true); }} />
+      </Tooltip>
+      <Tooltip title="Ara">
+        <Button size="small" type="text" aria-label="Ara" icon={<PhoneOutlined />} onClick={() => handleCall(item.veli_telefon)} />
+      </Tooltip>
+      <Tooltip title="Detay">
+        <Button size="small" type="text" aria-label="Detay" icon={<MoreOutlined />} onClick={() => openDetail(item)} />
+      </Tooltip>
+    </Space>
+  );
+
   const sortOrderFor = (field?: string): "ascend" | "descend" | null => {
     if (!field) return null;
     const bare = ordering.replace(/^-/, "");
@@ -282,22 +446,7 @@ function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
       align: "center",
       fixed: "right",
       width: 150,
-      render: (_: unknown, item: OverduePaymentItem) => (
-        <Space size={2} onClick={(e) => e.stopPropagation()}>
-          <Tooltip title="Tahsilat Al">
-            <Button size="small" type="text" icon={<DollarOutlined />} onClick={() => setTahsilatHedef({ sozlesmeId: item.sozlesme_id, taksitId: item.taksit_id })} />
-          </Tooltip>
-          <Tooltip title="WhatsApp">
-            <Button size="small" type="text" icon={<WhatsAppOutlined />} style={{ color: "#25D366" }} onClick={() => { setSelectedKeys([rowSelectKey(item)]); setShowBulkModal(true); }} />
-          </Tooltip>
-          <Tooltip title="Ara">
-            <Button size="small" type="text" icon={<PhoneOutlined />} onClick={() => handleCall(item.veli_telefon)} />
-          </Tooltip>
-          <Tooltip title="Detay">
-            <Button size="small" type="text" icon={<MoreOutlined />} onClick={() => openDetail(item)} />
-          </Tooltip>
-        </Space>
-      ),
+      render: (_: unknown, item: OverduePaymentItem) => renderActions(item),
     });
     return base;
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -321,6 +470,10 @@ function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
 
   const selectedItems = items.filter((i) => selectedKeys.includes(rowSelectKey(i)));
   const exportColumnKeys = exportKeysFromVisible(visibleCols);
+  const filtersActive = durum !== "gecikmis" || !!range || !!gecikmeAraligi
+    || minTutar != null || maxTutar != null || !!arama;
+  const toggleSelected = (key: number, checked: boolean) =>
+    setSelectedKeys((prev) => (checked ? [...prev, key] : prev.filter((k) => k !== key)));
 
   if (!activeKurum) {
     return <Card style={{ textAlign: "center", padding: 32 }}><Empty description="Geciken taksitleri görmek için üst menüden bir kurum seçin." /></Card>;
@@ -336,20 +489,42 @@ function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
       )}
 
       {ozet && (
-        <Row gutter={[12, 12]} style={{ marginBottom: 16 }}>
-          <Col xs={12} md={8} lg={4}><Card size="small"><Statistic title={<span style={{ fontSize: 11, color: "#64748b" }}>Toplam Geciken</span>} value={fmtTL(ozet.toplam_geciken_tutar)} valueStyle={{ fontSize: 17, fontWeight: 800, color: "#dc2626" }} /></Card></Col>
-          <Col xs={12} md={8} lg={4}><Card size="small"><Statistic title={<span style={{ fontSize: 11, color: "#64748b" }}>Geciken Öğrenci</span>} value={ozet.geciken_ogrenci_sayisi} valueStyle={{ fontSize: 17, fontWeight: 800, color: "#ea580c" }} /></Card></Col>
-          <Col xs={12} md={8} lg={4}><Card size="small"><Statistic title={<span style={{ fontSize: 11, color: "#64748b" }}>Bugün Vadesi</span>} value={fmtTL(ozet.bugun_vadesi_gelen)} valueStyle={{ fontSize: 17, fontWeight: 800, color: "#2563eb" }} /></Card></Col>
-          <Col xs={12} md={8} lg={4}><Card size="small"><Statistic title={<span style={{ fontSize: 11, color: "#64748b" }}>30+ Gün</span>} value={fmtTL(ozet.otuz_artı_geciken)} valueStyle={{ fontSize: 17, fontWeight: 800, color: "#991b1b" }} /></Card></Col>
-          <Col xs={12} md={8} lg={4}><Card size="small"><Statistic title={<span style={{ fontSize: 11, color: "#64748b" }}>Ort. Gecikme</span>} value={`${Math.round(ozet.ortalama_gecikme_gun)} gün`} valueStyle={{ fontSize: 17, fontWeight: 800, color: "#7c3aed" }} /></Card></Col>
-          <Col xs={12} md={8} lg={4}><Card size="small"><Statistic title={<span style={{ fontSize: 11, color: "#64748b" }}>Tahsilat Başarısı</span>} value={`%${ozet.tahsilat_basarisi_orani}`} valueStyle={{ fontSize: 17, fontWeight: 800, color: "#059669" }} /></Card></Col>
+        <Row gutter={[12, 12]} style={{ marginBottom: 12 }}>
+          <Col xs={12} md={8} xl={{ flex: "20%" }}>
+            <KpiCard label="Toplam Geciken" value={fmtTL(ozet.toplam_geciken_tutar)} color={DANGER} />
+          </Col>
+          <Col xs={12} md={8} xl={{ flex: "20%" }}>
+            <KpiCard label="Geciken Öğrenci" value={ozet.geciken_ogrenci_sayisi.toLocaleString("tr-TR")} />
+          </Col>
+          <Col xs={12} md={8} xl={{ flex: "20%" }}>
+            <KpiCard label="30 Günü Aşan" value={fmtTL(ozet.otuz_artı_geciken)} />
+          </Col>
+          <Col xs={12} md={12} xl={{ flex: "20%" }}>
+            <KpiCard label="Ort. Gecikme" value={`${Math.round(ozet.ortalama_gecikme_gun)} gün`} />
+          </Col>
+          <Col xs={24} md={12} xl={{ flex: "20%" }}>
+            <KpiCard label="Bugün Vadesi Gelen" value={fmtTL(ozet.bugun_vadesi_gelen)} hint="Henüz gecikmiş sayılmaz" />
+          </Col>
         </Row>
       )}
 
+      {ozet?.yaslandirma && durum === "gecikmis" && (
+        <AgingBar
+          buckets={ozet.yaslandirma}
+          active={gecikmeAraligi}
+          onSelect={(k) => { setGecikmeAraligi(k); setPage(1); }}
+        />
+      )}
+
       <Card size="small" style={{ marginBottom: 16 }} styles={{ body: { padding: 12 } }}>
-        <Space wrap style={{ width: "100%", justifyContent: "space-between" }}>
-          <Space wrap>
+        <Space
+          wrap={!isMobile}
+          direction={isMobile ? "vertical" : "horizontal"}
+          style={{ width: "100%", justifyContent: "space-between" }}
+        >
+          <Space wrap={!isMobile} direction={isMobile ? "vertical" : "horizontal"} style={isMobile ? { width: "100%" } : undefined}>
             <Segmented
+              block={isMobile}
               value={durum}
               onChange={(v) => { setDurum(v as OverdueDurumFilter); setPage(1); }}
               options={[
@@ -362,11 +537,17 @@ function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
               format="DD.MM.YYYY"
               value={range as never}
               onChange={(d) => { setRange(d && d[0] && d[1] ? [d[0], d[1]] : null); setPage(1); }}
+              style={isMobile ? { width: "100%" } : undefined}
             />
-            <Input.Search allowClear placeholder="Öğrenci / veli / sözleşme…" value={arama} onChange={(e) => { setArama(e.target.value); setPage(1); }} style={{ width: 220 }} />
+            <Input.Search allowClear placeholder="Öğrenci / veli / sözleşme…" value={arama} onChange={(e) => { setArama(e.target.value); setPage(1); }} style={{ width: isMobile ? "100%" : 220 }} />
+            <Space.Compact block={isMobile}>
+              <InputNumber placeholder="Min ₺" aria-label="Öğrenci toplamı en az" value={minTutar} onChange={(v) => { setMinTutar(v); setPage(1); }} style={{ width: isMobile ? "50%" : 100 }} min={0} />
+              <InputNumber placeholder="Max ₺" aria-label="Öğrenci toplamı en çok" value={maxTutar} onChange={(v) => { setMaxTutar(v); setPage(1); }} style={{ width: isMobile ? "50%" : 100 }} min={0} />
+            </Space.Compact>
+            {filtersActive && <Button type="link" onClick={clearFilters} style={{ paddingInline: 4 }}>Filtreleri temizle</Button>}
           </Space>
           <Space wrap>
-            <Dropdown
+            {!cardView && <Dropdown
               trigger={["click"]}
               menu={{
                 items: ALL_COLUMNS.map((c) => ({
@@ -380,7 +561,7 @@ function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
               }}
             >
               <Button icon={<SettingOutlined />}>Kolonlar</Button>
-            </Dropdown>
+            </Dropdown>}
             {filterParams && (
               <ExportDropdown
                 buildPath={(f, orientation) => overdueService.exportUrl(filterParams, f, exportColumnKeys, orientation)}
@@ -397,33 +578,15 @@ function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
         </Space>
       </Card>
 
-      <Space style={{ marginBottom: 12 }}>
-        <span style={{ fontSize: 12, color: "#64748b" }}>Gecikme:</span>
-        <Segmented
-          size="small"
-          value={gecikmeAraligi || "all"}
-          onChange={(v) => { setGecikmeAraligi(v === "all" ? "" : (v as GecikmeAraligi)); setPage(1); }}
-          options={[
-            { value: "all", label: "Tümü" },
-            { value: "1-7", label: "1-7 gün" },
-            { value: "8-15", label: "8-15 gün" },
-            { value: "16-30", label: "16-30 gün" },
-            { value: "30+", label: "30+ gün" },
-          ]}
-        />
-        <InputNumber placeholder="Min ₺" value={minTutar} onChange={(v) => { setMinTutar(v); setPage(1); }} style={{ width: 110 }} min={0} />
-        <InputNumber placeholder="Max ₺" value={maxTutar} onChange={(v) => { setMaxTutar(v); setPage(1); }} style={{ width: 110 }} min={0} />
-        <Button size="small" onClick={clearFilters}>Temizle</Button>
-      </Space>
-
-      {listeToplam != null && !loading && !error && (
+      {filtersActive && listeToplam != null && !loading && !error && (
         <div
+          data-testid="filtre-toplam"
           style={{
             marginBottom: 10,
-            padding: "10px 14px",
+            padding: "8px 14px",
             borderRadius: 10,
-            background: "#fef2f2",
-            border: "1px solid #fecaca",
+            background: "#f8fafc",
+            border: "1px solid #e2e8f0",
             display: "flex",
             justifyContent: "space-between",
             alignItems: "center",
@@ -431,18 +594,16 @@ function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
             flexWrap: "wrap",
           }}
         >
-          <span style={{ fontSize: 13, color: "#7f1d1d", fontWeight: 600 }}>
+          <span style={{ fontSize: 13, color: MUTED }}>
             {durum === "bugun_vadeli"
-              ? "Listede bugün vadeli toplam"
+              ? "Filtreye uyan bugün vadeli toplam"
               : durum === "yaklasan"
-                ? "Listede yaklaşan toplam"
-                : "Listede geciken toplam tutar"}
+                ? "Filtreye uyan yaklaşan toplam"
+                : "Filtreye uyan geciken toplam"}
+            {" · "}{count.toLocaleString("tr-TR")} öğrenci
           </span>
-          <span style={{ fontSize: 16, fontWeight: 800, color: "#b91c1c" }}>
+          <span style={{ fontSize: 15, fontWeight: 700, color: durum === "gecikmis" ? DANGER : INK }}>
             {fmtTL(listeToplam)}
-            <span style={{ marginLeft: 8, fontSize: 12, fontWeight: 600, color: "#991b1b" }}>
-              ({count.toLocaleString("tr-TR")} öğrenci)
-            </span>
           </span>
         </div>
       )}
@@ -454,6 +615,77 @@ function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
           <div style={{ padding: 48, textAlign: "center" }}>
             <p style={{ color: "#dc2626", fontWeight: 600, marginBottom: 12 }}>{error}</p>
             <Button danger onClick={load}>Tekrar Dene</Button>
+          </div>
+        ) : cardView ? (
+          <div data-testid="geciken-kart-listesi">
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, padding: "10px 14px", borderBottom: "1px solid #f1f5f9" }}>
+              <span style={{ fontSize: 12, color: MUTED }}>{count.toLocaleString("tr-TR")} öğrenci</span>
+              <Select
+                size="small"
+                className="geciken-sirala"
+                aria-label="Sırala"
+                value={ordering}
+                onChange={(v) => { setOrdering(v); setPage(1); }}
+                style={{ minWidth: 190 }}
+                options={[
+                  { value: "-gecikme_gun", label: "En uzun gecikme" },
+                  { value: "-kalan_tutar", label: "En yüksek geciken tutar" },
+                  { value: "-toplam_kalan_borc", label: "En yüksek kalan borç" },
+                  { value: "ogrenci_adi", label: "Öğrenci adı (A-Z)" },
+                ]}
+              />
+            </div>
+            {items.length === 0 ? (
+              <div style={{ padding: 32 }}><Empty description="Bu filtrelerde kayıt yok" /></div>
+            ) : items.map((item) => {
+              const key = rowSelectKey(item);
+              return (
+                <div
+                  key={key}
+                  className="geciken-kart"
+                  onClick={() => openDetail(item)}
+                  style={{ padding: "12px 14px", borderBottom: "1px solid #f1f5f9", cursor: "pointer" }}
+                >
+                  <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
+                    <span onClick={(e) => e.stopPropagation()} style={{ paddingTop: 2 }}>
+                      <Checkbox
+                        aria-label={`${item.ogrenci_adi} seç`}
+                        checked={selectedKeys.includes(key)}
+                        onChange={(e) => toggleSelected(key, e.target.checked)}
+                      />
+                    </span>
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
+                        <span style={{ fontWeight: 600, color: INK, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                          {item.ogrenci_adi}
+                        </span>
+                        <span style={{ fontWeight: 700, color: DANGER, whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}>
+                          {fmtTL(item.toplam_gecikmis_tutar)}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 12, color: MUTED, marginTop: 1 }}>
+                        {[item.veli_adi, item.veli_telefon].filter(Boolean).join(" · ") || "Veli bilgisi yok"}
+                      </div>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 8, marginTop: 8, flexWrap: "wrap" }}>
+                        <Space size={6} wrap>
+                          {item.gecikme_gun > 0 && (
+                            <Tag color={gecikmeTagColor(item.gecikme_gun)} style={{ marginInlineEnd: 0 }}>{item.gecikme_gun} gün</Tag>
+                          )}
+                          {(item.taksit_sayisi ?? 1) > 1 && <Tag style={{ marginInlineEnd: 0 }}>{item.taksit_sayisi} taksit</Tag>}
+                          <span style={{ fontSize: 11, color: MUTED }}>Kalan borç {fmtTL(item.toplam_kalan_borc)}</span>
+                        </Space>
+                        {renderActions(item)}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+            {count > pageSize || page > 1 ? (
+              <div style={{ display: "flex", justifyContent: "center", padding: 12 }}>
+                <Pagination simple current={page} pageSize={pageSize} total={count} onChange={(p) => setPage(p)} />
+              </div>
+            ) : null}
           </div>
         ) : (
           <Table
@@ -492,7 +724,6 @@ function GecikmisOdemelerInner({ embedded = false }: { embedded?: boolean }) {
           onTahsilat={() => setTahsilatHedef({ sozlesmeId: detailItem.sozlesme_id, taksitId: detailItem.taksit_id })}
           onWhatsapp={() => { setSelectedKeys([rowSelectKey(detailItem)]); setShowBulkModal(true); }}
           onCall={() => handleCall(detailItem.veli_telefon)}
-          onNotEkle={() => { const n = window.prompt("Not girin:"); if (n?.trim()) message.success("Not kaydedildi (yerel)"); }}
         />
       )}
 

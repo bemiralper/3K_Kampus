@@ -16,7 +16,6 @@ interface GecikenDetayDrawerProps {
   onTahsilat: () => void;
   onWhatsapp: () => void;
   onCall: () => void;
-  onNotEkle: () => void;
 }
 
 function InfoRow({ label, value }: { label: string; value: React.ReactNode }) {
@@ -38,7 +37,6 @@ export default function GecikenDetayDrawer({
   onTahsilat,
   onWhatsapp,
   onCall,
-  onNotEkle,
 }: GecikenDetayDrawerProps) {
   const { href: ogrenciHref } = useOgrenciPath();
   if (!item) return null;
@@ -52,14 +50,17 @@ export default function GecikenDetayDrawer({
       open
       onClose={onClose}
       title={item.ogrenci_adi}
-      subtitle={`${item.sozlesme_no} · Taksit #${item.taksit_no}`}
+      subtitle={
+        (item.taksit_sayisi ?? 1) > 1
+          ? `${item.sozlesme_no} · ${item.taksit_sayisi} geciken taksit`
+          : `${item.sozlesme_no} · Taksit #${item.taksit_no}`
+      }
       wide
       footer={
         <div className="flex flex-wrap gap-2">
           <button type="button" className="fd-btn fd-btn--emerald" onClick={onTahsilat}>Tahsilat Al</button>
           <button type="button" className="fd-btn" onClick={onWhatsapp}>WhatsApp</button>
           <button type="button" className="fd-btn" onClick={onCall}>Ara</button>
-          <button type="button" className="fd-btn" onClick={onNotEkle}>Not Ekle</button>
         </div>
       }
     >
@@ -103,8 +104,6 @@ export default function GecikenDetayDrawer({
             <h4 className="text-[11px] font-bold uppercase tracking-wide text-gray-400 mb-2">Geçmiş</h4>
             <div className="bg-gray-50 rounded-xl p-3">
               <InfoRow label="Son WhatsApp" value={gecmis?.son_whatsapp ? fmtDate(gecmis.son_whatsapp) : "—"} />
-              <InfoRow label="Son Arama" value={gecmis?.son_arama ? fmtDate(gecmis.son_arama) : "—"} />
-              <InfoRow label="Son Not" value={gecmis?.son_not || "—"} />
             </div>
           </section>
 
