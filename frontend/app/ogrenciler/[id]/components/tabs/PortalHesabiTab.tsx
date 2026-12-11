@@ -153,7 +153,7 @@ export default function PortalHesabiTab({ data }: PortalHesabiTabProps) {
     setSubmitting(false);
   };
 
-  const copyShareText = () => {
+  const copyShareText = async () => {
     if (!credentials) return;
     const origin = typeof window !== "undefined" ? window.location.origin : "";
     const text = [
@@ -163,8 +163,24 @@ export default function PortalHesabiTab({ data }: PortalHesabiTabProps) {
       `Geçici Şifre: ${credentials.password}`,
       `Not: İlk girişte kendi şifreni belirlemen istenecektir.`,
     ].join("\n");
-    navigator.clipboard.writeText(text);
-    setNotice({ kind: "ok", text: "Giriş bilgileri panoya kopyalandı." });
+    try {
+      await navigator.clipboard.writeText(text);
+      setNotice({ kind: "ok", text: "Giriş bilgileri panoya kopyalandı." });
+    } catch {
+      try {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        ta.style.position = "fixed";
+        ta.style.opacity = "0";
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        document.body.removeChild(ta);
+        setNotice({ kind: "ok", text: "Giriş bilgileri panoya kopyalandı." });
+      } catch {
+        setNotice({ kind: "err", text: "Tarayıcı pano erişimine izin vermedi; bilgileri manuel kopyalayın." });
+      }
+    }
   };
 
   if (loading) {

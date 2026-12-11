@@ -56,11 +56,7 @@ const ICONS: Record<AkademikSubId, JSX.Element> = {
 const ALL_ITEMS: { id: AkademikSubId; label: string }[] = [
   { id: 'genel', label: 'Genel Bakış' },
   { id: 'ozel-dersler', label: 'Özel Dersler' },
-  { id: 'sinif-dersleri', label: 'Sınıf Dersleri' },
-  { id: 'sinavlar', label: 'Sınavlar' },
-  { id: 'devamsizlik', label: 'Devamsızlık' },
   { id: 'odevler', label: 'Ödevler' },
-  { id: 'analiz', label: 'Akademik Analiz' },
 ];
 
 type Props = {
@@ -90,6 +86,8 @@ export default function AkademikSubNav({
             key={item.id}
             type="button"
             className={`akd-subnav-item${active === item.id ? ' is-active' : ''}`}
+            aria-label={item.label}
+            title={item.label}
             onClick={() => onChange(item.id)}
           >
             <span className="akd-subnav-icon">{ICONS[item.id]}</span>

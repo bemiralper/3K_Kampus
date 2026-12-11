@@ -12,6 +12,8 @@ import { apiFetch } from "@/lib/api";
 
 interface VeliTabProps {
   data: OgrenciDetay;
+  canEdit?: boolean;
+  onChanged?: () => Promise<void> | void;
 }
 
 interface VeliFormData {
@@ -61,7 +63,7 @@ const VELI_TURU_OPTIONS = [
   { value: 'diger', label: 'Diğer' },
 ];
 
-export default function VeliTab({ data }: VeliTabProps) {
+export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProps) {
   const [editingVeliId, setEditingVeliId] = useState<number | null>(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isAddingNew, setIsAddingNew] = useState(false);
@@ -206,7 +208,11 @@ export default function VeliTab({ data }: VeliTabProps) {
       }
 
       setIsDrawerOpen(false);
-      window.location.reload();
+      if (onChanged) {
+        await onChanged();
+      } else {
+        window.location.reload();
+      }
     } catch (error) {
       console.error('Veli kaydetme hatası:', error);
       setSaveError('Veli kaydedilirken bir hata oluştu');
@@ -216,6 +222,7 @@ export default function VeliTab({ data }: VeliTabProps) {
   };
 
   const handleDelete = async (veliId: number) => {
+    if (!canEdit) return;
     if (!confirm('Bu veliyi silmek istediğinize emin misiniz?')) {
       return;
     }
@@ -226,7 +233,11 @@ export default function VeliTab({ data }: VeliTabProps) {
       });
 
       if (result.success) {
-        window.location.reload();
+        if (onChanged) {
+          await onChanged();
+        } else {
+          window.location.reload();
+        }
       } else {
         alert(result.error || 'Bir hata oluştu');
       }
@@ -411,16 +422,16 @@ export default function VeliTab({ data }: VeliTabProps) {
       <div
         key={veli.id}
         className={`veli-card ${veli.varsayilan ? 'veli-card-primary' : ''}`}
-        role="button"
-        tabIndex={0}
-        onClick={() => handleEdit(veli)}
-        onKeyDown={(e) => {
+        role={canEdit ? 'button' : undefined}
+        tabIndex={canEdit ? 0 : undefined}
+        onClick={canEdit ? () => handleEdit(veli) : undefined}
+        onKeyDown={canEdit ? (e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();
             handleEdit(veli);
           }
-        }}
-        style={{ cursor: 'pointer' }}
+        } : undefined}
+        style={canEdit ? { cursor: 'pointer' } : undefined}
       >
         {/* Header */}
         <div className="veli-card-top">
@@ -437,28 +448,30 @@ export default function VeliTab({ data }: VeliTabProps) {
               {veli.veli_turu_display}
             </span>
           </div>
-          <div className="veli-card-top-right">
-            <button 
-              className="btn-icon-mini"
-              onClick={(e) => { e.stopPropagation(); handleEdit(veli); }}
-              title="Düzenle"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
-            </button>
-            <button 
-              className="btn-icon-mini btn-icon-mini-danger"
-              onClick={(e) => { e.stopPropagation(); handleDelete(veli.id); }}
-              title="Sil"
-            >
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <polyline points="3 6 5 6 21 6" />
-                <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-              </svg>
-            </button>
-          </div>
+          {canEdit && (
+            <div className="veli-card-top-right">
+              <button
+                className="btn-icon-mini"
+                onClick={(e) => { e.stopPropagation(); handleEdit(veli); }}
+                title="Düzenle"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
+                  <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
+                </svg>
+              </button>
+              <button
+                className="btn-icon-mini btn-icon-mini-danger"
+                onClick={(e) => { e.stopPropagation(); handleDelete(veli.id); }}
+                title="Sil"
+              >
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <polyline points="3 6 5 6 21 6" />
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
+                </svg>
+              </button>
+            </div>
+          )}
         </div>
 
         {/* İsim */}
@@ -565,16 +578,18 @@ export default function VeliTab({ data }: VeliTabProps) {
             </svg>
             Veli Bilgileri
           </h3>
-          <button 
-            className="btn-modern btn-primary btn-sm"
-            onClick={handleAddNew}
-          >
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            Veli Ekle
-          </button>
+          {canEdit && (
+            <button
+              className="btn-modern btn-primary btn-sm"
+              onClick={handleAddNew}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <line x1="12" y1="5" x2="12" y2="19" />
+                <line x1="5" y1="12" x2="19" y2="12" />
+              </svg>
+              Veli Ekle
+            </button>
+          )}
         </div>
         
         <div className="card-modern-body">
@@ -588,16 +603,18 @@ export default function VeliTab({ data }: VeliTabProps) {
                 <path d="M16 3.13a4 4 0 0 1 0 7.75" />
               </svg>
               <p>Henüz veli bilgisi eklenmemiş</p>
-              <button 
-                className="btn-modern btn-primary btn-sm"
-                onClick={handleAddNew}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <line x1="12" y1="5" x2="12" y2="19" />
-                  <line x1="5" y1="12" x2="19" y2="12" />
-                </svg>
-                Veli Ekle
-              </button>
+              {canEdit && (
+                <button
+                  className="btn-modern btn-primary btn-sm"
+                  onClick={handleAddNew}
+                >
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                    <line x1="12" y1="5" x2="12" y2="19" />
+                    <line x1="5" y1="12" x2="19" y2="12" />
+                  </svg>
+                  Veli Ekle
+                </button>
+              )}
             </div>
           ) : (
             <div className="veli-cards-grid">

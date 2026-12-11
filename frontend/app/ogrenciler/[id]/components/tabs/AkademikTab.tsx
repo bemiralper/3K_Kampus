@@ -9,8 +9,6 @@ import '../akademik/ozel-ders-ogrenci.css';
 import AkademikSubNav from '../akademik/AkademikSubNav';
 import GenelBakisPanel from '../akademik/GenelBakisPanel';
 import OzelDerslerPanel from '../akademik/OzelDerslerPanel';
-import SinifDersleriPanel from '../akademik/SinifDersleriPanel';
-import AkademikPlaceholderPanel from '../akademik/AkademikPlaceholderPanel';
 import OdevlerPanel from '../akademik/OdevlerPanel';
 import type {
   AkademikKayit,
@@ -26,11 +24,7 @@ interface AkademikTabProps {
 const VALID_SUB: AkademikSubId[] = [
   'genel',
   'ozel-dersler',
-  'sinif-dersleri',
-  'sinavlar',
-  'devamsizlik',
   'odevler',
-  'analiz',
 ];
 
 const VALID_OD: OzelDersInnerTab[] = ['ozet', 'program', 'gecmis', 'paket'];
@@ -103,23 +97,19 @@ export default function AkademikTab({ ogrenciId, onSwitchTopTab }: AkademikTabPr
     );
   }, [hasOzelProgram, kayitlar]);
 
-  const showSinifDersleri = useMemo(() => {
-    return kayitlar.some(
-      (k) =>
-        Boolean(k.sinif_ad) ||
-        k.kalemler.some((kalem) => kalem.kalem_turu === 'grup_dersi'),
-    );
-  }, [kayitlar]);
+  // Eski ?akademik=sinavlar bağlantısını doğrudan üst Sınav sekmesine yönlendir
+  useEffect(() => {
+    if (rawSub === 'sinavlar' && onSwitchTopTab) {
+      onSwitchTopTab('sinav');
+    }
+  }, [rawSub, onSwitchTopTab]);
 
   // Geçersiz seçili alt menüyü düzelt
   useEffect(() => {
     if (activeSub === 'ozel-dersler' && !showOzelDersler && !loading) {
       setQuery({ akademik: 'genel' });
     }
-    if (activeSub === 'sinif-dersleri' && !showSinifDersleri && !loading) {
-      setQuery({ akademik: 'genel' });
-    }
-  }, [activeSub, showOzelDersler, showSinifDersleri, loading, setQuery]);
+  }, [activeSub, showOzelDersler, loading, setQuery]);
 
   return (
     <div className="tab-panel akademik-tab akd-shell">
@@ -127,7 +117,7 @@ export default function AkademikTab({ ogrenciId, onSwitchTopTab }: AkademikTabPr
         active={activeSub}
         onChange={(id) => setQuery({ akademik: id })}
         showOzelDersler={showOzelDersler || activeSub === 'ozel-dersler'}
-        showSinifDersleri={showSinifDersleri || activeSub === 'sinif-dersleri'}
+        showSinifDersleri={false}
       />
 
       <div className="akd-panel-body">
@@ -143,36 +133,7 @@ export default function AkademikTab({ ogrenciId, onSwitchTopTab }: AkademikTabPr
           />
         )}
 
-        {activeSub === 'sinif-dersleri' && <SinifDersleriPanel />}
-
-        {activeSub === 'sinavlar' && (
-          <AkademikPlaceholderPanel
-            title="Sınavlar"
-            description="Sınav sonuçları ve analiz için mevcut Sınav sekmesini kullanın. Bu alt sayfa ileride akademik özeti birleştirecek."
-            actionLabel="Sınav sekmesine geç"
-            onAction={() => onSwitchTopTab?.('sinav')}
-          />
-        )}
-
-        {activeSub === 'devamsizlik' && (
-          <AkademikPlaceholderPanel
-            title="Devamsızlık"
-            description="Sınıf ve özel ders devamsızlık özeti burada toplanacak. Özel ders tarafı için Özel Dersler → Geçmiş sekmesine bakabilirsiniz."
-            actionLabel="Özel Ders Geçmişi"
-            onAction={() => setQuery({ akademik: 'ozel-dersler', od: 'gecmis' })}
-          />
-        )}
-
         {activeSub === 'odevler' && <OdevlerPanel ogrenciId={ogrenciId} />}
-
-        {activeSub === 'analiz' && (
-          <AkademikPlaceholderPanel
-            title="Akademik Analiz"
-            description="Çok kaynaklı akademik performans özeti yakında eklenecek. Özel ders analizi için Paket & Analiz sekmesini kullanın."
-            actionLabel="Özel Ders Analizi"
-            onAction={() => setQuery({ akademik: 'ozel-dersler', od: 'paket' })}
-          />
-        )}
       </div>
     </div>
   );

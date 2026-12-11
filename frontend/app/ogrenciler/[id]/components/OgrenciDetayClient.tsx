@@ -1,15 +1,16 @@
 "use client";
 
-import { useState, useEffect, useMemo } from "react";
+import { useState, useEffect, useMemo, useCallback } from "react";
 import Link from "next/link";
 import { useOgrenciPath } from "@/components/ogrenci/OgrenciPathProvider";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/lib/contexts/AuthContext";
+import { apiGet } from "@/lib/api";
 import { ModulePermissions, PermissionChecks } from "@/app/roles/role.permissions";
 import { OgrenciDetay, TabType, TabConfig } from "../types";
 import OgrenciProfilKart from "./OgrenciProfilKart";
 import OgrenciBilgiDrawer from "./OgrenciBilgiDrawer";
-import { VeliTab, AkademikTab, SinavTab, FinansTab, RehberlikTab, IletisimTab, NotlarTab, PortalHesabiTab } from "./tabs";
+import { VeliTab, AkademikTab, SinavTab, FinansTab, IletisimTab, NotlarTab, PortalHesabiTab } from "./tabs";
 
 const GUEST_TAB_IDS = new Set(['veli', 'sinav', 'finans', 'notlar']);
 
@@ -53,17 +54,6 @@ const ALL_TABS: TabConfig[] = [
       <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <line x1="12" y1="1" x2="12" y2="23" />
         <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-      </svg>
-    ),
-  },
-  {
-    id: 'rehberlik',
-    label: 'Rehberlik',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <circle cx="12" cy="12" r="10" />
-        <path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3" />
-        <line x1="12" y1="17" x2="12.01" y2="17" />
       </svg>
     ),
   },
@@ -171,25 +161,53 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
     }
   }, [activeTab, tabs, canViewNotes]);
 
+  const handleSelectTab = useCallback((nextTab: TabType) => {
+    setActiveTab(nextTab);
+    if (typeof window === 'undefined') return;
+    const url = new URL(window.location.href);
+    url.searchParams.set('tab', nextTab);
+    if (nextTab !== 'akademik') {
+      url.searchParams.delete('akademik');
+      url.searchParams.delete('od');
+    }
+    window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}`);
+  }, []);
+
+  const refreshStudent = useCallback(async () => {
+    try {
+      const res = await apiGet<OgrenciDetay>(`/ogrenciler/api/${data.id}/`);
+      if (res.success && res.data) {
+        setData(res.data);
+      }
+    } catch {
+      router.refresh();
+    }
+  }, [data.id, router]);
+
   function renderTabContent(tab: TabType) {
     switch (tab) {
       case 'veli':
-        return <VeliTab data={data} />;
+        return <VeliTab data={data} canEdit={canEditOgrenci} onChanged={refreshStudent} />;
       case 'akademik':
         return (
           <AkademikTab
             ogrenciId={data.id}
-            onSwitchTopTab={(id) => setActiveTab(id as TabType)}
+            onSwitchTopTab={(id) => handleSelectTab(id as TabType)}
           />
         );
       case 'sinav':
         return <SinavTab ogrenciId={data.id} />;
       case 'finans':
         return <FinansTab ogrenciId={data.id} />;
-      case 'rehberlik':
-        return <RehberlikTab />;
       case 'iletisim':
-        return <IletisimTab ogrenciId={data.id} ogrenciAd={data.tam_ad} />;
+        return (
+          <IletisimTab
+            ogrenciId={data.id}
+            ogrenciAd={data.tam_ad}
+            ogrenciTelefon={data.telefon}
+            veliler={data.veliler}
+          />
+        );
       case 'notlar':
         return canViewNotes ? <NotlarTab ogrenciId={data.id} /> : null;
       case 'portal':
@@ -246,24 +264,30 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
 
       <OgrenciProfilKart
         data={data}
-        onEditClick={canEditOgrenci ? () => openEditDrawer('kisisel') : undefined}
         onSchoolEditClick={canEditOgrenci ? () => openEditDrawer('egitim') : undefined}
         onPhotoUpdate={canEditOgrenci ? handlePhotoUpdate : undefined}
       />
 
-      <div className="student-tabs-container">
-        <div className="student-tabs">
-          {tabs.map((tab) => (
+      <div className="tabs-modern" role="tablist" aria-label="Öğrenci detay sekmeleri" style={{ overflowX: 'auto', scrollbarWidth: 'none' }}>
+        {tabs.map((tab) => {
+          const isActive = activeTab === tab.id;
+          const count = tab.id === 'veli' ? (data.veliler?.length || 0) : 0;
+          return (
             <button
               key={tab.id}
-              className={`student-tab ${activeTab === tab.id ? 'active' : ''}`}
-              onClick={() => setActiveTab(tab.id)}
+              type="button"
+              role="tab"
+              aria-selected={isActive}
+              className={`tab-modern${isActive ? ' active' : ''}`}
+              style={{ border: 0, background: isActive ? undefined : 'transparent', whiteSpace: 'nowrap' }}
+              onClick={() => handleSelectTab(tab.id)}
             >
               {tab.icon}
               <span>{tab.label}</span>
+              {count > 0 && <span className="tab-count">{count}</span>}
             </button>
-          ))}
-        </div>
+          );
+        })}
       </div>
 
       <div className="student-tab-content">

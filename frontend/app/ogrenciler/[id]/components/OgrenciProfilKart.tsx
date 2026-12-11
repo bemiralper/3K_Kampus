@@ -24,6 +24,17 @@ export default function OgrenciProfilKart({
 }: OgrenciProfilKartProps) {
   const age = calculateAge(data.dogum_tarihi);
   const [showLightbox, setShowLightbox] = useState(false);
+  const [phoneCopied, setPhoneCopied] = useState(false);
+
+  const handleCopyPhone = async (phone: string) => {
+    try {
+      await navigator.clipboard.writeText(phone);
+      setPhoneCopied(true);
+      setTimeout(() => setPhoneCopied(false), 1800);
+    } catch {
+      /* pano erişimi reddedildiyse sessizce geç */
+    }
+  };
   const isMezun =
     data.sinif_seviyesi?.ad?.toLowerCase().includes("mezun") ||
     data.sinif_seviyesi?.kod?.toLowerCase().includes("mezun");
@@ -450,8 +461,37 @@ export default function OgrenciProfilKart({
             </div>
             <div className="detail-content">
               <span className="detail-label">Telefon</span>
-              <span className="detail-value with-action">
-                {data.telefon || '-'}
+              <span className="detail-value with-action" style={{ flexWrap: 'wrap', gap: 6 }}>
+                {data.telefon ? (
+                  <a
+                    href={`tel:${data.telefon.replace(/\s+/g, '')}`}
+                    style={{ color: 'inherit', textDecoration: 'none', fontWeight: 600 }}
+                    title="Ara"
+                  >
+                    {data.telefon}
+                  </a>
+                ) : (
+                  '-'
+                )}
+                {data.telefon && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopyPhone(data.telefon!)}
+                    title="Telefon numarasını kopyala"
+                    style={{
+                      border: '1px solid #e2e8f0',
+                      background: phoneCopied ? '#ecfdf5' : '#f8fafc',
+                      color: phoneCopied ? '#059669' : '#475569',
+                      borderRadius: 6,
+                      padding: '2px 7px',
+                      fontSize: 11,
+                      fontWeight: 600,
+                      cursor: 'pointer',
+                    }}
+                  >
+                    {phoneCopied ? 'Kopyalandı' : 'Kopyala'}
+                  </button>
+                )}
                 {data.telefon && data.whatsapp_uygun === false && (
                   <span className="detail-muted">WhatsApp yok</span>
                 )}

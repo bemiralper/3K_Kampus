@@ -222,6 +222,7 @@ export default function FinansTab({ ogrenciId }: FinansTabProps) {
 
   /* No Data */
   if (!data || data.sozlesmeler.length === 0) {
+    const newContractHref = `${getOdemeTakipBasePath(pathname)}/sozlesme-olustur`;
     return (
       <div className="tab-panel">
         <div className="empty-tab-content">
@@ -231,6 +232,9 @@ export default function FinansTab({ ogrenciId }: FinansTabProps) {
           </svg>
           <h4>Finans Bilgileri</h4>
           <p>Bu öğrenciye ait finansal kayıt bulunmamaktadır.</p>
+          <Link href={newContractHref} className="btn-modern btn-primary btn-sm" style={{ marginTop: 12 }}>
+            + Yeni Sözleşme Oluştur
+          </Link>
         </div>
       </div>
     );
@@ -238,7 +242,10 @@ export default function FinansTab({ ogrenciId }: FinansTabProps) {
 
   const { sozlesmeler, ozet } = data;
   const aktifSozlesme = sozlesmeler[selectedSozlesmeIdx] || sozlesmeler[0];
-  const odemeTakipHref = `${getOdemeTakipBasePath(pathname)}?sozlesme=${aktifSozlesme.id}&sub=odeme-plani`;
+  const isAktifClosed = ["FESHEDILMIS", "IPTAL"].includes((aktifSozlesme.durum || "").toUpperCase());
+  const odemeBasePath = getOdemeTakipBasePath(pathname);
+  const odemeTakipHref = `${odemeBasePath}?sozlesme=${aktifSozlesme.id}&sub=odeme-plani`;
+  const sozlesmeDetayHref = `${odemeBasePath}?sozlesme=${aktifSozlesme.id}`;
 
   // Uyarıları backend verisinden türet
   const uyarilar: UyariItem[] = [];
@@ -266,7 +273,7 @@ export default function FinansTab({ ogrenciId }: FinansTabProps) {
         mesaj: `Fesih yapıldı — İade: ${formatMoney(s.fesih.iade_tutari)}`,
         detay: `${s.sozlesme_no} • ${s.fesih.fesih_nedeni}${s.fesih.iade_yapildi_mi ? " • İade yapıldı" : " • İade bekliyor"}`,
       });
-    } else if (s.durum === "FESHEDILMIS") {
+    } else if ((s.durum || "").toUpperCase() === "FESHEDILMIS") {
       uyarilar.push({ tip: "feshedilmis", mesaj: `Sözleşme feshedilmiş`, detay: s.sozlesme_no });
     }
   });
@@ -400,9 +407,16 @@ export default function FinansTab({ ogrenciId }: FinansTabProps) {
             <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/></svg>
             Sözleşme Bilgileri
           </h3>
-          <span className="finans-durum-badge" style={{ background: durumColor(aktifSozlesme.durum).bg, color: durumColor(aktifSozlesme.durum).text }}>
-            {durumLabel(aktifSozlesme.durum)}
-          </span>
+          <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+            {!aktifSozlesme.deneme_kaydi && (
+              <Link href={sozlesmeDetayHref} className="finans-taksit-shortcut">
+                Sözleşme Detayı →
+              </Link>
+            )}
+            <span className="finans-durum-badge" style={{ background: durumColor(aktifSozlesme.durum).bg, color: durumColor(aktifSozlesme.durum).text }}>
+              {durumLabel(aktifSozlesme.durum)}
+            </span>
+          </div>
         </div>
         <div className="card-modern-body" style={{ padding: '20px 24px' }}>
           <div className="finans-sozlesme-grid">
@@ -489,7 +503,7 @@ export default function FinansTab({ ogrenciId }: FinansTabProps) {
               </div>
               {aktifSozlesme.kdv_tutari > 0 && (
                 <div className="finans-fiyat-row">
-                  <span>KDV (%{aktifSozlesme.kdv_orani})</span>
+                  <span>{aktifSozlesme.kdv_orani > 0 ? `KDV (%${aktifSozlesme.kdv_orani})` : "KDV (Kalem bazlı)"}</span>
                   <span>{formatMoney(aktifSozlesme.kdv_tutari)}</span>
                 </div>
               )}
@@ -510,10 +524,22 @@ export default function FinansTab({ ogrenciId }: FinansTabProps) {
           <div className="finans-sozlesme-progress">
             <div className="finans-progress-info">
               <span>Ödenen: <strong>{formatMoney(aktifSozlesme.toplam_odenen)}</strong></span>
-              <span>Kalan: <strong>{formatMoney(aktifSozlesme.kalan_borc)}</strong></span>
+              <span>
+                {isAktifClosed ? (
+                  <>Durum: <strong style={{ color: "#64748b" }}>{durumLabel(aktifSozlesme.durum)} (Açık alacak yok)</strong></>
+                ) : (
+                  <>Kalan: <strong>{formatMoney(aktifSozlesme.kalan_borc)}</strong></>
+                )}
+              </span>
             </div>
             <div className="finans-progress-bar-bg">
-              <div className="finans-progress-bar-fill" style={{ width: `${Math.min(aktifSozlesme.odeme_yuzdesi, 100)}%` }} />
+              <div
+                className="finans-progress-bar-fill"
+                style={{
+                  width: `${Math.min(aktifSozlesme.odeme_yuzdesi, 100)}%`,
+                  background: isAktifClosed ? "#94a3b8" : undefined,
+                }}
+              />
             </div>
             <span className="finans-progress-pct">%{aktifSozlesme.odeme_yuzdesi.toFixed(1)}</span>
           </div>
@@ -553,15 +579,17 @@ export default function FinansTab({ ogrenciId }: FinansTabProps) {
                 </thead>
                 <tbody>
                   {aktifSozlesme.taksitler.map((t) => {
-                    const isGecikti = (t.durum || "").toUpperCase() === "GECIKTI";
+                    const durumUpper = (t.durum || "").toUpperCase();
+                    const isGecikti = durumUpper === "GECIKTI";
+                    const isIptal = durumUpper === "IPTAL";
                     return (
-                      <tr key={t.id} className={isGecikti ? "finans-row-gecikti" : ""}>
+                      <tr key={t.id} className={isGecikti ? "finans-row-gecikti" : ""} style={isIptal ? { opacity: 0.6 } : undefined}>
                         <td>{t.taksit_no}</td>
                         <td>{formatDate(t.vade_tarihi)}</td>
                         <td style={{ textAlign: "right", fontWeight: 600 }}>{formatMoney(t.tutar)}</td>
                         <td style={{ textAlign: "right", color: "#16a34a" }}>{formatMoney(t.odenen_tutar)}</td>
-                        <td style={{ textAlign: "right", color: t.kalan_tutar > 0 ? "#dc2626" : "#64748b" }}>
-                          {formatMoney(t.kalan_tutar)}
+                        <td style={{ textAlign: "right", color: isIptal ? "#94a3b8" : t.kalan_tutar > 0 ? "#dc2626" : "#64748b" }}>
+                          {isIptal ? "—" : formatMoney(t.kalan_tutar)}
                         </td>
                         <td style={{ textAlign: "center" }}>
                           <span className="finans-durum-badge finans-durum-badge--sm"
