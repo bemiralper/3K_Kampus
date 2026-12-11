@@ -65,6 +65,8 @@ def _serialize_sozlesme(s, detail=False):
             'soyad': s.veli.soyad if s.veli else '',
             'veli_turu': s.veli.veli_turu if s.veli else '',
             'tam_ad': f"{s.veli.ad} {s.veli.soyad}" if s.veli else '',
+            'telefon': (s.veli.telefon or '') if s.veli else '',
+            'email': (getattr(s.veli, 'email', '') or '') if s.veli else '',
         } if s.veli_id else None,
         'odeme_yontemi': {
             'id': s.odeme_yontemi_id,

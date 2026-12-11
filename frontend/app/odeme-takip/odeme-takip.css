@@ -1788,3 +1788,537 @@
     grid-template-columns: repeat(2, 1fr);
   }
 }
+
+/* ═══ Sözleşme Detay — Modern Görünüm ═══ */
+.ot-detail-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ot-detail-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 16px;
+  padding: 16px 20px 18px;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.ot-detail-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.ot-quick-links {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ot-quick-link {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.ot-quick-link:hover {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.ot-detail-identity {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ot-detail-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ot-detail-student-link {
+  color: inherit;
+  text-decoration: none;
+}
+
+.ot-detail-student-link:hover h2 {
+  color: #1d4ed8;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.ot-detail-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+.ot-detail-veli strong {
+  color: #334155;
+  font-weight: 600;
+}
+
+.ot-dropdown {
+  position: relative;
+}
+
+.ot-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 0;
+  min-width: 190px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  padding: 6px;
+  box-shadow: 0 12px 28px rgba(15, 23, 42, 0.12);
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ot-dropdown-menu button {
+  width: 100%;
+  text-align: left;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #1e293b;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.ot-dropdown-menu button:hover {
+  background: #f1f5f9;
+}
+
+.ot-dropdown-menu button.is-danger {
+  color: #b91c1c;
+}
+
+.ot-dropdown-menu button.is-danger:hover {
+  background: #fef2f2;
+}
+
+.ot-dropdown-sep {
+  height: 1px;
+  background: #f1f5f9;
+  margin: 4px 2px;
+}
+
+.ot-fesih-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 14px 18px;
+  border-radius: 14px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+}
+
+.ot-fesih-banner-main {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ot-fesih-banner-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: #991b1b;
+}
+
+.ot-fesih-banner-title span {
+  font-weight: 500;
+  color: #7f1d1d;
+}
+
+.ot-fesih-banner-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  font-size: 13px;
+  color: #7f1d1d;
+}
+
+.ot-fesih-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid #fca5a5;
+  background: #ffffff;
+  color: #991b1b;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ot-fesih-btn:hover {
+  background: #fee2e2;
+}
+
+.ot-status-banner {
+  padding: 12px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.ot-status-banner.is-warning {
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+}
+
+/* 4 Odaklı KPI Kartı */
+.ot-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.ot-kpi-card {
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ot-kpi-card.is-danger-card {
+  border-color: #fecaca;
+  background: linear-gradient(180deg, #fffafa 0%, #ffffff 100%);
+}
+
+.ot-kpi-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.ot-kpi-pct {
+  color: #059669;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.ot-kpi-value {
+  font-size: 22px;
+  font-weight: 800;
+  color: #0f172a;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.ot-kpi-value.is-success { color: #059669; }
+.ot-kpi-value.is-danger { color: #b91c1c; }
+.ot-kpi-value.is-muted { color: #64748b; }
+
+.ot-kpi-sub {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.ot-kpi-sub .is-discount {
+  color: #b91c1c;
+  font-weight: 600;
+}
+
+.ot-kpi-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  margin-top: 4px;
+}
+
+.ot-kpi-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: #10b981;
+  transition: width 0.25s ease;
+}
+
+/* Genel Bilgiler modern kart ızgarası */
+.ot-genel-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.ot-genel-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.ot-genel-card {
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  padding: 16px 18px;
+  background: #ffffff;
+  min-width: 0;
+}
+
+.ot-genel-title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.ot-genel-title {
+  margin: 0 0 10px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.ot-genel-title-row .ot-genel-title {
+  margin-bottom: 0;
+}
+
+.ot-veli-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.ot-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  height: 30px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #334155;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ot-mini-btn:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.ot-mini-btn.is-whatsapp {
+  background: #f0fdf4;
+  border-color: #bbf7d0;
+  color: #15803d;
+}
+
+.ot-mini-btn.is-whatsapp:hover {
+  background: #dcfce7;
+}
+
+.ot-empty-note {
+  margin: 0;
+  font-size: 13px;
+  color: #94a3b8;
+}
+
+.ot-note-shortcut {
+  margin-top: 14px;
+  padding: 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.ot-note-shortcut-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #334155;
+}
+
+.ot-link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #2563eb;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ot-link-btn:hover {
+  text-decoration: underline;
+}
+
+.ot-note-shortcut-text {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: #334155;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.ot-note-shortcut-text span {
+  color: #94a3b8;
+  font-size: 12px;
+}
+
+.ot-note-shortcut-empty {
+  margin: 6px 0 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+/* İşlem Geçmişi Zaman Çizelgesi */
+.ot-timeline {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ot-timeline-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.ot-timeline-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #94a3b8;
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+.ot-timeline-body {
+  min-width: 0;
+  flex: 1;
+  padding-bottom: 10px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.ot-timeline-item:last-child .ot-timeline-body {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.ot-timeline-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ot-timeline-badge {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.ot-timeline-meta {
+  font-size: 12px;
+  color: #64748b;
+}
+
+.ot-timeline-desc {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: #334155;
+}
+
+@media (max-width: 960px) {
+  .ot-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .ot-genel-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 640px) {
+  .ot-detail-card {
+    padding: 14px;
+  }
+  .ot-detail-card .ot-detail-actions {
+    width: 100%;
+    flex-direction: row;
+    flex-wrap: wrap;
+  }
+  .ot-detail-card .ot-detail-actions > .btn-modern,
+  .ot-detail-card .ot-detail-actions > .ot-dropdown > .ot-ghost {
+    width: auto;
+  }
+  .ot-kpi-value {
+    font-size: 18px;
+  }
+  .ot-dropdown-menu {
+    left: 0;
+    right: auto;
+  }
+}

@@ -12,6 +12,7 @@ import {
 } from "../utils/taksitPlan";
 import Link from "next/link";
 import { useOdemePath } from "@/components/odeme-takip/OdemePathProvider";
+import { useOgrenciPath } from "@/components/ogrenci/OgrenciPathProvider";
 import {
   Sozlesme, Ogrenci, Taksit, TahsilatItem, TahsilatFormData, OdemeYontemi,
   Kalem, Indirim, Gecmis, KalemSecenegi, KalemTuruOption, SozlesmeSubTab,
@@ -147,9 +148,56 @@ export default function SozlesmelerTab({
   initialOdemesiz = false,
 }: Props) {
   const { href } = useOdemePath();
+  const { href: ogrenciHref } = useOgrenciPath();
   const [subTab, setSubTab] = useState<SozlesmeSubTab>(initialSubTab || "genel");
   const [durumFilter, setDurumFilter] = useState(initialDurum);
   const [odemesizOnly, setOdemesizOnly] = useState(initialOdemesiz);
+  const [openHeaderMenu, setOpenHeaderMenu] = useState<"belge" | "durum" | null>(null);
+  const [phoneCopied, setPhoneCopied] = useState(false);
+  const [fesihSummary, setFesihSummary] = useState<{
+    fesih_tarihi: string;
+    fesih_nedeni_display: string;
+    kullanilan_tutar: number;
+    kesinti_tutari: number;
+    ceza_tutari: number;
+    iade_tutari: number;
+    iade_yapildi_mi: boolean;
+    iptal_edilen_taksit_sayisi: number;
+    fesih_eden?: string | null;
+  } | null>(null);
+  const headerMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!openHeaderMenu) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (headerMenuRef.current && !headerMenuRef.current.contains(e.target as Node)) {
+        setOpenHeaderMenu(null);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [openHeaderMenu]);
+
+  const selectedId = selectedSozlesme?.id;
+  const selectedDurum = selectedSozlesme?.durum;
+
+  useEffect(() => {
+    setOpenHeaderMenu(null);
+    if (!selectedId || selectedDurum !== "feshedilmis") {
+      setFesihSummary(null);
+      return;
+    }
+    let cancelled = false;
+    fetch(`${API_BASE}/sozlesmeler/${selectedId}/fesih/`, { credentials: "include" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!cancelled && d && d.fesih_tarihi) setFesihSummary(d);
+      })
+      .catch(() => {
+        if (!cancelled) setFesihSummary(null);
+      });
+    return () => { cancelled = true; };
+  }, [selectedId, selectedDurum]);
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -553,14 +601,15 @@ export default function SozlesmelerTab({
   // ═══════════════════════════════════════════════════════════
 
   const s = selectedSozlesme;
-  const notlarCount = parseNotlarJson(s.notlar_json, s.notlar).length;
-  const subTabs: { key: SozlesmeSubTab; label: string; icon: string }[] = [
-    { key: "genel", label: "Genel Bilgiler", icon: "📋" },
-    { key: "kalemler", label: `Kalemler (${s.kalemler?.length || 0})`, icon: "📦" },
-    { key: "odeme-plani", label: `Ödeme Planı (${s.taksitler?.length || 0})`, icon: "📅" },
-    { key: "tahsilatlar", label: `Tahsilatlar (${s.tahsilatlar?.length || 0})`, icon: "💰" },
-    { key: "notlar", label: `Notlar (${notlarCount})`, icon: "📝" },
-    { key: "belgeler", label: "Belgeler", icon: "📄" },
+  const parsedNotlar = parseNotlarJson(s.notlar_json, s.notlar);
+  const notlarCount = parsedNotlar.length;
+  const subTabs: { key: SozlesmeSubTab; label: string }[] = [
+    { key: "genel", label: "Genel Bilgiler" },
+    { key: "kalemler", label: `Kalemler (${s.kalemler?.length || 0})` },
+    { key: "odeme-plani", label: `Ödeme Planı (${s.taksitler?.length || 0})` },
+    { key: "tahsilatlar", label: `Tahsilatlar (${s.tahsilatlar?.length || 0})` },
+    { key: "notlar", label: `Notlar (${notlarCount})` },
+    { key: "belgeler", label: "Belgeler" },
   ];
 
   const durumGecisleri: Record<string, { label: string; color: string; durum: string }[]> = {
@@ -582,79 +631,333 @@ export default function SozlesmelerTab({
   };
 
   const mevcutGecisler = durumGecisleri[s.durum] || [];
+  const studentFullName = s.ogrenci ? `${s.ogrenci.ad} ${s.ogrenci.soyad}`.trim() : "—";
+  const gecikenTaksitler = (s.taksitler || []).filter(
+    (t) => (t.durum === "beklemede" || t.durum === "kismi_odendi" || t.durum === "gecikti")
+      && t.kalan_tutar > 0
+      && isCalendarDateBeforeToday(t.vade_tarihi),
+  );
+  const gecikenTutar = gecikenTaksitler.reduce((sum, t) => sum + t.kalan_tutar, 0);
+  const siradakiTaksit = (s.taksitler || []).find(
+    (t) => t.kalan_tutar > 0 && t.durum !== "iptal" && t.durum !== "odendi",
+  );
+  const canCollectNow = s.durum === "aktif" && s.kalan_borc > 0;
+
+  const handleQuickTahsilat = () => {
+    onTahsilatStart({
+      sozlesme_id: String(s.id),
+      taksit_id: siradakiTaksit ? String(siradakiTaksit.id) : "",
+      odeme_yontemi_id: siradakiTaksit?.odeme_yontemi_id
+        ? String(siradakiTaksit.odeme_yontemi_id)
+        : s.odeme_yontemi_id
+          ? String(s.odeme_yontemi_id)
+          : s.odeme_yontemi?.id
+            ? String(s.odeme_yontemi.id)
+            : "",
+      mali_hesap_id: s.mali_hesap_id
+        ? String(s.mali_hesap_id)
+        : s.mali_hesap?.id
+          ? String(s.mali_hesap.id)
+          : "",
+      tutar: String(siradakiTaksit?.kalan_tutar ?? s.kalan_borc),
+      tahsilat_tarihi: new Date().toISOString().slice(0, 10),
+      referans_no: "",
+      aciklama: "",
+    });
+  };
+
+  const handleCopyVeliPhone = async (tel?: string) => {
+    if (!tel) return;
+    try {
+      await navigator.clipboard.writeText(tel);
+      setPhoneCopied(true);
+      setTimeout(() => setPhoneCopied(false), 1800);
+    } catch {
+      /* ignore */
+    }
+  };
 
   return (
-    <div>
-      {/* Geri butonu + Başlık */}
-      <header className="ot-detail">
-        <button type="button" className="ot-back" onClick={onCloseDetail}>
-          ← Listeye dön
-        </button>
-        <div className="ot-detail-row">
-          <div className="ot-detail-id">
-            <h2>{s.ogrenci ? `${s.ogrenci.ad} ${s.ogrenci.soyad}` : "—"}</h2>
-            <p>
-              {s.paket_adi && <span>{s.paket_adi}</span>}
-              <DurumBadgeModern durum={s.durum} map={durumLabel} />
-              {s.versiyon && s.versiyon > 1 && <span className="ot-ver">v{s.versiyon}</span>}
-              <span className="ot-no">{s.sozlesme_no}</span>
-            </p>
+    <div className="ot-detail-wrap">
+      {/* Üst Kimlik & Aksiyon Kartı */}
+      <header className="ot-detail-card">
+        <div className="ot-detail-top">
+          <button type="button" className="ot-back" onClick={onCloseDetail}>
+            ← Listeye dön
+          </button>
+          <div className="ot-quick-links">
+            {s.ogrenci?.id && (
+              <>
+                <Link href={ogrenciHref(String(s.ogrenci.id))} className="ot-quick-link">
+                  Öğrenci Profili
+                </Link>
+                <Link href={`${ogrenciHref(String(s.ogrenci.id))}?tab=finans`} className="ot-quick-link">
+                  Öğrenci Finansı
+                </Link>
+              </>
+            )}
+            <button type="button" className="ot-quick-link" onClick={() => onOdemePlani(s.id)}>
+              Ödeme Planı PDF
+            </button>
+            <button type="button" className="ot-quick-link" onClick={() => onSozlesmeBelgesi(s.id)}>
+              Sözleşme Belgesi
+            </button>
           </div>
-          <div className="ot-detail-actions">
+        </div>
+
+        <div className="ot-detail-row">
+          <div className="ot-detail-identity">
+            <OgrenciListAvatar ogrenci={s.ogrenci} />
+            <div className="ot-detail-id">
+              <div className="ot-detail-title-line">
+                {s.ogrenci?.id ? (
+                  <Link href={ogrenciHref(String(s.ogrenci.id))} className="ot-detail-student-link">
+                    <h2>{studentFullName}</h2>
+                  </Link>
+                ) : (
+                  <h2>{studentFullName}</h2>
+                )}
+                <DurumBadgeModern durum={s.durum} map={durumLabel} />
+                {s.versiyon && s.versiyon > 1 && <span className="ot-ver">v{s.versiyon}</span>}
+              </div>
+              <p className="ot-detail-meta">
+                <span className="ot-no">{s.sozlesme_no}</span>
+                {s.paket_adi && <span>{s.paket_adi}</span>}
+                {s.veli?.tam_ad && (
+                  <span className="ot-detail-veli">
+                    Veli: <strong>{s.veli.tam_ad}</strong>
+                    {s.veli.telefon && <> · {s.veli.telefon}</>}
+                  </span>
+                )}
+              </p>
+            </div>
+          </div>
+
+          <div className="ot-detail-actions" ref={headerMenuRef}>
+            {canCollectNow && (
+              <button
+                type="button"
+                className="btn-modern btn-success"
+                onClick={handleQuickTahsilat}
+              >
+                Tahsilat Al
+              </button>
+            )}
+            {s.durum === "feshedilmis" && (
+              <button
+                type="button"
+                className="btn-modern btn-primary"
+                onClick={() => onFesihBelgesi(s.id)}
+              >
+                Fesih Belgesi
+              </button>
+            )}
             {(s.durum === "taslak" || s.durum === "aktif") && (
               <button type="button" className="btn-modern btn-primary" onClick={() => onEdit(s.id)}>
                 Düzenle
               </button>
             )}
-            {mevcutGecisler.map((g) => (
+
+            {/* Belgeler & Paylaşım açılır menüsü */}
+            <div className="ot-dropdown">
               <button
-                key={g.durum}
                 type="button"
-                className={`ot-ghost${g.durum === "feshedilmis" || g.durum === "iptal" ? " is-danger" : ""}`}
-                onClick={() => onStatusChange(s.id, g.durum)}
-              >{g.label}</button>
-            ))}
-            {s.durum === "taslak" && (
-              <button type="button" className="ot-ghost is-danger" onClick={() => onDelete(s.id)}>
-                Sil
+                className="ot-ghost"
+                aria-expanded={openHeaderMenu === "belge"}
+                onClick={() => setOpenHeaderMenu((m) => (m === "belge" ? null : "belge"))}
+              >
+                Belgeler ▾
               </button>
+              {openHeaderMenu === "belge" && (
+                <div className="ot-dropdown-menu" role="menu">
+                  <button type="button" role="menuitem" onClick={() => { setOpenHeaderMenu(null); onSozlesmeBelgesi(s.id); }}>
+                    Sözleşme Belgesi
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => { setOpenHeaderMenu(null); onOdemePlani(s.id); }}>
+                    Ödeme Planı PDF
+                  </button>
+                  {s.durum === "feshedilmis" && (
+                    <button type="button" role="menuitem" onClick={() => { setOpenHeaderMenu(null); onFesihBelgesi(s.id); }}>
+                      Fesih Belgesi
+                    </button>
+                  )}
+                  <div className="ot-dropdown-sep" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setOpenHeaderMenu(null); onWhatsAppPlan(s.id, studentFullName); }}
+                  >
+                    WhatsApp · Ödeme Planı
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => { setOpenHeaderMenu(null); onWhatsAppSozlesme(s.id, studentFullName); }}
+                  >
+                    WhatsApp · Sözleşme
+                  </button>
+                </div>
+              )}
+            </div>
+
+            {/* Durum geçişleri */}
+            {(mevcutGecisler.length > 0 || s.durum === "taslak") && (
+              <div className="ot-dropdown">
+                <button
+                  type="button"
+                  className="ot-ghost"
+                  aria-expanded={openHeaderMenu === "durum"}
+                  onClick={() => setOpenHeaderMenu((m) => (m === "durum" ? null : "durum"))}
+                >
+                  Durum ▾
+                </button>
+                {openHeaderMenu === "durum" && (
+                  <div className="ot-dropdown-menu" role="menu">
+                    {mevcutGecisler.map((g) => (
+                      <button
+                        key={g.durum}
+                        type="button"
+                        role="menuitem"
+                        className={g.durum === "feshedilmis" || g.durum === "iptal" ? "is-danger" : ""}
+                        onClick={() => { setOpenHeaderMenu(null); onStatusChange(s.id, g.durum); }}
+                      >
+                        {g.label}
+                      </button>
+                    ))}
+                    {s.durum === "taslak" && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="is-danger"
+                        onClick={() => { setOpenHeaderMenu(null); onDelete(s.id); }}
+                      >
+                        Taslağı Sil
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
             )}
           </div>
         </div>
       </header>
 
-      {/* Finans Kartları */}
-      <div className="odeme-stats">
-        {[
-          { label: "Brüt Toplam", value: formatCurrency(s.brut_tutar), color: "var(--primary)" },
-          { label: "İndirim", value: `-${formatCurrency(s.toplam_indirim_tutari)}`, color: "#dc2626" },
-          { label: "Net Tutar", value: formatCurrency(s.net_tutar), color: "#7c3aed" },
-          { label: "Ödenen", value: formatCurrency(s.toplam_odenen), color: "#059669" },
-          { label: "Kalan", value: formatCurrency(s.kalan_borc), color: s.kalan_borc > 0 ? "#d97706" : "#059669" },
-          { label: "Gecikmiş", value: formatCurrency(
-            (s.taksitler || []).filter(t => t.durum === 'beklemede' && isCalendarDateBeforeToday(t.vade_tarihi)).reduce((sum, t) => sum + t.kalan_tutar, 0)
-          ), color: "#dc2626" },
-        ].map((card, i) => (
-          <div key={i} className="odeme-stat">
-            <div className="odeme-stat-label">{card.label}</div>
-            <div className="odeme-stat-value" style={{ color: card.color }}>{card.value}</div>
+      {/* Fesih / Dondurma / İptal Durum Bandı */}
+      {s.durum === "feshedilmis" && (
+        <div className="ot-fesih-banner" data-testid="fesih-ozet-bandi">
+          <div className="ot-fesih-banner-main">
+            <div className="ot-fesih-banner-title">
+              Sözleşme Feshedildi
+              {fesihSummary?.fesih_tarihi && <span> · {formatDate(fesihSummary.fesih_tarihi)}</span>}
+              {fesihSummary?.fesih_nedeni_display && <span> · {fesihSummary.fesih_nedeni_display}</span>}
+            </div>
+            {fesihSummary ? (
+              <div className="ot-fesih-banner-metrics">
+                <span>Kullanılan: <strong>{formatCurrency(fesihSummary.kullanilan_tutar)}</strong></span>
+                {fesihSummary.kesinti_tutari > 0 && (
+                  <span>Kesinti: <strong>{formatCurrency(fesihSummary.kesinti_tutari)}</strong></span>
+                )}
+                {fesihSummary.ceza_tutari > 0 && (
+                  <span>Ceza: <strong>{formatCurrency(fesihSummary.ceza_tutari)}</strong></span>
+                )}
+                <span>
+                  İade: <strong>{formatCurrency(fesihSummary.iade_tutari)}</strong>
+                  {" "}({fesihSummary.iade_yapildi_mi ? "Ödendi" : "Bekliyor"})
+                </span>
+                {fesihSummary.iptal_edilen_taksit_sayisi > 0 && (
+                  <span>İptal edilen taksit: <strong>{fesihSummary.iptal_edilen_taksit_sayisi}</strong></span>
+                )}
+              </div>
+            ) : (
+              <div className="ot-fesih-banner-metrics">
+                Bu sözleşme fesih işlemi ile kapatılmıştır. Detaylar için Fesih Belgesi’ni açabilirsiniz.
+              </div>
+            )}
           </div>
-        ))}
-      </div>
-
-      {/* İlerleme barı */}
-      <div className="odeme-progress-bar">
-        <span className="odeme-progress-bar-label">Ödeme İlerlemesi</span>
-        <div className="odeme-progress-track">
-          <div
-            className={`odeme-progress-fill ${s.odeme_yuzdesi >= 100 ? "complete" : ""}`}
-            style={{ width: `${Math.min(s.odeme_yuzdesi, 100)}%` }}
-          />
+          <button type="button" className="ot-fesih-btn" onClick={() => onFesihBelgesi(s.id)}>
+            Fesih Belgesini Aç
+          </button>
         </div>
-        <span className="odeme-progress-value">%{Math.round(s.odeme_yuzdesi)}</span>
+      )}
+
+      {s.durum === "dondurulmus" && (
+        <div className="ot-status-banner is-warning">
+          <span>Bu sözleşme dondurulmuş durumda. Taksit tahsilatı için önce aktifleştirin.</span>
+        </div>
+      )}
+
+      {/* 4 Odaklı Finans Kartı */}
+      <div className="ot-kpi-grid" data-testid="sozlesme-kpi-grid">
+        <div className="ot-kpi-card">
+          <div className="ot-kpi-label">Net Sözleşme</div>
+          <div className="ot-kpi-value">{formatCurrency(s.net_tutar)}</div>
+          <div className="ot-kpi-sub">
+            Brüt {formatCurrency(s.brut_tutar)}
+            {s.toplam_indirim_tutari > 0 && (
+              <> · <span className="is-discount">İndirim -{formatCurrency(s.toplam_indirim_tutari)}</span></>
+            )}
+          </div>
+        </div>
+
+        <div className="ot-kpi-card">
+          <div className="ot-kpi-label">
+            <span>Toplam Ödenen</span>
+            <span className="ot-kpi-pct">%{Math.round(s.odeme_yuzdesi)}</span>
+          </div>
+          <div className="ot-kpi-value is-success">{formatCurrency(s.toplam_odenen)}</div>
+          <div className="ot-kpi-progress">
+            <div
+              className="ot-kpi-progress-fill"
+              style={{ width: `${Math.min(Math.max(s.odeme_yuzdesi, 0), 100)}%` }}
+            />
+          </div>
+        </div>
+
+        <div className="ot-kpi-card">
+          <div className="ot-kpi-label">
+            {s.durum === "feshedilmis" ? "Fesih Sonrası Durum" : "Kalan Borç"}
+          </div>
+          {s.durum === "feshedilmis" ? (
+            <>
+              <div className="ot-kpi-value is-muted">
+                {fesihSummary ? formatCurrency(fesihSummary.iade_tutari) : "Kapalı"}
+              </div>
+              <div className="ot-kpi-sub">
+                {fesihSummary
+                  ? (fesihSummary.iade_tutari > 0
+                    ? `İade tutarı (${fesihSummary.iade_yapildi_mi ? "ödendi" : "bekliyor"})`
+                    : "İade edilecek bakiye yok")
+                  : "Fesih ile kapatıldı"}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className={`ot-kpi-value${s.kalan_borc <= 0 ? " is-success" : ""}`}>
+                {formatCurrency(s.kalan_borc)}
+              </div>
+              <div className="ot-kpi-sub">
+                {s.kalan_borc <= 0
+                  ? "Tüm borç kapandı"
+                  : `${(s.taksitler || []).filter((t) => t.kalan_tutar > 0 && t.durum !== "iptal").length} açık taksit`}
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className={`ot-kpi-card${gecikenTutar > 0 ? " is-danger-card" : ""}`}>
+          <div className="ot-kpi-label">Gecikmiş</div>
+          <div className={`ot-kpi-value${gecikenTutar > 0 ? " is-danger" : " is-muted"}`}>
+            {formatCurrency(gecikenTutar)}
+          </div>
+          <div className="ot-kpi-sub">
+            {gecikenTaksitler.length > 0
+              ? `${gecikenTaksitler.length} geciken taksit`
+              : "Geciken taksit yok"}
+          </div>
+        </div>
       </div>
 
-      {/* Sub-tabs (pill style) */}
+      {/* Sub-tabs */}
       <div className="ot-tabs ot-subtabs" role="tablist" aria-label="Sözleşme bölümleri">
         {subTabs.map((tab) => (
           <button
@@ -673,7 +976,18 @@ export default function SozlesmelerTab({
       {/* Sub-tab content */}
       <div className="card-modern">
         <div className="card-modern-body" style={{ padding: 24 }}>
-          {subTab === "genel" && <GenelSubTab sozlesme={s} />}
+          {subTab === "genel" && (
+            <GenelSubTab
+              sozlesme={s}
+              sonNot={parsedNotlar[0] || null}
+              notlarCount={notlarCount}
+              phoneCopied={phoneCopied}
+              onCopyPhone={handleCopyVeliPhone}
+              onGoToNotes={() => setSubTab("notlar")}
+              onWhatsAppPlan={() => onWhatsAppPlan(s.id, studentFullName)}
+              onStatusRevert={onStatusRevert}
+            />
+          )}
           {subTab === "kalemler" && (
             <KalemlerSubTab
               sozlesme={s}
@@ -732,76 +1046,6 @@ export default function SozlesmelerTab({
           )}
         </div>
       </div>
-
-      {/* Geçmiş */}
-      {s.gecmis && s.gecmis.length > 0 && (
-        <div className="card-modern" style={{ marginTop: 20 }}>
-          <div className="card-modern-header" style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-            <h3>📜 İşlem Geçmişi</h3>
-            {onStatusRevert && s.gecmis.some((g) => g.islem_turu === "durum_degisikligi") && (
-              <button
-                type="button"
-                className="btn-modern btn-secondary small"
-                onClick={() => onStatusRevert(s.id)}
-              >
-                Son Durumu Geri Al
-              </button>
-            )}
-          </div>
-          <div className="card-modern-body" style={{ padding: "12px 16px" }}>
-            <div style={{
-              display: "grid",
-              gridTemplateColumns: "88px 120px 1fr 140px",
-              gap: "6px 10px",
-              padding: "6px 8px",
-              borderBottom: "1px solid var(--border-color, #e5e7eb)",
-              fontSize: 10,
-              fontWeight: 700,
-              color: "var(--text-muted)",
-              textTransform: "uppercase",
-              letterSpacing: 0.4,
-            }}>
-              <span>Tarih</span>
-              <span>İşlem</span>
-              <span>Açıklama</span>
-              <span style={{ textAlign: "right" }}>Yetkili</span>
-            </div>
-            <div style={{ display: "flex", flexDirection: "column", maxHeight: 220, overflowY: "auto" }}>
-              {s.gecmis.map((g) => (
-                <div
-                  key={g.id}
-                  className="odeme-gecmis-item"
-                  style={{
-                    display: "grid",
-                    gridTemplateColumns: "88px 120px 1fr 140px",
-                    gap: "6px 10px",
-                    alignItems: "start",
-                    padding: "8px",
-                    borderBottom: "1px solid #f1f5f9",
-                  }}
-                >
-                  <span style={{ fontSize: 11, color: "var(--text-muted)", whiteSpace: "nowrap" }}>
-                    {formatDate(g.islem_tarihi)}
-                  </span>
-                  <span className="badge-modern primary" style={{ fontSize: 10, padding: "2px 6px", justifySelf: "start" }}>
-                    {gecmisIslemTuruText(g.islem_turu, g.islem_turu_label)}
-                  </span>
-                  <span style={{ fontSize: 12, color: "var(--text-muted)", lineHeight: 1.45 }}>{g.aciklama}</span>
-                  <span style={{
-                    fontSize: 11,
-                    fontWeight: 600,
-                    color: g.islem_yapan?.trim() ? "#334155" : "#9ca3af",
-                    textAlign: "right",
-                    lineHeight: 1.45,
-                  }}>
-                    {islemYapanText(g.islem_yapan)}
-                  </span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
 
       {/* ─── Kalem Ekleme Drawer ─────────────────────── */}
       {showKalemDrawer && (
@@ -1420,7 +1664,27 @@ function NotlarSubTab({
 
 // ─── GENEL BİLGİLER ─────────────────────────────────────────
 
-function GenelSubTab({ sozlesme: s }: { sozlesme: Sozlesme }) {
+function GenelSubTab({
+  sozlesme: s,
+  sonNot,
+  notlarCount,
+  phoneCopied,
+  onCopyPhone,
+  onGoToNotes,
+  onWhatsAppPlan,
+  onStatusRevert,
+}: {
+  sozlesme: Sozlesme;
+  sonNot: SozlesmeNot | null;
+  notlarCount: number;
+  phoneCopied: boolean;
+  onCopyPhone: (tel?: string) => void;
+  onGoToNotes: () => void;
+  onWhatsAppPlan: () => void;
+  onStatusRevert?: (sozlesmeId: number) => void;
+}) {
+  const [showAllHistory, setShowAllHistory] = useState(false);
+
   const InfoRow = ({ label, value, highlight }: { label: string; value: React.ReactNode; highlight?: boolean }) => (
     <div className="odeme-info-row">
       <span className="odeme-info-label">{label}</span>
@@ -1428,33 +1692,109 @@ function GenelSubTab({ sozlesme: s }: { sozlesme: Sozlesme }) {
     </div>
   );
 
+  // KDV gösterim tutarlılığı: brüt zaten KDV dahil tutardır.
+  // Sözleşme oranı %0 ama kalemlerden KDV toplanmışsa "Kalem bazlı KDV" olarak açıkça belirt.
+  const kdvLabel =
+    s.kdv_orani > 0
+      ? `KDV (%${s.kdv_orani})`
+      : s.kdv_tutari > 0
+        ? "KDV (Kalem bazlı)"
+        : "KDV";
+
+  const gecmisList = s.gecmis || [];
+  const visibleHistory = showAllHistory ? gecmisList : gecmisList.slice(0, 6);
+
   return (
-    <div className="odeme-info-grid">
-      <div className="odeme-info-section">
-        <h4>📋 Sözleşme Bilgileri</h4>
-        <InfoRow label="Sözleşme No" value={s.sozlesme_no} highlight />
-        <InfoRow label="Eğitim Türü" value={egitimTuruLabel[s.egitim_turu || ""] || s.egitim_turu || "-"} />
-        <InfoRow label="Ödeme Türü" value={odemeTuruLabel[s.odeme_turu] || s.odeme_turu} />
-        <InfoRow label="Taksit Periyodu" value={taksitPeriyoduLabel[s.taksit_periyodu || ""] || s.taksit_periyodu || "-"} />
-        <InfoRow label="Taksit Sayısı" value={s.taksit_sayisi} />
-        <InfoRow label="Başlangıç Tarihi" value={formatDate(s.baslangic_tarihi || null)} />
-        <InfoRow label="Bitiş Tarihi" value={formatDate(s.bitis_tarihi || null)} />
-        <InfoRow label="İlk Ödeme Tarihi" value={formatDate(s.ilk_odeme_tarihi || null)} />
-        <InfoRow label="Oluşturma Tarihi" value={formatDate(s.olusturma_tarihi)} />
-        {s.versiyon && s.versiyon > 1 && <InfoRow label="Versiyon" value={`v${s.versiyon} (${formatDate(s.revizyon_tarihi || null)})`} />}
-      </div>
+    <div className="ot-genel-wrap">
+      <div className="ot-genel-grid">
+        {/* 1. Sözleşme Bilgileri */}
+        <section className="ot-genel-card">
+          <h4 className="ot-genel-title">Sözleşme Bilgileri</h4>
+          <InfoRow label="Sözleşme No" value={s.sozlesme_no} highlight />
+          <InfoRow label="Eğitim Türü" value={egitimTuruLabel[s.egitim_turu || ""] || s.egitim_turu || "—"} />
+          <InfoRow label="Ödeme Türü" value={odemeTuruLabel[s.odeme_turu] || s.odeme_turu} />
+          <InfoRow label="Taksit Periyodu" value={taksitPeriyoduLabel[s.taksit_periyodu || ""] || s.taksit_periyodu || "—"} />
+          <InfoRow label="Taksit Sayısı" value={s.taksit_sayisi} />
+          <InfoRow label="Başlangıç Tarihi" value={formatDate(s.baslangic_tarihi || null)} />
+          <InfoRow label="Bitiş Tarihi" value={formatDate(s.bitis_tarihi || null)} />
+          <InfoRow label="İlk Ödeme Tarihi" value={formatDate(s.ilk_odeme_tarihi || null)} />
+          <InfoRow label="Oluşturma Tarihi" value={formatDate(s.olusturma_tarihi)} />
+          {s.versiyon && s.versiyon > 1 && (
+            <InfoRow label="Versiyon" value={`v${s.versiyon} (${formatDate(s.revizyon_tarihi || null)})`} />
+          )}
+        </section>
 
-      <div className="odeme-info-section">
-        <h4>💰 Mali Bilgiler</h4>
-        <InfoRow label="Brüt Tutar" value={formatCurrency(s.brut_tutar)} />
-        <InfoRow label="KDV Oranı" value={`%${s.kdv_orani}`} />
-        <InfoRow label="KDV Tutarı" value={formatCurrency(s.kdv_tutari)} />
-        <InfoRow label="KDV Dahil" value={formatCurrency(s.kdv_dahil_tutar)} />
-        <InfoRow label="Toplam İndirim" value={<span style={{ color: s.toplam_indirim_tutari > 0 ? "#dc2626" : "inherit" }}>-{formatCurrency(s.toplam_indirim_tutari)}</span>} />
-        <InfoRow label="Net Tutar" value={formatCurrency(s.net_tutar)} highlight />
+        {/* 2. Mali Özet */}
+        <section className="ot-genel-card">
+          <h4 className="ot-genel-title">Mali Özet</h4>
+          <InfoRow label="Brüt Tutar (KDV Dahil)" value={formatCurrency(s.brut_tutar)} />
+          {(s.kdv_tutari > 0 || s.kdv_orani > 0) && (
+            <InfoRow label={kdvLabel} value={formatCurrency(s.kdv_tutari)} />
+          )}
+          <InfoRow
+            label="Toplam İndirim"
+            value={
+              <span style={{ color: s.toplam_indirim_tutari > 0 ? "#dc2626" : "inherit" }}>
+                {s.toplam_indirim_tutari > 0 ? `-${formatCurrency(s.toplam_indirim_tutari)}` : formatCurrency(0)}
+              </span>
+            }
+          />
+          <InfoRow label="Net Sözleşme Tutarı" value={formatCurrency(s.net_tutar)} highlight />
+          <InfoRow
+            label="Toplam Ödenen"
+            value={<span style={{ color: "#059669" }}>{formatCurrency(s.toplam_odenen)}</span>}
+          />
+          {s.durum !== "feshedilmis" && (
+            <InfoRow label="Kalan Borç" value={formatCurrency(s.kalan_borc)} highlight />
+          )}
+          {s.odeme_yontemi && <InfoRow label="Varsayılan Ödeme Yöntemi" value={s.odeme_yontemi.ad} />}
+          {s.mali_hesap && <InfoRow label="Mali Hesap" value={s.mali_hesap.ad} />}
+        </section>
 
-        <div style={{ marginTop: 20 }}>
-          <h4 style={{ margin: "0 0 12px", fontSize: 14, fontWeight: 700, display: "flex", alignItems: "center", gap: 6 }}>⚖️ Hukuki Bilgiler</h4>
+        {/* 3. Veli & İletişim */}
+        <section className="ot-genel-card">
+          <h4 className="ot-genel-title">Veli & İletişim</h4>
+          {s.veli ? (
+            <>
+              <InfoRow label="Veli Adı" value={s.veli.tam_ad || "—"} highlight />
+              {s.veli.veli_turu && <InfoRow label="Yakınlık" value={s.veli.veli_turu} />}
+              <InfoRow label="Telefon" value={s.veli.telefon || "Kayıtlı değil"} />
+              {s.veli.email && <InfoRow label="E-posta" value={s.veli.email} />}
+              <div className="ot-veli-actions">
+                {s.veli.telefon && (
+                  <>
+                    <button
+                      type="button"
+                      className="ot-mini-btn"
+                      onClick={() => onCopyPhone(s.veli?.telefon)}
+                    >
+                      {phoneCopied ? "Kopyalandı" : "Telefonu Kopyala"}
+                    </button>
+                    <a
+                      href={`tel:${s.veli.telefon.replace(/\s/g, "")}`}
+                      className="ot-mini-btn"
+                    >
+                      Ara
+                    </a>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="ot-mini-btn is-whatsapp"
+                  onClick={onWhatsAppPlan}
+                >
+                  WhatsApp Plan Gönder
+                </button>
+              </div>
+            </>
+          ) : (
+            <p className="ot-empty-note">Bu sözleşmeye tanımlı veli bilgisi yok.</p>
+          )}
+        </section>
+
+        {/* 4. Hukuki & Notlar */}
+        <section className="ot-genel-card">
+          <h4 className="ot-genel-title">Hukuki Bilgiler & Notlar</h4>
           <InfoRow
             label="Muacceliyet Durumu"
             value={
@@ -1464,51 +1804,108 @@ function GenelSubTab({ sozlesme: s }: { sozlesme: Sozlesme }) {
             }
           />
           <InfoRow label="Cayma Süresi" value={`${s.cayma_suresi || 14} gün`} />
-          {s.odeme_yontemi && <InfoRow label="Ödeme Yöntemi" value={s.odeme_yontemi.ad} />}
           {s.yetkili_personel && <InfoRow label="Yetkili Personel" value={s.yetkili_personel} />}
-        </div>
 
-        <div className="odeme-preview" style={{ marginTop: 16 }}>
-          <div className="odeme-preview-title">📝 Notlar</div>
-          <p style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
-            Kurum içi tahsilat notları için üstteki <strong>Notlar</strong> sekmesini kullanın.
-          </p>
-        </div>
+          <div className="ot-note-shortcut">
+            <div className="ot-note-shortcut-head">
+              <span>Kurum İçi Notlar ({notlarCount})</span>
+              <button type="button" className="ot-link-btn" onClick={onGoToNotes}>
+                {notlarCount > 0 ? "Tümünü gör →" : "Not ekle →"}
+              </button>
+            </div>
+            {sonNot ? (
+              <p className="ot-note-shortcut-text">
+                {sonNot.text}
+                {sonNot.created_at && <span> · {formatNoteDate(sonNot.created_at)}</span>}
+              </p>
+            ) : (
+              <p className="ot-note-shortcut-empty">Henüz tahsilat veya takip notu eklenmemiş.</p>
+            )}
+          </div>
+        </section>
       </div>
 
       {/* İndirimler */}
       {s.indirimler && s.indirimler.length > 0 && (
-        <div style={{ gridColumn: "1 / -1" }}>
-          <h4 style={{ margin: "0 0 12px", fontSize: 14, fontWeight: 700 }}>🏷️ İndirimler</h4>
+        <section className="ot-genel-card">
+          <h4 className="ot-genel-title">Uygulanan İndirimler ({s.indirimler.length})</h4>
           <div className="ot-scroll">
-          <table className="table-modern">
-            <thead>
-              <tr>
-                <th>İndirim Türü</th>
-                <th style={{ textAlign: "right" }}>Oran (%)</th>
-                <th style={{ textAlign: "right" }}>Tutar</th>
-                <th style={{ textAlign: "center" }}>Onay</th>
-                <th>Açıklama</th>
-              </tr>
-            </thead>
-            <tbody>
-              {s.indirimler.map((ind) => (
-                <tr key={ind.id}>
-                  <td>{ind.indirim_turu?.ad || "-"}</td>
-                  <td style={{ textAlign: "right" }}>%{ind.oran}</td>
-                  <td style={{ textAlign: "right", fontWeight: 600, color: "#dc2626" }}>-{formatCurrency(ind.tutar)}</td>
-                  <td style={{ textAlign: "center" }}>
-                    <span className={`badge-modern ${ind.onay_durumu === "onaylandi" ? "success" : ind.onay_durumu === "reddedildi" ? "danger" : "warning"}`}>
-                      {ind.onay_durumu === "onaylandi" ? "Onaylandı" : ind.onay_durumu === "reddedildi" ? "Reddedildi" : "Beklemede"}
-                    </span>
-                  </td>
-                  <td>{ind.aciklama || "-"}</td>
+            <table className="table-modern">
+              <thead>
+                <tr>
+                  <th>İndirim Türü</th>
+                  <th style={{ textAlign: "right" }}>Oran (%)</th>
+                  <th style={{ textAlign: "right" }}>Tutar</th>
+                  <th style={{ textAlign: "center" }}>Onay</th>
+                  <th>Açıklama</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {s.indirimler.map((ind) => (
+                  <tr key={ind.id}>
+                    <td>{ind.indirim_turu?.ad || "—"}</td>
+                    <td style={{ textAlign: "right" }}>%{ind.oran}</td>
+                    <td style={{ textAlign: "right", fontWeight: 600, color: "#dc2626" }}>-{formatCurrency(ind.tutar)}</td>
+                    <td style={{ textAlign: "center" }}>
+                      <span className={`badge-modern ${ind.onay_durumu === "onaylandi" ? "success" : ind.onay_durumu === "reddedildi" ? "danger" : "warning"}`}>
+                        {ind.onay_durumu === "onaylandi" ? "Onaylandı" : ind.onay_durumu === "reddedildi" ? "Reddedildi" : "Beklemede"}
+                      </span>
+                    </td>
+                    <td>{ind.aciklama || "—"}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
           </div>
-        </div>
+        </section>
+      )}
+
+      {/* İşlem Geçmişi */}
+      {gecmisList.length > 0 && (
+        <section className="ot-genel-card" data-testid="sozlesme-islem-gecmisi">
+          <div className="ot-genel-title-row">
+            <h4 className="ot-genel-title">İşlem Geçmişi ({gecmisList.length})</h4>
+            <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+              {onStatusRevert && gecmisList.some((g) => g.islem_turu === "durum_degisikligi") && (
+                <button
+                  type="button"
+                  className="ot-mini-btn"
+                  onClick={() => onStatusRevert(s.id)}
+                >
+                  Son Durumu Geri Al
+                </button>
+              )}
+              {gecmisList.length > 6 && (
+                <button
+                  type="button"
+                  className="ot-link-btn"
+                  onClick={() => setShowAllHistory((v) => !v)}
+                >
+                  {showAllHistory ? "Daha az göster" : `Tümünü göster (${gecmisList.length})`}
+                </button>
+              )}
+            </div>
+          </div>
+          <ol className="ot-timeline">
+            {visibleHistory.map((g) => (
+              <li key={g.id} className="ot-timeline-item">
+                <span className="ot-timeline-dot" aria-hidden="true" />
+                <div className="ot-timeline-body">
+                  <div className="ot-timeline-top">
+                    <span className="ot-timeline-badge">
+                      {g.islem_turu_label || gecmisIslemTuruText(g.islem_turu)}
+                    </span>
+                    <span className="ot-timeline-meta">
+                      {islemYapanText(g.islem_yapan)}
+                      {g.islem_tarihi && <> · {formatDate(g.islem_tarihi)}</>}
+                    </span>
+                  </div>
+                  {g.aciklama && <p className="ot-timeline-desc">{g.aciklama}</p>}
+                </div>
+              </li>
+            ))}
+          </ol>
+        </section>
       )}
     </div>
   );

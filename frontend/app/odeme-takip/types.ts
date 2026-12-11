@@ -24,6 +24,15 @@ export interface Sozlesme {
   id: number;
   sozlesme_no: string;
   ogrenci: Ogrenci | null;
+  veli?: {
+    id: number;
+    ad: string;
+    soyad: string;
+    veli_turu?: string;
+    tam_ad: string;
+    telefon?: string;
+    email?: string;
+  } | null;
   tarih: string | null;
   paket_adi: string;
   paket_turu: string;
