@@ -199,9 +199,21 @@ export default function SozlesmelerTab({
     return () => { cancelled = true; };
   }, [selectedId, selectedDurum]);
 
-  // Pagination
+  // Pagination & Sorting
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(15);
+  const [sortField, setSortField] = useState<"ogrenci" | "net" | "odenen" | "kalan" | "ilerleme" | "tarih" | null>(null);
+  const [sortDir, setSortDir] = useState<"asc" | "desc">("desc");
+
+  const handleSort = (field: "ogrenci" | "net" | "odenen" | "kalan" | "ilerleme" | "tarih") => {
+    if (sortField === field) {
+      setSortDir((prev) => (prev === "asc" ? "desc" : "asc"));
+    } else {
+      setSortField(field);
+      setSortDir(field === "ogrenci" ? "asc" : "desc");
+    }
+    setCurrentPage(1);
+  };
 
   useEffect(() => {
     setDurumFilter(initialDurum || "");
@@ -234,18 +246,135 @@ export default function SozlesmelerTab({
 
   useEffect(() => { setCurrentPage(1); }, [searchTerm, durumFilter, odemesizOnly]);
 
-  // Filtreleme
-  const filteredSozlesmeler = sozlesmeler.filter((s) => {
-    const student = s.ogrenci ? `${s.ogrenci.ad} ${s.ogrenci.soyad}` : "";
-    const matchSearch = !searchTerm.trim() || (
-      textMatches(s.sozlesme_no, searchTerm) ||
-      textMatches(student, searchTerm) ||
-      textMatches(s.paket_adi, searchTerm)
-    );
-    const matchDurum = !durumFilter || s.durum === durumFilter;
-    const matchOdemesiz = !odemesizOnly || Number(s.toplam_odenen || 0) === 0;
-    return matchSearch && matchDurum && matchOdemesiz;
-  });
+  // Arama bazlı alt küme (durum çipleri sayaçları için)
+  const searchMatchedSozlesmeler = useMemo(() => {
+    if (!searchTerm.trim()) return sozlesmeler;
+    return sozlesmeler.filter((s) => {
+      const student = s.ogrenci ? `${s.ogrenci.ad} ${s.ogrenci.soyad}` : "";
+      return (
+        textMatches(s.sozlesme_no, searchTerm) ||
+        textMatches(student, searchTerm) ||
+        textMatches(s.ogrenci?.ogrenci_no || "", searchTerm) ||
+        textMatches(s.paket_adi, searchTerm)
+      );
+    });
+  }, [sozlesmeler, searchTerm]);
+
+  const statusCounts = useMemo(() => {
+    let aktif = 0;
+    let odemesiz = 0;
+    let feshedilmis = 0;
+    let taslak = 0;
+    let tamamlandi = 0;
+    for (const s of searchMatchedSozlesmeler) {
+      if (s.durum === "aktif") aktif += 1;
+      if (s.durum === "feshedilmis") feshedilmis += 1;
+      if (s.durum === "taslak") taslak += 1;
+      if (s.durum === "tamamlandi") tamamlandi += 1;
+      if (Number(s.toplam_odenen || 0) === 0 && s.durum !== "feshedilmis" && s.durum !== "iptal") {
+        odemesiz += 1;
+      }
+    }
+    return {
+      all: searchMatchedSozlesmeler.length,
+      aktif,
+      odemesiz,
+      feshedilmis,
+      taslak,
+      tamamlandi,
+    };
+  }, [searchMatchedSozlesmeler]);
+
+  // Filtreleme + Sıralama
+  const filteredSozlesmeler = useMemo(() => {
+    const list = searchMatchedSozlesmeler.filter((s) => {
+      const matchDurum = !durumFilter || s.durum === durumFilter;
+      const matchOdemesiz = !odemesizOnly || (
+        Number(s.toplam_odenen || 0) === 0 && s.durum !== "feshedilmis" && s.durum !== "iptal"
+      );
+      return matchDurum && matchOdemesiz;
+    });
+    if (!sortField) return list;
+    const mult = sortDir === "asc" ? 1 : -1;
+    return [...list].sort((a, b) => {
+      switch (sortField) {
+        case "ogrenci": {
+          const na = a.ogrenci ? `${a.ogrenci.ad} ${a.ogrenci.soyad}` : "";
+          const nb = b.ogrenci ? `${b.ogrenci.ad} ${b.ogrenci.soyad}` : "";
+          return na.localeCompare(nb, "tr") * mult;
+        }
+        case "net":
+          return ((a.net_tutar || 0) - (b.net_tutar || 0)) * mult;
+        case "odenen":
+          return ((a.toplam_odenen || 0) - (b.toplam_odenen || 0)) * mult;
+        case "kalan": {
+          const ka = a.durum === "feshedilmis" || a.durum === "iptal" ? -1 : (a.kalan_borc || 0);
+          const kb = b.durum === "feshedilmis" || b.durum === "iptal" ? -1 : (b.kalan_borc || 0);
+          return (ka - kb) * mult;
+        }
+        case "ilerleme":
+          return ((a.odeme_yuzdesi || 0) - (b.odeme_yuzdesi || 0)) * mult;
+        case "tarih": {
+          const ta = a.olusturma_tarihi ? new Date(a.olusturma_tarihi).getTime() : 0;
+          const tb = b.olusturma_tarihi ? new Date(b.olusturma_tarihi).getTime() : 0;
+          return (ta - tb) * mult;
+        }
+        default:
+          return 0;
+      }
+    });
+  }, [searchMatchedSozlesmeler, durumFilter, odemesizOnly, sortField, sortDir]);
+
+  const listSummary = useMemo(() => {
+    let aktifCount = 0;
+    let odemesizCount = 0;
+    let closedCount = 0;
+    let netToplam = 0;
+    let odenenToplam = 0;
+    let acikAlacak = 0;
+    for (const s of filteredSozlesmeler) {
+      const isClosed = s.durum === "feshedilmis" || s.durum === "iptal";
+      if (isClosed) {
+        closedCount += 1;
+        continue;
+      }
+      if (s.durum === "aktif") aktifCount += 1;
+      if (Number(s.toplam_odenen || 0) === 0) odemesizCount += 1;
+      netToplam += Number(s.net_tutar || 0);
+      odenenToplam += Number(s.toplam_odenen || 0);
+      acikAlacak += Math.max(0, Number(s.kalan_borc || 0));
+    }
+    const oran = netToplam > 0 ? Math.round((odenenToplam / netToplam) * 100) : 0;
+    return { aktifCount, odemesizCount, closedCount, netToplam, odenenToplam, acikAlacak, oran };
+  }, [filteredSozlesmeler]);
+
+  const handleExportSozlesmelerCsv = () => {
+    const header = ["Sözleşme No", "Öğrenci", "Öğrenci No", "Paket", "Durum", "Net Tutar", "Ödenen", "Kalan", "İlerleme (%)", "Tarih"];
+    const esc = (v: string | number) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const rows = filteredSozlesmeler.map((s) => {
+      const isClosed = s.durum === "feshedilmis" || s.durum === "iptal";
+      return [
+        s.sozlesme_no || "",
+        s.ogrenci ? `${s.ogrenci.ad} ${s.ogrenci.soyad}`.trim() : "",
+        s.ogrenci?.ogrenci_no || "",
+        s.paket_adi || "",
+        durumLabel[s.durum]?.label || s.durum,
+        s.net_tutar ?? 0,
+        s.toplam_odenen ?? 0,
+        isClosed ? 0 : (s.kalan_borc ?? 0),
+        Math.round(s.odeme_yuzdesi || 0),
+        formatDate(s.olusturma_tarihi),
+      ].map(esc).join(";");
+    });
+    const csv = "\uFEFF" + [header.map(esc).join(";"), ...rows].join("\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `sozlesmeler-${new Date().toISOString().slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+  };
 
   const pagedSozlesmeler = paginateList(filteredSozlesmeler, currentPage, pageSize);
 
@@ -431,118 +560,297 @@ export default function SozlesmelerTab({
   // ═══════════════════════════════════════════════════════════
 
   if (!selectedSozlesme) {
+    const sortIcon = (field: "ogrenci" | "net" | "odenen" | "kalan" | "ilerleme" | "tarih") => {
+      if (sortField !== field) return <span className="ot-sort-arrow" aria-hidden="true">↕</span>;
+      return <span className="ot-sort-arrow is-active" aria-hidden="true">{sortDir === "asc" ? "↑" : "↓"}</span>;
+    };
+
+    const activeChipKey = odemesizOnly
+      ? "odemesiz"
+      : durumFilter || "all";
+
+    const quickChips: { key: string; label: string; count: number; onClick: () => void }[] = [
+      {
+        key: "all",
+        label: "Tümü",
+        count: statusCounts.all,
+        onClick: () => { setDurumFilter(""); setOdemesizOnly(false); },
+      },
+      {
+        key: "aktif",
+        label: "Aktif",
+        count: statusCounts.aktif,
+        onClick: () => { setDurumFilter("aktif"); setOdemesizOnly(false); },
+      },
+      {
+        key: "odemesiz",
+        label: "Ödemesiz",
+        count: statusCounts.odemesiz,
+        onClick: () => { setDurumFilter(""); setOdemesizOnly(true); },
+      },
+      {
+        key: "feshedilmis",
+        label: "Feshedilmiş",
+        count: statusCounts.feshedilmis,
+        onClick: () => { setDurumFilter("feshedilmis"); setOdemesizOnly(false); },
+      },
+      ...(statusCounts.taslak > 0 ? [{
+        key: "taslak",
+        label: "Taslak",
+        count: statusCounts.taslak,
+        onClick: () => { setDurumFilter("taslak"); setOdemesizOnly(false); },
+      }] : []),
+      ...(statusCounts.tamamlandi > 0 ? [{
+        key: "tamamlandi",
+        label: "Tamamlandı",
+        count: statusCounts.tamamlandi,
+        onClick: () => { setDurumFilter("tamamlandi"); setOdemesizOnly(false); },
+      }] : []),
+    ];
+
     return (
-      <div>
-        <div className="card-modern ot-sozlesme-panel">
-          <div className="ot-toolbar">
-            <div className="search-modern">
-              <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
-                <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
-              </svg>
-              <input
-                type="search"
-                aria-label="Sözleşme ara"
-                placeholder="Sözleşme, öğrenci veya paket"
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-              />
+      <div className="ot-list-wrap">
+        {/* Özet KPI Şeridi */}
+        <div className="ot-list-kpi-grid">
+          <div className="ot-kpi-card">
+            <div className="ot-kpi-label">Aktif Sözleşme</div>
+            <div className="ot-kpi-value">{listSummary.aktifCount}</div>
+            <div className="ot-kpi-sub">
+              {listSummary.odemesizCount > 0
+                ? `${listSummary.odemesizCount} ödemesiz · ${filteredSozlesmeler.length} toplam`
+                : `${filteredSozlesmeler.length} sözleşme listeleniyor`}
             </div>
-            <select
-              className="ot-select"
-              aria-label="Durum filtresi"
-              value={durumFilter}
-              onChange={(e) => setDurumFilter(e.target.value)}
-            >
-              <option value="">Tüm durumlar</option>
-              {Object.entries(durumLabel).map(([key, val]) => (
-                <option key={key} value={key}>{val.label}</option>
+          </div>
+          <div className="ot-kpi-card">
+            <div className="ot-kpi-label">Net Sözleşme Hacmi</div>
+            <div className="ot-kpi-value">{formatCurrency(listSummary.netToplam)}</div>
+            <div className="ot-kpi-sub">
+              {listSummary.closedCount > 0
+                ? `${listSummary.closedCount} fesih/iptal hariç`
+                : "Açık sözleşmeler toplamı"}
+            </div>
+          </div>
+          <div className="ot-kpi-card is-success">
+            <div className="ot-kpi-label">Toplam Tahsilat</div>
+            <div className="ot-kpi-value">{formatCurrency(listSummary.odenenToplam)}</div>
+            <div className="ot-kpi-progress">
+              <div className="ot-kpi-progress-track">
+                <div
+                  className="ot-kpi-progress-fill"
+                  style={{ width: `${Math.min(listSummary.oran, 100)}%` }}
+                />
+              </div>
+              <span>%{listSummary.oran}</span>
+            </div>
+          </div>
+          <div className={`ot-kpi-card${listSummary.acikAlacak > 0 ? " is-danger" : " is-success"}`}>
+            <div className="ot-kpi-label">Açık Alacak</div>
+            <div className="ot-kpi-value">{formatCurrency(listSummary.acikAlacak)}</div>
+            <div className="ot-kpi-sub">
+              {listSummary.acikAlacak > 0 ? "Fesih/iptal hariç kalan" : "Açık bakiye yok"}
+            </div>
+          </div>
+        </div>
+
+        <div className="card-modern ot-sozlesme-panel">
+          <div className="ot-list-toolbar">
+            <div className="ot-list-toolbar-top">
+              <div className="search-modern">
+                <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                  <path strokeLinecap="round" strokeLinejoin="round" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z" />
+                </svg>
+                <input
+                  type="search"
+                  aria-label="Sözleşme ara"
+                  placeholder="Öğrenci, sözleşme no veya paket ara..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                />
+              </div>
+              <div className="ot-list-toolbar-right">
+                <select
+                  className="ot-select"
+                  aria-label="Durum filtresi"
+                  value={durumFilter}
+                  onChange={(e) => { setDurumFilter(e.target.value); if (e.target.value) setOdemesizOnly(false); }}
+                >
+                  <option value="">Tüm durumlar</option>
+                  {Object.entries(durumLabel).map(([key, val]) => (
+                    <option key={key} value={key}>{val.label}</option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="ot-ghost"
+                  onClick={handleExportSozlesmelerCsv}
+                  disabled={filteredSozlesmeler.length === 0}
+                  title="Listelenen sözleşmeleri CSV olarak indir"
+                >
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+                  </svg>
+                  Dışa aktar
+                </button>
+              </div>
+            </div>
+
+            <div className="ot-filter-chips" role="group" aria-label="Hızlı durum filtreleri">
+              {quickChips.map((chip) => (
+                <button
+                  key={chip.key}
+                  type="button"
+                  className={`ot-filter-chip${activeChipKey === chip.key ? " is-active" : ""}`}
+                  onClick={chip.onClick}
+                >
+                  <span>{chip.label}</span>
+                  <em>{chip.count}</em>
+                </button>
               ))}
-            </select>
-            <label className="ot-check">
-              <input
-                type="checkbox"
-                checked={odemesizOnly}
-                onChange={(e) => setOdemesizOnly(e.target.checked)}
-              />
-              Ödemesiz
-            </label>
-            <Link href={href("sozlesme-olustur")} className="btn-modern btn-primary">
-              Yeni sözleşme
-            </Link>
+            </div>
           </div>
 
           <div className="card-modern-body">
             {filteredSozlesmeler.length === 0 ? (
-              <div className="empty-state">
-                <div className="empty-state-icon">📋</div>
+              <div className="ot-modern-empty" style={{ margin: 16 }}>
+                <div className="ot-modern-empty-icon">
+                  <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
+                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z" />
+                  </svg>
+                </div>
                 <h4>Sözleşme bulunamadı</h4>
-                <p>Kriterlere uygun sözleşme bulunamadı</p>
+                <p>Arama veya durum filtresine uygun sözleşme kaydı yok.</p>
+                {(searchTerm || durumFilter || odemesizOnly) ? (
+                  <button
+                    type="button"
+                    className="ot-ghost"
+                    style={{ marginTop: 12 }}
+                    onClick={() => { setSearchTerm(""); setDurumFilter(""); setOdemesizOnly(false); }}
+                  >
+                    Filtreleri temizle
+                  </button>
+                ) : (
+                  <Link href={href("sozlesme-olustur")} className="btn-modern btn-primary" style={{ marginTop: 12 }}>
+                    Yeni sözleşme oluştur
+                  </Link>
+                )}
               </div>
             ) : (
               <>
                 <div className="ot-sozlesme-list">
                 <div className="ot-scroll ot-sozlesme-table">
-                <table className="table-modern">
+                <table className="table-modern ot-sortable-table">
                   <thead>
                     <tr>
-                      <th style={{ width: 56, textAlign: "center" }}>Foto</th>
-                      <th>Öğrenci</th>
+                      <th>
+                        <button type="button" className="ot-sort-btn" onClick={() => handleSort("ogrenci")}>
+                          Öğrenci {sortIcon("ogrenci")}
+                        </button>
+                      </th>
                       <th>Paket</th>
                       <th>Durum</th>
-                      <th style={{ textAlign: "right" }}>Net Tutar</th>
-                      <th style={{ textAlign: "right" }}>Ödenen</th>
-                      <th style={{ textAlign: "right" }}>Kalan</th>
-                      <th style={{ textAlign: "center" }}>İlerleme</th>
-                      <th style={{ textAlign: "center" }}>Tarih</th>
+                      <th style={{ textAlign: "right" }}>
+                        <button type="button" className="ot-sort-btn is-right" onClick={() => handleSort("net")}>
+                          Net Tutar {sortIcon("net")}
+                        </button>
+                      </th>
+                      <th style={{ textAlign: "right" }}>
+                        <button type="button" className="ot-sort-btn is-right" onClick={() => handleSort("odenen")}>
+                          Ödenen {sortIcon("odenen")}
+                        </button>
+                      </th>
+                      <th style={{ textAlign: "right" }}>
+                        <button type="button" className="ot-sort-btn is-right" onClick={() => handleSort("kalan")}>
+                          Kalan {sortIcon("kalan")}
+                        </button>
+                      </th>
+                      <th style={{ textAlign: "center" }}>
+                        <button type="button" className="ot-sort-btn is-center" onClick={() => handleSort("ilerleme")}>
+                          İlerleme {sortIcon("ilerleme")}
+                        </button>
+                      </th>
+                      <th style={{ textAlign: "center" }}>
+                        <button type="button" className="ot-sort-btn is-center" onClick={() => handleSort("tarih")}>
+                          Tarih {sortIcon("tarih")}
+                        </button>
+                      </th>
+                      <th style={{ width: 32 }} aria-label="Detay" />
                     </tr>
                   </thead>
                   <tbody>
-                    {pagedSozlesmeler.map((s) => (
-                      <tr key={s.id} onClick={() => onSelectSozlesme(s.id)} style={{ cursor: "pointer" }}>
-                        <td style={{ textAlign: "center", width: 56 }}>
-                          <div style={{ display: "flex", justifyContent: "center" }}>
-                            <OgrenciListAvatar ogrenci={s.ogrenci} />
-                          </div>
-                        </td>
-                        <td>
-                          <div className="cell-info">
-                            <span className="cell-primary">{s.ogrenci ? `${s.ogrenci.ad} ${s.ogrenci.soyad}` : "-"}</span>
-                            {s.ogrenci?.ogrenci_no && <span className="cell-secondary">{s.ogrenci.ogrenci_no}</span>}
-                          </div>
-                        </td>
-                        <td>{s.paket_adi}</td>
-                        <td><DurumBadgeModern durum={s.durum} map={durumLabel} /></td>
-                        <td style={{ textAlign: "right", fontWeight: 600 }}>{formatCurrency(s.net_tutar)}</td>
-                        <td style={{ textAlign: "right", color: "#059669", fontWeight: 600 }}>{formatCurrency(s.toplam_odenen)}</td>
-                        <td style={{ textAlign: "right", color: s.kalan_borc > 0 ? "#dc2626" : "#059669", fontWeight: 600 }}>{formatCurrency(s.kalan_borc)}</td>
-                        <td style={{ textAlign: "center" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: "center" }}>
-                            <div style={{ width: 60, height: 6, borderRadius: 3, background: "var(--border-color)", overflow: "hidden" }}>
-                              <div style={{
-                                height: "100%", borderRadius: 3,
-                                background: s.odeme_yuzdesi >= 100 ? "var(--success)" : "var(--primary)",
-                                width: `${Math.min(s.odeme_yuzdesi, 100)}%`,
-                              }} />
+                    {pagedSozlesmeler.map((s) => {
+                      const isClosed = s.durum === "feshedilmis" || s.durum === "iptal";
+                      const studentName = s.ogrenci ? `${s.ogrenci.ad} ${s.ogrenci.soyad}` : "-";
+                      const subMeta = [s.sozlesme_no, s.ogrenci?.ogrenci_no].filter(Boolean).join(" · ");
+                      const pct = Math.min(Math.round(s.odeme_yuzdesi || 0), 100);
+                      return (
+                        <tr
+                          key={s.id}
+                          onClick={() => onSelectSozlesme(s.id)}
+                          className={`ot-sozlesme-row${isClosed ? " is-closed" : ""}`}
+                        >
+                          <td>
+                            <div className="ot-student-cell">
+                              <OgrenciListAvatar ogrenci={s.ogrenci} />
+                              <div className="cell-info">
+                                <span className="cell-primary">{studentName}</span>
+                                {subMeta && <span className="cell-secondary">{subMeta}</span>}
+                              </div>
                             </div>
-                            <span style={{ fontSize: 11, color: "var(--text-muted)", minWidth: 30 }}>%{Math.round(s.odeme_yuzdesi)}</span>
-                          </div>
-                        </td>
-                        <td style={{ textAlign: "center", color: "var(--text-muted)" }}>{formatDate(s.olusturma_tarihi)}</td>
-                      </tr>
-                    ))}
+                          </td>
+                          <td>
+                            <span className="ot-paket-pill">{s.paket_adi || "-"}</span>
+                          </td>
+                          <td><DurumBadgeModern durum={s.durum} map={durumLabel} /></td>
+                          <td style={{ textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                            {formatCurrency(s.net_tutar)}
+                          </td>
+                          <td style={{ textAlign: "right", color: "#059669", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                            {formatCurrency(s.toplam_odenen)}
+                          </td>
+                          <td style={{ textAlign: "right", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>
+                            {isClosed ? (
+                              <span className="ot-muted-dash" title="Feshedilmiş / iptal sözleşmede açık alacak yoktur">—</span>
+                            ) : (
+                              <span style={{ color: s.kalan_borc > 0 ? "#dc2626" : "#059669" }}>
+                                {formatCurrency(s.kalan_borc)}
+                              </span>
+                            )}
+                          </td>
+                          <td style={{ textAlign: "center" }}>
+                            <div style={{ display: "flex", alignItems: "center", gap: 6, justifyContent: "center" }}>
+                              <div style={{ width: 64, height: 6, borderRadius: 999, background: "#e2e8f0", overflow: "hidden" }}>
+                                <div style={{
+                                  height: "100%", borderRadius: 999,
+                                  background: isClosed ? "#94a3b8" : pct >= 100 ? "#059669" : "#2563eb",
+                                  width: `${pct}%`,
+                                }} />
+                              </div>
+                              <span style={{ fontSize: 11.5, color: "#64748b", minWidth: 32, fontVariantNumeric: "tabular-nums" }}>%{pct}</span>
+                            </div>
+                          </td>
+                          <td style={{ textAlign: "center", color: "#64748b", whiteSpace: "nowrap" }}>{formatDate(s.olusturma_tarihi)}</td>
+                          <td style={{ textAlign: "center", color: "#94a3b8" }}>
+                            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+                              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
+                            </svg>
+                          </td>
+                        </tr>
+                      );
+                    })}
                   </tbody>
                 </table>
                 </div>
                 <div className="ot-sozlesme-cards">
                   {pagedSozlesmeler.map((s) => {
+                    const isClosed = s.durum === "feshedilmis" || s.durum === "iptal";
                     const ad = s.ogrenci ? `${s.ogrenci.ad} ${s.ogrenci.soyad}` : "-";
-                    const alt = [s.ogrenci?.ogrenci_no, s.paket_adi].filter(Boolean).join(" · ");
-                    const yuzde = Math.min(Math.round(s.odeme_yuzdesi), 100);
+                    const alt = [s.sozlesme_no, s.paket_adi].filter(Boolean).join(" · ");
+                    const yuzde = Math.min(Math.round(s.odeme_yuzdesi || 0), 100);
                     return (
                       <button
                         key={s.id}
                         type="button"
-                        className="ot-sozlesme-card"
+                        className={`ot-sozlesme-card${isClosed ? " is-closed" : ""}`}
                         onClick={() => onSelectSozlesme(s.id)}
                       >
                         <div className="ot-sozlesme-card-top">
@@ -564,14 +872,18 @@ export default function SozlesmelerTab({
                           </div>
                           <div>
                             <span>Kalan</span>
-                            <strong className={s.kalan_borc > 0 ? "is-neg" : "is-pos"}>{formatCurrency(s.kalan_borc)}</strong>
+                            {isClosed ? (
+                              <strong className="is-muted">—</strong>
+                            ) : (
+                              <strong className={s.kalan_borc > 0 ? "is-neg" : "is-pos"}>{formatCurrency(s.kalan_borc)}</strong>
+                            )}
                           </div>
                         </div>
                         <div className="ot-sozlesme-card-foot">
                           <div className="ot-sozlesme-bar" aria-hidden="true">
-                            <i style={{ width: `${yuzde}%`, background: s.odeme_yuzdesi >= 100 ? "var(--success, #059669)" : "var(--ot, #0061a6)" }} />
+                            <i style={{ width: `${yuzde}%`, background: isClosed ? "#94a3b8" : yuzde >= 100 ? "#059669" : "#2563eb" }} />
                           </div>
-                          <span>%{Math.round(s.odeme_yuzdesi)}</span>
+                          <span>%{yuzde}</span>
                           <time>{formatDate(s.olusturma_tarihi)}</time>
                         </div>
                       </button>

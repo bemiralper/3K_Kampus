@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback, useRef } from "react";
+import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useOdemePath } from "@/components/odeme-takip/OdemePathProvider";
 import { useOgrenciPath } from "@/components/ogrenci/OgrenciPathProvider";
@@ -640,35 +641,50 @@ export default function OdemeTakipClient() {
 
   return (
     <div className="section ot-page">
-      <header className="ot-head">
-        <h1>Sözleşme / Tahsilat</h1>
-        <p>Öğrenci sözleşmeleri, tahsilat kayıtları ve risk raporları</p>
-        <nav className="ot-crumb" aria-label="Konum">
-          <a href={portalHomeHref}>Ana sayfa</a>
-          <span aria-hidden="true">/</span>
-          <span>Sözleşme / Tahsilat</span>
-        </nav>
+      <header className="ot-head ot-head-row">
+        <div>
+          <h1>Sözleşme / Tahsilat</h1>
+          <p>Öğrenci sözleşmeleri, tahsilat kayıtları ve risk raporları</p>
+          <nav className="ot-crumb" aria-label="Konum">
+            <a href={portalHomeHref}>Ana sayfa</a>
+            <span aria-hidden="true">/</span>
+            <span>Sözleşme / Tahsilat</span>
+          </nav>
+        </div>
+        {!selectedSozlesme && (
+          <div className="ot-head-actions">
+            <Link href={href("sozlesme-olustur")} className="btn-modern btn-primary ot-head-cta">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" aria-hidden="true">
+                <path strokeLinecap="round" strokeLinejoin="round" d="M12 4v16m8-8H4" />
+              </svg>
+              Yeni sözleşme
+            </Link>
+          </div>
+        )}
       </header>
 
-      <div className="ot-tabs" role="tablist" aria-label="Sözleşme ve tahsilat">
+      <div className="ot-pill-tabs ot-main-tabs" role="tablist" aria-label="Sözleşme ve tahsilat">
         {tabs.map((tab) => {
           const count = tab.key === "sozlesmeler"
             ? sozlesmeler.length
             : tab.key === "tahsilatlar"
               ? tahsilatlar.length
-              : 0;
+              : vadesiGecenler.length;
+          const isWarn = tab.key === "raporlar" && vadesiGecenler.length > 0;
           return (
             <button
               key={tab.key}
               type="button"
               role="tab"
               aria-selected={activeTab === tab.key}
-              className={`ot-tab${activeTab === tab.key ? " is-active" : ""}`}
+              className={`ot-pill-tab${activeTab === tab.key ? " is-active" : ""}`}
               onClick={() => setActiveTab(tab.key)}
             >
-              {tab.icon}
-              {tab.label}
-              {count > 0 && <span className="ot-count">{count}</span>}
+              <span className="ot-pill-tab-icon">{tab.icon}</span>
+              <span>{tab.label}</span>
+              {count > 0 && (
+                <span className={`ot-pill-tab-count${isWarn ? " is-warn" : ""}`}>{count}</span>
+              )}
             </button>
           );
         })}
@@ -718,6 +734,11 @@ export default function OdemeTakipClient() {
           dashboard={dashboard}
           vadesiGecenler={vadesiGecenler}
           riskSkorlari={riskSkorlari}
+          sozlesmeler={sozlesmeler}
+          onSelectSozlesme={(sozlesmeId) => {
+            setActiveTab("sozlesmeler");
+            openSozlesmeDetail(sozlesmeId);
+          }}
         />
       )}
 

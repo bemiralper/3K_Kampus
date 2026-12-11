@@ -2690,3 +2690,396 @@
     padding: 14px;
   }
 }
+
+/* ─── Main Page & List Modernization (Fluid Responsive) ─── */
+.ot-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.ot-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ot-head-cta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 40px;
+  padding: 0 16px;
+  border-radius: 10px;
+  font-size: 13.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ot-main-tabs {
+  margin-bottom: 18px;
+}
+
+.ot-pill-tab-count.is-warn {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.ot-pill-tab.is-active .ot-pill-tab-count.is-warn {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.ot-list-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  animation: otFadeSlide 0.2s ease-out;
+}
+
+/* Fluid KPI grids that adapt smoothly to every viewport width */
+.ot-list-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.ot-report-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+  gap: 12px;
+}
+
+.ot-list-toolbar {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 18px;
+  border-bottom: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+
+.ot-list-toolbar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ot-list-toolbar-top .search-modern {
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.ot-list-toolbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.ot-list-toolbar-right .ot-ghost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ot-filter-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ot-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 11px;
+  border-radius: 999px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.ot-filter-chip:hover {
+  background: #f1f5f9;
+  color: #0f172a;
+  border-color: #cbd5e1;
+}
+
+.ot-filter-chip.is-active {
+  background: #eff6ff;
+  border-color: #93c5fd;
+  color: #1d4ed8;
+}
+
+.ot-filter-chip em {
+  font-style: normal;
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.06);
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.ot-filter-chip.is-active em {
+  background: #dbeafe;
+  color: #1d4ed8;
+}
+
+.ot-sort-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-weight: inherit;
+  letter-spacing: inherit;
+  text-transform: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.ot-sort-btn:hover {
+  color: #0f172a;
+}
+
+.ot-sort-btn.is-right {
+  justify-content: flex-end;
+}
+
+.ot-sort-btn.is-center {
+  justify-content: center;
+}
+
+.ot-sort-arrow {
+  font-size: 11px;
+  opacity: 0.4;
+}
+
+.ot-sort-arrow.is-active {
+  opacity: 1;
+  color: #2563eb;
+}
+
+.ot-student-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ot-paket-pill {
+  display: inline-block;
+  padding: 3px 9px;
+  border-radius: 7px;
+  background: #f1f5f9;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.ot-sozlesme-row {
+  cursor: pointer;
+  transition: background-color 0.12s ease;
+}
+
+.ot-sozlesme-row:hover {
+  background: #f8fafc;
+}
+
+.ot-sozlesme-row.is-closed {
+  opacity: 0.72;
+}
+
+.ot-sozlesme-row.is-closed:hover {
+  opacity: 1;
+}
+
+.ot-muted-dash {
+  color: #94a3b8;
+  font-weight: 500;
+}
+
+.ot-sozlesme-card.is-closed {
+  opacity: 0.78;
+}
+
+.ot-sozlesme-card-money .is-muted {
+  color: #94a3b8;
+}
+
+.ot-link-btn {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #0f172a;
+  font: inherit;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: none;
+  transition: color 0.12s ease;
+}
+
+.ot-link-btn:hover {
+  color: #2563eb;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.ot-type-pill {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: #f1f5f9;
+  color: #475569;
+}
+
+.ot-type-pill.is-danger {
+  background: #fef2f2;
+  color: #dc2626;
+}
+
+.ot-row-cancelled {
+  opacity: 0.55;
+}
+
+.ot-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.ot-filter-panel--inline {
+  margin: 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid #e2e8f0;
+}
+
+.ot-filter-label {
+  display: block;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #64748b;
+  margin-bottom: 4px;
+}
+
+.ot-filter-input {
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  font-size: 13px;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.ot-filter-input:focus {
+  outline: none;
+  border-color: #2563eb;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.1);
+}
+
+.ot-tahsilat-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+}
+
+.ot-tahsilat-card.is-closed {
+  opacity: 0.65;
+}
+
+.ot-tahsilat-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.ot-tahsilat-card-amt {
+  font-size: 15px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ot-tahsilat-card-amt.is-pos { color: #059669; }
+.ot-tahsilat-card-amt.is-neg { color: #dc2626; }
+
+.ot-tahsilat-card-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+  color: #64748b;
+}
+
+.ot-tahsilat-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid #f1f5f9;
+}
+
+.ot-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.ot-section-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.ot-section-sub {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+@media (max-width: 640px) {
+  .ot-list-toolbar {
+    padding: 12px 14px;
+  }
+  .ot-head-cta {
+    width: 100%;
+    justify-content: center;
+  }
+  .ot-head-actions {
+    width: 100%;
+  }
+}
