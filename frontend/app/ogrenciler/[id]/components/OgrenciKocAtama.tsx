@@ -207,41 +207,49 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
   const canSubmitSelection = !!selectedCoach && selectedCoach.available_capacity > 0;
 
   return (
-    <div className="student-coach-section student-coach-row-block">
-      <div className="student-coach-header-row">
-        <span className="meta-key">Koç</span>
-        {canManage && !loading && !isEditing && (
-          <button
-            type="button"
-            onClick={() => {
-              setIsEditing(true);
-              setConfirmingRemove(false);
-              setError(null);
-              setSuccess(null);
-            }}
-            className="student-coach-action-btn"
-          >
-            {activeAssignment ? "Değiştir" : "Ata"}
-          </button>
-        )}
-      </div>
-      <div className="student-coach-value-row">
-        {loading ? (
-          <span className="meta-val-muted">Yükleniyor...</span>
-        ) : activeAssignment ? (
-          <span className="student-coach-name">
-            <span className="student-coach-dot" aria-hidden />
-            {coachName}
+    <div className="student-coach-section detail-item student-identity-item student-coach-item">
+      <div className="student-coach-item-top">
+        <div className="detail-icon green">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+            <path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
+            <circle cx="8.5" cy="7" r="4" />
+            <polyline points="17 11 19 13 23 9" />
+          </svg>
+        </div>
+        <div className="detail-content" style={{ flex: 1, minWidth: 0 }}>
+          <div className="student-coach-label-row">
+            <span className="detail-label">Koç</span>
+            {canManage && !loading && !isEditing && (
+              <button
+                type="button"
+                onClick={() => {
+                  setIsEditing(true);
+                  setConfirmingRemove(false);
+                  setError(null);
+                  setSuccess(null);
+                }}
+                className="student-coach-action-btn"
+              >
+                {activeAssignment ? "Değiştir" : "Ata"}
+              </button>
+            )}
+          </div>
+          <span className="detail-value">
+            {loading ? (
+              <span className="meta-val-muted">Yükleniyor...</span>
+            ) : activeAssignment ? (
+              coachName
+            ) : (
+              <span className="meta-val-muted">Atanmamış</span>
+            )}
           </span>
-        ) : (
-          <span className="meta-val-muted">Koç atanmamış</span>
-        )}
+        </div>
       </div>
 
       {!loading && !activeAssignment && closedNote ? (
         <div
           style={{
-            padding: "0 12px 8px",
+            marginTop: "6px",
             fontSize: "11px",
             color: "#92400e",
             textAlign: "left",
@@ -259,9 +267,10 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
             flexDirection: "column",
             alignItems: "stretch",
             gap: "6px",
-            padding: "8px 10px 10px",
-            borderTop: "1px solid #f1f5f9",
-            background: "#f8fafc",
+            marginTop: "8px",
+            paddingTop: "8px",
+            borderTop: "1px solid #e2e8f0",
+            width: "100%",
           }}
         >
           <select
