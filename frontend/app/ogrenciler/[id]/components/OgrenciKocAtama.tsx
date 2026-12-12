@@ -45,6 +45,8 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [isEditing, setIsEditing] = useState(false);
+  const [confirmingRemove, setConfirmingRemove] = useState(false);
 
   const loadAssignment = useCallback(async () => {
     const res = await fetchActiveCoachForStudent(studentId);
@@ -114,6 +116,8 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
           setSuccess(res.message || "Koç değiştirildi. Önceki koçun kayıtları korundu.");
           await loadAssignment();
           setSelectedCoachId("");
+          setIsEditing(false);
+          setConfirmingRemove(false);
         } else {
           setError(coachingActionError(res, "Koç değiştirilemedi."));
         }
@@ -130,6 +134,8 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
         setSuccess(res.message || "Koç atandı.");
         await loadAssignment();
         setSelectedCoachId("");
+        setIsEditing(false);
+        setConfirmingRemove(false);
         return;
       }
 
@@ -150,6 +156,8 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
           setSuccess(changeRes.message || "Koç güncellendi.");
           await loadAssignment();
           setSelectedCoachId("");
+          setIsEditing(false);
+          setConfirmingRemove(false);
           return;
         }
         setError(coachingActionError(changeRes, "Koç değiştirilemedi."));
@@ -164,15 +172,8 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
     }
   };
 
-  const handleRemove = async () => {
+  const handleConfirmRemove = async () => {
     if (!activeAssignment?.id) return;
-    if (
-      !window.confirm(
-        `${studentName} öğrencisinden koç atamasını kaldırmak istediğinize emin misiniz?`,
-      )
-    ) {
-      return;
-    }
     setSubmitting(true);
     setError(null);
     setSuccess(null);
@@ -181,6 +182,8 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
       if (res.success) {
         setActiveAssignment(null);
         setSelectedCoachId("");
+        setIsEditing(false);
+        setConfirmingRemove(false);
         setSuccess(res.message || "Koç ataması kaldırıldı.");
         await loadAssignment();
       } else {
@@ -207,20 +210,22 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
     <div
       className="student-coach-section"
       style={{
-        marginTop: "14px",
+        marginTop: "12px",
+        paddingTop: "10px",
+        borderTop: "1px solid #f1f5f9",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",
-        gap: "8px",
+        gap: "6px",
         width: "100%",
       }}
     >
       <span
         style={{
-          fontSize: "9px",
-          fontWeight: 600,
+          fontSize: "9.5px",
+          fontWeight: 700,
           textTransform: "uppercase",
-          letterSpacing: "0.8px",
+          letterSpacing: "0.7px",
           color: "#64748b",
         }}
       >
@@ -229,40 +234,77 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
 
       {loading ? (
         <span style={{ fontSize: "12px", color: "#94a3b8" }}>Yükleniyor...</span>
-      ) : activeAssignment ? (
-        <div
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            padding: "8px 14px",
-            borderRadius: "20px",
-            fontSize: "13px",
-            fontWeight: 600,
-            background: "#f0fdf4",
-            color: "#166534",
-            border: "1px solid rgba(34, 197, 94, 0.25)",
-          }}
-        >
-          <span aria-hidden>🎯</span>
-          {coachName}
-        </div>
       ) : (
         <div
           style={{
-            display: "inline-flex",
+            display: "flex",
             alignItems: "center",
+            justifyContent: "center",
+            flexWrap: "wrap",
             gap: "6px",
-            padding: "7px 14px",
-            borderRadius: "20px",
-            fontSize: "12px",
-            fontWeight: 500,
-            background: "#f8fafc",
-            color: "#64748b",
-            border: "1px dashed #cbd5e1",
+            width: "100%",
           }}
         >
-          Koç atanmamış
+          {activeAssignment ? (
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "5px 11px",
+                borderRadius: "999px",
+                fontSize: "12px",
+                fontWeight: 600,
+                background: "#f0fdf4",
+                color: "#166534",
+                border: "1px solid rgba(34, 197, 94, 0.28)",
+              }}
+            >
+              <span
+                style={{
+                  width: 6,
+                  height: 6,
+                  borderRadius: "50%",
+                  background: "#16a34a",
+                  flexShrink: 0,
+                }}
+                aria-hidden
+              />
+              {coachName}
+            </div>
+          ) : (
+            <div
+              style={{
+                display: "inline-flex",
+                alignItems: "center",
+                gap: "6px",
+                padding: "5px 11px",
+                borderRadius: "999px",
+                fontSize: "11.5px",
+                fontWeight: 500,
+                background: "#f8fafc",
+                color: "#64748b",
+                border: "1px dashed #cbd5e1",
+              }}
+            >
+              Koç atanmamış
+            </div>
+          )}
+
+          {canManage && !isEditing && (
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditing(true);
+                setConfirmingRemove(false);
+                setError(null);
+                setSuccess(null);
+              }}
+              className="profile-inline-chip-btn"
+            >
+              {activeAssignment ? "Değiştir" : "Koç Ata"}
+            </button>
+          )}
         </div>
       )}
 
@@ -273,14 +315,14 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
             color: "#92400e",
             textAlign: "center",
             lineHeight: 1.4,
-            maxWidth: "240px",
+            maxWidth: "220px",
           }}
         >
           {closedNote}
         </span>
       ) : null}
 
-      {canManage && !loading && (
+      {canManage && !loading && isEditing && (
         <div
           style={{
             display: "flex",
@@ -288,19 +330,24 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
             alignItems: "stretch",
             gap: "6px",
             width: "100%",
-            maxWidth: "240px",
+            maxWidth: "220px",
             marginTop: "4px",
+            padding: "10px",
+            borderRadius: "12px",
+            background: "#f8fafc",
+            border: "1px solid #e2e8f0",
           }}
         >
           <select
+            aria-label="Koç seçimi"
             value={selectedCoachId}
             onChange={e => setSelectedCoachId(e.target.value ? Number(e.target.value) : "")}
             disabled={submitting || selectableCoaches.length === 0}
             style={{
               width: "100%",
-              padding: "7px 10px",
+              padding: "6px 8px",
               borderRadius: "8px",
-              border: "1px solid #e2e8f0",
+              border: "1px solid #cbd5e1",
               fontSize: "12px",
               background: "#fff",
             }}
@@ -335,38 +382,63 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
             </span>
           )}
 
-          <button
-            type="button"
-            onClick={handleAssign}
-            disabled={submitting || !canSubmitSelection}
-            style={{
-              padding: "7px 12px",
-              borderRadius: "8px",
-              border: "none",
-              fontSize: "12px",
-              fontWeight: 600,
-              cursor: submitting || !canSubmitSelection ? "not-allowed" : "pointer",
-              background: submitting || !canSubmitSelection ? "#cbd5e1" : "#3b82f6",
-              color: "#fff",
-            }}
-          >
-            {submitting
-              ? "Kaydediliyor..."
-              : activeAssignment
-                ? "Koçu Değiştir"
-                : "Koç Ata"}
-          </button>
-
-          {activeAssignment ? (
+          <div style={{ display: "flex", gap: "6px" }}>
             <button
               type="button"
-              onClick={handleRemove}
+              onClick={handleAssign}
+              disabled={submitting || !canSubmitSelection}
+              style={{
+                flex: 1,
+                padding: "6px 10px",
+                borderRadius: "8px",
+                border: "none",
+                fontSize: "11.5px",
+                fontWeight: 600,
+                cursor: submitting || !canSubmitSelection ? "not-allowed" : "pointer",
+                background: submitting || !canSubmitSelection ? "#cbd5e1" : "#2563eb",
+                color: "#fff",
+              }}
+            >
+              {submitting
+                ? "..."
+                : activeAssignment
+                  ? "Değiştir"
+                  : "Ata"}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIsEditing(false);
+                setConfirmingRemove(false);
+                setSelectedCoachId("");
+                setError(null);
+              }}
               disabled={submitting}
               style={{
-                padding: "7px 12px",
+                padding: "6px 10px",
+                borderRadius: "8px",
+                border: "1px solid #cbd5e1",
+                fontSize: "11.5px",
+                fontWeight: 600,
+                cursor: submitting ? "not-allowed" : "pointer",
+                background: "#fff",
+                color: "#475569",
+              }}
+            >
+              Vazgeç
+            </button>
+          </div>
+
+          {activeAssignment && !confirmingRemove && (
+            <button
+              type="button"
+              onClick={() => setConfirmingRemove(true)}
+              disabled={submitting}
+              style={{
+                padding: "5px 10px",
                 borderRadius: "8px",
                 border: "1px solid #fecaca",
-                fontSize: "12px",
+                fontSize: "11.5px",
                 fontWeight: 600,
                 cursor: submitting ? "not-allowed" : "pointer",
                 background: "#fff",
@@ -375,7 +447,63 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
             >
               Koçu Kaldır
             </button>
-          ) : null}
+          )}
+
+          {activeAssignment && confirmingRemove && (
+            <div
+              style={{
+                padding: "8px",
+                borderRadius: "8px",
+                background: "#fef2f2",
+                border: "1px solid #fecaca",
+                display: "flex",
+                flexDirection: "column",
+                gap: "6px",
+              }}
+            >
+              <span style={{ fontSize: "11px", color: "#991b1b", textAlign: "center", lineHeight: 1.35 }}>
+                <strong>{studentName}</strong> için koç ataması kaldırılsın mı? Önceki kayıtlar korunur.
+              </span>
+              <div style={{ display: "flex", gap: "6px" }}>
+                <button
+                  type="button"
+                  onClick={() => setConfirmingRemove(false)}
+                  disabled={submitting}
+                  style={{
+                    flex: 1,
+                    padding: "5px 8px",
+                    borderRadius: "6px",
+                    border: "1px solid #cbd5e1",
+                    background: "#fff",
+                    color: "#475569",
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  İptal
+                </button>
+                <button
+                  type="button"
+                  onClick={handleConfirmRemove}
+                  disabled={submitting}
+                  style={{
+                    flex: 1,
+                    padding: "5px 8px",
+                    borderRadius: "6px",
+                    border: "none",
+                    background: "#dc2626",
+                    color: "#fff",
+                    fontSize: "11px",
+                    fontWeight: 600,
+                    cursor: "pointer",
+                  }}
+                >
+                  {submitting ? "..." : "Evet, Kaldır"}
+                </button>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -384,22 +512,6 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
       )}
       {success && (
         <span style={{ fontSize: "11px", color: "#059669", textAlign: "center" }}>{success}</span>
-      )}
-
-      {canManage && activeAssignment && (
-        <span
-          style={{
-            fontSize: "10px",
-            color: "#64748b",
-            textAlign: "center",
-            lineHeight: 1.4,
-            maxWidth: "240px",
-          }}
-        >
-          Koç değiştirmek için yeni koç seçip <strong>Koçu Değiştir</strong> basın.
-          Atamayı tamamen kaldırmak için <strong>Koçu Kaldır</strong> kullanın. Önceki
-          ödev ve görüşme kayıtları silinmez.
-        </span>
       )}
     </div>
   );

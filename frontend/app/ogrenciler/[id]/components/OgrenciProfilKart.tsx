@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { OgrenciDetay } from "../types";
 import { getAvatarGradient, getInitials, calculateAge } from "../utils";
 import WhatsAppChatButton from "@/components/communication/WhatsAppChatButton";
@@ -24,13 +24,33 @@ export default function OgrenciProfilKart({
 }: OgrenciProfilKartProps) {
   const age = calculateAge(data.dogum_tarihi);
   const [showLightbox, setShowLightbox] = useState(false);
-  const [phoneCopied, setPhoneCopied] = useState(false);
+  const [copiedField, setCopiedField] = useState<'tc' | 'phone' | null>(null);
 
-  const handleCopyPhone = async (phone: string) => {
+  useEffect(() => {
+    if (!showLightbox) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowLightbox(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showLightbox]);
+
+  const handleCopy = async (value: string, field: 'tc' | 'phone') => {
     try {
-      await navigator.clipboard.writeText(phone);
-      setPhoneCopied(true);
-      setTimeout(() => setPhoneCopied(false), 1800);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(value);
+      } else {
+        const el = document.createElement('textarea');
+        el.value = value;
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+      }
+      setCopiedField(field);
+      setTimeout(() => setCopiedField((cur) => (cur === field ? null : cur)), 1800);
     } catch {
       /* pano erişimi reddedildiyse sessizce geç */
     }
@@ -141,7 +161,7 @@ export default function OgrenciProfilKart({
       </div>
     )}
 
-    <div className="student-profile-modern">
+    <div className="student-profile-modern student-profile-compact">
       {/* Edit Button - Top Right */}
       {onEditClick && (
         <button 
@@ -281,7 +301,19 @@ export default function OgrenciProfilKart({
             </div>
             <div className="detail-content">
               <span className="detail-label">TC Kimlik No</span>
-              <span className="detail-value">{data.tc_kimlik_no || '-'}</span>
+              <span className="detail-value with-action" style={{ flexWrap: 'wrap', gap: 6 }}>
+                <span>{data.tc_kimlik_no || '-'}</span>
+                {data.tc_kimlik_no && (
+                  <button
+                    type="button"
+                    onClick={() => handleCopy(data.tc_kimlik_no!, 'tc')}
+                    title="TC Kimlik No kopyala"
+                    className={`profile-inline-chip-btn${copiedField === 'tc' ? ' is-copied' : ''}`}
+                  >
+                    {copiedField === 'tc' ? 'Kopyalandı' : 'Kopyala'}
+                  </button>
+                )}
+              </span>
             </div>
           </div>
 
@@ -333,24 +365,7 @@ export default function OgrenciProfilKart({
           </div>
 
           {/* Geldiği / Mezun Olduğu Okul */}
-          <div
-            className="detail-item"
-            role={onSchoolEditClick ? "button" : undefined}
-            tabIndex={onSchoolEditClick ? 0 : undefined}
-            onClick={onSchoolEditClick}
-            onKeyDown={
-              onSchoolEditClick
-                ? (e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onSchoolEditClick();
-                    }
-                  }
-                : undefined
-            }
-            title={onSchoolEditClick ? "Okul bilgisini düzenle" : undefined}
-            style={onSchoolEditClick ? { cursor: "pointer" } : undefined}
-          >
+          <div className="detail-item">
             <div className="detail-icon green">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
@@ -359,12 +374,16 @@ export default function OgrenciProfilKart({
             </div>
             <div className="detail-content">
               <span className="detail-label">{schoolLabel}</span>
-              <span className="detail-value with-action">
-                {schoolDisplay}
+              <span className="detail-value with-action" style={{ flexWrap: 'wrap', gap: 6 }}>
+                <span>{schoolDisplay}</span>
                 {onSchoolEditClick && (
-                  <span style={{ marginLeft: 6, fontSize: 12, color: "#3b82f6", fontWeight: 600 }}>
+                  <button
+                    type="button"
+                    onClick={onSchoolEditClick}
+                    className="profile-inline-link-btn"
+                  >
                     {schoolDisplay === "-" ? "Ekle" : "Düzenle"}
-                  </span>
+                  </button>
                 )}
               </span>
             </div>
@@ -476,20 +495,11 @@ export default function OgrenciProfilKart({
                 {data.telefon && (
                   <button
                     type="button"
-                    onClick={() => handleCopyPhone(data.telefon!)}
+                    onClick={() => handleCopy(data.telefon!, 'phone')}
                     title="Telefon numarasını kopyala"
-                    style={{
-                      border: '1px solid #e2e8f0',
-                      background: phoneCopied ? '#ecfdf5' : '#f8fafc',
-                      color: phoneCopied ? '#059669' : '#475569',
-                      borderRadius: 6,
-                      padding: '2px 7px',
-                      fontSize: 11,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
+                    className={`profile-inline-chip-btn${copiedField === 'phone' ? ' is-copied' : ''}`}
                   >
-                    {phoneCopied ? 'Kopyalandı' : 'Kopyala'}
+                    {copiedField === 'phone' ? 'Kopyalandı' : 'Kopyala'}
                   </button>
                 )}
                 {data.telefon && data.whatsapp_uygun === false && (
@@ -562,35 +572,39 @@ export default function OgrenciProfilKart({
               <div className="detail-content">
                 <span className="detail-label">Ek Hizmetler</span>
                 <span className="detail-value">
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '3px' }}>
                     {data.ek_hizmetler.map(h => (
                       <span
                         key={h.id}
                         style={{
                           display: 'inline-flex',
                           alignItems: 'center',
-                          gap: '4px',
-                          padding: '4px 10px',
-                          borderRadius: '6px',
+                          gap: '5px',
+                          padding: '3px 10px',
+                          borderRadius: '999px',
                           fontSize: '12px',
-                          fontWeight: 500,
-                          background: h.hizmet_turu === 'kutuphane' ? '#dbeafe' 
-                            : h.hizmet_turu === 'kocluk' ? '#fef3c7' 
-                            : '#d1fae5',
-                          color: h.hizmet_turu === 'kutuphane' ? '#1e40af' 
-                            : h.hizmet_turu === 'kocluk' ? '#92400e' 
-                            : '#065f46',
+                          fontWeight: 600,
+                          border: h.hizmet_turu === 'kutuphane'
+                            ? '1px solid #bfdbfe'
+                            : h.hizmet_turu === 'kocluk'
+                              ? '1px solid #fde68a'
+                              : '1px solid #a7f3d0',
+                          background: h.hizmet_turu === 'kutuphane' ? '#eff6ff'
+                            : h.hizmet_turu === 'kocluk' ? '#fffbeb'
+                            : '#ecfdf5',
+                          color: h.hizmet_turu === 'kutuphane' ? '#1d4ed8'
+                            : h.hizmet_turu === 'kocluk' ? '#92400e'
+                            : '#047857',
                         }}
                       >
-                        {h.hizmet_turu === 'kutuphane' ? '📚' : h.hizmet_turu === 'kocluk' ? '🎯' : '📋'}
                         {h.ad}
                         {h.dahil_mi && (
-                          <span style={{ 
-                            fontSize: '10px', 
-                            opacity: 0.7,
-                            fontWeight: 400,
+                          <span style={{
+                            fontSize: '10.5px',
+                            opacity: 0.75,
+                            fontWeight: 500,
                           }}>
-                            (dahil)
+                            · dahil
                           </span>
                         )}
                       </span>

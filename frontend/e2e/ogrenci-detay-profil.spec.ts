@@ -347,3 +347,27 @@ test('akademik genel bakış sözleşme bağlantısı ve ödevler çift sayım /
   await expect(page.getByText('Aktif Ödev')).toHaveCount(0);
   await expect(page.getByText('Tamamlanan Ödev')).toHaveCount(0);
 });
+
+test('kompakt profil kartı: TC kopyala, koç atama varsayılan kapalı ve sekmeler ilk ekranda görünür', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await setupRoutes(page, { canWrite: true });
+
+  await page.goto('/ogrenciler/58');
+  await expect(page.getByRole('heading', { name: 'Zehra Beyza Erden' })).toBeVisible();
+
+  // TC Kimlik No ve Telefon kopyalama butonları mevcut
+  await expect(page.locator('.student-profile-compact button[title="TC Kimlik No kopyala"]')).toBeVisible();
+  await expect(page.locator('.student-profile-compact button[title="Telefon numarasını kopyala"]')).toBeVisible();
+
+  // Koç atama formu varsayılan olarak kapalı
+  await expect(page.locator('select[aria-label="Koç seçimi"]')).toHaveCount(0);
+  await page.locator('.student-coach-section').getByRole('button', { name: /Koç Ata|Değiştir/ }).click();
+  await expect(page.locator('select[aria-label="Koç seçimi"]')).toBeVisible();
+  await page.locator('.student-coach-section').getByRole('button', { name: 'Vazgeç' }).click();
+  await expect(page.locator('select[aria-label="Koç seçimi"]')).toHaveCount(0);
+
+  // Sekme çubuğu 1440x900 masaüstünde scroll yapmadan ilk ekranda görünür
+  const tablistBox = await page.getByRole('tablist', { name: 'Öğrenci detay sekmeleri' }).boundingBox();
+  expect(tablistBox).not.toBeNull();
+  expect((tablistBox?.y ?? 9999) + (tablistBox?.height ?? 0)).toBeLessThanOrEqual(900);
+});

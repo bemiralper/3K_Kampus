@@ -11,6 +11,7 @@ import { OgrenciDetay, TabType, TabConfig } from "../types";
 import OgrenciProfilKart from "./OgrenciProfilKart";
 import OgrenciBilgiDrawer from "./OgrenciBilgiDrawer";
 import { VeliTab, AkademikTab, SinavTab, FinansTab, IletisimTab, NotlarTab, PortalHesabiTab } from "./tabs";
+import "../ogrenci-profil-modern.css";
 
 const GUEST_TAB_IDS = new Set(['veli', 'sinav', 'finans', 'notlar']);
 
@@ -227,9 +228,9 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
   };
 
   return (
-    <div className="section mobile-cards">
-      <div className="page-header">
-        <div className="page-header-left">
+    <div className="section mobile-cards ogrenci-detay-page">
+      <div className="ogrenci-detay-header-card">
+        <div className="ogrenci-detay-header-left">
           <h2>Öğrenci Detayı</h2>
           <div className="breadcrumb">
             <Link href={portalHomeHref}>Ana Sayfa</Link>
@@ -239,7 +240,7 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
             <span>{data.tam_ad}</span>
           </div>
         </div>
-        <div className="page-header-right">
+        <div className="ogrenci-detay-header-right">
           <Link href={backHref} className="btn-modern btn-secondary">
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <line x1="19" y1="12" x2="5" y2="12" />
@@ -249,6 +250,7 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
           </Link>
           {canEditOgrenci ? (
             <button
+              type="button"
               onClick={() => openEditDrawer('kisisel')}
               className="btn-modern btn-primary"
             >

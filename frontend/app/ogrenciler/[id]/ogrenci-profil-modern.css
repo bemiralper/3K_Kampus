@@ -1,0 +1,207 @@
+/* Öğrenci Detay — Modern Kompakt Üst Başlık ve Profil Kartı */
+
+.ogrenci-detay-header-card {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  background: var(--card-bg, #ffffff);
+  border: 1px solid var(--border-color, #e2e8f0);
+  border-radius: 16px;
+  padding: 16px 20px;
+  margin-bottom: 16px;
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.04);
+}
+
+.ogrenci-detay-header-left {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ogrenci-detay-header-left h2 {
+  margin: 0;
+  font-size: 1.35rem;
+  font-weight: 700;
+  color: var(--text-color, #0f172a);
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+}
+
+.ogrenci-detay-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+/* Kompakt Profil Kartı (CoachStudentInfoPanel'i etkilemez) */
+.student-profile-modern.student-profile-compact {
+  border-radius: 20px;
+  margin-bottom: 18px;
+  box-shadow: 0 3px 18px rgba(15, 23, 42, 0.05);
+}
+
+.student-profile-compact .student-profile-identity {
+  width: 248px;
+  flex-shrink: 0;
+  padding: 20px 18px;
+}
+
+.student-profile-compact .student-avatar-wrapper {
+  margin-bottom: 8px;
+  gap: 8px;
+}
+
+.student-profile-compact .student-avatar-shell,
+.student-profile-compact .student-avatar-xl {
+  width: 78px;
+  height: 78px;
+  border-radius: 18px;
+  font-size: 26px;
+}
+
+.student-profile-compact .student-fullname {
+  font-size: 18px;
+  margin-bottom: 8px;
+}
+
+.student-profile-compact .student-id-number {
+  margin-bottom: 10px;
+}
+
+.student-profile-compact .student-id-number .id-value {
+  font-size: 14px;
+  padding: 4px 12px;
+}
+
+.student-profile-compact .student-location-info {
+  margin-bottom: 8px;
+  padding: 6px 10px;
+}
+
+.student-profile-compact .student-year-badge {
+  padding: 5px 12px;
+  font-size: 11.5px;
+}
+
+.student-profile-compact .student-profile-details {
+  padding: 18px 20px;
+}
+
+.student-profile-compact .details-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 9px;
+}
+
+.student-profile-compact .detail-item {
+  padding: 9px 11px;
+  gap: 9px;
+  border-radius: 11px;
+  border: 1px solid #f1f5f9;
+  background: #fafbfd;
+}
+
+.student-profile-compact .detail-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  flex-shrink: 0;
+}
+
+.student-profile-compact .detail-label {
+  font-size: 10px;
+  letter-spacing: 0.04em;
+}
+
+.student-profile-compact .detail-value {
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.student-profile-compact .detail-item-full {
+  grid-column: 1 / -1;
+}
+
+/* Hızlı kopyala / satır içi aksiyon butonu */
+.profile-inline-chip-btn {
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #475569;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  line-height: 1.4;
+}
+
+.profile-inline-chip-btn:hover {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+  color: #1d4ed8;
+}
+
+.profile-inline-chip-btn.is-copied {
+  background: #ecfdf5;
+  border-color: #a7f3d0;
+  color: #059669;
+}
+
+.profile-inline-link-btn {
+  border: none;
+  background: transparent;
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 600;
+  padding: 1px 4px;
+  border-radius: 5px;
+  cursor: pointer;
+}
+
+.profile-inline-link-btn:hover {
+  background: #eff6ff;
+  text-decoration: underline;
+}
+
+/* Tablet: 2 sütun */
+@media (max-width: 1199px) {
+  .student-profile-compact .details-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Dar tablet / mobil: dikey yerleşim */
+@media (max-width: 900px) {
+  .student-profile-modern.student-profile-compact {
+    flex-direction: column;
+  }
+
+  .student-profile-compact .student-profile-identity {
+    width: 100%;
+    padding: 18px 16px;
+  }
+
+  .student-profile-compact .profile-divider {
+    width: 100%;
+    height: 1px;
+  }
+
+  .student-profile-compact .student-profile-details {
+    padding: 14px 16px;
+  }
+}
+
+@media (max-width: 600px) {
+  .ogrenci-detay-header-card {
+    padding: 14px 14px;
+  }
+
+  .student-profile-compact .details-grid {
+    grid-template-columns: 1fr;
+  }
+}
