@@ -8,9 +8,28 @@ REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 APP_ROOT="${LMS_APP_ROOT:-$REPO_ROOT}"
 ENV_FILE="${LMS_ENV_FILE:-/etc/lms/env}"
 VENV_PY="${LMS_VENV:-$APP_ROOT/venv/bin/python}"
+# Docker imajında venv yoktur; sistem python'u kullanılır.
+if [[ -z "${LMS_VENV:-}" && ! -x "$VENV_PY" ]]; then
+  VENV_PY="$(command -v python3 || command -v python || echo "$VENV_PY")"
+fi
 TZ_NAME="Europe/Istanbul"
-LOCK_FILE="${LMS_BACKUP_LOCK:-/var/lock/lms-backup.lock}"
 START_EPOCH=$(date +%s)
+
+if [[ -f "$ENV_FILE" ]]; then
+  # shellcheck disable=SC1090
+  set -a
+  . "$ENV_FILE"
+  set +a
+fi
+
+# Panel "zamanlayıcı son kontrol" bilgisini bu dosyadan okur. Kilitten önce yazılır:
+# uzun süren bir yedek sırasında zamanlayıcı ölü görünmesin.
+HEARTBEAT_DIR="${BACKUP_LOCAL_ROOT:-$APP_ROOT/backend/private/backups}"
+if [[ -d "$HEARTBEAT_DIR" ]]; then
+  date +%s >"$HEARTBEAT_DIR/.scheduler_heartbeat" 2>/dev/null || true
+fi
+
+LOCK_FILE="${LMS_BACKUP_LOCK:-/var/lock/lms-backup.lock}"
 
 iso_now() {
   date -u '+%Y-%m-%dT%H:%M:%SZ'
@@ -23,6 +42,8 @@ if ! flock -n 9; then
   echo "$(iso_now) backup-tick skip: onceki calisma suruyor"
   exit 0
 fi
+# Django aynı dosyayı yeniden açıp kilitlerse bu kilide takılır; fd 9'u devralsın.
+export LMS_BACKUP_LOCK_FD=9
 
 finish() {
   local code=$?
@@ -47,13 +68,6 @@ run_django() {
   echo "$(iso_now) backup-tick django bitti exit=${code}"
   exit "$code"
 }
-
-if [[ -f "$ENV_FILE" ]]; then
-  # shellcheck disable=SC1090
-  set -a
-  . "$ENV_FILE"
-  set +a
-fi
 
 row=""
 if [[ -n "${DB_NAME:-}" && -n "${DB_USER:-}" ]]; then

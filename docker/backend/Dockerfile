@@ -76,5 +76,17 @@ RUN sed -i \
     -e 's| lms | root |g' /etc/cron.d/lms-iletisim \
     && chmod 0644 /etc/cron.d/lms-iletisim
 
+# Otomatik yedek: aynı şablon, Docker yollarıyla. Kilit dizini backend ile paylaşılan
+# lock_prod hacmidir; panelden başlatılan yedek ile cron birbirini dışlar.
+COPY deploy/cron/lms-yedekleme /etc/cron.d/lms-yedekleme
+RUN sed -i \
+    -e 's|/var/www/lms/venv/bin/python|/usr/local/bin/python|g' \
+    -e 's|/var/www/lms|/app|g' \
+    -e 's| lms | root |g' \
+    -e '/^PATH=/a LMS_LOCK_DIR=/var/lock/lms\nLMS_BACKUP_LOCK=/var/lock/lms/lms-backup.lock' \
+    /etc/cron.d/lms-yedekleme \
+    && chmod 0644 /etc/cron.d/lms-yedekleme \
+    && mkdir -p /var/lock/lms
+
 ENTRYPOINT ["/bin/bash", "/entrypoint.communication-cron.sh"]
 CMD ["cron", "-f"]

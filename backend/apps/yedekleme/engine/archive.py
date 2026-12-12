@@ -53,6 +53,50 @@ def verify_checksums(root: Path, checksums_name: str = 'checksums.sha256') -> tu
     return (len(errors) == 0), errors
 
 
+def read_zip_json(zip_path: Path, member: str) -> dict:
+    with zipfile.ZipFile(zip_path, 'r') as zf:
+        try:
+            raw = zf.read(member)
+        except KeyError as exc:
+            raise FileNotFoundError(member) from exc
+    import json
+
+    data = json.loads(raw.decode('utf-8'))
+    if not isinstance(data, dict):
+        raise ValueError(f'{member} geçersiz')
+    return data
+
+
+def verify_zip_checksums(zip_path: Path, checksums_name: str = 'checksums.sha256') -> tuple[bool, list[str]]:
+    """Arşivi diske açmadan checksums.sha256 satırlarını doğrular."""
+    errors: list[str] = []
+    with zipfile.ZipFile(zip_path, 'r') as zf:
+        try:
+            text = zf.read(checksums_name).decode('utf-8')
+        except KeyError:
+            return False, ['checksums.sha256 eksik']
+        names = set(zf.namelist())
+        for line in text.splitlines():
+            line = line.strip()
+            if not line or line.startswith('#'):
+                continue
+            parts = line.split(None, 1)
+            if len(parts) != 2:
+                errors.append(f'Geçersiz satır: {line}')
+                continue
+            expected, rel = parts[0], parts[1].strip()
+            if rel not in names:
+                errors.append(f'Eksik dosya: {rel}')
+                continue
+            h = hashlib.sha256()
+            with zf.open(rel, 'r') as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b''):
+                    h.update(chunk)
+            if h.hexdigest() != expected:
+                errors.append(f'Hash uyuşmazlığı: {rel}')
+    return (len(errors) == 0), errors
+
+
 # Zaten sıkıştırılmış içerik — tekrar DEFLATE etmek boşa CPU harcar.
 _PRECOMPRESSED_SUFFIXES = {
     '.dump', '.gz', '.tgz', '.zip', '.enc', '.bz2', '.xz', '.zst',

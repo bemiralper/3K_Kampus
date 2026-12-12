@@ -36,11 +36,15 @@ services:
       DJANGO_ENV: development
       # Playwright PDF: container içinden Next.js servisine (host localhost değil)
       PDF_RENDER_BASE_URL: http://frontend:3000
+      # Panelden başlatılan yedek ile backup-scheduler aynı kilidi kullanır.
+      LMS_BACKUP_LOCK: /var/lock/lms/lms-backup.lock
+      LMS_BACKUP_HEARTBEAT: /var/lock/lms/backup.heartbeat
     volumes:
       - ./backend:/app/backend
       # Host media ile aynı olsun (named volume host'taki dosyaları gizler)
       - ./backend/media:/app/backend/media
       - ./secrets:/run/secrets:ro
+      - backup_lock_dev:/var/lock/lms
     ports:
       - "8000:8000"
     depends_on:
@@ -69,6 +73,39 @@ services:
       - "3000:3000"
     depends_on:
       - backend
+
+  # Opsiyonel: otomatik günlük yedek — docker compose --profile backup up -d backup-scheduler
+  # Paneldeki saat gelince yedek alır (5 dakikada bir kontrol). Haftalık medya yedeği
+  # yalnız sunucu cron'undadır.
+  backup-scheduler:
+    profiles: ["backup"]
+    build:
+      context: .
+      dockerfile: docker/backend/Dockerfile
+      target: dev
+    restart: unless-stopped
+    init: true
+    env_file:
+      - .env.docker
+    environment:
+      DB_HOST: db
+      DB_PORT: "5432"
+      DJANGO_ENV: development
+      PDF_RENDER_BASE_URL: http://frontend:3000
+      LMS_BACKUP_LOCK: /var/lock/lms/lms-backup.lock
+      LMS_BACKUP_HEARTBEAT: /var/lock/lms/backup.heartbeat
+      BACKUP_SCHEDULER_WAIT_URL: http://backend:8000/
+    volumes:
+      - ./backend:/app/backend
+      - ./backend/media:/app/backend/media
+      - ./secrets:/run/secrets:ro
+      - backup_lock_dev:/var/lock/lms
+    entrypoint: ["bash", "/app/backend/scripts/backup-scheduler-loop.sh"]
+    depends_on:
+      db:
+        condition: service_healthy
+      backend:
+        condition: service_started
 
   # Opsiyonel: Celery + Redis — docker compose --profile workers up
   redis:
@@ -104,3 +141,4 @@ volumes:
   pgdata_dev:
   frontend_node_modules:
   frontend_next_cache:
+  backup_lock_dev:

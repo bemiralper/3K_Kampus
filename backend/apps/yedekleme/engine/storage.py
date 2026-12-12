@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import stat
 import tempfile
@@ -106,19 +107,58 @@ def _ensure_removable(path: Path) -> None:
         pass
 
 
-def store_file(src: Path, storage_key: str) -> Path:
+SCHEDULER_HEARTBEAT_NAME = '.scheduler_heartbeat'
+
+
+def write_scheduler_heartbeat() -> None:
+    try:
+        (local_root() / SCHEDULER_HEARTBEAT_NAME).write_text(str(int(time.time())), encoding='utf-8')
+    except OSError:
+        pass
+
+
+def read_scheduler_heartbeat() -> float | None:
+    try:
+        return (local_root() / SCHEDULER_HEARTBEAT_NAME).stat().st_mtime
+    except OSError:
+        return None
+
+
+def store_file(src: Path, storage_key: str, *, move: bool = False, replicate: bool = True) -> Path:
+    """Dosyayı depoya yazar. move=True ise aynı diskte taşınır (ikinci kopya yok).
+
+    Kopya önce geçici adla yazılıp sonra yeniden adlandırılır; yarım dosya
+    hiçbir zaman nihai adla görünmez.
+    """
     dest = resolve_storage_path(storage_key)
     dest.parent.mkdir(parents=True, exist_ok=True)
     _apply_storage_mode(dest.parent)
-    shutil.copy2(src, dest)
+    moved = False
+    if move:
+        try:
+            os.replace(src, dest)
+            moved = True
+        except OSError:
+            moved = False
+    if not moved:
+        partial = dest.with_name(f'.{dest.name}.partial')
+        shutil.copy2(src, partial)
+        os.replace(partial, dest)
     _apply_storage_mode(dest)
-    # Off-site replikasyon (opt-in; kapalıysa no-op).
+    if replicate:
+        replicate_file(storage_key, dest)
+    return dest
+
+
+def replicate_file(storage_key: str, path: Path) -> bool | None:
+    """Off-site kopya. Uzak depo kapalıysa None, başarısızsa False."""
     try:
         from apps.yedekleme.engine import remote
-        remote.upload(storage_key, dest)
+        if not remote.remote_enabled():
+            return None
+        return remote.upload(storage_key, path)
     except Exception:  # noqa: BLE001
-        pass
-    return dest
+        return False
 
 
 def fetch_file(storage_key: str) -> Path:

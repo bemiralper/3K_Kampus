@@ -83,13 +83,97 @@ def _engine(request) -> BackupEngine:
     return BackupEngine(user=request.user if request.user.is_authenticated else None, ip_address=_client_ip(request))
 
 
-def _body(request) -> dict:
+def _body(request) -> dict | None:
+    """JSON gövde. Bozuk JSON veya nesne olmayan gövde için None (400 dönülür)."""
     if not request.body:
         return {}
     try:
-        return json.loads(request.body.decode('utf-8'))
-    except json.JSONDecodeError:
-        return {}
+        data = json.loads(request.body.decode('utf-8'))
+    except (json.JSONDecodeError, UnicodeDecodeError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def _bad_json() -> JsonResponse:
+    return JsonResponse({'error': 'Geçersiz JSON gövdesi'}, status=400)
+
+
+def _int_field(data: dict, key: str, *, low: int, high: int, label: str) -> tuple[int | None, str | None]:
+    try:
+        value = int(data[key])
+    except (TypeError, ValueError):
+        return None, f'{label} sayı olmalı'
+    if value < low or value > high:
+        return None, f'{label} {low}–{high} aralığında olmalı'
+    return value, None
+
+
+def _start_backup(run) -> tuple[BackupArtifact | None, BackupJob | None, str | None, bool]:
+    """Yedeği başlatır: (artifact, job, hata, bitti_mi).
+
+    Kısa süren yedek eskisi gibi yanıt içinde biter. Uzun süren yedek arka
+    planda sürer, yanıt iş kaydıyla döner; Gunicorn timeout'u yedeği öldürmez.
+    """
+    if not getattr(settings, 'BACKUP_HTTP_ASYNC', True):
+        try:
+            artifact, job = run(None)
+        except Exception as exc:  # noqa: BLE001
+            return None, None, str(exc), True
+        return artifact, job, None, True
+
+    import logging
+
+    from django.db import connection
+
+    logger = logging.getLogger(__name__)
+    created = threading.Event()
+    done = threading.Event()
+    box: dict = {}
+
+    def on_created(artifact, job):
+        box['artifact_id'] = artifact.id
+        box['job_id'] = job.id
+        created.set()
+
+    def worker():
+        try:
+            run(on_created)
+        except Exception as exc:  # noqa: BLE001
+            box['error'] = str(exc)
+            logger.warning('backup_worker.failed: %s', exc)
+        finally:
+            created.set()
+            done.set()
+            connection.close()
+
+    threading.Thread(target=worker, name='backup-http', daemon=True).start()
+    cfg = getattr(settings, 'BACKUP_CONFIG', {}) or {}
+    wait_seconds = max(1, int(cfg.get('http_wait_seconds') or 20))
+    finished = done.wait(wait_seconds)
+    if not finished:
+        created.wait(30)
+    artifact = BackupArtifact.objects.filter(pk=box.get('artifact_id')).first() if box.get('artifact_id') else None
+    job = BackupJob.objects.filter(pk=box.get('job_id')).first() if box.get('job_id') else None
+    return artifact, job, box.get('error'), finished
+
+
+def _backup_start_response(artifact, job, error, finished, *, extra: dict | None = None) -> JsonResponse:
+    extra = extra or {}
+    if error:
+        body = {'error': error, **extra}
+        if job is not None:
+            body['job'] = _job_json(job)
+        return JsonResponse(body, status=400)
+    if job is None:
+        return JsonResponse({'error': 'Yedek başlatılamadı', **extra}, status=400)
+    body = {'artifact': _artifact_json(artifact) if artifact else None, 'job': _job_json(job), **extra}
+    if finished:
+        return JsonResponse(body, status=201)
+    body.update({
+        'accepted': True,
+        'message': 'Yedek arka planda sürüyor. İlerleme iş kartında görünür.',
+    })
+    return JsonResponse(body, status=202)
 
 
 def _get_artifact_or_error(artifact_id):
@@ -192,6 +276,115 @@ def _schedule_json(schedule: BackupSchedule) -> dict:
     }
 
 
+SCHEDULER_STALE_SECONDS = 15 * 60
+_PERIOD_HOURS = {
+    ScheduleFrequency.DAILY: 24,
+    ScheduleFrequency.WEEKLY: 24 * 7,
+    ScheduleFrequency.MONTHLY: 24 * 31,
+}
+
+
+def _disk_info() -> dict | None:
+    import shutil
+
+    try:
+        usage = shutil.disk_usage(str(local_root()))
+    except OSError:
+        return None
+    return {'total_bytes': usage.total, 'used_bytes': usage.used, 'free_bytes': usage.free}
+
+
+def _next_run_at(schedule: BackupSchedule):
+    from datetime import timedelta
+
+    from django.utils import timezone
+
+    if not schedule.enabled or schedule.frequency == ScheduleFrequency.OFF:
+        return None
+    now = timezone.localtime()
+    candidate = now.replace(hour=schedule.hour, minute=schedule.minute, second=0, microsecond=0)
+    last = timezone.localtime(schedule.last_run_at) if schedule.last_run_at else None
+    ran_ok = last is not None and schedule.last_run_status != BackupStatus.FAILED
+    if schedule.frequency == ScheduleFrequency.DAILY:
+        if candidate <= now and ran_ok and last.date() == now.date():
+            candidate += timedelta(days=1)
+        elif candidate <= now:
+            return now  # bugün henüz başarılı çalışmadı: ilk cron turunda
+    elif schedule.frequency == ScheduleFrequency.WEEKLY:
+        if ran_ok and last.isocalendar()[:2] == now.isocalendar()[:2]:
+            candidate += timedelta(days=7 - now.weekday())
+        elif candidate <= now:
+            return now
+    elif schedule.frequency == ScheduleFrequency.MONTHLY:
+        if ran_ok and (last.year, last.month) == (now.year, now.month):
+            year, month = (now.year + 1, 1) if now.month == 12 else (now.year, now.month + 1)
+            candidate = candidate.replace(year=year, month=month, day=1)
+        elif candidate <= now:
+            return now
+    return candidate
+
+
+def _automation_health(schedule: BackupSchedule) -> dict:
+    """Otomatik yedeğin gerçekten çalışıp çalışmadığı (yalnız ayara değil kanıta bakar)."""
+    import time
+    from datetime import datetime, timedelta
+
+    from django.utils import timezone
+
+    from apps.yedekleme.domain.models import BackupTrigger
+    from apps.yedekleme.engine.storage import read_scheduler_heartbeat
+
+    enabled = schedule.enabled and schedule.frequency != ScheduleFrequency.OFF
+    beat = read_scheduler_heartbeat()
+    beat_age = int(time.time() - beat) if beat else None
+    last_auto = (
+        BackupArtifact.objects.filter(
+            status=BackupStatus.COMPLETED,
+            trigger__in=[BackupTrigger.DAILY, BackupTrigger.WEEKLY, BackupTrigger.MONTHLY],
+        )
+        .order_by('-started_at')
+        .first()
+    )
+    warnings: list[str] = []
+    overdue = False
+    if enabled:
+        if beat_age is None:
+            warnings.append(
+                'Zamanlayıcıdan hiç sinyal yok. Sunucuda yedek cron’u (backup-cron-tick) '
+                'veya Docker backup-scheduler servisi çalışmıyorsa otomatik yedek alınmaz.'
+            )
+        elif beat_age > SCHEDULER_STALE_SECONDS:
+            warnings.append(
+                f'Zamanlayıcı {beat_age // 60} dakikadır kontrol yapmadı. Cron servisi durmuş olabilir.'
+            )
+        period = _PERIOD_HOURS.get(schedule.frequency)
+        if period:
+            grace = timedelta(hours=period + 2)
+            reference = last_auto.started_at if last_auto else schedule.updated_at
+            if reference and timezone.now() - reference > grace:
+                overdue = True
+                warnings.append(
+                    'Beklenen otomatik yedek alınmadı. Son başarılı otomatik yedek: '
+                    + (timezone.localtime(last_auto.started_at).strftime('%d.%m.%Y %H:%M') if last_auto else 'yok')
+                )
+        if schedule.last_run_status == BackupStatus.FAILED and schedule.last_run_message:
+            warnings.append(f'Son otomatik deneme başarısız: {schedule.last_run_message}')
+    next_run = _next_run_at(schedule)
+    return {
+        'enabled': enabled,
+        'scheduler_last_seen_at': (
+            datetime.fromtimestamp(beat, tz=timezone.get_current_timezone()).isoformat()
+            if beat else None
+        ),
+        'scheduler_age_seconds': beat_age,
+        'scheduler_ok': beat_age is not None and beat_age <= SCHEDULER_STALE_SECONDS,
+        'last_auto_backup_at': last_auto.started_at.isoformat() if last_auto else None,
+        'next_run_at': next_run.isoformat() if next_run else None,
+        'overdue': overdue,
+        'warnings': warnings,
+    }
+
+
 def _ensure_registry():
     if not BackupResource.objects.exists():
         sync_registered_resources()
@@ -227,6 +420,23 @@ def dashboard_view(request):
             'step': last_err.step if last_err else None,
             'error_message': last_err.error_message if last_err else None,
             'created_at': last_err.created_at.isoformat() if last_err else None,
+            # Aynı türde daha yeni başarılı işlem varsa hata giderilmiş sayılır.
+            'resolved': bool(
+                last_err and BackupOperationLog.objects.filter(
+                    success=True,
+                    action=last_err.action,
+                    created_at__gt=last_err.created_at,
+                ).exclude(
+                    step__in=['Yedek başladı', 'Restore öncesi güvenlik yedeği alındı'],
+                ).exists()
+            ),
+        },
+        'disk': _disk_info(),
+        'automation': _automation_health(schedule),
+        'retention': {
+            'min_keep': int(
+                ((getattr(settings, 'BACKUP_CONFIG', {}) or {}).get('retention') or {}).get('min_keep') or 0
+            ),
         },
         'resources': {
             'total': BackupResource.objects.count(),
@@ -279,10 +489,17 @@ def resources_view(request):
         })
 
     data = _body(request)
+    if data is None:
+        return _bad_json()
     code = (data.get('code') or '').strip()
     name = (data.get('name') or '').strip()
     if not code or not name:
         return JsonResponse({'error': 'code ve name zorunlu'}, status=400)
+    priority = 100
+    if data.get('priority') not in (None, ''):
+        priority, err = _int_field(data, 'priority', low=0, high=10000, label='Öncelik')
+        if err:
+            return JsonResponse({'error': err}, status=400)
     if BackupResource.objects.filter(code=code).exists():
         return JsonResponse({'error': 'Bu kod zaten kayıtlı'}, status=400)
     r = BackupResource.objects.create(
@@ -296,7 +513,7 @@ def resources_view(request):
         is_default=bool(data.get('is_default', False)),
         encrypt=bool(data.get('encrypt', False)),
         compress=bool(data.get('compress', True)),
-        priority=int(data.get('priority') or 100),
+        priority=priority,
         is_restorable=bool(data.get('is_restorable', True)),
         source_app=data.get('source_app') or 'manual',
         is_system=False,
@@ -323,6 +540,8 @@ def resource_detail_view(request, resource_id: int):
         return JsonResponse({'resource': _resource_json(r)})
 
     data = _body(request)
+    if data is None:
+        return _bad_json()
     for field in ('name', 'description', 'handler_key'):
         if field in data:
             setattr(r, field, data[field])
@@ -334,7 +553,10 @@ def resource_detail_view(request, resource_id: int):
         if flag in data:
             setattr(r, flag, bool(data[flag]))
     if 'priority' in data:
-        r.priority = int(data['priority'])
+        priority, err = _int_field(data, 'priority', low=0, high=10000, label='Öncelik')
+        if err:
+            return JsonResponse({'error': err}, status=400)
+        r.priority = priority
     r.save()
     return JsonResponse({'resource': _resource_json(r)})
 
@@ -354,7 +576,10 @@ def resource_deactivate_view(request, resource_id: int):
 @require_http_methods(['POST'])
 @api_permission_required('yedekleme.manage', write_codes=['yedekleme.manage'])
 def resources_sync_view(request):
-    result = sync_registered_resources(deactivate_missing=bool(_body(request).get('deactivate_missing')))
+    data = _body(request)
+    if data is None:
+        return _bad_json()
+    result = sync_registered_resources(deactivate_missing=bool(data.get('deactivate_missing')))
     _engine(request)._log(  # noqa: SLF001
         action=BackupOperationAction.RESOURCE_SYNC,
         step='Kaynak sync',
@@ -389,9 +614,24 @@ def backups_view(request):
 
     _ensure_registry()
     data = _body(request)
+    if data is None:
+        return _bad_json()
     kind = data.get('kind') or BackupKind.FULL
     if kind not in {c.value for c in BackupKind}:
         return JsonResponse({'error': 'Geçersiz kind'}, status=400)
+    resource_codes = data.get('resource_codes')
+    if resource_codes is not None and (
+        not isinstance(resource_codes, list) or not all(isinstance(c, str) for c in resource_codes)
+    ):
+        return JsonResponse({'error': 'resource_codes metin listesi olmalı'}, status=400)
+    encrypt = data.get('encrypt')
+    if encrypt is not None:
+        encrypt = bool(encrypt)
+    if encrypt and not BackupSettings.get_singleton().encryption_enabled:
+        return JsonResponse({'error': 'Şifreleme Ayarlar sekmesinde kapalı.'}, status=400)
+    compress = data.get('compress')
+    if compress is not None:
+        compress = bool(compress)
 
     # Opsiyonel kurum/şube/eğitim-yılı kapsamı (multi-tenant yedek).
     tenant = None
@@ -411,17 +651,19 @@ def backups_view(request):
             return JsonResponse({'error': f'Geçersiz {key}'}, status=400)
     tenant = tenant or None
 
-    try:
-        artifact, job = _engine(request).create_backup(
+    engine = _engine(request)
+
+    def run(on_job_created):
+        return engine.create_backup(
             kind=kind,
-            resource_codes=data.get('resource_codes'),
-            encrypt=data.get('encrypt'),
-            compress=bool(data.get('compress', True)),
+            resource_codes=resource_codes,
+            encrypt=encrypt,
+            compress=compress,
             tenant=tenant,
+            on_job_created=on_job_created,
         )
-    except Exception as exc:  # noqa: BLE001
-        return JsonResponse({'error': str(exc)}, status=400)
-    return JsonResponse({'artifact': _artifact_json(artifact), 'job': _job_json(job)}, status=201)
+
+    return _backup_start_response(*_start_backup(run))
 
 
 @require_http_methods(['GET'])
@@ -451,10 +693,15 @@ def backup_download_view(request, artifact_id: int):
     art, _art_err = _get_artifact_or_error(artifact_id)
     if _art_err:
         return _art_err
+    if art.status != BackupStatus.COMPLETED:
+        return JsonResponse({'error': 'Yalnızca tamamlanmış yedek indirilebilir'}, status=409)
     try:
         path = fetch_file(art.storage_key)
     except FileNotFoundError:
         return JsonResponse({'error': 'Dosya bulunamadı'}, status=404)
+    if request.GET.get('probe') == '1':
+        # İstemci indirmeden önce yoklar; günlüğe yalnızca gerçek indirme yazılır.
+        return JsonResponse({'ok': True, 'filename': art.filename, 'size_bytes': path.stat().st_size})
     _engine(request)._log(  # noqa: SLF001
         action=BackupOperationAction.DOWNLOAD,
         artifact=art,
@@ -506,12 +753,19 @@ def backup_restore_view(request, artifact_id: int):
     if _art_err:
         return _art_err
     data = _body(request)
+    if data is None:
+        return _bad_json()
     confirm = data.get('confirm') or ''
     if confirm != 'RESTORE':
         return JsonResponse({'error': 'confirm alanı "RESTORE" olmalıdır'}, status=400)
+    if art.status != BackupStatus.COMPLETED:
+        return JsonResponse({'error': 'Yalnızca tamamlanmış yedek geri yüklenebilir'}, status=400)
 
     engine = _engine(request)
-    job = engine.create_restore_job(art)
+    try:
+        job = engine.create_restore_job(art)
+    except RuntimeError as exc:
+        return JsonResponse({'error': str(exc)}, status=409)
     threading.Thread(
         target=_restore_worker,
         kwargs={
@@ -550,6 +804,33 @@ def schedule_view(request):
     if request.method == 'GET':
         return JsonResponse(_schedule_json(schedule))
     data = _body(request)
+    if data is None:
+        return _bad_json()
+    errors: dict[str, str] = {}
+    if 'frequency' in data and data['frequency'] not in {c.value for c in ScheduleFrequency}:
+        errors['frequency'] = 'Geçersiz sıklık'
+    if 'kind' in data and data['kind'] not in {c.value for c in BackupKind}:
+        errors['kind'] = 'Geçersiz yedek türü'
+    limits = {'hour': (0, 23, 'Saat'), 'minute': (0, 59, 'Dakika'), 'max_artifacts': (1, 500, 'En fazla arşiv')}
+    parsed: dict[str, int] = {}
+    for field, (low, high, label) in limits.items():
+        if field in data:
+            value, err = _int_field(data, field, low=low, high=high, label=label)
+            if err:
+                errors[field] = err
+            else:
+                parsed[field] = value
+    resource_codes = data.get('resource_codes', schedule.resource_codes or [])
+    if resource_codes is None:
+        resource_codes = []
+    if not isinstance(resource_codes, list) or not all(isinstance(c, str) for c in resource_codes):
+        errors['resource_codes'] = 'Kaynak listesi geçersiz'
+    target_kind = data.get('kind', schedule.kind)
+    if target_kind == BackupKind.SELECTED and not errors.get('resource_codes') and not resource_codes:
+        errors['resource_codes'] = 'Seçili kaynak türü için en az bir kaynak seçin'
+    if errors:
+        return JsonResponse({'error': next(iter(errors.values())), 'errors': errors}, status=400)
+
     if 'frequency' in data:
         schedule.frequency = data['frequency']
         schedule.enabled = data['frequency'] != ScheduleFrequency.OFF and bool(data.get('enabled', True))
@@ -557,17 +838,20 @@ def schedule_view(request):
         schedule.enabled = bool(data['enabled'])
         if not schedule.enabled:
             schedule.frequency = ScheduleFrequency.OFF
-    for field in ('hour', 'minute', 'max_artifacts'):
-        if field in data:
-            setattr(schedule, field, int(data[field]))
+    for field, value in parsed.items():
+        setattr(schedule, field, value)
     if 'kind' in data:
         schedule.kind = data['kind']
     if 'resource_codes' in data:
-        schedule.resource_codes = data['resource_codes'] or []
+        schedule.resource_codes = resource_codes
     if 'auto_delete_old' in data:
         schedule.auto_delete_old = bool(data['auto_delete_old'])
     if 'encrypt' in data:
-        schedule.encrypt = bool(data['encrypt']) and enc.encryption_key_available()
+        schedule.encrypt = (
+            bool(data['encrypt'])
+            and enc.encryption_key_available()
+            and BackupSettings.get_singleton().encryption_enabled
+        )
     schedule.save()
     _engine(request)._log(  # noqa: SLF001
         action=BackupOperationAction.SCHEDULE_UPDATE,
@@ -582,18 +866,12 @@ def schedule_view(request):
 def schedule_run_now_view(request):
     """Zamanlanmış ayarlarla hemen yedek alır (cron beklemeden)."""
     _ensure_registry()
-    try:
-        artifact, job = _engine(request).run_scheduled_now()
-    except Exception as exc:  # noqa: BLE001
-        return JsonResponse(
-            {'error': str(exc), 'schedule': _schedule_json(BackupSchedule.get_singleton())},
-            status=400,
-        )
-    return JsonResponse({
-        'artifact': _artifact_json(artifact),
-        'job': _job_json(job),
-        'schedule': _schedule_json(BackupSchedule.get_singleton()),
-    }, status=201)
+    engine = _engine(request)
+    result = _start_backup(lambda on_job_created: engine.run_scheduled_now(on_job_created=on_job_created))
+    return _backup_start_response(
+        *result,
+        extra={'schedule': _schedule_json(BackupSchedule.get_singleton())},
+    )
 
 
 @require_http_methods(['POST'])
@@ -607,7 +885,7 @@ def backup_upload_view(request):
     max_bytes = int((getattr(settings, 'BACKUP_CONFIG', {}) or {}).get('upload_max_bytes') or (16 * 1024 ** 3))
     if uploaded.size and uploaded.size > max_bytes:
         limit_gb = max_bytes / (1024 ** 3)
-        limit_label = f'{limit_gb:.0f} GB' if limit_gb >= 1 else f'{max_bytes // (1024 ** 1024)} MB'
+        limit_label = f'{limit_gb:.0f} GB' if limit_gb >= 1 else f'{max_bytes // (1024 ** 2)} MB'
         return JsonResponse({'error': f'Dosya çok büyük (en fazla {limit_label})'}, status=400)
 
     from apps.yedekleme.engine.storage import safe_backup_filename
@@ -654,6 +932,8 @@ def settings_view(request):
             'default_from_email': default_from_email(),
         })
     data = _body(request)
+    if data is None:
+        return _bad_json()
     for field in ('encryption_enabled', 'default_encrypt', 'default_compress',
                   'notify_enabled', 'notify_on_success', 'notify_on_failure'):
         if field in data:
@@ -662,7 +942,11 @@ def settings_view(request):
         s.notify_emails = (data['notify_emails'] or '')[:512]
     if 'notes' in data:
         s.notes = data['notes'] or ''
+    if not s.encryption_enabled:
+        s.default_encrypt = False
     s.save()
+    if not s.encryption_enabled:
+        BackupSchedule.objects.filter(pk=1, encrypt=True).update(encrypt=False)
     _engine(request)._log(  # noqa: SLF001
         action=BackupOperationAction.SETTINGS_UPDATE,
         step='Ayarlar güncellendi',
@@ -676,6 +960,8 @@ def settings_test_email_view(request):
     """Bildirim ayarlarındaki adreslere test maili gönderir."""
     s = BackupSettings.get_singleton()
     data = _body(request)
+    if data is None:
+        return _bad_json()
     recipients = parse_recipients(data.get('recipients') or s.notify_emails)
     if not recipients:
         return JsonResponse(
@@ -770,6 +1056,8 @@ def job_detail_view(request, job_id: int):
 @api_permission_required('yedekleme.manage', write_codes=['yedekleme.manage'])
 def jobs_cleanup_stale_view(request):
     data = _body(request)
+    if data is None:
+        return _bad_json()
     try:
         if data.get('minutes') is not None:
             max_age_minutes = max(5, int(data['minutes']))
@@ -795,7 +1083,9 @@ def job_cancel_view(request, job_id: int):
     except BackupJob.DoesNotExist:
         return JsonResponse({'error': 'İş bulunamadı'}, status=404)
     data = _body(request)
-    reason = (data.get('reason') or 'Manuel iptal').strip()[:500]
+    if data is None:
+        return _bad_json()
+    reason = (str(data.get('reason') or 'Manuel iptal')).strip()[:500]
     result = _engine(request).cancel_job(job, reason=reason or 'Manuel iptal')
     return JsonResponse({'job': _job_json(BackupJob.objects.get(pk=job_id)), **result})
 

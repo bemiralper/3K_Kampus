@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import {
   analyzeBackup,
@@ -22,6 +22,7 @@ import {
   formatBytes,
   patchResource,
   previewBackup,
+  purgeBackups,
   restoreBackup,
   runScheduleNow,
   sendTestNotificationEmail,
@@ -34,6 +35,7 @@ import {
   type BackupJob,
   type BackupResource,
   type BackupSettingsData,
+  type BackupStartResponse,
   type DashboardData,
   type OperationLog,
   type ScheduleData,
@@ -51,6 +53,8 @@ type TabKey =
   | 'settings';
 
 type Notice = { type: 'success' | 'error' | 'info'; text: string } | null;
+type ConfirmOptions = { title: string; message: string; confirmLabel?: string; danger?: boolean };
+type ConfirmState = (ConfirmOptions & { resolve: (ok: boolean) => void }) | null;
 type ResourceTypes = Array<{ value: string; label: string }>;
 
 const TABS: Array<{ key: TabKey; label: string }> = [
@@ -168,6 +172,14 @@ function errorText(fallback: string, error?: string) {
   return `${fallback} ${error}`;
 }
 
+function formatAge(seconds: number | null | undefined): string {
+  if (seconds == null) return 'hiç sinyal yok';
+  if (seconds < 90) return 'az önce';
+  if (seconds < 3600) return `${Math.round(seconds / 60)} dk önce`;
+  if (seconds < 86400) return `${Math.round(seconds / 3600)} saat önce`;
+  return `${Math.round(seconds / 86400)} gün önce`;
+}
+
 function getRecordValue(data: unknown, key: string): unknown {
   return data && typeof data === 'object' ? (data as Record<string, unknown>)[key] : undefined;
 }
@@ -215,6 +227,26 @@ export default function YedeklemeClient() {
   const [dryRunData, setDryRunData] = useState<Record<string, unknown> | null>(null);
   const [restoreConfirm, setRestoreConfirm] = useState('');
   const [restoreProgress, setRestoreProgress] = useState(0);
+  const [confirmState, setConfirmState] = useState<ConfirmState>(null);
+  const pendingBackupJobId = useRef<number | null>(null);
+  const manualDefaultsApplied = useRef(false);
+
+  const askConfirm = useCallback(
+    (options: ConfirmOptions) =>
+      new Promise<boolean>((resolve) => {
+        setConfirmState({ ...options, resolve });
+      }),
+    [],
+  );
+
+  const closeConfirm = (ok: boolean) => {
+    confirmState?.resolve(ok);
+    setConfirmState(null);
+  };
+
+  const encryptionUsable = Boolean(
+    dashboard?.config.encryption_key_available && settings?.encryption_enabled !== false,
+  );
 
   const completedArtifacts = useMemo(
     () => artifacts.filter((artifact) => artifact.status === 'completed'),
@@ -287,7 +319,16 @@ export default function YedeklemeClient() {
   const loadSettings = useCallback(async () => {
     const res = await fetchSettings();
     if (res.success && res.data) {
-      setSettings(res.data);
+      const data = res.data;
+      setSettings(data);
+      if (!manualDefaultsApplied.current) {
+        manualDefaultsApplied.current = true;
+        setManualForm((form) => ({
+          ...form,
+          encrypt: Boolean(data.encryption_enabled && data.default_encrypt && data.encryption_key_available),
+          compress: data.default_compress !== false,
+        }));
+      }
       return null;
     }
     return errorText('Ayarlar yüklenemedi.', res.error);
@@ -345,7 +386,7 @@ export default function YedeklemeClient() {
     if (activeJob.action !== 'restore') return;
 
     if (activeJob.status === 'completed') {
-      const relogin = Boolean(activeJob.result?.relogin_required || activeJob.result?.full_database_restored);
+      const relogin = Boolean(activeJob.result?.relogin_required);
       setRestoreProgress(100);
       setBusyKey(null);
       window.sessionStorage.removeItem('yedekleme_restore_in_progress');
@@ -382,6 +423,22 @@ export default function YedeklemeClient() {
   }, [activeJob]);
 
   useEffect(() => {
+    if (!activeJob || activeJob.action !== 'create') return;
+    if (pendingBackupJobId.current !== activeJob.id) return;
+    if (!['completed', 'failed', 'cancelled'].includes(activeJob.status)) return;
+    pendingBackupJobId.current = null;
+    void loadSchedule();
+    if (activeJob.status === 'completed') {
+      setNotice({ type: 'success', text: 'Arka plandaki yedek tamamlandı.' });
+    } else {
+      setNotice({
+        type: 'error',
+        text: errorText('Arka plandaki yedek başarısız.', activeJob.error_message || activeJob.message),
+      });
+    }
+  }, [activeJob, loadSchedule]);
+
+  useEffect(() => {
     if (activeJob?.action === 'restore' && activeJob.status === 'running') {
       setBusyKey('restore');
       setRestoreProgress(activeJob.progress || 10);
@@ -400,6 +457,27 @@ export default function YedeklemeClient() {
     const params = new URLSearchParams(searchParams.toString());
     params.set('tab', tab);
     router.replace(`${pathname}?${params.toString()}`, { scroll: false });
+  };
+
+  const applyBackupStart = (data: BackupStartResponse, label: string) => {
+    setActiveJob(data.job);
+    if (data.accepted || data.job.status === 'running') {
+      pendingBackupJobId.current = data.job.id;
+      setNotice({
+        type: 'info',
+        text: data.message || `${label} arka planda sürüyor. İlerleme iş kartında görünür; sayfadan ayrılabilirsiniz.`,
+      });
+    } else if (data.job.status === 'completed') {
+      setNotice({ type: 'success', text: `Yedek tamamlandı: ${data.artifact.filename}` });
+    } else {
+      setNotice({
+        type: 'error',
+        text: `Yedek başarısız: ${data.job.error_message || data.job.message || 'bilinmeyen hata'}`,
+      });
+    }
+    void loadDashboard();
+    void loadArtifacts();
+    void loadLogs();
   };
 
   const handleCreateBackup = async () => {
@@ -422,7 +500,7 @@ export default function YedeklemeClient() {
     const payload = {
       kind: manualForm.kind,
       resource_codes: manualForm.kind === 'selected' ? manualForm.resource_codes : undefined,
-      encrypt: Boolean(manualForm.encrypt && dashboard?.config.encryption_key_available),
+      encrypt: Boolean(manualForm.encrypt && encryptionUsable),
       compress: manualForm.compress,
     };
     if (payload.kind === 'selected' && !(payload.resource_codes && payload.resource_codes.length)) {
@@ -434,11 +512,7 @@ export default function YedeklemeClient() {
     const res = await createBackup(payload);
     setBusyKey(null);
     if (res.success && res.data) {
-      setActiveJob(res.data.job);
-      setNotice({ type: 'success', text: 'Yedekleme işi oluşturuldu.' });
-      void loadDashboard();
-      void loadArtifacts();
-      void loadLogs();
+      applyBackupStart(res.data, 'Yedekleme');
     } else {
       setActiveJob(null);
       setNotice({ type: 'error', text: errorText('Yedek oluşturulamadı.', res.error) });
@@ -451,17 +525,13 @@ export default function YedeklemeClient() {
     const payload = {
       kind: artifact.kind,
       resource_codes: artifact.kind === 'selected' ? (artifact.resource_codes || []) : undefined,
-      encrypt: Boolean(artifact.encrypted && dashboard?.config.encryption_key_available),
+      encrypt: Boolean(artifact.encrypted && encryptionUsable),
       compress: true,
     };
     const res = await createBackup(payload);
     setBusyKey(null);
     if (res.success && res.data) {
-      setActiveJob(res.data.job);
-      setNotice({ type: 'success', text: 'Yedekleme yeniden başlatıldı.' });
-      void loadDashboard();
-      void loadArtifacts();
-      void loadLogs();
+      applyBackupStart(res.data, 'Yeniden denenen yedek');
     } else {
       setNotice({ type: 'error', text: errorText('Yedek yeniden başlatılamadı.', res.error) });
     }
@@ -491,19 +561,9 @@ export default function YedeklemeClient() {
     const res = await runScheduleNow();
     setBusyKey(null);
     if (res.success && res.data) {
-      setActiveJob(res.data.job);
       if (res.data.schedule) setSchedule(res.data.schedule);
-      const ok = res.data.job.status === 'completed';
-      setNotice({
-        type: ok ? 'success' : 'error',
-        text: ok
-          ? `Yedek tamamlandı: ${res.data.artifact.filename}`
-          : `Yedek başarısız: ${res.data.job.error_message || res.data.job.message || 'bilinmeyen hata'}`,
-      });
-      void loadDashboard();
-      void loadArtifacts();
+      applyBackupStart(res.data, 'Zamanlanmış yedek');
       void loadSchedule();
-      void loadLogs();
     } else {
       void loadSchedule();
       setNotice({ type: 'error', text: errorText('Zamanlanmış yedek çalıştırılamadı.', res.error) });
@@ -512,7 +572,13 @@ export default function YedeklemeClient() {
 
   const handleStopSchedule = async () => {
     if (!schedule) return;
-    if (!window.confirm('Otomatik yedeklemeyi durdurmak istiyor musunuz? Planlanan saatlerde bir daha çalışmaz.')) return;
+    const ok = await askConfirm({
+      title: 'Otomatik yedekleme durdurulsun mu?',
+      message: 'Planlanan saatlerde bir daha yedek alınmaz. Mevcut yedekler silinmez.',
+      confirmLabel: 'Durdur',
+      danger: true,
+    });
+    if (!ok) return;
     setBusyKey('schedule-stop');
     setNotice(null);
     const res = await updateSchedule({
@@ -561,6 +627,8 @@ export default function YedeklemeClient() {
     if (res.success) {
       setNotice({ type: 'success', text: 'Yedekleme ayarları kaydedildi.' });
       void loadSettings();
+      void loadSchedule();
+      void loadDashboard();
     } else {
       setNotice({ type: 'error', text: errorText('Ayarlar kaydedilemedi.', res.error) });
     }
@@ -597,7 +665,13 @@ export default function YedeklemeClient() {
   };
 
   const handleDeactivateResource = async (resource: BackupResource) => {
-    if (!window.confirm(`${resource.name} kaynağı pasifleştirilsin mi?`)) return;
+    const ok = await askConfirm({
+      title: 'Kaynak pasifleştirilsin mi?',
+      message: `${resource.name} sonraki yedeklere dahil edilmez. Eski yedeklerdeki verisi korunur.`,
+      confirmLabel: 'Pasifleştir',
+      danger: true,
+    });
+    if (!ok) return;
     setBusyKey(`resource-${resource.id}`);
     const res = await deactivateResource(resource.id);
     setBusyKey(null);
@@ -679,7 +753,13 @@ export default function YedeklemeClient() {
   };
 
   const handleDeleteBackup = async (artifact: BackupArtifact) => {
-    if (!window.confirm(`${artifact.filename} kalıcı olarak silinsin mi?`)) return;
+    const ok = await askConfirm({
+      title: 'Yedek silinsin mi?',
+      message: `${artifact.filename} kalıcı olarak silinir. Bu işlem geri alınamaz.`,
+      confirmLabel: 'Sil',
+      danger: true,
+    });
+    if (!ok) return;
     setBusyKey(`delete-${artifact.id}`);
     const res = await deleteBackup(artifact.id);
     setBusyKey(null);
@@ -729,7 +809,15 @@ export default function YedeklemeClient() {
 
   const handleRestore = async () => {
     if (!restoreArtifactId || restoreConfirm !== 'RESTORE') return;
-    if (!window.confirm('Bu işlem mevcut verileri seçilen yedek ile değiştirecek. Devam edilsin mi?')) return;
+    const ok = await askConfirm({
+      title: 'Geri yükleme başlatılsın mı?',
+      message:
+        'Mevcut veriler seçilen yedekle değiştirilir. Başlamadan önce otomatik güvenlik yedeği alınır; ' +
+        'yedek geçmişi, zamanlama ve ayarlar korunur.',
+      confirmLabel: 'Geri yüklemeyi başlat',
+      danger: true,
+    });
+    if (!ok) return;
     setBusyKey('restore');
     setRestoreProgress(8);
     setNotice(null);
@@ -752,7 +840,12 @@ export default function YedeklemeClient() {
   };
 
   const handleCleanupStaleJobs = async () => {
-    if (!window.confirm('15 dakikadan eski takılı RUNNING işler iptal edilecek. Devam?')) return;
+    const ok = await askConfirm({
+      title: 'Takılı işler temizlensin mi?',
+      message: '15 dakikadır ilerlemeyen ve sahibi çalışmayan işler iptal edilir. Çalışan iş etkilenmez.',
+      confirmLabel: 'Temizle',
+    });
+    if (!ok) return;
     setBusyKey('cleanup-jobs');
     const res = await cleanupStaleJobs(15);
     setBusyKey(null);
@@ -770,8 +863,39 @@ export default function YedeklemeClient() {
     }
   };
 
+  const handlePurge = async () => {
+    const minKeep = dashboard?.retention?.min_keep ?? 0;
+    const ok = await askConfirm({
+      title: 'Saklama kuralını şimdi uygula',
+      message:
+        `Süresi dolan yedekler kalıcı olarak silinir. Kayıtsız arşivler önce geçmişe eklenir.` +
+        (minKeep > 0 ? ` En yeni ${minKeep} başarılı veritabanı yedeği her durumda korunur.` : ''),
+      confirmLabel: 'Uygula',
+      danger: true,
+    });
+    if (!ok) return;
+    setBusyKey('purge');
+    const res = await purgeBackups();
+    setBusyKey(null);
+    if (res.success && res.data) {
+      const adopted = res.data.adopted ? `, ${res.data.adopted} arşiv geçmişe eklendi` : '';
+      setNotice({ type: 'success', text: `Saklama uygulandı: ${res.data.deleted ?? 0} yedek silindi${adopted}.` });
+      void loadDashboard();
+      void loadArtifacts();
+      void loadLogs();
+    } else {
+      setNotice({ type: 'error', text: errorText('Saklama kuralı uygulanamadı.', res.error) });
+    }
+  };
+
   const handleCancelJob = async (job: BackupJob) => {
-    if (!window.confirm(`"${job.message || 'Bu iş'}" iptal edilsin mi?`)) return;
+    const ok = await askConfirm({
+      title: 'İş iptal edilsin mi?',
+      message: `"${job.message || 'Bu iş'}" durdurulur.`,
+      confirmLabel: 'İptal et',
+      danger: true,
+    });
+    if (!ok) return;
     setBusyKey(`cancel-job-${job.id}`);
     const res = await cancelJob(job.id);
     setBusyKey(null);
@@ -879,8 +1003,42 @@ export default function YedeklemeClient() {
                   }
                 />
                 <MetricCard label="Son başarılı işlem" value={ACTION_LABELS[dashboard?.last_success.action || ''] || dashboard?.last_success.action || '-'} detail={formatDate(dashboard?.last_success.created_at)} tone="success" />
-                <MetricCard label="Son hata" value={dashboard?.last_error.error_message || '-'} detail={formatDate(dashboard?.last_error.created_at)} tone={dashboard?.last_error.error_message ? 'danger' : 'muted'} />
+                <MetricCard
+                  label={dashboard?.last_error.resolved ? 'Son hata (giderildi)' : 'Son hata'}
+                  value={dashboard?.last_error.error_message || '-'}
+                  detail={
+                    dashboard?.last_error.created_at
+                      ? `${formatDate(dashboard.last_error.created_at)}${dashboard.last_error.resolved ? ' · sonrasında başarılı işlem var' : ''}`
+                      : '-'
+                  }
+                  tone={dashboard?.last_error.error_message && !dashboard.last_error.resolved ? 'danger' : 'muted'}
+                />
+                {dashboard?.disk && (
+                  <MetricCard
+                    label="Yedek diski"
+                    value={`${formatBytes(dashboard.disk.free_bytes)} boş`}
+                    detail={`${formatBytes(dashboard.disk.used_bytes)} / ${formatBytes(dashboard.disk.total_bytes)} dolu`}
+                    tone={dashboard.disk.free_bytes < dashboard.disk.total_bytes * 0.1 ? 'danger' : 'default'}
+                  />
+                )}
+                {dashboard?.automation?.enabled && (
+                  <MetricCard
+                    label="Zamanlayıcı"
+                    value={dashboard.automation.scheduler_ok ? 'Çalışıyor' : 'Sinyal yok'}
+                    detail={`Son kontrol: ${formatAge(dashboard.automation.scheduler_age_seconds)} · sonraki: ${formatDate(dashboard.automation.next_run_at)}`}
+                    tone={dashboard.automation.scheduler_ok && !dashboard.automation.overdue ? 'success' : 'danger'}
+                  />
+                )}
               </div>
+
+              {(dashboard?.automation?.warnings?.length ?? 0) > 0 && (
+                <div className="yedekleme-callout yedekleme-callout--danger" role="alert">
+                  <strong>Otomatik yedek uyarısı</strong>
+                  {dashboard!.automation!.warnings.map((warning) => (
+                    <p key={warning}>{warning}</p>
+                  ))}
+                </div>
+              )}
 
               {(dashboard?.active_jobs?.length ?? 0) > 0 && (
                 <Panel
@@ -930,8 +1088,15 @@ export default function YedeklemeClient() {
                     <KeyValue label="Format" value={dashboard?.config.format_version || '2.0'} />
                     <KeyValue label="Şifreleme anahtarı" value={dashboard?.config.encryption_key_available ? 'Hazır' : 'Eksik'} />
                     <KeyValue label="Anahtar izi" value={dashboard?.config.key_fingerprint || '-'} mono />
+                    <KeyValue
+                      label="Korunan en az yedek"
+                      value={dashboard?.retention?.min_keep ? `${dashboard.retention.min_keep} başarılı veritabanı yedeği` : 'Kapalı'}
+                    />
                     <button className="yedekleme-btn" type="button" onClick={() => switchTab('manual')}>
                       Manuel Yedek Oluştur
+                    </button>
+                    <button className="yedekleme-btn" type="button" onClick={handlePurge} disabled={busyKey === 'purge'}>
+                      {busyKey === 'purge' ? 'Uygulanıyor...' : 'Saklama kuralını şimdi uygula'}
                     </button>
                   </div>
                 </Panel>
@@ -954,17 +1119,19 @@ export default function YedeklemeClient() {
                   <label className="yedekleme-check">
                     <input
                       type="checkbox"
-                      checked={manualForm.encrypt}
-                      disabled={!dashboard?.config.encryption_key_available}
+                      checked={manualForm.encrypt && encryptionUsable}
+                      disabled={!encryptionUsable}
                       onChange={(event) => setManualForm((form) => ({ ...form, encrypt: event.target.checked }))}
                     />
                     Şifrele (AES-256)
                   </label>
-                  {!dashboard?.config.encryption_key_available && (
+                  {!dashboard?.config.encryption_key_available ? (
                     <p className="yedekleme-help">
                       Şifreleme için sunucuda <code>BACKUP_ENCRYPTION_KEY</code> tanımlı olmalı.
                     </p>
-                  )}
+                  ) : settings?.encryption_enabled === false ? (
+                    <p className="yedekleme-help">Şifreleme Ayarlar sekmesinde kapalı.</p>
+                  ) : null}
                   <label className="yedekleme-check">
                     <input type="checkbox" checked={manualForm.compress} onChange={(event) => setManualForm((form) => ({ ...form, compress: event.target.checked }))} />
                     Sıkıştır
@@ -991,8 +1158,9 @@ export default function YedeklemeClient() {
                 </label>
 
                 <button className="yedekleme-btn yedekleme-btn--primary" type="button" onClick={handleCreateBackup} disabled={busyKey === 'create' || (manualForm.kind === 'selected' && manualForm.resource_codes.length === 0)}>
-                  {busyKey === 'create' ? 'Oluşturuluyor...' : 'Yedek Oluştur'}
+                  {busyKey === 'create' ? 'Başlatılıyor...' : 'Yedek Oluştur'}
                 </button>
+                <p className="yedekleme-help">Büyük yedekler arka planda sürer; sayfadan ayrılsanız da tamamlanır.</p>
               </Panel>
 
               <Panel title="İş Durumu" description="Oluşturma ilerlemesi">
@@ -1046,7 +1214,9 @@ export default function YedeklemeClient() {
                     <label className="yedekleme-field">
                       <span>Yedek türü</span>
                       <select value={schedule.kind} onChange={(event) => setSchedule({ ...schedule, kind: event.target.value })}>
-                        {Object.entries(KIND_LABELS).map(([value, label]) => (
+                        {Object.entries(KIND_LABELS)
+                          .filter(([value]) => value !== 'selected' || schedule.kind === 'selected')
+                          .map(([value, label]) => (
                           <option key={value} value={value}>{label}</option>
                         ))}
                       </select>
@@ -1058,14 +1228,14 @@ export default function YedeklemeClient() {
                         : 'Eski arşivleri otomatik sil'}
                     </label>
                     <label className="yedekleme-check">
-                      <input type="checkbox" checked={schedule.encrypt} onChange={(event) => setSchedule({ ...schedule, encrypt: event.target.checked })} />
-                      Otomatik yedekleri şifrele
+                      <input type="checkbox" checked={schedule.encrypt && encryptionUsable} disabled={!encryptionUsable} onChange={(event) => setSchedule({ ...schedule, encrypt: event.target.checked })} />
+                      Otomatik yedekleri şifrele{!encryptionUsable && ' (anahtar veya ayar kapalı)'}
                     </label>
                     <button className="yedekleme-btn yedekleme-btn--primary" onClick={handleSaveSchedule} disabled={busyKey === 'schedule'}>
                       {busyKey === 'schedule' ? 'Kaydediliyor...' : 'Zamanlamayı Kaydet'}
                     </button>
                     <button className="yedekleme-btn" onClick={handleRunScheduleNow} disabled={busyKey === 'schedule-run'}>
-                      {busyKey === 'schedule-run' ? 'Çalışıyor...' : 'Şimdi Çalıştır'}
+                      {busyKey === 'schedule-run' ? 'Başlatılıyor...' : 'Şimdi Çalıştır'}
                     </button>
                     {schedule.frequency !== 'off' && schedule.enabled && (
                       <button className="yedekleme-btn yedekleme-btn--danger" onClick={handleStopSchedule} disabled={busyKey === 'schedule-stop'}>
@@ -1074,10 +1244,10 @@ export default function YedeklemeClient() {
                     )}
                     <p className="yedekleme-help yedekleme-field--full">
                       {schedule.max_age_days
-                        ? `${schedule.max_age_days} günden eski günlük yedekler her gece 04:00’te ve her başarılı otomatik yedekten sonra silinir. Haftalık medya yedeği bu süreye girmez; son 2 kopya, en fazla 21 gün tutulur. Aynı turda eski sistem logları, hata kayıtları ve ${schedule.chat_attachment_days || 30} günden eski sohbet eki dosyaları da temizlenir. Sohbet metni kalır.`
+                        ? `${schedule.max_age_days} günden eski günlük yedekler her gece 04:00’te ve her başarılı otomatik yedekten sonra silinir.${dashboard?.retention?.min_keep ? ` Yedekler art arda başarısız olsa da en yeni ${dashboard.retention.min_keep} başarılı veritabanı yedeği korunur.` : ''} Haftalık medya yedeği bu süreye girmez; son 2 kopya, en fazla 21 gün tutulur. Aynı turda eski sistem logları, hata kayıtları ve ${schedule.chat_attachment_days || 30} günden eski sohbet eki dosyaları da temizlenir. Sohbet metni kalır.`
                         : 'Yaş sınırı kapalı; yedekler yalnızca sayı sınırına göre silinir.'}
                       {' '}Otomatik iş veritabanı yedeği olarak kalmalı. Medya, iletişim PDF’leri dahil, pazar 22:30 cron’u ile alınır. Türü Tam yedek yapmak her gece tüm medyayı yeniden paketler.
-                      {' '}“Şimdi Çalıştır” bitene kadar bekler; yarıda kesilemez. Gelecekteki otomatik çalıştırmaları durdurmak için
+                      {' '}“Şimdi Çalıştır” yedeği arka planda başlatır; ilerleme iş kartında görünür. Gelecekteki otomatik çalıştırmaları durdurmak için
                       {' '}<strong>Otomatiği Durdur</strong> veya sıklığı <strong>Kapalı</strong> yapıp kaydedin.
                     </p>
                   </div>
@@ -1119,7 +1289,12 @@ export default function YedeklemeClient() {
                       <JobProgress job={activeJob} onCancel={handleCancelJob} busy={busyKey === `cancel-job-${activeJob.id}`} />
                     </div>
                   )}
-                  <KeyValue label="Plan durumu" value={schedule?.enabled && schedule.frequency !== 'off' ? 'Aktif (cron gerekli)' : 'Kapalı'} />
+                  <KeyValue label="Plan durumu" value={schedule?.enabled && schedule.frequency !== 'off' ? 'Aktif' : 'Kapalı'} />
+                  <KeyValue
+                    label="Zamanlayıcı son kontrol"
+                    value={formatAge(dashboard?.automation?.scheduler_age_seconds)}
+                  />
+                  <KeyValue label="Sonraki çalışma" value={formatDate(dashboard?.automation?.next_run_at)} />
                   <KeyValue
                     label="Plan"
                     value={
@@ -1128,13 +1303,21 @@ export default function YedeklemeClient() {
                         : '-'
                     }
                   />
+                  {(dashboard?.automation?.warnings?.length ?? 0) > 0 && (
+                    <div className="yedekleme-callout yedekleme-callout--danger">
+                      {dashboard!.automation!.warnings.map((warning) => (
+                        <p key={warning}>{warning}</p>
+                      ))}
+                    </div>
+                  )}
                   <p className="yedekleme-help">
-                    Saat 24 saat formatındadır (00–23). Varsayılan 03:00 gece yarığıdır.
-                    UI ayarı tek başına yetmez; sunucuda dakikalık cron ile
-                    {' '}<code>run_scheduled_backups</code> çalışmalıdır. Docker’da host cron veya
-                    {' '}<code>docker compose exec backend python manage.py run_scheduled_backups</code>.
+                    Saat 24 saat formatındadır (00–23), sunucu saati Europe/Istanbul. Ayar tek başına yedek almaz;
+                    zamanlayıcı 5 dakikada bir saati kontrol eder ve saat geçtiyse o dönemin yedeğini bir kez alır.
+                    Başarısız deneme 15 dakika sonra yeniden denenir.
                   </p>
-                  <code className="yedekleme-code">* * * * * python manage.py run_scheduled_backups</code>
+                  <KeyValue label="Sunucu (systemd)" value="sudo ./backend/scripts/install-backup-cron.sh" mono />
+                  <KeyValue label="Docker production" value="communication-cron servisi (otomatik)" />
+                  <KeyValue label="Docker geliştirme" value="docker compose -f docker-compose.dev.yml --profile backup up -d backup-scheduler" mono />
                 </div>
               </Panel>
             </section>
@@ -1268,7 +1451,7 @@ export default function YedeklemeClient() {
                           <td>{formatDate(artifact.started_at)}</td>
                           <td>
                             <div className="yedekleme-actions">
-                              <button className="yedekleme-link-btn" onClick={() => handlePreview(artifact)}>Ön izleme</button>
+                              <button className="yedekleme-link-btn" onClick={() => handlePreview(artifact)} disabled={artifact.status !== 'completed' || busyKey === `preview-${artifact.id}`}>Ön izleme</button>
                               <button className="yedekleme-link-btn" onClick={() => handleDownload(artifact)} disabled={artifact.status !== 'completed'}>İndir</button>
                               <button className="yedekleme-link-btn" onClick={() => handleVerify(artifact)} disabled={artifact.status !== 'completed'}>Doğrula</button>
                               <button className="yedekleme-link-btn" onClick={() => selectForRestore(artifact)} disabled={artifact.status !== 'completed'}>Geri yükle</button>
@@ -1420,8 +1603,11 @@ export default function YedeklemeClient() {
                 {settings ? (
                   <div className="yedekleme-stack">
                     <label className="yedekleme-check"><input type="checkbox" checked={settings.encryption_enabled} onChange={(event) => setSettings({ ...settings, encryption_enabled: event.target.checked })} /> Şifreleme özelliği aktif</label>
-                    <label className="yedekleme-check"><input type="checkbox" checked={settings.default_encrypt} onChange={(event) => setSettings({ ...settings, default_encrypt: event.target.checked })} /> Varsayılan olarak şifrele</label>
+                    <label className="yedekleme-check"><input type="checkbox" checked={settings.encryption_enabled && settings.default_encrypt} disabled={!settings.encryption_enabled || !settings.encryption_key_available} onChange={(event) => setSettings({ ...settings, default_encrypt: event.target.checked })} /> Varsayılan olarak şifrele (manuel ve otomatik yedek)</label>
                     <label className="yedekleme-check"><input type="checkbox" checked={settings.default_compress} onChange={(event) => setSettings({ ...settings, default_compress: event.target.checked })} /> Varsayılan olarak sıkıştır</label>
+                    {!settings.encryption_enabled && (
+                      <p className="yedekleme-help">Şifreleme kapalıyken otomatik yedeğin şifreleme seçeneği de kapatılır.</p>
+                    )}
                     <label className="yedekleme-check"><input type="checkbox" checked={settings.notify_enabled} onChange={(event) => setSettings({ ...settings, notify_enabled: event.target.checked })} /> E-posta bildirimleri aktif</label>
                     <label className="yedekleme-check"><input type="checkbox" checked={settings.notify_on_success} disabled={!settings.notify_enabled} onChange={(event) => setSettings({ ...settings, notify_on_success: event.target.checked })} /> Başarılı yedek/geri yüklemede bildir</label>
                     <label className="yedekleme-check"><input type="checkbox" checked={settings.notify_on_failure} disabled={!settings.notify_enabled} onChange={(event) => setSettings({ ...settings, notify_on_failure: event.target.checked })} /> Hatada bildir</label>
@@ -1470,6 +1656,60 @@ export default function YedeklemeClient() {
           )}
         </>
       )}
+
+      {confirmState && (
+        <ConfirmDialog
+          title={confirmState.title}
+          message={confirmState.message}
+          confirmLabel={confirmState.confirmLabel}
+          danger={confirmState.danger}
+          onClose={closeConfirm}
+        />
+      )}
+    </div>
+  );
+}
+
+function ConfirmDialog({
+  title,
+  message,
+  confirmLabel = 'Onayla',
+  danger = false,
+  onClose,
+}: ConfirmOptions & { onClose: (ok: boolean) => void }) {
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') onClose(false);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+
+  return (
+    <div className="yedekleme-dialog-backdrop" onClick={() => onClose(false)}>
+      <div
+        className="yedekleme-dialog"
+        role="alertdialog"
+        aria-modal="true"
+        aria-labelledby="yedekleme-dialog-title"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <h3 id="yedekleme-dialog-title">{title}</h3>
+        <p>{message}</p>
+        <div className="yedekleme-dialog-actions">
+          <button type="button" className="yedekleme-btn" onClick={() => onClose(false)}>
+            Vazgeç
+          </button>
+          <button
+            type="button"
+            className={cls('yedekleme-btn', danger ? 'yedekleme-btn--danger' : 'yedekleme-btn--primary')}
+            onClick={() => onClose(true)}
+            autoFocus
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -1543,6 +1783,8 @@ function JobProgress({
   onCancel?: (job: BackupJob) => void;
   busy?: boolean;
 }) {
+  const { owner: _owner, ...publicResult } = job.result || {};
+  const visibleResult = Object.keys(publicResult).length > 0 ? publicResult : null;
   const stuckHint =
     job.status === 'running' && job.phase === 'exporting'
       ? 'pg_dump uzun sürebilir; 15 dk hareketsiz kalırsa otomatik iptal edilir veya aşağıdan iptal edin.'
@@ -1563,7 +1805,7 @@ function JobProgress({
         </button>
       )}
       {job.error_message && <div className="yedekleme-callout yedekleme-callout--danger">{job.error_message}</div>}
-      {Object.keys(job.result || {}).length > 0 && <JsonPreview data={job.result} />}
+      {visibleResult && <JsonPreview data={visibleResult} />}
     </div>
   );
 }

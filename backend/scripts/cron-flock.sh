@@ -64,6 +64,8 @@ if ! flock -n 9; then
 fi
 
 export PYTHONUNBUFFERED=1
+# Yedek kilidiyse Django aynı açılışı devralır (run_guard._inherited_lock_fd).
+export LMS_BACKUP_LOCK_FD=9
 start=$(date +%s)
 set +e
 "$@" >>"$log" 2>&1

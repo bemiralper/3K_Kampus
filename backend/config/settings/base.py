@@ -343,7 +343,15 @@ BACKUP_CONFIG = {
         # 0 = yaş sınırı yok. Günlük ve manuel yedek 5 günde silinir.
         # Haftalık ve dosya yedeği bu tavana girmez: son 2 kopya, en fazla 21 gün.
         'max_age_days': int(os.environ.get('BACKUP_MAX_AGE_DAYS', '5')) or None,
+        # Yaş/sayı kuralından bağımsız korunan son başarılı veritabanı yedeği sayısı.
+        'min_keep': int(os.environ.get('BACKUP_RETENTION_MIN_KEEP', '3')),
+        'media_keep': int(os.environ.get('BACKUP_RETENTION_MEDIA_KEEP', '2')),
     },
+    # pg_dump / pg_restore / psql üst süresi (saniye).
+    'command_timeout_seconds': int(os.environ.get('BACKUP_COMMAND_TIMEOUT_SECONDS', str(4 * 3600))),
+    # Panelden başlatılan yedek bu süre içinde biterse yanıt 201 ile döner;
+    # bitmezse 202 + iş kaydı döner ve yedek arka planda sürer (Gunicorn timeout).
+    'http_wait_seconds': int(os.environ.get('BACKUP_HTTP_WAIT_SECONDS', '20')),
     # Tam yedek (veritabanı + medya) birkaç GB olur. 2 GB sınır yüklemeyi daha
     # Django'ya varmadan kesiyordu; üst sınır ortam değişkeniyle daraltılabilir.
     'upload_max_bytes': int(os.environ.get('BACKUP_UPLOAD_MAX_BYTES', str(16 * 1024 ** 3))),

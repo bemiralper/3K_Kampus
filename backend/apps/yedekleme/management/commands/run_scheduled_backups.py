@@ -5,6 +5,7 @@ from django.utils import timezone
 
 from apps.yedekleme.domain.models import BackupKind, BackupSchedule, BackupTrigger, ScheduleFrequency
 from apps.yedekleme.engine import BackupEngine
+from apps.yedekleme.engine.storage import write_scheduler_heartbeat
 from apps.yedekleme.registry import sync_registered_resources
 
 
@@ -39,6 +40,7 @@ class Command(BaseCommand):
         )
 
     def handle(self, *args, **options):
+        write_scheduler_heartbeat()
         sync_registered_resources()
         schedule = BackupSchedule.get_singleton()
         force = bool(options.get('force'))

@@ -15,6 +15,9 @@ os.environ.setdefault('LMS_BACKUP_HEARTBEAT', str(_guard_dir / 'backup.heartbeat
 
 DEBUG = True
 
+# Test transaction'ı arka plan thread'inin bağlantısında görünmez; yedek HTTP içinde çalışsın.
+BACKUP_HTTP_ASYNC = False
+
 MOBILE_IDENTITY_ENABLED = True
 STUDENT_PORTAL_ENABLED = True
 

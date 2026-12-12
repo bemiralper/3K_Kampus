@@ -45,6 +45,17 @@ export interface BackupResource {
   updated_at?: string | null;
 }
 
+export interface AutomationHealth {
+  enabled: boolean;
+  scheduler_last_seen_at: string | null;
+  scheduler_age_seconds: number | null;
+  scheduler_ok: boolean;
+  last_auto_backup_at: string | null;
+  next_run_at: string | null;
+  overdue: boolean;
+  warnings: string[];
+}
+
 export interface DashboardData {
   latest_backup: BackupArtifact | null;
   total_backups: number;
@@ -70,7 +81,11 @@ export interface DashboardData {
     step: string | null;
     error_message: string | null;
     created_at: string | null;
+    resolved?: boolean;
   };
+  disk?: { total_bytes: number; used_bytes: number; free_bytes: number } | null;
+  automation?: AutomationHealth;
+  retention?: { min_keep: number };
   resources: { total: number; active: number };
   config: {
     local_root: string;
@@ -211,6 +226,14 @@ export function fetchBackups(params?: Record<string, string | number>): Promise<
   return apiGet(listUrl('backups', q));
 }
 
+/** 201: yedek bitti. 202 (accepted): arka planda sürüyor, iş kartından izlenir. */
+export type BackupStartResponse = {
+  artifact: BackupArtifact;
+  job: BackupJob;
+  accepted?: boolean;
+  message?: string;
+};
+
 export function createBackup(payload: {
   kind: string;
   resource_codes?: string[];
@@ -220,7 +243,7 @@ export function createBackup(payload: {
   kurum_id?: number;
   sube_id?: number;
   egitim_yili_id?: number;
-}): Promise<ApiResponse<{ artifact: BackupArtifact; job: BackupJob }>> {
+}): Promise<ApiResponse<BackupStartResponse>> {
   return apiPost(`${BASE}/backups/`, payload);
 }
 
@@ -264,7 +287,7 @@ export function updateSchedule(data: Partial<ScheduleData>): Promise<ApiResponse
   return apiPut(`${BASE}/schedule/`, data);
 }
 
-export function runScheduleNow(): Promise<ApiResponse<{ artifact: BackupArtifact; job: BackupJob; schedule?: ScheduleData }>> {
+export function runScheduleNow(): Promise<ApiResponse<BackupStartResponse & { schedule?: ScheduleData }>> {
   return apiPost(`${BASE}/schedule/run/`, {});
 }
 
@@ -297,40 +320,36 @@ export function fetchLogs(params?: Record<string, string | number>): Promise<
   return apiGet(listUrl('logs', q));
 }
 
+export function purgeBackups(): Promise<ApiResponse<{ deleted: number; adopted?: number; protected?: number }>> {
+  return apiPost(`${BASE}/purge/`, {});
+}
+
 export function fetchJob(id: number): Promise<ApiResponse<{ job: BackupJob }>> {
   return apiGet(`${BASE}/jobs/${id}/`);
 }
 
 export async function downloadBackup(id: number, fallbackFilename: string): Promise<void> {
-  const { describeHttpStatus, extractHtmlErrorMessage, extractApiError } = await import('./api');
+  const { describeHttpStatus, extractApiError } = await import('./api');
   const url = resolveApiUrl(`${BASE}/backups/${id}/download/`);
-  // Başlıklar gelince gövdeyi kes. blob() tüm arşivi sekme belleğine alır.
-  const res = await fetch(url, { method: 'GET', credentials: 'include' });
-  if (!res.ok) {
-    const contentType = res.headers.get('content-type') || '';
-    let errMsg = `Yedek indirilemedi. ${describeHttpStatus(res.status)}`;
+  // Önce hafif yoklama (dosya yok / yetki / durum hatası metin olarak gösterilsin);
+  // arşivin kendisi tek istekle tarayıcıya akar ve günlüğe bir kez yazılır.
+  const probe = await fetch(`${url}?probe=1`, { method: 'GET', credentials: 'include' });
+  let filename = fallbackFilename;
+  if (!probe.ok) {
+    let errMsg = `Yedek indirilemedi. ${describeHttpStatus(probe.status)}`;
     try {
-      if (contentType.includes('application/json')) {
-        const data = await res.json();
-        errMsg = extractApiError(data, res, errMsg);
-      } else {
-        const text = await res.text();
-        if (text.includes('<html') || text.includes('<!DOCTYPE')) {
-          errMsg = extractHtmlErrorMessage(text, res.status);
-        } else if (text.trim()) {
-          errMsg = `${describeHttpStatus(res.status)} Ayrıntı: ${text.trim().slice(0, 200)}`;
-        }
-      }
+      const data = await probe.json();
+      errMsg = extractApiError(data, probe, errMsg);
     } catch {
       /* keep errMsg */
     }
     throw new Error(errMsg);
   }
-  const cd = res.headers.get('Content-Disposition') || '';
-  const match = /filename="?([^"]+)"?/.exec(cd);
-  const filename = match?.[1] || fallbackFilename;
-  if (res.body) {
-    await res.body.cancel().catch(() => undefined);
+  try {
+    const data = (await probe.json()) as { filename?: string };
+    if (data.filename) filename = data.filename;
+  } catch {
+    /* fallback filename */
   }
   const a = document.createElement('a');
   a.href = url;

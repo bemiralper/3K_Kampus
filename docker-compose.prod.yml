@@ -17,10 +17,13 @@ services:
     environment:
       DJANGO_ENV: production
       PDF_RENDER_BASE_URL: ${PDF_RENDER_BASE_URL:-http://frontend:3000}
+      LMS_BACKUP_LOCK: /var/lock/lms/lms-backup.lock
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - media_prod:/app/backend/media
+      - backups_prod:/app/backend/private/backups
+      - lock_prod:/var/lock/lms
       - static_prod:/app/backend/staticfiles
       - log_prod:/var/log/lms
     expose:
@@ -42,10 +45,13 @@ services:
     environment:
       DJANGO_ENV: production
       PDF_RENDER_BASE_URL: ${PDF_RENDER_BASE_URL:-http://frontend:3000}
+      LMS_BACKUP_LOCK: /var/lock/lms/lms-backup.lock
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - media_prod:/app/backend/media
+      - backups_prod:/app/backend/private/backups
+      - lock_prod:/var/lock/lms
       - log_prod:/var/log/lms
     depends_on:
       - backend
@@ -131,3 +137,6 @@ volumes:
   static_prod:
   pgdata_prod:
   log_prod:
+  # Yedek arşivleri container yeniden oluşturulunca kaybolmasın.
+  backups_prod:
+  lock_prod:

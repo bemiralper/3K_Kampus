@@ -12,7 +12,7 @@ from uuid import UUID
 
 from django.apps import apps
 from django.core.serializers.json import DjangoJSONEncoder
-from django.db import connection, transaction
+from django.db import DatabaseError, connection, transaction
 
 from apps.yedekleme.engine.handlers.base import (
     DryRunReport,
@@ -377,7 +377,13 @@ class DatabaseTableHandler:
 
         with transaction.atomic():
             with connection.cursor() as cur:
-                cur.execute("SET LOCAL session_replication_role = 'replica'")
+                # replica rolü süper kullanıcı ister. Yetki yoksa FK denetimi açık
+                # kalır; silme çocuktan, ekleme ebeveynden başladığı için sıra yeter.
+                try:
+                    with transaction.atomic():
+                        cur.execute("SET LOCAL session_replication_role = 'replica'")
+                except DatabaseError:
+                    pass
                 # CASCADE yok: dış tabloları boşaltmaz. replica rolü FK kontrollerini gevşetir.
                 for item in truncate_order:
                     quoted = _quote_ident(item['table'])

@@ -32,6 +32,23 @@ _SCHEMA_RESET_PRESERVE_TABLES = ('django_session',)
 _SCHEMA_RESET_SCRATCH = '_yedekleme_scratch'
 
 
+def _command_timeout() -> int:
+    cfg = getattr(settings, 'BACKUP_CONFIG', {}) or {}
+    try:
+        return max(60, int(cfg.get('command_timeout_seconds') or 4 * 3600))
+    except (TypeError, ValueError):
+        return 4 * 3600
+
+
+def _run_pg(cmd: list[str], env: dict, label: str) -> subprocess.CompletedProcess:
+    """pg araçlarını üst süreyle çalıştırır; takılan süreç yedeği sonsuza dek kilitlemesin."""
+    timeout = _command_timeout()
+    try:
+        return subprocess.run(cmd, env=env, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f'{label} {timeout} saniyede bitmedi; işlem durduruldu') from exc
+
+
 def _schema_reset_preamble_sql() -> str:
     """`public` şemasını DROP+CREATE ile sıfırlayan SQL bloğunu üretir.
 
@@ -212,7 +229,7 @@ class DatabaseFullHandler:
             str(db.get('NAME') or ''),
         ]
         log.info('database_full.dump_started', resource=resource.code)
-        proc = subprocess.run(cmd, env=pg_env(db), capture_output=True, text=True)
+        proc = _run_pg(cmd, pg_env(db), 'pg_dump')
         if proc.returncode != 0:
             raise RuntimeError(f'pg_dump failed: {proc.stderr or proc.stdout}')
         size = out.stat().st_size if out.exists() else 0
@@ -318,7 +335,10 @@ class DatabaseFullHandler:
             '-f', str(sql_path),
             str(dump),
         ]
-        conv = subprocess.run(convert_cmd, env=pg_env(db), capture_output=True, text=True)
+        try:
+            conv = _run_pg(convert_cmd, pg_env(db), 'pg_restore')
+        except RuntimeError as exc:
+            return RestoreResult(ok=False, message=str(exc))
         conv_stderr = conv.stderr or ''
         if conv.returncode not in (0, 1) or 'ERROR:' in conv_stderr.upper():
             return RestoreResult(
@@ -355,8 +375,13 @@ class DatabaseFullHandler:
             '-f', str(combined_path),
         ]
         connections.close_all()
-        proc = subprocess.run(cmd, env=pg_env(db), capture_output=True, text=True)
-        connections.close_all()
+        try:
+            proc = _run_pg(cmd, pg_env(db), 'psql')
+        except RuntimeError as exc:
+            combined_path.unlink(missing_ok=True)
+            return RestoreResult(ok=False, message=str(exc))
+        finally:
+            connections.close_all()
         try:
             combined_path.unlink(missing_ok=True)
         except OSError:

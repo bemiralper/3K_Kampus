@@ -58,6 +58,14 @@ docker compose -f docker-compose.dev.yml exec backend python manage.py createsup
 docker compose -f docker-compose.dev.yml exec backend env DJANGO_ENV=demo python manage.py setup_demo_database --seed --create-admin
 ```
 
+### Otomatik yedek (opsiyonel)
+
+Dev ortamında cron yoktur. Paneldeki saatte günlük yedek için:
+
+```bash
+docker compose -f docker-compose.dev.yml --env-file .env.docker --profile backup up -d backup-scheduler
+```
+
 ### Celery (opsiyonel)
 
 ```bash
@@ -113,6 +121,10 @@ kullanır. Kuyruk, kampanya, SLA, ödeme, doğum günü, gün sonu ve temizlik i
 buradan çalışır. İş günlükleri paylaşılan `log_prod` volume'ünde `/var/log/lms`
 altına yazılır. Docker'a geçerken aynı veritabanını işleyen eski iletişim
 cron'unu devreden çıkarın.
+
+Aynı servis otomatik yedeği de çalıştırır (`deploy/cron/lms-yedekleme`: 5 dakikalık tick,
+pazar medya, 04:00 saklama). Arşivler `backups_prod`, kilit `lock_prod` volume'ündedir.
+Sunucuda systemd yedek cron'u da açıksa aynı veritabanını iki kez yedekler; birini kapatın.
 
 ### PostgreSQL container içinde (alternatif)
 

@@ -93,11 +93,39 @@ UI: **Yedekleme → Otomatik Yedekleme** → sıklık (Günlük/Haftalık/Aylık
 0 4 * * * cd /var/www/lms/backend && set -a && . /etc/lms/env && set +a && /var/www/lms/venv/bin/python manage.py purge_expired_backups >> /var/log/lms/backups.log 2>&1
 ```
 
-Docker (host cron örneği):
+Docker production: `communication-cron` servisi `deploy/cron/lms-yedekleme` şablonunu da
+çalıştırır (ek kurulum gerekmez). Arşivler `backups_prod` volume'ünde kalıcıdır; kilit
+`lock_prod` volume'ünde backend ile paylaşılır.
 
-```cron
-*/5 * * * * docker compose -f /path/to/docker-compose.dev.yml --env-file /path/to/.env.docker exec -T backend python manage.py run_scheduled_backups
+Docker development (opsiyonel, cron yok):
+
+```bash
+docker compose -f docker-compose.dev.yml --env-file .env.docker --profile backup up -d backup-scheduler
 ```
+
+`backup-scheduler` 5 dakikada bir `backup-cron-tick.sh` çalıştırır. Haftalık medya yedeği yalnız
+sunucu cron'undadır.
+
+### Zamanlayıcı sağlığı
+
+Tick her çalıştığında `private/backups/.scheduler_heartbeat` dosyasını günceller. Panel bu dosyaya
+bakar: 15 dakikadır sinyal yoksa veya beklenen günlük yedek (dönem + 2 saat) alınmadıysa
+**Yedekleme → Genel Bakış** uyarı gösterir. Ayarı "Günlük" yapmak tek başına yeterli değildir.
+
+### Kilit
+
+Tick ve `cron-flock.sh` kilidi fd 9'da tutup `LMS_BACKUP_LOCK_FD=9` ile Django'ya devreder.
+Django aynı dosyayı ayrıca açıp kilitlemeye çalışmaz (önceden kendi kilidine takılıp
+"Zaten devam eden bir yedekleme var" hatası veriyordu).
+
+### Saklama
+
+- `BACKUP_MAX_AGE_DAYS` (5): günlük ve manuel yedeklerin yaş sınırı; haftalık medya en fazla 21 gün.
+- `BACKUP_RETENTION_MIN_KEEP` (3): yedekler art arda başarısız olsa da en yeni N başarılı
+  veritabanı yedeği silinmez.
+- `BACKUP_RETENTION_MEDIA_KEEP` (2): tutulacak haftalık medya yedeği sayısı.
+- Kayıtsız arşivler (ör. tam geri yüklemeden önce alınmış yeni yedekler) silinmeden önce
+  `manifest.json` okunarak geçmişe geri kaydedilir.
 
 Manuel test / hemen çalıştır:
 
@@ -127,7 +155,8 @@ rclone config
 
 # 2) Yedek klasörünü Drive'a kopyala (cron, yedekten ~10 dk sonra)
 # Production örnek:
-15 3 * * * rclone copy /var/lib/3k/backups gdrive:3k-kampus-backups --include "*.zip" --include "*.zip.enc" --max-age 2d >> /var/log/3k-rclone-backup.log 2>&1
+# Hazır şablon: deploy/cron/lms-backup-gdrive (install-lms-cron.sh kurar)
+15 3 * * * rclone copy /var/www/lms/backend/private/backups gdrive:3k-kampus-backups --include '**/*.zip' --include '**/*.zip.enc' --max-age 7d && rclone delete gdrive:3k-kampus-backups --min-age 30d --include '**/*.zip' --include '**/*.zip.enc'
 
 # Docker volume yolu genelde:
 # rclone copy /var/lib/docker/volumes/.../backups gdrive:3k-kampus-backups ...
@@ -135,7 +164,7 @@ rclone config
 
 Notlar:
 - Şifreli yedek (`.zip.enc`) tercih edin; Drive’da da `BACKUP_ENCRYPTION_KEY` olmadan açılamaz.
-- Yerel retention (`purge_expired_backups`) ile Drive’daki eski dosyalar otomatik silinmez — Drive tarafında ayrı yaşam döngüsü/manuel temizlik gerekir.
+- Şablondaki `rclone delete --min-age 30d` Drive'da 30 günden eski arşivleri siler; yerel saklama kuralından bağımsızdır.
 - Native “Drive’a doğrudan API upload” provider henüz yok; ihtiyaç halinde ayrı faz olarak eklenebilir.
 
 ## E-posta bildirimleri

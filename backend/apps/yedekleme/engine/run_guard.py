@@ -13,6 +13,8 @@ import threading
 import time
 from pathlib import Path
 
+_INHERITED_IN_USE = threading.Event()
+
 
 def backup_lock_path() -> Path:
     override = (os.environ.get('LMS_BACKUP_LOCK') or '').strip()
@@ -80,7 +82,54 @@ def foreign_heartbeat_alive(*, max_age_seconds: int = 30) -> bool:
         return False
     if time.time() - beat > max_age_seconds:
         return False
+    host = data.get('host')
+    if host and host != socket.gethostname():
+        # Başka konteyner/sunucu: pid bu çekirdekte yoklanamaz, taze nabız yeterli.
+        return True
     return process_alive(pid)
+
+
+def owner_alive(result, *, self_alive: bool = False) -> bool | None:
+    """İş kaydının sahibi yaşıyor mu? Sahip yazılmamışsa None.
+
+    self_alive: sahip bu süreçse canlı say (restore bu sürecin thread'inde koşar).
+    """
+    pid = owner_pid_from_result(result)
+    if pid is None:
+        return None
+    host = ((result or {}).get('owner') or {}).get('host')
+    if self_alive and pid == os.getpid() and (not host or host == socket.gethostname()):
+        return True
+    if host and host != socket.gethostname():
+        data = read_heartbeat()
+        if not data or data.get('host') != host:
+            return False
+        try:
+            return time.time() - int(data['beat']) <= 120
+        except (TypeError, ValueError):
+            return False
+    return process_alive(pid)
+
+
+def _inherited_lock_fd(path: Path) -> int | None:
+    """Cron betiği kilidi tutup bu süreci başlattıysa devralınan fd.
+
+    Betik `exec 9>kilit; flock -n 9` yapar ve LMS_BACKUP_LOCK_FD=9 verir.
+    Aynı dosyayı yeniden açıp kilitlemek ayrı bir açılıştır ve betiğin
+    kendi kilidine takılır; bu yüzden aynı açılış devralınır.
+    """
+    raw = (os.environ.get('LMS_BACKUP_LOCK_FD') or '').strip()
+    if not raw:
+        return None
+    try:
+        fd = int(raw)
+        held = os.fstat(fd)
+        target = os.stat(path)
+    except (ValueError, OSError):
+        return None
+    if (held.st_dev, held.st_ino) != (target.st_dev, target.st_ino):
+        return None
+    return fd
 
 
 class BackupRunGuard:
@@ -88,12 +137,27 @@ class BackupRunGuard:
 
     def __init__(self):
         self.fd: int | None = None
+        self._inherited = False
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
     def try_acquire(self) -> bool:
         path = backup_lock_path()
         path.parent.mkdir(parents=True, exist_ok=True)
+        inherited = _inherited_lock_fd(path)
+        if inherited is not None:
+            import fcntl
+            try:
+                fcntl.flock(inherited, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except OSError:
+                return False
+            # Aynı süreçte ikinci sahip olmasın (ör. restore içindeki güvenlik yedeği).
+            if _INHERITED_IN_USE.is_set():
+                return False
+            _INHERITED_IN_USE.set()
+            self.fd = inherited
+            self._inherited = True
+            return True
         fd = self._open_lock(path)
         try:
             import fcntl
@@ -139,6 +203,11 @@ class BackupRunGuard:
         fd = self.fd
         self.fd = None
         if fd is None:
+            return
+        if self._inherited:
+            # Kilit betiğindir; betik bitince bırakılır.
+            self._inherited = False
+            _INHERITED_IN_USE.clear()
             return
         try:
             import fcntl

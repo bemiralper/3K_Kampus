@@ -7,12 +7,13 @@ import os
 import shutil
 import socket
 import uuid
+import zipfile
 from datetime import datetime, timezone
 from pathlib import Path
 
 import django
 from django.conf import settings
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone as dj_tz
 
 from apps.yedekleme.domain.models import (
@@ -26,14 +27,22 @@ from apps.yedekleme.domain.models import (
     JobPhase,
 )
 from apps.yedekleme.engine import encryption as enc
-from apps.yedekleme.engine.archive import create_zip, extract_zip, sha256_file, verify_checksums, write_checksums
+from apps.yedekleme.engine.archive import (
+    create_zip,
+    extract_zip,
+    read_zip_json,
+    sha256_file,
+    verify_checksums,
+    verify_zip_checksums,
+    write_checksums,
+)
 from apps.yedekleme.engine.handlers import get_handler
 from apps.yedekleme.engine.run_guard import (
     BackupRunGuard,
     backup_owner_alive,
     foreign_heartbeat_alive,
+    owner_alive,
     owner_pid_from_result,
-    process_alive,
 )
 from apps.yedekleme.engine.handlers.base import DryRunReport, JobLog, RestoreAnalysis
 from apps.yedekleme.engine.plan import (
@@ -48,15 +57,54 @@ from apps.yedekleme.engine.storage import (
     delete_file,
     fetch_file,
     make_work_dir,
+    replicate_file,
     store_file,
 )
 
 
 MANIFEST_VERSION = '2.0'
+# Tam restore yedekleme tablolarını yedek anına döndürür; bu kadar günlük geri yazılır.
+RESTORE_LOG_SNAPSHOT_LIMIT = 5000
 
 
 def _now():
     return dj_tz.now()
+
+
+def _owner_meta() -> dict:
+    return {'owner': {'pid': os.getpid(), 'host': socket.gethostname()}}
+
+
+def _sanitize_foreign_keys(instance) -> None:
+    """Geri yazılacak satırın işaret ettiği kayıt artık yoksa FK boşaltılır."""
+    for field in instance._meta.concrete_fields:  # noqa: SLF001
+        if not field.is_relation or not field.many_to_one:
+            continue
+        value = getattr(instance, field.attname)
+        if value is None:
+            continue
+        if not field.related_model._default_manager.filter(pk=value).exists():  # noqa: SLF001
+            if field.null:
+                setattr(instance, field.attname, None)
+
+
+def _upsert(instance) -> None:
+    model = type(instance)
+    _sanitize_foreign_keys(instance)
+    # auto_now / auto_now_add kaydetmede "şimdi" yazar; özgün zamanı geri koy.
+    stamps = {
+        f.attname: getattr(instance, f.attname)
+        for f in instance._meta.concrete_fields  # noqa: SLF001
+        if getattr(f, 'auto_now', False) or getattr(f, 'auto_now_add', False)
+    }
+    with transaction.atomic():
+        if model.objects.filter(pk=instance.pk).exists():
+            instance.save(force_update=True)
+        else:
+            instance.save(force_insert=True)
+        stamps = {k: v for k, v in stamps.items() if v is not None}
+        if stamps:
+            model.objects.filter(pk=instance.pk).update(**stamps)
 
 
 class BackupEngine:
@@ -65,8 +113,7 @@ class BackupEngine:
         self.ip_address = ip_address
 
     def _log(self, *, action, artifact=None, job=None, step='', success=True, error_message='', metadata=None, duration_ms=None):
-        BackupOperationLog.objects.create(
-            user=self.user,
+        fields = dict(
             ip_address=self.ip_address,
             action=action,
             artifact=artifact,
@@ -77,6 +124,14 @@ class BackupEngine:
             metadata=metadata or {},
             duration_ms=duration_ms,
         )
+        try:
+            with transaction.atomic():
+                BackupOperationLog.objects.create(user=self.user, **fields)
+        except IntegrityError:
+            # Tam restore sonrası kullanıcı/kayıt yedek anında olmayabilir.
+            fields['artifact'] = artifact if artifact is not None and artifact.pk and type(artifact).objects.filter(pk=artifact.pk).exists() else None
+            fields['job'] = job if job is not None and job.pk and type(job).objects.filter(pk=job.pk).exists() else None
+            BackupOperationLog.objects.create(user=None, **fields)
         try:
             from apps.sistem_yonetimi.services.audit import write_audit, write_timeline
             write_audit(
@@ -98,57 +153,76 @@ class BackupEngine:
         except Exception:
             pass
 
-    def _estimate_required_bytes(self) -> int:
-        """Yedek sırasında peak disk ihtiyacı (ham dump + ZIP + kopya)."""
+    @staticmethod
+    def _directory_size(path: Path) -> int:
+        total = 0
+        if not path.exists():
+            return 0
+        for child in path.rglob('*'):
+            try:
+                if child.is_file():
+                    total += child.stat().st_size
+            except OSError:
+                continue
+        return total
+
+    def _estimate_required_bytes(self, resources=None, kind: str | None = None) -> int:
+        """Yedek sırasında peak disk ihtiyacı (ham dump + ZIP).
+
+        Yalnızca seçilen kaynaklar hesaba katılır: veritabanı yedeği medya
+        boyutu kadar alan istemez. Depoya taşıma aynı diskte kopya üretmez.
+        """
         cfg = getattr(settings, 'BACKUP_CONFIG', {}) or {}
         min_free = int(cfg.get('min_free_bytes') or (256 * 1024 * 1024))
-        db_size = 0
-        try:
-            from django.db import connection as dj_conn
-            with dj_conn.cursor() as cur:
-                cur.execute('SELECT pg_database_size(current_database())')
-                db_size = int(cur.fetchone()[0] or 0)
-        except Exception:  # noqa: BLE001
-            pass
+        handler_keys = {getattr(r, 'handler_key', '') for r in (resources or [])}
+        wants_db = not resources or bool(handler_keys & {'database_full', 'database_table'})
 
-        media_size = 0
+        db_size = 0
+        if wants_db:
+            try:
+                from django.db import connection as dj_conn
+                with dj_conn.cursor() as cur:
+                    cur.execute('SELECT pg_database_size(current_database())')
+                    db_size = int(cur.fetchone()[0] or 0)
+            except Exception:  # noqa: BLE001
+                pass
+
+        file_size = 0
         try:
-            roots = cfg.get('file_roots') or [getattr(settings, 'MEDIA_ROOT', None)]
-            for raw in roots:
-                if not raw:
-                    continue
-                path = Path(raw)
-                if not path.exists():
-                    continue
-                for child in path.rglob('*'):
-                    try:
-                        if child.is_file():
-                            media_size += child.stat().st_size
-                    except OSError:
+            if resources:
+                from apps.yedekleme.engine.handlers.file_directory import _resolve_source_path
+
+                for resource in resources:
+                    if getattr(resource, 'handler_key', '') != 'file_directory':
                         continue
+                    path = _resolve_source_path(resource.config or {})
+                    if path is not None:
+                        file_size += self._directory_size(path)
+            else:
+                roots = cfg.get('file_roots') or [getattr(settings, 'MEDIA_ROOT', None)]
+                for raw in roots:
+                    if raw:
+                        file_size += self._directory_size(Path(raw))
         except Exception:  # noqa: BLE001
             pass
 
         last_size = 0
         try:
-            last = (
-                BackupArtifact.objects
-                .filter(status=BackupStatus.COMPLETED, size_bytes__gt=0)
-                .order_by('-started_at')
-                .values_list('size_bytes', flat=True)
-                .first()
-            )
+            qs = BackupArtifact.objects.filter(status=BackupStatus.COMPLETED, size_bytes__gt=0)
+            if kind:
+                qs = qs.filter(kind=kind)
+            last = qs.order_by('-started_at').values_list('size_bytes', flat=True).first()
             last_size = int(last or 0)
         except Exception:  # noqa: BLE001
             pass
 
-        payload = db_size + media_size
-        # work + zip aynı diskte durur; medya zaten sıkışık olduğu için ~2.5×.
-        from_payload = int(payload * 2.5) if payload else 0
-        from_last = int(last_size * 3) if last_size else 0
+        payload = db_size + file_size
+        # Ham dump/dosya kopyası + ZIP aynı diskte durur.
+        from_payload = int(payload * 2.2) if payload else 0
+        from_last = int(last_size * 2.2) if last_size else 0
         return max(min_free, from_payload, from_last)
 
-    def _preflight_disk_check(self) -> str | None:
+    def _preflight_disk_check(self, resources=None, kind: str | None = None) -> str | None:
         """Yedek / geçici dizinde yeterli boş alan var mı?
 
         Herhangi bir hata olursa (ör. disk_usage başarısız) kontrol atlanır (None).
@@ -156,7 +230,7 @@ class BackupEngine:
         try:
             from apps.yedekleme.engine.storage import local_root, work_root
 
-            required = self._estimate_required_bytes()
+            required = self._estimate_required_bytes(resources, kind)
             seen_devs: set[int] = set()
             for path in (work_root(), local_root()):
                 try:
@@ -242,10 +316,14 @@ class BackupEngine:
         doomed = []
         doomed_artifacts = []
         for job in BackupJob.objects.filter(status=BackupStatus.RUNNING, started_at__lt=cutoff):
-            pid = owner_pid_from_result(job.result)
             # Sahibi yazılmamış kayıt eski koddan kalmıştır. Süreç hâlâ
-            # çalışıyor olabilir; yaş bunu kanıtlamaz.
-            if pid is None or process_alive(pid):
+            # çalışıyor olabilir; yaş bunu kanıtlamaz. Restore bu sürecin
+            # thread'inde koşabilir; kendi pid'imiz canlı sayılır.
+            alive = owner_alive(
+                job.result,
+                self_alive=job.action == BackupOperationAction.RESTORE,
+            )
+            if alive is None or alive:
                 continue
             doomed.append(job.pk)
             if job.artifact_id:
@@ -287,7 +365,7 @@ class BackupEngine:
             raise RuntimeError(
                 'Sahibi bilinmeyen çalışan yedek var. Tamamlanması bekleniyor; otomatik kapatılmaz.'
             )
-        if any(process_alive(owner_pid_from_result(job.result)) for job in running):
+        if any(owner_alive(job.result) for job in running):
             raise RuntimeError(
                 'Zaten devam eden bir yedekleme işi var. Lütfen tamamlanmasını bekleyin.'
             )
@@ -304,8 +382,8 @@ class BackupEngine:
         ids = []
         artifact_ids = []
         for job in jobs:
-            pid = owner_pid_from_result(job.result)
-            if pid is None or process_alive(pid):
+            alive = owner_alive(job.result)
+            if alive is None or alive:
                 continue
             ids.append(job.pk)
             if job.artifact_id:
@@ -378,6 +456,83 @@ class BackupEngine:
             except Exception:  # noqa: BLE001
                 pass
 
+    def _snapshot_backup_state(self, artifact: BackupArtifact) -> dict:
+        """Tam restore öncesi yedekleme tablolarının güncel hali.
+
+        Restore bu tabloları da yedek anına döndürür. Sonradan alınan yedeklerin
+        kaydı kaybolursa dosyaları sahipsiz kalır ve temizlikte silinir; zamanlama
+        eski haline dönerse otomatik yedek sessizce kapanabilir.
+        """
+        from apps.yedekleme.domain.models import BackupSchedule, BackupSettings
+
+        since = artifact.started_at
+        manifest_created = (artifact.manifest or {}).get('created_at')
+        if isinstance(manifest_created, str):
+            try:
+                parsed = datetime.fromisoformat(manifest_created)
+                since = parsed if not dj_tz.is_naive(parsed) else dj_tz.make_aware(parsed, timezone.utc)
+            except ValueError:
+                pass
+        logs = BackupOperationLog.objects.all()
+        if since:
+            logs = logs.filter(created_at__gte=since)
+        return {
+            'artifacts': list(BackupArtifact.objects.all()),
+            'schedule': BackupSchedule.objects.filter(pk=1).first(),
+            'settings': BackupSettings.objects.filter(pk=1).first(),
+            'logs': list(logs.order_by('-created_at')[:RESTORE_LOG_SNAPSHOT_LIMIT]),
+        }
+
+    def _restore_backup_state(self, state: dict | None) -> dict:
+        """_snapshot_backup_state ile alınan kayıtları geri yazar. Hata restore'u bozmaz."""
+        summary = {'artifacts': 0, 'removed': 0, 'logs': 0, 'adopted': 0}
+        if not state:
+            return summary
+        known_ids = {a.pk for a in state.get('artifacts') or []}
+        for art in state.get('artifacts') or []:
+            try:
+                _upsert(art)
+                summary['artifacts'] += 1
+            except Exception:  # noqa: BLE001
+                continue
+        # Yedek anında olup sonra silinmiş kayıtların dosyası yoktur.
+        for art in BackupArtifact.objects.exclude(pk__in=known_ids):
+            try:
+                from apps.yedekleme.engine.storage import resolve_storage_path
+                if art.storage_key and resolve_storage_path(art.storage_key).exists():
+                    continue
+                art.delete()
+                summary['removed'] += 1
+            except Exception:  # noqa: BLE001
+                continue
+        for key in ('settings', 'schedule'):
+            obj = state.get(key)
+            if obj is None:
+                continue
+            try:
+                _upsert(obj)
+            except Exception:  # noqa: BLE001
+                pass
+        existing_logs = set(
+            BackupOperationLog.objects.filter(
+                pk__in=[log.pk for log in state.get('logs') or []],
+            ).values_list('pk', flat=True)
+        )
+        for log in reversed(state.get('logs') or []):
+            if log.pk in existing_logs:
+                continue
+            try:
+                _upsert(log)
+                summary['logs'] += 1
+            except Exception:  # noqa: BLE001
+                continue
+        try:
+            from apps.yedekleme.engine.adoption import adopt_orphan_backups
+            summary['adopted'] = adopt_orphan_backups(min_age_seconds=0)
+        except Exception:  # noqa: BLE001
+            pass
+        return summary
+
     def _clear_stale_running_snapshot(self, *, keep_job_ids: set | None = None, keep_artifact_ids: set | None = None) -> None:
         """pg_dump, kendi create job kaydını her zaman 'running' halde yakalar
         (dump işi bitmeden alınan bir anlık görüntü olduğu için). Bu yedek daha
@@ -413,17 +568,55 @@ class BackupEngine:
             finished_at=_now(),
         )
 
-    def create_restore_job(self, artifact: BackupArtifact) -> BackupJob:
-        self.fail_stale_running_jobs()
-        return BackupJob.objects.create(
-            artifact=artifact,
+    def running_restore_job(self) -> BackupJob | None:
+        """Sahibi yaşayan (veya sahibi yazılmamış ama taze) RUNNING restore işi."""
+        from datetime import timedelta as _timedelta
+
+        cfg = getattr(settings, 'BACKUP_CONFIG', {}) or {}
+        max_age = _timedelta(hours=int(cfg.get('max_job_age_hours') or 3))
+        for job in BackupJob.objects.filter(
             action=BackupOperationAction.RESTORE,
             status=BackupStatus.RUNNING,
-            phase=JobPhase.RESTORING,
-            progress=2,
-            message='Geri yükleme kuyruğa alındı',
-            created_by=self.user,
-        )
+        ).order_by('-started_at'):
+            alive = owner_alive(job.result, self_alive=True)
+            if alive or (alive is None and job.started_at and _now() - job.started_at < max_age):
+                return job
+        return None
+
+    def create_restore_job(self, artifact: BackupArtifact) -> BackupJob:
+        self.fail_stale_running_jobs()
+        # Kontrol ve kayıt aynı satır kilidinde: iki istek aynı anda iki restore açmasın.
+        with transaction.atomic():
+            from apps.yedekleme.domain.models import BackupSchedule
+            BackupSchedule.objects.select_for_update().get_or_create(pk=1)
+            if self.running_restore_job() is not None:
+                raise RuntimeError(
+                    'Zaten devam eden bir geri yükleme var. Bitmesini bekleyin veya iş kartından iptal edin.'
+                )
+            if backup_owner_alive():
+                raise RuntimeError(
+                    'Devam eden bir yedekleme var. Geri yükleme yedek bitince başlatılabilir.'
+                )
+            return BackupJob.objects.create(
+                artifact=artifact,
+                action=BackupOperationAction.RESTORE,
+                status=BackupStatus.RUNNING,
+                phase=JobPhase.RESTORING,
+                progress=2,
+                message='Geri yükleme kuyruğa alındı',
+                created_by=self.user,
+                result=_owner_meta(),
+            )
+
+    @staticmethod
+    def _settings_defaults() -> tuple[bool, bool, bool]:
+        """(şifreleme açık mı, varsayılan şifrele, varsayılan sıkıştır)."""
+        try:
+            from apps.yedekleme.domain.models import BackupSettings
+            s = BackupSettings.get_singleton()
+            return bool(s.encryption_enabled), bool(s.default_encrypt), bool(s.default_compress)
+        except Exception:  # noqa: BLE001
+            return False, False, True
 
     def create_backup(
         self,
@@ -432,8 +625,9 @@ class BackupEngine:
         resource_codes: list[str] | None = None,
         trigger: str = BackupTrigger.MANUAL,
         encrypt: bool | None = None,
-        compress: bool = True,
+        compress: bool | None = True,
         tenant: dict | None = None,
+        on_job_created=None,
     ) -> tuple[BackupArtifact, BackupJob]:
         # Süreç yaşıyorsa yeni yedek yok. Yaş tek başına RUNNING kaydı kapatmaz.
         cfg = getattr(settings, 'BACKUP_CONFIG', {}) or {}
@@ -442,6 +636,16 @@ class BackupEngine:
             raise RuntimeError(
                 'Zaten devam eden bir yedekleme işi var. Lütfen tamamlanmasını bekleyin.'
             )
+        if trigger != BackupTrigger.PRE_RESTORE and self.running_restore_job() is not None:
+            raise RuntimeError(
+                'Geri yükleme sürüyor. Yedek, geri yükleme bittikten sonra alınabilir.'
+            )
+        if encrypt is None or compress is None:
+            enc_enabled, default_encrypt, default_compress = self._settings_defaults()
+            if encrypt is None:
+                encrypt = enc_enabled and default_encrypt and enc.encryption_key_available()
+            if compress is None:
+                compress = default_compress
         guard = BackupRunGuard()
         if not guard.try_acquire():
             if trigger == BackupTrigger.PRE_RESTORE:
@@ -456,9 +660,10 @@ class BackupEngine:
                 resource_codes=resource_codes,
                 trigger=trigger,
                 encrypt=encrypt,
-                compress=compress,
+                compress=bool(compress),
                 tenant=tenant,
                 max_age_hours=max_age_hours,
+                on_job_created=on_job_created,
             )
         finally:
             guard.release()
@@ -474,6 +679,7 @@ class BackupEngine:
         compress: bool,
         tenant: dict | None,
         max_age_hours: int,
+        on_job_created=None,
     ) -> tuple[BackupArtifact, BackupJob]:
         if trigger != BackupTrigger.PRE_RESTORE and foreign_heartbeat_alive():
             raise RuntimeError(
@@ -531,7 +737,7 @@ class BackupEngine:
                 progress=5,
                 message='Yedek başlıyor',
                 created_by=self.user,
-                result={'owner': {'pid': os.getpid(), 'host': socket.gethostname()}},
+                result=_owner_meta(),
             )
             self._log(
                 action=BackupOperationAction.CREATE,
@@ -540,6 +746,11 @@ class BackupEngine:
                 step='Yedek başladı',
                 metadata={'kind': kind, 'resources': codes},
             )
+        if on_job_created is not None:
+            try:
+                on_job_created(artifact, job)
+            except Exception:  # noqa: BLE001
+                pass
 
         do_encrypt = bool(encrypt) if encrypt is not None else False
         if do_encrypt and not enc.encryption_key_available():
@@ -551,7 +762,7 @@ class BackupEngine:
             raise RuntimeError(artifact.error_message)
 
         # M4: Yedek başlamadan disk alanı ön-kontrolü (doomed backup'ı erkenden durdur).
-        disk_error = self._preflight_disk_check()
+        disk_error = self._preflight_disk_check(resources, kind)
         if disk_error:
             artifact.status = BackupStatus.FAILED
             artifact.error_message = disk_error
@@ -657,7 +868,17 @@ class BackupEngine:
             size = final_path.stat().st_size
 
             self._update_job(job, phase=JobPhase.STORING, progress=97, message='Depolamaya yazılıyor')
-            store_file(final_path, final_key)
+            stored_path = store_file(final_path, final_key, move=True, replicate=False)
+            remote_ok = replicate_file(final_key, stored_path)
+            if remote_ok is False:
+                self._log(
+                    action=BackupOperationAction.CREATE,
+                    artifact=artifact,
+                    job=job,
+                    step='Uzak kopya (S3) başarısız; yerel yedek tamam',
+                    success=False,
+                    error_message='Uzak depoya yükleme başarısız. Ayrıntı sunucu logunda (yedekleme.remote).',
+                )
 
             finished = _now()
             duration = int((finished - started).total_seconds() * 1000)
@@ -738,39 +959,43 @@ class BackupEngine:
                 f'Şifreleme anahtarı uyuşmuyor (yedek={fingerprint}, sunucu={current})'
             )
 
-    def _extract_artifact(self, artifact: BackupArtifact, work: Path) -> Path:
+    def _artifact_zip(self, artifact: BackupArtifact, work: Path) -> Path:
+        """Okunabilir zip yolu. Şifresiz arşiv yerinde okunur (kopya yok)."""
         src = fetch_file(artifact.storage_key)
-        archive = work / 'archive.bin'
-        shutil.copy2(src, archive)
-        zip_path = work / 'backup.zip'
         is_enc = artifact.encrypted or str(artifact.filename).endswith('.enc')
-        if is_enc:
-            self._assert_encryption_key((artifact.manifest or {}).get('key_fingerprint'))
-            if not enc.encryption_key_available():
-                raise enc.EncryptionError('Şifreli yedek için BACKUP_ENCRYPTION_KEY gerekli')
-            enc.decrypt_file(archive, zip_path)
-        else:
-            zip_path = archive if archive.suffix == '.zip' else zip_path
-            if zip_path != archive:
-                shutil.copy2(archive, zip_path)
+        if not is_enc:
+            return src
+        self._assert_encryption_key((artifact.manifest or {}).get('key_fingerprint'))
+        if not enc.encryption_key_available():
+            raise enc.EncryptionError('Şifreli yedek için BACKUP_ENCRYPTION_KEY gerekli')
+        zip_path = work / 'backup.zip'
+        enc.decrypt_file(src, zip_path)
+        # Eski yedeklerde artifact.manifest boş olabilir; arşivdeki fingerprint esastır.
+        try:
+            m = read_zip_json(zip_path, 'manifest.json')
+            self._assert_encryption_key(m.get('key_fingerprint'))
+        except enc.EncryptionError:
+            raise
+        except Exception:  # noqa: BLE001
+            pass
+        return zip_path
+
+    def _read_manifest(self, zip_path: Path) -> dict:
+        try:
+            manifest = read_zip_json(zip_path, 'manifest.json')
+        except FileNotFoundError as exc:
+            raise RuntimeError('manifest.json bulunamadı — bozuk veya uyumsuz yedek (v2 gerekli)') from exc
+        if str(manifest.get('version')) != MANIFEST_VERSION:
+            raise RuntimeError(f'Desteklenmeyen format: {manifest.get("version")} (beklenen {MANIFEST_VERSION})')
+        return manifest
+
+    def _extract_artifact(self, artifact: BackupArtifact, work: Path) -> Path:
+        zip_path = self._artifact_zip(artifact, work)
         extract_dir = work / 'extracted'
-        extract_zip(zip_path if zip_path.suffix == '.zip' else archive, extract_dir)
-        # If we copied raw zip as archive.bin, try extract that
-        if not (extract_dir / 'manifest.json').exists():
-            try:
-                extract_zip(archive, extract_dir)
-            except Exception:
-                pass
-        # Manifest içindeki fingerprint (eski yedeklerde artifact.manifest boş olabilir)
-        manifest_path = extract_dir / 'manifest.json'
-        if manifest_path.exists() and is_enc:
-            try:
-                m = json.loads(manifest_path.read_text(encoding='utf-8'))
-                self._assert_encryption_key(m.get('key_fingerprint'))
-            except enc.EncryptionError:
-                raise
-            except Exception:
-                pass
+        extract_zip(zip_path, extract_dir)
+        if zip_path.parent == work:
+            # Çözülmüş geçici zip artık gereksiz; disk yükünü düşür.
+            zip_path.unlink(missing_ok=True)
         return extract_dir
 
     def verify(self, artifact: BackupArtifact) -> dict:
@@ -788,14 +1013,9 @@ class BackupEngine:
             src = fetch_file(artifact.storage_key)
             actual = sha256_file(src)
             outer_ok = (not artifact.checksum) or actual == artifact.checksum
-            extract_dir = self._extract_artifact(artifact, work)
-            manifest_path = extract_dir / 'manifest.json'
-            if not manifest_path.exists():
-                raise RuntimeError('manifest.json bulunamadı — bozuk veya uyumsuz yedek (v2 gerekli)')
-            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
-            if str(manifest.get('version')) != MANIFEST_VERSION:
-                raise RuntimeError(f'Desteklenmeyen format: {manifest.get("version")} (beklenen {MANIFEST_VERSION})')
-            ok, errors = verify_checksums(extract_dir)
+            zip_path = self._artifact_zip(artifact, work)
+            manifest = self._read_manifest(zip_path)
+            ok, errors = verify_zip_checksums(zip_path)
             result = {
                 'valid': outer_ok and ok,
                 'outer_checksum_ok': outer_ok,
@@ -814,10 +1034,25 @@ class BackupEngine:
             shutil.rmtree(work, ignore_errors=True)
 
     def preview(self, artifact: BackupArtifact) -> dict:
+        if artifact.status != BackupStatus.COMPLETED:
+            raise RuntimeError('Yalnızca tamamlanmış yedeğin ön izlemesi alınabilir.')
+        if artifact.manifest and artifact.manifest.get('resources') is not None:
+            # Manifest kayıtta varsa arşive hiç dokunulmaz.
+            fetch_file(artifact.storage_key)
+            manifest = artifact.manifest
+            self._log(action=BackupOperationAction.PREVIEW, artifact=artifact, step='Önizleme', metadata={'resources': len(manifest.get('resources') or [])})
+            return {
+                'artifact_id': artifact.id,
+                'filename': artifact.filename,
+                'kind': artifact.kind,
+                'size_bytes': artifact.size_bytes,
+                'checksum': artifact.checksum,
+                'encrypted': artifact.encrypted,
+                'manifest': manifest,
+            }
         work = make_work_dir('backup_preview_')
         try:
-            extract_dir = self._extract_artifact(artifact, work)
-            manifest = json.loads((extract_dir / 'manifest.json').read_text(encoding='utf-8'))
+            manifest = self._read_manifest(self._artifact_zip(artifact, work))
             self._log(action=BackupOperationAction.PREVIEW, artifact=artifact, step='Önizleme', metadata={'resources': len(manifest.get('resources') or [])})
             return {
                 'artifact_id': artifact.id,
@@ -1029,7 +1264,11 @@ class BackupEngine:
                     )
                     raise RuntimeError(msg) from exc
 
+            # Yedekleme tabloları da yedek anına dönecek; güncel hallerini bellekte tut.
+            backup_state = self._snapshot_backup_state(artifact) if full_db_restored else None
+
             results = []
+            tables_restored = False
             session_table_excluded = False
             for skipped in skipped_tables:
                 results.append({
@@ -1079,6 +1318,8 @@ class BackupEngine:
                 results.append({'code': code, 'ok': res.ok, 'message': res.message, 'meta': res.meta})
                 if not res.ok:
                     raise RuntimeError(f'{code}: {res.message}')
+                if handler_key == 'database_table':
+                    tables_restored = True
                 if handler_key == 'database_full':
                     full_db_restored = True
                     # pg_restore (handler) bağlantıları kapatmış olabilir; yenile.
@@ -1090,6 +1331,7 @@ class BackupEngine:
                     # job'un kendisi, restore öncesi alınan güvenlik yedeği) dump anında
                     # henüz yoktu → restore sonrası kayıp olurlar. Var olan Python
                     # nesnelerini aynı PK ile geri yazarak iz kaybını önlüyoruz.
+                    self._restore_backup_state(backup_state)
                     self._reinstate_after_full_restore(artifact, job, safety_art, safety_job)
 
                     def _real_pk(obj):
@@ -1104,6 +1346,14 @@ class BackupEngine:
                     # akışının SON adımı olarak sequence'leri bir kez daha senkronize et.
                     from apps.yedekleme.engine.handlers.database_full import reset_all_sequences
                     reset_all_sequences()
+
+            if tables_restored and not full_db_restored:
+                # Tablo restore id'leri elle yazar; sequence geride kalırsa sonraki
+                # kayıt "duplicate key" verir.
+                from apps.yedekleme.engine.handlers.database_full import reset_all_sequences
+                seq_error = reset_all_sequences()
+                if seq_error:
+                    results.append({'code': 'sequences', 'ok': False, 'message': seq_error})
 
             duration = int((_now() - started).total_seconds() * 1000)
             result = {
@@ -1131,15 +1381,14 @@ class BackupEngine:
                 )
             except Exception:
                 pass
-            if not full_db_restored:
-                self._log(
-                    action=BackupOperationAction.RESTORE,
-                    artifact=artifact,
-                    job=job,
-                    step='Başarılı',
-                    duration_ms=duration,
-                    metadata=result,
-                )
+            self._log(
+                action=BackupOperationAction.RESTORE,
+                artifact=artifact,
+                job=job,
+                step='Başarılı',
+                duration_ms=duration,
+                metadata=result,
+            )
             self._notify(
                 event='restore',
                 success=True,
@@ -1197,45 +1446,34 @@ class BackupEngine:
 
         work = make_work_dir('backup_import_')
         try:
-            stored = store_file(src_path, storage_key)
-            checksum = sha256_file(stored)
-            size = stored.stat().st_size
-
-            # Validate format
-            extract_dir = work / 'extracted'
-            archive = work / 'incoming.bin'
-            shutil.copy2(stored, archive)
-            zip_path = work / 'backup.zip'
+            # Önce doğrula, sonra depoya taşı: bozuk dosya depoya hiç girmez.
+            checksum = sha256_file(src_path)
+            size = src_path.stat().st_size
             if encrypted:
                 if not enc.encryption_key_available():
-                    delete_file(storage_key)
                     raise enc.EncryptionError('Şifreli yedek için BACKUP_ENCRYPTION_KEY gerekli')
-                enc.decrypt_file(archive, zip_path)
+                zip_path = work / 'backup.zip'
+                enc.decrypt_file(src_path, zip_path)
             else:
-                shutil.copy2(archive, zip_path)
-            extract_zip(zip_path, extract_dir)
-            manifest_path = extract_dir / 'manifest.json'
-            if not manifest_path.exists():
-                delete_file(storage_key)
-                raise RuntimeError('manifest.json yok — yalnızca yedekleme v2 (.zip) desteklenir')
-            manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+                zip_path = src_path
+            try:
+                manifest = read_zip_json(zip_path, 'manifest.json')
+            except FileNotFoundError as exc:
+                raise RuntimeError('manifest.json yok — yalnızca yedekleme v2 (.zip) desteklenir') from exc
+            except zipfile.BadZipFile as exc:
+                raise RuntimeError('Dosya geçerli bir zip yedeği değil') from exc
             if str(manifest.get('version')) != MANIFEST_VERSION:
-                delete_file(storage_key)
                 raise RuntimeError(
                     f'Desteklenmeyen format: {manifest.get("version")} (beklenen {MANIFEST_VERSION})'
                 )
             # Manifest encrypted bayrağı veya fingerprint varsa doğrula
             manifest_encrypted = bool(manifest.get('encrypted')) or encrypted
             if manifest_encrypted:
-                try:
-                    self._assert_encryption_key(manifest.get('key_fingerprint'))
-                except enc.EncryptionError:
-                    delete_file(storage_key)
-                    raise
-            ok, errors = verify_checksums(extract_dir)
+                self._assert_encryption_key(manifest.get('key_fingerprint'))
+            ok, errors = verify_zip_checksums(zip_path)
             if not ok:
-                delete_file(storage_key)
                 raise RuntimeError('Bozuk yedek: ' + '; '.join(errors[:5]))
+            store_file(src_path, storage_key, move=True)
 
             artifact = BackupArtifact.objects.create(
                 filename=name,
@@ -1268,7 +1506,7 @@ class BackupEngine:
         finally:
             shutil.rmtree(work, ignore_errors=True)
 
-    def run_scheduled_now(self) -> tuple[BackupArtifact, BackupJob]:
+    def run_scheduled_now(self, *, on_job_created=None) -> tuple[BackupArtifact, BackupJob]:
         """UI / API'den zamanlanmış yedeği hemen çalıştırır."""
         from apps.yedekleme.domain.models import BackupSchedule
 
@@ -1279,6 +1517,7 @@ class BackupEngine:
                 resource_codes=schedule.resource_codes or None,
                 trigger=schedule.effective_trigger(),
                 encrypt=bool(schedule.encrypt),
+                on_job_created=on_job_created,
             )
         except Exception as exc:  # noqa: BLE001
             schedule.record_run(status=BackupStatus.FAILED, message=str(exc)[:512])
