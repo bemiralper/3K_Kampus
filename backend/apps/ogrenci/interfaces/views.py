@@ -585,6 +585,7 @@ def ogrenci_akademik_api(request, pk):
                     'kalem_turu': resolved_tur,
                     'kalem_turu_display': kalem_turu_labels.get(resolved_tur, resolved_tur),
                     'kalem_adi': kalem_adi,
+                    'sozlesme_id': sozlesme.id,
                     'sozlesme_no': sozlesme.sozlesme_no,
                     'durum': sozlesme.durum,
                 })
@@ -1262,6 +1263,10 @@ def ogrenci_veli_detail_api(request, pk, veli_id):
             return JsonResponse({'error': 'Geçersiz JSON'}, status=400)
         
         # Güncelle
+        if 'ad' in data and not _json_str(data, 'ad'):
+            return JsonResponse({'error': 'Ad zorunludur'}, status=400)
+        if 'soyad' in data and not _json_str(data, 'soyad'):
+            return JsonResponse({'error': 'Soyad zorunludur'}, status=400)
         if 'veli_turu' in data:
             veli.veli_turu = data['veli_turu']
         if 'tc_kimlik_no' in data:
@@ -1303,7 +1308,13 @@ def ogrenci_veli_detail_api(request, pk, veli_id):
         })
     
     elif request.method == 'DELETE':
+        was_primary = bool(veli.varsayilan)
         veli.delete()
+        if was_primary:
+            next_veli = OgrenciVeli.objects.filter(ogrenci=ogrenci).order_by('-id').first()
+            if next_veli:
+                next_veli.varsayilan = True
+                next_veli.save(update_fields=['varsayilan'])
         return JsonResponse({'success': True, 'message': 'Veli silindi'})
     
     return JsonResponse({'error': 'Method not allowed'}, status=405)

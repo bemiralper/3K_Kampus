@@ -209,12 +209,36 @@ export default function OzelDerslerPanel({ ogrenciId, innerTab, onInnerTabChange
       if (branş && String(t.ders_id) !== branş) return false;
       if (ogretmen && String(t.ogretmen_id) !== ogretmen) return false;
       if (durum) {
-        if (durum.startsWith('telafi:')) return false;
+        if (durum.startsWith('telafi:')) {
+          return t.telafi_durumu === durum.slice(7);
+        }
         if (t.durum !== durum) return false;
       }
       return true;
     });
   }, [data, branş, ogretmen, durum]);
+
+  const uniqueBransOptions = useMemo(() => {
+    if (!data) return [];
+    const map = new Map<number, string>();
+    for (const d of data.dersler) {
+      if (d.ders_id != null && !map.has(d.ders_id)) {
+        map.set(d.ders_id, d.ders_ad);
+      }
+    }
+    return Array.from(map.entries());
+  }, [data]);
+
+  const uniqueOgretmenOptions = useMemo(() => {
+    if (!data) return [];
+    const map = new Map<number, string>();
+    for (const d of data.dersler) {
+      if (d.ogretmen_id != null && d.ogretmen_ad && !map.has(d.ogretmen_id)) {
+        map.set(d.ogretmen_id, d.ogretmen_ad);
+      }
+    }
+    return Array.from(map.entries());
+  }, [data]);
 
   const weeklyByDay = useMemo(() => {
     if (!data) return [];
@@ -330,17 +354,15 @@ export default function OzelDerslerPanel({ ogrenciId, innerTab, onInnerTabChange
         <div className="od-toolbar">
           <select className="od-select" value={branş} onChange={(e) => setBrans(e.target.value)} aria-label="Branş">
             <option value="">Tüm branşlar</option>
-            {data.dersler.map((d) => (
-              <option key={d.ders_id} value={String(d.ders_id)}>
-                {d.ders_ad}
+            {uniqueBransOptions.map(([id, ad]) => (
+              <option key={id} value={String(id)}>
+                {ad}
               </option>
             ))}
           </select>
           <select className="od-select" value={ogretmen} onChange={(e) => setOgretmen(e.target.value)} aria-label="Öğretmen">
             <option value="">Tüm öğretmenler</option>
-            {Array.from(
-              new Map(data.dersler.map((d) => [d.ogretmen_id, d.ogretmen_ad])).entries(),
-            ).map(([id, ad]) => (
+            {uniqueOgretmenOptions.map(([id, ad]) => (
               <option key={id} value={String(id)}>
                 {ad}
               </option>
@@ -356,6 +378,15 @@ export default function OzelDerslerPanel({ ogrenciId, innerTab, onInnerTabChange
               ))}
             </select>
           )}
+          <a
+            href={`/api/ozel-ders/ogrenci/${ogrenciId}/haftalik-program/pdf/`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn-modern btn-secondary btn-sm"
+            style={{ marginLeft: 'auto', whiteSpace: 'nowrap' }}
+          >
+            Haftalık Program PDF
+          </a>
         </div>
       )}
 

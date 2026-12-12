@@ -1,5 +1,8 @@
 'use client';
 
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { getOdemeTakipBasePath } from '@/lib/muhasebe-routes';
 import type { AkademikKayit } from './types';
 
 function kalemBadgeClass(tur: string): string {
@@ -68,6 +71,9 @@ type Props = {
 };
 
 export default function GenelBakisPanel({ kayitlar, loading, error }: Props) {
+  const pathname = usePathname();
+  const odemeBase = getOdemeTakipBasePath(pathname);
+
   if (loading) {
     return (
       <div className="akademik-loading">
@@ -173,29 +179,43 @@ export default function GenelBakisPanel({ kayitlar, loading, error }: Props) {
                 </div>
               </div>
 
-              {kayit.kalemler.length > 0 && (
+              {(kayit.kalemler?.length ?? 0) > 0 && (
                 <div className="akademik-kalemler-section">
                   <h5 className="akademik-kalemler-title">Eğitim Kalemleri</h5>
                   <div className="akademik-kalem-badges">
-                    {kayit.kalemler.map((kalem, idx) => (
-                      <span
-                        key={`${kalem.sozlesme_no}-${kalem.kalem_adi}-${idx}`}
-                        className={`akademik-kalem-badge ${kalemBadgeClass(kalem.kalem_turu)}`}
-                        title={kalem.sozlesme_no}
-                      >
-                        <span className="akademik-kalem-badge-type">{kalem.kalem_turu_display}</span>
-                        {kalem.kalem_adi}
-                      </span>
-                    ))}
+                    {(kayit.kalemler || []).map((kalem, idx) => {
+                      const key = `${kalem.sozlesme_no}-${kalem.kalem_adi}-${idx}`;
+                      const cls = `akademik-kalem-badge ${kalemBadgeClass(kalem.kalem_turu)}`;
+                      if (kalem.sozlesme_id) {
+                        return (
+                          <Link
+                            key={key}
+                            href={`${odemeBase}?sozlesme=${kalem.sozlesme_id}`}
+                            className={cls}
+                            title={`${kalem.sozlesme_no} sözleşmesini aç`}
+                            style={{ textDecoration: 'none' }}
+                          >
+                            <span className="akademik-kalem-badge-type">{kalem.kalem_turu_display}</span>
+                            {kalem.kalem_adi}
+                          </Link>
+                        );
+                      }
+                      return (
+                        <span key={key} className={cls} title={kalem.sozlesme_no}>
+                          <span className="akademik-kalem-badge-type">{kalem.kalem_turu_display}</span>
+                          {kalem.kalem_adi}
+                        </span>
+                      );
+                    })}
                   </div>
                 </div>
               )}
 
-              {kayit.ek_hizmetler.length > 0 && (
+              {(kayit.ek_hizmetler?.length ?? 0) > 0 && (
                 <div className="akademik-ek-hizmetler">
                   <h5 className="akademik-kalemler-title">Ek Hizmetler</h5>
                   <div className="akademik-ek-hizmet-list">
-                    {kayit.ek_hizmetler.map((eh, idx) => (
+                    {(kayit.ek_hizmetler || []).map((eh, idx) => (
                       <span
                         key={`${eh.ad}-${idx}`}
                         className={`akademik-ek-hizmet-chip${eh.aktif_mi ? '' : ' inactive'}`}

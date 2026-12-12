@@ -405,6 +405,7 @@ def build_dashboard(
             'durum': o.durum,
             'durum_display': o.get_durum_display(),
             'oturum_turu': o.oturum_turu,
+            'telafi_durumu': o.telafi_durumu,
             'notes': o.notes or '',
             'ok': o.durum in ATTENDED,
         }

@@ -26,6 +26,7 @@ interface VeliFormData {
   email: string;
   meslek: string;
   sms_bildirimleri: string[];
+  varsayilan: boolean;
 }
 
 const DEFAULT_SMS_BILDIRIMLERI = ['duyuru', 'devamsizlik', 'odeme'];
@@ -77,9 +78,16 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
     email: '',
     meslek: '',
     sms_bildirimleri: [...DEFAULT_SMS_BILDIRIMLERI],
+    varsayilan: false,
   });
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const [makingPrimaryId, setMakingPrimaryId] = useState<number | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<OgrenciVeli | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const veliler = data.veliler || [];
 
@@ -93,6 +101,7 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
     email: '',
     meslek: '',
     sms_bildirimleri: [...DEFAULT_SMS_BILDIRIMLERI],
+    varsayilan: veliler.length === 0,
   });
 
   const toFormData = (veli: OgrenciVeli): VeliFormData => {
@@ -109,6 +118,7 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
       sms_bildirimleri: Array.isArray(veli.sms_bildirimleri_etkin)
         ? [...veli.sms_bildirimleri_etkin]
         : [...DEFAULT_SMS_BILDIRIMLERI],
+      varsayilan: Boolean(veli.varsayilan),
     };
   };
 
@@ -122,20 +132,25 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
     });
   };
 
-  // ESC tuşu ile drawer'ı kapat
+  // ESC tuşu ile drawer veya silme modalını kapat
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isDrawerOpen) {
-        handleCancel();
+      if (e.key === 'Escape') {
+        if (deleteTarget && !deleting) {
+          setDeleteTarget(null);
+          setDeleteError(null);
+        } else if (isDrawerOpen) {
+          handleCancel();
+        }
       }
     };
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, [isDrawerOpen]);
+  }, [isDrawerOpen, deleteTarget, deleting]);
 
-  // Body scroll'u engelle drawer açıkken
+  // Body scroll'u engelle drawer veya modal açıkken
   useEffect(() => {
-    if (isDrawerOpen) {
+    if (isDrawerOpen || deleteTarget) {
       document.body.style.overflow = 'hidden';
     } else {
       document.body.style.overflow = '';
@@ -143,7 +158,7 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
     return () => {
       document.body.style.overflow = '';
     };
-  }, [isDrawerOpen]);
+  }, [isDrawerOpen, deleteTarget]);
 
   const handleEdit = (veli: OgrenciVeli) => {
     setEditingVeliId(veli.id);
@@ -174,6 +189,11 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
       setSaveError('Ad ve soyad zorunludur.');
       return;
     }
+    const tcTrimmed = formData.tc_kimlik_no.trim();
+    if (tcTrimmed && !/^\d{11}$/.test(tcTrimmed)) {
+      setSaveError('TC Kimlik No 11 haneli rakam olmalıdır.');
+      return;
+    }
     const telefonlar = ensureTelefonlar(formData.telefonlar, formData.telefon);
     if (!whatsappDefaultPhone(telefonlar)) {
       setSaveError('En az bir telefon numarası giriniz.');
@@ -193,6 +213,7 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
 
       const payload = {
         ...formData,
+        tc_kimlik_no: tcTrimmed,
         telefonlar,
         telefon: whatsappDefaultPhone(telefonlar),
       };
@@ -221,29 +242,77 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
     }
   };
 
-  const handleDelete = async (veliId: number) => {
-    if (!canEdit) return;
-    if (!confirm('Bu veliyi silmek istediğinize emin misiniz?')) {
-      return;
-    }
-
+  const handleMakePrimary = async (veliId: number) => {
+    if (!canEdit || makingPrimaryId !== null) return;
+    setMakingPrimaryId(veliId);
+    setActionError(null);
     try {
       const result = await apiFetch(`/ogrenciler/api/${data.id}/veliler/${veliId}/`, {
+        method: 'PUT',
+        body: JSON.stringify({ varsayilan: true }),
+      });
+      if (!result.success) {
+        setActionError(result.error || 'Birincil veli güncellenemedi.');
+        return;
+      }
+      if (onChanged) {
+        await onChanged();
+      } else {
+        window.location.reload();
+      }
+    } catch (error) {
+      console.error('Birincil veli güncelleme hatası:', error);
+      setActionError('Birincil veli güncellenirken bir hata oluştu.');
+    } finally {
+      setMakingPrimaryId(null);
+    }
+  };
+
+  const handleCopyPhone = async (numara: string) => {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(numara);
+      } else {
+        const el = document.createElement('textarea');
+        el.value = numara;
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+      }
+      setCopiedPhone(numara);
+      setTimeout(() => setCopiedPhone((cur) => (cur === numara ? null : cur)), 1800);
+    } catch {
+      // Clipboard izin verilmezse sessizce geç
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!canEdit || !deleteTarget || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      const result = await apiFetch(`/ogrenciler/api/${data.id}/veliler/${deleteTarget.id}/`, {
         method: 'DELETE',
       });
 
       if (result.success) {
+        setDeleteTarget(null);
         if (onChanged) {
           await onChanged();
         } else {
           window.location.reload();
         }
       } else {
-        alert(result.error || 'Bir hata oluştu');
+        setDeleteError(result.error || 'Veli silinemedi.');
       }
     } catch (error) {
       console.error('Veli silme hatası:', error);
-      alert('Veli silinirken bir hata oluştu');
+      setDeleteError('Veli silinirken bir hata oluştu.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -339,6 +408,24 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
         </div>
       </div>
 
+      <div className="form-row">
+        <div className="form-group form-group-full">
+          <label className="veli-bildirim-option" style={{ cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={formData.varsayilan}
+              onChange={(e) => setFormData({ ...formData, varsayilan: e.target.checked })}
+            />
+            <span className="veli-bildirim-option-body">
+              <span className="veli-bildirim-option-label">Birincil Veli Olarak Ayarla</span>
+              <span className="veli-bildirim-option-hint">
+                Öğrenci profilinde ve varsayılan iletişimlerde öncelikli veli olarak görünür.
+              </span>
+            </span>
+          </label>
+        </div>
+      </div>
+
       <div className="veli-bildirim-section">
         <label className="veli-bildirim-title">WhatsApp / SMS Bildirim İzinleri</label>
         <p className="veli-bildirim-desc">
@@ -422,16 +509,6 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
       <div
         key={veli.id}
         className={`veli-card ${veli.varsayilan ? 'veli-card-primary' : ''}`}
-        role={canEdit ? 'button' : undefined}
-        tabIndex={canEdit ? 0 : undefined}
-        onClick={canEdit ? () => handleEdit(veli) : undefined}
-        onKeyDown={canEdit ? (e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
-            e.preventDefault();
-            handleEdit(veli);
-          }
-        } : undefined}
-        style={canEdit ? { cursor: 'pointer' } : undefined}
       >
         {/* Header */}
         <div className="veli-card-top">
@@ -450,10 +527,27 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
           </div>
           {canEdit && (
             <div className="veli-card-top-right">
+              {!veli.varsayilan && (
+                <button
+                  type="button"
+                  onClick={() => handleMakePrimary(veli.id)}
+                  disabled={makingPrimaryId === veli.id}
+                  title="Birincil veli yap"
+                  style={{
+                    fontSize: '0.72rem', fontWeight: 600, padding: '3px 8px',
+                    borderRadius: 6, border: '1px solid #cbd5e1', background: '#f8fafc',
+                    color: '#334155', cursor: 'pointer', whiteSpace: 'nowrap',
+                  }}
+                >
+                  {makingPrimaryId === veli.id ? '...' : 'Birincil Yap'}
+                </button>
+              )}
               <button
+                type="button"
                 className="btn-icon-mini"
-                onClick={(e) => { e.stopPropagation(); handleEdit(veli); }}
+                onClick={() => handleEdit(veli)}
                 title="Düzenle"
+                aria-label="Düzenle"
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
@@ -461,9 +555,11 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
                 </svg>
               </button>
               <button
+                type="button"
                 className="btn-icon-mini btn-icon-mini-danger"
-                onClick={(e) => { e.stopPropagation(); handleDelete(veli.id); }}
+                onClick={() => { setDeleteError(null); setDeleteTarget(veli); }}
                 title="Sil"
+                aria-label="Sil"
               >
                 <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <polyline points="3 6 5 6 21 6" />
@@ -499,14 +595,34 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
             <div className="veli-phones">
               {ensureTelefonlar(veli.telefonlar, veli.telefon).map((p, idx) => {
                 if (!p.numara) return null;
+                const telHref = `tel:${p.numara.replace(/[^+\d]/g, '')}`;
+                const isCopied = copiedPhone === p.numara;
                 return (
                   <div key={`${veli.id}-${p.numara}-${idx}`} className="veli-phone-row">
                     <div className="veli-detail-value-phone">
-                      <span>
+                      <a
+                        href={telHref}
+                        style={{ color: '#0f172a', textDecoration: 'none', fontWeight: 500 }}
+                        title={`${p.numara} ara`}
+                      >
                         {p.numara}
                         {p.etiket ? ` · ${p.etiket}` : ''}
                         {p.whatsapp_varsayilan ? ' · WA' : ''}
-                      </span>
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyPhone(p.numara)}
+                        title="Numarayı kopyala"
+                        style={{
+                          fontSize: '0.7rem', fontWeight: 600, padding: '2px 7px',
+                          borderRadius: 6, border: '1px solid #e2e8f0',
+                          background: isCopied ? '#dcfce7' : '#f8fafc',
+                          color: isCopied ? '#15803d' : '#475569',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        {isCopied ? 'Kopyalandı' : 'Kopyala'}
+                      </button>
                       <WhatsAppChatButton
                         phone={p.numara}
                         ogrenciId={data.id}
@@ -593,6 +709,11 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
         </div>
         
         <div className="card-modern-body">
+          {actionError && (
+            <div className="comm-alert comm-alert-danger" style={{ marginBottom: '1rem' }}>
+              {actionError}
+            </div>
+          )}
           {/* Veli Kartları */}
           {veliler.length === 0 ? (
             <div className="empty-state">
@@ -626,6 +747,68 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
 
       {/* Veli Drawer */}
       {renderDrawer()}
+
+      {/* Veli Silme Onay Modalı */}
+      {deleteTarget && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="veli-delete-modal-title"
+          onClick={() => { if (!deleting) { setDeleteTarget(null); setDeleteError(null); } }}
+          style={{
+            position: 'fixed', inset: 0, zIndex: 1200, background: 'rgba(15, 23, 42, 0.5)',
+            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16,
+          }}
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              background: '#fff', borderRadius: 16, width: '100%', maxWidth: 420,
+              boxShadow: '0 20px 50px rgba(15, 23, 42, 0.25)', overflow: 'hidden',
+            }}
+          >
+            <div style={{ padding: '18px 20px 12px', borderBottom: '1px solid #f1f5f9' }}>
+              <h4 id="veli-delete-modal-title" style={{ margin: 0, fontSize: '1.05rem', fontWeight: 700, color: '#0f172a' }}>
+                Veliyi Sil
+              </h4>
+            </div>
+            <div style={{ padding: '14px 20px', fontSize: '0.9rem', color: '#475569', lineHeight: 1.5 }}>
+              <strong>{deleteTarget.tam_ad || `${deleteTarget.ad} ${deleteTarget.soyad}`.trim() || 'Bu veli'}</strong> kaydını silmek istediğinize emin misiniz?
+              {deleteTarget.varsayilan && veliler.length > 1 && (
+                <div style={{ marginTop: 8, fontSize: '0.82rem', color: '#64748b' }}>
+                  Bu veli birincil veli olduğu için silindikten sonra diğer bir veli otomatik olarak birincil veli atanacaktır.
+                </div>
+              )}
+              {deleteError && (
+                <div className="comm-alert comm-alert-danger" style={{ marginTop: 12 }}>
+                  {deleteError}
+                </div>
+              )}
+            </div>
+            <div style={{ padding: '12px 20px 18px', display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
+              <button
+                type="button"
+                className="btn-modern btn-secondary btn-sm"
+                onClick={() => { setDeleteTarget(null); setDeleteError(null); }}
+                disabled={deleting}
+              >
+                İptal
+              </button>
+              <button
+                type="button"
+                className="btn-modern btn-sm"
+                onClick={handleConfirmDelete}
+                disabled={deleting}
+                style={{
+                  background: '#dc2626', color: '#fff', border: 'none',
+                }}
+              >
+                {deleting ? 'Siliniyor...' : 'Evet, Sil'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

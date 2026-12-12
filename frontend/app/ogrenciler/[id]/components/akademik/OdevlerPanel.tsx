@@ -51,6 +51,7 @@ export default function OdevlerPanel({ ogrenciId }: Props) {
   const [toast, setToast] = useState<string | null>(null);
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE);
   const [assigningId, setAssigningId] = useState<number | null>(null);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'completed' | 'active' | 'overdue'>('all');
 
   const flash = (msg: string) => {
     setToast(msg);
@@ -81,20 +82,33 @@ export default function OdevlerPanel({ ogrenciId }: Props) {
     load();
   }, [load]);
 
+  const isRowOverdue = (a: AssignmentRow) =>
+    (a.is_overdue ?? isOverdue(a.due_date ?? null, a.status)) && a.status !== 'COMPLETED';
+
   const stats = useMemo(() => {
     const total = assignments.length;
     const completed = assignments.filter((a) => a.status === 'COMPLETED').length;
-    const overdue = assignments.filter(
-      (a) => (a.is_overdue || isOverdue(a.due_date ?? null, a.status)) && a.status !== 'COMPLETED',
-    ).length;
+    const overdue = assignments.filter((a) => isRowOverdue(a)).length;
     const pending = assignments.filter(
-      (a) => a.status === 'ASSIGNED' || a.status === 'IN_PROGRESS' || a.status === 'OVERDUE',
+      (a) => !isRowOverdue(a) && (a.status === 'ASSIGNED' || a.status === 'IN_PROGRESS'),
     ).length;
     return { total, completed, overdue, pending };
   }, [assignments]);
 
-  const visibleAssignments = useMemo(() => assignments.slice(0, visibleCount), [assignments, visibleCount]);
-  const hiddenCount = assignments.length - visibleAssignments.length;
+  const filteredAssignments = useMemo(() => {
+    if (statusFilter === 'all') return assignments;
+    if (statusFilter === 'completed') return assignments.filter((a) => a.status === 'COMPLETED');
+    if (statusFilter === 'overdue') return assignments.filter((a) => isRowOverdue(a));
+    return assignments.filter(
+      (a) => !isRowOverdue(a) && (a.status === 'ASSIGNED' || a.status === 'IN_PROGRESS'),
+    );
+  }, [assignments, statusFilter]);
+
+  const visibleAssignments = useMemo(
+    () => filteredAssignments.slice(0, visibleCount),
+    [filteredAssignments, visibleCount],
+  );
+  const hiddenCount = filteredAssignments.length - visibleAssignments.length;
 
   const handleAssignDraft = async (e: React.MouseEvent, id: number) => {
     e.stopPropagation();
@@ -149,45 +163,48 @@ export default function OdevlerPanel({ ogrenciId }: Props) {
       )}
 
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, flexWrap: 'wrap', gap: 10 }}>
-        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-          {[
-            { label: 'Toplam', value: stats.total, bg: '#f1f5f9', text: '#334155' },
-            { label: 'Tamamlandı', value: stats.completed, bg: '#dcfce7', text: '#16a34a' },
-            { label: 'Aktif', value: stats.pending, bg: '#dbeafe', text: '#2563eb' },
-            { label: 'Geciken', value: stats.overdue, bg: '#fee2e2', text: '#dc2626' },
-          ].map((s) => (
-            <div
-              key={s.label}
-              style={{
-                background: s.bg, color: s.text, borderRadius: 12, padding: '8px 14px',
-                display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 72,
-              }}
-            >
-              <span style={{ fontSize: 18, fontWeight: 800 }}>{s.value}</span>
-              <span style={{ fontSize: 11, fontWeight: 600 }}>{s.label}</span>
-            </div>
-          ))}
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }} role="group" aria-label="Ödev durum filtresi">
+          {([
+            { key: 'all', label: 'Toplam', value: stats.total, bg: '#f1f5f9', text: '#334155', ring: '#64748b' },
+            { key: 'completed', label: 'Tamamlandı', value: stats.completed, bg: '#dcfce7', text: '#16a34a', ring: '#16a34a' },
+            { key: 'active', label: 'Aktif', value: stats.pending, bg: '#dbeafe', text: '#2563eb', ring: '#2563eb' },
+            { key: 'overdue', label: 'Geciken', value: stats.overdue, bg: '#fee2e2', text: '#dc2626', ring: '#dc2626' },
+          ] as const).map((s) => {
+            const active = statusFilter === s.key;
+            return (
+              <button
+                key={s.key}
+                type="button"
+                aria-pressed={active}
+                onClick={() => { setStatusFilter(s.key); setVisibleCount(INITIAL_VISIBLE); }}
+                style={{
+                  background: s.bg, color: s.text, borderRadius: 12, padding: '8px 14px',
+                  display: 'flex', flexDirection: 'column', alignItems: 'center', minWidth: 78,
+                  border: active ? `2px solid ${s.ring}` : '2px solid transparent',
+                  cursor: 'pointer', transition: 'all 0.15s ease',
+                }}
+              >
+                <span style={{ fontSize: 18, fontWeight: 800, lineHeight: 1.1 }}>{s.value}</span>
+                <span style={{ fontSize: 11, fontWeight: 600, marginTop: 2 }}>{s.label}</span>
+              </button>
+            );
+          })}
         </div>
         <Link
           href={`/admin/odev/ver?student=${ogrenciId}`}
-          style={{
-            display: 'inline-flex', alignItems: 'center', gap: 6, padding: '10px 16px',
-            background: 'linear-gradient(135deg, #3b82f6, #2563eb)', color: '#fff',
-            borderRadius: 10, fontSize: 13, fontWeight: 700, textDecoration: 'none',
-            boxShadow: '0 2px 8px rgba(59,130,246,0.3)',
-          }}
+          className="btn-modern btn-primary btn-sm"
         >
-          📝 Yeni Ödev Ver
+          + Yeni Ödev Ver
         </Link>
       </div>
 
-      {assignments.length === 0 ? (
+      {filteredAssignments.length === 0 ? (
         <div className="empty-tab-content">
           <svg width="64" height="64" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" strokeWidth="1.5">
             <path d="M9 12h6M9 16h6M9 8h6M5 21h14a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2z" />
           </svg>
-          <h4>Atanmış ödev yok</h4>
-          <p>Bu öğrenciye henüz ödev verilmemiş.</p>
+          <h4>{assignments.length === 0 ? 'Atanmış ödev yok' : 'Bu filtrede ödev yok'}</h4>
+          <p>{assignments.length === 0 ? 'Bu öğrenciye henüz ödev verilmemiş.' : 'Diğer durum filtrelerini seçebilirsiniz.'}</p>
         </div>
       ) : (
         <>
@@ -197,7 +214,7 @@ export default function OdevlerPanel({ ogrenciId }: Props) {
               const dueToday = a.is_due_today ?? isDueToday(a.due_date ?? null, a.status);
               const isDraft = a.status === 'DRAFT';
               const statusStyle = getStatusColor(overdue && a.status !== 'COMPLETED' ? 'OVERDUE' : a.status);
-              const pct = Math.min(100, Math.max(0, a.completion_percent ?? 0));
+              const pct = Math.min(100, Math.max(0, a.completion_percent ?? a.progress_percent ?? 0));
               const barColor = progressColor(pct, overdue && a.status !== 'COMPLETED');
               const nonSubmissionLabel =
                 a.non_submission_reason_display ||
@@ -276,7 +293,7 @@ export default function OdevlerPanel({ ogrenciId }: Props) {
             <div style={{ textAlign: 'center', marginTop: 14 }}>
               <button
                 type="button"
-                onClick={() => setVisibleCount((n) => Math.min(n + LOAD_MORE_STEP, assignments.length))}
+                onClick={() => setVisibleCount((n) => Math.min(n + LOAD_MORE_STEP, filteredAssignments.length))}
                 style={{
                   padding: '8px 16px', background: '#f8fafc', border: '1px solid #e2e8f0',
                   borderRadius: 10, fontSize: 13, fontWeight: 600, color: '#334155', cursor: 'pointer',

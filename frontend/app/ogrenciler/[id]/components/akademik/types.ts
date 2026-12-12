@@ -13,6 +13,7 @@ export type AkademikKalem = {
   kalem_turu: string;
   kalem_turu_display: string;
   kalem_adi: string;
+  sozlesme_id?: number;
   sozlesme_no: string;
   durum: string;
 };
@@ -131,6 +132,7 @@ export type OzelDersDashboard = {
     durum: string;
     durum_display: string;
     oturum_turu: string;
+    telafi_durumu?: string;
     notes: string;
     ok: boolean;
   }[];

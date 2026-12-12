@@ -162,7 +162,7 @@ for (const width of [390, 1024, 1440]) {
 
     // Tek Düzenle butonu (profil kartındaki kopya kalem butonu kaldırıldı)
     await expect(page.locator('.profile-edit-btn')).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'Kopyala' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'Kopyala' }).first()).toBeVisible();
     await expect(page.locator('a[href="tel:05339648362"]')).toBeVisible();
 
     // Ölü Rehberlik sekmesi kaldırıldı, Veli sekmesi sayaçlı
@@ -227,4 +227,123 @@ test('notlar sekmesinden akademik alt sekmelerine geçince notlara geri atmaz', 
   await page.getByRole('button', { name: 'Genel Bakış' }).click();
   await expect(tablist.getByRole('tab', { name: 'Akademik' })).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/tab=akademik.*akademik=genel/);
+});
+
+test('veli sekmesi: kart tıklaması drawer açmaz, tel/kopyala, birincil veli ve uygulama içi silme modalı', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await setupRoutes(page, { canWrite: true });
+
+  await page.goto('/ogrenciler/58?tab=veli');
+  await expect(page.getByText('İbrahim Erden')).toBeVisible();
+
+  // Kart gövdesine tıklamak düzenleme çekmecesini açmamalı
+  await page.locator('.veli-card .veli-name').click();
+  await expect(page.locator('.drawer.drawer-open')).toHaveCount(0);
+
+  // Telefon tel: linki ve Kopyala butonu mevcut
+  await expect(page.locator('.veli-card a[href="tel:05363098362"]')).toBeVisible();
+  await expect(page.locator('.veli-card').getByRole('button', { name: 'Kopyala' })).toBeVisible();
+
+  // Düzenle butonuna tıklayınca drawer açılır ve Birincil Veli seçeneği görünür
+  await page.locator('.veli-card').getByRole('button', { name: 'Düzenle' }).click();
+  await expect(page.locator('.drawer.drawer-open')).toBeVisible();
+  await expect(page.getByText('Birincil Veli Olarak Ayarla')).toBeVisible();
+  await page.locator('.drawer-close-btn').click();
+
+  // Sil butonuna tıklayınca tarayıcı confirm() yerine uygulama içi modal açılır
+  await page.locator('.veli-card').getByRole('button', { name: 'Sil' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByText('Veliyi Sil')).toBeVisible();
+  await dialog.getByRole('button', { name: 'İptal' }).click();
+  await expect(dialog).toHaveCount(0);
+});
+
+test('akademik genel bakış sözleşme bağlantısı ve ödevler çift sayım / filtreleme', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await setupRoutes(page, { canWrite: true });
+
+  await page.route('**/ogrenciler/api/58/akademik/', (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: {
+          kayitlar: [
+            {
+              id: 1,
+              egitim_yili: '2026-2027',
+              aktif_mi: true,
+              sinif_seviyesi: '12. Sınıf',
+              sinif_ad: '12-A',
+              sube_ad: '3K Kampüs',
+              okul_no: '00198',
+              kayit_tarihi: '27.09.2026',
+              giris_turu_display: 'Asil',
+              kalemler: [
+                {
+                  kalem_adi: 'TYT Kampı',
+                  kalem_turu: 'ek_hizmet',
+                  kalem_turu_display: 'Ek Hizmet',
+                  sozlesme_id: 187,
+                  sozlesme_no: 'SZL-2627-0187',
+                },
+              ],
+            },
+          ],
+        },
+      },
+    }),
+  );
+
+  await page.route('**/manual-assignments/assignments/student_assignments/**', (route) =>
+    route.fulfill({
+      json: {
+        success: true,
+        data: [
+          {
+            id: 1,
+            title: 'Tamamlanan Ödev',
+            status: 'COMPLETED',
+            due_date: '2026-12-20',
+            is_overdue: false,
+            completion_percent: 100,
+          },
+          {
+            id: 2,
+            title: 'Aktif Ödev',
+            status: 'ASSIGNED',
+            due_date: '2026-12-25',
+            is_overdue: false,
+            progress_percent: 40,
+          },
+          {
+            id: 3,
+            title: 'Geciken Ödev',
+            status: 'OVERDUE',
+            due_date: '2026-12-01',
+            is_overdue: true,
+            completion_percent: 10,
+          },
+        ],
+      },
+    }),
+  );
+
+  await page.goto('/ogrenciler/58?tab=akademik');
+  const kalemLink = page.getByRole('link', { name: /TYT Kampı/ });
+  await expect(kalemLink).toBeVisible();
+  await expect(kalemLink).toHaveAttribute('href', /\?sozlesme=187$/);
+
+  await page.getByRole('button', { name: 'Ödevler' }).click();
+  const filterGroup = page.getByRole('group', { name: 'Ödev durum filtresi' });
+  await expect(filterGroup.getByRole('button', { name: /Toplam/ })).toContainText('3');
+  await expect(filterGroup.getByRole('button', { name: /Tamamlandı/ })).toContainText('1');
+  await expect(filterGroup.getByRole('button', { name: /Aktif/ })).toContainText('1');
+  await expect(filterGroup.getByRole('button', { name: /Geciken/ })).toContainText('1');
+
+  // Geciken filtresine tıklayınca yalnızca geciken ödev görünür
+  await filterGroup.getByRole('button', { name: /Geciken/ }).click();
+  await expect(page.getByText('Geciken Ödev')).toBeVisible();
+  await expect(page.getByText('Aktif Ödev')).toHaveCount(0);
+  await expect(page.getByText('Tamamlanan Ödev')).toHaveCount(0);
 });
