@@ -144,15 +144,22 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
   }, [searchParams, canEditOgrenci]);
 
   useEffect(() => {
-    const t = searchParams.get('tab') as TabType | null;
-    if (t && tabs.some((x) => x.id === t)) {
-      setActiveTab(t);
-    } else if (t === 'notlar' && !canViewNotes) {
-      setActiveTab('veli');
-    } else if (searchParams.get('akademik') && tabs.some((x) => x.id === 'akademik')) {
-      setActiveTab('akademik');
-    }
-  }, [searchParams, tabs, canViewNotes]);
+    const onPopState = () => {
+      const params = new URLSearchParams(window.location.search);
+      const t = params.get('tab') as TabType | null;
+      if (t && tabs.some((x) => x.id === t)) {
+        setActiveTab(t);
+      } else if (t === 'notlar' && !canViewNotes) {
+        setActiveTab('veli');
+      } else if (params.get('akademik') && tabs.some((x) => x.id === 'akademik')) {
+        setActiveTab('akademik');
+      } else {
+        setActiveTab(tabs[0]?.id || 'veli');
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, [tabs, canViewNotes]);
 
   useEffect(() => {
     if (activeTab === 'notlar' && !canViewNotes) {

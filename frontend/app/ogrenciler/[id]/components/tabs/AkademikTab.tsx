@@ -104,10 +104,12 @@ export default function AkademikTab({ ogrenciId, onSwitchTopTab }: AkademikTabPr
 
   // Eski ?akademik=sinavlar bağlantısını doğrudan üst Sınav sekmesine yönlendir
   useEffect(() => {
-    if (searchParams.get('akademik') === 'sinavlar' && onSwitchTopTab) {
+    if (typeof window === 'undefined') return;
+    const raw = new URLSearchParams(window.location.search).get('akademik');
+    if (raw === 'sinavlar' && onSwitchTopTab) {
       onSwitchTopTab('sinav');
     }
-  }, [searchParams, onSwitchTopTab]);
+  }, [onSwitchTopTab]);
 
   // Geçersiz seçili alt menüyü düzelt
   useEffect(() => {

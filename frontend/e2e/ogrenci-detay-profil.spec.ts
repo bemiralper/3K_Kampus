@@ -227,6 +227,16 @@ test('notlar sekmesinden akademik alt sekmelerine geçince notlara geri atmaz', 
   await page.getByRole('button', { name: 'Genel Bakış' }).click();
   await expect(tablist.getByRole('tab', { name: 'Akademik' })).toHaveAttribute('aria-selected', 'true');
   await expect(page).toHaveURL(/tab=akademik.*akademik=genel/);
+
+  // Akademik alt sekmesinden diğer tüm üst sekmelere sorunsuz geçiş yapılabilmeli
+  await tablist.getByRole('tab', { name: /Veli/ }).click();
+  await expect(tablist.getByRole('tab', { name: /Veli/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/tab=veli/);
+  await expect(page).not.toHaveURL(/akademik=/);
+
+  await tablist.getByRole('tab', { name: 'Finans' }).click();
+  await expect(tablist.getByRole('tab', { name: 'Finans' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page).toHaveURL(/tab=finans/);
 });
 
 test('veli sekmesi: kart tıklaması drawer açmaz, tel/kopyala, birincil veli ve uygulama içi silme modalı', async ({ page }) => {
@@ -358,6 +368,11 @@ test('kompakt profil kartı: TC kopyala, koç atama varsayılan kapalı ve sekme
   // TC Kimlik No ve Telefon kopyalama butonları mevcut
   await expect(page.locator('.student-profile-compact button[title="TC Kimlik No kopyala"]')).toBeVisible();
   await expect(page.locator('.student-profile-compact button[title="Telefon numarasını kopyala"]')).toBeVisible();
+
+  // Tekrarlı Kurum / Şube kutusu kaldırıldı, modern yan yana meta pill'ler mevcut
+  await expect(page.locator('.student-location-info')).toHaveCount(0);
+  await expect(page.locator('.student-no-pill')).toContainText('00198');
+  await expect(page.locator('.student-year-pill')).toContainText('2026-2027');
 
   // Koç atama formu varsayılan olarak kapalı
   await expect(page.locator('select[aria-label="Koç seçimi"]')).toHaveCount(0);
