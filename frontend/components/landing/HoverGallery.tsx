@@ -1,5 +1,7 @@
 'use client';
 
+import './landing-shell.css';
+
 import { useRef, useState } from 'react';
 
 export type HoverGalleryImage = {
@@ -74,76 +76,6 @@ export default function HoverGallery({ images, className }: HoverGalleryProps) {
         ))}
       </span>
 
-      <style jsx>{`
-        .hover-gallery {
-          position: relative;
-          display: block;
-          width: 100%;
-          height: 100%;
-          cursor: ew-resize;
-          overflow: hidden;
-        }
-        .hover-gallery-img {
-          position: absolute;
-          inset: 0;
-          width: 100%;
-          height: 100%;
-          object-fit: cover;
-          transition: opacity 0.35s ease;
-          user-select: none;
-        }
-        .hover-gallery-caption {
-          position: absolute;
-          left: 12px;
-          bottom: 34px;
-          padding: 5px 12px;
-          border-radius: 999px;
-          font-size: 12px;
-          font-weight: 700;
-          letter-spacing: 0.04em;
-          color: #0f172a;
-          background: rgba(255, 255, 255, 0.92);
-          box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18);
-          backdrop-filter: blur(4px);
-        }
-        .hover-gallery-hint {
-          position: absolute;
-          top: 12px;
-          right: 12px;
-          display: inline-flex;
-          align-items: center;
-          gap: 6px;
-          padding: 5px 10px;
-          border-radius: 999px;
-          font-size: 11px;
-          font-weight: 600;
-          color: #fff;
-          background: rgba(15, 23, 42, 0.55);
-          backdrop-filter: blur(6px);
-          transition: opacity 0.3s ease;
-        }
-        .hover-gallery-hint[data-hidden='true'] {
-          opacity: 0;
-        }
-        .hover-gallery-bars {
-          position: absolute;
-          left: 12px;
-          right: 12px;
-          bottom: 12px;
-          display: flex;
-          gap: 6px;
-        }
-        .hover-gallery-bar {
-          flex: 1;
-          height: 4px;
-          border-radius: 999px;
-          background: rgba(255, 255, 255, 0.4);
-          transition: background 0.3s ease;
-        }
-        .hover-gallery-bar[data-on='true'] {
-          background: #fff;
-        }
-      `}</style>
     </div>
   );
 }

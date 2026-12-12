@@ -118,7 +118,7 @@ export default function HeroSection({ settings, heroSlides, onLoginClick }: Hero
             <motion.button
               type="button"
               onClick={onLoginClick}
-              className="w-full rounded-xl bg-white px-6 py-3 text-sm font-semibold shadow-lg transition sm:w-auto"
+              className="w-full appearance-none rounded-xl border-0 bg-white px-6 py-3 text-sm font-semibold shadow-lg transition sm:w-auto"
               style={{ color: LANDING_COLORS.navy }}
               whileHover={{ y: -2, scale: 1.02 }}
               whileTap={{ scale: 0.98 }}

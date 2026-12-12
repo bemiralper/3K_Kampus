@@ -740,6 +740,7 @@ export interface AttendanceDayMark {
   period_label?: string;
   status: 'absent' | 'late' | 'exit' | string;
   exit?: boolean;
+  exit_time?: string;
 }
 
 export interface AttendanceDayFlag {

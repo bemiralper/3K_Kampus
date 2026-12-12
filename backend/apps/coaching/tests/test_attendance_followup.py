@@ -1,5 +1,5 @@
 """Yoklama sonrası koç bildirimi, eşik ve Risk Merkezi."""
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -342,6 +342,19 @@ class AttendanceFollowupServiceTest(TestCase):
             durum=AttendanceStatus.ABSENT,
             kaydeden_id=1,
         )
+        morning = AttendanceSession.objects.create(
+            library=library,
+            tarih=self.day,
+            periyot_kodu=SessionCode.MORNING,
+            acan_id=1,
+        )
+        AttendanceRecord.objects.create(
+            attendance_session=morning,
+            ogrenci_id=self.student.id,
+            durum=AttendanceStatus.LATE,
+            cikis_saati=time(10, 5),
+            kaydeden_id=1,
+        )
         history = student_history_payload(
             self.student,
             on_date=self.day,
@@ -353,6 +366,11 @@ class AttendanceFollowupServiceTest(TestCase):
         marks = {(item['source'], item['period'], item['status'], item['period_label']) for item in day['marks']}
         self.assertIn(('class', '', 'late', ''), marks)
         self.assertIn(('library', 'evening', 'absent', 'Akşam'), marks)
+        self.assertTrue(day['exit'])
+        self.assertEqual(
+            [(mark['period'], mark['exit_time']) for mark in day['marks'] if 'exit_time' in mark],
+            [('morning', '10:05')],
+        )
 
     def test_library_absence_outside_active_term_is_ignored(self):
         library = Library.objects.create(
@@ -386,7 +404,7 @@ class AttendanceFollowupServiceTest(TestCase):
             egitim_yili_id=self.year.id,
         )
 
-    def test_roster_includes_class_and_library_box_excludes_ozel_and_deneme(self):
+    def test_roster_includes_assigned_students_regardless_of_registration_or_package(self):
         self.sinif.term = self.term
         self.sinif.save(update_fields=['term'])
         self._place(self.student, self.sinif)
@@ -437,8 +455,8 @@ class AttendanceFollowupServiceTest(TestCase):
         self.assertIn(self.student.id, ids)
         self.assertIn(boxed.id, ids)
         self.assertNotIn(ozel.id, ids)
-        self.assertNotIn(boxed_ozel.id, ids)
-        self.assertNotIn(deneme.id, ids)
+        self.assertIn(boxed_ozel.id, ids)
+        self.assertIn(deneme.id, ids)
         self.assertNotIn(self.other.id, ids)
 
 
@@ -778,7 +796,7 @@ class AttendanceFollowupApiTest(TestCase):
 
 
 class AttendanceCalendarPdfHtmlTest(SimpleTestCase):
-    def test_months_write_absent_and_late_on_the_day(self):
+    def test_months_write_absent_late_and_exit_on_the_day(self):
         from apps.coaching.services.attendance_calendar_pdf import build_attendance_calendar_html
 
         html = build_attendance_calendar_html(
@@ -801,7 +819,18 @@ class AttendanceCalendarPdfHtmlTest(SimpleTestCase):
                         'date': '2026-10-02',
                         'absent': False,
                         'late': True,
-                        'marks': [{'source': 'class', 'status': 'late'}],
+                        'exit': True,
+                        'marks': [
+                            {'source': 'class', 'status': 'late'},
+                            {'source': 'library', 'period_label': 'Sabah', 'exit_time': '10:05'},
+                        ],
+                    },
+                    {
+                        'date': '2026-10-03',
+                        'exit': True,
+                        'marks': [{
+                            'source': 'library', 'period_label': 'Akşam', 'exit_time': '19:45',
+                        }],
                     },
                 ],
             },
@@ -817,4 +846,7 @@ class AttendanceCalendarPdfHtmlTest(SimpleTestCase):
         self.assertIn('Sınıf', html)
         self.assertIn('class="day is-absent"', html)
         self.assertIn('class="day is-late"', html)
+        self.assertIn('Çıkış 10:05 · Kütüphane · Sabah', html)
+        self.assertIn('class="day is-exit"', html)
+        self.assertIn('Çıkış 19:45 · Kütüphane · Akşam', html)
         self.assertIn('class="day muted"', html)

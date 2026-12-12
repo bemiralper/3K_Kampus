@@ -10,7 +10,7 @@ from __future__ import annotations
 import logging
 from collections import defaultdict
 from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date, time, timedelta
 from typing import Any, Iterable
 
 from django.db import transaction
@@ -82,7 +82,7 @@ class DayFlags:
         self,
         status: str | None,
         *,
-        has_exit: bool = False,
+        exit_time: time | None = None,
         source: str = 'class',
         period: str = '',
     ) -> None:
@@ -96,18 +96,19 @@ class DayFlags:
             self.absent = True
         elif code in EXCUSED_STATUSES:
             self.excused = True
-        if has_exit:
+        if exit_time is not None:
             self.exit = True
-        self._add_mark(status, has_exit=has_exit, source=source, period=period)
+        self._add_mark(status, exit_time=exit_time, source=source, period=period)
 
     def _add_mark(
         self,
         status: str | None,
         *,
-        has_exit: bool,
+        exit_time: time | None,
         source: str,
         period: str,
     ) -> None:
+        has_exit = exit_time is not None
         kind = _flagged_kind(status, has_exit)
         if not kind:
             return
@@ -119,11 +120,9 @@ class DayFlags:
             'status': kind,
             'exit': bool(has_exit and kind != 'absent'),
         }
-        key = (mark['source'], mark['period'], mark['status'], mark['exit'])
-        if any(
-            (row['source'], row['period'], row['status'], row['exit']) == key
-            for row in self.marks
-        ):
+        if exit_time is not None:
+            mark['exit_time'] = exit_time.strftime('%H:%M')
+        if mark in self.marks:
             return
         self.marks.append(mark)
 
@@ -374,45 +373,6 @@ def resolve_followup_scope(
     )
 
 
-def _package_types_by_student(student_ids: list[int]) -> dict[int, set[str]]:
-    from collections import defaultdict
-
-    from apps.odeme_takip.domain.enums import KalemTuru, SozlesmeDurum
-    from apps.odeme_takip.domain.models import SozlesmeKalemi
-    from apps.ogrenci.domain.models import OgrenciEgitimPaketi
-
-    types: dict[int, set[str]] = defaultdict(set)
-    if not student_ids:
-        return types
-
-    for student_id, tur in OgrenciEgitimPaketi.objects.filter(
-        ogrenci_id__in=student_ids,
-        aktif_mi=True,
-    ).values_list('ogrenci_id', 'paket_turu'):
-        if tur:
-            types[student_id].add(tur)
-
-    kalem_map = {
-        KalemTuru.GRUP_DERSI: 'grup_dersi',
-        KalemTuru.OZEL_DERS: 'ozel_ders',
-        KalemTuru.PREMIUM: 'premium',
-        KalemTuru.DENEME: 'deneme',
-    }
-    for student_id, tur in SozlesmeKalemi.objects.filter(
-        sozlesme__ogrenci_id__in=student_ids,
-        sozlesme__durum__in=(
-            SozlesmeDurum.AKTIF,
-            SozlesmeDurum.TAMAMLANDI,
-            SozlesmeDurum.DONDURULMUS,
-        ),
-        kalem_turu__in=tuple(kalem_map),
-    ).values_list('sozlesme__ogrenci_id', 'kalem_turu'):
-        mapped = kalem_map.get(tur)
-        if mapped:
-            types[student_id].add(mapped)
-    return types
-
-
 def followup_roster_student_ids(
     *,
     kurum_id: int,
@@ -421,13 +381,12 @@ def followup_roster_student_ids(
     egitim_yili_id: int | None = None,
     scope: FollowupScope | None = None,
 ) -> set[int]:
-    """Sınıf yerleşimi veya kütüphane box'ı olanlar. Özel ders / deneme kulübü yok."""
+    """Sınıf yerleşimi veya kütüphane box ataması olan aktif öğrenciler."""
     from django.db.models import Q
 
     from apps.academic.domain.placement_queries import active_student_placements
     from apps.kutuphane.domain.models import AssignmentStatus, SeatAssignment
     from apps.ogrenci.domain.models import Ogrenci
-    from apps.ogrenci.services.kayit_turu import is_deneme_kulubu_kayit
 
     scope = scope or resolve_followup_scope(
         kurum_id=kurum_id,
@@ -456,25 +415,12 @@ def followup_roster_student_ids(
     ).filter(Q(bitis_tarihi__isnull=True) | Q(bitis_tarihi__gte=scope.start))
     boxed_ids = set(box_qs.values_list('ogrenci_id', flat=True))
 
-    candidate_ids = placed_ids | boxed_ids
-    if not candidate_ids:
-        return set()
-
-    students = {
-        row.id: row
-        for row in Ogrenci.objects.filter(id__in=candidate_ids, aktif_mi=True)
-    }
-    package_types = _package_types_by_student(list(students))
-    eligible: set[int] = set()
-    for student_id, student in students.items():
-        if is_deneme_kulubu_kayit(student):
-            continue
-        kinds = package_types.get(student_id, set())
-        only_ozel = 'ozel_ders' in kinds and not (kinds & {'grup_dersi', 'premium'})
-        if only_ozel and student_id not in placed_ids:
-            continue
-        eligible.add(student_id)
-    return eligible
+    return set(Ogrenci.objects.filter(
+        id__in=placed_ids | boxed_ids,
+        kurum_id=kurum_id,
+        sube_id=sube_id,
+        aktif_mi=True,
+    ).values_list('id', flat=True))
 
 
 def followup_roster_students(
@@ -582,7 +528,7 @@ def _load_day_map(student_ids: list[int], scope: FollowupScope) -> dict[int, dic
     ):
         day_map[student_id][day].apply(
             status,
-            has_exit=bool(cikis),
+            exit_time=cikis,
             source='library',
             period=_normalize_period(period),
         )
@@ -1276,6 +1222,7 @@ def _serialize_marks(flags: DayFlags) -> list[dict[str, Any]]:
         _SOURCE_ORDER.get(row.get('source'), 9),
         _PERIOD_ORDER.get(row.get('period') or '', 9),
         row.get('status') or '',
+        row.get('exit_time') or '',
     ))
     return rows
 

@@ -73,15 +73,19 @@ def _day_note(row: dict[str, Any] | None) -> tuple[str, str, str]:
         kind, label = 'absent', 'Gelmedi'
     elif row.get('late'):
         kind, label = 'late', 'Geç'
+    elif row.get('exit'):
+        kind, label = 'exit', 'Çıkış'
     else:
         return '', '', ''
     lines: list[str] = []
     for mark in row.get('marks') or []:
-        if mark.get('status') != kind:
-            continue
-        text = _mark_line(mark)
-        if text not in lines:
-            lines.append(text)
+        source = _mark_line(mark)
+        if mark.get('status') == kind and kind != 'exit' and source not in lines:
+            lines.append(source)
+        if exit_time := mark.get('exit_time'):
+            text = f'Çıkış {exit_time} · {source}'
+            if text not in lines:
+                lines.append(text)
     return kind, label, '<br>'.join(html.escape(line) for line in lines)
 
 
@@ -231,11 +235,13 @@ def build_attendance_calendar_html(payload: dict[str, Any], start: date, end: da
   td.muted {{ color: #cbd5e1; background: #f8fafc; }}
   td.is-absent {{ background: #fff1f2; }}
   td.is-late {{ background: #fff7ed; }}
+  td.is-exit {{ background: #eff6ff; }}
   .num {{ font-size: 12px; font-weight: 800; color: #0f172a; }}
   td.muted .num {{ color: #cbd5e1; font-weight: 700; }}
   .tag {{ margin-top: 5px; font-size: 11px; font-weight: 800; letter-spacing: -0.01em; }}
   td.is-absent .tag {{ color: #be123c; }}
   td.is-late .tag {{ color: #c2410c; }}
+  td.is-exit .tag {{ color: #1d4ed8; }}
   .src {{ margin-top: 2px; font-size: 8px; line-height: 1.35; color: #64748b; }}
 </style></head>
 <body>

@@ -76,17 +76,21 @@ function recipientKey(row: AttendanceNotifyRecipient) {
 }
 
 function markLabel(mark: AttendanceDayMark) {
-  if (mark.source === 'library') {
-    return mark.period_label ? `Kütüphane · ${mark.period_label}` : 'Kütüphane';
-  }
-  return 'Sınıf';
+  const source = mark.source === 'library' ? 'Kütüphane' : 'Sınıf';
+  return [source, mark.period_label, mark.exit_time && `Çıkış ${mark.exit_time}`]
+    .filter(Boolean)
+    .join(' · ');
+}
+
+function markKey(mark: AttendanceDayMark) {
+  return `${mark.source}:${mark.period || ''}:${mark.exit_time || ''}`;
 }
 
 function visibleMarks(day: AttendanceDayFlag) {
   const seen = new Set<string>();
   const rows: AttendanceDayMark[] = [];
   for (const mark of day.marks || []) {
-    const key = `${mark.source}:${mark.period || ''}`;
+    const key = markKey(mark);
     if (seen.has(key)) continue;
     seen.add(key);
     rows.push(mark);
@@ -323,7 +327,7 @@ export default function YoklamaStudentDrawer({
                     WhatsApp
                   </button>
                 </div>
-                <p className="ysd-pdf-hint">Seçilen aylar takvim olur. Gelmediği ve geç kaldığı günler o güne yazılır.</p>
+                <p className="ysd-pdf-hint">Devamsızlık, geç kalma ve çıkış saatleri takvimde ilgili günde görünür.</p>
                 {pdfError ? <p className="ysd-pdf-error">{pdfError}</p> : null}
                 {notifyOpen ? (
                   <div className="ysd-wa">
@@ -396,7 +400,7 @@ export default function YoklamaStudentDrawer({
                           <span className="ysd-marks">
                             {marks.map((mark) => (
                               <span
-                                key={`${day.date}-${mark.source}-${mark.period || 'x'}`}
+                                key={markKey(mark)}
                                 className={`ysd-mark is-${mark.source === 'library' ? 'library' : 'class'}`}
                               >
                                 {markLabel(mark)}
