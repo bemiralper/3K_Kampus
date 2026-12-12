@@ -45,68 +45,132 @@
 }
 
 .student-profile-compact .student-profile-identity {
-  width: 248px;
+  width: 260px;
   flex-shrink: 0;
   padding: 20px 18px;
+  justify-content: center;
 }
 
 .student-profile-compact .student-avatar-wrapper {
-  margin-bottom: 8px;
-  gap: 8px;
+  margin-bottom: 10px;
+  gap: 0;
 }
 
 .student-profile-compact .student-avatar-shell,
 .student-profile-compact .student-avatar-xl {
-  width: 78px;
-  height: 78px;
-  border-radius: 18px;
-  font-size: 26px;
+  width: 84px;
+  height: 84px;
+  border-radius: 20px;
+  font-size: 28px;
 }
 
 .student-profile-compact .student-fullname {
   font-size: 18px;
-  margin-bottom: 10px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 4px;
+  line-height: 1.25;
 }
 
-.student-profile-compact .student-meta-pills {
-  display: flex;
+.student-profile-compact .student-status-inline {
+  display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex-wrap: wrap;
   gap: 6px;
-  margin-bottom: 2px;
-}
-
-.student-profile-compact .student-no-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 5px 11px;
-  border-radius: 999px;
-  font-size: 12.5px;
-  font-weight: 700;
-  font-family: 'SF Mono', 'Monaco', ui-monospace, monospace;
-  color: var(--primary, #0262a7);
-  background: rgba(2, 98, 167, 0.08);
-  border: 1px solid rgba(2, 98, 167, 0.16);
-}
-
-.student-profile-compact .student-no-prefix {
-  opacity: 0.55;
-  font-weight: 600;
-}
-
-.student-profile-compact .student-year-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 11px;
-  border-radius: 999px;
   font-size: 12px;
   font-weight: 600;
-  color: #ffffff;
-  background: linear-gradient(135deg, var(--primary, #0262a7) 0%, #2563eb 100%);
-  box-shadow: 0 3px 10px rgba(2, 98, 167, 0.22);
+  margin-bottom: 14px;
+}
+
+.student-profile-compact .student-status-inline.active {
+  color: #059669;
+}
+
+.student-profile-compact .student-status-inline.inactive {
+  color: #dc2626;
+}
+
+.student-profile-compact .student-status-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.student-profile-compact .student-status-inline.active .student-status-dot {
+  background: #10b981;
+  box-shadow: 0 0 0 3px rgba(16, 185, 129, 0.18);
+}
+
+.student-profile-compact .student-status-inline.inactive .student-status-dot {
+  background: #ef4444;
+  box-shadow: 0 0 0 3px rgba(239, 68, 68, 0.16);
+}
+
+.student-profile-compact .student-identity-meta-card {
+  width: 100%;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  overflow: hidden;
+  text-align: left;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
+}
+
+.student-profile-compact .student-identity-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-bottom: 1px solid #f1f5f9;
+}
+
+.student-profile-compact .student-identity-meta-card > .student-identity-meta-row:last-child,
+.student-profile-compact .student-coach-row-block .student-coach-summary-row {
+  border-bottom: none;
+}
+
+.student-profile-compact .meta-key {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.student-profile-compact .meta-val {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: #0f172a;
+  text-align: right;
+}
+
+.student-profile-compact .meta-val-mono {
+  font-family: 'SF Mono', 'Monaco', ui-monospace, monospace;
+  letter-spacing: 0.02em;
+}
+
+.student-profile-compact .meta-val-primary {
+  color: var(--primary, #0262a7);
+}
+
+.student-profile-compact .meta-val-muted {
+  font-size: 12px;
+  font-weight: 500;
+  color: #94a3b8;
+}
+
+.student-profile-compact .student-coach-summary-right {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.student-profile-compact .student-coach-name {
+  color: #166534;
 }
 
 .student-profile-compact .student-profile-details {

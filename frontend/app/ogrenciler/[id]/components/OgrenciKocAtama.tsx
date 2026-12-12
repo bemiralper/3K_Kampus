@@ -207,91 +207,18 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
   const canSubmitSelection = !!selectedCoach && selectedCoach.available_capacity > 0;
 
   return (
-    <div
-      className="student-coach-section"
-      style={{
-        marginTop: "12px",
-        paddingTop: "10px",
-        borderTop: "1px solid #f1f5f9",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        gap: "6px",
-        width: "100%",
-      }}
-    >
-      <span
-        style={{
-          fontSize: "9.5px",
-          fontWeight: 700,
-          textTransform: "uppercase",
-          letterSpacing: "0.7px",
-          color: "#64748b",
-        }}
-      >
-        Koç
-      </span>
-
-      {loading ? (
-        <span style={{ fontSize: "12px", color: "#94a3b8" }}>Yükleniyor...</span>
-      ) : (
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flexWrap: "wrap",
-            gap: "6px",
-            width: "100%",
-          }}
-        >
-          {activeAssignment ? (
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                padding: "5px 11px",
-                borderRadius: "999px",
-                fontSize: "12px",
-                fontWeight: 600,
-                background: "#f0fdf4",
-                color: "#166534",
-                border: "1px solid rgba(34, 197, 94, 0.28)",
-              }}
-            >
-              <span
-                style={{
-                  width: 6,
-                  height: 6,
-                  borderRadius: "50%",
-                  background: "#16a34a",
-                  flexShrink: 0,
-                }}
-                aria-hidden
-              />
-              {coachName}
-            </div>
+    <div className="student-coach-section student-coach-row-block">
+      <div className="student-identity-meta-row student-coach-summary-row">
+        <span className="meta-key">Koç</span>
+        <div className="student-coach-summary-right">
+          {loading ? (
+            <span className="meta-val-muted">...</span>
+          ) : activeAssignment ? (
+            <span className="meta-val student-coach-name">{coachName}</span>
           ) : (
-            <div
-              style={{
-                display: "inline-flex",
-                alignItems: "center",
-                gap: "6px",
-                padding: "5px 11px",
-                borderRadius: "999px",
-                fontSize: "11.5px",
-                fontWeight: 500,
-                background: "#f8fafc",
-                color: "#64748b",
-                border: "1px dashed #cbd5e1",
-              }}
-            >
-              Koç atanmamış
-            </div>
+            <span className="meta-val-muted">Atanmamış</span>
           )}
-
-          {canManage && !isEditing && (
+          {canManage && !loading && !isEditing && (
             <button
               type="button"
               onClick={() => {
@@ -300,26 +227,27 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
                 setError(null);
                 setSuccess(null);
               }}
-              className="profile-inline-chip-btn"
+              className="profile-inline-link-btn"
+              style={{ fontSize: 11.5, padding: '1px 3px' }}
             >
-              {activeAssignment ? "Değiştir" : "Koç Ata"}
+              {activeAssignment ? "Değiştir" : "Ata"}
             </button>
           )}
         </div>
-      )}
+      </div>
 
       {!loading && !activeAssignment && closedNote ? (
-        <span
+        <div
           style={{
+            padding: "0 12px 8px",
             fontSize: "11px",
             color: "#92400e",
-            textAlign: "center",
-            lineHeight: 1.4,
-            maxWidth: "220px",
+            textAlign: "left",
+            lineHeight: 1.35,
           }}
         >
           {closedNote}
-        </span>
+        </div>
       ) : null}
 
       {canManage && !loading && isEditing && (
@@ -329,13 +257,9 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
             flexDirection: "column",
             alignItems: "stretch",
             gap: "6px",
-            width: "100%",
-            maxWidth: "220px",
-            marginTop: "4px",
-            padding: "10px",
-            borderRadius: "12px",
+            padding: "8px 10px 10px",
+            borderTop: "1px solid #f1f5f9",
             background: "#f8fafc",
-            border: "1px solid #e2e8f0",
           }}
         >
           <select
@@ -461,7 +385,7 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
                 gap: "6px",
               }}
             >
-              <span style={{ fontSize: "11px", color: "#991b1b", textAlign: "center", lineHeight: 1.35 }}>
+              <span style={{ fontSize: "11px", color: "#991b1b", textAlign: "left", lineHeight: 1.35 }}>
                 <strong>{studentName}</strong> için koç ataması kaldırılsın mı? Önceki kayıtlar korunur.
               </span>
               <div style={{ display: "flex", gap: "6px" }}>
@@ -508,10 +432,10 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
       )}
 
       {error && (
-        <span style={{ fontSize: "11px", color: "#dc2626", textAlign: "center" }}>{error}</span>
+        <div style={{ padding: "4px 12px 8px", fontSize: "11px", color: "#dc2626", textAlign: "left" }}>{error}</div>
       )}
       {success && (
-        <span style={{ fontSize: "11px", color: "#059669", textAlign: "center" }}>{success}</span>
+        <div style={{ padding: "4px 12px 8px", fontSize: "11px", color: "#059669", textAlign: "left" }}>{success}</div>
       )}
     </div>
   );

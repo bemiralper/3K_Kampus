@@ -237,37 +237,28 @@ export default function OgrenciProfilKart({
               />
             )}
           </div>
-
-          <div className="student-avatar-meta">
-            <span className={`student-status-pill ${data.aktif_mi ? 'active' : 'inactive'}`}>
-              {data.aktif_mi ? 'Aktif' : 'Pasif'}
-            </span>
-          </div>
         </div>
-        
+
         <div className="student-identity-info">
           <h1 className="student-fullname">{data.tam_ad}</h1>
-          <div className="student-meta-pills">
-            <span className="student-no-pill" title="Öğrenci No">
-              <span className="student-no-prefix">#</span>
-              {data.okul_no || '---'}
-            </span>
-            {data.egitim_yili?.ad && (
-              <span className="student-year-pill" title="Eğitim Yılı">
-                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
-                  <rect x="3" y="4" width="18" height="18" rx="2" ry="2" />
-                  <line x1="16" y1="2" x2="16" y2="6" />
-                  <line x1="8" y1="2" x2="8" y2="6" />
-                  <line x1="3" y1="10" x2="21" y2="10" />
-                </svg>
-                {data.egitim_yili.ad}
-              </span>
-            )}
+          <div className={`student-status-inline ${data.aktif_mi ? 'active' : 'inactive'}`}>
+            <span className="student-status-dot" aria-hidden />
+            <span>{data.aktif_mi ? 'Aktif Öğrenci' : 'Pasif Öğrenci'}</span>
           </div>
 
-          {!isDenemeOgrencisi && (
-            <OgrenciKocAtama studentId={data.id} studentName={data.tam_ad} />
-          )}
+          <div className="student-identity-meta-card">
+            <div className="student-identity-meta-row">
+              <span className="meta-key">Öğrenci No</span>
+              <span className="meta-val meta-val-mono">{data.okul_no || '—'}</span>
+            </div>
+            <div className="student-identity-meta-row">
+              <span className="meta-key">Eğitim Yılı</span>
+              <span className="meta-val meta-val-primary">{data.egitim_yili?.ad || '—'}</span>
+            </div>
+            {!isDenemeOgrencisi && (
+              <OgrenciKocAtama studentId={data.id} studentName={data.tam_ad} />
+            )}
+          </div>
         </div>
       </div>
 

@@ -369,14 +369,14 @@ test('kompakt profil kartı: TC kopyala, koç atama varsayılan kapalı ve sekme
   await expect(page.locator('.student-profile-compact button[title="TC Kimlik No kopyala"]')).toBeVisible();
   await expect(page.locator('.student-profile-compact button[title="Telefon numarasını kopyala"]')).toBeVisible();
 
-  // Tekrarlı Kurum / Şube kutusu kaldırıldı, modern yan yana meta pill'ler mevcut
+  // Tekrarlı Kurum / Şube kutusu kaldırıldı, yapılandırılmış kimlik kartı mevcut
   await expect(page.locator('.student-location-info')).toHaveCount(0);
-  await expect(page.locator('.student-no-pill')).toContainText('00198');
-  await expect(page.locator('.student-year-pill')).toContainText('2026-2027');
+  await expect(page.locator('.student-identity-meta-card')).toContainText('00198');
+  await expect(page.locator('.student-identity-meta-card')).toContainText('2026-2027');
 
   // Koç atama formu varsayılan olarak kapalı
   await expect(page.locator('select[aria-label="Koç seçimi"]')).toHaveCount(0);
-  await page.locator('.student-coach-section').getByRole('button', { name: /Koç Ata|Değiştir/ }).click();
+  await page.locator('.student-coach-section').getByRole('button', { name: /Ata|Değiştir/ }).click();
   await expect(page.locator('select[aria-label="Koç seçimi"]')).toBeVisible();
   await page.locator('.student-coach-section').getByRole('button', { name: 'Vazgeç' }).click();
   await expect(page.locator('select[aria-label="Koç seçimi"]')).toHaveCount(0);
