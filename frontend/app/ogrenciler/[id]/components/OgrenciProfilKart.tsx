@@ -354,18 +354,7 @@ export default function OgrenciProfilKart({
             </div>
             <div className="detail-content">
               <span className="detail-label">{schoolLabel}</span>
-              <span className="detail-value with-action" style={{ flexWrap: 'wrap', gap: 6 }}>
-                <span>{schoolDisplay}</span>
-                {onSchoolEditClick && (
-                  <button
-                    type="button"
-                    onClick={onSchoolEditClick}
-                    className="profile-inline-link-btn"
-                  >
-                    {schoolDisplay === "-" ? "Ekle" : "Düzenle"}
-                  </button>
-                )}
-              </span>
+              <span className="detail-value">{schoolDisplay}</span>
             </div>
           </div>
 

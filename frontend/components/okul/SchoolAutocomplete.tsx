@@ -81,7 +81,7 @@ function SchoolAutocompleteInner({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const runSearch = useCallback(async (q: string) => {
+  const runSearch = useCallback(async (q: string, shouldOpen = true) => {
     if (!activeSube?.id) {
       setResults([]);
       setLoadError("Okul listesi için üst menüden şube seçin.");
@@ -92,18 +92,18 @@ function SchoolAutocompleteInner({
     try {
       const items = await fetchOkulAutocomplete(q);
       setResults(items);
-      setOpen(true);
+      if (shouldOpen) setOpen(true);
     } catch (err) {
       setResults([]);
       setLoadError(err instanceof Error ? err.message : "Okul listesi yüklenemedi.");
-      setOpen(true);
+      if (shouldOpen) setOpen(true);
     } finally {
       setLoading(false);
     }
   }, [activeSube?.id]);
 
   useEffect(() => {
-    runSearch("");
+    runSearch("", false);
   }, [runSearch, activeSube?.id]);
 
   const handleInputChange = (text: string) => {
@@ -149,7 +149,7 @@ function SchoolAutocompleteInner({
       setShowQuickAdd(false);
       form.resetFields();
       message.success("Okul başarıyla eklendi.");
-      runSearch(created.ad);
+      runSearch(created.ad, false);
     } catch (err: unknown) {
       const errMsg = err instanceof Error ? err.message : "Okul eklenemedi.";
       message.error(errMsg);
@@ -167,6 +167,7 @@ function SchoolAutocompleteInner({
             <input
               type="text"
               className="wizard-input"
+              style={{ width: "100%" }}
               value={query}
               placeholder={placeholder}
               disabled={disabled}

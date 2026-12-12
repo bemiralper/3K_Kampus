@@ -225,9 +225,9 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
     }
   }
 
-  const handleUpdateSuccess = (updatedData: OgrenciDetay) => {
+  const handleUpdateSuccess = async (updatedData: OgrenciDetay) => {
     setData(updatedData);
-    router.refresh();
+    await refreshStudent();
   };
 
   const handlePhotoUpdate = (newPhotoUrl: string | null) => {
@@ -273,7 +273,6 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
 
       <OgrenciProfilKart
         data={data}
-        onSchoolEditClick={canEditOgrenci ? () => openEditDrawer('egitim') : undefined}
         onPhotoUpdate={canEditOgrenci ? handlePhotoUpdate : undefined}
       />
 

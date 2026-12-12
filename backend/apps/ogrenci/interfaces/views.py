@@ -753,9 +753,12 @@ def ogrenci_api(request, pk):
         if data.get('dogum_tarihi'):
             try:
                 from datetime import datetime
-                data['dogum_tarihi'] = datetime.strptime(data['dogum_tarihi'], '%Y-%m-%d').date()
-            except:
-                data['dogum_tarihi'] = None
+                data['dogum_tarihi'] = datetime.strptime(str(data['dogum_tarihi']).strip(), '%Y-%m-%d').date()
+            except (ValueError, TypeError):
+                return JsonResponse(
+                    {'success': False, 'errors': {'dogum_tarihi': 'Geçersiz doğum tarihi formatı (YYYY-AA-GG).'}},
+                    status=400,
+                )
         
         # Update için gerekli alanları hazırla
         update_data = {}
@@ -863,9 +866,17 @@ def ogrenci_api(request, pk):
                     aktif_kayit.alan_id = kayit_updates['alan_id']
                     update_fields.append('alan_id')
                 if 'school_id' in kayit_updates:
-                    aktif_kayit.school_id = kayit_updates['school_id']
-                    aktif_kayit.geldigi_okul = ''
-                    update_fields.extend(['school_id', 'geldigi_okul'])
+                    new_school_id = kayit_updates['school_id']
+                    old_school_id = aktif_kayit.school_id
+                    explicit_clear = _parse_bool(data.get('clear_school'), default=False)
+                    if new_school_id is not None:
+                        aktif_kayit.school_id = new_school_id
+                        aktif_kayit.geldigi_okul = ''
+                        update_fields.extend(['school_id', 'geldigi_okul'])
+                    elif old_school_id is not None or explicit_clear:
+                        aktif_kayit.school_id = None
+                        aktif_kayit.geldigi_okul = ''
+                        update_fields.extend(['school_id', 'geldigi_okul'])
                 if update_fields:
                     aktif_kayit.save(update_fields=update_fields)
 

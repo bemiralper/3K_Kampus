@@ -6,7 +6,7 @@ import { tr } from "date-fns/locale";
 import "react-datepicker/dist/react-datepicker.css";
 import { dateToIsoLocal, isoToLocalDate } from "@/lib/date-utils";
 import SchoolAutocomplete from "@/components/okul/SchoolAutocomplete";
-import { apiPut } from "@/lib/api";
+import { apiGet, apiPut } from "@/lib/api";
 import { bildirErisimDegisti } from "@/lib/erisim-olay";
 import KisiBulunduModal from "@/components/kimlik/KisiBulunduModal";
 import { useKimlikLookup } from "@/hooks/useKimlikLookup";
@@ -108,42 +108,55 @@ export default function OgrenciBilgiDrawer({
     },
   ];
 
-  // Load kayıt türleri ve cinsiyet seçenekleri
+  // Load kayıt türleri, cinsiyet ve sınıf seçenekleri (kurum/şube başlıklarıyla)
   useEffect(() => {
-    if (isOpen) {
-      // Kayıt türlerini yükle
-      fetch('/api/ogrenciler/api/kayit-turleri/', { credentials: 'include' })
-        .then(res => res.json())
-        .then(result => {
-          if (result.success && result.kayit_turleri) {
-            setKayitTurleri(result.kayit_turleri);
-          }
-        })
-        .catch(err => console.error('Kayıt türleri yüklenemedi:', err));
+    if (!isOpen) return;
+    let cancelled = false;
 
-      // Cinsiyet seçeneklerini yükle
-      fetch('/api/ogrenciler/api/cinsiyet-secenekleri/', { credentials: 'include' })
-        .then(res => res.json())
-        .then(result => {
-          if (result.success && result.cinsiyetler) {
-            setCinsiyetSecenekleri(result.cinsiyetler);
-          }
-        })
-        .catch(err => console.error('Cinsiyet seçenekleri yüklenemedi:', err));
+    Promise.all([
+      apiGet<{
+        sinif_seviyeleri?: { id: number; ad: string; kod?: string }[];
+        siniflar?: { id: number; ad: string; sinif_seviyesi_id: number | null }[];
+        alanlar?: { id: number; ad: string; kod?: string }[];
+        kayit_turleri?: KayitTuru[];
+      }>('/ogrenciler/api/filter-options/'),
+      apiGet<{ cinsiyetler?: CinsiyetSecenegi[] }>('/ogrenciler/api/cinsiyet-secenekleri/'),
+    ])
+      .then(([filterRes, cinsiyetRes]) => {
+        if (cancelled) return;
+        const payload = (filterRes.data || filterRes) as {
+          sinif_seviyeleri?: { id: number; ad: string; kod?: string }[];
+          siniflar?: { id: number; ad: string; sinif_seviyesi_id: number | null }[];
+          alanlar?: { id: number; ad: string; kod?: string }[];
+          kayit_turleri?: KayitTuru[];
+        };
+        setSinifSeviyeleri(payload.sinif_seviyeleri || []);
+        setSiniflar(payload.siniflar || []);
+        setAlanlar(payload.alanlar || []);
+        if (payload.kayit_turleri?.length) {
+          setKayitTurleri(payload.kayit_turleri);
+        }
 
-      fetch('/api/ogrenciler/api/filter-options/', { credentials: 'include' })
-        .then(res => res.json())
-        .then(result => {
-          const payload = result.data || result;
-          setSinifSeviyeleri(payload.sinif_seviyeleri || []);
-          setSiniflar(payload.siniflar || []);
-          setAlanlar(payload.alanlar || []);
-          if (payload.kayit_turleri?.length) {
-            setKayitTurleri(payload.kayit_turleri);
-          }
-        })
-        .catch(err => console.error('Sınıf seçenekleri yüklenemedi:', err));
-    }
+        const cPayload = (cinsiyetRes.data || cinsiyetRes) as { cinsiyetler?: CinsiyetSecenegi[] };
+        if (cPayload.cinsiyetler?.length) {
+          setCinsiyetSecenekleri(cPayload.cinsiyetler);
+        }
+      })
+      .catch((err) => console.error('Öğrenci seçenekleri yüklenemedi:', err));
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
+
+  // Body scroll kilidi
+  useEffect(() => {
+    if (!isOpen) return;
+    const prev = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prev;
+    };
   }, [isOpen]);
 
   // Load data when drawer opens
@@ -199,21 +212,39 @@ export default function OgrenciBilgiDrawer({
     e.preventDefault();
     setError('');
     setSuccess('');
+
+    const trimmedAd = formData.ad.trim();
+    const trimmedSoyad = formData.soyad.trim();
+    if (!trimmedAd || !trimmedSoyad) {
+      setActiveStep('kisisel');
+      setError('Ad ve soyad alanları zorunludur.');
+      return;
+    }
+
+    const tcClean = formData.tc_kimlik_no.trim();
+    if (tcClean && !/^\d{11}$/.test(tcClean)) {
+      setActiveStep('kisisel');
+      setError('TC Kimlik No 11 haneli rakam olmalıdır.');
+      return;
+    }
+
     setLoading(true);
 
     try {
       const response = await apiPut(`/ogrenciler/api/${data.id}/`, {
         ...formData,
+        ad: trimmedAd,
+        soyad: trimmedSoyad,
+        tc_kimlik_no: tcClean,
         sinif_seviyesi_id: formData.sinif_seviyesi_id || null,
         sinif_id: formData.sinif_id || null,
         alan_id: formData.alan_id || null,
         school_id: formData.school_id,
+        clear_school: !formData.school_id && !formData.school_ad.trim(),
       });
 
       if (response.success) {
-        setSuccess(response.message || 'Öğrenci bilgileri güncellendi');
         bildirErisimDegisti();
-        // Update parent with new data - display alanlarını da güncelle
         const cinsiyetMap: Record<string, string> = {};
         cinsiyetSecenekleri.forEach(c => { cinsiyetMap[c.value] = c.label; });
         const kayitTuruMap: Record<string, string> = {};
@@ -221,13 +252,23 @@ export default function OgrenciBilgiDrawer({
         const selectedSeviye = sinifSeviyeleri.find(
           (s) => s.id === Number(formData.sinif_seviyesi_id),
         );
-        
-        const updatedData = { 
-          ...data, 
-          ...formData, 
-          tam_ad: `${formData.ad} ${formData.soyad}`,
+        const selectedSinif = siniflar.find((s) => s.id === Number(formData.sinif_id));
+        const selectedAlan = alanlar.find((a) => a.id === Number(formData.alan_id));
+
+        const formattedBirthDate = formData.dogum_tarihi
+          ? formData.dogum_tarihi.split('-').reverse().join('.')
+          : '';
+
+        const updatedData: OgrenciDetay = {
+          ...data,
+          ...formData,
+          ad: trimmedAd,
+          soyad: trimmedSoyad,
+          tc_kimlik_no: tcClean,
+          tam_ad: `${trimmedAd} ${trimmedSoyad}`,
           cinsiyet_display: cinsiyetMap[formData.cinsiyet] || data.cinsiyet_display,
           kayit_turu_display: kayitTuruMap[formData.kayit_turu] || data.kayit_turu_display,
+          dogum_tarihi: formattedBirthDate,
           dogum_tarihi_iso: formData.dogum_tarihi,
           school_id: formData.school_id,
           school_ad: formData.school_ad,
@@ -238,25 +279,29 @@ export default function OgrenciBilgiDrawer({
                 ad: selectedSeviye?.ad || data.sinif_seviyesi?.ad || '',
                 kod: selectedSeviye?.kod || data.sinif_seviyesi?.kod,
               }
-            : data.sinif_seviyesi,
+            : undefined,
           sinif: formData.sinif_id
             ? {
                 id: Number(formData.sinif_id),
-                ad: siniflar.find((s) => s.id === Number(formData.sinif_id))?.ad || data.sinif?.ad || '',
+                ad: selectedSinif?.ad || data.sinif?.ad || '',
               }
-            : data.sinif,
+            : undefined,
+          donem_sinif: formData.sinif_id
+            ? {
+                id: Number(formData.sinif_id),
+                ad: selectedSinif?.ad || data.donem_sinif?.ad || '',
+              }
+            : null,
           alan: formData.alan_id
             ? {
                 id: Number(formData.alan_id),
-                ad: alanlar.find((a) => a.id === Number(formData.alan_id))?.ad || data.alan?.ad || '',
-                kod: alanlar.find((a) => a.id === Number(formData.alan_id))?.kod,
+                ad: selectedAlan?.ad || data.alan?.ad || '',
+                kod: selectedAlan?.kod,
               }
             : null,
         };
-        setTimeout(() => {
-          onSuccess(updatedData);
-          onClose();
-        }, 1500);
+        onSuccess(updatedData);
+        onClose();
       } else {
         const errs = response.errors
           ? Object.values(response.errors).flat().join(", ")
