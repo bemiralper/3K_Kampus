@@ -247,13 +247,15 @@ export default function OgrenciProfilKart({
           </div>
 
           <div className="student-identity-meta-card">
-            <div className="student-identity-meta-row">
-              <span className="meta-key">Öğrenci No</span>
-              <span className="meta-val meta-val-mono">{data.okul_no || '—'}</span>
-            </div>
-            <div className="student-identity-meta-row">
-              <span className="meta-key">Eğitim Yılı</span>
-              <span className="meta-val meta-val-primary">{data.egitim_yili?.ad || '—'}</span>
+            <div className="student-identity-meta-split">
+              <div className="student-identity-meta-cell">
+                <span className="meta-key">Öğrenci No</span>
+                <span className="meta-val meta-val-mono">{data.okul_no || '—'}</span>
+              </div>
+              <div className="student-identity-meta-cell">
+                <span className="meta-key">Eğitim Yılı</span>
+                <span className="meta-val meta-val-primary">{data.egitim_yili?.ad || '—'}</span>
+              </div>
             </div>
             {!isDenemeOgrencisi && (
               <OgrenciKocAtama studentId={data.id} studentName={data.tam_ad} />

@@ -208,32 +208,34 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
 
   return (
     <div className="student-coach-section student-coach-row-block">
-      <div className="student-identity-meta-row student-coach-summary-row">
+      <div className="student-coach-header-row">
         <span className="meta-key">Koç</span>
-        <div className="student-coach-summary-right">
-          {loading ? (
-            <span className="meta-val-muted">...</span>
-          ) : activeAssignment ? (
-            <span className="meta-val student-coach-name">{coachName}</span>
-          ) : (
-            <span className="meta-val-muted">Atanmamış</span>
-          )}
-          {canManage && !loading && !isEditing && (
-            <button
-              type="button"
-              onClick={() => {
-                setIsEditing(true);
-                setConfirmingRemove(false);
-                setError(null);
-                setSuccess(null);
-              }}
-              className="profile-inline-link-btn"
-              style={{ fontSize: 11.5, padding: '1px 3px' }}
-            >
-              {activeAssignment ? "Değiştir" : "Ata"}
-            </button>
-          )}
-        </div>
+        {canManage && !loading && !isEditing && (
+          <button
+            type="button"
+            onClick={() => {
+              setIsEditing(true);
+              setConfirmingRemove(false);
+              setError(null);
+              setSuccess(null);
+            }}
+            className="student-coach-action-btn"
+          >
+            {activeAssignment ? "Değiştir" : "Ata"}
+          </button>
+        )}
+      </div>
+      <div className="student-coach-value-row">
+        {loading ? (
+          <span className="meta-val-muted">Yükleniyor...</span>
+        ) : activeAssignment ? (
+          <span className="student-coach-name">
+            <span className="student-coach-dot" aria-hidden />
+            {coachName}
+          </span>
+        ) : (
+          <span className="meta-val-muted">Koç atanmamış</span>
+        )}
       </div>
 
       {!loading && !activeAssignment && closedNote ? (
