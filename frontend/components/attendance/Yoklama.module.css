@@ -280,6 +280,9 @@
 .tagChanged { background: var(--y-blue-soft); color: var(--y-blue); }
 .phone { display: inline-flex; align-items: center; gap: 4px; color: var(--y-blue); text-decoration: none; font-weight: 600; }
 .phone:hover { text-decoration: underline; }
+.exitLink { display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: #4a52b8; font: inherit; font-weight: 600; cursor: pointer; }
+.exitLink:hover { text-decoration: underline; }
+.extra .iconBtn { width: 32px; height: 32px; border-radius: 8px; }
 
 .seg { display: inline-grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; padding: 3px; border-radius: 12px; background: var(--y-soft); }
 .segBtn {

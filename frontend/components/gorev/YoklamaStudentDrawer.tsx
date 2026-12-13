@@ -1,24 +1,60 @@
 'use client';
 
-import { useEffect, useRef, useState, type WheelEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type WheelEvent } from 'react';
+import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { CalendarPlus, Phone, Trash2, UserRound } from 'lucide-react';
 import {
   downloadAttendanceCalendarPdf,
   fetchAttendanceStudentHistory,
+  fetchStudentParents,
   previewAttendanceCalendarNotify,
   sendAttendanceCalendarNotify,
-  type AttendanceDayFlag,
-  type AttendanceDayMark,
   type AttendanceNotifyRecipient,
   type AttendanceRangeParams,
   type AttendanceStudentHistory,
+  type StudentParent,
 } from '@/lib/coaching-api';
+import { deleteIzin, fetchIzinler, type OgrenciIzin } from '@/lib/kutuphane-api';
+import DevamIzinModal from '@/components/attendance/devam/DevamIzinModal';
+import { studentMeta } from '@/components/attendance/devam/devamUtils';
+import StudentDayLog from './StudentDayLog';
 import './yoklama-student-drawer.css';
+
+const IZIN_PREVIEW = 3;
+
+function izinOverlaps(izin: OgrenciIzin, start: string, end: string) {
+  if (!izin.aktif_mi) return false;
+  if (end && izin.baslangic_tarihi > end) return false;
+  return !izin.bitis_tarihi || !start || izin.bitis_tarihi >= start;
+}
+
+function izinWhen(izin: OgrenciIzin) {
+  const start = dayParts(izin.baslangic_tarihi).date;
+  const end = izin.bitis_tarihi ? dayParts(izin.bitis_tarihi).date : '';
+  const span = !end ? `${start} itibarıyla` : start === end ? start : `${start} – ${end}`;
+  const weekly = izin.tekrar_modu === 'WEEKLY' && izin.gun_adi ? `Her ${izin.gun_adi}` : '';
+  return [weekly, izin.periyot_adi || 'Tüm gün', span, izin.library_adi].filter(Boolean).join(' · ');
+}
 
 function severityLabel(severity: string) {
   if (severity === 'alarm') return 'Alarm';
   if (severity === 'attention') return 'Dikkat';
-  return 'Takip';
+  return 'Normal';
 }
+
+function shiftDays(iso: string, days: number) {
+  const d = new Date(`${iso}T00:00:00`);
+  d.setDate(d.getDate() + days);
+  return localISO(d);
+}
+
+const RANGE_PRESETS: Array<{ key: string; label: string; make: (end: string) => AttendanceRangeParams }> = [
+  { key: '14', label: 'Son 14 gün', make: (end) => ({ date: end, range: 'custom', start_date: shiftDays(end, -13), end_date: end }) },
+  { key: 'month', label: 'Bu ay', make: (end) => ({ date: end, range: 'custom', start_date: `${end.slice(0, 8)}01`, end_date: end }) },
+  { key: '90', label: 'Son 3 ay', make: (end) => ({ date: end, range: 'custom', start_date: shiftDays(end, -89), end_date: end }) },
+  { key: 'term', label: 'Dönem', make: (end) => ({ date: end, range: 'term' }) },
+];
 
 function capitalizeTr(value: string) {
   if (!value) return value;
@@ -27,18 +63,6 @@ function capitalizeTr(value: string) {
 
 function localISO(d: Date) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-}
-
-function pdfDefaults(start: string, end: string) {
-  const startDate = new Date(`${start}T00:00:00`);
-  const endDate = new Date(`${end}T00:00:00`);
-  if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) return { start, end };
-  const months = (endDate.getFullYear() - startDate.getFullYear()) * 12 + (endDate.getMonth() - startDate.getMonth());
-  if (months <= 4) return { start, end };
-  const min = new Date(endDate);
-  min.setMonth(min.getMonth() - 2);
-  min.setDate(1);
-  return { start: localISO(min), end };
 }
 
 function dayParts(iso: string) {
@@ -53,49 +77,9 @@ function dayParts(iso: string) {
   }
 }
 
-function statusText(day: AttendanceDayFlag) {
-  if (day.absent) return 'Gelmedi';
-  if (day.late) return day.exit ? 'Geç · Çıkış' : 'Geç';
-  if (day.exit) return 'Çıkış';
-  if (day.attended) return 'Geldi';
-  if (day.excused) return 'İzinli';
-  return 'Kayıt';
-}
-
-function tone(day: AttendanceDayFlag) {
-  if (day.absent) return 'absent';
-  if (day.late) return 'late';
-  if (day.exit) return 'exit';
-  if (day.attended) return 'present';
-  return '';
-}
-
 function recipientKey(row: AttendanceNotifyRecipient) {
   if (row.recipient_type === 'ogrenci') return `ogrenci:${row.ogrenci_id}`;
   return `veli:${row.ogrenci_id}:${row.veli_id}`;
-}
-
-function markLabel(mark: AttendanceDayMark) {
-  const source = mark.source === 'library' ? 'Kütüphane' : 'Sınıf';
-  return [source, mark.period_label, mark.exit_time && `Çıkış ${mark.exit_time}`]
-    .filter(Boolean)
-    .join(' · ');
-}
-
-function markKey(mark: AttendanceDayMark) {
-  return `${mark.source}:${mark.period || ''}:${mark.exit_time || ''}`;
-}
-
-function visibleMarks(day: AttendanceDayFlag) {
-  const seen = new Set<string>();
-  const rows: AttendanceDayMark[] = [];
-  for (const mark of day.marks || []) {
-    const key = markKey(mark);
-    if (seen.has(key)) continue;
-    seen.add(key);
-    rows.push(mark);
-  }
-  return rows;
 }
 
 export default function YoklamaStudentDrawer({
@@ -103,17 +87,22 @@ export default function YoklamaStudentDrawer({
   date,
   rangeParams,
   onClose,
+  onChanged,
 }: {
   studentId: number;
   date: string;
   rangeParams?: AttendanceRangeParams;
   onClose: () => void;
+  onChanged?: () => void;
 }) {
   const bodyRef = useRef<HTMLDivElement | null>(null);
   const [history, setHistory] = useState<AttendanceStudentHistory | null>(null);
   const [loading, setLoading] = useState(true);
-  const [pdfStart, setPdfStart] = useState(date);
-  const [pdfEnd, setPdfEnd] = useState(date);
+  const [query, setQuery] = useState<AttendanceRangeParams>(rangeParams || { date });
+  const [preset, setPreset] = useState('');
+  const [pdfStart, setPdfStart] = useState(rangeParams?.start_date || date);
+  const [pdfEnd, setPdfEnd] = useState(rangeParams?.end_date || date);
+  const [rangeError, setRangeError] = useState('');
   const [pdfBusy, setPdfBusy] = useState(false);
   const [pdfError, setPdfError] = useState('');
   const [notifyOpen, setNotifyOpen] = useState(false);
@@ -124,8 +113,71 @@ export default function YoklamaStudentDrawer({
   const [recipients, setRecipients] = useState<AttendanceNotifyRecipient[]>([]);
   const [notifyCounts, setNotifyCounts] = useState({ absent: 0, late: 0 });
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const [parents, setParents] = useState<StudentParent[]>([]);
+  const [izinler, setIzinler] = useState<OgrenciIzin[] | null>(null);
+  const [izinReload, setIzinReload] = useState(0);
+  const [izinOpen, setIzinOpen] = useState(false);
+  const [izinBusy, setIzinBusy] = useState('');
+  const [izinAll, setIzinAll] = useState(false);
+  const [info, setInfo] = useState('');
+  const pathname = usePathname() || '';
+  const profileHref = pathname.startsWith('/coach') ? `/coach/ogrenciler/${studentId}` : `/ogrenciler/${studentId}`;
   const notifyOpenRef = useRef(false);
   notifyOpenRef.current = notifyOpen;
+  const izinOpenRef = useRef(false);
+  izinOpenRef.current = izinOpen;
+
+  useEffect(() => {
+    let cancelled = false;
+    setParents([]);
+    fetchStudentParents(studentId)
+      .then((res) => {
+        if (!cancelled && res.success) setParents(res.data?.veliler || []);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [studentId]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetchIzinler({ ogrenci_id: studentId })
+      .then((res) => {
+        if (!cancelled) setIzinler(res.success && Array.isArray(res.data) ? res.data : null);
+      })
+      .catch(() => { if (!cancelled) setIzinler(null); });
+    return () => { cancelled = true; };
+  }, [studentId, izinReload]);
+
+  useEffect(() => { setIzinAll(false); }, [studentId, pdfStart, pdfEnd]);
+
+  const rangeIzinler = useMemo(
+    () => (izinler || [])
+      .filter((izin) => izinOverlaps(izin, pdfStart, pdfEnd))
+      .sort((a, b) => b.baslangic_tarihi.localeCompare(a.baslangic_tarihi)),
+    [izinler, pdfEnd, pdfStart],
+  );
+
+  const refreshAll = () => {
+    setIzinReload((n) => n + 1);
+    setQuery((prev) => ({ ...prev }));
+    onChanged?.();
+  };
+
+  const removeIzin = async (izin: OgrenciIzin) => {
+    if (!window.confirm('Bu izin silinsin mi? Daha önce kaydedilmiş yoklamalardaki "İzinli" durumu kendiliğinden değişmez.')) return;
+    setIzinBusy(izin.id);
+    setInfo('');
+    try {
+      const res = await deleteIzin(izin.id);
+      if (!res.success) throw new Error(res.error || 'İzin silinemedi.');
+      setInfo('İzin silindi.');
+      refreshAll();
+    } catch (err) {
+      setInfo(err instanceof Error ? err.message : 'İzin silinemedi.');
+    } finally {
+      setIzinBusy('');
+    }
+  };
 
   useEffect(() => {
     const html = document.documentElement;
@@ -140,6 +192,7 @@ export default function YoklamaStudentDrawer({
     });
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (izinOpenRef.current) return;
       if (notifyOpenRef.current) {
         setNotifyOpen(false);
         return;
@@ -157,22 +210,51 @@ export default function YoklamaStudentDrawer({
   }, [onClose]);
 
   useEffect(() => {
+    const next = rangeParams || { date };
+    setQuery((prev) => (JSON.stringify(prev) === JSON.stringify(next) ? prev : next));
+    setPreset('');
+  }, [date, rangeParams]);
+
+  useEffect(() => {
+    let cancelled = false;
     setLoading(true);
-    fetchAttendanceStudentHistory(studentId, rangeParams || date)
+    fetchAttendanceStudentHistory(studentId, query)
       .then((res) => {
+        if (cancelled) return;
         const next = res.success && res.data ? res.data : null;
         setHistory(next);
         if (next) {
-          const end = next.end_date || date;
-          const start = next.start_date || end;
-          const bounds = pdfDefaults(start, end);
-          setPdfStart(bounds.start);
-          setPdfEnd(bounds.end);
+          const end = next.end_date || query.end_date || date;
+          setPdfStart(next.start_date || end);
+          setPdfEnd(end);
         }
       })
-      .catch(() => setHistory(null))
-      .finally(() => setLoading(false));
-  }, [studentId, date, rangeParams]);
+      .catch(() => { if (!cancelled) setHistory(null); })
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [studentId, date, query]);
+
+  const applyRange = (start: string, end: string) => {
+    setPdfStart(start);
+    setPdfEnd(end);
+    if (!start || !end) return;
+    if (start > end) {
+      setRangeError('Başlangıç, bitişten sonra olamaz.');
+      return;
+    }
+    setRangeError('');
+    setPreset('');
+    setQuery({ date: end, range: 'custom', start_date: start, end_date: end });
+  };
+
+  const pickPreset = (key: string) => {
+    const item = RANGE_PRESETS.find((p) => p.key === key);
+    if (!item) return;
+    const today = localISO(new Date());
+    setRangeError('');
+    setPreset(key);
+    setQuery(item.make(date && date < today ? date : today));
+  };
 
   useEffect(() => {
     if (!notifyOpen) return undefined;
@@ -278,7 +360,32 @@ export default function YoklamaStudentDrawer({
         <header className="ysd-head">
           <button type="button" className="ysd-x" onClick={onClose}>Kapat</button>
           <h2 id="ysd-title">{history?.student_name || 'Öğrenci'}</h2>
-          <p>{history?.sinif_name || 'Sınıf yok'} · {history?.coach_name || 'Koç yok'}</p>
+          <p>{studentMeta(history || {})}</p>
+          <div className="ysd-actions">
+            <button type="button" onClick={() => { setInfo(''); setIzinOpen(true); }}>
+              <CalendarPlus size={15} aria-hidden /> İzin ver
+            </button>
+            <Link href={profileHref}>
+              <UserRound size={15} aria-hidden /> Profil
+            </Link>
+          </div>
+          {parents.length ? (
+            <ul className="ysd-parents" aria-label="Veliler">
+              {parents.map((p) => (
+                <li key={p.id}>
+                  <span>
+                    <strong>{p.tam_ad}</strong>
+                    <small>{p.veli_turu_display || 'Veli'}{p.varsayilan ? ' · birincil' : ''}</small>
+                  </span>
+                  {p.telefon ? (
+                    <a href={`tel:${p.telefon.replace(/\s+/g, '')}`} aria-label={`${p.tam_ad} ara`}>
+                      <Phone size={14} aria-hidden /> {p.telefon}
+                    </a>
+                  ) : <small>Telefon yok</small>}
+                </li>
+              ))}
+            </ul>
+          ) : null}
         </header>
         <div
           ref={bodyRef}
@@ -292,30 +399,98 @@ export default function YoklamaStudentDrawer({
             e.stopPropagation();
           }}
         >
-          {loading ? (
+          <section className="ysd-range" aria-label="Tarih aralığı">
+            <div className="ysd-presets" role="group" aria-label="Hazır aralık">
+              {RANGE_PRESETS.map((p) => (
+                <button
+                  key={p.key}
+                  type="button"
+                  className={preset === p.key ? 'is-on' : ''}
+                  aria-pressed={preset === p.key}
+                  onClick={() => pickPreset(p.key)}
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+            <div className="ysd-pdf-range">
+              <input type="date" value={pdfStart} max={pdfEnd || undefined} aria-label="Başlangıç tarihi" onChange={(e) => applyRange(e.target.value, pdfEnd)} />
+              <span>—</span>
+              <input type="date" value={pdfEnd} min={pdfStart || undefined} aria-label="Bitiş tarihi" onChange={(e) => applyRange(pdfStart, e.target.value)} />
+            </div>
+            {rangeError ? <p className="ysd-pdf-error">{rangeError}</p> : null}
+          </section>
+          {loading && !history ? (
             <p className="ysd-hint">Yükleniyor…</p>
           ) : !history ? (
             <p className="ysd-hint">Öğrenci geçmişi bulunamadı.</p>
           ) : (
-            <>
+            <div className="ysd-content" aria-busy={loading}>
+              {info ? <p className="ysd-info" role="status">{info}</p> : null}
               <div className="ysd-meters">
+                <div className="rate">
+                  <b>{history.days.length ? `%${Math.max(0, Math.round(((history.days.length - history.absent_days) / history.days.length) * 100))}` : '–'}</b>
+                  <span>Devam · {history.days.length} gün</span>
+                </div>
                 <div className="absent"><b>{history.absent_days}</b><span>Gelmedi</span></div>
+                {history.partial_absent_days ? (
+                  <div className="partial"><b>{history.partial_absent_days}</b><span>Kısmi</span></div>
+                ) : null}
                 <div><b>{history.excused_days || 0}</b><span>İzinli</span></div>
-                <div className="late"><b>{history.late_days}</b><span>Geç</span></div>
+                <div className="late">
+                  <b>{history.late_days}</b>
+                  <span>Geç{history.late_days && history.last_late_time ? ` · son ${history.last_late_time}` : ''}</span>
+                </div>
                 <div><b>{history.exit_days}</b><span>Çıkış</span></div>
                 <div><b>{history.consecutive_absent}</b><span>Ardışık</span></div>
               </div>
+              {izinler !== null ? (
+                <section className="ysd-izin" aria-label="İzinler">
+                  <div className="ysd-pdf-head">
+                    <h3>İzinler</h3>
+                    <small>{rangeIzinler.length ? `${rangeIzinler.length} izin bu aralıkta` : 'Bu aralıkta izin yok'}</small>
+                  </div>
+                  {rangeIzinler.length ? (
+                    <ul className={izinAll ? 'open' : undefined}>
+                      {(izinAll ? rangeIzinler : rangeIzinler.slice(0, IZIN_PREVIEW)).map((izin) => (
+                        <li key={izin.id}>
+                          <span>
+                            <strong>{izin.sebep_label || izin.sebep || 'İzin'}{izin.sebep_label && izin.sebep ? ` · ${izin.sebep}` : ''}</strong>
+                            <small>{izinWhen(izin)}</small>
+                          </span>
+                          <button
+                            type="button"
+                            className="ysd-icon"
+                            onClick={() => removeIzin(izin)}
+                            disabled={izinBusy === izin.id}
+                            aria-label="İzni sil"
+                            title="İzni sil"
+                          >
+                            <Trash2 size={15} aria-hidden />
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : null}
+                  {rangeIzinler.length > IZIN_PREVIEW ? (
+                    <button
+                      type="button"
+                      className="ysd-more"
+                      aria-expanded={izinAll}
+                      onClick={() => setIzinAll((v) => !v)}
+                    >
+                      {izinAll ? 'Daha az göster' : `Tümünü göster (${rangeIzinler.length})`}
+                    </button>
+                  ) : null}
+                </section>
+              ) : null}
               <section className="ysd-pdf">
                 <div className="ysd-pdf-head">
                   <h3>Takvim PDF</h3>
-                </div>
-                <div className="ysd-pdf-range">
-                  <input type="date" value={pdfStart} aria-label="PDF başlangıç" onChange={(e) => setPdfStart(e.target.value)} />
-                  <span>—</span>
-                  <input type="date" value={pdfEnd} aria-label="PDF bitiş" onChange={(e) => setPdfEnd(e.target.value)} />
+                  <small>{dayParts(pdfStart).date} – {dayParts(pdfEnd).date}</small>
                 </div>
                 <div className="ysd-pdf-actions">
-                  <button type="button" onClick={downloadPdf} disabled={pdfBusy}>
+                  <button type="button" onClick={downloadPdf} disabled={pdfBusy || Boolean(rangeError)}>
                     {pdfBusy ? 'Hazırlanıyor…' : 'PDF indir'}
                   </button>
                   <button
@@ -383,40 +558,24 @@ export default function YoklamaStudentDrawer({
                 {history.threshold_label ? <span>{history.threshold_label}</span> : null}
                 {history.recommended_action ? <span>{history.recommended_action}</span> : null}
               </div>
-              <h3>Gün gün</h3>
-              <div className="ysd-cal">
-                {[...history.days].reverse().map((day) => {
-                  const parts = dayParts(day.date);
-                  const marks = visibleMarks(day);
-                  return (
-                    <div key={day.date} className={`ysd-cal-row${tone(day) ? ` is-${tone(day)}` : ''}`}>
-                      <span className="ysd-cal-when">
-                        <strong>{parts.weekday || parts.date}</strong>
-                        {parts.weekday ? <small>{parts.date}</small> : null}
-                      </span>
-                      <span className="ysd-cal-right">
-                        <span className="ysd-cal-status">{statusText(day)}</span>
-                        {marks.length ? (
-                          <span className="ysd-marks">
-                            {marks.map((mark) => (
-                              <span
-                                key={markKey(mark)}
-                                className={`ysd-mark is-${mark.source === 'library' ? 'library' : 'class'}`}
-                              >
-                                {markLabel(mark)}
-                              </span>
-                            ))}
-                          </span>
-                        ) : null}
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
-            </>
+              <StudentDayLog key={`${pdfStart}:${pdfEnd}`} days={history.days} />
+            </div>
           )}
         </div>
       </aside>
+      {izinOpen ? (
+        <DevamIzinModal
+          students={[{ id: studentId, name: history?.student_name || 'Öğrenci', sinif: history?.sinif_name || history?.library_name || undefined }]}
+          initialStudentId={studentId}
+          initialDate={localISO(new Date())}
+          onClose={() => setIzinOpen(false)}
+          onSaved={(message) => {
+            setIzinOpen(false);
+            setInfo(message);
+            refreshAll();
+          }}
+        />
+      ) : null}
     </div>
   );
 }

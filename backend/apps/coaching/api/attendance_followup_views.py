@@ -2,6 +2,7 @@
 from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
+from django.db import transaction
 from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
@@ -327,6 +328,86 @@ class AttendanceCalendarNotifySendView(APIView):
         except ValueError as exc:
             return Response({'success': False, 'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         return Response({'success': True, 'data': data})
+
+
+PARENT_REPORT_PREVIEW_LIMIT = 500
+PARENT_REPORT_SEND_LIMIT = 10
+PARENT_REPORT_MAX_MONTHS = 18
+
+
+class AttendanceParentReportView(APIView):
+    """POST .../attendance-followup/parent-report/
+
+    Gövde: start_date, end_date, student_ids, include_student, dry_run.
+    Yalnız aralıkta devamsızlığı, geç kalması veya çıkışı olan öğrencilere gider; aynı aralık iki kez gitmez.
+    """
+
+    authentication_classes = [CsrfExemptSessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        ctx, err = mandatory_coaching_context(request)
+        if err:
+            return err
+        body = request.data or {}
+        start, end, date_err = _notify_dates(body.get('start_date'), body.get('end_date'))
+        if date_err:
+            return date_err
+        if end < start:
+            return _bad('Bitiş tarihi başlangıçtan önce olamaz.')
+        if end > date.today():
+            return _bad('Aralık bugünden sonra bitemez.')
+        if (end.year - start.year) * 12 + end.month - start.month + 1 > PARENT_REPORT_MAX_MONTHS:
+            return _bad(f'En fazla {PARENT_REPORT_MAX_MONTHS} aylık rapor gönderilebilir.')
+        raw_ids = body.get('student_ids')
+        if not isinstance(raw_ids, list) or any(not isinstance(i, int) or isinstance(i, bool) for i in raw_ids):
+            return _bad('Öğrenci listesi geçersiz.')
+        dry_run = body.get('dry_run', False)
+        include_student = body.get('include_student', False)
+        if not isinstance(dry_run, bool) or not isinstance(include_student, bool):
+            return _bad('Gönderim tercihi geçersiz.')
+        ids = set(raw_ids)
+        limit = PARENT_REPORT_PREVIEW_LIMIT if dry_run else PARENT_REPORT_SEND_LIMIT
+        if not ids or len(ids) > limit:
+            return _bad(f'Tek seferde 1–{limit} öğrenci seçin.')
+        scope = resolve_followup_scope(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            on_date=end,
+            egitim_yili_id=ctx.get('egitim_yili_id'),
+            start_date=start,
+            end_date=end,
+        )
+        students = [
+            student for student in _scoped_students(request, ctx, end, scope=scope)
+            if student.pk in ids and student.kurum_id == ctx['kurum_id'] and student.sube_id == ctx['sube_id']
+        ]
+        from apps.academic.application.attendance_automation import send_parent_reports
+
+        with transaction.atomic():
+            result = send_parent_reports(
+                students, start, end,
+                kurum_id=ctx['kurum_id'],
+                sube_id=ctx['sube_id'],
+                scope=scope,
+                include_student=include_student,
+                dry_run=dry_run,
+                sent_by_user_id=request.user.id,
+                require_meta=False,
+            )
+            if dry_run:
+                # Ortak yoklama okuyucusu eski izin kayıtlarını normalleştirebilir.
+                transaction.set_rollback(True)
+        return Response({'success': True, 'data': {
+            'start_date': start.isoformat(),
+            'end_date': end.isoformat(),
+            'out_of_scope': len(ids) - len(students),
+            **result,
+        }})
+
+
+def _bad(message):
+    return Response({'success': False, 'error': message}, status=status.HTTP_400_BAD_REQUEST)
 
 
 class AttendanceThresholdView(APIView):

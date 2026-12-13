@@ -181,6 +181,7 @@ def send_attendance_calendar_notify(
     veli_ids: list[int] | None = None,
     include_student: bool = False,
     sent_by_user_id: int | None = None,
+    require_meta: bool = False,
 ) -> dict:
     preview = preview_attendance_calendar_notify(
         student,
@@ -234,6 +235,7 @@ def send_attendance_calendar_notify(
                 ),
                 sube_id=getattr(student, 'sube_id', None),
                 sent_by_user_id=sent_by_user_id,
+                require_meta=require_meta,
             )
             if result and result.success:
                 sent += 1
@@ -265,6 +267,7 @@ def send_attendance_calendar_notify(
                 ),
                 sube_id=getattr(student, 'sube_id', None),
                 sent_by_user_id=sent_by_user_id,
+                require_meta=require_meta,
             )
             if result and result.success:
                 sent += 1

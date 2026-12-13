@@ -262,6 +262,7 @@ def _register_jobs():
         JobSpec('campaigns', 'Zamanlanmış kampanyalar', 'process_scheduled_campaigns', 'Kampanya onay/kuyruk', '* * * * *', 'comm'),
         JobSpec('birthday_wishes', 'Doğum günü mesajları', 'send_birthday_wishes', 'İstanbul saatiyle günlük doğum günü gönderimi', '1 0 * * *', 'comm'),
         JobSpec('gun_sonu_reports', 'Gün Sonu raporları', 'send_gun_sonu_reports', 'Saati gelen WhatsApp raporları', '*/5 * * * *', 'comm'),
+        JobSpec('attendance_automation', 'Yoklama bildirim ve raporları', 'send_period_attendance_plans', 'Planlı veli bildirimleri, devam raporları', '* * * * *', 'comm'),
         JobSpec('reminders', 'Takvim hatırlatmaları', 'process_reminders', 'Takvim bildirimleri', '* * * * *', 'system'),
         JobSpec('collect_metrics', 'Sistem metrik toplama', 'collect_system_metrics', 'CPU/RAM/disk örnekleri', '* * * * *', 'system'),
     ]

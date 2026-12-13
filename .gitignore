@@ -37,6 +37,7 @@ Thumbs.db
 # Environment
 .env
 .env.local
+.env.*.local
 .env.production
 .env.docker
 .env.production.docker
@@ -84,6 +85,11 @@ backend/private/backups/
 secrets/*
 !secrets/.gitkeep
 
-# Geçici ekran görüntüleri ve test çıktıları
+# Geçici ekran görüntüleri, çalışma ve test çıktıları
 .tmp-*/
+work/
+frontend/test-results/
+frontend/playwright-report/
+frontend/tsconfig.check.tsbuildinfo
+backend/_karne_*
 

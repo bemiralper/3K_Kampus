@@ -141,7 +141,7 @@ export default function DayStatusList({
                   <span className={styles.avatar} aria-hidden>{initials(row.student_name)}</span>
                   <span className={styles.listMain}>
                     <strong>{row.student_name}</strong>
-                    <small>{[row.period_label, row.late_time, row.note].filter(Boolean).join(' · ')}</small>
+                    <small>{[row.period_label, row.late_time, row.exit_time && `Çıkış ${row.exit_time}`, row.note].filter(Boolean).join(' · ')}</small>
                   </span>
                   <span className={styles.pill} data-status={row.status}>{row.status_display}</span>
                 </button>

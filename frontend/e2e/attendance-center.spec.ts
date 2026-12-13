@@ -222,9 +222,9 @@ test('sınıf yoklaması: hata, süzme, satırdan işaretleme, kaydetme ve bildi
   await save.click();
   await expect(page.getByRole('status').filter({ hasText: 'Yoklama kaydedildi' })).toBeVisible();
   expect(state.saved).toEqual([
-    { student_id: 1, status: 'LATE', note: '', late_time: '08:47' },
-    { student_id: 2, status: 'EXCUSED', note: 'Doktor', late_time: null },
-    { student_id: 3, status: 'ABSENT', note: '', late_time: null },
+    { student_id: 1, status: 'LATE', note: '', late_time: '08:47', exit_time: null },
+    { student_id: 2, status: 'EXCUSED', note: 'Doktor', late_time: null, exit_time: null },
+    { student_id: 3, status: 'ABSENT', note: '', late_time: null, exit_time: null },
   ]);
   await expect(editor.getByRole('button', { name: 'Kaydet', exact: true })).toBeDisabled();
 
@@ -282,7 +282,7 @@ test('koç portalı aynı yoklama ekranını kullanır', async ({ page }) => {
   await expect(page).toHaveURL(/\/coach\/yoklama$/);
   await expect(page.getByRole('main').getByRole('heading', { name: 'Yoklama', level: 1 })).toBeVisible();
   await expect(page.getByRole('link', { name: /Devamsızlık takibi/ })).toHaveAttribute('href', /\/coach\/yoklama-takibi\?/);
-  await expect(page.getByRole('link', { name: /Otomasyon/ })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: /Raporlar ve veli mesajları/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: '11-A yoklamasını aç' })).toBeVisible();
 });
 
@@ -368,10 +368,29 @@ for (const viewport of VIEWPORTS) {
 test('otomasyon ayarları ve kütüphane yoklaması', async ({ page }) => {
   await mockApp(page);
   await mockClasses(page);
+  const slot = (time: string, extra: Record<string, unknown>) => ({ enabled: false, time, ...extra });
+  const schoolDays = [0, 1, 2, 3, 4, 5];
   let preferences = {
     sube: 'Merkez', parent_time: null as string | null, daily_time: null,
     weekly_time: null, monthly_time: null, coach_reports: false,
     manager: null as string | null, last_runs: {},
+    schedule_active: false,
+    manager_candidates: [{ id: 1, name: 'Deneme Yönetici', username: 'yonetici' }],
+    missed: [],
+    schedule: {
+      manager: {
+        daily: slot('19:00', { days: schoolDays }), weekly: slot('08:30', { weekday: 0 }),
+        monthly: slot('08:30', { month_day: 1 }), recipients: [] as number[],
+      },
+      coach: {
+        daily: slot('08:15', { days: schoolDays }), weekly: slot('08:15', { weekday: 0 }),
+        monthly: slot('08:15', { month_day: 1 }),
+      },
+      parent: {
+        daily: slot('18:30', { days: schoolDays }), weekly: slot('18:30', { weekday: 5 }),
+        monthly: slot('18:30', { month_day: 'last' }), include_student: false,
+      },
+    },
   };
   let settingsUnavailable = true;
   await page.route('**/api/academic/attendance-automation/**', async (route) => {
@@ -380,32 +399,59 @@ test('otomasyon ayarları ve kütüphane yoklaması', async ({ page }) => {
       return;
     }
     if (new URL(route.request().url()).searchParams.has('preview')) {
-      await route.fulfill({ json: { preview: { date: '2099-01-02', recipients: [{
+      await route.fulfill({ json: { preview: { key: 'parent_daily', start: '2099-01-02', end: '2099-01-02', parents: [{
         id: 5, student: 'Deneme Öğrenci', guardian: 'Deneme Veli', body: 'Sabah periyoduna katılmadı.', blocked: '',
       }] } } });
       return;
     }
     if (route.request().method() === 'PUT') {
-      preferences = { ...preferences, ...route.request().postDataJSON(), manager: 'fixture' };
+      preferences = { ...preferences, ...route.request().postDataJSON(), schedule_active: true, manager: 'fixture' };
     }
     await route.fulfill({ json: preferences });
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/admin/yoklama');
-  await page.getByRole('link', { name: /Otomasyon/ }).click();
+  await page.getByRole('link', { name: /Raporlar ve veli mesajları/ }).click();
   await expect(page).toHaveURL(/\/admin\/yoklama\/otomasyon$/);
   const settingsError = page.getByRole('alert').filter({ hasText: 'Ayarlar şu anda açılamıyor' });
   await expect(settingsError).toBeVisible();
   await expect(page.getByText(/ProgrammingError/)).toHaveCount(0);
   settingsUnavailable = false;
   await settingsError.getByRole('button', { name: 'Tekrar dene' }).click();
-  await page.getByRole('button', { name: 'Bugünkü veli mesajlarını önizle' }).click();
+  await page.getByRole('button', { name: 'Günlük veli bildirimi önizle' }).click();
   await expect(page.getByText('Sabah periyoduna katılmadı.')).toBeVisible();
-  await page.getByRole('switch', { name: 'Günlük veli devamsızlık özeti' }).check();
-  await page.getByLabel('Günlük veli devamsızlık özeti saati').fill('18:45');
-  await page.getByRole('button', { name: 'Ayarları kaydet' }).click();
-  await expect(page.getByText('Otomasyon ayarları kaydedildi.')).toBeVisible();
-  expect(preferences.parent_time).toBe('18:45');
+  await expect(page.getByRole('region', { name: 'Veli günlük önizlemesi' })).toBeInViewport();
+  await expect(page.getByRole('button', { name: 'Günlük veli bildirimi şimdi gönder' })).toHaveCount(0);
+  await page.getByRole('switch', { name: 'Günlük veli bildirimi' }).check();
+  await page.getByLabel('Günlük veli bildirimi saati').fill('18:45');
+  await page.getByRole('button', { name: 'Planı kaydet' }).click();
+  await expect(page.getByText('Gönderim planı kaydedildi.')).toBeVisible();
+  expect(preferences.schedule.parent.daily).toMatchObject({ enabled: true, time: '18:45' });
+  await page.getByRole('button', { name: 'Günlük veli bildirimi önizle' }).click();
+  await expect(page.getByText('Sabah periyoduna katılmadı.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Günlük veli bildirimi şimdi gönder' })).toBeEnabled();
+
+  await page.getByRole('button', { name: 'Aralık ekle' }).click();
+  await expect(page.getByText('Yeni · kaydedince plana girer')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Aralık 1 önizle' })).toBeDisabled();
+  await page.getByLabel('Aralık 1 başlangıç').fill('2026-11-01');
+  await page.getByLabel('Aralık 1 bitiş').fill('2026-11-15');
+  await page.getByLabel('Aralık 1 gönderim günü').fill('2026-11-16');
+  await page.getByLabel('Aralık 1 saati').fill('19:00');
+  await page.getByRole('button', { name: 'Planı kaydet' }).click();
+  await expect(page.getByText('Gönderim planı kaydedildi.')).toBeVisible();
+  const saved = (preferences.schedule.parent as { ranges?: Array<Record<string, unknown>> }).ranges;
+  expect(saved).toHaveLength(1);
+  expect(saved?.[0]).toMatchObject({ enabled: true, start: '2026-11-01', end: '2026-11-15', send_on: '2026-11-16', time: '19:00' });
+  expect(String(saved?.[0].id)).toMatch(/^[a-z0-9]{1,16}$/);
+  await expect(page.getByRole('button', { name: 'Aralık 1 önizle' })).toBeEnabled();
+  await expect(page.getByRole('button', { name: 'Aralık 1 şimdi gönder' })).toBeEnabled();
+  await page.getByRole('switch', { name: 'Aralık 1 açık' }).uncheck();
+  await expect(page.getByText('Kaydedilmemiş değişiklikler var')).toBeVisible();
+  await page.getByRole('button', { name: 'Aralık 1 sil' }).click();
+  await page.getByRole('button', { name: 'Planı kaydet' }).click();
+  await expect(page.getByText('Gönderim planı kaydedildi.')).toBeVisible();
+  expect((preferences.schedule.parent as { ranges?: unknown[] }).ranges).toEqual([]);
   await expectNoHorizontalOverflow(page, 'otomasyon');
 
   const room = {
@@ -435,4 +481,149 @@ test('otomasyon ayarları ve kütüphane yoklaması', async ({ page }) => {
   await libraryRequest;
   await page.getByRole('button', { name: 'Salon listesine dön' }).click();
   await expect(page.getByText('1 açık oturum')).toBeVisible();
+});
+
+test('devam takibi seçili aralığın raporunu velilere toplu gönderir', async ({ page }) => {
+  await mockApp(page);
+  const bodies: Array<Record<string, unknown>> = [];
+  const row = (id: number, name: string, absent: number, late: number) => ({
+    student_id: id, student_name: name, sinif_id: 1, sinif_name: '11-A', coach_name: 'Banu Kaya',
+    today_periods: [], recent_days: [], last_3_days: [], absent_days: absent, late_days: late, exit_days: 0,
+    consecutive_absent: 0, severity: 'none', reasons: [],
+  });
+  await page.route('**/api/coaching/attendance-followup/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/parent-report/')) {
+      const body = route.request().postDataJSON();
+      bodies.push(body);
+      const base = { start_date: body.start_date, end_date: body.end_date, out_of_scope: 0 };
+      await route.fulfill({ json: { success: true, data: body.dry_run ? { ...base, already_sent: 1, students: [
+        { student_id: 1, student: 'Ali Kaya', absent: 2, late: 0, recipients: 1, blocked: '' },
+        { student_id: 2, student: 'Ece Su', absent: 0, late: 1, recipients: 0, blocked: 'Gönderilebilir veli yok' },
+      ] } : { ...base, already_sent: 0, queued: body.student_ids.length, skipped: 0, failed: 0 } } });
+      return;
+    }
+    if (url.searchParams.get('view') === 'analysis' || url.pathname.endsWith('/analysis/')) {
+      await route.fulfill({ json: { success: false, error: 'yok' } });
+      return;
+    }
+    await route.fulfill({ json: { success: true, data: {
+      date: '2026-11-30', start_date: '2026-11-01', end_date: '2026-11-30', thresholds: {}, day_counts: {},
+      students: [row(1, 'Ali Kaya', 2, 0), row(2, 'Ece Su', 0, 1), row(3, 'Can Er', 0, 0)],
+      filters: { classes: [{ id: 1, name: '11-A' }], coaches: [], libraries: [] },
+    } } });
+  });
+  await page.goto('/admin/coaching/attendance?mode=custom&start_date=2026-11-01&end_date=2026-11-30');
+  await page.getByRole('button', { name: 'Velilere rapor' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Velilere devam raporu' });
+  await expect(dialog.getByText('2 öğrenci · 1 gönderime uygun · 1 öğrencinin raporu daha önce gönderilmiş')).toBeVisible();
+  expect(bodies[0]).toMatchObject({ dry_run: true, start_date: '2026-11-01', end_date: '2026-11-30', student_ids: [1, 2] });
+  await expect(dialog.getByText('Gönderilebilir veli yok')).toBeVisible();
+  await expect(dialog.getByRole('checkbox', { name: /Ece Su/ })).toBeDisabled();
+  await dialog.getByRole('button', { name: '1 öğrencinin velisine gönder' }).click();
+  await expect(dialog.getByText('Tamamlandı: 1 mesaj kuyruğa alındı.')).toBeVisible();
+  expect(bodies.at(-1)).toMatchObject({ dry_run: false, student_ids: [1], include_student: false });
+  await dialog.locator('footer').getByRole('button', { name: 'Kapat' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Devam raporu: 1 mesaj kuyruğa alındı.')).toBeVisible();
+});
+
+function dayFixture(date: string, state: string, statuses: string[], lateTime = '') {
+  const periods = (['morning', 'afternoon', 'evening'] as const).map((period, i) => ({
+    source: 'library', period, period_label: ['Sabah', 'Öğle', 'Akşam'][i], place: 'Kütüphane-4',
+    status: statuses[i], entry_time: statuses[i] === 'late' ? lateTime : '', exit_time: '',
+  }));
+  return {
+    date, state, periods, attended: state !== 'absent', absent: state === 'absent',
+    late: state === 'late', exit: false, partial: state === 'partial',
+  };
+}
+
+test('devam takibi öğrenci paneli tarih aralığıyla yeniden yüklenir', async ({ page }) => {
+  await mockApp(page);
+  const historyQueries: URLSearchParams[] = [];
+  await page.route('**/api/coaching/attendance-followup/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (!url.searchParams.get('student_id')) {
+      await route.fulfill({ json: { success: true, data: {
+        date: '2099-01-10', start_date: '2098-12-28', end_date: '2099-01-10', thresholds: {}, day_counts: {},
+        students: [{ student_id: 5, student_name: 'Fatma Dölek', library_id: 'a', library_name: 'Kütüphane-4',
+          library_seat: 'M-16', coach_name: 'Banu Kaya', today_periods: [], recent_days: [], last_3_days: [],
+          absent_days: 0, late_days: 0, exit_days: 0, consecutive_absent: 0, severity: 'none', reasons: [] }],
+        filters: { classes: [], coaches: [], libraries: [{ id: 'a', name: 'Kütüphane-4' }] },
+      } } });
+      return;
+    }
+    historyQueries.push(url.searchParams);
+    const wide = url.searchParams.get('start_date') === '2098-11-01';
+    await route.fulfill({ json: { success: true, data: {
+      date: url.searchParams.get('date'), student_id: 5, student_name: 'Fatma Dölek',
+      start_date: url.searchParams.get('start_date') || '2098-12-28', end_date: url.searchParams.get('end_date') || '2099-01-10',
+      library_name: 'Kütüphane-4', library_seat: 'M-16', coach_name: 'Banu Kaya',
+      absent_days: wide ? 1 : 0, late_days: 0, exit_days: 0, excused_days: 1, consecutive_absent: 0,
+      severity: 'none', threshold_label: '', recommended_action: '', last_3_days: [], last_3_absent: 0,
+      days: wide ? [
+        dayFixture('2098-11-05', 'absent', ['absent', 'absent', 'absent']),
+        dayFixture('2098-11-06', 'present', ['present', 'present', 'present']),
+        dayFixture('2098-11-07', 'partial', ['absent', 'present', 'present']),
+        dayFixture('2098-11-10', 'late', ['late', 'present', 'present'], '09:15'),
+      ] : [],
+    } } });
+  });
+  await page.route('**/ogrenciler/api/5/veliler/', (route) => route.fulfill({ json: { veliler: [
+    { id: 8, tam_ad: 'Ayten Dölek', veli_turu_display: 'Anne', telefon: '0555 111 22 33', varsayilan: true },
+  ] } }));
+  let izinDeleted = false;
+  await page.route('**/kutuphane/api/izinler/**', async (route) => {
+    if (route.request().method() === 'DELETE') {
+      izinDeleted = true;
+      await route.fulfill({ json: { success: true, message: 'İzin silindi' } });
+      return;
+    }
+    await route.fulfill({ json: { success: true, data: izinDeleted ? [] : [
+      { id: 'i1', ogrenci_id: 5, kurum_id: 1, library_id: null, izin_tipi: 'FULL_DAY', tekrar_modu: 'RANGE', gun: null,
+        periyot_kodu: 'MORNING', periyot_adi: 'Sabah', baslangic_tarihi: '2099-01-10', bitis_tarihi: '2099-01-10',
+        sebep_kodu: 'HASTALIK', sebep: 'Doktor', sebep_label: 'Hastalık', aktif_mi: true, created_at: '' },
+      ...[6, 7, 8, 9].map((day) => ({
+        id: `x${day}`, ogrenci_id: 5, kurum_id: 1, library_id: null, izin_tipi: 'FULL_DAY', tekrar_modu: 'RANGE', gun: null,
+        periyot_kodu: 'MORNING', periyot_adi: 'Sabah', baslangic_tarihi: `2099-01-0${day}`, bitis_tarihi: `2099-01-0${day}`,
+        sebep_kodu: 'AILE', sebep: '', sebep_label: 'Aile', aktif_mi: true, created_at: '',
+      })),
+    ] } });
+  });
+  page.on('dialog', (dialog) => dialog.accept());
+  await page.goto('/admin/coaching/attendance?date=2099-01-10&student=5');
+  const panel = page.getByRole('dialog', { name: 'Fatma Dölek' });
+  await expect(panel.getByText('Kütüphane-4 · Masa M-16 · Banu Kaya')).toBeVisible();
+  await expect(panel.getByText('Normal')).toBeVisible();
+  await expect(panel.getByText('Bu aralıkta yoklama kaydı yok.')).toBeVisible();
+  await expect(panel.getByRole('link', { name: 'Ayten Dölek ara' })).toHaveAttribute('href', 'tel:05551112233');
+  await expect(panel.getByRole('link', { name: 'Profil' })).toHaveAttribute('href', '/ogrenciler/5');
+  await expect(panel.getByText('Hastalık · Doktor')).toBeVisible();
+  await expect(panel.getByRole('button', { name: 'İzni sil' })).toHaveCount(3);
+  await panel.getByRole('button', { name: 'Tümünü göster (5)' }).click();
+  await expect(panel.getByRole('button', { name: 'İzni sil' })).toHaveCount(5);
+  await panel.getByRole('button', { name: 'Daha az göster' }).click();
+  await expect(panel.getByRole('button', { name: 'İzni sil' })).toHaveCount(3);
+  await panel.getByRole('button', { name: 'İzni sil' }).first().click();
+  await expect(panel.getByText('İzin silindi.')).toBeVisible();
+  await expect(panel.getByText('Bu aralıkta izin yok')).toBeVisible();
+  await panel.getByLabel('Başlangıç tarihi').fill('2098-11-01');
+  await expect(panel.getByText('5 Kas', { exact: true })).toBeVisible();
+  await expect(panel.locator('.ysd-meters .absent b')).toHaveText('1');
+  await expect(panel.locator('.ysd-meters .rate b')).toHaveText('%75');
+  await expect(panel.getByLabel('Sabah: Geç 09:15')).toBeVisible();
+  await expect(panel.getByText('10 Kas – 16 Kas')).toBeVisible();
+  await expect(panel.getByText('3 Kas – 9 Kas')).toBeVisible();
+  await expect(panel.getByText('1 gelmedi · 1 kısmi')).toBeVisible();
+  await panel.getByRole('button', { name: 'Sorunlu (3)' }).click();
+  await expect(panel.getByText('6 Kas', { exact: true })).toHaveCount(0);
+  await expect(panel.getByText('5 Kas', { exact: true })).toBeVisible();
+  await panel.getByRole('button', { name: 'Takvim' }).click();
+  await expect(panel.getByRole('grid', { name: 'Kasım 2098' })).toBeVisible();
+  await expect(panel.getByRole('gridcell', { name: '5 Kas: Gelmedi' })).toBeVisible();
+  await expect(panel.getByRole('gridcell', { name: '7 Kas: Kısmi' })).toBeVisible();  expect(historyQueries.at(-1)?.get('start_date')).toBe('2098-11-01');
+  expect(historyQueries.at(-1)?.get('range')).toBe('custom');
+  await panel.getByRole('button', { name: 'Dönem' }).click();
+  await expect.poll(() => historyQueries.at(-1)?.get('range')).toBe('term');
 });

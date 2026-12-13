@@ -103,6 +103,143 @@ html.ysd-lock .coach-content {
 
 .ysd-meters .late b { color: #d97706; }
 .ysd-meters .absent b { color: #e11d48; }
+.ysd-meters .partial b { color: #c2410c; }
+.ysd-meters .rate b { color: #047857; }
+
+.ysd-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.ysd-actions button,
+.ysd-actions a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 11px;
+  border: 1px solid #e5e7eb;
+  border-radius: 10px;
+  background: #fff;
+  color: #111827;
+  font-size: 12px;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.ysd-actions button:hover,
+.ysd-actions a:hover { background: #f3f4f6; }
+
+.ysd-parents {
+  list-style: none;
+  margin: 10px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.ysd-parents li,
+.ysd-izin li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ysd-parents li > span,
+.ysd-izin li > span {
+  display: grid;
+  min-width: 0;
+}
+
+.ysd-parents strong,
+.ysd-izin strong {
+  font-size: 13px;
+  color: #111827;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ysd-parents small,
+.ysd-izin small {
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.ysd-parents a {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #047857;
+  text-decoration: none;
+}
+
+.ysd-izin {
+  margin: 0 0 14px;
+  padding: 12px;
+  border: 1px solid #ddd6fe;
+  border-radius: 14px;
+  background: #f5f3ff;
+}
+
+.ysd-izin ul {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.ysd-izin ul.open {
+  max-height: 260px;
+  overflow-y: auto;
+  padding-right: 4px;
+  overscroll-behavior: contain;
+}
+
+.ysd-more {
+  margin-top: 8px;
+  padding: 4px 0;
+  border: 0;
+  background: none;
+  font-size: 12px;
+  font-weight: 700;
+  color: #6d28d9;
+  cursor: pointer;
+}
+
+.ysd-icon {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border: 1px solid #e5e7eb;
+  border-radius: 9px;
+  background: #fff;
+  color: #be123c;
+  cursor: pointer;
+}
+
+.ysd-icon:disabled { opacity: 0.5; cursor: default; }
+
+.ysd-info {
+  margin: 0 0 12px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: #ecfdf5;
+  color: #065f46;
+  font-size: 12px;
+}
+
 
 .ysd-pdf {
   margin: 0 0 14px;
@@ -121,6 +258,47 @@ html.ysd-lock .coach-content {
 
 .ysd-pdf-head h3 {
   margin: 0;
+}
+
+.ysd-pdf-head small {
+  font-size: 12px;
+  color: #6b7280;
+}
+
+.ysd-range {
+  margin: 0 0 12px;
+  display: grid;
+  gap: 8px;
+}
+
+.ysd-presets {
+  display: flex;
+  gap: 6px;
+  overflow-x: auto;
+}
+
+.ysd-presets button {
+  flex: 0 0 auto;
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid #e5e7eb;
+  border-radius: 999px;
+  background: #fff;
+  color: #374151;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ysd-presets button.is-on {
+  background: #111827;
+  border-color: #111827;
+  color: #fff;
+}
+
+.ysd-content[aria-busy='true'] {
+  opacity: 0.55;
+  transition: opacity 0.15s;
 }
 
 .ysd-pdf-actions {
@@ -281,81 +459,6 @@ html.ysd-lock .coach-content {
   color: #111827;
 }
 
-.ysd-cal {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-
-.ysd-cal-row {
-  display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: #f8fafc;
-  font-size: 13px;
-}
-
-.ysd-cal-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  gap: 5px;
-  min-width: 0;
-}
-
-.ysd-cal-status {
-  font-weight: 700;
-}
-
-.ysd-marks {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 4px;
-}
-
-.ysd-mark {
-  padding: 2px 7px;
-  border-radius: 999px;
-  font-size: 10px;
-  font-weight: 800;
-  line-height: 1.3;
-}
-
-.ysd-mark.is-class {
-  background: rgba(79, 70, 229, 0.12);
-  color: #3730a3;
-}
-
-.ysd-mark.is-library {
-  background: rgba(2, 132, 199, 0.14);
-  color: #0369a1;
-}
-
-.ysd-cal-when {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
-}
-
-.ysd-cal-when strong {
-  font-size: 14px;
-  font-weight: 800;
-}
-
-.ysd-cal-when small {
-  font-size: 12px;
-  opacity: 0.8;
-}
-
-.ysd-cal-row.is-absent { background: #fdecef; color: #9f1239; }
-.ysd-cal-row.is-late { background: #fff4e5; color: #9a3412; }
-.ysd-cal-row.is-exit { background: #eef2ff; color: #3730a3; }
-.ysd-cal-row.is-present { background: #e8f8ee; color: #166534; }
-
 .ysd-hint {
   padding: 28px 8px;
   text-align: center;
@@ -369,6 +472,4 @@ html.ysd-lock .coach-content {
 @media (max-width: 420px) {
   .ysd-meters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ysd-meters div:last-child:nth-child(odd) { grid-column: 1 / -1; }
-  .ysd-cal-row { flex-direction: column; }
-  .ysd-cal-right { align-items: flex-start; }
 }

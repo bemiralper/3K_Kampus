@@ -20,6 +20,7 @@ from apps.coaching.models import (
     CoachingEvent,
 )
 from apps.coaching.services.attendance_followup import (
+    analysis_payload,
     followup_payload_for_students,
     followup_roster_student_ids,
     process_library_attendance_followup,
@@ -372,6 +373,66 @@ class AttendanceFollowupServiceTest(TestCase):
             [('morning', '10:05')],
         )
 
+    def test_partial_day_is_reported_without_changing_absent_days(self):
+        morning = self._session(self.day, ClassPeriodCode.MORNING)
+        afternoon = self._session(self.day, ClassPeriodCode.AFTERNOON)
+        self._mark(morning, self.student, StudentAttendanceStatus.ABSENT)
+        late = self._mark(afternoon, self.student, StudentAttendanceStatus.LATE)
+        late.late_time = time(13, 42)
+        late.save(update_fields=['late_time'])
+
+        payload = self._payload()
+        row = next(item for item in payload['students'] if item['student_id'] == self.student.id)
+        self.assertEqual(row['absent_days'], 0)
+        self.assertEqual(row['partial_absent_days'], 1)
+        self.assertTrue(row['today_partial'])
+        self.assertEqual(row['last_late_time'], '13:42')
+        self.assertEqual(row['recent_days'], [{'date': self.day.isoformat(), 'state': 'partial'}])
+        self.assertEqual(
+            [(p['period'], p['status'], p['entry_time'], p['place']) for p in row['today_periods']],
+            [('morning', 'absent', '', '9-A'), ('afternoon', 'late', '13:42', '9-A')],
+        )
+        self.assertEqual(payload['day_counts']['partial'], 1)
+        self.assertEqual(payload['day_counts']['absent'], 0)
+        self.assertEqual(payload['range_counts']['partial_students'], 1)
+        self.assertEqual(payload['last_school_date'], self.day.isoformat())
+
+    def test_history_lists_every_period_with_times(self):
+        self._mark(self._session(self.day), self.student, StudentAttendanceStatus.PRESENT)
+        library = Library.objects.create(
+            kurum_id=self.kurum.id, sube_id=self.sube.id, ad='Etüt', kod='YOK-ET', kapasite=20,
+        )
+        evening = AttendanceSession.objects.create(
+            library=library, tarih=self.day, periyot_kodu=SessionCode.EVENING, acan_id=1,
+        )
+        AttendanceRecord.objects.create(
+            attendance_session=evening,
+            ogrenci_id=self.student.id,
+            durum=AttendanceStatus.LATE,
+            giris_saati=time(18, 20),
+            cikis_saati=time(20, 5),
+            kaydeden_id=1,
+        )
+        history = student_history_payload(
+            self.student,
+            on_date=self.day,
+            kurum_id=self.kurum.id,
+            sube_id=self.sube.id,
+            egitim_yili_id=self.year.id,
+        )
+        day = next(row for row in history['days'] if row['date'] == self.day.isoformat())
+        self.assertEqual(day['state'], 'late')
+        self.assertFalse(day['partial'])
+        self.assertEqual(
+            [(p['source'], p['period_label'], p['status'], p['entry_time'], p['exit_time'], p['place'])
+             for p in day['periods']],
+            [
+                ('class', 'Sabah', 'present', '', '', '9-A'),
+                ('library', 'Akşam', 'late', '18:20', '20:05', 'Etüt'),
+            ],
+        )
+        self.assertEqual(history['last_late_time'], '18:20')
+
     def test_library_absence_outside_active_term_is_ignored(self):
         library = Library.objects.create(
             kurum_id=self.kurum.id,
@@ -458,6 +519,38 @@ class AttendanceFollowupServiceTest(TestCase):
         self.assertIn(boxed_ozel.id, ids)
         self.assertIn(deneme.id, ids)
         self.assertNotIn(self.other.id, ids)
+
+    def test_library_student_carries_salon_and_seat(self):
+        boxed = Ogrenci.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Kütüphane', soyad='Öğrencisi', aktif_mi=True,
+        )
+        library = Library.objects.create(
+            kurum_id=self.kurum.id, sube_id=self.sube.id, ad='Salon A', kod='SA1', kapasite=10,
+        )
+        seat = Seat.objects.create(library=library, masa_no='12')
+        SeatAssignment.objects.create(
+            library=library, seat=seat, ogrenci_id=boxed.id,
+            baslangic_tarihi=self.day, durum=AssignmentStatus.ACTIVE,
+        )
+        kwargs = {
+            'on_date': self.day, 'kurum_id': self.kurum.id, 'sube_id': self.sube.id,
+            'egitim_yili_id': self.year.id, 'start_date': self.day, 'end_date': self.day,
+        }
+
+        payload = followup_payload_for_students([boxed, self.student], **kwargs)
+        rows = {row['student_id']: row for row in payload['students']}
+        self.assertEqual(rows[boxed.id]['library_id'], str(library.id))
+        self.assertEqual(rows[boxed.id]['library_name'], 'Salon A')
+        self.assertEqual(rows[boxed.id]['library_seat'], '12')
+        self.assertIsNone(rows[self.student.id]['library_id'])
+        self.assertEqual(payload['filters']['libraries'], [{'id': str(library.id), 'name': 'Salon A'}])
+
+        analysis = analysis_payload([boxed, self.student], **kwargs)
+        self.assertEqual([g['name'] for g in analysis['by_library']], ['Salon A'])
+        self.assertEqual(analysis['by_library'][0]['students'], 1)
+
+        history = student_history_payload(boxed, **kwargs)
+        self.assertEqual(history['library_name'], 'Salon A')
 
 
 class AttendanceFollowupApiTest(TestCase):
@@ -793,6 +886,55 @@ class AttendanceFollowupApiTest(TestCase):
         attachments = [call.kwargs['attachment'] for call in dispatch.call_args_list]
         self.assertTrue(all(item.file_bytes.startswith(b'%PDF') for item in attachments))
         self.assertTrue(all(item.filename.endswith('.pdf') for item in attachments))
+
+    def test_bulk_parent_report_previews_and_sends_flagged_students(self):
+        from apps.ogrenci.domain.models import OgrenciVeli
+
+        veli = OgrenciVeli.objects.create(
+            ogrenci=self.student, ad='Ayşe', soyad='Kara', telefon='905559998877', veli_turu='anne',
+        )
+        self.client.force_authenticate(user=self.admin)
+        url = '/api/coaching/attendance-followup/parent-report/'
+        body = {'start_date': '2025-09-01', 'end_date': '2025-09-30', 'student_ids': [self.student.id, 987654]}
+
+        preview = self.client.post(url, {**body, 'dry_run': True}, format='json', **self.headers)
+        self.assertEqual(preview.status_code, 200, preview.content)
+        data = preview.json()['data']
+        self.assertEqual(data['out_of_scope'], 1)
+        self.assertEqual([row['student_id'] for row in data['students']], [self.student.id])
+        self.assertEqual(data['students'][0]['late'], 1)
+        self.assertEqual(data['students'][0]['recipients'], 1)
+
+        class Result:
+            success = True
+            errors: list[str] = []
+            message_status = 'QUEUED'
+
+        with patch(
+            'apps.coaching.services.attendance_calendar_notify.render_attendance_calendar_pdf',
+            return_value=b'%PDF-1.4\n',
+        ), patch(
+            'apps.coaching.services.attendance_calendar_notify.dispatch_event',
+            return_value=Result(),
+        ) as dispatch, patch(
+            'apps.communication.application.bulk_dispatch.pool_active',
+            return_value=True,
+        ):
+            sent = self.client.post(url, body, format='json', **self.headers)
+        self.assertEqual(sent.status_code, 200, sent.content)
+        self.assertEqual(sent.json()['data']['queued'], 1)
+        self.assertEqual(dispatch.call_count, 1)
+        self.assertEqual(dispatch.call_args.kwargs['recipient'].veli_id, veli.id)
+        self.assertEqual(dispatch.call_args.kwargs['sent_by_user_id'], self.admin.id)
+
+        too_many = self.client.post(url, {**body, 'student_ids': list(range(1, 12))}, format='json', **self.headers)
+        self.assertEqual(too_many.status_code, 400)
+        future = self.client.post(url, {**body, 'end_date': '2999-01-01'}, format='json', **self.headers)
+        self.assertEqual(future.status_code, 400)
+        reversed_range = self.client.post(
+            url, {**body, 'start_date': '2025-09-30', 'end_date': '2025-09-01'}, format='json', **self.headers,
+        )
+        self.assertEqual(reversed_range.status_code, 400)
 
 
 class AttendanceCalendarPdfHtmlTest(SimpleTestCase):

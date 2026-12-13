@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Bell, Check, CheckCheck, Info, MessageSquareText, Phone, Search } from 'lucide-react';
+import { ArrowLeft, Bell, Check, CheckCheck, Info, LogOut, MessageSquareText, Phone, Search, X } from 'lucide-react';
 import {
   ensureClassPeriodAttendance,
   fetchClassPeriodStudentAttendance,
@@ -14,13 +14,17 @@ import AttendanceNotifySheet from './AttendanceNotifySheet';
 import { STATUS_LABEL, STATUS_ORDER, formatLongDate, initials, nowHm, type Status } from './attendance-utils';
 import styles from './Yoklama.module.css';
 
-type Snapshot = Pick<AttendanceRosterRow, 'status' | 'note' | 'late_time'>;
+type Snapshot = Pick<AttendanceRosterRow, 'status' | 'note' | 'late_time' | 'exit_time'>;
 
 const KEY_STATUS: Record<string, Status> = { '1': 'PRESENT', '2': 'LATE', '3': 'ABSENT', '4': 'EXCUSED' };
 
+function canExit(status: Status) {
+  return status === 'PRESENT' || status === 'LATE';
+}
+
 function snapshotOf(rows: AttendanceRosterRow[]) {
   return new Map<number, Snapshot>(rows.map((row) => [row.student_id, {
-    status: row.status, note: row.note || '', late_time: row.late_time || null,
+    status: row.status, note: row.note || '', late_time: row.late_time || null, exit_time: row.exit_time || null,
   }]));
 }
 
@@ -28,7 +32,8 @@ function isChanged(row: AttendanceRosterRow, base?: Snapshot) {
   if (!base) return true;
   return base.status !== row.status
     || (base.note || '') !== (row.note || '')
-    || (row.status === 'LATE' && (base.late_time || null) !== (row.late_time || null));
+    || (row.status === 'LATE' && (base.late_time || null) !== (row.late_time || null))
+    || (base.exit_time || null) !== (row.exit_time || null);
 }
 
 function liveLine(info?: LiveLessonInfo | null) {
@@ -186,6 +191,7 @@ export default function ClassAttendanceEditor({
       status,
       status_display: STATUS_LABEL[status],
       late_time: status === 'LATE' ? row.late_time || nowHm() : null,
+      exit_time: canExit(status) ? row.exit_time || null : null,
     });
   }, [patch]);
 
@@ -218,6 +224,7 @@ export default function ClassAttendanceEditor({
         status: row.status,
         note: row.note,
         late_time: row.status === 'LATE' ? row.late_time || null : null,
+        exit_time: canExit(row.status) ? row.exit_time || null : null,
       })));
       setRoster(result.roster);
       setBaseline(snapshotOf(result.roster));
@@ -367,7 +374,8 @@ export default function ClassAttendanceEditor({
               <ul className={styles.roster}>
                 {visible.map((row) => {
                   const call = telHref(row.veli_telefon);
-                  const showExtra = row.status === 'LATE' || openNotes.has(row.student_id) || Boolean(row.note);
+                  const showExtra = row.status === 'LATE' || openNotes.has(row.student_id) || Boolean(row.note)
+                    || Boolean(row.exit_time);
                   const live = liveLine(row.canli_ders);
                   return (
                     <li key={row.student_id} id={`yk-row-${row.student_id}`} className={styles.student}
@@ -391,6 +399,12 @@ export default function ClassAttendanceEditor({
                             <a className={styles.phone} href={call}>
                               <Phone size={12} aria-hidden /> {row.veli_ad || 'Veliyi ara'}
                             </a>
+                          )}
+                          {canExit(row.status) && !row.exit_time && (
+                            <button type="button" className={styles.exitLink}
+                              onClick={() => patch(row.student_id, { exit_time: nowHm() })}>
+                              <LogOut size={12} aria-hidden /> Çıkış ekle
+                            </button>
                           )}
                         </div>
                       </div>
@@ -419,6 +433,17 @@ export default function ClassAttendanceEditor({
                               Geliş saati
                               <input type="time" value={row.late_time || ''}
                                 onChange={(event) => patch(row.student_id, { late_time: event.target.value })} />
+                            </label>
+                          )}
+                          {row.exit_time && (
+                            <label>
+                              Çıkış saati
+                              <input type="time" value={row.exit_time}
+                                onChange={(event) => { if (event.target.value) patch(row.student_id, { exit_time: event.target.value }); }} />
+                              <button type="button" className={styles.iconBtn} aria-label="Çıkışı kaldır"
+                                onClick={() => patch(row.student_id, { exit_time: null })}>
+                                <X size={15} aria-hidden />
+                              </button>
                             </label>
                           )}
                           {(openNotes.has(row.student_id) || row.note) && (

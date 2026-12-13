@@ -17,6 +17,7 @@ from apps.coaching.api.attendance_followup_views import (
     AttendanceFollowupAnalysisView,
     AttendanceFollowupStudentView,
     AttendanceFollowupView,
+    AttendanceParentReportView,
     AttendanceThresholdView,
 )
 from apps.coaching.api.risk_report_views import (
@@ -57,6 +58,11 @@ urlpatterns = [
     path('risk-reports/<int:event_id>/', CoachRiskReportDetailView.as_view(), name='coach-risk-report-detail'),
     path('attendance-followup/', AttendanceFollowupView.as_view(), name='coach-attendance-followup'),
     path('attendance-followup/analysis/', AttendanceFollowupAnalysisView.as_view(), name='coach-attendance-followup-analysis'),
+    path(
+        'attendance-followup/parent-report/',
+        AttendanceParentReportView.as_view(),
+        name='coach-attendance-parent-report',
+    ),
     path(
         'attendance-followup/students/<int:student_id>/notify-preview/',
         AttendanceCalendarNotifyPreviewView.as_view(),

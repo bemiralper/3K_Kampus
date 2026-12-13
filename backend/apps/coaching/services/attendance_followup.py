@@ -69,6 +69,19 @@ def _flagged_kind(status: str | None, has_exit: bool) -> str:
     return ''
 
 
+_PERIOD_STATUS = {
+    'PRESENT': 'present',
+    'LATE': 'late',
+    'ABSENT': 'absent',
+    'EXCUSED': 'excused',
+    'NOT_AT_DESK': 'not_at_desk',
+}
+
+
+def _hhmm(value: time | None) -> str:
+    return value.strftime('%H:%M') if value else ''
+
+
 @dataclass
 class DayFlags:
     present: bool = False
@@ -77,6 +90,7 @@ class DayFlags:
     exit: bool = False
     excused: bool = False
     marks: list[dict[str, Any]] = field(default_factory=list)
+    periods: list[dict[str, Any]] = field(default_factory=list)
 
     def apply(
         self,
@@ -85,6 +99,8 @@ class DayFlags:
         exit_time: time | None = None,
         source: str = 'class',
         period: str = '',
+        entry_time: time | None = None,
+        place: str = '',
     ) -> None:
         code = (status or '').upper()
         if code in LATE_STATUSES:
@@ -99,6 +115,8 @@ class DayFlags:
         if exit_time is not None:
             self.exit = True
         self._add_mark(status, exit_time=exit_time, source=source, period=period)
+        self._add_period(code, source=source, period=period, entry_time=entry_time,
+                         exit_time=exit_time, place=place)
 
     def _add_mark(
         self,
@@ -126,6 +144,40 @@ class DayFlags:
             return
         self.marks.append(mark)
 
+    def _add_period(
+        self,
+        code: str,
+        *,
+        source: str,
+        period: str,
+        entry_time: time | None,
+        exit_time: time | None,
+        place: str,
+    ) -> None:
+        status = _PERIOD_STATUS.get(code)
+        if not status:
+            return
+        row = {
+            'source': source,
+            'period': period,
+            'period_label': PERIOD_LABELS.get(period, '') or ('Ders' if source == 'class' else 'Kütüphane'),
+            'place': place,
+            'status': status,
+            'entry_time': _hhmm(entry_time) if status == 'late' else '',
+            'exit_time': _hhmm(exit_time),
+        }
+        if row not in self.periods:
+            self.periods.append(row)
+
+    @property
+    def is_partial_day(self) -> bool:
+        """En az bir periyotta gelmedi, başka bir periyotta geldi veya geç."""
+        return self.absent and self.present
+
+    @property
+    def late_times(self) -> list[str]:
+        return sorted({p['entry_time'] for p in self.periods if p['entry_time']})
+
     @property
     def is_school_day(self) -> bool:
         return self.present or self.late or self.absent or self.exit or self.excused
@@ -141,6 +193,22 @@ class DayFlags:
     @property
     def is_exit_day(self) -> bool:
         return self.exit
+
+
+def day_state(flags: DayFlags) -> str:
+    if flags.is_absent_day:
+        return 'absent'
+    if flags.is_partial_day:
+        return 'partial'
+    if flags.is_late_day:
+        return 'late'
+    if flags.is_exit_day:
+        return 'exit'
+    if flags.present:
+        return 'present'
+    if flags.excused:
+        return 'excused'
+    return 'none'
 
 
 @dataclass
@@ -171,6 +239,25 @@ class StudentDaySummary:
             1 for flags in self.days.values()
             if flags.excused and not flags.present and not flags.absent
         )
+
+    @property
+    def partial_absent_days(self) -> int:
+        return sum(1 for flags in self.days.values() if flags.is_partial_day)
+
+    @property
+    def last_late_time(self) -> str:
+        for day in reversed(self.school_dates):
+            times = self.days[day].late_times
+            if times:
+                return times[0]
+        return ''
+
+    def recent_day_states(self, n: int = 5) -> list[dict[str, str]]:
+        """Son n okul günü için tek durum (bkz. day_state)."""
+        rows = []
+        for day in self.school_dates[-n:]:
+            rows.append({'date': day.isoformat(), 'state': day_state(self.days[day])})
+        return rows
 
     @property
     def consecutive_absent(self) -> int:
@@ -486,13 +573,17 @@ def _load_day_map(student_ids: list[int], scope: FollowupScope) -> dict[int, dic
         period_qs = period_qs.filter(session__term_id=scope.term_id)
     elif scope.year_id:
         period_qs = period_qs.filter(session__egitim_yili_id=scope.year_id)
-    for student_id, day, status, period in period_qs.values_list(
+    for student_id, day, status, period, late_time, exit_time, sinif_ad in period_qs.values_list(
         'student_id', 'session__session_date', 'status', 'session__period',
+        'late_time', 'exit_time', 'session__sinif__ad',
     ):
         day_map[student_id][day].apply(
             status,
+            exit_time=exit_time,
             source='class',
             period=_normalize_period(period),
+            entry_time=late_time,
+            place=sinif_ad or '',
         )
 
     lesson_qs = LessonAttendanceRecord.objects.filter(
@@ -504,10 +595,10 @@ def _load_day_map(student_ids: list[int], scope: FollowupScope) -> dict[int, dic
         lesson_qs = lesson_qs.filter(session__term_id=scope.term_id)
     elif scope.year_id:
         lesson_qs = lesson_qs.filter(session__egitim_yili_id=scope.year_id)
-    for student_id, day, status in lesson_qs.values_list(
-        'student_id', 'session__session_date', 'status',
+    for student_id, day, status, late_time in lesson_qs.values_list(
+        'student_id', 'session__session_date', 'status', 'late_time',
     ):
-        day_map[student_id][day].apply(status, source='class')
+        day_map[student_id][day].apply(status, source='class', entry_time=late_time)
 
     library_qs = AttendanceRecord.objects.filter(
         ogrenci_id__in=student_ids,
@@ -519,18 +610,22 @@ def _load_day_map(student_ids: list[int], scope: FollowupScope) -> dict[int, dic
     )
     if scope.sube_id:
         library_qs = library_qs.filter(attendance_session__library__sube_id=scope.sube_id)
-    for student_id, day, status, cikis, period in library_qs.values_list(
+    for student_id, day, status, cikis, period, giris, salon_ad in library_qs.values_list(
         'ogrenci_id',
         'attendance_session__tarih',
         'durum',
         'cikis_saati',
         'attendance_session__periyot_kodu',
+        'giris_saati',
+        'attendance_session__library__ad',
     ):
         day_map[student_id][day].apply(
             status,
             exit_time=cikis,
             source='library',
             period=_normalize_period(period),
+            entry_time=giris,
+            place=salon_ad or '',
         )
 
     return day_map
@@ -994,6 +1089,7 @@ def followup_payload_for_students(
                 'absent': 0,
                 'exit': 0,
                 'excused': 0,
+                'partial': 0,
             },
             'range_counts': {
                 'total_students': 0,
@@ -1001,6 +1097,7 @@ def followup_payload_for_students(
                 'late_students': 0,
                 'exit_students': 0,
                 'excused_students': 0,
+                'partial_students': 0,
                 'repeated_absent': 0,
                 'consecutive_absent': 0,
                 'attention': 0,
@@ -1009,13 +1106,17 @@ def followup_payload_for_students(
                 'total_absent_days': 0,
                 'total_late_days': 0,
                 'total_exit_days': 0,
+                'total_partial_days': 0,
+                'total_excused_days': 0,
             },
+            'last_school_date': '',
             'students': [],
-            'filters': {'coaches': [], 'classes': []},
+            'filters': {'coaches': [], 'classes': [], 'libraries': []},
         }
 
     summaries = build_student_summaries(students, scope=scope)
     class_map = _class_map([s.id for s in students], scope)
+    library_map = _library_map([s.id for s in students], scope)
     coach_map = _coach_display_map([s.id for s in students])
 
     day_counts = {
@@ -1025,6 +1126,7 @@ def followup_payload_for_students(
         'absent': 0,
         'exit': 0,
         'excused': 0,
+        'partial': 0,
     }
     range_counts = {
         'total_students': len(summaries),
@@ -1032,6 +1134,7 @@ def followup_payload_for_students(
         'late_students': 0,
         'exit_students': 0,
         'excused_students': 0,
+        'partial_students': 0,
         'repeated_absent': 0,
         'consecutive_absent': 0,
         'attention': 0,
@@ -1040,10 +1143,15 @@ def followup_payload_for_students(
         'total_absent_days': 0,
         'total_late_days': 0,
         'total_exit_days': 0,
+        'total_partial_days': 0,
+        'total_excused_days': 0,
     }
+    last_school_date: date | None = None
     rows = []
     for summary in summaries:
         flags = summary.days.get(on_date) or DayFlags()
+        if summary.school_dates and (last_school_date is None or summary.school_dates[-1] > last_school_date):
+            last_school_date = summary.school_dates[-1]
         if flags.present and not flags.late:
             day_counts['present'] += 1
         if flags.is_late_day:
@@ -1054,6 +1162,13 @@ def followup_payload_for_students(
             day_counts['exit'] += 1
         if flags.excused and not flags.present and not flags.absent:
             day_counts['excused'] += 1
+        if flags.is_partial_day:
+            day_counts['partial'] += 1
+        partial_days = summary.partial_absent_days
+        if partial_days:
+            range_counts['partial_students'] += 1
+        range_counts['total_partial_days'] += partial_days
+        range_counts['total_excused_days'] += summary.excused_days
 
         severity, reasons, label = classify_severity(
             absent_days=summary.absent_days,
@@ -1099,12 +1214,16 @@ def followup_payload_for_students(
 
         last_3 = summary.last_n_days(3)
         klass = class_map.get(summary.student_id) or {}
+        library = library_map.get(summary.student_id) or {}
         coach = coach_map.get(summary.student_id) or {}
         rows.append({
             'student_id': summary.student_id,
             'student_name': summary.student_name,
             'sinif_id': klass.get('id'),
             'sinif_name': klass.get('name') or '',
+            'library_id': library.get('id'),
+            'library_name': library.get('name') or '',
+            'library_seat': library.get('seat') or '',
             'coach_id': coach.get('id'),
             'coach_name': coach.get('name') or '',
             'today_status': today_status,
@@ -1127,6 +1246,12 @@ def followup_payload_for_students(
             'reasons': reasons,
             'threshold_label': label,
             'recommended_action': _recommended_action(severity, setting),
+            'partial_absent_days': partial_days,
+            'last_late_time': summary.last_late_time,
+            'recent_days': summary.recent_day_states(5),
+            'today_partial': flags.is_partial_day,
+            'today_excused': flags.excused and not flags.present and not flags.absent,
+            'today_periods': _sorted_periods(flags),
         })
 
     rank = {'alarm': 0, 'attention': 1, 'none': 2}
@@ -1144,6 +1269,7 @@ def followup_payload_for_students(
         'thresholds': serialize_thresholds(setting),
         'day_counts': day_counts,
         'range_counts': range_counts,
+        'last_school_date': last_school_date.isoformat() if last_school_date else '',
         'students': rows,
         'filters': _filter_options(rows),
     }
@@ -1184,6 +1310,35 @@ def _class_map(student_ids: list[int], scope: FollowupScope | None = None) -> di
     return result
 
 
+def _library_map(student_ids: list[int], scope: FollowupScope | None = None) -> dict[int, dict[str, Any]]:
+    """Kapsamdaki aktif masa ataması: salon ve masa. Birden çok atamada en yenisi."""
+    from django.db.models import Q
+
+    from apps.kutuphane.domain.models import AssignmentStatus, SeatAssignment
+
+    result: dict[int, dict[str, Any]] = {}
+    if not student_ids:
+        return result
+    qs = SeatAssignment.objects.filter(
+        ogrenci_id__in=student_ids,
+        durum=AssignmentStatus.ACTIVE,
+        library__is_deleted=False,
+        library__aktif_mi=True,
+    )
+    if scope:
+        qs = qs.filter(library__kurum_id=scope.kurum_id, baslangic_tarihi__lte=scope.end).filter(
+            Q(bitis_tarihi__isnull=True) | Q(bitis_tarihi__gte=scope.start)
+        )
+        if scope.sube_id:
+            qs = qs.filter(library__sube_id=scope.sube_id)
+    rows = qs.order_by('baslangic_tarihi', 'created_at').values_list(
+        'ogrenci_id', 'library_id', 'library__ad', 'seat__masa_no',
+    )
+    for student_id, library_id, name, seat_no in rows:
+        result[student_id] = {'id': str(library_id), 'name': name or '', 'seat': seat_no or ''}
+    return result
+
+
 def _coach_display_map(student_ids: list[int]) -> dict[int, dict[str, Any]]:
     result: dict[int, dict[str, Any]] = {}
     for student_id, assignment in _primary_assignments(student_ids).items():
@@ -1201,14 +1356,18 @@ def _coach_display_map(student_ids: list[int]) -> dict[int, dict[str, Any]]:
 def _filter_options(rows: list[dict[str, Any]]) -> dict[str, list[dict[str, Any]]]:
     coaches = {}
     classes = {}
+    libraries = {}
     for row in rows:
         if row.get('coach_id') and row.get('coach_name'):
             coaches[row['coach_id']] = row['coach_name']
         if row.get('sinif_id') and row.get('sinif_name'):
             classes[row['sinif_id']] = row['sinif_name']
+        if row.get('library_id') and row.get('library_name'):
+            libraries[row['library_id']] = row['library_name']
     return {
         'coaches': [{'id': cid, 'name': name} for cid, name in sorted(coaches.items(), key=lambda x: x[1])],
         'classes': [{'id': sid, 'name': name} for sid, name in sorted(classes.items(), key=lambda x: x[1])],
+        'libraries': [{'id': lid, 'name': name} for lid, name in sorted(libraries.items(), key=lambda x: x[1])],
     }
 
 
@@ -1227,6 +1386,16 @@ def _serialize_marks(flags: DayFlags) -> list[dict[str, Any]]:
     return rows
 
 
+def _sorted_periods(flags: DayFlags) -> list[dict[str, Any]]:
+    rows = list(flags.periods)
+    rows.sort(key=lambda row: (
+        _SOURCE_ORDER.get(row.get('source'), 9),
+        _PERIOD_ORDER.get(row.get('period') or '', 9),
+        row.get('place') or '',
+    ))
+    return rows
+
+
 def _serialize_day_flags(day: date, flags: DayFlags) -> dict[str, Any]:
     return {
         'date': day.isoformat(),
@@ -1235,7 +1404,10 @@ def _serialize_day_flags(day: date, flags: DayFlags) -> dict[str, Any]:
         'late': flags.is_late_day,
         'exit': flags.is_exit_day,
         'excused': flags.excused and not flags.present and not flags.absent,
+        'partial': flags.is_partial_day,
+        'state': day_state(flags),
         'marks': _serialize_marks(flags),
+        'periods': _sorted_periods(flags),
     }
 
 
@@ -1280,6 +1452,7 @@ def student_history_payload(
     )
     summary = build_student_summaries([student], scope=scope)[0]
     klass = _class_map([student.id], scope).get(student.id) or {}
+    library = _library_map([student.id], scope).get(student.id) or {}
     coach = _coach_display_map([student.id]).get(student.id) or {}
     severity, reasons, label = classify_severity(
         absent_days=summary.absent_days,
@@ -1302,6 +1475,8 @@ def student_history_payload(
         'student_name': summary.student_name,
         'sinif_id': klass.get('id'),
         'sinif_name': klass.get('name') or '',
+        'library_name': library.get('name') or '',
+        'library_seat': library.get('seat') or '',
         'coach_id': coach.get('id'),
         'coach_name': coach.get('name') or '',
         'absent_days': summary.absent_days,
@@ -1319,6 +1494,8 @@ def student_history_payload(
         'absent_sources': summary.absent_sources,
         'last_3_days': last_3,
         'last_3_absent': sum(1 for item in last_3 if item['absent']),
+        'partial_absent_days': summary.partial_absent_days,
+        'last_late_time': summary.last_late_time,
         'days': days,
     }
 
@@ -1362,6 +1539,7 @@ def analysis_payload(
             },
             'by_class': [],
             'by_coach': [],
+            'by_library': [],
             'consecutive': [],
             'rising': [],
             'top_absent': [],
@@ -1369,6 +1547,7 @@ def analysis_payload(
 
     summaries = build_student_summaries(students, scope=scope)
     class_map = _class_map([s.id for s in students], scope)
+    library_map = _library_map([s.id for s in students], scope)
     coach_map = _coach_display_map([s.id for s in students])
     recent_start = on_date - timedelta(days=6)
     prev_start = on_date - timedelta(days=13)
@@ -1376,6 +1555,7 @@ def analysis_payload(
 
     by_class: dict[str, dict[str, Any]] = {}
     by_coach: dict[str, dict[str, Any]] = {}
+    by_library: dict[str, dict[str, Any]] = {}
     consecutive_rows = []
     rising_rows = []
     top_rows = []
@@ -1414,9 +1594,13 @@ def analysis_payload(
 
         klass = class_map.get(summary.student_id) or {}
         coach = coach_map.get(summary.student_id) or {}
+        library = library_map.get(summary.student_id) or {}
         class_key = klass.get('name') or 'Sınıf yok'
         coach_key = coach.get('name') or 'Koç yok'
-        for bucket, key in ((by_class, class_key), (by_coach, coach_key)):
+        buckets = [(by_class, class_key), (by_coach, coach_key)]
+        if library.get('name'):
+            buckets.append((by_library, library['name']))
+        for bucket, key in buckets:
             item = bucket.setdefault(key, {
                 'name': key,
                 'students': 0,
@@ -1440,6 +1624,7 @@ def analysis_payload(
             'student_id': summary.student_id,
             'student_name': summary.student_name,
             'sinif_name': klass.get('name') or '',
+            'library_name': library.get('name') or '',
             'coach_name': coach.get('name') or '',
             'absent_days': summary.absent_days,
             'late_days': summary.late_days,
@@ -1479,6 +1664,7 @@ def analysis_payload(
         'kpis': kpis,
         'by_class': _sort_groups(by_class),
         'by_coach': _sort_groups(by_coach),
+        'by_library': _sort_groups(by_library),
         'consecutive': consecutive_rows[:30],
         'rising': rising_rows[:30],
         'top_absent': top_rows[:20],

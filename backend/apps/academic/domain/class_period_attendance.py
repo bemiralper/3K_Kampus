@@ -106,6 +106,11 @@ class ClassPeriodAttendanceRecord(models.Model):
         blank=True,
         help_text='Geç gelen öğrencinin giriş saati (kütüphane yoklamasındaki giris_saati gibi).',
     )
+    exit_time = models.TimeField(
+        null=True,
+        blank=True,
+        help_text='Periyot bitmeden ayrılan öğrencinin çıkış saati (kütüphanedeki cikis_saati gibi).',
+    )
     marked_at = models.DateTimeField(auto_now=True)
     marked_by = models.ForeignKey(
         'auth.User',
@@ -212,3 +217,5 @@ class AttendanceAutomationSetting(models.Model):
     manager = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True)
     coach_reports = models.BooleanField(default=False)
     last_runs = models.JSONField(default=dict)
+    # Boşken yukarıdaki saat alanları eski kuralla çalışır; doluysa alıcı bazlı gün/saat planı geçerlidir.
+    schedule = models.JSONField(default=dict, blank=True)

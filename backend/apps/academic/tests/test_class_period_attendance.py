@@ -1,5 +1,6 @@
 """Günlük sınıf yoklama — periyot tespiti, kayıt, bildirim önizleme."""
 from datetime import date, time
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from django.contrib.auth import get_user_model
@@ -1134,3 +1135,275 @@ class ClassPeriodAttendanceApiTest(TestCase):
         )
         self.assertEqual(exported.status_code, 200, exported.content)
         self.assertIn('spreadsheetml', exported.get('Content-Type', ''))
+
+    def _morning_session_id(self):
+        ensure = self.client.post(
+            '/api/academic/class-period-attendance/',
+            data={
+                'term_id': self.term.id, 'classroom_id': self.sinif.id,
+                'date': self.monday.isoformat(), 'version_id': self.version.id,
+            },
+            content_type='application/json', **self.headers,
+        ).json()
+        return next(s['id'] for s in ensure['sessions'] if s['period'] == ClassPeriodCode.MORNING)
+
+    def _save_period(self, session_id, record):
+        return self.client.post(
+            f'/api/academic/class-period-attendance/{session_id}/student-attendance/',
+            data={'records': [{'student_id': self.ogrenci.id, **record}]},
+            content_type='application/json', **self.headers,
+        )
+
+    def test_exit_time_saved_kept_for_old_clients_and_counted_as_exit(self):
+        from apps.coaching.services.attendance_followup import student_history_payload
+
+        session_id = self._morning_session_id()
+        save = self._save_period(session_id, {
+            'status': StudentAttendanceStatus.LATE, 'late_time': '08:45', 'exit_time': '11:20',
+        })
+        self.assertEqual(save.status_code, 200, save.content)
+        row = next(r for r in save.json()['roster'] if r['student_id'] == self.ogrenci.id)
+        self.assertEqual(row['exit_time'], '11:20')
+
+        # Alanı göndermeyen eski istemci çıkış saatini silmez.
+        self.assertEqual(self._save_period(session_id, {
+            'status': StudentAttendanceStatus.LATE, 'late_time': '08:45',
+        }).status_code, 200)
+        record = ClassPeriodAttendanceRecord.objects.get(session_id=session_id, student=self.ogrenci)
+        self.assertEqual(record.exit_time, time(11, 20))
+
+        history = student_history_payload(
+            self.ogrenci, on_date=self.monday, kurum_id=self.kurum.id, sube_id=self.sube.id,
+            start_date=self.monday, end_date=self.monday,
+        )
+        self.assertEqual(history['exit_days'], 1)
+        self.assertEqual(history['late_days'], 1)
+        period = history['days'][-1]['periods'][0]
+        self.assertEqual((period['entry_time'], period['exit_time']), ('08:45', '11:20'))
+
+        bad = self._save_period(session_id, {
+            'status': StudentAttendanceStatus.LATE, 'late_time': '09:00', 'exit_time': '08:30',
+        })
+        self.assertEqual(bad.status_code, 400, bad.content)
+
+        self.assertEqual(self._save_period(session_id, {
+            'status': StudentAttendanceStatus.ABSENT, 'exit_time': '10:00',
+        }).status_code, 200)
+        record.refresh_from_db()
+        self.assertIsNone(record.exit_time)
+
+    def test_schedule_rules_windows_and_validation(self):
+        from apps.academic.application.attendance_automation import (
+            normalize_schedule,
+            slot_due_on,
+            slot_window,
+        )
+
+        saturday, monday = date(2025, 9, 6), date(2025, 9, 8)
+        self.assertEqual(
+            slot_window('weekly', {'time': '08:30'}, monday), (date(2025, 9, 1), date(2025, 9, 7)),
+        )
+        self.assertEqual(
+            slot_window('weekly', {'time': '18:30'}, saturday), (date(2025, 8, 31), saturday),
+        )
+        self.assertEqual(slot_window('daily', {'time': '08:15'}, monday), (saturday, saturday))
+        self.assertEqual(slot_window('daily', {'time': '19:00'}, monday), (monday, monday))
+        self.assertEqual(
+            slot_window('monthly', {'time': '08:30'}, date(2025, 10, 1)), (date(2025, 9, 1), date(2025, 9, 30)),
+        )
+        self.assertTrue(slot_due_on('monthly', {'month_day': 'last'}, date(2026, 2, 28)))
+        self.assertFalse(slot_due_on('monthly', {'month_day': 'last'}, date(2026, 2, 27)))
+        self.assertFalse(slot_due_on('daily', {'days': [0, 1, 2, 3, 4, 5]}, date(2025, 9, 7)))
+
+        with self.assertRaises(ValueError):
+            normalize_schedule({'parent': {'monthly': {'enabled': True, 'time': '18:30', 'month_day': 30}}})
+        with self.assertRaises(ValueError):
+            normalize_schedule({'coach': {'daily': {'enabled': True, 'time': '08:15', 'days': []}}})
+        with self.assertRaises(ValueError):
+            normalize_schedule({'manager': {'daily': {'enabled': True, 'time': '19:00'}}})
+        with self.assertRaises(ValueError):
+            normalize_schedule({'manager': {'daily': {'enabled': True, 'time': '25:00'}, 'recipients': [1]}})
+
+    @patch('apps.academic.application.attendance_automation.dispatch_event')
+    def test_schedule_plan_sends_each_report_once_on_its_day(self, dispatch):
+        from datetime import datetime
+
+        from apps.academic.application.attendance_automation import ISTANBUL, run_automation
+        from apps.academic.domain.class_period_attendance import AttendanceAutomationSetting
+        from apps.takvim.domain.models import AppNotification
+
+        dispatch.side_effect = lambda *args, **kwargs: (
+            SimpleNamespace(would_send=True, uses_meta=True, body='Periyot özeti') if kwargs.get('dry_run')
+            else SimpleNamespace(success=True, message_id=None)
+        )
+        session = ClassPeriodAttendanceSession.objects.create(
+            sinif=self.sinif, term=self.term, egitim_yili=self.year,
+            session_date=self.monday, period=ClassPeriodCode.MORNING,
+        )
+        ClassPeriodAttendanceRecord.objects.create(
+            session=session, student=self.ogrenci, status=StudentAttendanceStatus.ABSENT,
+        )
+        url = '/api/academic/attendance-automation/'
+        schedule = {
+            'manager': {
+                'daily': {'enabled': True, 'time': '17:00', 'days': [0]},
+                'weekly': {'enabled': False, 'time': '08:30', 'weekday': 0},
+                'monthly': {'enabled': False, 'time': '08:30', 'month_day': 1},
+                'recipients': [self.user.pk],
+            },
+            'coach': {},
+            'parent': {'daily': {'enabled': True, 'time': '17:30', 'days': [0, 1]}},
+        }
+        response = self.client.put(url, {'schedule': schedule}, content_type='application/json', **self.headers)
+        self.assertEqual(response.status_code, 200, response.content)
+        body = response.json()
+        self.assertTrue(body['schedule_active'])
+        self.assertEqual(body['daily_time'], '17:00')
+        self.assertEqual(body['parent_time'], '17:30')
+        self.assertIsNone(body['weekly_time'])
+        self.assertIn(self.user.pk, {row['id'] for row in body['manager_candidates']})
+
+        preview = self.client.get(f'{url}?preview=manager_daily', **self.headers)
+        self.assertEqual(preview.status_code, 200, preview.content)
+        self.assertEqual(len(preview.json()['preview']['messages']), 1)
+        self.assertFalse(AppNotification.objects.filter(user_id=self.user.pk).exists())
+
+        setting = AttendanceAutomationSetting.objects.get(sube=self.sube)
+        tuesday = date(2025, 9, 2)
+        run_automation(setting.pk, now=datetime.combine(tuesday, time(18), tzinfo=ISTANBUL))
+        self.assertFalse(AppNotification.objects.filter(user_id=self.user.pk).exists())
+
+        run_automation(setting.pk, now=datetime.combine(self.monday, time(16, 59), tzinfo=ISTANBUL))
+        self.assertFalse(AppNotification.objects.filter(user_id=self.user.pk).exists())
+        due = datetime.combine(self.monday, time(17, 45), tzinfo=ISTANBUL)
+        run_automation(setting.pk, now=due)
+        run_automation(setting.pk, now=due)
+        report = AppNotification.objects.get(user_id=self.user.pk)
+        self.assertIn('1 devamsızlığı olan (1 tam gün)', report.mesaj)
+        self.assertIn('/admin/yoklama/takip?date=2025-09-01', report.url)
+        sends = [call for call in dispatch.call_args_list if not call.kwargs.get('dry_run')]
+        self.assertEqual(len(sends), 1)
+        setting.refresh_from_db()
+        self.assertEqual(setting.last_runs['manager_daily']['notified'], 1)
+        self.assertEqual(setting.last_runs['parent_daily']['queued'], 1)
+
+        legacy = self.client.put(url, {'daily_time': '19:00', 'coach_reports': False},
+                                 content_type='application/json', **self.headers)
+        self.assertEqual(legacy.status_code, 200, legacy.content)
+        self.assertFalse(legacy.json()['schedule_active'])
+
+    @patch('apps.academic.application.attendance_automation.pdf_sent_student_ids')
+    @patch('apps.coaching.services.attendance_calendar_notify.send_attendance_calendar_notify')
+    def test_parent_weekly_pdf_only_for_flagged_and_not_twice(self, send_pdf, sent_ids):
+        from apps.academic.application.attendance_automation import normalize_schedule, run_slot
+        from apps.academic.domain.class_period_attendance import AttendanceAutomationSetting
+
+        send_pdf.return_value = {'sent': 1, 'skipped': 0}
+        sent_ids.return_value = set()
+        session = ClassPeriodAttendanceSession.objects.create(
+            sinif=self.sinif, term=self.term, egitim_yili=self.year,
+            session_date=self.monday, period=ClassPeriodCode.MORNING,
+        )
+        record = ClassPeriodAttendanceRecord.objects.create(
+            session=session, student=self.ogrenci, status=StudentAttendanceStatus.PRESENT,
+        )
+        plan = normalize_schedule({'parent': {'weekly': {'enabled': True, 'time': '18:30', 'weekday': 5}}})
+        setting = AttendanceAutomationSetting.objects.create(sube=self.sube, schedule=plan)
+        saturday = date(2025, 9, 6)
+
+        self.assertEqual(run_slot(setting, 'parent', 'weekly', saturday)['queued'], 0)
+        send_pdf.assert_not_called()
+
+        record.status = StudentAttendanceStatus.ABSENT
+        record.save(update_fields=['status'])
+        result = run_slot(setting, 'parent', 'weekly', saturday)
+        self.assertEqual((result['start'], result['end']), ('2025-08-31', '2025-09-06'))
+        self.assertEqual(result['queued'], 1)
+        kwargs = send_pdf.call_args.kwargs
+        self.assertEqual(kwargs['veli_ids'], [self.veli.pk])
+        self.assertTrue(kwargs['require_meta'])
+        self.assertFalse(kwargs['include_student'])
+
+        send_pdf.reset_mock()
+        sent_ids.return_value = {self.ogrenci.pk}
+        result = run_slot(setting, 'parent', 'weekly', saturday)
+        self.assertEqual(result['already_sent'], 1)
+        send_pdf.assert_not_called()
+
+    @patch('apps.academic.application.attendance_automation.pdf_sent_student_ids', return_value=set())
+    @patch('apps.coaching.services.attendance_calendar_notify.send_attendance_calendar_notify')
+    def test_parent_custom_range_runs_once_on_its_day(self, send_pdf, _sent_ids):
+        from datetime import datetime
+
+        from apps.academic.application.attendance_automation import (
+            ISTANBUL,
+            missed_runs,
+            normalize_schedule,
+            run_automation,
+        )
+        from apps.academic.domain.class_period_attendance import AttendanceAutomationSetting
+
+        send_pdf.return_value = {'sent': 1, 'skipped': 0}
+        session = ClassPeriodAttendanceSession.objects.create(
+            sinif=self.sinif, term=self.term, egitim_yili=self.year,
+            session_date=self.monday, period=ClassPeriodCode.MORNING,
+        )
+        ClassPeriodAttendanceRecord.objects.create(
+            session=session, student=self.ogrenci, status=StudentAttendanceStatus.ABSENT,
+        )
+
+        def ranges(*items):
+            return {'parent': {'ranges': list(items)}}
+
+        with self.assertRaisesMessage(ValueError, 'bitişinden önce'):
+            normalize_schedule(ranges({
+                'enabled': True, 'start': '2025-09-01', 'end': '2025-09-05', 'send_on': '2025-09-04', 'time': '18:00',
+            }))
+        with self.assertRaisesMessage(ValueError, 'başlangıç tarihi'):
+            normalize_schedule(ranges({'enabled': True, 'start': 'dün', 'end': '2025-09-05', 'send_on': '2025-09-05'}))
+
+        plan = normalize_schedule(ranges({
+            'enabled': True, 'start': '2025-09-01', 'end': '2025-09-05', 'send_on': '2025-09-05', 'time': '18:00',
+        }))
+        item = plan['parent']['ranges'][0]
+        self.assertRegex(item['id'], r'^[a-z0-9]+$')
+        setting = AttendanceAutomationSetting.objects.create(sube=self.sube, schedule=plan)
+        friday = date(2025, 9, 5)
+
+        run_automation(setting.pk, now=datetime.combine(friday, time(17, 59), tzinfo=ISTANBUL))
+        send_pdf.assert_not_called()
+        run_automation(setting.pk, now=datetime.combine(friday, time(18, 5), tzinfo=ISTANBUL))
+        run_automation(setting.pk, now=datetime.combine(friday, time(21), tzinfo=ISTANBUL))
+        run_automation(setting.pk, now=datetime.combine(date(2025, 9, 6), time(9), tzinfo=ISTANBUL))
+        self.assertEqual(send_pdf.call_count, 1)
+        kwargs = send_pdf.call_args.kwargs
+        self.assertEqual((kwargs['start'], kwargs['end']), (date(2025, 9, 1), friday))
+        setting.refresh_from_db()
+        self.assertEqual(setting.last_runs[f"parent_range_{item['id']}"]['queued'], 1)
+
+        setting.schedule = normalize_schedule(ranges(
+            {**item, 'end': '2025-09-06', 'send_on': '2025-09-06'},
+            {'id': 'eski', 'enabled': True, 'start': '2025-08-25', 'end': '2025-08-29', 'send_on': '2025-09-01'},
+            {'id': 'kapali', 'enabled': False, 'start': '2025-09-01', 'end': '2025-09-05', 'send_on': '2025-09-06'},
+        ))
+        setting.save(update_fields=['schedule'])
+        saturday = datetime.combine(date(2025, 9, 6), time(19), tzinfo=ISTANBUL)
+        run_automation(setting.pk, now=saturday)
+        self.assertEqual(send_pdf.call_count, 2)
+        self.assertEqual(send_pdf.call_args.kwargs['end'], date(2025, 9, 6))
+        setting.refresh_from_db()
+        self.assertEqual(missed_runs(setting, saturday), [{'key': 'parent_range_eski', 'date': '2025-09-01'}])
+
+        url = '/api/academic/attendance-automation/'
+        preview = self.client.get(f'{url}?preview=parent_range_eski', **self.headers)
+        self.assertEqual(preview.status_code, 200, preview.content)
+        self.assertEqual(preview.json()['preview']['students'], [])
+        self.assertEqual(
+            self.client.get(f'{url}?preview=parent_range_yok', **self.headers).status_code, 400,
+        )
+        run = self.client.post(url, {'run': 'parent_range_eski'}, content_type='application/json', **self.headers)
+        self.assertEqual(run.status_code, 200, run.content)
+        self.assertEqual(run.json()['run_result']['queued'], 0)
+        self.assertTrue(run.json()['last_runs']['parent_range_eski']['manual'])
+        self.assertEqual(run.json()['missed'], [])
+        self.assertEqual(send_pdf.call_count, 2)

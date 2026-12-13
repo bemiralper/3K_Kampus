@@ -1,0 +1,94 @@
+name: Deploy to Production
+
+on:
+  workflow_dispatch:
+    inputs:
+      branch:
+        description: "Canlıya alınacak Git dalı"
+        required: true
+        default: "main"
+        type: string
+      skip_frontend:
+        description: "Frontend build atla (--no-frontend)"
+        required: false
+        default: false
+        type: boolean
+      skip_pip:
+        description: "Python paket kurulumunu atla (--no-pip)"
+        required: false
+        default: false
+        type: boolean
+
+concurrency:
+  group: production-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy (SSH → deploy-production.sh)
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - name: Validate required secrets
+        env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_USER: ${{ secrets.PROD_USER }}
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+        run: |
+          missing=0
+          for var in PROD_HOST PROD_USER PROD_SSH_KEY; do
+            if [ -z "${!var}" ]; then
+              echo "::error::GitHub Secret '$var' tanımlı değil. Settings -> Secrets and variables -> Actions üzerinden ekleyin."
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+
+      - name: Configure SSH
+        env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_PORT: ${{ secrets.PROD_PORT }}
+          PROD_SSH_KEY: ${{ secrets.PROD_SSH_KEY }}
+          PROD_KNOWN_HOSTS: ${{ secrets.PROD_KNOWN_HOSTS }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$PROD_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          if [ -n "$PROD_KNOWN_HOSTS" ]; then
+            printf '%s\n' "$PROD_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else
+            ssh-keyscan -p "${PROD_PORT:-22}" -H "$PROD_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+          fi
+          chmod 644 ~/.ssh/known_hosts
+
+      - name: Run deploy-production.sh on server
+        env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_USER: ${{ secrets.PROD_USER }}
+          PROD_PORT: ${{ secrets.PROD_PORT }}
+          LMS_APP_ROOT: ${{ vars.LMS_APP_ROOT || '/var/www/lms' }}
+          LMS_BACKEND_SERVICE: ${{ vars.LMS_BACKEND_SERVICE || 'lms-backend' }}
+          LMS_FRONTEND_SERVICE: ${{ vars.LMS_FRONTEND_SERVICE || 'lms-frontend' }}
+          DEPLOY_BRANCH: ${{ inputs.branch }}
+          SKIP_FRONTEND: ${{ inputs.skip_frontend }}
+          SKIP_PIP: ${{ inputs.skip_pip }}
+        run: |
+          flags="--branch ${DEPLOY_BRANCH}"
+          if [ "$SKIP_FRONTEND" = "true" ]; then
+            flags="$flags --no-frontend"
+          fi
+          if [ "$SKIP_PIP" = "true" ]; then
+            flags="$flags --no-pip"
+          fi
+
+          ssh -i ~/.ssh/deploy_key -p "${PROD_PORT:-22}" -o StrictHostKeyChecking=accept-new \
+            "${PROD_USER}@${PROD_HOST}" \
+            "export LMS_APP_ROOT='${LMS_APP_ROOT}' LMS_BACKEND_SERVICE='${LMS_BACKEND_SERVICE}' LMS_FRONTEND_SERVICE='${LMS_FRONTEND_SERVICE}' && cd '${LMS_APP_ROOT}' && ./backend/scripts/deploy-production.sh ${flags}"
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts

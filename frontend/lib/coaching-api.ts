@@ -669,6 +669,9 @@ export interface AttendanceFollowupStudent {
   student_name: string;
   sinif_id?: number | null;
   sinif_name?: string;
+  library_id?: string | null;
+  library_name?: string;
+  library_seat?: string;
   coach_id?: number | null;
   coach_name?: string;
   today_status: string;
@@ -697,6 +700,24 @@ export interface AttendanceFollowupStudent {
   reasons: string[];
   threshold_label: string;
   recommended_action: string;
+  partial_absent_days?: number;
+  last_late_time?: string;
+  recent_days?: Array<{ date: string; state: AttendanceDayState }>;
+  today_partial?: boolean;
+  today_excused?: boolean;
+  today_periods?: AttendancePeriodRow[];
+}
+
+export type AttendanceDayState = 'absent' | 'partial' | 'late' | 'exit' | 'present' | 'excused' | 'none';
+
+export interface AttendancePeriodRow {
+  source: 'class' | 'library' | string;
+  period: 'morning' | 'afternoon' | 'evening' | '';
+  period_label: string;
+  place: string;
+  status: 'present' | 'late' | 'absent' | 'excused' | 'not_at_desk' | string;
+  entry_time: string;
+  exit_time: string;
 }
 
 export interface AttendanceFollowupPayload {
@@ -711,6 +732,7 @@ export interface AttendanceFollowupPayload {
     absent: number;
     exit: number;
     excused: number;
+    partial?: number;
   };
   range_counts?: {
     total_students: number;
@@ -718,6 +740,7 @@ export interface AttendanceFollowupPayload {
     late_students: number;
     exit_students: number;
     excused_students: number;
+    partial_students?: number;
     repeated_absent: number;
     consecutive_absent: number;
     attention: number;
@@ -726,11 +749,15 @@ export interface AttendanceFollowupPayload {
     total_absent_days: number;
     total_late_days: number;
     total_exit_days: number;
+    total_partial_days?: number;
+    total_excused_days?: number;
   };
+  last_school_date?: string;
   students: AttendanceFollowupStudent[];
   filters?: {
     coaches: Array<{ id: number; name: string }>;
     classes: Array<{ id: number; name: string }>;
+    libraries?: Array<{ id: string; name: string }>;
   };
 }
 
@@ -750,7 +777,10 @@ export interface AttendanceDayFlag {
   late: boolean;
   exit: boolean;
   excused?: boolean;
+  partial?: boolean;
+  state?: AttendanceDayState;
   marks?: AttendanceDayMark[];
+  periods?: AttendancePeriodRow[];
 }
 
 export interface AttendanceStudentHistory {
@@ -760,6 +790,8 @@ export interface AttendanceStudentHistory {
   student_id: number;
   student_name: string;
   sinif_name?: string;
+  library_name?: string;
+  library_seat?: string;
   coach_name?: string;
   absent_days: number;
   late_days: number;
@@ -775,6 +807,8 @@ export interface AttendanceStudentHistory {
   absent_sources?: string[];
   last_3_days: AttendanceDayFlag[];
   last_3_absent: number;
+  partial_absent_days?: number;
+  last_late_time?: string;
   days: AttendanceDayFlag[];
 }
 
@@ -818,6 +852,7 @@ export interface AttendanceAnalysisPayload {
   };
   by_class: AttendanceAnalysisGroup[];
   by_coach: AttendanceAnalysisGroup[];
+  by_library?: AttendanceAnalysisGroup[];
   consecutive: AttendanceAnalysisStudent[];
   rising: AttendanceAnalysisStudent[];
   top_absent: AttendanceAnalysisStudent[];
@@ -900,6 +935,18 @@ export async function fetchAttendanceStudentHistory(
   return apiGet(`/api/coaching/attendance-followup/?${searchParams}`);
 }
 
+export interface StudentParent {
+  id: number;
+  tam_ad: string;
+  veli_turu_display?: string;
+  telefon?: string;
+  varsayilan?: boolean;
+}
+
+export async function fetchStudentParents(studentId: number): Promise<ApiResponse<{ veliler: StudentParent[] }>> {
+  return apiGet(`/ogrenciler/api/${studentId}/veliler/`);
+}
+
 export interface AttendanceNotifyRecipient {
   recipient_type: 'veli' | 'ogrenci';
   ogrenci_id: number;
@@ -947,6 +994,37 @@ export async function sendAttendanceCalendarNotify(
   sent_details?: Array<{ recipient_type: string; display_name: string; telefon: string; message_status: string }>;
 }>> {
   return apiPost(`/api/coaching/attendance-followup/students/${studentId}/notify-send/`, payload);
+}
+
+export interface ParentReportRow {
+  student_id: number;
+  student: string;
+  absent: number;
+  late: number;
+  recipients: number;
+  blocked: string;
+}
+
+export interface ParentReportResult {
+  start_date: string;
+  end_date: string;
+  out_of_scope: number;
+  already_sent: number;
+  students?: ParentReportRow[];
+  queued?: number;
+  skipped?: number;
+  failed?: number;
+}
+
+/** Aralıkta devamsızlığı olan öğrencilerin takvim PDF'i velilere; dry_run önizler, gönderim 10'ar öğrenci. */
+export async function sendAttendanceParentReport(payload: {
+  start_date: string;
+  end_date: string;
+  student_ids: number[];
+  include_student: boolean;
+  dry_run: boolean;
+}): Promise<ApiResponse<ParentReportResult>> {
+  return apiPost('/api/coaching/attendance-followup/parent-report/', payload);
 }
 
 export async function downloadAttendanceCalendarPdf(

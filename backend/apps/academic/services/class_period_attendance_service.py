@@ -18,6 +18,7 @@ from apps.academic.domain.lesson_attendance import (
     StudentAttendanceStatus,
     format_late_time,
     late_time_or_now,
+    parse_late_time,
 )
 from apps.academic.domain.program_grid_cell import CellStatus, ProgramGridCell
 from apps.academic.domain.schedule_version import ScheduleVersion
@@ -378,6 +379,7 @@ def get_or_build_period_roster(session: ClassPeriodAttendanceSession) -> list[di
             'status_display': izin_fields['status_display'],
             'note': rec.note if rec else izin_fields['note'],
             'late_time': format_late_time(rec.late_time) if rec else None,
+            'exit_time': format_late_time(rec.exit_time) if rec else None,
             'record_id': rec.id if rec else None,
             'izinli_mi': izin_fields['izinli_mi'],
             'izin_sebep': izin_fields['izin_sebep'],
@@ -416,6 +418,20 @@ def _period_roster_extras(ogrenci_ids: list[int], on_date, exclude_sinif_id=None
             'canli_ders': live.get(oid),
         }
     return extras
+
+
+_EXIT_STATUSES = {StudentAttendanceStatus.PRESENT, StudentAttendanceStatus.LATE}
+
+
+def _parse_exit_time(value: Any, late_time):
+    if value in (None, ''):
+        return None
+    parsed = parse_late_time(value)
+    if parsed is None:
+        raise LessonSessionError('Çıkış saatini SS:DD biçiminde girin.', 'exit_time')
+    if late_time and parsed < late_time:
+        raise LessonSessionError('Çıkış saati geliş saatinden önce olamaz.', 'exit_time')
+    return parsed.replace(second=0, microsecond=0)
 
 
 @transaction.atomic
@@ -465,6 +481,11 @@ def save_period_attendance(
                 'marked_by': user if getattr(user, 'is_authenticated', False) else None,
             },
         )
+        # Alanı göndermeyen eski istemciler kayıtlı çıkış saatini silmesin.
+        if status not in _EXIT_STATUSES:
+            defaults['exit_time'] = None
+        elif 'exit_time' in item:
+            defaults['exit_time'] = _parse_exit_time(item.get('exit_time'), late_time)
         ClassPeriodAttendanceRecord.objects.update_or_create(
             session=session,
             student_id=sid,
@@ -730,6 +751,7 @@ def build_coach_period_day_roster(
             'status': status,
             'status_display': rec.get_status_display(),
             'late_time': format_late_time(rec.late_time),
+            'exit_time': format_late_time(rec.exit_time),
             'note': rec.note or '',
             'izinli_mi': rec.izinli_mi,
         })
@@ -824,6 +846,7 @@ def export_coach_period_day_roster(
         ExportColumn(key='student_name', label='Öğrenci', width=28),
         ExportColumn(key='status_display', label='Durum', width=12),
         ExportColumn(key='late_time', label='Saat', width=10),
+        ExportColumn(key='exit_time', label='Çıkış', width=10),
         ExportColumn(key='note', label='Not', width=32, wrap=True),
     ]
     stats = [

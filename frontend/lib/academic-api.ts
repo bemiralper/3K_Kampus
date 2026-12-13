@@ -1486,6 +1486,7 @@ export type AttendanceRosterRow = {
   status_display: string;
   note: string;
   late_time?: string | null;
+  exit_time?: string | null;
   record_id: number | null;
   izinli_mi?: boolean;
   izin_sebep?: string;
@@ -1769,6 +1770,7 @@ export type CoachDayRosterRow = {
   status: CoachDayRosterStatus;
   status_display: string;
   late_time: string | null;
+  exit_time?: string | null;
   note: string;
   izinli_mi: boolean;
 };
@@ -1796,7 +1798,7 @@ export async function fetchCoachPeriodDayRoster(date?: string): Promise<CoachDay
 
 export async function saveClassPeriodStudentAttendance(
   id: number,
-  records: { student_id: number; status: string; note?: string; late_time?: string | null }[],
+  records: { student_id: number; status: string; note?: string; late_time?: string | null; exit_time?: string | null }[],
 ): Promise<{ roster: AttendanceRosterRow[]; saved: number }> {
   const res = await apiFetch<{ roster: AttendanceRosterRow[]; saved: number }>(
     `/api/academic/class-period-attendance/${id}/student-attendance/`,

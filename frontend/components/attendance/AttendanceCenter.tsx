@@ -178,7 +178,7 @@ export default function AttendanceCenter({
             </Link>
             {canConfigure && (
               <Link className={styles.btn} href="/admin/yoklama/otomasyon">
-                <Settings2 size={16} aria-hidden /> Otomasyon
+                <Settings2 size={16} aria-hidden /> Raporlar ve veli mesajları
               </Link>
             )}
           </div>
