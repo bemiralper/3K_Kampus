@@ -40,10 +40,10 @@ jobs:
     env:
       DJANGO_ENV: test
       TEST_DB_NAME: lms_db
-      DB_USER: lms
-      DB_PASSWORD: lms
-      DB_HOST: localhost
-      DB_PORT: "5432"
+      TEST_DB_USER: lms
+      TEST_DB_PASSWORD: lms
+      TEST_DB_HOST: localhost
+      TEST_DB_PORT: "5432"
 
     steps:
       - name: Checkout repository
@@ -82,7 +82,7 @@ jobs:
 
       - name: Run Django test suite
         working-directory: backend
-        run: python manage.py test $(ls -d apps/*/)
+        run: python manage.py test --noinput $(ls -d apps/*/)
 
   frontend-check:
     name: Frontend (TypeScript & Next.js Build)

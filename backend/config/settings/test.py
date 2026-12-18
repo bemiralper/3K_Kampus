@@ -24,15 +24,16 @@ STUDENT_PORTAL_ENABLED = True
 # `apps` namespace paketi nedeniyle keşif kökü backend/ olmalı (bkz. config/test_runner.py)
 TEST_RUNNER = 'config.test_runner.LmsTestRunner'
 
-# Test database (CI ve Docker ortamında env değişkenleriyle override edilebilir)
+# Test database (CI ve Docker ortamında TEST_DB_* değişkenleriyle override edilebilir;
+# üretim DB_* değişkenlerini bilerek okumaz ki testler canlı ayarlarından yalıtılmış kalsın.)
 DATABASES = {
     'default': {
         'ENGINE': 'django.db.backends.postgresql',
         'NAME': os.environ.get('TEST_DB_NAME', 'test_lms_db'),
-        'USER': os.environ.get('DB_USER', 'taner'),
-        'PASSWORD': os.environ.get('DB_PASSWORD', ''),
-        'HOST': os.environ.get('DB_HOST', 'localhost'),
-        'PORT': os.environ.get('DB_PORT', '5432'),
+        'USER': os.environ.get('TEST_DB_USER', 'taner'),
+        'PASSWORD': os.environ.get('TEST_DB_PASSWORD', ''),
+        'HOST': os.environ.get('TEST_DB_HOST', 'localhost'),
+        'PORT': os.environ.get('TEST_DB_PORT', '5432'),
     }
 }
 

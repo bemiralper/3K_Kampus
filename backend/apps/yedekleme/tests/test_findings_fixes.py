@@ -461,3 +461,47 @@ class AutomationHealthTests(_ApiBase):
         self.assertFalse(self.client.get('/yedekleme/api/dashboard/').json()['last_error']['resolved'])
         BackupOperationLog.objects.create(action=BackupOperationAction.CREATE, step='Başarılı', success=True)
         self.assertTrue(self.client.get('/yedekleme/api/dashboard/').json()['last_error']['resolved'])
+
+
+class RestoreChecksumVerificationTests(_ApiBase):
+    def test_restore_verifies_zip_before_extracting(self):
+        _write_zip(self.root / 'a/a.zip', corrupt=True)
+        art = self._artifact(write=False)
+        with mock.patch('apps.yedekleme.engine.orchestrator.extract_zip') as extract:
+            with self.assertRaisesRegex(RuntimeError, 'Bozuk yedek'):
+                BackupEngine().restore(art, confirm='RESTORE')
+        extract.assert_not_called()
+
+    def test_restore_accepts_case_variant_entries_inside_valid_zip(self):
+        import hashlib
+
+        upper_name = 'payload/system.media/files/ogretmen_programi_İrem_Yavuz_Eğitim_Yılı.pdf'
+        lower_name = 'payload/system.media/files/ogretmen_programi_İrem_Yavuz_Eğitim_yılı.pdf'
+        upper_bytes = b'%PDF-upper'
+        lower_bytes = b'%PDF-lower'
+        manifest = json.dumps({'version': '2.0', 'resources': []}).encode('utf-8')
+        checksums = '\n'.join([
+            f'{hashlib.sha256(manifest).hexdigest()}  manifest.json',
+            f'{hashlib.sha256(upper_bytes).hexdigest()}  {upper_name}',
+            f'{hashlib.sha256(lower_bytes).hexdigest()}  {lower_name}',
+        ]) + '\n'
+
+        storage_key = 'case_variant.zip'
+        zip_path = self.root / storage_key
+        with zipfile.ZipFile(zip_path, 'w') as zf:
+            zf.writestr('manifest.json', manifest)
+            zf.writestr(upper_name, upper_bytes)
+            zf.writestr(lower_name, lower_bytes)
+            zf.writestr('checksums.sha256', checksums)
+
+        art = BackupArtifact.objects.create(
+            filename=storage_key,
+            storage_key=storage_key,
+            size_bytes=zip_path.stat().st_size,
+            checksum=hashlib.sha256(zip_path.read_bytes()).hexdigest(),
+            status=BackupStatus.COMPLETED,
+            kind=BackupKind.SELECTED,
+            manifest={'version': '2.0', 'resources': []},
+        )
+        result = BackupEngine().restore(art, confirm='RESTORE')
+        self.assertTrue(result['restored'])

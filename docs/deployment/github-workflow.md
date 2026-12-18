@@ -19,10 +19,10 @@ Bu belge lokal Docker testinden GitHub'a gönderime ve canlı sunucuya aktarıma
 
    # Backend testleri (container içindeki DB ile)
    docker compose -f docker-compose.dev.yml exec backend env \
-     DJANGO_ENV=test DB_HOST=db DB_USER=lms DB_PASSWORD=lms \
-     python manage.py test apps/finans
+     DJANGO_ENV=test TEST_DB_NAME=lms_db TEST_DB_HOST=db TEST_DB_USER=lms TEST_DB_PASSWORD=lms \
+     python manage.py test --noinput apps/finans
    ```
-   > Not: `backend/config/settings/test.py` `DB_HOST`, `DB_USER`, `DB_PASSWORD`, `DB_PORT` ve `TEST_DB_NAME` değişkenlerini okur; native Mac ortamında varsayılan (`taner` / `localhost:5432`) aynen korunur.
+   > Not: `backend/config/settings/test.py` `TEST_DB_HOST`, `TEST_DB_USER`, `TEST_DB_PASSWORD`, `TEST_DB_PORT` ve `TEST_DB_NAME` değişkenlerini okur; native Mac ortamında varsayılan (`taner` / `localhost:5432`) aynen korunur.
 
 ---
 

@@ -32,7 +32,6 @@ from apps.yedekleme.engine.archive import (
     extract_zip,
     read_zip_json,
     sha256_file,
-    verify_checksums,
     verify_zip_checksums,
     write_checksums,
 )
@@ -989,8 +988,15 @@ class BackupEngine:
             raise RuntimeError(f'Desteklenmeyen format: {manifest.get("version")} (beklenen {MANIFEST_VERSION})')
         return manifest
 
-    def _extract_artifact(self, artifact: BackupArtifact, work: Path) -> Path:
+    def _extract_artifact(self, artifact: BackupArtifact, work: Path, *, verify: bool = False) -> Path:
         zip_path = self._artifact_zip(artifact, work)
+        if verify:
+            # Büyük/küçük harf duyarsız dosya sistemlerinde (macOS APFS, Docker bind-mount)
+            # Linux kaynaklı büyük/küçük harf çakışmalı dosyalar diske açılırken birbirinin
+            # üzerine yazılır; bütünlüğü açmadan önce doğrudan ZIP üzerinde doğrula.
+            ok, errors = verify_zip_checksums(zip_path)
+            if not ok:
+                raise RuntimeError('Bozuk yedek: ' + '; '.join(errors[:5]))
         extract_dir = work / 'extracted'
         extract_zip(zip_path, extract_dir)
         if zip_path.parent == work:
@@ -1201,12 +1207,9 @@ class BackupEngine:
         started = _now()
         full_db_restored = False
         try:
-            self._update_job(job, message='Yedek arşivi açılıyor', progress=10)
-            extract_dir = self._extract_artifact(artifact, work)
-            self._update_job(job, message='Checksum doğrulanıyor', progress=14)
-            ok, errors = verify_checksums(extract_dir)
-            if not ok:
-                raise RuntimeError('Bozuk yedek: ' + '; '.join(errors[:5]))
+            self._update_job(job, message='Checksum doğrulanıyor', progress=10)
+            extract_dir = self._extract_artifact(artifact, work, verify=True)
+            self._update_job(job, message='Yedek arşivi açıldı', progress=14)
             manifest = json.loads((extract_dir / 'manifest.json').read_text(encoding='utf-8'))
             payload = extract_dir / 'payload'
 
