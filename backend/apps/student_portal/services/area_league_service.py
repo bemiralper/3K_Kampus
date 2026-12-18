@@ -28,6 +28,47 @@ TRACK_LABELS = {
 }
 POINT_LIMITS = {'exam': 200, 'growth': 300, 'homework': 200, 'plan': 300}
 
+DIVISIONS = (
+    (0, 'bronz', 'Bronz Klasmanı', '🥉', 'Gümüş Klasmanı'),
+    (200, 'gumus', 'Gümüş Klasmanı', '🥈', 'Altın Klasmanı'),
+    (400, 'altin', 'Altın Klasmanı', '🥇', 'Elmas Klasmanı'),
+    (620, 'elmas', 'Elmas Klasmanı', '💎', 'Şampiyonlar Klasmanı'),
+    (800, 'sampiyonlar', 'Şampiyonlar Klasmanı', '👑', None),
+)
+
+
+def _resolve_division(points: int, rank: int | None, total_entries: int) -> dict:
+    code, label, icon, next_label = 'bronz', 'Bronz Klasmanı', '🥉', 'Gümüş Klasmanı'
+    next_threshold = 200
+    for idx, (min_pts, d_code, d_label, d_icon, d_next) in enumerate(DIVISIONS):
+        if points >= min_pts:
+            code, label, icon, next_label = d_code, d_label, d_icon, d_next
+            next_threshold = DIVISIONS[idx + 1][0] if idx + 1 < len(DIVISIONS) else min_pts
+
+    promo_cutoff = max(1, round(total_entries * 0.25)) if total_entries > 0 else 1
+    demote_start = (
+        total_entries - max(1, round(total_entries * 0.20)) + 1
+        if total_entries >= 5
+        else None
+    )
+    zone = 'safe'
+    if rank is not None and total_entries > 0:
+        if rank <= promo_cutoff:
+            zone = 'promotion'
+        elif demote_start is not None and rank >= demote_start:
+            zone = 'demotion'
+
+    return {
+        'code': code,
+        'label': label,
+        'icon': icon,
+        'next_label': next_label,
+        'points_to_next_division': max(0, next_threshold - points) if next_label else 0,
+        'zone': zone,
+        'promotion_cutoff_rank': promo_cutoff,
+        'demotion_start_rank': demote_start,
+    }
+
 
 def _registration_track(registration):
     for alan in (registration.alan, registration.sinif.alan if registration.sinif_id else None):
@@ -120,7 +161,7 @@ def _exam_points(series, month_start, track):
                 for end in range(first_window_end, len(results) + 1)
             )
             development += multiplier * _tier_points(growth, (3, 6, 10, 15), (25, 55, 85, 120))
-    return performance, development + min(participation, 4) * 15
+    return performance, min(300, development + min(participation, 8) * 15)
 
 
 def _homework_points(student_ids, month_start, now):
@@ -193,6 +234,8 @@ def build_area_league(scope):
         'my_points': dict.fromkeys(POINT_LIMITS, 0),
         'my_rank': None,
         'points_to_next_rank': None,
+        'division': _resolve_division(0, None, 0),
+        'weekly_stars': [],
         'nearby': [],
         'entries': [],
     }
@@ -257,4 +300,89 @@ def build_area_league(scope):
                 response['points_to_next_rank'] = entries[rank - 2]['points'] - points + 1
     if my_index is not None:
         response['nearby'] = entries[max(0, my_index - 2):my_index + 3]
+
+    my_total_points = sum(response['my_points'].values())
+    response['division'] = _resolve_division(my_total_points, response['my_rank'], len(entries))
+
+    # Ayın / Haftanın 4 Yıldızı (KVKK uyumlu maskeli rumuzlarla çok boyutlu rekabet)
+    kurum_id = scope['kurum_id']
+    token_for = {
+        sid: (
+            'Sen'
+            if sid == me
+            else 'Öğrenci ' + salted_hmac(
+                'student-portal-area-league',
+                f'{kurum_id}:{month_start}:{sid}',
+                algorithm='sha256',
+            ).hexdigest()[:10].upper()
+        )
+        for sid in visible
+    }
+    stars = []
+    if entries:
+        top_entry = entries[0]
+        stars.append({
+            'code': 'overall_leader',
+            'icon': '👑',
+            'title': 'Lig Lideri',
+            'label': top_entry['label'],
+            'metric': f"{top_entry['points']} puan",
+            'is_me': top_entry['is_me'],
+        })
+
+    best_net_student = None
+    best_net_val = 0.0
+    best_jump_student = None
+    best_jump_val = 0.0
+    for sid in visible:
+        s_exams = exams.get(sid, {})
+        for _, res_list in s_exams.items():
+            monthly_nets = [n for d, n in res_list if d >= month_start]
+            if monthly_nets:
+                mx = max(monthly_nets)
+                if mx > best_net_val:
+                    best_net_val = mx
+                    best_net_student = sid
+            if len(res_list) >= 2:
+                for (d0, n0), (d1, n1) in zip(res_list, res_list[1:]):
+                    if d1 >= month_start and (n1 - n0) > best_jump_val:
+                        best_jump_val = round(n1 - n0, 2)
+                        best_jump_student = sid
+
+    if best_net_student is not None and best_net_val > 0:
+        stars.append({
+            'code': 'net_leader',
+            'icon': '🥇',
+            'title': 'Ayın Net Lideri',
+            'label': token_for[best_net_student],
+            'metric': f'{round(best_net_val, 2)} net',
+            'is_me': best_net_student == me,
+        })
+    if best_jump_student is not None and best_jump_val >= 2.0:
+        stars.append({
+            'code': 'biggest_jump',
+            'icon': '🚀',
+            'title': 'Ayın Sıçrayışı',
+            'label': token_for[best_jump_student],
+            'metric': f'+{best_jump_val} net',
+            'is_me': best_jump_student == me,
+        })
+
+    best_disc_sid = max(
+        visible,
+        key=lambda sid: scores[sid]['homework'] + scores[sid]['plan'],
+        default=None,
+    )
+    if best_disc_sid is not None and (scores[best_disc_sid]['homework'] + scores[best_disc_sid]['plan']) > 0:
+        disc_pts = scores[best_disc_sid]['homework'] + scores[best_disc_sid]['plan']
+        stars.append({
+            'code': 'discipline_star',
+            'icon': '🔥',
+            'title': 'Disiplin Yıldızı',
+            'label': token_for[best_disc_sid],
+            'metric': f'{disc_pts} puan',
+            'is_me': best_disc_sid == me,
+        })
+
+    response['weekly_stars'] = stars
     return response

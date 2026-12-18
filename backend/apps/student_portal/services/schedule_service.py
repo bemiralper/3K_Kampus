@@ -52,7 +52,7 @@ from ..auth import ISTANBUL, StudentPortalError
 _SUBJECT_PALETTE = (
     ('mat', '#2563eb', 'Matematik'),
     ('geo', '#3b82f6', 'Geometri'),
-    ('turk', '#7c3aed', 'Türkçe'),
+    ('turk', '#6366f1', 'Türkçe'),
     ('edeb', '#8b5cf6', 'Edebiyat'),
     ('fiz', '#059669', 'Fizik'),
     ('kim', '#0d9488', 'Kimya'),
@@ -245,15 +245,28 @@ def build_unified_schedule(scope: dict, start_date: date, end_date: date) -> dic
             if label:
                 topics_by_plan_date.setdefault((tr.class_lesson_plan_id, tr.session_date), []).append(label)
 
-    # 2. Grup Dersleri (ProgramGridCell — aktif ScheduleVersion)
+    # 2. Grup Dersleri (ProgramGridCell — öğrencinin kendi sınıfına ait güncel aktif ScheduleVersion)
+    # Aynı dönemde her sınıf/grup (11. Sınıf, 12. Sınıf, Mezun, Dil vb.) ayrı aktif
+    # ScheduleVersion kaydına sahip olabilir; bu yüzden yalnızca öğrencinin sınıfında
+    # aktif dolu/sınav hücresi barındıran en güncel versiyon seçilir.
+    active_ver = None
     grid_by_weekday: dict[int, list[ProgramGridCell]] = {}
     if classroom is not None and scope['term'] is not None:
+        has_class_cells = Exists(
+            ProgramGridCell.objects.filter(
+                schedule_version_id=OuterRef('pk'),
+                sinif_id=classroom.id,
+                is_active=True,
+                status__in=[CellStatus.FILLED, CellStatus.EXAM],
+            )
+        )
         active_ver = (
             ScheduleVersion.objects.filter(
                 egitim_yili_id=scope['egitim_yili_id'],
                 term_id=scope['term'].id,
                 is_active=True,
             )
+            .filter(has_class_cells)
             .order_by('-id')
             .first()
         )
@@ -267,7 +280,10 @@ def build_unified_schedule(scope: dict, start_date: date, end_date: date) -> dic
         if active_ver is not None:
             cells_qs = cells_qs.filter(schedule_version_id=active_ver.id)
         else:
-            cells_qs = cells_qs.filter(class_lesson_plan__term_id=scope['term'].id)
+            cells_qs = cells_qs.filter(
+                class_lesson_plan__term_id=scope['term'].id,
+                schedule_version__isnull=True,
+            )
 
         for cell in cells_qs.order_by('weekly_day__day_of_week', 'timeslot__order'):
             wd = cell.weekly_day.day_of_week
@@ -647,7 +663,7 @@ def build_unified_schedule(scope: dict, start_date: date, end_date: date) -> dic
             'all_day': True,
             'teacher_name': coach_full,
             'location': 'Koç Kontrolü',
-            'color': '#10b981' if is_hw_done else '#7c3aed',
+            'color': '#10b981' if is_hw_done else '#d946ef',
             'state': 'past' if (is_hw_done or due_d < now_dt.date()) else 'upcoming',
             'plan_id': None,
             'assignment_id': hw.id,
@@ -682,6 +698,10 @@ def build_unified_schedule(scope: dict, start_date: date, end_date: date) -> dic
             'items': items,
         })
 
+    from .study_service import TR_WEEKDAY_NAMES, resolve_branch_rest_weekday
+
+    rest_weekday = resolve_branch_rest_weekday(scope)
+
     return {
         'start_date': start_date.isoformat(),
         'end_date': end_date.isoformat(),
@@ -690,7 +710,9 @@ def build_unified_schedule(scope: dict, start_date: date, end_date: date) -> dic
             'name': classroom.ad,
             'grade_level': classroom.sinif_seviyesi.ad if getattr(classroom, 'sinif_seviyesi_id', None) and classroom.sinif_seviyesi else '',
         } if classroom else None,
-        'schedule_version_number': None,
+        'schedule_version_number': active_ver.id if active_ver else None,
+        'rest_weekday': rest_weekday,
+        'rest_weekday_label': TR_WEEKDAY_NAMES.get(rest_weekday, 'Pazartesi'),
         'group': {'id': group.id, 'name': group.name} if group else None,
         'days': ordered_days,
     }

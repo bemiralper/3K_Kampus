@@ -42,7 +42,7 @@ const STATIC_COMMANDS: CommandPaletteItem[] = [
   {
     id: 'nav-achievements',
     category: 'Hızlı Geçiş',
-    title: 'YKS Başarı Merkezi',
+    title: 'Başarı Merkezi',
     subtitle: 'Rozetler, hedefler ve haftalık odak ligi',
     href: '/ogrenci/basari-merkezi',
   },

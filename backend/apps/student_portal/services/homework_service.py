@@ -439,6 +439,103 @@ def list_student_assignments(scope: dict) -> dict:
     }
 
 
+def get_student_assignments_summary(scope: dict) -> dict:
+    """
+    `list_student_assignments(scope)['summary']` ile birebir aynı KPI özetini
+    tüm ders/kitap/konu ağacını serialize etmeden hafif sorgularla üretir.
+    """
+    today = timezone.localtime(timezone.now(), ISTANBUL).date()
+    prepared_ids = get_student_prepared_task_ids(scope.get('account'))
+    rows = list(
+        ManualAssignment.objects.filter(student_id=scope['ogrenci'].id, is_active=True)
+        .exclude(status__in=[ManualAssignment.Status.DRAFT, ManualAssignment.Status.CANCELLED])
+        .order_by('-due_date', '-id')
+        .values('id', 'title', 'status', 'due_date')[:50]
+    )
+
+    assignment_ids = [r['id'] for r in rows]
+    task_counts: dict[int, int] = {}
+    ready_counts: dict[int, int] = {}
+    focused_totals: dict[int, int] = {}
+    if assignment_ids:
+        for t in AssignmentTask.objects.filter(
+            lesson_block__assignment_id__in=assignment_ids,
+        ).values('id', 'lesson_block__assignment_id', 'completion_status', 'actual_duration_minutes'):
+            aid = t['lesson_block__assignment_id']
+            task_counts[aid] = task_counts.get(aid, 0) + 1
+            if (
+                t['id'] in prepared_ids
+                or t['completion_status'] == AssignmentTask.CompletionStatus.DONE
+            ):
+                ready_counts[aid] = ready_counts.get(aid, 0) + 1
+            focused_totals[aid] = focused_totals.get(aid, 0) + int(
+                t['actual_duration_minutes'] or 0
+            )
+
+    cards = []
+    for ma in rows:
+        aid = ma['id']
+        due_day = _local_due_date(ma['due_date'])
+        days_left = (due_day - today).days if due_day else None
+        is_completed = ma['status'] == ManualAssignment.Status.COMPLETED
+        is_overdue = bool(not is_completed and due_day and due_day < today)
+        is_due_today = bool(not is_completed and due_day and due_day == today)
+        cards.append({
+            'id': aid,
+            'title': strip_completion_title_suffix(ma['title']) or ma['title'],
+            'due_date': due_day.isoformat() if due_day else None,
+            'days_left': days_left,
+            'is_completed': is_completed,
+            'is_overdue': is_overdue,
+            'is_due_today': is_due_today,
+            'task_count': task_counts.get(aid, 0),
+            'ready_task_count': ready_counts.get(aid, 0),
+            'focused_minutes': focused_totals.get(aid, 0),
+        })
+
+    cards.sort(
+        key=lambda c: (
+            1 if c['is_completed'] else 0,
+            c['due_date'] or '9999-12-31',
+            -c['id'],
+        )
+    )
+
+    active_cards = [c for c in cards if not c['is_completed']]
+    completed_cards = [c for c in cards if c['is_completed']]
+    overdue_cards = [c for c in active_cards if c['is_overdue']]
+
+    total_active_tasks = sum(c['task_count'] for c in active_cards)
+    ready_active_tasks = sum(c['ready_task_count'] for c in active_cards)
+    total_focused_minutes = sum(c['focused_minutes'] for c in cards)
+    next_due = active_cards[0] if active_cards else None
+
+    return {
+        'total_count': len(cards),
+        'active_count': len(active_cards),
+        'completed_count': len(completed_cards),
+        'overdue_count': len(overdue_cards),
+        'active_task_count': total_active_tasks,
+        'ready_active_task_count': ready_active_tasks,
+        'active_ready_percent': (
+            round((ready_active_tasks / total_active_tasks) * 100)
+            if total_active_tasks > 0
+            else 0
+        ),
+        'total_focused_minutes': total_focused_minutes,
+        'next_due': {
+            'id': next_due['id'],
+            'title': next_due['title'],
+            'due_date': next_due['due_date'],
+            'days_left': next_due['days_left'],
+            'is_overdue': next_due['is_overdue'],
+            'is_due_today': next_due['is_due_today'],
+            'ready_task_count': next_due['ready_task_count'],
+            'task_count': next_due['task_count'],
+        } if next_due else None,
+    }
+
+
 def get_student_assignment_detail(scope: dict, assignment_id: int) -> dict:
     """Seçili ödevin Kitap -> Ünite/Konu -> Test ağacını döndürür."""
     today = timezone.localtime(timezone.now(), ISTANBUL).date()

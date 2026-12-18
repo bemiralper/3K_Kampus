@@ -43,6 +43,17 @@ const nextConfig = {
       },
     ];
   },
+  async headers() {
+    return [
+      {
+        source: '/student-sw.js',
+        headers: [
+          { key: 'Cache-Control', value: 'no-cache, no-store, must-revalidate' },
+          { key: 'Service-Worker-Allowed', value: '/ogrenci' },
+        ],
+      },
+    ];
+  },
   async redirects() {
     return [
       { source: '/kurumumuz', destination: '/3k-sistemi', permanent: true },

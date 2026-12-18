@@ -1,6 +1,6 @@
 'use client';
 
-import { Suspense, useEffect, useMemo, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   BookOpen,
@@ -15,47 +15,55 @@ import {
   type CourseNoteItem,
   type CoursesAndNotesResponse,
 } from '@/lib/student-portal-api';
+import { fetchPortalCached, getCachedPortalData } from '@/lib/student-portal-cache';
 import { useStudentPortal } from '@/lib/student-portal-context';
 
 function StudentCoursesAndResourcesInner() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { openSplitNote } = useStudentPortal();
-  const [data, setData] = useState<CoursesAndNotesResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<CoursesAndNotesResponse | null>(() =>
+    getCachedPortalData<CoursesAndNotesResponse>('courses'),
+  );
+  const [loading, setLoading] = useState(
+    () => !getCachedPortalData<CoursesAndNotesResponse>('courses'),
+  );
   const [error, setError] = useState<string | null>(null);
   const [selectedCourseId, setSelectedCourseId] = useState<number | null>(null);
   const [tab, setTab] = useState<'notlar' | 'konular' | 'kaynaklar'>('notlar');
+  const autoOpenedNoteIdRef = useRef<number>(0);
 
   const changeTab = (next: 'notlar' | 'konular' | 'kaynaklar') => {
     setTab(next);
     router.replace(`/ogrenci/dersler?tab=${next}`, { scroll: false });
   };
 
+  const reqTab = searchParams.get('tab');
+  const reqNoteId = Number(searchParams.get('note') || 0);
+
   useEffect(() => {
-    const reqTab = searchParams.get('tab');
     if (reqTab === 'konular' || reqTab === 'kaynaklar' || reqTab === 'notlar') {
       setTab(reqTab);
     }
-  }, [searchParams]);
+  }, [reqTab]);
 
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
+    const cached = getCachedPortalData<CoursesAndNotesResponse>('courses');
+    if (cached) {
+      setData(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
     setError(null);
-    studentPortalApi
-      .courses()
+    fetchPortalCached('courses', () => studentPortalApi.courses())
       .then((res) => {
         if (cancelled) return;
         setData(res);
-        const autoNoteId = Number(searchParams.get('note') || 0);
-        if (autoNoteId) {
-          const found = res.notes.find((n) => n.id === autoNoteId);
-          if (found) openSplitNote(found);
-        }
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!cancelled && !cached) {
           setError(err instanceof Error ? err.message : 'Ders içerikleri yüklenemedi.');
         }
       })
@@ -65,7 +73,16 @@ function StudentCoursesAndResourcesInner() {
     return () => {
       cancelled = true;
     };
-  }, [openSplitNote, searchParams]);
+  }, []);
+
+  useEffect(() => {
+    if (!data || !reqNoteId || autoOpenedNoteIdRef.current === reqNoteId) return;
+    const found = data.notes.find((n) => n.id === reqNoteId);
+    if (found) {
+      autoOpenedNoteIdRef.current = reqNoteId;
+      openSplitNote(found);
+    }
+  }, [data, openSplitNote, reqNoteId]);
 
   const filteredNotes: CourseNoteItem[] = useMemo(() => {
     if (!data) return [];

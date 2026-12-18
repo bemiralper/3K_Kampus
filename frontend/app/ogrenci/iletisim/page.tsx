@@ -1,12 +1,20 @@
 'use client';
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import {
+  Suspense,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Bell,
   BookOpen,
   CalendarCheck,
-  Check,
   CheckCheck,
   ChevronDown,
   ChevronUp,
@@ -17,8 +25,10 @@ import {
   Image as ImageIcon,
   Megaphone,
   MessageCircle,
+  Paperclip,
   Search,
   Send,
+  X,
 } from 'lucide-react';
 import FormattedPortalText from '@/components/student/FormattedPortalText';
 import {
@@ -27,20 +37,28 @@ import {
   type AnnouncementsResponse,
   type StudentMessagesResponse,
 } from '@/lib/student-portal-api';
+import {
+  fetchPortalCached,
+  getCachedPortalData,
+  invalidatePortalCache,
+  setPortalCacheData,
+} from '@/lib/student-portal-cache';
 import { useStudentPortal } from '@/lib/student-portal-context';
 
-const QUICK_PROMPTS = [
-  'Hocam haftalık çalışma programımı birlikte gözden geçirebilir miyiz?',
-  'Son deneme sınavımdaki yanlışlarım için öneriniz var mı?',
-  'Bugünkü konuda zorlandım, ek kaynak önerir misiniz?',
-];
+const INBOX_PAGE_SIZE = 15;
+
+function parsePortalDate(isoOrDate: string, publishedAt?: string): Date | null {
+  const raw = publishedAt || isoOrDate;
+  if (!raw) return null;
+  const d = new Date(raw.includes('T') ? raw : `${raw}T00:00:00`);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
 
 function formatTurkishDateTime(isoOrDate: string, publishedAt?: string): string {
   const raw = publishedAt || isoOrDate;
-  if (!raw) return '';
-  const hasTime = raw.includes('T');
-  const d = new Date(hasTime ? raw : `${raw}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return isoOrDate;
+  const d = parsePortalDate(isoOrDate, publishedAt);
+  if (!d) return isoOrDate || '';
+  const hasTime = Boolean(raw && raw.includes('T'));
   const datePart = d.toLocaleDateString('tr-TR', {
     day: 'numeric',
     month: 'short',
@@ -52,6 +70,45 @@ function formatTurkishDateTime(isoOrDate: string, publishedAt?: string): string 
     minute: '2-digit',
   });
   return timePart === '00:00' ? datePart : `${datePart} · ${timePart}`;
+}
+
+function dateGroupLabelTR(isoOrDate: string, publishedAt?: string): string {
+  const d = parsePortalDate(isoOrDate, publishedAt);
+  if (!d) return 'Diğer';
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const itemDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const diffDays = Math.floor((startOfToday.getTime() - itemDay.getTime()) / 86_400_000);
+  if (diffDays <= 0) return 'Bugün';
+  if (diffDays === 1) return 'Dün';
+  if (diffDays < 7) return 'Bu Hafta';
+  const monthYear = d.toLocaleDateString('tr-TR', { month: 'long', year: 'numeric' });
+  return monthYear.charAt(0).toLocaleUpperCase('tr-TR') + monthYear.slice(1);
+}
+
+function chatDayLabelTR(createdAt: string): string {
+  const d = parsePortalDate(createdAt);
+  if (!d) return '';
+  const now = new Date();
+  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const itemDay = new Date(d.getFullYear(), d.getMonth(), d.getDate());
+  const diffDays = Math.floor((startOfToday.getTime() - itemDay.getTime()) / 86_400_000);
+  if (diffDays === 0) return 'Bugün';
+  if (diffDays === 1) return 'Dün';
+  return d.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+}
+
+function chatTimeTR(createdAt: string): string {
+  const d = parsePortalDate(createdAt);
+  if (!d) return createdAt.slice(11, 16);
+  return d.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+}
+
+function initialsOf(name: string): string {
+  const parts = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return 'K';
+  if (parts.length === 1) return parts[0].slice(0, 2).toLocaleUpperCase('tr-TR');
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toLocaleUpperCase('tr-TR');
 }
 
 function formatFileSize(bytes: number): string {
@@ -84,7 +141,7 @@ function categoryVisual(category?: string) {
         icon: CalendarCheck,
         chipClass: 'sp-chip',
         accent: '#0ea5e9',
-        soft: 'rgba(14, 165, 233, 0.12)',
+        soft: 'rgba(14, 165, 233, 0.14)',
         label: 'Yoklama & Kampüs',
       };
     default:
@@ -104,24 +161,35 @@ function StudentCoachAndAnnouncementsInner() {
   const { setPortalCounters } = useStudentPortal();
   const explicitTab = searchParams.get('tab');
   const [tab, setTab] = useState<'koc' | 'duyurular'>(
-    explicitTab === 'duyurular' ? 'duyurular' : 'koc',
+    explicitTab === 'koc' ? 'koc' : 'duyurular',
   );
-  const [autoSwitchedOnce, setAutoSwitchedOnce] = useState(false);
 
-  const [thread, setThread] = useState<StudentMessagesResponse | null>(null);
-  const [announcements, setAnnouncements] = useState<AnnouncementsResponse | null>(null);
+  const [thread, setThread] = useState<StudentMessagesResponse | null>(() =>
+    getCachedPortalData<StudentMessagesResponse>('messages'),
+  );
+  const [announcements, setAnnouncements] = useState<AnnouncementsResponse | null>(() =>
+    getCachedPortalData<AnnouncementsResponse>('announcements'),
+  );
   const [selectedCategory, setSelectedCategory] = useState<string>('ALL');
   const [onlyUnread, setOnlyUnread] = useState(false);
+  const [onlyWithAttachments, setOnlyWithAttachments] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
+  const [visibleCount, setVisibleCount] = useState(INBOX_PAGE_SIZE);
   const [expandedItemKey, setExpandedItemKey] = useState<string | null>(null);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () =>
+      !getCachedPortalData<StudentMessagesResponse>('messages') &&
+      !getCachedPortalData<AnnouncementsResponse>('announcements'),
+  );
   const [markingAnnouncementsRead, setMarkingAnnouncementsRead] = useState(false);
   const [announcementReadError, setAnnouncementReadError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const chatEndRef = useRef<HTMLDivElement>(null);
+  const chatListRef = useRef<HTMLDivElement>(null);
+  const initialChatScrollDoneRef = useRef(false);
 
   const changeTab = useCallback(
     (next: 'koc' | 'duyurular') => {
@@ -139,49 +207,113 @@ function StudentCoachAndAnnouncementsInner() {
     }
   }, [explicitTab]);
 
-  const loadAll = useCallback(async () => {
-    setLoading(true);
-    setLoadError(null);
-    try {
-      const [msgRes, annRes] = await Promise.all([
-        studentPortalApi.messages(true),
-        studentPortalApi.announcements(),
-      ]);
-      setThread(msgRes);
-      setAnnouncements(annRes);
-      setPortalCounters({
-        unreadCoach: msgRes.unread_count,
-        unreadAnnouncements: annRes.unread_count,
-      });
+  useEffect(() => {
+    setVisibleCount(INBOX_PAGE_SIZE);
+  }, [selectedCategory, onlyUnread, onlyWithAttachments, searchQuery]);
 
-      if (
-        !explicitTab &&
-        !autoSwitchedOnce &&
-        msgRes.messages.length === 0 &&
-        annRes.items.length > 0
-      ) {
-        setTab('duyurular');
-        setAutoSwitchedOnce(true);
+  const loadAll = useCallback(
+    async (opts?: { force?: boolean }) => {
+      const cachedMsg = getCachedPortalData<StudentMessagesResponse>('messages');
+      const cachedAnn = getCachedPortalData<AnnouncementsResponse>('announcements');
+      if ((cachedMsg || cachedAnn) && !opts?.force) {
+        if (cachedMsg) setThread(cachedMsg);
+        if (cachedAnn) setAnnouncements(cachedAnn);
+        setLoading(false);
+      } else if (!cachedMsg && !cachedAnn) {
+        setLoading(true);
       }
-    } catch (err) {
-      setLoadError(err instanceof Error ? err.message : 'Mesajlar yüklenemedi.');
-    } finally {
-      setLoading(false);
-    }
-  }, [autoSwitchedOnce, explicitTab, setPortalCounters]);
+      setLoadError(null);
+      try {
+        const [msgRes, annRes] = await Promise.all([
+          fetchPortalCached('messages', () => studentPortalApi.messages(true), {
+            force: opts?.force ?? true,
+          }),
+          fetchPortalCached('announcements', () => studentPortalApi.announcements(), {
+            force: opts?.force,
+          }),
+        ]);
+        setThread(msgRes);
+        setAnnouncements(annRes);
+        setPortalCounters({
+          unreadCoach: msgRes.unread_count,
+          unreadAnnouncements: annRes.unread_count,
+        });
+      } catch (err) {
+        if (!cachedMsg && !cachedAnn) {
+          setLoadError(err instanceof Error ? err.message : 'İletişim verileri yüklenemedi.');
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [setPortalCounters],
+  );
 
   useEffect(() => {
     loadAll();
   }, [loadAll]);
 
   useEffect(() => {
-    if (tab === 'koc') {
-      chatEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (tab !== 'koc') {
+      initialChatScrollDoneRef.current = false;
+      return;
+    }
+    const listEl = chatListRef.current;
+    const isNearBottom =
+      !listEl ||
+      !initialChatScrollDoneRef.current ||
+      listEl.scrollHeight - listEl.scrollTop - listEl.clientHeight < 110;
+    if (isNearBottom) {
+      chatEndRef.current?.scrollIntoView({
+        behavior: initialChatScrollDoneRef.current ? 'smooth' : 'auto',
+      });
+      initialChatScrollDoneRef.current = true;
     }
   }, [tab, thread?.messages.length]);
 
-  const handleSend = async (e: FormEvent) => {
-    e.preventDefault();
+  // Canlı koç sohbeti: sekme görünürken 20 sn aralıkla sessiz senkronizasyon
+  useEffect(() => {
+    if (tab !== 'koc') return;
+    let active = true;
+    const syncMessages = async () => {
+      if (!active || document.visibilityState !== 'visible' || navigator.onLine === false) {
+        return;
+      }
+      try {
+        const fresh = await studentPortalApi.messages(true);
+        if (!active) return;
+        setPortalCacheData('messages', fresh);
+        setPortalCounters({ unreadCoach: fresh.unread_count });
+        setThread((prev) => {
+          const prevLastId = prev?.messages[prev.messages.length - 1]?.id ?? null;
+          const freshLastId = fresh.messages[fresh.messages.length - 1]?.id ?? null;
+          if (
+            prev &&
+            prev.messages.length === fresh.messages.length &&
+            prevLastId === freshLastId &&
+            prev.can_send === fresh.can_send
+          ) {
+            return prev;
+          }
+          return fresh;
+        });
+      } catch {
+        /* transient network failure ignored during background sync */
+      }
+    };
+    const intervalId = window.setInterval(syncMessages, 20_000);
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void syncMessages();
+    };
+    document.addEventListener('visibilitychange', onVis);
+    return () => {
+      active = false;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVis);
+    };
+  }, [tab, setPortalCounters]);
+
+  const sendMessageNow = async () => {
     const text = draft.trim();
     if (!text || sending) return;
     setSending(true);
@@ -189,9 +321,13 @@ function StudentCoachAndAnnouncementsInner() {
     try {
       const created = await studentPortalApi.sendMessage(text);
       setDraft('');
-      setThread((prev) =>
-        prev ? { ...prev, messages: [...prev.messages, created] } : prev,
-      );
+      setThread((prev) => {
+        if (!prev) return prev;
+        const next = { ...prev, messages: [...prev.messages, created] };
+        setPortalCacheData('messages', next);
+        return next;
+      });
+      invalidatePortalCache(['home']);
     } catch (err) {
       setSendError(err instanceof Error ? err.message : 'Mesaj gönderilemedi. Tekrar deneyin.');
     } finally {
@@ -199,20 +335,51 @@ function StudentCoachAndAnnouncementsInner() {
     }
   };
 
-  const markAnnouncementsRead = async (ids?: Array<number | string>) => {
-    if (markingAnnouncementsRead) return;
-    setMarkingAnnouncementsRead(true);
-    setAnnouncementReadError(null);
-    try {
-      const updated = await studentPortalApi.markAnnouncementsRead(ids);
-      setAnnouncements(updated);
-      setPortalCounters({ unreadAnnouncements: updated.unread_count });
-    } catch {
-      setAnnouncementReadError('Duyurular okundu olarak işaretlenemedi. Tekrar deneyin.');
-    } finally {
-      setMarkingAnnouncementsRead(false);
+  const handleSend = async (e: FormEvent) => {
+    e.preventDefault();
+    await sendMessageNow();
+  };
+
+  const handleComposerKeyDown = (e: KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      void sendMessageNow();
     }
   };
+
+  const markAnnouncementsRead = useCallback(
+    async (ids?: Array<number | string>) => {
+      if (markingAnnouncementsRead) return;
+      setMarkingAnnouncementsRead(true);
+      setAnnouncementReadError(null);
+      try {
+        const updated = await studentPortalApi.markAnnouncementsRead(ids);
+        setAnnouncements(updated);
+        setPortalCacheData('announcements', updated);
+        invalidatePortalCache(['home']);
+        setPortalCounters({ unreadAnnouncements: updated.unread_count });
+      } catch {
+        setAnnouncementReadError('Duyurular okundu olarak işaretlenemedi. Tekrar deneyin.');
+      } finally {
+        setMarkingAnnouncementsRead(false);
+      }
+    },
+    [markingAnnouncementsRead, setPortalCounters],
+  );
+
+  const handleToggleCard = (ann: AnnouncementFeedItem) => {
+    const itemKey = ann.item_key || String(ann.id);
+    const willOpen = expandedItemKey !== itemKey;
+    setExpandedItemKey(willOpen ? itemKey : null);
+    if (willOpen && !ann.is_read) {
+      void markAnnouncementsRead([ann.item_key || ann.id]);
+    }
+  };
+
+  const attachmentsTotalCount = useMemo(
+    () => (announcements?.items || []).filter((it) => (it.attachments?.length || 0) > 0).length,
+    [announcements],
+  );
 
   const filteredItems = useMemo(() => {
     const list = announcements?.items || [];
@@ -221,9 +388,8 @@ function StudentCoachAndAnnouncementsInner() {
       if (selectedCategory !== 'ALL' && (it.category || 'duyuru') !== selectedCategory) {
         return false;
       }
-      if (onlyUnread && it.is_read) {
-        return false;
-      }
+      if (onlyUnread && it.is_read) return false;
+      if (onlyWithAttachments && (it.attachments?.length || 0) === 0) return false;
       if (q) {
         const hay = `${it.title} ${it.content} ${it.summary} ${(it.attachments || [])
           .map((a) => a.name)
@@ -232,47 +398,73 @@ function StudentCoachAndAnnouncementsInner() {
       }
       return true;
     });
-  }, [announcements, onlyUnread, searchQuery, selectedCategory]);
+  }, [announcements, onlyUnread, onlyWithAttachments, searchQuery, selectedCategory]);
+
+  const visibleItems = useMemo(
+    () => filteredItems.slice(0, visibleCount),
+    [filteredItems, visibleCount],
+  );
+
+  const groupedVisibleItems = useMemo(() => {
+    const groups: Array<{ label: string; items: AnnouncementFeedItem[] }> = [];
+    for (const item of visibleItems) {
+      const label = dateGroupLabelTR(item.published_date, item.published_at);
+      const last = groups[groups.length - 1];
+      if (last && last.label === label) {
+        last.items.push(item);
+      } else {
+        groups.push({ label, items: [item] });
+      }
+    }
+    return groups;
+  }, [visibleItems]);
+
+  const remainingCount = Math.max(0, filteredItems.length - visibleCount);
+  const hasActiveFilters =
+    selectedCategory !== 'ALL' || onlyUnread || onlyWithAttachments || searchQuery.trim().length > 0;
 
   return (
-    <>
-      <div className="sp-card">
-        <div className="sp-card-header" style={{ flexWrap: 'wrap', gap: 12 }}>
+    <div className="sp-stack" style={{ gap: 16 }}>
+      {/* Tek, Sade ve Kompakt Üst Başlık */}
+      <section className="sp-card sp-comm-header-card">
+        <div className="sp-comm-header-top">
           <div>
-            <span className="sp-eyebrow">İletişim & Kampüs Akışı</span>
-            <h1 style={{ margin: '4px 0 0', fontSize: 22 }}>
-              Koçumla Mesajlaşma, Mesajlar & Duyurular
-            </h1>
+            <span className="sp-eyebrow">İletişim &amp; Kampüs Akışı</span>
+            <h1 style={{ margin: '2px 0 0', fontSize: 21 }}>İletişim Merkezi</h1>
           </div>
 
-          <div className="sp-pill-bar" role="tablist" aria-label="İletişim görünümü">
+          <div className="sp-exam-seg-toggle" role="tablist" aria-label="İletişim sekmesi">
             <button
               type="button"
               role="tab"
-              className="sp-pill"
+              className="sp-exam-seg-btn"
               data-active={tab === 'duyurular' ? '1' : '0'}
               aria-selected={tab === 'duyurular'}
               onClick={() => changeTab('duyurular')}
             >
-              <Bell size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
-              Mesajlar & Duyurular
-              {announcements?.unread_count ? ` (${announcements.unread_count} Yeni)` : ''}
+              <Bell size={13} style={{ marginRight: 5, verticalAlign: -2 }} />
+              Gelen Kutusu
+              {announcements?.unread_count ? (
+                <span className="sp-comm-seg-badge">{announcements.unread_count}</span>
+              ) : null}
             </button>
             <button
               type="button"
               role="tab"
-              className="sp-pill"
+              className="sp-exam-seg-btn"
               data-active={tab === 'koc' ? '1' : '0'}
               aria-selected={tab === 'koc'}
               onClick={() => changeTab('koc')}
             >
-              <MessageCircle size={14} style={{ verticalAlign: -2, marginRight: 5 }} />
-              Koçumla Sohbet
-              {thread?.messages.length ? ` (${thread.messages.length})` : ''}
+              <MessageCircle size={13} style={{ marginRight: 5, verticalAlign: -2 }} />
+              {thread?.coach ? `Koçum (${thread.coach.full_name})` : 'Koçumla Sohbet'}
+              {thread?.unread_count ? (
+                <span className="sp-comm-seg-badge">{thread.unread_count}</span>
+              ) : null}
             </button>
           </div>
         </div>
-      </div>
+      </section>
 
       {loading ? (
         <div className="sp-skeleton" style={{ height: 340 }} />
@@ -280,171 +472,202 @@ function StudentCoachAndAnnouncementsInner() {
         <div className="sp-card sp-empty-box" role="alert">
           <Bell size={30} />
           <p>{loadError}</p>
-          <button type="button" className="sp-btn sp-btn-primary" onClick={loadAll}>
+          <button
+            type="button"
+            className="sp-btn sp-btn-primary sp-btn-sm"
+            onClick={() => loadAll({ force: true })}
+          >
             Tekrar Dene
           </button>
         </div>
       ) : tab === 'koc' ? (
-        <section className="sp-card">
-          <div className="sp-card-header">
-            <div>
-              <span className="sp-eyebrow">Portal İçi Doğrudan Hat</span>
-              <h2>
-                {thread?.coach
-                  ? `Rehber / Akademik Koçun: ${thread.coach.full_name}`
-                  : 'Koç Ataması Bekleniyor'}
-              </h2>
+        /* SEKME 2: MODERN KOÇ SOHBETİ */
+        <section className="sp-card sp-chat-shell">
+          <div className="sp-chat-head">
+            <div className="sp-chat-head-left">
+              {thread?.coach?.photo_url ? (
+                <img
+                  src={thread.coach.photo_url}
+                  alt={thread.coach.full_name}
+                  className="sp-comm-avatar-img"
+                />
+              ) : (
+                <div className="sp-comm-avatar">
+                  {thread?.coach ? initialsOf(thread.coach.full_name) : 'K'}
+                </div>
+              )}
+              <div>
+                <strong className="sp-chat-coach-name">
+                  {thread?.coach ? thread.coach.full_name : 'Koç Ataması Bekleniyor'}
+                </strong>
+                <span className="sp-chat-coach-role">
+                  {thread?.can_send ? 'Akademik Koçun · Doğrudan Mesaj' : 'Birincil koç atanmamış'}
+                </span>
+              </div>
             </div>
+            {thread?.can_send ? (
+              <span className="sp-chat-online-tag">
+                <span className="sp-chat-online-dot" />
+                Aktif
+              </span>
+            ) : null}
           </div>
 
           {!thread?.can_send ? (
-            <div className="sp-empty-box">
-              <MessageCircle size={32} />
-              <p>
-                Şu anda aktif bir birincil koç ataman görünmüyor. Koçun tanımlandığında
-                buradan doğrudan mesajlaşabilirsin.
+            <div className="sp-empty-box" style={{ padding: '42px 20px' }}>
+              <MessageCircle size={30} color="var(--sp-muted)" />
+              <p style={{ margin: '8px 0 0' }}>
+                Şu anda aktif bir koç ataman görünmüyor. Koçun tanımlandığında buradan doğrudan
+                mesajlaşabilirsin.
               </p>
             </div>
           ) : (
-            <>
-              <div className="sp-pill-bar" style={{ marginBottom: 10 }}>
-                {QUICK_PROMPTS.map((prompt) => (
-                  <button
-                    key={prompt}
-                    type="button"
-                    className="sp-chip"
-                    style={{ cursor: 'pointer' }}
-                    onClick={() => setDraft(prompt)}
-                  >
-                    + {prompt}
-                  </button>
-                ))}
-              </div>
-
-              <div className="sp-chat-box">
-                <div className="sp-chat-messages">
-                  {thread.messages.length === 0 ? (
-                    <div className="sp-empty-box">
-                      <p>Koçuna ilk mesajını aşağıdan gönderebilirsin.</p>
+            <div className="sp-chat-box">
+              <div className="sp-chat-messages" ref={chatListRef}>
+                {thread.messages.length === 0 ? (
+                  <div className="sp-chat-empty">
+                    <div className="sp-chat-empty-ic">
+                      <MessageCircle size={24} />
                     </div>
-                  ) : (
-                    thread.messages.map((msg) => {
-                      const mine = msg.sender_kind === 'student';
-                      return (
-                        <div
-                          key={msg.id}
-                          className="sp-bubble"
-                          data-mine={mine ? '1' : '0'}
-                        >
+                    <strong>Sohbet hazır</strong>
+                    <p>
+                      Koçun <strong>{thread.coach?.full_name}</strong> ile tüm mesajlaşmaların
+                      burada saklanır. Aşağıdan ilk mesajını yazabilirsin.
+                    </p>
+                  </div>
+                ) : (
+                  thread.messages.map((msg, idx) => {
+                    const mine = msg.sender_kind === 'student';
+                    const dayLabel = chatDayLabelTR(msg.created_at);
+                    const prevDayLabel =
+                      idx > 0 ? chatDayLabelTR(thread.messages[idx - 1].created_at) : null;
+                    const showDaySep = dayLabel && dayLabel !== prevDayLabel;
+                    return (
+                      <div key={msg.id} className="sp-chat-item-wrap">
+                        {showDaySep ? (
+                          <div className="sp-chat-day-sep">
+                            <span>{dayLabel}</span>
+                          </div>
+                        ) : null}
+                        <div className="sp-bubble" data-mine={mine ? '1' : '0'}>
                           <FormattedPortalText text={msg.body} compact />
                           <span className="sp-bubble-meta">
-                            {msg.created_at.replace('T', ' ').slice(0, 16)}
-                            {mine
-                              ? msg.read_by_coach
-                                ? ' · Koçun gördü ✓✓'
-                                : ' · İletildi ✓'
-                              : ''}
+                            {chatTimeTR(msg.created_at)}
+                            {mine ? (msg.read_by_coach ? ' · ✓✓' : ' · ✓') : ''}
                           </span>
                         </div>
-                      );
-                    })
-                  )}
-                  <div ref={chatEndRef} />
-                </div>
-
-                <div>
-                  <form onSubmit={handleSend} className="sp-chat-composer">
-                    <textarea
-                      value={draft}
-                      onChange={(e) => setDraft(e.target.value)}
-                      placeholder="Koçuna mesaj yaz…"
-                      maxLength={2000}
-                      rows={2}
-                      aria-label="Koçuna mesaj yaz"
-                    />
-                    <button
-                      type="submit"
-                      className="sp-btn sp-btn-primary"
-                      disabled={sending || !draft.trim()}
-                    >
-                      <Send size={16} />
-                      <span>{sending ? 'Gönderiliyor…' : 'Gönder'}</span>
-                    </button>
-                  </form>
-                  {sendError ? (
-                    <div className="sp-inline-error" role="alert" aria-live="polite">
-                      {sendError}
-                    </div>
-                  ) : null}
-                </div>
+                      </div>
+                    );
+                  })
+                )}
+                <div ref={chatEndRef} />
               </div>
-            </>
+
+              <div className="sp-chat-composer-wrap">
+                <form onSubmit={handleSend} className="sp-chat-composer">
+                  <textarea
+                    value={draft}
+                    onChange={(e) => setDraft(e.target.value)}
+                    onKeyDown={handleComposerKeyDown}
+                    placeholder="Mesaj yaz…"
+                    maxLength={2000}
+                    rows={1}
+                    aria-label="Koçuna mesaj yaz"
+                  />
+                  <button
+                    type="submit"
+                    className="sp-btn sp-btn-primary sp-chat-send-btn"
+                    disabled={sending || !draft.trim()}
+                    aria-label="Mesajı gönder"
+                  >
+                    <Send size={15} />
+                    <span>{sending ? 'Gönderiliyor…' : 'Gönder'}</span>
+                  </button>
+                </form>
+                {sendError ? (
+                  <div className="sp-inline-error" role="alert" aria-live="polite" style={{ marginTop: 8 }}>
+                    {sendError}
+                  </div>
+                ) : null}
+              </div>
+            </div>
           )}
         </section>
       ) : (
-        <section className="sp-card">
-          <div className="sp-card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
-            <div>
-              <span className="sp-eyebrow">Kurum Mesajları, Ders Notları & Duyurular</span>
-              <h2>
-                Gelen Kutusu & Kampüs Duyuruları
-                {announcements?.items.length ? (
-                  <small
-                    style={{
-                      marginLeft: 8,
-                      fontWeight: 500,
-                      fontSize: 13,
-                      color: 'var(--sp-muted)',
-                    }}
-                  >
-                    ({filteredItems.length} kayıt)
-                  </small>
-                ) : null}
-              </h2>
+        /* SEKME 1: MODERN GELEN KUTUSU & KAMPÜS DUYURULARI */
+        <section className="sp-card sp-inbox-card-shell">
+          {announcementReadError ? (
+            <div className="sp-inline-error" role="alert" style={{ marginBottom: 12 }}>
+              {announcementReadError}
             </div>
+          ) : null}
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-              {announcements && announcements.unread_count > 0 ? (
-                <>
-                  <button
-                    type="button"
-                    className="sp-pill"
-                    data-active={onlyUnread ? '1' : '0'}
-                    onClick={() => setOnlyUnread((v) => !v)}
-                  >
-                    Sadece Yeni ({announcements.unread_count})
-                  </button>
-                  <button
-                    type="button"
-                    className="sp-btn sp-btn-secondary sp-btn-sm"
-                    onClick={() => void markAnnouncementsRead()}
-                    disabled={markingAnnouncementsRead}
-                  >
-                    <CheckCheck size={15} />
-                    <span>Tümünü Okundu İşaretle</span>
-                  </button>
-                </>
-              ) : null}
-            </div>
-          </div>
-
-          {/* Kategori Şeridi + Hızlı Arama */}
-          {announcementReadError && <p role="alert">{announcementReadError}</p>}
+          {/* Tek Temiz Araç Çubuğu: Arama + Ekli/Yeni Filtreleri + Tek Satır Kategori Hapları */}
           {announcements && announcements.items.length > 0 ? (
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 10,
-                marginBottom: 16,
-              }}
-            >
-              <div className="sp-pill-bar">
+            <div className="sp-inbox-toolbar">
+              <div className="sp-inbox-search-row">
+                <div className="sp-inbox-search-box">
+                  <Search size={15} className="sp-inbox-search-ic" />
+                  <input
+                    type="text"
+                    value={searchQuery}
+                    onChange={(e) => setSearchQuery(e.target.value)}
+                    placeholder="Sınav, karne, ödev veya ders notu ara…"
+                    aria-label="Mesaj veya duyuru ara"
+                  />
+                  {searchQuery ? (
+                    <button
+                      type="button"
+                      className="sp-inbox-search-clear"
+                      onClick={() => setSearchQuery('')}
+                      aria-label="Aramayı temizle"
+                    >
+                      <X size={14} />
+                    </button>
+                  ) : null}
+                </div>
+
+                <div className="sp-inbox-quick-actions">
+                  {attachmentsTotalCount > 0 ? (
+                    <button
+                      type="button"
+                      className="sp-pill"
+                      data-active={onlyWithAttachments ? '1' : '0'}
+                      onClick={() => setOnlyWithAttachments((v) => !v)}
+                    >
+                      <Paperclip size={13} style={{ marginRight: 4, verticalAlign: -2 }} />
+                      Ekli ({attachmentsTotalCount})
+                    </button>
+                  ) : null}
+                  {announcements.unread_count > 0 ? (
+                    <>
+                      <button
+                        type="button"
+                        className="sp-pill"
+                        data-active={onlyUnread ? '1' : '0'}
+                        onClick={() => setOnlyUnread((v) => !v)}
+                      >
+                        Yeni ({announcements.unread_count})
+                      </button>
+                      <button
+                        type="button"
+                        className="sp-btn sp-btn-secondary sp-btn-sm"
+                        onClick={() => void markAnnouncementsRead()}
+                        disabled={markingAnnouncementsRead}
+                      >
+                        <CheckCheck size={14} />
+                        <span>Tümünü Okundu</span>
+                      </button>
+                    </>
+                  ) : null}
+                </div>
+              </div>
+
+              <div className="sp-scroll-row">
                 <button
                   type="button"
                   className="sp-pill"
+                  style={{ flexShrink: 0 }}
                   data-active={selectedCategory === 'ALL' ? '1' : '0'}
                   onClick={() => setSelectedCategory('ALL')}
                 >
@@ -455,6 +678,7 @@ function StudentCoachAndAnnouncementsInner() {
                     key={cat.code}
                     type="button"
                     className="sp-pill"
+                    style={{ flexShrink: 0 }}
                     data-active={selectedCategory === cat.code ? '1' : '0'}
                     onClick={() => setSelectedCategory(cat.code)}
                   >
@@ -462,259 +686,227 @@ function StudentCoachAndAnnouncementsInner() {
                   </button>
                 ))}
               </div>
-
-              <div
-                style={{
-                  position: 'relative',
-                  flex: '1 1 200px',
-                  minWidth: 0,
-                  maxWidth: '100%',
-                }}
-              >
-                <Search
-                  size={15}
-                  style={{
-                    position: 'absolute',
-                    left: 11,
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    color: 'var(--sp-muted)',
-                    pointerEvents: 'none',
-                  }}
-                />
-                <input
-                  type="text"
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Mesaj, sınav veya ders notu ara…"
-                  style={{
-                    width: '100%',
-                    padding: '8px 12px 8px 33px',
-                    borderRadius: 11,
-                    border: '1px solid var(--sp-border-strong)',
-                    background: 'var(--sp-surface-2)',
-                    color: 'var(--sp-ink)',
-                    fontSize: 13,
-                    outline: 'none',
-                  }}
-                />
-              </div>
             </div>
           ) : null}
 
           {filteredItems.length === 0 ? (
-            <div className="sp-empty-box">
+            <div className="sp-empty-box" style={{ padding: '32px 16px' }}>
               <Bell size={30} />
               <p>
-                {searchQuery || selectedCategory !== 'ALL' || onlyUnread
-                  ? 'Seçili filtreye uygun mesaj veya duyuru bulunamadı.'
+                {hasActiveFilters
+                  ? 'Seçili filtre veya aramaya uygun mesaj bulunamadı.'
                   : 'Henüz yayınlanmış aktif mesaj veya duyuru bulunmuyor.'}
               </p>
+              {hasActiveFilters ? (
+                <button
+                  type="button"
+                  className="sp-btn sp-btn-secondary sp-btn-sm"
+                  onClick={() => {
+                    setSelectedCategory('ALL');
+                    setOnlyUnread(false);
+                    setOnlyWithAttachments(false);
+                    setSearchQuery('');
+                  }}
+                >
+                  Filtreleri Temizle
+                </button>
+              ) : null}
             </div>
           ) : (
-            <div className="sp-stack" style={{ gap: 12 }}>
-              {filteredItems.map((ann) => {
-                const vis = categoryVisual(ann.category);
-                const IconComp = vis.icon;
-                const attachments = ann.attachments || [];
-                const itemKey = ann.item_key || String(ann.id);
+            <div className="sp-inbox-groups">
+              {groupedVisibleItems.map((group) => (
+                <div key={group.label} className="sp-inbox-group">
+                  <div className="sp-inbox-group-head">
+                    <span>{group.label}</span>
+                  </div>
 
-                return (
-                  <article
-                    key={itemKey}
-                    className="sp-row-card"
-                    style={{
-                      display: 'block',
-                      padding: '15px 17px',
-                      borderLeft: !ann.is_read
-                        ? `4px solid ${vis.accent}`
-                        : '1px solid var(--sp-border)',
-                      background: !ann.is_read ? 'var(--sp-surface)' : 'var(--sp-surface-2)',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'flex-start',
-                        justifyContent: 'space-between',
-                        gap: 12,
-                        flexWrap: 'wrap',
-                        marginBottom: 9,
-                      }}
-                    >
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
-                        <span
+                  <div className="sp-stack" style={{ gap: 10 }}>
+                    {group.items.map((ann) => {
+                      const vis = categoryVisual(ann.category);
+                      const IconComp = vis.icon;
+                      const attachments = ann.attachments || [];
+                      const highlights = ann.highlights || [];
+                      const itemKey = ann.item_key || String(ann.id);
+                      const isOpen = expandedItemKey === itemKey;
+
+                      return (
+                        <article
+                          key={itemKey}
+                          className="sp-inbox-item"
+                          data-unread={!ann.is_read ? '1' : '0'}
+                          data-open={isOpen ? '1' : '0'}
                           style={{
-                            width: 34,
-                            height: 34,
-                            borderRadius: 10,
-                            background: vis.soft,
-                            color: vis.accent,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            flexShrink: 0,
+                            borderLeftColor: !ann.is_read ? vis.accent : undefined,
                           }}
                         >
-                          <IconComp size={17} />
-                        </span>
-                        <div style={{ minWidth: 0 }}>
                           <div
-                            style={{
-                              display: 'flex',
-                              alignItems: 'center',
-                              gap: 6,
-                              flexWrap: 'wrap',
-                              marginBottom: 2,
+                            role="button"
+                            tabIndex={0}
+                            aria-expanded={isOpen}
+                            className="sp-inbox-item-trigger"
+                            onClick={() => handleToggleCard(ann)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' || e.key === ' ') {
+                                e.preventDefault();
+                                handleToggleCard(ann);
+                              }
                             }}
                           >
-                            <span className={`sp-chip ${vis.chipClass}`} style={{ fontSize: 11 }}>
-                              {ann.category_label || vis.label}
-                            </span>
-                            {ann.source_kind === 'message' ? (
-                              <span
-                                className="sp-chip"
-                                style={{ fontSize: 11 }}
-                              >
-                                {ann.recipient_channel === 'veli_hatti'
-                                  ? 'Veli & Öğrenci Bilgilendirmesi'
-                                  : 'Sana Gönderilen Mesaj'}
-                              </span>
-                            ) : null}
-                            {!ann.is_read ? (
-                              <span className="sp-chip sp-chip-emerald" style={{ fontSize: 11 }}>
-                                Yeni
-                              </span>
-                            ) : null}
-                          </div>
-                          <strong style={{ fontSize: 15, display: 'block', color: 'var(--sp-ink)' }}>
-                            {ann.title}
-                          </strong>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: 12, color: 'var(--sp-muted)' }}>
-                          {formatTurkishDateTime(ann.published_date, ann.published_at)}
-                        </span>
-                        {!ann.is_read ? (
-                          <button
-                            type="button"
-                            className="sp-btn sp-btn-secondary sp-btn-sm"
-                            style={{ padding: '4px 9px', fontSize: 11.5 }}
-                            onClick={() => void markAnnouncementsRead([ann.item_key || ann.id])}
-                            disabled={markingAnnouncementsRead}
-                            title="Okundu olarak işaretle"
-                          >
-                            <Check size={13} />
-                            <span>Okundu</span>
-                          </button>
-                        ) : null}
-                        <button
-                          type="button"
-                          className="sp-btn sp-btn-secondary sp-btn-sm"
-                          aria-expanded={expandedItemKey === itemKey}
-                          onClick={() =>
-                            setExpandedItemKey((current) => (current === itemKey ? null : itemKey))
-                          }
-                        >
-                          {expandedItemKey === itemKey ? (
-                            <ChevronUp size={13} />
-                          ) : (
-                            <ChevronDown size={13} />
-                          )}
-                          <span>{expandedItemKey === itemKey ? 'Kapat' : 'Detay'}</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    {expandedItemKey === itemKey ? (
-                    <div className="sp-msg-body">
-                      <FormattedPortalText text={ann.content || ann.summary} />
-
-                      {attachments.length > 0 ? (
-                        <div
-                          style={{
-                            display: 'flex',
-                            flexWrap: 'wrap',
-                            gap: 8,
-                            marginTop: 12,
-                          }}
-                        >
-                          {attachments.map((att) => (
-                            <div
-                              key={att.id}
-                              style={{
-                                display: 'flex',
-                                alignItems: 'center',
-                                flexWrap: 'wrap',
-                                gap: 8,
-                                width: '100%',
-                                maxWidth: '100%',
-                                padding: '7px 11px',
-                                borderRadius: 10,
-                                border: '1px solid var(--sp-border-strong)',
-                                background: 'var(--sp-surface)',
-                                fontSize: 12.5,
-                              }}
+                            <span
+                              className="sp-inbox-item-ic"
+                              style={{ background: vis.soft, color: vis.accent }}
                             >
-                              {att.is_image ? (
-                                <ImageIcon size={15} style={{ color: 'var(--sp-accent)' }} />
-                              ) : (
-                                <FileText size={15} style={{ color: 'var(--sp-warm)' }} />
-                              )}
-                              <span
-                                style={{
-                                  fontWeight: 600,
-                                  color: 'var(--sp-ink)',
-                                  flex: '1 1 120px',
-                                  minWidth: 0,
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                  whiteSpace: 'nowrap',
-                                }}
-                                title={att.name}
-                              >
-                                {att.name}
-                              </span>
-                              {att.file_size > 0 ? (
-                                <small style={{ color: 'var(--sp-muted)' }}>
-                                  ({formatFileSize(att.file_size)})
-                                </small>
+                              <IconComp size={17} />
+                            </span>
+
+                            <div className="sp-inbox-item-main">
+                              <div className="sp-inbox-item-meta">
+                                <span className={`sp-chip ${vis.chipClass}`} style={{ fontSize: 11 }}>
+                                  {ann.category_label || vis.label}
+                                </span>
+                                {ann.recipient_channel === 'veli_hatti' ? (
+                                  <span className="sp-inbox-subtle-tag">Veli Bilgilendirmesi</span>
+                                ) : null}
+                                {!ann.is_read ? (
+                                  <span className="sp-chip sp-chip-emerald" style={{ fontSize: 10.5 }}>
+                                    Yeni
+                                  </span>
+                                ) : null}
+                                <span className="sp-inbox-item-date">
+                                  {formatTurkishDateTime(ann.published_date, ann.published_at)}
+                                </span>
+                              </div>
+
+                              <strong className="sp-inbox-item-title">{ann.title}</strong>
+
+                              {/* Yapısal Özet Çipleri (Sınav tarihi/salon/sıra, ödev teslimi, yoklama) */}
+                              {highlights.length > 0 ? (
+                                <div className="sp-inbox-highlights">
+                                  {highlights.map((h, hIdx) => (
+                                    <span key={`${itemKey}-hl-${hIdx}`} className="sp-inbox-hl-chip">
+                                      <span>{h.icon}</span>
+                                      <span>{h.text}</span>
+                                    </span>
+                                  ))}
+                                </div>
                               ) : null}
-                              <a
-                                href={att.url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="sp-chip sp-chip-accent"
-                                style={{ textDecoration: 'none', cursor: 'pointer' }}
-                              >
-                                <ExternalLink size={12} /> Aç
-                              </a>
-                              <a
-                                href={att.url}
-                                download={att.name}
-                                className="sp-chip"
-                                style={{ textDecoration: 'none', cursor: 'pointer' }}
-                              >
-                                <Download size={12} /> İndir
-                              </a>
+
+                              {!isOpen && (ann.summary || ann.content) ? (
+                                <p className="sp-inbox-preview">{ann.summary || ann.content}</p>
+                              ) : null}
+
+                              {/* Kapalı kartta bile tek-tık Ek Dosya (PDF / Görsel) şeridi */}
+                              {!isOpen && attachments.length > 0 ? (
+                                <div
+                                  className="sp-inbox-att-mini-row"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  {attachments.slice(0, 2).map((att) => (
+                                    <a
+                                      key={att.id}
+                                      href={att.url}
+                                      target="_blank"
+                                      rel="noopener noreferrer"
+                                      className="sp-inbox-att-mini"
+                                      title={`${att.name} — yeni sekmede aç`}
+                                    >
+                                      {att.is_image ? (
+                                        <ImageIcon size={13} />
+                                      ) : (
+                                        <FileText size={13} />
+                                      )}
+                                      <span>
+                                        {att.is_pdf
+                                          ? 'PDF Aç'
+                                          : att.is_image
+                                            ? 'Görseli Aç'
+                                            : att.name}
+                                      </span>
+                                      <ExternalLink size={11} />
+                                    </a>
+                                  ))}
+                                  {attachments.length > 2 ? (
+                                    <span className="sp-inbox-subtle-tag">
+                                      +{attachments.length - 2} ek
+                                    </span>
+                                  ) : null}
+                                </div>
+                              ) : null}
                             </div>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
-                    ) : (
-                      <p className="sp-msg-preview">{ann.summary || ann.content}</p>
-                    )}
-                  </article>
-                );
-              })}
+
+                            <span className="sp-inbox-chevron" aria-hidden="true">
+                              {isOpen ? <ChevronUp size={17} /> : <ChevronDown size={17} />}
+                            </span>
+                          </div>
+
+                          {isOpen ? (
+                            <div className="sp-inbox-detail">
+                              <FormattedPortalText text={ann.content || ann.summary} />
+
+                              {attachments.length > 0 ? (
+                                <div className="sp-inbox-att-list">
+                                  {attachments.map((att) => (
+                                    <div key={att.id} className="sp-inbox-att-row">
+                                      {att.is_image ? (
+                                        <ImageIcon size={15} style={{ color: 'var(--sp-accent)', flexShrink: 0 }} />
+                                      ) : (
+                                        <FileText size={15} style={{ color: 'var(--sp-warm)', flexShrink: 0 }} />
+                                      )}
+                                      <span className="sp-inbox-att-name" title={att.name}>
+                                        {att.name}
+                                      </span>
+                                      {att.file_size > 0 ? (
+                                        <small style={{ color: 'var(--sp-muted)' }}>
+                                          ({formatFileSize(att.file_size)})
+                                        </small>
+                                      ) : null}
+                                      <a
+                                        href={att.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="sp-chip sp-chip-accent"
+                                        style={{ textDecoration: 'none', cursor: 'pointer' }}
+                                      >
+                                        <ExternalLink size={12} /> Aç
+                                      </a>
+                                      <a
+                                        href={att.url}
+                                        download={att.name}
+                                        className="sp-chip"
+                                        style={{ textDecoration: 'none', cursor: 'pointer' }}
+                                      >
+                                        <Download size={12} /> İndir
+                                      </a>
+                                    </div>
+                                  ))}
+                                </div>
+                              ) : null}
+                            </div>
+                          ) : null}
+                        </article>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+
+              {remainingCount > 0 ? (
+                <div style={{ display: 'flex', justifyContent: 'center', paddingTop: 4 }}>
+                  <button
+                    type="button"
+                    className="sp-btn sp-btn-secondary sp-btn-sm"
+                    onClick={() => setVisibleCount((c) => c + INBOX_PAGE_SIZE)}
+                  >
+                    <ChevronDown size={14} />
+                    <span>Daha Fazla Göster ({remainingCount} kayıt daha)</span>
+                  </button>
+                </div>
+              ) : null}
             </div>
           )}
         </section>
       )}
-    </>
+    </div>
   );
 }
 

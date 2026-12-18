@@ -375,6 +375,26 @@ class StudentPortalEndToEndAndIsolationTests(TestCase):
         prefs = pref_res.json()['data']
         self.assertEqual(prefs['focus_presets'], [30, 40, 60])
         self.assertEqual(prefs['focus_minutes'], 40)
+        self.assertTrue(prefs['show_exam_countdown'])
+
+        # 4. YKS geri sayım tercihi kapatılıp tekrar açılabilir
+        hide_res = client_a.patch(
+            '/api/student/preferences/',
+            data='{"show_exam_countdown": false}',
+            content_type='application/json',
+        )
+        self.assertEqual(hide_res.status_code, 200)
+        self.assertFalse(hide_res.json()['data']['show_exam_countdown'])
+        me_after_hide = client_a.get('/api/student/me/').json()['data']
+        self.assertFalse(me_after_hide['preferences']['show_exam_countdown'])
+
+        show_res = client_a.patch(
+            '/api/student/preferences/',
+            data='{"show_exam_countdown": true}',
+            content_type='application/json',
+        )
+        self.assertEqual(show_res.status_code, 200)
+        self.assertTrue(show_res.json()['data']['show_exam_countdown'])
 
     def test_coach_homework_tree_isolation_and_control_lock_invariants(self):
         from apps.coaching.assignment_manual.lock_utils import is_assignment_control_locked
@@ -994,33 +1014,35 @@ class StudentPortalEndToEndAndIsolationTests(TestCase):
             week_end=monday + timedelta(days=6),
         )
         day = ProgramDay.objects.create(program=prog, weekday=today.weekday(), day_date=today)
-        # 1.900 dk odak + 2.600 soru -> Ayın Odak (1.800) ve Ayın Soru (2.500) görevleri biter
+        # 1.900 dk odak (ODAK_500 ve ODAK_1500 açılır, ODAK_3000 aktif sıradaki kademe)
+        # + 4.200 soru (Ayın Soru Maratonu: 4.000 biter)
         ProgramBlock.objects.create(
             day=day,
             order=1,
             block_type='SORU_COZUMU',
             title='Maraton Kampı',
-            question_count=2600,
+            question_count=4200,
             actual_duration=1900,
             is_completed=True,
         )
 
-        # Koç ödevi (`completed_date` ve `due_date` DateTimeField olarak doğrulanır)
+        # 6 tam koç ödevi (6×3=18 >= 16) -> Ayın Disiplin Yıldızı biter!
         now_dt = timezone.now()
-        ManualAssignment.objects.create(
-            student=self.student_a,
-            coach=self.coach_user,
-            title='Kasım Kamp Ödevi',
-            status=ManualAssignment.Status.COMPLETED,
-            assigned_date=now_dt - timedelta(days=3),
-            due_date=now_dt + timedelta(days=1),
-            completed_date=now_dt,
-            completion_percent=95,
-            is_active=True,
-        )
+        for hw_idx in range(1, 7):
+            ManualAssignment.objects.create(
+                student=self.student_a,
+                coach=self.coach_user,
+                title=f'Kasım Kamp Ödevi {hw_idx}',
+                status=ManualAssignment.Status.COMPLETED,
+                assigned_date=now_dt - timedelta(days=3),
+                due_date=now_dt + timedelta(days=1),
+                completed_date=now_dt,
+                completion_percent=95,
+                is_active=True,
+            )
 
-        # Bu ay 2 deneme -> 3. aylık görev (Ayın Deneme Hamlesi) biter -> Sezon Madalyası açılır!
-        for idx in (1, 2):
+        # Bu ay 6 deneme -> Ayın Deneme Hamlesi (6) biter -> 3/4 görevle Sezon Madalyası açılır!
+        for idx in range(1, 7):
             ex = Exam.objects.create(
                 name=f'Sezon TYT-{idx}',
                 exam_type='YKS_TYT',
@@ -1045,8 +1067,8 @@ class StudentPortalEndToEndAndIsolationTests(TestCase):
         res = self._logged_in_client(self.user_a).get('/api/student/achievements/')
         self.assertEqual(res.status_code, 200)
         data = res.json()['data']
-        self.assertEqual(data['level']['max_level'], 50)
-        self.assertGreaterEqual(len(data['badges']), 55)
+        self.assertEqual(data['level']['max_level'], 100)
+        self.assertGreaterEqual(len(data['badges']), 120)
 
         badge_map = {b['code']: b for b in data['badges']}
         # Odak zincirinde 500 ve 1.500 açılmış, 3.000 sıradaki aktif kademe, 6.000..30.000 maraton kademesi
@@ -1427,6 +1449,610 @@ class StudentPortalEndToEndAndIsolationTests(TestCase):
         self.assertEqual(by_key['ders:Geometri']['net'], 9.0)
         self.assertFalse(by_key['ders:Türk Dili ve Edebiyatı']['alana_dahil'])
         self.assertFalse(by_key['ders:Felsefe (Seçmeli)']['alana_dahil'])
+
+    def test_bootstrap_and_home_avoid_katsayi_n_plus_1_and_match_homework_summary(self):
+        """
+        Açılışta `/bootstrap/` ve `/home/` uçları çoklu sınav varken `OlcmeKatsayiSeti`
+        N+1 fırtınası üretmemeli; hafif `get_student_assignments_summary` sonucu
+        `list_student_assignments()['summary']` ile birebir aynı olmalıdır.
+        """
+        from django.db import connection
+        from django.test import RequestFactory
+        from django.test.utils import CaptureQueriesContext
+
+        from apps.coaching.assignment_manual.models import AssignmentLesson, AssignmentTask
+        from apps.student_portal.auth import resolve_student_scope
+        from apps.student_portal.services.homework_service import (
+            get_student_assignments_summary,
+            list_student_assignments,
+        )
+
+        today = timezone.localtime(timezone.now()).date()
+        year = resolve_puan_yili(None)
+        for idx in range(5):
+            ex = Exam.objects.create(
+                name=f'TYT Seri {idx + 1}',
+                exam_type='YKS_TYT',
+                status='COMPLETED',
+                kurum=self.kurum,
+                sube=self.sube_a,
+                egitim_yili=self.yil,
+                exam_date=today - timedelta(days=20 - idx * 3),
+                is_active=True,
+            )
+            sess = ExamSession.objects.create(exam=ex, status='COMPLETED')
+            ans = StudentAnswer.objects.create(
+                session=sess,
+                student=self.student_a,
+                total_correct=70 + idx,
+                total_wrong=10,
+                total_empty=40 - idx,
+                total_net=67.5 + idx,
+                is_processed=True,
+            )
+            StudentStoredScore.objects.create(
+                student_answer=ans,
+                by_year={
+                    str(year): {
+                        'puan': 320.0 + idx * 5,
+                        'kurum_ici_sira': 5 - idx,
+                        'toplam_ogrenci': 40,
+                        'scoring_version': 3,
+                    }
+                },
+            )
+
+        now = timezone.now()
+        hw_active = ManualAssignment.objects.create(
+            student=self.student_a,
+            title='Haftalık Matematik Ödevi',
+            status=ManualAssignment.Status.ASSIGNED,
+            due_date=now + timedelta(days=2),
+            is_active=True,
+        )
+        lb1 = AssignmentLesson.objects.create(assignment=hw_active, topic_name='Türev')
+        t1 = AssignmentTask.objects.create(
+            lesson_block=lb1, title='Test 1', actual_duration_minutes=25,
+        )
+        AssignmentTask.objects.create(
+            lesson_block=lb1,
+            title='Test 2',
+            completion_status=AssignmentTask.CompletionStatus.DONE,
+            actual_duration_minutes=15,
+        )
+        hw_done = ManualAssignment.objects.create(
+            student=self.student_a,
+            title='Geçen Hafta Fizik',
+            status=ManualAssignment.Status.COMPLETED,
+            due_date=now - timedelta(days=3),
+            completed_date=now - timedelta(days=3),
+            completion_percent=100,
+            is_active=True,
+        )
+        lb2 = AssignmentLesson.objects.create(assignment=hw_done, topic_name='Optik')
+        AssignmentTask.objects.create(
+            lesson_block=lb2,
+            title='Test A',
+            completion_status=AssignmentTask.CompletionStatus.DONE,
+            actual_duration_minutes=30,
+        )
+
+        # Öğrencinin hazırladığı bir görevi işaretle ve summary birebirliğini doğrula
+        acct = self.student_a.portal_account
+        acct.preferences = {**(acct.preferences or {}), 'prepared_task_ids': [t1.id]}
+        acct.save(update_fields=['preferences'])
+
+        rf = RequestFactory()
+        req = rf.get('/api/student/home/')
+        req.user = self.user_a
+        scope = resolve_student_scope(req)
+        self.assertEqual(
+            get_student_assignments_summary(scope),
+            list_student_assignments(scope)['summary'],
+        )
+
+        client_a = self._logged_in_client(self.user_a)
+        with CaptureQueriesContext(connection) as boot_q:
+            boot_res = client_a.get('/api/student/bootstrap/')
+        self.assertEqual(boot_res.status_code, 200)
+        katsayi_boot = [q['sql'] for q in boot_q if 'olcmekatsayiseti' in q['sql'].lower()]
+        self.assertEqual(katsayi_boot, [])
+
+        with CaptureQueriesContext(connection) as home_q:
+            home_res = client_a.get('/api/student/home/')
+        self.assertEqual(home_res.status_code, 200)
+        katsayi_home = [q['sql'] for q in home_q if 'olcmekatsayiseti' in q['sql'].lower()]
+        self.assertEqual(katsayi_home, [])
+        self.assertLess(len(home_q), 90)
+        self.assertEqual(home_res.json()['data']['homework_summary'], list_student_assignments(scope)['summary'])
+
+    def test_calibrated_catalog_branch_rest_day_anti_gaming_and_league_divisions(self):
+        """
+        Kalibre edilen Başarı Merkezi ve Rekabet sisteminin çekirdek sözleşmeleri:
+        1) Şube bazlı haftalık tatil günü varsayılan 0 (Pazartesi) olup şube değiştirince
+           seri koruması ve `campus_rhythm` yeni tatil gününe göre uyarlanır.
+        2) ÖSYM tam net (120/120 TYT, 14/14 AYT Fizik, 80/80 AYT SAY) ve 100 deneme maratonu
+           katalogda yer alır; 4 mevsimlik pasaport döner.
+        3) Günlük 540 dk (9 saat) anti-gaming tavanı haftalık odak ligini korur.
+        4) Alan Ligi klasman (`division`) ve KVKK uyumlu `weekly_stars` kartlarını döndürür.
+        """
+        from apps.sube.serialize import serialize_sube
+        from apps.student_portal.services.study_service import _compute_global_streak
+
+        # Öğrenciye Sayısal alanı tanımla (hem AYT SAY tam net zincirleri hem Alan Ligi için)
+        alan_say, _ = Alan.objects.get_or_create(
+            kurum=self.kurum, sube=self.sube_a, kod='SAY', defaults={'ad': 'Sayısal'},
+        )
+        OgrenciKayit.objects.filter(ogrenci=self.student_a, aktif_mi=True).update(alan=alan_say)
+
+        # 1) Şube tatil günü varsayılanı Pazartesi (0) olmalı ve serileştirilmeli
+        self.assertEqual(self.sube_a.haftalik_tatil_gunu, 0)
+        self.assertEqual(serialize_sube(self.sube_a)['haftalik_tatil_gunu'], 0)
+
+        # Pazartesi atlanan seri testi (Salı = referans gün, Pazar + Cumartesi %100, Pazartesi eksik blok)
+        tuesday = date(2026, 12, 15)  # weekday() == 1 (Salı); 2026-12-14 == Pazartesi (0)
+        w_start = date(2026, 12, 7)
+        prog_prev = WeeklyProgram.objects.create(
+            student=self.student_a, coach=self.coach_user,
+            week_start=w_start, week_end=w_start + timedelta(days=6),
+        )
+        for d in (date(2026, 12, 12), date(2026, 12, 13)):
+            pd = ProgramDay.objects.create(
+                program=prog_prev, weekday=d.weekday(), day_date=d,
+                total_block_count=1, completion_percent=100,
+            )
+            ProgramBlock.objects.create(day=pd, order=1, title='Etüt', is_completed=True)
+
+        prog_curr = WeeklyProgram.objects.create(
+            student=self.student_a, coach=self.coach_user,
+            week_start=date(2026, 12, 14), week_end=date(2026, 12, 20),
+        )
+        # Pazartesi (tatil günü): tamamlanmamış blok
+        pd_mon = ProgramDay.objects.create(
+            program=prog_curr, weekday=0, day_date=date(2026, 12, 14),
+            total_block_count=1, completion_percent=0,
+        )
+        ProgramBlock.objects.create(day=pd_mon, order=1, title='Opsiyonel Tekrar', is_completed=False)
+        # Salı: %100 tamamlandı
+        pd_tue = ProgramDay.objects.create(
+            program=prog_curr, weekday=1, day_date=tuesday,
+            total_block_count=1, completion_percent=100,
+        )
+        ProgramBlock.objects.create(day=pd_tue, order=1, title='Etüt', is_completed=True)
+
+        # Tatil günü Pazartesi (0) + 0 freeze ile seri 3 olmalı
+        self.assertEqual(
+            _compute_global_streak(self.student_a.id, tuesday, rest_weekday=0, monthly_freeze_allowance=0),
+            3,
+        )
+        # Tatil günü Pazar (6) yapılırsa Pazartesi korunmaz ve 0 freeze ile seri 1'e düşer
+        self.assertEqual(
+            _compute_global_streak(self.student_a.id, tuesday, rest_weekday=6, monthly_freeze_allowance=0),
+            1,
+        )
+        # Ancak 1 aylık Seri Kalkanı (freeze) ile Pazar tatilli şubede de kopmadan 3 olarak korunur
+        self.assertEqual(
+            _compute_global_streak(self.student_a.id, tuesday, rest_weekday=6, monthly_freeze_allowance=1),
+            3,
+        )
+
+        # 2) Anti-gaming günlük 540 dk (9 saat) tavanı + tam net sınav
+        today = timezone.localtime(timezone.now()).date()
+        this_monday = today - timedelta(days=today.weekday())
+        prog_today, _ = WeeklyProgram.objects.get_or_create(
+            student=self.student_a,
+            week_start=this_monday,
+            defaults={
+                'coach': self.coach_user,
+                'week_end': this_monday + timedelta(days=6),
+            },
+        )
+        pd_today, _ = ProgramDay.objects.get_or_create(
+            program=prog_today,
+            weekday=today.weekday(),
+            defaults={'day_date': today},
+        )
+        ProgramBlock.objects.create(
+            day=pd_today, order=99, title='Aşırı Süre Testi',
+            actual_duration=800, question_count=120, is_completed=True,
+        )
+
+        # 3) Şubeyi Çarşamba (2) tatilli yap ve API yanıtında campus_rhythm'in güncellendiğini gör
+        self.sube_a.haftalik_tatil_gunu = 2
+        self.sube_a.save(update_fields=['haftalik_tatil_gunu'])
+
+        client_a = self._logged_in_client(self.user_a)
+        ach_res = client_a.get('/api/student/achievements/')
+        self.assertEqual(ach_res.status_code, 200)
+        ach = ach_res.json()['data']
+        self.assertEqual(ach['campus_rhythm']['rest_weekday'], 2)
+        self.assertEqual(ach['campus_rhythm']['rest_weekday_label'], 'Çarşamba')
+        self.assertEqual(ach['campus_rhythm']['daily_focus_cap_minutes'], 540)
+        self.assertEqual(ach['exam_marathon']['target'], 100)
+        self.assertEqual(len(ach['season_passport']), 4)
+        self.assertGreaterEqual(len(ach['subject_tags']), 5)
+
+        badge_codes = {b['code'] for b in ach['badges']}
+        for expected_code in ('TYT_NET_120', 'AYT_FIZIK_14', 'AYT_SAY_80', 'DENEME_100', 'ODAK_120000', 'DERIN_ODAK_540'):
+            self.assertIn(expected_code, badge_codes)
+
+        # Haftalık odak liginde 800 dk tek gün -> 540 dk tavanına çekilmeli
+        lb = ach['leaderboard']
+        self.assertEqual(lb['daily_cap_minutes'], 540)
+        self.assertEqual(lb['my_weekly_focus_minutes'], 540)
+
+        # 4) Alan Ligi klasman & haftanın/ayın yıldızları (KVKK maskeli)
+        ex = Exam.objects.create(
+            name='Klasman TYT', exam_type='YKS_TYT', status='COMPLETED',
+            kurum=self.kurum, sube=self.sube_a, egitim_yili=self.yil,
+            exam_date=today, is_active=True,
+        )
+        sess = ExamSession.objects.create(exam=ex, status='COMPLETED')
+        StudentAnswer.objects.create(
+            session=sess, student=self.student_a,
+            total_correct=100, total_wrong=4, total_empty=16, total_net=99.0, is_processed=True,
+        )
+        league_res = client_a.get('/api/student/achievements/area-league/')
+        self.assertEqual(league_res.status_code, 200)
+        league = league_res.json()['data']
+        self.assertIn('division', league)
+        self.assertIn(league['division']['code'], ('bronz', 'gumus', 'altin', 'elmas', 'sampiyonlar'))
+        self.assertIn(league['division']['zone'], ('promotion', 'safe', 'demotion'))
+        self.assertGreaterEqual(len(league['weekly_stars']), 1)
+        self.assertEqual(league['weekly_stars'][0]['code'], 'overall_leader')
+
+    def test_schedule_resolves_classroom_specific_active_schedule_version(self):
+        """
+        Aynı dönemde farklı sınıflar/gruplar için birden fazla aktif `ScheduleVersion`
+        bulunduğunda (ör. Mezun Grup + daha sonra açılan 11. Sınıf), takvim yalnızca
+        öğrencinin kendi sınıfında aktif dolu hücresi olan en güncel versiyonu seçmeli
+        ve pasif (is_active=False) versiyonları dikkate almamalıdır.
+        """
+        from apps.academic.domain.program_grid_cell import CellStatus, ProgramGridCell
+        from apps.academic.domain.schedule_template import ScheduleTemplate
+        from apps.academic.domain.schedule_version import ScheduleVersion
+        from apps.academic.domain.student_class_placement import StudentClassPlacement
+        from apps.academic.domain.timeslot import SlotType, TimeSlot
+        from apps.academic.domain.weekly_cycle import WeeklyCycle
+        from apps.academic.domain.weekly_day import DayOfWeek, WeeklyDay
+        from apps.egitim_tanimlari.models import Ders, SinifSeviyesi
+        from apps.sinif.domain.models import Sinif
+        from apps.term.domain.models import Term
+
+        seviye = SinifSeviyesi.objects.create(
+            kurum=self.kurum, sube=self.sube_a, ad='Mezun', kod='MZN', aktif_mi=True,
+        )
+        sinif_mezun = Sinif.objects.create(
+            kurum=self.kurum, sube=self.sube_a, egitim_yili=self.yil,
+            ad='M_SAY/LOCA 5', sinif_seviyesi=seviye, aktif_mi=True,
+        )
+        sinif_11 = Sinif.objects.create(
+            kurum=self.kurum, sube=self.sube_a, egitim_yili=self.yil,
+            ad='11/LOCA 1', sinif_seviyesi=seviye, aktif_mi=True,
+        )
+        ders_mat = Ders.objects.create(
+            kurum=self.kurum, sube=self.sube_a, ad='Matematik-2', kod='MAT2', aktif_mi=True,
+        )
+        ders_fiz = Ders.objects.create(
+            kurum=self.kurum, sube=self.sube_a, ad='Fizik-2', kod='FIZ2', aktif_mi=True,
+        )
+        today = timezone.localdate()
+        term = Term.objects.create(
+            kurum=self.kurum, sube=self.sube_a, egitim_yili=self.yil,
+            name='2026-2027 Dönem', code='D26',
+            start_date=today - timedelta(days=30),
+            end_date=today + timedelta(days=180),
+            is_active=True,
+        )
+        StudentClassPlacement.objects.create(
+            academic_year=self.yil, term=term, student=self.student_a,
+            classroom=sinif_mezun, is_active=True,
+        )
+
+        tpl = ScheduleTemplate.objects.create(kurum=self.kurum, sube=self.sube_a, name='Şablon')
+        cycle = WeeklyCycle.objects.create(
+            kurum=self.kurum, sube=self.sube_a, schedule_template=tpl, name='Haftalık', is_active=True,
+        )
+        wd_tue = WeeklyDay.objects.create(
+            weekly_cycle=cycle, day_of_week=DayOfWeek.TUESDAY, name='Salı', order=2, is_active=True,
+        )
+        slot_1 = TimeSlot.objects.create(
+            schedule_template=tpl, name='1. Ders',
+            start_time=time(9, 0), end_time=time(9, 40),
+            order=1, slot_type=SlotType.LESSON, is_active=True,
+        )
+
+        # 1) Önce oluşturulan Mezun Grup aktif versiyonu (student_a'nın sınıfı burada!)
+        ver_mezun = ScheduleVersion.objects.create(
+            egitim_yili=self.yil, term=term, schedule_template=tpl, weekly_cycle=cycle,
+            name='Mezun Grup', is_active=True,
+        )
+        ProgramGridCell.objects.create(
+            schedule_template=tpl, weekly_cycle=cycle, schedule_version=ver_mezun,
+            weekly_day=wd_tue, timeslot=slot_1, sinif=sinif_mezun,
+            ders=ders_mat, ogretmen=self.coach_personel,
+            status=CellStatus.FILLED, is_active=True,
+        )
+
+        # 2) Daha sonra oluşturulan başka grup (11. Sınıf) aktif versiyonu (kendi WeeklyCycle'ı ile)
+        cycle_11 = WeeklyCycle.objects.create(
+            kurum=self.kurum, sube=self.sube_a, schedule_template=tpl, name='11. Sınıf Takvimi', is_active=True,
+        )
+        wd_tue_11 = WeeklyDay.objects.create(
+            weekly_cycle=cycle_11, day_of_week=DayOfWeek.TUESDAY, name='Salı', order=2, is_active=True,
+        )
+        ver_11 = ScheduleVersion.objects.create(
+            egitim_yili=self.yil, term=term, schedule_template=tpl, weekly_cycle=cycle_11,
+            name='11. Sınıf', is_active=True,
+        )
+        ProgramGridCell.objects.create(
+            schedule_template=tpl, weekly_cycle=cycle_11, schedule_version=ver_11,
+            weekly_day=wd_tue_11, timeslot=slot_1, sinif=sinif_11,
+            ders=ders_fiz, ogretmen=self.coach_personel,
+            status=CellStatus.FILLED, is_active=True,
+        )
+
+        # 3) Daha da sonra oluşturulan ancak PASİF arşiv versiyonu (sinif_mezun içerse de seçilmemeli)
+        ver_inactive = ScheduleVersion.objects.create(
+            egitim_yili=self.yil, term=term, schedule_template=tpl, weekly_cycle=cycle,
+            name='Mezun Arşiv', is_active=False,
+        )
+        ProgramGridCell.objects.create(
+            schedule_template=tpl, weekly_cycle=cycle, schedule_version=ver_inactive,
+            weekly_day=wd_tue, timeslot=slot_1, sinif=sinif_mezun,
+            ders=ders_fiz, ogretmen=self.coach_personel,
+            status=CellStatus.FILLED, is_active=True,
+        )
+
+        # İçinde bir Salı günü bulunan hafta aralığıyla takvimi sorgula
+        monday = today - timedelta(days=today.weekday())
+        sunday = monday + timedelta(days=6)
+        res = self._logged_in_client(self.user_a).get(
+            f'/api/student/schedule/?start={monday.isoformat()}&end={sunday.isoformat()}'
+        )
+        self.assertEqual(res.status_code, 200)
+        data = res.json()['data']
+        self.assertEqual(data['schedule_version_number'], ver_mezun.id)
+        group_lessons = [
+            item
+            for day in data['days']
+            for item in day['items']
+            if item['kind'] == 'group_lesson'
+        ]
+        self.assertEqual(len(group_lessons), 1)
+        self.assertEqual(group_lessons[0]['title'], 'Matematik-2')
+        self.assertEqual(group_lessons[0]['start_time'], '09:00')
+
+    def test_announcements_clean_titles_dedupe_cross_campaign_veli_and_extract_highlights(self):
+        """
+        1) Dahili kampanya hedef kitle filtreleri ('Tüm öğrenciler + veliler ... −6 çıkarıldı'),
+           cümle içi küçük harfli kalın vurgular ('derslere alınmayacaktır.') ve anlamsız
+           hash dosya adları ('bq2lpjgc1a2.pdf') başlık olarak sızmamalıdır.
+        2) Farklı kampanyalarla yakın saatte hem öğrenciye hem veliye gönderilen aynı duyurunun
+           veli kopyası ('Değerli Velilerimiz...') otomatik elenmelidir.
+        3) Sınav ve ödev mesajlarından yapısal `highlights` bilgi çipleri çıkarılmalıdır.
+        """
+        from apps.communication.domain.models import Conversation, Message as CommMessage, OutboundCampaign
+        from apps.ogrenci.domain.models import OgrenciVeli
+
+        veli = OgrenciVeli.objects.create(
+            ogrenci=self.student_a, ad='Ali', soyad='Kaya', veli_turu='baba', telefon='+905059998877',
+        )
+        conv_stu = Conversation.objects.create(
+            kurum=self.kurum, sube=self.sube_a, contact_phone='+905329998877',
+            contact_type='OGRENCI', ogrenci=self.student_a,
+        )
+        conv_vel = Conversation.objects.create(
+            kurum=self.kurum, sube=self.sube_a, contact_phone='+905059998877',
+            contact_type='VELI', ogrenci=self.student_a, veli=veli,
+        )
+
+        # 1) Aynı duyuru farklı kampanya ID'leriyle hem öğrenciye hem veliye gitmiş
+        camp_stu = OutboundCampaign.objects.create(
+            kurum=self.kurum, sube=self.sube_a,
+            title='Öğrenciler · Sınıf: Mezun', status='COMPLETED',
+        )
+        camp_vel = OutboundCampaign.objects.create(
+            kurum=self.kurum, sube=self.sube_a,
+            title='Veliler · Sınıf: Mezun', status='COMPLETED',
+        )
+        CommMessage.objects.create(
+            conversation=conv_stu, campaign=camp_stu, direction='OUTBOUND', status='READ',
+            source_module='campaign',
+            body='*DUYURU:*\nSevgili Öğrencilerimiz, Son dönemde ders ve kütüphane oturumlarına geç kalmaların artması nedeniyle yarından itibaren *derslere ve kütüphane oturumlarına alınmayacaktır.*',
+        )
+        CommMessage.objects.create(
+            conversation=conv_vel, campaign=camp_vel, direction='OUTBOUND', status='READ',
+            source_module='campaign',
+            body='*DUYURU:*\nDeğerli Velilerimiz, Son dönemde ders ve kütüphane oturumlarına geç kalma durumlarının artması nedeniyle yarından itibaren öğrencilerimiz derslere ve kütüphane oturumlarına alınmayacaktır.\n*3K Kampüs*',
+        )
+
+        # 2) Dahili hedef kitle filtresi başlıklı kampanya
+        camp_internal = OutboundCampaign.objects.create(
+            kurum=self.kurum, sube=self.sube_a,
+            title='Tüm öğrenciler + veliler + personeller −6 çıkarıldı', status='COMPLETED',
+        )
+        CommMessage.objects.create(
+            conversation=conv_stu, campaign=camp_internal, direction='OUTBOUND', status='READ',
+            source_module='campaign',
+            body='*DUYURU:*\nDeğerli Öğrencilerimiz, Yoğun kar yağışı nedeniyle eğitim faaliyetlerine bir gün ara verilmiştir.\n*3K Kampüs*',
+        )
+
+        # 3) Sınav + Ödev mesajları (yapısal highlights ve temiz ödev başlığı)
+        CommMessage.objects.create(
+            conversation=conv_stu, direction='OUTBOUND', status='READ',
+            source_module='sinav',
+            body='*Sınav Bilgilendirmesi*\n\n📝 *Sınav:* Barış AYT Türkiye Geneli\n📅 *Tarih:* 13.12.2026\n🕐 *Başlama:* 10:15\n🕐 *Bitiş:* 13:15\n🏫 *Salon:* 3K Vizyon\n💺 *Sıra No:* 50',
+        )
+        CommMessage.objects.create(
+            conversation=conv_stu, direction='OUTBOUND', status='READ',
+            source_module='odev',
+            body='📊 **Sevgili Öğrencimiz,**\n📝 **5. Hafta Ödev Kontrol Raporun** hazırlanmıştır.\n📅 Teslim Tarihi: 18.12.2026',
+        )
+
+        res = self._logged_in_client(self.user_a).get('/api/student/announcements/')
+        self.assertEqual(res.status_code, 200)
+        items = res.json()['data']['items']
+        # 5 mesajdan veli kopyası elenerek 4 kayıt kalmalı
+        self.assertEqual(len(items), 4)
+
+        titles = [it['title'] for it in items]
+        for bad in ('derslere ve kütüphane oturumlarına alınmayacaktır.', '3K Kampüs', 'Tüm öğrenciler + veliler + personeller −6 çıkarıldı'):
+            self.assertNotIn(bad, titles)
+        self.assertTrue(any('5. Hafta Ödev Kontrol Raporu' in t for t in titles))
+        self.assertFalse(any('Sevgili Öğrencimiz' in t for t in titles))
+
+        sinav_item = next(it for it in items if it['category'] == 'sinav')
+        hl_texts = [h['text'] for h in sinav_item['highlights']]
+        self.assertIn('13.12.2026', hl_texts)
+        self.assertIn('10:15–13:15', hl_texts)
+        self.assertIn('3K Vizyon', hl_texts)
+        self.assertIn('Sıra #50', hl_texts)
+
+    def test_webpush_rfc8291_rfc8292_crypto_endpoints_isolation_and_410_cleanup(self):
+        """
+        PWA Web Push uçtan uca doğrulaması:
+        1) RFC 8291 (`aes128gcm`) şifrelemesi alıcı özel anahtarıyla birebir çözülür.
+        2) RFC 8292 (VAPID ES256) JWT imzası genel anahtarla kriptografik olarak doğrulanır.
+        3) Abone ol / durum / kategori tercihleri / test bildirimi / çıkışta silme ve
+           öğrenciler arası izolasyon + HTTP 410 otomatik pasifleştirme çalışır.
+        """
+        import json
+        import os
+        import struct
+        from io import BytesIO
+        from unittest.mock import patch
+        from urllib.error import HTTPError
+
+        from cryptography.hazmat.primitives import hashes, serialization
+        from cryptography.hazmat.primitives.asymmetric import ec
+        from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+
+        from apps.student_portal.models import StudentPushSubscription
+        from apps.student_portal.services.push_service import (
+            _b64url_decode,
+            _b64url_encode,
+            _hkdf_expand,
+            _hkdf_extract,
+            build_vapid_authorization,
+            encrypt_webpush_payload,
+            get_or_create_vapid_keys,
+        )
+
+        # 1) Alıcı (tarayıcı) P-256 anahtar çifti ve auth sırrı üret
+        ua_priv = ec.generate_private_key(ec.SECP256R1())
+        ua_pub_bytes = ua_priv.public_key().public_bytes(
+            encoding=serialization.Encoding.X962,
+            format=serialization.PublicFormat.UncompressedPoint,
+        )
+        auth_secret = os.urandom(16)
+        p256dh_b64 = _b64url_encode(ua_pub_bytes)
+        auth_b64 = _b64url_encode(auth_secret)
+
+        # 2) RFC 8291 şifreleme -> bağımsız alıcı çözme doğrulaması
+        plain_obj = {'title': '3K Kampüs', 'body': 'Deneme sonucun açıklandı!', 'url': '/ogrenci/sinavlar'}
+        plain_bytes = json.dumps(plain_obj, ensure_ascii=False).encode('utf-8')
+        encrypted = encrypt_webpush_payload(plain_bytes, p256dh_b64, auth_b64)
+
+        salt = encrypted[:16]
+        rs = struct.unpack('!I', encrypted[16:20])[0]
+        idlen = encrypted[20]
+        self.assertEqual(rs, 4096)
+        self.assertEqual(idlen, 65)
+        as_pub_bytes = encrypted[21:21 + idlen]
+        ciphertext = encrypted[21 + idlen:]
+
+        as_pub = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), as_pub_bytes)
+        ecdh_secret = ua_priv.exchange(ec.ECDH(), as_pub)
+        prk_key = _hkdf_extract(auth_secret, ecdh_secret)
+        ikm = _hkdf_expand(prk_key, b'WebPush: info\x00' + ua_pub_bytes + as_pub_bytes, 32)
+        prk = _hkdf_extract(salt, ikm)
+        cek = _hkdf_expand(prk, b'Content-Encoding: aes128gcm\x00', 16)
+        nonce = _hkdf_expand(prk, b'Content-Encoding: nonce\x00', 12)
+        decrypted = AESGCM(cek).decrypt(nonce, ciphertext, None)
+        self.assertTrue(decrypted.endswith(b'\x02'))
+        self.assertEqual(json.loads(decrypted[:-1].decode('utf-8')), plain_obj)
+
+        # 3) RFC 8292 VAPID ES256 JWT imza doğrulaması
+        pub_b64, priv_key, subject = get_or_create_vapid_keys()
+        endpoint = 'https://fcm.googleapis.com/fcm/send/test-token-3k-kampus'
+        auth_header = build_vapid_authorization(endpoint, priv_key, pub_b64, subject)
+        self.assertTrue(auth_header.startswith('vapid t='))
+        jwt_part = auth_header.split('vapid t=', 1)[1].split(', k=', 1)[0]
+        h_b64, p_b64, sig_b64 = jwt_part.split('.')
+        raw_sig = _b64url_decode(sig_b64)
+        self.assertEqual(len(raw_sig), 64)
+        der_sig = encode_dss_signature(int.from_bytes(raw_sig[:32], 'big'), int.from_bytes(raw_sig[32:], 'big'))
+        pub_obj = ec.EllipticCurvePublicKey.from_encoded_point(ec.SECP256R1(), _b64url_decode(pub_b64))
+        pub_obj.verify(der_sig, f'{h_b64}.{p_b64}'.encode('ascii'), ec.ECDSA(hashes.SHA256()))
+
+        # 4) API akışı: status -> subscribe -> preferences -> isolation -> test push -> 410 cleanup
+        client_a = self._logged_in_client(self.user_a)
+        client_b = self._logged_in_client(self.user_b)
+
+        st_res = client_a.get('/api/student/push/status/')
+        self.assertEqual(st_res.status_code, 200)
+        st = st_res.json()['data']
+        self.assertEqual(st['vapid_public_key'], pub_b64)
+        self.assertEqual(st['active_device_count'], 0)
+        self.assertTrue(st['categories']['coach_chat'])
+
+        sub_res = client_a.post(
+            '/api/student/push/subscribe/',
+            data=json.dumps({
+                'endpoint': endpoint,
+                'keys': {'p256dh': p256dh_b64, 'auth': auth_b64},
+                'device_label': 'iPad (Uygulama)',
+            }),
+            content_type='application/json',
+        )
+        self.assertEqual(sub_res.status_code, 200)
+        sub_data = sub_res.json()['data']
+        self.assertEqual(sub_data['active_device_count'], 1)
+        sub_id = sub_data['subscriptions'][0]['id']
+
+        # Öğrenci B, Öğrenci A'nın aboneliğini silememeli
+        client_b.post(
+            '/api/student/push/unsubscribe/',
+            data=json.dumps({'subscription_id': sub_id}),
+            content_type='application/json',
+        )
+        self.assertTrue(StudentPushSubscription.objects.filter(pk=sub_id, is_active=True).exists())
+
+        # Kategori tercihi güncelleme
+        pref_res = client_a.patch(
+            '/api/student/push/preferences/',
+            data=json.dumps({'categories': {'coach_chat': False}}),
+            content_type='application/json',
+        )
+        self.assertEqual(pref_res.status_code, 200)
+        self.assertFalse(pref_res.json()['data']['categories']['coach_chat'])
+        self.assertTrue(pref_res.json()['data']['categories']['exam'])
+
+        # Başarılı Test Push
+        class _FakeResp:
+            status = 201
+            def __enter__(self): return self
+            def __exit__(self, *args): return False
+
+        with patch('apps.student_portal.services.push_service.urlopen', return_value=_FakeResp()) as m_open:
+            test_res = client_a.post('/api/student/push/test/', data='{}', content_type='application/json')
+            self.assertEqual(test_res.status_code, 200)
+            self.assertEqual(test_res.json()['data']['sent_count'], 1)
+            self.assertEqual(m_open.call_count, 1)
+
+        # HTTP 410 Gone gelince abonelik otomatik pasifleştirilmeli
+        gone_err = HTTPError(endpoint, 410, 'Gone', hdrs=None, fp=BytesIO(b''))
+        with patch('apps.student_portal.services.push_service.urlopen', side_effect=gone_err):
+            gone_res = client_a.post('/api/student/push/test/', data='{}', content_type='application/json')
+            self.assertEqual(gone_res.status_code, 200)
+            self.assertEqual(gone_res.json()['data']['failed_count'], 1)
+            self.assertFalse(StudentPushSubscription.objects.get(pk=sub_id).is_active)
+
+
+
+
 
 
 

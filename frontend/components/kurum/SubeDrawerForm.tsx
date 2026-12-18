@@ -119,6 +119,24 @@ export default function SubeDrawerForm({ form, onChange, kurumOptions }: SubeDra
               />
             </Field>
           </div>
+          <Field
+            label="Haftalık tatil günü"
+            hint="Öğrenci 6/6 kampüs serisinde dinlenme günü olarak korunur (varsayılan: Pazartesi)"
+          >
+            <select
+              className="sube-input"
+              value={String(form.haftalik_tatil_gunu ?? 0)}
+              onChange={e => set('haftalik_tatil_gunu', Number(e.target.value))}
+            >
+              <option value="0">Pazartesi</option>
+              <option value="1">Salı</option>
+              <option value="2">Çarşamba</option>
+              <option value="3">Perşembe</option>
+              <option value="4">Cuma</option>
+              <option value="5">Cumartesi</option>
+              <option value="6">Pazar</option>
+            </select>
+          </Field>
           <Field label="Şube resmi adı" hint="Resmi belgelerde kullanılacak tam unvan">
             <input
               type="text"

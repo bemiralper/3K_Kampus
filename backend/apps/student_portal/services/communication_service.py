@@ -19,7 +19,11 @@ from apps.website.models import Duyuru
 
 from ..auth import ISTANBUL, StudentPortalError
 from ..models import StudentCoachMessage
-from .exam_service import build_student_exams_overview, build_upcoming_exam_boarding_pass
+from .exam_service import (
+    _student_published_answers,
+    build_student_exams_overview,
+    build_upcoming_exam_boarding_pass,
+)
 from .schedule_service import build_campus_life_and_attendance, build_unified_schedule
 from .study_service import build_study_workspace
 from .achievement_service import build_student_achievements
@@ -106,76 +110,247 @@ def _comm_category_for_module(source_module: str) -> tuple[str, str]:
     return 'duyuru', 'Duyuru & Ders Notu'
 
 
+_INTERNAL_CAMPAIGN_PREFIXES = (
+    'öğrenciler ·',
+    'veliler ·',
+    'personeller ·',
+    'sınıf şubesi:',
+    'tüm öğrenciler',
+    'tüm veliler',
+    'tüm personeller',
+    'seçili ',
+)
+_INTERNAL_CAMPAIGN_TOKENS = (
+    '+ veliler',
+    '+ personeller',
+    '+ öğrenciler',
+    'çıkarıldı',
+    'ek hizmet türü:',
+    'sınıf şubesi:',
+)
+
+_GREETING_STRIP_RE = re.compile(
+    r'^(?:(?:\*{1,2})?(?:duyuru|bilgilendirme|sınav bilgilendirmesi|önemli duyuru)(?:\*{1,2})?\s*[:\-—]*\s*)*'
+    r'(?:(?:📚|📝|📊|📢|⚠️|🔔|🎓)\s*)*'
+    r'(?:(?:\*{1,2})?(?:sevgili|değerli|sayın)\s+'
+    r'(?:öğrencilerimiz(?:,\s*velilerimiz(?:\s+ve\s+öğretmenlerimiz)?)?|öğrencimiz|velilerimiz|velimiz)'
+    r'[,!:\s]*'
+    r'(?:\*{1,2})?\s*)*',
+    flags=re.IGNORECASE,
+)
+
+
+def _is_internal_campaign_filter_title(camp_title: str) -> bool:
+    low = (camp_title or '').strip().lower()
+    if not low:
+        return True
+    if low.startswith(_INTERNAL_CAMPAIGN_PREFIXES):
+        return True
+    return any(tok in low for tok in _INTERNAL_CAMPAIGN_TOKENS)
+
+
+def _is_gibberish_filename(stem: str) -> bool:
+    s = (stem or '').strip()
+    if not s or len(s) < 3:
+        return True
+    # UUID / hash / tek kelimelik rakam+harf karışık kodlar (örn: bq2lpjgc1a2, 8f4a9c2e1b)
+    if re.fullmatch(r'[0-9a-f\-]{8,}', s, flags=re.IGNORECASE):
+        return True
+    if ' ' not in s and '-' not in s and '_' not in s:
+        has_digit = any(ch.isdigit() for ch in s)
+        has_alpha = any(ch.isalpha() for ch in s)
+        vowels = sum(1 for ch in s.lower() if ch in 'aeıioöuü')
+        if has_digit and has_alpha and len(s) >= 6:
+            return True
+        if len(s) >= 8 and vowels <= 1:
+            return True
+    return False
+
+
+def _extract_clean_announcement_headline(body_clean: str, max_len: int = 78) -> str:
+    """Duyuru metninden selamlama ve imzaları ayıklayarak anlamlı kısa başlık üretir."""
+    plain = _plain_preview_text(body_clean, max_len=360)
+    # Sonundaki kurum imzasını ayıkla
+    plain = re.sub(r'\s*(?:3k\s*kampüs|iyi\s*çalışmalar|saygılarımızla)[\s.!]*$', '', plain, flags=re.IGNORECASE).strip()
+    stripped = _GREETING_STRIP_RE.sub('', plain).strip(' ,.:-—')
+    candidate = stripped or plain
+    if not candidate:
+        return 'Kampüs Duyurusu'
+    # İlk cümle makul uzunluktaysa onu al
+    first_sent = re.split(r'(?<=[.!?])\s+', candidate)[0].strip()
+    if 18 <= len(first_sent) <= max_len:
+        headline = first_sent.rstrip('.')
+    elif len(candidate) > max_len:
+        cut = candidate[: max_len - 1].rsplit(' ', 1)[0].rstrip(' ,;:-—')
+        headline = f'{cut}…' if cut else candidate[: max_len - 1] + '…'
+    else:
+        headline = candidate.rstrip('.')
+    # İlk harfi Türkçe uyumlu büyüt
+    if headline and headline[0].islower():
+        tr_upper = {'i': 'İ', 'ı': 'I', 'ğ': 'Ğ', 'ü': 'Ü', 'ş': 'Ş', 'ö': 'Ö', 'ç': 'Ç'}
+        headline = tr_upper.get(headline[0], headline[0].upper()) + headline[1:]
+    return headline
+
+
+def _extract_message_highlights(body_clean: str, cat_code: str) -> list[dict]:
+    """Sınav, ödev ve yoklama mesajlarından kart üzerinde okunaklı bilgi hapları çıkarır."""
+    highlights: list[dict] = []
+    if not body_clean:
+        return highlights
+
+    if cat_code == 'sinav':
+        date_m = re.search(r'(?:Tarih|Sınav Tarihi)\s*:\*?\s*([0-9]{1,2}\.[0-9]{1,2}\.[0-9]{4})', body_clean, flags=re.IGNORECASE)
+        if not date_m:
+            date_m = re.search(r'\*?([0-9]{2}\.[0-9]{2}\.[0-9]{4})\*?\s+tarihinde', body_clean, flags=re.IGNORECASE)
+        start_m = re.search(r'Başlama\s*:\*?\s*([0-9]{1,2}:[0-9]{2})', body_clean, flags=re.IGNORECASE)
+        end_m = re.search(r'Bitiş\s*:\*?\s*([0-9]{1,2}:[0-9]{2})', body_clean, flags=re.IGNORECASE)
+        room_m = re.search(r'Salon\s*:\*?\s*([^\n*💺⚠️]+)', body_clean, flags=re.IGNORECASE)
+        seat_m = re.search(r'Sıra\s*No\s*:\*?\s*([A-Za-z0-9\-]+)', body_clean, flags=re.IGNORECASE)
+        if date_m:
+            highlights.append({'icon': '📅', 'text': date_m.group(1).strip()})
+        if start_m:
+            time_txt = f"{start_m.group(1)}–{end_m.group(1)}" if end_m else start_m.group(1)
+            highlights.append({'icon': '🕙', 'text': time_txt})
+        if room_m:
+            highlights.append({'icon': '🏫', 'text': room_m.group(1).strip()})
+        if seat_m:
+            highlights.append({'icon': '💺', 'text': f"Sıra #{seat_m.group(1).strip()}"})
+    elif cat_code == 'odev':
+        due_m = re.search(r'Teslim\s*Tarihi\s*:\*?\s*([0-9]{1,2}\.[0-9]{1,2}\.[0-9]{4})', body_clean, flags=re.IGNORECASE)
+        if due_m:
+            highlights.append({'icon': '📅', 'text': f"Teslim: {due_m.group(1)}"})
+    elif cat_code == 'yoklama':
+        date_m = re.search(r'([0-9]{2}\.[0-9]{2}\.[0-9]{4})\s+tarihinde', body_clean, flags=re.IGNORECASE)
+        exit_m = re.search(r'\*?([0-9]{1,2}:[0-9]{2})\s*\*?\s*itibarıyla\s+çıkış', body_clean, flags=re.IGNORECASE)
+        plan_m = re.search(r'Planlanan\s+Çıkış\s+Saati\s*:\s*([0-9]{1,2}:[0-9]{2})', body_clean, flags=re.IGNORECASE)
+        if date_m:
+            highlights.append({'icon': '📅', 'text': date_m.group(1)})
+        if 'gelmedi' in body_clean.lower():
+            highlights.append({'icon': '📌', 'text': 'Gelmedi'})
+        if exit_m:
+            highlights.append({'icon': '🚪', 'text': f"Çıkış: {exit_m.group(1)}"})
+        if plan_m:
+            highlights.append({'icon': '🕙', 'text': f"Planlanan: {plan_m.group(1)}"})
+
+    return highlights[:4]
+
+
+def _clean_card_summary(body_clean: str, cat_code: str, highlights: list[dict], attachments: list[dict] | None = None) -> str:
+    """Kart önizlemesinden tekrar eden WhatsApp şablon kalıplarını temizler."""
+    plain = _plain_preview_text(body_clean, max_len=520)
+    if cat_code == 'sinav' and highlights:
+        warn_m = re.search(r'⚠️\s*(?:Önemli\s*:\s*)?([^\n]+)', plain)
+        if warn_m:
+            w = warn_m.group(1).strip()
+            return w[:175].rstrip() + ('…' if len(w) > 175 else '')
+        if 'sonuç belgen ektedir' in plain.lower() or 'karne' in plain.lower():
+            return 'Sınav sonuç belgen PDF olarak paylaşıldı. Kart üzerinden açabilir veya indirebilirsin.'
+        return 'Sınav giriş, saat ve salon bilgilerin özet kartta yer alıyor.'
+    stripped = _GREETING_STRIP_RE.sub('', plain).strip(' ,.:-—')
+    stripped_no_sig = re.sub(r'\s*3k\s*kampüs[\s.!]*$', '', stripped, flags=re.IGNORECASE).strip(' ,.:-—')
+    if attachments and stripped_no_sig.lower() in ('', 'ders notu', 'ektedir', 'paylaşılmıştır'):
+        return 'Ders notu dosya eki olarak paylaşıldı. Tek tıkla açabilir veya indirebilirsin.'
+    out = stripped_no_sig or stripped or plain
+    if len(out) > 175:
+        out = out[:174].rsplit(' ', 1)[0].rstrip(' ,;:-—') + '…'
+    return out
+
+
 def _derive_comm_message_title(msg: CommMessage, body_clean: str, attachments: list[dict]) -> str:
     mod = (msg.source_module or '').strip().lower()
     camp_title = ((msg.campaign.title if msg.campaign_id and msg.campaign else '') or '').strip()
 
     # Kampanya başlığı anlamlıysa (iç teknik kitle filtresi değilse) doğrudan değerlendir
-    if camp_title and not camp_title.startswith(('Öğrenciler ·', 'Veliler ·', 'Sınıf şubesi:')):
+    if camp_title and not _is_internal_campaign_filter_title(camp_title):
         return camp_title[:140]
 
-    # Mesaj içinden sınav / ödev / başlık yakalama
-    exam_match = re.search(r'Sınav:\*?\s*([^\n*]+)', body_clean, flags=re.IGNORECASE)
+    # Mesaj içinden sınav adı yakalama
+    exam_match = re.search(r'Sınav:\*?\s*([^\n*📅🕐🏫💺]+)', body_clean, flags=re.IGNORECASE)
     if exam_match:
         return f"{exam_match.group(1).strip()} — Sınav Bilgilendirmesi"[:140]
 
     bold_matches = [
-        m.strip(' :—-*_')
+        m.strip(' ,:—-*_“”"\'!')
         for m in re.findall(r'\*{1,2}([^*\n]{3,90})\*{1,2}', body_clean)
     ]
     generic_headings = {
         'duyuru', 'bilgilendirme', 'sınav bilgilendirmesi', 'sevgili öğrencimiz',
-        'sevgili öğrencimiz,', 'değerli velimiz', 'değerli velimiz,', 'gelmedi',
+        'sevgili öğrencilerimiz', 'değerli velimiz', 'değerli velilerimiz',
+        'gelmedi', '3k kampüs', 'önemli', 'dikkat',
     }
     specific_bold = next(
-        (b for b in bold_matches if b.lower() not in generic_headings and not b.lower().endswith(':')),
+        (
+            b
+            for b in bold_matches
+            if b.lower() not in generic_headings
+            and not b.lower().endswith(':')
+            and not b[0].islower()
+            and not b.lower().endswith(('alınmayacaktır.', 'devam edecektir.', 'dileriz!'))
+            and 'kampüs' not in b.lower()
+        ),
         None,
     )
 
     if mod == 'sinav':
+        quoted_exam = re.search(r'["“]([^"”\n]{4,80})["”]', body_clean)
+        exam_name = (quoted_exam.group(1).strip() if quoted_exam else None) or specific_bold or 'Deneme Sınavı'
         if 'cevap anahtar' in body_clean.lower():
-            return f"{specific_bold or 'Deneme Sınavı'} — Cevap Anahtarı"[:140]
-        if 'sonuç belgesi' in body_clean.lower() or 'karne' in body_clean.lower():
-            return f"{specific_bold or 'Deneme Sınavı'} — Sınav Sonuç Belgesi"[:140]
+            return f"{exam_name} — Cevap Anahtarı"[:140]
+        if 'sonuç belgesi' in body_clean.lower() or 'sonuç belgen' in body_clean.lower() or 'karne' in body_clean.lower():
+            return f"{exam_name} — Karne PDF"[:140]
         if 'katılım sağlamadığı' in body_clean.lower():
-            return f"{specific_bold or 'Deneme Sınavı'} — Katılım Bilgilendirmesi"[:140]
-        return f"{specific_bold or 'Deneme Sınavı'} — Sınav Bilgilendirmesi"[:140]
+            return f"{exam_name} — Katılım Bilgilendirmesi"[:140]
+        return f"{exam_name} — Sınav Bilgilendirmesi"[:140]
 
     if mod == 'odev':
+        hw_match = re.search(
+            r'📝\s*\*{0,2}([^\n*]{4,85}?)\*{0,2}\s+hazırlanmıştır',
+            body_clean,
+            flags=re.IGNORECASE,
+        )
+        hw_raw = (hw_match.group(1).strip() if hw_match else '') or (specific_bold or '')
+        if hw_raw:
+            # '2. Hafta Ödev Planın' -> '2. Hafta Ödev Planı', '5. Hafta Ödev Kontrol Raporun' -> '5. Hafta Ödev Kontrol Raporu'
+            hw_clean = re.sub(r'\bPlanın$', 'Planı', hw_raw, flags=re.IGNORECASE)
+            hw_clean = re.sub(r'\bRaporun$', 'Raporu', hw_clean, flags=re.IGNORECASE)
+            low_hw = hw_clean.lower()
+            if 'rapor' in low_hw or 'plan' in low_hw or 'ödev' in low_hw:
+                return hw_clean[:140]
+            if 'rapor' in body_clean.lower() or 'değerlendirme' in body_clean.lower():
+                return f"{hw_clean} — Değerlendirme Raporu"[:140]
+            return f"{hw_clean} — Ödev Planı"[:140]
         if 'rapor' in body_clean.lower() or 'değerlendirme' in body_clean.lower():
-            return f"{specific_bold or 'Haftalık Ödev'} — Değerlendirme Raporu"[:140]
-        return f"{specific_bold or 'Haftalık Ödev'} — Ödev Planı"[:140]
+            return 'Haftalık Ödev Değerlendirme Raporu'
+        return 'Haftalık Ödev Planı'
 
     if mod == 'ozel_ders':
         return 'Özel Ders Program Bilgilendirmesi'
 
     if mod in ('yoklama_bildirim', 'akademik_yoklama', 'devamsizlik'):
+        exit_m = re.search(r'\*?([0-9]{1,2}:[0-9]{2})\s*\*?\s*itibarıyla\s+çıkış', body_clean, flags=re.IGNORECASE)
         if 'çıkış' in body_clean.lower():
-            return 'Kütüphane / Kampüs Çıkış Bilgilendirmesi'
+            return f"Kütüphane Çıkış Bilgilendirmesi ({exit_m.group(1)})" if exit_m else 'Kütüphane / Kampüs Çıkış Bilgilendirmesi'
+        date_m = re.search(r'([0-9]{2}\.[0-9]{2}\.[0-9]{4})\s+tarihinde', body_clean, flags=re.IGNORECASE)
+        if date_m:
+            return f"{date_m.group(1)} — Ders Yoklama Bilgilendirmesi"
         return 'Yoklama & Devam Bilgilendirmesi'
 
     if attachments:
-        first_name = (attachments[0].get('name') or '').rsplit('.', 1)[0].replace('_', ' ').strip()
-        if first_name:
-            if 'ders notu' in body_clean.lower():
-                return f'Ders Notu — {first_name}'[:140]
-            return f'Paylaşılan Belge — {first_name}'[:140]
+        raw_stem = (attachments[0].get('name') or '').rsplit('.', 1)[0].replace('_', ' ').strip()
+        is_note = 'ders notu' in body_clean.lower()
+        if raw_stem and not _is_gibberish_filename(raw_stem):
+            return (f'Ders Notu — {raw_stem}' if is_note else f'Paylaşılan Belge — {raw_stem}')[:140]
+        return 'Ders Notu Paylaşımı' if is_note else 'Paylaşılan Belge'
 
-    if specific_bold:
-        return specific_bold[:140]
+    return _extract_clean_announcement_headline(body_clean, max_len=78)
 
-    first_line = next((ln.strip() for ln in body_clean.splitlines() if ln.strip()), '')
-    first_plain = _plain_preview_text(first_line, max_len=90)
-    if first_plain.lower() in ('duyuru:', 'duyuru', 'bilgilendirme', 'bilgilendirme:'):
-        second_line = next(
-            (ln.strip() for ln in body_clean.splitlines()[1:] if ln.strip()),
-            '',
-        )
-        second_plain = _plain_preview_text(second_line, max_len=90)
-        if second_plain:
-            return f'Kampüs Duyurusu — {second_plain}'[:140]
-        return 'Kampüs Duyurusu'
-    return first_plain or 'Kampüs Bilgilendirmesi'
+
+def _body_similarity_tokens(text: str) -> set[str]:
+    plain = _plain_preview_text(text, max_len=400).lower()
+    stripped = _GREETING_STRIP_RE.sub('', plain)
+    words = re.findall(r'[a-zçğıöşü]{4,}', stripped)
+    stop = {'öğrencimiz', 'öğrencilerimiz', 'velimiz', 'velilerimiz', 'kurumumuzda', 'tarafından', 'olarak', 'için', 'gibi'}
+    return {w for w in words if w not in stop}
 
 
 def _serialize_comm_attachments(msg: CommMessage) -> list[dict]:
@@ -231,6 +406,7 @@ def _collect_student_comm_messages(scope: dict) -> list[CommMessage]:
     )
 
     seen_dedupe_keys: set[str] = set()
+    student_direct_fingerprints: list[tuple[str, float, set[str]]] = []
     kept: list[CommMessage] = []
     for m in ordered:
         body_raw = (m.body or '').strip()
@@ -249,6 +425,26 @@ def _collect_student_comm_messages(scope: dict) -> list[CommMessage]:
 
         if dedupe_key and dedupe_key in seen_dedupe_keys:
             continue
+
+        # Ayrı kampanya olarak hem öğrenciye hem veliye gönderilen aynı duyurunun veli kopyasını ele
+        cat_code, _ = _comm_category_for_module(m.source_module)
+        ts = (m.sent_at or m.created_at).timestamp()
+        tokens = _body_similarity_tokens(body_raw)
+        if m.conversation.veli_id is not None and len(tokens) >= 4:
+            is_near_dup = False
+            for s_cat, s_ts, s_tokens in student_direct_fingerprints:
+                if s_cat != cat_code or abs(s_ts - ts) > 86400:
+                    continue
+                inter = len(tokens & s_tokens)
+                denom = min(len(tokens), len(s_tokens))
+                if denom > 0 and (inter / denom) >= 0.45:
+                    is_near_dup = True
+                    break
+            if is_near_dup:
+                continue
+        elif m.conversation.veli_id is None and len(tokens) >= 4:
+            student_direct_fingerprints.append((cat_code, ts, tokens))
+
         if dedupe_key:
             seen_dedupe_keys.add(dedupe_key)
         kept.append(m)
@@ -338,7 +534,8 @@ def list_student_announcements(scope: dict) -> dict:
         attachments = _serialize_comm_attachments(msg)
         formatted_body = _html_to_formatted_text(msg.body or '')
         title = _derive_comm_message_title(msg, formatted_body, attachments)
-        clean_summary = _plain_preview_text(formatted_body, max_len=200)
+        highlights = _extract_message_highlights(formatted_body, cat_code)
+        clean_summary = _clean_card_summary(formatted_body, cat_code, highlights, attachments)
         if not formatted_body and attachments:
             formatted_body = f"Ek dosya paylaşıldı: {', '.join(a['name'] for a in attachments)}"
             clean_summary = formatted_body
@@ -355,6 +552,7 @@ def list_student_announcements(scope: dict) -> dict:
             'title': title,
             'summary': clean_summary,
             'content': formatted_body,
+            'highlights': highlights,
             'published_date': local_created.date().isoformat(),
             'published_at': local_created.isoformat(timespec='minutes'),
             'is_read': is_read,
@@ -603,8 +801,24 @@ def build_living_home(scope: dict) -> dict:
                 upcoming_items.append({**it, 'date': day_entry['date']})
     upcoming_items = upcoming_items[:6]
 
-    # Çalışma programı & bugünün blokları
-    study = build_study_workspace(scope)
+    # Ortak ağır veri setlerini tek seferde çekip alt servislerle paylaş
+    published_answers = _student_published_answers(scope)
+    campus = build_campus_life_and_attendance(scope)
+
+    # Başarı & Lig spotu (yayınlanmış sınavlar ve yoklama verisini yeniden sorgulamaz)
+    achievements = build_student_achievements(
+        scope,
+        include_leaderboard=True,
+        preloaded_answers=published_answers,
+        preloaded_campus=campus,
+    )
+
+    # Çalışma programı & bugünün blokları (ödev ağacı yerine hafif özet + hesaplanmış seri)
+    study = build_study_workspace(
+        scope,
+        include_assignments=False,
+        preloaded_streak=achievements['summary']['streak_days'],
+    )
     today_study_day = None
     if study['active_program']:
         today_study_day = next(
@@ -612,15 +826,17 @@ def build_living_home(scope: dict) -> dict:
             None,
         )
 
-    # Sınav özeti ve biniş kartı
-    exams_overview = build_student_exams_overview(scope)
+    # Sınav özeti ve biniş kartı (ana ekranda kullanılmayan konu ısı haritası atlanır)
+    exams_overview = build_student_exams_overview(
+        scope,
+        include_heatmap=False,
+        preloaded_answers=published_answers,
+    )
     boarding_pass = exams_overview['upcoming_boarding_pass']
     latest_exam = exams_overview['kpi']
 
-    # Kampüs (masa/dolap/devam) + Duyuru + Koç mesaj sayacı + Başarı & Lig spotu
-    campus = build_campus_life_and_attendance(scope)
+    # Duyuru + Koç mesaj sayacı
     announcements = list_student_announcements(scope)
-    achievements = build_student_achievements(scope, include_leaderboard=True)
     unread_coach_msgs = StudentCoachMessage.objects.filter(
         student_id=scope['ogrenci'].id,
         sender_kind=StudentCoachMessage.SenderKind.COACH,
@@ -670,6 +886,27 @@ def build_living_home(scope: dict) -> dict:
     # Kampüs Story Kapsülleri (kaydırılabilir hikayeler)
     stories = []
     if boarding_pass:
+        exam_details = [
+            {'icon': '📅', 'label': 'Tarih', 'value': boarding_pass['exam_date']},
+            {
+                'icon': '🕐',
+                'label': 'Saat',
+                'value': (
+                    f"{boarding_pass['start_time']}–{boarding_pass['end_time']}"
+                    if boarding_pass.get('end_time')
+                    else boarding_pass['start_time']
+                ),
+            },
+            {'icon': '🏫', 'label': 'Salon', 'value': boarding_pass['room_name']},
+        ]
+        if boarding_pass.get('seat_no'):
+            exam_details.append({'icon': '💺', 'label': 'Sıra No', 'value': f"#{boarding_pass['seat_no']}"})
+        elif boarding_pass.get('desk_no'):
+            exam_details.append({'icon': '💺', 'label': 'Masa', 'value': boarding_pass['desk_no']})
+        if boarding_pass.get('duration_minutes'):
+            exam_details.append({'icon': '⏱️', 'label': 'Süre', 'value': f"{boarding_pass['duration_minutes']} dk"})
+        if boarding_pass.get('booklet_type'):
+            exam_details.append({'icon': '📘', 'label': 'Kitapçık', 'value': boarding_pass['booklet_type']})
         stories.append({
             'id': f"story-exam-{boarding_pass['exam_id']}",
             'badge': 'Sınav Kartı',
@@ -677,6 +914,10 @@ def build_living_home(scope: dict) -> dict:
             'title': boarding_pass['exam_name'],
             'body': f"{boarding_pass['exam_date']} · Saat {boarding_pass['start_time']} · {boarding_pass['room_name']}"
                     + (f" · Sıra {boarding_pass['seat_no']}" if boarding_pass['seat_no'] else ''),
+            'full_body': (
+                'Sınav saatinden önce salonunda ve sıra numaranın başında hazır bulunmayı unutma.'
+            ),
+            'details': exam_details,
             'cta_label': 'Sınavlara Git',
             'cta_href': '/ogrenci/sinavlar',
         })
@@ -687,7 +928,12 @@ def build_living_home(scope: dict) -> dict:
             'badge': 'Koçunun Strateji Notu',
             'tone': 'violet',
             'title': study['active_program']['coach_name'] or 'Koçundan Haftalık Mesaj',
-            'body': study['active_program']['coach_note'],
+            'body': _plain_preview_text(study['active_program']['coach_note'], max_len=160),
+            'full_body': study['active_program']['coach_note'],
+            'details': [
+                {'icon': '🗓️', 'label': 'Program Haftası', 'value': study['active_program']['title']},
+                {'icon': '📊', 'label': 'Haftalık İlerleme', 'value': f"%{study['active_program']['completion_percent']}"},
+            ],
             'cta_label': 'Çalışma Planını Aç',
             'cta_href': '/ogrenci/calisma',
         })
@@ -714,11 +960,27 @@ def build_living_home(scope: dict) -> dict:
             'tone': 'orange' if (next_hw.get('is_overdue') or next_hw.get('is_due_today')) else 'violet',
             'title': next_hw['title'],
             'body': f"{due_txt} · {next_hw['ready_task_count']}/{next_hw['task_count']} test hazırlandı.",
+            'full_body': 'Ödev içeriğini açarak test bazında hazırlık durumunu işaretleyebilir ve odak süresi kaydedebilirsin.',
+            'details': [
+                {'icon': '📅', 'label': 'Kontrol Durumu', 'value': due_txt or 'Planlandı'},
+                {'icon': '✅', 'label': 'Hazırlık', 'value': f"{next_hw['ready_task_count']} / {next_hw['task_count']} Test"},
+            ],
             'cta_label': 'Ödev İçeriğini Aç',
             'cta_href': f"/ogrenci/calisma?tab=odevler&assignment={next_hw['id']}",
         })
 
     if latest_exam:
+        exam_kpi_details = [
+            {'icon': '🎯', 'label': 'Son Net', 'value': f"{latest_exam['latest_net']} Net"},
+            {'icon': '📈', 'label': 'Ortalama Net', 'value': f"{latest_exam['average_net']} Net"},
+            {'icon': '🏆', 'label': 'Kişisel Rekor', 'value': f"{latest_exam['personal_best_net']} Net"},
+        ]
+        if latest_exam.get('latest_kurum_rank'):
+            exam_kpi_details.append({
+                'icon': '🏅',
+                'label': 'Kurum Sırası',
+                'value': f"#{latest_exam['latest_kurum_rank']} / {latest_exam['latest_kurum_total']}",
+            })
         stories.append({
             'id': f"story-latest-exam-{latest_exam['latest_exam_id']}",
             'badge': 'Son Sınavın',
@@ -729,6 +991,8 @@ def build_living_home(scope: dict) -> dict:
                 if latest_exam['latest_kurum_rank']
                 else f"Kişisel en yüksek netin: {latest_exam['personal_best_net']}"
             ),
+            'full_body': 'Ders bazlı net dağılımını ve konu hakimiyet analizini incelemek için sınav karneni açabilirsin.',
+            'details': exam_kpi_details,
             'cta_label': 'Analizi İncele',
             'cta_href': f"/ogrenci/sinavlar?exam={latest_exam['latest_exam_id']}",
         })
@@ -744,6 +1008,9 @@ def build_living_home(scope: dict) -> dict:
             'tone': 'emerald' if not ann['is_read'] else 'slate',
             'title': ann['title'],
             'body': ann['summary'] or _plain_preview_text(ann['content'], max_len=200),
+            'full_body': ann['content'] or ann['summary'],
+            'published_at': ann.get('published_at') or ann.get('published_date'),
+            'attachments': ann.get('attachments') or [],
             'cta_label': 'Mesaj & Duyurular',
             'cta_href': '/ogrenci/iletisim?tab=duyurular',
         })
@@ -756,8 +1023,10 @@ def build_living_home(scope: dict) -> dict:
             'tone': 'gold',
             'title': f"{top_badge['icon']} {top_badge['title']}",
             'body': top_badge['description'] or 'İstikrarlı çalışmanla yeni rozet kazandın!',
+            'full_body': top_badge['description'] or 'İstikrarlı çalışmanla yeni rozet kazandın!',
+            'published_at': top_badge.get('earned_at') or None,
             'cta_label': 'Rozetlerim',
-            'cta_href': '/ogrenci/calisma',
+            'cta_href': '/ogrenci/basari-merkezi',
         })
 
     return {

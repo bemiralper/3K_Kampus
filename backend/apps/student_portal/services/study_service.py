@@ -7,6 +7,7 @@ from __future__ import annotations
 from datetime import date
 
 from django.db import transaction
+from django.db.models import Sum
 from django.utils import timezone
 
 from apps.coaching.study_program import services as sp_services
@@ -20,7 +21,7 @@ from apps.coaching.study_program.models import (
 )
 
 from ..auth import ISTANBUL, StudentPortalError
-from .homework_service import list_student_assignments
+from .homework_service import get_student_assignments_summary, list_student_assignments
 from .schedule_service import subject_color
 
 
@@ -158,8 +159,41 @@ def _serialize_day(day: ProgramDay, today: date) -> dict:
     }
 
 
-def _compute_global_streak(student_id: int, today: date) -> int:
-    """Öğrencinin bugüne kadar ardışık %100 tamamladığı çalışma günü serisi."""
+TR_WEEKDAY_NAMES = {
+    0: 'Pazartesi',
+    1: 'Salı',
+    2: 'Çarşamba',
+    3: 'Perşembe',
+    4: 'Cuma',
+    5: 'Cumartesi',
+    6: 'Pazar',
+}
+
+
+def resolve_branch_rest_weekday(scope: dict) -> int:
+    """Şubenin haftalık tatil gününü (0=Pazartesi … 6=Pazar) döner; varsayılan 0 (Pazartesi)."""
+    kayit = scope.get('kayit')
+    sube = getattr(kayit, 'sube', None) if kayit is not None else None
+    val = getattr(sube, 'haftalik_tatil_gunu', None)
+    if isinstance(val, int) and 0 <= val <= 6:
+        return val
+    return 0
+
+
+def _compute_global_streak(
+    student_id: int,
+    today: date,
+    *,
+    rest_weekday: int = 0,
+    monthly_freeze_allowance: int = 2,
+) -> int:
+    """
+    Öğrencinin bugüne kadar ardışık %100 tamamladığı çalışma günü serisi.
+    - Şubenin haftalık tatil gününde (`rest_weekday`, varsayılan 0=Pazartesi) görev yoksa
+      veya tamamlanmadıysa seri korunur (çalışılırsa seriye +1 olarak eklenir).
+    - Ayda en fazla `monthly_freeze_allowance` (varsayılan 2) adet Seri Kalkanı,
+      kaçırılan bir normal iş gününde seriyi kırılmaktan korur.
+    """
     past_days = list(
         ProgramDay.objects.filter(
             program__student_id=student_id,
@@ -167,21 +201,38 @@ def _compute_global_streak(student_id: int, today: date) -> int:
             day_date__lte=today,
             total_block_count__gt=0,
         )
-        .order_by('-day_date')[:30]
+        .order_by('-day_date')[:60]
     )
     streak = 0
+    freezes_used_by_month: dict[tuple[int, int], int] = {}
     for idx, pday in enumerate(past_days):
         if pday.completion_percent >= 100:
             streak += 1
         elif idx == 0 and pday.day_date == today:
             # Bugün henüz devam ediyor olabilir; dünkü seriyi kırmasın
             continue
+        elif pday.day_date and pday.day_date.weekday() == rest_weekday:
+            # Şubenin haftalık tatil günü (varsayılan Pazartesi): dinlenme koruması
+            continue
+        elif pday.day_date and monthly_freeze_allowance > 0:
+            ym = (pday.day_date.year, pday.day_date.month)
+            used = freezes_used_by_month.get(ym, 0)
+            if used < monthly_freeze_allowance:
+                freezes_used_by_month[ym] = used + 1
+                continue
+            break
         else:
             break
     return streak
 
 
-def build_study_workspace(scope: dict, requested_program_id: int | None = None) -> dict:
+def build_study_workspace(
+    scope: dict,
+    requested_program_id: int | None = None,
+    *,
+    include_assignments: bool = True,
+    preloaded_streak: int | None = None,
+) -> dict:
     """
     Öğrencinin aktif (veya seçili) haftalık çalışma programını, manuel ödev
     özetlerini, toplam odak süresini, aktif serisini ve rozet koleksiyonunu döndürür.
@@ -189,24 +240,26 @@ def build_study_workspace(scope: dict, requested_program_id: int | None = None) 
     ogrenci = scope['ogrenci']
     today = timezone.localtime(timezone.now(), ISTANBUL).date()
 
-    programs_qs = (
-        WeeklyProgram.objects.filter(student_id=ogrenci.id, is_template=False)
-        .order_by('-week_start', '-id')
-    )
-    program_list = [
-        {
-            'id': p.id,
-            'title': f'{p.week_start.isoformat()} — {p.week_end.isoformat()}',
-            'status': 'ACTIVE',
-            'week_start': p.week_start.isoformat(),
-            'week_end': p.week_end.isoformat(),
-            'completion_percent': p.completion_percent,
-            'total_question_count': p.total_question_count,
-            'total_block_count': p.total_block_count,
-            'is_current': p.week_start <= today <= p.week_end,
-        }
-        for p in programs_qs[:12]
-    ]
+    program_list = []
+    if include_assignments:
+        programs_qs = (
+            WeeklyProgram.objects.filter(student_id=ogrenci.id, is_template=False)
+            .order_by('-week_start', '-id')
+        )
+        program_list = [
+            {
+                'id': p.id,
+                'title': f'{p.week_start.isoformat()} — {p.week_end.isoformat()}',
+                'status': 'ACTIVE',
+                'week_start': p.week_start.isoformat(),
+                'week_end': p.week_end.isoformat(),
+                'completion_percent': p.completion_percent,
+                'total_question_count': p.total_question_count,
+                'total_block_count': p.total_block_count,
+                'is_current': p.week_start <= today <= p.week_end,
+            }
+            for p in programs_qs[:12]
+        ]
 
     selected_program = None
     base_detail_qs = WeeklyProgram.objects.select_related('coach').prefetch_related(
@@ -252,35 +305,46 @@ def build_study_workspace(scope: dict, requested_program_id: int | None = None) 
         }
 
     # Zengin koç ödevleri listesi ve KPI özeti (homework_service)
-    hw_bundle = list_student_assignments(scope)
-    assignments = hw_bundle['items']
+    if include_assignments:
+        hw_bundle = list_student_assignments(scope)
+        assignments = hw_bundle['items']
+        hw_summary = hw_bundle['summary']
+    else:
+        assignments = []
+        hw_summary = get_student_assignments_summary(scope)
 
     badges = [
         _serialize_badge(b)
         for b in Badge.objects.filter(student_id=ogrenci.id).order_by('-earned_date', '-id')[:24]
     ]
-    block_focus_minutes = (
+    block_focus_total = int(
         ProgramBlock.objects.filter(
             day__program__student_id=ogrenci.id,
             day__program__is_template=False,
             actual_duration__isnull=False,
-        )
-        .values_list('actual_duration', flat=True)
+        ).aggregate(total=Sum('actual_duration'))['total']
+        or 0
     )
-    total_focus = sum(int(m or 0) for m in block_focus_minutes) + int(
-        hw_bundle['summary']['total_focused_minutes'] or 0
-    )
+    total_focus = block_focus_total + int(hw_summary['total_focused_minutes'] or 0)
 
     return {
         'today': today.isoformat(),
-        'streak_days': _compute_global_streak(ogrenci.id, today),
+        'streak_days': (
+            preloaded_streak
+            if preloaded_streak is not None
+            else _compute_global_streak(
+                ogrenci.id,
+                today,
+                rest_weekday=resolve_branch_rest_weekday(scope),
+            )
+        ),
         'total_focused_minutes': total_focus,
         'programs': program_list,
         'recent_programs': program_list,
         'active_program': program_payload,
         'assignments': assignments,
         'manual_assignments': assignments,
-        'assignments_summary': hw_bundle['summary'],
+        'assignments_summary': hw_summary,
         'badges': badges,
     }
 
@@ -340,7 +404,11 @@ def toggle_or_complete_study_block(
         'block': _serialize_block(block),
         'day_completion_percent': day.completion_percent,
         'program_completion_percent': program.completion_percent,
-        'streak_days': _compute_global_streak(scope['ogrenci'].id, today),
+        'streak_days': _compute_global_streak(
+            scope['ogrenci'].id,
+            today,
+            rest_weekday=resolve_branch_rest_weekday(scope),
+        ),
         'earned_badges': earned_badges,
     }
 

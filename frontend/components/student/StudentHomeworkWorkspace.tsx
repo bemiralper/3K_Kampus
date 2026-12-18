@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import {
   AlertTriangle,
   BookOpen,
@@ -8,6 +8,8 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  ChevronsDownUp,
+  ChevronsUpDown,
   Circle,
   ExternalLink,
   FileDown,
@@ -25,6 +27,12 @@ import {
   type StudentHomeworkSummaryCard,
   type StudentHomeworkTask,
 } from '@/lib/student-portal-api';
+import {
+  fetchPortalCached,
+  getCachedPortalData,
+  invalidatePortalCache,
+  setPortalCacheData,
+} from '@/lib/student-portal-cache';
 import { useStudentPortal } from '@/lib/student-portal-context';
 
 interface StudentHomeworkWorkspaceProps {
@@ -33,6 +41,17 @@ interface StudentHomeworkWorkspaceProps {
   initialAssignmentId?: number | null;
   onSelectAssignmentId?: (id: number) => void;
   onAssignmentMutated?: () => Promise<void> | void;
+}
+
+function formatDateTR(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const d = new Date(`${iso}T00:00:00`);
+  if (Number.isNaN(d.getTime())) return iso;
+  return d.toLocaleDateString('tr-TR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+  });
 }
 
 function formatDueBadge(item: {
@@ -56,7 +75,7 @@ function formatDueBadge(item: {
     return { label: `${item.days_left} gün kaldı`, tone: 'accent' as const };
   }
   if (item.due_date) {
-    return { label: `Kontrol: ${item.due_date}`, tone: 'muted' as const };
+    return { label: `Kontrol: ${formatDateTR(item.due_date)}`, tone: 'muted' as const };
   }
   return { label: 'Aktif Ödev', tone: 'muted' as const };
 }
@@ -98,9 +117,12 @@ export default function StudentHomeworkWorkspace({
     initialAssignmentId || assignments[0]?.id || null,
   );
   const [detail, setDetail] = useState<StudentHomeworkDetail | null>(null);
+  const detailRef = useRef<StudentHomeworkDetail | null>(null);
+  detailRef.current = detail;
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
   const [collapsedLessons, setCollapsedLessons] = useState<Set<number>>(new Set());
+  const [taskFilter, setTaskFilter] = useState<'all' | 'remaining'>('all');
 
   // Task interaction states
   const [busyTaskId, setBusyTaskId] = useState<number | null>(null);
@@ -142,24 +164,49 @@ export default function StudentHomeworkWorkspace({
     }
   }, [filteredAssignments, selectedId, filter, assignments.length]);
 
-  const loadDetail = useCallback(async (id: number) => {
-    setDetailLoading(true);
-    setDetailError(null);
-    try {
-      const res = await studentPortalApi.assignmentDetail(id);
-      setDetail(res);
-      setAssignmentNoteDraft(res.student_notes || '');
-      setAssignmentNoteSaved(false);
-    } catch (err) {
-      setDetailError(err instanceof Error ? err.message : 'Ödev içeriği yüklenemedi.');
-    } finally {
-      setDetailLoading(false);
-    }
-  }, []);
+  const loadDetail = useCallback(
+    async (id: number, opts?: { force?: boolean; silent?: boolean }) => {
+      const key = `assignment:${id}`;
+      const cached = getCachedPortalData<StudentHomeworkDetail>(key);
+      const isSameAssignment = detailRef.current?.id === id;
+
+      if (cached && !opts?.force) {
+        setDetail(cached);
+        if (!isSameAssignment) setAssignmentNoteDraft(cached.student_notes || '');
+        setDetailLoading(false);
+      } else if (!cached && !opts?.silent && !isSameAssignment) {
+        setDetailLoading(true);
+      }
+
+      setDetailError(null);
+      try {
+        const res = await fetchPortalCached(
+          key,
+          () => studentPortalApi.assignmentDetail(id),
+          { force: opts?.force },
+        );
+        setDetail(res);
+        if (!opts?.silent || !isSameAssignment) {
+          setAssignmentNoteDraft(res.student_notes || '');
+          setAssignmentNoteSaved(false);
+        }
+      } catch (err) {
+        if (!cached && !isSameAssignment) {
+          setDetailError(err instanceof Error ? err.message : 'Ödev içeriği yüklenemedi.');
+        }
+      } finally {
+        setDetailLoading(false);
+      }
+    },
+    [],
+  );
 
   useEffect(() => {
     if (selectedId) {
-      loadDetail(selectedId);
+      loadDetail(selectedId, {
+        force: studyRefreshNonce > 0,
+        silent: detailRef.current?.id === selectedId,
+      });
     } else {
       setDetail(null);
     }
@@ -181,13 +228,55 @@ export default function StudentHomeworkWorkspace({
   };
 
   const handleTogglePrepared = async (task: StudentHomeworkTask) => {
+    const nextPrepared = !task.student_prepared;
+    const prevDetail = detail;
+    const detailKey = selectedId ? `assignment:${selectedId}` : null;
     setBusyTaskId(task.id);
+    setDetailError(null);
+
+    if (prevDetail && detailKey) {
+      const nextLessons = prevDetail.lessons.map((lb) => {
+        if (!lb.tasks.some((t) => t.id === task.id)) return lb;
+        const nextTasks = lb.tasks.map((t) =>
+          t.id === task.id
+            ? {
+                ...t,
+                student_prepared: nextPrepared,
+                effective_ready: nextPrepared || t.completion_status === 'DONE',
+              }
+            : t,
+        );
+        return {
+          ...lb,
+          tasks: nextTasks,
+          ready_task_count: nextTasks.filter((t) => t.effective_ready).length,
+        };
+      });
+      const readyAll = nextLessons.reduce((acc, lb) => acc + lb.ready_task_count, 0);
+      const optimistic: StudentHomeworkDetail = {
+        ...prevDetail,
+        lessons: nextLessons,
+        ready_task_count: readyAll,
+        student_ready_percent:
+          prevDetail.task_count > 0 ? Math.round((readyAll / prevDetail.task_count) * 100) : 0,
+      };
+      setDetail(optimistic);
+      setPortalCacheData(detailKey, optimistic);
+    }
+
     try {
       await studentPortalApi.updateAssignmentTask(task.id, {
-        prepared: !task.student_prepared,
+        prepared: nextPrepared,
       });
-      if (selectedId) await loadDetail(selectedId);
+      invalidatePortalCache(['home', 'study', 'assignment']);
+      if (selectedId) await loadDetail(selectedId, { force: true, silent: true });
       await onAssignmentMutated?.();
+    } catch (err) {
+      if (prevDetail && detailKey) {
+        setDetail(prevDetail);
+        setPortalCacheData(detailKey, prevDetail);
+      }
+      setDetailError(err instanceof Error ? err.message : 'Ödev görevi güncellenemedi.');
     } finally {
       setBusyTaskId(null);
     }
@@ -201,7 +290,7 @@ export default function StudentHomeworkWorkspace({
         student_feedback: taskNoteDraft,
       });
       setOpenNoteTaskId(null);
-      if (selectedId) await loadDetail(selectedId);
+      if (selectedId) await loadDetail(selectedId, { force: true, silent: true });
     } finally {
       setSavingTaskNote(false);
     }
@@ -216,6 +305,7 @@ export default function StudentHomeworkWorkspace({
       const res = await studentPortalApi.updateAssignmentNote(detail.id, assignmentNoteDraft);
       setAssignmentNoteDraft(res.student_notes);
       setAssignmentNoteSaved(true);
+      invalidatePortalCache(['assignment', 'study']);
       await onAssignmentMutated?.();
     } finally {
       setSavingAssignmentNote(false);
@@ -225,9 +315,25 @@ export default function StudentHomeworkWorkspace({
   const activeCount = summary?.active_count ?? assignments.filter((a) => !a.is_completed).length;
   const completedCount =
     summary?.completed_count ?? assignments.filter((a) => a.is_completed).length;
+  const showSideList = filteredAssignments.length > 1;
+  const allLessonsCollapsed =
+    Boolean(detail && detail.lessons.length > 0) &&
+    detail!.lessons.every((l) => collapsedLessons.has(l.id));
+  const remainingTaskCount = detail
+    ? Math.max(0, detail.task_count - detail.ready_task_count)
+    : 0;
+
+  const toggleAllLessons = () => {
+    if (!detail) return;
+    if (allLessonsCollapsed) {
+      setCollapsedLessons(new Set());
+    } else {
+      setCollapsedLessons(new Set(detail.lessons.map((l) => l.id)));
+    }
+  };
 
   return (
-    <div className="sp-stack" style={{ gap: 18 }}>
+    <div className="sp-stack" style={{ gap: 16 }}>
       {/* Ödev KPI Şeridi */}
       {summary ? (
         <div className="sp-kpi-grid">
@@ -257,12 +363,12 @@ export default function StudentHomeworkWorkspace({
                     ? 'Gecikti'
                     : summary.next_due.days_left != null
                       ? `${summary.next_due.days_left} Gün`
-                      : summary.next_due.due_date || '—'
+                      : formatDateTR(summary.next_due.due_date) || '—'
                 : '—'}
             </strong>
             <small>
               {summary.next_due
-                ? `${summary.next_due.due_date || ''} · ${summary.next_due.title}`
+                ? `${formatDateTR(summary.next_due.due_date)}${summary.next_due.due_date ? ' · ' : ''}${summary.next_due.title}`
                 : 'Bekleyen kontrol yok'}
             </small>
           </div>
@@ -282,143 +388,177 @@ export default function StudentHomeworkWorkspace({
           </div>
         </div>
       ) : (
-        <div className="sp-bento-grid">
-          {/* Sol Sütun: Ödev Listesi & Filtreler */}
-          <aside className="sp-card sp-col-4">
-            <div className="sp-pill-bar" style={{ marginBottom: 14 }}>
-              <button
-                type="button"
-                className="sp-pill"
-                data-active={filter === 'active' ? '1' : '0'}
-                onClick={() => setFilter('active')}
-              >
-                Aktif ({activeCount})
-              </button>
-              <button
-                type="button"
-                className="sp-pill"
-                data-active={filter === 'completed' ? '1' : '0'}
-                onClick={() => setFilter('completed')}
-              >
-                Kontrol Edilen ({completedCount})
-              </button>
-              <button
-                type="button"
-                className="sp-pill"
-                data-active={filter === 'all' ? '1' : '0'}
-                onClick={() => setFilter('all')}
-              >
-                Tümü ({assignments.length})
-              </button>
-            </div>
-
-            {filteredAssignments.length === 0 ? (
-              <div className="sp-empty-box" style={{ padding: '24px 12px' }}>
-                <p>Bu filtrede ödev bulunmuyor.</p>
+        <>
+          {/* Tek ödev varken sol boş sütun yerine ince üst filtre şeridi göster */}
+          {!showSideList ? (
+            <div className="sp-hw-top-filter-bar">
+              <div className="sp-pill-bar">
+                <button
+                  type="button"
+                  className="sp-pill"
+                  data-active={filter === 'active' ? '1' : '0'}
+                  onClick={() => setFilter('active')}
+                >
+                  Aktif ({activeCount})
+                </button>
+                <button
+                  type="button"
+                  className="sp-pill"
+                  data-active={filter === 'completed' ? '1' : '0'}
+                  onClick={() => setFilter('completed')}
+                >
+                  Kontrol Edilen ({completedCount})
+                </button>
+                <button
+                  type="button"
+                  className="sp-pill"
+                  data-active={filter === 'all' ? '1' : '0'}
+                  onClick={() => setFilter('all')}
+                >
+                  Tümü ({assignments.length})
+                </button>
               </div>
-            ) : (
-              <div className="sp-stack">
-                {filteredAssignments.map((hw) => {
-                  const isSelected = hw.id === selectedId;
-                  const badge = formatDueBadge(hw);
-                  return (
-                    <button
-                      key={hw.id}
-                      type="button"
-                      onClick={() => handleSelectCard(hw.id)}
-                      className="sp-row-card"
-                      style={{
-                        width: '100%',
-                        textAlign: 'left',
-                        cursor: 'pointer',
-                        flexDirection: 'column',
-                        alignItems: 'stretch',
-                        gap: 10,
-                        borderColor: isSelected ? 'var(--sp-accent)' : undefined,
-                        background: isSelected ? 'var(--sp-accent-soft)' : undefined,
-                      }}
-                    >
-                      <div
+              {filteredAssignments.length === 0 ? (
+                <span style={{ fontSize: 12.5, color: 'var(--sp-muted)' }}>
+                  Bu filtrede ödev bulunmuyor.
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
+          <div className={showSideList ? 'sp-bento-grid' : 'sp-stack'}>
+            {/* Sol Sütun: Yalnızca birden fazla ödev varsa sticky liste olarak görünür */}
+            {showSideList ? (
+              <aside className="sp-card sp-col-4 sp-hw-sticky-aside">
+                <div className="sp-pill-bar" style={{ marginBottom: 14 }}>
+                  <button
+                    type="button"
+                    className="sp-pill"
+                    data-active={filter === 'active' ? '1' : '0'}
+                    onClick={() => setFilter('active')}
+                  >
+                    Aktif ({activeCount})
+                  </button>
+                  <button
+                    type="button"
+                    className="sp-pill"
+                    data-active={filter === 'completed' ? '1' : '0'}
+                    onClick={() => setFilter('completed')}
+                  >
+                    Kontrol Edilen ({completedCount})
+                  </button>
+                  <button
+                    type="button"
+                    className="sp-pill"
+                    data-active={filter === 'all' ? '1' : '0'}
+                    onClick={() => setFilter('all')}
+                  >
+                    Tümü ({assignments.length})
+                  </button>
+                </div>
+
+                <div className="sp-stack">
+                  {filteredAssignments.map((hw) => {
+                    const isSelected = hw.id === selectedId;
+                    const badge = formatDueBadge(hw);
+                    return (
+                      <button
+                        key={hw.id}
+                        type="button"
+                        onClick={() => handleSelectCard(hw.id)}
+                        className="sp-row-card"
                         style={{
-                          display: 'flex',
-                          alignItems: 'flex-start',
-                          justifyContent: 'space-between',
-                          gap: 8,
+                          width: '100%',
+                          textAlign: 'left',
+                          cursor: 'pointer',
+                          flexDirection: 'column',
+                          alignItems: 'stretch',
+                          gap: 10,
+                          borderColor: isSelected ? 'var(--sp-accent)' : undefined,
+                          background: isSelected ? 'var(--sp-accent-soft)' : undefined,
                         }}
                       >
-                        <div className="sp-row-copy">
-                          <strong style={{ fontSize: 14 }}>
-                            <span
-                              className="sp-dot"
-                              style={{
-                                backgroundColor: hw.color,
-                                marginRight: 7,
-                                verticalAlign: -1,
-                              }}
-                            />
-                            {hw.title}
-                          </strong>
-                          <span>
-                            {hw.subjects.map((s) => s.name).join(', ')}
-                            {hw.question_count > 0 ? ` · ${hw.question_count} soru` : ''}
-                          </span>
-                        </div>
-                        <span className={chipClassForTone(badge.tone)}>{badge.label}</span>
-                      </div>
-
-                      {/* Çift Katmanlı İlerleme: Öğrenci Hazırlığı & Koç Kontrolü */}
-                      <div>
                         <div
                           style={{
                             display: 'flex',
+                            alignItems: 'flex-start',
                             justifyContent: 'space-between',
-                            fontSize: 11.5,
-                            color: 'var(--sp-muted)',
-                            marginBottom: 5,
+                            gap: 8,
                           }}
                         >
-                          <span>
-                            Hazırlığım: {hw.ready_task_count}/{hw.task_count} test
-                          </span>
-                          <span>
-                            {hw.is_completed || hw.evaluated_task_count > 0
-                              ? `Koç Kontrolü: %${hw.completion_percent}`
-                              : hw.due_date
-                                ? `Kontrol: ${hw.due_date}`
-                                : ''}
-                          </span>
+                          <div className="sp-row-copy">
+                            <strong style={{ fontSize: 14 }}>
+                              <span
+                                className="sp-dot"
+                                style={{
+                                  backgroundColor: hw.color,
+                                  marginRight: 7,
+                                  verticalAlign: -1,
+                                }}
+                              />
+                              {hw.title}
+                            </strong>
+                            <span>
+                              {hw.subjects.map((s) => s.name).join(', ')}
+                              {hw.question_count > 0 ? ` · ${hw.question_count} soru` : ''}
+                            </span>
+                          </div>
+                          <span className={chipClassForTone(badge.tone)}>{badge.label}</span>
                         </div>
-                        <div
-                          style={{
-                            height: 6,
-                            borderRadius: 999,
-                            background: 'var(--sp-border-strong)',
-                            overflow: 'hidden',
-                          }}
-                        >
+
+                        {/* Çift Katmanlı İlerleme: Öğrenci Hazırlığı & Koç Kontrolü */}
+                        <div>
                           <div
                             style={{
-                              height: '100%',
-                              width: `${
-                                hw.is_completed ? hw.completion_percent : hw.student_ready_percent
-                              }%`,
-                              background: hw.is_completed
-                                ? 'var(--sp-emerald)'
-                                : 'var(--sp-accent)',
-                              transition: 'width 0.25s ease',
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              fontSize: 11.5,
+                              color: 'var(--sp-muted)',
+                              marginBottom: 5,
                             }}
-                          />
+                          >
+                            <span>
+                              Hazırlığım: {hw.ready_task_count}/{hw.task_count} test
+                            </span>
+                            <span>
+                              {hw.is_completed || hw.evaluated_task_count > 0
+                                ? `Koç Kontrolü: %${hw.completion_percent}`
+                                : hw.due_date
+                                  ? `Kontrol: ${formatDateTR(hw.due_date)}`
+                                  : ''}
+                            </span>
+                          </div>
+                          <div
+                            style={{
+                              height: 6,
+                              borderRadius: 999,
+                              background: 'var(--sp-border-strong)',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <div
+                              style={{
+                                height: '100%',
+                                width: `${
+                                  hw.is_completed ? hw.completion_percent : hw.student_ready_percent
+                                }%`,
+                                background: hw.is_completed
+                                  ? 'var(--sp-emerald)'
+                                  : 'var(--sp-accent)',
+                                transition: 'width 0.25s ease',
+                              }}
+                            />
+                          </div>
                         </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </aside>
+                      </button>
+                    );
+                  })}
+                </div>
+              </aside>
+            ) : null}
 
-          {/* Sağ Ana Sütun: Seçili Ödevin Kitap -> Konu -> Test Ağacı */}
-          <section className="sp-col-8 sp-stack" style={{ gap: 16 }}>
+            {/* Ana İçerik: Seçili Ödevin Kitap -> Konu -> Test Ağacı */}
+            <section className={showSideList ? 'sp-col-8 sp-stack' : 'sp-stack'} style={{ gap: 16 }}>
             {detailLoading ? (
               <div className="sp-skeleton" style={{ height: 360 }} />
             ) : detailError ? (
@@ -467,7 +607,7 @@ export default function StudentHomeworkWorkspace({
                         ) : null}
                         {detail.due_date ? (
                           <span className="sp-chip">
-                            <CalendarClock size={13} /> Kontrol: {detail.due_date}
+                            <CalendarClock size={13} /> Kontrol: {formatDateTR(detail.due_date)}
                           </span>
                         ) : null}
                         {detail.postpone_count > 0 ? (
@@ -594,10 +734,74 @@ export default function StudentHomeworkWorkspace({
                       </>
                     ) : null}
                   </div>
+
+                  {/* Test Filtresi + Tüm Kitapları Daralt/Aç */}
+                  {detail.lessons.length > 0 ? (
+                    <div className="sp-hw-tree-toolbar">
+                      <div className="sp-exam-seg-toggle" role="group" aria-label="Test filtresi">
+                        <button
+                          type="button"
+                          className="sp-exam-seg-btn"
+                          data-active={taskFilter === 'all' ? '1' : '0'}
+                          onClick={() => setTaskFilter('all')}
+                        >
+                          Tümü ({detail.task_count})
+                        </button>
+                        <button
+                          type="button"
+                          className="sp-exam-seg-btn"
+                          data-active={taskFilter === 'remaining' ? '1' : '0'}
+                          onClick={() => setTaskFilter('remaining')}
+                        >
+                          Kalanlar ({remainingTaskCount})
+                        </button>
+                      </div>
+
+                      {detail.lessons.length > 1 ? (
+                        <button
+                          type="button"
+                          className="sp-btn sp-btn-secondary sp-btn-sm"
+                          onClick={toggleAllLessons}
+                        >
+                          {allLessonsCollapsed ? (
+                            <ChevronsUpDown size={14} />
+                          ) : (
+                            <ChevronsDownUp size={14} />
+                          )}
+                          <span>{allLessonsCollapsed ? 'Tümünü Aç' : 'Tümünü Daralt'}</span>
+                        </button>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </div>
 
                 {/* 2. Kaynak Kitap -> Konu -> Test Ağacı */}
-                {detail.lessons.map((lesson) => {
+                {taskFilter === 'remaining' && remainingTaskCount === 0 ? (
+                  <div className="sp-card">
+                    <div className="sp-empty-box" style={{ padding: '26px 14px' }}>
+                      <CheckCircle2 size={30} color="var(--sp-emerald)" />
+                      <p>Bu ödevdeki tüm testleri tamamladın!</p>
+                      <button
+                        type="button"
+                        className="sp-btn sp-btn-secondary sp-btn-sm"
+                        onClick={() => setTaskFilter('all')}
+                      >
+                        Tüm Testleri Göster
+                      </button>
+                    </div>
+                  </div>
+                ) : null}
+
+                {detail.lessons
+                  .map((lesson) => ({
+                    ...lesson,
+                    visibleTasks:
+                      taskFilter === 'remaining'
+                        ? lesson.tasks.filter((t) => !t.effective_ready)
+                        : lesson.tasks,
+                  }))
+                  .filter((lesson) => taskFilter === 'all' || lesson.visibleTasks.length > 0)
+                  .map((lesson) => {
                   const isCollapsed = collapsedLessons.has(lesson.id);
                   const k3Colors = lesson.k3_mode
                     ? k3ModeBadgeStyle(lesson.k3_mode)
@@ -741,7 +945,7 @@ export default function StudentHomeworkWorkspace({
                             </p>
                           ) : null}
 
-                          {lesson.tasks.map((task) => {
+                          {lesson.visibleTasks.map((task) => {
                             const isChecked = task.effective_ready;
                             const isNoteOpen = openNoteTaskId === task.id;
 
@@ -1054,8 +1258,9 @@ export default function StudentHomeworkWorkspace({
                 </div>
               </>
             )}
-          </section>
-        </div>
+            </section>
+          </div>
+        </>
       )}
     </div>
   );

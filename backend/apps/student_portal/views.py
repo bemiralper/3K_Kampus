@@ -183,6 +183,7 @@ def _serialize_preferences(prefs: dict) -> dict:
         'focus_minutes': fm,
         'focus_presets': presets,
         'notifications_enabled': bool(prefs.get('notifications_enabled', True)),
+        'show_exam_countdown': bool(prefs.get('show_exam_countdown', True)),
     }
 
 
@@ -346,6 +347,9 @@ def student_preferences_api(request, scope: dict):
     if 'notifications_enabled' in body:
         prefs['notifications_enabled'] = bool(body['notifications_enabled'])
 
+    if 'show_exam_countdown' in body:
+        prefs['show_exam_countdown'] = bool(body['show_exam_countdown'])
+
     account.preferences = prefs
     account.save(update_fields=['preferences', 'updated_at'])
 
@@ -426,7 +430,7 @@ def student_home_api(request, scope: dict):
 def student_command_palette_api(request, scope: dict):
     """PC / Tablet `Cmd+K` hızlı komut paleti için sınav, ders notu, konu ve görev dizini."""
     courses = build_courses_and_notes(scope)
-    exams = build_student_exams_overview(scope)
+    exams = build_student_exams_overview(scope, include_heatmap=False)
     study = build_study_workspace(scope)
 
     items = []
@@ -1039,3 +1043,91 @@ def staff_student_portal_account_api(request, pk: int):
             return JsonResponse({'success': False, 'code': exc.code, 'error': exc.message}, status=exc.status)
 
     return _inner(request, pk)
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# 8. PWA Anlık Bildirimleri (Web Push — RFC 8291 / RFC 8292)
+# ─────────────────────────────────────────────────────────────────────────────
+
+@require_GET
+@never_cache
+@student_endpoint
+def student_push_status_api(request, scope: dict):
+    from django.middleware.csrf import get_token
+    from .services.push_service import get_student_push_status
+
+    payload = get_student_push_status(scope)
+    payload['csrf_token'] = get_token(request)
+    return JsonResponse({
+        'success': True,
+        'data': payload,
+    })
+
+
+@csrf_exempt
+@require_POST
+@student_endpoint
+def student_push_subscribe_api(request, scope: dict):
+    from .services.push_service import register_push_subscription
+
+    body = parse_json_body(request)
+    keys = body.get('keys') if isinstance(body.get('keys'), dict) else {}
+    endpoint = str(body.get('endpoint') or '').strip()
+    p256dh = str(keys.get('p256dh') or body.get('p256dh') or '').strip()
+    auth_key = str(keys.get('auth') or body.get('auth') or '').strip()
+    device_label = str(body.get('device_label') or '').strip()
+    ua = request.META.get('HTTP_USER_AGENT', '')
+    return JsonResponse({
+        'success': True,
+        'data': register_push_subscription(
+            scope,
+            endpoint=endpoint,
+            p256dh=p256dh,
+            auth=auth_key,
+            device_label=device_label,
+            user_agent=ua,
+        ),
+    })
+
+
+@csrf_exempt
+@require_POST
+@student_endpoint
+def student_push_unsubscribe_api(request, scope: dict):
+    from .services.push_service import unregister_push_subscription
+
+    body = parse_json_body(request)
+    endpoint = str(body.get('endpoint') or '').strip() or None
+    sub_id_raw = body.get('subscription_id')
+    sub_id = int(sub_id_raw) if isinstance(sub_id_raw, int) or (isinstance(sub_id_raw, str) and sub_id_raw.isdigit()) else None
+    return JsonResponse({
+        'success': True,
+        'data': unregister_push_subscription(scope, endpoint=endpoint, subscription_id=sub_id),
+    })
+
+
+@csrf_exempt
+@require_http_methods(['PATCH', 'POST'])
+@student_endpoint
+def student_push_preferences_api(request, scope: dict):
+    from .services.push_service import update_push_preferences
+
+    body = parse_json_body(request)
+    categories = body.get('categories') if isinstance(body.get('categories'), dict) else body
+    return JsonResponse({
+        'success': True,
+        'data': update_push_preferences(scope, categories),
+    })
+
+
+@csrf_exempt
+@require_POST
+@student_endpoint
+def student_push_test_api(request, scope: dict):
+    from .services.push_service import send_test_push_to_student
+
+    return JsonResponse({
+        'success': True,
+        'data': send_test_push_to_student(scope),
+    })
+

@@ -16,6 +16,7 @@ export type SubeFormState = {
   kurs_muduru: string;
   kurs_muduru_telefon: string;
   aktif_mi: boolean;
+  haftalik_tatil_gunu: number;
 };
 
 export const DEFAULT_SUBE_FORM: SubeFormState = {
@@ -36,6 +37,7 @@ export const DEFAULT_SUBE_FORM: SubeFormState = {
   kurs_muduru: '',
   kurs_muduru_telefon: '',
   aktif_mi: true,
+  haftalik_tatil_gunu: 0,
 };
 
 export type SubeProfile = SubeFormState & {
@@ -62,6 +64,12 @@ export function subeFormFromApi(item: Partial<SubeProfile>): SubeFormState {
     kurs_muduru: item.kurs_muduru || '',
     kurs_muduru_telefon: item.kurs_muduru_telefon || '',
     aktif_mi: item.aktif_mi ?? true,
+    haftalik_tatil_gunu:
+      typeof item.haftalik_tatil_gunu === 'number' &&
+      item.haftalik_tatil_gunu >= 0 &&
+      item.haftalik_tatil_gunu <= 6
+        ? item.haftalik_tatil_gunu
+        : 0,
   };
 }
 

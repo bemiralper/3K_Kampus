@@ -3,6 +3,7 @@
 import { useState, type FormEvent } from 'react';
 import { CheckCircle2, KeyRound, LogOut, ShieldCheck } from 'lucide-react';
 import { useAuth } from '@/lib/contexts/AuthContext';
+import { clearPortalCache } from '@/lib/student-portal-cache';
 import { studentPortalApi } from '@/lib/student-portal-api';
 import { useStudentPortal } from '@/lib/student-portal-context';
 
@@ -122,7 +123,10 @@ export default function FirstPasswordGate() {
             <button
               type="button"
               className="sp-btn sp-btn-ghost"
-              onClick={() => logout()}
+              onClick={() => {
+                clearPortalCache();
+                logout();
+              }}
             >
               <LogOut size={16} />
               <span>Çıkış Yap</span>

@@ -61,6 +61,22 @@ class Sube(models.Model):
     # Durum
     aktif_mi = models.BooleanField('Aktif', default=True)
 
+    HAFTALIK_TATIL_CHOICES = [
+        (0, 'Pazartesi'),
+        (1, 'Salı'),
+        (2, 'Çarşamba'),
+        (3, 'Perşembe'),
+        (4, 'Cuma'),
+        (5, 'Cumartesi'),
+        (6, 'Pazar'),
+    ]
+    haftalik_tatil_gunu = models.PositiveSmallIntegerField(
+        'Haftalık Tatil Günü',
+        choices=HAFTALIK_TATIL_CHOICES,
+        default=0,
+        help_text='6/6 kampüs serisinde dinlenme günü olarak korunan gün (0=Pazartesi … 6=Pazar)',
+    )
+
     # Marka / white-label (giriş sonrası uygulama — kurumsal site kurum markasından gelir)
     gorunen_ad = models.CharField(
         'Görünen Ad', max_length=200, blank=True, default='',

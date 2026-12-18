@@ -73,6 +73,17 @@ function sleep(ms: number) {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
+/**
+ * Yalnızca saf öğrenci portalı hesapları (personel/yönetici olmayan).
+ * Öğrenci PWA oturumları çıkış yapılmadıkça 180 gün kayan oturumla açık kalır;
+ * yönetici/personel hesapları için 30 dk hareketsizlik çıkışı korunur.
+ */
+function isPersistentStudentUser(u: User | null): boolean {
+  if (!u) return false;
+  if (u.is_staff || u.is_superuser || u.personel_id) return false;
+  return (u.role_code || "").trim().toLowerCase() === "ogrenci";
+}
+
 /** Sunucu yeniden başlarken veya vekil 502 dönerken oturum bitmiş sayılmaz. */
 function isTransientAuthFailure(status: number): boolean {
   return status === 408 || status === 429 || status >= 500;
@@ -288,21 +299,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, [apiBaseUrl]);
 
+  const isStudentPersistent = isPersistentStudentUser(user);
+
   const handleIdleLogout = useCallback(async () => {
     if (!user) return;
     await logout();
     if (typeof window !== "undefined") {
-      window.location.href = "/?giris=1&timeout=1";
+      window.location.href = isPersistentStudentUser(user)
+        ? "/?giris=1"
+        : "/?giris=1&timeout=1";
     }
   }, [logout, user]);
 
   // Çıkıştan hemen önce ortak sayacı tekrar oku. Aralık dolmuşken diğer sekme
-  // işlem yaptıysa bu sekme oturumu kapatmasın. Sunucunun bildirdiği bitiş
-  // (3k:session-expired) bu kontrolden geçmez; handleIdleLogout doğrudan çağrılır.
+  // işlem yaptıysa bu sekme oturumu kapatmasın. Öğrenci PWA hesaplarında
+  // 30 dk hareketsizlik çıkışı devre dışıdır (çıkış yapmadıkça 180 gün açık kalır).
   useIdleTimeout(() => {
+    if (isStudentPersistent) return;
     if (!isIdleTimedOut()) return;
     void handleIdleLogout();
-  }, !!user);
+  }, !!user && !isStudentPersistent);
 
   // Tek bir uç noktanın geçici 401'i (worker timeout, rapor widget'ı, yarış durumu)
   // tüm oturumu düşürmesin: çıkıştan önce /auth/api/me/ ile gerçekten bitmiş mi doğrula.

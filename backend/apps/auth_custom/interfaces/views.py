@@ -158,6 +158,9 @@ def login_api(request):
                 }, status=403)
             if user.is_active:
                 login(request, user)
+                from shared.middleware.session_idle_timeout import ensure_student_persistent_session
+
+                ensure_student_persistent_session(request, user=user)
                 get_token(request)
                 log_personel_activity(
                     user=user,

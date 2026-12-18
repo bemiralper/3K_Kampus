@@ -6,3 +6,6 @@ class StudentPortalConfig(AppConfig):
     name = 'apps.student_portal'
     label = 'student_portal'
     verbose_name = 'Öğrenci Portalı'
+
+    def ready(self):
+        from . import signals  # noqa: F401

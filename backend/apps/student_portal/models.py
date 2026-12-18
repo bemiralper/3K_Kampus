@@ -291,3 +291,82 @@ class StudentXpTransaction(models.Model):
         constraints = [
             models.CheckConstraint(check=Q(xp_amount__gt=0), name='spxp_amount_positive'),
         ]
+
+
+class StudentPushVapidConfig(models.Model):
+    """
+    Web Push (RFC 8292 VAPID) sunucu anahtar çifti.
+    Ortam değişkeni tanımlı değilse ilk kullanımda otomatik üretilir ve tek satır olarak saklanır.
+    """
+
+    singleton_key = models.CharField(max_length=32, unique=True, default='default')
+    public_key = models.CharField('VAPID Public Key (Base64URL)', max_length=255)
+    private_key_pem = models.TextField('VAPID Private Key (PEM)')
+    subject = models.CharField(
+        'VAPID Subject',
+        max_length=255,
+        default='mailto:bildirim@3kkampus.com',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'student_portal_push_vapid_config'
+        verbose_name = 'Öğrenci Portalı Web Push VAPID Ayarı'
+        verbose_name_plural = 'Öğrenci Portalı Web Push VAPID Ayarları'
+
+    def __str__(self):
+        return f'VAPID ({self.subject})'
+
+
+class StudentPushSubscription(models.Model):
+    """
+    Öğrencinin telefon/tablet/masaüstü PWA tarayıcısına ait Web Push aboneliği.
+    Çıkışta veya HTTP 404/410 yanıtında otomatik pasifleştirilir; ortak cihazda hesap değişiminde
+    aynı endpoint güvenli şekilde yeni öğrenciye devredilir.
+    """
+
+    account = models.ForeignKey(
+        StudentPortalAccount,
+        on_delete=models.CASCADE,
+        related_name='push_subscriptions',
+        verbose_name='Portal Hesabı',
+    )
+    student = models.ForeignKey(
+        'ogrenci.Ogrenci',
+        on_delete=models.CASCADE,
+        related_name='portal_push_subscriptions',
+        verbose_name='Öğrenci',
+    )
+    kurum = models.ForeignKey(
+        'kurum.Kurum',
+        on_delete=models.CASCADE,
+        related_name='student_push_subscriptions',
+        verbose_name='Kurum',
+    )
+    endpoint = models.TextField('Push Endpoint URL')
+    endpoint_hash = models.CharField('Endpoint SHA-256', max_length=64, unique=True)
+    p256dh = models.CharField('P-256 DH Public Key', max_length=255)
+    auth = models.CharField('Auth Secret', max_length=128)
+    device_label = models.CharField('Cihaz Adı', max_length=120, blank=True, default='')
+    user_agent = models.CharField('User-Agent', max_length=255, blank=True, default='')
+    is_active = models.BooleanField('Aktif', default=True)
+    failure_count = models.PositiveSmallIntegerField('Ardışık Hata Sayısı', default=0)
+    last_error = models.CharField('Son Hata', max_length=255, blank=True, default='')
+    last_pushed_at = models.DateTimeField('Son Gönderim', null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'student_portal_push_subscription'
+        verbose_name = 'Öğrenci Web Push Aboneliği'
+        verbose_name_plural = 'Öğrenci Web Push Abonelikleri'
+        ordering = ['-updated_at', '-id']
+        indexes = [
+            models.Index(fields=['student', 'is_active'], name='spps_student_active_idx'),
+            models.Index(fields=['account', 'is_active'], name='spps_account_active_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.student} — {self.device_label or "Cihaz"}'
+

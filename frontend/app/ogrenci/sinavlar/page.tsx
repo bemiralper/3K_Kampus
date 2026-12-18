@@ -8,11 +8,13 @@ import {
   Award,
   BarChart3,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Download,
   Eye,
   EyeOff,
-  Filter,
+  Flame,
   Layers,
   Radar,
   Search,
@@ -28,15 +30,195 @@ import {
   type ExamOverviewItem,
   type ExamsOverviewResponse,
 } from '@/lib/student-portal-api';
+import { fetchPortalCached, getCachedPortalData } from '@/lib/student-portal-cache';
+import { useStudentPortal } from '@/lib/student-portal-context';
 
 type RangeWindow = '10' | '20' | 'ALL';
 type ArchiveSort = 'newest' | 'best_net' | 'best_rank';
+type ExamPageSection = 'overview' | 'heatmap';
+type HeatmapFilter = 'all' | 'weak';
 
 interface MetricOption {
   key: string;
   label: string;
   isGroup: boolean;
   color: string;
+}
+
+const CANONICAL_SUBJECT_ORDER: Array<[string, number]> = [
+  ['türkçe', 10],
+  ['temel matematik', 20],
+  ['matematik', 21],
+  ['geometri', 22],
+  ['sosyal bilimler', 30],
+  ['tde-sosyal bilimler-1', 31],
+  ['türk dili ve edebiyatı', 32],
+  ['edebiyat', 32],
+  ['tarih-1', 33],
+  ['tarih', 33],
+  ['coğrafya-1', 34],
+  ['coğrafya', 34],
+  ['felsefe grubu', 35],
+  ['felsefe', 35],
+  ['din kültürü ve ahlak bilgisi', 36],
+  ['din kültürü', 36],
+  ['sosyal bilimler-2', 37],
+  ['tarih-2', 38],
+  ['coğrafya-2', 39],
+  ['fen bilimleri', 40],
+  ['fizik', 41],
+  ['kimya', 42],
+  ['biyoloji', 43],
+  ['yabancı dil', 50],
+  ['ingilizce', 51],
+];
+
+function canonicalSubjectRank(name: string): number {
+  const cleaned = name
+    .replace(/^(tyt|ayt|lgs|ydt)\s*[·\-–:]\s*/i, '')
+    .trim()
+    .toLocaleLowerCase('tr-TR');
+  for (const [token, rank] of CANONICAL_SUBJECT_ORDER) {
+    if (cleaned === token || cleaned.startsWith(`${token} (`)) return rank;
+  }
+  for (const [token, rank] of CANONICAL_SUBJECT_ORDER) {
+    if (cleaned.includes(token)) return rank + 0.5;
+  }
+  return 999;
+}
+
+function compareSubjectsCanonical(a: string, b: string): number {
+  const ra = canonicalSubjectRank(a);
+  const rb = canonicalSubjectRank(b);
+  if (ra !== rb) return ra - rb;
+  return a.localeCompare(b, 'tr');
+}
+
+interface TrackCounts {
+  correct: number;
+  wrong: number;
+  empty: number;
+}
+
+function computeTrackCounts(
+  sections:
+    | Array<{
+        is_parent_group?: boolean;
+        alana_dahil?: boolean;
+        is_optional_unattempted?: boolean;
+        source?: string;
+        correct: number;
+        wrong: number;
+        empty: number;
+      }>
+    | undefined,
+  fallback: { total_correct: number; total_wrong: number; total_empty: number },
+  excludeSource?: string,
+): TrackCounts {
+  if (!sections || sections.length === 0) {
+    return {
+      correct: fallback.total_correct,
+      wrong: fallback.total_wrong,
+      empty: fallback.total_empty,
+    };
+  }
+  const ownLeafs = sections.filter(
+    (s) =>
+      !s.is_parent_group &&
+      s.alana_dahil !== false &&
+      !s.is_optional_unattempted &&
+      (!excludeSource || s.source !== excludeSource),
+  );
+  if (ownLeafs.length === 0) {
+    return {
+      correct: fallback.total_correct,
+      wrong: fallback.total_wrong,
+      empty: fallback.total_empty,
+    };
+  }
+  return ownLeafs.reduce<TrackCounts>(
+    (acc, s) => ({
+      correct: acc.correct + (s.correct || 0),
+      wrong: acc.wrong + (s.wrong || 0),
+      empty: acc.empty + (s.empty || 0),
+    }),
+    { correct: 0, wrong: 0, empty: 0 },
+  );
+}
+
+function computeNiceYAxis(
+  rawMin: number,
+  rawMax: number,
+  isScore: boolean,
+): { minVal: number; maxVal: number; ticks: number[] } {
+  const floorCap = isScore ? 100 : -5;
+  const roughSpan = Math.max(4, rawMax - rawMin);
+  const pad = Math.max(isScore ? 15 : 2, roughSpan * 0.16);
+  const targetMin = Math.max(floorCap, rawMin - pad);
+  const targetMax = rawMax + pad;
+  const targetSpan = Math.max(4, targetMax - targetMin);
+
+  const candidates = isScore ? [10, 20, 25, 50, 100] : [1, 2, 5, 10, 15, 20, 25, 30];
+  let step = candidates[candidates.length - 1];
+  for (const c of candidates) {
+    if (targetSpan / c <= 4.5) {
+      step = c;
+      break;
+    }
+  }
+
+  let minVal = Math.floor(targetMin / step) * step;
+  if (minVal < floorCap) minVal = Math.ceil(floorCap / step) * step;
+  let maxVal = Math.ceil(targetMax / step) * step;
+  if (maxVal <= minVal) maxVal = minVal + step * 3;
+
+  const ticks: number[] = [];
+  for (let v = minVal; v <= maxVal + 0.001; v += step) {
+    ticks.push(Math.round(v * 100) / 100);
+  }
+  return { minVal, maxVal, ticks };
+}
+
+function sortDetailSectionsHierarchically(
+  list: ExamDetailResponse['section_details'],
+): ExamDetailResponse['section_details'] {
+  if (list.length <= 1) return list;
+  const parents = list
+    .filter((s) => !s.is_sub_section)
+    .sort((a, b) => compareSubjectsCanonical(a.section_name, b.section_name));
+  const subs = list.filter((s) => Boolean(s.is_sub_section));
+
+  if (parents.length === 0) {
+    return [...subs].sort((a, b) => compareSubjectsCanonical(a.section_name, b.section_name));
+  }
+
+  const placedSubIndices = new Set<number>();
+  const ordered: ExamDetailResponse['section_details'] = [];
+
+  for (const parent of parents) {
+    ordered.push(parent);
+    if (parent.section_id != null) {
+      const children: Array<{ sec: ExamDetailResponse['section_details'][number]; idx: number }> =
+        [];
+      subs.forEach((sub, idx) => {
+        if (!placedSubIndices.has(idx) && sub.parent_id === parent.section_id) {
+          children.push({ sec: sub, idx });
+        }
+      });
+      children
+        .sort((a, b) => compareSubjectsCanonical(a.sec.section_name, b.sec.section_name))
+        .forEach(({ sec, idx }) => {
+          placedSubIndices.add(idx);
+          ordered.push(sec);
+        });
+    }
+  }
+
+  const orphans = subs
+    .filter((_, idx) => !placedSubIndices.has(idx))
+    .sort((a, b) => compareSubjectsCanonical(a.section_name, b.section_name));
+
+  return [...ordered, ...orphans];
 }
 
 function formatShortDateTR(iso: string | null | undefined): string {
@@ -159,10 +341,12 @@ function PrecisionExamChart({
   const avgVal = vals.reduce((acc, v) => acc + v, 0) / vals.length;
   const bestVal = rawMax;
 
-  const margin = Math.max(2.5, (rawMax - rawMin) * 0.16);
-  const minVal = Math.max(selectedMetric === '__SCORE__' ? 100 : -5, Math.floor((rawMin - margin) / 5) * 5);
-  const maxVal = Math.ceil((rawMax + margin) / 5) * 5;
-  const span = Math.max(5, maxVal - minVal);
+  const { minVal, maxVal, ticks: niceYTicks } = computeNiceYAxis(
+    rawMin,
+    rawMax,
+    selectedMetric === '__SCORE__',
+  );
+  const span = Math.max(1, maxVal - minVal);
 
   const toY = (v: number) => padTop + (1 - (v - minVal) / span) * plotH;
   const toX = (idx: number) =>
@@ -200,6 +384,11 @@ function PrecisionExamChart({
   const focusedId = hoveredExamId ?? selectedExamId ?? coords[coords.length - 1].exam.exam_id;
   const focusedPoint =
     coords.find((c) => c.exam.exam_id === focusedId) || coords[coords.length - 1];
+  const focusedCounts = computeTrackCounts(focusedPoint.exam.sections, focusedPoint.exam);
+  const selectedCoordIdx = coords.findIndex((c) => c.exam.exam_id === selectedExamId);
+  const navIdx = selectedCoordIdx >= 0 ? selectedCoordIdx : focusedPoint.idx;
+  const canGoPrev = navIdx > 0;
+  const canGoNext = navIdx < coords.length - 1;
 
   // Karışık ("Tüm Arşiv") görünümde TYT ve AYT noktalarını ayrı renk serileriyle çiz
   const groupedPaths = (() => {
@@ -230,31 +419,15 @@ function PrecisionExamChart({
     return { single: null, multi };
   })();
 
-  const yTicks = [0, 0.33, 0.66, 1].map((r) => {
-    const val = minVal + r * span;
-    return { val, y: toY(val) };
-  });
+  const yTicks = niceYTicks.map((val) => ({ val, y: toY(val) }));
 
   const avgY = toY(avgVal);
 
   return (
     <div>
-      {/* Canlı Odak Sınav Bilgi Şeridi (Hover veya Seçili Sınav) */}
-      <div
-        style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          gap: 12,
-          padding: '11px 14px',
-          marginBottom: 10,
-          borderRadius: 13,
-          border: '1px solid var(--sp-border)',
-          background: 'var(--sp-surface-2)',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+      {/* Canlı Odak Sınav Bilgi Şeridi (Hover veya Seçili Sınav + Önceki/Sonraki Geçiş) */}
+      <div className="sp-exam-spotlight">
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 220px' }}>
           <span
             className="sp-chip sp-chip-accent"
             style={{ fontWeight: 700, flexShrink: 0 }}
@@ -276,13 +449,12 @@ function PrecisionExamChart({
             </strong>
             <span style={{ fontSize: 12, color: 'var(--sp-muted)' }}>
               {formatFullDateTR(focusedPoint.exam.exam_date)} ·{' '}
-              {focusedPoint.exam.total_correct}D / {focusedPoint.exam.total_wrong}Y /{' '}
-              {focusedPoint.exam.total_empty}B
+              {focusedCounts.correct}D / {focusedCounts.wrong}Y / {focusedCounts.empty}B
             </span>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <div style={{ textAlign: 'right' }}>
             <span style={{ display: 'block', fontSize: 11, color: 'var(--sp-muted)' }}>
               {metricLabel}
@@ -314,6 +486,36 @@ function PrecisionExamChart({
             <span className="sp-chip" style={{ fontWeight: 600 }}>
               Kurum #{focusedPoint.exam.kurum_rank}/{focusedPoint.exam.kurum_total}
             </span>
+          ) : null}
+
+          {coords.length > 1 ? (
+            <div className="sp-exam-spotlight-nav" aria-label="Sınavlar arasında gezin">
+              <button
+                type="button"
+                className="sp-exam-nav-btn"
+                aria-label="Önceki sınav"
+                disabled={!canGoPrev}
+                onClick={() => {
+                  if (canGoPrev) onSelectExam(coords[navIdx - 1].exam.exam_id);
+                }}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <span className="sp-exam-nav-counter">
+                {navIdx + 1}/{coords.length}
+              </span>
+              <button
+                type="button"
+                className="sp-exam-nav-btn"
+                aria-label="Sonraki sınav"
+                disabled={!canGoNext}
+                onClick={() => {
+                  if (canGoNext) onSelectExam(coords[navIdx + 1].exam.exam_id);
+                }}
+              >
+                <ChevronRight size={15} />
+              </button>
+            </div>
           ) : null}
         </div>
       </div>
@@ -484,8 +686,8 @@ function PrecisionExamChart({
                 onMouseEnter={() => setHoveredExamId(c.exam.exam_id)}
                 onClick={() => onSelectExam(c.exam.exam_id)}
               >
-                {/* Geniş görünmez tıklama/hover alanı */}
-                <circle cx={c.x} cy={c.y} r={14} fill="transparent" />
+                {/* Geniş görünmez tıklama/hover alanı (dokunmatik dostu 36px) */}
+                <circle cx={c.x} cy={c.y} r={18} fill="transparent" />
 
                 {isSelected || isHovered ? (
                   <circle
@@ -589,14 +791,22 @@ function PrecisionExamChart({
 function StudentExamsAndHeatmapInner() {
   const searchParams = useSearchParams();
   const queryExamId = Number(searchParams.get('exam') || 0);
+  const { startFocus } = useStudentPortal();
 
   const [examType, setExamType] = useState<string>('');
-  const [initializedType, setInitializedType] = useState(false);
-  const [overview, setOverview] = useState<ExamsOverviewResponse | null>(null);
+  const [activeSection, setActiveSection] = useState<ExamPageSection>('overview');
+  const [heatmapFilter, setHeatmapFilter] = useState<HeatmapFilter>('all');
+  const initializedTypeRef = useRef(false);
+  const skipNextOverviewFetchRef = useRef(false);
+  const [overview, setOverview] = useState<ExamsOverviewResponse | null>(() =>
+    getCachedPortalData<ExamsOverviewResponse>('exams:ALL'),
+  );
   const [selectedExamId, setSelectedExamId] = useState<number | null>(null);
   const [detail, setDetail] = useState<ExamDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(
+    () => !getCachedPortalData<ExamsOverviewResponse>('exams:ALL'),
+  );
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [detailError, setDetailError] = useState<string | null>(null);
 
@@ -606,26 +816,43 @@ function StudentExamsAndHeatmapInner() {
   const [archiveSort, setArchiveSort] = useState<ArchiveSort>('newest');
   const [visibleArchiveCount, setVisibleArchiveCount] = useState(10);
   const [showOutOfTrackSections, setShowOutOfTrackSections] = useState(false);
+  const [showLinkedTytSections, setShowLinkedTytSections] = useState(false);
   const [expandedHeatmapSec, setExpandedHeatmapSec] = useState<string | null>(null);
 
   const loadOverview = useCallback(
-    async (targetType: string) => {
-      setLoading(true);
+    async (targetType: string, opts?: { force?: boolean }) => {
+      const cacheKey = `exams:${targetType || 'ALL'}`;
+      const cached = getCachedPortalData<ExamsOverviewResponse>(cacheKey);
+      if (cached && !opts?.force) {
+        setOverview(cached);
+        setLoading(false);
+      } else if (!cached) {
+        setLoading(true);
+      }
       setOverviewError(null);
       try {
-        const res = await studentPortalApi.exams(targetType || undefined);
+        const res = await fetchPortalCached(
+          cacheKey,
+          () => studentPortalApi.exams(targetType || undefined),
+          { force: opts?.force },
+        );
 
         // İlk açılışta: TYT (120 soru) ve AYT (80 soru) tek çizgide testere gibi karışmasın diye
         // birden fazla sınav türü varsa otomatik olarak en güncel/önerilen sınav sekmesine kilitlen.
-        if (!initializedType && !targetType && res.available_types.length > 1) {
+        if (!initializedTypeRef.current && !targetType && res.available_types.length > 1) {
           let preferredType = res.recommended_type || res.available_types[0].code;
           if (queryExamId) {
             const targetExam = res.exams.find((e) => e.exam_id === queryExamId);
             if (targetExam) preferredType = targetExam.exam_type;
           }
-          setInitializedType(true);
+          initializedTypeRef.current = true;
+          skipNextOverviewFetchRef.current = true;
           setExamType(preferredType);
-          const scopedRes = await studentPortalApi.exams(preferredType);
+          const scopedRes = await fetchPortalCached(
+            `exams:${preferredType}`,
+            () => studentPortalApi.exams(preferredType),
+            { force: opts?.force },
+          );
           setOverview(scopedRes);
           if (queryExamId && scopedRes.exams.some((e) => e.exam_id === queryExamId)) {
             setSelectedExamId(queryExamId);
@@ -635,7 +862,7 @@ function StudentExamsAndHeatmapInner() {
           return;
         }
 
-        setInitializedType(true);
+        initializedTypeRef.current = true;
         setOverview(res);
         if (queryExamId && res.exams.some((e) => e.exam_id === queryExamId)) {
           setSelectedExamId(queryExamId);
@@ -647,15 +874,21 @@ function StudentExamsAndHeatmapInner() {
           setSelectedExamId(null);
         }
       } catch (err) {
-        setOverviewError(err instanceof Error ? err.message : 'Sınav verileri yüklenemedi.');
+        if (!cached) {
+          setOverviewError(err instanceof Error ? err.message : 'Sınav verileri yüklenemedi.');
+        }
       } finally {
         setLoading(false);
       }
     },
-    [initializedType, queryExamId],
+    [queryExamId],
   );
 
   useEffect(() => {
+    if (skipNextOverviewFetchRef.current) {
+      skipNextOverviewFetchRef.current = false;
+      return;
+    }
     loadOverview(examType);
   }, [examType, loadOverview]);
 
@@ -665,15 +898,23 @@ function StudentExamsAndHeatmapInner() {
       return;
     }
     let cancelled = false;
-    setDetailLoading(true);
+    const detailKey = `exam-detail:${selectedExamId}`;
+    const cachedDetail = getCachedPortalData<ExamDetailResponse>(detailKey);
+    if (cachedDetail) {
+      setDetail(cachedDetail);
+      setDetailLoading(false);
+    } else {
+      setDetailLoading(true);
+    }
     setDetailError(null);
-    studentPortalApi
-      .examDetail(selectedExamId)
+    fetchPortalCached(detailKey, () => studentPortalApi.examDetail(selectedExamId), {
+      staleMs: 60_000,
+    })
       .then((res) => {
         if (!cancelled) setDetail(res);
       })
       .catch((err) => {
-        if (!cancelled) {
+        if (!cancelled && !cachedDetail) {
           setDetail(null);
           setDetailError(err instanceof Error ? err.message : 'Sınav detayı yüklenemedi.');
         }
@@ -686,34 +927,56 @@ function StudentExamsAndHeatmapInner() {
     };
   }, [selectedExamId]);
 
-  // Öğrencinin alanına ait olan ve gerçekten çözülen dersleri tekrarsız biçimde çıkar
+  // Öğrencinin yalnızca kendi alanına ait derslerini ÖSYM doğal sırasıyla çıkar (alan dışı tek soruluk gürültüyü gizle)
   const metricOptions = useMemo<MetricOption[]>(() => {
     if (!overview) return [];
-    const map = new Map<string, MetricOption>();
+    const ownTrackMap = new Map<string, MetricOption>();
+    const attemptedFallbackMap = new Map<string, MetricOption>();
 
     for (const ex of overview.trend) {
       for (const sec of ex.sections) {
-        // Öğrencinin alanına dahil olmayan ve hiç soru işaretlenmemiş (0D/0Y) dersleri gizle
-        if (sec.alana_dahil === false && !sec.attempted) continue;
-
         const key = sec.metric_key || (sec.is_parent_group ? `grup:${sec.name}` : `ders:${sec.name}`);
-        if (!map.has(key)) {
-          map.set(key, {
-            key,
-            label: sec.display_name || sec.name,
-            isGroup: Boolean(sec.is_parent_group),
-            color: sec.color || 'var(--sp-accent)',
-          });
+        const opt: MetricOption = {
+          key,
+          label: sec.display_name || sec.name,
+          isGroup: Boolean(sec.is_parent_group),
+          color: sec.color || 'var(--sp-accent)',
+        };
+        if (sec.alana_dahil !== false) {
+          if (!ownTrackMap.has(key)) ownTrackMap.set(key, opt);
+        }
+        if (sec.attempted) {
+          if (!attemptedFallbackMap.has(key)) attemptedFallbackMap.set(key, opt);
         }
       }
     }
 
-    // Yaprak branşlar önce, ana grup toplamları sonda düzenli dursun
-    return Array.from(map.values()).sort((a, b) => {
+    const sourceMap = ownTrackMap.size > 0 ? ownTrackMap : attemptedFallbackMap;
+
+    // Yaprak branşlar önce (doğal ÖSYM sınav sırasıyla), ana grup toplamları sonda
+    return Array.from(sourceMap.values()).sort((a, b) => {
       if (a.isGroup !== b.isGroup) return a.isGroup ? 1 : -1;
-      return a.label.localeCompare(b.label, 'tr');
+      return compareSubjectsCanonical(a.label, b.label);
     });
   }, [overview]);
+
+  // Sınav türü değiştiğinde artık listede olmayan bir branş seçili kalırsa Toplam Net'e dön
+  useEffect(() => {
+    if (
+      chartMetric !== '__TOTAL__' &&
+      chartMetric !== '__SCORE__' &&
+      !metricOptions.some((m) => m.key === chartMetric)
+    ) {
+      setChartMetric('__TOTAL__');
+    }
+  }, [chartMetric, metricOptions]);
+
+  // Yeni sınav türünde konu ısı haritası yoksa otomatik genel görünüme dön
+  useEffect(() => {
+    if (overview && overview.mastery_heatmap.length === 0 && activeSection === 'heatmap') {
+      setActiveSection('overview');
+    }
+  }, [overview, activeSection]);
 
   const activeMetricMeta = useMemo(() => {
     if (chartMetric === '__TOTAL__') {
@@ -762,25 +1025,72 @@ function StudentExamsAndHeatmapInner() {
     return overview.available_types.reduce((sum, t) => sum + (t.count || 0), 0) || overview.exams.length;
   }, [overview]);
 
-  // Seçili sınavın ders satırlarını öğrencinin alanına göre ayır
+  // Seçili sınavın ders satırlarını alan içi, bağlı TYT ve alan dışı olarak hiyerarşik ayır
   const partitionedDetailSections = useMemo(() => {
-    if (!detail) return { primary: [], outOfTrack: [] };
-    const primary: ExamDetailResponse['section_details'] = [];
-    const outOfTrack: ExamDetailResponse['section_details'] = [];
+    if (!detail) return { primary: [], linkedTyt: [], outOfTrack: [] };
+    const primaryRaw: ExamDetailResponse['section_details'] = [];
+    const linkedTytRaw: ExamDetailResponse['section_details'] = [];
+    const outOfTrackRaw: ExamDetailResponse['section_details'] = [];
+    const isAytExam = detail.exam_type === 'YKS_AYT';
 
     for (const sec of detail.section_details) {
-      const attempted = (sec.correct || 0) + (sec.wrong || 0) > 0;
-      if (sec.is_optional_unattempted || (sec.alana_dahil === false && !attempted)) {
-        outOfTrack.push(sec);
+      if (sec.is_optional_unattempted || sec.alana_dahil === false) {
+        outOfTrackRaw.push(sec);
+      } else if (isAytExam && sec.source === 'tyt') {
+        linkedTytRaw.push(sec);
       } else {
-        primary.push(sec);
+        primaryRaw.push(sec);
       }
     }
-    return { primary, outOfTrack };
+
+    return {
+      primary: sortDetailSectionsHierarchically(primaryRaw),
+      linkedTyt: sortDetailSectionsHierarchically(linkedTytRaw),
+      outOfTrack: sortDetailSectionsHierarchically(outOfTrackRaw),
+    };
   }, [detail]);
+
+  // Aynı türdeki bir önceki sınavı bulup ders bazlı net farklarını (delta) hesapla
+  const prevSameTypeSectionNets = useMemo(() => {
+    const byKey = new Map<string, number>();
+    if (!overview || !detail) return { prevExamName: null as string | null, byKey };
+    const sameTypeTrend = overview.trend.filter((e) => e.exam_type === detail.exam_type);
+    const idx = sameTypeTrend.findIndex((e) => e.exam_id === detail.exam_id);
+    if (idx <= 0) return { prevExamName: null as string | null, byKey };
+    const prev = sameTypeTrend[idx - 1];
+    for (const sec of prev.sections) {
+      const prefix = sec.is_parent_group ? 'grup:' : 'ders:';
+      byKey.set(`${prefix}${sec.name.toLocaleLowerCase('tr-TR')}`, sec.net);
+      if (sec.metric_key) byKey.set(sec.metric_key.toLocaleLowerCase('tr-TR'), sec.net);
+    }
+    return { prevExamName: prev.exam_name, byKey };
+  }, [overview, detail]);
+
+  const detailTrackCounts = useMemo(() => {
+    if (!detail) return null;
+    return computeTrackCounts(
+      detail.section_details,
+      detail,
+      detail.exam_type === 'YKS_AYT' ? 'tyt' : undefined,
+    );
+  }, [detail]);
+
+  const heatmapStats = useMemo(() => {
+    if (!overview) return { totalTopics: 0, weakTopics: 0 };
+    let totalTopics = 0;
+    let weakTopics = 0;
+    for (const sec of overview.mastery_heatmap) {
+      totalTopics += sec.topics.length;
+      for (const t of sec.topics) {
+        if (t.level === 'critical' || t.level === 'developing') weakTopics += 1;
+      }
+    }
+    return { totalTopics, weakTopics };
+  }, [overview]);
 
   const bp = overview?.upcoming_boarding_pass;
   const isMixedAllView = examType === '' && (overview?.available_types.length || 0) > 1;
+  const hasHeatmap = Boolean(overview && overview.mastery_heatmap.length > 0);
 
   return (
     <>
@@ -955,150 +1265,165 @@ function StudentExamsAndHeatmapInner() {
         </div>
       ) : (
         <>
-          {/* 3. Yeniden Tasarlanan Ölçeklenebilir Gelişim Grafiği */}
-          <section className="sp-card">
-            <div
-              className="sp-card-header"
-              style={{ flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' }}
-            >
-              <div>
-                <span className="sp-eyebrow">
-                  {isMixedAllView
-                    ? 'TYT ve AYT Ayrı Eğrilerle Gösteriliyor'
-                    : 'Zaman Pencereli & Branş Odaklı Trend'}
-                </span>
-                <h2>
-                  <TrendingUp size={17} style={{ verticalAlign: -3, marginRight: 6 }} />
-                  Net & Puan Gelişim Grafiği
-                </h2>
-              </div>
+          {/* Hızlı Bölüm Sekmeleri (Trend & Karne vs Konu Hakimiyeti — uzun dikey kaydırmayı bitirir) */}
+          {hasHeatmap ? (
+            <div className="sp-exam-section-tabs" role="tablist" aria-label="Sınav analizi bölümleri">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeSection === 'overview'}
+                className="sp-exam-section-tab"
+                data-active={activeSection === 'overview' ? '1' : '0'}
+                onClick={() => setActiveSection('overview')}
+              >
+                <TrendingUp size={15} />
+                <span>Trend & Sınav Karnesi</span>
+                <span className="sp-exam-tab-count">{overview.exams.length}</span>
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={activeSection === 'heatmap'}
+                className="sp-exam-section-tab"
+                data-active={activeSection === 'heatmap' ? '1' : '0'}
+                onClick={() => setActiveSection('heatmap')}
+              >
+                <Target size={15} />
+                <span>Konu Hakimiyeti</span>
+                {heatmapStats.weakTopics > 0 ? (
+                  <span className="sp-exam-tab-count sp-exam-tab-count-warn">
+                    {heatmapStats.weakTopics} odak
+                  </span>
+                ) : (
+                  <span className="sp-exam-tab-count">{heatmapStats.totalTopics}</span>
+                )}
+              </button>
+            </div>
+          ) : null}
 
-              {/* Sağ Üst: Zaman Penceresi + Metrik Seçici (100+ sınavda bile tek satır kompakt kontrol) */}
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                  <Filter size={14} style={{ color: 'var(--sp-muted)' }} />
-                  <select
-                    aria-label="Branş veya metrik seç"
-                    value={chartMetric}
-                    onChange={(e) => setChartMetric(e.target.value)}
-                    style={{
-                      padding: '7px 11px',
-                      borderRadius: 10,
-                      border: '1px solid var(--sp-border-strong)',
-                      background: 'var(--sp-surface-2)',
-                      color: 'var(--sp-ink)',
-                      fontSize: 13,
-                      fontWeight: 600,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    <option value="__TOTAL__">📈 Toplam Net</option>
-                    <option value="__SCORE__">🎯 Sınav Puanı</option>
-                    {metricOptions.some((m) => !m.isGroup) ? (
-                      <optgroup label="Ders / Branş Neti">
-                        {metricOptions
-                          .filter((m) => !m.isGroup)
-                          .map((m) => (
-                            <option key={m.key} value={m.key}>
-                              {m.label}
-                            </option>
-                          ))}
-                      </optgroup>
-                    ) : null}
-                    {metricOptions.some((m) => m.isGroup) ? (
-                      <optgroup label="Bölüm Toplam Neti">
-                        {metricOptions
-                          .filter((m) => m.isGroup)
-                          .map((m) => (
-                            <option key={m.key} value={m.key}>
-                              {m.label}
-                            </option>
-                          ))}
-                      </optgroup>
-                    ) : null}
-                  </select>
-                </div>
+          {activeSection === 'overview' ? (
+            <>
+              {/* 3. Yeniden Tasarlanan Ölçeklenebilir Gelişim Grafiği */}
+              <section className="sp-card">
+                <div
+                  className="sp-card-header"
+                  style={{ flexWrap: 'wrap', gap: 12, alignItems: 'flex-start' }}
+                >
+                  <div>
+                    <span className="sp-eyebrow">
+                      {isMixedAllView
+                        ? 'TYT ve AYT Ayrı Eğrilerle Gösteriliyor'
+                        : 'Zaman Pencereli & Branş Odaklı Trend'}
+                    </span>
+                    <h2>
+                      <TrendingUp size={17} style={{ verticalAlign: -3, marginRight: 6 }} />
+                      Net & Puan Gelişim Grafiği
+                    </h2>
+                  </div>
 
-                {overview.trend.length > 10 ? (
-                  <div className="sp-pill-bar">
-                    <button
-                      type="button"
-                      className="sp-pill"
-                      data-active={rangeWindow === '10' ? '1' : '0'}
-                      onClick={() => setRangeWindow('10')}
-                    >
-                      Son 10
-                    </button>
-                    {overview.trend.length > 20 ? (
+                  {/* Sağ Üst: Sade Net / Puan Anahtarı + Zaman Penceresi */}
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                    <div className="sp-exam-seg-toggle" role="group" aria-label="Grafik ölçütü">
                       <button
                         type="button"
-                        className="sp-pill"
-                        data-active={rangeWindow === '20' ? '1' : '0'}
-                        onClick={() => setRangeWindow('20')}
+                        className="sp-exam-seg-btn"
+                        data-active={chartMetric !== '__SCORE__' ? '1' : '0'}
+                        onClick={() => {
+                          if (chartMetric === '__SCORE__') setChartMetric('__TOTAL__');
+                        }}
                       >
-                        Son 20
+                        Net
                       </button>
-                    ) : null}
-                    <button
-                      type="button"
-                      className="sp-pill"
-                      data-active={rangeWindow === 'ALL' ? '1' : '0'}
-                      onClick={() => setRangeWindow('ALL')}
-                    >
-                      Tüm Sezon ({overview.trend.length})
-                    </button>
-                  </div>
-                ) : null}
-              </div>
-            </div>
+                      <button
+                        type="button"
+                        className="sp-exam-seg-btn"
+                        data-active={chartMetric === '__SCORE__' ? '1' : '0'}
+                        onClick={() => setChartMetric('__SCORE__')}
+                      >
+                        Puan
+                      </button>
+                    </div>
 
-            {/* Hızlı Tek-Tık Branş Çipleri (Sadece öğrencinin kendi alanındaki temel dersler — kalabalık yok) */}
-            {metricOptions.length > 0 && !isMixedAllView ? (
-              <div className="sp-scroll-row" style={{ marginBottom: 12 }}>
-                <button
-                  type="button"
-                  className="sp-pill"
-                  style={{ flexShrink: 0 }}
-                  data-active={chartMetric === '__TOTAL__' ? '1' : '0'}
-                  onClick={() => setChartMetric('__TOTAL__')}
-                >
-                  Toplam Net
-                </button>
-                {metricOptions
-                  .filter((m) => !m.isGroup)
-                  .map((m) => (
+                    {overview.trend.length > 10 ? (
+                      <div className="sp-pill-bar">
+                        <button
+                          type="button"
+                          className="sp-pill"
+                          data-active={rangeWindow === '10' ? '1' : '0'}
+                          onClick={() => setRangeWindow('10')}
+                        >
+                          Son 10
+                        </button>
+                        {overview.trend.length > 20 ? (
+                          <button
+                            type="button"
+                            className="sp-pill"
+                            data-active={rangeWindow === '20' ? '1' : '0'}
+                            onClick={() => setRangeWindow('20')}
+                          >
+                            Son 20
+                          </button>
+                        ) : null}
+                        <button
+                          type="button"
+                          className="sp-pill"
+                          data-active={rangeWindow === 'ALL' ? '1' : '0'}
+                          onClick={() => setRangeWindow('ALL')}
+                        >
+                          Tüm Sezon ({overview.trend.length})
+                        </button>
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* Hızlı Tek-Tık Branş Çipleri (Yalnızca öğrencinin kendi alanındaki dersler, doğal ÖSYM sırasıyla) */}
+                {metricOptions.length > 0 && !isMixedAllView && chartMetric !== '__SCORE__' ? (
+                  <div className="sp-scroll-row" style={{ marginBottom: 12 }}>
                     <button
-                      key={m.key}
                       type="button"
                       className="sp-pill"
                       style={{ flexShrink: 0 }}
-                      data-active={chartMetric === m.key ? '1' : '0'}
-                      onClick={() => setChartMetric(m.key)}
+                      data-active={chartMetric === '__TOTAL__' ? '1' : '0'}
+                      onClick={() => setChartMetric('__TOTAL__')}
                     >
-                      <span
-                        className="sp-dot"
-                        style={{
-                          backgroundColor: m.color,
-                          marginRight: 6,
-                          verticalAlign: -1,
-                        }}
-                      />
-                      {m.label}
+                      Toplam Net
                     </button>
-                  ))}
-              </div>
-            ) : null}
+                    {metricOptions
+                      .filter((m) => !m.isGroup)
+                      .map((m) => (
+                        <button
+                          key={m.key}
+                          type="button"
+                          className="sp-pill"
+                          style={{ flexShrink: 0 }}
+                          data-active={chartMetric === m.key ? '1' : '0'}
+                          onClick={() => setChartMetric(m.key)}
+                        >
+                          <span
+                            className="sp-dot"
+                            style={{
+                              backgroundColor: m.color,
+                              marginRight: 6,
+                              verticalAlign: -1,
+                            }}
+                          />
+                          {m.label}
+                        </button>
+                      ))}
+                  </div>
+                ) : null}
 
-            <PrecisionExamChart
-              items={windowedTrend}
-              selectedMetric={chartMetric}
-              metricLabel={activeMetricMeta.label}
-              metricColor={activeMetricMeta.color}
-              selectedExamId={selectedExamId}
-              isMixedTypes={isMixedAllView}
-              onSelectExam={(id) => setSelectedExamId(id)}
-            />
-          </section>
+                <PrecisionExamChart
+                  items={windowedTrend}
+                  selectedMetric={chartMetric}
+                  metricLabel={activeMetricMeta.label}
+                  metricColor={activeMetricMeta.color}
+                  selectedExamId={selectedExamId}
+                  isMixedTypes={isMixedAllView}
+                  onSelectExam={(id) => setSelectedExamId(id)}
+                />
+              </section>
 
           {/* 4. Master-Detail Sınav Gezgini: Sol = Aranabilir Kompakt Sınav Arşivi, Sağ = Seçili Sınav Karnesi */}
           <div className="sp-bento-grid">
@@ -1184,6 +1509,7 @@ function StudentExamsAndHeatmapInner() {
                     {filteredArchive.slice(0, visibleArchiveCount).map((ex) => {
                       const active = ex.exam_id === selectedExamId;
                       const hasRecord = ex.badges.some((b) => b.code === 'PERSONAL_BEST');
+                      const counts = computeTrackCounts(ex.sections, ex);
                       return (
                         <button
                           key={ex.exam_id}
@@ -1261,7 +1587,7 @@ function StudentExamsAndHeatmapInner() {
                               {ex.exam_name}
                             </strong>
                             <span style={{ fontSize: 11.5, color: 'var(--sp-muted)' }}>
-                              {ex.total_correct}D · {ex.total_wrong}Y · {ex.total_empty}B
+                              {counts.correct}D · {counts.wrong}Y · {counts.empty}B
                               {ex.kurum_rank ? ` · Kurum #${ex.kurum_rank}` : ''}
                             </span>
                           </div>
@@ -1356,14 +1682,16 @@ function StudentExamsAndHeatmapInner() {
                     </div>
 
                     <div
-                      className="sp-kpi-grid"
+                      className="sp-exam-kpi-auto"
                       style={{ marginBottom: 16 }}
                     >
                       <div className="sp-kpi-box">
                         <span>{detail.net_label || 'Toplam Net'}</span>
                         <strong>{detail.total_net}</strong>
                         <small>
-                          {detail.total_correct}D · {detail.total_wrong}Y · {detail.total_empty}B
+                          {(detailTrackCounts?.correct ?? detail.total_correct)}D ·{' '}
+                          {(detailTrackCounts?.wrong ?? detail.total_wrong)}Y ·{' '}
+                          {(detailTrackCounts?.empty ?? detail.total_empty)}B
                         </small>
                       </div>
                       <div className="sp-kpi-box">
@@ -1371,15 +1699,27 @@ function StudentExamsAndHeatmapInner() {
                         <strong>{detail.score || '—'}</strong>
                         <small>Doğruluk: %{detail.accuracy_percent}</small>
                       </div>
-                      <div className="sp-kpi-box">
-                        <span>Sınıf Sırası</span>
-                        <strong>
-                          {detail.sinif_rank
-                            ? `${detail.sinif_rank}/${detail.sinif_total}`
-                            : '—'}
-                        </strong>
-                        <small>Sınıf Ort: {detail.sinif_avg_net ?? '—'}</small>
-                      </div>
+                      {detail.sinif_rank && detail.sinif_rank > 0 ? (
+                        <div className="sp-kpi-box">
+                          <span>Sınıf Sırası</span>
+                          <strong>
+                            {detail.sinif_rank}/{detail.sinif_total}
+                          </strong>
+                          <small>Sınıf Ort: {detail.sinif_avg_net ?? '—'}</small>
+                        </div>
+                      ) : detail.estimated_national_rank && detail.estimated_national_rank > 0 ? (
+                        <div className="sp-kpi-box">
+                          <span>Tahmini Sıralama</span>
+                          <strong style={{ color: 'var(--sp-accent)' }}>
+                            #{detail.estimated_national_rank.toLocaleString('tr-TR')}
+                          </strong>
+                          <small>
+                            {detail.percentile != null
+                              ? `Yüzdelik: %${detail.percentile}`
+                              : 'YKS tahmini'}
+                          </small>
+                        </div>
+                      ) : null}
                       <div className="sp-kpi-box">
                         <span>Kurum Sırası</span>
                         <strong>
@@ -1391,10 +1731,11 @@ function StudentExamsAndHeatmapInner() {
                       </div>
                     </div>
 
-                    {/* Ders Bazlı Karşılaştırma (Öğrencinin Alanına Göre Filtrelenmiş + Hiyerarşik) */}
+                    {/* Ders Bazlı Karşılaştırma (Öğrencinin Alanına Göre Hiyerarşik + Önceki Sınav Farkı) */}
                     <div className="sp-stack" style={{ gap: 8 }}>
                       {[
                         ...partitionedDetailSections.primary,
+                        ...(showLinkedTytSections ? partitionedDetailSections.linkedTyt : []),
                         ...(showOutOfTrackSections ? partitionedDetailSections.outOfTrack : []),
                       ].map((sec, idx) => {
                         const pct =
@@ -1403,10 +1744,19 @@ function StudentExamsAndHeatmapInner() {
                             : 0;
                         const isSub = Boolean(sec.is_sub_section);
                         const isGroup = Boolean(sec.is_parent_group);
+                        const isLinkedTyt = detail.exam_type === 'YKS_AYT' && sec.source === 'tyt';
+                        const lookupKey = `${isGroup ? 'grup:' : 'ders:'}${sec.section_name.toLocaleLowerCase('tr-TR')}`;
+                        const prevNet = isLinkedTyt
+                          ? undefined
+                          : prevSameTypeSectionNets.byKey.get(lookupKey);
+                        const secDelta =
+                          prevNet !== undefined
+                            ? Math.round((sec.net - prevNet) * 100) / 100
+                            : null;
 
                         return (
                           <div
-                            key={`${sec.section_id || sec.section_name}-${idx}`}
+                            key={`${sec.source || 'main'}-${sec.section_id || sec.section_name}-${idx}`}
                             className="sp-row-card"
                             style={{
                               display: 'block',
@@ -1422,6 +1772,7 @@ function StudentExamsAndHeatmapInner() {
                                 justifyContent: 'space-between',
                                 alignItems: 'center',
                                 gap: 8,
+                                flexWrap: 'wrap',
                                 marginBottom: 6,
                               }}
                             >
@@ -1449,8 +1800,30 @@ function StudentExamsAndHeatmapInner() {
                                   </small>
                                 ) : null}
                               </strong>
-                              <span style={{ fontSize: 13, fontWeight: 700 }}>
-                                {sec.net} Net{' '}
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 6,
+                                  fontSize: 13,
+                                  fontWeight: 700,
+                                  flexWrap: 'wrap',
+                                }}
+                              >
+                                {sec.net} Net
+                                {secDelta !== null && secDelta !== 0 ? (
+                                  <span
+                                    className="sp-exam-delta-chip"
+                                    data-tone={secDelta > 0 ? 'up' : 'down'}
+                                    title={
+                                      prevSameTypeSectionNets.prevExamName
+                                        ? `Önceki sınav (${prevSameTypeSectionNets.prevExamName}): ${prevNet} net`
+                                        : 'Önceki sınava göre fark'
+                                    }
+                                  >
+                                    {secDelta > 0 ? `+${secDelta}` : secDelta}
+                                  </span>
+                                ) : null}
                                 <small style={{ fontWeight: 500, color: 'var(--sp-muted)' }}>
                                   ({sec.correct}D / {sec.wrong}Y / {sec.empty}B)
                                 </small>
@@ -1485,7 +1858,7 @@ function StudentExamsAndHeatmapInner() {
                               }}
                             >
                               <div style={{ display: 'flex', gap: 12 }}>
-                                {sec.sinif_avg_net != null ? (
+                                {sec.sinif_avg_net != null && sec.sinif_avg_net > 0 ? (
                                   <span>Sınıf Ort: {sec.sinif_avg_net}</span>
                                 ) : null}
                                 {sec.kurum_avg_net != null ? (
@@ -1499,20 +1872,39 @@ function StudentExamsAndHeatmapInner() {
                       })}
                     </div>
 
-                    {partitionedDetailSections.outOfTrack.length > 0 ? (
-                      <button
-                        type="button"
-                        className="sp-btn sp-btn-secondary sp-btn-sm"
-                        style={{ marginTop: 10 }}
-                        onClick={() => setShowOutOfTrackSections((v) => !v)}
-                      >
-                        {showOutOfTrackSections ? <EyeOff size={14} /> : <Eye size={14} />}
-                        <span>
-                          {showOutOfTrackSections
-                            ? 'Alan dışı boş testleri gizle'
-                            : `Alan dışı çözülmemiş testleri göster (${partitionedDetailSections.outOfTrack.length})`}
-                        </span>
-                      </button>
+                    {partitionedDetailSections.linkedTyt.length > 0 ||
+                    partitionedDetailSections.outOfTrack.length > 0 ? (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 10 }}>
+                        {partitionedDetailSections.linkedTyt.length > 0 ? (
+                          <button
+                            type="button"
+                            className="sp-btn sp-btn-secondary sp-btn-sm"
+                            onClick={() => setShowLinkedTytSections((v) => !v)}
+                          >
+                            {showLinkedTytSections ? <EyeOff size={14} /> : <Eye size={14} />}
+                            <span>
+                              {showLinkedTytSections
+                                ? 'Bağlı TYT derslerini gizle'
+                                : `Bağlı TYT sonuçlarını göster (${partitionedDetailSections.linkedTyt.length})`}
+                            </span>
+                          </button>
+                        ) : null}
+
+                        {partitionedDetailSections.outOfTrack.length > 0 ? (
+                          <button
+                            type="button"
+                            className="sp-btn sp-btn-secondary sp-btn-sm"
+                            onClick={() => setShowOutOfTrackSections((v) => !v)}
+                          >
+                            {showOutOfTrackSections ? <EyeOff size={14} /> : <Eye size={14} />}
+                            <span>
+                              {showOutOfTrackSections
+                                ? 'Alan dışı testleri gizle'
+                                : `Alan dışı testleri göster (${partitionedDetailSections.outOfTrack.length})`}
+                            </span>
+                          </button>
+                        ) : null}
+                      </div>
                     ) : null}
                   </section>
 
@@ -1559,9 +1951,24 @@ function StudentExamsAndHeatmapInner() {
                                 {opp.section_name} · {opp.hint}
                               </span>
                             </div>
-                            <span className="sp-chip sp-chip-emerald" style={{ fontWeight: 700 }}>
-                              +{opp.potential_net_gain} Net
-                            </span>
+                            <div className="sp-exam-radar-actions">
+                              <span className="sp-chip sp-chip-emerald" style={{ fontWeight: 700 }}>
+                                +{opp.potential_net_gain} Net
+                              </span>
+                              <button
+                                type="button"
+                                className="sp-btn sp-btn-primary sp-btn-sm sp-heat-focus-btn"
+                                onClick={() =>
+                                  startFocus({
+                                    mode: 'pomodoro',
+                                    customTitle: `${opp.section_name} — ${opp.topic_name}`,
+                                  })
+                                }
+                              >
+                                <Flame size={13} />
+                                <span>Odaklan</span>
+                              </button>
+                            </div>
                           </div>
                         ))}
                       </div>
@@ -1571,9 +1978,11 @@ function StudentExamsAndHeatmapInner() {
               ) : null}
             </div>
           </div>
+            </>
+          ) : null}
 
-          {/* 5. Dönemlik Konu Hakimiyet Isı Haritası (Kompakt Akordeon / Filtreli Görünüm) */}
-          {overview.mastery_heatmap.length > 0 ? (
+          {/* 5. Dönemlik Konu Hakimiyet Isı Haritası (Ayrı Sekmede Hızlı Erişim + Tek Tık Odaklan) */}
+          {hasHeatmap && activeSection === 'heatmap' ? (
             <section className="sp-card">
               <div className="sp-card-header" style={{ flexWrap: 'wrap', gap: 10 }}>
                 <div>
@@ -1583,89 +1992,145 @@ function StudentExamsAndHeatmapInner() {
                     Konu Hakimiyet Isı Haritası
                   </h2>
                 </div>
-                <div className="sp-pill-bar">
-                  <span className="sp-chip sp-chip-emerald">≥%75 Güçlü</span>
-                  <span className="sp-chip sp-chip-accent">%55–74 İyi</span>
-                  <span className="sp-chip sp-chip-warm">%35–54 Gelişmeli</span>
-                  <span className="sp-chip sp-chip-danger">&lt;%35 Öncelikli</span>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
+                  <div className="sp-exam-seg-toggle" role="group" aria-label="Konu filtresi">
+                    <button
+                      type="button"
+                      className="sp-exam-seg-btn"
+                      data-active={heatmapFilter === 'all' ? '1' : '0'}
+                      onClick={() => setHeatmapFilter('all')}
+                    >
+                      Tümü ({heatmapStats.totalTopics})
+                    </button>
+                    <button
+                      type="button"
+                      className="sp-exam-seg-btn"
+                      data-active={heatmapFilter === 'weak' ? '1' : '0'}
+                      onClick={() => setHeatmapFilter('weak')}
+                    >
+                      Öncelikli ({heatmapStats.weakTopics})
+                    </button>
+                  </div>
+                  <div className="sp-pill-bar">
+                    <span className="sp-chip sp-chip-emerald">≥%75 Güçlü</span>
+                    <span className="sp-chip sp-chip-accent">%55–74 İyi</span>
+                    <span className="sp-chip sp-chip-warm">%35–54 Gelişmeli</span>
+                    <span className="sp-chip sp-chip-danger">&lt;%35 Öncelikli</span>
+                  </div>
                 </div>
               </div>
 
               <div className="sp-stack" style={{ gap: 10 }}>
-                {overview.mastery_heatmap.map((sec, idx) => {
-                  const isOpen =
-                    expandedHeatmapSec === null ? idx < 2 : expandedHeatmapSec === sec.section_name;
-                  return (
-                    <div
-                      key={sec.section_name}
-                      style={{
-                        borderRadius: 14,
-                        border: '1px solid var(--sp-border)',
-                        background: 'var(--sp-surface-2)',
-                        padding: '12px 14px',
-                      }}
-                    >
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setExpandedHeatmapSec(isOpen ? '__NONE__' : sec.section_name)
-                        }
+                {overview.mastery_heatmap
+                  .map((sec) => ({
+                    ...sec,
+                    visibleTopics:
+                      heatmapFilter === 'weak'
+                        ? sec.topics.filter(
+                            (t) => t.level === 'critical' || t.level === 'developing',
+                          )
+                        : sec.topics,
+                  }))
+                  .filter((sec) => sec.visibleTopics.length > 0)
+                  .map((sec, idx) => {
+                    const isOpen =
+                      expandedHeatmapSec === null ? idx < 3 : expandedHeatmapSec === sec.section_name;
+                    return (
+                      <div
+                        key={sec.section_name}
                         style={{
-                          width: '100%',
-                          background: 'transparent',
-                          border: 'none',
-                          padding: 0,
-                          color: 'var(--sp-ink)',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 10,
+                          borderRadius: 14,
+                          border: '1px solid var(--sp-border)',
+                          background: 'var(--sp-surface-2)',
+                          padding: '12px 14px',
                         }}
                       >
-                        <strong style={{ fontSize: 14.5 }}>
-                          <span
-                            className="sp-dot"
-                            style={{
-                              backgroundColor: sec.color,
-                              marginRight: 8,
-                              verticalAlign: -1,
-                            }}
-                          />
-                          {sec.section_name}{' '}
-                          <small style={{ fontWeight: 500, color: 'var(--sp-muted)' }}>
-                            ({sec.topics.length} konu)
-                          </small>
-                        </strong>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setExpandedHeatmapSec(isOpen ? '__NONE__' : sec.section_name)
+                          }
+                          style={{
+                            width: '100%',
+                            background: 'transparent',
+                            border: 'none',
+                            padding: 0,
+                            color: 'var(--sp-ink)',
+                            cursor: 'pointer',
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                          }}
+                        >
+                          <strong style={{ fontSize: 14.5 }}>
+                            <span
+                              className="sp-dot"
+                              style={{
+                                backgroundColor: sec.color,
+                                marginRight: 8,
+                                verticalAlign: -1,
+                              }}
+                            />
+                            {sec.section_name}{' '}
+                            <small style={{ fontWeight: 500, color: 'var(--sp-muted)' }}>
+                              ({sec.visibleTopics.length} konu)
+                            </small>
+                          </strong>
 
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <span style={{ fontSize: 12.5, color: 'var(--sp-muted)' }}>
-                            Ortalama Hakimiyet: <strong>%{sec.average_mastery_percent}</strong>
-                          </span>
-                          {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
-                        </div>
-                      </button>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                            <span style={{ fontSize: 12.5, color: 'var(--sp-muted)' }}>
+                              Ortalama Hakimiyet: <strong>%{sec.average_mastery_percent}</strong>
+                            </span>
+                            {isOpen ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
+                          </div>
+                        </button>
 
-                      {isOpen ? (
-                        <div className="sp-heatmap-grid" style={{ marginTop: 12 }}>
-                          {sec.topics.map((topic) => (
-                            <div
-                              key={topic.topic_name}
-                              className="sp-heat-cell"
-                              data-level={topic.level}
-                            >
-                              <strong>{topic.topic_name}</strong>
-                              <span>
-                                %{topic.mastery_percent} başarı · {topic.correct}D/{topic.wrong}Y/
-                                {topic.empty}B
-                              </span>
-                            </div>
-                          ))}
-                        </div>
-                      ) : null}
-                    </div>
-                  );
-                })}
+                        {isOpen ? (
+                          <div className="sp-heatmap-grid" style={{ marginTop: 12 }}>
+                            {sec.visibleTopics.map((topic) => {
+                              const needsFocus =
+                                topic.level === 'critical' || topic.level === 'developing';
+                              return (
+                                <div
+                                  key={topic.topic_name}
+                                  className="sp-heat-cell"
+                                  data-level={topic.level}
+                                >
+                                  <strong>{topic.topic_name}</strong>
+                                  <span>
+                                    %{topic.mastery_percent} başarı · {topic.correct}D/
+                                    {topic.wrong}Y/{topic.empty}B
+                                  </span>
+                                  {needsFocus ? (
+                                    <button
+                                      type="button"
+                                      className="sp-heat-cell-focus"
+                                      onClick={() =>
+                                        startFocus({
+                                          mode: 'pomodoro',
+                                          customTitle: `${sec.section_name} — ${topic.topic_name}`,
+                                        })
+                                      }
+                                    >
+                                      <Flame size={12} />
+                                      <span>Odaklan</span>
+                                    </button>
+                                  ) : null}
+                                </div>
+                              );
+                            })}
+                          </div>
+                        ) : null}
+                      </div>
+                    );
+                  })}
+                {heatmapFilter === 'weak' && heatmapStats.weakTopics === 0 ? (
+                  <div className="sp-empty-box" style={{ padding: '24px 12px' }}>
+                    <Sparkles size={26} />
+                    <p>Harika! Bu sınav türünde öncelikli veya gelişmeli seviyede konu kalmadı.</p>
+                  </div>
+                ) : null}
               </div>
             </section>
           ) : null}

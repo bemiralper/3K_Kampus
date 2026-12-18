@@ -11,8 +11,16 @@ from django.db.models import Exists, F, Max, OuterRef, Q
 from django.utils import timezone
 
 from apps.coaching.application.olcme_karne_pdf import karne_filename, render_karne_pdf
-from apps.coaching.olcme_degerlendirme.models import Exam, ExamParticipant, StudentAnswer
-from apps.coaching.olcme_degerlendirme.services.scoring_settings import resolve_puan_yili
+from apps.coaching.olcme_degerlendirme.models import (
+    Exam,
+    ExamParticipant,
+    StudentAnswer,
+    StudentStoredScore,
+)
+from apps.coaching.olcme_degerlendirme.services.scoring_settings import (
+    get_kurum_default_year,
+    resolve_puan_yili,
+)
 from apps.coaching.olcme_degerlendirme.services.stored_scores import blocks_for_answers
 from apps.coaching.olcme_degerlendirme.views.analysis_views import (
     _build_topic_blocks,
@@ -345,12 +353,22 @@ def _build_mastery_heatmap(answers: list[StudentAnswer], alan_kodu: str | None =
     return result
 
 
-def build_student_exams_overview(scope: dict, exam_type: str | None = None) -> dict:
+def build_student_exams_overview(
+    scope: dict,
+    exam_type: str | None = None,
+    *,
+    include_heatmap: bool = True,
+    preloaded_answers: list[StudentAnswer] | None = None,
+) -> dict:
     """
     Öğrencinin tüm yayınlanmış sınavları, net/puan gelişim trendi,
     kişisel rekor rozetleri ve dönemlik Konu Hakimiyet Isı Haritası.
     """
-    all_answers = _student_published_answers(scope)
+    all_answers = (
+        preloaded_answers
+        if preloaded_answers is not None
+        else _student_published_answers(scope)
+    )
     type_counts: dict[str, int] = defaultdict(int)
     type_labels: dict[str, str] = {}
     type_order: list[str] = []
@@ -392,6 +410,13 @@ def build_student_exams_overview(scope: dict, exam_type: str | None = None) -> d
         .order_by('exam_session__session_date')
         .values_list('exam_id', 'exam_session__session_date')
     }
+    default_year = get_kurum_default_year(scope['kurum_id'])
+    stored_by_ans_id = {
+        row.student_answer_id: (row.by_year or {})
+        for row in StudentStoredScore.objects.filter(
+            student_answer_id__in=[a.id for a in filtered_answers]
+        )
+    }
     chronological: list[dict] = []
 
     for ans in filtered_answers:
@@ -402,8 +427,19 @@ def build_student_exams_overview(scope: dict, exam_type: str | None = None) -> d
             else None
         )
         eff_exam_date = student_session_dates.get(exam.id) or exam.exam_date or fallback_created_date
-        year = resolve_puan_yili(exam)
-        block = blocks_for_answers(exam, [ans], year).get(ans.id)
+        year = resolve_puan_yili(exam, default_year=default_year)
+        year_key = str(int(year))
+        by_year = stored_by_ans_id.get(ans.id)
+        cached_block = by_year.get(year_key) if isinstance(by_year, dict) else None
+        needs_pt = exam.exam_type == 'AYT_11'
+        if (
+            isinstance(cached_block, dict)
+            and (cached_block.get('scoring_version') or 0) >= 3
+            and (not needs_pt or cached_block.get('puan_turleri'))
+        ):
+            block = cached_block
+        else:
+            block = blocks_for_answers(exam, [ans], year).get(ans.id)
         score_data, ranking_data, _pt, kurum_ici_sira, toplam_ogrenci = _present_answer(
             exam, ans, year, block, alan_kodu=alan_kodu,
         )
@@ -509,7 +545,11 @@ def build_student_exams_overview(scope: dict, exam_type: str | None = None) -> d
         'kpi': kpi,
         'trend': chronological,
         'exams': list(reversed(chronological)),
-        'mastery_heatmap': _build_mastery_heatmap(filtered_answers or all_answers, alan_kodu=alan_kodu),
+        'mastery_heatmap': (
+            _build_mastery_heatmap(filtered_answers or all_answers, alan_kodu=alan_kodu)
+            if include_heatmap
+            else []
+        ),
         'upcoming_boarding_pass': build_upcoming_exam_boarding_pass(scope),
     }
 

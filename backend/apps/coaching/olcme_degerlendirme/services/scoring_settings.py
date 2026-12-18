@@ -103,11 +103,15 @@ def reset_year_coefficients(kurum_id: int, year: int) -> list:
 def get_kurum_default_year(kurum_id: int | None) -> int:
     if not kurum_id:
         return DEFAULT_PUAN_YILI
-    ayar = ensure_kurum_defaults(kurum_id)
-    return ayar.default_puan_yili or DEFAULT_PUAN_YILI
+    year = (
+        OlcmePuanAyar.objects.filter(kurum_id=kurum_id)
+        .values_list('default_puan_yili', flat=True)
+        .first()
+    )
+    return year or DEFAULT_PUAN_YILI
 
 
-def resolve_puan_yili(exam, request_year=None) -> int:
+def resolve_puan_yili(exam, request_year=None, *, default_year: int | None = None) -> int:
     """
     1. İstek ranking_year
     2. Sınav.puan_yili
@@ -118,6 +122,8 @@ def resolve_puan_yili(exam, request_year=None) -> int:
         return int(request_year)
     if exam is not None and getattr(exam, 'puan_yili', None):
         return int(exam.puan_yili)
+    if default_year is not None:
+        return int(default_year)
     kurum_id = getattr(exam, 'kurum_id', None) if exam is not None else None
     return get_kurum_default_year(kurum_id)
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -18,7 +18,6 @@ import {
   Sparkles,
   Ticket,
   TrendingUp,
-  X,
 } from 'lucide-react';
 import {
   studentPortalApi,
@@ -26,8 +25,16 @@ import {
   type StoryCapsule,
   type StudyBlockItem,
 } from '@/lib/student-portal-api';
+import {
+  fetchPortalCached,
+  getCachedPortalData,
+  invalidatePortalCache,
+  setPortalCacheData,
+} from '@/lib/student-portal-cache';
 import { useStudentPortal } from '@/lib/student-portal-context';
-import StudentDialog from '@/components/student/StudentDialog';
+import StoryDetailModal from '@/components/student/StoryDetailModal';
+import YksCountdownWidget from '@/components/student/YksCountdownWidget';
+import PushPermissionBanner from '@/components/student/PushPermissionBanner';
 
 export default function StudentLivingHomePage() {
   const router = useRouter();
@@ -37,45 +44,105 @@ export default function StudentLivingHomePage() {
     setPortalCounters,
     studyRefreshNonce,
     pushCelebrationBadges,
+    consumePrefetchedHome,
   } = useStudentPortal();
   const defaultFocusMins = identity?.preferences?.focus_minutes || 25;
 
-  const [home, setHome] = useState<LivingHomeResponse | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [home, setHome] = useState<LivingHomeResponse | null>(() =>
+    getCachedPortalData<LivingHomeResponse>('home'),
+  );
+  const [loading, setLoading] = useState(() => !getCachedPortalData<LivingHomeResponse>('home'));
   const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [activeStory, setActiveStory] = useState<StoryCapsule | null>(null);
   const [togglingBlockId, setTogglingBlockId] = useState<number | null>(null);
-
-  const loadHome = useCallback(async () => {
-    setError(null);
-    try {
-      const data = await studentPortalApi.home();
-      setHome(data);
-      setPortalCounters({
-        unreadCoach: data.counters.unread_coach_messages,
-        unreadAnnouncements: data.counters.unread_announcements,
-      });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : 'Ana ekran verileri alınamadı.');
-    } finally {
-      setLoading(false);
-    }
-  }, [setPortalCounters]);
+  const mountedRef = useRef(true);
 
   useEffect(() => {
-    loadHome();
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadHome = useCallback(
+    async (opts?: { force?: boolean }) => {
+      setError(null);
+      const cached = getCachedPortalData<LivingHomeResponse>('home');
+      if (cached && !opts?.force) {
+        setHome(cached);
+        setLoading(false);
+      }
+      try {
+        const prefetchedPromise = opts?.force ? null : consumePrefetchedHome();
+        const prefetchedData = prefetchedPromise ? await prefetchedPromise : null;
+        const data =
+          prefetchedData ??
+          (await fetchPortalCached('home', () => studentPortalApi.home(), {
+            force: opts?.force,
+          }));
+        if (!mountedRef.current) return;
+        setHome(data);
+        setPortalCounters({
+          unreadCoach: data.counters.unread_coach_messages,
+          unreadAnnouncements: data.counters.unread_announcements,
+        });
+      } catch (err) {
+        if (!mountedRef.current) return;
+        if (!getCachedPortalData<LivingHomeResponse>('home')) {
+          setError(err instanceof Error ? err.message : 'Ana ekran verileri alınamadı.');
+        }
+      } finally {
+        if (mountedRef.current) setLoading(false);
+      }
+    },
+    [consumePrefetchedHome, setPortalCounters],
+  );
+
+  useEffect(() => {
+    loadHome({ force: studyRefreshNonce > 0 });
   }, [loadHome, studyRefreshNonce]);
 
   const handleQuickToggleBlock = async (block: StudyBlockItem) => {
+    const nextCompleted = !block.is_completed;
+    const prevHome = home;
+    setActionError(null);
     setTogglingBlockId(block.id);
+
+    if (prevHome?.today_study) {
+      const updatedBlocks = prevHome.today_study.blocks.map((b) =>
+        b.id === block.id ? { ...b, is_completed: nextCompleted } : b,
+      );
+      const completedCount = updatedBlocks.filter((b) => b.is_completed).length;
+      const totalCount = updatedBlocks.length;
+      const optimisticHome: LivingHomeResponse = {
+        ...prevHome,
+        today_study: {
+          ...prevHome.today_study,
+          blocks: updatedBlocks,
+          completed_block_count: completedCount,
+          completion_percent: totalCount > 0 ? Math.round((completedCount / totalCount) * 100) : 0,
+        },
+      };
+      setHome(optimisticHome);
+      setPortalCacheData('home', optimisticHome);
+    }
+
     try {
       const res = await studentPortalApi.completeStudyBlock(block.id, {
-        is_completed: !block.is_completed,
+        is_completed: nextCompleted,
       });
       if (res.new_badges?.length) {
         pushCelebrationBadges(res.new_badges);
       }
-      await loadHome();
+      invalidatePortalCache(['home', 'study', 'achievements']);
+      await loadHome({ force: true });
+    } catch (err) {
+      if (prevHome) {
+        setHome(prevHome);
+        setPortalCacheData('home', prevHome);
+      }
+      setActionError(err instanceof Error ? err.message : 'Görev durumu güncellenemedi.');
     } finally {
       setTogglingBlockId(null);
     }
@@ -97,7 +164,7 @@ export default function StudentLivingHomePage() {
     return (
       <div className="sp-card">
         <p className="sp-inline-error">{error || 'Veri yüklenemedi.'}</p>
-        <button type="button" className="sp-btn sp-btn-primary" onClick={loadHome}>
+        <button type="button" className="sp-btn sp-btn-primary" onClick={() => loadHome({ force: true })}>
           Yeniden Dene
         </button>
       </div>
@@ -111,14 +178,7 @@ export default function StudentLivingHomePage() {
       {/* 1. Saate Duyarlı Canlı Hero */}
       <section className="sp-hero-banner">
         <div className="sp-hero-copy">
-          <span
-            className="sp-chip"
-            style={{
-              background: 'rgba(255,255,255,0.16)',
-              color: '#fff',
-              borderColor: 'transparent',
-            }}
-          >
+          <span className="sp-chip sp-hero-chip">
             <Sparkles size={13} />
             {home.context_mode === 'exam_day'
               ? 'Sınav Günü Modu'
@@ -168,6 +228,12 @@ export default function StudentLivingHomePage() {
         )}
       </section>
 
+      {/* Mobil Ekranlarda (< 640px) YKS Geri Sayım Kartı */}
+      <YksCountdownWidget variant="mobile-card" />
+
+      {/* Tek-Tık Anlık Bildirim (Web Push) Öneri Şeridi */}
+      <PushPermissionBanner />
+
       {/* 2. Kampüs Story Kapsülleri */}
       {home.stories.length > 0 ? (
         <section aria-label="Kampüs Öne Çıkanlar">
@@ -202,14 +268,7 @@ export default function StudentLivingHomePage() {
       {bp ? (
         <section className="sp-boarding-pass" aria-label="Dijital Sınav Giriş Kartı">
           <div className="sp-boarding-main">
-            <span
-              className="sp-chip"
-              style={{
-                background: 'rgba(251, 146, 60, 0.22)',
-                color: '#fdba74',
-                borderColor: 'transparent',
-              }}
-            >
+            <span className="sp-chip sp-boarding-chip">
               <Ticket size={13} />
               Dijital Sınav Giriş Kartı ·{' '}
               {bp.is_today ? 'BUGÜN!' : `${bp.days_left} Gün Kaldı`}
@@ -284,44 +343,17 @@ export default function StudentLivingHomePage() {
 
       {/* 4B. Hırslandırıcı Başarı Hedefi & Şube Haftalık Odak Ligi Spotu */}
       {home.achievements_spotlight ? (
-        <section
-          className="sp-card"
-          style={{
-            borderColor: 'rgba(245, 158, 11, 0.42)',
-            background:
-              'radial-gradient(circle at top right, rgba(245, 158, 11, 0.14), transparent 58%), var(--sp-surface)',
-          }}
-        >
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 16,
-              flexWrap: 'wrap',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 13, minWidth: 0, flex: 1 }}>
-              <div
-                style={{
-                  width: 52,
-                  height: 52,
-                  borderRadius: 16,
-                  background: 'var(--sp-surface-2)',
-                  border: '1.5px dashed var(--sp-warm)',
-                  display: 'grid',
-                  placeItems: 'center',
-                  fontSize: 26,
-                  flexShrink: 0,
-                }}
-              >
+        <section className="sp-card sp-spotlight-card">
+          <div className="sp-spotlight-row">
+            <div className="sp-spotlight-main">
+              <div className="sp-spotlight-emblem">
                 {home.achievements_spotlight.closest_target
                   ? home.achievements_spotlight.closest_target.icon
                   : home.achievements_spotlight.level.rank_icon}
               </div>
 
-              <div style={{ minWidth: 0, flex: 1 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+              <div className="sp-spotlight-copy">
+                <div className="sp-spotlight-chips">
                   <span className="sp-chip sp-chip-accent">
                     Seviye {home.achievements_spotlight.level.level} ·{' '}
                     {home.achievements_spotlight.level.rank_title}
@@ -351,52 +383,28 @@ export default function StudentLivingHomePage() {
                 </div>
 
                 {home.achievements_spotlight.closest_target ? (
-                  <div style={{ marginTop: 8 }}>
-                    <div
-                      style={{
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        fontSize: 13,
-                        marginBottom: 5,
-                      }}
-                    >
+                  <div className="sp-spotlight-target">
+                    <div className="sp-spotlight-target-head">
                       <strong>
                         🎯 Açılmaya En Yakın Rozetin:{' '}
                         {home.achievements_spotlight.closest_target.title}
                       </strong>
-                      <strong style={{ color: 'var(--sp-warm)' }}>
+                      <strong className="sp-spotlight-pct">
                         %{home.achievements_spotlight.closest_target.progress_percent}
                       </strong>
                     </div>
-                    <div
-                      style={{
-                        height: 7,
-                        borderRadius: 999,
-                        background: 'var(--sp-border-strong)',
-                        overflow: 'hidden',
-                        maxWidth: 520,
-                      }}
-                    >
+                    <div className="sp-spotlight-track">
                       <div
+                        className="sp-spotlight-fill"
                         style={{
-                          height: '100%',
                           width: `${Math.max(
                             6,
                             home.achievements_spotlight.closest_target.progress_percent,
                           )}%`,
-                          background: 'linear-gradient(90deg, var(--sp-accent), var(--sp-warm))',
                         }}
                       />
                     </div>
-                    <span
-                      style={{
-                        display: 'block',
-                        marginTop: 5,
-                        fontSize: 12.5,
-                        color: 'var(--sp-ink-2)',
-                      }}
-                    >
+                    <span className="sp-spotlight-motivation">
                       {home.achievements_spotlight.closest_target.motivation_text}
                       {home.achievements_spotlight.league?.minutes_to_overtake_next != null
                         ? ` · Ligde #${home.achievements_spotlight.league.my_rank - 1}. sıra için ${home.achievements_spotlight.league.minutes_to_overtake_next} dk odak kaldı!`
@@ -432,6 +440,12 @@ export default function StudentLivingHomePage() {
               <ArrowRight size={14} />
             </Link>
           </div>
+
+          {actionError ? (
+            <p className="sp-inline-error" style={{ marginBottom: 10 }}>
+              {actionError}
+            </p>
+          ) : null}
 
           {!home.today_study || home.today_study.blocks.length === 0 ? (
             <div className="sp-empty-box">
@@ -631,7 +645,7 @@ export default function StudentLivingHomePage() {
             </div>
           </div>
 
-          <div className="sp-kpi-grid" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+          <div className="sp-two-col-auto">
             <div className="sp-row-card">
               <div className="sp-row-left">
                 <BookMarked size={18} color="var(--sp-accent)" />
@@ -703,37 +717,11 @@ export default function StudentLivingHomePage() {
 
       {/* Story Detay Modal */}
       {activeStory ? (
-        <StudentDialog title={activeStory.title} onClose={() => setActiveStory(null)}>
-            <div className="sp-card-header">
-              <span className="sp-chip sp-chip-accent">{activeStory.badge}</span>
-              <button
-                type="button"
-                className="sp-icon-btn"
-                onClick={() => setActiveStory(null)}
-                aria-label="Detay penceresini kapat"
-              >
-                <X size={16} />
-              </button>
-            </div>
-            <h2 style={{ marginTop: 0 }}>{activeStory.title}</h2>
-            <p style={{ lineHeight: 1.6, color: 'var(--sp-ink-2)', whiteSpace: 'pre-wrap' }}>
-              {activeStory.body}
-            </p>
-            <div style={{ marginTop: 18, display: 'flex', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="sp-btn sp-btn-primary"
-                onClick={() => {
-                  const href = activeStory.cta_href;
-                  setActiveStory(null);
-                  router.push(href);
-                }}
-              >
-                <span>{activeStory.cta_label}</span>
-                <ArrowRight size={15} />
-              </button>
-            </div>
-        </StudentDialog>
+        <StoryDetailModal
+          story={activeStory}
+          onClose={() => setActiveStory(null)}
+          onNavigate={(href) => router.push(href)}
+        />
       ) : null}
     </>
   );

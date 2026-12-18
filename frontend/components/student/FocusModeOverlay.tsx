@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Flame,
@@ -10,9 +10,45 @@ import {
   Play,
   Sparkles,
   Timer,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { useStudentPortal } from '@/lib/student-portal-context';
+import StudentDialog from '@/components/student/StudentDialog';
+
+const SOUND_STORAGE_KEY = '3k_sp_focus_sound';
+
+function playCompletionChime(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [523.25, 659.25, 783.99];
+    notes.forEach((freq, idx) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.value = freq;
+      const start = ctx.currentTime + idx * 0.14;
+      gain.gain.setValueAtTime(0.001, start);
+      gain.gain.exponentialRampToValueAtTime(0.12, start + 0.03);
+      gain.gain.exponentialRampToValueAtTime(0.001, start + 0.35);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(start);
+      osc.stop(start + 0.36);
+    });
+    window.setTimeout(() => {
+      void ctx.close().catch(() => {});
+    }, 900);
+  } catch {
+    /* ignore autoplay restrictions */
+  }
+}
 
 function formatClock(totalSeconds: number): string {
   const safe = Math.max(0, totalSeconds);
@@ -27,12 +63,82 @@ export default function FocusModeOverlay() {
     toggleFocusRunning,
     setFocusMinimized,
     extendActiveFocus,
+    acknowledgeFocusAlert,
     cancelFocus,
     finishFocusAndSave,
     celebrationBadges,
     dismissCelebration,
   } = useStudentPortal();
   const [saving, setSaving] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    setSoundEnabled(window.localStorage.getItem(SOUND_STORAGE_KEY) !== '0');
+  }, []);
+
+  const toggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      if (typeof window !== 'undefined') {
+        window.localStorage.setItem(SOUND_STORAGE_KEY, next ? '1' : '0');
+      }
+      return next;
+    });
+  };
+
+  // Screen Wake Lock while focus timer is actively running
+  useEffect(() => {
+    if (!focusSession?.running) {
+      void wakeLockRef.current?.release().catch(() => {});
+      wakeLockRef.current = null;
+      return;
+    }
+
+    let disposed = false;
+    const nav = navigator as Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<{ release: () => Promise<void> }> };
+    };
+
+    const acquire = async () => {
+      if (disposed || document.visibilityState !== 'visible' || !nav.wakeLock) return;
+      try {
+        wakeLockRef.current = await nav.wakeLock.request('screen');
+      } catch {
+        /* ignore battery saver or unsupported state */
+      }
+    };
+
+    void acquire();
+    const onVis = () => {
+      if (document.visibilityState === 'visible') void acquire();
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', onVis);
+      void wakeLockRef.current?.release().catch(() => {});
+      wakeLockRef.current = null;
+    };
+  }, [focusSession?.running]);
+
+  // Gentle chime + vibration when Pomodoro hits target
+  useEffect(() => {
+    if (!focusSession?.completedAlertPending) return;
+    if (soundEnabled) {
+      playCompletionChime();
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+      try {
+        navigator.vibrate([120, 60, 120]);
+      } catch {
+        /* ignore */
+      }
+    }
+    acknowledgeFocusAlert();
+  }, [focusSession?.completedAlertPending, soundEnabled, acknowledgeFocusAlert]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -64,60 +170,19 @@ export default function FocusModeOverlay() {
   return (
     <>
       {celebrationBadges.length > 0 ? (
-        <div
-          className="sp-modal-backdrop"
-          role="dialog"
-          aria-modal="true"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) dismissCelebration();
-          }}
+        <StudentDialog
+          title="Yeni Başarı Kilidi Açıldı"
+          onClose={dismissCelebration}
+          className="sp-modal-sheet sp-celebration-sheet"
         >
-          <div
-            className="sp-modal-sheet"
-            style={{
-              maxWidth: 460,
-              textAlign: 'center',
-              background:
-                'radial-gradient(circle at top, rgba(245, 158, 11, 0.22), transparent 62%), var(--sp-surface)',
-              border: '1.5px solid rgba(245, 158, 11, 0.45)',
-              boxShadow: '0 24px 64px rgba(0, 0, 0, 0.35)',
-              padding: '28px 24px',
-            }}
-          >
-            <div
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '5px 12px',
-                borderRadius: 999,
-                background: 'var(--sp-warm-soft)',
-                color: 'var(--sp-warm)',
-                fontWeight: 700,
-                fontSize: 12,
-                marginBottom: 14,
-              }}
-            >
+            <div className="sp-celebration-eyebrow">
               <Sparkles size={14} />
               <span>YENİ BAŞARI KİLİDİ AÇILDI!</span>
             </div>
 
-            <div style={{ display: 'flex', justifyContent: 'center', gap: 14, marginBottom: 14 }}>
+            <div className="sp-celebration-icons">
               {celebrationBadges.map((b) => (
-                <div
-                  key={b.id || b.badge_type}
-                  style={{
-                    width: 78,
-                    height: 78,
-                    borderRadius: 24,
-                    background: 'linear-gradient(135deg, rgba(245,158,11,0.22), rgba(37,99,235,0.16))',
-                    border: '2px solid rgba(245, 158, 11, 0.5)',
-                    display: 'grid',
-                    placeItems: 'center',
-                    fontSize: 38,
-                    boxShadow: '0 10px 28px rgba(245, 158, 11, 0.25)',
-                  }}
-                >
+                <div key={b.id || b.badge_type} className="sp-celebration-medal">
                   {b.icon || '🏅'}
                 </div>
               ))}
@@ -139,8 +204,7 @@ export default function FocusModeOverlay() {
             >
               <span>Harika! Çalışmaya Devam Et</span>
             </button>
-          </div>
-        </div>
+        </StudentDialog>
       ) : null}
 
       {focusSession && focusSession.minimized ? (
@@ -188,6 +252,15 @@ export default function FocusModeOverlay() {
                 {focusSession.mode === 'pomodoro' ? 'Pomodoro Odak Modu' : 'Serbest Kronometre'}
               </span>
               <div className="sp-zen-top-actions">
+                <button
+                  type="button"
+                  className="sp-icon-btn"
+                  onClick={toggleSound}
+                  title={soundEnabled ? 'Bitiş sesini kapat' : 'Bitiş sesini aç'}
+                  aria-label={soundEnabled ? 'Bitiş sesini kapat' : 'Bitiş sesini aç'}
+                >
+                  {soundEnabled ? <Volume2 size={16} /> : <VolumeX size={16} />}
+                </button>
                 <button
                   type="button"
                   className="sp-btn sp-btn-ghost sp-btn-sm"

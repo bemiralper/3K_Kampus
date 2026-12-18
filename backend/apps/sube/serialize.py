@@ -22,6 +22,7 @@ def serialize_sube(sube, request=None, *, include_kurum: bool = True) -> dict:
         'kurs_muduru': sube.kurs_muduru or '',
         'kurs_muduru_telefon': sube.kurs_muduru_telefon or '',
         'aktif_mi': sube.aktif_mi,
+        'haftalik_tatil_gunu': int(getattr(sube, 'haftalik_tatil_gunu', 0) if getattr(sube, 'haftalik_tatil_gunu', None) is not None else 0),
         **serialize_sube_branding(sube, request),
     }
     if include_kurum:
@@ -39,7 +40,7 @@ def serialize_sube(sube, request=None, *, include_kurum: bool = True) -> dict:
 SUBE_WRITABLE_FIELDS = (
     'ad', 'kod', 'resmi_ad', 'web_adresi', 'eposta', 'il', 'ilce', 'adres', 'telefon',
     'ticari_unvan', 'vergi_dairesi', 'vergi_no', 'ticaret_sicil_no',
-    'kurs_muduru', 'kurs_muduru_telefon', 'aktif_mi',
+    'kurs_muduru', 'kurs_muduru_telefon', 'aktif_mi', 'haftalik_tatil_gunu',
     'gorunen_ad', 'slogan',
     'login_arkaplan_rengi', 'login_arkaplan_rengi_2', 'tema_rengi',
 )
@@ -57,6 +58,12 @@ def apply_sube_fields(sube, data: dict) -> None:
                 setattr(sube, field, value or None)
             elif field == 'aktif_mi':
                 setattr(sube, field, bool(value))
+            elif field == 'haftalik_tatil_gunu':
+                try:
+                    day_int = int(value)
+                except (TypeError, ValueError):
+                    day_int = 0
+                setattr(sube, field, day_int if 0 <= day_int <= 6 else 0)
             else:
                 setattr(sube, field, (value or '').strip() if isinstance(value, str) else (value or ''))
     # Şube adı değişince eski görünen adı (ör. Merkez Şube) geride bırakma

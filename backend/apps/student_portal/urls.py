@@ -40,4 +40,9 @@ urlpatterns = [
     path('announcements/', views.student_announcements_api, name='announcements'),
     path('announcements/read/', views.student_announcements_read_api, name='announcements_read'),
     path('coach-threads/<int:student_id>/', views.coach_portal_thread_api, name='coach_portal_thread'),
+    path('push/status/', views.student_push_status_api, name='push_status'),
+    path('push/subscribe/', views.student_push_subscribe_api, name='push_subscribe'),
+    path('push/unsubscribe/', views.student_push_unsubscribe_api, name='push_unsubscribe'),
+    path('push/preferences/', views.student_push_preferences_api, name='push_preferences'),
+    path('push/test/', views.student_push_test_api, name='push_test'),
 ]

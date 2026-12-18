@@ -3,13 +3,18 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import {
   BookMarked,
+  CheckCircle2,
   DownloadCloud,
+  Eye,
+  EyeOff,
+  Hourglass,
   KeyRound,
   KeySquare,
   LogOut,
   Monitor,
   Moon,
   Plus,
+  Share,
   Smartphone,
   Star,
   Sun,
@@ -17,12 +22,11 @@ import {
   X,
 } from 'lucide-react';
 import { useAuth } from '@/lib/contexts/AuthContext';
+import { clearPortalCache } from '@/lib/student-portal-cache';
 import { studentPortalApi, type CampusLifeResponse } from '@/lib/student-portal-api';
 import { useStudentPortal } from '@/lib/student-portal-context';
-
-interface BeforeInstallPromptEvent extends Event {
-  prompt: () => Promise<void>;
-}
+import { unsubscribeCurrentDeviceFromPush } from '@/lib/student-push';
+import StudentPushSettingsCard from '@/components/student/StudentPushSettingsCard';
 
 export default function StudentProfileAndSettingsPage() {
   const { logout } = useAuth();
@@ -30,9 +34,13 @@ export default function StudentProfileAndSettingsPage() {
     identity,
     themePref,
     setThemePref,
+    showExamCountdown,
+    setShowExamCountdown,
     setDefaultFocusMinutes,
     setFocusPresets,
     applyUpdatedIdentity,
+    pwaInstallPrompt,
+    triggerPwaInstall,
   } = useStudentPortal();
 
   const [campus, setCampus] = useState<CampusLifeResponse | null>(null);
@@ -43,7 +51,17 @@ export default function StudentProfileAndSettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [pwSaving, setPwSaving] = useState(false);
   const [pwMessage, setPwMessage] = useState<{ ok: boolean; text: string } | null>(null);
-  const [installPrompt, setInstallPrompt] = useState<BeforeInstallPromptEvent | null>(null);
+  const [pwaState, setPwaState] = useState<{
+    isStandalone: boolean;
+    isIos: boolean;
+    isIpad: boolean;
+    isSecure: boolean;
+  }>({
+    isStandalone: false,
+    isIos: false,
+    isIpad: false,
+    isSecure: true,
+  });
 
   useEffect(() => {
     studentPortalApi
@@ -53,12 +71,19 @@ export default function StudentProfileAndSettingsPage() {
   }, []);
 
   useEffect(() => {
-    const onBeforeInstall = (e: Event) => {
-      e.preventDefault();
-      setInstallPrompt(e as BeforeInstallPromptEvent);
-    };
-    window.addEventListener('beforeinstallprompt', onBeforeInstall);
-    return () => window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+    if (typeof window === 'undefined') return;
+    const ua = navigator.userAgent || '';
+    const isIpad = /iPad/i.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+    const isIphone = /iPhone|iPod/i.test(ua);
+    const standalone =
+      window.matchMedia('(display-mode: standalone)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone === true;
+    setPwaState({
+      isStandalone: standalone,
+      isIos: isIpad || isIphone,
+      isIpad,
+      isSecure: window.isSecureContext,
+    });
   }, []);
 
   if (!identity) return null;
@@ -149,7 +174,11 @@ export default function StudentProfileAndSettingsPage() {
           <button
             type="button"
             className="sp-btn sp-btn-secondary sp-btn-sm"
-            onClick={() => logout()}
+            onClick={async () => {
+              await unsubscribeCurrentDeviceFromPush();
+              clearPortalCache();
+              logout();
+            }}
           >
             <LogOut size={14} /> Çıkış Yap
           </button>
@@ -166,7 +195,7 @@ export default function StudentProfileAndSettingsPage() {
             </div>
           </div>
 
-          <div className="sp-kpi-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)' }}>
+          <div className="sp-two-col-auto">
             <div className="sp-kpi-box">
               <span>Kurum & Şube</span>
               <strong style={{ fontSize: 15 }}>{identity.institution.sube_name}</strong>
@@ -248,6 +277,35 @@ export default function StudentProfileAndSettingsPage() {
                 onClick={() => setThemePref('system')}
               >
                 <Monitor size={14} style={{ verticalAlign: -2, marginRight: 5 }} /> Sistem
+              </button>
+            </div>
+          </div>
+
+          <div className="sp-field">
+            <span>
+              <Hourglass size={13} style={{ verticalAlign: -2, marginRight: 4 }} />
+              YKS Geri Sayım Sayacı (19–20 Haziran TYT &amp; AYT)
+            </span>
+            <p style={{ margin: '0 0 8px', fontSize: 12, color: 'var(--sp-muted)' }}>
+              Üst çubukta ve ana ekranda sınava kalan gün ve saat bilgisini gösterir. Dilediğin
+              zaman gizleyip tekrar açabilirsin.
+            </p>
+            <div className="sp-pill-bar">
+              <button
+                type="button"
+                className="sp-pill"
+                data-active={showExamCountdown ? '1' : '0'}
+                onClick={() => void setShowExamCountdown(true)}
+              >
+                <Eye size={14} style={{ verticalAlign: -2, marginRight: 5 }} /> Göster
+              </button>
+              <button
+                type="button"
+                className="sp-pill"
+                data-active={!showExamCountdown ? '1' : '0'}
+                onClick={() => void setShowExamCountdown(false)}
+              >
+                <EyeOff size={14} style={{ verticalAlign: -2, marginRight: 5 }} /> Gizle
               </button>
             </div>
           </div>
@@ -348,27 +406,95 @@ export default function StudentProfileAndSettingsPage() {
           </div>
 
           <div className="sp-row-card" style={{ display: 'block' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-              <Smartphone size={17} color="var(--sp-accent)" />
-              <strong>Telefon / Tablete Uygulama Olarak Ekle (PWA)</strong>
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 8,
+                flexWrap: 'wrap',
+                marginBottom: 8,
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                <Smartphone size={17} color="var(--sp-accent)" />
+                <strong>Telefon / Tablete Uygulama Olarak Ekle (PWA)</strong>
+              </div>
+              {pwaState.isStandalone ? (
+                <span className="sp-chip sp-chip-emerald">
+                  <CheckCircle2 size={13} /> Uygulama Olarak Çalışıyor
+                </span>
+              ) : null}
             </div>
-            <p style={{ margin: '0 0 10px', fontSize: 12.5, color: 'var(--sp-muted)' }}>
-              iPhone/iPad Safari&apos;de <strong>Paylaş → Ana Ekrana Ekle</strong>, Android
-              Chrome&apos;da <strong>Menü → Uygulamayı Yükle</strong> adımını seçerek tarayıcı
-              çubuğu olmadan tam ekran kullanabilirsin.
-            </p>
-            {installPrompt ? (
-              <button
-                type="button"
-                className="sp-btn sp-btn-primary sp-btn-sm"
-                onClick={() => installPrompt.prompt()}
-              >
-                <DownloadCloud size={14} /> Ana Ekrana Yükle
-              </button>
-            ) : null}
+
+            {pwaState.isStandalone ? (
+              <p style={{ margin: 0, fontSize: 12.5, color: 'var(--sp-muted)' }}>
+                3K Öğrenci Portalı cihazında tam ekran uygulama olarak kurulu.
+              </p>
+            ) : (
+              <>
+                <div
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: 6,
+                    fontSize: 12.5,
+                    color: 'var(--sp-ink-2)',
+                    lineHeight: 1.5,
+                    marginBottom: pwaInstallPrompt || !pwaState.isSecure ? 10 : 0,
+                  }}
+                >
+                  <div>
+                    <strong>iPhone / iPad (Safari):</strong> Tarayıcının kendi araç çubuğundaki{' '}
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 3,
+                        padding: '1px 6px',
+                        borderRadius: 6,
+                        background: 'var(--sp-accent-soft)',
+                        color: 'var(--sp-accent)',
+                        fontWeight: 700,
+                        verticalAlign: 'middle',
+                      }}
+                    >
+                      <Share size={12} /> Paylaş
+                    </span>{' '}
+                    simgesine ({pwaState.isIpad ? 'sağ üst köşe' : 'iPad: sağ üst, iPhone: alt orta'})
+                    dokun → menüyü aşağı kaydırıp <strong>Ana Ekrana Ekle</strong> seç.
+                  </div>
+                  <div>
+                    <strong>Android / Bilgisayar (Chrome):</strong> Aşağıdaki yükle butonunu veya
+                    tarayıcı adres çubuğu / menüsündeki <strong>Uygulamayı Yükle</strong> seçeneğini
+                    kullan.
+                  </div>
+                </div>
+
+                {pwaInstallPrompt ? (
+                  <button
+                    type="button"
+                    className="sp-btn sp-btn-primary sp-btn-sm"
+                    onClick={() => void triggerPwaInstall()}
+                  >
+                    <DownloadCloud size={14} /> Ana Ekrana Yükle
+                  </button>
+                ) : null}
+
+                {!pwaState.isSecure ? (
+                  <p style={{ margin: '8px 0 0', fontSize: 11.5, color: 'var(--sp-muted)' }}>
+                    Not: Yerel ağ (HTTP) bağlantısında Chrome otomatik yükleme düğmesi kapalı olur;
+                    canlı HTTPS adresinde aktifleşir. iOS Safari&apos;de Ana Ekrana Ekle çalışır.
+                  </p>
+                ) : null}
+              </>
+            )}
           </div>
         </div>
       </section>
+
+      {/* PWA Anlık Bildirimler (Web Push) */}
+      <StudentPushSettingsCard />
 
       {/* Şifre Değiştirme */}
       <section className="sp-card sp-col-12">

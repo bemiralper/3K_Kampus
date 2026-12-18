@@ -4,8 +4,10 @@ import {
   useEffect,
   useId,
   useRef,
+  useState,
   type CSSProperties,
   type ReactNode,
+  type TouchEvent,
 } from 'react';
 
 const FOCUSABLE =
@@ -28,6 +30,29 @@ export default function StudentDialog({
 }) {
   const dialogRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
+  const dragStartYRef = useRef<number | null>(null);
+  const [dragOffsetY, setDragOffsetY] = useState(0);
+
+  const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    if (e.touches.length !== 1) return;
+    dragStartYRef.current = e.touches[0].clientY;
+  };
+
+  const handleTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    if (dragStartYRef.current === null || e.touches.length !== 1) return;
+    const delta = e.touches[0].clientY - dragStartYRef.current;
+    if (delta > 0) {
+      setDragOffsetY(Math.min(delta, 220));
+    }
+  };
+
+  const handleTouchEnd = () => {
+    if (dragStartYRef.current === null) return;
+    const shouldClose = dragOffsetY > 72;
+    dragStartYRef.current = null;
+    setDragOffsetY(0);
+    if (shouldClose) onClose();
+  };
 
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
@@ -83,12 +108,28 @@ export default function StudentDialog({
       <div
         ref={dialogRef}
         className={`${className}${variant === 'detail' ? ' sp-detail-surface' : ''}`}
-        style={style}
+        style={{
+          ...style,
+          ...(dragOffsetY > 0
+            ? { transform: `translateY(${dragOffsetY}px)`, transition: 'none' }
+            : {}),
+        }}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
       >
+        {variant === 'modal' ? (
+          <div
+            className="sp-sheet-handle-bar"
+            onTouchStart={handleTouchStart}
+            onTouchMove={handleTouchMove}
+            onTouchEnd={handleTouchEnd}
+            aria-hidden="true"
+          >
+            <span className="sp-sheet-handle-pill" />
+          </div>
+        ) : null}
         <h2 id={titleId} className="sp-sr-only">
           {title}
         </h2>

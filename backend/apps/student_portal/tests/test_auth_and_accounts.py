@@ -182,3 +182,61 @@ class StudentPortalAuthTests(TestCase):
         self.client.force_login(self.staff_user)
         res = self.client.get('/api/student/bootstrap/')
         self.assertEqual(res.status_code, 404)
+
+    def test_student_session_is_180_days_and_exempt_from_idle_timeout(self):
+        import time
+
+        self.client.force_login(self.staff_user)
+        res = self.client.post(
+            f'/ogrenciler/api/{self.ogrenci.id}/portal-account/',
+            data=json.dumps({'action': 'create'}),
+            content_type='application/json',
+            **self._staff_headers(),
+        )
+        self.assertEqual(res.status_code, 200)
+        temp_password = res.json()['data']['temp_password']
+        account = StudentPortalAccount.objects.get(ogrenci=self.ogrenci)
+        ur = account.user.user_role
+        ur.must_change_password = False
+        ur.save(update_fields=['must_change_password'])
+        self.client.logout()
+
+        login_res = self.client.post(
+            '/auth/api/login/',
+            data=json.dumps({'username': account.user.username, 'password': temp_password}),
+            content_type='application/json',
+        )
+        self.assertEqual(login_res.status_code, 200)
+        self.assertEqual(self.client.session.get_expiry_age(), 86400 * 180)
+
+        # 3 saat hareketsizlik simüle et: öğrenci oturumu düşmemeli
+        session = self.client.session
+        session['_last_activity'] = time.time() - 10800
+        session.save()
+
+        me_res = self.client.get('/auth/api/me/')
+        self.assertEqual(me_res.status_code, 200)
+        self.assertTrue(me_res.json()['authenticated'])
+
+        push_status = self.client.get('/api/student/push/status/')
+        self.assertEqual(push_status.status_code, 200)
+        self.assertTrue(bool(push_status.json()['data'].get('csrf_token')))
+
+    def test_staff_session_keeps_30_min_idle_timeout(self):
+        import time
+
+        self.client.force_login(self.staff_user)
+        first_me = self.client.get('/auth/api/me/')
+        self.assertEqual(first_me.status_code, 200)
+        self.assertTrue(first_me.json()['authenticated'])
+        self.assertNotEqual(self.client.session.get_expiry_age(), 86400 * 180)
+
+        # 1 saat hareketsizlik simüle et: personel oturumu mutlaka düşmeli
+        session = self.client.session
+        session['_last_activity'] = time.time() - 3600
+        session.save()
+
+        expired_me = self.client.get('/auth/api/me/')
+        self.assertEqual(expired_me.status_code, 200)
+        self.assertFalse(expired_me.json()['authenticated'])
+        self.assertEqual(expired_me.json().get('code'), 'session_idle_timeout')

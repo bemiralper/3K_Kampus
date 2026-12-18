@@ -64,6 +64,7 @@ export interface StudentIdentityPayload {
     focus_minutes: number;
     focus_presets: number[];
     notifications_enabled: boolean;
+    show_exam_countdown?: boolean;
   };
   gamification?: {
     level: StudentLevelInfo;
@@ -154,12 +155,26 @@ export interface AchievementCatalogItem {
   tier_label?: string | null;
   is_active_tier?: boolean;
   track_badge_label?: string | null;
+  subject_tag?: string | null;
+}
+
+export interface SeasonPassportPhase {
+  code: string;
+  label: string;
+  months: string;
+  icon: string;
+  status: 'completed' | 'active' | 'upcoming';
+  exam_current: number;
+  exam_target: number;
+  focus_hours_target: number;
+  progress_percent: number;
 }
 
 export interface WeeklyFocusLeaderboard {
   scope_label: string;
   week_start: string;
   week_end: string;
+  daily_cap_minutes?: number;
   my_rank: number;
   my_weekly_focus_minutes: number;
   active_competitors: number;
@@ -183,6 +198,26 @@ export interface AreaLeagueEntry {
 
 export type AreaLeaguePoints = Record<'exam' | 'growth' | 'homework' | 'plan', number>;
 
+export interface AreaLeagueDivision {
+  code: 'bronz' | 'gumus' | 'altin' | 'elmas' | 'sampiyonlar' | string;
+  label: string;
+  icon: string;
+  next_label: string | null;
+  points_to_next_division: number;
+  zone: 'promotion' | 'safe' | 'demotion';
+  promotion_cutoff_rank: number;
+  demotion_start_rank: number | null;
+}
+
+export interface AreaLeagueWeeklyStar {
+  code: string;
+  icon: string;
+  title: string;
+  label: string;
+  metric: string;
+  is_me: boolean;
+}
+
 export interface AreaLeagueResponse {
   track_label: string | null;
   month_label: string;
@@ -192,6 +227,8 @@ export interface AreaLeagueResponse {
   my_points: AreaLeaguePoints;
   my_rank: number | null;
   points_to_next_rank: number | null;
+  division?: AreaLeagueDivision;
+  weekly_stars?: AreaLeagueWeeklyStar[];
   nearby: AreaLeagueEntry[];
   entries: AreaLeagueEntry[];
 }
@@ -200,6 +237,19 @@ export interface StudentAchievementsResponse {
   level: StudentLevelInfo;
   student_track?: StudentTrackProfile;
   monthly_season?: MonthlySeasonPayload;
+  season_passport?: SeasonPassportPhase[];
+  exam_marathon?: {
+    current: number;
+    target: number;
+    percent: number;
+  };
+  campus_rhythm?: {
+    rest_weekday: number;
+    rest_weekday_label: string;
+    daily_focus_cap_minutes: number;
+    monthly_freeze_allowance: number;
+  };
+  subject_tags?: string[];
   summary: {
     unlocked_count: number;
     total_count: number;
@@ -256,6 +306,8 @@ export interface UnifiedScheduleResponse {
   end_date: string;
   classroom: { id: number; name: string; grade_level: string } | null;
   schedule_version_number: number | null;
+  rest_weekday?: number;
+  rest_weekday_label?: string;
   days: ScheduleDay[];
 }
 
@@ -279,12 +331,32 @@ export interface ExamBoardingPass {
   booklet_type: string;
 }
 
+export interface StoryDetailPair {
+  icon?: string;
+  label: string;
+  value: string;
+}
+
+export interface StoryAttachmentItem {
+  id: string;
+  name: string;
+  mime_type: string;
+  file_size: number;
+  url: string;
+  is_pdf: boolean;
+  is_image: boolean;
+}
+
 export interface StoryCapsule {
   id: string;
   badge: string;
   tone: 'orange' | 'violet' | 'blue' | 'emerald' | 'gold' | 'slate';
   title: string;
   body: string;
+  full_body?: string;
+  published_at?: string | null;
+  details?: StoryDetailPair[];
+  attachments?: StoryAttachmentItem[];
   cta_label: string;
   cta_href: string;
 }
@@ -858,10 +930,42 @@ export interface AnnouncementFeedItem {
   title: string;
   summary: string;
   content: string;
+  highlights?: Array<{ icon: string; text: string }>;
   published_date: string;
   published_at?: string;
   is_read: boolean;
   attachments?: AnnouncementAttachmentItem[];
+}
+
+export interface StudentPushCategoryItem {
+  code: 'coach_chat' | 'homework' | 'exam' | 'announcements' | 'streak_reminder' | string;
+  label: string;
+  description: string;
+  enabled: boolean;
+}
+
+export interface StudentPushSubscriptionItem {
+  id: number;
+  endpoint: string;
+  device_label: string;
+  is_active: boolean;
+  last_pushed_at: string | null;
+  created_at: string | null;
+}
+
+export interface StudentPushStatusResponse {
+  vapid_public_key: string;
+  active_device_count: number;
+  categories: Record<string, boolean>;
+  category_items: StudentPushCategoryItem[];
+  subscriptions: StudentPushSubscriptionItem[];
+}
+
+export interface StudentPushTestResponse {
+  sent_count: number;
+  failed_count: number;
+  results: Array<{ ok: boolean; status: number; error?: string; subscription_id: number }>;
+  status: StudentPushStatusResponse;
 }
 
 export interface AnnouncementsResponse {
@@ -1082,5 +1186,30 @@ export const studentPortalApi = {
     spFetch<AnnouncementsResponse>('/api/student/announcements/read/', {
       method: 'POST',
       body: JSON.stringify(ids ? { ids } : {}),
+    }),
+  pushStatus: () => spFetch<StudentPushStatusResponse>('/api/student/push/status/'),
+  pushSubscribe: (body: {
+    endpoint: string;
+    keys: { p256dh: string; auth: string };
+    device_label?: string;
+  }) =>
+    spFetch<StudentPushStatusResponse>('/api/student/push/subscribe/', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  pushUnsubscribe: (body: { endpoint?: string; subscription_id?: number }) =>
+    spFetch<StudentPushStatusResponse>('/api/student/push/unsubscribe/', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  pushUpdatePreferences: (categories: Record<string, boolean>) =>
+    spFetch<StudentPushStatusResponse>('/api/student/push/preferences/', {
+      method: 'PATCH',
+      body: JSON.stringify({ categories }),
+    }),
+  pushSendTest: () =>
+    spFetch<StudentPushTestResponse>('/api/student/push/test/', {
+      method: 'POST',
+      body: JSON.stringify({}),
     }),
 };

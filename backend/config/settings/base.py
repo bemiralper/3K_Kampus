@@ -390,10 +390,11 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024
 
 # Session configuration
 SESSION_ENGINE = 'django.contrib.sessions.backends.db'
-SESSION_COOKIE_AGE = 86400 * 7  # 7 days
+SESSION_COOKIE_AGE = 86400 * 7  # 7 days (personel / yönetici)
+STUDENT_SESSION_COOKIE_AGE = int(os.environ.get('STUDENT_SESSION_COOKIE_AGE', str(86400 * 180)))  # 180 gün (öğrenci PWA)
 SESSION_SAVE_EVERY_REQUEST = True  # Refresh session on every request
 SESSION_COOKIE_NAME = 'lms_sessionid'
-SESSION_IDLE_TIMEOUT_SECONDS = int(os.environ.get('SESSION_IDLE_TIMEOUT_SECONDS', '1800'))  # 30 dk
+SESSION_IDLE_TIMEOUT_SECONDS = int(os.environ.get('SESSION_IDLE_TIMEOUT_SECONDS', '1800'))  # 30 dk (personel / yönetici)
 
 # CSRF — frontend JS reads this cookie for X-CSRFToken (must match getCsrfToken in frontend)
 CSRF_COOKIE_NAME = 'lms_csrftoken'
