@@ -1,10 +1,11 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import {
-  analysisApi,
-  type KarneNotifyRecipient,
-} from '../api';
+import { createPortal } from 'react-dom';
+import { AlertCircle, CheckCheck, Info, Loader2, Send, X } from 'lucide-react';
+import { analysisApi, type KarneNotifyRecipient } from '../api';
+import LiveSendProgress, { type FeedItem } from '../LiveSendProgress';
+import m from './karneNotifyStudio.module.css';
 
 interface KarneNotifyModalProps {
   examId: number;
@@ -28,16 +29,24 @@ export default function KarneNotifyModal({
   onClose,
   onSent,
 }: KarneNotifyModalProps) {
+  const [mounted, setMounted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
-  const [successMsg, setSuccessMsg] = useState('');
   const [examName, setExamName] = useState('');
   const [sendMode, setSendMode] = useState<'document' | 'meta_template'>('document');
-  const [metaTplVeli, setMetaTplVeli] = useState('');
-  const [metaTplOgrenci, setMetaTplOgrenci] = useState('');
   const [recipients, setRecipients] = useState<KarneNotifyRecipient[]>([]);
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
+  const [doneState, setDoneState] = useState<{
+    total: number;
+    sent: number;
+    failed: number;
+    feed: FeedItem[];
+    active: boolean;
+    errorText?: string;
+  } | null>(null);
+
+  useEffect(() => { setMounted(true); }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -52,8 +61,6 @@ export default function KarneNotifyModal({
         if (!cancelled) {
           setExamName(res.data.exam_name || '');
           setSendMode(res.data.send_mode === 'meta_template' ? 'meta_template' : 'document');
-          setMetaTplVeli(res.data.meta_template_veli || '');
-          setMetaTplOgrenci(res.data.meta_template_ogrenci || '');
           setRecipients(res.data.recipients || []);
           const initialExcluded = new Set<string>();
           for (const r of res.data.recipients || []) {
@@ -70,17 +77,24 @@ export default function KarneNotifyModal({
     return () => { cancelled = true; };
   }, [examId, answerId, rankingYear]);
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !sending) onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [sending, onClose]);
+
   const sendable = useMemo(
-    () => recipients.filter((r) => {
-      if (r.skip_reason) return false;
-      return !excluded.has(recipientKey(r));
-    }),
+    () => recipients.filter(r => !r.skip_reason && !excluded.has(recipientKey(r))),
     [recipients, excluded],
   );
 
+  const previewRec = sendable[0] || recipients.find(r => r.body) || null;
+
   const toggle = useCallback((r: KarneNotifyRecipient) => {
     const key = recipientKey(r);
-    setExcluded((prev) => {
+    setExcluded(prev => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -89,15 +103,25 @@ export default function KarneNotifyModal({
   }, []);
 
   const handleSend = async () => {
-    if (sendable.length === 0) return;
+    if (!sendable.length) return;
     setSending(true);
     setError('');
-    setSuccessMsg('');
+    setDoneState({
+      total: sendable.length,
+      sent: 0,
+      failed: 0,
+      active: true,
+      feed: sendable.map(r => ({
+        label: `${r.display_name || (r.recipient_type === 'ogrenci' ? 'Öğrenci' : 'Veli')} (${r.telefon})`,
+        detail: 'Gönderiliyor…',
+        tone: 'pending',
+      })),
+    });
     try {
       const veliIds = sendable
-        .filter((r) => r.recipient_type === 'veli' && r.veli_id)
-        .map((r) => r.veli_id as number);
-      const includeStudent = sendable.some((r) => r.recipient_type === 'ogrenci');
+        .filter(r => r.recipient_type === 'veli' && r.veli_id)
+        .map(r => r.veli_id as number);
+      const includeStudent = sendable.some(r => r.recipient_type === 'ogrenci');
       const res = await analysisApi.karneNotifySend(
         examId,
         answerId,
@@ -109,202 +133,198 @@ export default function KarneNotifyModal({
       }
       const sentCount = res.data?.sent ?? 0;
       const extraErrors = res.data?.errors ?? [];
-      if (sentCount === 0) {
-        throw new Error(extraErrors[0] || 'Hiçbir alıcıya gönderilemedi.');
-      }
-      onSent?.(sentCount);
-      const targets = (res.data?.sent_details || [])
-        .map((d) => `${d.display_name} (${d.telefon})`)
-        .join(' · ');
-      setSuccessMsg(
-        targets
-          ? `${sentCount} kişiye WhatsApp ile gönderildi: ${targets}.`
-          : `${sentCount} kişiye WhatsApp ile gönderildi.`,
-      );
+      const details = res.data?.sent_details || [];
+      const failedCount = Math.max(0, sendable.length - sentCount);
+      if (sentCount > 0) onSent?.(sentCount);
+      setDoneState({
+        total: sendable.length,
+        sent: sentCount,
+        failed: failedCount,
+        active: false,
+        errorText: sentCount === 0 ? (extraErrors[0] || 'Hiçbir alıcıya gönderilemedi.') : undefined,
+        feed: [
+          ...details.map(d => ({
+            label: `${d.display_name} (${d.telefon})`,
+            detail: 'Kuyruğa alındı',
+            tone: 'ok' as const,
+          })),
+          ...extraErrors.map(errTxt => ({
+            label: 'Gönderilemedi',
+            detail: errTxt,
+            tone: 'err' as const,
+          })),
+        ],
+      });
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Gönderim hatası');
+      setDoneState({
+        total: sendable.length,
+        sent: 0,
+        failed: sendable.length,
+        active: false,
+        errorText: e instanceof Error ? e.message : 'Gönderim hatası',
+        feed: [],
+      });
     } finally {
       setSending(false);
     }
   };
 
-  return (
-    <div
-      onClick={(e) => { if (e.target === e.currentTarget && !sending) onClose(); }}
-      style={{
-        position: 'fixed', inset: 0, zIndex: 3100,
-        background: 'rgba(15,23,42,0.55)', display: 'flex',
-        alignItems: 'center', justifyContent: 'center', padding: 16,
-      }}
-    >
-      <div
-        style={{
-          background: '#fff', borderRadius: 14, width: '100%', maxWidth: 640,
-          maxHeight: '88vh', display: 'flex', flexDirection: 'column',
-          boxShadow: '0 24px 80px rgba(0,0,0,0.25)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div style={{
-          padding: '16px 20px', borderBottom: '1px solid #e2e8f0',
-          display: 'flex', justifyContent: 'space-between', gap: 12,
-        }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
-              WhatsApp — Sınav karnesi
-            </h3>
-            <p style={{ margin: '4px 0 0', fontSize: 12, color: '#64748b' }}>
-              {studentName || 'Öğrenci'}
-              {examName ? ` · ${examName}` : ''}
-              {' · '}
-              {sendable.length} alıcı seçili
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={sending}
-            style={{
-              border: 'none', background: 'transparent', fontSize: 20,
-              cursor: 'pointer', color: '#64748b',
-            }}
-          >
-            ×
-          </button>
-        </div>
+  if (!mounted) return null;
 
-        {!loading && sendMode === 'meta_template' && (
-          <div style={{
-            margin: '12px 20px 0', padding: '10px 12px', borderRadius: 10,
-            background: '#ecfdf5', border: '1px solid #a7f3d0',
-            fontSize: 12, color: '#065f46', lineHeight: 1.45,
-          }}>
-            Meta Document şablonu ile gönderilecek — veli/öğrenci WhatsApp’ta metin ve PDF’yi aynı mesajda görür.
-            {(metaTplVeli || metaTplOgrenci) && (
-              <div style={{ marginTop: 4, opacity: 0.9 }}>
-                {metaTplVeli ? `Veli: ${metaTplVeli}` : null}
-                {metaTplVeli && metaTplOgrenci ? ' · ' : null}
-                {metaTplOgrenci ? `Öğrenci: ${metaTplOgrenci}` : null}
-              </div>
-            )}
-          </div>
-        )}
+  const nowTime = new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
 
-        {loading ? (
-          <div style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>
-            Alıcılar yükleniyor…
-          </div>
-        ) : successMsg ? (
-          <div style={{ padding: 24 }}>
-            <div style={{ color: '#059669', fontSize: 14, fontWeight: 600, marginBottom: 12 }}>
-              {successMsg}
+  return createPortal(
+    <div className={m.overlay} onClick={e => { if (e.target === e.currentTarget && !sending) onClose(); }}>
+      <div className={m.modal} role="dialog" aria-modal="true" aria-labelledby="kn-title" onClick={e => e.stopPropagation()}>
+        <header className={m.head}>
+          <div className={m.headLeft}>
+            <span className={m.iconTile}><Send size={17} /></span>
+            <div>
+              <h3 id="kn-title" className={m.title}>WhatsApp Sınav Karnesi</h3>
+              <p className={m.subtitle}>
+                {studentName || 'Öğrenci'}{examName ? ` · ${examName}` : ''}
+              </p>
             </div>
-            <button
-              type="button"
-              onClick={onClose}
-              style={{
-                padding: '8px 14px', borderRadius: 8, border: 'none',
-                background: '#059669', color: '#fff', cursor: 'pointer',
-              }}
-            >
-              Kapat
-            </button>
           </div>
-        ) : error ? (
-          <div style={{ padding: 24 }}>
-            <div style={{ color: '#dc2626', fontSize: 13, marginBottom: 12 }}>{error}</div>
-            <button
-              type="button"
-              onClick={() => setError('')}
-              style={{
-                padding: '8px 14px', borderRadius: 8, border: '1px solid #e2e8f0',
-                background: '#fff', cursor: 'pointer',
-              }}
-            >
-              Geri dön
-            </button>
+          <button type="button" className={m.closeBtn} onClick={onClose} disabled={sending} aria-label="Kapat">
+            <X size={16} />
+          </button>
+        </header>
+
+        {doneState ? (
+          <LiveSendProgress
+            title={
+              doneState.active
+                ? 'Karne hazırlanıyor ve gönderiliyor'
+                : doneState.sent === 0
+                  ? 'Gönderim başarısız'
+                  : doneState.failed > 0
+                    ? 'Gönderim kısmen tamamlandı'
+                    : 'Karne WhatsApp ile kuyruğa alındı'
+            }
+            subtitle={studentName || 'Öğrenci'}
+            total={doneState.total}
+            sent={doneState.sent}
+            failed={doneState.failed}
+            active={doneState.active}
+            errorText={doneState.errorText}
+            feed={doneState.feed}
+            note={doneState.active ? undefined : 'Teslim ve okundu bilgisini Öğrenciler tablosundaki WA sütunundan anlık izleyebilirsiniz.'}
+            onClose={onClose}
+          />
+        ) : loading ? (
+          <div className={m.state}>
+            <Loader2 size={22} />
+            <span>Alıcılar ve karne önizlemesi yükleniyor…</span>
           </div>
         ) : (
           <>
-            <div style={{ overflowY: 'auto', padding: '12px 16px', flex: 1 }}>
-              {recipients.map((r) => {
-                const key = recipientKey(r);
-                const blocked = Boolean(r.skip_reason);
-                const checked = !blocked && !excluded.has(key);
-                const typeLabel = r.recipient_type === 'ogrenci' ? 'Öğrenci' : 'Veli';
-                return (
-                  <label
-                    key={key}
-                    style={{
-                      display: 'flex', gap: 10, alignItems: 'flex-start',
-                      padding: '10px 12px', borderRadius: 10, marginBottom: 8,
-                      border: '1px solid #e2e8f0',
-                      background: blocked ? '#f8fafc' : checked ? '#f0f9ff' : '#fff',
-                      opacity: blocked ? 0.7 : 1,
-                      cursor: blocked ? 'not-allowed' : 'pointer',
-                    }}
-                  >
-                    <input
-                      type="checkbox"
-                      checked={checked}
-                      disabled={blocked || sending}
-                      onChange={() => toggle(r)}
-                      style={{ marginTop: 3 }}
-                    />
-                    <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a' }}>
-                        {r.display_name || typeLabel}
-                        <span style={{
-                          marginLeft: 8, fontSize: 11, fontWeight: 500, color: '#64748b',
-                        }}>
-                          {typeLabel}
-                        </span>
-                      </div>
-                      <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-                        {r.telefon || '—'}
-                      </div>
-                      {r.skip_reason && (
-                        <div style={{ fontSize: 11, color: '#b45309', marginTop: 4 }}>
-                          {r.skip_reason}
+            {error && <div className={m.errorBox} role="alert">{error}</div>}
+            <div className={m.body}>
+              <div className={m.left}>
+                <div className={m.sectionLabel}>
+                  <span>Alıcılar</span>
+                  <span>{sendable.length} / {recipients.length} seçili</span>
+                </div>
+                <div className={m.modeNote}>
+                  <Info size={14} style={{ flexShrink: 0 }} />
+                  <span>
+                    {sendMode === 'meta_template'
+                      ? 'Onaylı Meta şablonu ile karne PDF ve mesaj tek balonda gider.'
+                      : 'Onaylı şablon tanımlı değil; yalnızca son 24 saatte yazan kişilere ulaşır.'}
+                  </span>
+                </div>
+                <div className={m.recList}>
+                  {recipients.map(r => {
+                    const key = recipientKey(r);
+                    const blocked = Boolean(r.skip_reason);
+                    const checked = !blocked && !excluded.has(key);
+                    const isVeli = r.recipient_type === 'veli';
+                    return (
+                      <label
+                        key={key}
+                        className={`${m.recCard} ${blocked ? m.recBlocked : checked ? m.recSelected : ''}`}
+                      >
+                        <input
+                          type="checkbox"
+                          className={m.checkbox}
+                          checked={checked}
+                          disabled={blocked || sending}
+                          onChange={() => toggle(r)}
+                        />
+                        <div className={m.recInfo}>
+                          <div className={m.recNameRow}>
+                            <span className={m.recName}>{r.display_name || (isVeli ? 'Veli' : 'Öğrenci')}</span>
+                            <span className={`${m.rolePill} ${isVeli ? m.roleVeli : m.roleStudent}`}>
+                              {isVeli ? 'Veli' : 'Öğrenci'}
+                            </span>
+                          </div>
+                          <span className={m.recPhone}>{r.telefon || 'Telefon kayıtlı değil'}</span>
+                          {r.skip_reason && (
+                            <span className={m.skipPill}>
+                              <AlertCircle size={12} />
+                              {r.skip_reason}
+                            </span>
+                          )}
                         </div>
-                      )}
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className={m.right}>
+                <span className={m.sectionLabel}>WhatsApp Önizleme</span>
+                <div className={m.waPhone}>
+                  <div className={m.waHead}>
+                    <span className={m.waAvatar}>3K</span>
+                    <div>
+                      <div className={m.waHeadTitle}>{examName || '3K Kampüs'}</div>
+                      <div className={m.waHeadSub}>Resmî WhatsApp İşletme</div>
                     </div>
-                  </label>
-                );
-              })}
+                  </div>
+                  <div className={m.waCanvas}>
+                    <div className={m.waBubble}>
+                      <div className={m.waDoc}>
+                        <span className={m.waDocIcon}>PDF</span>
+                        <div>
+                          <div className={m.waDocName}>{studentName || 'Öğrenci'} — Karne.pdf</div>
+                          <div className={m.waDocMeta}>Sınav Sonuç Belgesi · PDF</div>
+                        </div>
+                      </div>
+                      <p className={m.waText}>
+                        {previewRec?.body || `${studentName || 'Öğrencimiz'} için "${examName}" sınav sonuç belgesi ektedir.`}
+                      </p>
+                      <div className={m.waTime}>
+                        {nowTime} <CheckCheck size={12} style={{ verticalAlign: -2 }} />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
             </div>
-            <div style={{
-              padding: '12px 16px', borderTop: '1px solid #e2e8f0',
-              display: 'flex', justifyContent: 'flex-end', gap: 8,
-            }}>
-              <button
-                type="button"
-                onClick={onClose}
-                disabled={sending}
-                style={{
-                  padding: '8px 14px', borderRadius: 8, border: '1px solid #e2e8f0',
-                  background: '#fff', cursor: 'pointer',
-                }}
-              >
-                İptal
-              </button>
-              <button
-                type="button"
-                onClick={handleSend}
-                disabled={sending || sendable.length === 0}
-                style={{
-                  padding: '8px 14px', borderRadius: 8, border: 'none',
-                  background: sending || sendable.length === 0 ? '#93c5fd' : '#0061a6',
-                  color: '#fff', fontWeight: 600,
-                  cursor: sending || sendable.length === 0 ? 'not-allowed' : 'pointer',
-                }}
-              >
-                {sending ? 'Gönderiliyor…' : `${sendable.length} kişiye gönder`}
-              </button>
-            </div>
+
+            <footer className={m.foot}>
+              <span className={m.footMeta}>{sendable.length} alıcıya karne PDF gönderilecek</span>
+              <div className={m.footActions}>
+                <button type="button" className={m.btnGhost} onClick={onClose} disabled={sending}>
+                  Vazgeç
+                </button>
+                <button
+                  type="button"
+                  className={m.btnPrimary}
+                  onClick={handleSend}
+                  disabled={sending || sendable.length === 0}
+                >
+                  <Send size={13} />
+                  {sendable.length} kişiye gönder
+                </button>
+              </div>
+            </footer>
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

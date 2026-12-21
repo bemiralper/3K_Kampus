@@ -1,29 +1,51 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { AlertTriangle, Download, Search, X } from 'lucide-react';
 import InfoTip from '../../../../components/olcme/analysis/InfoTip';
 import { leafExamSections, optionalSectionIds } from '../../../../components/olcme/section-ranges';
 import type { ExamDetail, QuestionAnalysis } from '../../../../components/olcme/types';
-import Icon from '../../../../components/olcme/ui/Icon';
+import { WsSelect } from '../../../../components/olcme/workspace/controls/WsControls';
+import QuestionDetailModal from '../../../../components/olcme/workspace/stages/analysis/QuestionDetailModal';
+import qm from '../../../../components/olcme/workspace/stages/analysis/questionsStudio.module.css';
 import { LoadState, SortTh, type SortDir } from './analysis-ui';
 import { fmt, fmtPct, norm } from './analysis-utils';
 import type { Resource } from './AnalysisTab';
-import a from './analysis.module.css';
 
-type Diff = '' | 'Kolay' | 'Orta' | 'Zor' | 'weak';
+type Diff = '' | 'Kolay' | 'Orta' | 'Zor' | 'weak' | 'high_empty' | 'cancelled' | 'low_sample';
 type SortKey = 'no' | 'correct' | 'disc' | 'empty';
 
 const CHOICES = ['A', 'B', 'C', 'D', 'E'] as const;
 
-const answered = (q: QuestionAnalysis) => Object.values(q.choices).reduce((s, n) => s + n, 0);
-const weakDisc = (q: QuestionAnalysis) => !q.is_cancelled && q.answered_count !== 0 && q.discrimination < 0.15;
+const answeredTotal = (q: QuestionAnalysis) => q.answered_count ?? Object.values(q.choices).reduce((s, n) => s + n, 0);
+const isLowSample = (q: QuestionAnalysis) => !q.is_cancelled && answeredTotal(q) < 4;
+const weakDisc = (q: QuestionAnalysis) => !q.is_cancelled && q.discrimination != null && q.discrimination < 0.15;
 
-export default function AnalysisQuestions({ exam, questions }: { exam: ExamDetail; questions: Resource<QuestionAnalysis[]> }) {
+function csvSafe(v: string | number | null | undefined) {
+  const s = v == null ? '' : String(v);
+  const guarded = /^[=+\-@\t\r]/.test(s) ? `'${s}` : s;
+  return `"${guarded.replace(/"/g, '""')}"`;
+}
+
+export default function AnalysisQuestions({
+  exam,
+  questions,
+  availableBooklets = [],
+  booklet = '',
+  onBookletChange,
+}: {
+  exam: ExamDetail;
+  questions: Resource<QuestionAnalysis[]>;
+  availableBooklets?: string[];
+  booklet?: string;
+  onBookletChange?: (b: string) => void;
+}) {
   const [sectionId, setSectionId] = useState<number | ''>('');
   const [diff, setDiff] = useState<Diff>('');
   const [search, setSearch] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('no');
   const [sortDir, setSortDir] = useState<SortDir>('asc');
+  const [selectedQ, setSelectedQ] = useState<QuestionAnalysis | null>(null);
 
   const list = useMemo(() => questions.data ?? [], [questions.data]);
   const leaves = useMemo(() => leafExamSections(exam.sections), [exam.sections]);
@@ -31,12 +53,11 @@ export default function AnalysisQuestions({ exam, questions }: { exam: ExamDetai
   const usedSections = useMemo(() => leaves.filter(sec => list.some(q => q.section_id === sec.id)), [leaves, list]);
   const hasOutcomes = list.some(q => q.outcome_code || q.outcome_text);
 
-  // Doğru şıkkı seçen sayısı doğru sayısını tutmuyorsa farklı kitapçıklar aynı numarada birleşmiştir.
   const bookletMixed = useMemo(() => {
     const live = list.filter(q => !q.is_cancelled && q.correct_answer);
     if (live.length < 5) return false;
     const off = live.filter(q => {
-      const n = answered(q);
+      const n = answeredTotal(q);
       const expected = (q.correct_pct / 100) * n;
       return Math.abs((q.choices[q.correct_answer] ?? 0) - expected) > Math.max(1.5, n * 0.02);
     }).length;
@@ -49,17 +70,24 @@ export default function AnalysisQuestions({ exam, questions }: { exam: ExamDetai
   );
 
   const counts = useMemo(() => ({
+    total: scoped.length,
     Kolay: scoped.filter(q => q.difficulty === 'Kolay').length,
     Orta: scoped.filter(q => q.difficulty === 'Orta').length,
     Zor: scoped.filter(q => q.difficulty === 'Zor').length,
     weak: scoped.filter(weakDisc).length,
+    highEmpty: scoped.filter(q => q.empty_pct >= 40).length,
+    cancelled: scoped.filter(q => q.is_cancelled).length,
+    lowSample: scoped.filter(isLowSample).length,
   }), [scoped]);
 
   const visible = useMemo(() => {
     const s = norm(search);
     const rows = scoped.filter(q => {
       if (diff === 'weak' && !weakDisc(q)) return false;
-      if (diff && diff !== 'weak' && q.difficulty !== diff) return false;
+      if (diff === 'high_empty' && q.empty_pct < 40) return false;
+      if (diff === 'cancelled' && !q.is_cancelled) return false;
+      if (diff === 'low_sample' && !isLowSample(q)) return false;
+      if ((diff === 'Kolay' || diff === 'Orta' || diff === 'Zor') && q.difficulty !== diff) return false;
       if (s && !norm(`${q.question_number} ${q.outcome_code} ${q.outcome_text} ${q.section_name}`).includes(s)) return false;
       return true;
     });
@@ -67,7 +95,7 @@ export default function AnalysisQuestions({ exam, questions }: { exam: ExamDetai
       sortKey === 'no' ? q.question_number
         : sortKey === 'correct' ? q.correct_pct
           : sortKey === 'empty' ? q.empty_pct
-            : q.discrimination;
+            : (q.discrimination ?? -99);
     return rows.sort((x, y) => (sortDir === 'asc' ? value(x) - value(y) : value(y) - value(x)));
   }, [scoped, diff, search, sortKey, sortDir]);
 
@@ -80,148 +108,321 @@ export default function AnalysisQuestions({ exam, questions }: { exam: ExamDetai
     setSortDir(k === 'no' || k === 'correct' ? 'asc' : 'desc');
   };
 
+  const pctOf = (n: number) => (counts.total > 0 ? Math.round((n / counts.total) * 100) : 0);
   const filtersActive = !!(sectionId !== '' || diff || search);
+
+  const exportCsv = () => {
+    const headers = ['No', 'Ders', 'Kazanım', 'Cevap', 'Doğru %', 'Yanlış %', 'Boş %', 'Zorluk', 'Ayırt Edicilik', 'Çözen', 'En Güçlü Çeldirici', 'A', 'B', 'C', 'D', 'E', 'Boş'];
+    const lines = [headers.map(csvSafe).join(';')];
+    for (const q of visible) {
+      lines.push([
+        q.question_number,
+        q.section_name,
+        `${q.outcome_code} ${q.outcome_text}`.trim(),
+        q.is_cancelled ? 'İptal' : q.correct_answer,
+        fmt(q.correct_pct, 1),
+        fmt(q.wrong_pct, 1),
+        fmt(q.empty_pct, 1),
+        q.difficulty,
+        q.discrimination != null ? fmt(q.discrimination) : '',
+        answeredTotal(q),
+        q.top_distractor ?? '',
+        q.choices.A ?? 0,
+        q.choices.B ?? 0,
+        q.choices.C ?? 0,
+        q.choices.D ?? 0,
+        q.choices.E ?? 0,
+        q.choices.EMPTY ?? 0,
+      ].map(csvSafe).join(';'));
+    }
+    const blob = new Blob([`\uFEFF${lines.join('\n')}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `${exam.name}_Soru_Analizi.csv`.replace(/\s+/g, '_');
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const sectionLabel = (sec: { id: number; name: string }) => {
+    const showOpt = optionalIds.has(sec.id) && !norm(sec.name).includes('secmeli');
+    return `${sec.name}${showOpt ? ' (seçmeli)' : ''} (${list.filter(q => q.section_id === sec.id).length})`;
+  };
 
   return (
     <LoadState loading={questions.loading} error={questions.error} onRetry={questions.reload} hasData={!!questions.data}>
-      {bookletMixed && (
-        <div className={a.alertWarn} role="note">
-          <Icon name="alert" size={16} />
-          <span>
-            <b>Bu tablodaki oranlar güvenilir değil.</b> A ve B kitapçığı cevapları soru numarasına göre birleştiriliyor,
-            oysa B kitapçığında sorular farklı sırada. Öğrenci netleri ve puanlar doğrudur; yalnızca soru bazlı oranlar,
-            şık dağılımı ve ayırt edicilik etkilenir.
-          </span>
-        </div>
-      )}
+      <div className={qm.wrap}>
+        {bookletMixed && !booklet && (
+          <div className={qm.warnBanner} role="note">
+            <span className={qm.warnLeft}>
+              <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+              <span><b>A ve B şık dağılımları karışık görünüyor.</b> Güvenilir çeldirici oranları için tek kitapçık seçin.</span>
+            </span>
+            {availableBooklets.length > 1 && onBookletChange && (
+              <span className={qm.warnBtns}>
+                {availableBooklets.map(b => (
+                  <button key={b} type="button" className={qm.warnBtn} onClick={() => onBookletChange(b)}>
+                    {b} kitapçığı
+                  </button>
+                ))}
+              </span>
+            )}
+          </div>
+        )}
 
-      <section className={a.panel}>
-        <div className={a.toolbar}>
-          <label className={a.searchBox}>
-            <Icon name="search" size={15} />
-            <input
-              type="search"
-              placeholder={hasOutcomes ? 'Soru no veya kazanım' : 'Soru no'}
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-            />
-          </label>
-          {usedSections.length > 1 && (
-            <select className={a.select} value={sectionId} onChange={e => setSectionId(e.target.value ? Number(e.target.value) : '')} aria-label="Ders">
-              <option value="">Tüm dersler ({list.length})</option>
-              {usedSections.map(sec => (
-                <option key={sec.id} value={sec.id}>
-                  {sec.name}{optionalIds.has(sec.id) ? ' (seçmeli)' : ''} ({list.filter(q => q.section_id === sec.id).length})
-                </option>
-              ))}
-            </select>
-          )}
-          <div className={a.chips}>
-            <button type="button" className={diff === '' ? a.chipOn : a.chip} onClick={() => setDiff('')}>Tümü <b>{scoped.length}</b></button>
-            {(['Kolay', 'Orta', 'Zor'] as const).map(d => (
-              <button key={d} type="button" className={diff === d ? a.chipOn : a.chip} onClick={() => setDiff(diff === d ? '' : d)}>
-                {d} <b>{counts[d]}</b>
-              </button>
-            ))}
+        <div className={qm.kpiGrid}>
+          {([
+            { key: 'Kolay' as Diff, label: 'Kolay', count: counts.Kolay, fill: qm.fillGood },
+            { key: 'Orta' as Diff, label: 'Orta', count: counts.Orta, fill: qm.fillWarn },
+            { key: 'Zor' as Diff, label: 'Zor', count: counts.Zor, fill: qm.fillBad },
+            { key: 'weak' as Diff, label: 'Ayırt etmeyen', count: counts.weak, fill: qm.fillMid },
+          ]).map(card => (
             <button
+              key={card.key}
               type="button"
-              className={diff === 'weak' ? a.chipOn : a.chip}
-              onClick={() => setDiff(diff === 'weak' ? '' : 'weak')}
-              title="Ayırt edicilik 0,15’in altında: iyi ve zayıf öğrenciyi ayırmıyor"
+              className={`${qm.kpiCard} ${diff === card.key ? qm.kpiActive : ''}`}
+              onClick={() => setDiff(d => (d === card.key ? '' : card.key))}
             >
-              Ayırt etmeyen <b>{counts.weak}</b>
+              <div className={qm.kpiTop}>
+                <span className={qm.kpiLabel}>{card.label}</span>
+                <span className={qm.kpiPct}>%{pctOf(card.count)}</span>
+              </div>
+              <span className={qm.kpiVal}>{card.count}</span>
+              <span className={qm.kpiTrack}>
+                <span className={`${qm.kpiFill} ${card.fill}`} style={{ width: `${Math.max(card.count > 0 ? 4 : 0, pctOf(card.count))}%` }} />
+              </span>
+            </button>
+          ))}
+        </div>
+
+        <section className={qm.panel}>
+          <div className={qm.toolbar}>
+            <div className={qm.searchBox}>
+              <Search size={14} />
+              <input
+                type="text"
+                role="searchbox"
+                placeholder={hasOutcomes ? 'Soru no, ders veya kazanım ara…' : 'Soru no veya ders ara…'}
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                aria-label="Soru ara"
+              />
+              {search && (
+                <button type="button" className={qm.searchClear} onClick={() => setSearch('')} aria-label="Temizle">
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+
+            {usedSections.length > 1 && (
+              <div className={qm.selectSlot}>
+                <WsSelect
+                  ariaLabel="Ders"
+                  value={sectionId === '' ? '' : String(sectionId)}
+                  options={[
+                    { value: '', label: `Tüm dersler (${list.length})` },
+                    ...usedSections.map(sec => ({ value: String(sec.id), label: sectionLabel(sec) })),
+                  ]}
+                  onChange={v => setSectionId(v ? Number(v) : '')}
+                />
+              </div>
+            )}
+
+            {availableBooklets.length > 1 && onBookletChange && (
+              <div className={qm.bookletTabs} role="group" aria-label="Kitapçık filtresi">
+                <button type="button" className={`${qm.bookletTab} ${booklet === '' ? qm.bookletTabOn : ''}`} onClick={() => onBookletChange('')}>
+                  Tümü
+                </button>
+                {availableBooklets.map(b => (
+                  <button
+                    key={b}
+                    type="button"
+                    className={`${qm.bookletTab} ${booklet === b ? qm.bookletTabOn : ''}`}
+                    onClick={() => onBookletChange(booklet === b ? '' : b)}
+                  >
+                    {b}
+                  </button>
+                ))}
+              </div>
+            )}
+
+            <button type="button" className={qm.btnGhost} onClick={exportCsv} disabled={!visible.length}>
+              <Download size={13} />
+              CSV
             </button>
           </div>
-        </div>
 
-        {visible.length === 0 ? (
-          <div className={a.empty}>
-            <span>{list.length ? 'Filtreye uyan soru yok.' : 'Soru analizi için veri yok.'}</span>
+          <div className={qm.chips}>
+            <button type="button" className={diff === '' ? qm.chipOn : qm.chip} onClick={() => setDiff('')}>
+              Tümü {counts.total}
+            </button>
+            <button type="button" className={diff === 'weak' ? qm.chipOn : qm.chip} onClick={() => setDiff(d => (d === 'weak' ? '' : 'weak'))}>
+              Ayırt etmeyen {counts.weak}
+            </button>
+            {counts.highEmpty > 0 && (
+              <button type="button" className={diff === 'high_empty' ? qm.chipOn : qm.chip} onClick={() => setDiff(d => (d === 'high_empty' ? '' : 'high_empty'))}>
+                Yüksek boş {counts.highEmpty}
+              </button>
+            )}
+            {counts.lowSample > 0 && (
+              <button type="button" className={diff === 'low_sample' ? qm.chipOn : qm.chip} onClick={() => setDiff(d => (d === 'low_sample' ? '' : 'low_sample'))}>
+                Çözen &lt; 4 ({counts.lowSample})
+              </button>
+            )}
+            {counts.cancelled > 0 && (
+              <button type="button" className={diff === 'cancelled' ? qm.chipOn : qm.chip} onClick={() => setDiff(d => (d === 'cancelled' ? '' : 'cancelled'))}>
+                İptal {counts.cancelled}
+              </button>
+            )}
             {filtersActive && (
-              <button type="button" className={a.linkBtn} onClick={() => { setSectionId(''); setDiff(''); setSearch(''); }}>
-                Filtreleri temizle
+              <button type="button" className={qm.linkBtn} onClick={() => { setSectionId(''); setDiff(''); setSearch(''); }}>
+                Temizle
               </button>
             )}
           </div>
-        ) : (
-          <div className={`${a.tableWrap} ${a.tableTall} ${bookletMixed ? a.stale : ''}`}>
-            <table className={a.table}>
-              <thead>
-                <tr>
-                  <SortTh k="no" sortKey={sortKey} sortDir={sortDir} onSort={onSort} className={`${a.num} ${a.stickyA}`}>No</SortTh>
-                  <th>Ders{hasOutcomes ? ' · kazanım' : ''}</th>
-                  <th className={a.num}>Cevap</th>
-                  <SortTh k="correct" sortKey={sortKey} sortDir={sortDir} onSort={onSort}>Doğru · yanlış · boş</SortTh>
-                  <th className={a.num}>Zorluk <InfoTip tip="zorluk" /></th>
-                  <SortTh k="disc" sortKey={sortKey} sortDir={sortDir} onSort={onSort} className={a.num}>Ayırt. <InfoTip tip="ayirtEdicilik" /></SortTh>
-                  <th className={a.hideSm}>Şıklar (öğrenci)</th>
-                </tr>
-              </thead>
-              <tbody>
-                {visible.map(q => {
-                  const discTone = q.discrimination >= 0.3 ? a.good : q.discrimination >= 0.15 ? a.warn : a.bad;
-                  const noOne = q.answered_count === 0;
-                  return (
-                    <tr key={q.question_number}>
-                      <td className={`${a.num} ${a.stickyA}`}><b>{q.question_number}</b></td>
-                      <td className={a.qCell}>
-                        <div className={a.name}>
-                          {q.section_name}
-                          {optionalIds.has(q.section_id) && <em className={a.tag}>Seçmeli</em>}
-                        </div>
-                        {(q.outcome_code || q.outcome_text) && (
-                          <div className={a.meta} title={q.outcome_text}>
-                            {q.outcome_code && <span className={a.code}>{q.outcome_code}</span>}
-                            {q.outcome_text && q.outcome_text !== q.outcome_code ? q.outcome_text : ''}
-                          </div>
-                        )}
-                      </td>
-                      <td className={a.num}>
-                        {q.is_cancelled ? <span className={a.pillWarn}>İptal</span> : <span className={a.answer}>{q.correct_answer}</span>}
-                      </td>
-                      <td className={a.stackCell}>
-                        <span className={a.stack} aria-hidden>
-                          <i className={a.stackGood} style={{ width: `${q.correct_pct}%` }} />
-                          <i className={a.stackBad} style={{ width: `${q.wrong_pct}%` }} />
-                          <i className={a.stackEmpty} style={{ width: `${q.empty_pct}%` }} />
-                        </span>
-                        <span className={a.stackText}>
-                          <b className={a.good}>{fmtPct(q.correct_pct)}</b>
-                          <span className={a.bad}>{fmtPct(q.wrong_pct)}</span>
-                          <span className={a.dim}>{fmtPct(q.empty_pct)}</span>
-                        </span>
-                      </td>
-                      <td className={a.num}>
-                        {noOne || !q.difficulty
-                          ? <span className={a.dim}>Çözen yok</span>
-                          : <span className={q.difficulty === 'Kolay' ? a.pillOk : q.difficulty === 'Orta' ? a.pillMid : a.pillBad}>{q.difficulty}</span>}
-                      </td>
-                      <td className={a.num}>{noOne ? <span className={a.dim}>—</span> : <span className={discTone}>{fmt(q.discrimination)}</span>}</td>
-                      <td className={a.hideSm}>
-                        <div className={a.choices}>
-                          {CHOICES.map(ch => {
-                            const n = q.choices[ch] ?? 0;
-                            const cls = ch === q.correct_answer ? a.choiceOk : ch === q.top_distractor ? a.choiceBad : a.choice;
-                            return (
-                              <span key={ch} className={cls} title={`${ch}: ${n} öğrenci`}>
-                                <b>{ch}</b>{n}
-                              </span>
-                            );
-                          })}
-                          <span className={a.choice} title={`Boş: ${q.choices.EMPTY ?? 0} öğrenci`}><b>–</b>{q.choices.EMPTY ?? 0}</span>
-                        </div>
-                      </td>
+
+          {visible.length === 0 ? (
+            <div className={qm.empty}>
+              <span>{list.length ? 'Filtreye uyan soru yok.' : 'Soru analizi için veri yok.'}</span>
+              {filtersActive && (
+                <button type="button" className={qm.linkBtn} onClick={() => { setSectionId(''); setDiff(''); setSearch(''); }}>
+                  Filtreleri temizle
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className={qm.tableContainer}>
+              <div className={qm.tableWrap}>
+                <table className={qm.table}>
+                  <thead>
+                    <tr>
+                      <SortTh k="no" sortKey={sortKey} sortDir={sortDir} onSort={onSort} className={qm.num}>No</SortTh>
+                      <th>Ders{hasOutcomes ? ' · kazanım' : ''}</th>
+                      <th className={qm.num}>Cevap</th>
+                      <SortTh k="correct" sortKey={sortKey} sortDir={sortDir} onSort={onSort}>Doğru · Yanlış · Boş</SortTh>
+                      <SortTh k="empty" sortKey={sortKey} sortDir={sortDir} onSort={onSort} className={qm.num}>Boş</SortTh>
+                      <th className={qm.num}>Zorluk <InfoTip tip="zorluk" /></th>
+                      <SortTh k="disc" sortKey={sortKey} sortDir={sortDir} onSort={onSort} className={qm.num}>Ayırt. <InfoTip tip="ayirtEdicilik" /></SortTh>
+                      <th>Şıklar</th>
                     </tr>
+                  </thead>
+                  <tbody>
+                    {visible.map(q => {
+                      const n = answeredTotal(q);
+                      const low = n < 4;
+                      const discTone = q.discrimination == null ? qm.dim : q.discrimination >= 0.3 ? qm.good : q.discrimination >= 0.15 ? qm.warn : qm.bad;
+                      return (
+                        <tr key={q.question_number} onClick={() => setSelectedQ(q)} title="Detaylı çeldirici ve üst/alt %27 grafiği için tıklayın">
+                          <td className={qm.num}><strong>{q.question_number}</strong></td>
+                          <td>
+                            <div className={qm.qTitle}>
+                              <span>{q.section_name}</span>
+                              {optionalIds.has(q.section_id) && !norm(q.section_name).includes('secmeli') && (
+                                <span className={qm.optTag}>Seçmeli</span>
+                              )}
+                            </div>
+                            {(q.outcome_code || q.outcome_text) && (
+                              <div className={qm.qMeta} title={q.outcome_text}>
+                                {q.outcome_code ? `${q.outcome_code} ` : ''}{q.outcome_text !== q.outcome_code ? q.outcome_text : ''}
+                              </div>
+                            )}
+                          </td>
+                          <td className={qm.num}>
+                            {q.is_cancelled
+                              ? <span className={`${qm.pill} ${qm.pillWarn}`}>İptal</span>
+                              : <span className={qm.ansBox}>{q.correct_answer}</span>}
+                          </td>
+                          <td>
+                            <div className={qm.stackWrap}>
+                              <span className={qm.stackTrack}>
+                                <span className={qm.segGood} style={{ width: `${q.correct_pct}%` }} />
+                                <span className={qm.segBad} style={{ width: `${q.wrong_pct}%` }} />
+                                <span className={qm.segEmpty} style={{ width: `${q.empty_pct}%` }} />
+                              </span>
+                              <span className={qm.stackText}>
+                                <span className={qm.good}>{fmtPct(q.correct_pct)}</span>
+                                <span className={qm.bad}>{fmtPct(q.wrong_pct)}</span>
+                                <span className={qm.dim}>{fmtPct(q.empty_pct)}</span>
+                              </span>
+                            </div>
+                          </td>
+                          <td className={qm.num}>{fmtPct(q.empty_pct)}</td>
+                          <td className={qm.num}>
+                            {n === 0 || !q.difficulty
+                              ? <span className={`${qm.pill} ${qm.pillMuted}`}>Çözen yok</span>
+                              : low
+                                ? <span className={`${qm.pill} ${qm.pillMuted}`} title={`Yalnız ${n} öğrenci yanıtladı`}>n={n}</span>
+                                : <span className={`${qm.pill} ${q.difficulty === 'Kolay' ? qm.pillOk : q.difficulty === 'Orta' ? qm.pillMid : qm.pillBad}`}>{q.difficulty}</span>}
+                          </td>
+                          <td className={qm.num}>
+                            {q.discrimination == null
+                              ? <span className={qm.dim} title={q.is_cancelled ? 'İptal soru' : `Yetersiz örneklem (n=${n})`}>—</span>
+                              : <span className={discTone}>{fmt(q.discrimination)}</span>}
+                          </td>
+                          <td>
+                            <div className={qm.choices}>
+                              {CHOICES.map(ch => {
+                                const cnt = q.choices[ch] ?? 0;
+                                const cls = !q.is_cancelled && ch === q.correct_answer
+                                  ? qm.chOk
+                                  : !q.is_cancelled && ch === q.top_distractor
+                                    ? qm.chBad
+                                    : qm.ch;
+                                return <span key={ch} className={cls} title={`${ch}: ${cnt} öğrenci`}><b>{ch}</b>{cnt}</span>;
+                              })}
+                              <span className={qm.ch} title={`Boş: ${q.choices.EMPTY ?? 0} öğrenci`}><b>–</b>{q.choices.EMPTY ?? 0}</span>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className={qm.mobileList}>
+                {visible.map(q => {
+                  const n = answeredTotal(q);
+                  return (
+                    <article key={q.question_number} className={qm.mCard} onClick={() => setSelectedQ(q)}>
+                      <div className={qm.mTop}>
+                        <div className={qm.mTitle}>
+                          <span>#{q.question_number}</span>
+                          <span>{q.section_name}</span>
+                        </div>
+                        {q.is_cancelled
+                          ? <span className={`${qm.pill} ${qm.pillWarn}`}>İptal</span>
+                          : <span className={qm.ansBox}>{q.correct_answer}</span>}
+                      </div>
+                      <span className={qm.stackTrack}>
+                        <span className={qm.segGood} style={{ width: `${q.correct_pct}%` }} />
+                        <span className={qm.segBad} style={{ width: `${q.wrong_pct}%` }} />
+                        <span className={qm.segEmpty} style={{ width: `${q.empty_pct}%` }} />
+                      </span>
+                      <div className={qm.mFoot}>
+                        <span>D {fmtPct(q.correct_pct)} · Y {fmtPct(q.wrong_pct)} · B {fmtPct(q.empty_pct)}</span>
+                        <span>{q.discrimination != null ? `Ayırt. ${fmt(q.discrimination)}` : `n=${n}`}</span>
+                      </div>
+                    </article>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
-        )}
-        <p className={a.hlFoot}>
-          Yeşil şık doğru cevap, kırmızı şık en çok seçilen yanlış (çeldirici). Ayırt edicilik: en başarılı %27 ile en zayıf %27 arasındaki doğru oranı farkı.
-        </p>
-      </section>
+              </div>
+            </div>
+          )}
+
+          <p className={qm.footHint}>
+            Herhangi bir soruya tıklayarak A–E çeldirici grafiğini ve Üst %27 vs Alt %27 analizini açabilirsiniz. Düşük örneklemli (n &lt; 4) ve iptal sorularda ayırt edicilik hesaplanmaz.
+          </p>
+        </section>
+      </div>
+
+      {selectedQ && (
+        <QuestionDetailModal
+          question={selectedQ}
+          bookletLabel={booklet || undefined}
+          onClose={() => setSelectedQ(null)}
+        />
+      )}
     </LoadState>
   );
 }

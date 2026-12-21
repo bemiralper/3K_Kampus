@@ -1,10 +1,13 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { Upload, X } from 'lucide-react';
 import { daireSablonApi } from '../../../../components/olcme/daire-dizisi/api';
 import type { DaireSablonOzet } from '../../../../components/olcme/daire-dizisi/types';
 import { omrApi, type OmrJob, type OmrPage } from '../../../../components/olcme/omr/api';
+import { WsSelect } from '../../../../components/olcme/workspace/controls/WsControls';
 import { getContextHeaders } from '@/lib/api';
+import StageConfirmModal, { type StageConfirmState } from './StageConfirmModal';
 import u from './upload.module.css';
 
 const PAGE_STATUS: Record<OmrPage['status'], string> = {
@@ -151,18 +154,24 @@ function PageReview({ examId, job, page, onSaved }: {
 
 export default function OmrUploadPanel({ examId, onConfirmed }: { examId: number; onConfirmed?: () => void }) {
   const [templates, setTemplates] = useState<DaireSablonOzet[]>([]);
+  const [loadingTemplates, setLoadingTemplates] = useState(true);
   const [templateId, setTemplateId] = useState<number | ''>('');
   const [files, setFiles] = useState<File[]>([]);
+  const [dragOver, setDragOver] = useState(false);
   const [job, setJob] = useState<OmrJob | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [confirmState, setConfirmState] = useState<StageConfirmState | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    setLoadingTemplates(true);
     daireSablonApi.list().then(rows => {
       const active = rows.filter(row => row.aktif);
       setTemplates(active);
       if (active[0]) setTemplateId(active[0].id);
-    }).catch(err => setError(err instanceof Error ? err.message : 'Şablonlar yüklenemedi.'));
+    }).catch(err => setError(err instanceof Error ? err.message : 'Şablonlar yüklenemedi.'))
+      .finally(() => setLoadingTemplates(false));
   }, []);
 
   const pages = job?.pages ?? [];
@@ -188,9 +197,8 @@ export default function OmrUploadPanel({ examId, onConfirmed }: { examId: number
     }
   };
 
-  const confirmJob = async () => {
+  const runConfirmJob = async () => {
     if (!job) return;
-    if (!confirm(`${pages.length} sayfa sınav sonuçlarına aktarılsın mı?`)) return;
     setBusy(true);
     setError('');
     try {
@@ -201,6 +209,17 @@ export default function OmrUploadPanel({ examId, onConfirmed }: { examId: number
     } finally {
       setBusy(false);
     }
+  };
+
+  const confirmJob = () => {
+    if (!job) return;
+    setConfirmState({
+      title: 'Sonuçlara aktar',
+      message: `${pages.length} onaylanmış sayfa sınav sonuçlarına aktarılacak. Devam edilsin mi?`,
+      confirmLabel: 'Sonuçlara aktar',
+      tone: 'primary',
+      onConfirm: runConfirmJob,
+    });
   };
 
   const reset = () => {
@@ -222,21 +241,66 @@ export default function OmrUploadPanel({ examId, onConfirmed }: { examId: number
         <section className={u.panel}>
           <header className={u.panelHead}><h3>Taranmış optik formlar</h3></header>
           <p className={u.help}>PDF’nin her sayfası ya da her JPG/PNG bir öğrenci sayılır. Sonuçlara aktarmadan önce her sayfayı kontrol edip onaylarsınız.</p>
-          <div className={u.formRow}>
-            <label className={u.fieldLabel}>
-              Daire dizisi şablonu
-              <select value={templateId} onChange={e => setTemplateId(Number(e.target.value))} disabled={busy}>
-                {templates.length === 0 && <option value="">Aktif şablon yok</option>}
-                {templates.map(template => <option key={template.id} value={template.id}>{template.ad}</option>)}
-              </select>
-            </label>
-            <label className={u.fieldLabel}>
-              Dosyalar
-              <input type="file" multiple accept=".pdf,.png,.jpg,.jpeg" onChange={e => setFiles(Array.from(e.target.files || []))} disabled={busy} />
-            </label>
+
+          <div className={u.fieldLabel} style={{ maxWidth: 360, marginBottom: 12 }}>
+            <span>Daire dizisi şablonu</span>
+            <WsSelect
+              ariaLabel="Daire dizisi şablonu"
+              value={templateId ? String(templateId) : ''}
+              disabled={busy || loadingTemplates || templates.length === 0}
+              placeholder={loadingTemplates ? 'Şablonlar yükleniyor…' : templates.length === 0 ? 'Aktif şablon yok' : 'Şablon seçin…'}
+              options={templates.map(template => ({ value: String(template.id), label: template.ad }))}
+              onChange={v => setTemplateId(v ? Number(v) : '')}
+            />
           </div>
-          <div className={u.panelFoot}>
-            <span className={u.muted}>{files.length ? `${files.length} dosya seçildi` : ''}</span>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            multiple
+            accept=".pdf,.png,.jpg,.jpeg"
+            style={{ display: 'none' }}
+            disabled={busy}
+            onChange={e => {
+              const list = Array.from(e.target.files || []);
+              if (list.length) setFiles(list);
+              e.target.value = '';
+            }}
+          />
+
+          <button
+            type="button"
+            className={dragOver ? u.dropOn : u.drop}
+            disabled={busy}
+            onClick={() => fileInputRef.current?.click()}
+            onDragOver={e => { e.preventDefault(); setDragOver(true); }}
+            onDragLeave={() => setDragOver(false)}
+            onDrop={e => {
+              e.preventDefault();
+              setDragOver(false);
+              const list = Array.from(e.dataTransfer.files || []).filter(f => /\.(pdf|png|jpe?g)$/i.test(f.name));
+              if (list.length) setFiles(list);
+            }}
+          >
+            <Upload size={24} />
+            <b>{files.length ? `${files.length} dosya seçildi` : 'PDF veya görsel formları buraya bırakın'}</b>
+            <span>veya seçmek için tıklayın (.pdf, .jpg, .png)</span>
+          </button>
+
+          {files.length > 0 && (
+            <div className={u.omrFileList}>
+              {files.slice(0, 6).map((f, i) => (
+                <span key={`${f.name}-${i}`} className={u.omrFilePill}>{f.name}</span>
+              ))}
+              {files.length > 6 && <span className={u.omrFilePill}>+{files.length - 6} dosya daha</span>}
+              <button type="button" className={u.omrFileClear} onClick={() => setFiles([])} disabled={busy} aria-label="Dosyaları temizle">
+                <X size={13} /> Temizle
+              </button>
+            </div>
+          )}
+
+          <div className={u.panelFoot} style={{ marginTop: 12 }}>
+            <span className={u.muted}>{files.length ? `${files.length} dosya yüklemeye hazır` : 'En az bir PDF veya görsel seçin'}</span>
             <button type="button" className={u.btnPrimary} disabled={busy || !templateId || !files.length} onClick={uploadAndProcess}>
               {busy ? 'İşleniyor…' : 'Yükle ve tara'}
             </button>
@@ -285,6 +349,7 @@ export default function OmrUploadPanel({ examId, onConfirmed }: { examId: number
           } : current)}
         />
       ))}
+      <StageConfirmModal state={confirmState} busy={busy} onClose={() => setConfirmState(null)} />
     </>
   );
 }

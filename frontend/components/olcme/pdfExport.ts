@@ -2,8 +2,8 @@
  * PDF Dışa Aktarma Modülü — Sınav Sonuçları
  *
  * jsPDF + jspdf-autotable ile profesyonel sıralama ve öğrenci listesi PDF'leri.
- * Türkçe karakter desteği (Roboto TTF font embed).
- * Kurum logosu, gelişmiş filtreleme, alan bazlı filtreleme.
+ * Türkçe karakter desteği (Inter + Poppins TTF font embed — Karne PDF ile ortak tasarım dili).
+ * Kurum logosu, dinamik kurum adı, KPI özet şeridi, gelişmiş filtreleme, alan bazlı filtreleme.
  *
  * Referans: Ulti Yayınları PDF formatı (TEKPDF style)
  */
@@ -68,19 +68,24 @@ function sortHeaderLabel(field: SortField): string {
   return SORT_HEADER_LABELS[field] || field;
 }
 
-/* Renkler */
+/* Renkler — Karne PDF ile tek tasarım dili */
 const PRIMARY = [2, 98, 167] as const;
+const PRIMARY_DARK = [2, 62, 115] as const;
+const PRIMARY_SOFT = [239, 246, 255] as const;
 const DARK = [15, 23, 42] as const;
 const GRAY = [100, 116, 139] as const;
-const LIGHT_BG = [241, 245, 249] as const;
+const LIGHT_BG = [248, 250, 252] as const;
+const BORDER = [226, 232, 240] as const;
 const WHITE = [255, 255, 255] as const;
-const AVG_ROW_BG = [220, 238, 255] as const;
+const AVG_ROW_BG = [224, 242, 254] as const;
+const RANK_EPS = 0.005;
 
 /* ═══════════════════════════════════════════════════════════════════════════ */
-/*  FONT YÜKLEME (Roboto TTF → Türkçe karakter desteği)                       */
+/*  FONT YÜKLEME (Inter + Poppins TTF → Türkçe + Karne ile ortak tipografi)   */
 /* ═══════════════════════════════════════════════════════════════════════════ */
 
-let fontLoadedPromise: Promise<{ regular: string; bold: string }> | null = null;
+type PdfFonts = { regular: string; bold: string; display: string; family: 'Inter' | 'Roboto' };
+let fontLoadedPromise: Promise<PdfFonts> | null = null;
 
 function arrayBufferToBase64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -91,14 +96,35 @@ function arrayBufferToBase64(buf: ArrayBuffer): string {
   return btoa(binary);
 }
 
-async function loadFonts(): Promise<{ regular: string; bold: string }> {
+async function loadFonts(): Promise<PdfFonts> {
   if (fontLoadedPromise) return fontLoadedPromise;
   fontLoadedPromise = (async () => {
-    const [regularBuf, boldBuf] = await Promise.all([
-      fetch('/fonts/Roboto-Regular.ttf').then(r => r.arrayBuffer()),
-      fetch('/fonts/Roboto-Bold.ttf').then(r => r.arrayBuffer()),
-    ]);
-    return { regular: arrayBufferToBase64(regularBuf), bold: arrayBufferToBase64(boldBuf) };
+    try {
+      const [regRes, boldRes, dispRes] = await Promise.all([
+        fetch('/fonts/Inter-Regular.ttf'),
+        fetch('/fonts/Inter-Bold.ttf'),
+        fetch('/fonts/Poppins-Bold.ttf'),
+      ]);
+      if (!regRes.ok || !boldRes.ok) throw new Error('Inter font bulunamadı');
+      const [regBuf, boldBuf, dispBuf] = await Promise.all([
+        regRes.arrayBuffer(),
+        boldRes.arrayBuffer(),
+        dispRes.ok ? dispRes.arrayBuffer() : boldRes.clone().arrayBuffer(),
+      ]);
+      return {
+        regular: arrayBufferToBase64(regBuf),
+        bold: arrayBufferToBase64(boldBuf),
+        display: arrayBufferToBase64(dispBuf),
+        family: 'Inter',
+      };
+    } catch {
+      const [regularBuf, boldBuf] = await Promise.all([
+        fetch('/fonts/Roboto-Regular.ttf').then(r => r.arrayBuffer()),
+        fetch('/fonts/Roboto-Bold.ttf').then(r => r.arrayBuffer()),
+      ]);
+      const bold = arrayBufferToBase64(boldBuf);
+      return { regular: arrayBufferToBase64(regularBuf), bold, display: bold, family: 'Roboto' };
+    }
   })();
   return fontLoadedPromise;
 }
@@ -136,12 +162,52 @@ async function loadLogoBase64(): Promise<LogoAsset | null> {
   } catch { return null; }
 }
 
-function registerFonts(doc: jsPDF, fonts: { regular: string; bold: string }) {
-  doc.addFileToVFS('Roboto-Regular.ttf', fonts.regular);
-  doc.addFont('Roboto-Regular.ttf', 'Roboto', 'normal');
-  doc.addFileToVFS('Roboto-Bold.ttf', fonts.bold);
-  doc.addFont('Roboto-Bold.ttf', 'Roboto', 'bold');
-  doc.setFont('Roboto', 'normal');
+function registerFonts(doc: jsPDF, fonts: PdfFonts) {
+  if (fonts.family === 'Inter') {
+    doc.addFileToVFS('Inter-Regular.ttf', fonts.regular);
+    doc.addFont('Inter-Regular.ttf', 'Inter', 'normal');
+    doc.addFileToVFS('Inter-Bold.ttf', fonts.bold);
+    doc.addFont('Inter-Bold.ttf', 'Inter', 'bold');
+    doc.addFileToVFS('Poppins-Bold.ttf', fonts.display);
+    doc.addFont('Poppins-Bold.ttf', 'Poppins', 'bold');
+    doc.setFont('Inter', 'normal');
+  } else {
+    doc.addFileToVFS('Roboto-Regular.ttf', fonts.regular);
+    doc.addFont('Roboto-Regular.ttf', 'Roboto', 'normal');
+    doc.addFileToVFS('Roboto-Bold.ttf', fonts.bold);
+    doc.addFont('Roboto-Bold.ttf', 'Roboto', 'bold');
+    doc.setFont('Roboto', 'normal');
+  }
+}
+
+function assignCompetitionRanks<T>(rows: T[], getVal: (r: T) => number): Map<T, number> {
+  const ordered = [...rows].sort((a, b) => getVal(b) - getVal(a));
+  const map = new Map<T, number>();
+  let prevVal: number | null = null;
+  let prevRank = 0;
+  ordered.forEach((row, idx) => {
+    const curVal = Number(getVal(row) || 0);
+    const rank = prevVal !== null && Math.abs(curVal - prevVal) < RANK_EPS ? prevRank : idx + 1;
+    map.set(row, rank);
+    prevVal = curVal;
+    prevRank = rank;
+  });
+  return map;
+}
+
+function sortMetricValue(
+  row: { puan: number; alan_net?: number; toplam_net: number; kurum_ici_sira: number; puan_turleri?: any },
+  field: SortField,
+): number {
+  switch (field) {
+    case 'net': return Number(row.alan_net ?? row.toplam_net ?? 0);
+    case 'say': return Number(row.puan_turleri?.SAY?.puan ?? row.puan ?? 0);
+    case 'ea':  return Number(row.puan_turleri?.EA?.puan ?? row.puan ?? 0);
+    case 'soz': return Number(row.puan_turleri?.SOZ?.puan ?? row.puan ?? 0);
+    case 'kurum_sira': return -Number(row.kurum_ici_sira ?? 0);
+    case 'puan':
+    default: return Number(row.puan ?? 0);
+  }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════ */
@@ -174,79 +240,123 @@ export function sortStudents(data: StudentAnalysis[], field: SortField): Student
   return arr;
 }
 
-/** Bölüm adının belirli bir alan'a ait olup olmadığını kontrol eder */
+/** Bölüm adının belirli bir alan'a ait olup olmadığını kontrol eder (Türkçe locale) */
 export function isSectionForAlan(sectionName: string, alanKodu: string | null): boolean {
   if (!alanKodu) return true;
   const allowedNames = AYT_ALAN_DERSLERI[alanKodu];
   if (!allowedNames) return true;
-  const lower = sectionName.toLowerCase();
-  return allowedNames.some(n => lower.includes(n.toLowerCase()));
+  const lower = sectionName.toLocaleLowerCase('tr-TR');
+  return allowedNames.some(n => lower.includes(n.toLocaleLowerCase('tr-TR')));
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════ */
-/*  PDF HEADER & FOOTER                                                        */
+/*  PDF HEADER, KPI ŞERİDİ & FOOTER                                            */
 /* ═══════════════════════════════════════════════════════════════════════════ */
 
+type PdfKpiItem = { label: string; value: string; hint?: string; accent?: boolean };
+
 function addPdfHeader(
-  doc: jsPDF, logo: LogoAsset | null,
+  doc: jsPDF, logo: LogoAsset | null, fonts: PdfFonts,
   examName: string, subtitle: string, filterInfo: string,
-  katilim?: { kurs: number },
+  kurumAd?: string,
+  kpis?: PdfKpiItem[],
 ): number {
   const pw = doc.internal.pageSize.getWidth();
   const m = 10;
-  const headerH = 22;
+  const headerH = 21;
+  const bodyFont = fonts.family;
+  const displayFont = fonts.family === 'Inter' ? 'Poppins' : fonts.family;
 
+  // Modern çok katmanlı marka şeridi (Karne PDF band ile uyumlu)
   doc.setFillColor(...PRIMARY);
   doc.rect(0, 0, pw, headerH, 'F');
+  doc.setFillColor(...PRIMARY_DARK);
+  doc.triangle(pw * 0.72, 0, pw, 0, pw, headerH, 'F');
+  doc.setFillColor(125, 211, 252);
+  doc.rect(0, headerH, pw, 0.8, 'F');
 
   let tx = m;
   if (logo) {
     try {
-      const fitted = fitLogoBox(logo.width, logo.height, 28, 16);
+      const fitted = fitLogoBox(logo.width, logo.height, 28, 14);
       const logoY = (headerH - fitted.height) / 2;
       doc.addImage(logo.dataUri, 'PNG', m, logoY, fitted.width, fitted.height);
-      tx = m + fitted.width + 4;
+      tx = m + fitted.width + 4.5;
     } catch { /* */ }
   }
 
-  doc.setFont('Roboto', 'bold');  doc.setFontSize(12); doc.setTextColor(...WHITE);
-  doc.text(examName, tx, 10);
-  doc.setFont('Roboto', 'normal'); doc.setFontSize(8);
-  doc.text(subtitle, tx, 16);
+  doc.setFont(displayFont, 'bold'); doc.setFontSize(12); doc.setTextColor(...WHITE);
+  const safeExam = examName.length > 72 ? examName.slice(0, 70) + '…' : examName;
+  doc.text(safeExam, tx, 9.6);
+  doc.setFont(bodyFont, 'normal'); doc.setFontSize(7.6); doc.setTextColor(219, 234, 254);
+  doc.text(subtitle, tx, 15.6);
 
   const now = new Date();
-  doc.setFontSize(8);
-  doc.text(now.toLocaleDateString('tr-TR', { day: '2-digit', month: 'long', year: 'numeric' }), pw - m, 10, { align: 'right' });
-  doc.setFontSize(7);
-  doc.text('3K Kampüs', pw - m, 16, { align: 'right' });
-
-  let y = 26;
-  if (katilim) {
-    doc.setFont('Roboto', 'bold'); doc.setFontSize(7); doc.setTextColor(...PRIMARY);
-    doc.text(`KATILIM — Kurs: ${katilim.kurs}`, pw - m, y, { align: 'right' });
+  doc.setFont(bodyFont, 'bold'); doc.setFontSize(7.6); doc.setTextColor(...WHITE);
+  doc.text(now.toLocaleDateString('tr-TR', { day: '2-digit', month: 'long', year: 'numeric' }), pw - m, 9.6, { align: 'right' });
+  if (kurumAd) {
+    doc.setFont(bodyFont, 'normal'); doc.setFontSize(7.2); doc.setTextColor(219, 234, 254);
+    doc.text(kurumAd, pw - m, 15.6, { align: 'right' });
   }
+
+  let y = headerH + 4.6;
+
+  if (kpis && kpis.length > 0) {
+    const gap = 3;
+    const cardW = (pw - 2 * m - gap * (kpis.length - 1)) / kpis.length;
+    const cardH = 12.6;
+    kpis.forEach((kpi, idx) => {
+      const kx = m + idx * (cardW + gap);
+      const fillRgb = kpi.accent ? PRIMARY_SOFT : LIGHT_BG;
+      const drawRgb = kpi.accent ? PRIMARY : BORDER;
+      doc.setFillColor(fillRgb[0], fillRgb[1], fillRgb[2]);
+      doc.setDrawColor(drawRgb[0], drawRgb[1], drawRgb[2]);
+      doc.setLineWidth(0.25);
+      doc.roundedRect(kx, y, cardW, cardH, 1.8, 1.8, 'FD');
+
+      const lblRgb = kpi.accent ? PRIMARY : GRAY;
+      doc.setFont(bodyFont, 'bold'); doc.setFontSize(5.4);
+      doc.setTextColor(lblRgb[0], lblRgb[1], lblRgb[2]);
+      doc.text(kpi.label.toLocaleUpperCase('tr-TR'), kx + 3, y + 3.8);
+
+      const valRgb = kpi.accent ? PRIMARY : DARK;
+      doc.setFont(displayFont, 'bold'); doc.setFontSize(10.2);
+      doc.setTextColor(valRgb[0], valRgb[1], valRgb[2]);
+      doc.text(kpi.value, kx + 3, y + 9.2);
+
+      if (kpi.hint) {
+        doc.setFont(bodyFont, 'normal'); doc.setFontSize(5.4); doc.setTextColor(...GRAY);
+        doc.text(kpi.hint, kx + cardW - 3, y + 9.0, { align: 'right' });
+      }
+    });
+    y += cardH + 3.6;
+  }
+
   if (filterInfo) {
-    doc.setFont('Roboto', 'normal'); doc.setFontSize(7); doc.setTextColor(...GRAY);
+    doc.setFont(bodyFont, 'normal'); doc.setFontSize(6.6); doc.setTextColor(...GRAY);
     doc.text(filterInfo, m, y);
-    y += 5;
-  } else if (katilim) { y += 5; }
+    y += 3.6;
+  }
 
   doc.setTextColor(...DARK);
   return y;
 }
 
-function addPdfFooter(doc: jsPDF) {
+function addPdfFooter(doc: jsPDF, fonts: PdfFonts, kurumAd?: string) {
   const pc = doc.getNumberOfPages();
+  const bodyFont = fonts.family;
   for (let i = 1; i <= pc; i++) {
     doc.setPage(i);
     const h = doc.internal.pageSize.getHeight();
     const w = doc.internal.pageSize.getWidth();
-    doc.setDrawColor(200, 200, 200); doc.line(10, h - 10, w - 10, h - 10);
-    doc.setFont('Roboto', 'normal'); doc.setFontSize(7); doc.setTextColor(...GRAY);
-    doc.text('3K Kampüs', 10, h - 6);
-    doc.text(`Sayfa ${i} / ${pc}`, w / 2, h - 6, { align: 'center' });
+    doc.setDrawColor(...BORDER); doc.setLineWidth(0.25); doc.line(10, h - 10, w - 10, h - 10);
+    doc.setFont(bodyFont, 'normal'); doc.setFontSize(6.8); doc.setTextColor(...GRAY);
+    if (kurumAd) doc.text(`${kurumAd} · Ölçme ve Değerlendirme`, 10, h - 5.8);
+    doc.setFont(bodyFont, 'bold');
+    doc.text(`Sayfa ${i} / ${pc}`, w / 2, h - 5.8, { align: 'center' });
+    doc.setFont(bodyFont, 'normal');
     const now = new Date();
-    doc.text(`${now.toLocaleDateString('tr-TR')} ${now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`, w - 10, h - 6, { align: 'right' });
+    doc.text(`${now.toLocaleDateString('tr-TR')} ${now.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}`, w - 10, h - 5.8, { align: 'right' });
     doc.setTextColor(...DARK);
   }
 }
@@ -316,6 +426,7 @@ export interface SinifAvgInfo {
 export interface RankingsPdfOptions {
   examName: string;
   examType: string;
+  kurumAd?: string;
   rankings: RankingItem[];
   sections: RankingSectionInfo[];
   sortBy: SortField;
@@ -332,7 +443,7 @@ export interface RankingsPdfOptions {
 
 export async function exportRankingsPdf(opts: RankingsPdfOptions) {
   const {
-    examName, examType, rankings, sections,
+    examName, examType, kurumAd, rankings, sections,
     sortBy, alanFilter, sinifFilter, columns, referansYil,
     sectionAvgs, avgScore, avgNet, puanTurleriAvgs, sinifAvgs,
   } = opts;
@@ -342,8 +453,8 @@ export async function exportRankingsPdf(opts: RankingsPdfOptions) {
   const isAyt11 = examType === 'AYT_11';
   const [fonts, logo] = await Promise.all([loadFonts(), loadLogoBase64()]);
 
-  // Filtre + Sıralama
-  let filtered = [...rankings];
+  // Filtre + Sıralama (orijinal veriyi bozmadan kopyala)
+  let filtered = rankings.map(r => ({ ...r }));
   if (alanFilter) filtered = filtered.filter(r => r.alan === alanFilter);
   if (sinifFilter) filtered = filtered.filter(r => r.sinif === sinifFilter);
 
@@ -354,7 +465,16 @@ export async function exportRankingsPdf(opts: RankingsPdfOptions) {
     effectiveSort = alanSortMap[alanFilter] || sortBy;
   }
   filtered = sortRankings(filtered, effectiveSort);
-  filtered.forEach((r, i) => { r.kurum_ici_sira = i + 1; });
+  // Yarışma sıralaması (0.005 tolerans — Liste & Karne PDF ile %100 uyumlu)
+  const displayRankMap = effectiveSort === 'kurum_sira'
+    ? null
+    : assignCompetitionRanks(filtered, r => sortMetricValue(r, effectiveSort));
+  const globalScoreRankMap = assignCompetitionRanks(filtered, r =>
+    isAyt || isAyt11 ? (r.puan_turleri?.SAY?.puan ?? r.puan ?? 0) : (r.puan ?? 0),
+  );
+  if (alanFilter || sinifFilter) {
+    filtered.forEach(r => { r.kurum_ici_sira = globalScoreRankMap.get(r) ?? r.kurum_ici_sira; });
+  }
 
   // ── Alan/ders düzeni (referans PDF gibi: alan → dersler) ──
   const mainSecs = sections.filter(s => !s.is_sub_section);
@@ -544,13 +664,13 @@ export async function exportRankingsPdf(opts: RankingsPdfOptions) {
     headRows = [h];
   }
 
-  // ═══ PT Sıralama oluştur ═══
+  // ═══ PT Sıralama oluştur (yarışma sıralaması — 0.005 tolerans) ═══
   const ptRank: Record<string, Map<number, number>> = {};
   ptList.forEach(pt => {
-    const s = [...filtered].filter(r => r.puan_turleri?.[pt]?.puan != null)
-      .sort((a, b) => (b.puan_turleri?.[pt]?.puan ?? 0) - (a.puan_turleri?.[pt]?.puan ?? 0));
+    const pool = filtered.filter(r => r.puan_turleri?.[pt]?.puan != null);
+    const ranked = assignCompetitionRanks(pool, r => r.puan_turleri?.[pt]?.puan ?? 0);
     const m = new Map<number, number>();
-    s.forEach((r, i) => m.set(r.answer_id, i + 1));
+    pool.forEach(r => m.set(r.answer_id, ranked.get(r) ?? 0));
     ptRank[pt] = m;
   });
 
@@ -607,8 +727,8 @@ export async function exportRankingsPdf(opts: RankingsPdfOptions) {
   filtered.forEach((r, idx) => {
     const row = new Array(TOTAL).fill('');
     let c = 0;
-    // Sıralama seçimine göre sıra numarası: EA/SÖZ vb. seçiliyse 1'den başla
-    row[c++] = String(effectiveSort === 'kurum_sira' ? r.kurum_ici_sira : idx + 1);
+    // Sıralama seçimine göre yarışma sıra numarası (eşit puan = aynı sıra)
+    row[c++] = String(displayRankMap ? (displayRankMap.get(r) ?? idx + 1) : r.kurum_ici_sira);
     if (columns.showStudentId) {
       row[c++] = columns.studentIdField === 'raw_student_id' ? (r.raw_student_id || '') : (r.student_id ? String(r.student_id) : '');
     }
@@ -668,8 +788,27 @@ export async function exportRankingsPdf(opts: RankingsPdfOptions) {
   const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
   registerFonts(doc, fonts);
 
+  const scopeLabel = (alanFilter || sinifFilter) ? 'Filtrelenen grup' : 'Kurum geneli';
+  const netVals = filtered.map(r => Number(r.alan_net ?? r.toplam_net ?? 0));
+  const scoreVals = filtered.map(r => {
+    if ((isAyt || isAyt11) && alanFilter) {
+      const pt = alanFilter === 'SAYISAL' ? 'SAY' : alanFilter === 'ESIT_AGIRLIK' ? 'EA' : 'SOZ';
+      return Number(r.puan_turleri?.[pt]?.puan ?? r.puan ?? 0);
+    }
+    return Number(r.puan ?? 0);
+  });
+  const groupAvgNet = netVals.length ? netVals.reduce((a, b) => a + b, 0) / netVals.length : 0;
+  const groupMaxNet = netVals.length ? Math.max(...netVals) : 0;
+  const groupAvgScore = scoreVals.length ? scoreVals.reduce((a, b) => a + b, 0) / scoreVals.length : 0;
+  const kpis: PdfKpiItem[] = [
+    { label: 'Katılım', value: `${filtered.length}`, hint: scopeLabel, accent: true },
+    { label: 'Ort. Net', value: groupAvgNet.toFixed(2).replace('.', ','), hint: scopeLabel },
+    { label: 'En Yüksek Net', value: groupMaxNet.toFixed(2).replace('.', ','), hint: scopeLabel },
+    { label: 'Ort. Puan', value: groupAvgScore.toFixed(2).replace('.', ','), hint: scopeLabel },
+  ];
+
   const tl = examType === 'YKS_TYT' ? 'TYT' : examType === 'TYT_11' ? '11 TYT' : examType === 'YKS_AYT' ? 'AYT' : examType === 'AYT_11' ? '11 AYT' : examType === 'LGS_7' ? 'LGS 7' : examType === 'LGS' ? 'LGS' : examType;
-  const startY = addPdfHeader(doc, logo, examName, `${tl} Sıralama (${sortHeaderLabel(effectiveSort)} sıralı)`, parts.join('  ·  '), { kurs: filtered.length });
+  const startY = addPdfHeader(doc, logo, fonts, examName, `${tl} Sıralama (${sortHeaderLabel(effectiveSort)} sıralı)`, parts.join('  ·  '), kurumAd, kpis);
 
   // Lookup setleri
   const grpSet = new Set(grpStarts);
@@ -687,13 +826,13 @@ export async function exportRankingsPdf(opts: RankingsPdfOptions) {
     startY,
     head: headRows,
     body: bodyData,
-    styles: { font: 'Roboto', fontSize: 5.5, cellPadding: 1, overflow: 'linebreak' as const, textColor: [...DARK] },
-    headStyles: { fillColor: [...PRIMARY], textColor: [...WHITE], fontSize: 5.5, fontStyle: 'bold', halign: 'center' as const, cellPadding: 1 },
+    styles: { font: fonts.family, fontSize: 5.5, cellPadding: 1.05, overflow: 'linebreak' as const, textColor: [...DARK] },
+    headStyles: { fillColor: [...PRIMARY], textColor: [...WHITE], fontSize: 5.4, fontStyle: 'bold', halign: 'center' as const, cellPadding: 1.05 },
     alternateRowStyles: { fillColor: [...LIGHT_BG] },
     columnStyles: { 0: { cellWidth: 7, halign: 'center' as const } },
-    margin: { left: 3, right: 3, bottom: 15 },
+    margin: { left: 3, right: 3, bottom: 14 },
     tableLineWidth: 0.1,
-    tableLineColor: [200, 200, 200],
+    tableLineColor: [...BORDER],
 
     didParseCell(data: any) {
       const ci = data.column.index;
@@ -811,7 +950,7 @@ export async function exportRankingsPdf(opts: RankingsPdfOptions) {
     drawChartPage(doc, fonts, body_secs, sectionAvgs, sinifAvgs, avgScore, puanTurleriAvgs, isAyt || isAyt11, examName, tl, referansYil);
   }
 
-  addPdfFooter(doc);
+  addPdfFooter(doc, fonts, kurumAd);
   const filename = `${examName}_Siralama_${alanFilter || 'Tumu'}_${new Date().toISOString().slice(0, 10)}.pdf`.replace(/\s+/g, '_');
   await downloadJsPdf(doc, filename);
 }
@@ -826,7 +965,7 @@ type ChartKind = 'net' | 'puan' | 'sinif';
 type ChartCard = { title: string; items: ChartItem[]; kind: ChartKind };
 
 function drawChartPage(
-  doc: jsPDF, _fonts: { regular: string; bold: string },
+  doc: jsPDF, fonts: PdfFonts,
   secs: RankingSectionInfo[],
   secAvgs: Record<string, SectionAvgInfo>,
   sinifAvgs: Record<string, SinifAvgInfo> | undefined,
@@ -842,17 +981,21 @@ function drawChartPage(
   const m = 12;
   const headerH = 20;
   const footerH = 12;
+  const bodyFont = fonts.family;
+  const displayFont = fonts.family === 'Inter' ? 'Poppins' : fonts.family;
 
   doc.setFillColor(...PRIMARY);
   doc.rect(0, 0, pw, headerH, 'F');
-  doc.setFillColor(14, 165, 233);
-  doc.rect(0, headerH, pw, 1.2, 'F');
-  doc.setFont('Roboto', 'bold'); doc.setFontSize(12); doc.setTextColor(...WHITE);
+  doc.setFillColor(...PRIMARY_DARK);
+  doc.triangle(pw * 0.72, 0, pw, 0, pw, headerH, 'F');
+  doc.setFillColor(125, 211, 252);
+  doc.rect(0, headerH, pw, 0.8, 'F');
+  doc.setFont(displayFont, 'bold'); doc.setFontSize(12); doc.setTextColor(...WHITE);
   const title = `${examName} — İstatistik Grafikleri`;
-  doc.text(title.length > 72 ? title.slice(0, 70) + '…' : title, m, 9);
-  doc.setFont('Roboto', 'normal'); doc.setFontSize(8);
-  doc.setTextColor(186, 230, 253);
-  doc.text(`${typeLabel}  ·  Tahmini sıralama yılı: ${referansYil}`, m, 16);
+  doc.text(title.length > 72 ? title.slice(0, 70) + '…' : title, m, 9.2);
+  doc.setFont(bodyFont, 'normal'); doc.setFontSize(8);
+  doc.setTextColor(219, 234, 254);
+  doc.text(`${typeLabel}  ·  Tahmini sıralama yılı: ${referansYil}`, m, 15.6);
 
   const contentTop = headerH + 8;
   const contentH = ph - footerH - 4 - contentTop;
@@ -908,10 +1051,10 @@ function drawChartPage(
     ];
   }
 
-  cards.forEach((card, i) => drawStatCard(doc, rects[i], card));
+  cards.forEach((card, i) => drawStatCard(doc, rects[i], card, fonts));
 }
 
-function drawStatCard(doc: jsPDF, rect: { x: number; y: number; w: number; h: number }, card: ChartCard) {
+function drawStatCard(doc: jsPDF, rect: { x: number; y: number; w: number; h: number }, card: ChartCard, fonts: PdfFonts) {
   const { x, y, w, h } = rect;
   doc.setFillColor(241, 245, 249);
   doc.roundedRect(x + 0.5, y + 0.5, w, h, 2.4, 2.4, 'F');
@@ -922,18 +1065,18 @@ function drawStatCard(doc: jsPDF, rect: { x: number; y: number; w: number; h: nu
   doc.setFillColor(...PRIMARY);
   doc.rect(x, y, 2.2, h, 'F');
 
-  doc.setFont('Roboto', 'bold'); doc.setFontSize(8); doc.setTextColor(...DARK);
+  doc.setFont(fonts.family, 'bold'); doc.setFontSize(8); doc.setTextColor(...DARK);
   doc.text(card.title, x + 8, y + 7);
   doc.setDrawColor(226, 232, 240);
   doc.setLineWidth(0.2);
   doc.line(x + 8, y + 10, x + w - 5, y + 10);
 
-  drawHBars(doc, x + 8, y + 13, w - 14, h - 18, card.items, card.kind);
+  drawHBars(doc, x + 8, y + 13, w - 14, h - 18, card.items, card.kind, fonts);
 }
 
 function drawHBars(
   doc: jsPDF, x: number, y: number, w: number, h: number,
-  items: ChartItem[], kind: ChartKind,
+  items: ChartItem[], kind: ChartKind, fonts: PdfFonts,
 ) {
   if (!items.length || h < 8 || w < 40) return;
   const twoCol = items.length > 8 && w > 150;
@@ -958,7 +1101,7 @@ function drawHBars(
     const by = y + row * rowH;
     if (by + trackH > y + h) return;
 
-    doc.setFont('Roboto', 'normal'); doc.setFontSize(fontSize); doc.setTextColor(...DARK);
+    doc.setFont(fonts.family, 'normal'); doc.setFontSize(fontSize); doc.setTextColor(...DARK);
     const lbl = it.label.length > 16 ? it.label.substring(0, 15) + '.' : it.label;
     doc.text(lbl, bx, by + rowH * 0.62);
 
@@ -974,7 +1117,7 @@ function drawHBars(
       doc.roundedRect(bx + labelW, trackY, fill, trackH, 1.1, 1.1, 'F');
     }
 
-    doc.setFont('Roboto', 'bold'); doc.setFontSize(fontSize);
+    doc.setFont(fonts.family, 'bold'); doc.setFontSize(fontSize);
     doc.setTextColor(...PRIMARY);
     doc.text(it.value.toFixed(1), bx + labelW + barW + 2, by + rowH * 0.62);
   });
@@ -988,6 +1131,7 @@ function drawHBars(
 export interface StudentsPdfOptions {
   examName: string;
   examType: string;
+  kurumAd?: string;
   students: StudentAnalysis[];
   sortBy: SortField;
   alanFilter: string | null;
@@ -996,10 +1140,10 @@ export interface StudentsPdfOptions {
 }
 
 export async function exportStudentsPdf(opts: StudentsPdfOptions) {
-  const { examName, examType, students, sortBy, alanFilter, sinifFilter, columns } = opts;
+  const { examName, examType, kurumAd, students, sortBy, alanFilter, sinifFilter, columns } = opts;
   const [fonts, logo] = await Promise.all([loadFonts(), loadLogoBase64()]);
 
-  let filtered = [...students];
+  let filtered = students.map(st => ({ ...st }));
   if (alanFilter) filtered = filtered.filter(st => st.alan === alanFilter);
   if (sinifFilter) filtered = filtered.filter(st => st.sinif === sinifFilter);
 
@@ -1010,7 +1154,13 @@ export async function exportStudentsPdf(opts: StudentsPdfOptions) {
     effectiveSort = alanSortMap[alanFilter] || sortBy;
   }
   filtered = sortStudents(filtered, effectiveSort);
-  filtered.forEach((st, i) => { st.kurum_ici_sira = i + 1; });
+  const rankMap = effectiveSort === 'kurum_sira'
+    ? null
+    : assignCompetitionRanks(filtered, st => sortMetricValue(st, effectiveSort));
+  if (alanFilter || sinifFilter) {
+    const globalRankMap = assignCompetitionRanks(filtered, st => st.puan ?? 0);
+    filtered.forEach(st => { st.kurum_ici_sira = globalRankMap.get(st) ?? st.kurum_ici_sira; });
+  }
 
   const hasPT = filtered.some(st => st.puan_turleri);
   const isAyt = examType === 'YKS_AYT';
@@ -1031,8 +1181,8 @@ export async function exportStudentsPdf(opts: StudentsPdfOptions) {
   if (columns.showYuzdelikDilim) heads.push('TR %');
   heads.push('Güçlü', 'Zayıf');
 
-  const body = filtered.map(st => {
-    const row: string[] = [String(st.kurum_ici_sira)];
+  const body = filtered.map((st, idx) => {
+    const row: string[] = [String(rankMap ? (rankMap.get(st) ?? idx + 1) : st.kurum_ici_sira)];
     if (columns.showStudentId) row.push(st.raw_student_id || '—');
     row.push(st.student_name);
     if (columns.showSinif) row.push(st.sinif || '—');
@@ -1064,20 +1214,20 @@ export async function exportStudentsPdf(opts: StudentsPdfOptions) {
   registerFonts(doc, fonts);
 
   const tl = examType === 'YKS_TYT' ? 'TYT' : examType === 'TYT_11' ? '11 TYT' : examType === 'YKS_AYT' ? 'AYT' : examType === 'AYT_11' ? '11 AYT' : examType === 'LGS_7' ? 'LGS 7' : examType === 'LGS' ? 'LGS' : examType;
-  const startY = addPdfHeader(doc, logo, examName, `${tl} Öğrenci Listesi`, parts.join('  ·  '));
+  const startY = addPdfHeader(doc, logo, fonts, examName, `${tl} Öğrenci Listesi`, parts.join('  ·  '), kurumAd);
 
   autoTable(doc, {
     startY,
     head: [heads],
     body,
-    styles: { font: 'Roboto', fontSize: 7, cellPadding: 1.5, overflow: 'linebreak' as const, textColor: [...DARK] },
+    styles: { font: fonts.family, fontSize: 7, cellPadding: 1.5, overflow: 'linebreak' as const, textColor: [...DARK] },
     headStyles: { fillColor: [...PRIMARY], textColor: [...WHITE], fontSize: 7, fontStyle: 'bold', halign: 'center' as const },
     alternateRowStyles: { fillColor: [...LIGHT_BG] },
     columnStyles: { 0: { cellWidth: 8, halign: 'center' as const }, 1: { fontStyle: 'bold' } },
-    margin: { left: 5, right: 5, bottom: 15 },
+    margin: { left: 5, right: 5, bottom: 14 },
   });
 
-  addPdfFooter(doc);
+  addPdfFooter(doc, fonts, kurumAd);
   const filename = `${examName}_Ogrenciler_${alanFilter || 'Tumu'}_${new Date().toISOString().slice(0, 10)}.pdf`.replace(/\s+/g, '_');
   await downloadJsPdf(doc, filename);
 }

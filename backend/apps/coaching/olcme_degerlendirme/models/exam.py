@@ -194,11 +194,58 @@ class Exam(models.Model):
 
     @property
     def sinif_display(self):
-        """Sınıf adlarını virgülle birleştirir."""
-        names = list(self.siniflar.values_list('ad', flat=True)[:5])
-        if self.siniflar.count() > 5:
-            names.append(f'+{self.siniflar.count() - 5}')
+        """Sınıf adlarını virgülle birleştirir (prefetch önbelleğini kullanır)."""
+        cache = getattr(self, '_prefetched_objects_cache', None)
+        if cache is not None and 'siniflar' in cache:
+            all_siniflar = list(cache['siniflar'])
+            names = [s.ad for s in all_siniflar[:5]]
+            extra = len(all_siniflar) - 5
+            if extra > 0:
+                names.append(f'+{extra}')
+            return ', '.join(names) if names else ''
+        all_names = list(self.siniflar.values_list('ad', flat=True))
+        names = all_names[:5]
+        extra = len(all_names) - 5
+        if extra > 0:
+            names.append(f'+{extra}')
         return ', '.join(names) if names else ''
+
+    @property
+    def audience_summary(self):
+        """Hedef kitle özeti: sınıf seviyeleri + paket adları (prefetch dostu)."""
+        cache = getattr(self, '_prefetched_objects_cache', None)
+        if cache is not None and 'audiences' in cache:
+            auds = list(cache['audiences'])
+        else:
+            auds = list(self.audiences.select_related('sinif_seviyesi', 'deneme_paketi').all())
+
+        levels: list[str] = []
+        packages: list[str] = []
+        seen_l: set[str] = set()
+        seen_p: set[str] = set()
+        for a in auds:
+            if a.sinif_seviyesi_id and a.sinif_seviyesi:
+                label = (a.sinif_seviyesi.ad or '').strip()
+                if label and label not in seen_l:
+                    seen_l.add(label)
+                    levels.append(label)
+            if a.deneme_paketi_id and a.deneme_paketi:
+                label = (a.deneme_paketi.ad or '').strip()
+                if label and label not in seen_p:
+                    seen_p.add(label)
+                    packages.append(label)
+
+        if not levels and not packages:
+            fallback = self.sinif_display
+            return {'levels': [], 'packages': [], 'label': fallback, 'detail': ''}
+
+        label = ', '.join(levels[:3])
+        if len(levels) > 3:
+            label = f'{label} +{len(levels) - 3}'
+        if not label and packages:
+            label = packages[0] + (f' +{len(packages) - 1}' if len(packages) > 1 else '')
+        detail = ', '.join(packages)
+        return {'levels': levels, 'packages': packages, 'label': label, 'detail': detail}
 
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━

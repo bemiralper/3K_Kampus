@@ -2,13 +2,12 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import Link from 'next/link';
-import WhatsAppPhonePreview from '@/components/communication/WhatsAppPhonePreview';
-import '@/components/communication/communication.css';
+import { Loader2, Search, Send, Users, X } from 'lucide-react';
 import { fetchCampaign, isCampaignActive, type CampaignItem } from '@/lib/communication-api';
 import { examApi } from './api';
 import type { ExamPublishPreview, ExamRecipientOptions } from './types';
-import './roster/sinav-roster-notify.css';
+import LiveSendProgress from './LiveSendProgress';
+import s from './publishStudio.module.css';
 
 type Props = {
   examId: number;
@@ -20,6 +19,12 @@ type Props = {
   onClose: () => void;
   onSent: (sent: number, campaignId?: string | null) => void;
 };
+
+type ViewFilter = 'all' | 'ready' | 'blocked';
+
+function rowKey(answerId: number | null, studentId: number | null) {
+  return `${answerId ?? 'a'}:${studentId ?? 's'}`;
+}
 
 export default function ExamPublishNotifyModal({
   examId,
@@ -40,6 +45,7 @@ export default function ExamPublishNotifyModal({
   const [excludedStudents, setExcludedStudents] = useState<Set<number>>(new Set(initialSelection?.excluded_student_ids || []));
   const [excludedVelis, setExcludedVelis] = useState<Set<number>>(new Set(initialSelection?.excluded_veli_ids || []));
   const [search, setSearch] = useState('');
+  const [view, setView] = useState<ViewFilter>('all');
   const [includeVeli, setIncludeVeli] = useState(initialSelection?.include_veli ?? true);
   const [includeStudent, setIncludeStudent] = useState(initialSelection?.include_student ?? true);
   const [campaignId, setCampaignId] = useState<string | null>(null);
@@ -69,6 +75,14 @@ export default function ExamPublishNotifyModal({
   }, [examId, kind]);
 
   useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !sending) onClose();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [sending, onClose]);
+
+  useEffect(() => {
     if (!campaignId) return;
     let stop = false;
     const tick = async () => {
@@ -81,12 +95,12 @@ export default function ExamPublishNotifyModal({
       }
     };
     let timer = 0;
-    tick().then((again) => {
+    tick().then(again => {
       if (stop || !again) return;
       timer = window.setInterval(async () => {
-        const again = await tick();
-        if (!again) window.clearInterval(timer);
-      }, 2000);
+        const more = await tick();
+        if (!more) window.clearInterval(timer);
+      }, 1500);
     });
     return () => {
       stop = true;
@@ -94,14 +108,15 @@ export default function ExamPublishNotifyModal({
     };
   }, [campaignId]);
 
-  const selectedStudents = useMemo(() => {
-    if (!preview) return [];
-    return preview.students.filter(st => !excluded.has(rowKey(st.answer_id, st.student_id)));
-  }, [preview, excluded]);
+  const students = useMemo(() => preview?.students ?? [], [preview]);
+
+  const selectedStudents = useMemo(
+    () => students.filter(st => !excluded.has(rowKey(st.answer_id, st.student_id))),
+    [students, excluded],
+  );
 
   const selectedVeliIds = useMemo(() => {
     if (!includeVeli) return [];
-
     const ids: number[] = [];
     for (const st of selectedStudents) {
       for (const rec of st.recipients) {
@@ -113,13 +128,33 @@ export default function ExamPublishNotifyModal({
     return ids;
   }, [selectedStudents, includeVeli, excludedVelis]);
 
-  const sendable = selectedVeliIds.length + (
-    includeStudent
-      ? selectedStudents.filter(st =>
-          !excludedStudents.has(st.student_id || 0) && st.recipients.some(r => r.recipient_type === 'ogrenci' && !r.skip_reason),
-        ).length
-      : 0
+  const selectedStudentRecipientCount = useMemo(() => {
+    if (!includeStudent) return 0;
+    return selectedStudents.filter(st =>
+      !excludedStudents.has(st.student_id || 0)
+      && st.recipients.some(r => r.recipient_type === 'ogrenci' && !r.skip_reason),
+    ).length;
+  }, [selectedStudents, includeStudent, excludedStudents]);
+
+  const sendable = selectedVeliIds.length + selectedStudentRecipientCount;
+
+  const readyCount = useMemo(
+    () => students.filter(st => st.recipients.some(r => !r.skip_reason)).length,
+    [students],
   );
+  const blockedCount = students.length - readyCount;
+
+  const filtered = useMemo(() => {
+    const q = search.trim().toLocaleLowerCase('tr-TR');
+    return students.filter(st => {
+      const blocked = st.recipients.every(r => r.skip_reason);
+      if (view === 'ready' && blocked) return false;
+      if (view === 'blocked' && !blocked) return false;
+      if (!q) return true;
+      const hay = `${st.full_name} ${st.recipients.map(r => `${r.display_name} ${r.telefon}`).join(' ')}`.toLocaleLowerCase('tr-TR');
+      return hay.includes(q);
+    });
+  }, [students, search, view]);
 
   const toggleStudent = (key: string) => {
     setExcluded(prev => {
@@ -130,21 +165,30 @@ export default function ExamPublishNotifyModal({
     });
   };
 
-  const selection = (): ExamRecipientOptions => {
-    const students = new Set(excludedStudents);
-    const velis = new Set(excludedVelis);
-    for (const st of preview?.students || []) {
-      if (!excluded.has(rowKey(st.answer_id, st.student_id))) continue;
-      if (st.student_id) students.add(st.student_id);
-      for (const rec of st.recipients) if (rec.veli_id) velis.add(rec.veli_id);
-    }
-    return { include_veli: includeVeli, include_student: includeStudent,
-      excluded_student_ids: [...students], excluded_veli_ids: [...velis] };
-  };
-
   const toggleRecipient = (id: number, type: string) => {
     const setter = type === 'veli' ? setExcludedVelis : setExcludedStudents;
-    setter(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+    setter(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
+
+  const selection = (): ExamRecipientOptions => {
+    const stSet = new Set(excludedStudents);
+    const vSet = new Set(excludedVelis);
+    for (const st of students) {
+      if (!excluded.has(rowKey(st.answer_id, st.student_id))) continue;
+      if (st.student_id) stSet.add(st.student_id);
+      for (const rec of st.recipients) if (rec.veli_id) vSet.add(rec.veli_id);
+    }
+    return {
+      include_veli: includeVeli,
+      include_student: includeStudent,
+      excluded_student_ids: [...stSet],
+      excluded_veli_ids: [...vSet],
+    };
   };
 
   const send = async () => {
@@ -155,12 +199,8 @@ export default function ExamPublishNotifyModal({
       const res = await examApi.publishSendNow(examId, kind, {
         ...selection(),
         veli_ids: includeVeli ? selectedVeliIds : [],
-        student_ids: selectedStudents
-          .map(st => st.student_id)
-          .filter((id): id is number => typeof id === 'number'),
-        answer_ids: selectedStudents
-          .map(st => st.answer_id)
-          .filter((id): id is number => typeof id === 'number'),
+        student_ids: selectedStudents.map(st => st.student_id).filter((id): id is number => typeof id === 'number'),
+        answer_ids: selectedStudents.map(st => st.answer_id).filter((id): id is number => typeof id === 'number'),
       });
       if (!res.ok && res.error) {
         setError(res.error);
@@ -182,181 +222,219 @@ export default function ExamPublishNotifyModal({
 
   if (!mounted) return null;
 
-  const copy = kind === 'karne'
-    ? 'Okunan öğrencilerin karne PDF’i seçilen veli ve öğrenciye gider. Listeden çıkarabilirsiniz.'
-    : 'Sınava giren öğrencilerin cevap anahtarı PDF’i seçilen veli ve öğrenciye gider. Listeden çıkarabilirsiniz.';
+  const isSelectionOnly = Boolean(onSelectionSave);
 
   return createPortal(
-    <div className="srn-overlay" onClick={e => { if (e.target === e.currentTarget && !sending) onClose(); }}>
-      <div className="srn-modal" role="dialog" aria-modal="true" aria-labelledby="epn-title">
-        <div className="srn-header">
-          <div>
-            <h3 id="epn-title">{kindLabel} — {onSelectionSave ? 'Alıcı seçimi' : 'WhatsApp gönder'}</h3>
-            <p>{onSelectionSave ? 'Zamanı geldiğinde uygun alıcılara gönderilir. İşareti kaldırılan kişiler bu gönderimden hariç tutulur.' : copy}</p>
+    <div className={s.overlay} onClick={e => { if (e.target === e.currentTarget && !sending) onClose(); }}>
+      <div className={s.modal} role="dialog" aria-modal="true" aria-labelledby="epn-title" onClick={e => e.stopPropagation()}>
+        <header className={s.head}>
+          <div className={s.headLeft}>
+            <span className={s.iconTile}>{isSelectionOnly ? <Users size={17} /> : <Send size={17} />}</span>
+            <div>
+              <h3 id="epn-title" className={s.title}>
+                {kindLabel} — {isSelectionOnly ? 'Alıcı Seçimi' : 'Toplu WhatsApp Gönder'}
+              </h3>
+              <p className={s.subtitle}>
+                {examName}{!loading ? ` · ${sendable} alıcı seçili` : ''}
+              </p>
+            </div>
           </div>
-          <button type="button" className="btn-modern btn-secondary" onClick={onClose} disabled={sending}>
-            Kapat
+          <button type="button" className={s.closeBtn} onClick={onClose} disabled={sending} aria-label="Kapat">
+            <X size={16} />
           </button>
-        </div>
-
-        {error && <div className="srn-error">{error}</div>}
+        </header>
 
         {campaignId ? (
-          <div className="srn-result">
-            <SendProgress
-              queued={sentCount}
-              total={live?.total_recipients ?? sentCount}
-              sent={live?.sent_count ?? 0}
-              delivered={live?.delivered_count ?? 0}
-              failed={live?.failed_count ?? 0}
-              active={!live || isCampaignActive(live.status)}
-            />
-            <p>
-              Çubuk dolunca gönderim bitti sayılır. Gitmeyenler İletişim → Gönderim Geçmişi’nde tek düğmeyle yeniden gönderilir.
-            </p>
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <Link
-                href={`/admin/iletisim/kampanyalar?campaign=${campaignId}`}
-                className="btn-modern btn-primary"
-                style={{ textDecoration: 'none' }}
-              >
-                Gönderim detayı
-              </Link>
-              <button type="button" className="btn-modern btn-secondary" onClick={onClose}>
-                Kapat
-              </button>
-            </div>
-          </div>
+          <LiveSendProgress
+            title={
+              !live || isCampaignActive(live.status)
+                ? `${kindLabel} gönderiliyor`
+                : (live.failed_count ?? 0) > 0
+                  ? 'Gönderim kısmen tamamlandı'
+                  : 'Gönderim tamamlandı'
+            }
+            subtitle={examName}
+            total={live?.total_recipients ?? sentCount}
+            queued={sentCount}
+            sent={live?.sent_count ?? 0}
+            delivered={live?.delivered_count ?? 0}
+            read={live?.read_count ?? 0}
+            failed={live?.failed_count ?? 0}
+            active={!live || isCampaignActive(live.status)}
+            campaignId={campaignId}
+            note="Gönderim WhatsApp hız sınırlarına uygun olarak arka planda sürer. Pencereyi kapatsanız bile işlem devam eder."
+            onClose={onClose}
+          />
         ) : loading ? (
-          <div style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>Alıcılar yükleniyor…</div>
+          <div className={s.state}>
+            <Loader2 size={22} />
+            <span>Alıcı listesi hazırlanıyor…</span>
+          </div>
         ) : (
           <>
-            <div className="epn-controls">
-              <div className="epn-modes" role="group" aria-label="Alıcı türü">
-                {[
-                  { label: 'Öğrenci', student: true, veli: false },
-                  { label: 'Veli', student: false, veli: true },
+            {error && <div className={s.error} role="alert">{error}</div>}
+            <div className={s.controls}>
+              <div className={s.segment} role="group" aria-label="Alıcı türü">
+                {([
                   { label: 'Her ikisi', student: true, veli: true },
-                ].map(mode => <button key={mode.label} type="button"
-                  aria-pressed={includeStudent === mode.student && includeVeli === mode.veli}
-                  disabled={sending}
-                  onClick={() => { setIncludeStudent(mode.student); setIncludeVeli(mode.veli); }}>
-                  {mode.label}
-                </button>)}
+                  { label: 'Yalnız Veli', student: false, veli: true },
+                  { label: 'Yalnız Öğrenci', student: true, veli: false },
+                ]).map(mode => {
+                  const active = includeStudent === mode.student && includeVeli === mode.veli;
+                  return (
+                    <button
+                      key={mode.label}
+                      type="button"
+                      aria-pressed={active}
+                      className={`${s.segBtn} ${active ? s.segOn : ''}`}
+                      disabled={sending}
+                      onClick={() => { setIncludeStudent(mode.student); setIncludeVeli(mode.veli); }}
+                    >
+                      {mode.label}
+                    </button>
+                  );
+                })}
               </div>
-              <input type="search" placeholder="Öğrenci veya veli ara…" aria-label="Alıcılarda ara"
-                value={search} onChange={e => setSearch(e.target.value)} />
+
+              <div className={s.searchBox}>
+                <Search size={14} />
+                <input
+                  type="text"
+                  role="searchbox"
+                  placeholder="Öğrenci veya veli ara…"
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  aria-label="Alıcılarda ara"
+                />
+                {search && (
+                  <button type="button" className={s.clearBtn} onClick={() => setSearch('')} aria-label="Temizle">
+                    <X size={11} />
+                  </button>
+                )}
+              </div>
+
+              <div className={s.chips}>
+                <button type="button" className={`${s.chip} ${view === 'all' ? s.chipOn : ''}`} onClick={() => setView('all')}>
+                  Tümü {students.length}
+                </button>
+                <button type="button" className={`${s.chip} ${view === 'ready' ? s.chipOn : ''}`} onClick={() => setView('ready')}>
+                  Hazır {readyCount}
+                </button>
+                {blockedCount > 0 && (
+                  <button type="button" className={`${s.chip} ${view === 'blocked' ? s.chipOn : ''}`} onClick={() => setView('blocked')}>
+                    Eksik {blockedCount}
+                  </button>
+                )}
+              </div>
             </div>
-            <div className={onSelectionSave ? 'srn-body epn-selection-body' : 'srn-body'}>
-              <div className="srn-list">
-                {preview?.students.length === 0 && (
-                  <div style={{ padding: 24, color: '#64748b', fontSize: 13 }}>
-                    {onSelectionSave
-                      ? 'Şu anda listelenecek alıcı yok. Gönderim saatinde uygun olan alıcılar, seçtiğiniz türe göre belirlenir.'
-                      : 'Gönderilecek öğrenci yok.'}
+
+            <div className={`${s.body} ${isSelectionOnly ? s.bodyFull : ''}`}>
+              <div className={s.listPane}>
+                {filtered.length === 0 && (
+                  <div className={s.state}>
+                    {students.length === 0 ? 'Gönderilecek öğrenci yok.' : 'Aramaya uyan alıcı bulunamadı.'}
                   </div>
                 )}
-                {preview?.students.filter(st => !search || `${st.full_name} ${st.recipients.map(r => r.display_name).join(' ')}`.toLocaleLowerCase('tr').includes(search.toLocaleLowerCase('tr'))).map(st => {
+                {filtered.map(st => {
                   const key = rowKey(st.answer_id, st.student_id);
                   const blocked = st.recipients.every(r => r.skip_reason);
                   const checked = !blocked && !excluded.has(key);
                   return (
-                    <div key={key} className="srn-row">
-                      <label className="srn-rec" style={{ padding: 0 }}>
-                        <input
-                          type="checkbox"
-                          disabled={blocked || sending}
-                          checked={checked}
-                          onChange={() => toggleStudent(key)}
-                        />
-                        <strong>{st.full_name}</strong><small className="epn-family-hint">Grubu dahil et</small>
+                    <div key={key} className={`${s.groupCard} ${blocked ? s.groupBlocked : ''}`}>
+                      <label className={s.groupHead}>
+                        <span className={s.groupHeadLeft}>
+                          <input
+                            type="checkbox"
+                            className={s.checkbox}
+                            disabled={blocked || sending}
+                            checked={checked}
+                            onChange={() => toggleStudent(key)}
+                          />
+                          <span>{st.full_name}</span>
+                        </span>
+                        <span className={s.groupHint}>Grubu dahil et</span>
                       </label>
-                      {st.recipients.map((rec, index) => {
-                        const isVeli = rec.recipient_type === 'veli';
-                        const id = isVeli ? rec.veli_id : st.student_id;
-                        const included = isVeli ? includeVeli : includeStudent;
-                        const removed = isVeli ? excludedVelis : excludedStudents;
-                        return <label key={`${key}-${rec.recipient_type}-${id}-${index}`} className="srn-rec">
-                          <input type="checkbox"
-                            disabled={!id || !!rec.skip_reason || sending || !checked || !included}
-                            checked={!!id && included && checked && !rec.skip_reason && !removed.has(id)}
-                            onChange={() => { if (id) toggleRecipient(id, rec.recipient_type); }} />
-                          <span><b>{isVeli ? 'Veli' : 'Öğrenci'}</b> · {rec.display_name || st.full_name}
-                            {rec.telefon && ` (${rec.telefon})`}
-                            {rec.skip_reason && <em> — {rec.skip_reason}</em>}
-                          </span>
-                        </label>;
-                      })}
+                      <div className={s.recRows}>
+                        {st.recipients.map((rec, idx) => {
+                          const isVeli = rec.recipient_type === 'veli';
+                          const id = isVeli ? rec.veli_id : st.student_id;
+                          const included = isVeli ? includeVeli : includeStudent;
+                          const removed = isVeli ? excludedVelis : excludedStudents;
+                          const disabled = !id || Boolean(rec.skip_reason) || sending || !checked || !included;
+                          const recChecked = Boolean(id) && included && checked && !rec.skip_reason && !removed.has(id as number);
+                          return (
+                            <label key={`${key}-${rec.recipient_type}-${id}-${idx}`} className={`${s.recRow} ${disabled ? s.recDisabled : ''}`}>
+                              <input
+                                type="checkbox"
+                                className={s.checkbox}
+                                disabled={disabled}
+                                checked={recChecked}
+                                onChange={() => { if (id) toggleRecipient(id, rec.recipient_type); }}
+                              />
+                              <span className={`${s.rolePill} ${isVeli ? s.roleVeli : s.roleStudent}`}>
+                                {isVeli ? 'Veli' : 'Öğrenci'}
+                              </span>
+                              <span className={s.recMain}>
+                                <span className={s.recName}>{rec.display_name || st.full_name}</span>
+                                {rec.telefon && <span className={s.recPhone}>{rec.telefon}</span>}
+                                {rec.skip_reason && <span className={s.skipReason}>· {rec.skip_reason}</span>}
+                              </span>
+                            </label>
+                          );
+                        })}
+                      </div>
                     </div>
                   );
                 })}
               </div>
-              {!onSelectionSave && <div className="srn-preview">
-                <WhatsAppPhonePreview
-                  text={preview?.preview_body || ''}
-                  resolveVariables={false}
-                  kurumName={examName}
-                />
-              </div>}
+
+              {!isSelectionOnly && (
+                <aside className={s.previewPane}>
+                  <span className={s.paneLabel}>Mesaj Önizleme</span>
+                  <div className={s.waPhone}>
+                    <div className={s.waHead}>{examName || '3K Kampüs'}</div>
+                    <div className={s.waCanvas}>
+                      <div className={s.waBubble}>
+                        <div className={s.waDoc}>
+                          <span className={s.waPdf}>PDF</span>
+                          <span>{kindLabel}</span>
+                        </div>
+                        {preview?.preview_body || `${examName} ${kindLabel.toLocaleLowerCase('tr-TR')} ektedir.`}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className={s.statBox}>
+                    <div className={s.statLine}><span>Veli mesajı</span><strong>{selectedVeliIds.length}</strong></div>
+                    <div className={s.statLine}><span>Öğrenci mesajı</span><strong>{selectedStudentRecipientCount}</strong></div>
+                    <div className={s.statLine}><span>Toplam gönderim</span><strong>{sendable}</strong></div>
+                  </div>
+
+                  <div className={s.spamHint}>
+                    Kuyruk sistemi WhatsApp spama düşmemek için mesajları güvenli hızda sırayla iletir; gönderim başladıktan sonra canlı ilerlemeyi görebilirsiniz.
+                  </div>
+                </aside>
+              )}
             </div>
-            <div className="srn-footer">
-              <div className="srn-footer-status">
-                <span className="srn-meta">{sendable} alıcı seçili{onSelectionSave && ' · güncel liste'}</span>
-                {sending && <SendProgress queued={sendable} total={sendable} sent={0} delivered={0} failed={0} active />}
-              </div>
-              <div style={{ display: 'flex', gap: 8 }}>
-                <button type="button" className="btn-modern btn-secondary" onClick={onClose} disabled={sending}>
-                  Vazgeç
-                </button>
+
+            <footer className={s.foot}>
+              <span className={s.footMeta}>{sendable} alıcı seçili</span>
+              <div className={s.footActions}>
+                <button type="button" className={s.btnGhost} onClick={onClose} disabled={sending}>Vazgeç</button>
                 <button
                   type="button"
-                  className="btn-modern btn-primary"
-                  onClick={onSelectionSave ? () => { onSelectionSave(selection()); onClose(); } : send}
-                  disabled={sending || (!onSelectionSave && sendable === 0) || (!includeVeli && !includeStudent)}
+                  className={s.btnPrimary}
+                  onClick={isSelectionOnly ? () => { onSelectionSave?.(selection()); onClose(); } : send}
+                  disabled={sending || (!isSelectionOnly && sendable === 0) || (!includeVeli && !includeStudent)}
                 >
-                  {onSelectionSave ? 'Seçimi uygula' : sending ? 'Gönderiliyor…' : `${sendable} alıcıya gönder`}
+                  {isSelectionOnly ? 'Seçimi uygula' : sending ? 'Kuyruğa alınıyor…' : `${sendable} alıcıya gönder`}
                 </button>
               </div>
-            </div>
+            </footer>
           </>
         )}
       </div>
     </div>,
     document.body,
   );
-}
-
-function SendProgress({
-  queued, total, sent, delivered, failed, active,
-}: {
-  queued: number;
-  total: number;
-  sent: number;
-  delivered: number;
-  failed: number;
-  active: boolean;
-}) {
-  const done = Math.min(total || queued || 1, sent + failed);
-  const base = Math.max(total || queued || 1, 1);
-  const pct = active && done === 0 ? 8 : Math.round((done / base) * 100);
-  return (
-    <div className="srn-progress" aria-live="polite">
-      <div className="srn-progress-top">
-        <strong>{active ? 'Gönderiliyor' : (failed ? 'Kısmen gitti' : 'Gönderim bitti')}</strong>
-        <span>{done}/{base}</span>
-      </div>
-      <div className="srn-progress-track" role="progressbar" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
-        <i style={{ width: `${pct}%` }} />
-      </div>
-      <div className="srn-progress-meta">
-        <span>Kuyruk {queued}</span>
-        <span>İletildi {delivered}</span>
-        <span>Gitmedi {failed}</span>
-      </div>
-    </div>
-  );
-}
-
-function rowKey(answerId: number | null, studentId: number | null) {
-  return `${answerId ?? 'a'}:${studentId ?? 's'}`;
 }

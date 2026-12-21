@@ -31,7 +31,7 @@ from ..serializers.answer_key import (
     AnswerKeyItemSerializer,
     BulkAnswerKeyImportSerializer,
 )
-from . import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 from ..interfaces.sube_context import get_exam_or_response
 
 logger = logging.getLogger(__name__)
@@ -137,7 +137,7 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
     """Sınav cevap anahtarı yönetimi."""
 
     serializer_class = AnswerKeySerializer
-    authentication_classes = [CsrfExemptSessionAuthentication]
+    authentication_classes = [SessionAuthentication]
     permission_classes = [OlcmeModulePermission]
 
     def _gate_exam(self, request, exam_pk):
@@ -168,10 +168,13 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
         return Response(self.get_serializer(answer_key).data)
 
     def destroy(self, request, *args, **kwargs):
-        _, err = self._gate_exam(request, self.kwargs.get('exam_pk'))
+        exam, err = self._gate_exam(request, self.kwargs.get('exam_pk'))
         if err:
             return err
-        return super().destroy(request, *args, **kwargs)
+        resp = super().destroy(request, *args, **kwargs)
+        from ..services.status_sync import sync_exam_completion_status
+        sync_exam_completion_status(exam)
+        return resp
 
     def get_queryset(self):
         exam_id = self.kwargs.get('exam_pk')
@@ -209,6 +212,7 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
         booklet = ser.validated_data.get('booklet', '')
         items_data = ser.validated_data['items']
         explicit_b_items = ser.validated_data.get('b_items') or []
+        rebuild_b = bool(ser.validated_data.get('rebuild_b_from_mapping', False))
         provided_keys = set(getattr(ser, 'initial_data', {}).keys())
         extra_booklets = {
             'C': {
@@ -291,13 +295,13 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
                     for letter, payload in extra_booklets.items():
                         if payload['provided']:
                             replace_booklet_answers(exam, letter, payload['rows'])
-                if explicit_b_items and booklet in ('', 'A'):
+                if 'b_items' in provided_keys and booklet in ('', 'A'):
                     replace_booklet_b_answers(exam, explicit_b_items)
-                    # Numara elle girilmediyse eşleşme B anahtarının şıklarından kurulur.
-                    if not b_items:
+                    # B açıkça boş gönderildiyse B anahtarı silinir; veri varsa şıklardan eşlenir.
+                    if explicit_b_items and not b_items:
                         from ..services.booklet_align import align_b_question_numbers
                         align_b_question_numbers(exam, overwrite=True)
-                elif b_items and booklet in ('', 'A') and not booklet_b_has_answers(exam):
+                elif b_items and booklet in ('', 'A') and (rebuild_b or not booklet_b_has_answers(exam)):
                     rebuild_booklet_b_from_primary(exam)
                 elif booklet in ('', 'A'):
                     from ..services.booklet_align import align_b_question_numbers
@@ -320,10 +324,9 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
             if b_key_obj:
                 b_data = AnswerKeySerializer(b_key_obj).data
 
-        # Otomatik status geçişi: DRAFT → ANSWER_KEY_READY
-        if exam.status == 'DRAFT':
-            exam.status = 'ANSWER_KEY_READY'
-            exam.save(update_fields=['status'])
+        # Otomatik durum geçişi (DRAFT / ANSWER_KEY_READY / COMPLETED)
+        from ..services.status_sync import sync_exam_completion_status
+        sync_exam_completion_status(exam)
 
         # DAT çoktan yüklenmişse sıralama kayıtlı neti okur. Anahtar
         # (iptal dahil) değişince o netler kendiliğinden yenilenmezdi.

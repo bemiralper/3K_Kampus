@@ -1,0 +1,275 @@
+.catalog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.hint {
+  margin: 0;
+  font-size: 12px;
+  color: var(--ws-muted, #6b7a90);
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  border-radius: 13px;
+  border: 1px solid var(--ws-border, #e3e8f0);
+  background: var(--ws-subtle, #fafbfd);
+}
+
+.newCard {
+  background: var(--ws-card, #ffffff);
+  border-style: dashed;
+  border-color: rgba(2, 98, 167, 0.35);
+}
+
+.row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.5fr) 92px auto;
+  gap: 8px;
+  align-items: end;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--ws-muted, #6b7a90);
+}
+
+.input {
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--ws-border-strong, #cbd5e1);
+  background: var(--ws-card, #ffffff);
+  color: var(--ws-text, #0f1b2d);
+  font-size: 13px;
+  outline: none;
+}
+
+.input:focus {
+  border-color: #0262a7;
+  box-shadow: 0 0 0 3px rgba(2, 98, 167, 0.12);
+}
+
+.actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.metaBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.metaLeft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 12px;
+  color: var(--ws-muted, #6b7a90);
+}
+
+.badgeAdded {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--ws-good-soft, #e2f6ec);
+  color: var(--ws-good-text, #0f766e);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.passiveToggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 0;
+  background: none;
+  padding: 0;
+  color: #0262a7;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+}
+
+.passiveToggle:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid var(--ws-border, #e3e8f0);
+  background: var(--ws-card, #ffffff);
+  color: var(--ws-text, #0f1b2d);
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--ws-hover, #f1f5f9);
+  border-color: var(--ws-border-strong, #cbd5e1);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.btnPrimary {
+  border-color: #0262a7;
+  background: #0262a7;
+  color: #ffffff;
+}
+
+.btnPrimary:hover:not(:disabled) {
+  background: #01518c;
+  border-color: #01518c;
+}
+
+.btnSoft {
+  border-color: rgba(2, 98, 167, 0.25);
+  background: #e3f0fa;
+  color: #0262a7;
+}
+
+.btnSoft:hover:not(:disabled) {
+  background: #cde4f6;
+}
+
+.btnIcon {
+  width: 36px;
+  padding: 0;
+  color: var(--ws-muted, #6b7a90);
+}
+
+.btnIcon:hover:not(:disabled) {
+  border-color: #fecaca;
+  background: #fde8e8;
+  color: #991b1b;
+}
+
+.confirmBar {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 36px;
+  padding: 0 4px;
+  border-radius: 9px;
+  border: 1px solid #fecaca;
+  background: #fde8e8;
+}
+
+.confirmYes {
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: #e5484d;
+  color: #ffffff;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.confirmNo {
+  height: 28px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #991b1b;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.passivePanel {
+  padding-top: 8px;
+  border-top: 1px solid var(--ws-border, #e3e8f0);
+}
+
+@media (max-width: 720px) {
+  .row {
+    grid-template-columns: minmax(0, 1fr) 86px;
+  }
+  .actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
+/* ── Koyu Tema ─────────────────────────────────────────────────────────── */
+:global([data-coach-theme="dark"]) .newCard,
+:global([data-theme="dark"]) .newCard {
+  border-color: rgba(56, 189, 248, 0.35);
+}
+
+:global([data-coach-theme="dark"]) .passiveToggle,
+:global([data-theme="dark"]) .passiveToggle {
+  color: #7dd3fc;
+}
+
+:global([data-coach-theme="dark"]) .input:focus,
+:global([data-theme="dark"]) .input:focus {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+}
+
+:global([data-coach-theme="dark"]) .btnPrimary,
+:global([data-theme="dark"]) .btnPrimary {
+  border-color: #0284c7;
+  background: #0284c7;
+  color: #ffffff;
+}
+
+:global([data-coach-theme="dark"]) .btnSoft,
+:global([data-theme="dark"]) .btnSoft {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.3);
+  color: #7dd3fc;
+}
+
+:global([data-coach-theme="dark"]) .btnIcon:hover:not(:disabled),
+:global([data-theme="dark"]) .btnIcon:hover:not(:disabled),
+:global([data-coach-theme="dark"]) .confirmBar,
+:global([data-theme="dark"]) .confirmBar {
+  border-color: rgba(244, 63, 94, 0.38);
+  background: rgba(244, 63, 94, 0.16);
+  color: #fca5a5;
+}
+
+:global([data-coach-theme="dark"]) .confirmNo,
+:global([data-theme="dark"]) .confirmNo {
+  color: #fca5a5;
+}

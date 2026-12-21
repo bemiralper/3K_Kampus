@@ -1,0 +1,150 @@
+/* RosterExportModal koyu tema + hizalama düzeltmeleri (yalnız .roster-export-root altında) */
+
+.roster-export-root .ogrenci-export-submit {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+}
+
+.roster-export-root .ogrenci-export-choice {
+  text-align: left;
+  padding: 9px 12px;
+}
+
+.roster-export-root .ogrenci-export-summary--compact {
+  margin-top: 8px;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-modal,
+[data-theme="dark"] .roster-export-root .ogrenci-export-modal {
+  background: #131c2e;
+  border: 1px solid #334155;
+  color: #f1f5f9;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-filter-drawer-header,
+[data-theme="dark"] .roster-export-root .ogrenci-filter-drawer-header,
+[data-coach-theme="dark"] .roster-export-root .ogrenci-filter-drawer-footer,
+[data-theme="dark"] .roster-export-root .ogrenci-filter-drawer-footer,
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-section,
+[data-theme="dark"] .roster-export-root .ogrenci-export-section {
+  background: #131c2e;
+  border-color: #273549;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-section--options,
+[data-theme="dark"] .roster-export-root .ogrenci-export-section--options {
+  background: #0f172a;
+}
+
+[data-coach-theme="dark"] .roster-export-root h3,
+[data-theme="dark"] .roster-export-root h3,
+[data-coach-theme="dark"] .roster-export-root .ogrenci-filter-subsection-title,
+[data-theme="dark"] .roster-export-root .ogrenci-filter-subsection-title,
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-summary strong,
+[data-theme="dark"] .roster-export-root .ogrenci-export-summary strong,
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-column-label,
+[data-theme="dark"] .roster-export-root .ogrenci-export-column-label {
+  color: #f1f5f9;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-filter-drawer-subtitle,
+[data-theme="dark"] .roster-export-root .ogrenci-filter-drawer-subtitle,
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-columns-hint,
+[data-theme="dark"] .roster-export-root .ogrenci-export-columns-hint,
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-column-group-label,
+[data-theme="dark"] .roster-export-root .ogrenci-export-column-group-label,
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-summary-row span,
+[data-theme="dark"] .roster-export-root .ogrenci-export-summary-row span {
+  color: #94a3b8;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-drawer-close,
+[data-theme="dark"] .roster-export-root .ogrenci-drawer-close {
+  background: #1e293b;
+  border-color: #334155;
+  color: #cbd5e1;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-choice,
+[data-theme="dark"] .roster-export-root .ogrenci-export-choice {
+  background: #131c2e;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-choice span,
+[data-theme="dark"] .roster-export-root .ogrenci-export-choice span {
+  color: #94a3b8 !important;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-choice.active,
+[data-theme="dark"] .roster-export-root .ogrenci-export-choice.active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-seg,
+[data-theme="dark"] .roster-export-root .ogrenci-export-seg {
+  background: #0b1220;
+  border-color: #334155;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-seg-btn,
+[data-theme="dark"] .roster-export-root .ogrenci-export-seg-btn {
+  color: #94a3b8;
+  background: transparent;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-seg-btn.active,
+[data-theme="dark"] .roster-export-root .ogrenci-export-seg-btn.active {
+  background: #0284c7;
+  color: #ffffff;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-column-chip,
+[data-theme="dark"] .roster-export-root .ogrenci-export-column-chip {
+  background: #131c2e;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-column-chip.selected,
+[data-theme="dark"] .roster-export-root .ogrenci-export-column-chip.selected {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: #38bdf8;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-summary,
+[data-theme="dark"] .roster-export-root .ogrenci-export-summary {
+  background: #131c2e;
+  border-color: #334155;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-link-btn,
+[data-theme="dark"] .roster-export-root .ogrenci-export-link-btn {
+  color: #7dd3fc;
+}
+
+[data-coach-theme="dark"] .roster-export-root .ogrenci-export-error-banner,
+[data-theme="dark"] .roster-export-root .ogrenci-export-error-banner {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.35);
+  color: #fca5a5;
+}
+
+[data-coach-theme="dark"] .roster-export-root .btn-secondary,
+[data-theme="dark"] .roster-export-root .btn-secondary {
+  background: #1e293b;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+
+[data-coach-theme="dark"] .roster-export-root .btn-primary,
+[data-theme="dark"] .roster-export-root .btn-primary {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}

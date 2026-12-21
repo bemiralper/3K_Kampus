@@ -1,13 +1,26 @@
 'use client';
 
 import { useState, useEffect, useCallback, useRef, Fragment } from 'react';
+import {
+  ChevronLeft,
+  ChevronRight,
+  FileDown,
+  Loader2,
+  MessageCircle,
+  Printer,
+  ScanLine,
+  X,
+} from 'lucide-react';
 import { analysisApi } from '../api';
 import KarneNotifyModal from './KarneNotifyModal';
 import KarneHtmlFrame, { type KarneHtmlFrameHandle } from './KarneHtmlFrame';
+import OpticalSheetModal from '../workspace/stages/upload/OpticalSheetModal';
+import { WsAvatar } from '../workspace/controls/WsControls';
 import {
   KarneAreaPair, KarneComment, KarneFocus, KarneOverview, KarneTrend, SuccessPill, answerCounts, questionTotal,
 } from './KarneVisuals';
 import v from './KarneVisuals.module.css';
+import k from './karneStudioModal.module.css';
 import type { StudentAnalysis, StudentDetailResponse, StudentDetailSectionItem } from '../types';
 import { resolveCoachPhotoUrl } from '@/lib/coach-media';
 import s from '../../../app/admin/olcme-degerlendirme/olcme.module.css';
@@ -235,19 +248,24 @@ function AnswerGrid({
 }
 
 export default function StudentDetailModal({
-  student, examId, examType, rankingYear, onClose,
+  student, examId, examType, rankingYear, onClose, onPrev, onNext, indexLabel,
 }: {
   student: StudentAnalysis;
   examId: number;
   examType?: string;
   rankingYear?: number;
   onClose: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
+  indexLabel?: string;
 }) {
   const [detail, setDetail] = useState<StudentDetailResponse | null>(null);
   const [detailLoading, setDetailLoading] = useState(true);
   const [detailError, setDetailError] = useState('');
+  const [actionError, setActionError] = useState('');
   const [pdfBusy, setPdfBusy] = useState(false);
   const [showNotify, setShowNotify] = useState(false);
+  const [showOptical, setShowOptical] = useState(false);
   const [karneHtml, setKarneHtml] = useState<string | null>(null);
   const [htmlLoading, setHtmlLoading] = useState(true);
   const overlayRef = useRef<HTMLDivElement>(null);
@@ -285,10 +303,15 @@ export default function StudentDetailModal({
   }, [onClose]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    if (showNotify || showOptical) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+      else if (e.key === 'ArrowLeft' && onPrev) { e.preventDefault(); onPrev(); }
+      else if (e.key === 'ArrowRight' && onNext) { e.preventDefault(); onNext(); }
+    };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  }, [onClose, onPrev, onNext, showNotify, showOptical]);
 
   const printKarne = () => {
     if (karneHtml) {
@@ -397,37 +420,98 @@ export default function StudentDetailModal({
   ] : [];
 
   return (
-    <div className={s.matchDialogOverlay} ref={overlayRef} onClick={handleOverlayClick}>
-      <div className={s.studentDetailModal} onClick={e => e.stopPropagation()}>
-        <div className={s.karneToolbar}>
-          <button onClick={printKarne} className={s.analysisBtnSmall} title="Yazdır" disabled={!detail}>🖨️</button>
-          <button
-            onClick={async () => {
-              setPdfBusy(true);
-              try {
-                await analysisApi.downloadKarnePdf(examId, student.answer_id, rankingYear);
-              } catch (err) {
-                alert(err instanceof Error ? err.message : 'PDF indirilemedi');
-              } finally {
-                setPdfBusy(false);
-              }
-            }}
-            className={s.analysisBtnSmall}
-            title="Karne PDF indir"
-            disabled={!detail || pdfBusy}
-          >
-            {pdfBusy ? '…' : '📄'}
-          </button>
-          <button
-            onClick={() => setShowNotify(true)}
-            className={s.analysisBtnSmall}
-            title="WhatsApp ile gönder"
-            disabled={!detail || !student.student_id}
-          >
-            💬
-          </button>
-          <button onClick={onClose} className={s.analysisBtnSmall}>✕</button>
-        </div>
+    <div
+      className={k.overlay}
+      ref={overlayRef}
+      onClick={handleOverlayClick}
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${student.student_name} sınav karnesi`}
+    >
+      <div className={k.modal} onClick={e => e.stopPropagation()}>
+        <header className={k.topbar}>
+          <div className={k.idBlock}>
+            <WsAvatar src={resolveCoachPhotoUrl(student.profil_foto)} name={student.student_name} size={36} />
+            <div className={k.nameWrap}>
+              <div className={k.nameRow}>
+                <span className={k.name}>{student.student_name}</span>
+                {student.booklet && <span className={k.booklet}>{student.booklet}</span>}
+              </div>
+              <div className={k.metaPills}>
+                <span>{detail?.sinif || student.sinif || 'Sınıfsız'}</span>
+                <span>·</span>
+                <span className={k.metaBrand}>{fmt(detail?.toplam_net ?? student.toplam_net, 2)} net</span>
+                <span>·</span>
+                <span>{fmt(detail?.puan ?? student.puan, 2)} puan</span>
+                {(detail?.kurum_ici_sira ?? student.kurum_ici_sira) ? (
+                  <>
+                    <span>·</span>
+                    <span>{detail?.kurum_ici_sira ?? student.kurum_ici_sira}. sıra</span>
+                  </>
+                ) : null}
+              </div>
+            </div>
+          </div>
+
+          <div className={k.actions}>
+            {(onPrev || onNext) && (
+              <div className={k.navGroup}>
+                <button type="button" className={k.navBtn} onClick={onPrev} disabled={!onPrev} title="Önceki öğrenci (←)" aria-label="Önceki öğrenci">
+                  <ChevronLeft size={15} />
+                </button>
+                {indexLabel && <span className={k.navIdx}>{indexLabel}</span>}
+                <button type="button" className={k.navBtn} onClick={onNext} disabled={!onNext} title="Sonraki öğrenci (→)" aria-label="Sonraki öğrenci">
+                  <ChevronRight size={15} />
+                </button>
+              </div>
+            )}
+            <button type="button" className={k.btn} onClick={() => setShowOptical(true)} title="Optik formu gör" aria-label="Optik formu gör">
+              <ScanLine size={14} />
+              <span className={k.btnText}>Optik</span>
+            </button>
+            <button type="button" className={k.btn} onClick={printKarne} disabled={!detail} title="Yazdır" aria-label="Karneyi yazdır">
+              <Printer size={14} />
+              <span className={k.btnText}>Yazdır</span>
+            </button>
+            <button
+              type="button"
+              className={k.btn}
+              onClick={async () => {
+                setPdfBusy(true);
+                setActionError('');
+                try {
+                  await analysisApi.downloadKarnePdf(examId, student.answer_id, rankingYear);
+                } catch (err) {
+                  setActionError(err instanceof Error ? err.message : 'PDF indirilemedi');
+                } finally {
+                  setPdfBusy(false);
+                }
+              }}
+              disabled={!detail || pdfBusy}
+              title="PDF indir"
+              aria-label="Karne PDF indir"
+            >
+              <FileDown size={14} />
+              <span className={k.btnText}>{pdfBusy ? 'İniyor…' : 'PDF'}</span>
+            </button>
+            <button
+              type="button"
+              className={k.btnPrimary}
+              onClick={() => setShowNotify(true)}
+              disabled={!detail || !student.student_id}
+              title="WhatsApp ile gönder"
+              aria-label="WhatsApp ile gönder"
+            >
+              <MessageCircle size={14} />
+              <span className={k.btnText}>WhatsApp</span>
+            </button>
+            <button type="button" className={k.btnClose} onClick={onClose} title="Kapat (Esc)" aria-label="Kapat">
+              <X size={16} />
+            </button>
+          </div>
+        </header>
+
+        {actionError && <div className={k.alert} role="alert">{actionError}</div>}
         {showNotify && (
           <KarneNotifyModal
             examId={examId}
@@ -437,11 +521,24 @@ export default function StudentDetailModal({
             onClose={() => setShowNotify(false)}
           />
         )}
-
-        {(detailLoading || htmlLoading) && (
-          <div className={s.studentDetailLoading}>⏳ Sonuç belgesi yükleniyor…</div>
+        {showOptical && (
+          <OpticalSheetModal
+            examId={examId}
+            answerId={student.answer_id}
+            bookletChoices={['A', 'B', 'C', 'D']}
+            onClose={() => setShowOptical(false)}
+            onSaved={() => { setShowOptical(false); }}
+          />
         )}
-        {detailError && <div className={s.analysisError}>⚠️ {detailError}</div>}
+
+        <div className={k.body}>
+        {(detailLoading || htmlLoading) && (
+          <div className={k.loading}>
+            <Loader2 size={22} />
+            <span>Sonuç belgesi hazırlanıyor…</span>
+          </div>
+        )}
+        {detailError && <div className={k.alert}>{detailError}</div>}
 
         {!detailLoading && !htmlLoading && !detailError && detail && karneHtml && (
           <KarneHtmlFrame ref={frameRef} html={karneHtml} title={`${student.student_name} — Sınav Karnesi`} />
@@ -748,6 +845,7 @@ export default function StudentDetailModal({
             )}
           </div>
         )}
+        </div>
       </div>
     </div>
   );

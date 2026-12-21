@@ -129,15 +129,16 @@ def summarize_difficulty(
     field_questions: set[str] | None = None,
     field_only: bool = False,
     correct_counts: dict[str, int] | None = None,
+    exclude_questions: set[str] | None = None,
+    question_denoms: dict[str, int] | None = None,
 ) -> dict | None:
     """`field_questions` doluysa orta ve zor yalnız o sorulardan sayılır.
 
     AYT'de bu küme öğrencinin alanıdır. Kolay tüm kitapçıkta kalır.
     None ise (TYT, LGS) üç bant da tüm sorulardandır.
 
-    `questions` öğrencinin kitapçık numarasıyla her sorunun bandını ve kurumda
-    kaç kişinin doğru yaptığını taşır; `hard_correct` bantta sayılan, doğru
-    yapılmış zor sorulardır (en az kişinin yaptığı önce).
+    `exclude_questions`: öğrencinin çözmediği seçmeli bölüm (ör. Felsefe Seçmeli)
+    soru numaraları (A kitapçığı numarası). Toplam soru/boş sayısını üst özetle eşitler.
     """
     if participant_count < MIN_PARTICIPANTS or not bands:
         return None
@@ -150,19 +151,28 @@ def summarize_difficulty(
     questions: dict[str, dict] = {}
     hard_correct: list[dict] = []
     for raw, key, result in _iter_raw_results(booklet, comparison, b_to_a):
+        if exclude_questions and key in exclude_questions:
+            continue
         band = bands.get(key)
         if not band or band not in counts:
             continue
         kurum_dogru = correct_counts.get(key)
-        questions[raw] = {'band': band, 'kurum_dogru': kurum_dogru}
-        if field_questions is not None and (field_only or band in ('orta', 'zor')) and key not in field_questions:
+        has_denom = bool(question_denoms and key in question_denoms)
+        q_entry = {'band': band, 'kurum_dogru': kurum_dogru}
+        if has_denom:
+            q_entry['kurum_katilim'] = int(question_denoms[key])
+        questions[raw] = q_entry
+        if field_questions is not None and key not in field_questions:
             continue
         slot = counts[band]
         slot['soru'] += 1
         if result == 'correct':
             slot['dogru'] += 1
             if band == 'zor' and kurum_dogru is not None:
-                hard_correct.append({'q': raw, 'kurum_dogru': kurum_dogru})
+                hc = {'q': raw, 'kurum_dogru': kurum_dogru}
+                if has_denom:
+                    hc['kurum_katilim'] = int(question_denoms[key])
+                hard_correct.append(hc)
         elif result == 'wrong':
             slot['yanlis'] += 1
         else:
@@ -174,12 +184,16 @@ def summarize_difficulty(
         if slot['soru'] <= 0:
             continue
         row = {'key': key, 'label': BAND_LABEL[key], **slot}
-        if field_questions is not None and key in ('orta', 'zor'):
+        if field_questions is not None:
             row['scope'] = 'alan'
         rows.append(row)
     if not rows:
         return None
-    hard_correct.sort(key=lambda item: (item['kurum_dogru'], _as_int(item['q'])))
+    hard_correct.sort(key=lambda item: (
+        item['kurum_dogru'] / max(1, int(item.get('kurum_katilim') or participant_count)),
+        item['kurum_dogru'],
+        _as_int(item['q']),
+    ))
     return {
         'participant_count': participant_count,
         'bands': rows,
@@ -187,6 +201,32 @@ def summarize_difficulty(
         'questions': questions,
         'hard_correct': hard_correct,
     }
+
+
+def _ayt_question_denoms(all_answers, exam) -> dict[str, int]:
+    """AYT'de her sorunun paydası kendi ana bölümünü çözen öğrenci sayısıdır."""
+    if getattr(exam, 'exam_type', None) != 'YKS_AYT':
+        return {}
+    main_secs = [
+        sec for sec in exam.sections.all()
+        if not getattr(sec, 'is_sub_section', False) and sec.question_start and sec.question_end and sec.question_end >= sec.question_start
+    ]
+    if not main_secs:
+        return {}
+    main_ids = {sec.id for sec in main_secs}
+    attempters: dict[int, int] = defaultdict(int)
+    for a in all_answers:
+        for ss in a.section_scores.all():
+            if ss.section_id in main_ids and ((ss.correct or 0) + (ss.wrong or 0) > 0):
+                attempters[ss.section_id] += 1
+    q_denoms: dict[str, int] = {}
+    for sec in main_secs:
+        cnt = attempters.get(sec.id, 0)
+        if cnt < MIN_PARTICIPANTS:
+            continue
+        for qn in range(int(sec.question_start), int(sec.question_end) + 1):
+            q_denoms[str(qn)] = cnt
+    return q_denoms
 
 
 def build_difficulty_index(all_answers, exam) -> dict:
@@ -199,11 +239,13 @@ def build_difficulty_index(all_answers, exam) -> dict:
         cancelled_questions=cancelled,
         b_to_a=b_to_a,
     )
+    q_denoms = _ayt_question_denoms(all_answers, exam)
     return {
         'participant_count': participant_count,
         'b_to_a': b_to_a,
+        'question_denoms': q_denoms,
         'bands': {
-            key: band_for_correct_pct((count / participant_count) * 100)
+            key: band_for_correct_pct((count / max(1, q_denoms.get(key, participant_count))) * 100)
             for key, count in correct_counts.items()
         },
         'correct_counts': correct_counts,
@@ -211,7 +253,14 @@ def build_difficulty_index(all_answers, exam) -> dict:
     }
 
 
-def student_difficulty_summary(answer, index: dict | None, *, field_questions: set[str] | None = None, field_only: bool = False) -> dict | None:
+def student_difficulty_summary(
+    answer,
+    index: dict | None,
+    *,
+    field_questions: set[str] | None = None,
+    field_only: bool = False,
+    exclude_questions: set[str] | None = None,
+) -> dict | None:
     if not index:
         return None
     return summarize_difficulty(
@@ -223,6 +272,8 @@ def student_difficulty_summary(answer, index: dict | None, *, field_questions: s
         field_questions=field_questions,
         field_only=field_only,
         correct_counts=index.get('correct_counts') or {},
+        exclude_questions=exclude_questions,
+        question_denoms=index.get('question_denoms') or {},
     )
 
 

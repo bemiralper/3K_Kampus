@@ -1240,3 +1240,346 @@ class ExamRosterAPITest(RosterFixtureMixin, TestCase):
             format='json', **self.headers,
         )
         self.assertEqual(res.status_code, 400)
+
+    def test_deneme_salonlari_case_insensitive_update_and_conflict(self):
+        url = '/api/coaching/olcme-degerlendirme/deneme-salonlari/'
+        r1 = self.client.post(url, {'name': '3K Vizyon', 'capacity': 135}, format='json', **self.headers)
+        self.assertEqual(r1.status_code, 200, r1.content[:200])
+        sid1 = r1.json()['id']
+
+        r2 = self.client.post(url, {'name': '3k vizyon', 'capacity': 140}, format='json', **self.headers)
+        self.assertEqual(r2.status_code, 200, r2.content[:200])
+        self.assertEqual(r2.json()['id'], sid1)
+        self.assertEqual(r2.json()['capacity'], 140)
+
+        r3 = self.client.post(url, {'name': 'Salon A', 'capacity': 30}, format='json', **self.headers)
+        self.assertEqual(r3.status_code, 200, r3.content[:200])
+        sid3 = r3.json()['id']
+
+        conflict = self.client.patch(
+            f'{url}{sid3}/', {'name': '3K VIZYON', 'capacity': 30}, format='json', **self.headers,
+        )
+        self.assertEqual(conflict.status_code, 400)
+
+        deleted = self.client.delete(f'{url}{sid3}/', **self.headers)
+        self.assertEqual(deleted.status_code, 204)
+
+    def test_search_candidate_students_returns_active_sube_matches(self):
+        res = self.client.get(
+            f'{EXAMS_URL}students/search/',
+            {'q': self.in_class.ad[:2]},
+            **self.headers,
+        )
+        self.assertEqual(res.status_code, 200, res.content[:200])
+        ids = {row['student_id'] for row in res.json()}
+        self.assertIn(self.in_class.id, ids)
+
+    def test_apply_explicit_seating_falls_back_to_room_name_on_index_drift(self):
+        from apps.coaching.olcme_degerlendirme.services.exam_roster import apply_explicit_seating
+
+        room = ExamRoom.objects.create(exam=self.exam, name='3K Vizyon', capacity=10, order=0)
+        ExamParticipant.objects.create(exam=self.exam, student=self.in_class)
+        # Simüle edilen kaymış room_index=99 olsa bile room_name eşleşmesi ile doğru odaya yerleştirilir
+        res = apply_explicit_seating(self.exam, [{
+            'student_id': self.in_class.id,
+            'room_index': 99,
+            'room_name': '3K Vizyon',
+            'seat_no': 4,
+        }])
+        self.assertTrue(res['ok'])
+        self.assertEqual(res['placed'], 1)
+        p = ExamParticipant.objects.get(exam=self.exam, student=self.in_class)
+        self.assertEqual(p.room_id, room.id)
+        self.assertEqual(p.seat_no, 4)
+
+    def test_seating_include_locked_preserves_history_and_marks_stale(self):
+        from django.utils import timezone
+
+        room = ExamRoom.objects.create(exam=self.exam, name='3K Vizyon', capacity=10, order=0)
+        sent_at = timezone.now()
+        # in_class ve classless_12 sıralı modda farklı sıraya düşecek şekilde başlangıç ver
+        p1 = ExamParticipant.objects.create(
+            exam=self.exam, student=self.in_class, room=room, seat_no=2,
+            notified_at=sent_at, notified_room_id=room.id, notified_seat_no=2,
+        )
+        p2 = ExamParticipant.objects.create(
+            exam=self.exam, student=self.classless_12, room=room, seat_no=1,
+            notified_at=sent_at, notified_room_id=room.id, notified_seat_no=1,
+        )
+
+        # include_locked=False iken kilitli yerler korunmalı
+        keep = self.client.post(
+            f'{EXAMS_URL}{self.exam.id}/seating/',
+            {'mode': 'sequential', 'include_locked': False},
+            format='json', **self.headers,
+        )
+        self.assertEqual(keep.status_code, 200, keep.content[:300])
+        p1.refresh_from_db()
+        p2.refresh_from_db()
+        self.assertEqual(p1.seat_no, 2)
+        self.assertEqual(p2.seat_no, 1)
+
+        # Sıralı dizilimde p1'in 2 yerine başka sıraya düşmesi için soyada göre ters konumla
+        # Önce p1'in sırasını 5 yapalım ki sequential modda 1 veya 2'ye yerleşip stale olsun
+        ExamParticipant.objects.filter(pk=p1.pk).update(seat_no=5, notified_seat_no=5)
+        res = self.client.post(
+            f'{EXAMS_URL}{self.exam.id}/seating/',
+            {'mode': 'sequential', 'include_locked': True},
+            format='json', **self.headers,
+        )
+        self.assertEqual(res.status_code, 200, res.content[:300])
+        p1.refresh_from_db()
+        self.assertIn(p1.seat_no, (1, 2))
+        self.assertEqual(p1.notified_seat_no, 5)
+        self.assertIsNotNone(p1.notified_at)
+
+        listed = self.client.get(f'{EXAMS_URL}{self.exam.id}/participants/', **self.headers)
+        row = next(r for r in listed.json()['participants'] if r['id'] == p1.id)
+        self.assertTrue(row['seat_stale'])
+        self.assertEqual(row['notified_seat_no'], 5)
+        self.assertIsNotNone(row['notified_at'])
+
+    def test_swap_allows_stale_without_force_and_blocks_fresh_locked(self):
+        from django.utils import timezone
+
+        room = ExamRoom.objects.create(exam=self.exam, name='3K Vizyon', capacity=10, order=0)
+        sent_at = timezone.now()
+        stale_a = ExamParticipant.objects.create(
+            exam=self.exam, student=self.in_class, room=room, seat_no=1,
+            notified_at=sent_at, notified_room_id=room.id, notified_seat_no=8,
+        )
+        stale_b = ExamParticipant.objects.create(
+            exam=self.exam, student=self.classless_12, room=room, seat_no=2,
+            notified_at=sent_at, notified_room_id=room.id, notified_seat_no=9,
+        )
+        fresh = ExamParticipant.objects.create(
+            exam=self.exam, student=self.other_class, room=room, seat_no=3,
+            notified_at=sent_at, notified_room_id=room.id, notified_seat_no=3,
+        )
+
+        url = f'{EXAMS_URL}{self.exam.id}/participants/swap/'
+        # 1) Stale <-> stale force=False ile doğrudan takas edilebilmeli
+        ok_swap = self.client.post(
+            url, {'first_id': stale_a.id, 'second_id': stale_b.id, 'force': False},
+            format='json', **self.headers,
+        )
+        self.assertEqual(ok_swap.status_code, 200, ok_swap.content[:300])
+        stale_a.refresh_from_db()
+        stale_b.refresh_from_db()
+        self.assertEqual((stale_a.seat_no, stale_b.seat_no), (2, 1))
+        self.assertEqual((stale_a.notified_seat_no, stale_b.notified_seat_no), (8, 9))
+
+        # 2) Stale <-> taze kilitli force=False ile 409 dönmeli (taze kilitli korunmalı)
+        blocked = self.client.post(
+            url, {'first_id': stale_a.id, 'second_id': fresh.id, 'force': False},
+            format='json', **self.headers,
+        )
+        self.assertEqual(blocked.status_code, 409, blocked.content[:300])
+        self.assertEqual(blocked.json()['locked_ids'], [fresh.id])
+
+        # 3) force=True ile takas edilebilmeli
+        forced = self.client.post(
+            url, {'first_id': stale_a.id, 'second_id': fresh.id, 'force': True},
+            format='json', **self.headers,
+        )
+        self.assertEqual(forced.status_code, 200, forced.content[:300])
+
+        # 4) apply_seating(include_locked=False) stale olanları taşırken taze kilitliyi korumalı
+        ExamParticipant.objects.filter(pk=stale_a.pk).update(seat_no=7, notified_seat_no=8)
+        ExamParticipant.objects.filter(pk=stale_b.pk).update(seat_no=6, notified_seat_no=9)
+        ExamParticipant.objects.filter(pk=fresh.pk).update(seat_no=3, notified_seat_no=3)
+        reseat = self.client.post(
+            f'{EXAMS_URL}{self.exam.id}/seating/',
+            {'mode': 'sequential', 'include_locked': False},
+            format='json', **self.headers,
+        )
+        self.assertEqual(reseat.status_code, 200, reseat.content[:300])
+        fresh.refresh_from_db()
+        stale_a.refresh_from_db()
+        stale_b.refresh_from_db()
+        self.assertEqual(fresh.seat_no, 3)
+        self.assertNotEqual(stale_a.seat_no, 7)
+        self.assertNotEqual(stale_b.seat_no, 6)
+
+    def test_move_participant_session_with_target_seat_and_scoped_replace_rooms(self):
+        s1 = ExamSessionModel.objects.create(
+            exam=self.exam, name='1. Oturum', order=0, schedule_preference='HAFTA_ICI',
+        )
+        s2 = ExamSessionModel.objects.create(
+            exam=self.exam, name='2. Oturum', order=1, schedule_preference='HAFTA_SONU',
+        )
+        r1 = ExamRoom.objects.create(
+            exam=self.exam, name='Salon A', capacity=10, order=0, exam_session=s1,
+        )
+        r2 = ExamRoom.objects.create(
+            exam=self.exam, name='Salon B', capacity=10, order=1, exam_session=s2,
+        )
+        p = ExamParticipant.objects.create(
+            exam=self.exam, student=self.in_class, exam_session=s2, room=r2, seat_no=4,
+        )
+
+        # 1) Başka oturuma taşırken hedef salon/sıraya tek işlemde yerleşmeli, çift kayıt açılmamalı
+        moved = self.client.patch(
+            f'{EXAMS_URL}{self.exam.id}/participants/{p.id}/',
+            {'exam_session_id': s1.id, 'room_id': r1.id, 'seat_no': 7},
+            format='json', **self.headers,
+        )
+        self.assertEqual(moved.status_code, 200, moved.content[:300])
+        self.assertEqual(
+            ExamParticipant.objects.filter(exam=self.exam, student=self.in_class).count(),
+            1,
+        )
+        p.refresh_from_db()
+        self.assertEqual((p.exam_session_id, p.room_id, p.seat_no), (s1.id, r1.id, 7))
+
+        # 2) PUT /rooms/ exam_session_id ile çağrılırsa diğer oturumun salonu silinmemeli
+        r_s2_student = ExamParticipant.objects.create(
+            exam=self.exam, student=self.classless_12, exam_session=s2, room=r2, seat_no=2,
+        )
+        upd = self.client.put(
+            f'{EXAMS_URL}{self.exam.id}/rooms/',
+            {
+                'exam_session_id': s1.id,
+                'rooms': [{'id': r1.id, 'name': 'Salon A Yeni', 'capacity': 12, 'exam_session_id': s1.id}],
+            },
+            format='json', **self.headers,
+        )
+        self.assertEqual(upd.status_code, 200, upd.content[:300])
+        self.assertTrue(ExamRoom.objects.filter(pk=r2.id).exists())
+        r_s2_student.refresh_from_db()
+        self.assertEqual((r_s2_student.room_id, r_s2_student.seat_no), (r2.id, 2))
+
+    def test_participants_include_wa_delivery_status(self):
+        from apps.communication.domain.enums import Channel, MessageDirection, MessageStatus
+        from apps.communication.domain.models import Conversation, Message
+
+        p_read = ExamParticipant.objects.create(exam=self.exam, student=self.in_class)
+        p_fail = ExamParticipant.objects.create(exam=self.exam, student=self.classless_12)
+        p_none = ExamParticipant.objects.create(exam=self.exam, student=self.other_class)
+
+        conv = Conversation.objects.create(
+            kurum=self.kurum, sube=self.sube,
+            channel=Channel.WHATSAPP, contact_phone='905551112233',
+        )
+        Message.objects.create(
+            conversation=conv, direction=MessageDirection.OUTBOUND,
+            status=MessageStatus.DELIVERED,
+            source_ref_id=f'sinav.hatirlatma:{self.exam.id}:{p_read.id}:veli:1',
+        )
+        Message.objects.create(
+            conversation=conv, direction=MessageDirection.OUTBOUND,
+            status=MessageStatus.READ,
+            source_ref_id=f'sinav.hatirlatma:{self.exam.id}:{p_read.id}:ogrenci',
+        )
+        Message.objects.create(
+            conversation=conv, direction=MessageDirection.OUTBOUND,
+            status=MessageStatus.FAILED,
+            failed_reason='Numara WhatsApp kullanmıyor',
+            source_ref_id=f'sinav.hatirlatma:{self.exam.id}:{p_fail.id}:veli:2',
+        )
+
+        res = self.client.get(f'{EXAMS_URL}{self.exam.id}/participants/', **self.headers)
+        self.assertEqual(res.status_code, 200, res.content[:300])
+        by_id = {r['id']: r for r in res.json()['participants']}
+        self.assertEqual(by_id[p_read.id]['wa_status']['status'], 'READ')
+        self.assertEqual(by_id[p_read.id]['wa_status']['veli_status'], 'DELIVERED')
+        self.assertEqual(by_id[p_read.id]['wa_status']['ogrenci_status'], 'READ')
+        self.assertFalse(by_id[p_read.id]['wa_status']['has_failed'])
+
+        self.assertEqual(by_id[p_fail.id]['wa_status']['status'], 'FAILED')
+        self.assertTrue(by_id[p_fail.id]['wa_status']['has_failed'])
+        self.assertIn('WhatsApp', by_id[p_fail.id]['wa_status']['failed_reason'])
+
+        self.assertIsNone(by_id[p_none.id]['wa_status'])
+
+    def test_participants_program_label_kutuphane_and_deneme_kulubu(self):
+        from django.utils import timezone
+        from apps.kutuphane.domain.models import AssignmentStatus, Library, Seat, SeatAssignment
+
+        self.classless_12.kayit_turu = 'deneme_kulubu'
+        self.classless_12.save(update_fields=['kayit_turu'])
+
+        lib_student = self._ogr('Selin', 'Kutuphane', seviye=self.sev12)
+        lib = Library.objects.create(
+            kurum_id=self.kurum.id, sube_id=self.sube.id, ad='Ana Salon', kod='ANA', kapasite=20,
+        )
+        seat = Seat.objects.create(library=lib, masa_no='M1')
+        SeatAssignment.objects.create(
+            library=lib, seat=seat, ogrenci_id=lib_student.id,
+            baslangic_tarihi=timezone.now().date(), durum=AssignmentStatus.ACTIVE,
+        )
+
+        p_class = ExamParticipant.objects.create(exam=self.exam, student=self.in_class)
+        p_dk = ExamParticipant.objects.create(exam=self.exam, student=self.classless_12)
+        p_lib = ExamParticipant.objects.create(exam=self.exam, student=lib_student)
+
+        res = self.client.get(f'{EXAMS_URL}{self.exam.id}/participants/', **self.headers)
+        self.assertEqual(res.status_code, 200, res.content[:300])
+        by_id = {r['id']: r for r in res.json()['participants']}
+        self.assertEqual(by_id[p_class.id]['program_label'], '')
+        self.assertEqual(by_id[p_dk.id]['program_label'], 'Deneme Kulübü')
+        self.assertEqual(by_id[p_lib.id]['program_label'], 'Kütüphane')
+
+    def test_hatirlatma_send_respects_explicit_targets_for_siblings(self):
+        from unittest.mock import MagicMock, patch
+        from apps.ogrenci.domain.models import OgrenciVeli
+
+        p1 = ExamParticipant.objects.create(exam=self.exam, student=self.in_class)
+        p2 = ExamParticipant.objects.create(exam=self.exam, student=self.classless_12)
+        # İki öğrenci aynı veli_id değil ama aynı telefona bağlı veya aynı parent kaydını paylaşabilir;
+        # burada her iki öğrenci için ayrı OgrenciVeli oluşturup yalnız p1'in velisi + p2'nin öğrencisini target verelim
+        v1 = OgrenciVeli.objects.create(
+            ogrenci=self.in_class, ad='Ortak', soyad='Veli', telefon='05551112233',
+        )
+        OgrenciVeli.objects.create(
+            ogrenci=self.classless_12, ad='Diger', soyad='Veli', telefon='05554445566',
+        )
+        mock_event = MagicMock(key='sinav.hatirlatma', opt_in_category='exam_info')
+        mock_res = MagicMock(success=True, message_id=None, error='')
+        fake_rows = [
+            {
+                'participant_id': p1.id,
+                'student_id': self.in_class.id,
+                'recipients': [
+                    {'recipient_type': 'veli', 'veli_id': v1.id, 'display_name': 'Ortak Veli', 'skip_reason': ''},
+                    {'recipient_type': 'ogrenci', 'display_name': 'Ayşe', 'skip_reason': ''},
+                ],
+            },
+            {
+                'participant_id': p2.id,
+                'student_id': self.classless_12.id,
+                'recipients': [
+                    {'recipient_type': 'veli', 'veli_id': v1.id, 'display_name': 'Ortak Veli', 'skip_reason': ''},
+                    {'recipient_type': 'ogrenci', 'display_name': 'Burak', 'skip_reason': ''},
+                ],
+            },
+        ]
+        with patch(
+            'apps.coaching.olcme_degerlendirme.views.roster_views._notify_event_or_error',
+            return_value=(mock_event, None),
+        ), patch(
+            'apps.coaching.olcme_degerlendirme.views.roster_views._hatirlatma_rows',
+            return_value=fake_rows,
+        ), patch(
+            'apps.communication.application.notification_dispatcher.dispatch_event',
+            return_value=mock_res,
+        ) as mock_dispatch:
+            res = self.client.post(
+                f'{EXAMS_URL}{self.exam.id}/hatirlatma/send/',
+                {
+                    'participant_ids': [p1.id, p2.id],
+                    'veli_ids': [v1.id],
+                    'student_ids': [self.classless_12.id],
+                    'targets': [
+                        {'participant_id': p1.id, 'kind': 'veli', 'person_id': v1.id},
+                        {'participant_id': p2.id, 'kind': 'ogrenci', 'person_id': self.classless_12.id},
+                    ],
+                    'event_key': 'sinav.hatirlatma',
+                },
+                format='json', **self.headers,
+            )
+        self.assertEqual(res.status_code, 200, res.content[:300])
+        self.assertEqual(res.json()['sent'], 2)
+        self.assertEqual(mock_dispatch.call_count, 2)
+        sent_pairs = {(r['participant_id'], r['kind'], r['person_id']) for r in res.json()['results']}
+        self.assertEqual(sent_pairs, {(p1.id, 'veli', v1.id), (p2.id, 'ogrenci', self.classless_12.id)})

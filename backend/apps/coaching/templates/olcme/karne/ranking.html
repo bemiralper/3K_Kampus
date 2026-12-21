@@ -1,15 +1,33 @@
 <section class="card rank">
-  <h2>Puan ve sıralama {% if s.ranking.year %}<small>{{ s.ranking.year }} verilerine göre tahmin</small>{% endif %}</h2>
+  <div class="rank-head">
+    <h2>Puan ve sıralama</h2>
+    {% if s.ranking.year %}<span class="k-yr">{{ s.ranking.year }} tahmini</span>{% endif %}
+  </div>
   <table class="tbl">
     <thead><tr><th>Puan türü</th><th class="n">Puan</th><th class="n">Kurum ort.</th><th class="n">Net</th><th class="n">Net sırası</th><th class="n">Puan sırası</th><th class="n">Türkiye tahmini</th></tr></thead>
     <tbody>
       {% for r in s.ranking.rows %}
-      <tr class="{% if r.is_alan %}main{% endif %}"><td>{{ r.label }}</td><td class="n b">{{ r.puan }}</td><td class="n">{{ r.avg }}</td><td class="n">{{ r.net }}</td><td class="n">{{ r.net_sira }}</td><td class="n">{{ r.kurum }}</td><td class="n">{{ r.turkiye }}</td></tr>
+      <tr class="{% if r.is_alan %}main{% elif r.is_zero %}muted-row{% endif %}">
+        <td>{{ r.label }}{% if r.is_alan %} <span class="rank-alan-pill">Alanı</span>{% endif %}</td>
+        <td class="n b">{{ r.puan }}</td>
+        <td class="n">{{ r.avg }}</td>
+        <td class="n">{{ r.net }}</td>
+        <td class="n">{{ r.net_sira }}</td>
+        <td class="n">{{ r.kurum }}</td>
+        <td class="n">{{ r.turkiye }}</td>
+      </tr>
       {% endfor %}
     </tbody>
   </table>
   {% if s.ranking.tyt %}
-  <div class="tyt"><span>Bağlı TYT · {{ s.ranking.tyt.name }}</span>
-    <b>{{ s.ranking.tyt.net }} net</b><b>{{ s.ranking.tyt.puan }} puan</b><span>Kurumda {{ s.ranking.tyt.kurum }}</span><span>Türkiye {{ s.ranking.tyt.turkiye }}</span></div>
+  <div class="tyt">
+    <div class="tyt-name"><small>Bağlı TYT</small><b>{{ s.ranking.tyt.name }}</b></div>
+    <div class="tyt-metrics">
+      <div class="tyt-m"><small>Net</small><b>{{ s.ranking.tyt.net }}</b></div>
+      <div class="tyt-m"><small>Puan</small><b>{{ s.ranking.tyt.puan }}</b></div>
+      <div class="tyt-m"><small>Kurum</small><b>{{ s.ranking.tyt.kurum }}</b></div>
+      <div class="tyt-m"><small>Türkiye</small><b>{{ s.ranking.tyt.turkiye }}</b></div>
+    </div>
+  </div>
   {% endif %}
 </section>

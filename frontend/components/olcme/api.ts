@@ -3,11 +3,13 @@
 //  frontend/components/olcme/api.ts
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { getContextHeaders } from '@/lib/api';
+import { ensureCsrfCookie, getContextHeaders, getCsrfToken } from '@/lib/api';
 import { downloadPdfBlob } from '@/lib/download-file';
 import type {
   ExamDetail,
   ExamListItem,
+  ExamListPageResponse,
+  ExamListSummary,
   ExamCreateForm,
   ExamParticipantRow,
   ParticipantSearchHit,
@@ -30,6 +32,8 @@ import type {
   DATParsePayload,
   DATParseResponse,
   DATSessionItem,
+  SessionAuditReport,
+  StudentOpticalSheet,
   StudentAnswerItem,
   MappingTemplate,
   StudentSearchResult,
@@ -84,11 +88,34 @@ function extractValidationErrors(err: Record<string, unknown>): string | null {
   return parts.length > 0 ? parts.join('; ') : null;
 }
 
+export async function getMutatingHeaders(signal?: AbortSignal | null): Promise<Record<string, string>> {
+  try {
+    await ensureCsrfCookie(signal || undefined);
+  } catch {
+    /* Asıl istek sunucu hatasını döndürür */
+  }
+  const csrfToken = getCsrfToken();
+  return {
+    ...getContextHeaders(),
+    ...(csrfToken ? { 'X-CSRFToken': csrfToken } : {}),
+  };
+}
+
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  const isMutating = method === 'POST' || method === 'PUT' || method === 'PATCH' || method === 'DELETE';
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
+  const baseHeaders = isMutating
+    ? await getMutatingHeaders(options.signal)
+    : getContextHeaders();
   const res = await fetch(url, {
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...getContextHeaders(), ...options.headers },
     ...options,
+    headers: {
+      ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
+      ...baseHeaders,
+      ...options.headers,
+    },
   });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -115,9 +142,19 @@ function cleanPayload(data: Record<string, unknown>): Record<string, unknown> {
 }
 
 export const examApi = {
-  list: (params?: Record<string, string>) => {
+  list: (params?: Record<string, string>, signal?: AbortSignal) => {
     const qs = params ? '?' + new URLSearchParams(params).toString() : '';
-    return request<ExamListItem[]>(`${BASE}/${qs}`);
+    return request<ExamListItem[]>(`${BASE}/${qs}`, signal ? { signal } : undefined);
+  },
+
+  listPaginated: (params: Record<string, string>, signal?: AbortSignal) => {
+    const qs = new URLSearchParams({ ...params, paginate: '1' }).toString();
+    return request<ExamListPageResponse>(`${BASE}/?${qs}`, signal ? { signal } : undefined);
+  },
+
+  summary: (params?: Record<string, string>, signal?: AbortSignal) => {
+    const qs = params ? '?' + new URLSearchParams(params).toString() : '';
+    return request<ExamListSummary>(`${BASE}/summary/${qs}`, signal ? { signal } : undefined);
   },
 
   downloadListPdf: async (params?: Record<string, string>) => {
@@ -263,6 +300,9 @@ export const examApi = {
       body: JSON.stringify(data),
     }),
 
+  searchCandidateStudents: (q: string, signal?: AbortSignal) =>
+    request<PreviewStudent[]>(`${BASE}/students/search/?q=${encodeURIComponent(q)}`, signal ? { signal } : undefined),
+
   participants: (examId: number) =>
     request<{
       count: number;
@@ -293,6 +333,15 @@ export const examApi = {
       method: 'PATCH',
       body: JSON.stringify(data),
     }),
+
+  swapSeats: (examId: number, firstId: number, secondId: number, force = false) =>
+    request<{ first: ExamParticipantRow; second: ExamParticipantRow }>(
+      `${BASE}/${examId}/participants/swap/`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ first_id: firstId, second_id: secondId, force }),
+      },
+    ),
 
   removeParticipant: (examId: number, participantId: number) =>
     request<void>(`${BASE}/${examId}/participants/${participantId}/`, { method: 'DELETE' }),
@@ -372,7 +421,13 @@ export const examApi = {
       body: JSON.stringify({ rooms }),
     }),
 
-  seating: (examId: number, mode: SeatingMode, onlyUnassigned = false, examSessionId?: number | null) =>
+  seating: (
+    examId: number,
+    mode: SeatingMode,
+    onlyUnassigned = false,
+    examSessionId?: number | null,
+    includeLocked = false,
+  ) =>
     request<{ ok: boolean; placed: number; unplaced: number; locked?: number; mode: string; error?: string }>(
       `${BASE}/${examId}/seating/`,
       {
@@ -381,6 +436,7 @@ export const examApi = {
           mode,
           only_unassigned: onlyUnassigned,
           exam_session_id: examSessionId ?? null,
+          include_locked: includeLocked,
         }),
       },
     ),
@@ -443,8 +499,25 @@ export const examApi = {
     student_ids?: number[];
     include_student?: boolean;
     event_key?: string;
+    campaign_id?: string | null;
+    targets?: { participant_id: number; kind: 'veli' | 'ogrenci'; person_id: number }[];
   }) =>
-    request<{ sent: number; skipped: number; errors: string[] }>(
+    request<{
+      sent: number;
+      skipped: number;
+      errors: string[];
+      campaign_id?: string | null;
+      results?: {
+        participant_id: number;
+        student_id: number;
+        person_id: number;
+        kind: 'veli' | 'ogrenci';
+        name: string;
+        student_name: string;
+        status: 'sent' | 'failed';
+        reason: string;
+      }[];
+    }>(
       `${BASE}/${examId}/hatirlatma/send/`,
       { method: 'POST', body: JSON.stringify(data) },
     ),
@@ -535,7 +608,7 @@ export const examApi = {
     const res = await fetch(`${BASE}/${examId}/answer-key-pdf/`, {
       method: 'POST',
       credentials: 'include',
-      headers: getContextHeaders(),
+      headers: await getMutatingHeaders(),
       body: form,
     });
     if (!res.ok) {
@@ -683,7 +756,7 @@ export const uploadApi = {
     const res = await fetch(`${BASE}/${examId}/results/upload/`, {
       method: 'POST',
       credentials: 'include',
-      headers: getContextHeaders(),
+      headers: await getMutatingHeaders(),
       body: formData,
       // Content-Type header'ını SET ETMEYİN — browser FormData boundary'yi otomatik ayarlar
     });
@@ -719,6 +792,62 @@ export const uploadApi = {
   /** Oturumun sonuçlarını getir (tekrar DAT yüklemeden) */
   sessionResults: (examId: number, sessionId: number) =>
     request<DATParseResponse>(`${BASE}/${examId}/results/sessions/${sessionId}/results/`),
+
+  /** Oturum sağlık denetimi ve yoklama çapraz kontrolü */
+  sessionAudit: (examId: number, sessionId: number) =>
+    request<SessionAuditReport>(`${BASE}/${examId}/results/sessions/${sessionId}/audit/`),
+
+  /** Kayıtlı DAT ile oturum cevaplarını yeniden hizala */
+  realignSession: (examId: number, sessionId: number) =>
+    request<{ success: boolean; updated: number }>(`${BASE}/${examId}/results/sessions/${sessionId}/realign/`, {
+      method: 'POST',
+    }),
+
+  /** Oturum sonuçlarını CSV olarak indir */
+  exportSessionCsv: async (examId: number, sessionId: number, scope: 'all' | 'issues' | 'unmatched' = 'all'): Promise<Blob> => {
+    const res = await fetch(`${BASE}/${examId}/results/sessions/${sessionId}/export/?scope=${scope}`, {
+      credentials: 'include',
+      headers: getContextHeaders(),
+    });
+    if (!res.ok) throw new Error(`CSV indirilemedi (HTTP ${res.status})`);
+    return res.blob();
+  },
+
+  /** Düzeltilmiş sabit genişlikli DAT dosyasını indir */
+  exportCorrectedDat: async (
+    examId: number,
+    sessionId: number,
+    encoding: 'windows-1254' | 'utf-8' = 'windows-1254',
+  ): Promise<{ blob: Blob; filename: string }> => {
+    const res = await fetch(`${BASE}/${examId}/results/sessions/${sessionId}/export-dat/?encoding=${encoding}`, {
+      credentials: 'include',
+      headers: getContextHeaders(),
+    });
+    if (!res.ok) throw new Error(`DAT indirilemedi (HTTP ${res.status})`);
+    const cd = res.headers.get('Content-Disposition') || '';
+    const m = cd.match(/filename="?([^";]+)"?/i);
+    return { blob: await res.blob(), filename: m?.[1] || `duzeltilmis_sinav_${examId}.dat` };
+  },
+
+  /** Sanal optik form (bölüm bazlı cevaplar ve D/Y/B karşılaştırması) */
+  studentSheet: (examId: number, answerId: number) =>
+    request<StudentOpticalSheet>(`${BASE}/${examId}/results/students/${answerId}/sheet/`),
+
+  /** Satır içi cevap/kitapçık/kimlik düzeltme ve yeniden skorlama */
+  updateStudentAnswers: (
+    examId: number,
+    answerId: number,
+    payload: {
+      answers?: Record<string, string>;
+      booklet?: string;
+      raw_student_id?: string;
+      raw_student_name?: string;
+    },
+  ) =>
+    request<{ sheet: StudentOpticalSheet; section_nets: Record<string, number> }>(
+      `${BASE}/${examId}/results/students/${answerId}/answers/`,
+      { method: 'PATCH', body: JSON.stringify(payload) },
+    ),
 
   /** Optik sonuç satırını siler. Kurumdaki öğrenci kaydı durur. */
   deleteResultRow: (examId: number, answerId: number) =>
@@ -868,12 +997,18 @@ export const analysisApi = {
   },
 
   /** Madde (soru) analizi */
-  questions: (examId: number, sessionId?: number, sectionId?: number) => {
+  questions: (examId: number, sessionId?: number, sectionId?: number, booklet?: string) => {
     const params = new URLSearchParams();
     if (sessionId) params.set('session_id', String(sessionId));
     if (sectionId) params.set('section_id', String(sectionId));
+    if (booklet) params.set('booklet', booklet);
     const qs = params.toString() ? `?${params}` : '';
-    return request<{ questions: QuestionAnalysis[]; total_students: number }>(`${BASE}/${examId}/analysis/questions/${qs}`);
+    return request<{
+      questions: QuestionAnalysis[];
+      total_students: number;
+      available_booklets?: string[];
+      active_booklet?: string;
+    }>(`${BASE}/${examId}/analysis/questions/${qs}`);
   },
 
   /** Strateji önerileri */
@@ -1255,7 +1390,7 @@ export const studentExamApi = {
     const res = await fetch(`${STUDENT_EXAM_BASE}/${studentId}/parent-report/pdf/`, {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json', ...getContextHeaders() },
+      headers: { 'Content-Type': 'application/json', ...(await getMutatingHeaders()) },
       body: JSON.stringify(body),
     });
     if (!res.ok) {
@@ -1496,7 +1631,7 @@ export const curriculumApi = {
     const res = await fetch(`${CURRICULUM_BASE}/catalog/import/`, {
       method: 'POST',
       credentials: 'include',
-      headers: getContextHeaders(),
+      headers: await getMutatingHeaders(),
       body: form,
     });
     if (!res.ok) {
@@ -1642,7 +1777,7 @@ export const optikFormApi = {
     const res = await fetch(`${OPTIK_BASE}/`, {
       method: 'POST',
       credentials: 'include',
-      headers: getContextHeaders(),
+      headers: await getMutatingHeaders(),
       body: form,
     });
     if (!res.ok) {

@@ -19,6 +19,7 @@ from django.db.models import F, Max, Q, Sum
 
 from rest_framework.decorators import api_view, permission_classes, authentication_classes, renderer_classes
 from rest_framework.permissions import IsAuthenticated
+from shared.permissions import OlcmeModulePermission
 from rest_framework.renderers import JSONRenderer
 from rest_framework.response import Response
 
@@ -37,7 +38,7 @@ from ..services.difficulty_bands import (
     student_difficulty_summary,
 )
 from ..services.topic_blocks import build_topic_blocks as _build_topic_blocks
-from ..views import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 from ..interfaces.sube_context import get_exam_or_response
 from ..services.scoring import (
     _get_linked_tyt_answer,
@@ -208,26 +209,50 @@ AYT11_PT_KEYS = ('SAY', 'EA')
 
 
 def _competition_rank(value, pool) -> int:
-    """Aynı puan aynı sırayı paylaşır; sonraki sıra atlanır."""
+    """Aynı puan aynı sırayı paylaşır (0.005 tolerans); sonraki sıra atlanır."""
     ordered = sorted(pool, reverse=True)
     try:
-        return ordered.index(value) + 1
-    except ValueError:
+        val = float(value)
+    except (TypeError, ValueError):
         return 0
+    for idx, item in enumerate(ordered, 1):
+        try:
+            if abs(float(item) - val) < 0.005:
+                return idx
+        except (TypeError, ValueError):
+            continue
+    return 0
+
+
+def _assign_competition_ranks(rows: list, key_fn, target_fn) -> None:
+    """Sıralanmış veya sırasız satırlara 0.005 toleranslı yarışma sıralaması yazar."""
+    ordered = sorted(rows, key=key_fn, reverse=True)
+    prev_val = None
+    prev_rank = 0
+    for idx, row in enumerate(ordered, 1):
+        cur_val = float(key_fn(row) or 0)
+        rank = prev_rank if (prev_val is not None and abs(cur_val - prev_val) < 0.005) else idx
+        target_fn(row, rank)
+        prev_val = cur_val
+        prev_rank = rank
 
 
 def _assign_ayt_kurum_ranks(rows: list, pt_keys=('SAY', 'EA', 'SOZ')) -> None:
-    """Yayınevi PDF gibi her puan türüne ayrı kurum sırası yaz; varsayılan sıra SAY."""
+    """Yayınevi PDF gibi her puan türüne ayrı yarışma kurum sırası yaz; varsayılan sıra SAY."""
     for pt in pt_keys:
-        ordered = sorted(rows, key=lambda r: _ayt_pt_puan(r, pt), reverse=True)
-        for idx, row in enumerate(ordered, 1):
+        def _set_pt(row, rank, _pt=pt):
             pts = row.get('puan_turleri')
-            if pts and pt in pts:
-                pts[pt]['kurum_ici_sira'] = idx
+            if pts and _pt in pts:
+                pts[_pt]['kurum_ici_sira'] = rank
+        _assign_competition_ranks(rows, lambda r, _pt=pt: _ayt_pt_puan(r, _pt), _set_pt)
     rows.sort(key=lambda r: _ayt_pt_puan(r, 'SAY'), reverse=True)
-    for idx, row in enumerate(rows, 1):
-        row['kurum_ici_sira'] = idx
-        row['toplam_ogrenci'] = len(rows)
+    total_n = len(rows)
+
+    def _set_main(row, rank):
+        row['kurum_ici_sira'] = rank
+        row['toplam_ogrenci'] = total_n
+
+    _assign_competition_ranks(rows, lambda r: _ayt_pt_puan(r, 'SAY'), _set_main)
 
 
 def _leaf_area_sections(sections: list, sec_map: dict | None = None) -> list:
@@ -577,10 +602,11 @@ def _get_exam_or_404(request, exam_pk):
         ).get(pk=exam.pk)
     except Exam.DoesNotExist:
         return None, Response({'error': 'Sınav bulunamadı.'}, status=404)
-    from ..services.dat_realign import realign_exam_if_needed
-    from ..services.exam_templates import realign_section_bindings
-    realign_exam_if_needed(exam)
-    realign_section_bindings(exam)
+    if request.method != 'GET':
+        from ..services.dat_realign import realign_exam_if_needed
+        from ..services.exam_templates import realign_section_bindings
+        realign_exam_if_needed(exam)
+        realign_section_bindings(exam)
     return exam, None
 
 
@@ -1137,8 +1163,8 @@ def _scores_from_block(exam, block, alan_kodu, ranking_year):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_analysis_summary(request, exam_pk):
     """
     Genel sınav özet paneli.
@@ -1281,8 +1307,8 @@ def exam_analysis_summary(request, exam_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_analysis_sections(request, exam_pk):
     """
     Ders bazlı analiz.
@@ -1392,9 +1418,89 @@ def exam_analysis_sections(request, exam_pk):
 #  4️⃣ ÖĞRENCİ BAZLI DETAY ANALİZ
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
+def _load_karne_wa_statuses(exam, answer_ids: set[int]) -> dict[int, dict]:
+    """Tek sorguda her answer_id için en güncel Karne WhatsApp teslim durumunu döndürür.
+
+    Message.source_ref_id formatı: karne:<exam_id>:<answer_id>:<alici_tipi>:<alici_id>
+    """
+    if not answer_ids:
+        return {}
+    priority = {
+        'READ': 6,
+        'DELIVERED': 5,
+        'SENT': 4,
+        'SENDING': 3,
+        'PENDING': 2,
+        'QUEUED': 2,
+        'FAILED': 1,
+        'CANCELLED': 0,
+    }
+    try:
+        from apps.communication.domain.models import Message, MessageDirection
+
+        rows = (
+            Message.objects
+            .filter(
+                direction=MessageDirection.OUTBOUND,
+                source_module='sinav',
+                source_ref_id__startswith=f'karne:{exam.id}:',
+            )
+            .values(
+                'source_ref_id', 'status', 'failed_reason',
+                'read_at', 'delivered_at', 'sent_at', 'created_at',
+            )
+        )
+        out: dict[int, dict] = {}
+        for r in rows:
+            parts = (r.get('source_ref_id') or '').split(':')
+            if len(parts) < 3 or not parts[2].isdigit():
+                continue
+            aid = int(parts[2])
+            if aid not in answer_ids:
+                continue
+            st = (r.get('status') or '').upper()
+            ts = r.get('read_at') or r.get('delivered_at') or r.get('sent_at') or r.get('created_at')
+            ts_iso = ts.isoformat() if ts else None
+            rank = priority.get(st, 0)
+            entry = out.get(aid)
+            if entry is None:
+                entry = {
+                    'status': st,
+                    'at': ts_iso,
+                    'failed_reason': r.get('failed_reason') or '',
+                    'total': 0,
+                    'read': 0,
+                    'delivered': 0,
+                    'failed': 0,
+                    '_rank': rank,
+                    '_ts': ts_iso or '',
+                }
+                out[aid] = entry
+            entry['total'] += 1
+            if st == 'READ':
+                entry['read'] += 1
+            elif st == 'DELIVERED':
+                entry['delivered'] += 1
+            elif st == 'FAILED':
+                entry['failed'] += 1
+            if rank > entry['_rank'] or (rank == entry['_rank'] and (ts_iso or '') > entry['_ts']):
+                entry['status'] = st
+                entry['at'] = ts_iso
+                entry['failed_reason'] = r.get('failed_reason') or ''
+                entry['_rank'] = rank
+                entry['_ts'] = ts_iso or ''
+        for entry in out.values():
+            entry.pop('_rank', None)
+            entry.pop('_ts', None)
+        return out
+    except Exception:
+        logger.debug('Karne WA durumları okunamadı (exam=%s)', exam.id, exc_info=True)
+        return {}
+
+
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_analysis_students(request, exam_pk):
     """
     Öğrenci bazlı detay analiz.
@@ -1428,6 +1534,22 @@ def exam_analysis_students(request, exam_pk):
         exam.egitim_yili,
     )
     gunu_labels = _gunu_birlik_labels(exam, [a.student_id for a in answers])
+
+    # Önceki sınava göre öğrenci net değişimi (tek sorgu)
+    prev_net_by_student: dict[int, float] = {}
+    prev_exam_name: str | None = None
+    try:
+        prev_exam, prev_answers = _previous_exam_answers(exam)
+        if prev_exam is not None and prev_answers is not None:
+            prev_exam_name = prev_exam.name
+            for sid, net in prev_answers.values_list('student_id', 'total_net'):
+                if sid is not None:
+                    prev_net_by_student[sid] = _safe_float(net)
+    except Exception:
+        logger.debug('Önceki sınav net farkı hesaplanamadı (exam=%s)', exam.id, exc_info=True)
+
+    # Karne WhatsApp teslim durumları (tek sorgu)
+    wa_statuses = _load_karne_wa_statuses(exam, {a.id for a in answers})
 
     # Puan hesapla ve sırala
     student_list = []
@@ -1470,6 +1592,10 @@ def exam_analysis_students(request, exam_pk):
         )
         gunu_label = '' if sinif_adi else gunu_labels.get(a.student_id, '')
 
+        cur_total_net = _safe_float(a.total_net)
+        has_prev = bool(a.student_id and a.student_id in prev_net_by_student)
+        prev_net_diff = round(cur_total_net - prev_net_by_student[a.student_id], 2) if has_prev else None
+
         profil_foto, _foto_path = _student_photo_fields(a.student)
         student_list.append({
             'answer_id': a.id,
@@ -1477,14 +1603,18 @@ def exam_analysis_students(request, exam_pk):
             'student_name': _display_student_name(a),
             'profil_foto': profil_foto,
             'raw_student_id': a.raw_student_id,
+            'booklet': (a.booklet or '').strip().upper(),
             'sinif': _program_label(sinif_adi, kutuphane, deneme, gunu_label),
             'has_class': bool(sinif_adi),
             'has_kutuphane': kutuphane,
             'has_deneme': deneme,
             'alan': alan_kodu,
-            'toplam_net': _safe_float(a.total_net),
+            'toplam_net': cur_total_net,
             'alan_net': alan_net,
             'net_etiket': net_etiket,
+            'prev_net_diff': prev_net_diff,
+            'prev_exam_name': prev_exam_name if has_prev else None,
+            'karne_wa_status': wa_statuses.get(a.id),
             'total_correct': a.total_correct,
             'total_wrong': a.total_wrong,
             'total_empty': a.total_empty,
@@ -1493,7 +1623,7 @@ def exam_analysis_students(request, exam_pk):
             'puan_turleri': puan_turleri_student,
             'tahmini_siralama': ranking_data.get('tahmini_siralama'),
             'yuzdelik_dilim': ranking_data.get('yuzdelik_dilim'),
-            'kurum_ici_yuzdelik': calculate_percentile(_safe_float(a.total_net), all_nets),
+            'kurum_ici_yuzdelik': calculate_percentile(cur_total_net, all_nets),
             'section_details': section_details,
             'strong_areas': _area_payload(strong),
             'weak_areas': _area_payload(weak),
@@ -1530,9 +1660,16 @@ def exam_analysis_students(request, exam_pk):
         _assign_ayt_kurum_ranks(student_list, AYT11_PT_KEYS)
     else:
         student_list.sort(key=lambda x: x['puan'], reverse=True)
+        prev_puan = None
+        prev_rank = 0
+        total_n = len(student_list)
         for idx, s in enumerate(student_list, 1):
-            s['kurum_ici_sira'] = idx
-            s['toplam_ogrenci'] = len(student_list)
+            cur_puan = float(s['puan'] or 0)
+            rank = prev_rank if (prev_puan is not None and abs(cur_puan - prev_puan) < 0.005) else idx
+            s['kurum_ici_sira'] = rank
+            s['toplam_ogrenci'] = total_n
+            prev_puan = cur_puan
+            prev_rank = rank
 
     # Öğrenci geçmiş sınavları (net gelişim trendi)
     if student_id:
@@ -1571,8 +1708,8 @@ def exam_analysis_students(request, exam_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_analysis_student_detail(request, exam_pk, answer_pk):
     """
     Tek öğrencinin detaylı analizi — sınıf/kurum ortalamalarıyla kıyaslama.
@@ -1678,14 +1815,39 @@ def build_exam_payload_context(exam, ranking_year) -> dict:
     rank_answers = list(_get_session_answers(exam, include_unmatched=True))
     all_nets = [_safe_float(a.total_net) for a in all_answers]
 
-    kurum_section_nets = defaultdict(list)
-    for a in all_answers:
-        for ss in a.section_scores.all():
-            kurum_section_nets[ss.section_id].append(_safe_float(ss.net))
-    kurum_section_avgs = {
-        sec_id: round(sum(nets) / len(nets), 2) if nets else 0
-        for sec_id, nets in kurum_section_nets.items()
-    }
+    sec_map = _build_section_map(exam)
+    is_ayt = exam.exam_type == 'YKS_AYT'
+    is_ayt11 = exam.exam_type == 'AYT_11'
+    if is_ayt:
+        # AYT'de alt ders ortalamaları ana bölümünü çözen aynı öğrenci kümesi üzerinden alınır
+        # ki alt satırların kurum ortalaması toplamı ana bölüm ortalamasına birebir tutsun.
+        main_attempters: dict[int, set[int]] = defaultdict(set)
+        score_by_sec_ans: dict[int, dict[int, float]] = defaultdict(dict)
+        for a in all_answers:
+            for ss in a.section_scores.all():
+                score_by_sec_ans[ss.section_id][a.id] = _safe_float(ss.net)
+                meta = sec_map.get(ss.section_id) or {}
+                if not meta.get('is_sub') and ((ss.correct or 0) + (ss.wrong or 0) > 0):
+                    main_attempters[ss.section_id].add(a.id)
+        kurum_section_avgs = {}
+        for sec_id, ans_scores in score_by_sec_ans.items():
+            meta = sec_map.get(sec_id) or {}
+            parent_id = meta.get('parent_id') if meta.get('is_sub') else sec_id
+            pool_ids = main_attempters.get(parent_id)
+            if pool_ids:
+                vals = [ans_scores.get(aid, 0.0) for aid in pool_ids]
+            else:
+                vals = list(ans_scores.values())
+            kurum_section_avgs[sec_id] = round(sum(vals) / len(vals), 2) if vals else 0
+    else:
+        kurum_section_nets = defaultdict(list)
+        for a in all_answers:
+            for ss in a.section_scores.all():
+                kurum_section_nets[ss.section_id].append(_safe_float(ss.net))
+        kurum_section_avgs = {
+            sec_id: round(sum(nets) / len(nets), 2) if nets else 0
+            for sec_id, nets in kurum_section_nets.items()
+        }
 
     student_ids = [a.student_id for a in all_answers if a.student_id]
     kayit_map = {
@@ -1707,8 +1869,6 @@ def build_exam_payload_context(exam, ranking_year) -> dict:
         for sinif_id, ogrenci_id in rows:
             sinif_members[sinif_id].append(ogrenci_id)
 
-    is_ayt = exam.exam_type == 'YKS_AYT'
-    is_ayt11 = exam.exam_type == 'AYT_11'
     track_keys = ('SAY', 'EA', 'SOZ') if is_ayt else (AYT11_PT_KEYS if is_ayt11 else ())
     blocks = blocks_for_answers(exam, rank_answers, ranking_year)
     kurum_scores: list = []
@@ -1757,7 +1917,7 @@ def build_exam_payload_context(exam, ranking_year) -> dict:
     linked_index = build_linked_tyt_index(exam, student_ids) if is_ayt else None
     return {
         'linked_tyt_index': linked_index,
-        'sec_map': _build_section_map(exam),
+        'sec_map': sec_map,
         'all_answers': all_answers,
         'all_nets': all_nets,
         'kurum_section_avgs': kurum_section_avgs,
@@ -1983,6 +2143,20 @@ def build_student_detail_payload(exam, answer, ranking_year, *, include_trend=Tr
     if not sinif_adi and answer.student_id:
         gunu_label = _gunu_birlik_labels(exam, [answer.student_id]).get(answer.student_id, '')
 
+    if is_ayt:
+        track_mains = [
+            sd for sd in section_details
+            if not sd.get('is_sub_section') and sd.get('source') != 'tyt' and sd.get('alana_dahil') is not False
+        ]
+        if track_mains:
+            ayt_track_avg = round(sum(_safe_float(sd.get('kurum_avg_net')) for sd in track_mains), 2)
+        elif ctx['pt_net_lists'].get(pt_key):
+            ayt_track_avg = round(sum(ctx['pt_net_lists'][pt_key]) / len(ctx['pt_net_lists'][pt_key]), 2)
+        else:
+            ayt_track_avg = round(kurum_avg_net, 2)
+    else:
+        ayt_track_avg = round(kurum_avg_net, 2)
+
     payload = {
         'answer_id': answer.id,
         'student_id': answer.student_id,
@@ -1990,6 +2164,7 @@ def build_student_detail_payload(exam, answer, ranking_year, *, include_trend=Tr
         'profil_foto': profil_foto,
         'profil_foto_path': profil_foto_path,
         'raw_student_id': answer.raw_student_id,
+        'booklet': (answer.booklet or '').strip().upper(),
         'sinif': _program_label(sinif_adi, has_kutuphane, has_deneme, gunu_label),
         'has_class': bool(sinif_adi),
         'has_kutuphane': has_kutuphane,
@@ -2017,8 +2192,7 @@ def build_student_detail_payload(exam, answer, ranking_year, *, include_trend=Tr
         'kurum_ici_yuzdelik': kurum_percentile,
         'kurum_ici_sira': kurum_sira,
         'toplam_ogrenci': rank_total,
-        'kurum_avg_net': (round(sum(ctx['pt_net_lists'].get(pt_key) or []) / len(ctx['pt_net_lists'][pt_key]), 2)
-                          if is_ayt and ctx['pt_net_lists'].get(pt_key) else round(kurum_avg_net, 2)),
+        'kurum_avg_net': ayt_track_avg,
         'sinif_avg_net': sinif_avg_net,
         'section_details': section_details,
         'alan': alan_kodu,
@@ -2044,27 +2218,43 @@ def build_student_detail_payload(exam, answer, ranking_year, *, include_trend=Tr
         'puan_turleri_avgs': puan_turleri_avgs,
         'answer_grids': answer_grids,
         'topic_blocks': topic_blocks,
-        'difficulty': student_difficulty_summary(
-            answer,
-            ctx.get('difficulty_index'),
-            field_questions=(
-                field_question_numbers(
-                    (ctx.get('difficulty_index') or {}).get('section_spans'),
-                    alan_kodu,
-                )
-                if is_ayt else None
-            ),
-        ),
     }
+    hidden_opt_ids = {
+        r.get('section_id') for r in section_details
+        if is_unattempted_optional_section(r)
+    }
+    excluded_opt_qs: set[str] = set()
+    if hidden_opt_ids:
+        for sec in exam.sections.all():
+            if sec.id in hidden_opt_ids and sec.question_start and sec.question_end and sec.question_end >= sec.question_start:
+                for qn in range(sec.question_start, sec.question_end + 1):
+                    excluded_opt_qs.add(str(qn))
+
+    payload['difficulty'] = student_difficulty_summary(
+        answer,
+        ctx.get('difficulty_index'),
+        field_questions=(
+            field_question_numbers(
+                (ctx.get('difficulty_index') or {}).get('section_spans'),
+                alan_kodu,
+            )
+            if is_ayt else None
+        ),
+        exclude_questions=excluded_opt_qs or None,
+    )
     if is_ayt:
         leaves = [r for r in _leaf_area_sections(section_details)
                   if r.get('source') != 'tyt' and r.get('alana_dahil') is not False
                   and not is_unattempted_optional_section(r)]
         attempted_field = sum(r['correct'] + r['wrong'] for r in leaves)
         payload['dogruluk_orani'] = round(sum(r['correct'] for r in leaves) / attempted_field * 100, 1) if attempted_field else 0
-        field_summary = student_difficulty_summary(answer, ctx.get('difficulty_index'),
+        field_summary = student_difficulty_summary(
+            answer,
+            ctx.get('difficulty_index'),
             field_questions=field_question_numbers((ctx.get('difficulty_index') or {}).get('section_spans'), alan_kodu),
-            field_only=True)
+            field_only=True,
+            exclude_questions=excluded_opt_qs or None,
+        )
         payload['target_difficulty'] = field_summary
     from apps.coaching.application.olcme_karne_pdf import karne_insights
 
@@ -2077,8 +2267,8 @@ def build_student_detail_payload(exam, answer, ranking_year, *, include_trend=Tr
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_analysis_classes(request, exam_pk):
     """
     Sınıf/Şube analizi.
@@ -2159,8 +2349,8 @@ def exam_analysis_classes(request, exam_pk):
 
 @api_view(['GET'])
 @renderer_classes([JSONRenderer, XlsxRenderer, CsvRenderer])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_analysis_rankings(request, exam_pk):
     """
     Sıralama ve yüzdelik dilim analizi.
@@ -2278,9 +2468,13 @@ def exam_analysis_rankings(request, exam_pk):
     else:
         ranking_list.sort(key=lambda x: x['puan'], reverse=True)
         all_scores = [r['puan'] for r in ranking_list]
-        for idx, r in enumerate(ranking_list, 1):
-            r['kurum_ici_sira'] = idx
-            r['toplam_ogrenci'] = len(ranking_list)
+        total_n = len(ranking_list)
+
+        def _set_rank(row, rank):
+            row['kurum_ici_sira'] = rank
+            row['toplam_ogrenci'] = total_n
+
+        _assign_competition_ranks(ranking_list, lambda r: float(r['puan'] or 0), _set_rank)
 
     total = len(ranking_list)
     for r in ranking_list:
@@ -2380,8 +2574,12 @@ def exam_analysis_rankings(request, exam_pk):
                 key=lambda r: _ayt_pt_puan(r, 'SAY') if (is_ayt or is_ayt11) else (r.get('puan') or 0),
                 reverse=True,
             )
-        for idx, r in enumerate(export_list, 1):
-            r['kurum_ici_sira'] = idx
+        export_key_fn = (
+            (lambda r: ((r.get('puan_turleri') or {}).get(pt_key) or {}).get('puan') or r.get('puan') or 0)
+            if (alan_filter and pt_key)
+            else ((lambda r: _ayt_pt_puan(r, 'SAY')) if (not alan_filter and (is_ayt or is_ayt11)) else (lambda r: r.get('puan') or 0))
+        )
+        _assign_competition_ranks(export_list, export_key_fn, lambda r, rank: r.__setitem__('kurum_ici_sira', rank))
 
         return export_rankings_file(
             export_format,
@@ -2411,6 +2609,7 @@ def exam_analysis_rankings(request, exam_pk):
         'puan_turleri_avgs': puan_turleri_avgs,
         'sinif_avgs': sinif_avgs,
         'referans_yil': ranking_year,
+        'kurum_ad': getattr(exam.kurum, 'ad', '') if exam.kurum_id else '',
     })
 
 
@@ -2441,8 +2640,8 @@ def _booklet_lookup(items):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_analysis_questions(request, exam_pk):
     """
     Madde (soru) analizi — zorluk derecesi, ayırt edicilik, çeldirici analizi.
@@ -2455,15 +2654,35 @@ def exam_analysis_questions(request, exam_pk):
 
     session_id = request.query_params.get('session_id')
     section_id = request.query_params.get('section_id')
+    booklet_param = (request.query_params.get('booklet') or '').upper().strip()
+    if booklet_param not in ('A', 'B', 'C', 'D'):
+        booklet_param = ''
 
     answers = _get_session_answers(exam, session_id)
     if not answers.exists():
-        return Response({'questions': [], 'message': 'Sonuç yok.'})
+        return Response({'questions': [], 'message': 'Sonuç yok.', 'available_booklets': [], 'active_booklet': ''})
+
+    available_booklets = sorted({
+        (b or '').upper() for b in answers.values_list('booklet', flat=True) if (b or '').strip()
+    })
+    if booklet_param:
+        answers = answers.filter(booklet__iexact=booklet_param)
+        if not answers.exists():
+            return Response({
+                'questions': [],
+                'total_students': 0,
+                'available_booklets': available_booklets,
+                'active_booklet': booklet_param,
+            })
 
     total_students = answers.count()
 
-    # Cevap anahtarı
-    answer_key = AnswerKey.primary_for(exam)
+    # Cevap anahtarı (tek kitapçık filtresinde o kitapçığın kendi anahtarı varsa öncelikli)
+    answer_key = None
+    if booklet_param:
+        answer_key = AnswerKey.objects.filter(exam=exam, booklet=booklet_param).first()
+    if not answer_key:
+        answer_key = AnswerKey.primary_for(exam)
     if not answer_key:
         return Response({'error': 'Cevap anahtarı bulunamadı.'}, status=400)
 
@@ -2533,6 +2752,8 @@ def exam_analysis_questions(request, exam_pk):
     def counts_for(q_data, a):
         if q_data['section_id'] in optional_ids and q_data['section_id'] not in attempted[a.id]:
             return None
+        if booklet_param and answer_key.booklet == booklet_param:
+            return str(q_data['question_number'])
         return lookup(q_data['item'], a.booklet)
 
     for a in answer_list:
@@ -2573,30 +2794,59 @@ def exam_analysis_questions(request, exam_pk):
                 if comp.get(key, {}).get('result') in ('correct', 'cancelled'):
                     correct_map[q_no] += 1
 
+    def _rounded_pct_triplet(c_cnt: int, w_cnt: int, e_cnt: int, denom: int) -> tuple[float, float, float]:
+        """En büyük kalan yöntemiyle tam %100.0 toplayan (1 ondalıklı) yüzdeler."""
+        if denom <= 0:
+            return 0.0, 0.0, 0.0
+        raw = [c_cnt * 1000 / denom, w_cnt * 1000 / denom, e_cnt * 1000 / denom]
+        floors = [int(x) for x in raw]
+        rem = 1000 - sum(floors)
+        if rem > 0:
+            order = sorted(range(3), key=lambda i: (raw[i] - floors[i], raw[i]), reverse=True)
+            for i in order[:rem]:
+                floors[i] += 1
+        elif rem < 0:
+            order = sorted(range(3), key=lambda i: (raw[i] - floors[i]))
+            for i in order[:-rem]:
+                floors[i] -= 1
+        return floors[0] / 10, floors[1] / 10, floors[2] / 10
+
     # Sonuçları derle
     questions_result = []
     for q_no, q_data in question_stats.items():
         answered = q_data['answered']
-        correct_pct = round((q_data['correct_count'] / answered) * 100, 1) if answered else 0
-        wrong_pct = round((q_data['wrong_count'] / answered) * 100, 1) if answered else 0
-        empty_pct = round((q_data['empty_count'] / answered) * 100, 1) if answered else 0
+        correct_pct, wrong_pct, empty_pct = _rounded_pct_triplet(
+            q_data['correct_count'], q_data['wrong_count'], q_data['empty_count'], answered,
+        )
 
         difficulty = BAND_LABEL[band_for_correct_pct(correct_pct)] if answered else ''
 
         # Ayırt edicilik indeksi: (Üst %27 doğru oranı - Alt %27 doğru oranı)
+        # Düşük örneklemde (answered < 4) üst/alt gruplar çakışıp yanıltıcı değer üretir.
         top_n = top_seen.get(q_no, 0)
         bot_n = bottom_seen.get(q_no, 0)
-        top_pct = (top_correct.get(q_no, 0) / top_n) if top_n else 0
-        bot_pct = (bottom_correct.get(q_no, 0) / bot_n) if bot_n else 0
-        discrimination = round(top_pct - bot_pct, 3)
+        if answered >= 4 and top_n > 0 and bot_n > 0 and not q_data['is_cancelled']:
+            top_pct = top_correct.get(q_no, 0) / top_n
+            bot_pct = bottom_correct.get(q_no, 0) / bot_n
+            discrimination = round(top_pct - bot_pct, 3)
+            top_group_pct = round(top_pct * 100, 1)
+            bottom_group_pct = round(bot_pct * 100, 1)
+        else:
+            discrimination = None
+            top_group_pct = None
+            bottom_group_pct = None
 
-        # Çeldirici analizi — en çok seçilen yanlış şık
-        wrong_choices = {
-            k: v for k, v in q_data['choices'].items()
-            if k != q_data['correct_answer'] and k != 'EMPTY' and v > 0
-        }
-        top_distractor = max(wrong_choices, key=wrong_choices.get) if wrong_choices else None
-        top_distractor_pct = round((wrong_choices.get(top_distractor, 0) / answered) * 100, 1) if top_distractor and answered else 0
+        # Çeldirici analizi — iptal sorularda çeldirici işaretlenmez
+        if q_data['is_cancelled']:
+            top_distractor = None
+            top_distractor_pct = 0.0
+        else:
+            wrong_choices = {
+                k: v for k, v in q_data['choices'].items()
+                if k != q_data['correct_answer'] and k != 'EMPTY' and v > 0
+            }
+            top_distractor = max(wrong_choices, key=wrong_choices.get) if wrong_choices else None
+            top_distractor_pct = round((wrong_choices.get(top_distractor, 0) / answered) * 100, 1) if top_distractor and answered else 0.0
 
         questions_result.append({
             'question_number': q_data['question_number'],
@@ -2614,6 +2864,8 @@ def exam_analysis_questions(request, exam_pk):
             'answered_count': answered,
             'difficulty': difficulty,
             'discrimination': discrimination,
+            'top_group_pct': top_group_pct,
+            'bottom_group_pct': bottom_group_pct,
 
             'choices': q_data['choices'],
             'top_distractor': top_distractor,
@@ -2625,6 +2877,8 @@ def exam_analysis_questions(request, exam_pk):
     return Response({
         'questions': questions_result,
         'total_students': total_students,
+        'available_booklets': available_booklets,
+        'active_booklet': booklet_param,
     })
 
 
@@ -2633,8 +2887,8 @@ def exam_analysis_questions(request, exam_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_analysis_strategy(request, exam_pk):
     """
     Otomatik strateji önerileri.
@@ -2816,8 +3070,8 @@ def exam_analysis_strategy(request, exam_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_analysis_comparison(request, exam_pk):
     """
     Karşılaştırmalı analiz — önceki sınavlarla karşılaştırma.

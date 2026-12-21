@@ -16,7 +16,7 @@ from ..services.exam_schedule_groups import (
     ensure_seviye_defaults,
     resolve_student_groups,
 )
-from ..views import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 
 
 def _ctx_or_error(request):
@@ -35,7 +35,7 @@ def _valid_pref(raw) -> str | None:
 
 
 @api_view(['GET', 'PUT'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([OlcmeModulePermission])
 def oturum_ayarlari_seviyeler(request):
     ctx, err = _ctx_or_error(request)
@@ -85,7 +85,7 @@ def oturum_ayarlari_seviyeler(request):
 
 
 @api_view(['GET', 'PATCH'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([OlcmeModulePermission])
 def oturum_ayarlari_ogrenciler(request):
     ctx, err = _ctx_or_error(request)

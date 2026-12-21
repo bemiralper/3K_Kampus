@@ -1,0 +1,375 @@
+/* Adım 6: Kayıt Özeti (2 Sütunlu Bento) — #0061A6 Spatial Glass, tam koyu tema ve mobil uyumlu */
+
+.wrap {
+  --sm-ink: var(--coach-text, #0f1b2d);
+  --sm-mute: var(--coach-muted, #64748b);
+  --sm-line: var(--coach-border, #e2e8f0);
+  --sm-line-soft: #eef2f6;
+  --sm-soft: var(--coach-surface, #f4f7fb);
+  --sm-card: var(--coach-card, #ffffff);
+  --sm-brand: #0061a6;
+  --sm-brand-soft: rgba(0, 97, 166, 0.09);
+  --sm-brand-border: rgba(0, 97, 166, 0.28);
+  --sm-good: #15803d;
+  --sm-good-soft: rgba(22, 163, 74, 0.11);
+  --sm-good-border: rgba(22, 163, 74, 0.28);
+  --sm-warn: #b45309;
+  --sm-warn-soft: rgba(217, 119, 6, 0.11);
+  --sm-warn-border: rgba(217, 119, 6, 0.3);
+  --sm-danger: #b91c1c;
+  --sm-danger-soft: rgba(220, 38, 38, 0.09);
+  --sm-danger-border: rgba(220, 38, 38, 0.28);
+  --sm-shadow: 0 1px 2px rgba(15, 27, 45, 0.04), 0 8px 24px -18px rgba(15, 27, 45, 0.12);
+
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  color: var(--sm-ink);
+}
+
+.wrap *,
+.wrap *::before,
+.wrap *::after {
+  box-sizing: border-box;
+}
+
+/* ── Hazırlık Kontrol Bandı ────────────────────────────────────────────── */
+
+.banner {
+  background: var(--sm-good-soft);
+  border: 1px solid var(--sm-good-border);
+  border-radius: 15px;
+  padding: 13px 15px;
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.bannerWarn {
+  background: var(--sm-warn-soft);
+  border-color: var(--sm-warn-border);
+}
+
+.bannerDanger {
+  background: var(--sm-danger-soft);
+  border-color: var(--sm-danger-border);
+}
+
+.bannerHead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--sm-good);
+}
+
+.bannerWarn .bannerHead {
+  color: var(--sm-warn);
+}
+
+.bannerDanger .bannerHead {
+  color: var(--sm-danger);
+}
+
+.checkChips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.checkChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--sm-warn-border);
+  background: var(--sm-card);
+  color: var(--sm-warn);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.checkChipDanger {
+  border-color: var(--sm-danger-border);
+  color: var(--sm-danger);
+}
+
+.checkChip:hover {
+  filter: brightness(0.97);
+}
+
+/* ── 2 Sütunlu Bento Izgarası ──────────────────────────────────────────── */
+
+.grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: stretch;
+}
+
+.card {
+  background: var(--sm-card);
+  border: 1px solid var(--sm-line);
+  border-radius: 16px;
+  box-shadow: var(--sm-shadow);
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--sm-line-soft);
+}
+
+.cardTitleWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.cardIcon {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: var(--sm-brand-soft);
+  color: var(--sm-brand);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--sm-ink);
+}
+
+.editBtns {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-shrink: 0;
+}
+
+.editBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 27px;
+  padding: 0 9px;
+  border-radius: 8px;
+  border: 1px solid var(--sm-line);
+  background: var(--sm-soft);
+  color: var(--sm-brand);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.editBtn:hover {
+  border-color: var(--sm-brand-border);
+  background: var(--sm-brand-soft);
+}
+
+/* ── Satırlar & Rozetler ───────────────────────────────────────────────── */
+
+.rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 12.5px;
+}
+
+.rowLabel {
+  color: var(--sm-mute);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+
+.rowVal {
+  color: var(--sm-ink);
+  font-weight: 650;
+  text-align: right;
+  word-break: break-word;
+  font-variant-numeric: tabular-nums;
+}
+
+.pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--sm-soft);
+  border: 1px solid var(--sm-line);
+  color: var(--sm-ink);
+  font-size: 11.5px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.pillBrand {
+  background: var(--sm-brand-soft);
+  border-color: var(--sm-brand-border);
+  color: var(--sm-brand);
+}
+
+.pillGood {
+  background: var(--sm-good-soft);
+  border-color: var(--sm-good-border);
+  color: var(--sm-good);
+}
+
+.pillWarn {
+  background: var(--sm-warn-soft);
+  border-color: var(--sm-warn-border);
+  color: var(--sm-warn);
+}
+
+.subList {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.subItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--sm-soft);
+  border: 1px solid var(--sm-line-soft);
+  font-size: 12.5px;
+  flex-wrap: wrap;
+}
+
+.subItemTitle {
+  font-weight: 700;
+  color: var(--sm-ink);
+}
+
+.subItemMeta {
+  font-size: 11.5px;
+  color: var(--sm-mute);
+  font-variant-numeric: tabular-nums;
+}
+
+.emptyText {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--sm-mute);
+  line-height: 1.45;
+}
+
+.kpiMini {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(84px, 1fr));
+  gap: 7px;
+}
+
+.kpiBox {
+  padding: 9px 10px;
+  border-radius: 11px;
+  background: var(--sm-soft);
+  border: 1px solid var(--sm-line-soft);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kpiBoxVal {
+  font-size: 18px;
+  font-weight: 800;
+  line-height: 1.1;
+  color: var(--sm-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.kpiBoxLbl {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--sm-mute);
+}
+
+/* ── Responsive ────────────────────────────────────────────────────────── */
+
+@media (max-width: 820px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 13px;
+  }
+  .row {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  .rowVal {
+    text-align: left;
+  }
+}
+
+/* ── Koyu Tema ─────────────────────────────────────────────────────────── */
+
+:global([data-coach-theme="dark"]) .wrap,
+:global([data-theme="dark"]) .wrap {
+  --sm-ink: #f1f5f9;
+  --sm-mute: #94a3b8;
+  --sm-line: #273549;
+  --sm-line-soft: #1e293b;
+  --sm-soft: #0f172a;
+  --sm-card: #131c2b;
+  --sm-brand: #38bdf8;
+  --sm-brand-soft: rgba(56, 189, 248, 0.14);
+  --sm-brand-border: rgba(56, 189, 248, 0.34);
+  --sm-good: #4ade80;
+  --sm-good-soft: rgba(34, 197, 94, 0.16);
+  --sm-good-border: rgba(34, 197, 94, 0.34);
+  --sm-warn: #fde68a;
+  --sm-warn-soft: rgba(245, 158, 11, 0.14);
+  --sm-warn-border: rgba(245, 158, 11, 0.34);
+  --sm-danger: #fca5a5;
+  --sm-danger-soft: rgba(244, 63, 94, 0.16);
+  --sm-danger-border: rgba(244, 63, 94, 0.36);
+  --sm-shadow: 0 2px 12px rgba(0, 0, 0, 0.24);
+}

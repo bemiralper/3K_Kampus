@@ -20,7 +20,7 @@ from apps.coaching.application.olcme_publish import (
     sync_dispatches_from_exam,
 )
 from ..interfaces.sube_context import get_exam_or_response
-from . import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 
 
 class RecipientOptionsSerializer(serializers.Serializer):
@@ -50,8 +50,8 @@ def _parse_when(raw):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_publish_status(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -78,8 +78,8 @@ def _as_int_list(raw):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_publish_preview(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -94,8 +94,8 @@ def exam_publish_preview(request, exam_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_publish_send_now(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -124,8 +124,8 @@ def exam_publish_send_now(request, exam_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_publish_reschedule(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -156,8 +156,8 @@ def exam_publish_reschedule(request, exam_pk):
 
 
 @api_view(['GET', 'POST', 'DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_answer_key_pdf(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:

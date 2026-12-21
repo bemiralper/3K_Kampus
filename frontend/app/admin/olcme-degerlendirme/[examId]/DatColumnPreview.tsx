@@ -13,15 +13,17 @@ interface Props {
   onRange: (start: number, end: number) => void;
   onContextMenu?: (event: React.MouseEvent) => void;
   maxHeight?: number;
+  focusCol?: { col: number; nonce: number } | null;
 }
 
-function OverlayLayer({ gridRef, mappings, selLo, selHi, getColorIndex, linesCount }: {
+function OverlayLayer({ gridRef, mappings, selLo, selHi, getColorIndex, linesCount, onMetrics }: {
   gridRef: React.RefObject<HTMLDivElement | null>;
   mappings: FieldMapping[];
   selLo: number | null;
   selHi: number | null;
   getColorIndex: (field: string) => number;
   linesCount: number;
+  onMetrics?: (m: { offsetPx: number; chPx: number; rulerH: number }) => void;
 }) {
   const [metrics, setMetrics] = useState<{ offsetPx: number; chPx: number; rulerH: number } | null>(null);
 
@@ -54,10 +56,12 @@ function OverlayLayer({ gridRef, mappings, selLo, selHi, getColorIndex, linesCou
         && Math.abs(prev.chPx - chW) < 0.05
         && Math.abs(prev.rulerH - rulerH) < 0.5
       ) return prev;
-      return { offsetPx, chPx: chW, rulerH };
+      const next = { offsetPx, chPx: chW, rulerH };
+      onMetrics?.(next);
+      return next;
     });
     return true;
-  }, [gridRef]);
+  }, [gridRef, onMetrics]);
 
   useLayoutEffect(() => {
     if (remeasure()) return;
@@ -95,28 +99,28 @@ function OverlayLayer({ gridRef, mappings, selLo, selHi, getColorIndex, linesCou
   const offsetPx = metrics?.offsetPx ?? 54;
   const chPx = metrics?.chPx ?? 7.5;
   const rulerH = metrics?.rulerH ?? 22;
+  const bandTop = rulerH + (mappings.length > 0 ? 20 : 0);
 
   return (
     <>
       {mappings.map(m => {
-        const colorIdx = getColorIndex(m.field) % 4;
+        const colorIdx = getColorIndex(m.field) % 8;
         return (
           <div key={m.field} className={`${s.datMappedCol} ${s[`mapColor${colorIdx}`]}`}
             style={{
               left: `${offsetPx + m.start * chPx}px`,
               width: `${(m.end - m.start) * chPx}px`,
-              top: `${rulerH}px`,
-              height: `calc(100% - ${rulerH}px)`,
-            }}>
-            <span className={`${s.datMappedLabel} ${s[`mapLabelColor${colorIdx}`]}`}>{m.label}</span>
-          </div>
+              top: `${bandTop}px`,
+              height: `calc(100% - ${bandTop}px)`,
+            }}
+          />
         );
       })}
       {selLo !== null && selHi !== null && (
         <div className={s.datSelection}
           style={{
             left: `${offsetPx + selLo * chPx}px`,
-            width: `${Math.max(selHi - selLo, 1) * chPx}px`,
+            width: `${(selHi - selLo + 1) * chPx}px`,
             top: `${rulerH}px`,
             height: `calc(100% - ${rulerH}px)`,
           }}
@@ -127,7 +131,7 @@ function OverlayLayer({ gridRef, mappings, selLo, selHi, getColorIndex, linesCou
 }
 
 export default function DatColumnPreview({
-  lines, mappings, getColorIndex, selStart, selEnd, onRange, onContextMenu, maxHeight = 460,
+  lines, mappings, getColorIndex, selStart, selEnd, onRange, onContextMenu, maxHeight = 460, focusCol,
 }: Props) {
   const gridRef = useRef<HTMLDivElement>(null);
   const chWidthRef = useRef(0);
@@ -138,11 +142,24 @@ export default function DatColumnPreview({
   const dragScrollRafRef = useRef(0);
   const dragScrollFrameRef = useRef<() => void>(() => {});
   const [hScroll, setHScroll] = useState({ left: 0, max: 0 });
+  const [rulerMetrics, setRulerMetrics] = useState<{ offsetPx: number; chPx: number; rulerH: number } | null>(null);
 
   const maxLen = lines.reduce((max, line) => Math.max(max, line.length), 0);
-  const rulerChars = Array.from({ length: Math.min(maxLen, 4000) }, (_, i) => i);
+  const tickPositions = [];
+  for (let i = 0; i < Math.min(maxLen, 4000); i += 5) tickPositions.push(i);
   const selLo = selStart !== null && selEnd !== null ? Math.min(selStart, selEnd) : null;
   const selHi = selStart !== null && selEnd !== null ? Math.max(selStart, selEnd) : null;
+
+  const handleMetrics = useCallback((m: { offsetPx: number; chPx: number; rulerH: number }) => {
+    setRulerMetrics(prev => (
+      prev
+      && Math.abs(prev.offsetPx - m.offsetPx) < 0.5
+      && Math.abs(prev.chPx - m.chPx) < 0.05
+      && Math.abs(prev.rulerH - m.rulerH) < 0.5
+        ? prev
+        : m
+    ));
+  }, []);
 
   const charPosFromEvent = useCallback((e: { clientX: number; target: EventTarget | null }): number | null => {
     const grid = gridRef.current;
@@ -234,6 +251,13 @@ export default function DatColumnPreview({
     };
   }, [lines]);
 
+  useEffect(() => {
+    const wrap = gridRef.current;
+    if (!focusCol || !wrap || !rulerMetrics) return;
+    const targetX = rulerMetrics.offsetPx + focusCol.col * rulerMetrics.chPx;
+    wrap.scrollTo({ left: Math.max(0, targetX - 60), behavior: 'smooth' });
+  }, [focusCol, rulerMetrics]);
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.pointerType === 'touch') {
       touchScrollRef.current = true;
@@ -285,14 +309,40 @@ export default function DatColumnPreview({
         }}
       >
         <div className={s.datGrid}>
-          <span className={`${s.datGridLine} ${s.datRulerLine}`}>
+          <span className={`${s.datGridLine} ${s.datRulerLine}`} style={{ height: 22 }}>
             <span className={s.datGridLineNum} style={{ visibility: 'hidden' }}>0</span>
             <span className={s.datRulerContent} data-ruler>
-              {rulerChars.map(i => (
-                <span key={i} className={s.datRulerChar}>{i % 10 === 0 ? i : (i % 5 === 0 ? '·' : '')}</span>
+              {rulerMetrics && tickPositions.map(i => (
+                <span
+                  key={i}
+                  className={i % 10 === 0 ? s.datRulerTickNum : s.datRulerTickDot}
+                  style={{ left: `${rulerMetrics.offsetPx + i * rulerMetrics.chPx}px` }}
+                >
+                  {i % 10 === 0 ? i : '·'}
+                </span>
               ))}
             </span>
           </span>
+          {mappings.length > 0 && rulerMetrics && (
+            <span className={`${s.datGridLine} ${s.datLabelBand}`} aria-hidden>
+              {mappings.map(m => {
+                const colorIdx = getColorIndex(m.field) % 8;
+                return (
+                  <span
+                    key={m.field}
+                    className={`${s.datBandPill} ${s[`mapLabelColor${colorIdx}`]}`}
+                    style={{
+                      left: `${rulerMetrics.offsetPx + m.start * rulerMetrics.chPx}px`,
+                      width: `${Math.max(12, (m.end - m.start) * rulerMetrics.chPx)}px`,
+                    }}
+                    title={`${m.label} [${m.start}–${m.end})`}
+                  >
+                    {m.label}
+                  </span>
+                );
+              })}
+            </span>
+          )}
           {lines.map((line, idx) => (
             <span key={idx} className={s.datGridLine}>
               <span className={s.datGridLineNum}>{idx + 1}</span>
@@ -306,6 +356,7 @@ export default function DatColumnPreview({
             selHi={selHi}
             getColorIndex={getColorIndex}
             linesCount={lines.length}
+            onMetrics={handleMetrics}
           />
         </div>
       </div>

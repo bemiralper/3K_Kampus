@@ -49,10 +49,16 @@ class KarneNotifyPreview:
 
 
 def _mask_phone(phone: str) -> str:
-    p = (phone or '').strip()
-    if len(p) < 4:
-        return p
-    return f'{p[:3]}***{p[-2:]}'
+    digits = ''.join(ch for ch in (phone or '') if ch.isdigit())
+    if len(digits) == 12 and digits.startswith('90'):
+        digits = '0' + digits[2:]
+    elif len(digits) == 10 and digits.startswith('5'):
+        digits = '0' + digits
+    if len(digits) >= 10:
+        return f'{digits[:4]} *** ** {digits[-2:]}'
+    if len(digits) >= 6:
+        return f'{digits[:3]} *** {digits[-2:]}'
+    return (phone or '').strip()
 
 
 def _fmt_num(n, digits=2) -> str:
@@ -97,7 +103,7 @@ def _context(karne: dict, *, veli=None) -> dict[str, Any]:
         'baslama_saati': baslama,
         'bitis_saati': bitis,
         'oturum_ad': karne.get('session_name') or '',
-        'puan': _fmt_num(karne.get('puan'), 3),
+        'puan': _fmt_num(karne.get('puan'), 2),
         'net': _fmt_num(
             karne.get('alan_net') if karne.get('alan_net') is not None else karne.get('toplam_net'),
             2,

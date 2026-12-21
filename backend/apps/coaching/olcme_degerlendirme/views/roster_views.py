@@ -3,6 +3,7 @@ from io import BytesIO
 
 from django.db import transaction
 from django.http import HttpResponse
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -17,6 +18,7 @@ from ..services.exam_roster import (
     apply_seating,
     assign_participant_to_room,
     assign_participant_to_seat,
+    swap_participant_seats,
     create_exam_sessions,
     enrich_participants,
     mark_seat_notified,
@@ -30,11 +32,12 @@ from ..services.exam_roster import (
     participant_student_ids,
     exam_seating_capacity_error,
     rooms_for_session,
+    seat_is_locked,
+    seat_is_stale,
     serialize_participant,
     _profil_foto,
 )
 from ..services.exam_schedule_groups import attach_groups_to_candidates
-from ..views import CsrfExemptSessionAuthentication
 from shared.context import get_secili_egitim_yili_id
 
 
@@ -144,8 +147,20 @@ def apply_roster_payload(exam, data: dict) -> dict:
     removed = _int_list(data.get('removed_auto_ids'))
     replace_auto_participants(exam, candidates, removed_ids=removed)
 
-    for sid in _int_list(data.get('manual_student_ids')):
-        add_manual_participant(exam, sid)
+    manual_ids = _int_list(data.get('manual_student_ids'))
+    if manual_ids:
+        from apps.ogrenci.domain.models import Ogrenci
+        allowed_manual = set(
+            Ogrenci.objects.filter(
+                pk__in=manual_ids,
+                aktif_mi=True,
+                kurum_id=exam.kurum_id,
+                sube_id=exam.sube_id,
+            ).values_list('id', flat=True)
+        )
+        for sid in manual_ids:
+            if sid in allowed_manual:
+                add_manual_participant(exam, sid)
 
     seating_mode = data.get('seating_mode')
     assignments = data.get('seat_assignments')
@@ -172,8 +187,8 @@ def apply_roster_payload(exam, data: dict) -> dict:
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def preview_participants(request):
     ctx, err = mandatory_olcme_context(request)
     if err:
@@ -194,9 +209,87 @@ def preview_participants(request):
     })
 
 
+@api_view(['GET'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
+def search_candidate_students(request):
+    """Sınav oluşturulmadan önce şubedeki aktif öğrencileri manuel eklemek için arar."""
+    ctx, err = mandatory_olcme_context(request)
+    if err:
+        return err
+    q = (request.query_params.get('q') or '').strip()
+    if len(q) < 2:
+        return Response([])
+
+    from django.db.models import Q
+    from apps.ogrenci.domain.models import Ogrenci, OgrenciKayit
+    from ..services.exam_roster import CandidateRec, _seviye_ad, _seviye_of, _tr_sort_key
+
+    ey_id = get_secili_egitim_yili_id(request)
+    tokens = [t for t in q.split() if t]
+    name_filter = Q()
+    for tok in tokens:
+        name_filter &= (
+            Q(ad__icontains=tok)
+            | Q(soyad__icontains=tok)
+            | Q(tc_kimlik_no__icontains=tok)
+        )
+    okul_no_qs = OgrenciKayit.objects.filter(
+        aktif_mi=True,
+        kurum_id=ctx['kurum_id'],
+        sube_id=ctx['sube_id'],
+        okul_no__icontains=q,
+    )
+    if ey_id:
+        okul_no_qs = okul_no_qs.filter(egitim_yili_id=ey_id)
+    okul_no_ids = list(okul_no_qs.values_list('ogrenci_id', flat=True)[:30])
+
+    qs = Ogrenci.objects.filter(
+        aktif_mi=True,
+        kurum_id=ctx['kurum_id'],
+        sube_id=ctx['sube_id'],
+    ).filter(name_filter | Q(pk__in=okul_no_ids))
+    students = list(qs[:40])
+    students.sort(key=lambda o: (_tr_sort_key(o.soyad), _tr_sort_key(o.ad), o.pk))
+    students = students[:20]
+
+    if not students:
+        return Response([])
+
+    kayit_qs = OgrenciKayit.objects.filter(
+        ogrenci_id__in=[o.pk for o in students],
+        aktif_mi=True,
+        kurum_id=ctx['kurum_id'],
+        sube_id=ctx['sube_id'],
+    ).select_related('sinif', 'sinif_seviyesi', 'sinif__sinif_seviyesi')
+    if ey_id:
+        kayit_qs = kayit_qs.filter(egitim_yili_id=ey_id)
+    kayitlar: dict[int, OgrenciKayit] = {}
+    for k in kayit_qs.order_by('-id'):
+        kayitlar.setdefault(k.ogrenci_id, k)
+
+    recs = []
+    for o in students:
+        k = kayitlar.get(o.pk)
+        recs.append(CandidateRec(
+            student_id=o.pk,
+            ad=(o.ad or '').strip(),
+            soyad=(o.soyad or '').strip(),
+            tc=(o.tc_kimlik_no or '').strip(),
+            okul_no=(k.okul_no or '').strip() if k else '',
+            sinif=getattr(k.sinif, 'ad', '') or '' if k else '',
+            sinif_seviyesi_id=_seviye_of(k) if k else None,
+            sinif_seviyesi=_seviye_ad(k) if k else '',
+            source='manual',
+            profil_foto=_profil_foto(o),
+        ))
+    attach_groups_to_candidates(recs, sube_id=ctx['sube_id'], egitim_yili_id=ey_id)
+    return Response([r.as_dict() for r in recs])
+
+
 @api_view(['GET', 'PUT'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_audience(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -269,8 +362,8 @@ def _missing_student_rows(exam) -> list[dict]:
 
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_participants_missing(request, exam_pk):
     """Seçime uyup listede olmayanlar. POST yalnız bu kümeden ekler, salon atamaz."""
     exam, err = get_exam_or_response(request, exam_pk)
@@ -305,8 +398,8 @@ def exam_participants_missing(request, exam_pk):
 
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_participants(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -343,8 +436,8 @@ def exam_participants(request, exam_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_participant_add(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -422,8 +515,8 @@ def exam_participant_add(request, exam_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_participants_bulk_attendance(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -446,8 +539,8 @@ def exam_participants_bulk_attendance(request, exam_pk):
 
 
 @api_view(['PATCH', 'DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_participant_detail(request, exam_pk, participant_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -476,7 +569,15 @@ def exam_participant_detail(request, exam_pk, participant_pk):
         target = exam.exam_sessions.filter(pk=sid).first() if sid else None
         if sid and not target:
             return Response({'error': 'Oturum bulunamadı.'}, status=400)
-        moved, move_err = move_participant_to_session(p, target)
+        move_room = None
+        move_seat = None
+        if 'room_id' in request.data and request.data.get('room_id') not in (None, ''):
+            move_room = ExamRoom.objects.filter(exam=exam, pk=request.data.get('room_id')).first()
+            if not move_room:
+                return Response({'error': 'Salon bulunamadı.'}, status=400)
+        if 'seat_no' in request.data and request.data.get('seat_no') not in (None, ''):
+            move_seat = request.data.get('seat_no')
+        moved, move_err = move_participant_to_session(p, target, room=move_room, seat_no=move_seat)
         if not moved:
             return Response({'error': move_err or 'Oturum değiştirilemedi.'}, status=400)
         # Taşıma başarılı ama yer bulunamadıysa 400 dönmek kaydı yarım
@@ -514,9 +615,50 @@ def exam_participant_detail(request, exam_pk, participant_pk):
     return Response(_participant_row(exam, p.pk))
 
 
+@api_view(['POST'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
+def exam_participants_swap(request, exam_pk):
+    """İki katılımcının salon/sırasını atomik olarak yer değiştirir."""
+    exam, err = get_exam_or_response(request, exam_pk)
+    if err:
+        return err
+    try:
+        first_id = int(request.data.get('first_id'))
+        second_id = int(request.data.get('second_id'))
+    except (TypeError, ValueError):
+        return Response({'error': 'İki geçerli katılımcı ID gerekli.'}, status=400)
+    force = bool(request.data.get('force'))
+
+    p1 = ExamParticipant.objects.select_related('room').filter(exam=exam, pk=first_id).first()
+    p2 = ExamParticipant.objects.select_related('room').filter(exam=exam, pk=second_id).first()
+    if not p1 or not p2:
+        return Response({'error': 'Katılımcı bulunamadı.'}, status=404)
+
+    if not force:
+        locked = [p for p in (p1, p2) if seat_is_locked(p) and not seat_is_stale(p)]
+        if locked:
+            return Response(
+                {
+                    'error': 'Sınav bilgisi mesajı gönderilen öğrencilerin yeri kilitlidir.',
+                    'locked': True,
+                    'locked_ids': [p.pk for p in locked],
+                },
+                status=409,
+            )
+
+    swap_err = swap_participant_seats(p1, p2)
+    if swap_err:
+        return Response({'error': swap_err}, status=400)
+    return Response({
+        'first': _participant_row(exam, p1.pk),
+        'second': _participant_row(exam, p2.pk),
+    })
+
+
 @api_view(['GET', 'PUT'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_rooms(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -527,8 +669,16 @@ def exam_rooms(request, exam_pk):
             payload = request.data
         if not isinstance(payload, list):
             return Response({'error': 'Salon listesi geçersiz.'}, status=400)
+        scope_sid = None
+        if isinstance(request.data, dict) and request.data.get('exam_session_id') not in (None, ''):
+            try:
+                scope_sid = int(request.data.get('exam_session_id'))
+            except (TypeError, ValueError):
+                return Response({'error': 'Geçersiz oturum.'}, status=400)
+            if not exam.exam_sessions.filter(pk=scope_sid).exists():
+                return Response({'error': 'Oturum bulunamadı.'}, status=400)
         try:
-            replace_rooms(exam, payload)
+            replace_rooms(exam, payload, scope_session_id=scope_sid)
         except ValueError as exc:
             return Response({'error': str(exc)}, status=400)
     rooms = list(exam.rooms.order_by('order', 'id'))
@@ -543,8 +693,8 @@ def exam_rooms(request, exam_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_seating(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -566,7 +716,10 @@ def exam_seating(request, exam_pk):
         mode = request.data.get('mode') or 'shuffle'
         if mode not in ('sequential', 'shuffle', 'cross'):
             return Response({'error': 'Geçersiz yerleştirme modu.'}, status=400)
-        result = apply_seating(exam, mode=mode, exam_session=session)
+        include_locked = bool(request.data.get('include_locked'))
+        result = apply_seating(
+            exam, mode=mode, exam_session=session, include_locked=include_locked,
+        )
     if not result.get('ok'):
         return Response({'error': result.get('error')}, status=400)
     return Response(result)
@@ -633,7 +786,7 @@ def _xlsx_response(exam, rows, filename: str, kind: str):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def exam_roster_export(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
@@ -647,7 +800,7 @@ def exam_roster_export(request, exam_pk):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def exam_participant_search(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
@@ -809,10 +962,16 @@ def _filled_preview_body(event, recipient_type, ctx, *, kurum_id, sube_id=None):
 
 
 def _mask_phone(phone: str) -> str:
-    p = (phone or '').strip()
-    if len(p) < 4:
-        return p
-    return f'{p[:3]}***{p[-2:]}'
+    digits = ''.join(ch for ch in (phone or '') if ch.isdigit())
+    if len(digits) == 12 and digits.startswith('90'):
+        digits = '0' + digits[2:]
+    elif len(digits) == 10 and digits.startswith('5'):
+        digits = '0' + digits
+    if len(digits) >= 10:
+        return f'{digits[:4]} *** ** {digits[-2:]}'
+    if len(digits) >= 6:
+        return f'{digits[:3]} *** {digits[-2:]}'
+    return (phone or '').strip()
 
 
 def _hatirlatma_rows(
@@ -888,7 +1047,7 @@ def _notify_event_or_error(raw):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def exam_hatirlatma_preview(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
@@ -933,8 +1092,8 @@ def exam_hatirlatma_preview(request, exam_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_hatirlatma_send(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -953,6 +1112,21 @@ def exam_hatirlatma_send(request, exam_pk):
     from apps.communication.application.bulk_dispatch import map_bulk
 
     ids = _int_list(request.data.get('participant_ids'))
+    raw_targets = request.data.get('targets')
+    explicit_targets: set[tuple[int, str, int]] | None = None
+    if isinstance(raw_targets, list):
+        explicit_targets = set()
+        for t in raw_targets:
+            if not isinstance(t, dict):
+                continue
+            try:
+                t_pid = int(t.get('participant_id'))
+                t_kind = str(t.get('kind') or '').strip()
+                t_person = int(t.get('person_id'))
+            except (TypeError, ValueError):
+                continue
+            if t_kind in ('veli', 'ogrenci'):
+                explicit_targets.add((t_pid, t_kind, t_person))
     if 'student_ids' in request.data:
         selected_students = set(_int_list(request.data.get('student_ids')))
         include_all_students = False
@@ -971,7 +1145,12 @@ def exam_hatirlatma_send(request, exam_pk):
         p = ExamParticipant.objects.select_related('student', 'room', 'exam_session').get(pk=row['participant_id'])
         for item in row['recipients']:
             if item['recipient_type'] == 'veli':
-                if not item['veli_id'] or item['veli_id'] not in selected_veli:
+                if not item['veli_id']:
+                    continue
+                if explicit_targets is not None:
+                    if (p.id, 'veli', int(item['veli_id'])) not in explicit_targets:
+                        continue
+                elif item['veli_id'] not in selected_veli:
                     continue
                 if item['skip_reason']:
                     skipped += 1
@@ -996,7 +1175,10 @@ def exam_hatirlatma_send(request, exam_pk):
                     sent_by_user_id=sent_by,
                 )))
             elif item['recipient_type'] == 'ogrenci':
-                if selected_students is not None:
+                if explicit_targets is not None:
+                    if (p.id, 'ogrenci', int(p.student_id)) not in explicit_targets:
+                        continue
+                elif selected_students is not None:
                     if p.student_id not in selected_students:
                         continue
                 elif not include_all_students:
@@ -1019,33 +1201,74 @@ def exam_hatirlatma_send(request, exam_pk):
                 )))
     notified: set[int] = set()
     linked: list[tuple[str, str, int]] = []
+    results_log: list[dict] = []
     for (p, label, kind, person_id, _fn), result in zip(
         jobs, map_bulk([fn for _p, _label, _kind, _pid, fn in jobs]),
     ):
         message_id = getattr(result, 'message_id', None)
         if message_id and not isinstance(result, Exception):
             linked.append((str(message_id), kind, person_id))
+        student_name = f'{p.student.ad} {p.student.soyad}'.strip() if p.student_id else ''
+        display = label or student_name or 'Alıcı'
         if result and not isinstance(result, Exception) and result.success:
             sent += 1
             notified.add(p.id)
+            results_log.append({
+                'participant_id': p.id,
+                'student_id': p.student_id,
+                'person_id': person_id,
+                'kind': kind,
+                'name': display,
+                'student_name': student_name,
+                'status': 'sent',
+                'reason': '',
+            })
         else:
             skipped += 1
+            reason = str(result) if isinstance(result, Exception) else (getattr(result, 'error', '') or 'Gönderilemedi')
             if label:
                 errors.append(label)
+            results_log.append({
+                'participant_id': p.id,
+                'student_id': p.student_id,
+                'person_id': person_id,
+                'kind': kind,
+                'name': display,
+                'student_name': student_name,
+                'status': 'failed',
+                'reason': reason[:160],
+            })
+    campaign_id = None
+    existing_campaign_id = request.data.get('campaign_id')
     if event.key in ('sinav.yoklama', HATIRLATMA_EVENT):
-        _record_sinav_notify_campaign(exam, request.user, linked, event.key)
+        campaign_id = _record_sinav_notify_campaign(
+            exam, request.user, linked, event.key, campaign_id=existing_campaign_id,
+        )
     if event.key == HATIRLATMA_EVENT:
         for p, _label, _kind, _pid, _fn in jobs:
             if p.id in notified:
                 mark_seat_notified(p)
                 notified.discard(p.id)
-    return Response({'sent': sent, 'skipped': skipped, 'errors': errors})
+    return Response({
+        'sent': sent,
+        'skipped': skipped,
+        'errors': errors,
+        'campaign_id': str(campaign_id) if campaign_id else None,
+        'results': results_log,
+    })
 
 
-def _record_sinav_notify_campaign(exam, user, linked: list[tuple[str, str, int]], event_key: str) -> None:
-    """Gönderilen sınav mesajlarını toplu gönderim geçmişine bir kampanya olarak yazar."""
+def _record_sinav_notify_campaign(
+    exam,
+    user,
+    linked: list[tuple[str, str, int]],
+    event_key: str,
+    *,
+    campaign_id=None,
+):
+    """Gönderilen sınav mesajlarını toplu gönderim geçmişine tek kampanya olarak yazar/ekler."""
     if not linked:
-        return
+        return campaign_id
     from apps.communication.application.campaign_service import CampaignStatsService
     from apps.communication.domain.enums import CampaignStatus, Channel
     from apps.communication.domain.models import Message, OutboundCampaign, OutboundQueueItem
@@ -1055,41 +1278,61 @@ def _record_sinav_notify_campaign(exam, user, linked: list[tuple[str, str, int]]
         Message.objects.filter(id__in=message_ids).select_related('conversation')
     )
     if not messages:
-        return
+        return campaign_id
     veli_ids = sorted({pid for _mid, kind, pid in linked if kind == 'veli'})
     ogrenci_ids = sorted({pid for _mid, kind, pid in linked if kind == 'ogrenci'})
-    channel_config_id = next(
-        (
-            msg.conversation.channel_config_id
-            for msg in messages
-            if msg.conversation_id and msg.conversation.channel_config_id
-        ),
-        None,
-    )
-    body = next((msg.body for msg in messages if (msg.body or '').strip()), '')
-    campaign = OutboundCampaign.objects.create(
-        kurum_id=exam.kurum_id,
-        sube_id=exam.sube_id,
-        channel=Channel.WHATSAPP,
-        channel_config_id=channel_config_id,
-        created_by=user if getattr(user, 'is_authenticated', False) else None,
-        title=(
-            f"{'Sınav bilgisi' if event_key == HATIRLATMA_EVENT else 'Sınav yoklama'} — {exam.name}"
-        )[:200],
-        body_template=body,
-        status=CampaignStatus.QUEUED,
-        total_recipients=len(messages),
-        materialized_count=len(messages),
-        recipient_filter_json={
-            'included_veli_ids': veli_ids,
-            'included_ogrenci_ids': ogrenci_ids,
-            'origin': event_key,
-            'exam_id': exam.id,
-        },
-    )
+
+    campaign = None
+    if campaign_id:
+        try:
+            campaign = OutboundCampaign.objects.filter(
+                id=campaign_id, kurum_id=exam.kurum_id,
+            ).first()
+        except Exception:
+            campaign = None
+
+    if campaign is not None:
+        meta = dict(campaign.recipient_filter_json or {})
+        meta['included_veli_ids'] = sorted(set(meta.get('included_veli_ids') or []) | set(veli_ids))
+        meta['included_ogrenci_ids'] = sorted(set(meta.get('included_ogrenci_ids') or []) | set(ogrenci_ids))
+        campaign.recipient_filter_json = meta
+        campaign.total_recipients = (campaign.total_recipients or 0) + len(messages)
+        campaign.materialized_count = (campaign.materialized_count or 0) + len(messages)
+        campaign.save(update_fields=['recipient_filter_json', 'total_recipients', 'materialized_count', 'updated_at'])
+    else:
+        channel_config_id = next(
+            (
+                msg.conversation.channel_config_id
+                for msg in messages
+                if msg.conversation_id and msg.conversation.channel_config_id
+            ),
+            None,
+        )
+        body = next((msg.body for msg in messages if (msg.body or '').strip()), '')
+        campaign = OutboundCampaign.objects.create(
+            kurum_id=exam.kurum_id,
+            sube_id=exam.sube_id,
+            channel=Channel.WHATSAPP,
+            channel_config_id=channel_config_id,
+            created_by=user if getattr(user, 'is_authenticated', False) else None,
+            title=(
+                f"{'Sınav bilgisi' if event_key == HATIRLATMA_EVENT else 'Sınav yoklama'} — {exam.name}"
+            )[:200],
+            body_template=body,
+            status=CampaignStatus.QUEUED,
+            total_recipients=len(messages),
+            materialized_count=len(messages),
+            recipient_filter_json={
+                'included_veli_ids': veli_ids,
+                'included_ogrenci_ids': ogrenci_ids,
+                'origin': event_key,
+                'exam_id': exam.id,
+            },
+        )
     Message.objects.filter(id__in=message_ids).update(campaign=campaign)
     OutboundQueueItem.objects.filter(message_id__in=message_ids).update(campaign=campaign)
     CampaignStatsService.refresh_campaign_stats(campaign.id)
+    return campaign.id
 
 
 def _salon_row(row) -> dict:
@@ -1109,8 +1352,8 @@ def _salon_inactive(data, current=None) -> list:
 
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def deneme_salonlari(request):
     """Şubenin kayıtlı deneme salonları. POST aynı adı günceller."""
     ctx, err = mandatory_olcme_context(request)
@@ -1129,24 +1372,26 @@ def deneme_salonlari(request):
         capacity = max(1, int(request.data.get('capacity') or 30))
     except (TypeError, ValueError):
         capacity = 30
-    existing = DenemeSalon.objects.filter(sube_id=ctx['sube_id'], name=name).first()
-    row, _created = DenemeSalon.objects.update_or_create(
-        sube_id=ctx['sube_id'],
-        name=name,
-        defaults={
-            'capacity': capacity,
-            'inactive_seats': _salon_inactive(
-                request.data,
-                existing.inactive_seats if existing else [],
-            ),
-        },
-    )
+    existing = DenemeSalon.objects.filter(sube_id=ctx['sube_id'], name__iexact=name).first()
+    if existing:
+        existing.name = name
+        existing.capacity = capacity
+        existing.inactive_seats = _salon_inactive(request.data, existing.inactive_seats)
+        existing.save(update_fields=['name', 'capacity', 'inactive_seats'])
+        row = existing
+    else:
+        row = DenemeSalon.objects.create(
+            sube_id=ctx['sube_id'],
+            name=name,
+            capacity=capacity,
+            inactive_seats=_salon_inactive(request.data, []),
+        )
     return Response(_salon_row(row))
 
 
 @api_view(['PATCH', 'DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def deneme_salon_detail(request, salon_id):
     """Kayıtlı salonun adını ve kapasitesini değiştirir veya listeden siler."""
     ctx, err = mandatory_olcme_context(request)
@@ -1168,7 +1413,7 @@ def deneme_salon_detail(request, salon_id):
         capacity = max(1, int(request.data.get('capacity') or row.capacity))
     except (TypeError, ValueError):
         capacity = row.capacity
-    taken = DenemeSalon.objects.filter(sube_id=ctx['sube_id'], name=name).exclude(pk=row.pk)
+    taken = DenemeSalon.objects.filter(sube_id=ctx['sube_id'], name__iexact=name).exclude(pk=row.pk)
     if taken.exists():
         return Response({'error': 'Bu adla kayıtlı salon var.'}, status=400)
     row.name = name

@@ -6,7 +6,9 @@ import type {
   DATSessionItem, DualDatMapping, DualDatOverride, DualDatPart, DualDatPreview,
   DualDatPreviewRow, DualDatSettings, DualDatUpload, FieldMapping, MappingTemplate,
 } from '../../../../components/olcme/types';
+import { WsSelect } from '../../../../components/olcme/workspace/controls/WsControls';
 import DatColumnPreview from './DatColumnPreview';
+import StageConfirmModal, { type StageConfirmState } from './StageConfirmModal';
 import s from '../olcme.module.css';
 import u from './upload.module.css';
 
@@ -75,6 +77,7 @@ export default function DualDatPanel({ examId, sessions, onSaved }: {
   const [matchQuery, setMatchQuery] = useState('');
   const [pickedStudent, setPickedStudent] = useState<number | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; part: DualDatPart } | null>(null);
+  const [confirmState, setConfirmState] = useState<StageConfirmState | null>(null);
   const ctxMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -371,9 +374,13 @@ export default function DualDatPanel({ examId, sessions, onSaved }: {
                 }>{session.status === 'COMPLETED' ? 'Yeniden işle' : 'Yüklemeyi aç'}</button>
                 <span>{session.original_filename} · {session.status_display}</span>
                 {session.status !== 'COMPLETED' && <button type="button" className={u.btnGhost} disabled={busy} onClick={() => {
-                  if (window.confirm('Bu bekleyen yükleme silinsin mi?')) {
-                    void perform(() => uploadApi.deleteSession(examId, session.id).then(() => onSaved(0)));
-                  }
+                  setConfirmState({
+                    title: 'Bekleyen yüklemeyi sil',
+                    message: `"${session.original_filename}" bekleyen yüklemesi silinecek. Devam edilsin mi?`,
+                    confirmLabel: 'Sil',
+                    tone: 'danger',
+                    onConfirm: () => perform(() => uploadApi.deleteSession(examId, session.id).then(() => onSaved(0))),
+                  });
                 }}>Sil</button>}
               </li>
             ))}
@@ -500,10 +507,15 @@ export default function DualDatPanel({ examId, sessions, onSaved }: {
                       <span key={template.id} className={u.chip}>
                         <button type="button" disabled={busy} onClick={() => applyTemplate(part, template)}>{template.name}</button>
                         <button type="button" className={u.chipX} aria-label={`${template.name} şablonunu sil`} onClick={() => {
-                          if (!window.confirm(`"${template.name}" şablonu silinsin mi?`)) return;
-                          void perform(async () => {
-                            await mappingTemplateApi.delete(template.id);
-                            setTemplates(previous => ({ ...previous, [part]: previous[part].filter(item => item.id !== template.id) }));
+                          setConfirmState({
+                            title: 'Şablonu sil',
+                            message: `"${template.name}" sütun şablonu kalıcı olarak silinecek.`,
+                            confirmLabel: 'Şablonu sil',
+                            tone: 'danger',
+                            onConfirm: () => perform(async () => {
+                              await mappingTemplateApi.delete(template.id);
+                              setTemplates(previous => ({ ...previous, [part]: previous[part].filter(item => item.id !== template.id) }));
+                            }),
                           });
                         }}>×</button>
                       </span>
@@ -647,12 +659,17 @@ export default function DualDatPanel({ examId, sessions, onSaved }: {
                 {busy ? 'Önizleniyor…' : 'Önizlemeyi güncelle'}
               </button>
               <button type="button" className={u.btnPrimary} disabled={!confirmToken || busy} onClick={() => {
-                if (confirmToken && window.confirm(`${review.pair_count} öğrencinin birleşik sonucu kaydedilsin mi?`)) {
-                  void perform(async () => {
+                if (!confirmToken) return;
+                setConfirmState({
+                  title: 'Birleşik sonuçları kaydet',
+                  message: `${review.pair_count} öğrencinin birleşik sonucu sınava kaydedilecek. Devam edilsin mi?`,
+                  confirmLabel: 'Kaydet',
+                  tone: 'primary',
+                  onConfirm: () => perform(async () => {
                     const saved = await dualDatApi.confirm(examId, upload.session.id, payload(), confirmToken);
                     onSaved(saved.session.id);
-                  });
-                }
+                  }),
+                });
               }}>Birleşik sonuçları kaydet</button>
             </div>
           </section>
@@ -730,19 +747,17 @@ export default function DualDatPanel({ examId, sessions, onSaved }: {
                             }>{excluded ? 'Geri al' : 'Hariç tut'}</button>
                           </div>
                         </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <select
-                            className={override?.booklet ? u.booklet : u.bookletAuto}
-                            aria-label={`${LABELS[part]} ${row.row}. satır kitapçık`}
+                        <td style={{ textAlign: 'center', minWidth: 82 }}>
+                          <WsSelect
+                            ariaLabel={`${LABELS[part]} ${row.row}. satır kitapçık`}
                             value={booklet}
                             disabled={busy}
-                            onChange={event => patchPair(part, row, {
-                              booklet: (event.target.value || undefined) as DualDatOverride['booklet'],
+                            placeholder="—"
+                            options={['A', 'B', 'C', 'D'].map(code => ({ value: code, label: code }))}
+                            onChange={val => patchPair(part, row, {
+                              booklet: (val || undefined) as DualDatOverride['booklet'],
                             })}
-                          >
-                            {!booklet && <option value="">—</option>}
-                            {['A', 'B', 'C', 'D'].map(code => <option key={code} value={code}>{code}</option>)}
-                          </select>
+                          />
                         </td>
                       </tr>
                     );
@@ -826,6 +841,7 @@ export default function DualDatPanel({ examId, sessions, onSaved }: {
           </button>
         </div>
       )}
+      <StageConfirmModal state={confirmState} busy={busy} onClose={() => setConfirmState(null)} />
     </div>
   );
 }

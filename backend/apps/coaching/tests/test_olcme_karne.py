@@ -13,6 +13,7 @@ from apps.coaching.olcme_degerlendirme.models import (
     Exam, ExamSection, ExamSession, ExamSessionModel, ExamParticipant,
     StudentAnswer, StudentSectionScore,
 )
+from apps.coaching.tests.olcme_helpers import grant_olcme_write
 from apps.communication.application.notification_events import get_event
 from apps.egitim_yili.domain.models import EgitimYili
 from apps.kurum.domain.models import Kurum
@@ -31,6 +32,7 @@ class OlcmeKarnePdfNotifyTest(TestCase):
             baslangic_yil=2025, bitis_yil=2026, aktif_mi=True,
         )
         self.user = User.objects.create_user(username='karneuser', password='test')
+        grant_olcme_write(self.user, self.kurum)
         self.client.force_authenticate(user=self.user)
 
         self.exam = Exam.objects.create(
@@ -289,7 +291,7 @@ class OlcmeKarnePdfNotifyTest(TestCase):
 
         insights = res.json()['karne_insights']
         self.assertTrue(insights['comment'][0].startswith('Hamza'))
-        self.assertIn('3,0 net arttı', ' '.join(insights['comment']))
+        self.assertIn('3,00 net arttı', ' '.join(insights['comment']))
         self.assertEqual(insights['hidden_section_ids'], [])
         self.assertIn('items', insights['focus'])
 
@@ -860,7 +862,7 @@ class KarneSummaryVisualsTest(SimpleTestCase):
 
         text = ' '.join(_comment_lines(self._payload()))
         self.assertIn('kurumda 50 öğrenci arasında 4. sırada', text)
-        self.assertIn('2,5 net arttı', text)
+        self.assertIn('2,50 net arttı', text)
         self.assertIn('en yüksek', text)
         self.assertIn('Fen Bilimleri (%22)', text)
         self.assertIn('2 kolay soruyu', text)

@@ -349,3 +349,26 @@
     gap: 2px;
   }
 }
+
+/* ── Koyu Tema Desteği (Tam Eşitlik) ─────────────────────────────────────── */
+:global([data-coach-theme="dark"]) .card,
+:global([data-theme="dark"]) .card,
+:global([data-coach-theme="dark"]) .areaCard,
+:global([data-theme="dark"]) .areaCard {
+  background: #131c2e;
+  border-color: #273549;
+}
+
+:global([data-coach-theme="dark"]) .cardTitle,
+:global([data-theme="dark"]) .cardTitle,
+:global([data-coach-theme="dark"]) .pairName,
+:global([data-theme="dark"]) .pairName,
+:global([data-coach-theme="dark"]) .pairPct,
+:global([data-theme="dark"]) .pairPct {
+  color: #f1f5f9;
+}
+
+:global([data-coach-theme="dark"]) .seriesLegend,
+:global([data-theme="dark"]) .seriesLegend {
+  color: #94a3b8;
+}

@@ -1,0 +1,877 @@
+/* Adım 4: Salonlar & Kapasite Kontrol Paneli — #0061A6 Spatial Glass, tam koyu tema ve mobil uyumlu */
+
+.wrap {
+  --rm-ink: var(--coach-text, #0f1b2d);
+  --rm-mute: var(--coach-muted, #64748b);
+  --rm-line: var(--coach-border, #e2e8f0);
+  --rm-line-soft: #eef2f6;
+  --rm-soft: var(--coach-surface, #f4f7fb);
+  --rm-card: var(--coach-card, #ffffff);
+  --rm-brand: #0061a6;
+  --rm-brand-soft: rgba(0, 97, 166, 0.09);
+  --rm-brand-border: rgba(0, 97, 166, 0.28);
+  --rm-good: #15803d;
+  --rm-good-soft: rgba(22, 163, 74, 0.11);
+  --rm-good-border: rgba(22, 163, 74, 0.28);
+  --rm-warn: #b45309;
+  --rm-warn-soft: rgba(217, 119, 6, 0.11);
+  --rm-warn-border: rgba(217, 119, 6, 0.3);
+  --rm-danger: #b91c1c;
+  --rm-danger-soft: rgba(220, 38, 38, 0.09);
+  --rm-danger-border: rgba(220, 38, 38, 0.28);
+  --rm-shadow: 0 1px 2px rgba(15, 27, 45, 0.04), 0 8px 24px -18px rgba(15, 27, 45, 0.12);
+
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  color: var(--rm-ink);
+}
+
+.wrap *,
+.wrap *::before,
+.wrap *::after {
+  box-sizing: border-box;
+}
+
+.card {
+  background: var(--rm-card);
+  border: 1px solid var(--rm-line);
+  border-radius: 16px;
+  box-shadow: var(--rm-shadow);
+  padding: 15px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.cardTitleWrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--rm-ink);
+}
+
+.cardHint {
+  font-size: 12px;
+  color: var(--rm-mute);
+}
+
+/* ── Kapasite Özet Kartı ───────────────────────────────────────────────── */
+
+.capTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.capNumbers {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-variant-numeric: tabular-nums;
+}
+
+.capBig {
+  font-size: 24px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1;
+  color: var(--rm-ink);
+}
+
+.capSlash {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--rm-mute);
+}
+
+.statusPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.statusGood {
+  background: var(--rm-good-soft);
+  border: 1px solid var(--rm-good-border);
+  color: var(--rm-good);
+}
+
+.statusWarn {
+  background: var(--rm-warn-soft);
+  border: 1px solid var(--rm-warn-border);
+  color: var(--rm-warn);
+}
+
+.statusDanger {
+  background: var(--rm-danger-soft);
+  border: 1px solid var(--rm-danger-border);
+  color: var(--rm-danger);
+}
+
+.statusNeutral {
+  background: var(--rm-soft);
+  border: 1px solid var(--rm-line);
+  color: var(--rm-mute);
+}
+
+.barTrack {
+  width: 100%;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--rm-soft);
+  border: 1px solid var(--rm-line-soft);
+  overflow: hidden;
+}
+
+.barFill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--rm-brand);
+  transition: width 0.22s ease, background 0.22s ease;
+}
+
+.barFillGood {
+  background: #16a34a;
+}
+
+.barFillDanger {
+  background: #dc2626;
+}
+
+.sessionBars {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.sessionBarRow {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: var(--rm-soft);
+  border: 1px solid var(--rm-line-soft);
+}
+
+.sessionBarHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sessionBarName {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--rm-ink);
+}
+
+.sessionBarMeta {
+  font-size: 11.5px;
+  color: var(--rm-mute);
+  margin-left: 6px;
+  font-weight: 500;
+}
+
+.conflictBox {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: var(--rm-danger-soft);
+  border: 1px solid var(--rm-danger-border);
+  color: var(--rm-danger);
+  font-size: 12.5px;
+  line-height: 1.45;
+  font-weight: 500;
+}
+
+/* ── Kayıtlı Salonlar Kütüphanesi ──────────────────────────────────────── */
+
+.chipGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
+  gap: 8px;
+}
+
+.salonChip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-height: 42px;
+  padding: 7px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--rm-line);
+  background: var(--rm-soft);
+  color: var(--rm-ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.salonChip:hover {
+  border-color: var(--rm-brand-border);
+  background: var(--rm-card);
+}
+
+.salonChipOn {
+  border-color: var(--rm-brand);
+  background: var(--rm-brand-soft);
+  color: var(--rm-brand);
+}
+
+.chipLeft {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.chipCheck {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 5px;
+  border: 1.5px solid #cbd5e1;
+  background: var(--rm-card);
+  color: transparent;
+  flex-shrink: 0;
+}
+
+.salonChipOn .chipCheck {
+  border-color: var(--rm-brand);
+  background: var(--rm-brand);
+  color: #ffffff;
+}
+
+.chipName {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chipBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 999px;
+  background: rgba(100, 116, 139, 0.12);
+  color: var(--rm-mute);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.salonChipOn .chipBadge {
+  background: rgba(0, 97, 166, 0.16);
+  color: var(--rm-brand);
+}
+
+.toggleBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 31px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid var(--rm-line);
+  background: var(--rm-soft);
+  color: var(--rm-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.toggleBtn:hover {
+  border-color: var(--rm-brand-border);
+  color: var(--rm-brand);
+}
+
+.catalogDrawer {
+  border-top: 1px dashed var(--rm-line);
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.catalogForm {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 108px auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.input {
+  width: 100%;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 10px;
+  border: 1px solid var(--rm-line);
+  background: var(--rm-soft);
+  color: var(--rm-ink);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+
+.input:focus {
+  background: var(--rm-card);
+  border-color: var(--rm-brand);
+  box-shadow: 0 0 0 3px var(--rm-brand-soft);
+}
+
+.inputNum {
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.btnPrimary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px;
+  border: 1px solid var(--rm-brand);
+  background: var(--rm-brand);
+  color: #ffffff;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btnPrimary:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.catalogRows {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.catalogRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 86px auto;
+  gap: 8px;
+  align-items: center;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: var(--rm-soft);
+  border: 1px solid var(--rm-line-soft);
+}
+
+.catalogRowActions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ── Sınav Salon Kartları ──────────────────────────────────────────────── */
+
+.roomList {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.roomCard {
+  border: 1px solid var(--rm-line);
+  border-radius: 13px;
+  background: var(--rm-soft);
+  transition: border-color 0.14s ease;
+}
+
+.roomCardOpen {
+  border-color: var(--rm-brand-border);
+  background: var(--rm-card);
+}
+
+.roomHead {
+  display: grid;
+  grid-template-columns: 28px minmax(0, 1fr) 92px auto auto;
+  gap: 9px;
+  align-items: center;
+  padding: 10px 11px;
+}
+
+.roomIndex {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--rm-brand-soft);
+  color: var(--rm-brand);
+  font-size: 12px;
+  font-weight: 750;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.capField {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.capSuffix {
+  position: absolute;
+  right: 8px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--rm-mute);
+  pointer-events: none;
+}
+
+.roomCapInput {
+  padding-right: 28px;
+  text-align: left;
+}
+
+.roomMetaCol {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.netBadge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: var(--rm-card);
+  border: 1px solid var(--rm-line);
+  color: var(--rm-mute);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.netBadgeWarn {
+  background: var(--rm-warn-soft);
+  border-color: var(--rm-warn-border);
+  color: var(--rm-warn);
+}
+
+.inputWarn {
+  border-color: var(--rm-warn-border);
+  background: var(--rm-warn-soft);
+}
+
+.inlineWarn {
+  display: block;
+  margin-top: 3px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--rm-warn);
+}
+
+.confirmDeleteBtn {
+  height: 32px;
+  padding: 0 9px;
+  border-radius: 9px;
+  border: 1px solid var(--rm-danger-border);
+  background: var(--rm-danger-soft);
+  color: var(--rm-danger);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.confirmCancelBtn {
+  height: 32px;
+  padding: 0 8px;
+  border-radius: 9px;
+  border: 1px solid var(--rm-line);
+  background: var(--rm-card);
+  color: var(--rm-mute);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.catalogPassiveTag {
+  font-size: 10.5px;
+  font-weight: 650;
+  color: var(--rm-warn);
+  background: var(--rm-warn-soft);
+  padding: 1px 6px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.roomActions {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  justify-content: flex-end;
+}
+
+.tuneBtn,
+.tuneBtnOn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--rm-line);
+  background: var(--rm-card);
+  color: var(--rm-mute);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 650;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.tuneBtn:hover {
+  border-color: var(--rm-brand-border);
+  color: var(--rm-ink);
+}
+
+.tuneBtnOn {
+  border-color: var(--rm-brand);
+  background: var(--rm-brand-soft);
+  color: var(--rm-brand);
+}
+
+.iconBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid var(--rm-line);
+  background: var(--rm-card);
+  color: var(--rm-mute);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.iconBtn:hover {
+  border-color: var(--rm-brand-border);
+  color: var(--rm-brand);
+}
+
+.iconBtnDanger:hover {
+  border-color: var(--rm-danger-border);
+  background: var(--rm-danger-soft);
+  color: var(--rm-danger);
+}
+
+/* Özel Oturum Dropdown */
+.sessMenuWrap {
+  position: relative;
+}
+
+.sessMenuBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid var(--rm-line);
+  background: var(--rm-card);
+  color: var(--rm-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 165px;
+}
+
+.sessMenuBtn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sessMenuBtn:hover {
+  border-color: var(--rm-brand-border);
+}
+
+.sessMenu {
+  position: absolute;
+  top: calc(100% + 5px);
+  right: 0;
+  z-index: 60;
+  min-width: 185px;
+  padding: 4px;
+  border-radius: 11px;
+  border: 1px solid var(--rm-line);
+  background: var(--rm-card);
+  box-shadow: 0 14px 32px -12px rgba(15, 27, 45, 0.24);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.sessItem,
+.sessItemOn {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--rm-ink);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  text-align: left;
+  cursor: pointer;
+}
+
+.sessItem:hover {
+  background: var(--rm-soft);
+}
+
+.sessItemOn {
+  background: var(--rm-brand-soft);
+  color: var(--rm-brand);
+  font-weight: 650;
+}
+
+.roomBody {
+  border-top: 1px solid var(--rm-line-soft);
+  padding: 12px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.numGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 150px));
+  gap: 10px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+
+.field span {
+  font-size: 11px;
+  font-weight: 650;
+  color: var(--rm-mute);
+}
+
+.addRoomBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  height: 40px;
+  border-radius: 12px;
+  border: 1.5px dashed var(--rm-line);
+  background: transparent;
+  color: var(--rm-brand);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.addRoomBtn:hover {
+  border-color: var(--rm-brand);
+  background: var(--rm-brand-soft);
+}
+
+.emptyText {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--rm-mute);
+  line-height: 1.45;
+}
+
+.feedback {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--rm-danger);
+}
+
+/* ── Responsive ────────────────────────────────────────────────────────── */
+
+@media (max-width: 820px) {
+  .roomHead {
+    grid-template-columns: 26px minmax(0, 1fr) 86px;
+    grid-template-areas:
+      'idx name cap'
+      'idx meta meta'
+      'act act act';
+  }
+  .roomIndex { grid-area: idx; }
+  .roomNameWrap { grid-area: name; }
+  .capField { grid-area: cap; }
+  .roomMetaCol { grid-area: meta; }
+  .roomActions {
+    grid-area: act;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+    padding-top: 6px;
+    border-top: 1px dashed var(--rm-line);
+  }
+}
+
+@media (max-width: 640px) {
+  .card {
+    padding: 13px;
+  }
+  .chipGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .catalogForm {
+    grid-template-columns: minmax(0, 1fr) 88px;
+  }
+  .catalogForm .btnPrimary {
+    grid-column: 1 / -1;
+  }
+  .catalogRow {
+    grid-template-columns: minmax(0, 1fr) 74px auto;
+  }
+  .numGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ── Koyu Tema ─────────────────────────────────────────────────────────── */
+
+:global([data-coach-theme="dark"]) .wrap,
+:global([data-theme="dark"]) .wrap {
+  --rm-ink: #f1f5f9;
+  --rm-mute: #94a3b8;
+  --rm-line: #273549;
+  --rm-line-soft: #1e293b;
+  --rm-soft: #0f172a;
+  --rm-card: #131c2b;
+  --rm-brand: #38bdf8;
+  --rm-brand-soft: rgba(56, 189, 248, 0.14);
+  --rm-brand-border: rgba(56, 189, 248, 0.34);
+  --rm-good: #4ade80;
+  --rm-good-soft: rgba(34, 197, 94, 0.16);
+  --rm-good-border: rgba(34, 197, 94, 0.34);
+  --rm-warn: #fde68a;
+  --rm-warn-soft: rgba(245, 158, 11, 0.14);
+  --rm-warn-border: rgba(245, 158, 11, 0.34);
+  --rm-danger: #fca5a5;
+  --rm-danger-soft: rgba(244, 63, 94, 0.16);
+  --rm-danger-border: rgba(244, 63, 94, 0.36);
+  --rm-shadow: 0 2px 12px rgba(0, 0, 0, 0.24);
+}
+
+:global([data-coach-theme="dark"]) .btnPrimary,
+:global([data-theme="dark"]) .btnPrimary {
+  background: #0284c7;
+  border-color: #0284c7;
+}
+
+:global([data-coach-theme="dark"]) .chipCheck,
+:global([data-theme="dark"]) .chipCheck {
+  border-color: #475569;
+  background: #0f172a;
+}
+
+:global([data-coach-theme="dark"]) .salonChipOn .chipCheck,
+:global([data-theme="dark"]) .salonChipOn .chipCheck {
+  border-color: #0284c7;
+  background: #0284c7;
+}
+
+:global([data-coach-theme="dark"]) .chipBadge,
+:global([data-theme="dark"]) .chipBadge {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+
+:global([data-coach-theme="dark"]) .salonChipOn .chipBadge,
+:global([data-theme="dark"]) .salonChipOn .chipBadge {
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+}
+
+:global([data-coach-theme="dark"]) .barFill,
+:global([data-theme="dark"]) .barFill {
+  background: #38bdf8;
+}
+
+:global([data-coach-theme="dark"]) .barFillGood,
+:global([data-theme="dark"]) .barFillGood {
+  background: #22c55e;
+}
+
+:global([data-coach-theme="dark"]) .barFillDanger,
+:global([data-theme="dark"]) .barFillDanger {
+  background: #f43f5e;
+}

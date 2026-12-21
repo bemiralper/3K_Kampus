@@ -184,6 +184,22 @@ def _deneme_ogrenci_ids_cached(paket_ids, yil_id, cache: dict) -> set[int]:
     return cache[key]
 
 
+_TR_ORDER = (
+    '0123456789'
+    'abcçdefgğhıijklmnoöpqrsştuüvwxyz'
+)
+_TR_RANK = {ch: idx for idx, ch in enumerate(_TR_ORDER)}
+
+
+def _tr_fold(text: str) -> str:
+    return (text or '').strip().replace('İ', 'i').replace('I', 'ı').lower()
+
+
+def _tr_sort_key(text: str) -> tuple:
+    folded = _tr_fold(text)
+    return tuple(_TR_RANK.get(ch, 1000 + ord(ch)) for ch in folded)
+
+
 def resolve_exam_candidates(
     *,
     kurum_id: int,
@@ -246,8 +262,51 @@ def resolve_exam_candidates(
             by_id.setdefault(ogr_id, _to_rec(kayit, paket_id=paket_id))
 
     recs = list(by_id.values())
-    recs.sort(key=lambda r: (r.soyad.lower(), r.ad.lower(), r.student_id))
+    recs.sort(key=lambda r: (_tr_sort_key(r.soyad), _tr_sort_key(r.ad), r.student_id))
     return recs
+
+
+def compute_audience_counts(
+    *,
+    kurum_id: int,
+    sube_id: int,
+    egitim_yili_id: int | None,
+    paket_ids: Iterable[int] | None = None,
+) -> dict[str, dict[int, int]]:
+    """
+    Aktif şube/yıl için seviye, sınıf ve deneme paketi başına benzersiz öğrenci sayısı.
+    resolve_exam_candidates ile aynı kayıt tabanı ve günübirlik hariç tutma kuralını kullanır.
+    """
+    from apps.ogrenci.services.kayit_turu import is_gunu_birlik_kayit
+
+    kayitlar = list(_kayit_base(kurum_id, sube_id, egitim_yili_id))
+    by_sinif: dict[int, set[int]] = {}
+    by_seviye: dict[int, set[int]] = {}
+    active_ids: set[int] = set()
+    for kayit in kayitlar:
+        if is_gunu_birlik_kayit(kayit.ogrenci):
+            continue
+        oid = kayit.ogrenci_id
+        active_ids.add(oid)
+        if kayit.sinif_id:
+            by_sinif.setdefault(kayit.sinif_id, set()).add(oid)
+        sev = _seviye_of(kayit)
+        if sev:
+            by_seviye.setdefault(sev, set()).add(oid)
+
+    by_paket: dict[int, int] = {}
+    pids = _ids(*(paket_ids or []))
+    if pids and active_ids:
+        cache: dict = {}
+        for pid in pids:
+            holders = _deneme_ogrenci_ids_cached([pid], egitim_yili_id, cache)
+            by_paket[pid] = len(holders & active_ids)
+
+    return {
+        'by_sinif': {k: len(v) for k, v in by_sinif.items()},
+        'by_seviye': {k: len(v) for k, v in by_seviye.items()},
+        'by_paket': by_paket,
+    }
 
 
 def participant_student_ids(exam) -> set[int]:
@@ -443,8 +502,17 @@ def room_name_reuse_error(exam, pending: list[tuple[ExamRoom, str]]) -> str | No
 
 
 @transaction.atomic
-def replace_rooms(exam, rooms_payload: list[dict]) -> list[ExamRoom]:
-    """İsim takası unique constraint'i bozmasın diye önce geçici ad, sonra asıl ad."""
+def replace_rooms(
+    exam,
+    rooms_payload: list[dict],
+    *,
+    scope_session_id: int | None = None,
+) -> list[ExamRoom]:
+    """İsim takası unique constraint'i bozmasın diye önce geçici ad, sonra asıl ad.
+
+    scope_session_id verilirse yalnızca o oturumun (ve paylaşımlı olmayan) salonları
+    silinebilir; diğer oturumların salonları ve öğrenci yerleri korunur.
+    """
     if not isinstance(rooms_payload, list):
         rooms_payload = []
     keep_ids = []
@@ -501,11 +569,10 @@ def replace_rooms(exam, rooms_payload: list[dict]) -> list[ExamRoom]:
     reuse_error = room_name_reuse_error(exam, pending)
     if reuse_error:
         raise ValueError(reuse_error)
-    removed_ids = list(
-        ExamRoom.objects.filter(exam=exam)
-        .exclude(pk__in=keep_ids)
-        .values_list('id', flat=True)
-    )
+    remove_qs = ExamRoom.objects.filter(exam=exam).exclude(pk__in=keep_ids)
+    if scope_session_id is not None:
+        remove_qs = remove_qs.filter(exam_session_id=scope_session_id)
+    removed_ids = list(remove_qs.values_list('id', flat=True))
     if removed_ids:
         # room FK SET_NULL olduğu için sıra numarası salonsuz kalıp
         # "Salonsuz — sıra 7" gibi hayalet kayıtlar üretiyordu.
@@ -659,6 +726,36 @@ def assign_participant_to_seat(p: ExamParticipant, room: ExamRoom, seat_no) -> s
     return None
 
 
+def swap_participant_seats(p1: ExamParticipant, p2: ExamParticipant) -> str | None:
+    """İki katılımcının salon ve sıra numaralarını tek transaction içinde takas eder."""
+    if p1.exam_id != p2.exam_id:
+        return 'Öğrenciler aynı sınava ait değil.'
+    if p1.pk == p2.pk:
+        return None
+    if p1.exam_session_id != p2.exam_session_id:
+        return 'Farklı oturumlardaki öğrenciler birbiriyle takas edilemez.'
+    if not p1.room_id or not p1.seat_no or not p2.room_id or not p2.seat_no:
+        return 'Takas için iki öğrencinin de salon ve sıra numarası olmalıdır.'
+
+    r1, s1 = p1.room, p1.seat_no
+    r2, s2 = p2.room, p2.seat_no
+    with transaction.atomic():
+        p1.seat_no = None
+        p1.desk_no = ''
+        p1.save(update_fields=['seat_no', 'desk_no', 'updated_at'])
+
+        p2.room = r1
+        p2.seat_no = s1
+        p2.desk_no = str(s1)
+        p2.save(update_fields=['room', 'seat_no', 'desk_no', 'updated_at'])
+
+        p1.room = r2
+        p1.seat_no = s2
+        p1.desk_no = str(s2)
+        p1.save(update_fields=['room', 'seat_no', 'desk_no', 'updated_at'])
+    return None
+
+
 def assign_participant_to_room(p: ExamParticipant, room: ExamRoom) -> str | None:
     """Öğrenciyi salondaki ilk boş sıraya koyar. Doluysa hata metni döner."""
     if room.exam_session_id and p.exam_session_id != room.exam_session_id:
@@ -789,7 +886,14 @@ def _order_for_mode(people: list, mode: str) -> list:
     return people
 
 
-def apply_seating(exam, *, mode: str = 'shuffle', only_unassigned: bool = False, exam_session=None) -> dict:
+def apply_seating(
+    exam,
+    *,
+    mode: str = 'shuffle',
+    only_unassigned: bool = False,
+    exam_session=None,
+    include_locked: bool = False,
+) -> dict:
     if only_unassigned:
         return place_unassigned(exam, exam_session)
 
@@ -797,7 +901,9 @@ def apply_seating(exam, *, mode: str = 'shuffle', only_unassigned: bool = False,
         placed = unplaced = 0
         last = {'ok': True, 'placed': 0, 'unplaced': 0, 'mode': mode}
         for sess in exam.exam_sessions.order_by('order', 'id'):
-            last = apply_seating(exam, mode=mode, exam_session=sess)
+            last = apply_seating(
+                exam, mode=mode, exam_session=sess, include_locked=include_locked,
+            )
             if not last.get('ok'):
                 return last
             placed += last.get('placed') or 0
@@ -820,7 +926,10 @@ def apply_seating(exam, *, mode: str = 'shuffle', only_unassigned: bool = False,
     if err:
         return {'ok': False, 'error': err}
 
-    locked = [p for p in parts if seat_is_locked(p)]
+    # include_locked=True olduğunda herkes baştan dağıtılır;
+    # notified_at / notified_room_id / notified_seat_no korunur ki
+    # seat_stale (yer değişti → yeni mesaj gerekli) otomatik işaretlensin.
+    locked = [] if include_locked else [p for p in parts if seat_is_locked(p) and not seat_is_stale(p)]
     locked_ids = {p.pk for p in locked}
     movable = [p for p in parts if p.pk not in locked_ids]
 
@@ -900,7 +1009,7 @@ def apply_explicit_seating(exam, assignments: list[dict], exam_session=None) -> 
     sf = _session_filter(exam_session)
     locked_ids = {
         p.pk for p in ExamParticipant.objects.filter(exam=exam, **sf)
-        if seat_is_locked(p)
+        if seat_is_locked(p) and not seat_is_stale(p)
     }
     ExamParticipant.objects.filter(exam=exam, **sf).exclude(pk__in=locked_ids).update(
         room=None, seat_no=None, desk_no='',
@@ -917,18 +1026,25 @@ def apply_explicit_seating(exam, assignments: list[dict], exam_session=None) -> 
             continue
         room = None
         if raw.get('room_id'):
-            room = next((r for r in rooms if r.pk == int(raw['room_id'])), None)
-        elif raw.get('room_index') is not None:
             try:
-                room = by_index.get(int(raw['room_index']))
+                rid = int(raw['room_id'])
+                room = next((r for r in rooms if r.pk == rid), None)
             except (TypeError, ValueError):
                 room = None
-        elif raw.get('room_name'):
-            wanted = str(raw['room_name'])
+        if room is None and raw.get('room_index') is not None:
+            try:
+                candidate = by_index.get(int(raw['room_index']))
+            except (TypeError, ValueError):
+                candidate = None
+            wanted_name = str(raw.get('room_name') or '').strip()
+            if candidate is not None and (not wanted_name or candidate.name == wanted_name):
+                room = candidate
+        if room is None and raw.get('room_name'):
+            wanted = str(raw['room_name']).strip()
             named = [r for r in rooms if r.name == wanted]
             if exam_session is not None:
-                sid = exam_session if isinstance(exam_session, int) else exam_session.pk
-                scoped = [r for r in named if not r.exam_session_id or r.exam_session_id == sid]
+                sess_pk = exam_session if isinstance(exam_session, int) else exam_session.pk
+                scoped = [r for r in named if not r.exam_session_id or r.exam_session_id == sess_pk]
                 room = scoped[0] if scoped else None
             else:
                 room = named[0] if named else None
@@ -1085,9 +1201,12 @@ def add_manual_participant(exam, student_id: int, exam_session=None) -> tuple[Ex
     from apps.ogrenci.domain.models import OgrenciKayit
     from .exam_schedule_groups import resolve_student_groups
 
-    kayit = OgrenciKayit.objects.filter(
+    kayit_qs = OgrenciKayit.objects.filter(
         ogrenci_id=student_id, aktif_mi=True, kurum_id=exam.kurum_id, sube_id=exam.sube_id,
-    ).select_related('sinif', 'sinif_seviyesi', 'sinif__sinif_seviyesi').first()
+    )
+    if exam.egitim_yili_id:
+        kayit_qs = kayit_qs.filter(egitim_yili_id=exam.egitim_yili_id)
+    kayit = kayit_qs.select_related('sinif', 'sinif_seviyesi', 'sinif__sinif_seviyesi').order_by('-id').first()
     sev_id = _seviye_of(kayit) if kayit else None
     groups = resolve_student_groups(
         sube_id=exam.sube_id,
@@ -1132,6 +1251,88 @@ def add_manual_participant(exam, student_id: int, exam_session=None) -> tuple[Ex
     return created_row, None
 
 
+_WA_PRIORITY = {
+    'READ': 6,
+    'DELIVERED': 5,
+    'SENT': 4,
+    'SENDING': 3,
+    'PENDING': 2,
+    'FAILED': 1,
+    'CANCELLED': 0,
+}
+
+
+def _load_exam_wa_statuses(exam, participant_ids: list[int]) -> dict[int, dict]:
+    """Katılımcı başına en güncel WhatsApp sınav bilgisi teslim durumunu tek sorguda döner."""
+    if not participant_ids:
+        return {}
+    try:
+        from apps.communication.domain.enums import MessageDirection
+        from apps.communication.domain.models import Message
+    except Exception:
+        return {}
+
+    wanted = {int(pid) for pid in participant_ids if pid}
+    prefix = f'sinav.hatirlatma:{exam.id}:'
+    qs = (
+        Message.objects.filter(
+            direction=MessageDirection.OUTBOUND,
+            source_ref_id__startswith=prefix,
+        )
+        .order_by('-created_at')
+        .values(
+            'source_ref_id', 'status', 'failed_reason',
+            'sent_at', 'delivered_at', 'read_at', 'created_at',
+        )
+    )
+
+    latest_per_rec: dict[int, dict[str, dict]] = {}
+    for m in qs:
+        parts = (m['source_ref_id'] or '').split(':')
+        if len(parts) < 4:
+            continue
+        try:
+            pid = int(parts[2])
+        except (TypeError, ValueError):
+            continue
+        if pid not in wanted:
+            continue
+        kind = parts[3]
+        rec_key = f'{kind}:{parts[4]}' if kind == 'veli' and len(parts) >= 5 else kind
+        bucket = latest_per_rec.setdefault(pid, {})
+        if rec_key not in bucket:
+            bucket[rec_key] = {
+                'kind': kind,
+                'status': m['status'],
+                'failed_reason': (m['failed_reason'] or '').strip()[:160],
+                'at': m['read_at'] or m['delivered_at'] or m['sent_at'] or m['created_at'],
+            }
+
+    def _best(items: list[dict]) -> dict | None:
+        if not items:
+            return None
+        return max(items, key=lambda x: _WA_PRIORITY.get(x['status'], -1))
+
+    out: dict[int, dict] = {}
+    for pid, rec_map in latest_per_rec.items():
+        all_items = list(rec_map.values())
+        best = _best(all_items)
+        if not best:
+            continue
+        veli_best = _best([x for x in all_items if x['kind'] == 'veli'])
+        ogr_best = _best([x for x in all_items if x['kind'] == 'ogrenci'])
+        failed_items = [x for x in all_items if x['status'] == 'FAILED']
+        out[pid] = {
+            'status': best['status'],
+            'has_failed': bool(failed_items),
+            'failed_reason': next((x['failed_reason'] for x in failed_items if x['failed_reason']), ''),
+            'at': best['at'].isoformat() if best['at'] else None,
+            'veli_status': veli_best['status'] if veli_best else None,
+            'ogrenci_status': ogr_best['status'] if ogr_best else None,
+        }
+    return out
+
+
 def enrich_participants(exam, rows: list[dict]) -> list[dict]:
     from apps.ogrenci.domain.models import OgrenciKayit, OgrenciVeli
 
@@ -1157,26 +1358,58 @@ def enrich_participants(exam, rows: list[dict]) -> list[dict]:
     # Günü birlik misafirin yıllık kaydı olmayabilir; aktif olduğu sürece pasif saymayalım,
     # ancak öğrenci satırı pasife alınmışsa (aktif_mi=False) her durumda pasif işaretlensin.
     from apps.ogrenci.domain.models import Ogrenci
-    from apps.ogrenci.services.kayit_turu import is_gunu_birlik_kayit
+    from apps.ogrenci.services.kayit_turu import is_deneme_kulubu_kayit, is_gunu_birlik_kayit
 
     pasif_ids: set[int] = set()
+    ogrenci_by: dict[int, Ogrenci] = {}
     if ids:
         for o in Ogrenci.objects.filter(pk__in=ids).only('id', 'kayit_turu', 'aktif_mi'):
+            ogrenci_by[o.pk] = o
             if not o.aktif_mi:
                 pasif_ids.add(o.pk)
             elif o.pk not in by and not is_gunu_birlik_kayit(o):
                 pasif_ids.add(o.pk)
 
+    lib_ids: set[int] = set()
+    if ids:
+        try:
+            from apps.kutuphane.domain.models import AssignmentStatus, SeatAssignment
+
+            lib_ids = set(
+                SeatAssignment.objects.filter(
+                    ogrenci_id__in=ids,
+                    durum=AssignmentStatus.ACTIVE,
+                ).values_list('ogrenci_id', flat=True)
+            )
+        except Exception:
+            lib_ids = set()
+
+    wa_by = _load_exam_wa_statuses(exam, [r['id'] for r in rows if r.get('id')])
+
     for r in rows:
-        r['kayit_pasif'] = r['student_id'] in pasif_ids
-        k = by.get(r['student_id'])
+        sid = r['student_id']
+        r['kayit_pasif'] = sid in pasif_ids
+        r['wa_status'] = wa_by.get(r.get('id'))
+        k = by.get(sid)
         if k:
             r['okul_no'] = (k.okul_no or '').strip()
             r['sinif'] = getattr(k.sinif, 'ad', '') or ''
             if not r.get('sinif_seviyesi'):
                 r['sinif_seviyesi'] = _seviye_ad(k)
                 r['sinif_seviyesi_id'] = _seviye_of(k)
-        veli = veli_by.get(r['student_id'])
+        ogr = ogrenci_by.get(sid)
+        if not r.get('sinif'):
+            if is_deneme_kulubu_kayit(ogr):
+                r['program_label'] = 'Deneme Kulübü'
+            elif sid in lib_ids:
+                r['program_label'] = 'Kütüphane'
+            elif is_gunu_birlik_kayit(ogr):
+                r['program_label'] = 'Günübirlik'
+            else:
+                r['program_label'] = ''
+        else:
+            r['program_label'] = ''
+        veli = veli_by.get(sid)
         if veli:
             r['veli_ad_soyad'] = f'{veli.ad} {veli.soyad}'.strip() or r.get('veli_ad_soyad') or ''
             r['veli_telefon'] = (veli.telefon or r.get('veli_telefon') or '').strip()

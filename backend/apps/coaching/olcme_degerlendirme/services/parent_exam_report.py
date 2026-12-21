@@ -1078,7 +1078,12 @@ def list_veli_recipients(student: Ogrenci, kurum_id: int) -> list[dict[str, Any]
             skip_reason = 'Bildirim izni kapalı'
         display = getattr(v, 'tam_ad', None) or f'{v.ad} {v.soyad}'.strip() or 'Veli'
         relation = v.get_veli_turu_display() if hasattr(v, 'get_veli_turu_display') else ''
-        masked = f'{phone[:4]}***{phone[-2:]}' if len(phone) >= 6 else phone
+        digits = ''.join(ch for ch in phone if ch.isdigit())
+        if len(digits) == 12 and digits.startswith('90'):
+            digits = '0' + digits[2:]
+        elif len(digits) == 10 and digits.startswith('5'):
+            digits = '0' + digits
+        masked = f'{digits[:4]} *** ** {digits[-2:]}' if len(digits) >= 10 else (f'{digits[:3]} *** {digits[-2:]}' if len(digits) >= 6 else phone)
         out.append({
             'veli_id': v.id,
             'display_name': display,

@@ -11,7 +11,7 @@ from ..services.scoring_settings import (
     reset_year_coefficients,
     serialize_year_sets,
 )
-from ..views import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 
 
 def _kurum_or_error(request):
@@ -22,7 +22,7 @@ def _kurum_or_error(request):
 
 
 @api_view(['GET', 'PATCH'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([OlcmeModulePermission])
 def puan_ayarlari(request):
     """
@@ -57,7 +57,7 @@ def puan_ayarlari(request):
 
 
 @api_view(['GET', 'PUT'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([OlcmeModulePermission])
 def puan_ayarlari_katsayilar(request, year):
     """GET/PUT /puan-ayarlari/katsayilar/<year>/"""
@@ -91,7 +91,7 @@ def puan_ayarlari_katsayilar(request, year):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([OlcmeModulePermission])
 def puan_ayarlari_reset(request, year):
     """POST /puan-ayarlari/katsayilar/<year>/reset/"""

@@ -122,7 +122,9 @@ def poss_gen(n: int) -> str:
 
 def _signed(value) -> dict:
     value = _num(value)
-    return {'pos': value >= 0, 'text': f"{'+' if value >= 0 else '−'}{tr_net(abs(value))}"}
+    if abs(value) < 0.005:
+        return {'pos': True, 'zero': True, 'text': '0,00'}
+    return {'pos': value > 0, 'text': f"{'+' if value > 0 else '−'}{tr_net(abs(value))}"}
 
 
 # ── Gömülü varlıklar ───────────────────────────────────────────────────────
@@ -173,8 +175,20 @@ def _font_css() -> str:
     return _font_css_cache
 
 
+def _valid_image_path(path: str | None) -> bool:
+    if not path or not Path(path).is_file():
+        return False
+    try:
+        from PIL import Image
+        with Image.open(path) as img:
+            w, h = img.size
+            return w > 16 and h > 16
+    except Exception:
+        return False
+
+
 def _brandings(payloads: list[dict]) -> dict[int, dict]:
-    """answer_id → {theme, logo}. Kurumun koyu zemin logosu yoksa varsayılan beyaz logo."""
+    """answer_id → {theme, logo, logo_on_dark}. Marka bloğu için beyaz logo tercih edilir."""
     from apps.coaching.application.olcme_karne_pdf import _logo_path
     from apps.coaching.olcme_degerlendirme.models import StudentAnswer
     from apps.kurum.domain.models import Kurum
@@ -184,7 +198,10 @@ def _brandings(payloads: list[dict]) -> dict[int, dict]:
         StudentAnswer.objects.filter(id__in=ids).values_list('id', 'session__exam__kurum_id')
     )
     kurumlar = {k.id: k for k in Kurum.objects.filter(id__in=set(kurum_of.values()))}
-    default_logo = _data_uri(_logo_path()) if _logo_path() else ''
+    dark_p = _logo_path()
+    default_white = _data_uri(str(dark_p)) if dark_p else ''
+    light_fallback = Path(settings.BASE_DIR) / 'static' / 'img' / '3k-logo-karne.png'
+    default_light = _data_uri(str(light_fallback)) if light_fallback.is_file() else ''
     cache: dict[int | None, dict] = {}
     out: dict[int, dict] = {}
     for aid in ids:
@@ -192,15 +209,29 @@ def _brandings(payloads: list[dict]) -> dict[int, dict]:
         if kid not in cache:
             kurum = kurumlar.get(kid)
             theme = (getattr(kurum, 'tema_rengi', '') or '').strip()
-            logo = ''
-            if kurum and kurum.login_logo:
+            logo, on_dark = '', True
+            login_logo = getattr(kurum, 'login_logo', None) if kurum else None
+            if login_logo:
                 try:
-                    logo = _data_uri(kurum.login_logo.path)
+                    if _valid_image_path(login_logo.path):
+                        logo, on_dark = _data_uri(login_logo.path), True
                 except (NotImplementedError, ValueError):
-                    logo = ''
+                    pass
+            if not logo and kurum and getattr(kurum, 'app_logo', None):
+                try:
+                    if _valid_image_path(kurum.app_logo.path):
+                        logo, on_dark = _data_uri(kurum.app_logo.path), False
+                except (NotImplementedError, ValueError):
+                    pass
+            if not logo:
+                if default_white:
+                    logo, on_dark = default_white, True
+                elif default_light:
+                    logo, on_dark = default_light, False
             cache[kid] = {
                 'theme': theme if _HEX.match(theme) else DEFAULT_THEME,
-                'logo': logo or default_logo,
+                'logo': logo,
+                'logo_on_dark': on_dark,
             }
         out[aid] = cache[kid]
     return out
@@ -264,14 +295,14 @@ def _line_chart(points: list[dict], avg, theme: str, uid: str, w=330, h=100) -> 
         v = _num(p.get('toplam_net'))
         dots.append(
             f'<circle cx="{x:.1f}" cy="{y(v):.1f}" r="{5 if cur else 3.5}" class="dot{" cur" if cur else ""}"/>'
-            f'<text x="{x:.1f}" y="{y(v) - 9:.1f}" text-anchor="middle" class="lbl{" cur" if cur else ""}">{tr(v)}</text>'
+            f'<text x="{x:.1f}" y="{y(v) - 9:.1f}" text-anchor="middle" class="lbl{" cur" if cur else ""}">{tr_net(v)}</text>'
             f'<text x="{x:.1f}" y="{h - 6}" text-anchor="middle" class="axis">{html.escape(_short_date(p.get("exam_date")))}</text>'
         )
     avg_line = ''
     if avg:
         avg_line = (
             f'<line x1="{pad_l}" x2="{w - pad_r}" y1="{y(_num(avg)):.1f}" y2="{y(_num(avg)):.1f}" class="avg"/>'
-            f'<text x="{w - pad_r}" y="{y(_num(avg)) + 11:.1f}" text-anchor="end" class="axis">kurum ort. {tr(avg)}</text>'
+            f'<text x="{w - pad_r}" y="{y(_num(avg)) + 11:.1f}" text-anchor="end" class="axis">kurum ort. {tr_net(avg)}</text>'
         )
     gid = f'g{uid}'
     return (
@@ -399,7 +430,7 @@ def _priorities(blocks: list[dict], scope: dict, penalty: float, limit: int = 3,
 
 
 def _ranked_priorities(blocks: list[dict], scope: dict, penalty: float, limit: int,
-                       bands: dict | None) -> tuple[list[dict], str]:
+                       bands: dict | None) -> tuple[list[dict], str, str]:
     """Konular, puana giren testlerden seçilir. Alan dışı boş test sahte öncelik üretmesin.
 
     Soru bandı varsa kazanç yalnız kolay ve orta sorulardan sayılır; zorluk
@@ -409,10 +440,13 @@ def _ranked_priorities(blocks: list[dict], scope: dict, penalty: float, limit: i
     from apps.coaching.olcme_degerlendirme.services.study_recommendations import current_losses
     rows = current_losses(blocks, scope['score_names'], scope['score_leaves'], penalty)
     if not bands or any(r.get('section_fallback') for r in rows):
+        is_fallback = any(r.get('section_fallback') for r in rows)
+        unit = 'ders' if is_fallback else 'konu'
+        note = 'Kazanım eşlemesi olmadığından ders bazlı toplam kayıp nete göre sıralandı.' if is_fallback else ''
         return [{'name': r['name'], 'gain': tr_net(r['gain']), 'tags': [],
                  'detail': ' · '.join(str(b) for b in [r.get('subject') if not r.get('section_fallback') else '',
                              f"{r['wrong']} yanlış" if r['wrong'] else '',
-                             f"{r['empty']} boş" if r['empty'] else ''] if b)} for r in rows[:limit]], ''
+                             f"{r['empty']} boş" if r['empty'] else ''] if b)} for r in rows[:limit]], note, unit
 
     ranked = []
     for r in rows:
@@ -453,7 +487,7 @@ def _ranked_priorities(blocks: list[dict], scope: dict, penalty: float, limit: i
         'tags': [{'key': key, 'text': f"{r['per_band'][key]} {key}"}
                  for key in ('kolay', 'orta', 'zor') if r['per_band'][key]],
     } for r in picked[:limit]]
-    return out, (note if out else '')
+    return out, (note if out else ''), 'konu'
 
 
 def _praise(data: dict, difficulty: dict | None) -> dict | None:
@@ -470,12 +504,13 @@ def _praise(data: dict, difficulty: dict | None) -> dict | None:
     top = hard[0]
     section, number = where.get(str(top.get('q')), ('', None))
     solvers = int(_num(top.get('kurum_dogru')))
+    denom = int(_num(top.get('kurum_katilim'))) or total
     first = (data.get('student_name') or '').split()[0] if (data.get('student_name') or '').strip() else ''
     question = f'{section} {number}. soru' if section and number else 'En ayırt edici soru'
     if solvers <= 1:
         detail = f'{question}: kurumda bu soruyu yalnız {first or "kendisi"} doğru yaptı.'
     else:
-        detail = f'{question}: kurumda {total} öğrenciden yalnız {poss(solvers)} doğru yaptı.'
+        detail = f'{question}: kurumda {denom} öğrenciden yalnız {poss(solvers)} doğru yaptı.'
     return {
         'title': f'Kurumun çoğunun yapamadığı {len(hard)} zor soruyu doğru yaptı.',
         'detail': detail,
@@ -508,11 +543,13 @@ def _difficulty(data: dict, penalty: float) -> dict | None:
     lost_w = sum(int(_num(bands.get(k, {}).get('yanlis'))) for k in ('kolay', 'orta'))
     lost_e = sum(int(_num(bands.get(k, {}).get('bos'))) for k in ('kolay', 'orta'))
     scope_alan = any(b.get('scope') == 'alan' for b in bands.values())
+    total_band_q = sum(r['soru'] for r in rows)
     return {
         'rows': rows,
+        'total_q': total_band_q,
         'note': diff.get('note') or '',
         'hint': 'Zorluk, kurumdaki doğru oranına göre belirlenir.'
-                + (' Orta ve zor sorular alan derslerinden sayılır.' if scope_alan else ''),
+                + (' Sorular alan derslerinden sayılır.' if scope_alan else ''),
         'recover_count': lost_w + lost_e,
         'recover_net': lost_w * (1 + penalty) + lost_e,
         'has_kolay': 'kolay' in bands,
@@ -599,12 +636,14 @@ def _ranking(data: dict) -> dict | None:
     rows = []
     for key in order:
         pt = pts[key] or {}
+        net_val = pt.get('ayt_net')
         rows.append({
             'label': labels.get(key, key),
             'is_alan': key == alan_pt,
-            'puan': tr(pt.get('puan')),
-            'avg': tr(avgs.get(key)) if avgs.get(key) is not None else '–',
-            'net': tr(pt.get('ayt_net')),
+            'is_zero': _num(net_val) == 0,
+            'puan': tr(pt.get('puan'), trim=False),
+            'avg': tr(avgs.get(key), trim=False) if avgs.get(key) is not None else '–',
+            'net': tr_net(net_val),
             'net_sira': _place(pt.get('net_kurum_ici_sira'), total),
             'kurum': _place(pt.get('kurum_ici_sira'), total),
             'turkiye': f"~{tr_int(pt['tahmini_siralama'])}" if pt.get('tahmini_siralama') else '–',
@@ -616,8 +655,8 @@ def _ranking(data: dict) -> dict | None:
     if tyt:
         tyt_row = {
             'name': data.get('linked_tyt_exam_name') or 'TYT',
-            'net': tr(tyt.get('net')),
-            'puan': tr(tyt.get('puan')),
+            'net': tr_net(tyt.get('net')),
+            'puan': tr(tyt.get('puan'), trim=False),
             'kurum': _place(tyt.get('kurum_ici_sira'), tyt.get('toplam_ogrenci')),
             'turkiye': f"~{tr_int(tyt['tahmini_siralama'])}" if tyt.get('tahmini_siralama') else '–',
         }
@@ -672,11 +711,14 @@ def _outcome_blocks(blocks: list[dict]) -> list[dict]:
     return out
 
 
-def _lessons(scope: dict) -> list[dict]:
+def _lessons(scope: dict, *, strip_prefix: str = '') -> list[dict]:
     out = []
     for m in scope['mains']:
         q = _num(m.get('question_count'))
         ratio = _ratio(m.get('net'), q)
+        name = m.get('section_name') or ''
+        if strip_prefix and name.startswith(strip_prefix):
+            name = name[len(strip_prefix):].strip()
         subs = []
         for s in scope['subs'].get(m.get('section_id'), []):
             sq = _num(s.get('question_count'))
@@ -690,7 +732,7 @@ def _lessons(scope: dict) -> list[dict]:
                 'tone': _tone(r),
             })
         out.append({
-            'name': m.get('section_name') or '',
+            'name': name,
             'ring': mark_safe(_ring(ratio, size=48)),
             'net': tr_net(m.get('net')),
             'soru': int(q),
@@ -701,12 +743,16 @@ def _lessons(scope: dict) -> list[dict]:
     return out
 
 
-def _table_rows(scope: dict, *, group: str = '') -> list[dict]:
+def _table_rows(scope: dict, *, group: str = '', total_label: str = '') -> list[dict]:
     rows = [{'kind': 'group', 'name': group}] if group and scope['mains'] else []
 
-    def row(s, kind):
+    def row(s, kind, *, parent_out: bool = False):
         q = _num(s.get('question_count'))
         r = _ratio(s.get('net'), q)
+        d = int(_num(s.get('correct')))
+        y = int(_num(s.get('wrong')))
+        is_out = parent_out or (s.get('alana_dahil') is False)
+        unattempted_out = is_out and d == 0 and y == 0
         return {
             'kind': kind,
             'name': s.get('section_name') or '',
@@ -717,13 +763,195 @@ def _table_rows(scope: dict, *, group: str = '') -> list[dict]:
             'w': f'{r * 100:.0f}', 'pct': round(r * 100), 'tone': _tone(r),
             'avg': tr_net(s.get('kurum_avg_net')),
             'diff': _signed(s.get('diff_kurum')),
+            'unattempted_out': unattempted_out,
         }
 
-    for m in scope['mains']:
+    # Öğrencinin puanına giren dersler üstte, alan dışı (Puana girmez) dersler altta.
+    active_mains = [m for m in scope['mains'] if m.get('alana_dahil') is not False]
+    out_mains = [m for m in scope['mains'] if m.get('alana_dahil') is False]
+
+    for m in active_mains:
         kids = scope['subs'].get(m.get('section_id'), [])
         rows.append(row(m, 'main' if kids else 'plain'))
         rows.extend(row(s, 'subrow') for s in kids)
+
+    if total_label and len(active_mains) >= 2:
+        t_q = sum(int(_num(m.get('question_count'))) for m in active_mains)
+        t_d = sum(int(_num(m.get('correct'))) for m in active_mains)
+        t_y = sum(int(_num(m.get('wrong'))) for m in active_mains)
+        t_b = sum(int(_num(m.get('empty'))) for m in active_mains)
+        t_net = sum(_num(m.get('net')) for m in active_mains)
+        t_avg = sum(_num(m.get('kurum_avg_net')) for m in active_mains)
+        t_r = _ratio(t_net, t_q)
+        rows.append({
+            'kind': 'total',
+            'name': total_label,
+            'note': '',
+            'soru': t_q,
+            'd': t_d, 'y': t_y, 'b': t_b,
+            'net': tr_net(t_net),
+            'w': f'{t_r * 100:.0f}', 'pct': round(t_r * 100), 'tone': _tone(t_r),
+            'avg': tr_net(t_avg),
+            'diff': _signed(t_net - t_avg),
+            'unattempted_out': False,
+        })
+
+    for m in out_mains:
+        kids = scope['subs'].get(m.get('section_id'), [])
+        rows.append(row(m, 'main' if kids else 'plain', parent_out=True))
+        rows.extend(row(s, 'subrow', parent_out=True) for s in kids)
     return rows
+
+
+def _highlights(
+    data: dict,
+    scope: dict,
+    beh_strong: list,
+    priorities: list,
+    difficulty: dict | None,
+    praise: dict | None,
+) -> list[dict]:
+    """Hero rakamlarını tekrarlamayan, koç/veli için en değerli 3–4 yapılandırılmış içgörü."""
+    cards: list[dict] = []
+
+    # 1. Zirve (en yüksek başarı yüzdeli dersler)
+    leaves = [
+        m for m in scope['score_leaves']
+        if _num(m.get('question_count')) > 0 and m.get('alana_dahil') is not False
+    ]
+    if beh_strong:
+        top_pct = max(_num(x.get('basari')) for x in beh_strong)
+        top_items = [x for x in beh_strong if _num(x.get('basari')) == top_pct][:2]
+        names = ', '.join(x['name'] for x in top_items)
+        cards.append({
+            'tag': 'Zirve',
+            'tone': 'good',
+            'title': names,
+            'metric': f'%{round(top_pct)}',
+            'sub': 'En yüksek başarı oranı' if len(top_items) == 1 else f'{len(top_items)} derste en yüksek başarı',
+        })
+    elif leaves:
+        best = max(leaves, key=lambda m: _ratio(m.get('net'), m.get('question_count')))
+        pct = round(_ratio(best.get('net'), best.get('question_count')) * 100)
+        cards.append({
+            'tag': 'Zirve',
+            'tone': 'good',
+            'title': best.get('section_name') or '',
+            'metric': f'%{pct}',
+            'sub': 'En yüksek başarı oranı',
+        })
+
+    # 2. Kuruma fark (en çok öne geçilen ders; hepsi gerideyse en yakın fark)
+    diff_candidates = [m for m in leaves if m.get('diff_kurum') is not None]
+    if diff_candidates:
+        lead = max(diff_candidates, key=lambda m: _num(m.get('diff_kurum')))
+        dval = _num(lead.get('diff_kurum'))
+        if dval >= 0:
+            cards.append({
+                'tag': 'Kuruma fark',
+                'tone': 'brand',
+                'title': lead.get('section_name') or '',
+                'metric': f'+{tr_net(dval)}',
+                'sub': 'Kurum ortalamasının önünde',
+            })
+        else:
+            gap = min(diff_candidates, key=lambda m: _num(m.get('diff_kurum')))
+            cards.append({
+                'tag': 'Kurum farkı',
+                'tone': 'bad',
+                'title': gap.get('section_name') or '',
+                'metric': f'−{tr_net(abs(_num(gap.get("diff_kurum"))))}',
+                'sub': 'En fazla kapanabilir fark',
+            })
+
+    # 3. Odak (en hızlı net kazandıracak öncelikli ders/konu)
+    if priorities:
+        top_p = priorities[0]
+        cards.append({
+            'tag': 'Odak',
+            'tone': 'mid',
+            'title': top_p['name'],
+            'metric': f"+{top_p['gain']}",
+            'sub': (top_p.get('detail') or 'Öncelikli kazanç alanı'),
+        })
+    elif (data.get('total_wrong') or 0) == 0 and (data.get('total_empty') or 0) == 0:
+        cards.append({
+            'tag': 'Kusursuz',
+            'tone': 'good',
+            'title': 'Tam isabet',
+            'metric': '%100',
+            'sub': 'Kayıp soru yok',
+        })
+
+    # 4. Zor soru başarısı veya kolay sorularda dikkat kaybı (opsiyonel, data-fit="4")
+    hard_correct = ((data.get('difficulty') or {}).get('hard_correct') or []) if difficulty else []
+    kolay_row = next((r for r in (difficulty or {}).get('rows') or [] if (r.get('label') or '').lower().startswith('kolay')), None)
+    kolay_loss = int(_num(kolay_row.get('yanlis'))) + int(_num(kolay_row.get('bos'))) if kolay_row else 0
+    if hard_correct:
+        cards.append({
+            'tag': 'Ayırt edici',
+            'tone': 'brand',
+            'title': f'{len(hard_correct)} zor soru',
+            'metric': '✓',
+            'sub': 'Kurumun çoğunun yapamadığı',
+            'fit': '4',
+        })
+    elif kolay_loss > 0:
+        cards.append({
+            'tag': 'Dikkat',
+            'tone': 'mid',
+            'title': f'{kolay_loss} kolay kayıp',
+            'metric': '!',
+            'sub': 'Hızlı geri alınabilir',
+            'fit': '4',
+        })
+
+    return cards[:4]
+
+
+def _behavior_tiers(strong: list, weak: list, score_leaves: list | None = None) -> tuple[list, list, list]:
+    """Güçlü / Gelişime açık / Öncelikli — öğrencinin TÜM aktif dersleri üzerinden."""
+    seen = set()
+    combined = []
+    if score_leaves:
+        for s in score_leaves:
+            q = _num(s.get('question_count'))
+            if q <= 0 or s.get('alana_dahil') is False:
+                continue
+            key = s.get('section_name') or ''
+            if not key or key in seen:
+                continue
+            seen.add(key)
+            pct = math.floor(_num(s.get('net')) / q * 100 + 0.5)
+            combined.append(({'name': key, 'net': s.get('net'), 'basari': pct}, 'good' if pct >= 70 else 'bad'))
+    if not combined:
+        for bucket, fallback_key in ((strong, 'good'), (weak, 'bad')):
+            for item in bucket or []:
+                key = item.get('name') or ''
+                if key and key in seen:
+                    continue
+                seen.add(key)
+                combined.append((item, fallback_key))
+    g, m, b = [], [], []
+    for item, fallback_key in combined:
+        pct = item.get('basari')
+        if pct is None:
+            (g if fallback_key == 'good' else b).append(item)
+        else:
+            tone = _tone(_num(pct) / 100.0)
+            if tone == 'good':
+                g.append(item)
+            elif tone == 'mid':
+                m.append(item)
+            else:
+                b.append(item)
+    g.sort(key=lambda x: _num(x.get('basari')), reverse=True)
+    m.sort(key=lambda x: _num(x.get('basari')), reverse=True)
+    b.sort(key=lambda x: _num(x.get('basari')))
+    return g, m, b
+
+
+_ALAN_TR = {'SAYISAL': 'Sayısal', 'ESIT_AGIRLIK': 'Eşit Ağırlık', 'SOZEL': 'Sözel'}
 
 
 def build_karne_context(data: dict, branding: dict | None = None, uid: str = '0') -> dict:
@@ -739,7 +967,12 @@ def build_karne_context(data: dict, branding: dict | None = None, uid: str = '0'
     correct, wrong, empty, soru = _counts(data, scope['score_leaves'])
     net = data.get('alan_net') if data.get('alan_net') is not None else data.get('toplam_net')
 
-    history = [h for h in data.get('net_history') or [] if h.get('exam_id')]
+    raw_history = [h for h in data.get('net_history') or [] if h.get('exam_id')]
+    session_dt = data.get('session_date')
+    history = [
+        ({**h, 'exam_date': session_dt} if (h.get('is_current') and session_dt) else h)
+        for h in raw_history
+    ]
     prev = history[-2] if len(history) >= 2 and history[-1].get('is_current') else None
     delta = _signed(_num(history[-1].get('toplam_net')) - _num(prev.get('toplam_net'))) if prev else None
 
@@ -758,7 +991,7 @@ def build_karne_context(data: dict, branding: dict | None = None, uid: str = '0'
     if data.get('exam_type') == 'YKS_AYT' and data.get('per_section_penalty') is False:
         loss_penalty = 0
     lessons = _lessons(scope)
-    tyt_lessons = _lessons(scope['tyt'])
+    tyt_lessons = _lessons(scope['tyt'], strip_prefix='TYT · ')
     ahead = data.get('kurum_ici_yuzdelik')
     net_label = 'net'
     if is_ayt and data.get('net_etiket') and data.get('net_etiket') != 'NET':
@@ -787,22 +1020,65 @@ def build_karne_context(data: dict, branding: dict | None = None, uid: str = '0'
             'diff': _signed(_num(net) - _num(data.get('kurum_avg_net'))),
         }
 
-    priorities, priority_note = _ranked_priorities(
+    priorities, priority_note, priority_unit = _ranked_priorities(
         blocks, scope, score_penalty, 3 if has_trend else 5,
         (data.get('difficulty') or {}).get('questions') if difficulty else None,
     )
 
-    meta = [data.get('sinif') or '', f"No {data['raw_student_id']}" if data.get('raw_student_id') else '', data.get('kurum_ad') or '']
+    if difficulty and soru and difficulty.get('total_q', 0) > soru:
+        extra_q = int(difficulty['total_q']) - int(soru)
+        difficulty['hint'] = f"{difficulty['hint']} (+{extra_q} seçmeli soru dahil)"
+
+    strong_raw = data.get('strong_areas') or []
+    weak_raw = data.get('weak_areas') or []
+    beh_strong, beh_mid, beh_weak = _behavior_tiers(strong_raw, weak_raw, scope.get('score_leaves'))
+    beh_cols = sum(1 for grp in (beh_strong, beh_mid, beh_weak) if grp) or 2
+
+    sinif_str = (data.get('sinif') or '').strip()
+    alan_label = _ALAN_TR.get((data.get('alan') or '').strip().upper(), '')
+    meta = []
+    meta_chips = []
+    if sinif_str:
+        meta.append(sinif_str)
+        meta_chips.append(sinif_str)
+    if alan_label and alan_label.lower() not in sinif_str.lower():
+        meta.append(alan_label)
+        meta_chips.append(alan_label)
+    if data.get('raw_student_id'):
+        no_lbl = f"No {data['raw_student_id']}"
+        meta.append(no_lbl)
+        meta_chips.append(no_lbl)
+    if data.get('kurum_ad'):
+        meta.append(data['kurum_ad'])
+    booklet = (data.get('booklet') or '').strip().upper()
+    yil = data.get('referans_yil') or ''
+    footer_note = (
+        f'{yil} yılı verilerine dayalı tahmindir; kesin sonuç değildir.'
+        if yil else 'Tahminler geçmiş yıl verilerine dayanır; kesin sonuç değildir.'
+    )
+    retry_rows = _retry(data, scope)
+    has_retry_wrong = any(r['wrong'] for r in retry_rows)
+    has_retry_empty = any(r['empty'] for r in retry_rows)
+    raw_avg_puan = (data.get('puan_turleri_avgs') or {}).get(alan_pt, data.get('kurum_avg_puan'))
+    puan_diff = None
+    if data.get('puan') is not None and raw_avg_puan is not None:
+        pd_val = _num(data.get('puan')) - _num(raw_avg_puan)
+        puan_diff = {'pos': pd_val >= 0, 'text': ('+' if pd_val > 0 else '−' if pd_val < 0 else '') + tr(abs(pd_val), trim=False)}
+    praise = _praise(data, difficulty)
+    highlights = _highlights(data, scope, beh_strong, priorities, difficulty, praise)
     photo = _photo_uri(data.get('profil_foto_path')) if data.get('profil_foto_path') else ''
 
     return {
         'uid': uid,
         'theme': branding['theme'],
         'logo': branding['logo'],
+        'logo_on_dark': bool(branding.get('logo_on_dark')),
         'photo': photo,
         'initials': initials,
         'name': name,
         'meta': ' · '.join(m for m in meta if m),
+        'meta_chips': meta_chips,
+        'booklet': booklet,
         'kurum_ad': data.get('kurum_ad') or '',
         'exam_name': data.get('exam_name') or '',
         'exam_label': data.get('exam_type_label') or '',
@@ -813,15 +1089,18 @@ def build_karne_context(data: dict, branding: dict | None = None, uid: str = '0'
         'net_label': net_label,
         'puan_label': f'{alan_pt} puanı' if alan_pt else 'Puan',
         'puan': tr(data.get('puan')) if data.get('puan') is not None else '–',
-        'kurum_avg_puan': tr((data.get('puan_turleri_avgs') or {}).get(alan_pt, data.get('kurum_avg_puan'))) if data.get('kurum_avg_puan') is not None else '',
+        'kurum_avg_puan': tr(raw_avg_puan) if data.get('kurum_avg_puan') is not None else '',
+        'puan_diff': puan_diff,
         'delta': delta,
         'kurum_sira': data.get('kurum_ici_sira'),
         'toplam_ogrenci': data.get('toplam_ogrenci'),
         'ahead': poss_gen(round(_num(ahead))) if ahead is not None else '',
         'turkiye': tr_int(data['tahmini_siralama']) if data.get('tahmini_siralama') else '',
         'yuzdelik': poss_gen(round(_num(data.get('yuzdelik_dilim')))) if data.get('yuzdelik_dilim') is not None else '',
-        'yil': data.get('referans_yil') or '',
+        'yil': yil,
+        'footer_note': footer_note,
         'comments': list((data.get('karne_insights') or {}).get('comment') or [])[:4],
+        'highlights': highlights,
         'lessons': lessons if data.get('exam_type') == 'AYT_11' else shown,
         'flat': all(not lesson['subs'] for lesson in shown),
         'has_out': any(lesson['out'] for lesson in shown),
@@ -830,26 +1109,39 @@ def build_karne_context(data: dict, branding: dict | None = None, uid: str = '0'
         'tyt_flat': all(not lesson['subs'] for lesson in tyt_lessons),
         'tyt_title': data.get('linked_tyt_exam_name') or 'TYT',
         'trend_svg': mark_safe(_line_chart(history, data.get('kurum_avg_net'), branding['theme'], uid)),
+        'is_ayt_avg_note': data.get('exam_type') == 'YKS_AYT',
         'kurum_scale': kurum_scale,
         'cmp_rows': cmp_rows if len(cmp_rows) > 1 else [],
         'priorities': priorities,
         'priority_note': priority_note,
+        'priority_unit': priority_unit,
         'target': _target(target_difficulty, net, soru),
-        'table_rows': _table_rows(scope) + _table_rows(
-            scope['tyt'], group=f"Bağlı TYT · {data.get('linked_tyt_exam_name') or 'TYT'}",
+        'table_rows': _table_rows(
+            scope,
+            total_label=f'{alan_pt} toplamı' if alan_pt else 'Toplam',
+        ) + _table_rows(
+            scope['tyt'],
+            group=f"Bağlı TYT · {data.get('linked_tyt_exam_name') or 'TYT'}",
+            total_label='TYT toplamı',
         ),
         'difficulty': difficulty,
-        'praise': _praise(data, difficulty),
+        'praise': praise,
         'accuracy_ring': mark_safe(_ring(accuracy / 100, size=64, stroke=7)),
         'accuracy': poss(round(accuracy)),
         'lost_net': tr(wrong * loss_penalty),
         'penalty_text': ('bölüm netlerine yanlış düzeltmesi uygulanmaz' if loss_penalty == 0 and k else f'{k} yanlış 1 doğruyu götürür' if k else 'yanlışlar neti düşürmez'),
-        'strong': data.get('strong_areas') or [],
-        'weak': data.get('weak_areas') or [],
+        'strong': strong_raw,
+        'weak': weak_raw,
+        'beh_strong': beh_strong,
+        'beh_mid': beh_mid,
+        'beh_weak': beh_weak,
+        'beh_cols': beh_cols,
         'ranking': ranking,
         'sparks': _section_history(data, scope['mains'], history),
         'spark_count': len(history),
-        'retry': _retry(data, scope),
+        'retry': retry_rows,
+        'has_retry_wrong': has_retry_wrong,
+        'has_retry_empty': has_retry_empty,
         'retry_note': (
             {'SAY': 'sayısal puanına giren sorular', 'EA': 'eşit ağırlık puanına giren sorular',
              'SOZ': 'sözel puanına giren sorular'}.get(alan_pt, '')
@@ -869,10 +1161,14 @@ def render_karne_html(payloads: list[dict], *, title: str = 'Sınav Karnesi') ->
         build_karne_context(p, brandings.get(p.get('answer_id')), uid=str(i))
         for i, p in enumerate(payloads)
     ]
+    is_single = len(students) == 1
+    first = students[0] if students else {}
     return render_to_string('olcme/karne/karne.html', {
         'title': title,
         'font_css': mark_safe(_font_css()),
         'students': students,
+        'is_single': is_single,
+        'foot_left': f"{first.get('kurum_ad') or ''} · {first.get('exam_name') or ''}".strip(' ·') if is_single else (first.get('kurum_ad') or ''),
     })
 
 

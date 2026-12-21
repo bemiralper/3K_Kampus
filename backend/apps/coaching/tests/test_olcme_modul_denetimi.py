@@ -263,6 +263,82 @@ class AnswerKeyBulkImportTest(OlcmeModulFixture):
         self.assertEqual(stored[1], 10)
         self.assertEqual(stored[10], 1)
 
+    def test_rebuild_b_from_mapping_overwrites_existing_b_answers(self):
+        first = self.client.post(
+            f'{EXAMS_URL}{self.exam.id}/answer-keys/bulk-import/',
+            {
+                'booklet': 'A',
+                'items': [
+                    {'question_number': 1, 'correct_answer': 'A', 'b_question_number': 3},
+                    {'question_number': 2, 'correct_answer': 'B', 'b_question_number': 1},
+                    {'question_number': 3, 'correct_answer': 'C', 'b_question_number': 2},
+                ],
+                'b_items': [
+                    {'question_number': 1, 'correct_answer': 'E'},
+                    {'question_number': 2, 'correct_answer': 'E'},
+                    {'question_number': 3, 'correct_answer': 'E'},
+                ],
+            },
+            format='json', **self.headers,
+        )
+        self.assertEqual(first.status_code, 200, first.content[:400])
+
+        rebuilt = self.client.post(
+            f'{EXAMS_URL}{self.exam.id}/answer-keys/bulk-import/',
+            {
+                'booklet': 'A',
+                'rebuild_b_from_mapping': True,
+                'items': [
+                    {'question_number': 1, 'correct_answer': 'A', 'b_question_number': 3},
+                    {'question_number': 2, 'correct_answer': 'B', 'b_question_number': 1},
+                    {'question_number': 3, 'correct_answer': 'C', 'b_question_number': 2},
+                ],
+            },
+            format='json', **self.headers,
+        )
+        self.assertEqual(rebuilt.status_code, 200, rebuilt.content[:400])
+        b_key = AnswerKey.objects.get(exam=self.exam, booklet='B')
+        self.assertEqual(
+            dict(b_key.items.values_list('question_number', 'correct_answer')),
+            {1: 'B', 2: 'C', 3: 'A'},
+        )
+
+    def test_empty_b_items_deletes_b_key_and_destroy_syncs_status(self):
+        first = self.client.post(
+            f'{EXAMS_URL}{self.exam.id}/answer-keys/bulk-import/',
+            {
+                'booklet': 'A',
+                'items': [{'question_number': 1, 'correct_answer': 'A'}],
+                'b_items': [{'question_number': 1, 'correct_answer': 'B'}],
+            },
+            format='json', **self.headers,
+        )
+        self.assertEqual(first.status_code, 200, first.content[:400])
+        self.exam.refresh_from_db()
+        self.assertEqual(self.exam.status, 'ANSWER_KEY_READY')
+        self.assertTrue(AnswerKey.objects.filter(exam=self.exam, booklet='B').exists())
+
+        cleared_b = self.client.post(
+            f'{EXAMS_URL}{self.exam.id}/answer-keys/bulk-import/',
+            {
+                'booklet': 'A',
+                'items': [{'question_number': 1, 'correct_answer': 'A'}],
+                'b_items': [],
+            },
+            format='json', **self.headers,
+        )
+        self.assertEqual(cleared_b.status_code, 200, cleared_b.content[:400])
+        self.assertFalse(AnswerKey.objects.filter(exam=self.exam, booklet='B').exists())
+
+        a_key = AnswerKey.objects.get(exam=self.exam, booklet='A')
+        deleted = self.client.delete(
+            f'{EXAMS_URL}{self.exam.id}/answer-keys/{a_key.id}/',
+            **self.headers,
+        )
+        self.assertEqual(deleted.status_code, 204, deleted.content[:400])
+        self.exam.refresh_from_db()
+        self.assertEqual(self.exam.status, 'DRAFT')
+
     def test_b_booklet_scores_with_b_key_not_the_position_map(self):
         from apps.coaching.olcme_degerlendirme.views.result_views import _score_answers
 

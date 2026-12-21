@@ -15,7 +15,7 @@ from ..models import ExamParticipant, OptikForm, OptikFormAlani
 from ..services.optik_preset import preset_or_none
 from ..services.optik_print import SAMPLE_VALUES, render_optik_pdf
 from ..services.optik_values import optik_filename, participant_value_rows
-from ..views import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 
 MAX_PDF_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 600
@@ -197,7 +197,7 @@ def _load_form(request, form_pk):
 
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_form_list(request):
     ctx, err = mandatory_olcme_context(request)
@@ -232,7 +232,7 @@ def optik_form_list(request):
 
 
 @api_view(['GET', 'PATCH', 'DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_form_detail(request, form_pk):
     _ctx, form, err = _load_form(request, form_pk)
@@ -281,7 +281,7 @@ def optik_form_detail(request, form_pk):
 
 
 @api_view(['PUT'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_form_alanlar(request, form_pk):
     _ctx, form, err = _load_form(request, form_pk)
@@ -328,7 +328,7 @@ def _render_or_error(form, rows, formu_bas=True):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_form_onizleme(request, form_pk):
     _ctx, form, err = _load_form(request, form_pk)
@@ -342,7 +342,7 @@ def optik_form_onizleme(request, form_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_optik_yazdir(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)

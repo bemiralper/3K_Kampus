@@ -126,7 +126,8 @@ class TurkishSuffixTest(SimpleTestCase):
         self.assertEqual(karne.tr(79.75), '79,75')
         self.assertEqual(karne.tr(5.0), '5')
         self.assertEqual(karne.tr_net(3.0), '3,00')
-        self.assertEqual(karne._signed(0)['text'], '+0,00')
+        self.assertEqual(karne._signed(0)['text'], '0,00')
+        self.assertTrue(karne._signed(0).get('zero'))
         self.assertEqual(karne._signed(-4)['text'], '−4,00')
         self.assertEqual(karne.tr_int(105409), '105.409')
         self.assertEqual(karne.tr_date('2026-09-24'), '24 Eylül 2026')
@@ -149,7 +150,8 @@ class KarneContextTest(SimpleTestCase):
         ]
         ctx = karne.build_karne_context(_tyt_payload(section_details=sections, toplam_net=53.0))
         self.assertEqual([l['net'] for l in ctx['lessons']], ['10,67', '3,00'])
-        self.assertEqual([r['net'] for r in ctx['table_rows']], ['10,67', '3,00'])
+        self.assertEqual([r['net'] for r in ctx['table_rows'] if r['kind'] != 'total'], ['10,67', '3,00'])
+        self.assertEqual([r['net'] for r in ctx['table_rows'] if r['kind'] == 'total'], ['13,67'])
         self.assertEqual(ctx['net'], '53,00')
 
     def test_priorities_rank_by_recoverable_net(self):
@@ -261,7 +263,7 @@ class KarneContextTest(SimpleTestCase):
         self.assertEqual([l['name'] for l in ctx['lessons']], ['Matematik'])
         self.assertTrue(ctx['rank_on_cover'])
         self.assertIn('Türk Dili', [r['name'] for r in ctx['table_rows']])
-        self.assertEqual([l['name'] for l in ctx['tyt_lessons']], ['TYT · Türkçe'])
+        self.assertEqual([l['name'] for l in ctx['tyt_lessons']], ['Türkçe'])
         self.assertIn('Türk Dili', [g['name'] for g in ctx['answers']])
         self.assertEqual(ctx['retry'], [])
         self.assertNotIn('Boş konu', [p['name'] for p in ctx['priorities']])
@@ -336,7 +338,7 @@ class KarneContextTest(SimpleTestCase):
                 karne_insights={'comment': [], 'hidden_section_ids': []},
             ))
             self.assertEqual([l['name'] for l in ctx['lessons']], ['Türkçe', 'Matematik'], exam_type)
-            self.assertEqual([r['name'] for r in ctx['table_rows']], ['Türkçe', 'Matematik'], exam_type)
+            self.assertEqual([r['name'] for r in ctx['table_rows'] if r['kind'] != 'total'], ['Türkçe', 'Matematik'], exam_type)
             self.assertEqual(ctx['puan'], '301,50', exam_type)
             self.assertIsNone(ctx['ranking'], exam_type)
 
@@ -391,6 +393,27 @@ class KarneHtmlRenderTest(TestCase):
         html = karne.render_karne_html([_tyt_payload(), _tyt_payload(student_name='Ali Veli')])
         self.assertEqual(html.count('class="page cover"'), 2)
         self.assertIn('Ali Veli', html)
+        self.assertIn('bulk-pdf', html)
+        self.assertNotIn('counter(pages)', html)
+
+    def test_booklet_pill_3tier_behavior_and_20col_grid(self):
+        payload = _tyt_payload(
+            booklet='B',
+            alan='SAYISAL',
+            strong_areas=[{'name': 'Türkçe', 'net': 36, 'basari': 90}],
+            weak_areas=[{'name': 'Geometri', 'net': 5, 'basari': 50}, {'name': 'Fizik', 'net': 2, 'basari': 29}],
+        )
+        html = unescape(karne.render_karne_html([payload]))
+        self.assertIn('Kitapçık', html)
+        self.assertIn('Sayısal', html)
+        self.assertIn('Gelişime açık', html)
+        self.assertIn('Öncelikli', html)
+        self.assertIn('chip mid', html)
+        self.assertIn('chip bad', html)
+        self.assertIn('Yanlış kaybı', html)
+        self.assertNotIn('Koç notu', html)
+        self.assertIn('repeat(20, 1fr)', html)
+        self.assertIn('counter(pages)', html)
 
 
 class KarnePdfRoutingTest(SimpleTestCase):
@@ -453,17 +476,20 @@ class KarneRealPdfTest(TestCase):
         self.assertIn('Ders ders sonuçlar', details)
         self.assertNotIn('Bağlı TYT', details)
         linked_tyt = pages[2].extract_text()
-        self.assertTrue(linked_tyt.lstrip().startswith('Bağlı TYT'))
-        self.assertIn('Türkçe', linked_tyt)
-        self.assertIn('Sosyal Bilimler', ' '.join(linked_tyt.split()))
-        self.assertIn('Cevaplar', linked_tyt)
+        linked_norm = re.sub(r'\s+', '', linked_tyt)
+        self.assertIn('BağlıTYT', linked_norm)
+        self.assertIn('Sayfa3/4', linked_norm)
+        self.assertIn('Türkçe', linked_norm)
+        self.assertIn('SosyalBilimler', linked_norm)
+        self.assertIn('Cevaplar', linked_norm)
         self.assertNotIn('Kazanım haritası', details)
         self.assertNotIn('Kazanım haritası', linked_tyt)
         outcome_text = pages[3].extract_text()
-        self.assertTrue(outcome_text.lstrip().startswith('Kazanım haritası'))
-        self.assertIn('Paragraf', outcome_text)
-        self.assertIn('Bilgi Felsefesi', outcome_text)
-        self.assertNotIn('Ölçme ve Değerlendirme', outcome_text)
+        outcome_norm = re.sub(r'\s+', '', outcome_text)
+        self.assertIn('Kazanımharitası', outcome_norm)
+        self.assertIn('Sayfa4/4', outcome_norm)
+        self.assertIn('Paragraf', outcome_norm)
+        self.assertIn('BilgiFelsefesi', outcome_norm)
         self.assertNotIn('Ayşe', outcome_text)
 
     def test_long_table_keeps_all_rows_and_following_sections(self):

@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { Check, Eraser } from 'lucide-react';
 import type { ExamRoomItem } from '../types';
 import {
   candidateSeats,
   formatInactiveSeats,
   parseInactiveSeats,
-  seatNumbers,
 } from './seating';
 import s from './passive-seats.module.css';
 
@@ -25,46 +25,120 @@ export default function PassiveSeatsField({
   const [text, setText] = useState(incoming);
   useEffect(() => { setText(incoming); }, [incoming]);
 
-  const candidates = candidateSeats(room);
-  const usable = seatNumbers({ ...room, inactive_seats: parseInactiveSeats(text) }).length;
-  const passive = candidates.filter(n => parseInactiveSeats(text).includes(n)).length;
+  const parsedSeats = useMemo(() => parseInactiveSeats(text), [text]);
+  const parsedSet = useMemo(() => new Set(parsedSeats), [parsedSeats]);
+  const candidates = useMemo(
+    () => candidateSeats(room),
+    [room.capacity, room.seat_start, room.seat_gap], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  const passive = useMemo(
+    () => candidates.reduce((acc, n) => acc + (parsedSet.has(n) ? 1 : 0), 0),
+    [candidates, parsedSet],
+  );
+  const usable = Math.max(0, candidates.length - passive);
   const showGrid = candidates.length > 0 && candidates.length <= GRID_LIMIT;
 
   const commit = (next: number[]) => {
-    onChange(next);
-    setText(formatInactiveSeats(next));
+    const clean = [...new Set(next)].sort((a, b) => a - b);
+    onChange(clean);
+    setText(formatInactiveSeats(clean));
   };
 
   const toggle = (n: number) => {
-    const set = new Set(parseInactiveSeats(text));
-    if (set.has(n)) set.delete(n);
-    else set.add(n);
-    commit([...set].sort((a, b) => a - b));
+    const next = new Set(parsedSet);
+    if (next.has(n)) next.delete(n);
+    else next.add(n);
+    commit([...next]);
+  };
+
+  const applyParity = (targetRemainder: 0 | 1) => {
+    const next = new Set(parsedSet);
+    for (const n of candidates) {
+      if (n % 2 === targetRemainder) next.add(n);
+    }
+    commit([...next]);
   };
 
   return (
     <div className={`${s.wrap} ${className || ''}`}>
-      <label className={s.field}>
-        <span>Pasif sıralar</span>
-        <input
-          value={text}
-          inputMode="text"
-          placeholder="5, 12, 18-20"
-          aria-label="Pasif sıralar"
-          onChange={e => setText(e.target.value)}
-          onBlur={() => commit(parseInactiveSeats(text))}
-        />
-      </label>
-      <p className={`${s.note} ${usable === 0 && candidates.length > 0 ? s.warn : ''}`}>
-        {passive
-          ? `${usable} kullanılabilir sıra · ${passive} pasif. Pasif numaralara öğrenci oturmaz.`
-          : 'Pasif yapmak istediğiniz sıra numarasına tıklayın veya 5, 12, 18-20 yazın.'}
-        {candidates.length > GRID_LIMIT ? ' Çok sıra var; numaraları yazın.' : ''}
-      </p>
+      <div className={s.topRow}>
+        <div className={s.inputGroup}>
+          <input
+            className={s.input}
+            value={text}
+            inputMode="text"
+            placeholder="Aralık yazın: örn. 1-24, 33-40, 56"
+            aria-label="Pasif sıralar"
+            onChange={e => setText(e.target.value)}
+            onBlur={() => commit(parseInactiveSeats(text))}
+            onKeyDown={e => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                commit(parseInactiveSeats(text));
+              }
+            }}
+          />
+          <button
+            type="button"
+            className={s.applyBtn}
+            onClick={() => commit(parseInactiveSeats(text))}
+          >
+            <Check size={12} />
+            Uygula
+          </button>
+        </div>
+
+        <div className={s.quickActions}>
+          <button
+            type="button"
+            className={s.quickBtn}
+            disabled={!candidates.length}
+            onClick={() => applyParity(1)}
+          >
+            Tekleri pasifleştir
+          </button>
+          <button
+            type="button"
+            className={s.quickBtn}
+            disabled={!candidates.length}
+            onClick={() => applyParity(0)}
+          >
+            Çiftleri pasifleştir
+          </button>
+          <button
+            type="button"
+            className={`${s.quickBtn} ${s.quickBtnReset}`}
+            disabled={!parsedSeats.length}
+            onClick={() => commit([])}
+          >
+            <Eraser size={12} />
+            Tümünü aç
+          </button>
+        </div>
+      </div>
+
+      <div className={s.summaryRow}>
+        <span className={s.legendItem}>
+          <span className={s.dotActive} aria-hidden />
+          <strong className={usable === 0 && candidates.length > 0 ? s.warnText : undefined}>
+            {usable} kullanılabilir
+          </strong>
+        </span>
+        <span className={s.legendItem}>
+          <span className={s.dotPassive} aria-hidden />
+          <span>{passive} pasif</span>
+        </span>
+        <span className={s.summaryHint}>
+          {candidates.length > GRID_LIMIT
+            ? 'Sıra sayısı yüksek; yukarıdan aralık yazıp Uygula deyin.'
+            : 'Numaralara tıklayarak tek tek açıp kapatabilirsiniz.'}
+        </span>
+      </div>
+
       {showGrid && (
         <div className={s.grid} role="group" aria-label="Sıra numaraları">
           {candidates.map(n => {
-            const off = parseInactiveSeats(text).includes(n);
+            const off = parsedSet.has(n);
             return (
               <button
                 key={n}

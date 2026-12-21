@@ -36,7 +36,7 @@ from ..services.daire_dizisi_schema import (
 )
 from ..services.daire_dizisi_tarama import tarama_kalibrasyon
 from ..services.daire_dizisi_values import SAMPLE_DAIRE, daire_value_rows
-from ..views import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 
 MAX_BYTES = 20 * 1024 * 1024
 MAX_PAGES = 600
@@ -153,7 +153,7 @@ def _kaynak_oku(sablon: OptikDaireSablon) -> bytes:
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_daire_veri_kaynaklari(request):
     _ctx, err = mandatory_olcme_context(request)
@@ -175,7 +175,7 @@ def _profil_dict(row):
 
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_yazici_profilleri(request):
     ctx, err = mandatory_olcme_context(request)
@@ -208,7 +208,7 @@ def optik_yazici_profilleri(request):
 
 
 @api_view(['PATCH', 'DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_yazici_profili_detail(request, profil_pk):
     ctx, err = mandatory_olcme_context(request)
@@ -245,7 +245,7 @@ def optik_yazici_profili_detail(request, profil_pk):
 
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_daire_list(request):
     ctx, err = mandatory_olcme_context(request)
@@ -308,7 +308,7 @@ def optik_daire_list(request):
 
 
 @api_view(['GET', 'PATCH', 'DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_daire_detail(request, sablon_pk):
     _ctx, sablon, err = _load(request, sablon_pk)
@@ -385,7 +385,7 @@ def optik_daire_detail(request, sablon_pk):
 
 
 @api_view(['PUT'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_daire_belge(request, sablon_pk):
     _ctx, sablon, err = _load(request, sablon_pk)
@@ -415,7 +415,7 @@ def optik_daire_belge(request, sablon_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_daire_layout(request, sablon_pk):
     """Editör ve baskının kullandığı aynı çözülmüş mm geometrisini döndürür."""
@@ -487,7 +487,7 @@ def optik_daire_layout(request, sablon_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_daire_kopyala(request, sablon_pk):
     ctx, sablon, err = _load(request, sablon_pk)
@@ -524,7 +524,7 @@ def optik_daire_kopyala(request, sablon_pk):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_daire_sayfa(request, sablon_pk):
     _ctx, sablon, err = _load(request, sablon_pk)
@@ -546,7 +546,7 @@ def optik_daire_sayfa(request, sablon_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_daire_algila(request, sablon_pk):
     _ctx, sablon, err = _load(request, sablon_pk)
@@ -575,7 +575,7 @@ def optik_daire_algila(request, sablon_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_daire_fmt(request, sablon_pk):
     """FMT satır/sütun dosyasından alanları kurar. Şablonu kaydetmez."""
@@ -618,7 +618,7 @@ def optik_daire_fmt(request, sablon_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_daire_tarama_kalibrasyon(request, sablon_pk):
     """Kayıtlı şablonla basılıp taranan sayfadan kalibrasyon önerisi. Kaydetmez."""
@@ -650,7 +650,7 @@ def _cikti(sablon, rows, formu_bas: bool):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_daire_onizleme(request, sablon_pk):
     _ctx, sablon, err = _load(request, sablon_pk)
@@ -664,7 +664,7 @@ def optik_daire_onizleme(request, sablon_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_daire_test_baski(request, sablon_pk):
     _ctx, sablon, err = _load(request, sablon_pk)
@@ -683,7 +683,7 @@ def optik_daire_test_baski(request, sablon_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_optik_daire_yazdir(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)

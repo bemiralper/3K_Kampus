@@ -23,6 +23,7 @@ import {
   type RosterPdfKind,
 } from './rosterExport';
 import '@/app/ogrenciler/ogrenci-list.css';
+import './roster-export-dark.css';
 
 interface Props {
   exam: ExamDetail;
@@ -60,6 +61,14 @@ export default function RosterExportModal({ exam, rows, rooms, scopeLabel, onClo
   pageModeRef.current = pageMode;
 
   useEffect(() => { setPortalRoot(document.body); }, []);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
 
   useEffect(() => {
     setSelectedKeys(columnsForPageMode([...DEFAULT_ROSTER_KEYS[kind]], pageModeRef.current));
@@ -147,7 +156,7 @@ export default function RosterExportModal({ exam, rows, rooms, scopeLabel, onClo
   if (!portalRoot) return null;
 
   const content = (
-    <div className="ogrenci-drawer-overlay" onClick={onClose}>
+    <div className="ogrenci-drawer-overlay roster-export-root" onClick={onClose}>
       <div
         className="ogrenci-export-modal ogrenci-export-modal--wide"
         onClick={e => e.stopPropagation()}

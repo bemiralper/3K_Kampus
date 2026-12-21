@@ -173,3 +173,26 @@ class OlcmeAnalysisBookletTest(TestCase):
         self.assertEqual(res.status_code, 200)
         titles = [s['title'] for s in res.json()['strategies']]
         self.assertFalse(any(t.startswith('Kritik Kazanım') for t in titles))
+
+    def test_questions_booklet_filter_uses_pure_booklet_key(self):
+        self._answer('A1', 'A', {'1': _row('C', 'C'), '2': _row('D', 'A'), '3': _row('E', 'E')}, '1.75')
+        self._answer('B1', 'B', {'1': _row('A', 'A'), '2': _row('B', 'E'), '3': _row('C', 'C')}, '1.75')
+
+        res_all = self.client.get(f'{self.base}/questions/', **self.headers)
+        self.assertEqual(res_all.status_code, 200)
+        self.assertEqual(res_all.json()['available_booklets'], ['A', 'B'])
+
+        res_b = self.client.get(f'{self.base}/questions/?booklet=B', **self.headers)
+        self.assertEqual(res_b.status_code, 200)
+        body = res_b.json()
+        self.assertEqual(body['active_booklet'], 'B')
+        self.assertEqual(body['total_students'], 1)
+        by_q = {q['question_number']: q for q in body['questions']}
+        # B kitapçığı 1. sorunun anahtarı A (A_KEY[2]=('A',1)), öğrenci B1 de A işaretledi.
+        self.assertEqual(by_q[1]['correct_answer'], 'A')
+        self.assertEqual(by_q[1]['choices']['A'], 1)
+        self.assertEqual(by_q[1]['correct_pct'], 100.0)
+        # B kitapçığı 2. sorunun anahtarı E, öğrenci B1 B işaretledi (yanlış).
+        self.assertEqual(by_q[2]['correct_answer'], 'E')
+        self.assertEqual(by_q[2]['choices']['B'], 1)
+        self.assertEqual(by_q[2]['correct_pct'], 0.0)

@@ -1,0 +1,761 @@
+/* 5. Analiz & Yayın — Modern Dashboard Stüdyosu (#0262a7 · Açık & Koyu) */
+
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+/* ── 4 Hero KPI Kartı (Bugün sayfası dili) ──────────────────────────────── */
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.kpiCard {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 15px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  min-width: 0;
+  transition: border-color 0.15s ease, transform 0.15s ease;
+}
+
+.kpiCard:hover {
+  border-color: var(--ws-border-strong);
+  transform: translateY(-1px);
+}
+
+.kpiIcon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--ws-primary-soft);
+  color: var(--ws-primary);
+}
+
+.kpiIconGood {
+  background: var(--ws-good-soft);
+  color: var(--ws-good-text);
+}
+
+:global([data-coach-theme="dark"]) .kpiIcon,
+:global([data-theme="dark"]) .kpiIcon {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.kpiMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.kpiLabel {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ws-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.kpiValRow {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.kpiVal {
+  font-size: 23px;
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--ws-text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+
+.kpiValBrand {
+  color: var(--ws-primary);
+}
+
+:global([data-coach-theme="dark"]) .kpiValBrand,
+:global([data-theme="dark"]) .kpiValBrand {
+  color: #38bdf8;
+}
+
+.kpiSub {
+  font-size: 11.5px;
+  color: var(--ws-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.deltaUp,
+.deltaDown {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.deltaUp {
+  background: var(--ws-good-soft);
+  color: var(--ws-good-text);
+}
+
+.deltaDown {
+  background: var(--ws-bad-soft);
+  color: var(--ws-bad-text);
+}
+
+/* SVG Başarı Halkası */
+.ringWrap {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+}
+
+.ringWrap svg {
+  width: 48px;
+  height: 48px;
+  transform: rotate(-90deg);
+}
+
+.ringTrack {
+  fill: none;
+  stroke: var(--ws-hover);
+  stroke-width: 5;
+}
+
+.ringFill {
+  fill: none;
+  stroke: var(--ws-primary);
+  stroke-width: 5;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.45s ease;
+}
+
+.ringGood {
+  stroke: var(--ws-good);
+}
+
+.ringWarn {
+  stroke: var(--ws-warn);
+}
+
+.ringPct {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: var(--ws-text);
+  font-variant-numeric: tabular-nums;
+}
+
+/* AYT Puan Türü Şeridi */
+.ptGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.ptCard {
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ptCard span {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--ws-primary);
+}
+
+:global([data-coach-theme="dark"]) .ptCard span,
+:global([data-theme="dark"]) .ptCard span {
+  color: #7dd3fc;
+}
+
+.ptCard b {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--ws-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.ptCard small {
+  font-size: 11px;
+  color: var(--ws-muted);
+}
+
+/* ── 2 Sütunlu Dinamik Grafik Grid ──────────────────────────────────────── */
+.chartGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 13px 16px 10px;
+  border-bottom: 1px solid var(--ws-border);
+}
+
+.cardTitleGroup {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-width: 0;
+}
+
+.cardIconTile {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  background: var(--ws-primary-soft);
+  color: var(--ws-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+:global([data-coach-theme="dark"]) .cardIconTile,
+:global([data-theme="dark"]) .cardIconTile {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ws-text);
+}
+
+.cardSub {
+  font-size: 11.5px;
+  color: var(--ws-muted);
+}
+
+.cardBody {
+  padding: 14px 16px;
+  min-width: 0;
+}
+
+.chartBox {
+  width: 100%;
+  height: 248px;
+  min-width: 0;
+}
+
+.chartBoxTall {
+  width: 100%;
+  height: 270px;
+  min-width: 0;
+}
+
+/* Recharts Özel Tooltip (Açık & Koyu Güvenli!) */
+.tooltip {
+  padding: 9px 12px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #0f1b2d;
+  box-shadow: 0 14px 32px -8px rgba(15, 27, 45, 0.22);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.tooltipTitle {
+  font-weight: 700;
+  margin-bottom: 3px;
+  color: #0f1b2d;
+}
+
+.tooltipRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  color: #475569;
+  font-variant-numeric: tabular-nums;
+}
+
+.tooltipRow strong {
+  color: #0f1b2d;
+}
+
+:global([data-coach-theme="dark"]) .tooltip,
+:global([data-theme="dark"]) .tooltip {
+  border-color: #273549;
+  background: #0f172a;
+  color: #f1f5f9;
+  box-shadow: 0 16px 36px -8px rgba(0, 0, 0, 0.6);
+}
+
+:global([data-coach-theme="dark"]) .tooltipTitle,
+:global([data-theme="dark"]) .tooltipTitle,
+:global([data-coach-theme="dark"]) .tooltipRow strong,
+:global([data-theme="dark"]) .tooltipRow strong {
+  color: #f8fafc;
+}
+
+:global([data-coach-theme="dark"]) .tooltipRow,
+:global([data-theme="dark"]) .tooltipRow {
+  color: #94a3b8;
+}
+
+/* ── Hızlı Bakış (İlk 5 / Destek Bekleyen) ─────────────────────────────── */
+.miniSeg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--ws-hover);
+  gap: 2px;
+}
+
+.miniSegBtn {
+  border: 0;
+  background: transparent;
+  padding: 4px 10px;
+  border-radius: 7px;
+  font-size: 11.5px;
+  font-weight: 650;
+  color: var(--ws-muted);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.miniSegOn {
+  background: var(--ws-primary);
+  color: #ffffff;
+}
+
+.stuList {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.stuRow {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-subtle);
+  cursor: pointer;
+  text-align: left;
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.stuRow:hover {
+  border-color: var(--ws-primary);
+  background: var(--ws-primary-soft);
+}
+
+.stuRank {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: var(--ws-hover);
+  color: var(--ws-muted);
+  font-size: 11px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.stuRankTop {
+  background: var(--ws-primary);
+  color: #ffffff;
+}
+
+.stuRankWarn {
+  background: var(--ws-warn-soft);
+  color: var(--ws-warn-text);
+}
+
+.stuInfo {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  flex: 1;
+}
+
+.stuName {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ws-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stuSub {
+  font-size: 11.5px;
+  color: var(--ws-muted);
+}
+
+.stuScore {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  flex-shrink: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.stuNet {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ws-text);
+}
+
+.stuPuan {
+  font-size: 11px;
+  color: var(--ws-muted);
+}
+
+/* ── Sınıf Sıralaması Bar Listesi ───────────────────────────────────────── */
+.clsList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.clsRow {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(90px, 130px) minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
+  border-radius: 10px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease;
+}
+
+.clsRow:hover {
+  background: var(--ws-hover);
+}
+
+.clsName {
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ws-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.clsTrack {
+  display: block;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--ws-hover);
+  overflow: hidden;
+}
+
+.clsFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #0262a7, #0ea5e9);
+  transition: width 0.35s ease;
+}
+
+.clsFillGood {
+  background: linear-gradient(90deg, #059669, #34d399);
+}
+
+.clsMeta {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ws-text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.clsMeta small {
+  font-weight: 500;
+  color: var(--ws-muted);
+  margin-left: 5px;
+}
+
+/* ── Ders Karnesi Tablosu (Tıklayınca Mini Recharts Histogram!) ────────── */
+.tableWrap {
+  width: 100%;
+  overflow-x: auto;
+}
+
+.secTable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.secTable th {
+  padding: 9px 12px;
+  text-align: left;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  color: var(--ws-muted);
+  background: var(--ws-subtle);
+  border-bottom: 1px solid var(--ws-border);
+  white-space: nowrap;
+}
+
+.secTable td {
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--ws-border);
+  color: var(--ws-text);
+  vertical-align: middle;
+}
+
+.secTable tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.secRowClick {
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.secRowClick:hover td {
+  background: var(--ws-subtle);
+}
+
+.secSubRow td:first-child {
+  padding-left: 28px;
+}
+
+.secNameCell {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 650;
+}
+
+.secTag {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 700;
+  background: var(--ws-primary-soft);
+  color: var(--ws-primary);
+}
+
+.numRight {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.dybBar {
+  display: flex;
+  width: 116px;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--ws-hover);
+}
+
+.dybOk {
+  background: #10b981;
+}
+
+.dybBad {
+  background: #ef4444;
+}
+
+.dybEmpty {
+  background: #cbd5e1;
+}
+
+:global([data-coach-theme="dark"]) .dybEmpty,
+:global([data-theme="dark"]) .dybEmpty {
+  background: #334155;
+}
+
+.masteryPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.mGood {
+  background: var(--ws-good-soft);
+  color: var(--ws-good-text);
+}
+
+.mMid {
+  background: var(--ws-primary-soft);
+  color: var(--ws-primary);
+}
+
+:global([data-coach-theme="dark"]) .mMid,
+:global([data-theme="dark"]) .mMid {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.mBad {
+  background: var(--ws-bad-soft);
+  color: var(--ws-bad-text);
+}
+
+.miniChartRow td {
+  background: var(--ws-subtle);
+  padding: 12px 16px;
+}
+
+.miniChartBox {
+  width: 100%;
+  height: 150px;
+}
+
+.warnBanner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--ws-warn-border);
+  background: var(--ws-warn-soft);
+  color: var(--ws-warn-text);
+  font-size: 12.5px;
+}
+
+.warnLink {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: var(--ws-primary);
+  font-weight: 700;
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+:global([data-coach-theme="dark"]) .warnLink,
+:global([data-theme="dark"]) .warnLink {
+  color: #7dd3fc;
+}
+
+.emptyState {
+  padding: 36px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ws-muted);
+}
+
+/* ── Duyarlı Yerleşim ───────────────────────────────────────────────────── */
+@media (max-width: 1024px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .chartGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 640px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+  .kpiCard {
+    padding: 12px;
+    gap: 9px;
+  }
+  .kpiVal {
+    font-size: 19px;
+  }
+  .kpiIcon {
+    width: 34px;
+    height: 34px;
+  }
+  .ptGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .chartBox,
+  .chartBoxTall {
+    height: 220px;
+  }
+  .clsRow {
+    grid-template-columns: minmax(72px, 100px) minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .dybBar {
+    width: 72px;
+  }
+  .analysisSubTabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .analysisSubTabs > button {
+    padding: 0 4px;
+    font-size: 11.5px;
+    justify-content: center;
+    gap: 3px;
+  }
+  .analysisSubTabs > button > svg {
+    display: none;
+  }
+}

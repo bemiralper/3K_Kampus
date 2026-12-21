@@ -20,7 +20,7 @@ from shared.permissions import OlcmeModulePermission
 
 from ..models import MappingTemplate
 from ..serializers.mapping_template import MappingTemplateSerializer
-from ..views import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 
 
 def _visible_templates(request):
@@ -32,7 +32,7 @@ def _visible_templates(request):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def list_mapping_templates(request):
     """
@@ -49,7 +49,7 @@ def list_mapping_templates(request):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([OlcmeModulePermission])
 def create_mapping_template(request):
     """
@@ -67,7 +67,7 @@ def create_mapping_template(request):
 
 
 @api_view(['DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([OlcmeModulePermission])
 def delete_mapping_template(request, template_pk):
     """

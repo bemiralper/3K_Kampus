@@ -1,4 +1,5 @@
 import { getContextHeaders } from '@/lib/api';
+import { getMutatingHeaders } from '../api';
 import { downloadPdfBlob } from '@/lib/download-file';
 import type { AlgilamaSonucu, DaireBelge, DaireLayout, DaireSablonDetay, DaireSablonOzet, FmtSonucu, TaramaKalibrasyonu, VeriKaynagi, YaziciProfili } from './types';
 
@@ -11,10 +12,13 @@ async function failMessage(res: Response, fallback: string) {
 }
 
 async function request<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  const mutating = method !== 'GET' && method !== 'HEAD';
+  const baseHeaders = mutating ? await getMutatingHeaders(options.signal) : getContextHeaders();
   const res = await fetch(url, {
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...getContextHeaders(), ...options.headers },
     ...options,
+    headers: { 'Content-Type': 'application/json', ...baseHeaders, ...options.headers },
   });
   if (!res.ok) throw new Error(await failMessage(res, `HTTP ${res.status}`));
   if (res.status === 204) return undefined as T;
@@ -35,7 +39,7 @@ async function downloadPdf(url: string, body: unknown, fallback: string) {
   const res = await fetch(url, {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...getContextHeaders() },
+    headers: { 'Content-Type': 'application/json', ...(await getMutatingHeaders()) },
     body: JSON.stringify(body ?? {}),
   });
   if (!res.ok) throw new Error(await failMessage(res, 'PDF indirilemedi.'));
@@ -61,7 +65,7 @@ export const daireSablonApi = {
     const res = await fetch(`${BASE}/`, {
       method: 'POST',
       credentials: 'include',
-      headers: getContextHeaders(),
+      headers: await getMutatingHeaders(),
       body: form,
     });
     if (!res.ok) throw new Error(await failMessage(res, 'Şablon kaydedilemedi.'));
@@ -78,7 +82,7 @@ export const daireSablonApi = {
     const res = await fetch(`${BASE}/${id}/`, {
       method: 'PATCH',
       credentials: 'include',
-      headers: getContextHeaders(),
+      headers: await getMutatingHeaders(),
       body: form,
     });
     if (!res.ok) throw new Error(await failMessage(res, 'Kaynak form yenilenemedi.'));
@@ -123,7 +127,7 @@ export const daireSablonApi = {
     const res = await fetch(`${BASE}/${id}/fmt/`, {
       method: 'POST',
       credentials: 'include',
-      headers: getContextHeaders(),
+      headers: await getMutatingHeaders(),
       body: form,
     });
     if (!res.ok) throw new Error(await failMessage(res, 'FMT okunamadı.'));
@@ -142,7 +146,7 @@ export const daireSablonApi = {
     const res = await fetch(`${BASE}/${id}/tarama-kalibrasyon/`, {
       method: 'POST',
       credentials: 'include',
-      headers: getContextHeaders(),
+      headers: await getMutatingHeaders(),
       body: form,
     });
     if (!res.ok) throw new Error(await failMessage(res, 'Tarama ölçülemedi.'));

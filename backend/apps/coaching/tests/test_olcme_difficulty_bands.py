@@ -128,24 +128,25 @@ class DifficultyBandTest(SimpleTestCase):
         self.assertNotIn('25', numbers)
         self.assertEqual(len(numbers), 80)
 
-    def test_ayt_field_keeps_kolay_but_limits_orta_and_zor(self):
+    def test_ayt_field_limits_all_bands_to_field_questions(self):
         summary = summarize_difficulty(
             booklet='',
             comparison={
-                '1': {'result': 'wrong'},   # kolay, alan dışı — kolayda kalır
+                '1': {'result': 'wrong'},   # kolay, alan dışı — elenir
                 '2': {'result': 'wrong'},   # orta, alan dışı
                 '3': {'result': 'wrong'},   # orta, alanda
                 '4': {'result': 'wrong'},   # zor, alan dışı
                 '5': {'result': 'correct'}, # zor, alanda
+                '6': {'result': 'correct'}, # kolay, alanda
             },
             participant_count=20,
-            bands={'1': 'kolay', '2': 'orta', '3': 'orta', '4': 'zor', '5': 'zor'},
-            field_questions={'3', '5'},
+            bands={'1': 'kolay', '2': 'orta', '3': 'orta', '4': 'zor', '5': 'zor', '6': 'kolay'},
+            field_questions={'3', '5', '6'},
         )
         by = {row['key']: row for row in summary['bands']}
         self.assertEqual(by['kolay']['soru'], 1)
-        self.assertEqual(by['kolay']['yanlis'], 1)
-        self.assertNotIn('scope', by['kolay'])
+        self.assertEqual(by['kolay']['dogru'], 1)
+        self.assertEqual(by['kolay']['scope'], 'alan')
         self.assertEqual(by['orta']['soru'], 1)
         self.assertEqual(by['orta']['yanlis'], 1)
         self.assertEqual(by['orta']['scope'], 'alan')

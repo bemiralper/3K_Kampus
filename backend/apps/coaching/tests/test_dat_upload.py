@@ -11,6 +11,7 @@ from apps.coaching.olcme_degerlendirme.views.result_views import (
     _normalize_lines,
     split_dat_lines,
 )
+from apps.coaching.tests.olcme_helpers import grant_olcme_write
 from apps.egitim_yili.domain.models import EgitimYili
 from apps.kurum.domain.models import Kurum
 from apps.sube.domain.models import Sube
@@ -39,6 +40,7 @@ class DatUploadPreviewTest(TestCase):
             baslangic_yil=2025, bitis_yil=2026, aktif_mi=True,
         )
         self.user = User.objects.create_user(username='datup', password='test')
+        grant_olcme_write(self.user, self.kurum)
         self.client.force_authenticate(user=self.user)
         self.exam = Exam.objects.create(
             name='DAT Önizleme', exam_type='DENEME',

@@ -906,3 +906,121 @@
   .name { font-size: 13px; overflow-wrap: anywhere; }
   .jump { width: 36px; height: 36px; font-size: 16px; }
 }
+
+/* ── Koyu Tema ─────────────────────────────────────────────────────────── */
+
+:global([data-coach-theme="dark"]) .heroCopy h2,
+:global([data-theme="dark"]) .heroCopy h2,
+:global([data-coach-theme="dark"]) .statValue,
+:global([data-theme="dark"]) .statValue,
+:global([data-coach-theme="dark"]) .cardHead h3,
+:global([data-theme="dark"]) .cardHead h3,
+:global([data-coach-theme="dark"]) .roomHead strong,
+:global([data-theme="dark"]) .roomHead strong,
+:global([data-coach-theme="dark"]) .name,
+:global([data-theme="dark"]) .name,
+:global([data-coach-theme="dark"]) .empty b,
+:global([data-theme="dark"]) .empty b {
+  color: #f1f5f9;
+}
+
+:global([data-coach-theme="dark"]) .heroCopy p,
+:global([data-theme="dark"]) .heroCopy p,
+:global([data-coach-theme="dark"]) .statLabel,
+:global([data-theme="dark"]) .statLabel,
+:global([data-coach-theme="dark"]) .cardHead p,
+:global([data-theme="dark"]) .cardHead p,
+:global([data-coach-theme="dark"]) .roomHead span,
+:global([data-theme="dark"]) .roomHead span,
+:global([data-coach-theme="dark"]) .meta,
+:global([data-theme="dark"]) .meta,
+:global([data-coach-theme="dark"]) .empty,
+:global([data-theme="dark"]) .empty {
+  color: #94a3b8;
+}
+
+:global([data-coach-theme="dark"]) .stat,
+:global([data-theme="dark"]) .stat,
+:global([data-coach-theme="dark"]) .card,
+:global([data-theme="dark"]) .card,
+:global([data-coach-theme="dark"]) .roomBlock,
+:global([data-theme="dark"]) .roomBlock,
+:global([data-coach-theme="dark"]) .choice,
+:global([data-theme="dark"]) .choice,
+:global([data-coach-theme="dark"]) .empty,
+:global([data-theme="dark"]) .empty,
+:global([data-coach-theme="dark"]) .hits,
+:global([data-theme="dark"]) .hits {
+  background: #131c2b;
+  border-color: #273549;
+  color: #f1f5f9;
+}
+
+:global([data-coach-theme="dark"]) .cardHead,
+:global([data-theme="dark"]) .cardHead,
+:global([data-coach-theme="dark"]) .roomHead,
+:global([data-theme="dark"]) .roomHead,
+:global([data-coach-theme="dark"]) .row,
+:global([data-theme="dark"]) .row {
+  background: #131c2b;
+  border-color: #1e293b;
+}
+
+:global([data-coach-theme="dark"]) .row:nth-child(even),
+:global([data-theme="dark"]) .row:nth-child(even),
+:global([data-coach-theme="dark"]) .roomHead,
+:global([data-theme="dark"]) .roomHead,
+:global([data-coach-theme="dark"]) .listHead,
+:global([data-theme="dark"]) .listHead {
+  background: #0f172a;
+}
+
+:global([data-coach-theme="dark"]) .choice:hover,
+:global([data-theme="dark"]) .choice:hover,
+:global([data-coach-theme="dark"]) .hit:hover,
+:global([data-theme="dark"]) .hit:hover {
+  background: #1a2638;
+}
+
+:global([data-coach-theme="dark"]) .choiceOn,
+:global([data-theme="dark"]) .choiceOn {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.42);
+  color: #7dd3fc;
+}
+
+:global([data-coach-theme="dark"]) .ghost,
+:global([data-theme="dark"]) .ghost,
+:global([data-coach-theme="dark"]) .filter,
+:global([data-theme="dark"]) .filter {
+  background: #1e293b;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+
+:global([data-coach-theme="dark"]) .search input,
+:global([data-theme="dark"]) .search input,
+:global([data-coach-theme="dark"]) .field input,
+:global([data-theme="dark"]) .field input,
+:global([data-coach-theme="dark"]) .field select,
+:global([data-theme="dark"]) .field select,
+:global([data-coach-theme="dark"]) .salonRow input,
+:global([data-theme="dark"]) .salonRow input {
+  background: #0f172a;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+
+:global([data-coach-theme="dark"]) .seat,
+:global([data-theme="dark"]) .seat {
+  background: #1e293b;
+  color: #7dd3fc;
+  border-color: #334155;
+}
+
+:global([data-coach-theme="dark"]) .toast,
+:global([data-theme="dark"]) .toast {
+  background: rgba(244, 63, 94, 0.18);
+  border-color: rgba(244, 63, 94, 0.4);
+  color: #fecdd3;
+}

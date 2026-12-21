@@ -27,7 +27,7 @@ from ..services.parent_exam_report_pdf import (
     render_parent_exam_report_html,
     render_parent_exam_report_pdf,
 )
-from ..views import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 from .student_exam_views import scoped_answers, student_exam_scope
 
 logger = logging.getLogger(__name__)
@@ -40,7 +40,7 @@ def _ascii_fallback_filename(name: str) -> str:
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def student_parent_report_preview(request, student_id):
     """Veli Sınav Genel Durum Raporu JSON verisi + canlı editoryal HTML önizlemesi."""
@@ -73,7 +73,7 @@ def student_parent_report_preview(request, student_id):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def student_parent_report_pdf(request, student_id):
     """Veli Sınav Genel Durum Raporu vektörel A4 PDF indirir."""
@@ -117,7 +117,7 @@ def student_parent_report_pdf(request, student_id):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def student_parent_report_send(request, student_id):
     """Veli Sınav Genel Durum Raporu PDF'ini seçili velilere WhatsApp ile gönderir."""

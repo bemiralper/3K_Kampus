@@ -92,10 +92,13 @@ class ExamListSerializer(serializers.ModelSerializer):
     total_questions = serializers.SerializerMethodField()
     session_count = serializers.SerializerMethodField()
     sinif_display = serializers.CharField(read_only=True)
+    audience_display = serializers.SerializerMethodField()
+    audience_packages = serializers.SerializerMethodField()
 
     # TYT-AYT bağlantı bilgileri
     linked_tyt_exam = serializers.PrimaryKeyRelatedField(read_only=True)
     linked_tyt_exam_name = serializers.SerializerMethodField()
+    linked_ayt_exam = serializers.SerializerMethodField()
     linked_ayt_exam_name = serializers.SerializerMethodField()
     answer_count = serializers.SerializerMethodField()
     matched_count = serializers.SerializerMethodField()
@@ -116,8 +119,9 @@ class ExamListSerializer(serializers.ModelSerializer):
             'exam_date', 'duration_minutes',
             'is_active', 'is_locked', 'is_template',
             'section_count', 'total_questions', 'session_count',
-            'sinif_display',
-            'linked_tyt_exam', 'linked_tyt_exam_name', 'linked_ayt_exam_name',
+            'sinif_display', 'audience_display', 'audience_packages',
+            'linked_tyt_exam', 'linked_tyt_exam_name',
+            'linked_ayt_exam', 'linked_ayt_exam_name',
             'answer_count', 'matched_count', 'unmatched_count',
             'kurum_adi', 'sube_adi', 'egitim_yili_str',
             'created_at',
@@ -139,8 +143,25 @@ class ExamListSerializer(serializers.ModelSerializer):
     def get_session_count(self, obj):
         return self._counted(obj, 'ann_session_count', lambda: obj.session_count)
 
+    def _audience(self, obj):
+        cached = getattr(obj, '_cached_audience_summary', None)
+        if cached is None:
+            cached = obj.audience_summary
+            obj._cached_audience_summary = cached
+        return cached
+
+    def get_audience_display(self, obj):
+        return self._audience(obj)['label']
+
+    def get_audience_packages(self, obj):
+        return self._audience(obj)['packages']
+
     def get_linked_tyt_exam_name(self, obj):
         return obj.linked_tyt_exam.name if obj.linked_tyt_exam else None
+
+    def get_linked_ayt_exam(self, obj):
+        ayt = getattr(obj, 'linked_ayt_exam', None)
+        return ayt.id if ayt else None
 
     def get_linked_ayt_exam_name(self, obj):
         # Ters yön: Bu TYT sınavına bağlı AYT sınavı var mı?
@@ -230,6 +251,7 @@ class ExamDetailSerializer(serializers.ModelSerializer):
             'booklet_type', 'booklet_type_display', 'booklet_auto_detect',
             'linked_tyt_exam', 'linked_tyt_exam_name',
             'section_count', 'total_questions', 'session_count',
+            'answer_count', 'matched_count', 'unmatched_count',
             'sections', 'exam_sessions',
             'participant_count', 'sinif_seviyesi_ids', 'deneme_paketi_ids',
             'rooms',
@@ -237,6 +259,9 @@ class ExamDetailSerializer(serializers.ModelSerializer):
         ]
 
     participant_count = serializers.SerializerMethodField()
+    answer_count = serializers.SerializerMethodField()
+    matched_count = serializers.SerializerMethodField()
+    unmatched_count = serializers.SerializerMethodField()
     sinif_seviyesi_ids = serializers.SerializerMethodField()
     deneme_paketi_ids = serializers.SerializerMethodField()
     rooms = serializers.SerializerMethodField()
@@ -251,6 +276,26 @@ class ExamDetailSerializer(serializers.ModelSerializer):
 
     def get_participant_count(self, obj):
         return obj.participants.count()
+
+    def _answer_totals(self, obj):
+        total = getattr(obj, 'ann_answer_count', None)
+        matched = getattr(obj, 'ann_matched_count', None)
+        if total is None or matched is None:
+            from ..models import StudentAnswer
+            answers = StudentAnswer.objects.filter(session__exam=obj)
+            total = answers.count()
+            matched = answers.filter(student__isnull=False).count()
+        return total, matched
+
+    def get_answer_count(self, obj):
+        return self._answer_totals(obj)[0]
+
+    def get_matched_count(self, obj):
+        return self._answer_totals(obj)[1]
+
+    def get_unmatched_count(self, obj):
+        total, matched = self._answer_totals(obj)
+        return total - matched
 
     def get_sinif_seviyesi_ids(self, obj):
         return list(dict.fromkeys(
@@ -346,7 +391,9 @@ class ExamCreateSerializer(serializers.ModelSerializer):
         apply_template = attrs.get('apply_template', True)
         sections = attrs.get('sections') or []
         exam_type = attrs.get('exam_type')
-        has_template = bool(get_template_sections(exam_type)) if exam_type else False
+        has_template = bool(get_template_sections(
+            exam_type, attrs.get('include_optional_philosophy', False),
+        )) if exam_type else False
         if not sections and not (apply_template and has_template):
             raise serializers.ValidationError({
                 'sections': 'En az bir ders/bölüm girilmelidir.',

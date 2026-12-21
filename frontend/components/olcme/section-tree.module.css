@@ -250,6 +250,282 @@
   flex: 1 1 200px;
 }
 
+/* ── Koyu Tema ─────────────────────────────────────────────────────────── */
+
+:global([data-coach-theme="dark"]) .block,
+:global([data-theme="dark"]) .block,
+:global([data-coach-theme="dark"]) .rowSub,
+:global([data-theme="dark"]) .rowSub {
+  background: #131c2b;
+  border-color: #273549;
+}
+
+:global([data-coach-theme="dark"]) .rowMain,
+:global([data-theme="dark"]) .rowMain,
+:global([data-coach-theme="dark"]) .rowForm,
+:global([data-theme="dark"]) .rowForm {
+  background: #0f172a;
+  border-color: #273549;
+}
+
+:global([data-coach-theme="dark"]) .nameText,
+:global([data-theme="dark"]) .nameText {
+  color: #f1f5f9;
+}
+
+:global([data-coach-theme="dark"]) .range,
+:global([data-theme="dark"]) .range,
+:global([data-coach-theme="dark"]) .countLabel,
+:global([data-theme="dark"]) .countLabel,
+:global([data-coach-theme="dark"]) .field label,
+:global([data-theme="dark"]) .field label {
+  color: #94a3b8;
+}
+
+:global([data-coach-theme="dark"]) .badgeMain,
+:global([data-theme="dark"]) .badgeMain,
+:global([data-coach-theme="dark"]) .bandBtnOn,
+:global([data-theme="dark"]) .bandBtnOn {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.36);
+  color: #7dd3fc;
+}
+
+:global([data-coach-theme="dark"]) .badgeSub,
+:global([data-theme="dark"]) .badgeSub {
+  background: #1e293b;
+  color: #94a3b8;
+}
+
+:global([data-coach-theme="dark"]) .bandBtn,
+:global([data-theme="dark"]) .bandBtn,
+:global([data-coach-theme="dark"]) .subjectSelect,
+:global([data-theme="dark"]) .subjectSelect,
+:global([data-coach-theme="dark"]) .nameInput,
+:global([data-theme="dark"]) .nameInput,
+:global([data-coach-theme="dark"]) .countInput,
+:global([data-theme="dark"]) .countInput,
+:global([data-coach-theme="dark"]) .iconBtn,
+:global([data-theme="dark"]) .iconBtn {
+  background: #0f172a;
+  border-color: #334155;
+  color: #f1f5f9;
+}
+
+:global([data-coach-theme="dark"]) .iconBtnDanger,
+:global([data-theme="dark"]) .iconBtnDanger {
+  border-color: rgba(244, 63, 94, 0.36);
+  color: #fda4af;
+}
+
+:global([data-coach-theme="dark"]) .disclosureToggle:hover,
+:global([data-theme="dark"]) .disclosureToggle:hover {
+  background: #1a2638;
+}
+
+:global([data-coach-theme="dark"]) .rowForm :global(.btn-secondary),
+:global([data-theme="dark"]) .rowForm :global(.btn-secondary),
+:global([data-coach-theme="dark"]) .addBar :global(.btn-secondary),
+:global([data-theme="dark"]) .addBar :global(.btn-secondary) {
+  background: #1e293b;
+  border-color: #334155;
+  color: #e2e8f0;
+}
+
+:global([data-coach-theme="dark"]) .rowForm :global(.btn-secondary):hover,
+:global([data-theme="dark"]) .rowForm :global(.btn-secondary):hover,
+:global([data-coach-theme="dark"]) .addBar :global(.btn-secondary):hover,
+:global([data-theme="dark"]) .addBar :global(.btn-secondary):hover {
+  background: #273549;
+  border-color: #475569;
+}
+
+/* ── Modern Şablon Önizleme Kart Izgarası ──────────────────────────────── */
+
+.previewWrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.previewSummary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+.previewDot {
+  opacity: 0.45;
+}
+
+.previewGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .previewGrid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.previewCard {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  min-width: 0;
+}
+
+.previewHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.previewTitle {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: #0f1b2d;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.previewMeta {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.previewRange {
+  font-size: 11.5px;
+  font-weight: 550;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.previewCount {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 999px;
+  background: rgba(0, 97, 166, 0.09);
+  color: #0061a6;
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.previewSubs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.previewSubChip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border-radius: 7px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #334155;
+  font-size: 11.5px;
+  font-weight: 550;
+}
+
+.previewSubChip b {
+  color: #0f1b2d;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+:global([data-coach-theme="dark"]) .previewCard,
+:global([data-theme="dark"]) .previewCard {
+  background: #0f172a;
+  border-color: #273549;
+}
+
+:global([data-coach-theme="dark"]) .previewTitle,
+:global([data-theme="dark"]) .previewTitle,
+:global([data-coach-theme="dark"]) .previewSubChip b,
+:global([data-theme="dark"]) .previewSubChip b {
+  color: #f1f5f9;
+}
+
+:global([data-coach-theme="dark"]) .previewSummary,
+:global([data-theme="dark"]) .previewSummary,
+:global([data-coach-theme="dark"]) .previewRange,
+:global([data-theme="dark"]) .previewRange {
+  color: #94a3b8;
+}
+
+:global([data-coach-theme="dark"]) .previewCount,
+:global([data-theme="dark"]) .previewCount {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+:global([data-coach-theme="dark"]) .previewSubChip,
+:global([data-theme="dark"]) .previewSubChip {
+  background: #131c2b;
+  border-color: #273549;
+  color: #cbd5e1;
+}
+
+:global([data-coach-theme="dark"]) .disclosure,
+:global([data-theme="dark"]) .disclosure {
+  background: rgba(19, 28, 43, 0.94);
+  border-color: #273549;
+  color: #f1f5f9;
+  border-radius: 16px;
+}
+
+:global([data-coach-theme="dark"]) .disclosureToggle,
+:global([data-theme="dark"]) .disclosureToggle {
+  background: transparent;
+  border-bottom-color: #1e293b;
+  color: #f1f5f9;
+}
+
+:global([data-coach-theme="dark"]) .disclosureToggle:hover,
+:global([data-theme="dark"]) .disclosureToggle:hover {
+  background: #182336;
+}
+
+:global([data-coach-theme="dark"]) .disclosureToggle h3,
+:global([data-theme="dark"]) .disclosureToggle h3 {
+  color: #f1f5f9;
+}
+
+:global([data-coach-theme="dark"]) .disclosureToggle h3 svg,
+:global([data-theme="dark"]) .disclosureToggle h3 svg {
+  color: #38bdf8;
+}
+
+:global([data-coach-theme="dark"]) .disclosureChevron,
+:global([data-theme="dark"]) .disclosureChevron {
+  color: #94a3b8;
+}
+
+:global([data-coach-theme="dark"]) .tree,
+:global([data-theme="dark"]) .tree {
+  background: transparent;
+}
+
 .fieldSm {
   composes: field;
   width: 88px;

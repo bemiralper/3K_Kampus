@@ -20,7 +20,7 @@ from rest_framework.response import Response
 
 from ..models import StudentAnswer
 from apps.coaching.services.coach_access import user_can_access_student
-from ..views import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 from ..services.development_analysis import build_development_analysis
 from ..services.scoring import estimate_ranking
 from ..services.scoring_settings import resolve_puan_yili
@@ -95,7 +95,7 @@ def _present_answer(exam, answer, year, block, alan_kodu=_UNSET):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def student_exam_results(request, student_id):
     """
@@ -319,7 +319,7 @@ def student_exam_results(request, student_id):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def student_exam_development(request, student_id):
     """
@@ -351,7 +351,7 @@ def student_exam_development(request, student_id):
 
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def student_exam_study_action(request, student_id):
     from django.db import transaction

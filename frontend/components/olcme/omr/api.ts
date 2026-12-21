@@ -1,4 +1,5 @@
 import { getContextHeaders } from '@/lib/api';
+import { getMutatingHeaders } from '../api';
 
 const BASE = '/api/coaching/olcme-degerlendirme/exams';
 
@@ -46,10 +47,13 @@ async function fail(res: Response): Promise<never> {
 }
 
 async function json<T>(url: string, init: RequestInit = {}): Promise<T> {
+  const method = (init.method || 'GET').toUpperCase();
+  const mutating = method !== 'GET' && method !== 'HEAD';
+  const baseHeaders = mutating ? await getMutatingHeaders(init.signal) : getContextHeaders();
   const res = await fetch(url, {
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...getContextHeaders(), ...init.headers },
     ...init,
+    headers: { 'Content-Type': 'application/json', ...baseHeaders, ...init.headers },
   });
   if (!res.ok) return fail(res);
   if (res.status === 204) return undefined as T;
@@ -66,7 +70,7 @@ export const omrApi = {
     const res = await fetch(`${BASE}/${examId}/omr/`, {
       method: 'POST',
       credentials: 'include',
-      headers: getContextHeaders(),
+      headers: await getMutatingHeaders(),
       body: form,
     });
     if (!res.ok) return fail(res);

@@ -147,7 +147,7 @@
 .search:focus {
   outline: 2px solid #93c5fd;
   outline-offset: 0;
-  border-color: #0061a6;
+  border-color: #0262a7;
 }
 
 .segment {
@@ -173,7 +173,7 @@
 
 .segmentOn {
   background: #fff;
-  color: #0061a6;
+  color: #0262a7;
   box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
 }
 
@@ -209,7 +209,7 @@
 }
 
 .summaryTotal strong {
-  color: #0061a6;
+  color: #0262a7;
 }
 
 .alert {
@@ -276,8 +276,8 @@
 }
 
 .chipOn {
-  border-color: #0061a6;
-  background: #0061a6;
+  border-color: #0262a7;
+  background: #0262a7;
   color: #fff;
 }
 
@@ -321,7 +321,7 @@
   flex: none;
   width: 18px;
   height: 18px;
-  accent-color: #0061a6;
+  accent-color: #0262a7;
 }
 
 .rowOn {
@@ -390,7 +390,7 @@
   place-items: center;
   border-radius: 999px;
   background: #e0efff;
-  color: #0061a6;
+  color: #0262a7;
   font-size: 12px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -454,7 +454,7 @@
 
 .btnPrimary {
   border: none;
-  background: #0061a6;
+  background: #0262a7;
   color: #fff;
 }
 
@@ -500,7 +500,7 @@
   width: 26px;
   height: 26px;
   border: 3px solid #e2e8f0;
-  border-top-color: #0061a6;
+  border-top-color: #0262a7;
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
@@ -559,7 +559,7 @@
 }
 
 .confirmTotal dd {
-  color: #0061a6;
+  color: #0262a7;
 }
 
 .progress {
@@ -574,7 +574,7 @@
   padding: 3px 10px;
   border-radius: 999px;
   background: #e0efff;
-  color: #0061a6;
+  color: #0262a7;
   font-size: 12px;
   font-weight: 700;
 }
@@ -604,7 +604,7 @@
 
 .barFill {
   height: 100%;
-  background: #0061a6;
+  background: #0262a7;
   transition: width 0.25s ease;
 }
 
@@ -739,4 +739,89 @@
   .stats dd {
     font-size: 15px;
   }
+}
+
+/* ── Koyu Tema Desteği (Tam Eşitlik) ─────────────────────────────────────── */
+:global([data-coach-theme="dark"]) .dialog,
+:global([data-theme="dark"]) .dialog {
+  background: #131c2e;
+  border: 1px solid #273549;
+  color: #f1f5f9;
+}
+
+:global([data-coach-theme="dark"]) .head,
+:global([data-theme="dark"]) .head,
+:global([data-coach-theme="dark"]) .foot,
+:global([data-theme="dark"]) .foot {
+  background: #0f172a;
+  border-color: #273549;
+}
+
+:global([data-coach-theme="dark"]) .label,
+:global([data-theme="dark"]) .label,
+:global([data-coach-theme="dark"]) .selectAll,
+:global([data-theme="dark"]) .selectAll,
+:global([data-coach-theme="dark"]) .footInfo,
+:global([data-theme="dark"]) .footInfo,
+:global([data-coach-theme="dark"]) .progressNote,
+:global([data-theme="dark"]) .progressNote {
+  color: #94a3b8;
+}
+
+:global([data-coach-theme="dark"]) .search,
+:global([data-theme="dark"]) .search,
+:global([data-coach-theme="dark"]) .summaryItem,
+:global([data-theme="dark"]) .summaryItem,
+:global([data-coach-theme="dark"]) .row,
+:global([data-theme="dark"]) .row,
+:global([data-coach-theme="dark"]) .confirmList,
+:global([data-theme="dark"]) .confirmList,
+:global([data-coach-theme="dark"]) .btnGhost,
+:global([data-theme="dark"]) .btnGhost,
+:global([data-coach-theme="dark"]) .chip,
+:global([data-theme="dark"]) .chip {
+  background: #0f172a;
+  border-color: #273549;
+  color: #e2e8f0;
+}
+
+:global([data-coach-theme="dark"]) .rowBlocked,
+:global([data-theme="dark"]) .rowBlocked,
+:global([data-coach-theme="dark"]) .tag,
+:global([data-theme="dark"]) .tag,
+:global([data-coach-theme="dark"]) .segment,
+:global([data-theme="dark"]) .segment {
+  background: #182235;
+  color: #94a3b8;
+}
+
+:global([data-coach-theme="dark"]) .segmentOn,
+:global([data-theme="dark"]) .segmentOn {
+  background: #0262a7;
+  color: #ffffff;
+}
+
+:global([data-coach-theme="dark"]) .chipOn,
+:global([data-theme="dark"]) .chipOn {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+:global([data-coach-theme="dark"]) .alertWarn,
+:global([data-theme="dark"]) .alertWarn {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(251, 191, 36, 0.34);
+  color: #fde68a;
+}
+
+:global([data-coach-theme="dark"]) .bar,
+:global([data-theme="dark"]) .bar {
+  background: #273549;
+}
+
+:global([data-coach-theme="dark"]) .spinner,
+:global([data-theme="dark"]) .spinner {
+  border-color: #273549;
+  border-top-color: #38bdf8;
 }

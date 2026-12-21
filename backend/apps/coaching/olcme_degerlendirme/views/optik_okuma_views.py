@@ -19,7 +19,7 @@ from ..interfaces.sube_context import mandatory_olcme_context
 from ..models import OptikDaireSablon, OptikOkumaKaynak, OptikOkumaOturumu, OptikOkumaSayfa
 from ..services.daire_dizisi_raster import pdf_sayfa_mm, raster_gorsel, raster_kaynak, raster_pdf
 from ..services.optik_okuma import dogrula, etkin_alanlar, sayfa_oku
-from ..views import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 
 MAX_FILE_BYTES = 250 * 1024 * 1024
 MAX_PAGES = 40
@@ -106,7 +106,7 @@ def _blank_png(sablon: OptikDaireSablon) -> bytes | None:
 
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 @parser_classes([MultiPartParser, FormParser])
 def optik_okuma_oturumlar(request):
@@ -164,7 +164,7 @@ def optik_okuma_oturumlar(request):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_okuma_detay(request, oturum_pk):
     oturum, err = _oturum(request, oturum_pk)
@@ -174,7 +174,7 @@ def optik_okuma_detay(request, oturum_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_okuma_isle(request, oturum_pk):
     oturum, err = _oturum(request, oturum_pk)
@@ -222,7 +222,7 @@ def optik_okuma_isle(request, oturum_pk):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_okuma_sayfa(request, sayfa_pk):
     ctx, err = mandatory_olcme_context(request)
@@ -240,7 +240,7 @@ def optik_okuma_sayfa(request, sayfa_pk):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_okuma_gorsel(request, sayfa_pk):
     ctx, err = mandatory_olcme_context(request)
@@ -258,7 +258,7 @@ def optik_okuma_gorsel(request, sayfa_pk):
 
 
 @api_view(['PATCH'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_okuma_incele(request, sayfa_pk):
     ctx, err = mandatory_olcme_context(request)
@@ -281,7 +281,7 @@ def optik_okuma_incele(request, sayfa_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_okuma_dogrula(request, sayfa_pk):
     ctx, err = mandatory_olcme_context(request)

@@ -6,10 +6,11 @@ from rest_framework.routers import DefaultRouter
 
 from .views.exam_views import ExamViewSet, exam_list_pdf
 from .views.roster_views import (
-    preview_participants, exam_audience, exam_participants,
+    preview_participants, search_candidate_students, exam_audience, exam_participants,
     exam_participant_add, exam_participant_detail, exam_participant_search,
     exam_participants_missing,
     exam_participants_bulk_attendance,
+    exam_participants_swap,
     exam_rooms, exam_seating, exam_roster_export, deneme_salonlari, deneme_salon_detail,
     exam_hatirlatma_preview, exam_hatirlatma_send,
 )
@@ -25,6 +26,8 @@ from .views.result_views import (
     update_student_booklet, update_student_match, delete_result_row,
     session_results, search_students, suggest_students, rematch_unmatched,
     rematch_all_exams,
+    session_audit, student_optical_sheet, update_student_answers,
+    realign_session_view, export_session_results, export_corrected_dat,
 )
 from .views.analysis_views import (
     exam_analysis_summary,
@@ -124,6 +127,7 @@ answer_key_bulk_assign_outcomes = AnswerKeyViewSet.as_view({
 urlpatterns = [
     path('exams/list-pdf/', exam_list_pdf, name='exam-list-pdf'),
     path('exams/preview-participants/', preview_participants, name='exam-preview-participants'),
+    path('exams/students/search/', search_candidate_students, name='exam-candidate-student-search'),
     path('deneme-salonlari/', deneme_salonlari, name='deneme-salonlari'),
     path('deneme-salonlari/<int:salon_id>/', deneme_salon_detail, name='deneme-salon-detail'),
     path('exams/rematch-all/', rematch_all_exams, name='result-rematch-all'),
@@ -180,6 +184,7 @@ urlpatterns = [
     path('exams/<int:exam_pk>/participants/missing/', exam_participants_missing, name='exam-participants-missing'),
     path('exams/<int:exam_pk>/participants/add/', exam_participant_add, name='exam-participant-add'),
     path('exams/<int:exam_pk>/participants/bulk-attendance/', exam_participants_bulk_attendance, name='exam-participants-bulk-attendance'),
+    path('exams/<int:exam_pk>/participants/swap/', exam_participants_swap, name='exam-participants-swap'),
     path('exams/<int:exam_pk>/participants/<int:participant_pk>/', exam_participant_detail, name='exam-participant-detail'),
     path('exams/<int:exam_pk>/publish-dispatch/', exam_publish_status, name='exam-publish-status'),
     path('exams/<int:exam_pk>/publish-dispatch/preview/', exam_publish_preview, name='exam-publish-preview'),
@@ -208,8 +213,14 @@ urlpatterns = [
     path('exams/<int:exam_pk>/results/sessions/<int:session_pk>/', delete_session, name='result-session-delete'),
     path('exams/<int:exam_pk>/results/<int:session_pk>/parse/', parse_dat, name='result-parse'),
     path('exams/<int:exam_pk>/results/sessions/<int:session_pk>/results/', session_results, name='session-results'),
+    path('exams/<int:exam_pk>/results/sessions/<int:session_pk>/audit/', session_audit, name='session-audit'),
+    path('exams/<int:exam_pk>/results/sessions/<int:session_pk>/realign/', realign_session_view, name='session-realign'),
+    path('exams/<int:exam_pk>/results/sessions/<int:session_pk>/export/', export_session_results, name='session-export'),
+    path('exams/<int:exam_pk>/results/sessions/<int:session_pk>/export-dat/', export_corrected_dat, name='session-export-dat'),
     path('exams/<int:exam_pk>/results/students/search/', search_students, name='student-search'),
     path('exams/<int:exam_pk>/results/students/<int:answer_pk>/suggestions/', suggest_students, name='student-suggest'),
+    path('exams/<int:exam_pk>/results/students/<int:answer_pk>/sheet/', student_optical_sheet, name='student-sheet'),
+    path('exams/<int:exam_pk>/results/students/<int:answer_pk>/answers/', update_student_answers, name='student-answers-update'),
     path('exams/<int:exam_pk>/results/students/<int:answer_pk>/booklet/', update_student_booklet, name='student-booklet-update'),
     path('exams/<int:exam_pk>/results/students/<int:answer_pk>/match/', update_student_match, name='student-match-update'),
     path('exams/<int:exam_pk>/results/students/<int:answer_pk>/', delete_result_row, name='result-row-delete'),

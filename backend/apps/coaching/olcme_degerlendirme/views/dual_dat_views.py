@@ -18,7 +18,7 @@ from ..services.dual_dat import PARTS, part_sections, prepare_pairs, read_lines,
 from ..services.dual_dat_reference import canonical_answers, read_reference
 from ..services.stored_scores import refresh_exam_scores
 from ..services.student_matching import StudentRec
-from ..views import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 from .result_views import _build_student_pool, _score_answers
 
 PREVIEW_SALT = 'olcme.dual_dat.preview'
@@ -75,7 +75,7 @@ def _file_data(lines_by_part, sections):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def upload_dual_dat(request, exam_pk):
     exam, error = _exam(request, exam_pk)
@@ -220,14 +220,13 @@ def _save_pairs(session, settings, pairs, sections, maps, cd_maps, reference):
     session.total_rows = session.matched_count = len(pairs)
     session.unmatched_count = 0
     session.save()
-    if exam.status in ('DRAFT', 'ANSWER_KEY_READY'):
-        exam.status = 'RESULTS_UPLOADED'
-        exam.save(update_fields=['status'])
+    from ..services.status_sync import sync_exam_completion_status
+    sync_exam_completion_status(exam)
     refresh_exam_scores(exam)
 
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def dual_dat_session(request, exam_pk, session_pk):
     exam, error = _exam(request, exam_pk)

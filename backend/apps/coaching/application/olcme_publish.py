@@ -317,6 +317,30 @@ def preview_publish_recipients(exam: Exam, kind: str) -> dict:
         .filter(session__exam=exam, student_id__in=present)
         .order_by('id')
     )
+    scores_by_answer: dict[int, float] = {}
+    try:
+        from datetime import date as _date
+
+        from apps.coaching.olcme_degerlendirme.services.stored_scores import blocks_for_answers
+        from apps.coaching.olcme_degerlendirme.views.analysis_views import (
+            _profiles_for_students,
+            _scores_from_block,
+        )
+
+        ranking_year = exam.puan_yili or _date.today().year
+        blocks = blocks_for_answers(exam, answers, ranking_year)
+        profiles = _profiles_for_students(exam, [a.student_id for a in answers])
+        for answer in answers:
+            alan_kodu = (profiles.get(answer.student_id) or {}).get('alan')
+            score_data, _rt, _pts, _all, _pt_key = _scores_from_block(
+                exam, blocks.get(answer.id), alan_kodu, ranking_year,
+            )
+            puan_val = score_data.get('puan')
+            if puan_val is not None:
+                scores_by_answer[answer.id] = float(puan_val)
+    except Exception:
+        scores_by_answer = {}
+
     students = []
     preview_body = ''
     for answer in answers:
@@ -331,7 +355,7 @@ def preview_publish_recipients(exam: Exam, kind: str) -> dict:
             'exam_name': exam.name,
             'answer_id': answer.id,
             'toplam_net': float(answer.total_net or 0),
-            'puan': None,
+            'puan': scores_by_answer.get(answer.id),
         }
         preview = preview_karne_notify(exam.kurum_id, stub)
         if not preview_body:

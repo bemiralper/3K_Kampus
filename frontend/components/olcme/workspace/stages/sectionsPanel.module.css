@@ -1,0 +1,532 @@
+/* Bölümler & Ders Yapısı — 3K Kampüs Kurum Rengi (#0262a7), Açık & Koyu Tema */
+
+.card {
+  border-radius: 18px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  overflow: visible;
+  box-shadow: 0 1px 2px rgba(15, 27, 45, 0.04);
+}
+
+.toggleHead {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 15px 18px;
+  border: 0;
+  border-radius: 18px;
+  background: transparent;
+  color: var(--ws-text);
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.toggleHeadOpen {
+  border-bottom: 1px solid var(--ws-border);
+  border-radius: 18px 18px 0 0;
+}
+
+.toggleHead:hover {
+  background: var(--ws-subtle);
+}
+
+.headLeft {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.iconBox {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--ws-primary-soft);
+  color: var(--ws-primary);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+:global([data-coach-theme="dark"]) .iconBox,
+:global([data-theme="dark"]) .iconBox {
+  color: #7dd3fc;
+}
+
+.title {
+  margin: 0;
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--ws-text);
+}
+
+.summaryPill {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--ws-hover);
+  color: var(--ws-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.headRight {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.chevron {
+  color: var(--ws-muted);
+  transition: transform 0.18s ease;
+}
+
+.chevronOpen {
+  transform: rotate(180deg);
+}
+
+.body {
+  padding: 16px 18px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+/* ── Müfredat Bandı ────────────────────────────────────────────────────── */
+.topMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.bandGroup {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ws-muted);
+}
+
+.bandPill {
+  display: inline-flex;
+  align-items: center;
+  height: 28px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  color: var(--ws-muted);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.bandPillOn {
+  background: var(--ws-primary-soft);
+  border-color: rgba(2, 98, 167, 0.3);
+  color: var(--ws-primary);
+}
+
+:global([data-coach-theme="dark"]) .bandPillOn,
+:global([data-theme="dark"]) .bandPillOn {
+  border-color: rgba(56, 189, 248, 0.36);
+  color: #7dd3fc;
+}
+
+/* ── Bölüm Ağaç Kartları ───────────────────────────────────────────────── */
+.secCard {
+  border-radius: 14px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-subtle);
+  overflow: visible;
+}
+
+.mainRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--ws-card);
+  border-radius: 14px;
+}
+
+.mainRowHasSubs {
+  border-radius: 14px 14px 0 0;
+  border-bottom: 1px solid var(--ws-border);
+}
+
+.rowLeft {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.badgeMain {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: var(--ws-primary-soft);
+  color: var(--ws-primary);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+:global([data-coach-theme="dark"]) .badgeMain,
+:global([data-theme="dark"]) .badgeMain {
+  color: #7dd3fc;
+}
+
+.mainName {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ws-text);
+  overflow-wrap: anywhere;
+}
+
+.rowRight {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.rangeBadge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 26px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-subtle);
+  color: var(--ws-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.rangeBadge strong {
+  color: var(--ws-text);
+  font-weight: 700;
+}
+
+/* ── Alt Ders Satırları (temiz dikey ağaç çizgisi) ─────────────────────── */
+.subList {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 14px 6px 32px;
+}
+
+.subList::before {
+  content: '';
+  position: absolute;
+  left: 19px;
+  top: 10px;
+  bottom: 10px;
+  width: 2px;
+  border-radius: 999px;
+  background: var(--ws-border);
+}
+
+.subRow {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  transition: background 0.12s ease;
+}
+
+.subRow::before {
+  content: '';
+  position: absolute;
+  left: -12px;
+  top: 50%;
+  width: 10px;
+  height: 2px;
+  background: var(--ws-border);
+}
+
+.subRow:hover {
+  background: var(--ws-card);
+}
+
+.subName {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ws-text);
+  overflow-wrap: anywhere;
+}
+
+/* ── Kompakt Tıklanabilir Müfredat Pill & Popover ──────────────────────── */
+.subjectWrap {
+  position: relative;
+  display: inline-flex;
+}
+
+.subjectPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 25px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(2, 98, 167, 0.24);
+  background: var(--ws-primary-soft);
+  color: var(--ws-primary);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 240px;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+:global([data-coach-theme="dark"]) .subjectPill,
+:global([data-theme="dark"]) .subjectPill {
+  border-color: rgba(56, 189, 248, 0.34);
+  color: #7dd3fc;
+}
+
+.subjectPillEmpty {
+  border-style: dashed;
+  border-color: var(--ws-border-strong);
+  background: transparent;
+  color: var(--ws-muted);
+}
+
+.subjectPillEmpty:hover:not(:disabled) {
+  border-color: var(--ws-primary);
+  color: var(--ws-primary);
+  background: var(--ws-primary-soft);
+}
+
+.subjectPillText {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.subjectPop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 256px;
+  max-width: calc(100vw - 48px);
+  padding: 8px;
+  z-index: 95;
+  border-radius: 12px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  box-shadow: 0 18px 40px -12px rgba(15, 27, 45, 0.26);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.subjectList {
+  max-height: 220px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.subjectOpt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ws-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+
+.subjectOpt:hover {
+  background: var(--ws-primary-soft);
+  color: var(--ws-primary);
+}
+
+:global([data-coach-theme="dark"]) .subjectOpt:hover,
+:global([data-theme="dark"]) .subjectOpt:hover {
+  color: #7dd3fc;
+}
+
+.subjectOptOn {
+  background: var(--ws-primary-soft);
+  color: var(--ws-primary);
+  font-weight: 600;
+}
+
+:global([data-coach-theme="dark"]) .subjectOptOn,
+:global([data-theme="dark"]) .subjectOptOn {
+  color: #7dd3fc;
+}
+
+/* ── İkon Butonları (Düzenle / Sil) ────────────────────────────────────── */
+.iconBtn {
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  color: var(--ws-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
+}
+
+.iconBtn:hover {
+  background: var(--ws-primary-soft);
+  border-color: rgba(2, 98, 167, 0.3);
+  color: var(--ws-primary);
+}
+
+.iconBtnDanger:hover {
+  background: var(--ws-bad-soft);
+  border-color: var(--ws-bad-border);
+  color: var(--ws-bad-text);
+}
+
+/* ── Inline Aralık Düzenleme ───────────────────────────────────────────── */
+.rangeEdit {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.rangeInput {
+  width: 58px;
+  height: 30px;
+  padding: 0 6px;
+  border-radius: 8px;
+  border: 1px solid var(--ws-border-strong);
+  background: var(--ws-card);
+  color: var(--ws-text);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ── Katlanır Ekleme Tetikleyicileri & Formları ────────────────────────── */
+.subAddFoot {
+  padding: 8px 14px 10px 32px;
+  border-top: 1px dashed var(--ws-border);
+}
+
+.addTrigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ws-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+:global([data-coach-theme="dark"]) .addTrigger,
+:global([data-theme="dark"]) .addTrigger {
+  color: #7dd3fc;
+}
+
+.addTrigger:hover {
+  background: var(--ws-primary-soft);
+}
+
+.addForm {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(2, 98, 167, 0.22);
+  background: var(--ws-card);
+}
+
+.mainAddBar {
+  display: flex;
+  justify-content: flex-start;
+}
+
+.mainAddBox {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+  padding: 14px;
+  border-radius: 14px;
+  border: 1px dashed var(--ws-primary);
+  background: var(--ws-subtle);
+}
+
+@media (max-width: 720px) {
+  .body {
+    padding: 14px;
+  }
+
+  .subList {
+    padding-left: 20px;
+  }
+
+  .subList::before {
+    left: 10px;
+  }
+
+  .subRow::before {
+    left: -9px;
+    width: 7px;
+  }
+
+  .subAddFoot {
+    padding-left: 14px;
+  }
+
+  .subjectPill {
+    max-width: 190px;
+  }
+}

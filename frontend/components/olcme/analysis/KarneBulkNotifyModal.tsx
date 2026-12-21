@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { analysisApi, type KarneBulkProgress, type KarneBulkStudentRow } from '../api';
 import { ALAN_LABELS } from '../pdfExport';
 import type { ExamPublishDispatch, StudentAnalysis } from '../types';
+import { WsSelect } from '../workspace/controls/WsControls';
+import LiveSendProgress from '../LiveSendProgress';
 import m from './KarneBulkNotifyModal.module.css';
 
 const PREVIEW_CHUNK = 40;
@@ -249,9 +251,6 @@ export default function KarneBulkNotifyModal({
     dialogRef.current?.focus();
   }, []);
 
-  const pct = live && live.students_total
-    ? Math.min(100, Math.round((live.students_done / live.students_total) * 100))
-    : 0;
   const showProgress = Boolean(live && live.state !== 'idle');
   const previouslySent = banner && banner.state === 'done' && (banner.sent || banner.students_done) ? banner : null;
   const historyHref = (id?: string | null) => (id ? `/admin/iletisim/kampanyalar?campaign=${id}` : '');
@@ -325,40 +324,24 @@ export default function KarneBulkNotifyModal({
         </header>
 
         {showProgress && live ? (
-          <div className={m.progress}>
-            <div className={`${m.progressBadge} ${live.state === 'error' ? m.toneError : live.state === 'done' ? m.toneOk : ''}`}>
-              {live.state === 'done' ? 'Tamamlandı' : live.state === 'error' ? 'Durdu' : 'Hazırlanıyor'}
-            </div>
-            <h4 className={m.progressTitle}>
-              {live.state === 'done'
+          <LiveSendProgress
+            title={
+              live.state === 'done'
                 ? 'Karneler kuyruğa alındı'
                 : live.state === 'error'
                   ? 'Gönderim durdu'
-                  : 'Karneler hazırlanıyor ve kuyruğa alınıyor'}
-            </h4>
-            <div className={m.bar} role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={live.state === 'done' ? 100 : pct}>
-              <div
-                className={`${m.barFill} ${live.state === 'error' ? m.barError : ''}`}
-                style={{ width: `${live.state === 'done' ? 100 : pct}%` }}
-              />
-            </div>
-            <dl className={m.stats}>
-              <div><dt>Öğrenci</dt><dd>{live.students_done} / {live.students_total || '…'}</dd></div>
-              <div><dt>Kuyruktaki mesaj</dt><dd>{live.sent || 0}</dd></div>
-              <div><dt>Gidemeyen</dt><dd className={live.skipped ? m.bad : ''}>{live.skipped || 0}</dd></div>
-            </dl>
-            <p className={m.progressNote}>
-              {live.state === 'error'
-                ? (live.error || 'Karne üretimi tamamlanamadı.')
-                : 'Bu pencereyi kapatabilirsiniz; gönderim sunucuda devam eder. Kime gittiğini gönderim geçmişinden izleyebilirsiniz.'}
-            </p>
-            <div className={m.progressActions}>
-              {live.campaign_id && (
-                <Link href={historyHref(live.campaign_id)} className={m.btnPrimary}>Gönderim geçmişi</Link>
-              )}
-              <button type="button" className={m.btnGhost} onClick={onClose}>Kapat</button>
-            </div>
-          </div>
+                  : 'Karneler hazırlanıyor ve kuyruğa alınıyor'
+            }
+            subtitle={examName}
+            total={live.students_total || sendable.length}
+            sent={live.students_done || 0}
+            failed={live.skipped || 0}
+            active={live.state === 'running'}
+            errorText={live.state === 'error' ? (live.error || 'Karne üretimi tamamlanamadı.') : undefined}
+            campaignId={live.campaign_id}
+            note={live.state === 'error' ? undefined : 'Bu pencereyi kapatabilirsiniz; gönderim sunucuda devam eder. Teslim durumunu Gönderim Geçmişi ve Öğrenciler tablosundan izleyebilirsiniz.'}
+            onClose={onClose}
+          />
         ) : loadError ? (
           <div className={m.state}>
             <p className={m.stateError}>{loadError}</p>
@@ -409,23 +392,31 @@ export default function KarneBulkNotifyModal({
                 </div>
               </div>
               <div className={m.filters}>
-                <label className={m.field}>
+                <div className={m.field}>
                   <span className={m.label}>Sınıf / Program</span>
-                  <select className={m.select} value={sinifFilter} onChange={e => setSinifFilter(e.target.value)}>
-                    <option value="">Tüm sınıflar</option>
-                    {uniqueSiniflar.map(sn => <option key={sn} value={sn}>{sn}</option>)}
-                  </select>
-                </label>
+                  <WsSelect
+                    ariaLabel="Sınıf / Program"
+                    value={sinifFilter}
+                    options={[
+                      { value: '', label: 'Tüm sınıflar' },
+                      ...uniqueSiniflar.map(sn => ({ value: sn, label: sn })),
+                    ]}
+                    onChange={setSinifFilter}
+                  />
+                </div>
                 {examType === 'YKS_AYT' && (
-                  <label className={m.field}>
+                  <div className={m.field}>
                     <span className={m.label}>Alan</span>
-                    <select className={m.select} value={alanFilter} onChange={e => setAlanFilter(e.target.value)}>
-                      <option value="">Tüm alanlar</option>
-                      {Object.entries(ALAN_LABELS).map(([kod, label]) => (
-                        <option key={kod} value={kod}>{label}</option>
-                      ))}
-                    </select>
-                  </label>
+                    <WsSelect
+                      ariaLabel="Alan"
+                      value={alanFilter}
+                      options={[
+                        { value: '', label: 'Tüm alanlar' },
+                        ...Object.entries(ALAN_LABELS).map(([kod, label]) => ({ value: kod, label })),
+                      ]}
+                      onChange={setAlanFilter}
+                    />
+                  </div>
                 )}
               </div>
             </section>

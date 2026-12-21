@@ -15,10 +15,13 @@ from difflib import SequenceMatcher
 from django.db import transaction
 from django.db.models import Q
 from rest_framework import status as http_status
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.decorators import api_view, permission_classes, parser_classes, authentication_classes
 from rest_framework.parsers import MultiPartParser, FormParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+
+from shared.permissions import OlcmeModulePermission
 
 from ..models import (
     Exam, ExamSession,
@@ -29,7 +32,7 @@ from ..serializers.result import (
     ExamSessionListSerializer,
     StudentAnswerSerializer,
 )
-from ..views import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 from ..interfaces.sube_context import get_exam_or_response
 
 logger = logging.getLogger(__name__)
@@ -249,8 +252,8 @@ def _build_ordered_section_nets(section_scores_data: dict, sections: list, sub_s
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 @parser_classes([MultiPartParser, FormParser])
 def upload_dat(request, exam_pk):
     """
@@ -508,8 +511,8 @@ def _normalize_lines(lines):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def parse_dat(request, exam_pk, session_pk):
     """
     Yüklenen DAT dosyasını field_mappings ile oku ve skorla.
@@ -903,10 +906,9 @@ def parse_dat(request, exam_pk, session_pk):
             status=http_status.HTTP_500_INTERNAL_SERVER_ERROR,
         )
 
-    # Otomatik exam status geçişi: → RESULTS_UPLOADED
-    if exam.status in ('DRAFT', 'ANSWER_KEY_READY'):
-        exam.status = 'RESULTS_UPLOADED'
-        exam.save(update_fields=['status'])
+    # Otomatik exam status geçişi: tümü eşleştiyse COMPLETED, eşleşmeyen varsa RESULTS_UPLOADED
+    from ..services.status_sync import sync_exam_completion_status
+    sync_exam_completion_status(exam)
 
     from ..services.stored_scores import refresh_exam_scores
     refresh_exam_scores(exam)
@@ -929,8 +931,8 @@ def parse_dat(request, exam_pk, session_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['PATCH'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def update_student_booklet(request, exam_pk, answer_pk):
     """
     Öğrencinin kitapçık türünü değiştir ve sonuçları tekrar skorla.
@@ -1054,8 +1056,8 @@ def update_student_booklet(request, exam_pk, answer_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def list_results(request, exam_pk):
     """
     GET /exams/{exam_pk}/results/
@@ -1082,8 +1084,8 @@ def list_results(request, exam_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def list_sessions(request, exam_pk):
     _, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -1094,8 +1096,8 @@ def list_sessions(request, exam_pk):
 
 
 @api_view(['DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def delete_session(request, exam_pk, session_pk):
     _, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -1107,7 +1109,9 @@ def delete_session(request, exam_pk, session_pk):
     exam = session.exam
     session.delete()
     from ..services.stored_scores import refresh_exam_scores
+    from ..services.status_sync import sync_exam_completion_status
     refresh_exam_scores(exam)
+    sync_exam_completion_status(exam)
     return Response(status=204)
 
 
@@ -1116,8 +1120,8 @@ def delete_session(request, exam_pk, session_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def session_results(request, exam_pk, session_pk):
     """
     GET /exams/{exam_pk}/results/sessions/{session_pk}/results/
@@ -1199,8 +1203,8 @@ def session_results(request, exam_pk, session_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['PATCH'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def update_student_match(request, exam_pk, answer_pk):
     """
     Öğrenci cevabının eşleştirildiği öğrenciyi manuel değiştir veya kaldır.
@@ -1284,8 +1288,8 @@ def update_student_match(request, exam_pk, answer_pk):
 
 
 @api_view(['DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def delete_result_row(request, exam_pk, answer_pk):
     """Optik sonuç satırını eşleştirme listesinden siler.
 
@@ -1316,7 +1320,9 @@ def delete_result_row(request, exam_pk, answer_pk):
         session.save(update_fields=['total_rows', 'matched_count', 'unmatched_count'])
 
     from ..services.stored_scores import refresh_exam_scores
+    from ..services.status_sync import sync_exam_completion_status
     refresh_exam_scores(exam)
+    sync_exam_completion_status(exam)
     return Response(status=204)
 
 
@@ -1325,8 +1331,8 @@ def delete_result_row(request, exam_pk, answer_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def search_students(request, exam_pk):
     """
     Sınav havuzunda öğrenci ara. Eşleştirilmiş öğrenciler dönmez.
@@ -1389,8 +1395,8 @@ def search_students(request, exam_pk):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def suggest_students(request, exam_pk, answer_pk):
     """DAT kaydı için skorlanmış aday listesi. Çakışan öğrenciler yoktur."""
     from ..services.student_matching import (
@@ -1427,8 +1433,8 @@ def suggest_students(request, exam_pk, answer_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def rematch_unmatched(request, exam_pk):
     """
     Eşleşmemiş (student=NULL) StudentAnswer kayıtlarını güncel öğrenci
@@ -1534,8 +1540,8 @@ def rematch_unmatched(request, exam_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def rematch_all_exams(request):
     """
     TÜM sınavlardaki eşleşmemiş (student=NULL) StudentAnswer kayıtlarını
@@ -1560,11 +1566,21 @@ def rematch_all_exams(request):
     # Eşleşmemiş kayıtları olan sınavları bul (aktif şube kapsamında)
     unmatched_exam_ids = (
         StudentAnswer.objects
-        .filter(student__isnull=True, session__exam__kurum_id=ctx['kurum_id'], session__exam__sube_id=ctx['sube_id'])
+        .filter(
+            student__isnull=True,
+            session__exam__is_active=True,
+            session__exam__kurum_id=ctx['kurum_id'],
+            session__exam__sube_id=ctx['sube_id'],
+        )
         .values_list('session__exam_id', flat=True)
         .distinct()
     )
-    exams = Exam.objects.filter(pk__in=unmatched_exam_ids, kurum_id=ctx['kurum_id'], sube_id=ctx['sube_id'])
+    exams = Exam.objects.filter(
+        pk__in=unmatched_exam_ids,
+        is_active=True,
+        kurum_id=ctx['kurum_id'],
+        sube_id=ctx['sube_id'],
+    )
 
     if not exams.exists():
         return Response({
@@ -1650,6 +1666,8 @@ def rematch_all_exams(request):
             if exam_matched:
                 from ..services.stored_scores import refresh_exam_scores
                 refresh_exam_scores(exam)
+            from ..services.status_sync import sync_exam_completion_status
+            sync_exam_completion_status(exam)
 
     return Response({
         'success': True,
@@ -1658,3 +1676,469 @@ def rematch_all_exams(request):
         'still_unmatched': total_unmatched - total_newly_matched,
         'exam_results': exam_results,
     })
+
+
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+#  DAT SAĞLIK DENETİMİ, SANAL OPTİK FORM, SATIR İÇİ DÜZELTME & DIŞA AKTARIM
+# ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
+
+@api_view(['GET'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
+def session_audit(request, exam_pk, session_pk):
+    """GET /exams/{exam_pk}/results/sessions/{session_pk}/audit/"""
+    exam, err = get_exam_or_response(request, exam_pk)
+    if err:
+        return err
+    exam = Exam.objects.prefetch_related('sections').get(pk=exam.pk)
+    try:
+        session = ExamSession.objects.get(pk=session_pk, exam=exam)
+    except ExamSession.DoesNotExist:
+        return Response({'error': 'Oturum bulunamadı.'}, status=404)
+
+    from ..services.result_audit import audit_session
+    return Response(audit_session(exam, session))
+
+
+@api_view(['GET'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
+def student_optical_sheet(request, exam_pk, answer_pk):
+    """GET /exams/{exam_pk}/results/students/{answer_pk}/sheet/"""
+    exam, err = get_exam_or_response(request, exam_pk)
+    if err:
+        return err
+    exam = Exam.objects.prefetch_related('sections').get(pk=exam.pk)
+    sa = (
+        StudentAnswer.objects
+        .filter(pk=answer_pk, session__exam=exam)
+        .select_related('student', 'session')
+        .prefetch_related('section_scores')
+        .first()
+    )
+    if sa is None:
+        return Response({'error': 'Öğrenci cevabı bulunamadı.'}, status=404)
+
+    from ..services.result_audit import build_optical_sheet
+    return Response(build_optical_sheet(exam, sa))
+
+
+@api_view(['PATCH'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
+def update_student_answers(request, exam_pk, answer_pk):
+    """PATCH /exams/{exam_pk}/results/students/{answer_pk}/answers/
+
+    Body: { answers?: {"1":"A","5":""}, booklet?: "B", raw_student_id?: "...", raw_student_name?: "..." }
+    """
+    exam, err = get_exam_or_response(request, exam_pk)
+    if err:
+        return err
+    exam = Exam.objects.prefetch_related('sections').get(pk=exam.pk)
+
+    sa = (
+        StudentAnswer.objects
+        .filter(pk=answer_pk, session__exam=exam)
+        .select_related('student', 'session')
+        .first()
+    )
+    if sa is None:
+        return Response({'error': 'Öğrenci cevabı bulunamadı.'}, status=404)
+    if sa.session.numeric_dat_file:
+        return Response(
+            {'error': 'Çift DAT satırlarını İki DAT yüklemesini yeniden açarak düzenleyin.'},
+            status=400,
+        )
+
+    from ..services.result_audit import _build_scoring_maps, build_optical_sheet
+    scoring_maps = _build_scoring_maps(exam)
+    if scoring_maps is None:
+        return Response({'error': 'Cevap anahtarı bulunamadı.'}, status=400)
+
+    sections = scoring_maps['sections']
+    sub_sections = scoring_maps['sub_sections']
+    total_questions = exam_question_span(sections, sub_sections)
+
+    new_booklet = sa.booklet or 'A'
+    if 'booklet' in request.data and request.data['booklet'] is not None:
+        cand = str(request.data['booklet']).upper().strip()
+        if cand not in ('A', 'B', 'C', 'D'):
+            return Response({'error': 'Geçerli bir kitapçık türü girin (A, B, C, D).'}, status=400)
+        new_booklet = cand
+
+    merged = dict(sa.answers) if isinstance(sa.answers, dict) else {}
+    patch_answers = request.data.get('answers')
+    if patch_answers is not None:
+        if not isinstance(patch_answers, dict):
+            return Response({'error': 'answers alanı sözlük olmalıdır.'}, status=400)
+        for q_key, val in patch_answers.items():
+            try:
+                q_no = int(q_key)
+            except (TypeError, ValueError):
+                return Response({'error': f'Geçersiz soru numarası: {q_key}'}, status=400)
+            if q_no < 1 or q_no > total_questions:
+                return Response({'error': f'Soru numarası aralık dışı: {q_no}'}, status=400)
+            ch = str(val or '').upper().strip()
+            if ch and ch not in ('A', 'B', 'C', 'D', 'E'):
+                return Response({'error': f'Geçersiz şık değeri ({q_no}): {ch}'}, status=400)
+            merged[str(q_no)] = ch
+
+    raw_chars = [(str(merged.get(str(q), ''))[:1] or ' ') for q in range(1, total_questions + 1)]
+    answers_raw = ''.join(raw_chars)
+
+    answers_dict, comparison_dict, section_scores_data, totals = _score_answers(
+        answers_raw, total_questions, new_booklet,
+        scoring_maps['correct_a'], scoring_maps['b_to_a'], scoring_maps['correct_b'],
+        sections, exam.wrong_answer_count, sub_sections,
+        exam.per_section_penalty,
+    )
+    t_correct, t_wrong, t_empty, t_net = totals
+
+    with transaction.atomic():
+        if 'booklet' in request.data and request.data['booklet'] is not None:
+            sa.booklet = new_booklet
+            sa.booklet_auto_detected = False
+        if 'raw_student_id' in request.data:
+            sa.raw_student_id = str(request.data['raw_student_id'] or '').strip()[:50]
+        if 'raw_student_name' in request.data:
+            sa.raw_student_name = str(request.data['raw_student_name'] or '').strip()[:200]
+        sa.answers = answers_dict
+        sa.comparison = comparison_dict
+        sa.total_correct = t_correct
+        sa.total_wrong = t_wrong
+        sa.total_empty = t_empty
+        sa.total_net = t_net
+        sa.save()
+
+        sa.section_scores.all().delete()
+        for sec_id, scores in section_scores_data.items():
+            StudentSectionScore.objects.create(
+                student_answer=sa,
+                section_id=sec_id,
+                correct=scores['correct'],
+                wrong=scores['wrong'],
+                empty=scores['empty'],
+                net=scores['net'],
+            )
+
+    from ..services.stored_scores import refresh_exam_scores
+    refresh_exam_scores(exam)
+    sa = (
+        StudentAnswer.objects
+        .filter(pk=sa.pk)
+        .select_related('student', 'session')
+        .prefetch_related('section_scores__section')
+        .get()
+    )
+    all_sections_map = {sec.id: sec for sec in sections + sub_sections}
+    ss_data = {
+        ss.section_id: {
+            'correct': ss.correct, 'wrong': ss.wrong,
+            'empty': ss.empty, 'net': float(ss.net),
+        }
+        for ss in sa.section_scores.all()
+        if ss.section_id in all_sections_map
+    }
+    return Response({
+        'sheet': build_optical_sheet(exam, sa),
+        'section_nets': _build_ordered_section_nets(ss_data, sections, sub_sections),
+    })
+
+
+@api_view(['POST'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
+def realign_session_view(request, exam_pk, session_pk):
+    """POST /exams/{exam_pk}/results/sessions/{session_pk}/realign/"""
+    exam, err = get_exam_or_response(request, exam_pk)
+    if err:
+        return err
+    try:
+        session = ExamSession.objects.get(pk=session_pk, exam=exam)
+    except ExamSession.DoesNotExist:
+        return Response({'error': 'Oturum bulunamadı.'}, status=404)
+    if not session.dat_file or session.numeric_dat_file or not session.field_mappings:
+        return Response({'error': 'Bu oturum kayıtlı DAT ile yeniden hizalamayı desteklemiyor.'}, status=400)
+
+    from ..services.dat_realign import realign_session
+    from ..services.stored_scores import refresh_exam_scores
+
+    updated = realign_session(session)
+    if updated:
+        refresh_exam_scores(exam)
+    return Response({'success': True, 'updated': updated})
+
+
+@api_view(['GET'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
+def export_session_results(request, exam_pk, session_pk):
+    """GET /exams/{exam_pk}/results/sessions/{session_pk}/export/?scope=all|issues|unmatched"""
+    import csv
+    import io
+    from django.http import HttpResponse
+    from ..services.result_audit import audit_session
+
+    exam, err = get_exam_or_response(request, exam_pk)
+    if err:
+        return err
+    exam = Exam.objects.prefetch_related('sections').get(pk=exam.pk)
+    try:
+        session = ExamSession.objects.get(pk=session_pk, exam=exam)
+    except ExamSession.DoesNotExist:
+        return Response({'error': 'Oturum bulunamadı.'}, status=404)
+
+    scope = (request.query_params.get('scope') or 'all').lower().strip()
+    audit = audit_session(exam, session) if scope == 'issues' else None
+    flag_map = audit['row_flags'] if audit else {}
+
+    sections = list(exam.sections.filter(is_sub_section=False).order_by('order'))
+    sub_sections = list(exam.sections.filter(is_sub_section=True).order_by('order'))
+    all_sections_map = {sec.id: sec for sec in sections + sub_sections}
+
+    answers = list(
+        StudentAnswer.objects
+        .filter(session=session)
+        .select_related('student')
+        .prefetch_related('section_scores__section')
+        .order_by('raw_student_id', 'id')
+    )
+
+    # Bölüm sütun başlıklarını tüm satırlardan topla
+    sec_order: list[str] = []
+    rows_data = []
+    for idx, sa in enumerate(answers, 1):
+        if scope == 'unmatched' and sa.student_id is not None:
+            continue
+        if scope == 'issues' and str(sa.id) not in flag_map and sa.student_id is not None:
+            continue
+        ss_data = {
+            ss.section_id: {
+                'correct': ss.correct, 'wrong': ss.wrong,
+                'empty': ss.empty, 'net': float(ss.net),
+            }
+            for ss in sa.section_scores.all()
+            if ss.section_id in all_sections_map
+        }
+        sec_nets = _build_ordered_section_nets(ss_data, sections, sub_sections)
+        for sn in sec_nets:
+            if sn not in sec_order:
+                sec_order.append(sn)
+        rows_data.append((idx, sa, sec_nets))
+
+    def _safe_cell(val):
+        text = str(val if val is not None else '')
+        if text and text[0] in ('=', '+', '-', '@'):
+            return f"'{text}"
+        return text
+
+    buf = io.StringIO()
+    buf.write('\ufeff')  # UTF-8 BOM — Excel Türkçe karakter uyumu
+    writer = csv.writer(buf, delimiter=';')
+    headers = [
+        'Sıra', 'Optik No', 'TC Kimlik', 'Optik Ad', 'Eşleşen Öğrenci',
+        'Yöntem', 'Kitapçık', 'Doğru', 'Yanlış', 'Boş', 'Net',
+        *sec_order, 'Uyarılar',
+    ]
+    writer.writerow(headers)
+    for idx, sa, sec_nets in rows_data:
+        matched_name = f'{sa.student.ad} {sa.student.soyad}' if sa.student else ''
+        flags = ', '.join(flag_map.get(str(sa.id), []))
+        writer.writerow([
+            idx,
+            _safe_cell(sa.raw_student_id),
+            _safe_cell(sa.raw_tc_kimlik),
+            _safe_cell(sa.raw_student_name),
+            _safe_cell(matched_name),
+            sa.match_method or ('eşleşmedi' if not sa.student_id else ''),
+            sa.booklet,
+            sa.total_correct,
+            sa.total_wrong,
+            sa.total_empty,
+            str(float(sa.total_net)).replace('.', ','),
+            *[str(sec_nets[sn]).replace('.', ',') if sn in sec_nets else '' for sn in sec_order],
+            flags,
+        ])
+
+    resp = HttpResponse(buf.getvalue(), content_type='text/csv; charset=utf-8')
+    suffix = {'issues': 'uyarilar', 'unmatched': 'eslesmeyenler'}.get(scope, 'sonuclar')
+    resp['Content-Disposition'] = f'attachment; filename="sinav_{exam.id}_{suffix}.csv"'
+    return resp
+
+
+def _fit_fixed(val: str, width: int, *, pad_zero: bool = False) -> str:
+    text = str(val or '')
+    if width <= 0:
+        return ''
+    if len(text) >= width:
+        return text[:width]
+    if pad_zero:
+        return text.zfill(width)
+    return text.ljust(width)
+
+
+def _patch_line(line: str, mapping_list: list, sa, sec_by_id: dict, sec_by_name: dict, total_q: int) -> str:
+    max_end = max((int(m.get('end', 0)) for m in mapping_list), default=0)
+    buf = list(line.ljust(max_end))
+    ans_dict = sa.answers if isinstance(sa.answers, dict) else {}
+
+    def put(start: int, end: int, value: str, *, pad_zero: bool = False):
+        if end <= start or start < 0:
+            return
+        fitted = _fit_fixed(value, end - start, pad_zero=pad_zero)
+        buf[start:end] = list(fitted)
+
+    for m in mapping_list:
+        field = str(m.get('field', ''))
+        start = int(m.get('start', 0))
+        end = int(m.get('end', 0))
+        width = end - start
+        if width <= 0:
+            continue
+        if field == 'kitapcik_turu':
+            put(start, end, sa.booklet or ' ')
+        elif field == 'ogrenci_no':
+            orig_slice = line[start:end]
+            use_zero = orig_slice.strip().isdigit() and orig_slice.startswith('0')
+            put(start, end, sa.raw_student_id or '', pad_zero=use_zero)
+        elif field == 'tc_kimlik':
+            put(start, end, sa.raw_tc_kimlik or '')
+        elif field == 'ad_soyad':
+            put(start, end, sa.raw_student_name or '')
+        elif field == 'cevaplar':
+            chars = ''.join((str(ans_dict.get(str(q), ''))[:1] or ' ') for q in range(1, total_q + 1))
+            put(start, end, chars)
+        elif field.startswith('ders_'):
+            sec = None
+            try:
+                sec = sec_by_id.get(int(field.replace('ders_', '')))
+            except ValueError:
+                pass
+            if sec is None:
+                lbl = str(m.get('label', '')).strip().lower()
+                sec = sec_by_name.get(lbl)
+            if sec is not None:
+                chars = ''.join(
+                    (str(ans_dict.get(str(q), ''))[:1] or ' ')
+                    for q in range(sec.question_start, sec.question_end + 1)
+                )
+                put(start, end, chars)
+    return ''.join(buf)
+
+
+@api_view(['GET'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
+def export_corrected_dat(request, exam_pk, session_pk):
+    """GET /exams/{exam_pk}/results/sessions/{session_pk}/export-dat/?encoding=windows-1254|utf-8
+
+    Düzenlenmiş cevapları, kitapçığı ve kimlik alanlarını orijinal sabit genişlikli
+    DAT sütun pozisyonlarına koruyarak yazar ve indirilebilir .dat dosyası döndürür.
+    """
+    import os
+    from django.http import HttpResponse
+
+    exam, err = get_exam_or_response(request, exam_pk)
+    if err:
+        return err
+    exam = Exam.objects.prefetch_related('sections').get(pk=exam.pk)
+    try:
+        session = ExamSession.objects.get(pk=session_pk, exam=exam)
+    except ExamSession.DoesNotExist:
+        return Response({'error': 'Oturum bulunamadı.'}, status=404)
+
+    enc_param = (request.query_params.get('encoding') or 'windows-1254').lower().strip()
+    encoding = 'utf-8' if enc_param == 'utf-8' else 'windows-1254'
+
+    sections = list(exam.sections.filter(is_sub_section=False).order_by('question_start', 'order'))
+    sub_sections = list(exam.sections.filter(is_sub_section=True).order_by('question_start', 'order'))
+    total_q = exam_question_span(sections, sub_sections)
+    all_secs = sections + sub_sections
+    sec_by_id = {sec.id: sec for sec in all_secs}
+    sec_by_name = {sec.name.strip().lower(): sec for sec in all_secs}
+
+    answers = list(
+        StudentAnswer.objects
+        .filter(session=session)
+        .select_related('student')
+        .order_by('id')
+    )
+
+    out_lines: list[str] = []
+    mapping_list = session.field_mappings if isinstance(session.field_mappings, list) else []
+
+    if session.dat_file and not session.numeric_dat_file and mapping_list:
+        session.dat_file.open('rb')
+        try:
+            raw = session.dat_file.read()
+        finally:
+            session.dat_file.close()
+        text = None
+        for dec in ('utf-8', 'windows-1254', 'iso-8859-9', 'latin-1'):
+            try:
+                text = raw.decode(dec)
+                break
+            except (UnicodeDecodeError, LookupError):
+                continue
+        if text is None:
+            text = raw.decode('latin-1', errors='replace')
+        raw_lines = split_dat_lines(text)
+        header_line = None
+        if session.first_line_is_header and raw_lines:
+            header_line = raw_lines[0]
+            raw_lines = raw_lines[1:]
+        norm_lines = [ln for ln in _normalize_lines(raw_lines) if ln.strip()]
+        if header_line is not None:
+            out_lines.append(header_line)
+        if len(answers) == len(norm_lines):
+            for sa, line in zip(answers, norm_lines):
+                out_lines.append(_patch_line(line, mapping_list, sa, sec_by_id, sec_by_name, total_q))
+        else:
+            # Satır silinmiş/eklenmişse kaymayı önlemek için TC veya öğrenci no ile eşleştir
+            tc_range = next(((int(m['start']), int(m['end'])) for m in mapping_list if m.get('field') == 'tc_kimlik'), None)
+            id_range = next(((int(m['start']), int(m['end'])) for m in mapping_list if m.get('field') == 'ogrenci_no'), None)
+            by_tc = {}
+            by_id = {}
+            for ln in norm_lines:
+                if tc_range:
+                    k = ln[tc_range[0]:tc_range[1]].strip()
+                    if k and k not in by_tc:
+                        by_tc[k] = ln
+                if id_range:
+                    k = ln[id_range[0]:id_range[1]].strip().lstrip('0')
+                    if k and k not in by_id:
+                        by_id[k] = ln
+            for sa in answers:
+                orig = None
+                if sa.raw_tc_kimlik and sa.raw_tc_kimlik.strip() in by_tc:
+                    orig = by_tc[sa.raw_tc_kimlik.strip()]
+                elif sa.raw_student_id and sa.raw_student_id.strip().lstrip('0') in by_id:
+                    orig = by_id[sa.raw_student_id.strip().lstrip('0')]
+                if orig is not None:
+                    out_lines.append(_patch_line(orig, mapping_list, sa, sec_by_id, sec_by_name, total_q))
+                else:
+                    ans_str = ''.join((str((sa.answers or {}).get(str(q), ''))[:1] or ' ') for q in range(1, total_q + 1))
+                    out_lines.append(
+                        f'{_fit_fixed(sa.raw_student_id, 10)}'
+                        f'{_fit_fixed(sa.raw_student_name, 30)}'
+                        f'{_fit_fixed(sa.raw_tc_kimlik, 11)}'
+                        f'{_fit_fixed(sa.booklet, 1)}'
+                        f'{ans_str}'
+                    )
+    else:
+        for sa in answers:
+            ans_str = ''.join((str((sa.answers or {}).get(str(q), ''))[:1] or ' ') for q in range(1, total_q + 1))
+            out_lines.append(
+                f'{_fit_fixed(sa.raw_student_id, 10)}'
+                f'{_fit_fixed(sa.raw_student_name, 30)}'
+                f'{_fit_fixed(sa.raw_tc_kimlik, 11)}'
+                f'{_fit_fixed(sa.booklet, 1)}'
+                f'{ans_str}'
+            )
+
+    payload = ('\r\n'.join(out_lines) + '\r\n').encode(encoding, errors='replace')
+    orig_base = os.path.splitext(os.path.basename(session.original_filename or f'sinav_{exam.id}'))[0]
+    safe_base = ''.join(ch if (ch.isalnum() or ch in ('-', '_')) else '_' for ch in orig_base)[:80] or f'sinav_{exam.id}'
+    resp = HttpResponse(payload, content_type=f'text/plain; charset={encoding}')
+    resp['Content-Disposition'] = f'attachment; filename="duzeltilmis_{safe_base}.dat"'
+    return resp

@@ -1,0 +1,583 @@
+/* Tekli WhatsApp Sınav Karnesi Modalı (#0262a7 · Açık & Koyu) */
+
+.overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10250;
+  background: rgba(15, 23, 42, 0.54);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.modal {
+  width: min(820px, 100%);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  border: 1px solid #e3e8f0;
+  background: #ffffff;
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.34);
+  overflow: hidden;
+  color: #0f1b2d;
+}
+
+:global([data-coach-theme="dark"]) .modal,
+:global([data-theme="dark"]) .modal {
+  border-color: #334155;
+  background: #131c2e;
+  color: #f1f5f9;
+}
+
+.head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid #e3e8f0;
+}
+
+:global([data-coach-theme="dark"]) .head,
+:global([data-theme="dark"]) .head {
+  border-bottom-color: #273549;
+}
+
+.headLeft {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.iconTile {
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #e8f3fb;
+  color: #0262a7;
+}
+
+:global([data-coach-theme="dark"]) .iconTile,
+:global([data-theme="dark"]) .iconTile {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 800;
+  color: #0f1b2d;
+  letter-spacing: -0.015em;
+}
+
+:global([data-coach-theme="dark"]) .title,
+:global([data-theme="dark"]) .title {
+  color: #f1f5f9;
+}
+
+.subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+:global([data-coach-theme="dark"]) .subtitle,
+:global([data-theme="dark"]) .subtitle {
+  color: #94a3b8;
+}
+
+.closeBtn {
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid #e2e8f0;
+  background: transparent;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+.closeBtn:hover {
+  background: #f1f5f9;
+  color: #0f1b2d;
+}
+
+:global([data-coach-theme="dark"]) .closeBtn,
+:global([data-theme="dark"]) .closeBtn {
+  border-color: #334155;
+  color: #94a3b8;
+}
+
+.body {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 0.88fr);
+  min-height: 0;
+  flex: 1;
+  overflow: hidden;
+}
+
+.left {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  overflow-y: auto;
+  border-right: 1px solid #e3e8f0;
+}
+
+:global([data-coach-theme="dark"]) .left,
+:global([data-theme="dark"]) .left {
+  border-right-color: #273549;
+}
+
+.right {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  background: #f4f7fb;
+  overflow-y: auto;
+}
+
+:global([data-coach-theme="dark"]) .right,
+:global([data-theme="dark"]) .right {
+  background: #0d1526;
+}
+
+.sectionLabel {
+  font-size: 11px;
+  font-weight: 800;
+  color: #64748b;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+:global([data-coach-theme="dark"]) .sectionLabel,
+:global([data-theme="dark"]) .sectionLabel {
+  color: #94a3b8;
+}
+
+.modeNote {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid #dbeafe;
+  background: #f0f7fc;
+  color: #0369a1;
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+:global([data-coach-theme="dark"]) .modeNote,
+:global([data-theme="dark"]) .modeNote {
+  border-color: rgba(56, 189, 248, 0.28);
+  background: rgba(56, 189, 248, 0.1);
+  color: #bae6fd;
+}
+
+.recList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.recCard {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.recCard:hover:not(.recBlocked) {
+  border-color: #93c5fd;
+  background: #f8fbff;
+}
+
+.recSelected {
+  border-color: #0262a7;
+  background: #f0f7fc;
+}
+
+.recBlocked {
+  background: #f8fafc;
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+:global([data-coach-theme="dark"]) .recCard,
+:global([data-theme="dark"]) .recCard {
+  border-color: #273549;
+  background: #0f172a;
+}
+
+:global([data-coach-theme="dark"]) .recSelected,
+:global([data-theme="dark"]) .recSelected {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+}
+
+:global([data-coach-theme="dark"]) .recBlocked,
+:global([data-theme="dark"]) .recBlocked {
+  background: #111827;
+}
+
+.checkbox {
+  width: 16px;
+  height: 16px;
+  accent-color: #0262a7;
+  flex-shrink: 0;
+}
+
+.recInfo {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.recNameRow {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.recName {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0f1b2d;
+}
+
+:global([data-coach-theme="dark"]) .recName,
+:global([data-theme="dark"]) .recName {
+  color: #f1f5f9;
+}
+
+.rolePill {
+  display: inline-flex;
+  align-items: center;
+  height: 19px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.roleVeli {
+  background: #e8f3fb;
+  color: #0262a7;
+}
+
+.roleStudent {
+  background: #eef2ff;
+  color: #4338ca;
+}
+
+:global([data-coach-theme="dark"]) .roleVeli,
+:global([data-theme="dark"]) .roleVeli {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+:global([data-coach-theme="dark"]) .roleStudent,
+:global([data-theme="dark"]) .roleStudent {
+  background: rgba(129, 140, 248, 0.18);
+  color: #c7d2fe;
+}
+
+.recPhone {
+  font-size: 12px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+:global([data-coach-theme="dark"]) .recPhone,
+:global([data-theme="dark"]) .recPhone {
+  color: #94a3b8;
+}
+
+.skipPill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #b45309;
+}
+
+:global([data-coach-theme="dark"]) .skipPill,
+:global([data-theme="dark"]) .skipPill {
+  color: #fcd34d;
+}
+
+/* Gerçekçi WhatsApp Balon Önizleme */
+.waPhone {
+  border-radius: 16px;
+  overflow: hidden;
+  border: 1px solid #d7e1ec;
+  background: #e7dfd6;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.08);
+}
+
+:global([data-coach-theme="dark"]) .waPhone,
+:global([data-theme="dark"]) .waPhone {
+  border-color: #273549;
+  background: #0b141a;
+}
+
+.waHead {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 12px;
+  background: #075e54;
+  color: #ffffff;
+}
+
+.waAvatar {
+  width: 28px;
+  height: 28px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.22);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.waHeadTitle {
+  font-size: 12.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.waHeadSub {
+  font-size: 10px;
+  opacity: 0.8;
+}
+
+.waCanvas {
+  padding: 12px;
+}
+
+.waBubble {
+  background: #dcf8c6;
+  border-radius: 12px 2px 12px 12px;
+  padding: 7px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  color: #111b21;
+}
+
+:global([data-coach-theme="dark"]) .waBubble,
+:global([data-theme="dark"]) .waBubble {
+  background: #005c4b;
+  color: #e9edef;
+}
+
+.waDoc {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.06);
+  margin-bottom: 7px;
+}
+
+:global([data-coach-theme="dark"]) .waDoc,
+:global([data-theme="dark"]) .waDoc {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.waDocIcon {
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  background: #dc2626;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.waDocName {
+  font-size: 11.5px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+.waDocMeta {
+  font-size: 10px;
+  opacity: 0.7;
+}
+
+.waText {
+  margin: 0;
+  padding: 0 4px;
+  font-size: 12px;
+  line-height: 1.48;
+  white-space: pre-wrap;
+}
+
+.waTime {
+  text-align: right;
+  font-size: 10px;
+  opacity: 0.65;
+  margin-top: 4px;
+  padding-right: 4px;
+}
+
+.state {
+  padding: 48px 20px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.errorBox {
+  margin: 14px 18px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #fecaca;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+:global([data-coach-theme="dark"]) .errorBox,
+:global([data-theme="dark"]) .errorBox {
+  border-color: rgba(244, 63, 94, 0.35);
+  background: rgba(244, 63, 94, 0.14);
+  color: #fca5a5;
+}
+
+.foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid #e3e8f0;
+  background: #f8fafc;
+}
+
+:global([data-coach-theme="dark"]) .foot,
+:global([data-theme="dark"]) .foot {
+  border-top-color: #273549;
+  background: #0f172a;
+}
+
+.footMeta {
+  font-size: 12px;
+  font-weight: 600;
+  color: #64748b;
+}
+
+:global([data-coach-theme="dark"]) .footMeta,
+:global([data-theme="dark"]) .footMeta {
+  color: #94a3b8;
+}
+
+.footActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btnGhost,
+.btnPrimary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 35px;
+  padding: 0 15px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.btnGhost {
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #334155;
+}
+
+.btnGhost:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+:global([data-coach-theme="dark"]) .btnGhost,
+:global([data-theme="dark"]) .btnGhost {
+  border-color: #334155;
+  background: #1e293b;
+  color: #e2e8f0;
+}
+
+.btnPrimary {
+  border: 1px solid #0262a7;
+  background: #0262a7;
+  color: #ffffff;
+}
+
+.btnPrimary:hover:not(:disabled) {
+  background: #02508a;
+}
+
+.btnPrimary:disabled,
+.btnGhost:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+@media (max-width: 720px) {
+  .body {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-y: auto;
+  }
+
+  .left {
+    border-right: 0;
+    border-bottom: 1px solid #e3e8f0;
+    overflow: visible;
+  }
+
+  .right {
+    overflow: visible;
+  }
+}

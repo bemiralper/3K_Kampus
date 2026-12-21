@@ -43,7 +43,7 @@ from ..serializers.curriculum import (
     BulkCurriculumImportSerializer,
     BulkTextImportSerializer,
 )
-from . import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 from ..interfaces.sube_context import get_exam_or_response
 
 logger = logging.getLogger(__name__)
@@ -222,7 +222,7 @@ def _renumber_all_codes(subject: Subject, prefix: str | None = None):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def subject_list(request):
     """
@@ -280,7 +280,7 @@ def subject_list(request):
 
 
 @api_view(['GET', 'PUT', 'DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def subject_detail(request, subject_pk):
     """
@@ -313,7 +313,7 @@ def subject_detail(request, subject_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def topic_list(request, subject_pk):
     """
@@ -350,7 +350,7 @@ def topic_list(request, subject_pk):
 
 
 @api_view(['GET', 'PUT', 'DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def topic_detail(request, subject_pk, topic_pk):
     """
@@ -385,7 +385,7 @@ def topic_detail(request, subject_pk, topic_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def outcome_list(request, subject_pk, topic_pk):
     """
@@ -427,7 +427,7 @@ def outcome_list(request, subject_pk, topic_pk):
 
 
 @api_view(['GET', 'PUT', 'DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def outcome_detail(request, subject_pk, topic_pk, outcome_pk):
     """
@@ -466,7 +466,7 @@ def outcome_detail(request, subject_pk, topic_pk, outcome_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def sub_outcome_create(request, subject_pk, topic_pk, outcome_pk):
     """Alt kazanım ekle."""
@@ -489,7 +489,7 @@ def sub_outcome_create(request, subject_pk, topic_pk, outcome_pk):
 
 
 @api_view(['PUT', 'DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def sub_outcome_detail(request, subject_pk, topic_pk, outcome_pk, sub_outcome_pk):
     """
@@ -527,7 +527,7 @@ def sub_outcome_detail(request, subject_pk, topic_pk, outcome_pk, sub_outcome_pk
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def bulk_import(request):
     """
@@ -601,7 +601,7 @@ def bulk_import(request):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def bulk_text_import(request):
     """
@@ -675,7 +675,7 @@ def bulk_text_import(request):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def reorder_topics(request, subject_pk):
     """
@@ -730,7 +730,7 @@ def reorder_topics(request, subject_pk):
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def link_subject_to_section(request):
     """
@@ -759,7 +759,7 @@ def link_subject_to_section(request):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def unlink_subject_from_section(request):
     """
@@ -1967,7 +1967,7 @@ def _match_single_text(query: str, subject: Subject, program: str = ''):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def match_outcomes(request, subject_pk):
     """
@@ -2049,7 +2049,7 @@ def match_outcomes(request, subject_pk):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def catalog_export(request):
     """Tüm (veya seçili) kazanım kataloğunu ID'siz JSON olarak indirir."""
@@ -2076,7 +2076,7 @@ def _excel_text(value) -> str:
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def curriculum_excel(request):
     """Seçilen programın kazanım ağacını Excel olarak indirir."""
@@ -2137,7 +2137,7 @@ def curriculum_excel(request):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated])
 def catalog_import(request):
     """Kazanım kataloğu JSON (veya Okulizyon Excel) yükler."""

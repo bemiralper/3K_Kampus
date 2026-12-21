@@ -1,13 +1,19 @@
 """
 Ölçme & Değerlendirme — Exam Views
 """
+import logging
+
+from django.db.models import F
 from rest_framework import viewsets, status
+from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import ValidationError as DrfValidationError
 from rest_framework.decorators import action, api_view, authentication_classes, permission_classes
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 
 from shared.permissions import OlcmeModulePermission
+
+logger = logging.getLogger(__name__)
 
 from ..models import Exam, ExamSection, ExamSessionModel
 from ..serializers.exam import (
@@ -35,7 +41,6 @@ from ..interfaces.sube_context import (
     assert_olcme_exam_access,
     mandatory_olcme_context,
 )
-from ..views import CsrfExemptSessionAuthentication
 
 
 def _sync_exam_date_from_sessions(exam):
@@ -113,7 +118,7 @@ def _fresh_exam_payload(exam):
 class ExamViewSet(viewsets.ModelViewSet):
     """Sınav CRUD + yardımcı action'lar."""
 
-    authentication_classes = [CsrfExemptSessionAuthentication]
+    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated, OlcmeModulePermission]
 
     def _apply_tenant_scope(self, qs):
@@ -122,35 +127,72 @@ class ExamViewSet(viewsets.ModelViewSet):
             qs = qs.filter(kurum_id=ctx['kurum_id'], sube_id=ctx['sube_id'])
         return qs
 
-    def get_queryset(self):
-        qs = Exam.objects.filter(is_active=True).select_related(
-            'kurum', 'sube', 'egitim_yili',
-            'deneme_hizmeti', 'deneme_paketi',
-            'linked_tyt_exam', 'linked_ayt_exam',
-        ).prefetch_related('siniflar', 'sections', 'exam_sessions')
+    def _apply_list_filters(self, qs, *, include_status=True):
+        ey_id = get_secili_egitim_yili_id(self.request)
+        if ey_id:
+            qs = qs.filter(egitim_yili_id=ey_id)
 
-        qs = self._apply_tenant_scope(qs)
-
-        # Filtreler
         exam_type = self.request.query_params.get('exam_type')
         if exam_type:
             qs = qs.filter(exam_type=exam_type)
 
-        exam_status = self.request.query_params.get('status')
-        if exam_status:
-            qs = qs.filter(status=exam_status)
+        if include_status:
+            exam_status = self.request.query_params.get('status')
+            if exam_status:
+                qs = qs.filter(status=exam_status)
 
         is_template = self.request.query_params.get('is_template')
         if is_template is not None:
             qs = qs.filter(is_template=is_template in ('true', '1', 'True'))
 
-        search = self.request.query_params.get('search')
+        search = (self.request.query_params.get('search') or '').strip()
         if search:
             qs = qs.filter(name__icontains=search)
 
-        if self.action == 'list':
+        return qs
+
+    def get_queryset(self):
+        is_list = self.action == 'list'
+        qs = Exam.objects.filter(is_active=True).select_related(
+            'kurum', 'sube', 'egitim_yili',
+            'deneme_hizmeti', 'deneme_paketi',
+            'linked_tyt_exam', 'linked_ayt_exam',
+        )
+        if is_list:
+            # Liste görünümü section/session sayılarını subquery ile alır;
+            # hedef kitle (audiences) tek prefetch ile N+1 olmadan yüklenir.
+            qs = qs.prefetch_related(
+                'siniflar',
+                'audiences__sinif_seviyesi',
+                'audiences__deneme_paketi',
+            )
+        else:
+            qs = qs.prefetch_related('siniflar', 'sections', 'exam_sessions')
+
+        qs = self._apply_tenant_scope(qs)
+        if is_list:
+            qs = self._apply_list_filters(qs, include_status=True)
             qs = self._annotate_list_counts(qs)
+            has_unmatched = (self.request.query_params.get('has_unmatched') or '').strip().lower()
+            if has_unmatched in ('1', 'true'):
+                qs = qs.filter(ann_answer_count__gt=0).exclude(ann_matched_count=F('ann_answer_count'))
             qs = self._apply_ordering(qs)
+        else:
+            # Detay/güncelleme vb. aksiyonlar: sayısal alanları tek sorguda ekle.
+            if self.action in ('retrieve', 'update', 'partial_update'):
+                qs = self._annotate_list_counts(qs)
+            exam_type = self.request.query_params.get('exam_type')
+            if exam_type:
+                qs = qs.filter(exam_type=exam_type)
+            exam_status = self.request.query_params.get('status')
+            if exam_status:
+                qs = qs.filter(status=exam_status)
+            is_template = self.request.query_params.get('is_template')
+            if is_template is not None:
+                qs = qs.filter(is_template=is_template in ('true', '1', 'True'))
+            search = self.request.query_params.get('search')
+            if search:
+                qs = qs.filter(name__icontains=search)
 
         return qs
 
@@ -199,7 +241,79 @@ class ExamViewSet(viewsets.ModelViewSet):
         if err:
             return err
         self._olcme_ctx = ctx
-        return super().list(request, *args, **kwargs)
+        qs = self.filter_queryset(self.get_queryset())
+
+        paginate_raw = (request.query_params.get('paginate') or '').strip().lower()
+        page_param = request.query_params.get('page')
+        if paginate_raw in ('1', 'true') or page_param is not None:
+            try:
+                page = max(1, int(page_param or 1))
+            except (TypeError, ValueError):
+                page = 1
+            try:
+                page_size = min(100, max(1, int(request.query_params.get('page_size') or 25)))
+            except (TypeError, ValueError):
+                page_size = 25
+            total = qs.count()
+            total_pages = max(1, (total + page_size - 1) // page_size)
+            if page > total_pages:
+                page = total_pages
+            offset = (page - 1) * page_size
+            items = list(qs[offset:offset + page_size])
+            serializer = self.get_serializer(items, many=True)
+            return Response({
+                'results': serializer.data,
+                'count': total,
+                'page': page,
+                'page_size': page_size,
+                'total_pages': total_pages,
+            })
+
+        serializer = self.get_serializer(qs, many=True)
+        return Response(serializer.data)
+
+    @action(detail=False, methods=['get'])
+    def summary(self, request):
+        """Durum filtresinden bağımsız liste KPI ve durum çip sayaçları."""
+        from django.db.models import Count
+
+        from ..models import StudentAnswer
+
+        ctx, err = mandatory_olcme_context(request)
+        if err:
+            return err
+        self._olcme_ctx = ctx
+
+        base_qs = self._apply_tenant_scope(Exam.objects.filter(is_active=True))
+        base_qs = self._apply_list_filters(base_qs, include_status=False)
+
+        status_counts = {
+            'DRAFT': 0,
+            'ANSWER_KEY_READY': 0,
+            'RESULTS_UPLOADED': 0,
+            'COMPLETED': 0,
+        }
+        for row in base_qs.values('status').annotate(c=Count('id')):
+            st = row['status']
+            if st in status_counts:
+                status_counts[st] = row['c']
+            else:
+                status_counts[st] = row['c']
+
+        total = sum(status_counts.values())
+        unmatched_answers = StudentAnswer.objects.filter(
+            session__exam__in=base_qs,
+            student__isnull=True,
+        )
+        unmatched_count = unmatched_answers.count()
+        unmatched_exam_count = unmatched_answers.values('session__exam_id').distinct().count()
+
+        return Response({
+            'total': total,
+            'status_counts': status_counts,
+            'unmatched_count': unmatched_count,
+            'unmatched_exam_count': unmatched_exam_count,
+        })
 
     @staticmethod
     def _annotate_list_counts(qs):
@@ -269,19 +383,22 @@ class ExamViewSet(viewsets.ModelViewSet):
         exam = serializer.save()
 
         # ── Takvim Entegrasyonu ──
-        self._sync_to_calendar(exam, request.user.id)
+        try:
+            self._sync_to_calendar(exam, request.user.id)
+        except Exception:
+            logger.exception('_sync_to_calendar failed for exam_id=%s', exam.id)
 
         try:
             from apps.gorev.application.rule_engine import hook_exam_created
             hook_exam_created(exam)
         except Exception:
-            pass
+            logger.exception('hook_exam_created failed for exam_id=%s', exam.id)
 
         try:
             from apps.coaching.application.olcme_publish import sync_dispatches_from_exam
             sync_dispatches_from_exam(exam)
         except Exception:
-            pass
+            logger.exception('sync_dispatches_from_exam failed for exam_id=%s', exam.id)
         return Response(
             ExamDetailSerializer(exam).data,
             status=status.HTTP_201_CREATED,
@@ -300,7 +417,7 @@ class ExamViewSet(viewsets.ModelViewSet):
             from apps.coaching.application.olcme_publish import sync_dispatches_from_exam
             sync_dispatches_from_exam(exam)
         except Exception:
-            pass
+            logger.exception('sync_dispatches_from_exam failed on update for exam_id=%s', exam.id)
         self._notify_exam_results_if_published(exam, old_status)
 
     @staticmethod
@@ -316,7 +433,7 @@ class ExamViewSet(viewsets.ModelViewSet):
             from apps.gorev.application.rule_engine import hook_exam_results_published
             hook_exam_results_published(exam)
         except Exception:
-            pass
+            logger.exception('hook_exam_results_published failed for exam_id=%s', exam.id)
 
     def perform_destroy(self, instance):
         kurum_id = instance.kurum_id
@@ -798,6 +915,13 @@ class ExamViewSet(viewsets.ModelViewSet):
             'sinif_seviyesi__id', 'sinif_seviyesi__ad',
         ).order_by('ad'))
         # Düzleştir
+        from ..services.exam_roster import compute_audience_counts
+        counts = compute_audience_counts(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            egitim_yili_id=ey_id,
+        )['by_sinif']
+
         result = []
         for d in data:
             result.append({
@@ -806,6 +930,7 @@ class ExamViewSet(viewsets.ModelViewSet):
                 'kod': d['kod'],
                 'seviye_id': d['sinif_seviyesi__id'],
                 'seviye_ad': d['sinif_seviyesi__ad'] or '',
+                'student_count': counts.get(d['id'], 0),
             })
         return Response(result)
 
@@ -849,14 +974,24 @@ class ExamViewSet(viewsets.ModelViewSet):
         if seviye_id:
             qs = qs.filter(sinif_seviyeleri__id=seviye_id).distinct()
 
+        items = list(qs.order_by('ad'))
+        from ..services.exam_roster import compute_audience_counts
+        counts = compute_audience_counts(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            egitim_yili_id=ey_id,
+            paket_ids=[d.id for d in items],
+        )['by_paket']
+
         data = []
-        for d in qs.order_by('ad'):
+        for d in items:
             data.append({
                 'id': d.id,
                 'ad': d.ad,
                 'kod': d.kod,
                 'deneme_sayisi': d.deneme_sayisi,
                 'seviye_ids': list(d.sinif_seviyeleri.values_list('id', flat=True)),
+                'student_count': counts.get(d.id, 0),
             })
         return Response(data)
 
@@ -873,7 +1008,22 @@ class ExamViewSet(viewsets.ModelViewSet):
             kurum_id=ctx['kurum_id'],
             sube_id=ctx['sube_id'],
         )
-        data = list(qs.values('id', 'ad', 'kod').order_by('sira', 'ad'))
+        ey_id = get_secili_egitim_yili_id(request)
+        from ..services.exam_roster import compute_audience_counts
+        counts = compute_audience_counts(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            egitim_yili_id=ey_id,
+        )['by_seviye']
+        data = [
+            {
+                'id': row['id'],
+                'ad': (row['ad'] or '').strip(),
+                'kod': row['kod'],
+                'student_count': counts.get(row['id'], 0),
+            }
+            for row in qs.values('id', 'ad', 'kod').order_by('sira', 'ad')
+        ]
         return Response(data)
 
     # ── KİLİT ────────────────────────────────────────────────────────────────
@@ -1071,8 +1221,8 @@ class ExamViewSet(viewsets.ModelViewSet):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
-@permission_classes([IsAuthenticated])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_list_pdf(request):
     """Filtrelenmiş sınav listesini PDF olarak indirir."""
     from django.http import HttpResponse

@@ -4,6 +4,8 @@ from __future__ import annotations
 import io
 from datetime import date, datetime
 
+from django.utils import timezone
+
 from reportlab.lib import colors
 from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
@@ -44,7 +46,17 @@ def _fmt_date(value) -> str:
 
 
 def _today() -> str:
-    return date.today().strftime('%d.%m.%Y')
+    return timezone.localdate().strftime('%d.%m.%Y')
+
+
+def _exam_type_label(code: str) -> str:
+    if not code:
+        return ''
+    try:
+        from apps.coaching.olcme_degerlendirme.models import Exam
+        return dict(Exam.ExamType.choices).get(code, code)
+    except Exception:
+        return code
 
 
 def _filter_line(filters: dict | None) -> str:
@@ -57,7 +69,7 @@ def _filter_line(filters: dict | None) -> str:
     if search:
         parts.append(f'Arama: {search}')
     if exam_type:
-        parts.append(f'Tür: {exam_type}')
+        parts.append(f'Tür: {_exam_type_label(exam_type)}')
     if status:
         parts.append(f'Aşama: {STATUS_LABELS.get(status, status)}')
     return '  ·  '.join(parts)
@@ -91,7 +103,7 @@ def _exam_card(index: int, row: dict, styles) -> Table:
     typ = row.get('exam_type_display') or row.get('exam_type') or ''
     answers = row.get('answer_count') or 0
     questions = row.get('total_questions') or 0
-    classes = (row.get('sinif_display') or '').strip()
+    classes = (row.get('audience_display') or row.get('sinif_display') or '').strip()
     exam_date = _fmt_date(row.get('exam_date'))
     bits = [p for p in (
         exam_date if exam_date != '—' else None,

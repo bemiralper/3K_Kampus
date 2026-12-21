@@ -118,6 +118,7 @@ export interface LookupItem {
   seviye_ad?: string;
   deneme_sayisi?: number;
   seviye_ids?: number[];
+  student_count?: number;
 }
 
 export interface ExamListItem {
@@ -137,8 +138,11 @@ export interface ExamListItem {
   total_questions: number;
   session_count: number;
   sinif_display: string;
+  audience_display?: string;
+  audience_packages?: string[];
   linked_tyt_exam: number | null;
   linked_tyt_exam_name: string | null;
+  linked_ayt_exam?: number | null;
   linked_ayt_exam_name: string | null;
   answer_count: number;
   matched_count: number;
@@ -147,6 +151,21 @@ export interface ExamListItem {
   sube_adi: string;
   egitim_yili_str: string;
   created_at: string;
+}
+
+export interface ExamListSummary {
+  total: number;
+  status_counts: Record<string, number>;
+  unmatched_count: number;
+  unmatched_exam_count?: number;
+}
+
+export interface ExamListPageResponse {
+  results: ExamListItem[];
+  count: number;
+  page: number;
+  page_size: number;
+  total_pages: number;
 }
 
 export interface ExamRecipientOptions {
@@ -266,6 +285,24 @@ export interface ExamRoomItem {
   order?: number;
 }
 
+export type ExamWaDeliveryState =
+  | 'READ'
+  | 'DELIVERED'
+  | 'SENT'
+  | 'SENDING'
+  | 'PENDING'
+  | 'FAILED'
+  | 'CANCELLED';
+
+export interface ExamWaStatus {
+  status: ExamWaDeliveryState;
+  has_failed: boolean;
+  failed_reason?: string;
+  at?: string | null;
+  veli_status?: ExamWaDeliveryState | null;
+  ogrenci_status?: ExamWaDeliveryState | null;
+}
+
 export interface ExamParticipantRow {
   id: number;
   student_id: number;
@@ -280,6 +317,7 @@ export interface ExamParticipantRow {
   veli_telefon?: string;
   okul_no: string;
   sinif: string;
+  program_label?: string;
   sinif_seviyesi_id: number | null;
   sinif_seviyesi: string;
   deneme_paketi_id: number | null;
@@ -293,6 +331,7 @@ export interface ExamParticipantRow {
   kayit_pasif?: boolean;
   notified_at?: string | null;
   notified_seat_no?: number | null;
+  wa_status?: ExamWaStatus | null;
   attendance: '' | 'present' | 'absent';
   exam_session_id?: number | null;
   exam_session_name?: string;
@@ -459,6 +498,7 @@ export interface BulkAnswerKeyPayload {
   b_items?: BulkAnswerKeyRow[];
   c_items?: BulkAnswerKeyRow[];
   d_items?: BulkAnswerKeyRow[];
+  rebuild_b_from_mapping?: boolean;
 }
 
 export interface SubOutcomeItem {
@@ -601,6 +641,105 @@ export interface DATParseResponse {
   unmatched_count: number;
   results: DATParseResultRow[];
   session: DATSessionItem;
+}
+
+export type AuditFlag =
+  | 'absent_with_result'
+  | 'unlisted'
+  | 'duplicate_raw'
+  | 'booklet_suspect'
+  | 'low_fill'
+  | 'single_choice'
+  | 'invalid_chars'
+  | 'weak_match';
+
+export interface BookletSuspect {
+  answer_id: number;
+  student_name: string;
+  current_booklet: string;
+  suggested_booklet: string;
+  current_net: number;
+  suggested_net: number;
+  diff: number;
+}
+
+export interface MissingPresentStudent {
+  student_id: number;
+  full_name: string;
+  okul_no: string;
+  room_name: string;
+  seat_no: number | null;
+}
+
+export interface SessionAuditReport {
+  session_id: number;
+  total_rows: number;
+  total_questions: number;
+  has_roster: boolean;
+  issue_row_count: number;
+  total_warnings: number;
+  can_realign: boolean;
+  counts: {
+    absent_with_result: number;
+    unlisted: number;
+    missing_present: number;
+    duplicate_raw: number;
+    booklet_suspect: number;
+    low_fill: number;
+    single_choice: number;
+    invalid_chars: number;
+    weak_match: number;
+    booklet_auto: number;
+    unmatched: number;
+  };
+  row_flags: Record<string, AuditFlag[]>;
+  booklet_suspects: BookletSuspect[];
+  invalid_char_details: Record<string, number>;
+  missing_present: MissingPresentStudent[];
+  missing_present_truncated: boolean;
+}
+
+export interface OpticalSheetItem {
+  q: number;
+  local_q: number;
+  given: string;
+  correct: string;
+  result: 'correct' | 'wrong' | 'empty' | 'cancelled' | 'unknown';
+}
+
+export interface OpticalSheetSection {
+  id: number;
+  name: string;
+  question_start: number;
+  question_end: number;
+  correct: number;
+  wrong: number;
+  empty: number;
+  cancelled: number;
+  net: number;
+  items: OpticalSheetItem[];
+}
+
+export interface StudentOpticalSheet {
+  id: number;
+  session_id: number;
+  raw_student_id: string;
+  raw_student_name: string;
+  raw_tc_kimlik: string;
+  matched_student_id: number | null;
+  matched_student_name: string | null;
+  match_method: string;
+  match_score: number;
+  booklet: string;
+  booklet_auto_detected: boolean;
+  booklet_type: string;
+  is_dual_dat: boolean;
+  total_questions: number;
+  total_correct: number;
+  total_wrong: number;
+  total_empty: number;
+  total_net: number;
+  sections: OpticalSheetSection[];
 }
 
 export interface DATSessionItem {
@@ -749,12 +888,23 @@ export interface AnalysisSectionItem {
   dagilim: DistributionRange[];
 }
 
+export interface KarneWaStatus {
+  status: string;
+  at?: string | null;
+  failed_reason?: string;
+  total?: number;
+  read?: number;
+  delivered?: number;
+  failed?: number;
+}
+
 export interface StudentAnalysis {
   answer_id: number;
   student_id: number | null;
   student_name: string;
   profil_foto?: string | null;
   raw_student_id: string;
+  booklet?: string;
   sinif: string;
   has_class?: boolean;
   has_kutuphane?: boolean;
@@ -763,6 +913,9 @@ export interface StudentAnalysis {
   toplam_net: number;
   alan_net?: number;
   net_etiket?: string;
+  prev_net_diff?: number | null;
+  prev_exam_name?: string | null;
+  karne_wa_status?: KarneWaStatus | null;
   total_correct: number;
   total_wrong: number;
   total_empty: number;
@@ -787,8 +940,8 @@ export interface StudentAnalysis {
     net: number;
     question_count: number;
   }[];
-  strong_areas: { name: string; net: number }[];
-  weak_areas: { name: string; net: number }[];
+  strong_areas: { name: string; net: number; basari?: number; diff_kurum?: number }[];
+  weak_areas: { name: string; net: number; basari?: number; diff_kurum?: number }[];
   net_trend?: { exam_id: number; exam_name: string; exam_date: string | null; toplam_net: number }[];
 }
 
@@ -995,7 +1148,10 @@ export interface QuestionAnalysis {
   answered_count?: number;
   /** Çözen yoksa boş. */
   difficulty: 'Kolay' | 'Orta' | 'Zor' | '';
-  discrimination: number;
+  /** Örneklem < 4 veya iptal soruda null. */
+  discrimination: number | null;
+  top_group_pct?: number | null;
+  bottom_group_pct?: number | null;
   choices: Record<string, number>;
   top_distractor: string | null;
   top_distractor_pct: number;

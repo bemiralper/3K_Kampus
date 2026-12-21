@@ -3,28 +3,53 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{{ title }}</title><style>{{ font_css }}{% include "olcme/karne/karne.css" %}</style>
+<title>{{ title }}</title><style>{{ font_css }}{% include "olcme/karne/karne.css" %}{% if is_single %}
+@page {
+  @bottom-left { content: "{{ foot_left|escapejs }}"; font: 500 7pt 'Inter', system-ui, sans-serif; color: #64748b; padding-left: 11mm; padding-top: 2mm; border-top: 1px solid #e5e9f0; vertical-align: top; white-space: nowrap; }
+  @bottom-right { content: "Sayfa " counter(page) " / " counter(pages); font: 600 7pt 'Inter', system-ui, sans-serif; color: #475569; padding-right: 11mm; padding-top: 2mm; border-top: 1px solid #e5e9f0; vertical-align: top; white-space: nowrap; }
+}
+@page cover { margin: 0; @bottom-left { content: none; border: none; } @bottom-right { content: none; border: none; } }
+{% endif %}</style>
 </head>
-<body>
+<body class="{% if not is_single %}bulk-pdf{% endif %}">
 {% for s in students %}
 <article class="student" style="--brand:{{ s.theme }}">
 
   <div class="page cover">
-    <header class="band">
-      {% if s.logo %}<img class="logo" src="{{ s.logo }}" alt="">{% else %}<span></span>{% endif %}
-      <div class="band-r">
-        <div class="eyebrow">Sınav Karnesi{% if s.exam_label %} · {{ s.exam_label }}{% endif %}</div>
+    <div class="cover-accent" aria-hidden="true"></div>
+    <header class="masthead">
+      <div class="mh-brand">
+        <div class="mh-brand-inner">
+          {% if s.logo %}
+            {% if s.logo_on_dark %}<img class="logo" src="{{ s.logo }}" alt="{{ s.kurum_ad }}">
+            {% else %}<span class="logo-light-pill"><img class="logo" src="{{ s.logo }}" alt="{{ s.kurum_ad }}"></span>{% endif %}
+          {% else %}<span class="mh-kurum">{{ s.kurum_ad }}</span>{% endif %}
+        </div>
+      </div>
+      <div class="mh-body">
+        <div class="mh-top">
+          <span class="eyebrow">Sınav Karnesi{% if s.exam_label %} · {{ s.exam_label }}{% endif %}</span>
+          {% if s.date %}<span class="when">{{ s.date }}</span>{% endif %}
+        </div>
         <div class="exam">{{ s.exam_name }}</div>
-        <div class="when">{{ s.date }}</div>
+        {% if s.kurum_ad %}<div class="mh-sub">{{ s.kurum_ad }} · Ölçme ve Değerlendirme</div>{% endif %}
       </div>
     </header>
 
     <section class="ident">
       <div class="photo">{% if s.photo %}<img src="{{ s.photo }}" alt="">{% else %}<span>{{ s.initials }}</span>{% endif %}</div>
-      <div>
+      <div class="ident-main">
         <h1>{{ s.name }}</h1>
-        <div class="meta">{{ s.meta }}</div>
+        {% if s.meta_chips %}
+        <div class="meta-chips">{% for ch in s.meta_chips %}<span class="mchip">{{ ch }}</span>{% endfor %}</div>
+        {% else %}<div class="meta">{{ s.meta }}</div>{% endif %}
       </div>
+      {% if s.booklet %}
+      <div class="booklet-badge">
+        <small>Kitapçık</small>
+        <b>{{ s.booklet }}</b>
+      </div>
+      {% endif %}
     </section>
 
     <section class="hero">
@@ -32,36 +57,67 @@
         <div class="donut">{{ s.donut }}
           <div class="donut-c"><b>{{ s.net }}</b><small>{{ s.net_label }} / {{ s.soru }}</small></div>
         </div>
-        <ul class="dyb">
-          <li><i class="sw good"></i>{{ s.correct }} doğru</li>
-          <li><i class="sw bad"></i>{{ s.wrong }} yanlış</li>
-          <li><i class="sw empty"></i>{{ s.empty }} boş</li>
-        </ul>
+        <div class="hero-net-r">
+          <ul class="dyb">
+            <li><span><i class="sw good"></i>Doğru</span><b>{{ s.correct }}</b></li>
+            <li><span><i class="sw bad"></i>Yanlış</span><b>{{ s.wrong }}</b></li>
+            <li><span><i class="sw empty"></i>Boş</span><b>{{ s.empty }}</b></li>
+          </ul>
+          {% if s.delta %}
+          <div class="delta-pill {% if s.delta.pos %}up{% else %}down{% endif %}">
+            {% if s.delta.pos %}▲{% else %}▼{% endif %} <b>{{ s.delta.text }} net</b>
+            <small>önceki sınav</small>
+          </div>
+          {% endif %}
+        </div>
       </div>
       <div class="card stat">
         <div class="k">{{ s.puan_label }}</div>
         <div class="v">{{ s.puan }}</div>
-        {% if s.kurum_avg_puan %}<div class="s">Kurum ortalaması {{ s.kurum_avg_puan }}</div>{% endif %}
-        {% if s.delta %}
-        <div class="delta {% if s.delta.pos %}up{% else %}down{% endif %}">{% if s.delta.pos %}▲{% else %}▼{% endif %} {{ s.delta.text }} net<small>önceki sınava göre</small></div>
+        {% if s.kurum_avg_puan %}<div class="s">Kurum ort. <b>{{ s.kurum_avg_puan }}</b></div>{% endif %}
+        {% if s.puan_diff %}
+        <div class="delta-pill {% if s.puan_diff.pos %}up{% else %}down{% endif %}">
+          {% if s.puan_diff.pos %}▲{% else %}▼{% endif %} <b>{{ s.puan_diff.text }} puan</b>
+          <small>ortalamaya göre</small>
+        </div>
         {% endif %}
       </div>
       <div class="card stat accent">
-        <div class="k">Kurumda</div>
-        {% if s.kurum_sira %}
-        <div class="v">{{ s.kurum_sira }}<span>. / {{ s.toplam_ogrenci }}</span></div>
-        {% else %}<div class="v">–</div>{% endif %}
-        {% if s.ahead %}<div class="s">Her 100 öğrenciden {{ s.ahead }} önünde</div>{% endif %}
+        <div class="rank-top">
+          <div class="k">Kurumda</div>
+          {% if s.kurum_sira %}
+          <div class="v">{{ s.kurum_sira }}<span>. / {{ s.toplam_ogrenci }}</span></div>
+          {% else %}<div class="v">–</div>{% endif %}
+          {% if s.ahead %}<div class="s nowrap">Her 100 öğrenciden {{ s.ahead }} önünde</div>{% endif %}
+        </div>
         {% if s.turkiye %}
-        <div class="k mt">Türkiye tahmini</div>
-        <div class="v2">~{{ s.turkiye }}</div>
-        <div class="s">{% if s.yuzdelik %}Adayların %{{ s.yuzdelik }} önünde · {% endif %}{{ s.yil }} verisi</div>
+        <div class="rank-bot">
+          <div class="k-row"><span class="k">Türkiye tahmini</span>{% if s.yil %}<span class="k-yr">{{ s.yil }}</span>{% endif %}</div>
+          <div class="v2">~{{ s.turkiye }}</div>
+          {% if s.yuzdelik %}<div class="s">Adayların %{{ s.yuzdelik }} önünde</div>{% endif %}
+        </div>
         {% endif %}
       </div>
     </section>
 
-    {% if s.comments %}
-    <section class="card say"><h2>Bu sınavda</h2><ul>{% for c in s.comments %}<li{% if forloop.counter == 4 %} data-fit="4"{% elif forloop.counter == 3 %} data-fit="5"{% endif %}>{{ c }}</li>{% endfor %}</ul></section>
+    {% if s.highlights %}
+    <section class="card hl-card">
+      <div class="hl-head"><h2>Öne çıkanlar</h2></div>
+      <div class="hl-grid cols-{{ s.highlights|length }}">
+        {% for h in s.highlights %}
+        <div class="hl-item {{ h.tone }}"{% if h.fit %} data-fit="{{ h.fit }}"{% endif %}>
+          <div class="hl-top">
+            <span class="hl-tag">{{ h.tag }}</span>
+            <b class="hl-met">{{ h.metric }}</b>
+          </div>
+          <div class="hl-title">{{ h.title }}</div>
+          <div class="hl-sub">{{ h.sub }}</div>
+        </div>
+        {% endfor %}
+      </div>
+    </section>
+    {% elif s.comments %}
+    <section class="card say"><h2>Öne çıkanlar</h2><ul>{% for c in s.comments %}<li{% if forloop.counter == 4 %} data-fit="4"{% elif forloop.counter == 3 %} data-fit="5"{% endif %}>{{ c }}</li>{% endfor %}</ul></section>
     {% endif %}
 
     {% if s.rank_on_cover %}
@@ -69,7 +125,7 @@
     {% endif %}
 
     {% if s.lessons %}
-    <div class="lhead"><h2>Dersler</h2><span class="legend"><i class="good"></i>başarı (net ÷ soru)<b class="tick"></b>kurum ortalaması</span></div>
+    <div class="lhead"><h2>Dersler</h2><span class="legend"><i class="good"></i>başarı (net ÷ soru)<b class="tick"></b>{% if s.is_ayt_avg_note %}kurum ortalaması (çözenler){% else %}kurum ortalaması{% endif %}</span></div>
     {% include "olcme/karne/lessons.html" with lessons=s.lessons flat=s.flat %}
     {% endif %}
 
@@ -101,7 +157,7 @@
         {% if s.kurum_scale %}<p class="hint mt">Gelişim grafiği, aynı türden ikinci sınavdan sonra görünür.</p>{% endif %}
       </div>
       <div class="card focus">
-        <h2>Puanını en hızlı artıracak <span class="pcount">{{ s.priorities|length }}</span> konu</h2>
+        <h2>Puanını en hızlı artıracak <span class="pcount">{{ s.priorities|length }}</span> {{ s.priority_unit|default:"konu" }}</h2>
         {% if s.priorities %}
         <ol>
           {% for p in s.priorities %}
@@ -115,16 +171,18 @@
         {% if s.target %}
         <div class="target">{{ s.target.label }} sorulardaki <b>{{ s.target.count }}</b> kayıp geri alınırsa
           <span class="tline"><b class="big">≈ +{{ s.target.gain }} net</b><span class="tpath">{{ s.target.from }} → {{ s.target.to }}</span></span></div>
+        {% elif s.priorities and s.difficulty %}
+        <div class="target target-zero">Kolay ve orta sorularda kayıp yok — kalan kayıpların tamamı zor sorularda.</div>
         {% endif %}
       </div>
     </section>
 
-    <footer class="foot"><span>{{ s.kurum_ad }} · Ölçme ve Değerlendirme</span><span>Tahminler geçmiş yıl verilerine dayanır; kesin sonuç değildir.</span></footer>
+    <footer class="foot"><span>{{ s.kurum_ad }} · Ölçme ve Değerlendirme</span><span>{{ s.footer_note }}{% if is_single %} · Sayfa 1{% endif %}</span></footer>
   </div>
 
   <div class="page flow">
     <header class="mini">
-      <div><b>{{ s.name }}</b> · {{ s.exam_name }}</div>
+      <div><b>{{ s.name }}</b> · {{ s.exam_name }}{% if s.booklet %} · <span class="booklet-mini">Kitapçık {{ s.booklet }}</span>{% endif %}</div>
       <div class="mini-t">Derinlemesine</div>
     </header>
 
@@ -139,14 +197,14 @@
           {% if r.kind == 'group' %}
           <tr class="group"><td colspan="9">{{ r.name }}</td></tr>
           {% else %}
-          <tr class="{{ r.kind }}">
+          <tr class="{{ r.kind }}{% if r.unattempted_out %} muted-row{% endif %}">
             <td>{{ r.name }}{% if r.note %} <small class="out">{{ r.note }}</small>{% endif %}</td>
             <td class="n">{{ r.soru }}</td>
-            <td class="n g">{{ r.d }}</td><td class="n r">{{ r.y }}</td><td class="n m">{{ r.b }}</td>
+            <td class="n{% if not r.unattempted_out %} g{% endif %}">{{ r.d }}</td><td class="n{% if not r.unattempted_out %} r{% endif %}">{{ r.y }}</td><td class="n m">{{ r.b }}</td>
             <td class="n b">{{ r.net }}</td>
-            <td><span class="pbar"><i class="{{ r.tone }}" style="width:{{ r.w }}%"></i></span><span class="pv">%{{ r.pct }}</span></td>
+            <td>{% if r.unattempted_out %}<span class="muted-dash">—</span>{% else %}<span class="pbar"><i class="{{ r.tone }}" style="width:{{ r.w }}%"></i></span><span class="pv">%{{ r.pct }}</span>{% endif %}</td>
             <td class="n">{{ r.avg }}</td>
-            <td class="n"><span class="pill {% if r.diff.pos %}pos{% else %}neg{% endif %}">{{ r.diff.text }}</span></td>
+            <td class="n">{% if r.unattempted_out %}<span class="muted-dash">—</span>{% else %}<span class="pill {% if r.diff.zero %}zero{% elif r.diff.pos %}pos{% else %}neg{% endif %}">{{ r.diff.text }}</span>{% endif %}</td>
           </tr>
           {% endif %}
           {% endfor %}
@@ -162,6 +220,9 @@
     </section>
     {% endif %}
 
+    {% if s.tyt_lessons %}
+    <div class="lhead ayt-analiz-head"><h2>{% if s.exam_label %}{{ s.exam_label }} analizi{% else %}Soru ve davranış analizi{% endif %} <small>{{ s.exam_name }}</small></h2><span class="legend">aşağıdaki kartlar bu sınava aittir</span></div>
+    {% endif %}
     <section class="pair{% if not s.difficulty %} single{% endif %}">
       {% if s.difficulty %}
       <div class="card">
@@ -181,17 +242,42 @@
         {% if s.difficulty.note %}<p class="note">{{ s.difficulty.note }}</p>{% endif %}
       </div>
       {% endif %}
-      <div class="card">
+      <div class="card beh-card">
         <h2>Sınav davranışı</h2>
         <div class="beh">
           {{ s.accuracy_ring }}
-          <div><b>İşaretlediği her 100 sorudan {{ s.accuracy }} doğru.</b>
-            <small>{{ s.wrong }} yanlış, {{ s.lost_net }} neti götürdü ({{ s.penalty_text }}). {{ s.empty }} soru boş kaldı.</small></div>
+          <div class="beh-copy">
+            <b>İşaretlediği her 100 sorudan {{ s.accuracy }} doğru</b>
+            <small>{{ s.penalty_text|capfirst }}</small>
+          </div>
         </div>
-        <div class="areas">
-          <div><h3 class="g">Güçlü</h3>{% for a in s.strong %}<span class="chip good">{{ a.name }} %{{ a.basari }}</span>{% empty %}<span class="hint">—</span>{% endfor %}</div>
-          <div><h3 class="r">Destek gerekli</h3>{% for a in s.weak %}<span class="chip bad">{{ a.name }} %{{ a.basari }}</span>{% empty %}<span class="hint">—</span>{% endfor %}</div>
+        <div class="beh-stats">
+          <div class="bstat"><small>Yanlış kaybı</small><b class="r">{% if s.wrong %}−{% endif %}{{ s.lost_net }} net</b></div>
+          <div class="bstat"><small>Yanlış</small><b>{{ s.wrong }}</b></div>
+          <div class="bstat"><small>Boş</small><b>{{ s.empty }}</b></div>
         </div>
+        {% if s.beh_strong or s.beh_mid or s.beh_weak %}
+        <div class="tier-list">
+          {% if s.beh_strong %}
+          <div class="tier-row good">
+            <div class="tier-lbl"><b>Güçlü</b><small>%70+</small></div>
+            <div class="tier-chips">{% for a in s.beh_strong %}<span class="chip good">{{ a.name }}{% if a.basari != None %} <em>%{{ a.basari }}</em>{% endif %}</span>{% endfor %}</div>
+          </div>
+          {% endif %}
+          {% if s.beh_mid %}
+          <div class="tier-row mid">
+            <div class="tier-lbl"><b>Gelişime açık</b><small>%45–69</small></div>
+            <div class="tier-chips">{% for a in s.beh_mid %}<span class="chip mid">{{ a.name }}{% if a.basari != None %} <em>%{{ a.basari }}</em>{% endif %}</span>{% endfor %}</div>
+          </div>
+          {% endif %}
+          {% if s.beh_weak %}
+          <div class="tier-row bad">
+            <div class="tier-lbl"><b>Öncelikli</b><small>&lt;%45</small></div>
+            <div class="tier-chips">{% for a in s.beh_weak %}<span class="chip bad">{{ a.name }}{% if a.basari != None %} <em>%{{ a.basari }}</em>{% endif %}</span>{% endfor %}</div>
+          </div>
+          {% endif %}
+        </div>
+        {% endif %}
       </div>
     </section>
 
@@ -216,8 +302,8 @@
 
     {% if s.retry %}
     <section class="card">
-      <h2>Tekrar çözülecek sorular <small>kitapçıktaki soru numaraları{% if s.retry_note %} · {{ s.retry_note }}{% endif %}</small>
-        <span class="legend"><i class="bad"></i>yanlış <i class="empty"></i>boş</span></h2>
+      <h2>Tekrar çözülecek sorular <small>{% if s.booklet %}Kitapçık {{ s.booklet }} soru numaraları{% else %}kitapçıktaki soru numaraları{% endif %}{% if s.retry_note %} · {{ s.retry_note }}{% endif %}</small>
+        <span class="legend">{% if s.has_retry_wrong %}<i class="bad"></i>yanlış{% endif %}{% if s.has_retry_empty %}<i class="empty"></i>boş{% endif %}</span></h2>
       {% for r in s.retry %}
       <div class="rrow"><span class="gn">{{ r.name }}</span>
         <div class="qns">{% for n in r.wrong %}<span class="qn bad">{{ n }}</span>{% endfor %}{% for n in r.empty %}<span class="qn empty">{{ n }}</span>{% endfor %}</div></div>
@@ -225,19 +311,19 @@
     </section>
     {% endif %}
 
-    <footer class="foot"><span>{{ s.kurum_ad }} · Ölçme ve Değerlendirme</span><span>{{ s.name }}</span></footer>
+    <footer class="foot flow-foot"><span>{{ s.kurum_ad }} · Ölçme ve Değerlendirme</span><span>{{ s.name }}</span></footer>
   </div>
 
   {% if s.outcomes or s.answers %}
   <div class="page flow">
     <header class="mini">
-      <div><b>{{ s.name }}</b> · {{ s.exam_name }}</div>
+      <div><b>{{ s.name }}</b> · {{ s.exam_name }}{% if s.booklet %} · <span class="booklet-mini">Kitapçık {{ s.booklet }}</span>{% endif %}</div>
       <div class="mini-t">{% if s.answers %}Cevaplar{% else %}Kazanım haritası{% endif %}</div>
     </header>
 
     {% if s.answers %}
     <section class="card grid">
-      <h2>Cevaplar <small>üstte soru no · ortada öğrencinin cevabı · altta yeşil doğru cevap</small></h2>
+      <h2>Cevaplar <small>{% if s.booklet %}Kitapçık {{ s.booklet }} · {% endif %}üstte soru no · ortada öğrencinin cevabı · altta yeşil doğru cevap</small></h2>
       {% for g in s.answers %}
       <div class="grow"><span class="gn">{{ g.name }}</span>
         <div class="cells">{% for c in g.cells %}<span class="cell {{ c.cls }}"><em>{{ c.n }}</em><b>{{ c.given }}</b><u>{{ c.fix }}</u></span>{% endfor %}</div></div>
@@ -262,7 +348,7 @@
     </section>
     {% endif %}
 
-    <footer class="foot report-end"><span>{{ s.kurum_ad }} · Ölçme ve Değerlendirme</span><span>{{ s.name }}</span></footer>
+    <footer class="foot flow-foot"><span>{{ s.kurum_ad }} · Ölçme ve Değerlendirme</span><span>{{ s.name }}</span></footer>
   </div>
   {% endif %}
 
@@ -282,7 +368,11 @@
     document.querySelectorAll('.page.cover').forEach(function (page) {
       var optional = Array.prototype.slice.call(page.querySelectorAll('[data-fit]'))
         .sort(function (a, b) { return a.dataset.fit - b.dataset.fit; });
-      while (optional.length && overflows(page)) optional.shift().remove();
+      while (optional.length && overflows(page)) {
+        var dropped = optional.shift();
+        dropped.remove();
+        page.dataset.trimmed = (Number(page.dataset.trimmed || 0) + 1);
+      }
       var count = page.querySelector('.pcount');
       if (count) count.textContent = page.querySelectorAll('.focus li').length;
     });

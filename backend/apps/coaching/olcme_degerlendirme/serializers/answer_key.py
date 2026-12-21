@@ -169,6 +169,8 @@ class BulkAnswerKeyImportSerializer(serializers.Serializer):
     b_items = BulkAnswerKeyItemRow(many=True, required=False, default=list)
     c_items = BulkAnswerKeyItemRow(many=True, required=False, default=list)
     d_items = BulkAnswerKeyItemRow(many=True, required=False, default=list)
+    # True ise var olan B cevap anahtarı da b_question_number dönüşümünden yeniden kurulur.
+    rebuild_b_from_mapping = serializers.BooleanField(required=False, default=False)
 
     def validate_items(self, value):
         if not value:

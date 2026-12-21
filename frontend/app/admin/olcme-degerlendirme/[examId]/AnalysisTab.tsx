@@ -2,10 +2,14 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { LayoutDashboard, ListChecks, School, Users } from 'lucide-react';
 import { analysisApi, puanAyarlariApi } from '../../../../components/olcme/api';
 import type { ExamDetail, StudentAnalysis } from '../../../../components/olcme/types';
 import StudentDetailModal from '../../../../components/olcme/analysis/StudentDetailModal';
-import AnalysisOverview from './AnalysisOverview';
+import { WsSelect } from '../../../../components/olcme/workspace/controls/WsControls';
+import AnalysisOverviewStudio from '../../../../components/olcme/workspace/stages/analysis/AnalysisOverviewStudio';
+import sStudio from '../../../../components/olcme/workspace/stages/analysis/analysisStudio.module.css';
+import w from '../../../../components/olcme/workspace/theme.module.css';
 import AnalysisStudents from './AnalysisStudents';
 import AnalysisClasses from './AnalysisClasses';
 import AnalysisQuestions from './AnalysisQuestions';
@@ -14,11 +18,11 @@ import a from './analysis.module.css';
 
 type View = 'ozet' | 'ogrenciler' | 'siniflar' | 'sorular';
 
-const VIEWS: { key: View; label: string }[] = [
-  { key: 'ozet', label: 'Özet' },
-  { key: 'ogrenciler', label: 'Öğrenciler' },
-  { key: 'siniflar', label: 'Sınıflar' },
-  { key: 'sorular', label: 'Sorular' },
+const VIEWS: { key: View; label: string; Icon: typeof LayoutDashboard }[] = [
+  { key: 'ozet', label: 'Özet', Icon: LayoutDashboard },
+  { key: 'ogrenciler', label: 'Öğrenciler', Icon: Users },
+  { key: 'siniflar', label: 'Sınıflar', Icon: School },
+  { key: 'sorular', label: 'Sorular', Icon: ListChecks },
 ];
 
 export interface Resource<T> {
@@ -57,9 +61,16 @@ function useResource<T>(enabled: boolean, key: string, fetcher: () => Promise<T>
   return { ...state, reload };
 }
 
-export default function AnalysisTab({ exam }: { exam: ExamDetail }) {
+export default function AnalysisTab({
+  exam,
+  onGoToStage,
+}: {
+  exam: ExamDetail;
+  onGoToStage?: (stage: 'kurulum' | 'katilim' | 'anahtar' | 'sonuc') => void;
+}) {
   const [view, setView] = useState<View>('ozet');
   const [sessionId, setSessionId] = useState<number | undefined>(undefined);
+  const [questionBooklet, setQuestionBooklet] = useState<string>('');
   const [rankingYear, setRankingYear] = useState<number>(exam.puan_yili ?? new Date().getFullYear());
   const [years, setYears] = useState<number[]>([]);
   const [defaultYear, setDefaultYear] = useState<number | null>(exam.puan_yili ?? null);
@@ -84,11 +95,15 @@ export default function AnalysisTab({ exam }: { exam: ExamDetail }) {
   const sections = useResource(view === 'ozet', scope, () => analysisApi.sections(exam.id, sessionId).then(r => r.sections));
   const comparison = useResource(view === 'ozet', String(exam.id), () => analysisApi.comparison(exam.id).then(r => r.comparisons));
   const students = useResource(
-    view === 'ogrenciler' || view === 'siniflar',
+    view === 'ozet' || view === 'ogrenciler' || view === 'siniflar',
     yearScope,
     () => analysisApi.students(exam.id, sessionId, undefined, rankingYear).then(r => r.students),
   );
-  const questions = useResource(view === 'sorular', scope, () => analysisApi.questions(exam.id, sessionId).then(r => r.questions));
+  const questions = useResource(
+    view === 'sorular',
+    `${scope}|${questionBooklet}`,
+    () => analysisApi.questions(exam.id, sessionId, undefined, questionBooklet || undefined),
+  );
 
   const sessions = summary.data?.sessions ?? [];
   const yearOptions = years.length ? years : [rankingYear];
@@ -103,7 +118,12 @@ export default function AnalysisTab({ exam }: { exam: ExamDetail }) {
       <div className={a.page}>
         <div className={a.empty}>
           <b>Henüz analiz edilecek sonuç yok.</b>
-          <span>&quot;Sonuç Yükle&quot; sekmesinden optik okuyucu dosyasını yükleyip okuyun.</span>
+          <span>4. Sonuç İşleme aşamasından optik okuyucu dosyasını yükleyip okuyun.</span>
+          {onGoToStage && (
+            <button type="button" className={a.btnPrimary} style={{ marginTop: 8 }} onClick={() => onGoToStage('sonuc')}>
+              Sonuç İşlemeye Git →
+            </button>
+          )}
         </div>
       </div>
     );
@@ -112,51 +132,79 @@ export default function AnalysisTab({ exam }: { exam: ExamDetail }) {
   return (
     <div className={a.page}>
       <div className={a.topBar}>
-        <div className={a.seg} role="tablist" aria-label="Analiz görünümü">
-          {VIEWS.map(v => (
+        <div className={`${w.subTabs} ${sStudio.analysisSubTabs}`} role="tablist" aria-label="Analiz görünümü">
+          {VIEWS.map(({ key, label, Icon }) => (
             <button
-              key={v.key}
+              key={key}
               type="button"
               role="tab"
-              aria-selected={view === v.key}
-              className={view === v.key ? a.segOn : a.segBtn}
-              onClick={() => setView(v.key)}
+              aria-selected={view === key}
+              className={`${w.subTab} ${view === key ? w.subTabActive : ''}`}
+              onClick={() => setView(key)}
             >
-              {v.label}
+              <Icon size={14} />
+              <span>{label}</span>
             </button>
           ))}
         </div>
         <div className={a.scope}>
           {sessions.length > 1 && (
-            <label className={a.inline}>
-              Yükleme
-              <select value={sessionId ?? ''} onChange={e => setSessionId(e.target.value ? Number(e.target.value) : undefined)}>
-                <option value="">Tümü</option>
-                {sessions.map(ses => (
-                  <option key={ses.id} value={ses.id}>{ses.original_filename} · {ses.total_rows} kayıt</option>
-                ))}
-              </select>
-            </label>
+            <div className={a.inline}>
+              <span>Yükleme</span>
+              <div style={{ minWidth: 190 }}>
+                <WsSelect
+                  ariaLabel="Yükleme"
+                  value={sessionId ? String(sessionId) : ''}
+                  options={[
+                    { value: '', label: `Tümü (${sessions.length} dosya)` },
+                    ...sessions.map(ses => ({
+                      value: String(ses.id),
+                      label: `${ses.original_filename} · ${ses.total_rows}`,
+                    })),
+                  ]}
+                  onChange={v => setSessionId(v ? Number(v) : undefined)}
+                />
+              </div>
+            </div>
           )}
           {showYear && (
-            <label className={a.inline} title="Tahmini Türkiye sırası ve yüzdelik bu yılın ÖSYM verisine göre hesaplanır.">
-              Puan yılı
-              <select value={rankingYear} onChange={e => setRankingYear(Number(e.target.value))}>
-                {yearOptions.map(y => (
-                  <option key={y} value={y}>{y}{y === defaultYear ? ' (varsayılan)' : ''}</option>
-                ))}
-              </select>
-            </label>
+            <div className={a.inline} title="Tahmini Türkiye sırası ve yüzdelik bu yılın ÖSYM verisine göre hesaplanır.">
+              <span>Puan yılı</span>
+              <div style={{ minWidth: 145 }}>
+                <WsSelect
+                  ariaLabel="Puan yılı"
+                  value={String(rankingYear)}
+                  options={yearOptions.map(y => ({
+                    value: String(y),
+                    label: `${y}${y === defaultYear ? ' (varsayılan)' : ''}`,
+                  }))}
+                  onChange={v => setRankingYear(Number(v))}
+                />
+              </div>
+            </div>
           )}
         </div>
       </div>
 
+      {sessions.length > 1 && !sessionId && (
+        <div className={a.alertWarn} role="note">
+          <span>
+            <b>{sessions.length} farklı yükleme birleştirilmiş durumda.</b> Bu sınavda birden fazla DAT oturumu olduğu için
+            ortalamalar tüm dosyaların birleşiminden hesaplanır; tek dosyayı incelemek için yukarıdaki <b>Yükleme</b> filtresini kullanın.
+          </span>
+        </div>
+      )}
+
       {view === 'ozet' && (
-        <AnalysisOverview
+        <AnalysisOverviewStudio
           exam={exam}
           summary={summary}
           sections={sections}
           comparison={comparison}
+          students={students}
+          onGoToStage={onGoToStage}
+          onOpenStudent={setSelected}
+          onOpenClass={openClass}
         />
       )}
       {view === 'ogrenciler' && (
@@ -178,18 +226,38 @@ export default function AnalysisTab({ exam }: { exam: ExamDetail }) {
           onOpenClass={openClass}
         />
       )}
-      {view === 'sorular' && <AnalysisQuestions exam={exam} questions={questions} />}
-
-      {selected && typeof document !== 'undefined' && createPortal(
-        <StudentDetailModal
-          student={selected}
-          examId={exam.id}
-          examType={exam.exam_type}
-          rankingYear={rankingYear}
-          onClose={() => setSelected(null)}
-        />,
-        document.body,
+      {view === 'sorular' && (
+        <AnalysisQuestions
+          exam={exam}
+          questions={{
+            data: questions.data?.questions ?? null,
+            loading: questions.loading,
+            error: questions.error,
+            reload: questions.reload,
+          }}
+          availableBooklets={questions.data?.available_booklets ?? []}
+          booklet={questionBooklet}
+          onBookletChange={setQuestionBooklet}
+        />
       )}
+
+      {selected && typeof document !== 'undefined' && (() => {
+        const list = students.data ?? [];
+        const idx = list.findIndex(st => st.answer_id === selected.answer_id);
+        return createPortal(
+          <StudentDetailModal
+            student={selected}
+            examId={exam.id}
+            examType={exam.exam_type}
+            rankingYear={rankingYear}
+            onClose={() => setSelected(null)}
+            onPrev={idx > 0 ? () => setSelected(list[idx - 1]) : undefined}
+            onNext={idx >= 0 && idx < list.length - 1 ? () => setSelected(list[idx + 1]) : undefined}
+            indexLabel={idx >= 0 ? `${idx + 1} / ${list.length}` : undefined}
+          />,
+          document.body,
+        );
+      })()}
     </div>
   );
 }

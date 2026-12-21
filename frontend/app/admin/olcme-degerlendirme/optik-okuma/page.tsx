@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { daireSablonApi } from '../../../../components/olcme/daire-dizisi/api';
 import type { DaireSablonOzet } from '../../../../components/olcme/daire-dizisi/types';
 import { getContextHeaders } from '@/lib/api';
+import { getMutatingHeaders } from '../../../../components/olcme/api';
 import TanimlarTabs from '@/components/olcme/TanimlarTabs';
 
 type OverlayCell = {
@@ -55,9 +56,12 @@ type Job = {
 const box: React.CSSProperties = { border: '1px solid #d8dee8', borderRadius: 12, padding: 16, background: '#fff' };
 
 async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
+  const method = (options.method || 'GET').toUpperCase();
+  const mutating = method !== 'GET' && method !== 'HEAD';
+  const baseHeaders = mutating ? await getMutatingHeaders(options.signal) : getContextHeaders();
   const headers = new Headers(options.headers);
   if (!(options.body instanceof FormData)) headers.set('Content-Type', 'application/json');
-  Object.entries(getContextHeaders()).forEach(([key, value]) => headers.set(key, value));
+  Object.entries(baseHeaders).forEach(([key, value]) => headers.set(key, value));
   const res = await fetch(url, { credentials: 'include', ...options, headers });
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));

@@ -32,7 +32,7 @@ from ..models import (
 from ..services.daire_dizisi_raster import pdf_sayfa_mm, raster_gorsel, raster_pdf
 from ..services.omr_engine import omr_oku
 from ..services.result_import import import_normalized_rows
-from ..views import CsrfExemptSessionAuthentication
+from rest_framework.authentication import SessionAuthentication
 
 MAX_FILE_BYTES = 250 * 1024 * 1024
 MAX_JOB_BYTES = 600 * 1024 * 1024
@@ -121,7 +121,7 @@ def _as_png(info):
 
 
 @api_view(['GET', 'POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 @parser_classes([MultiPartParser, FormParser])
 def omr_jobs(request, exam_pk):
@@ -196,7 +196,7 @@ def omr_jobs(request, exam_pk):
 
 
 @api_view(['GET', 'DELETE'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def omr_job_detail(request, exam_pk, job_pk):
     _exam, job, err = _load_job(request, exam_pk, job_pk)
@@ -216,7 +216,7 @@ def omr_job_detail(request, exam_pk, job_pk):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def omr_process(request, exam_pk, job_pk):
     _exam, job, err = _load_job(request, exam_pk, job_pk)
@@ -289,7 +289,7 @@ def omr_process(request, exam_pk, job_pk):
 
 
 @api_view(['PATCH'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def omr_page_review(request, exam_pk, job_pk, page_pk):
     _exam, job, err = _load_job(request, exam_pk, job_pk)
@@ -349,7 +349,7 @@ def _refresh_match_previews(job):
 
 
 @api_view(['POST'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def omr_confirm(request, exam_pk, job_pk):
     exam, job, err = _load_job(request, exam_pk, job_pk)
@@ -388,9 +388,8 @@ def omr_confirm(request, exam_pk, job_pk):
             job.confirmed_by = request.user
             job.confirmed_at = timezone.now()
             job.save(update_fields=['result_session', 'status', 'confirmed_by', 'confirmed_at', 'updated_at'])
-            if exam.status in ('DRAFT', 'ANSWER_KEY_READY'):
-                exam.status = 'RESULTS_UPLOADED'
-                exam.save(update_fields=['status'])
+            from ..services.status_sync import sync_exam_completion_status
+            sync_exam_completion_status(exam)
         from ..services.stored_scores import refresh_exam_scores
         refresh_exam_scores(exam)
     except ValueError as exc:
@@ -399,7 +398,7 @@ def omr_confirm(request, exam_pk, job_pk):
 
 
 @api_view(['GET'])
-@authentication_classes([CsrfExemptSessionAuthentication])
+@authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def omr_page_image(request, page_pk):
     page = OmrTaramaSayfasi.objects.select_related('job__exam').filter(pk=page_pk).first()

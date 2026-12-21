@@ -1698,7 +1698,7 @@ def _comment_lines(data: dict) -> list[str]:
     if not is_ayt and data.get('kurum_avg_net') not in (None, ''):
         diff = net - float(data.get('kurum_avg_net') or 0)
         if abs(diff) >= 0.5:
-            first += f" Kurum ortalamasının {_fmt(abs(diff), 1)} net {'üstünde' if diff > 0 else 'altında'}."
+            first += f" Kurum ortalamasının {_fmt(abs(diff), 2)} net {'üstünde' if diff > 0 else 'altında'}."
     lines.append(first)
 
     history = data.get('net_history') or []
@@ -1708,7 +1708,7 @@ def _comment_lines(data: dict) -> list[str]:
         if abs(delta) < 0.005:
             text = 'Bir önceki sınava göre neti aynı seviyede.'
         else:
-            text = f"Bir önceki sınava göre {_fmt(abs(delta), 2 if abs(delta) < 0.5 else 1)} net {'arttı' if delta > 0 else 'düştü'}."
+            text = f"Bir önceki sınava göre {_fmt(abs(delta), 2)} net {'arttı' if delta > 0 else 'düştü'}."
             nets = [float(h.get('toplam_net') or 0) for h in history]
             if delta > 0 and len(history) >= 3 and nets[-1] >= max(nets):
                 text = text[:-1] + f'; son {len(history)} sınavın en yüksek neti.'

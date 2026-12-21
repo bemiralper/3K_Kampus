@@ -1,10 +1,18 @@
+import { resolveMediaUrl } from '@/lib/resolve-media-url';
+
 /**
- * Profil fotoğrafı URL — same-origin /media rewrite (LAN/tablet uyumlu).
- * localhost:8000 tablet tarayıcısında erişilemez; göreli path kullanılır.
+ * Profil fotoğrafı URL — same-origin /media rewrite (Docker/LAN/tablet uyumlu).
+ * backend/localhost mutlak URL'lerini göreli /media/... yoluna indirger.
  */
 export function resolveCoachPhotoUrl(path?: string | null): string | null {
   if (!path) return null;
-  if (path.startsWith('http')) return path;
-  if (path.startsWith('/')) return path;
-  return `/media/${path.replace(/^\/?media\//, '')}`;
+  const trimmed = path.trim();
+  if (!trimmed) return null;
+  if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+    return resolveMediaUrl(trimmed);
+  }
+  if (trimmed.startsWith('/')) {
+    return resolveMediaUrl(trimmed);
+  }
+  return resolveMediaUrl(`/media/${trimmed.replace(/^\/?media\//, '')}`);
 }

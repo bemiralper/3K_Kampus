@@ -312,34 +312,39 @@ export function TemplatePreview({
 }) {
   const total = templateOpticalTotal(sections, subSections);
   return (
-    <div className={t.tree}>
-      <div className={t.meta}>
-        <span>Toplam: {total} soru</span>
-        <span>{sections.length} üst ders</span>
+    <div className={t.previewWrap}>
+      <div className={t.previewSummary}>
+        <span>{sections.length} ana bölüm</span>
+        <span className={t.previewDot}>·</span>
+        <span>Toplam {total} soru</span>
       </div>
-      {sections.map(sec => {
-        const subs = subSections?.[sec.name] || [];
-        return (
-          <div key={sec.name} className={t.block}>
-            <div className={t.rowMain}>
-              <span className={t.badgeMain}>Üst ders</span>
-              <div className={t.name}><span className={t.nameText}>{sec.name}</span></div>
-              <span className={t.range}>{sec.question_start}–{sec.question_end}</span>
-              <span className={t.countLabel}>{sec.question_end - sec.question_start + 1}</span>
-              <span />
-            </div>
-            {subs.map(sub => (
-              <div key={sub.name} className={t.rowSub}>
-                <span className={t.badgeSub}>Alt ders</span>
-                <div className={t.name}><span className={t.nameText}>{sub.name}</span></div>
-                <span className={t.range}>{sub.question_start}–{sub.question_end}</span>
-                <span className={t.countLabel}>{sub.question_end - sub.question_start + 1}</span>
-                <span />
+      <div className={t.previewGrid}>
+        {sections.map(sec => {
+          const subs = subSections?.[sec.name] || [];
+          const count = sec.question_end - sec.question_start + 1;
+          return (
+            <div key={sec.name} className={t.previewCard}>
+              <div className={t.previewHead}>
+                <strong className={t.previewTitle}>{sec.name}</strong>
+                <div className={t.previewMeta}>
+                  <span className={t.previewRange}>{sec.question_start}–{sec.question_end}</span>
+                  <span className={t.previewCount}>{count} soru</span>
+                </div>
               </div>
-            ))}
-          </div>
-        );
-      })}
+              {subs.length > 0 && (
+                <div className={t.previewSubs}>
+                  {subs.map(sub => (
+                    <span key={sub.name} className={t.previewSubChip}>
+                      <span>{sub.name}</span>
+                      <b>{sub.question_end - sub.question_start + 1}</b>
+                    </span>
+                  ))}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
     </div>
   );
 }

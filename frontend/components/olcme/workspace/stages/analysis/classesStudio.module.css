@@ -1,0 +1,560 @@
+/* 5. Analiz & Yayın → Sınıflar Stüdyosu (#0262a7 · Açık & Koyu · 390px Mobil Kart) */
+
+.wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+/* ── 4 Mini-KPI Kartı ───────────────────────────────────────────────────── */
+.kpiGrid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.kpiCard {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  min-width: 0;
+}
+
+.kpiIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #e8f3fb;
+  color: #0262a7;
+}
+
+.kpiIconGood {
+  background: var(--ws-good-soft);
+  color: var(--ws-good-text);
+}
+
+.kpiIconWarn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+:global([data-coach-theme="dark"]) .kpiIcon,
+:global([data-theme="dark"]) .kpiIcon {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+:global([data-coach-theme="dark"]) .kpiIconWarn,
+:global([data-theme="dark"]) .kpiIconWarn {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+}
+
+.kpiMeta {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.kpiLabel {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--ws-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}
+
+.kpiVal {
+  font-size: 17px;
+  font-weight: 800;
+  color: var(--ws-text);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+}
+
+.kpiSub {
+  font-size: 11px;
+  color: var(--ws-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ── Recharts Grafik Kartı ──────────────────────────────────────────────── */
+.chartCard {
+  border-radius: 16px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.chartHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.chartTitle {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ws-text);
+}
+
+.chartSub {
+  font-size: 11.5px;
+  color: var(--ws-muted);
+}
+
+.chartBox {
+  width: 100%;
+  min-width: 0;
+}
+
+.chartTip {
+  padding: 9px 11px;
+  border-radius: 10px;
+  border: 1px solid #e2e8f0;
+  background: #ffffff;
+  color: #0f1b2d;
+  font-size: 12px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14);
+}
+
+:global([data-coach-theme="dark"]) .chartTip,
+:global([data-theme="dark"]) .chartTip {
+  border-color: #334155;
+  background: #131c2e;
+  color: #f1f5f9;
+}
+
+/* ── Ana Tablo Paneli ───────────────────────────────────────────────────── */
+.panel {
+  border-radius: 16px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.searchBox {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1 1 200px;
+  min-width: 170px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-surface);
+  color: var(--ws-muted);
+}
+
+.searchBox:focus-within {
+  border-color: #0262a7;
+  box-shadow: 0 0 0 3px rgba(2, 98, 167, 0.12);
+}
+
+:global([data-coach-theme="dark"]) .searchBox:focus-within,
+:global([data-theme="dark"]) .searchBox:focus-within {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
+}
+
+.searchBox input {
+  width: 100%;
+  border: 0 !important;
+  outline: 0 !important;
+  box-shadow: none !important;
+  background: transparent !important;
+  padding: 0 !important;
+  font-size: 12.5px;
+  color: var(--ws-text);
+}
+
+.searchClear {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 0;
+  background: var(--ws-border);
+  color: var(--ws-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  flex-shrink: 0;
+}
+
+.layoutTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 10px;
+  background: var(--ws-surface);
+  border: 1px solid var(--ws-border);
+}
+
+.layoutTab {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ws-muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.layoutTabOn {
+  background: #0262a7;
+  color: #ffffff;
+}
+
+:global([data-coach-theme="dark"]) .layoutTabOn,
+:global([data-theme="dark"]) .layoutTabOn {
+  background: #0284c7;
+}
+
+.chips {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.chip,
+.chipOn {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  color: var(--ws-muted);
+}
+
+.chipOn {
+  border-color: #0262a7;
+  background: rgba(2, 98, 167, 0.1);
+  color: #0262a7;
+}
+
+:global([data-coach-theme="dark"]) .chipOn,
+:global([data-theme="dark"]) .chipOn {
+  border-color: rgba(56, 189, 248, 0.5);
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+.btnGhost {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  color: var(--ws-text);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  margin-left: auto;
+  white-space: nowrap;
+}
+
+.btnGhost:hover {
+  background: var(--ws-hover);
+}
+
+/* ── Tablo ──────────────────────────────────────────────────────────────── */
+.tableContainer {
+  container-type: inline-size;
+  container-name: classesTable;
+  min-width: 0;
+  width: 100%;
+}
+
+.tableWrap {
+  overflow-x: auto;
+  border-radius: 13px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+}
+
+.table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+}
+
+.table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  background: var(--ws-surface);
+  color: var(--ws-muted);
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  padding: 9px 7px;
+  border-bottom: 1px solid var(--ws-border);
+  white-space: nowrap;
+  text-align: left;
+}
+
+.thSticky {
+  position: sticky;
+  left: 0;
+  z-index: 6;
+  background: var(--ws-surface);
+  box-shadow: 1px 0 0 var(--ws-border);
+}
+
+.table tbody tr {
+  cursor: pointer;
+}
+
+.table tbody tr:hover td {
+  background: var(--ws-hover);
+}
+
+.table tbody td {
+  padding: 8px 7px;
+  border-bottom: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  color: var(--ws-text);
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.tdSticky {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  font-weight: 700;
+  box-shadow: 1px 0 0 var(--ws-border);
+}
+
+.table tfoot td {
+  padding: 9px 7px;
+  background: var(--ws-surface);
+  color: var(--ws-text);
+  font-weight: 800;
+  white-space: nowrap;
+  border-top: 2px solid var(--ws-border-strong);
+}
+
+.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.netCell {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.barTrack {
+  display: block;
+  width: 68px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ws-hover);
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.barFill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+}
+
+.barGood { background: #16a34a; }
+.barMid { background: #0262a7; }
+.barBad { background: #dc2626; }
+
+:global([data-coach-theme="dark"]) .barGood,
+:global([data-theme="dark"]) .barGood {
+  background: #4ade80;
+}
+
+:global([data-coach-theme="dark"]) .barMid,
+:global([data-theme="dark"]) .barMid {
+  background: #38bdf8;
+}
+
+:global([data-coach-theme="dark"]) .barBad,
+:global([data-theme="dark"]) .barBad {
+  background: #fb7185;
+}
+
+.heatUp {
+  background: rgba(22, 163, 74, 0.11) !important;
+  color: #15803d !important;
+  font-weight: 700;
+}
+
+.heatDown {
+  background: rgba(220, 38, 38, 0.1) !important;
+  color: #b91c1c !important;
+  font-weight: 700;
+}
+
+:global([data-coach-theme="dark"]) .heatUp,
+:global([data-theme="dark"]) .heatUp {
+  background: rgba(34, 197, 94, 0.16) !important;
+  color: #86efac !important;
+}
+
+:global([data-coach-theme="dark"]) .heatDown,
+:global([data-theme="dark"]) .heatDown {
+  background: rgba(244, 63, 94, 0.16) !important;
+  color: #fca5a5 !important;
+}
+
+.empty {
+  padding: 36px 20px;
+  text-align: center;
+  color: var(--ws-muted);
+  font-size: 13px;
+}
+
+.footHint {
+  margin: 0;
+  font-size: 11.5px;
+  color: var(--ws-muted);
+}
+
+/* ── Mobil Kompakt Kart Görünümü ────────────────────────────────────────── */
+.mobileList {
+  display: none;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.mCard {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 13px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-card);
+  cursor: pointer;
+}
+
+.mTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.mTitle {
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ws-text);
+}
+
+.mNet {
+  font-size: 15px;
+  font-weight: 800;
+  color: #0262a7;
+  font-variant-numeric: tabular-nums;
+}
+
+:global([data-coach-theme="dark"]) .mNet,
+:global([data-theme="dark"]) .mNet {
+  color: #38bdf8;
+}
+
+.mTrack {
+  display: block;
+  width: 100%;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--ws-hover);
+  overflow: hidden;
+}
+
+.mMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--ws-muted);
+}
+
+@container classesTable (max-width: 660px) {
+  .tableWrap {
+    display: none;
+  }
+
+  .mobileList {
+    display: flex;
+  }
+}
+
+@media (max-width: 900px) {
+  .kpiGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .tableWrap {
+    display: none;
+  }
+
+  .mobileList {
+    display: flex;
+  }
+
+  .btnGhost {
+    margin-left: 0;
+  }
+}
