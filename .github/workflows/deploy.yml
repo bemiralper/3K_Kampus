@@ -30,6 +30,11 @@ jobs:
     environment: production
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.branch }}
+
       - name: Validate required secrets
         env:
           PROD_HOST: ${{ secrets.PROD_HOST }}
@@ -65,7 +70,55 @@ jobs:
           fi
           chmod 644 ~/.ssh/known_hosts
 
-      - name: Run deploy-production.sh on server
+      - name: Set up Node.js 20
+        if: inputs.skip_frontend != true
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Build frontend on GitHub runner (prevents OOM on 4GB server)
+        if: inputs.skip_frontend != true
+        env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_USER: ${{ secrets.PROD_USER }}
+          PROD_PORT: ${{ secrets.PROD_PORT }}
+          LMS_APP_ROOT: ${{ vars.LMS_APP_ROOT || '/var/www/lms' }}
+        run: |
+          # Yalnızca build-time public değişkenlerini sunucudan al (secret taşınmaz).
+          ssh -i ~/.ssh/deploy_key -p "${PROD_PORT:-22}" -o StrictHostKeyChecking=accept-new \
+            "${PROD_USER}@${PROD_HOST}" \
+            "if [ -f '${LMS_APP_ROOT}/frontend/.env.production.local' ]; then grep -E '^(NEXT_PUBLIC_|FRONTEND_URL=|PUBLIC_SITE_URL=)' '${LMS_APP_ROOT}/frontend/.env.production.local' || true; fi" \
+            > frontend/.env.production.local
+          cd frontend
+          npm ci
+          npm run build
+          webpack_file="$(ls -1 .next/static/chunks/webpack-*.js 2>/dev/null | head -1)"
+          if [ -z "$webpack_file" ] || [ ! -f "$webpack_file" ]; then
+            echo "::error::webpack chunk oluşmadı — build eksik/bozuk."
+            exit 1
+          fi
+          build_id="$(cat .next/BUILD_ID)"
+          if [ ! -f ".next/static/${build_id}/_buildManifest.js" ]; then
+            echo "::error::_buildManifest.js bulunamadı (BUILD_ID=${build_id})."
+            exit 1
+          fi
+          echo "Frontend build OK: $(basename "$webpack_file"), BUILD_ID=${build_id}"
+          tar --exclude='./cache' -czf /tmp/next-build.tar.gz -C .next .
+          ls -lh /tmp/next-build.tar.gz
+
+      - name: Upload built frontend bundle to server
+        if: inputs.skip_frontend != true
+        env:
+          PROD_HOST: ${{ secrets.PROD_HOST }}
+          PROD_USER: ${{ secrets.PROD_USER }}
+          PROD_PORT: ${{ secrets.PROD_PORT }}
+        run: |
+          scp -i ~/.ssh/deploy_key -P "${PROD_PORT:-22}" -o StrictHostKeyChecking=accept-new \
+            /tmp/next-build.tar.gz "${PROD_USER}@${PROD_HOST}:/tmp/next-build.tar.gz"
+
+      - name: Run deploy-production.sh and swap frontend on server
         env:
           PROD_HOST: ${{ secrets.PROD_HOST }}
           PROD_USER: ${{ secrets.PROD_USER }}
@@ -77,18 +130,71 @@ jobs:
           SKIP_FRONTEND: ${{ inputs.skip_frontend }}
           SKIP_PIP: ${{ inputs.skip_pip }}
         run: |
-          flags="--branch ${DEPLOY_BRANCH}"
-          if [ "$SKIP_FRONTEND" = "true" ]; then
-            flags="$flags --no-frontend"
-          fi
+          flags="--branch ${DEPLOY_BRANCH} --no-frontend --no-restart"
           if [ "$SKIP_PIP" = "true" ]; then
             flags="$flags --no-pip"
           fi
 
           ssh -i ~/.ssh/deploy_key -p "${PROD_PORT:-22}" -o StrictHostKeyChecking=accept-new \
-            "${PROD_USER}@${PROD_HOST}" \
-            "export LMS_APP_ROOT='${LMS_APP_ROOT}' LMS_BACKEND_SERVICE='${LMS_BACKEND_SERVICE}' LMS_FRONTEND_SERVICE='${LMS_FRONTEND_SERVICE}' && cd '${LMS_APP_ROOT}' && ./backend/scripts/deploy-production.sh ${flags}"
+            "${PROD_USER}@${PROD_HOST}" bash -s <<EOF
+          set -euo pipefail
+          export LMS_APP_ROOT='${LMS_APP_ROOT}'
+          export LMS_BACKEND_SERVICE='${LMS_BACKEND_SERVICE}'
+          export LMS_FRONTEND_SERVICE='${LMS_FRONTEND_SERVICE}'
+          MAINT_FLAG="\${LMS_MAINTENANCE_FLAG:-/var/lib/3k/maintenance.enable}"
+          APP_USER="\${LMS_RUN_USER:-lms}"
+          APP_GROUP="\${LMS_RUN_GROUP:-www-data}"
 
-      - name: Clean up SSH key
+          cd "\$LMS_APP_ROOT"
+          ./backend/scripts/deploy-production.sh ${flags}
+
+          cleanup() {
+            rm -f /tmp/next-build.tar.gz "\$MAINT_FLAG"
+            if command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
+              systemctl reload nginx 2>/dev/null || true
+            fi
+          }
+          trap cleanup EXIT
+
+          mkdir -p "\$(dirname "\$MAINT_FLAG")"
+          touch "\$MAINT_FLAG"
+          if command -v nginx >/dev/null 2>&1 && nginx -t >/dev/null 2>&1; then
+            systemctl reload nginx 2>/dev/null || true
+          fi
+
+          if [ "${SKIP_FRONTEND}" != "true" ]; then
+            cd "\$LMS_APP_ROOT/frontend"
+            rm -rf .next.new .next.old
+            mkdir -p .next.new
+            tar -xzf /tmp/next-build.tar.gz -C .next.new
+            rm -f /tmp/next-build.tar.gz
+            if id "\$APP_USER" &>/dev/null 2>&1; then
+              chown -R "\$APP_USER:\$APP_GROUP" .next.new
+            fi
+            if [ -d .next ]; then
+              mv .next .next.old
+            fi
+            mv .next.new .next
+            rm -rf .next.old
+            echo "[deploy] Yeni .next atomik olarak yerleştirildi: BUILD_ID=\$(cat .next/BUILD_ID)"
+          fi
+
+          echo "[deploy] Servisler yeniden başlatılıyor..."
+          systemctl restart "\$LMS_BACKEND_SERVICE"
+          systemctl restart "\$LMS_FRONTEND_SERVICE"
+
+          waited=0
+          until curl -fsS -o /dev/null --max-time 5 "http://127.0.0.1:3000/"; do
+            waited=\$((waited + 3))
+            if [ "\$waited" -gt 90 ]; then
+              echo "[deploy] HATA: frontend 3000 portunda 90 sn içinde yanıt vermedi." >&2
+              exit 1
+            fi
+            sleep 3
+          done
+          echo "[deploy] Frontend yanıt veriyor: BUILD_ID=\$(cat "\$LMS_APP_ROOT/frontend/.next/BUILD_ID")"
+          EOF
+
+      - name: Clean up temporary files and SSH key
         if: always()
-        run: rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts
+        run: rm -f ~/.ssh/deploy_key ~/.ssh/known_hosts /tmp/next-build.tar.gz frontend/.env.production.local
