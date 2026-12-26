@@ -66,12 +66,12 @@ ufw enable
 ufw status
 ```
 
-### 1.3 Node.js 20
+### 1.3 Node.js 24
 
 ```bash
-curl -fsSL https://deb.nodesource.com/setup_20.x | bash -
+curl -fsSL https://deb.nodesource.com/setup_24.x | bash -
 apt install -y nodejs
-node -v   # v20.x beklenir
+node -v   # v24.x beklenir
 npm -v
 ```
 

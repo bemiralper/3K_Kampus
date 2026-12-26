@@ -117,3 +117,19 @@ Run from `backend/` with appropriate `DJANGO_ENV`. Module hooks (görüşme, öd
 **Production setup:** See [docs/deployment/server-setup-plan.md](docs/deployment/server-setup-plan.md) — ilk sunucu kurulum planı; [docs/deployment/production-deploy.md](docs/deployment/production-deploy.md) — güncelleme deploy script'i.
 
 **Local dev (incoming messages):** See [docs/deployment/whatsapp-local-dev.md](docs/deployment/whatsapp-local-dev.md) — ngrok tunnel to `backend:8000`, Meta webhook callback.
+
+### Zorunlu Ortak UI Bileşenleri (Admin Portal — tekrar sorma, doğrudan kullan)
+
+Admin Portal'da (`frontend/app/coach/**` ve `frontend/components/coach/**` **hariç**) yeni sayfa, form veya modal geliştirirken/düzenlerken her zaman aşağıdaki ortak bileşenleri kullan:
+
+| İhtiyaç | Zorunlu Bileşen / Yardımcı | Kullanma |
+|---|---|---|
+| Tarih seçici (`GG.AA.YYYY` + otomatik nokta + yıl/ay seçici) | `AppDatePicker` (`@/components/ui/AppDatePicker` veya `@/components/ui`) | Ham `<input type="date">`, `react-datepicker`, ham AntD `DatePicker` |
+| Açılır seçim listesi | `AuraSelect` (`@/app/ogrenciler/[id]/components/AuraSelect`) | Ham `<select>` (Aura formlarda) |
+| Benzersiz TC / Telefon çakışma kontrolü | `useKimlikLookup` + `KisiBulunduModal` (`@/components/kimlik/KisiBulunduModal`) + `validateTcKimlik` / `resolveConflictResetField` (`@/lib/kimlik-form-utils`) | Özel mükerrer uyarı modalı veya ham `fetch` |
+| Kaydedilmemiş değişiklik uyarısı | `useUnsavedChangesGuard` + `UnsavedChangesModal` | `window.confirm` |
+| Telefon formatlama (`0XXX XXX XX XX`) | `formatPhone` / `normalizeTrPhoneDigits` (`@/lib/phone-format`) | Elle `(5XX)...` veya `+90` parçalama |
+| İsim & adres Türkçe büyük/küçük harf | `formatNameInputTr` / `formatAddressInputTr` / `toTitleCaseTr` (`@/lib/text-format`) | Kopyala-yapıştır `titleCase` fonksiyonları |
+
+Tüm ortak bileşenler **Açık & Koyu tema** (`html[data-admin-theme="dark"]`) ve **`320px → 2560px` responsive** kurallarına uymalıdır.
+
