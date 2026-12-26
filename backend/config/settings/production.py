@@ -108,3 +108,8 @@ SERVER_EMAIL = DEFAULT_FROM_EMAIL
 
 # Çek/senet portföyü. Tanımsızsa senkron hiç kayıt açmaz; sözleşme yine çek görünür.
 CEK_SENET_V2_ENABLED = os.environ.get('CEK_SENET_V2_ENABLED', 'true').lower() in ('1', 'true', 'yes')
+
+# Sentry (hata ve performans izleme)
+from config.sentry import init_sentry as _init_sentry
+
+_init_sentry(environment=LMS_ENVIRONMENT, is_production=True)

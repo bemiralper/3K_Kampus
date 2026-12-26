@@ -51,6 +51,7 @@ INSTALLED_APPS = [
     'apps.resources',  # Kaynak Kütüphanesi - Kitap bazlı içerik yönetimi
     'apps.student_resources',  # Öğrenci Kaynak Havuzu - Kaynak atama yönetimi
     'apps.kutuphane',  # Kütüphane Yönetimi - Etüt salonu ve koltuk yönetimi
+    'apps.etut_merkezi.apps.EtutMerkeziConfig',  # Etüt Merkezi v2 (paralel yeni modül)
     'apps.odeme_takip',  # Ödeme Takip - Sözleşme, taksit, tahsilat yönetimi
     'apps.takvim',  # Takvim - Merkezi etkinlik ve takvim yönetimi
     'apps.gorev',  # Görev Yönetimi - Görev, hatırlatma, planlama
@@ -86,6 +87,9 @@ COMMUNICATION_QUEUE_WORKERS = int(os.environ.get('COMMUNICATION_QUEUE_WORKERS', 
 COMMUNICATION_QUEUE_MAX_PER_SECOND = int(os.environ.get('COMMUNICATION_QUEUE_MAX_PER_SECOND', '20'))
 COMMUNICATION_QUEUE_PAIR_GAP_SECONDS = float(os.environ.get('COMMUNICATION_QUEUE_PAIR_GAP_SECONDS', '6'))
 
+# WhatsApp Graph API sürümü (v21.0 21.01.2027'de sona erer; v22.0 Mayıs 2027'ye kadar aktif)
+WHATSAPP_GRAPH_API_VERSION = os.environ.get('WHATSAPP_GRAPH_API_VERSION', 'v22.0')
+
 # Celery + Redis (opsiyonel — boş bırakılırsa cron/management command kullanılır)
 CELERY_BROKER_URL = os.environ.get('CELERY_BROKER_URL', '')
 CELERY_RESULT_BACKEND = os.environ.get('CELERY_RESULT_BACKEND', CELERY_BROKER_URL)
@@ -94,6 +98,14 @@ CELERY_TASK_SERIALIZER = 'json'
 CELERY_RESULT_SERIALIZER = 'json'
 CELERY_TIMEZONE = 'Europe/Istanbul'
 CELERY_TASK_TRACK_STARTED = True
+CELERY_TASK_ACKS_LATE = True
+CELERY_TASK_SOFT_TIME_LIMIT = int(os.environ.get('CELERY_TASK_SOFT_TIME_LIMIT', '120'))
+CELERY_TASK_TIME_LIMIT = int(os.environ.get('CELERY_TASK_TIME_LIMIT', '180'))
+CELERY_BROKER_TRANSPORT_OPTIONS = {
+    'socket_timeout': 5,
+    'socket_connect_timeout': 5,
+    'retry_on_timeout': False,
+}
 CELERY_BROKER_CONNECTION_RETRY_ON_STARTUP = True
 
 # Ortam tanımı (demo / development / production / test)

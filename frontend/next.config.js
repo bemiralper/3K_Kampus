@@ -1,3 +1,5 @@
+const { withSentryConfig } = require('@sentry/nextjs/config');
+
 // lib/site-url.ts sunucuda FRONTEND_URL'i görür, tarayıcı göremez. Aynı kökü
 // iki tarafa da vermezsek paylaşım bağlantıları hidrasyon uyuşmazlığı üretir.
 const siteUrl =
@@ -17,6 +19,7 @@ const nextConfig = {
   // Bu, POST/PATCH gibi body'li isteklerde sorun çıkarır.
   skipTrailingSlashRedirect: true,
   experimental: {
+    instrumentationHook: true,
     optimizePackageImports: [
       "recharts",
       "react-datepicker",
@@ -58,6 +61,9 @@ const nextConfig = {
     return [
       { source: '/kurumumuz', destination: '/3k-sistemi', permanent: true },
       { source: '/kurumumuz/:path*', destination: '/3k-sistemi/:path*', permanent: true },
+      { source: '/admin/iletisim/panel', destination: '/admin/iletisim/kampanyalar?view=overview', permanent: false },
+      { source: '/admin/iletisim/kuyruk', destination: '/admin/iletisim/kampanyalar?view=queue', permanent: false },
+      { source: '/muhasebe/iletisim/kuyruk', destination: '/muhasebe/iletisim/kampanyalar?view=queue', permanent: false },
     ];
   },
   images: {
@@ -72,4 +78,16 @@ const nextConfig = {
   },
 };
 
-module.exports = nextConfig;
+module.exports = withSentryConfig(nextConfig, {
+  org: '3k-kampus',
+  project: '3k-kampus-frontend',
+  sentryUrl: 'https://de.sentry.io',
+  authToken: process.env.SENTRY_AUTH_TOKEN,
+  widenClientFileUpload: true,
+  silent: !process.env.CI,
+  webpack: {
+    treeshake: {
+      removeDebugLogging: true,
+    },
+  },
+});

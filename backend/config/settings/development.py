@@ -92,3 +92,9 @@ SESSION_COOKIE_PATH = '/'
 
 # Çek/senet portföy akışı — geliştirmede açık
 CEK_SENET_V2_ENABLED = os.environ.get('CEK_SENET_V2_ENABLED', 'true').lower() in ('1', 'true', 'yes')
+
+# Sentry (hata ve performans izleme) — test.py içinde bilerek çağrılmaz.
+# demo.py bu modülü import ettiğinde DJANGO_ENV='demo' ile tek kez başlatılır.
+from config.sentry import init_sentry as _init_sentry
+
+_init_sentry(environment=os.environ.get('DJANGO_ENV', LMS_ENVIRONMENT), is_production=False)

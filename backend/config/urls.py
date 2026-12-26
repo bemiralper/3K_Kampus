@@ -86,6 +86,9 @@ urlpatterns = [
     # Kütüphane (Etüt Salonu Yönetimi) URLs
     path('kutuphane/api/', include('apps.kutuphane.api_urls')),
 
+    # Etüt Merkezi v2 URLs (eski kütüphaneden bağımsız paralel modül)
+    path('api/etut-merkezi/', include('apps.etut_merkezi.urls')),
+
     # Takvim (Merkezi Takvim Yönetimi) URLs
     path('takvim/api/', include('apps.takvim.api_urls')),
 

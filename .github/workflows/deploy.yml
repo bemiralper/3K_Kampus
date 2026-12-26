@@ -70,11 +70,11 @@ jobs:
           fi
           chmod 644 ~/.ssh/known_hosts
 
-      - name: Set up Node.js 20
+      - name: Set up Node.js 24
         if: inputs.skip_frontend != true
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "24"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
 
@@ -85,6 +85,7 @@ jobs:
           PROD_USER: ${{ secrets.PROD_USER }}
           PROD_PORT: ${{ secrets.PROD_PORT }}
           LMS_APP_ROOT: ${{ vars.LMS_APP_ROOT || '/var/www/lms' }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           # Yalnızca build-time public değişkenlerini sunucudan al (secret taşınmaz).
           ssh -i ~/.ssh/deploy_key -p "${PROD_PORT:-22}" -o StrictHostKeyChecking=accept-new \

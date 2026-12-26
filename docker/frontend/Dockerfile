@@ -1,7 +1,7 @@
 # 3K Kampüs LMS — Next.js frontend (dev + prod targets)
 # Build context: repository root
 
-FROM node:20-alpine AS base
+FROM node:24-alpine AS base
 
 WORKDIR /app
 
@@ -27,7 +27,7 @@ ENV NEXT_PUBLIC_BACKEND_URL=${NEXT_PUBLIC_BACKEND_URL}
 COPY frontend .
 RUN npm run build
 
-FROM node:20-alpine AS prod
+FROM node:24-alpine AS prod
 
 WORKDIR /app
 
