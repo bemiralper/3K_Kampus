@@ -1,9 +1,5 @@
-import MetaSablonlarClient from "./MetaSablonlarClient";
+import { redirect } from "next/navigation";
 
-export const metadata = {
-  title: "Meta Şablonları — 3K Kampüs",
-};
-
-export default function MetaSablonlarPage() {
-  return <MetaSablonlarClient />;
+export default function MetaSablonlarRedirectPage() {
+  redirect("/admin/iletisim/sablonlar?tab=meta");
 }

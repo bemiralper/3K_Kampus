@@ -182,19 +182,6 @@ export function campaignVariableFields(
   });
 }
 
-export function variableFieldLabel(key: string, map?: Record<string, string> | null): string {
-  const canonical = canonicalVarName(key, map);
-  if (VARIABLE_LABELS[canonical]) return VARIABLE_LABELS[canonical];
-  if (VARIABLE_LABELS[key]) return VARIABLE_LABELS[key];
-  if (/^\d+$/.test(key)) return `Alan ${key}`;
-  return canonical.replace(/_/g, " ");
-}
-
-export function isAutoResolvedVariable(key: string, map?: Record<string, string> | null): boolean {
-  const canonical = canonicalVarName(key, map);
-  return AUTO_RESOLVED_VARIABLES.has(key) || AUTO_RESOLVED_VARIABLES.has(canonical);
-}
-
 /** Meta parameters[].text ile aynı normalizasyon. */
 export function sanitizeMetaTemplateParam(value: string): string {
   return sanitizeTemplateParamText(value);

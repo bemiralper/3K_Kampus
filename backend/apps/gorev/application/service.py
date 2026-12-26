@@ -281,7 +281,7 @@ class GorevService:
             qs = qs.filter(
                 gorev__son_tarih__lt=timezone.now(),
                 durum__in=[GorevDurum.BEKLIYOR, GorevDurum.BASLADI, GorevDurum.DEVAM_EDIYOR],
-            )
+            ).exclude(gorev__gorev_tipi__kod__iexact='BILGILENDIRME')
 
         return qs.order_by('-gorev__created_at', '-created_at')
 
@@ -320,6 +320,7 @@ class GorevService:
         gorev.updated_by = user_id
         gorev.save()
 
+    @transaction.atomic
     def delete_gorevler(self, kurum_id: int, ids, user_id: int) -> int:
         deleted = 0
         for pk in ids:
@@ -341,11 +342,15 @@ class GorevService:
 
         if 'durum' in data:
             new_durum = data['durum']
-            if new_durum in (GorevDurum.BASLADI, GorevDurum.DEVAM_EDIYOR) and not atama.baslama_at:
-                atama.baslama_at = now
-            if new_durum == GorevDurum.TAMAMLANDI:
-                atama.tamamlanma_at = now
-            if new_durum == GorevDurum.TAMAMLANMADI:
+            if new_durum not in GorevDurum.values:
+                raise ValueError('Geçersiz görev durumu.')
+            if new_durum in (GorevDurum.BASLADI, GorevDurum.DEVAM_EDIYOR):
+                if not atama.baslama_at:
+                    atama.baslama_at = now
+                atama.tamamlanma_at = None
+            elif new_durum == GorevDurum.BEKLIYOR:
+                atama.tamamlanma_at = None
+            elif new_durum in (GorevDurum.TAMAMLANDI, GorevDurum.TAMAMLANMADI):
                 atama.tamamlanma_at = now
             atama.durum = new_durum
 
@@ -377,12 +382,25 @@ class GorevService:
         closed = prev_durum not in (GorevDurum.TAMAMLANDI, GorevDurum.TAMAMLANMADI) and atama.durum in (
             GorevDurum.TAMAMLANDI, GorevDurum.TAMAMLANMADI,
         )
+        feedback_changed = 'notlar' in data and (atama.notlar or '') != prev_notlar and (atama.notlar or '').strip()
         if closed:
-            self.notifier.notify_admins_atama_completed(atama.gorev, atama, user_id)
-        elif 'notlar' in data and (atama.notlar or '') != prev_notlar and (atama.notlar or '').strip():
-            self.notifier.notify_sender_feedback(atama.gorev, atama, user_id)
+            self._safe_notify_completed(atama.gorev, atama, user_id)
+        elif feedback_changed:
+            self._safe_notify_feedback(atama.gorev, atama, user_id)
 
         return atama
+
+    def _safe_notify_completed(self, gorev, atama, user_id):
+        try:
+            self.notifier.notify_admins_atama_completed(gorev, atama, user_id)
+        except Exception:
+            logger.exception('Görev tamamlama bildirimi gönderilemedi: %s', atama.id)
+
+    def _safe_notify_feedback(self, gorev, atama, user_id):
+        try:
+            self.notifier.notify_sender_feedback(gorev, atama, user_id)
+        except Exception:
+            logger.exception('Görev geri bildirim bildirimi gönderilemedi: %s', atama.id)
 
     def get_takvim_events(self, kurum_id: int, filters: dict):
         from apps.gorev.helpers import serialize_gorev_compact_for_calendar, resolve_assignee_names
@@ -431,7 +449,8 @@ class GorevService:
         ]
 
     def get_dashboard_ozet(self, kurum_id: int, user_id: int, role_code: str = None, view_all: bool = False) -> dict:
-        today_start = timezone.now().replace(hour=0, minute=0, second=0, microsecond=0)
+        local_now = timezone.localtime(timezone.now())
+        today_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
         today_end = today_start + timedelta(days=1)
 
         is_admin = view_all or role_code in (
@@ -448,20 +467,21 @@ class GorevService:
             )
 
         active = [GorevDurum.BEKLIYOR, GorevDurum.BASLADI, GorevDurum.DEVAM_EDIYOR]
+        non_info_qs = atama_qs.exclude(gorev__gorev_tipi__kod__iexact='BILGILENDIRME')
 
         bugun = atama_qs.filter(
-            gorev__son_tarih__gte=today_start,
-            gorev__son_tarih__lt=today_end,
+            Q(gorev__son_tarih__gte=today_start, gorev__son_tarih__lt=today_end)
+            | Q(gorev__created_at__gte=today_start, gorev__created_at__lt=today_end),
             durum__in=active,
         ).count()
 
-        geciken = atama_qs.filter(
+        geciken = non_info_qs.filter(
             gorev__son_tarih__lt=timezone.now(),
             durum__in=active,
         ).count()
 
-        bekleyen = atama_qs.filter(durum=GorevDurum.BEKLIYOR).count()
-        tamamlanan = atama_qs.filter(durum=GorevDurum.TAMAMLANDI).count()
+        bekleyen = non_info_qs.filter(durum__in=active).count()
+        tamamlanan = non_info_qs.filter(durum=GorevDurum.TAMAMLANDI).count()
 
         # Tip bazlı sayaçlar (bugün)
         tip_sayaclari = {}

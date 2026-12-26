@@ -1,20 +1,57 @@
 "use client";
 
 import { useState, useEffect, useRef } from "react";
-import DatePicker, { registerLocale } from "react-datepicker";
-import { tr } from "date-fns/locale";
-import "react-datepicker/dist/react-datepicker.css";
-import { dateToIsoLocal, isoToLocalDate } from "@/lib/date-utils";
+import { createPortal } from "react-dom";
+import AppDatePicker from "@/components/ui/AppDatePicker";
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  Copy,
+  GraduationCap,
+  IdCard,
+  Info,
+  Mail,
+  MapPin,
+  MessageCircle,
+  PencilLine,
+  Phone,
+  Save,
+  ShieldCheck,
+  User,
+  X,
+} from "lucide-react";
 import SchoolAutocomplete from "@/components/okul/SchoolAutocomplete";
-import { apiGet, apiPut } from "@/lib/api";
+import { apiFetch, apiGet, apiPut } from "@/lib/api";
 import { bildirErisimDegisti } from "@/lib/erisim-olay";
 import KisiBulunduModal from "@/components/kimlik/KisiBulunduModal";
 import { useKimlikLookup } from "@/hooks/useKimlikLookup";
 import { pickOgrenciRol } from "@/lib/kimlik-api";
+import { isValidEmail, resolveConflictResetField, validateTcKimlik } from "@/lib/kimlik-form-utils";
+import { formatPhone, normalizeTrPhoneDigits } from "@/lib/phone-format";
+import { formatAddressInputTr } from "@/lib/text-format";
 import { OgrenciDetay } from "../types";
-import "./ogrenci-bilgi-drawer.css";
+import ConfirmModal from "./ConfirmModal";
+import AuraSelect from "./AuraSelect";
+import "../ogrenci-drawers-aura.css";
 
-registerLocale("tr", tr);
+interface CityItem {
+  id: number;
+  name: string;
+  ad?: string;
+}
+
+interface DistrictItem {
+  id: number;
+  ad: string;
+}
+
+const ADRES_TURU_OPTIONS = [
+  { value: 'ev', label: 'Ev' },
+  { value: 'is', label: 'İş' },
+  { value: 'diger', label: 'Diğer' },
+];
 
 type FormStep = 'kisisel' | 'iletisim' | 'egitim';
 
@@ -36,6 +73,12 @@ interface CinsiyetSecenegi {
   label: string;
 }
 
+const STEPS: { key: FormStep; label: string; icon: React.ReactNode }[] = [
+  { key: 'kisisel', label: 'Kişisel', icon: <User size={14} strokeWidth={2.2} /> },
+  { key: 'iletisim', label: 'İletişim', icon: <Phone size={14} strokeWidth={2.2} /> },
+  { key: 'egitim', label: 'Eğitim', icon: <GraduationCap size={15} strokeWidth={2.2} /> },
+];
+
 export default function OgrenciBilgiDrawer({
   isOpen,
   onClose,
@@ -54,6 +97,10 @@ export default function OgrenciBilgiDrawer({
     whatsapp_uygun: true,
     email: '',
     adres: '',
+    adres_turu: 'ev',
+    il: '',
+    ilce: '',
+    posta_kodu: '',
     kayit_turu: '',
     aktif_mi: true,
     sinif_seviyesi_id: '' as number | '',
@@ -62,57 +109,52 @@ export default function OgrenciBilgiDrawer({
     school_id: null as number | null,
     school_ad: '',
   });
+  const [cities, setCities] = useState<CityItem[]>([]);
+  const [districts, setDistricts] = useState<DistrictItem[]>([]);
+  const [emailTouched, setEmailTouched] = useState(false);
+  const [copiedKey, setCopiedKey] = useState<'tel' | 'email' | null>(null);
   const [sinifSeviyeleri, setSinifSeviyeleri] = useState<{ id: number; ad: string; kod?: string }[]>([]);
   const [siniflar, setSiniflar] = useState<{ id: number; ad: string; sinif_seviyesi_id: number | null }[]>([]);
   const [alanlar, setAlanlar] = useState<{ id: number; ad: string; kod?: string }[]>([]);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
-  const [success, setSuccess] = useState('');
   const [kayitTurleri, setKayitTurleri] = useState<KayitTuru[]>([]);
   const [cinsiyetSecenekleri, setCinsiyetSecenekleri] = useState<CinsiyetSecenegi[]>([]);
-  const drawerRef = useRef<HTMLDivElement>(null);
-  const kimlik = useKimlikLookup({ context: "ogrenci", enabled: isOpen });
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [confirmDiscardOpen, setConfirmDiscardOpen] = useState(false);
+  const initialSnapshotRef = useRef<string>('');
+  const kimlik = useKimlikLookup({
+    context: "ogrenci",
+    enabled: isOpen,
+    excludeKisiId: data.kisi_id ?? undefined,
+  });
 
-  // Steps configuration
-  const steps: { key: FormStep; label: string; icon: React.ReactNode }[] = [
-    { 
-      key: 'kisisel', 
-      label: 'Kişisel Bilgiler',
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-          <circle cx="12" cy="7" r="4" />
-        </svg>
-      )
-    },
-    { 
-      key: 'iletisim', 
-      label: 'İletişim',
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72" />
-          <line x1="23" y1="11" x2="17" y2="11" />
-          <line x1="20" y1="8" x2="20" y2="14" />
-        </svg>
-      )
-    },
-    { 
-      key: 'egitim', 
-      label: 'Eğitim',
-      icon: (
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
-          <path d="M6 12v5c3 3 9 3 12 0v-5" />
-        </svg>
-      )
-    },
-  ];
+  const loadDistrictsForCityName = async (cityName: string, cityList: CityItem[]) => {
+    const norm = cityName.trim().toLocaleLowerCase('tr-TR');
+    const matched = cityList.find(
+      (c) => (c.name || c.ad || '').toLocaleLowerCase('tr-TR') === norm,
+    );
+    if (!matched) {
+      setDistricts([]);
+      return;
+    }
+    try {
+      const res = await apiFetch<{ districts?: DistrictItem[] } | DistrictItem[]>(
+        `/api/ogrenci-kayit/districts/?city_id=${matched.id}`,
+      );
+      if (res.success && res.data) {
+        const list = Array.isArray(res.data) ? res.data : res.data.districts || [];
+        setDistricts(list.map((d) => ({ id: d.id, ad: d.ad || '' })));
+      } else {
+        setDistricts([]);
+      }
+    } catch {
+      setDistricts([]);
+    }
+  };
 
-  // Load kayıt türleri, cinsiyet ve sınıf seçenekleri (kurum/şube başlıklarıyla)
   useEffect(() => {
     if (!isOpen) return;
     let cancelled = false;
-
     Promise.all([
       apiGet<{
         sinif_seviyeleri?: { id: number; ad: string; kod?: string }[];
@@ -121,8 +163,9 @@ export default function OgrenciBilgiDrawer({
         kayit_turleri?: KayitTuru[];
       }>('/ogrenciler/api/filter-options/'),
       apiGet<{ cinsiyetler?: CinsiyetSecenegi[] }>('/ogrenciler/api/cinsiyet-secenekleri/'),
+      apiFetch<{ cities?: CityItem[] }>('/api/ogrenci-kayit/metadata/'),
     ])
-      .then(([filterRes, cinsiyetRes]) => {
+      .then(([filterRes, cinsiyetRes, metaRes]) => {
         if (cancelled) return;
         const payload = (filterRes.data || filterRes) as {
           sinif_seviyeleri?: { id: number; ad: string; kod?: string }[];
@@ -133,23 +176,24 @@ export default function OgrenciBilgiDrawer({
         setSinifSeviyeleri(payload.sinif_seviyeleri || []);
         setSiniflar(payload.siniflar || []);
         setAlanlar(payload.alanlar || []);
-        if (payload.kayit_turleri?.length) {
-          setKayitTurleri(payload.kayit_turleri);
-        }
-
+        if (payload.kayit_turleri?.length) setKayitTurleri(payload.kayit_turleri);
         const cPayload = (cinsiyetRes.data || cinsiyetRes) as { cinsiyetler?: CinsiyetSecenegi[] };
-        if (cPayload.cinsiyetler?.length) {
-          setCinsiyetSecenekleri(cPayload.cinsiyetler);
+        if (cPayload.cinsiyetler?.length) setCinsiyetSecenekleri(cPayload.cinsiyetler);
+        const cityList = metaRes.success && metaRes.data?.cities ? metaRes.data.cities : [];
+        setCities(cityList);
+        const defAdres = data.adresler?.[0];
+        if (defAdres?.il && cityList.length) {
+          void loadDistrictsForCityName(defAdres.il, cityList);
         }
       })
-      .catch((err) => console.error('Öğrenci seçenekleri yüklenemedi:', err));
-
+      .catch(() => {
+        /* seçenekler yüklenemezse mevcut değerlerle devam */
+      });
     return () => {
       cancelled = true;
     };
-  }, [isOpen]);
+  }, [isOpen, data.adresler]);
 
-  // Body scroll kilidi
   useEffect(() => {
     if (!isOpen) return;
     const prev = document.body.style.overflow;
@@ -159,59 +203,73 @@ export default function OgrenciBilgiDrawer({
     };
   }, [isOpen]);
 
-  // Load data when drawer opens
   useEffect(() => {
     if (isOpen && data) {
-      setFormData({
+      const defAdres = data.adresler?.find((a) => a.varsayilan) || data.adresler?.[0];
+      const initial = {
         ad: data.ad || '',
         soyad: data.soyad || '',
         tc_kimlik_no: data.tc_kimlik_no || '',
         dogum_tarihi: data.dogum_tarihi_iso || '',
         cinsiyet: data.cinsiyet || '',
-        telefon: data.telefon || '',
+        telefon: formatPhone(data.telefon || ''),
         whatsapp_uygun: data.whatsapp_uygun !== false,
         email: data.email || '',
-        adres: data.adres || '',
+        adres: defAdres ? (defAdres.adres || '') : (data.adres || ''),
+        adres_turu: defAdres?.adres_turu || 'ev',
+        il: defAdres?.il || '',
+        ilce: defAdres?.ilce || '',
+        posta_kodu: defAdres?.posta_kodu || '',
         kayit_turu: data.kayit_turu || 'asil',
         aktif_mi: data.aktif_mi,
-        sinif_seviyesi_id: data.sinif_seviyesi?.id ?? '',
-        sinif_id: data.sinif?.id ?? '',
-        alan_id: data.alan?.id ?? '',
+        sinif_seviyesi_id: (data.sinif_seviyesi?.id ?? '') as number | '',
+        sinif_id: (data.sinif?.id ?? '') as number | '',
+        alan_id: (data.alan?.id ?? '') as number | '',
         school_id: data.school_id ?? null,
         school_ad: data.school_ad || data.geldigi_okul || '',
-      });
+      };
+      setFormData(initial);
+      initialSnapshotRef.current = JSON.stringify(initial);
+      setConfirmDiscardOpen(false);
+      setEmailTouched(false);
+      setCopiedKey(null);
       setError('');
-      setSuccess('');
       setActiveStep(initialStep);
     }
   }, [isOpen, data, initialStep]);
 
-  // ESC key handler
+  const requestClose = () => {
+    if (loading) return;
+    if (initialSnapshotRef.current && JSON.stringify(formData) !== initialSnapshotRef.current) {
+      setConfirmDiscardOpen(true);
+      return;
+    }
+    onClose();
+  };
+
   useEffect(() => {
     const handleEsc = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
-        onClose();
+      if (e.key === 'Escape' && isOpen && !e.defaultPrevented) {
+        if (confirmDiscardOpen) setConfirmDiscardOpen(false);
+        else requestClose();
       }
     };
     window.addEventListener('keydown', handleEsc);
     return () => window.removeEventListener('keydown', handleEsc);
-  }, [isOpen, onClose]);
+  });
 
-  // Kendi telefonu eşleşirse modal gösterme; başka kişi ise uyarı
   useEffect(() => {
     if (!kimlik.showModal || !kimlik.result?.found) return;
     const ogrRol = pickOgrenciRol(kimlik.result.roller);
     if (ogrRol?.id === data.id) {
-      kimlik.dismissModal();
+      kimlik.acceptLookup(formData.telefon);
     }
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- sadece eşleşme değişince
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kimlik.showModal, kimlik.result, data.id]);
 
-  // Form submit
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    setSuccess('');
 
     const trimmedAd = formData.ad.trim();
     const trimmedSoyad = formData.soyad.trim();
@@ -227,15 +285,50 @@ export default function OgrenciBilgiDrawer({
       setError('TC Kimlik No 11 haneli rakam olmalıdır.');
       return;
     }
+    if (tcClean && tcClean !== (data.tc_kimlik_no || '').trim() && !validateTcKimlik(tcClean)) {
+      setActiveStep('kisisel');
+      setError('TC Kimlik No doğrulama basamağı geçersiz. Lütfen kontrol edin.');
+      return;
+    }
+
+    const telClean = formData.telefon.trim();
+    if (telClean && normalizeTrPhoneDigits(telClean).length !== 10) {
+      setActiveStep('iletisim');
+      setError('Telefon numarası 10 haneli olmalıdır (örn. 0555 123 45 67).');
+      return;
+    }
+
+    const emailClean = formData.email.trim();
+    if (emailClean && !isValidEmail(emailClean)) {
+      setActiveStep('iletisim');
+      setEmailTouched(true);
+      setError('Geçerli bir e-posta adresi giriniz.');
+      return;
+    }
+
+    const acikAdresClean = formData.adres.trim();
+    const ilClean = formData.il.trim();
+    const ilceClean = formData.ilce.trim();
+    const postaClean = formData.posta_kodu.replace(/\D/g, '').slice(0, 5);
+    const combinedAdres = [acikAdresClean, ilceClean, ilClean].filter(Boolean).join(', ');
 
     setLoading(true);
-
     try {
       const response = await apiPut(`/ogrenciler/api/${data.id}/`, {
         ...formData,
         ad: trimmedAd,
         soyad: trimmedSoyad,
         tc_kimlik_no: tcClean,
+        telefon: telClean,
+        email: emailClean,
+        adres: combinedAdres,
+        default_adres: {
+          adres_turu: formData.adres_turu || 'ev',
+          adres: acikAdresClean,
+          il: ilClean,
+          ilce: ilceClean,
+          posta_kodu: postaClean,
+        },
         sinif_seviyesi_id: formData.sinif_seviyesi_id || null,
         sinif_id: formData.sinif_id || null,
         alan_id: formData.alan_id || null,
@@ -249,15 +342,31 @@ export default function OgrenciBilgiDrawer({
         cinsiyetSecenekleri.forEach(c => { cinsiyetMap[c.value] = c.label; });
         const kayitTuruMap: Record<string, string> = {};
         kayitTurleri.forEach(k => { kayitTuruMap[k.value] = k.label; });
-        const selectedSeviye = sinifSeviyeleri.find(
-          (s) => s.id === Number(formData.sinif_seviyesi_id),
-        );
+        const selectedSeviye = sinifSeviyeleri.find((s) => s.id === Number(formData.sinif_seviyesi_id));
         const selectedSinif = siniflar.find((s) => s.id === Number(formData.sinif_id));
         const selectedAlan = alanlar.find((a) => a.id === Number(formData.alan_id));
-
         const formattedBirthDate = formData.dogum_tarihi
           ? formData.dogum_tarihi.split('-').reverse().join('.')
           : '';
+
+        const existingAdresler = data.adresler || [];
+        const updatedAdresRow = {
+          id: existingAdresler[0]?.id ?? 0,
+          adres_turu: formData.adres_turu || 'ev',
+          adres_turu_display:
+            ADRES_TURU_OPTIONS.find((o) => o.value === (formData.adres_turu || 'ev'))?.label || 'Ev',
+          adres: acikAdresClean,
+          il: ilClean,
+          ilce: ilceClean,
+          posta_kodu: postaClean,
+          varsayilan: true,
+        };
+        const updatedAdresler =
+          existingAdresler.length > 0
+            ? [updatedAdresRow, ...existingAdresler.slice(1)]
+            : combinedAdres
+              ? [updatedAdresRow]
+              : [];
 
         const updatedData: OgrenciDetay = {
           ...data,
@@ -265,6 +374,10 @@ export default function OgrenciBilgiDrawer({
           ad: trimmedAd,
           soyad: trimmedSoyad,
           tc_kimlik_no: tcClean,
+          telefon: telClean,
+          email: emailClean,
+          adres: combinedAdres,
+          adresler: updatedAdresler,
           tam_ad: `${trimmedAd} ${trimmedSoyad}`,
           cinsiyet_display: cinsiyetMap[formData.cinsiyet] || data.cinsiyet_display,
           kayit_turu_display: kayitTuruMap[formData.kayit_turu] || data.kayit_turu_display,
@@ -281,16 +394,10 @@ export default function OgrenciBilgiDrawer({
               }
             : undefined,
           sinif: formData.sinif_id
-            ? {
-                id: Number(formData.sinif_id),
-                ad: selectedSinif?.ad || data.sinif?.ad || '',
-              }
+            ? { id: Number(formData.sinif_id), ad: selectedSinif?.ad || data.sinif?.ad || '' }
             : undefined,
           donem_sinif: formData.sinif_id
-            ? {
-                id: Number(formData.sinif_id),
-                ad: selectedSinif?.ad || data.donem_sinif?.ad || '',
-              }
+            ? { id: Number(formData.sinif_id), ad: selectedSinif?.ad || data.donem_sinif?.ad || '' }
             : null,
           alan: formData.alan_id
             ? {
@@ -308,884 +415,578 @@ export default function OgrenciBilgiDrawer({
           : response.error;
         setError(errs || "Güncelleme başarısız");
       }
-    } catch (err) {
+    } catch {
       setError('Sunucu hatası oluştu');
-      console.error('Update error:', err);
     } finally {
       setLoading(false);
     }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || typeof document === 'undefined') return null;
 
-  return (
-    <>
-      {/* Overlay */}
-      <div 
-        className="drawer-overlay visible" 
-        onClick={onClose}
-        style={{
-          position: 'fixed',
-          top: 0,
-          left: 0,
-          right: 0,
-          bottom: 0,
-          background: 'rgba(15, 23, 42, 0.6)',
-          backdropFilter: 'blur(4px)',
-          zIndex: 2000,
-        }}
-      />
-      
-      {/* Drawer */}
-      <div 
-        ref={drawerRef}
-        className="drawer open obd-drawer"
-        style={{
-          position: 'fixed',
-          top: 0,
-          right: 0,
-          bottom: 0,
-          background: 'white',
-          zIndex: 2001,
-          display: 'flex',
-          flexDirection: 'column',
-          boxShadow: '-8px 0 30px rgba(0, 0, 0, 0.15)',
-          animation: 'slideIn 0.3s ease-out',
-        }}
+  const tcLen = formData.tc_kimlik_no.trim().length;
+  const selectedSeviye = sinifSeviyeleri.find((s) => s.id === Number(formData.sinif_seviyesi_id));
+  const isMezun =
+    selectedSeviye?.ad?.toLowerCase().includes('mezun') ||
+    selectedSeviye?.kod?.toLowerCase().includes('mezun') ||
+    data.sinif_seviyesi?.ad?.toLowerCase().includes('mezun') ||
+    data.sinif_seviyesi?.kod?.toLowerCase().includes('mezun');
+
+  const genderChoices = cinsiyetSecenekleri.length
+    ? cinsiyetSecenekleri
+    : [{ value: 'K', label: 'Kadın' }, { value: 'E', label: 'Erkek' }];
+
+  const stepIndex = STEPS.findIndex((s) => s.key === activeStep);
+
+  return createPortal(
+    <div className="ogd-drw-portal">
+      <div className="ogd-drw-backdrop" onClick={requestClose} />
+
+      <div
+        className="ogd-drw-panel"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Öğrenci Bilgilerini Düzenle"
       >
-        {/* Header */}
-        <div 
-          className="drawer-header obd-header"
-          style={{
-            padding: '20px 24px',
-            borderBottom: '1px solid #e2e8f0',
-            background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.08), rgba(99, 102, 241, 0.05))',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
-            <div 
-              style={{
-                width: '48px',
-                height: '48px',
-                borderRadius: '12px',
-                background: 'linear-gradient(135deg, #3b82f6, #6366f1)',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'white',
-              }}
-            >
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/>
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>
-              </svg>
-            </div>
-            <div>
-              <h2 style={{ margin: 0, fontSize: '18px', fontWeight: 700, color: '#1e293b' }}>
-                Öğrenci Bilgilerini Düzenle
-              </h2>
-              <p style={{ margin: '4px 0 0', fontSize: '14px', color: '#64748b' }}>
-                {data.tam_ad}
+        <div className="ogd-drw-head">
+          <div className="ogd-drw-head-left">
+            <span className="ogd-drw-badge">
+              <PencilLine size={21} strokeWidth={2.2} />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <h2 className="ogd-drw-title">Öğrenci Bilgilerini Düzenle</h2>
+              <p className="ogd-drw-sub">
+                <span>{data.tam_ad}</span>
+                {data.okul_no && <span className="ogd-drw-sub-pill">No: {data.okul_no}</span>}
               </p>
             </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            style={{
-              width: '36px',
-              height: '36px',
-              borderRadius: '8px',
-              border: 'none',
-              background: 'rgba(100, 116, 139, 0.1)',
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              color: '#64748b',
-              transition: 'all 0.2s',
-            }}
-            onMouseOver={(e) => {
-              e.currentTarget.style.background = 'rgba(239, 68, 68, 0.1)';
-              e.currentTarget.style.color = '#ef4444';
-            }}
-            onMouseOut={(e) => {
-              e.currentTarget.style.background = 'rgba(100, 116, 139, 0.1)';
-              e.currentTarget.style.color = '#64748b';
-            }}
-          >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="18" y1="6" x2="6" y2="18"/>
-              <line x1="6" y1="6" x2="18" y2="18"/>
-            </svg>
+          <button type="button" className="ogd-drw-close" onClick={requestClose} aria-label="Kapat">
+            <X size={18} strokeWidth={2.2} />
           </button>
         </div>
 
-        {/* Step Navigation */}
-        <div 
-          className="obd-steps"
-          style={{
-            display: 'flex',
-            gap: '8px',
-            padding: '16px 24px',
-            borderBottom: '1px solid #e2e8f0',
-            background: '#f8fafc',
-          }}
-        >
-          {steps.map((step, index) => (
-            <button
-              key={step.key}
-              type="button"
-              onClick={() => setActiveStep(step.key)}
-              style={{
-                flex: 1,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: '8px',
-                padding: '12px 16px',
-                borderRadius: '10px',
-                border: activeStep === step.key ? '2px solid #3b82f6' : '1px solid #e2e8f0',
-                background: activeStep === step.key ? 'linear-gradient(135deg, rgba(59, 130, 246, 0.1), rgba(99, 102, 241, 0.05))' : 'white',
-                color: activeStep === step.key ? '#3b82f6' : '#64748b',
-                fontWeight: activeStep === step.key ? 600 : 500,
-                fontSize: '13px',
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-              }}
-            >
-              <span style={{ 
-                width: '24px', 
-                height: '24px', 
-                borderRadius: '6px', 
-                background: activeStep === step.key ? '#3b82f6' : '#e2e8f0',
-                color: activeStep === step.key ? 'white' : '#64748b',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '12px',
-                fontWeight: 700,
-              }}>
-                {index + 1}
-              </span>
-              {step.label}
-            </button>
-          ))}
+        <div className="ogd-drw-stepper-wrap">
+          <div className="ogd-drw-stepper" role="tablist" aria-label="Düzenleme adımları">
+            {STEPS.map((st) => (
+              <button
+                key={st.key}
+                type="button"
+                role="tab"
+                aria-selected={activeStep === st.key}
+                className={`ogd-drw-step${activeStep === st.key ? ' is-active' : ''}`}
+                onClick={() => setActiveStep(st.key)}
+              >
+                {st.icon}
+                <span>{st.label}</span>
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* Form Body */}
-        <form onSubmit={handleSubmit} style={{ flex: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden' }}>
-          <div className="obd-body" style={{ flex: 1, overflowY: 'auto', padding: '24px' }}>
-            {/* Alerts */}
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+          <div className="ogd-drw-body">
             {error && (
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '12px',
-                padding: '12px 16px',
-                borderRadius: '10px',
-                background: 'rgba(239, 68, 68, 0.1)',
-                border: '1px solid rgba(239, 68, 68, 0.2)',
-                color: '#dc2626',
-                marginBottom: '20px',
-                fontSize: '14px',
-              }}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <circle cx="12" cy="12" r="10"/>
-                  <line x1="15" y1="9" x2="9" y2="15"/>
-                  <line x1="9" y1="9" x2="15" y2="15"/>
-                </svg>
-                {error}
-              </div>
-            )}
-            {success && (
-              <div style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: '12px',
-                padding: '12px 16px',
-                borderRadius: '10px',
-                background: 'rgba(34, 197, 94, 0.1)',
-                border: '1px solid rgba(34, 197, 94, 0.2)',
-                color: '#16a34a',
-                marginBottom: '20px',
-                fontSize: '14px',
-              }}>
-                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
-                  <polyline points="22 4 12 14.01 9 11.01"/>
-                </svg>
-                {success}
+              <div className="ogd-drw-alert is-err" role="alert">
+                <AlertCircle size={17} strokeWidth={2.2} style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>{error}</span>
               </div>
             )}
 
-            {/* Step: Kişisel Bilgiler */}
+            {/* ── KİŞİSEL ── */}
             {activeStep === 'kisisel' && (
-              <div className="step-content">
-                <div className="obd-grid-2">
-                  <div className="form-field">
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      Ad <span style={{ color: '#ef4444' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.ad}
-                      onChange={(e) => setFormData({ ...formData, ad: e.target.value })}
-                      placeholder="Öğrencinin adı"
-                      required
-                      style={{
-                        width: '100%',
-                        padding: '12px 16px',
-                        borderRadius: '10px',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '14px',
-                        transition: 'all 0.2s',
-                        outline: 'none',
-                      }}
-                      onFocus={(e) => {
-                        e.target.style.borderColor = '#3b82f6';
-                        e.target.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.1)';
-                      }}
-                      onBlur={(e) => {
-                        e.target.style.borderColor = '#e2e8f0';
-                        e.target.style.boxShadow = 'none';
-                      }}
-                    />
-                  </div>
-                  <div className="form-field">
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      Soyad <span style={{ color: '#ef4444' }}>*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.soyad}
-                      onChange={(e) => setFormData({ ...formData, soyad: e.target.value })}
-                      placeholder="Öğrencinin soyadı"
-                      required
-                      style={{
-                        width: '100%',
-                        padding: '12px 16px',
-                        borderRadius: '10px',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '14px',
-                        transition: 'all 0.2s',
-                        outline: 'none',
-                      }}
-                      onFocus={(e) => {
-                        e.target.style.borderColor = '#3b82f6';
-                        e.target.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.1)';
-                      }}
-                      onBlur={(e) => {
-                        e.target.style.borderColor = '#e2e8f0';
-                        e.target.style.boxShadow = 'none';
-                      }}
-                    />
-                  </div>
-                  <div className="form-field">
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      TC Kimlik No
-                    </label>
-                    <input
-                      type="text"
-                      value={formData.tc_kimlik_no}
-                      onChange={(e) => setFormData({ ...formData, tc_kimlik_no: e.target.value.replace(/\D/g, '').slice(0, 11) })}
-                      placeholder="11 haneli TC Kimlik No"
-                      maxLength={11}
-                      style={{
-                        width: '100%',
-                        padding: '12px 16px',
-                        borderRadius: '10px',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '14px',
-                        transition: 'all 0.2s',
-                        outline: 'none',
-                      }}
-                      onFocus={(e) => {
-                        e.target.style.borderColor = '#3b82f6';
-                        e.target.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.1)';
-                      }}
-                      onBlur={(e) => {
-                        e.target.style.borderColor = '#e2e8f0';
-                        e.target.style.boxShadow = 'none';
-                      }}
-                    />
-                  </div>
-                  <div className="form-field">
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      Doğum Tarihi
-                    </label>
-                    <DatePicker
-                      selected={isoToLocalDate(formData.dogum_tarihi)}
-                      onChange={(date: Date | null) =>
-                        setFormData({ ...formData, dogum_tarihi: date ? dateToIsoLocal(date) : '' })
-                      }
-                      locale="tr"
-                      dateFormat="dd.MM.yyyy"
-                      maxDate={new Date()}
-                      showMonthDropdown
-                      showYearDropdown
-                      dropdownMode="select"
-                      calendarStartDay={1}
-                      placeholderText="GG.AA.YYYY"
-                      className="wizard-input"
-                      wrapperClassName="w-full"
-                    />
-                  </div>
-                  <div className="form-field" style={{ gridColumn: '1 / -1' }}>
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      Cinsiyet
-                    </label>
-                    <div style={{ display: 'flex', gap: '12px' }}>
-                      <button
-                        type="button"
-                        onClick={() => setFormData({ ...formData, cinsiyet: 'E' })}
-                        style={{
-                          flex: 1,
-                          padding: '14px 20px',
-                          borderRadius: '10px',
-                          border: formData.cinsiyet === 'E' ? '2px solid #3b82f6' : '1px solid #e2e8f0',
-                          background: formData.cinsiyet === 'E' ? 'linear-gradient(135deg, rgba(59, 130, 246, 0.1), rgba(99, 102, 241, 0.05))' : 'white',
-                          color: formData.cinsiyet === 'E' ? '#3b82f6' : '#64748b',
-                          fontWeight: formData.cinsiyet === 'E' ? 600 : 500,
-                          fontSize: '14px',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '8px',
-                          transition: 'all 0.2s',
-                        }}
-                      >
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <circle cx="10" cy="14" r="5"/>
-                          <line x1="19" y1="5" x2="13.6" y2="10.4"/>
-                          <line x1="19" y1="5" x2="14" y2="5"/>
-                          <line x1="19" y1="5" x2="19" y2="10"/>
-                        </svg>
-                        Erkek
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setFormData({ ...formData, cinsiyet: 'K' })}
-                        style={{
-                          flex: 1,
-                          padding: '14px 20px',
-                          borderRadius: '10px',
-                          border: formData.cinsiyet === 'K' ? '2px solid #ec4899' : '1px solid #e2e8f0',
-                          background: formData.cinsiyet === 'K' ? 'linear-gradient(135deg, rgba(236, 72, 153, 0.1), rgba(219, 39, 119, 0.05))' : 'white',
-                          color: formData.cinsiyet === 'K' ? '#ec4899' : '#64748b',
-                          fontWeight: formData.cinsiyet === 'K' ? 600 : 500,
-                          fontSize: '14px',
-                          cursor: 'pointer',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          gap: '8px',
-                          transition: 'all 0.2s',
-                        }}
-                      >
-                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <circle cx="12" cy="8" r="5"/>
-                          <line x1="12" y1="13" x2="12" y2="21"/>
-                          <line x1="9" y1="18" x2="15" y2="18"/>
-                        </svg>
-                        Kadın
-                      </button>
+              <>
+                <div className="ogd-fcard">
+                  <h3 className="ogd-fcard-title">
+                    <span className="ogd-fcard-icon"><User size={14} strokeWidth={2.2} /></span>
+                    Temel Kimlik
+                  </h3>
+                  <div className="ogd-fgrid-2">
+                    <div className="ogd-field">
+                      <label className="ogd-label" htmlFor="obd-ad">Ad *</label>
+                      <input
+                        id="obd-ad"
+                        type="text"
+                        className="ogd-input"
+                        value={formData.ad}
+                        onChange={(e) => setFormData({ ...formData, ad: e.target.value })}
+                        placeholder="Öğrenci adı"
+                      />
                     </div>
-                  </div>
-                </div>
-              </div>
-            )}
+                    <div className="ogd-field">
+                      <label className="ogd-label" htmlFor="obd-soyad">Soyad *</label>
+                      <input
+                        id="obd-soyad"
+                        type="text"
+                        className="ogd-input"
+                        value={formData.soyad}
+                        onChange={(e) => setFormData({ ...formData, soyad: e.target.value })}
+                        placeholder="Öğrenci soyadı"
+                      />
+                    </div>
 
-            {/* Step: İletişim */}
-            {activeStep === 'iletisim' && (
-              <div className="step-content">
-                <div className="obd-grid-2">
-                  <div className="form-field">
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      Telefon
-                    </label>
-                    <div style={{ position: 'relative' }}>
-                      <span style={{ 
-                        position: 'absolute', 
-                        left: '16px', 
-                        top: '50%', 
-                        transform: 'translateY(-50%)',
-                        color: '#94a3b8',
-                      }}>
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <rect x="5" y="2" width="14" height="20" rx="2" ry="2"/>
-                          <line x1="12" y1="18" x2="12.01" y2="18"/>
-                        </svg>
-                      </span>
-                      <input
-                        type="tel"
-                        value={formData.telefon}
-                        onChange={(e) => {
-                          setFormData({ ...formData, telefon: e.target.value });
-                          kimlik.checkPhone(e.target.value);
-                        }}
-                        placeholder="0532 123 45 67"
-                        style={{
-                          width: '100%',
-                          padding: '12px 16px 12px 48px',
-                          borderRadius: '10px',
-                          border: kimlik.phoneError ? '1px solid #ef4444' : '1px solid #e2e8f0',
-                          fontSize: '14px',
-                          transition: 'all 0.2s',
-                          outline: 'none',
-                        }}
-                        onFocus={(e) => {
-                          e.target.style.borderColor = '#3b82f6';
-                          e.target.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.1)';
-                        }}
-                        onBlur={(e) => {
-                          e.target.style.borderColor = kimlik.phoneError ? '#ef4444' : '#e2e8f0';
-                          e.target.style.boxShadow = 'none';
-                          kimlik.checkPhone(formData.telefon);
-                        }}
-                      />
-                    </div>
-                    {kimlik.phoneError && (
-                      <span style={{ display: 'block', marginTop: 6, fontSize: 12, color: '#dc2626' }}>
-                        {kimlik.phoneError}
-                      </span>
-                    )}
-                    <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', marginTop: 10, cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={formData.whatsapp_uygun}
-                        onChange={(e) => setFormData({ ...formData, whatsapp_uygun: e.target.checked })}
-                        style={{ marginTop: 3 }}
-                      />
-                      <span>
-                        <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: '#334155' }}>
-                          WhatsApp gidebilir
+                    <div className="ogd-field">
+                      <div className="ogd-label-row">
+                        <label className="ogd-label" htmlFor="obd-tc">TC Kimlik No</label>
+                        {tcLen > 0 && (
+                          <span className={`ogd-label-hint ${tcLen === 11 ? 'is-ok' : 'is-err'}`}>
+                            {tcLen}/11
+                          </span>
+                        )}
+                      </div>
+                      <div className="ogd-input-wrap">
+                        <span className="ogd-input-icon"><IdCard size={16} strokeWidth={2} /></span>
+                        <input
+                          id="obd-tc"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={11}
+                          className="ogd-input has-icon"
+                          value={formData.tc_kimlik_no}
+                          onChange={(e) =>
+                            setFormData({ ...formData, tc_kimlik_no: e.target.value.replace(/\D/g, '') })
+                          }
+                          placeholder="11 haneli TC no"
+                        />
+                      </div>
+                      {tcLen === 11 && !validateTcKimlik(formData.tc_kimlik_no.trim()) && (
+                        <span className="ogd-field-err">
+                          {formData.tc_kimlik_no.trim() === (data.tc_kimlik_no || '').trim()
+                            ? 'Mevcut TC no doğrulama algoritmasına uymuyor (değiştirmediğiniz sürece kaydedebilirsiniz).'
+                            : 'TC Kimlik No doğrulama basamağı geçersiz.'}
                         </span>
-                        <span style={{ display: 'block', fontSize: 12, color: '#64748b', lineHeight: 1.4 }}>
-                          WhatsApp&apos;ı olmayan numaralarda kapatın. Kapalı numaraya mesaj gitmez.
-                        </span>
-                      </span>
-                    </label>
-                  </div>
-                  <div className="form-field">
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      E-posta
-                    </label>
-                    <div style={{ position: 'relative' }}>
-                      <span style={{ 
-                        position: 'absolute', 
-                        left: '16px', 
-                        top: '50%', 
-                        transform: 'translateY(-50%)',
-                        color: '#94a3b8',
-                      }}>
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z" />
-                          <polyline points="22,6 12,13 2,6" />
-                        </svg>
-                      </span>
-                      <input
-                        type="email"
-                        value={formData.email}
-                        onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                        placeholder="ornek@email.com"
-                        style={{
-                          width: '100%',
-                          padding: '12px 16px 12px 48px',
-                          borderRadius: '10px',
-                          border: '1px solid #e2e8f0',
-                          fontSize: '14px',
-                          transition: 'all 0.2s',
-                          outline: 'none',
-                        }}
-                        onFocus={(e) => {
-                          e.target.style.borderColor = '#3b82f6';
-                          e.target.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.1)';
-                        }}
-                        onBlur={(e) => {
-                          e.target.style.borderColor = '#e2e8f0';
-                          e.target.style.boxShadow = 'none';
-                        }}
-                      />
+                      )}
                     </div>
-                  </div>
-                  <div className="form-field" style={{ gridColumn: '1 / -1' }}>
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      Adres
-                    </label>
-                    <div style={{ position: 'relative' }}>
-                      <span style={{ 
-                        position: 'absolute', 
-                        left: '16px', 
-                        top: '16px',
-                        color: '#94a3b8',
-                      }}>
-                        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-                          <circle cx="12" cy="10" r="3" />
-                        </svg>
-                      </span>
-                      <textarea
-                        value={formData.adres}
-                        onChange={(e) => setFormData({ ...formData, adres: e.target.value })}
-                        placeholder="Açık adres..."
-                        rows={3}
-                        style={{
-                          width: '100%',
-                          padding: '12px 16px 12px 48px',
-                          borderRadius: '10px',
-                          border: '1px solid #e2e8f0',
-                          fontSize: '14px',
-                          resize: 'vertical',
-                          fontFamily: 'inherit',
-                          transition: 'all 0.2s',
-                          outline: 'none',
-                        }}
-                        onFocus={(e) => {
-                          e.target.style.borderColor = '#3b82f6';
-                          e.target.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.1)';
-                        }}
-                        onBlur={(e) => {
-                          e.target.style.borderColor = '#e2e8f0';
-                          e.target.style.boxShadow = 'none';
-                        }}
+
+                    <div className="ogd-field">
+                      <label className="ogd-label">Doğum Tarihi</label>
+                      <AppDatePicker
+                        value={formData.dogum_tarihi}
+                        disableFuture
+                        onChange={(iso) =>
+                          setFormData({ ...formData, dogum_tarihi: iso })
+                        }
                       />
                     </div>
                   </div>
                 </div>
-              </div>
+
+                <div className="ogd-fcard">
+                  <h3 className="ogd-fcard-title">
+                    <span className="ogd-fcard-icon"><ShieldCheck size={14} strokeWidth={2.2} /></span>
+                    Cinsiyet &amp; Kayıt Durumu
+                  </h3>
+
+                  <div className="ogd-field">
+                    <span className="ogd-label">Cinsiyet</span>
+                    <div className="ogd-seg-group">
+                      {genderChoices.map((g) => (
+                        <button
+                          key={g.value}
+                          type="button"
+                          className={`ogd-seg-btn${formData.cinsiyet === g.value ? ' is-active' : ''}`}
+                          onClick={() => setFormData({ ...formData, cinsiyet: g.value })}
+                        >
+                          {g.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    className={`ogd-toggle-card${formData.aktif_mi ? ' is-good is-on' : ' is-danger is-off'}`}
+                    onClick={() => setFormData({ ...formData, aktif_mi: !formData.aktif_mi })}
+                    role="switch"
+                    aria-checked={formData.aktif_mi}
+                  >
+                    <span className="ogd-toggle-copy">
+                      <span className="ogd-toggle-title">
+                        {formData.aktif_mi ? 'Aktif Öğrenci' : 'Pasif Öğrenci'}
+                      </span>
+                      <span className="ogd-toggle-desc">
+                        {formData.aktif_mi
+                          ? 'Öğrenci sistemde aktif olarak listelenir ve işlem görür.'
+                          : 'Pasif öğrenciler varsayılan aktif listelerde görünmez.'}
+                      </span>
+                    </span>
+                    <span className={`ogd-switch is-good${formData.aktif_mi ? ' is-on' : ''}`} aria-hidden />
+                  </button>
+                </div>
+              </>
             )}
 
-            {/* Step: Eğitim */}
-            {activeStep === 'egitim' && (
-              <div className="step-content">
-                <div style={{ display: 'grid', gap: '20px' }}>
-                  <div className="form-field">
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      Kayıt Türü
-                    </label>
-                    <select
-                      value={formData.kayit_turu}
-                      onChange={(e) => setFormData({ ...formData, kayit_turu: e.target.value })}
-                      style={{
-                        width: '100%',
-                        padding: '12px 16px',
-                        borderRadius: '10px',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '14px',
-                        background: 'white',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        outline: 'none',
-                      }}
-                      onFocus={(e) => {
-                        e.target.style.borderColor = '#3b82f6';
-                        e.target.style.boxShadow = '0 0 0 3px rgba(59, 130, 246, 0.1)';
-                      }}
-                      onBlur={(e) => {
-                        e.target.style.borderColor = '#e2e8f0';
-                        e.target.style.boxShadow = 'none';
-                      }}
+            {/* ── İLETİŞİM ── */}
+            {activeStep === 'iletisim' && (() => {
+              const adresPreview = [
+                formData.adres.trim(),
+                formData.ilce.trim(),
+                formData.il.trim(),
+              ].filter(Boolean).join(', ');
+              const handleCopy = (key: 'tel' | 'email', text: string) => {
+                if (!text.trim() || !navigator?.clipboard) return;
+                void navigator.clipboard.writeText(text.trim()).then(() => {
+                  setCopiedKey(key);
+                  window.setTimeout(() => setCopiedKey((c) => (c === key ? null : c)), 1400);
+                });
+              };
+              const emailInvalid = emailTouched && !isValidEmail(formData.email);
+              const cityOptions = [
+                { value: '', label: 'Seçiniz...' },
+                ...cities.map((c) => ({ value: c.name || c.ad || '', label: c.name || c.ad || '' })),
+              ];
+              if (formData.il && !cityOptions.some((o) => o.value === formData.il)) {
+                cityOptions.push({ value: formData.il, label: formData.il });
+              }
+              const districtOptions = [
+                { value: '', label: 'Seçiniz...' },
+                ...districts.map((d) => ({ value: d.ad, label: d.ad })),
+              ];
+              if (formData.ilce && districts.length > 0 && !districtOptions.some((o) => o.value === formData.ilce)) {
+                districtOptions.push({ value: formData.ilce, label: formData.ilce });
+              }
+
+              return (
+                <>
+                  <div className="ogd-fcard">
+                    <h3 className="ogd-fcard-title">
+                      <span className="ogd-fcard-icon"><Phone size={14} strokeWidth={2.2} /></span>
+                      Doğrudan İletişim
+                    </h3>
+                    <div className="ogd-fgrid-2">
+                      <div className="ogd-field">
+                        <div className="ogd-label-row">
+                          <label className="ogd-label" htmlFor="obd-tel">Telefon</label>
+                          {formData.telefon.trim() && (
+                            <button
+                              type="button"
+                              className="ogd-copy-mini"
+                              onClick={() => handleCopy('tel', formData.telefon)}
+                            >
+                              {copiedKey === 'tel' ? <Check size={12} /> : <Copy size={12} />}
+                              {copiedKey === 'tel' ? 'Kopyalandı' : 'Kopyala'}
+                            </button>
+                          )}
+                        </div>
+                        <div className="ogd-input-wrap">
+                          <span className="ogd-input-icon"><Phone size={15} strokeWidth={2} /></span>
+                          <input
+                            id="obd-tel"
+                            type="tel"
+                            inputMode="tel"
+                            className={`ogd-input has-icon${kimlik.phoneError ? ' is-error' : ''}`}
+                            value={formData.telefon}
+                            onChange={(e) => {
+                              const formatted = formatPhone(e.target.value);
+                              setFormData({ ...formData, telefon: formatted });
+                              kimlik.checkPhone(formatted);
+                            }}
+                            onBlur={() => kimlik.checkPhone(formData.telefon)}
+                            placeholder="05XX XXX XX XX"
+                          />
+                        </div>
+                        {kimlik.phoneError && <span className="ogd-field-err">{kimlik.phoneError}</span>}
+                      </div>
+
+                      <div className="ogd-field">
+                        <div className="ogd-label-row">
+                          <label className="ogd-label" htmlFor="obd-email">E-posta</label>
+                          {formData.email.trim() && (
+                            <button
+                              type="button"
+                              className="ogd-copy-mini"
+                              onClick={() => handleCopy('email', formData.email)}
+                            >
+                              {copiedKey === 'email' ? <Check size={12} /> : <Copy size={12} />}
+                              {copiedKey === 'email' ? 'Kopyalandı' : 'Kopyala'}
+                            </button>
+                          )}
+                        </div>
+                        <div className="ogd-input-wrap">
+                          <span className="ogd-input-icon"><Mail size={15} strokeWidth={2} /></span>
+                          <input
+                            id="obd-email"
+                            type="email"
+                            className={`ogd-input has-icon${emailInvalid ? ' is-error' : ''}`}
+                            value={formData.email}
+                            onChange={(e) => setFormData({ ...formData, email: e.target.value })}
+                            onBlur={() => setEmailTouched(true)}
+                            placeholder="ornek@email.com"
+                          />
+                        </div>
+                        {emailInvalid && (
+                          <span className="ogd-field-err">Geçerli bir e-posta adresi giriniz.</span>
+                        )}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      className={`ogd-toggle-card${formData.whatsapp_uygun ? ' is-good is-on' : ''}`}
+                      onClick={() => setFormData({ ...formData, whatsapp_uygun: !formData.whatsapp_uygun })}
+                      role="switch"
+                      aria-checked={formData.whatsapp_uygun}
                     >
-                      <option value="">Seçiniz...</option>
-                      {kayitTurleri.map((tur) => (
-                        <option key={tur.value} value={tur.value}>{tur.label}</option>
-                      ))}
-                    </select>
+                      <span className="ogd-toggle-copy">
+                        <span className="ogd-toggle-title">
+                          <MessageCircle size={15} strokeWidth={2.2} />
+                          WhatsApp mesajı gidebilir
+                        </span>
+                        <span className="ogd-toggle-desc">
+                          WhatsApp olmayan numaralarda kapatın; kapalıysa otomatik mesaj gönderilmez.
+                        </span>
+                      </span>
+                      <span className={`ogd-switch is-good${formData.whatsapp_uygun ? ' is-on' : ''}`} aria-hidden />
+                    </button>
                   </div>
 
-                  <div className="form-field">
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      Alan
-                    </label>
-                    <select
-                      value={formData.alan_id}
-                      onChange={(e) => {
-                        const val = e.target.value ? Number(e.target.value) : '';
-                        setFormData({ ...formData, alan_id: val });
-                      }}
-                      style={{
-                        width: '100%',
-                        padding: '12px 16px',
-                        borderRadius: '10px',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '14px',
-                        background: 'white',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <option value="">Seçiniz (opsiyonel)…</option>
-                      {alanlar.map((alan) => (
-                        <option key={alan.id} value={alan.id}>{alan.ad}</option>
-                      ))}
-                    </select>
-                    <p style={{ margin: '6px 0 0', fontSize: 12, color: '#94a3b8' }}>
-                      Genelde 11–12. sınıf ve mezun kayıtlarında kullanılır.
-                    </p>
-                  </div>
+                  <div className="ogd-fcard">
+                    <h3 className="ogd-fcard-title">
+                      <span className="ogd-fcard-icon"><MapPin size={14} strokeWidth={2.2} /></span>
+                      İkamet Adresi
+                    </h3>
 
-                  <div className="form-field">
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      Sınıf Seviyesi
-                    </label>
-                    <select
-                      value={formData.sinif_seviyesi_id}
-                      onChange={(e) => {
-                        const val = e.target.value ? Number(e.target.value) : '';
-                        setFormData({ ...formData, sinif_seviyesi_id: val, sinif_id: '' });
-                      }}
-                      style={{
-                        width: '100%',
-                        padding: '12px 16px',
-                        borderRadius: '10px',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '14px',
-                        background: 'white',
-                      }}
-                    >
-                      <option value="">Seçiniz...</option>
-                      {sinifSeviyeleri.map((seviye) => (
-                        <option key={seviye.id} value={seviye.id}>{seviye.ad}</option>
-                      ))}
-                    </select>
-                  </div>
+                    <div className="ogd-fgrid-2">
+                      <div className="ogd-field">
+                        <label className="ogd-label" htmlFor="obd-adres-turu">Adres Türü</label>
+                        <AuraSelect
+                          id="obd-adres-turu"
+                          value={formData.adres_turu || 'ev'}
+                          options={ADRES_TURU_OPTIONS}
+                          onChange={(val) => setFormData({ ...formData, adres_turu: val || 'ev' })}
+                        />
+                      </div>
 
-                  <div className="form-field">
-                    <label style={{ display: 'block', marginBottom: '8px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      Sınıf
-                    </label>
-                    <select
-                      value={formData.sinif_id}
-                      disabled={!formData.sinif_seviyesi_id}
-                      onChange={(e) =>
-                        setFormData({
-                          ...formData,
-                          sinif_id: e.target.value ? Number(e.target.value) : '',
-                        })
-                      }
-                      style={{
-                        width: '100%',
-                        padding: '12px 16px',
-                        borderRadius: '10px',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '14px',
-                        background: 'white',
-                      }}
-                    >
-                      <option value="">Seçiniz...</option>
-                      {siniflar
-                        .filter((s) => !formData.sinif_seviyesi_id || s.sinif_seviyesi_id === Number(formData.sinif_seviyesi_id))
-                        .map((sinif) => (
-                          <option key={sinif.id} value={sinif.id}>{sinif.ad}</option>
-                        ))}
-                    </select>
-                  </div>
-
-                  <div className="form-field">
-                    {(() => {
-                      const selectedSeviye = sinifSeviyeleri.find(
-                        (s) => s.id === Number(formData.sinif_seviyesi_id),
-                      );
-                      const isMezun =
-                        selectedSeviye?.ad?.toLowerCase().includes('mezun') ||
-                        selectedSeviye?.kod?.toLowerCase().includes('mezun') ||
-                        data.sinif_seviyesi?.ad?.toLowerCase().includes('mezun') ||
-                        data.sinif_seviyesi?.kod?.toLowerCase().includes('mezun');
-                      return (
-                        <SchoolAutocomplete
-                          label={isMezun ? 'Mezun Olduğu Okul' : 'Geldiği Okul'}
-                          value={formData.school_id}
-                          displayValue={formData.school_ad}
-                          placeholder="Okul adı yazarak arayın"
-                          onChange={(schoolId, schoolAd) =>
+                      <div className="ogd-field">
+                        <label className="ogd-label" htmlFor="obd-posta">Posta Kodu</label>
+                        <input
+                          id="obd-posta"
+                          type="text"
+                          inputMode="numeric"
+                          maxLength={5}
+                          className="ogd-input"
+                          value={formData.posta_kodu}
+                          onChange={(e) =>
                             setFormData({
                               ...formData,
-                              school_id: schoolId,
-                              school_ad: schoolAd,
+                              posta_kodu: e.target.value.replace(/\D/g, '').slice(0, 5),
                             })
                           }
-                        />
-                      );
-                    })()}
-                  </div>
-
-                  <div className="form-field">
-                    <label style={{ display: 'block', marginBottom: '12px', fontSize: '14px', fontWeight: 600, color: '#334155' }}>
-                      Durum
-                    </label>
-                    <div 
-                      onClick={() => setFormData({ ...formData, aktif_mi: !formData.aktif_mi })}
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '16px',
-                        padding: '16px 20px',
-                        borderRadius: '12px',
-                        border: '1px solid #e2e8f0',
-                        background: formData.aktif_mi ? 'rgba(34, 197, 94, 0.05)' : 'rgba(239, 68, 68, 0.05)',
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                      }}
-                    >
-                      <div 
-                        style={{
-                          width: '52px',
-                          height: '28px',
-                          borderRadius: '14px',
-                          background: formData.aktif_mi ? '#22c55e' : '#cbd5e1',
-                          position: 'relative',
-                          transition: 'all 0.3s',
-                        }}
-                      >
-                        <div 
-                          style={{
-                            width: '22px',
-                            height: '22px',
-                            borderRadius: '50%',
-                            background: 'white',
-                            position: 'absolute',
-                            top: '3px',
-                            left: formData.aktif_mi ? '27px' : '3px',
-                            boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
-                            transition: 'all 0.3s',
-                          }}
+                          placeholder="25100"
                         />
                       </div>
-                      <div>
-                        <div style={{ fontWeight: 600, color: formData.aktif_mi ? '#16a34a' : '#64748b' }}>
-                          {formData.aktif_mi ? 'Aktif Öğrenci' : 'Pasif Öğrenci'}
-                        </div>
-                        <div style={{ fontSize: '13px', color: '#94a3b8', marginTop: '2px' }}>
-                          {formData.aktif_mi ? 'Öğrenci sisteme aktif olarak kayıtlı' : 'Öğrenci pasif durumda'}
-                        </div>
+
+                      <div className="ogd-field">
+                        <label className="ogd-label" htmlFor="obd-il">İl</label>
+                        {cities.length > 0 ? (
+                          <AuraSelect
+                            id="obd-il"
+                            value={formData.il}
+                            options={cityOptions}
+                            placeholder="İl seçiniz"
+                            onChange={(val) => {
+                              setFormData({ ...formData, il: val, ilce: '' });
+                              if (val) void loadDistrictsForCityName(val, cities);
+                              else setDistricts([]);
+                            }}
+                          />
+                        ) : (
+                          <input
+                            id="obd-il"
+                            type="text"
+                            className="ogd-input"
+                            value={formData.il}
+                            onChange={(e) =>
+                              setFormData({ ...formData, il: formatAddressInputTr(e.target.value) })
+                            }
+                            placeholder="Erzurum"
+                          />
+                        )}
+                      </div>
+
+                      <div className="ogd-field">
+                        <label className="ogd-label" htmlFor="obd-ilce">İlçe</label>
+                        {districts.length > 0 ? (
+                          <AuraSelect
+                            id="obd-ilce"
+                            value={formData.ilce}
+                            options={districtOptions}
+                            placeholder="İlçe seçiniz"
+                            onChange={(val) => setFormData({ ...formData, ilce: val })}
+                          />
+                        ) : (
+                          <input
+                            id="obd-ilce"
+                            type="text"
+                            className="ogd-input"
+                            value={formData.ilce}
+                            onChange={(e) =>
+                              setFormData({ ...formData, ilce: formatAddressInputTr(e.target.value) })
+                            }
+                            placeholder="Yakutiye"
+                          />
+                        )}
                       </div>
                     </div>
-                  </div>
 
-                  {/* Info Card */}
-                  <div style={{
-                    padding: '16px',
-                    borderRadius: '12px',
-                    background: 'linear-gradient(135deg, rgba(59, 130, 246, 0.05), rgba(99, 102, 241, 0.05))',
-                    border: '1px solid rgba(59, 130, 246, 0.1)',
-                    marginTop: '8px',
-                  }}>
-                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: '12px' }}>
-                      <div style={{
-                        width: '32px',
-                        height: '32px',
-                        borderRadius: '8px',
-                        background: 'rgba(59, 130, 246, 0.1)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#3b82f6',
-                        flexShrink: 0,
-                      }}>
-                        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                          <circle cx="12" cy="12" r="10"/>
-                          <line x1="12" y1="16" x2="12" y2="12"/>
-                          <line x1="12" y1="8" x2="12.01" y2="8"/>
-                        </svg>
+                    <div className="ogd-field">
+                      <label className="ogd-label" htmlFor="obd-acik-adres">Açık Adres</label>
+                      <div className="ogd-input-wrap">
+                        <span className="ogd-input-icon is-top"><MapPin size={15} strokeWidth={2} /></span>
+                        <textarea
+                          id="obd-acik-adres"
+                          rows={3}
+                          className="ogd-textarea has-icon"
+                          value={formData.adres}
+                          onChange={(e) =>
+                            setFormData({ ...formData, adres: formatAddressInputTr(e.target.value) })
+                          }
+                          placeholder="Mahalle, sokak, bina no, daire no..."
+                        />
                       </div>
-                      <div>
-                        <div style={{ fontWeight: 600, color: '#334155', marginBottom: '4px', fontSize: '14px' }}>
-                          Bilgilendirme
-                        </div>
-                        <div style={{ fontSize: '13px', color: '#64748b', lineHeight: 1.5 }}>
-                          Sınıf, seviye ve geldiği / mezun olduğu okul bilgileri bu ekrandan güncellenebilir. Değişiklikler aktif eğitim yılı kaydına uygulanır.
-                        </div>
+                    </div>
+
+                    {adresPreview && (
+                      <div className="ogd-addr-preview">
+                        <span className="ogd-addr-preview-label">Kartta görünecek:</span>
+                        <span>{adresPreview}{formData.posta_kodu ? ` (${formData.posta_kodu})` : ''}</span>
                       </div>
+                    )}
+                  </div>
+                </>
+              );
+            })()}
+
+            {/* ── EĞİTİM ── */}
+            {activeStep === 'egitim' && (
+              <>
+                <div className="ogd-fcard">
+                  <h3 className="ogd-fcard-title">
+                    <span className="ogd-fcard-icon"><GraduationCap size={15} strokeWidth={2.2} /></span>
+                    Program &amp; Yerleşim
+                  </h3>
+
+                  <div className="ogd-fgrid-2">
+                    <div className="ogd-field">
+                      <label className="ogd-label" htmlFor="obd-kayit-turu">Kayıt Türü</label>
+                      <AuraSelect
+                        id="obd-kayit-turu"
+                        value={formData.kayit_turu}
+                        placeholder="Seçiniz..."
+                        options={[
+                          { value: '', label: 'Seçiniz...' },
+                          ...kayitTurleri.map((tur) => ({ value: tur.value, label: tur.label })),
+                        ]}
+                        onChange={(val) => setFormData({ ...formData, kayit_turu: val })}
+                      />
+                    </div>
+
+                    <div className="ogd-field">
+                      <label className="ogd-label" htmlFor="obd-alan">Alan</label>
+                      <AuraSelect
+                        id="obd-alan"
+                        value={formData.alan_id ? String(formData.alan_id) : ''}
+                        placeholder="Seçiniz (opsiyonel)"
+                        options={[
+                          { value: '', label: 'Seçiniz (opsiyonel)' },
+                          ...alanlar.map((alan) => ({ value: String(alan.id), label: alan.ad })),
+                        ]}
+                        onChange={(val) => setFormData({ ...formData, alan_id: val ? Number(val) : '' })}
+                      />
+                    </div>
+
+                    <div className="ogd-field">
+                      <label className="ogd-label" htmlFor="obd-seviye">Sınıf Seviyesi</label>
+                      <AuraSelect
+                        id="obd-seviye"
+                        value={formData.sinif_seviyesi_id ? String(formData.sinif_seviyesi_id) : ''}
+                        placeholder="Seçiniz..."
+                        options={[
+                          { value: '', label: 'Seçiniz...' },
+                          ...sinifSeviyeleri.map((seviye) => ({ value: String(seviye.id), label: seviye.ad })),
+                        ]}
+                        onChange={(val) =>
+                          setFormData({
+                            ...formData,
+                            sinif_seviyesi_id: val ? Number(val) : '',
+                            sinif_id: '',
+                          })
+                        }
+                      />
+                    </div>
+
+                    <div className="ogd-field">
+                      <label className="ogd-label" htmlFor="obd-sinif">Sınıf</label>
+                      <AuraSelect
+                        id="obd-sinif"
+                        value={formData.sinif_id ? String(formData.sinif_id) : ''}
+                        placeholder="Seçiniz..."
+                        disabled={!formData.sinif_seviyesi_id}
+                        options={[
+                          { value: '', label: 'Seçiniz...' },
+                          ...siniflar
+                            .filter((s) => !formData.sinif_seviyesi_id || s.sinif_seviyesi_id === Number(formData.sinif_seviyesi_id))
+                            .map((sinif) => ({ value: String(sinif.id), label: sinif.ad })),
+                        ]}
+                        onChange={(val) => setFormData({ ...formData, sinif_id: val ? Number(val) : '' })}
+                      />
                     </div>
                   </div>
                 </div>
-              </div>
+
+                <div className="ogd-fcard">
+                  <SchoolAutocomplete
+                    label={isMezun ? 'Mezun Olduğu Okul' : 'Geldiği Okul'}
+                    value={formData.school_id}
+                    displayValue={formData.school_ad}
+                    placeholder="Okul adı yazarak arayın"
+                    onChange={(schoolId, schoolAd) =>
+                      setFormData({ ...formData, school_id: schoolId, school_ad: schoolAd })
+                    }
+                  />
+                </div>
+
+                <div className="ogd-drw-alert is-info">
+                  <Info size={16} strokeWidth={2.2} style={{ flexShrink: 0, marginTop: 2 }} />
+                  <span>Sınıf değişikliği aktif döneme ait sınıf yerleşimini de otomatik olarak günceller.</span>
+                </div>
+              </>
             )}
           </div>
 
-          {/* Footer */}
-          <div 
-            className="obd-footer"
-            style={{
-              padding: '20px 24px',
-              borderTop: '1px solid #e2e8f0',
-              background: '#f8fafc',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-            }}
-          >
-            <button
-              type="button"
-              onClick={onClose}
-              style={{
-                padding: '12px 24px',
-                borderRadius: '10px',
-                border: '1px solid #e2e8f0',
-                background: 'white',
-                color: '#64748b',
-                fontSize: '14px',
-                fontWeight: 600,
-                cursor: 'pointer',
-                transition: 'all 0.2s',
-              }}
-              onMouseOver={(e) => {
-                e.currentTarget.style.borderColor = '#cbd5e1';
-                e.currentTarget.style.background = '#f8fafc';
-              }}
-              onMouseOut={(e) => {
-                e.currentTarget.style.borderColor = '#e2e8f0';
-                e.currentTarget.style.background = 'white';
-              }}
-            >
+          <div className="ogd-drw-foot">
+            <button type="button" className="ogd-drw-btn" onClick={requestClose} disabled={loading}>
               İptal
             </button>
-            <button
-              type="submit"
-              disabled={loading}
-              style={{
-                padding: '12px 32px',
-                borderRadius: '10px',
-                border: 'none',
-                background: loading ? '#94a3b8' : 'linear-gradient(135deg, #3b82f6, #6366f1)',
-                color: 'white',
-                fontSize: '14px',
-                fontWeight: 600,
-                cursor: loading ? 'not-allowed' : 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '8px',
-                boxShadow: loading ? 'none' : '0 4px 12px rgba(59, 130, 246, 0.3)',
-                transition: 'all 0.2s',
-              }}
-            >
-              {loading ? (
-                <>
-                  <span style={{
-                    width: '16px',
-                    height: '16px',
-                    border: '2px solid rgba(255,255,255,0.3)',
-                    borderTopColor: 'white',
-                    borderRadius: '50%',
-                    animation: 'spin 1s linear infinite',
-                  }} />
-                  Kaydediliyor...
-                </>
-              ) : (
-                <>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                    <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z"/>
-                    <polyline points="17 21 17 13 7 13 7 21"/>
-                    <polyline points="7 3 7 8 15 8"/>
-                  </svg>
-                  Değişiklikleri Kaydet
-                </>
+
+            <div className="ogd-drw-foot-right">
+              {stepIndex > 0 && (
+                <button
+                  type="button"
+                  className="ogd-drw-btn"
+                  style={{ padding: '0 14px' }}
+                  onClick={() => setActiveStep(STEPS[stepIndex - 1].key)}
+                  aria-label="Önceki adım"
+                >
+                  <ArrowLeft size={16} strokeWidth={2.2} />
+                </button>
               )}
-            </button>
+              {stepIndex < STEPS.length - 1 ? (
+                <button
+                  type="button"
+                  className="ogd-drw-btn"
+                  style={{ padding: '0 14px' }}
+                  onClick={() => setActiveStep(STEPS[stepIndex + 1].key)}
+                  aria-label="Sonraki adım"
+                >
+                  <ArrowRight size={16} strokeWidth={2.2} />
+                </button>
+              ) : null}
+              <button type="submit" className="ogd-drw-btn is-primary" disabled={loading}>
+                <Save size={16} strokeWidth={2.2} />
+                {loading ? 'Kaydediliyor…' : 'Kaydet'}
+              </button>
+            </div>
           </div>
         </form>
       </div>
@@ -1199,27 +1000,31 @@ export default function OgrenciBilgiDrawer({
         onApply={() => kimlik.acceptLookup(formData.telefon)}
         onClose={() => kimlik.dismissForChangeNumber(formData.telefon)}
         onChangeNumber={() => {
+          if (resolveConflictResetField(kimlik.result) === "tc") {
+            kimlik.dismissForChangeNumber();
+            setFormData((prev) => ({ ...prev, tc_kimlik_no: "" }));
+            setError("Bu T.C. Kimlik No başka bir kişiye ait. Lütfen farklı bir TC girin.");
+            return;
+          }
           kimlik.dismissForChangeNumber(formData.telefon);
           setFormData((prev) => ({ ...prev, telefon: "" }));
           setError("Bu telefon başka bir kişiye ait. Lütfen farklı bir numara girin.");
         }}
       />
 
-      <style jsx>{`
-        @keyframes slideIn {
-          from {
-            transform: translateX(100%);
-          }
-          to {
-            transform: translateX(0);
-          }
-        }
-        @keyframes spin {
-          to {
-            transform: rotate(360deg);
-          }
-        }
-      `}</style>
-    </>
+      <ConfirmModal
+        open={confirmDiscardOpen}
+        title="Kaydedilmemiş değişiklikler"
+        description="Öğrenci bilgilerinde yaptığınız değişiklikler kaydedilmedi. Çıkarsanız değişiklikler kaybolacak."
+        confirmLabel="Kaydetmeden Çık"
+        danger
+        onConfirm={() => {
+          setConfirmDiscardOpen(false);
+          onClose();
+        }}
+        onCancel={() => setConfirmDiscardOpen(false)}
+      />
+    </div>,
+    document.body
   );
 }

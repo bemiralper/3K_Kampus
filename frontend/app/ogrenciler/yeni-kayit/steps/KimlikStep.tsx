@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import AppDatePicker from "@/components/ui/AppDatePicker";
+import AuraSelect from "@/app/ogrenciler/[id]/components/AuraSelect";
+import { MessageCircle } from "lucide-react";
 import {
   LookupOption,
   MetadataResponse,
@@ -9,7 +11,7 @@ import {
   TcCheckResponse,
   WizardData,
 } from "../types";
-import { formatPhone, titleCase, validateTcKimlik } from "../utils";
+import { formatPhone, isValidEmail, titleCase, validateTcKimlik } from "../utils";
 import { apiFetch } from "@/lib/api";
 import KisiBulunduModal from "@/components/kimlik/KisiBulunduModal";
 import OgrenciKimlikEkPanel from "@/components/kimlik/OgrenciKimlikEkPanel";
@@ -18,6 +20,7 @@ import { useKimlikLookup } from "@/hooks/useKimlikLookup";
 import {
   kimlikFieldClass,
   mergeKimlikForOgrenci,
+  resolveConflictResetField,
   tcReadonlyClass,
 } from "@/lib/kimlik-form-utils";
 
@@ -49,6 +52,7 @@ export default function KimlikStep({
 }: KimlikStepProps) {
   const [tcChecking, setTcChecking] = useState(false);
   const [tcResult, setTcResult] = useState<TcCheckResponse | null>(null);
+  const [emailTouched, setEmailTouched] = useState(false);
   const debounceRef = useRef<NodeJS.Timeout | null>(null);
 
   const kimlik = useKimlikLookup({
@@ -192,24 +196,24 @@ export default function KimlikStep({
         {/* Kayıt Türü */}
         <div className="wizard-field">
           <label className="wizard-label required">Kayıt Türü</label>
-          <select
-            className={`wizard-select ${errors.kayit_turu ? 'error' : ''}`}
-            value={data.student.kayit_turu ?? ""}
+          <AuraSelect
+            value={data.student.kayit_turu ? String(data.student.kayit_turu) : ""}
+            placeholder="Seçiniz"
             disabled={registrationLocked}
-            onChange={(e) =>
+            options={[
+              { value: "", label: "Seçiniz" },
+              ...(metadata.lookups.registration_type || []).map((option: LookupOption) => ({
+                value: String(option.id),
+                label: option.label,
+              })),
+            ]}
+            onChange={(val) =>
               onChange({
                 ...data,
-                student: { ...data.student, kayit_turu: Number(e.target.value) || undefined },
+                student: { ...data.student, kayit_turu: val ? Number(val) : undefined },
               })
             }
-          >
-            <option value="">Seçiniz</option>
-            {metadata.lookups.registration_type?.map((option: LookupOption) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+          />
           {errors.kayit_turu && <span className="wizard-error">{errors.kayit_turu}</span>}
         </div>
 
@@ -309,7 +313,6 @@ export default function KimlikStep({
                 },
               })
             }
-            style={{ height: 42 }}
             status={errors.dogum_tarihi ? "error" : undefined}
             disableFuture
             className={kimlikFieldClass(
@@ -324,23 +327,23 @@ export default function KimlikStep({
         {/* Cinsiyet */}
         <div className="wizard-field">
           <label className="wizard-label required">Cinsiyet</label>
-          <select
-            className={`wizard-select ${errors.cinsiyet ? "error" : ""}`}
-            value={data.student.cinsiyet ?? ""}
-            onChange={(e) =>
+          <AuraSelect
+            value={data.student.cinsiyet ? String(data.student.cinsiyet) : ""}
+            placeholder="Seçiniz"
+            options={[
+              { value: "", label: "Seçiniz" },
+              ...(metadata.lookups.gender || []).map((option: LookupOption) => ({
+                value: String(option.id),
+                label: option.label,
+              })),
+            ]}
+            onChange={(val) =>
               onChange({
                 ...data,
-                student: { ...data.student, cinsiyet: Number(e.target.value) || undefined },
+                student: { ...data.student, cinsiyet: val ? Number(val) : undefined },
               })
             }
-          >
-            <option value="">Seçiniz</option>
-            {metadata.lookups.gender?.map((option: LookupOption) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+          />
           {errors.cinsiyet && <span className="wizard-error">{errors.cinsiyet}</span>}
         </div>
 
@@ -349,7 +352,11 @@ export default function KimlikStep({
           <label className="wizard-label">E-posta</label>
           <input
             type="email"
-            className={kimlikFieldClass("wizard-input", "email", kimlik.highlightedFields)}
+            className={kimlikFieldClass(
+              `wizard-input${errors.email || (emailTouched && !isValidEmail(data.student.email)) ? " error" : ""}`,
+              "email",
+              kimlik.highlightedFields,
+            )}
             value={data.student.email}
             placeholder="ornek@email.com"
             onChange={(e) =>
@@ -358,7 +365,13 @@ export default function KimlikStep({
                 student: { ...data.student, email: e.target.value },
               })
             }
+            onBlur={() => setEmailTouched(true)}
           />
+          {(errors.email || (emailTouched && !isValidEmail(data.student.email))) && (
+            <span className="wizard-error">
+              {errors.email || "Geçerli bir e-posta adresi giriniz"}
+            </span>
+          )}
         </div>
 
         {/* Telefon */}
@@ -368,7 +381,7 @@ export default function KimlikStep({
             type="text"
             className={kimlikFieldClass("wizard-input", "telefon", kimlik.highlightedFields)}
             value={data.student.telefon}
-            placeholder="(5XX) XXX XX XX"
+            placeholder="05XX XXX XX XX"
             onChange={(e) => {
               const formatted = formatPhone(e.target.value);
               onChange({
@@ -380,25 +393,25 @@ export default function KimlikStep({
             onBlur={() => kimlik.checkPhone(data.student.telefon)}
           />
           {kimlik.phoneError && <span className="kimlik-phone-error">{kimlik.phoneError}</span>}
-          <label className="wizard-check" style={{ display: "flex", gap: 8, alignItems: "flex-start", marginTop: 8 }}>
-            <input
-              type="checkbox"
-              checked={data.student.whatsapp_uygun !== false}
-              onChange={(e) =>
-                onChange({
-                  ...data,
-                  student: { ...data.student, whatsapp_uygun: e.target.checked },
-                })
-              }
-              style={{ marginTop: 3 }}
-            />
-            <span>
-              <span className="wizard-label" style={{ marginBottom: 0 }}>WhatsApp gidebilir</span>
-              <span className="wizard-hint" style={{ display: "block", fontSize: 12, color: "#64748b" }}>
-                WhatsApp&apos;ı olmayan numaralarda kapatın. Kapalı numaraya mesaj gitmez.
-              </span>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={data.student.whatsapp_uygun !== false}
+            className={`oyk-toggle-inline${data.student.whatsapp_uygun !== false ? " is-on" : ""}`}
+            onClick={() =>
+              onChange({
+                ...data,
+                student: { ...data.student, whatsapp_uygun: !(data.student.whatsapp_uygun !== false) },
+              })
+            }
+            title="WhatsApp'ı olmayan numaralarda kapatın. Kapalıysa otomatik mesaj gitmez."
+          >
+            <span className="oyk-toggle-inline-label">
+              <MessageCircle size={14} strokeWidth={2.2} />
+              WhatsApp mesajı gidebilir
             </span>
-          </label>
+            <span className={`oyk-switch is-sm${data.student.whatsapp_uygun !== false ? " is-on" : ""}`} aria-hidden />
+          </button>
         </div>
       </div>
 
@@ -412,6 +425,17 @@ export default function KimlikStep({
         onApply={handleApplyExisting}
         onClose={() => kimlik.dismissForChangeNumber(data.student.telefon)}
         onChangeNumber={() => {
+          if (resolveConflictResetField(modalKimlik) === "tc") {
+            if (debounceRef.current) clearTimeout(debounceRef.current);
+            kimlik.dismissForChangeNumber();
+            kimlik.setResult(null);
+            setTcResult(null);
+            onChange({
+              ...data,
+              student: { ...data.student, tc_kimlik_no: "" },
+            });
+            return;
+          }
           const phone = data.student.telefon;
           kimlik.dismissForChangeNumber(phone);
           onChange({

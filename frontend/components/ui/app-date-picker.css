@@ -1,0 +1,459 @@
+/* ============================================================
+   Aura Soft Glass DatePicker (AppDatePicker)
+   Modern Light & Dark Mode + Auto-dot GG.AA.YYYY input
+   Namespace: .adp-* (Koç portalından tamamen bağımsız)
+   ============================================================ */
+
+.adp-wrap {
+  --adp-brand: #0262a7;
+  --adp-brand-hover: #014e87;
+  --adp-brand-soft: rgba(2, 98, 167, 0.11);
+  --adp-brand-ring: rgba(2, 98, 167, 0.22);
+  --adp-bg: #f4f7fc;
+  --adp-surface: rgba(255, 255, 255, 0.96);
+  --adp-border: rgba(15, 35, 68, 0.14);
+  --adp-border-soft: rgba(15, 35, 68, 0.08);
+  --adp-text: #0f172a;
+  --adp-text-2: #334155;
+  --adp-text-3: #64748b;
+  --adp-text-4: #8d9cb0;
+  --adp-danger: #e5484d;
+  --adp-danger-soft: #fde8e8;
+  --adp-shadow: 0 24px 60px -16px rgba(15, 35, 68, 0.28), 0 4px 16px -6px rgba(2, 98, 167, 0.12);
+
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  min-width: 0;
+}
+
+.adp-popover {
+  --adp-brand: #0262a7;
+  --adp-brand-hover: #014e87;
+  --adp-brand-soft: rgba(2, 98, 167, 0.11);
+  --adp-brand-ring: rgba(2, 98, 167, 0.22);
+  --adp-surface: rgba(255, 255, 255, 0.97);
+  --adp-tile: #f4f7fc;
+  --adp-border: rgba(15, 35, 68, 0.12);
+  --adp-border-soft: rgba(15, 35, 68, 0.07);
+  --adp-text: #0f172a;
+  --adp-text-2: #334155;
+  --adp-text-3: #64748b;
+  --adp-text-4: #94a3b8;
+  --adp-shadow: 0 26px 64px -16px rgba(15, 35, 68, 0.3), 0 6px 18px -8px rgba(2, 98, 167, 0.14);
+
+  position: fixed;
+  width: 296px;
+  max-width: calc(100vw - 24px);
+  padding: 14px;
+  border-radius: 22px;
+  background: var(--adp-surface);
+  border: 1px solid var(--adp-border);
+  box-shadow: var(--adp-shadow);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  color: var(--adp-text);
+  box-sizing: border-box;
+  animation: adpPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+  user-select: none;
+}
+
+@keyframes adpPopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+html[data-admin-theme="dark"] .adp-wrap,
+html[data-admin-theme="dark"] .adp-popover {
+  color-scheme: dark;
+  --adp-brand: #38bdf8;
+  --adp-brand-hover: #7dd3fc;
+  --adp-brand-soft: rgba(56, 189, 248, 0.16);
+  --adp-brand-ring: rgba(56, 189, 248, 0.3);
+  --adp-bg: rgba(13, 19, 32, 0.88);
+  --adp-surface: rgba(20, 27, 43, 0.97);
+  --adp-tile: rgba(30, 41, 59, 0.72);
+  --adp-border: rgba(255, 255, 255, 0.14);
+  --adp-border-soft: rgba(255, 255, 255, 0.08);
+  --adp-text: #eef3f9;
+  --adp-text-2: #cbd5e1;
+  --adp-text-3: #94a3b8;
+  --adp-text-4: #64748b;
+  --adp-danger: #f87171;
+  --adp-danger-soft: rgba(239, 68, 68, 0.2);
+  --adp-shadow: 0 28px 68px -14px rgba(0, 0, 0, 0.78), inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+/* ── Input Control ── */
+.adp-control {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  height: 44px;
+  padding: 0 6px 0 14px;
+  border-radius: 14px;
+  border: 1.5px solid var(--adp-border);
+  background: var(--adp-bg);
+  color: var(--adp-text);
+  box-sizing: border-box;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.adp-wrap.is-sm .adp-control {
+  height: 36px;
+  border-radius: 11px;
+  padding: 0 4px 0 11px;
+}
+
+.adp-wrap.is-lg .adp-control {
+  height: 48px;
+  border-radius: 15px;
+}
+
+.adp-control:hover:not(.is-disabled) {
+  border-color: var(--adp-brand-ring);
+}
+
+.adp-wrap.is-open .adp-control,
+.adp-control:focus-within:not(.is-disabled) {
+  border-color: var(--adp-brand);
+  background: var(--adp-surface);
+  box-shadow: 0 0 0 4px var(--adp-brand-ring);
+}
+
+.adp-control.is-error {
+  border-color: var(--adp-danger) !important;
+  background: var(--adp-danger-soft) !important;
+}
+
+.adp-control.is-warning {
+  border-color: #d99100 !important;
+}
+
+.adp-control.is-disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.adp-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  width: 100%;
+  height: 100%;
+  border: 0 !important;
+  outline: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.015em;
+  color: var(--adp-text) !important;
+}
+
+.adp-wrap.is-sm .adp-input {
+  font-size: 13px;
+}
+
+.adp-input::placeholder {
+  color: var(--adp-text-4) !important;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+.adp-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 0;
+  background: transparent;
+  color: var(--adp-text-3);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.adp-wrap.is-sm .adp-icon-btn {
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+}
+
+@media (max-width: 768px) {
+  .adp-input,
+  .adp-wrap.is-sm .adp-input {
+    font-size: 16px;
+  }
+
+  .adp-icon-btn,
+  .adp-wrap.is-sm .adp-icon-btn {
+    width: 34px;
+    height: 34px;
+  }
+}
+
+.adp-icon-btn:hover:not(:disabled) {
+  background: var(--adp-brand-soft);
+  color: var(--adp-brand);
+}
+
+.adp-icon-btn.is-active {
+  color: var(--adp-brand);
+  background: var(--adp-brand-soft);
+}
+
+.adp-icon-btn:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.adp-error-text {
+  margin-top: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--adp-danger);
+}
+
+/* ── Popover Header ── */
+.adp-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 12px;
+}
+
+.adp-nav-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--adp-text-2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  flex-shrink: 0;
+}
+
+.adp-nav-btn:hover {
+  background: var(--adp-brand-soft);
+  color: var(--adp-brand);
+}
+
+.adp-title-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.adp-title-pill {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--adp-text);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+
+.adp-title-pill:hover,
+.adp-title-pill.is-active {
+  background: var(--adp-brand-soft);
+  color: var(--adp-brand);
+}
+
+/* ── Weekday Header & Day Grid ── */
+.adp-weekdays {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 2px;
+  margin-bottom: 4px;
+}
+
+.adp-weekday {
+  text-align: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--adp-text-4);
+  padding: 4px 0;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.adp-days {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+
+.adp-day {
+  position: relative;
+  height: 35px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--adp-text);
+  font-size: 13px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: all 0.13s ease;
+  padding: 0;
+}
+
+.adp-day.is-outside {
+  color: var(--adp-text-4);
+  font-weight: 500;
+  opacity: 0.62;
+}
+
+.adp-day:hover:not(:disabled):not(.is-selected) {
+  background: var(--adp-brand-soft);
+  color: var(--adp-brand);
+}
+
+.adp-day.is-today:not(.is-selected) {
+  border-color: var(--adp-brand);
+  color: var(--adp-brand);
+  font-weight: 800;
+}
+
+.adp-day.is-selected {
+  background: linear-gradient(135deg, #0262a7, #0380d4);
+  color: #ffffff;
+  font-weight: 800;
+  box-shadow: 0 6px 14px -6px rgba(2, 98, 167, 0.58);
+}
+
+html[data-admin-theme="dark"] .adp-day.is-selected {
+  background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+  color: #062134;
+}
+
+.adp-day:disabled {
+  color: var(--adp-text-4);
+  opacity: 0.34;
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+
+/* ── Month / Year 3×4 Grids ── */
+.adp-grid-12 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+  padding: 4px 0;
+}
+
+.adp-cell {
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--adp-border-soft);
+  background: var(--adp-tile, rgba(244, 247, 252, 0.72));
+  color: var(--adp-text-2);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.adp-cell:hover:not(:disabled):not(.is-selected) {
+  border-color: var(--adp-brand-ring);
+  background: var(--adp-brand-soft);
+  color: var(--adp-brand);
+}
+
+.adp-cell.is-current:not(.is-selected) {
+  border-color: var(--adp-brand);
+  color: var(--adp-brand);
+}
+
+.adp-cell.is-selected {
+  background: linear-gradient(135deg, #0262a7, #0380d4);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+html[data-admin-theme="dark"] .adp-cell.is-selected {
+  background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+  color: #062134;
+}
+
+.adp-cell:disabled {
+  opacity: 0.34;
+  cursor: not-allowed;
+}
+
+/* ── Footer Shortcuts ── */
+.adp-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--adp-border-soft);
+}
+
+.adp-foot-btn {
+  height: 30px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--adp-text-3);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.adp-foot-btn:hover:not(:disabled) {
+  background: var(--adp-brand-soft);
+  color: var(--adp-brand);
+}
+
+.adp-foot-btn.is-primary {
+  background: var(--adp-brand-soft);
+  color: var(--adp-brand);
+}
+
+.adp-foot-btn.is-primary:hover:not(:disabled) {
+  background: var(--adp-brand);
+  color: #ffffff;
+}
+
+html[data-admin-theme="dark"] .adp-foot-btn.is-primary:hover:not(:disabled) {
+  color: #062134;
+}
+
+.adp-foot-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}

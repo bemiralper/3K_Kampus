@@ -1,21 +1,23 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { Calculator, Check, FileText, Minus, Plus, X } from 'lucide-react';
 import type { LastQuotaDefault } from '@/lib/resources-api';
 import type { StudentResource, SelectedContent, RoutineQuotaKind } from '../types';
 import { quotaTopicId, routineQuotaKindOf } from '../types';
 import K3ModePicker from '@/components/odev/K3ModePicker';
+import PortalSelect from '@/components/ui/PortalSelect';
 import { k3TopicKey, type K3Mode, type TopicK3Map } from '@/lib/k3-mode';
 
-const PRESETS = [10, 15, 20, 25, 30];
+const PRESETS = [10, 15, 20, 25, 30, 40];
 
-const KIND_META: Record<RoutineQuotaKind, { label: string; icon: string; accent: string; bg: string }> = {
-  PARAGRAF: { label: 'Paragraf', icon: '📄', accent: '#0369a1', bg: 'rgba(3,105,161,0.06)' },
-  PROBLEM: { label: 'Problem', icon: '🔢', accent: '#b45309', bg: 'rgba(180,83,9,0.06)' },
+const KIND_META: Record<RoutineQuotaKind, { label: string }> = {
+  PARAGRAF: { label: 'Paragraf' },
+  PROBLEM: { label: 'Problem' },
 };
 
 function bookLabel(book: StudentResource) {
-  return book.publisher ? `${book.resource_name}` : book.resource_name;
+  return book.publisher ? `${book.resource_name} — ${book.publisher}` : book.resource_name;
 }
 
 function QuotaKindCard({
@@ -47,10 +49,10 @@ function QuotaKindCard({
       setDaily(String(cartItem.dailyQuestionCount || Math.max(1, Math.round((cartItem.questionCount || 7) / 7))));
       return;
     }
-    const preferred = lastDefault?.resource_book
-      && books.some((b) => b.resource_book === lastDefault.resource_book)
-      ? lastDefault.resource_book
-      : books[0]?.resource_book;
+    const preferred =
+      lastDefault?.resource_book && books.some((b) => b.resource_book === lastDefault.resource_book)
+        ? lastDefault.resource_book
+        : books[0]?.resource_book;
     setBookId(preferred ? String(preferred) : '');
     setDaily(String(lastDefault?.daily_question_count || 20));
   }, [kind, lastDefault, cartItem, books]);
@@ -61,26 +63,24 @@ function QuotaKindCard({
   const inCart = Boolean(cartItem);
   const topicId = quotaTopicId(kind);
   const activeBookId = selected?.resource_book || cartItem?.bookId || 0;
-  const k3Rec = activeBookId
-    ? topicK3[k3TopicKey(activeBookId, topicId)]
-    : undefined;
+  const k3Rec = activeBookId ? topicK3[k3TopicKey(activeBookId, topicId)] : undefined;
   const k3Mode = k3Rec?.mode || cartItem?.k3Mode || null;
   const k3Minutes = k3Rec?.targetMinutes ?? cartItem?.k3TargetMinutes ?? null;
 
   return (
-    <div
-      className="odev-quota-card"
-      style={{ borderColor: inCart ? meta.accent : 'var(--border-color)', background: meta.bg }}
-    >
+    <div className={`odev-quota-card is-${kind.toLowerCase()}${inCart ? ' is-in-cart' : ''}`}>
       <div className="odev-quota-card-head">
-        <div>
-          <div className="odev-quota-card-title">
-            <span>{meta.icon}</span> {meta.label}
-          </div>
-          <div className="odev-quota-card-sub">
-            {lastDefault
-              ? `Son ödev: ${lastDefault.daily_question_count} günlük / ${lastDefault.weekly_question_count} haftalık`
-              : 'İstediğiniz hafta ekleyin — zorunlu değil'}
+        <div className="odev-quota-head-left">
+          <span className="odev-quota-icon" aria-hidden>
+            {kind === 'PARAGRAF' ? <FileText size={14} strokeWidth={2.2} /> : <Calculator size={14} strokeWidth={2.2} />}
+          </span>
+          <div className="odev-quota-head-copy">
+            <div className="odev-quota-card-title">{meta.label}</div>
+            <div className="odev-quota-card-sub">
+              {lastDefault
+                ? `Son: ${lastDefault.daily_question_count}/gün · ${lastDefault.weekly_question_count}/hf`
+                : 'Opsiyonel haftalık rutin'}
+            </div>
           </div>
         </div>
         <div className="odev-quota-card-tools">
@@ -91,22 +91,26 @@ function QuotaKindCard({
               onChange={(mode, minutes) => onTopicK3Change(activeBookId, topicId, mode, minutes)}
             />
           )}
-          {inCart && <span className="odev-quota-chip">Sepette</span>}
+          {inCart && (
+            <span className="odev-quota-chip">
+              <Check size={11} strokeWidth={2.6} /> Sepette
+            </span>
+          )}
         </div>
       </div>
 
       {books.length === 0 ? (
         <p className="odev-quota-empty">
-          Öğrenciye atanmış {meta.label.toLocaleLowerCase('tr')} kitabı yok. Önce kaynak havuzundan atayın.
+          Atanmış {meta.label.toLocaleLowerCase('tr')} kitabı yok. Önce kaynak havuzundan ekleyin.
         </p>
       ) : (
-        <>
-          <label className="odev-quota-label">Kitap / yayınevi</label>
-          <select
-            className="odev-quota-select"
+        <div className="odev-quota-body">
+          <PortalSelect
+            fullWidth
+            size="sm"
+            ariaLabel={`${meta.label} kitabı`}
             value={bookId}
-            onChange={(e) => {
-              const nextId = e.target.value;
+            onChange={(nextId) => {
               const prevId = bookId;
               setBookId(nextId);
               if (!onTopicK3Change || !prevId || !nextId || prevId === nextId) return;
@@ -116,72 +120,78 @@ function QuotaKindCard({
                 onTopicK3Change(Number(nextId), topicId, prev.mode, prev.targetMinutes ?? null);
               }
             }}
-          >
-            {books.map((book) => (
-              <option key={book.resource_book} value={book.resource_book}>
-                {bookLabel(book)}
-              </option>
-            ))}
-          </select>
+            options={books.map((book) => ({
+              value: String(book.resource_book),
+              label: bookLabel(book),
+            }))}
+          />
 
-          <label className="odev-quota-label">Günlük soru</label>
-          <div className="odev-quota-stepper">
-            <button
-              type="button"
-              className="odev-quota-step"
-              onClick={() => setDaily(String(Math.max(1, dailyNum - 5)))}
-            >
-              −
-            </button>
-            <input
-              type="number"
-              min={1}
-              className="odev-quota-input"
-              value={daily}
-              onChange={(e) => setDaily(e.target.value)}
-            />
-            <button
-              type="button"
-              className="odev-quota-step"
-              onClick={() => setDaily(String(dailyNum + 5))}
-            >
-              +
-            </button>
-            <div className="odev-quota-weekly">
-              Haftalık <strong>{weekly}</strong>
-            </div>
-          </div>
-
-          <div className="odev-quota-presets">
-            {PRESETS.map((n) => (
+          <div className="odev-quota-controls-row">
+            <div className="odev-quota-stepper">
               <button
-                key={n}
                 type="button"
-                className={`odev-quota-preset${dailyNum === n ? ' is-active' : ''}`}
-                onClick={() => setDaily(String(n))}
+                className="odev-quota-step"
+                aria-label="5 azalt"
+                onClick={() => setDaily(String(Math.max(1, dailyNum - 5)))}
               >
-                {n}
+                <Minus size={12} strokeWidth={2.4} />
               </button>
-            ))}
+              <input
+                type="number"
+                min={1}
+                className="odev-quota-input"
+                aria-label={`${meta.label} günlük soru`}
+                value={daily}
+                onChange={(e) => setDaily(e.target.value)}
+              />
+              <button
+                type="button"
+                className="odev-quota-step"
+                aria-label="5 artır"
+                onClick={() => setDaily(String(dailyNum + 5))}
+              >
+                <Plus size={12} strokeWidth={2.4} />
+              </button>
+            </div>
+
+            <div className="odev-quota-presets">
+              {PRESETS.map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  className={`odev-quota-preset${dailyNum === n ? ' is-active' : ''}`}
+                  onClick={() => setDaily(String(n))}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
+
+            <span className="odev-quota-weekly">{weekly} soru/hf</span>
           </div>
 
           <div className="odev-quota-actions">
             <button
               type="button"
               className="odev-quota-add"
-              style={{ background: meta.accent }}
               disabled={!selected || dailyNum < 1}
               onClick={() => selected && onAdd(selected, dailyNum)}
             >
               {inCart ? 'Güncelle' : 'Ödeve ekle'}
             </button>
             {inCart && cartItem && (
-              <button type="button" className="odev-quota-remove" onClick={() => onRemove(cartItem.id)}>
-                Çıkar
+              <button
+                type="button"
+                className="odev-quota-remove"
+                aria-label="Sepetten çıkar"
+                onClick={() => onRemove(cartItem.id)}
+              >
+                <X size={13} strokeWidth={2.2} />
+                <span>Çıkar</span>
               </button>
             )}
           </div>
-        </>
+        </div>
       )}
     </div>
   );

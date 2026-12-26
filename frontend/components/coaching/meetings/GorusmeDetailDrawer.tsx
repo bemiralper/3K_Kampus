@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import PortalSelect from '@/components/ui/PortalSelect';
 import {
   aksiyonService,
   gorusmeService,
@@ -480,17 +481,17 @@ export default function GorusmeDetailDrawer({
                         onKeyDown={(e) => e.key === 'Enter' && handleAddAksiyon()}
                         className="flex-1 px-3 py-2 bg-white border border-gray-200 rounded-lg text-[13px] outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-500/10"
                       />
-                      <select
+                      <PortalSelect
+                        size="sm"
+                        ariaLabel="Aksiyon sorumlusu"
                         value={newAksiyon.sorumlu}
-                        onChange={(e) => setNewAksiyon({ ...newAksiyon, sorumlu: e.target.value })}
-                        className="px-2 py-2 bg-white border border-gray-200 rounded-lg text-[12px] outline-none"
-                      >
-                        {AKSIYON_SORUMLULARI.map((s) => (
-                          <option key={s.value} value={s.value}>
-                            {s.label}
-                          </option>
-                        ))}
-                      </select>
+                        onChange={(val) => setNewAksiyon({ ...newAksiyon, sorumlu: val })}
+                        style={{ minWidth: 120 }}
+                        options={AKSIYON_SORUMLULARI.map((s) => ({
+                          value: s.value,
+                          label: s.label,
+                        }))}
+                      />
                       <input
                         type="date"
                         value={newAksiyon.deadline}

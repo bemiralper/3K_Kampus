@@ -533,14 +533,30 @@ def api_egitim_yili_delete_info(request, pk):
 
 def api_kurum_subeler(request, kurum_id):
     """Kuruma bağlı şubeler API"""
+    if not request.user.is_authenticated:
+        return JsonResponse({'success': False, 'error': 'Oturum gerekli'}, status=401)
+    from shared.kurum_access import user_can_access_kurum
+
+    if not user_can_access_kurum(request.user, kurum_id):
+        return JsonResponse({'success': False, 'error': 'Bu kuruma erişim yetkiniz yok'}, status=403)
     subeler = Sube.objects.filter(kurum_id=kurum_id, aktif_mi=True).values('id', 'ad')
     return JsonResponse({'success': True, 'data': list(subeler)})
 
 
 def legacy_kurum_tanimlar_api(request):
     """Legacy kurum yönetimi sayfası için API"""
+    if not request.user.is_authenticated:
+        return JsonResponse({'success': False, 'error': 'Oturum gerekli'}, status=401)
+
     kurumlar = Kurum.objects.all().order_by('-id')
     subeler = Sube.objects.select_related('kurum').all().order_by('-id')
+    if not request.user.is_superuser:
+        from shared.kurum_access import user_linked_kurum_ids
+
+        linked_ids = user_linked_kurum_ids(request.user)
+        if linked_ids:
+            kurumlar = kurumlar.filter(id__in=linked_ids)
+            subeler = subeler.filter(kurum_id__in=linked_ids)
     egitim_yillari = EgitimYili.objects.all().order_by('-baslangic_yil')
 
     return JsonResponse({
@@ -591,7 +607,6 @@ def legacy_kurum_tanimlar_api(request):
     })
 
 
-@csrf_exempt
 def api_set_active_context(request):
     """
     Aktif kurum, şube ve eğitim yılını session'a kaydet.
@@ -603,8 +618,13 @@ def api_set_active_context(request):
     """
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
+    if not request.user.is_authenticated:
+        return JsonResponse({'success': False, 'error': 'Oturum gerekli'}, status=401)
     
     try:
+        from shared.kurum_access import user_can_access_kurum
+        from shared.sube_access import get_allowed_subeler_for_user, user_has_global_sube_access
+
         data = json.loads(request.body)
         
         kurum_id = data.get('kurum_id')
@@ -622,11 +642,14 @@ def api_set_active_context(request):
                     {'success': False, 'error': 'Kurum askıya alınmış (aktif değil)'},
                     status=400,
                 )
-            request.session['active_kurum_id'] = kurum.id
-            request.session['active_kurum_ad'] = kurum.ad
+            if not user_can_access_kurum(request.user, kurum.id):
+                return JsonResponse(
+                    {'success': False, 'error': 'Bu kuruma erişim yetkiniz yok'},
+                    status=403,
+                )
 
         if sube_id:
-            sube = get_object_or_404(Sube, pk=sube_id)
+            sube = get_object_or_404(Sube.objects.select_related('kurum'), pk=sube_id)
             if not sube.aktif_mi:
                 return JsonResponse(
                     {'success': False, 'error': 'Şube askıya alınmış (aktif değil)'},
@@ -637,34 +660,46 @@ def api_set_active_context(request):
                     {'success': False, 'error': 'Şube seçili kuruma ait değil'},
                     status=400,
                 )
-            request.session['active_sube_id'] = sube.id
-            request.session['active_sube_ad'] = sube.ad
-            if not kurum_id:
-                request.session['active_kurum_id'] = sube.kurum_id
-                request.session['active_kurum_ad'] = sube.kurum.ad
+            effective_kurum_id = kurum.id if kurum else sube.kurum_id
+            if not user_can_access_kurum(request.user, effective_kurum_id):
+                return JsonResponse(
+                    {'success': False, 'error': 'Bu kuruma erişim yetkiniz yok'},
+                    status=403,
+                )
+            if not user_has_global_sube_access(request.user):
+                allowed_ids = set(
+                    get_allowed_subeler_for_user(
+                        request.user,
+                        kurum_id=effective_kurum_id,
+                        egitim_yili_id=egitim_yili_id or request.session.get('active_egitim_yili_id'),
+                    ).values_list('id', flat=True)
+                )
+                if int(sube.id) not in allowed_ids:
+                    return JsonResponse(
+                        {'success': False, 'error': 'Bu şubeye erişim yetkiniz yok'},
+                        status=403,
+                    )
 
         if egitim_yili_id:
             egitim_yili = get_object_or_404(EgitimYili, pk=egitim_yili_id)
+
+        # Tüm doğrulamalar geçtikten sonra session'ı güncelle (kısmi mutasyonu önle)
+        if kurum:
+            request.session['active_kurum_id'] = kurum.id
+            request.session['active_kurum_ad'] = kurum.ad
+
+        if sube:
+            request.session['active_sube_id'] = sube.id
+            request.session['active_sube_ad'] = sube.ad
+            if not kurum:
+                request.session['active_kurum_id'] = sube.kurum_id
+                request.session['active_kurum_ad'] = sube.kurum.ad
+
+        if egitim_yili:
             request.session['active_egitim_yili_id'] = egitim_yili.id
             request.session['active_egitim_yili_str'] = (
                 f"{egitim_yili.baslangic_yil}-{egitim_yili.bitis_yil}"
             )
-
-        if request.user.is_authenticated and sube_id:
-            from shared.sube_access import get_allowed_subeler_for_user
-
-            allowed_ids = set(
-                get_allowed_subeler_for_user(
-                    request.user,
-                    kurum_id=request.session.get('active_kurum_id'),
-                    egitim_yili_id=egitim_yili_id or request.session.get('active_egitim_yili_id'),
-                ).values_list('id', flat=True)
-            )
-            if allowed_ids and int(sube_id) not in allowed_ids:
-                return JsonResponse(
-                    {'success': False, 'error': 'Bu şubeye erişim yetkiniz yok'},
-                    status=403,
-                )
         
         request.session.modified = True
         
@@ -682,9 +717,9 @@ def api_set_active_context(request):
         })
         
     except json.JSONDecodeError:
-        return JsonResponse({'success': False, 'error': 'Invalid JSON'}, status=400)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        return JsonResponse({'success': False, 'error': 'Geçersiz JSON verisi'}, status=400)
+    except Exception:
+        return JsonResponse({'success': False, 'error': 'Bağlam güncellenirken beklenmeyen bir hata oluştu'}, status=400)
 
 
 @csrf_exempt
@@ -787,12 +822,13 @@ def api_kayit_turleri_seed(request):
     })
 
 
-@csrf_exempt  
 def api_get_active_context(request):
     """
     Mevcut aktif context'i döndür.
     Frontend sayfa yüklendiğinde bu endpoint'i çağırarak session'daki değerleri alabilir.
     """
+    if not request.user.is_authenticated:
+        return JsonResponse({'success': False, 'error': 'Oturum gerekli'}, status=401)
     return JsonResponse({
         'success': True,
         'context': {

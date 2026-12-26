@@ -180,9 +180,11 @@ class GorevAtama(models.Model):
     def gecikme_gun(self) -> int:
         if self.durum in (GorevDurum.TAMAMLANDI, GorevDurum.TAMAMLANMADI, GorevDurum.IPTAL):
             return 0
+        if self.gorev.gorev_tipi_id and (self.gorev.gorev_tipi.kod or '').upper() == 'BILGILENDIRME':
+            return 0
         if not self.gorev.son_tarih:
             return 0
-        delta = timezone.now().date() - self.gorev.son_tarih.date()
+        delta = timezone.localdate() - timezone.localtime(self.gorev.son_tarih).date()
         return max(0, delta.days)
 
     @property

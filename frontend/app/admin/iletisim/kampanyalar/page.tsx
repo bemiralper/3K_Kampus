@@ -5,12 +5,12 @@ import CampaignExplorer from "@/components/bulk-send/CampaignExplorer";
 export const dynamic = "force-dynamic";
 
 export const metadata = {
-  title: "Gönderim Geçmişi — 3K Kampüs",
+  title: "Gönderim Takibi — 3K Kampüs",
 };
 
 export default function Page() {
   return (
-    <Suspense fallback={<p style={{ color: "#667781", padding: "1rem" }}>Gönderim geçmişi yükleniyor…</p>}>
+    <Suspense fallback={<p className="comm-route-fallback">Gönderim takibi yükleniyor…</p>}>
       <CampaignExplorer mode="admin" />
     </Suspense>
   );

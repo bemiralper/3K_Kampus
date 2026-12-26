@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { formatPhone } from "@/lib/phone-format";
 import {
   AudiencePersonType,
   BulkRecipientGroup,
@@ -68,22 +69,38 @@ export default function PersonPicker({
   }, [autoFocus]);
   const [groups, setGroups] = useState<BulkRecipientGroup[]>([]);
   const [loading, setLoading] = useState(false);
+  const [searchError, setSearchError] = useState<string | null>(null);
+  const seqRef = useRef(0);
 
   useEffect(() => {
     const needle = q.trim();
     if (needle.length < 2) {
+      seqRef.current += 1;
       setGroups([]);
+      setSearchError(null);
+      setLoading(false);
       return;
     }
+    const mySeq = ++seqRef.current;
     const id = window.setTimeout(() => {
       setLoading(true);
+      setSearchError(null);
       const kinds: AudiencePersonType[] = allowPersonel
         ? ["ogrenci", "veli", "personel"]
         : ["ogrenci", "veli"];
       searchAudiencePeople(needle, { kinds, includePersonel: allowPersonel })
-        .then((res) => setGroups(res.groups?.length ? res.groups : groupsFromResults(res.results || [])))
-        .catch(() => setGroups([]))
-        .finally(() => setLoading(false));
+        .then((res) => {
+          if (mySeq !== seqRef.current) return;
+          setGroups(res.groups?.length ? res.groups : groupsFromResults(res.results || []));
+        })
+        .catch((err) => {
+          if (mySeq !== seqRef.current) return;
+          setGroups([]);
+          setSearchError(err instanceof Error ? err.message : "Arama yapılamadı.");
+        })
+        .finally(() => {
+          if (mySeq === seqRef.current) setLoading(false);
+        });
     }, 220);
     return () => window.clearTimeout(id);
   }, [q, allowPersonel]);
@@ -140,9 +157,10 @@ export default function PersonPicker({
 
       {showPanel && (
         <div className="tg-people-panel">
-          <div className="tg-people-list">
+          <div className="tg-people-list" aria-live="polite">
             {loading && <div className="tg-empty">Aranıyor…</div>}
-            {!loading && q.trim().length >= 2 && visibleGroups.length === 0 && (
+            {!loading && searchError && <div className="tg-empty" role="alert">{searchError}</div>}
+            {!loading && !searchError && q.trim().length >= 2 && visibleGroups.length === 0 && (
               <div className="tg-empty">Kişi bulunamadı.</div>
             )}
 
@@ -170,30 +188,29 @@ export default function PersonPicker({
                   {group.items.map((hit) => {
                     const added = Boolean(addedKeys?.has(hitKey(hit)));
                     return (
-                      <div
+                      <button
+                        type="button"
                         key={hitKey(hit)}
-                        role="button"
                         aria-pressed={added}
-                        tabIndex={0}
                         className={`tg-opt tg-opt-card tg-fam-row${added ? " is-added" : ""} is-${hit.kind}`}
                         onClick={() => activate(hit)}
-                        onKeyDown={(e) => {
-                          if (e.key === " " || e.key === "Enter") {
-                            e.preventDefault();
-                            activate(hit);
-                          }
-                        }}
                       >
                         <span className={`bs-pick-mark${added ? " is-on" : ""}`} aria-hidden="true" />
                         <span className="tg-fam-row-text">
-                          <strong>{hit.label}</strong>
+                          <strong>
+                            {hit.label}
+                            <span className={`tg-kind-badge is-${hit.kind}`}>
+                              {personTypeLabel(hit.kind)}
+                            </span>
+                          </strong>
                           <span>
-                            {hit.role || personTypeLabel(hit.kind)}
-                            {hit.phone ? ` · ${hit.phone}` : " · telefon yok"}
+                            {[hit.role, hit.phone ? formatPhone(hit.phone) : "telefon yok"]
+                              .filter(Boolean)
+                              .join(" · ")}
                           </span>
                         </span>
                         {added && <span className="bs-pick-state">Eklendi</span>}
-                      </div>
+                      </button>
                     );
                   })}
                 </div>

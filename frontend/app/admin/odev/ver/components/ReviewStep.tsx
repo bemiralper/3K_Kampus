@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { BarChart3, BookOpen, Check, ClipboardList, FileText, FolderOpen, Pin, PlayCircle, Target, Trash2, Users } from 'lucide-react';
 import type { Student, SelectedContent, CartLessonGroup, ContentTaskHistory } from '../types';
 import { isAutoCompletionNote } from '@/components/odev/odevCompletionHelpers';
 import { parseNotesList, serializeNotesList } from '../notesList';
@@ -30,11 +31,31 @@ interface ReviewStepProps {
   onRemove: (id: number) => void;
   onRemoveMany?: (ids: number[]) => void;
   onNoteChange: (id: number, note: string) => void;
-  onSave: (status: 'PUBLISHED' | 'DRAFT') => void;
+  onSave: (status: 'PUBLISHED' | 'DRAFT', options?: { openWhatsApp?: boolean; keepPrintOpen?: boolean }) => void;
   onPrint: () => void;
   getPhotoUrl: (path?: string | null) => string | undefined;
   topicK3?: TopicK3Map;
   editingDraft?: boolean;
+  /** Öğrencinin aynı anda açık/kontrol bekleyen diğer ödevleri (çakışma uyarısı). */
+  openAssignments?: { id: number; studentName: string; title: string }[];
+}
+
+const NOTE_TEMPLATES = [
+  'Yanlışları analiz et',
+  'Süre tutarak çöz',
+  'Yapamadıklarını işaretle',
+  'Konu tekrarıyla başla',
+];
+
+const QUICK_DUE_OFFSETS = [5, 7, 10, 14];
+
+function addDaysIso(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
 }
 
 function GeneralNotesEditor({ notes, onChange }: { notes: string; onChange: (v: string) => void }) {
@@ -198,9 +219,11 @@ function GeneralNotesEditor({ notes, onChange }: { notes: string; onChange: (v: 
           onClick={addNote}
           disabled={isEmptyNoteHtml(draft)}
           style={{
-            height: 36, padding: '0 14px', borderRadius: 8, border: 'none',
-            background: isEmptyNoteHtml(draft) ? 'var(--border-color)' : 'var(--primary)',
-            color: '#fff', fontSize: 13, fontWeight: 700,
+            height: 36, padding: '0 14px', borderRadius: 8,
+            border: isEmptyNoteHtml(draft) ? '1px solid var(--border-color)' : 'none',
+            background: isEmptyNoteHtml(draft) ? 'var(--body-bg)' : 'var(--primary)',
+            color: isEmptyNoteHtml(draft) ? 'var(--text-muted)' : '#fff',
+            fontSize: 13, fontWeight: 700,
             cursor: isEmptyNoteHtml(draft) ? 'default' : 'pointer',
             flexShrink: 0,
           }}
@@ -208,15 +231,34 @@ function GeneralNotesEditor({ notes, onChange }: { notes: string; onChange: (v: 
           Ekle
         </button>
       </div>
+      <div className="ov-note-templates" role="group" aria-label="Hızlı not şablonları">
+        {NOTE_TEMPLATES.map((tpl) => {
+          const exists = items.some((it) => it.replace(/<[^>]+>/g, '').trim() === tpl);
+          return (
+            <button
+              key={tpl}
+              type="button"
+              disabled={exists}
+              className={`ov-quick-chip${exists ? ' is-used' : ''}`}
+              onClick={() => {
+                if (exists) return;
+                onChange(serializeNotesList([...items, tpl]));
+              }}
+            >
+              {exists ? `✓ ${tpl}` : `+ ${tpl}`}
+            </button>
+          );
+        })}
+      </div>
     </div>
   );
 }
 
 const PRIORITY_OPTIONS = [
-  { value: 'LOW', label: '🟢 Düşük', color: '#16a34a', bg: '#dcfce7' },
-  { value: 'MEDIUM', label: '🟡 Orta', color: '#d97706', bg: '#fef3c7' },
-  { value: 'HIGH', label: '🟠 Yüksek', color: '#ea580c', bg: '#ffedd5' },
-  { value: 'URGENT', label: '🔴 Acil', color: '#dc2626', bg: '#fee2e2' },
+  { value: 'LOW', label: 'Düşük', dot: '#22c55e', color: '#16a34a', bg: 'rgba(34, 197, 94, 0.14)' },
+  { value: 'MEDIUM', label: 'Orta', dot: '#f59e0b', color: '#d97706', bg: 'rgba(245, 158, 11, 0.14)' },
+  { value: 'HIGH', label: 'Yüksek', dot: '#f97316', color: '#ea580c', bg: 'rgba(249, 115, 22, 0.14)' },
+  { value: 'URGENT', label: 'Acil', dot: '#ef4444', color: '#dc2626', bg: 'rgba(239, 68, 68, 0.14)' },
 ];
 
 export default function ReviewStep({
@@ -225,8 +267,10 @@ export default function ReviewStep({
   onRemoveMany, onNoteChange,   onSave, onPrint, getPhotoUrl,
   topicK3 = {},
   editingDraft = false,
+  openAssignments = [],
 }: ReviewStepProps) {
   const [editingContentNoteId, setEditingContentNoteId] = useState<number | null>(null);
+  const [failedPhotoIds, setFailedPhotoIds] = useState<Record<number, boolean>>({});
   /* ─── Cart grouped by lesson ─── */
   const cartGroups: CartLessonGroup[] = useMemo(() => {
     const map = new Map<number, CartLessonGroup>();
@@ -252,6 +296,15 @@ export default function ReviewStep({
 
   const totalQ = cart.reduce((s, c) => s + (c.questionCount || 0), 0);
   const totalP = cart.reduce((s, c) => s + (c.pageCount || 0), 0);
+  const validationError =
+    cart.length === 0
+      ? 'Ödevde en az bir içerik olmalı.'
+      : !title.trim()
+        ? 'Ödev başlığı gerekli.'
+        : !dueDate
+          ? 'Kontrol günü seçilmeli.'
+          : null;
+  const canSubmit = !saving && !validationError;
 
   const [openLessons, setOpenLessons] = useState<Set<number>>(new Set());
   const [openTopics, setOpenTopics] = useState<Set<string>>(new Set());
@@ -279,11 +332,11 @@ export default function ReviewStep({
   };
 
   const getContentIcon = (type: string) => {
-    if (type === 'TEST_SET') return '📝';
-    if (type === 'PAGE_RANGE') return '📄';
-    if (type === 'VIDEO') return '🎬';
-    if (type === 'QUOTA') return '🎯';
-    return '📖';
+    if (type === 'TEST_SET') return <FileText size={14} strokeWidth={2} style={{ color: 'var(--primary)', flexShrink: 0 }} aria-hidden />;
+    if (type === 'PAGE_RANGE') return <FileText size={14} strokeWidth={2} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden />;
+    if (type === 'VIDEO') return <PlayCircle size={14} strokeWidth={2} style={{ color: 'var(--primary)', flexShrink: 0 }} aria-hidden />;
+    if (type === 'QUOTA') return <Target size={14} strokeWidth={2} style={{ color: 'var(--primary)', flexShrink: 0 }} aria-hidden />;
+    return <BookOpen size={14} strokeWidth={2} style={{ color: 'var(--primary)', flexShrink: 0 }} aria-hidden />;
   };
 
   const quotaMark = (item: SelectedContent) => {
@@ -298,8 +351,8 @@ export default function ReviewStep({
 
   return (
     <div>
-      {/* Step Header */}
-      <div className="step-header">
+      {/* Step Header (hidden in coach mode — unified top bar already shows step 3) */}
+      <div className="step-header ov-step3-header">
         <div className="step-icon purple">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
@@ -326,7 +379,10 @@ export default function ReviewStep({
             marginBottom: 16,
           }}>
             <h4 style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-color)', marginBottom: 16 }}>
-              📝 Ödev Bilgileri
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <FileText size={14} strokeWidth={2.2} style={{ color: 'var(--primary)' }} aria-hidden />
+                <span>Ödev Bilgileri</span>
+              </span>
             </h4>
 
             <div className="odev-review-form-row">
@@ -401,8 +457,24 @@ export default function ReviewStep({
                     fontFamily: 'inherit',
                   }}
                 />
-                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.35 }}>
-                  Varsayılan: haftaya aynı gün (örn. Pzt → haftaya Pzt). Çalışma programı ertesi gün başlar.
+                <div className="ov-quick-dates" role="group" aria-label="Hızlı kontrol günü">
+                  {QUICK_DUE_OFFSETS.map((days) => {
+                    const target = addDaysIso(days);
+                    const active = dueDate === target;
+                    return (
+                      <button
+                        key={days}
+                        type="button"
+                        className={`ov-quick-chip${active ? ' is-active' : ''}`}
+                        onClick={() => onDueDateChange(target)}
+                      >
+                        +{days} gün
+                      </button>
+                    );
+                  })}
+                </div>
+                <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 5, lineHeight: 1.35 }}>
+                  Varsayılan: haftaya aynı gün. Çalışma programı ertesi gün başlar.
                 </div>
               </div>
 
@@ -411,30 +483,26 @@ export default function ReviewStep({
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)', marginBottom: 4 }}>
                   Öncelik Seviyesi
                 </label>
-                <div style={{ display: 'flex', gap: 8 }}>
-                  {PRIORITY_OPTIONS.map(opt => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      onClick={() => onPriorityChange(opt.value)}
-                      style={{
-                        flex: 1,
-                        padding: '10px 12px',
-                        border: priority === opt.value ? `2px solid ${opt.color}` : '1.5px solid var(--border-color)',
-                        borderRadius: 10,
-                        background: priority === opt.value ? opt.bg : 'var(--card-bg)',
-                        color: priority === opt.value ? opt.color : 'var(--text-muted)',
-                        fontSize: 13,
-                        fontWeight: priority === opt.value ? 700 : 500,
-                        cursor: 'pointer',
-                        transition: 'all 0.2s',
-                        fontFamily: 'inherit',
-                        boxShadow: priority === opt.value ? `0 2px 8px ${opt.color}20` : 'none',
-                      }}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
+                <div className="ov-prio-group" role="group" aria-label="Öncelik seviyesi">
+                  {PRIORITY_OPTIONS.map(opt => {
+                    const active = priority === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`ov-prio-btn${active ? ' is-active' : ''}`}
+                        onClick={() => onPriorityChange(opt.value)}
+                        style={
+                          active
+                            ? { borderColor: opt.dot, background: opt.bg, color: opt.color }
+                            : undefined
+                        }
+                      >
+                        <span className="ov-prio-dot" style={{ background: opt.dot }} aria-hidden />
+                        <span>{opt.label}</span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
 
@@ -458,7 +526,10 @@ export default function ReviewStep({
               alignItems: 'center',
             }}>
               <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--text-color)' }}>
-                📋 Ödev İçerikleri
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <ClipboardList size={14} strokeWidth={2.2} style={{ color: 'var(--primary)' }} aria-hidden />
+                  <span>Ödev İçerikleri</span>
+                </span>
               </div>
               <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
                 {totalQ > 0 && (
@@ -525,7 +596,10 @@ export default function ReviewStep({
                           transform: isOpen ? 'rotate(90deg)' : 'rotate(0deg)',
                           fontSize: 12,
                         }}>▶</span>
-                        📚 {lesson.lessonName}
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                          <BookOpen size={14} strokeWidth={2.2} style={{ color: 'var(--primary)' }} aria-hidden />
+                          <span>{lesson.lessonName}</span>
+                        </span>
                         <span style={{
                           fontSize: 10, fontWeight: 400, color: 'var(--text-muted)',
                           background: 'var(--card-bg)', padding: '1px 8px',
@@ -542,14 +616,12 @@ export default function ReviewStep({
                     </button>
                     <button
                       type="button"
+                      className="ov-cart-trash"
+                      title="Bu dersi çıkar"
+                      aria-label="Dersi çıkar"
                       onClick={() => removeMany(lesson.topics.flatMap((t) => t.items.map((i) => i.content.id)))}
-                      style={{
-                        padding: '0 10px', borderRadius: 8, border: '1px solid rgba(239,68,68,0.3)',
-                        background: 'rgba(239,68,68,0.08)', fontSize: 11, fontWeight: 600,
-                        color: 'var(--danger)', cursor: 'pointer',
-                      }}
                     >
-                      Temizle
+                      <Trash2 size={14} strokeWidth={2.1} aria-hidden />
                     </button>
                     </div>
 
@@ -608,14 +680,12 @@ export default function ReviewStep({
                               </button>
                               <button
                                 type="button"
+                                className="ov-cart-trash"
+                                title="Bu konuyu çıkar"
+                                aria-label="Konuyu çıkar"
                                 onClick={() => removeMany(topic.items.map((i) => i.content.id))}
-                                style={{
-                                  padding: '2px 8px', borderRadius: 6, border: '1px solid rgba(239,68,68,0.3)',
-                                  background: 'rgba(239,68,68,0.08)', fontSize: 10, fontWeight: 600,
-                                  color: 'var(--danger)', cursor: 'pointer',
-                                }}
                               >
-                                Temizle
+                                <Trash2 size={13} strokeWidth={2.1} aria-hidden />
                               </button>
                             </div>
                             {topicOpen && topic.items.map(({ content: item, note }) => {
@@ -667,7 +737,10 @@ export default function ReviewStep({
                                       }}
                                       title="Notu düzenle"
                                     >
-                                      📌 <NoteHtml html={note} />
+                                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                        <Pin size={11} strokeWidth={2.2} aria-hidden />
+                                        <NoteHtml html={note} />
+                                      </span>
                                     </button>
                                   ) : (
                                     <button
@@ -725,15 +798,25 @@ export default function ReviewStep({
             {selectedStudents.length > 1 ? (
               /* Çoklu öğrenci gösterimi */
               <>
-                <div style={{ fontSize: 32, marginBottom: 8 }}>👥</div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 44, height: 44, borderRadius: 13, background: 'rgba(148,163,184,0.14)', color: 'var(--text-muted)', marginBottom: 8 }}>
+                  <Users size={20} strokeWidth={2} aria-hidden />
+                </div>
                 <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-color)', marginBottom: 8 }}>
                   {selectedStudents.length} Öğrenci Seçili
                 </div>
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 6, textAlign: 'left' }}>
-                  {selectedStudents.map(s => (
+                  {selectedStudents.map(s => {
+                    const photo = getPhotoUrl(s.profil_foto);
+                    const showPhoto = !!photo && !failedPhotoIds[s.id];
+                    return (
                     <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '6px 10px', background: 'var(--body-bg)', borderRadius: 8, fontSize: 13 }}>
-                      {getPhotoUrl(s.profil_foto) ? (
-                        <img src={getPhotoUrl(s.profil_foto)!} alt={`${s.ad}`} style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover' }} />
+                      {showPhoto ? (
+                        <img
+                          src={photo!}
+                          alt={`${s.ad}`}
+                          onError={() => setFailedPhotoIds((p) => ({ ...p, [s.id]: true }))}
+                          style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover' }}
+                        />
                       ) : (
                         <div style={{ width: 28, height: 28, borderRadius: '50%', background: '#0262a7', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: 700, flexShrink: 0 }}>
                           {`${(s.ad || '').charAt(0)}${(s.soyad || '').charAt(0)}`}
@@ -742,36 +825,40 @@ export default function ReviewStep({
                       <span style={{ fontWeight: 500, color: 'var(--text-color)' }}>{s.ad} {s.soyad}</span>
                       {s.sinif_ad && <span style={{ fontSize: 11, color: 'var(--text-muted)', marginLeft: 'auto' }}>{s.sinif_ad}</span>}
                     </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </>
             ) : (
-              /* Tekli öğrenci gösterimi */
-              <>
-                {getPhotoUrl(student.profil_foto) ? (
+              /* Tekli öğrenci gösterimi — kompakt yatay kart */
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, textAlign: 'left' }}>
+                {getPhotoUrl(student.profil_foto) && !failedPhotoIds[student.id] ? (
                   <img
                     src={getPhotoUrl(student.profil_foto)!}
                     alt={`${student.ad} ${student.soyad}`}
+                    onError={() => setFailedPhotoIds((p) => ({ ...p, [student.id]: true }))}
                     style={{
-                      width: 72, height: 72, borderRadius: '50%',
-                      objectFit: 'cover', border: '3px solid var(--border-color)',
-                      margin: '0 auto 12px', display: 'block',
+                      width: 46, height: 46, borderRadius: '50%',
+                      objectFit: 'cover', border: '2px solid var(--border-color)',
+                      flexShrink: 0,
                     }}
                   />
                 ) : (
                   <div className="avatar-circle blue" style={{
-                    width: 64, height: 64, fontSize: 20, margin: '0 auto 12px',
+                    width: 46, height: 46, fontSize: 15, flexShrink: 0,
                   }}>
                     {`${(student.ad || '').charAt(0)}${(student.soyad || '').charAt(0)}`}
                   </div>
                 )}
-                <div style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-color)', marginBottom: 4 }}>
-                  {student.ad} {student.soyad}
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: 'var(--text-color)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                    {student.ad} {student.soyad}
+                  </div>
+                  <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>
+                    {student.sinif_ad || (student as Student & { kutuphane?: string | null }).kutuphane || 'Öğrenci'}
+                  </div>
                 </div>
-                {student.sinif_ad && (
-                  <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>{student.sinif_ad}</div>
-                )}
-              </>
+              </div>
             )}
           </div>
 
@@ -783,10 +870,11 @@ export default function ReviewStep({
             padding: 16,
             marginBottom: 16,
           }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-color)', marginBottom: 12 }}>
-              📊 Özet
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-color)', marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <BarChart3 size={14} strokeWidth={2.2} style={{ color: 'var(--primary)' }} aria-hidden />
+              <span>Özet</span>
             </div>
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginBottom: 14 }}>
+            <div style={{ display: 'grid', gridTemplateColumns: totalP > 0 ? '1fr 1fr' : 'repeat(3, 1fr)', gap: 8, marginBottom: 14 }}>
               <div style={{ padding: 10, background: 'var(--body-bg)', borderRadius: 8, textAlign: 'center' }}>
                 <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--primary)' }}>{cart.length}</div>
                 <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>İçerik</div>
@@ -795,12 +883,14 @@ export default function ReviewStep({
                 <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--success)' }}>{totalQ}</div>
                 <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Soru</div>
               </div>
+              {totalP > 0 && (
+                <div style={{ padding: 10, background: 'var(--body-bg)', borderRadius: 8, textAlign: 'center' }}>
+                  <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--primary)' }}>{totalP}</div>
+                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Sayfa</div>
+                </div>
+              )}
               <div style={{ padding: 10, background: 'var(--body-bg)', borderRadius: 8, textAlign: 'center' }}>
-                <div style={{ fontSize: 18, fontWeight: 700, color: '#7c3aed' }}>{totalP}</div>
-                <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Sayfa</div>
-              </div>
-              <div style={{ padding: 10, background: 'var(--body-bg)', borderRadius: 8, textAlign: 'center' }}>
-                <div style={{ fontSize: 18, fontWeight: 700, color: '#ea580c' }}>{cartGroups.length}</div>
+                <div style={{ fontSize: 18, fontWeight: 700, color: 'var(--primary)' }}>{cartGroups.length}</div>
                 <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Ders</div>
               </div>
             </div>
@@ -808,7 +898,10 @@ export default function ReviewStep({
             {/* Ders - Konu Özeti */}
             <div style={{ borderTop: '1px solid var(--border-color)', paddingTop: 12 }}>
               <div style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)', marginBottom: 8, textTransform: 'uppercase', letterSpacing: 0.5 }}>
-                📋 Verilen Ödevler
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                  <ClipboardList size={14} strokeWidth={2.2} style={{ color: 'var(--primary)' }} aria-hidden />
+                  <span>Verilen Ödevler</span>
+                </span>
               </div>
               {cartGroups.map(lesson => {
                 return (
@@ -818,7 +911,10 @@ export default function ReviewStep({
                       display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                       marginBottom: 4,
                     }}>
-                      <span>📚 {lesson.lessonName}</span>
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <BookOpen size={13} strokeWidth={2.2} style={{ color: 'var(--primary)' }} aria-hidden />
+                        <span>{lesson.lessonName}</span>
+                      </span>
                       <span style={{
                         fontSize: 9, fontWeight: 500, color: 'var(--text-muted)',
                         background: 'var(--body-bg)', padding: '2px 8px', borderRadius: 8,
@@ -836,8 +932,9 @@ export default function ReviewStep({
                           paddingLeft: 10, marginBottom: 3,
                           display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                         }}>
-                          <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-color)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                            📂 {topic.topicName}
+                          <span style={{ fontSize: 11, fontWeight: 500, color: 'var(--text-color)', display: 'inline-flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                            <FolderOpen size={12} strokeWidth={2} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden />
+                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{topic.topicName}</span>
                             <K3ModeBadge
                               mode={
                                 topicK3[k3TopicKey(topic.items[0]?.content.bookId || 0, topic.topicId)]?.mode
@@ -849,10 +946,10 @@ export default function ReviewStep({
                               }
                             />
                           </span>
-                          <span style={{ fontSize: 10, color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-                            {topicQ > 0 ? `${topicQ}s` : ''}
-                            {topicQ > 0 && topicP > 0 ? ' / ' : ''}
-                            {topicP > 0 ? `${topicP}p` : ''}
+                          <span style={{ fontSize: 10.5, color: 'var(--text-muted)', whiteSpace: 'nowrap', flexShrink: 0 }}>
+                            {topicQ > 0 ? `${topicQ} soru` : ''}
+                            {topicQ > 0 && topicP > 0 ? ' · ' : ''}
+                            {topicP > 0 ? `${topicP} sayfa` : ''}
                           </span>
                         </div>
                       );
@@ -865,12 +962,37 @@ export default function ReviewStep({
 
           {/* Action Buttons */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+            {openAssignments.length > 0 && (
+              <div className="ov-conflict-notice" role="status">
+                <strong>Açık ödev uyarısı:</strong>{' '}
+                {openAssignments.length === 1
+                  ? `${openAssignments[0].studentName} · ${openAssignments[0].title} henüz kontrol edilmedi.`
+                  : `${openAssignments.length} açık ödev kontrol bekliyor.`}
+              </div>
+            )}
+            {validationError && (
+              <div
+                role="alert"
+                style={{
+                  padding: '8px 12px',
+                  borderRadius: 10,
+                  fontSize: 12,
+                  fontWeight: 600,
+                  color: '#b45309',
+                  background: 'rgba(245, 158, 11, 0.12)',
+                  border: '1px solid rgba(245, 158, 11, 0.3)',
+                  textAlign: 'center',
+                }}
+              >
+                {validationError}
+              </div>
+            )}
             <button
               type="button"
-              onClick={() => onSave('PUBLISHED')}
-              disabled={saving}
-              className="btn-modern btn-primary"
-              style={{ width: '100%', justifyContent: 'center', padding: '14px 20px' }}
+              onClick={() => onSave('PUBLISHED', { openWhatsApp: true })}
+              disabled={!canSubmit}
+              className="btn-modern btn-primary ov-send-btn"
+              style={{ width: '100%', justifyContent: 'center', padding: '14px 20px', opacity: canSubmit ? 1 : 0.55 }}
               title="Ödevi kaydeder, ardından veli ve öğrenciye WhatsApp PDF gönderim ekranını açar"
             >
               {saving ? (
@@ -887,10 +1009,22 @@ export default function ReviewStep({
             </button>
 
             <button
-              onClick={() => onSave('DRAFT')}
-              disabled={saving}
+              type="button"
+              onClick={() => onSave('PUBLISHED', { openWhatsApp: false })}
+              disabled={!canSubmit}
               className="btn-modern btn-secondary"
-              style={{ width: '100%', justifyContent: 'center' }}
+              style={{ width: '100%', justifyContent: 'center', opacity: canSubmit ? 1 : 0.55 }}
+              title="WhatsApp ekranını açmadan ödevi doğrudan öğrenciye atar"
+            >
+              <Check size={16} strokeWidth={2.3} aria-hidden />
+              Sadece Ata (WhatsApp&apos;sız)
+            </button>
+
+            <button
+              onClick={() => onSave('DRAFT')}
+              disabled={!canSubmit}
+              className="btn-modern btn-secondary"
+              style={{ width: '100%', justifyContent: 'center', opacity: canSubmit ? 1 : 0.55 }}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                 <path d="M19 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11l5 5v11a2 2 0 0 1-2 2z" />

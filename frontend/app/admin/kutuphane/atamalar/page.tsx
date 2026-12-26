@@ -16,6 +16,7 @@ import { useKutuphanePath } from '@/components/kutuphane/KutuphanePathProvider';
 import KutuphaneConfirmModal from '@/components/kutuphane/KutuphaneConfirmModal';
 import KutuphaneToast from '@/components/kutuphane/KutuphaneToast';
 import KutuphaneStudentPhotoCell from '@/components/kutuphane/KutuphaneStudentPhotoCell';
+import PortalSelect from '@/components/ui/PortalSelect';
 
 interface OgrenciItem {
   id: number;
@@ -717,15 +718,21 @@ export default function AtamalarPage() {
           <input type="text" placeholder="İsim ile öğrenci ara..."
             value={studentSearch} onChange={(e) => setStudentSearch(e.target.value)} />
         </div>
-        <select className="filter-select" value={studentFilter} onChange={(e) => setStudentFilter(e.target.value)}>
-          <option value="all">👥 Tüm Öğrenciler</option>
-          <option value="masa_yok">🪑 Masası Olmayanlar</option>
-          <option value="dolap_yok">🔒 Dolabı Olmayanlar</option>
-          <option value="ikisi_yok">⚠️ Hiçbiri Olmayanlar</option>
-          <option value="masa_var">🪑 Masası Olanlar</option>
-          <option value="dolap_var">🔒 Dolabı Olanlar</option>
-          <option value="ikisi_var">✅ İkisi de Olanlar</option>
-        </select>
+        <PortalSelect
+          size="sm"
+          ariaLabel="Öğrenci filtresi"
+          value={studentFilter}
+          onChange={(val) => setStudentFilter(val)}
+          options={[
+            { value: 'all', label: '👥 Tüm Öğrenciler' },
+            { value: 'masa_yok', label: '🪑 Masası Olmayanlar' },
+            { value: 'dolap_yok', label: '🔒 Dolabı Olmayanlar' },
+            { value: 'ikisi_yok', label: '⚠️ Hiçbiri Olmayanlar' },
+            { value: 'masa_var', label: '🪑 Masası Olanlar' },
+            { value: 'dolap_var', label: '🔒 Dolabı Olanlar' },
+            { value: 'ikisi_var', label: '✅ İkisi de Olanlar' },
+          ]}
+        />
         <button
           type="button"
           className={`filter-refresh${onlyMissingPhoto ? ' is-active' : ''}`}
@@ -921,11 +928,22 @@ export default function AtamalarPage() {
                             <p style={{ fontSize: 12, color: '#9ca3af', margin: 0 }}>{formData.seat_id ? '✅ Seçildi' : 'Opsiyonel'}</p>
                           </div>
                         </div>
-                        <select value={modalLibrary} onChange={(e) => handleLibraryChange(e.target.value)}
-                          style={{ padding: '6px 10px', borderRadius: 8, border: '1px solid #e5e7eb', fontSize: 13, background: '#f9fafb', maxWidth: 200, outline: 'none' }}>
-                          <option value="">Salon Seç</option>
-                          {libraries.map(l => <option key={l.id} value={l.id}>{l.ad} ({l.kod})</option>)}
-                        </select>
+                        <PortalSelect
+                          size="sm"
+                          align="right"
+                          ariaLabel="Salon seç"
+                          value={modalLibrary}
+                          onChange={(val) => handleLibraryChange(val)}
+                          placeholder="Salon Seç"
+                          style={{ maxWidth: 220 }}
+                          options={[
+                            { value: '', label: 'Salon Seç' },
+                            ...libraries.map((l) => ({
+                              value: String(l.id),
+                              label: `${l.ad} (${l.kod})`,
+                            })),
+                          ]}
+                        />
                       </div>
                       {modalLibrary ? (
                         <ResourceCard type="seat" items={allSeats} selectedId={formData.seat_id}

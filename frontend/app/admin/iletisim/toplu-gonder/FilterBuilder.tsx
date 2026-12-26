@@ -61,6 +61,26 @@ export default function FilterBuilder({
     field.person_types.some((type) => personTypes.includes(type)),
   );
   const stored = query.tree?.groups || [];
+  const allowedFieldKeys = new Set(fields.map((field) => field.key));
+  const outOfScopeCount = stored.reduce(
+    (sum, group) =>
+      sum +
+      (group.filters || []).filter((node) => !allowedFieldKeys.has(node.field)).length,
+    0,
+  );
+  const pruneOutOfScope = () => {
+    const cleanedGroups = stored.map((group) => ({
+      ...group,
+      filters: (group.filters || []).filter((node) => allowedFieldKeys.has(node.field)),
+    }));
+    onChange({
+      ...query,
+      tree: {
+        ...(query.tree || { join: "or", groups: [] }),
+        groups: cleanedGroups,
+      },
+    });
+  };
   const groups: AudienceFilterGroup[] = stored.length
     ? stored
     : [{ join: "and", filters: [] }];
@@ -70,6 +90,16 @@ export default function FilterBuilder({
 
   return (
     <div className="bs-filters">
+      {outOfScopeCount > 0 && catalog && (
+        <div className="bss-alert tone-warn" role="status">
+          <span>
+            Seçili kişi türleriyle eşleşmeyen {outOfScopeCount} gizli filtre var.
+          </span>
+          <button type="button" className="bss-link" onClick={pruneOutOfScope}>
+            Temizle
+          </button>
+        </div>
+      )}
       {groups.map((group, gi) => (
         <div key={`g-${gi}`}>
           {gi > 0 && <div className="bs-filter-or">VEYA</div>}
@@ -187,7 +217,7 @@ function FilterGroup({
                 <b>{optionLabel(field, raw)}</b>
                 <button
                   type="button"
-                  aria-label="Kaldır"
+                  aria-label={`${field?.label || node.field}: ${optionLabel(field, raw)} filtresini kaldır`}
                   onClick={() => setValues(node.field, valuesOf(node.value).filter((item) => item !== raw))}
                 >
                   ×
@@ -200,15 +230,22 @@ function FilterGroup({
       {nodes.filter((node) => {
         const field = fields.find((item) => item.key === node.field);
         return field && !field.options?.length;
-      }).map((node) => (
-        <input
-          key={node.field}
-          className="bs-input"
-          value={formatFilterValue(node.value)}
-          placeholder="Değer"
-          onChange={(event) => onChange(addFilterToGroup(query, groupIndex, { ...node, value: event.target.value }))}
-        />
-      ))}
+      }).map((node) => {
+        const field = fields.find((item) => item.key === node.field);
+        const textVal = Array.isArray(node.value)
+          ? node.value.join(", ")
+          : node.value == null ? "" : String(node.value);
+        return (
+          <input
+            key={node.field}
+            className="bs-input"
+            aria-label={field?.label || node.field}
+            value={textVal}
+            placeholder={`${field?.label || "Değer"}`}
+            onChange={(event) => onChange(addFilterToGroup(query, groupIndex, { ...node, value: event.target.value }))}
+          />
+        );
+      })}
     </div>
   );
 }
@@ -312,17 +349,29 @@ function CheckboxMultiSelect({
             return (
               <div key={raw}>
                 {!q && index > 0 && prevOn && !on && <div className="bs-pop-sep" />}
-                <label className={`bs-pop-row${on ? " is-on" : ""}`} role="option" aria-selected={on}>
-                  <input type="checkbox" checked={on} onChange={() => toggle(raw)} />
+                <div
+                  className={`bs-pop-row${on ? " is-on" : ""}`}
+                  role="option"
+                  aria-selected={on}
+                  tabIndex={0}
+                  onClick={() => toggle(raw)}
+                  onKeyDown={(event) => {
+                    if (event.key === " " || event.key === "Enter") {
+                      event.preventDefault();
+                      toggle(raw);
+                    }
+                  }}
+                >
+                  <span className="bs-pop-check" aria-hidden="true">{on ? "✓" : ""}</span>
                   <span>{opt.label}</span>
                   {on && <em>Seçili</em>}
-                </label>
+                </div>
               </div>
             );
           })}
         </div>
         <div className="bs-pop-foot">
-          <span style={{ display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <span className="bs-pop-foot-links">
             {filtered.length > 1 && !allFilteredOn && (
               <button type="button" className="bs-counter-link" onClick={selectFiltered}>
                 {q ? "Bulunanları seç" : "Tümünü seç"} ({filtered.length})

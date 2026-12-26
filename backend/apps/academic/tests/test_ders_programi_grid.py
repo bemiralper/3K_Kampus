@@ -833,6 +833,99 @@ class DersProgramiGridApiTest(TestCase):
         self.assertEqual(extra['start'], '18:00')
         self.assertEqual(extra['name'], 'Özel Ders')
 
+    def test_teacher_schedule_excludes_expired_future_and_duplicate_ozel_ders_slots(self):
+        from datetime import time as dtime, timedelta
+        from django.utils import timezone
+
+        from apps.academic.application.schedule_notify_service import _teacher_filled_count
+        from apps.academic.services.schedule_export_service import build_teacher_schedule_payload
+        from apps.ogrenci.domain.models import Ogrenci
+        from apps.ozel_ders.domain.models import (
+            BirebirHaftalikSlot,
+            BirebirOgrenciProgrami,
+            ProgramDurumu,
+        )
+
+        today = timezone.localdate()
+        ogrenci = Ogrenci.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Hiranur', soyad='Tozoğlu', aktif_mi=True,
+        )
+        program = BirebirOgrenciProgrami.objects.create(
+            kurum=self.kurum,
+            sube=self.sube,
+            egitim_yili=self.year,
+            ogrenci=ogrenci,
+            baslangic_tarihi=today - timedelta(days=90),
+            durum=ProgramDurumu.AKTIF,
+        )
+        # 1) Erken bitirilmiş (bitis_tarihi geçmişte ama aktif=True) slot -> gizlenmeli
+        BirebirHaftalikSlot.objects.create(
+            program=program,
+            gun=1,
+            baslangic=dtime(18, 0),
+            bitis=dtime(18, 50),
+            sure_dk=50,
+            ders=self.ders,
+            ogretmen=self.teacher,
+            aktif=True,
+            bitis_tarihi=today - timedelta(days=10),
+        )
+        # 2) İleri tarihli henüz başlamamış slot -> gizlenmeli
+        BirebirHaftalikSlot.objects.create(
+            program=program,
+            gun=1,
+            baslangic=dtime(18, 0),
+            bitis=dtime(18, 50),
+            sure_dk=50,
+            ders=self.ders,
+            ogretmen=self.teacher,
+            aktif=True,
+            baslangic_tarihi=today + timedelta(days=10),
+        )
+        # 3) Şu an aktif olan 2 özdeş kopya slot -> tek slot olarak gösterilmeli
+        BirebirHaftalikSlot.objects.create(
+            program=program,
+            gun=1,
+            baslangic=dtime(18, 0),
+            bitis=dtime(18, 50),
+            sure_dk=50,
+            ders=self.ders,
+            ogretmen=self.teacher,
+            aktif=True,
+            baslangic_tarihi=today - timedelta(days=5),
+        )
+        latest = BirebirHaftalikSlot.objects.create(
+            program=program,
+            gun=1,
+            baslangic=dtime(18, 0),
+            bitis=dtime(18, 50),
+            sure_dk=50,
+            ders=self.ders,
+            ogretmen=self.teacher,
+            aktif=True,
+            baslangic_tarihi=today - timedelta(days=2),
+        )
+
+        res = self.client.get(
+            f'/api/academic/schedule/teacher/?teacher_id={self.teacher.id}'
+            f'&term_id={self.term.id}&version_id={self.version.id}',
+            **self.headers,
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        body = res.json()
+        private = [c for c in body.get('cells', []) if c.get('kind') == 'private']
+        self.assertEqual(len(private), 1)
+        self.assertEqual(body.get('private_count'), 1)
+        self.assertEqual(private[0]['id'], -latest.id)
+
+        export_payload = build_teacher_schedule_payload(
+            term_id=self.term.id,
+            teacher_id=self.teacher.id,
+            sube_id=self.sube.id,
+        )
+        self.assertEqual(export_payload['groups'][0]['filled_count'], 1)
+        self.assertEqual(_teacher_filled_count(self.term.id, self.teacher.id), 1)
+
     def test_teacher_schedule_merges_all_versions_without_version_id(self):
         self._fill_single_cell()
 

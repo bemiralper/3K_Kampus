@@ -1,3 +1,44 @@
+/* Tek Deneme Kayıt — Aura Soft Glass (Açık & Koyu tema, 320px → 2560px) */
+
+/* Header: ogrenci-list.css satır 4254'teki yatay .ogl-head-main kuralını
+   bu sayfada (breadcrumb + başlık + açıklama) dikey düzene çek */
+.deneme-page .ogl-head {
+  align-items: flex-end;
+  flex-wrap: wrap;
+  gap: 14px 20px;
+}
+
+.deneme-page .ogl-head-main {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  min-width: 0;
+  flex: 1 1 320px;
+}
+
+.deneme-page .ogl-crumbs {
+  flex-wrap: wrap;
+}
+
+.deneme-page .ogl-title {
+  line-height: 1.2;
+}
+
+.deneme-page .ogl-subtitle {
+  margin: 2px 0 0;
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.45;
+  max-width: 68ch;
+}
+
+.deneme-page .ogl-head-actions {
+  flex-wrap: wrap;
+}
+
+/* Form / Yardımcı bileşenler */
 .gb-form {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
@@ -5,7 +46,7 @@
   padding: 16px;
   background: var(--ogl-surface, #fff);
   border: 1px solid var(--ogl-border, #e3e8ef);
-  border-radius: 12px;
+  border-radius: 14px;
 }
 
 .gb-field {
@@ -27,13 +68,13 @@
 
 .gb-field input,
 .gb-field select {
-  height: 38px;
+  height: 40px;
   border: 1px solid var(--ogl-border-strong, #cbd5e1);
-  border-radius: 8px;
-  padding: 0 10px;
+  border-radius: 10px;
+  padding: 0 12px;
   font: inherit;
   font-size: 14px;
-  background: #fff;
+  background: var(--ogl-surface-2, #f4f7fc);
   color: var(--ogl-text, #0f172a);
 }
 
@@ -53,29 +94,50 @@
 .gb-error {
   margin: 0;
   padding: 10px 12px;
-  border-radius: 8px;
-  background: #fdecec;
-  color: #b91c1c;
+  border-radius: 10px;
+  background: var(--ogl-danger-soft, #fdecec);
+  color: var(--ogl-danger-strong, #b91c1c);
   font-size: 13.5px;
 }
 
+/* Durum rozetleri (Açık & Koyu tema uyumlu) */
 .gb-badge {
   display: inline-flex;
   align-items: center;
-  min-height: 22px;
-  padding: 0 8px;
+  min-height: 24px;
+  padding: 0 9px;
   border-radius: 999px;
   font-size: 12px;
   font-weight: 700;
-  background: #eef2f7;
-  color: #334155;
+  background: var(--ogl-surface-3, #eef2f7);
+  color: var(--ogl-text-2, #334155);
+  border: 1px solid var(--ogl-border, transparent);
 }
 
-.gb-badge--yeni { background: #e8f5ec; color: #15803d; }
+.gb-badge--yeni {
+  background: var(--ogl-success-soft, #e8f5ec);
+  color: var(--ogl-success, #15803d);
+  border-color: color-mix(in srgb, var(--ogl-success, #15803d) 28%, transparent);
+}
+
 .gb-badge--mevcut_misafir,
-.gb-badge--kayitli_ogrenci { background: #e8f1f9; color: #00538f; }
-.gb-badge--zaten_sinavda { background: #fdf3e2; color: #92400e; }
-.gb-badge--hata { background: #fdecec; color: #b91c1c; }
+.gb-badge--kayitli_ogrenci {
+  background: var(--ogl-brand-soft, #e8f1f9);
+  color: var(--ogl-brand, #00538f);
+  border-color: var(--ogl-brand-ring, transparent);
+}
+
+.gb-badge--zaten_sinavda {
+  background: var(--ogl-warn-soft, #fdf3e2);
+  color: var(--ogl-warn, #92400e);
+  border-color: color-mix(in srgb, var(--ogl-warn, #92400e) 28%, transparent);
+}
+
+.gb-badge--hata {
+  background: var(--ogl-danger-soft, #fdecec);
+  color: var(--ogl-danger-strong, #b91c1c);
+  border-color: color-mix(in srgb, var(--ogl-danger-strong, #b91c1c) 28%, transparent);
+}
 
 .gb-exams {
   display: flex;
@@ -85,21 +147,61 @@
 
 .gb-exams span {
   font-size: 13px;
-  color: #334155;
+  color: var(--ogl-text-2, #334155);
 }
 
+/* Liste üst araç çubuğu */
 .deneme-page .ogrenci-list-card-header {
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
+  gap: 10px 12px;
 }
 
 .deneme-page .ogrenci-search-shell {
-  flex: 1 1 auto;
+  flex: 1 1 260px;
+  min-width: 0;
   order: 0;
+}
+
+.deneme-kurum-toggle {
+  flex-shrink: 0;
+  min-height: 34px;
+  padding: 0 11px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border-radius: 999px;
+  background: var(--ogl-surface-2, #f6f8fb);
+  border: 1px solid var(--ogl-border, #e3e8ef);
+  color: var(--ogl-text-3, #64748b);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.deneme-kurum-toggle:hover {
+  color: var(--ogl-brand, #0262a7);
+  border-color: var(--ogl-brand-ring, rgba(2, 98, 167, 0.28));
+  background: var(--ogl-brand-soft, rgba(2, 98, 167, 0.08));
+}
+
+.deneme-kurum-toggle.is-active {
+  background: var(--ogl-brand-soft, rgba(2, 98, 167, 0.12));
+  border-color: var(--ogl-brand-ring, rgba(2, 98, 167, 0.35));
+  color: var(--ogl-brand, #0262a7);
+  font-weight: 700;
+}
+
+.deneme-kurum-toggle:focus-visible {
+  outline: 2px solid var(--ogl-brand, #0262a7);
+  outline-offset: 2px;
 }
 
 .deneme-count {
   flex-shrink: 0;
-  min-height: 32px;
+  min-height: 34px;
   padding: 0 12px;
   display: inline-flex;
   align-items: center;
@@ -109,6 +211,7 @@
   color: var(--ogl-text-2, #475569);
   font-size: 12.5px;
   font-weight: 650;
+  font-variant-numeric: tabular-nums;
 }
 
 .deneme-list {
@@ -159,6 +262,7 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* Liste satır seçim butonları */
 .deneme-pick-list {
   display: flex;
   flex-direction: column;
@@ -172,17 +276,18 @@
   align-items: flex-start;
   gap: 2px;
   width: 100%;
-  padding: 10px 12px;
+  padding: 11px 13px;
   border: 1px solid var(--ogl-border, #e3e8ef);
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--ogl-surface-2, #f6f8fb);
   text-align: left;
   cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
 }
 
 .deneme-pick:hover {
-  border-color: #93c5e4;
-  background: #eef6fc;
+  border-color: var(--ogl-brand-ring, #93c5e4);
+  background: var(--ogl-brand-soft, #eef6fc);
 }
 
 .deneme-pick:disabled {
@@ -191,7 +296,7 @@
 }
 
 .ogrenci-belge-dropdown button.deneme-menu-danger {
-  color: #b91c1c;
+  color: var(--ogl-danger-strong, #b91c1c);
 }
 
 .deneme-pick-name {
@@ -205,28 +310,34 @@
   color: var(--ogl-text-3, #64748b);
 }
 
+/* Kurum kaydı / Pasif rozetleri */
 .deneme-chip {
   display: inline-flex;
+  align-items: center;
   margin-left: 6px;
-  padding: 1px 8px;
+  padding: 2px 8px;
   border-radius: 999px;
-  background: #e8f1f9;
-  color: #00538f;
+  background: var(--ogl-brand-soft, #e8f1f9);
+  border: 1px solid var(--ogl-brand-ring, rgba(2, 98, 167, 0.18));
+  color: var(--ogl-brand, #00538f);
   font-size: 11px;
   font-weight: 700;
+  line-height: 1.3;
 }
 
 .deneme-chip--passive {
-  background: #f1f5f9;
-  color: #475569;
+  background: var(--ogl-surface-3, #f1f5f9);
+  border-color: var(--ogl-border, rgba(15, 35, 68, 0.12));
+  color: var(--ogl-text-3, #475569);
 }
 
+/* Aktif / Pasif durum grubu — Açık & Koyu tema yüksek kontrast */
 .deneme-status-tabs {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   padding: 3px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--ogl-surface-2, #f6f8fb);
   border: 1px solid var(--ogl-border, #e3e8ef);
   flex-shrink: 0;
@@ -239,26 +350,51 @@
   font: inherit;
   font-size: 12.5px;
   font-weight: 600;
-  padding: 5px 10px;
-  border-radius: 7px;
+  padding: 6px 12px;
+  border-radius: 9px;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.deneme-status-tab:hover:not(.is-active) {
+  color: var(--ogl-text, #0f172a);
+  background: color-mix(in srgb, var(--ogl-brand, #0262a7) 8%, transparent);
+}
+
+.deneme-status-tab:focus-visible {
+  outline: 2px solid var(--ogl-brand, #0262a7);
+  outline-offset: 2px;
 }
 
 .deneme-status-tab.is-active {
-  background: #fff;
-  color: var(--ogl-text, #0f172a);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
+  background: var(--ogl-brand, #0262a7);
+  color: #ffffff;
+  font-weight: 700;
+  box-shadow: 0 2px 8px -2px color-mix(in srgb, var(--ogl-brand, #0262a7) 50%, transparent);
 }
 
+html[data-admin-theme="dark"] .deneme-status-tab.is-active {
+  background: var(--ogl-brand, #38bdf8);
+  color: #08121f;
+  box-shadow: 0 2px 10px -2px rgba(56, 189, 248, 0.45);
+}
+
+/* Belge modalı */
 .deneme-belge-seat {
   padding: 10px 12px;
   margin-bottom: 12px;
   border-radius: 10px;
-  background: #ecfdf5;
-  border: 1px solid #a7f3d0;
-  color: #065f46;
+  background: var(--ogl-success-soft, #ecfdf5);
+  border: 1px solid color-mix(in srgb, var(--ogl-success, #065f46) 32%, transparent);
+  color: var(--ogl-success, #065f46);
   font-size: 13px;
   font-weight: 600;
+}
+
+html[data-admin-theme="dark"] .deneme-belge-seat {
+  background: rgba(22, 163, 74, 0.18);
+  border-color: rgba(74, 222, 128, 0.34);
+  color: #86efac;
 }
 
 .deneme-belge-buttons {
@@ -271,7 +407,7 @@
 .deneme-belge-whatsapp {
   padding: 12px;
   margin-bottom: 14px;
-  border-radius: 10px;
+  border-radius: 12px;
   background: var(--ogl-surface-2, #f8fafc);
   border: 1px solid var(--ogl-border, #e2e8f0);
 }
@@ -302,15 +438,30 @@
 
 .deneme-belge-note {
   margin: 0 0 12px;
-  padding: 8px 10px;
-  border-radius: 8px;
-  background: #f1f5f9;
-  color: #334155;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--ogl-surface-3, #f1f5f9);
+  border: 1px solid var(--ogl-border, transparent);
+  color: var(--ogl-text-2, #334155);
   font-size: 13px;
+}
+
+/* Modallar: scroll containment ve tema */
+.deneme-page .ogl-dialog-overlay {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  padding: 16px;
+}
+
+.deneme-page .ogl-dialog {
+  max-height: calc(100dvh - 32px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 .deneme-excel-dialog {
   width: min(760px, 100%);
+  max-width: min(760px, 100%);
 }
 
 .deneme-excel-head {
@@ -321,16 +472,69 @@
   margin-bottom: 14px;
 }
 
+.deneme-excel-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.deneme-dialog-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--ogl-border, #e3e8ef);
+  background: var(--ogl-surface-2, #f6f8fb);
+  color: var(--ogl-text-2, #475569);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+
+.deneme-dialog-close:hover {
+  border-color: var(--ogl-brand-ring, #93c5e4);
+  color: var(--ogl-brand, #0262a7);
+  background: var(--ogl-brand-soft, #eef6fc);
+}
+
 .deneme-excel-controls {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
   gap: 12px;
-  margin-bottom: 8px;
+  margin-bottom: 12px;
+}
+
+.deneme-field--full {
+  grid-column: 1 / -1;
 }
 
 .deneme-file-input {
-  padding: 6px 8px;
-  height: auto;
+  width: 100%;
+  height: 44px;
+  padding: 5px 10px;
+  display: flex;
+  align-items: center;
+  font-size: 13.5px;
+}
+
+.deneme-file-input::file-selector-button {
+  margin-right: 10px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--ogl-brand-ring, rgba(2, 98, 167, 0.28));
+  background: var(--ogl-brand-soft, rgba(2, 98, 167, 0.1));
+  color: var(--ogl-brand, #0262a7);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.deneme-file-input::file-selector-button:hover {
+  background: color-mix(in srgb, var(--ogl-brand, #0262a7) 18%, transparent);
 }
 
 .deneme-excel-summary {
@@ -344,12 +548,13 @@
   max-height: 280px;
   overflow: auto;
   border: 1px solid var(--ogl-border, #e3e8ef);
-  border-radius: 10px;
+  border-radius: 12px;
   margin-bottom: 14px;
 }
 
 .deneme-kayit-dialog {
-  width: min(440px, 100%);
+  width: min(460px, 100%);
+  max-width: min(460px, 100%);
 }
 
 .deneme-field {
@@ -360,9 +565,11 @@
   font-size: 13px;
   font-weight: 650;
   color: var(--ogl-text, #0f172a);
+  min-width: 0;
 }
 
-.deneme-field .deneme-select {
+.deneme-field .deneme-select,
+.deneme-field .ogd-aselect {
   margin-bottom: 0;
   font-weight: 500;
 }
@@ -370,6 +577,7 @@
 .deneme-dialog-title {
   margin: 0 0 8px;
   font-size: 18px;
+  color: var(--ogl-text, #0f172a);
 }
 
 .deneme-dialog-text {
@@ -381,18 +589,46 @@
 
 .deneme-select {
   width: 100%;
-  height: 40px;
+  height: 44px;
   margin-bottom: 16px;
-  border: 1px solid var(--ogl-border-strong, #cbd5e1);
-  border-radius: 8px;
-  padding: 0 10px;
+  border: 1.5px solid var(--ogl-border-strong, #cbd5e1);
+  border-radius: 14px;
+  padding: 0 14px;
   font: inherit;
+  font-size: 14px;
+  background: var(--ogl-surface-2, #f4f7fc);
+  color: var(--ogl-text, #0f172a);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.deneme-select:focus {
+  outline: none;
+  border-color: var(--ogl-brand, #0262a7);
+  box-shadow: 0 0 0 3px var(--ogl-brand-ring, rgba(2, 98, 167, 0.2));
 }
 
 .deneme-dialog-actions {
   display: flex;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 8px;
+}
+
+/* Mobil ve Tablet */
+@media (max-width: 960px) {
+  .deneme-page .ogl-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .deneme-page .ogl-head-main {
+    flex: 1 1 auto;
+  }
+
+  .deneme-page .ogl-head-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
 }
 
 @media (max-width: 720px) {
@@ -401,7 +637,16 @@
   }
 
   .deneme-page .ogrenci-search-shell {
-    flex-basis: 100%;
+    flex: 1 1 100%;
+  }
+
+  .deneme-excel-head {
+    flex-direction: column;
+  }
+
+  .deneme-excel-head-actions {
+    width: 100%;
+    justify-content: space-between;
   }
 
   .deneme-row {
@@ -417,6 +662,22 @@
   .deneme-row-side {
     width: 100%;
     justify-content: space-between;
+  }
+}
+
+@media (max-width: 480px) {
+  .deneme-page .ogl-head-actions {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
+
+  .deneme-page .ogl-head-actions .ogl-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .deneme-belge-buttons {
+    grid-template-columns: 1fr;
   }
 }
 

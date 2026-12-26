@@ -186,11 +186,6 @@ export function akademikCommandPaletteItems(basePath: string = AKADEMIK_BASE) {
   const items: { label: string; href: string; section: string }[] = [];
 
   for (const group of akademikVisibleGroups()) {
-    items.push({
-      label: group.label,
-      href: akademikTabHref(group.slug, group.tabs[0].segment, basePath),
-      section: AKADEMIK_MODULE_LABEL,
-    });
     for (const tab of group.tabs) {
       if (tab.hidden) continue;
       items.push({

@@ -1,13 +1,13 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
-import { apiGet } from '@/lib/api';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import AppDatePicker from '@/components/ui/AppDatePicker';
 import type { KalemFilter, OgrenciListFilters } from '../lib/ogrenci-list-utils';
 import { KALEM_GRUP_LABELS, kalemKey } from '../lib/ogrenci-list-utils';
 import FilterSearchableList, { type FilterListItem } from './FilterSearchableList';
 
 type FilterOption = { value: string; label: string };
-type SinifSeviyesiOption = { id: number; ad: string; kod: string };
+type SinifSeviyesiOption = { id: number; ad: string };
 type SinifOption = { id: number; ad: string; sinif_seviyesi_id: number | null };
 type OkulOption = { id: number; ad: string; okul_turu?: string };
 type AlanOption = { id: number; ad: string; kod?: string };
@@ -21,12 +21,28 @@ type KalemGrup = {
 type FilterSection = 'paketler' | 'sinif' | 'okul' | 'alan' | 'rehber' | 'kayit';
 type RehberOption = { id: number; ad: string };
 
+export type OgrenciFilterOptionsPayload = {
+  sinif_seviyeleri: SinifSeviyesiOption[];
+  giris_turu: FilterOption[];
+  kayit_turleri: FilterOption[];
+  cinsiyet: FilterOption[];
+  kalem_gruplari: KalemGrup[];
+  siniflar: SinifOption[];
+  okullar: OkulOption[];
+  alanlar: AlanOption[];
+  rehberler: RehberOption[];
+};
+
 interface OgrenciFilterDrawerProps {
   open: boolean;
   onClose: () => void;
   filters: OgrenciListFilters;
   onApply: (filters: OgrenciListFilters) => void;
   onClear: () => void;
+  options: OgrenciFilterOptionsPayload;
+  optionsLoading?: boolean;
+  optionsError?: string | null;
+  onRetryOptions?: () => void;
 }
 
 const SECTIONS: { id: FilterSection; label: string; hint: string }[] = [
@@ -74,27 +90,35 @@ export default function OgrenciFilterDrawer({
   filters,
   onApply,
   onClear,
+  options,
+  optionsLoading = false,
+  optionsError = null,
+  onRetryOptions,
 }: OgrenciFilterDrawerProps) {
   const [local, setLocal] = useState<OgrenciListFilters>(filters);
   const [section, setSection] = useState<FilterSection>('paketler');
-  const [sinifSeviyeleri, setSinifSeviyeleri] = useState<SinifSeviyesiOption[]>([]);
-  const [girisTuru, setGirisTuru] = useState<FilterOption[]>([]);
-  const [kayitTurleri, setKayitTurleri] = useState<FilterOption[]>([]);
-  const [cinsiyetOpts, setCinsiyetOpts] = useState<FilterOption[]>([]);
-  const [kalemGruplari, setKalemGruplari] = useState<KalemGrup[]>([]);
-  const [siniflar, setSiniflar] = useState<SinifOption[]>([]);
-  const [okullar, setOkullar] = useState<OkulOption[]>([]);
-  const [alanlar, setAlanlar] = useState<AlanOption[]>([]);
-  const [rehberler, setRehberler] = useState<RehberOption[]>([]);
   const [selectedCategories, setSelectedCategories] = useState<Set<string>>(new Set());
-  const [optionsLoading, setOptionsLoading] = useState(false);
+  const prevOpenRef = useRef(false);
+
+  const sinifSeviyeleri = options.sinif_seviyeleri;
+  const girisTuru = options.giris_turu;
+  const kayitTurleri = options.kayit_turleri;
+  const cinsiyetOpts = options.cinsiyet;
+  const kalemGruplari = options.kalem_gruplari;
+  const siniflar = options.siniflar;
+  const okullar = options.okullar;
+  const alanlar = options.alanlar;
+  const rehberler = options.rehberler;
 
   useEffect(() => {
     if (open) {
       setLocal(filters);
       setSelectedCategories(categoriesFromKalemler(filters.kalemler || []));
-      setSection('paketler');
+      if (!prevOpenRef.current) {
+        setSection('paketler');
+      }
     }
+    prevOpenRef.current = open;
   }, [open, filters]);
 
   useEffect(() => {
@@ -105,45 +129,6 @@ export default function OgrenciFilterDrawer({
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
   }, [open, onClose]);
-
-  useEffect(() => {
-    if (!open) return;
-    setOptionsLoading(true);
-    apiGet<{
-      sinif_seviyeleri?: SinifSeviyesiOption[];
-      giris_turu?: FilterOption[];
-      kayit_turleri?: FilterOption[];
-      cinsiyet?: FilterOption[];
-      kalem_gruplari?: KalemGrup[];
-      siniflar?: SinifOption[];
-      okullar?: OkulOption[];
-      alanlar?: AlanOption[];
-      rehberler?: RehberOption[];
-    }>('/ogrenciler/api/filter-options/')
-      .then((res) => {
-        const data = (res.data || res) as {
-          sinif_seviyeleri?: SinifSeviyesiOption[];
-          giris_turu?: FilterOption[];
-          kayit_turleri?: FilterOption[];
-          cinsiyet?: FilterOption[];
-          kalem_gruplari?: KalemGrup[];
-          siniflar?: SinifOption[];
-          okullar?: OkulOption[];
-          alanlar?: AlanOption[];
-          rehberler?: RehberOption[];
-        };
-        setSinifSeviyeleri(data.sinif_seviyeleri || []);
-        setGirisTuru(data.giris_turu || []);
-        setKayitTurleri(data.kayit_turleri || []);
-        setCinsiyetOpts(data.cinsiyet || []);
-        setKalemGruplari(data.kalem_gruplari || []);
-        setSiniflar(data.siniflar || []);
-        setOkullar(data.okullar || []);
-        setAlanlar(data.alanlar || []);
-        setRehberler(data.rehberler || []);
-      })
-      .finally(() => setOptionsLoading(false));
-  }, [open]);
 
   const selectedSeviyeIds = useMemo(
     () => new Set(local.sinif_seviyesi_ids || []),
@@ -205,7 +190,7 @@ export default function OgrenciFilterDrawer({
   }, [kalemGruplari, selectedCategories]);
 
   const seviyeItems: FilterListItem[] = useMemo(
-    () => sinifSeviyeleri.map((s) => ({ id: s.id, label: s.ad, meta: s.kod || undefined })),
+    () => sinifSeviyeleri.map((s) => ({ id: s.id, label: s.ad })),
     [sinifSeviyeleri],
   );
 
@@ -331,6 +316,17 @@ export default function OgrenciFilterDrawer({
     cinsiyetOpts,
   ]);
 
+  const hasInvalidDateRange = Boolean(
+    local.kayit_tarihi_bas &&
+      local.kayit_tarihi_bit &&
+      local.kayit_tarihi_bas > local.kayit_tarihi_bit,
+  );
+
+  const visibleKalemGruplari = useMemo(
+    () => kalemGruplari.filter((g) => g.count > 0 || selectedCategories.has(g.tur)),
+    [kalemGruplari, selectedCategories],
+  );
+
   if (!open) return null;
 
   const update = (patch: Partial<OgrenciListFilters>) => {
@@ -338,18 +334,44 @@ export default function OgrenciFilterDrawer({
   };
 
   const toggleCategory = (tur: string) => {
-    setSelectedCategories((prev) => {
-      const next = new Set(prev);
-      if (next.has(tur)) {
-        next.delete(tur);
-        update({
-          kalemler: (local.kalemler || []).filter((k) => k.tur !== tur),
-        });
-      } else {
-        next.add(tur);
-      }
-      return next;
-    });
+    const nextCats = new Set(selectedCategories);
+    const removing = nextCats.has(tur);
+    if (removing) {
+      nextCats.delete(tur);
+    } else {
+      nextCats.add(tur);
+    }
+    setSelectedCategories(nextCats);
+    if (removing) {
+      setLocal((prev) => ({
+        ...prev,
+        kalemler: (prev.kalemler || []).filter((k) => k.tur !== tur),
+      }));
+    }
+  };
+
+  const clearCurrentSection = () => {
+    if (section === 'paketler') {
+      setSelectedCategories(new Set());
+      update({ kalemler: [] });
+    } else if (section === 'sinif') {
+      update({ sinif_seviyesi_ids: [], sinif_ids: [] });
+    } else if (section === 'alan') {
+      update({ alan_ids: [] });
+    } else if (section === 'okul') {
+      update({ school_ids: [] });
+    } else if (section === 'rehber') {
+      update({ coach_ids: [] });
+    } else if (section === 'kayit') {
+      update({
+        kayit_turu: '',
+        giris_turu: '',
+        cinsiyet: '',
+        kayit_tarihi_bas: '',
+        kayit_tarihi_bit: '',
+        all_years: false,
+      });
+    }
   };
 
   const toggleKalemKey = (key: string | number) => {
@@ -501,7 +523,7 @@ export default function OgrenciFilterDrawer({
   };
 
   return (
-    <div className="ogrenci-drawer-overlay" onClick={onClose}>
+    <div className="ogrenci-drawer-overlay ogrenci-drawer-overlay--end" onClick={onClose}>
       <div
         className="ogrenci-filter-drawer ogrenci-filter-drawer--modern"
         onClick={(e) => e.stopPropagation()}
@@ -557,8 +579,12 @@ export default function OgrenciFilterDrawer({
                 <button
                   key={s.id}
                   type="button"
+                  aria-current={section === s.id ? 'true' : undefined}
                   className={`ogrenci-filter-nav-item${section === s.id ? ' active' : ''}`}
-                  onClick={() => setSection(s.id)}
+                  onClick={(e) => {
+                    setSection(s.id);
+                    e.currentTarget.scrollIntoView({ behavior: 'smooth', inline: 'center', block: 'nearest' });
+                  }}
                 >
                   <span className="ogrenci-filter-nav-text">
                     <strong>{s.label}</strong>
@@ -574,34 +600,50 @@ export default function OgrenciFilterDrawer({
             {optionsLoading ? (
               <div className="ogrenci-filter-loading">Filtre seçenekleri yükleniyor…</div>
             ) : null}
+            {optionsError ? (
+              <div className="ogrenci-filter-error" role="alert">
+                <span>{optionsError}</span>
+                {onRetryOptions && (
+                  <button type="button" className="ogl-btn ogl-btn--ghost ogl-btn--sm" onClick={onRetryOptions}>
+                    Tekrar dene
+                  </button>
+                )}
+              </div>
+            ) : null}
 
             {section === 'paketler' && (
               <div className="ogrenci-filter-pane-inner">
-                <div className="ogrenci-filter-pane-head">
-                  <h4>Eğitim Paketleri</h4>
-                  <p>Önce kategori seçin (isteğe bağlı), sonra paketleri işaretleyin.</p>
-                </div>
-
-                <div className="ogrenci-filter-cat-row">
-                  {kalemGruplari.map((grup) => (
-                    <button
-                      key={grup.tur}
-                      type="button"
-                      className={`ogrenci-filter-cat-pill ${KALEM_TUR_CLASS[grup.tur] || ''}${selectedCategories.has(grup.tur) ? ' active' : ''}${grup.count === 0 ? ' disabled' : ''}`}
-                      disabled={grup.count === 0}
-                      onClick={() => toggleCategory(grup.tur)}
-                    >
-                      {grup.label}
-                      <em>{grup.count}</em>
+                <div className="ogrenci-filter-pane-head ogrenci-filter-pane-head--row">
+                  <div>
+                    <h4>Eğitim Paketleri</h4>
+                    <p>Kategori seçerek daraltabilir veya doğrudan paket işaretleyebilirsiniz.</p>
+                  </div>
+                  {sectionCounts.paketler > 0 && (
+                    <button type="button" className="ogrenci-filter-section-clear" onClick={clearCurrentSection}>
+                      Bölümü temizle
                     </button>
-                  ))}
+                  )}
                 </div>
 
-                {selectedCategories.size === 0 ? (
-                  <p className="ogrenci-filter-soft-hint">
-                    Tüm kategoriler listeleniyor. Daraltmak için yukarıdan kategori seçin.
-                  </p>
-                ) : null}
+                {visibleKalemGruplari.length > 0 && (
+                  <div className="ogrenci-filter-cat-row">
+                    {visibleKalemGruplari.map((grup) => {
+                      const active = selectedCategories.has(grup.tur);
+                      return (
+                        <button
+                          key={grup.tur}
+                          type="button"
+                          aria-pressed={active}
+                          className={`ogrenci-filter-cat-pill ${KALEM_TUR_CLASS[grup.tur] || ''}${active ? ' active' : ''}`}
+                          onClick={() => toggleCategory(grup.tur)}
+                        >
+                          {grup.label}
+                          <em>{grup.count}</em>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 <FilterSearchableList
                   items={paketItems}
@@ -618,9 +660,16 @@ export default function OgrenciFilterDrawer({
 
             {section === 'sinif' && (
               <div className="ogrenci-filter-pane-inner">
-                <div className="ogrenci-filter-pane-head">
-                  <h4>Sınıf Seviyesi &amp; Sınıf</h4>
-                  <p>Seviye seçerseniz sınıf listesi o seviyelere daralır.</p>
+                <div className="ogrenci-filter-pane-head ogrenci-filter-pane-head--row">
+                  <div>
+                    <h4>Sınıf Seviyesi &amp; Sınıf</h4>
+                    <p>Seviye seçerseniz sınıf listesi o seviyelere daralır.</p>
+                  </div>
+                  {sectionCounts.sinif > 0 && (
+                    <button type="button" className="ogrenci-filter-section-clear" onClick={clearCurrentSection}>
+                      Bölümü temizle
+                    </button>
+                  )}
                 </div>
 
                 <div className="ogrenci-filter-split">
@@ -681,9 +730,16 @@ export default function OgrenciFilterDrawer({
 
             {section === 'alan' && (
               <div className="ogrenci-filter-pane-inner">
-                <div className="ogrenci-filter-pane-head">
-                  <h4>Alan</h4>
-                  <p>11–12 ve mezun kayıtlarındaki alan (sayısal, sözel…). Birden fazla seçebilirsiniz.</p>
+                <div className="ogrenci-filter-pane-head ogrenci-filter-pane-head--row">
+                  <div>
+                    <h4>Alan</h4>
+                    <p>11–12 ve mezun kayıtlarındaki alan (sayısal, sözel…). Birden fazla seçebilirsiniz.</p>
+                  </div>
+                  {sectionCounts.alan > 0 && (
+                    <button type="button" className="ogrenci-filter-section-clear" onClick={clearCurrentSection}>
+                      Bölümü temizle
+                    </button>
+                  )}
                 </div>
                 <FilterSearchableList
                   items={alanItems}
@@ -708,9 +764,16 @@ export default function OgrenciFilterDrawer({
 
             {section === 'okul' && (
               <div className="ogrenci-filter-pane-inner">
-                <div className="ogrenci-filter-pane-head">
-                  <h4>Geldiği / Mezun Olduğu Okul</h4>
-                  <p>Okul adı veya türüne göre arayın; birden fazla seçebilirsiniz.</p>
+                <div className="ogrenci-filter-pane-head ogrenci-filter-pane-head--row">
+                  <div>
+                    <h4>Geldiği / Mezun Olduğu Okul</h4>
+                    <p>Okul adı veya türüne göre arayın; birden fazla seçebilirsiniz.</p>
+                  </div>
+                  {sectionCounts.okul > 0 && (
+                    <button type="button" className="ogrenci-filter-section-clear" onClick={clearCurrentSection}>
+                      Bölümü temizle
+                    </button>
+                  )}
                 </div>
                 <FilterSearchableList
                   items={okulItems}
@@ -735,9 +798,16 @@ export default function OgrenciFilterDrawer({
 
             {section === 'rehber' && (
               <div className="ogrenci-filter-pane-inner">
-                <div className="ogrenci-filter-pane-head">
-                  <h4>Rehber Öğretmen</h4>
-                  <p>Seçilen rehber / koça atanmış öğrencileri listeleyin.</p>
+                <div className="ogrenci-filter-pane-head ogrenci-filter-pane-head--row">
+                  <div>
+                    <h4>Rehber Öğretmen</h4>
+                    <p>Seçilen rehber / koça atanmış öğrencileri listeleyin.</p>
+                  </div>
+                  {sectionCounts.rehber > 0 && (
+                    <button type="button" className="ogrenci-filter-section-clear" onClick={clearCurrentSection}>
+                      Bölümü temizle
+                    </button>
+                  )}
                 </div>
                 <FilterSearchableList
                   items={rehberItems}
@@ -762,17 +832,25 @@ export default function OgrenciFilterDrawer({
 
             {section === 'kayit' && (
               <div className="ogrenci-filter-pane-inner">
-                <div className="ogrenci-filter-pane-head">
-                  <h4>Kayıt &amp; Demografi</h4>
-                  <p>Kayıt türü, giriş, cinsiyet ve tarih aralığı.</p>
+                <div className="ogrenci-filter-pane-head ogrenci-filter-pane-head--row">
+                  <div>
+                    <h4>Kayıt &amp; Demografi</h4>
+                    <p>Kayıt türü, giriş, cinsiyet ve tarih aralığı.</p>
+                  </div>
+                  {sectionCounts.kayit > 0 && (
+                    <button type="button" className="ogrenci-filter-section-clear" onClick={clearCurrentSection}>
+                      Bölümü temizle
+                    </button>
+                  )}
                 </div>
 
                 <div className="ogrenci-filter-demo-grid">
-                  <div className="ogrenci-filter-block">
+                  <div className="ogrenci-filter-block ogrenci-filter-block--card">
                     <div className="ogrenci-filter-block-title">Kayıt Türü</div>
                     <div className="ogrenci-filter-option-row">
                       <button
                         type="button"
+                        aria-pressed={!local.kayit_turu}
                         className={`ogrenci-filter-option-btn${!local.kayit_turu ? ' active' : ''}`}
                         onClick={() => update({ kayit_turu: '' })}
                       >
@@ -782,6 +860,7 @@ export default function OgrenciFilterDrawer({
                         <button
                           key={k.value}
                           type="button"
+                          aria-pressed={local.kayit_turu === k.value}
                           className={`ogrenci-filter-option-btn${local.kayit_turu === k.value ? ' active' : ''}`}
                           onClick={() => update({ kayit_turu: k.value })}
                         >
@@ -791,11 +870,12 @@ export default function OgrenciFilterDrawer({
                     </div>
                   </div>
 
-                  <div className="ogrenci-filter-block">
+                  <div className="ogrenci-filter-block ogrenci-filter-block--card">
                     <div className="ogrenci-filter-block-title">Giriş Türü</div>
                     <div className="ogrenci-filter-option-row">
                       <button
                         type="button"
+                        aria-pressed={!local.giris_turu}
                         className={`ogrenci-filter-option-btn${!local.giris_turu ? ' active' : ''}`}
                         onClick={() => update({ giris_turu: '' })}
                       >
@@ -805,6 +885,7 @@ export default function OgrenciFilterDrawer({
                         <button
                           key={g.value}
                           type="button"
+                          aria-pressed={local.giris_turu === g.value}
                           className={`ogrenci-filter-option-btn${local.giris_turu === g.value ? ' active' : ''}`}
                           onClick={() => update({ giris_turu: g.value })}
                         >
@@ -814,12 +895,13 @@ export default function OgrenciFilterDrawer({
                     </div>
                   </div>
 
-                  <div className="ogrenci-filter-block">
+                  <div className="ogrenci-filter-block ogrenci-filter-block--card">
                     <div className="ogrenci-filter-block-title">Cinsiyet</div>
-                    <div className="ogrenci-filter-option-row">
+                    <div className="ogrenci-filter-seg" role="group" aria-label="Cinsiyet">
                       <button
                         type="button"
-                        className={`ogrenci-filter-option-btn${!local.cinsiyet ? ' active' : ''}`}
+                        aria-pressed={!local.cinsiyet}
+                        className={`ogrenci-filter-seg-btn${!local.cinsiyet ? ' active' : ''}`}
                         onClick={() => update({ cinsiyet: '' })}
                       >
                         Tümü
@@ -828,7 +910,8 @@ export default function OgrenciFilterDrawer({
                         <button
                           key={c.value}
                           type="button"
-                          className={`ogrenci-filter-option-btn${local.cinsiyet === c.value ? ' active' : ''}`}
+                          aria-pressed={local.cinsiyet === c.value}
+                          className={`ogrenci-filter-seg-btn${local.cinsiyet === c.value ? ' active' : ''}`}
                           onClick={() => update({ cinsiyet: c.value })}
                         >
                           {c.label}
@@ -837,37 +920,48 @@ export default function OgrenciFilterDrawer({
                     </div>
                   </div>
 
-                  <div className="ogrenci-filter-date-grid">
-                    <div className="ogrenci-filter-block">
-                      <div className="ogrenci-filter-block-title">Kayıt Başlangıç</div>
-                      <input
-                        type="date"
-                        className="ogrenci-filter-date-input"
-                        value={local.kayit_tarihi_bas || ''}
-                        onChange={(e) => update({ kayit_tarihi_bas: e.target.value })}
-                      />
-                    </div>
-                    <div className="ogrenci-filter-block">
-                      <div className="ogrenci-filter-block-title">Kayıt Bitiş</div>
-                      <input
-                        type="date"
-                        className="ogrenci-filter-date-input"
-                        value={local.kayit_tarihi_bit || ''}
-                        onChange={(e) => update({ kayit_tarihi_bit: e.target.value })}
-                      />
+                  <div className="ogrenci-filter-block ogrenci-filter-block--card">
+                    <div className="ogrenci-filter-date-grid">
+                      <div className="ogrenci-filter-block">
+                        <div className="ogrenci-filter-block-title">Kayıt Başlangıç</div>
+                        <AppDatePicker
+                          size="small"
+                          value={local.kayit_tarihi_bas || ''}
+                          status={hasInvalidDateRange ? 'error' : undefined}
+                          onChange={(iso) => update({ kayit_tarihi_bas: iso })}
+                        />
+                      </div>
+                      <div className="ogrenci-filter-block">
+                        <div className="ogrenci-filter-block-title">Kayıt Bitiş</div>
+                        <AppDatePicker
+                          size="small"
+                          value={local.kayit_tarihi_bit || ''}
+                          status={hasInvalidDateRange ? 'error' : undefined}
+                          onChange={(iso) => update({ kayit_tarihi_bit: iso })}
+                        />
+                      </div>
                     </div>
                   </div>
+                  {hasInvalidDateRange && (
+                    <div className="ogrenci-filter-error" role="alert">
+                      Başlangıç tarihi, bitiş tarihinden sonra olamaz.
+                    </div>
+                  )}
 
                   <label className="ogrenci-filter-toggle-card">
-                    <input
-                      type="checkbox"
-                      checked={local.all_years || false}
-                      onChange={(e) => update({ all_years: e.target.checked })}
-                    />
                     <span className="ogrenci-filter-toggle-content">
                       <strong>Tüm eğitim yıllarında ara</strong>
                       <span>Aktif yıl dışındaki kayıtları da listeye dahil eder</span>
                     </span>
+                    <span className={`ogrenci-col-switch${local.all_years ? ' is-on' : ''}`} aria-hidden>
+                      <span className="ogrenci-col-switch-knob" />
+                    </span>
+                    <input
+                      type="checkbox"
+                      className="ogrenci-col-picker-input"
+                      checked={local.all_years || false}
+                      onChange={(e) => update({ all_years: e.target.checked })}
+                    />
                   </label>
                 </div>
               </div>
@@ -886,7 +980,9 @@ export default function OgrenciFilterDrawer({
             <button
               type="button"
               className="ogl-btn ogl-btn--primary ogrenci-filter-apply-btn"
+              disabled={hasInvalidDateRange}
               onClick={() => {
+                if (hasInvalidDateRange) return;
                 onApply({ ...local, page: 1 });
                 onClose();
               }}

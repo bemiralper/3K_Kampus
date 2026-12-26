@@ -37,15 +37,17 @@
 }
 
 .yok-sheet-table .yok-col-name {
-  width: 108px;
-  min-width: 108px;
-  max-width: 108px;
+  width: 196px;
+  min-width: 170px;
+  max-width: 240px;
   text-align: left !important;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  padding-left: 6px !important;
+  padding-right: 6px !important;
 }
 
 .yok-sheet-table .yok-col-desk {
@@ -220,4 +222,36 @@
     flex: 1 1 calc(50% - 6px);
     min-height: 38px;
   }
+}
+
+/* ---------- Dark Mode (Coach Portal only) ---------- */
+[data-coach-theme="dark"] .yok-sheet-table th,
+[data-coach-theme="dark"] .yok-sheet-table td {
+  border-color: #273549;
+  color: #e2e8f0;
+}
+[data-coach-theme="dark"] .yok-sheet-table thead th,
+[data-coach-theme="dark"] .yok-sheet-table .yok-day-head.closed {
+  background: #1a2638 !important;
+  color: #cbd5e1;
+}
+[data-coach-theme="dark"] .yok-sheet-table .yok-day-head {
+  background: #1e293b !important;
+  color: #f1f5f9;
+}
+[data-coach-theme="dark"] .yok-sheet-table .yok-day-date,
+[data-coach-theme="dark"] .yok-sheet-table .yok-period-head,
+[data-coach-theme="dark"] .yok-sheet-table .yok-period-ders,
+[data-coach-theme="dark"] .yok-sheet-table .yok-col-num {
+  color: #94a3b8;
+}
+[data-coach-theme="dark"] .yok-sheet-table tbody tr td {
+  background: #131c2b;
+}
+[data-coach-theme="dark"] .yok-sheet-table tbody tr:nth-child(even) td {
+  background: #0f172a;
+}
+[data-coach-theme="dark"] .yok-sheet-table .yok-sticky-num,
+[data-coach-theme="dark"] .yok-sheet-table .yok-sticky-name {
+  box-shadow: 1px 0 0 #273549;
 }

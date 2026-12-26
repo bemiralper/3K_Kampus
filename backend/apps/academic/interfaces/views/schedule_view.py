@@ -255,23 +255,18 @@ def _private_lesson_overlay(teacher_id, ctx, egitim_yili, day_objs, slot_objs):
     Sınıf saatiyle çakışanlar o satıra yazılır; çakışmayanlar ekstra satır olur.
     """
     from apps.egitim_tanimlari.display import serialize_lesson_label
-    from apps.ozel_ders.domain.models import BirebirHaftalikSlot, ProgramDurumu
+    from apps.ozel_ders.services.slot_service import list_active_teacher_slots
 
     day_list = list(day_objs)
     slot_list = list(slot_objs)
     days_by_dow = {d.day_of_week: d for d in day_list}
 
-    bb_slots = (
-        BirebirHaftalikSlot.objects.filter(
-            ogretmen_id=teacher_id,
-            aktif=True,
-            program__durum=ProgramDurumu.AKTIF,
-            program__kurum_id=ctx['kurum_id'],
-            program__sube_id=ctx['sube_id'],
-            program__egitim_yili=egitim_yili,
-        )
-        .select_related('ders', 'ogretmen', 'oda', 'program', 'program__ogrenci')
-        .order_by('gun', 'baslangic', 'id')
+    bb_slots = list_active_teacher_slots(
+        teacher_id=teacher_id,
+        kurum_id=ctx['kurum_id'],
+        sube_id=ctx['sube_id'],
+        egitim_yili_id=egitim_yili.id,
+        select_related=('ders', 'ogretmen', 'oda', 'program', 'program__ogrenci'),
     )
 
     extra_slots = []

@@ -17,8 +17,14 @@ export function useMuhasebeSidebarCollapse() {
   }, []);
 
   useEffect(() => {
-    if (isDesktop) setMobileDrawerOpen(false);
+    setMobileDrawerOpen(false);
   }, [isDesktop]);
+
+  useEffect(() => {
+    const closeOnViewportChange = () => setMobileDrawerOpen(false);
+    window.addEventListener("orientationchange", closeOnViewportChange);
+    return () => window.removeEventListener("orientationchange", closeOnViewportChange);
+  }, []);
 
   /** Geniş menü: masaüstünde expanded, mobilde çekmece açık */
   const isSidebarWide = isDesktop ? desktopExpanded : mobileDrawerOpen;

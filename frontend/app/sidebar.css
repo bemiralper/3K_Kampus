@@ -621,7 +621,7 @@
 }
 
 .submenu.open {
-  max-height: 500px;
+  max-height: 900px;
   opacity: 1;
 }
 
@@ -903,7 +903,7 @@
   display: flex;
   align-items: center;
   position: relative;
-  overflow: hidden;
+  overflow: visible;
 }
 
 .nav-link-row .nav-link {
@@ -1155,116 +1155,6 @@
   margin-left: auto;
 }
 
-
-/* ----------------------------------------------------------------
-   Footer — Profil & Çıkış
-   ---------------------------------------------------------------- */
-.sidebar-footer {
-  padding: 14px;
-  border-top: 1px solid var(--sidebar-border);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  overflow: hidden;
-}
-
-.profile-section {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  flex: 1;
-  min-width: 0;
-}
-
-.profile-avatar {
-  width: 38px;
-  height: 38px;
-  border-radius: 10px;
-  overflow: hidden;
-  flex-shrink: 0;
-  background: #f4f6f8;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border: 1px solid var(--sidebar-border);
-  transition: border-color 0.25s var(--sidebar-ease),
-              transform 0.25s var(--sidebar-ease);
-}
-
-.profile-avatar:hover {
-  border-color: #ccc;
-  transform: scale(1.04);
-}
-
-.avatar-img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  border-radius: 9px;
-}
-
-.profile-info {
-  display: flex;
-  flex-direction: column;
-  opacity: 0;
-  transform: translateX(-6px);
-  transition: opacity 0.35s var(--sidebar-ease) 0.08s,
-              transform 0.35s var(--sidebar-ease) 0.08s;
-  min-width: 0;
-}
-
-.sidebar.open .profile-info {
-  opacity: 1;
-  transform: translateX(0);
-}
-
-.profile-name {
-  font-size: 14px;
-  font-weight: 500;
-  color: var(--sidebar-text-hover);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.profile-role {
-  font-size: 12px;
-  color: #aaa;
-}
-
-.logout-btn {
-  width: 34px;
-  height: 34px;
-  border: none;
-  background: transparent;
-  color: var(--sidebar-text);
-  cursor: pointer;
-  border-radius: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: color 0.25s var(--sidebar-ease),
-              background 0.25s var(--sidebar-ease),
-              transform 0.25s var(--sidebar-ease);
-  flex-shrink: 0;
-  opacity: 0;
-  pointer-events: none;
-}
-
-.sidebar.open .logout-btn {
-  opacity: 1;
-  pointer-events: auto;
-}
-
-.logout-btn:hover {
-  background: rgba(239, 68, 68, 0.06);
-  color: var(--danger);
-  transform: scale(1.06);
-}
-
-.logout-btn:active {
-  transform: scale(0.92);
-}
 
 /* Dokunmatikte ilk dokunuş yalnızca :hover uygular.
    Satırın 2px kayması ve beliren sabitle düğmesi tıklamayı yutar;

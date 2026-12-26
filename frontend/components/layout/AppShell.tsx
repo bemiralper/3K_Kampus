@@ -1,16 +1,17 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import Sidebar from "@/components/layout/Sidebar";
 import Topbar from "@/components/layout/Topbar";
 import AdminBottomNav from "@/components/layout/AdminBottomNav";
-import LegacyScripts from "@/components/LegacyScripts";
 import GorevEkranMesajiOverlay from "@/components/gorev/GorevEkranMesajiOverlay";
 import { ActiveKurumBranding } from "@/components/branding/KurumLogo";
 import { KurumProvider } from "@/lib/contexts/KurumContext";
 import { useAdminSidebarCollapse } from "@/hooks/useAdminSidebarCollapse";
+import { useAdminTheme } from "@/hooks/useAdminTheme";
+import "@/app/admin-aura-clay.css";
 
 export default function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
@@ -22,10 +23,39 @@ export default function AppShell({ children }: { children: ReactNode }) {
     openMobileDrawer,
     closeMobileDrawer,
   } = useAdminSidebarCollapse();
+  const { theme, toggleTheme } = useAdminTheme();
+  const prevIsDesktopRef = useRef(isDesktop);
+  const [bpSwitching, setBpSwitching] = useState(false);
+
+  useEffect(() => {
+    if (prevIsDesktopRef.current === isDesktop) return;
+    prevIsDesktopRef.current = isDesktop;
+    setBpSwitching(true);
+    const raf = window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => setBpSwitching(false));
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isDesktop]);
 
   useEffect(() => {
     closeMobileDrawer();
   }, [pathname, closeMobileDrawer]);
+
+  // Global klavye kısayolu: [ (masaüstünde sidebar aç/kapat — Koç portalıyla aynı)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "[" || !isDesktop || e.metaKey || e.ctrlKey || e.altKey) return;
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+      e.preventDefault();
+      toggleSidebar();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isDesktop, toggleSidebar]);
 
   useEffect(() => {
     if (!mobileDrawerOpen) return;
@@ -62,21 +92,23 @@ export default function AppShell({ children }: { children: ReactNode }) {
   const shellClass = [
     "app-container",
     isDesktop && isSidebarWide ? "admin-sidebar-expanded" : "admin-sidebar-collapsed",
-    !isDesktop && isSidebarWide ? "admin-mobile-drawer-open" : "",
+    !isDesktop && mobileDrawerOpen ? "admin-mobile-drawer-open" : "",
     !isDesktop ? "admin-mobile-shell" : "",
+    bpSwitching ? "admin-bp-switching" : "",
   ]
     .filter(Boolean)
     .join(" ");
 
   return (
     <KurumProvider>
-      <div className={shellClass}>
+      <div className={shellClass} data-admin-theme={theme}>
         <Suspense fallback={null}>
           <Sidebar
             isOpen={isSidebarWide}
             isDesktop={isDesktop}
             onToggle={toggleSidebar}
             onCloseMobile={closeMobileDrawer}
+            theme={theme}
           />
         </Suspense>
         {!isDesktop && mobileDrawerOpen && (
@@ -98,9 +130,12 @@ export default function AppShell({ children }: { children: ReactNode }) {
               toggleSidebar();
             }}
             isMobile={!isDesktop}
+            isSidebarOpen={isSidebarWide}
             onSearchClick={() => {
               window.dispatchEvent(new CustomEvent("admin-open-command-palette"));
             }}
+            theme={theme}
+            onToggleTheme={toggleTheme}
           />
           <main className="app-content">{children}</main>
         </div>
@@ -118,7 +153,6 @@ export default function AppShell({ children }: { children: ReactNode }) {
         )}
         <ActiveKurumBranding />
         <GorevEkranMesajiOverlay />
-        <LegacyScripts />
       </div>
     </KurumProvider>
   );

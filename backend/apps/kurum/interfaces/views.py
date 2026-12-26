@@ -446,6 +446,9 @@ def get_egitim_yili_detail(request, egitim_yili_id):
 def set_active_context(request):
     """Set active kurum, sube, and egitim_yili context via AJAX"""
     if request.method == 'POST':
+        from shared.kurum_access import user_can_access_kurum
+        from shared.sube_access import get_allowed_subeler_for_user, user_has_global_sube_access
+
         kurum_id = request.POST.get('kurum_id')
         sube_id = request.POST.get('sube_id')
         egitim_yili_id = request.POST.get('egitim_yili_id')
@@ -456,20 +459,41 @@ def set_active_context(request):
             request.session.pop('active_sube_id', None)
             request.session.pop('active_egitim_yili_id', None)
             return JsonResponse({'status': 'success', 'message': 'Context cleared'})
+
+        try:
+            kurum_id_int = int(kurum_id)
+            sube_id_int = int(sube_id) if sube_id else None
+            yil_id_int = int(egitim_yili_id) if egitim_yili_id else None
+        except (TypeError, ValueError):
+            return JsonResponse({'status': 'error', 'message': 'Geçersiz bağlam kimliği'}, status=400)
+
+        if not user_can_access_kurum(request.user, kurum_id_int):
+            return JsonResponse({'status': 'error', 'message': 'Bu kuruma erişim yetkiniz yok'}, status=403)
+
+        if sube_id_int and not user_has_global_sube_access(request.user):
+            allowed_ids = set(
+                get_allowed_subeler_for_user(
+                    request.user,
+                    kurum_id=kurum_id_int,
+                    egitim_yili_id=yil_id_int,
+                ).values_list('id', flat=True)
+            )
+            if sube_id_int not in allowed_ids:
+                return JsonResponse({'status': 'error', 'message': 'Bu şubeye erişim yetkiniz yok'}, status=403)
         
         # Set kurum
-        request.session['active_kurum_id'] = int(kurum_id)
+        request.session['active_kurum_id'] = kurum_id_int
         
         # Set sube (clear if not provided)
-        if sube_id:
-            request.session['active_sube_id'] = int(sube_id)
+        if sube_id_int:
+            request.session['active_sube_id'] = sube_id_int
         else:
             request.session.pop('active_sube_id', None)
             request.session.pop('active_egitim_yili_id', None)
         
         # Set egitim_yili (clear if not provided)
-        if egitim_yili_id:
-            request.session['active_egitim_yili_id'] = int(egitim_yili_id)
+        if yil_id_int:
+            request.session['active_egitim_yili_id'] = yil_id_int
         else:
             request.session.pop('active_egitim_yili_id', None)
         

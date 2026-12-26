@@ -6,6 +6,7 @@
 import { apiGet, apiPost, apiPostForm, apiPut, apiPatch, apiDelete, ApiResponse, extractApiError, getContextHeaders } from './api';
 import { notifyResourcesChanged } from './resources-events';
 import { withRequestTimeout } from './request-timeout';
+import { dedupeAsync } from './dedupe-fetch';
 
 // ═══════════════════════════════════════════════════════
 // TYPES - Kaynak Kütüphanesi (Resources)
@@ -144,6 +145,7 @@ export interface StudentWithResources {
   total_resources: number;
   completed: number;
   in_progress: number;
+  assigned?: number;
   overdue: number;
   avg_progress: number;
   risk_score: number;
@@ -324,6 +326,10 @@ export interface ManualAssignment {
   control_opened_for_coach?: boolean;
   can_open_for_coach?: boolean;
   can_set_control_date?: boolean;
+  unlock_requested_at?: string | null;
+  unlock_request_reason?: string;
+  unlock_requested_by_name?: string | null;
+  can_request_unlock?: boolean;
   has_been_notified?: boolean;
   created_at: string;
   updated_at: string;
@@ -1505,8 +1511,11 @@ export async function fetchAssignments(params?: {
   risk_status?: string;
   /** Kontrol günü bugün olan ödevler (due_date = bugün) */
   due_today?: boolean;
+  /** Kontrol günü penceresi: today | tomorrow | next_7_days */
+  due_range?: "today" | "tomorrow" | "next_7_days";
   /** Yönetici tarafından koça açılmış, yeni kontrol tarihi bekleyen ödevler */
   opened_for_coach?: boolean;
+  unlock_requested?: boolean;
   /** Takvim: kontrol günü aralığı (YYYY-MM-DD) */
   due_from?: string;
   due_to?: string;
@@ -1524,7 +1533,9 @@ export async function fetchAssignments(params?: {
   if (params?.status) searchParams.append('status', params.status);
   if (params?.risk_status) searchParams.append('risk_status', params.risk_status);
   if (params?.due_today) searchParams.append('due_today', '1');
+  if (params?.due_range) searchParams.append('due_range', params.due_range);
   if (params?.opened_for_coach) searchParams.append('opened_for_coach', '1');
+  if (params?.unlock_requested) searchParams.append('unlock_requested', '1');
   if (params?.due_from) searchParams.append('due_from', params.due_from);
   if (params?.due_to) searchParams.append('due_to', params.due_to);
   if (params?.q) searchParams.append('q', params.q);
@@ -1550,8 +1561,13 @@ export interface AssignmentListStats {
   at_risk: number;
   /** Kontrol günü bugün olan aktif ödev sayısı */
   due_today?: number;
+  /** Kontrol günü yarın olan aktif ödev sayısı */
+  due_tomorrow?: number;
+  /** Önümüzdeki 7 gün içinde kontrol günü olan aktif ödev sayısı */
+  due_next_7_days?: number;
   /** Yönetici tarafından koça açılmış ödev sayısı */
   opened_for_coach?: number;
+  unlock_requested?: number;
 }
 
 /**
@@ -1573,8 +1589,10 @@ export interface KontrolBadgeData {
  * Ödev Kontrol sidebar badge (kontrol günü bugün) + geciken/bekleyen özet
  */
 export async function fetchKontrolBadge(): Promise<ApiResponse<KontrolBadgeData>> {
-  return apiGet<KontrolBadgeData>(
-    '/api/coaching/manual-assignments/assignments/kontrol_badge/'
+  const h = getContextHeaders();
+  const key = `kontrol_badge:${h['X-Kurum-ID'] || ''}:${h['X-Sube-ID'] || ''}:${h['X-EgitimYili-ID'] || ''}`;
+  return dedupeAsync(key, () =>
+    apiGet<KontrolBadgeData>('/api/coaching/manual-assignments/assignments/kontrol_badge/'),
   );
 }
 
@@ -1785,6 +1803,62 @@ export async function setAssignmentControlDate(
     `/api/coaching/manual-assignments/assignments/${assignmentId}/set_control_date/`,
     data
   );
+}
+
+/**
+ * Koç, kontrol günü geçmiş kilitli ödev için yöneticiye kilit açma talebi gönderir.
+ */
+export async function requestAssignmentUnlock(
+  assignmentId: number,
+  reason = ""
+): Promise<ApiResponse<ManualAssignment>> {
+  return apiPost<ManualAssignment>(
+    `/api/coaching/manual-assignments/assignments/${assignmentId}/request_unlock/`,
+    { reason }
+  );
+}
+
+/**
+ * Yönetici birden fazla gecikmiş/kilitli ödevi tek seferde koça açar.
+ */
+export async function bulkOpenAssignmentsForCoach(
+  ids: number[]
+): Promise<ApiResponse<{ updated_count: number; skipped_count: number; updated_ids: number[] }>> {
+  return apiPost(
+    `/api/coaching/manual-assignments/assignments/bulk_open_for_coach/`,
+    { ids }
+  );
+}
+
+/**
+ * Yönetici birden fazla gecikmiş/kilitli ödeve tek seferde yeni kontrol tarihi verir.
+ */
+export async function bulkSetAssignmentsControlDate(data: {
+  ids: number[];
+  new_due_date: string;
+  reason?: string;
+}): Promise<ApiResponse<{ updated_count: number; skipped_count: number; updated_ids: number[] }>> {
+  return apiPost(
+    `/api/coaching/manual-assignments/assignments/bulk_set_control_date/`,
+    data
+  );
+}
+
+/**
+ * Kurum bazlı ödev kontrol kilit tolerans süresini (gün) oku / güncelle.
+ */
+export async function getAssignmentControlLockSettings(): Promise<
+  ApiResponse<{ grace_days: number; can_edit: boolean }>
+> {
+  return apiGet(`/api/coaching/manual-assignments/assignments/lock_settings/`);
+}
+
+export async function updateAssignmentControlLockSettings(
+  graceDays: number
+): Promise<ApiResponse<{ grace_days: number; can_edit: boolean }>> {
+  return apiPatch(`/api/coaching/manual-assignments/assignments/lock_settings/`, {
+    grace_days: graceDays,
+  });
 }
 
 /**

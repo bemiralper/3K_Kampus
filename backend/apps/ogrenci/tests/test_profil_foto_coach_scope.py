@@ -145,7 +145,7 @@ class ProfilFotoCoachScopeTest(TestCase):
         self.assigned.refresh_from_db()
         self.assertTrue(bool(self.assigned.profil_foto))
 
-    def test_teacher_role_without_coach_profile_cannot_upload(self):
+    def test_teacher_role_without_coach_profile_can_upload_same_sube(self):
         from apps.roller.models import Role, UserRole
         from apps.roller.seed import ensure_default_roles
 
@@ -171,6 +171,33 @@ class ProfilFotoCoachScopeTest(TestCase):
         res = self.client.post(
             FOTO_URL.format(self.assigned.id),
             {'foto': _jpeg_file('ogretmen.jpg')},
+            **self.headers,
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assigned.refresh_from_db()
+        self.assertTrue(bool(self.assigned.profil_foto))
+
+    def test_student_role_cannot_upload_photo(self):
+        from apps.roller.models import Role, UserRole
+        from apps.roller.seed import ensure_default_roles
+
+        ensure_default_roles()
+        student_user = User.objects.create_user(
+            username='foto_student_user',
+            email='foto_student@test.com',
+            password='testpass123',
+        )
+        role, _ = Role.objects.get_or_create(
+            code='ogrenci',
+            defaults={'name': 'Öğrenci', 'level': 90, 'is_system_role': True},
+        )
+        UserRole.objects.create(
+            user=student_user, role=role, kurum=self.kurum, must_change_password=False,
+        )
+        self.client.force_login(student_user)
+        res = self.client.post(
+            FOTO_URL.format(self.assigned.id),
+            {'foto': _jpeg_file('ogrenci.jpg')},
             **self.headers,
         )
         self.assertEqual(res.status_code, 403)

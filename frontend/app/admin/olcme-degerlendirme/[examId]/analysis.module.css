@@ -296,6 +296,13 @@
   display: flex;
   flex-direction: column;
 }
+@media (max-width: 640px) {
+  .menu {
+    left: 0;
+    right: auto;
+    max-width: calc(100vw - 48px);
+  }
+}
 .menu button {
   appearance: none;
   padding: 9px 12px;
@@ -432,180 +439,253 @@
 
 /* ── Koyu Tema ─────────────────────────────────────────────────────────── */
 :global([data-coach-theme="dark"]) .segSmall,
+:global([data-admin-theme="dark"]) .segSmall,
 :global([data-theme="dark"]) .segSmall,
 :global([data-coach-theme="dark"]) .ratio,
+:global([data-admin-theme="dark"]) .ratio,
 :global([data-theme="dark"]) .ratio,
 :global([data-coach-theme="dark"]) .stack,
-:global([data-theme="dark"]) .stack {
+:global([data-admin-theme="dark"]) .stack,
+:global([data-theme="dark"]) .stack,
+:global([data-admin-theme="dark"]) .stack {
   background: #0f172a;
 }
 :global([data-coach-theme="dark"]) .segBtn,
+:global([data-admin-theme="dark"]) .segBtn,
 :global([data-theme="dark"]) .segBtn,
 :global([data-coach-theme="dark"]) .inline,
+:global([data-admin-theme="dark"]) .inline,
 :global([data-theme="dark"]) .inline,
 :global([data-coach-theme="dark"]) .empty,
+:global([data-admin-theme="dark"]) .empty,
 :global([data-theme="dark"]) .empty,
 :global([data-coach-theme="dark"]) .hlFoot,
-:global([data-theme="dark"]) .hlFoot {
+:global([data-admin-theme="dark"]) .hlFoot,
+:global([data-theme="dark"]) .hlFoot,
+:global([data-admin-theme="dark"]) .hlFoot {
   color: #94a3b8;
 }
 
 :global([data-coach-theme="dark"]) .segOn,
-:global([data-theme="dark"]) .segOn {
+:global([data-admin-theme="dark"]) .segOn,
+:global([data-theme="dark"]) .segOn,
+:global([data-admin-theme="dark"]) .segOn {
   background: #1e293b;
   color: #f1f5f9;
   box-shadow: none;
 }
 
 :global([data-coach-theme="dark"]) .segBtn:hover,
+:global([data-admin-theme="dark"]) .segBtn:hover,
 :global([data-theme="dark"]) .segBtn:hover,
 :global([data-coach-theme="dark"]) .empty b,
-:global([data-theme="dark"]) .empty b {
+:global([data-admin-theme="dark"]) .empty b,
+:global([data-theme="dark"]) .empty b,
+:global([data-admin-theme="dark"]) .empty b {
   color: #f1f5f9;
 }
 :global([data-coach-theme="dark"]) .panel,
+:global([data-admin-theme="dark"]) .panel,
 :global([data-theme="dark"]) .panel,
 :global([data-coach-theme="dark"]) .page > .empty,
+:global([data-admin-theme="dark"]) .page > .empty,
 :global([data-theme="dark"]) .page > .empty,
 :global([data-coach-theme="dark"]) .menu,
+:global([data-admin-theme="dark"]) .menu,
 :global([data-theme="dark"]) .menu,
 :global([data-coach-theme="dark"]) .choice,
-:global([data-theme="dark"]) .choice {
+:global([data-admin-theme="dark"]) .choice,
+:global([data-theme="dark"]) .choice,
+:global([data-admin-theme="dark"]) .choice {
   background: #131c2e;
   border-color: #273549;
   color: #e2e8f0;
 }
 :global([data-coach-theme="dark"]) .inline select,
+:global([data-admin-theme="dark"]) .inline select,
 :global([data-theme="dark"]) .inline select,
 :global([data-coach-theme="dark"]) .searchBox,
-:global([data-theme="dark"]) .searchBox {
+:global([data-admin-theme="dark"]) .searchBox,
+:global([data-theme="dark"]) .searchBox,
+:global([data-admin-theme="dark"]) .searchBox {
   background: #0f172a;
   border-color: #334155;
   color: #f1f5f9;
 }
 :global([data-coach-theme="dark"]) .table th,
+:global([data-admin-theme="dark"]) .table th,
 :global([data-theme="dark"]) .table th,
 :global([data-coach-theme="dark"]) .table tfoot td,
-:global([data-theme="dark"]) .table tfoot td {
+:global([data-admin-theme="dark"]) .table tfoot td,
+:global([data-theme="dark"]) .table tfoot td,
+:global([data-admin-theme="dark"]) .table tfoot td {
   background: #0f172a;
   border-color: #273549;
   color: #cbd5e1;
 }
 
 :global([data-coach-theme="dark"]) .table td,
-:global([data-theme="dark"]) .table td {
+:global([data-admin-theme="dark"]) .table td,
+:global([data-theme="dark"]) .table td,
+:global([data-admin-theme="dark"]) .table td {
   background: #131c2e;
   border-color: #1e293b;
   color: #e2e8f0;
 }
 
 :global([data-coach-theme="dark"]) .clickRow:hover td,
+:global([data-admin-theme="dark"]) .clickRow:hover td,
 :global([data-theme="dark"]) .clickRow:hover td,
 :global([data-coach-theme="dark"]) .menu button:hover,
-:global([data-theme="dark"]) .menu button:hover {
+:global([data-admin-theme="dark"]) .menu button:hover,
+:global([data-theme="dark"]) .menu button:hover,
+:global([data-admin-theme="dark"]) .menu button:hover {
   background: #1e293b;
 }
 :global([data-coach-theme="dark"]) .ptOn,
+:global([data-admin-theme="dark"]) .ptOn,
 :global([data-theme="dark"]) .ptOn,
 :global([data-coach-theme="dark"]) .chipOn,
-:global([data-theme="dark"]) .chipOn {
+:global([data-admin-theme="dark"]) .chipOn,
+:global([data-theme="dark"]) .chipOn,
+:global([data-admin-theme="dark"]) .chipOn {
   background: rgba(56, 189, 248, 0.16);
   border-color: rgba(56, 189, 248, 0.35);
   color: #7dd3fc;
 }
 
 :global([data-coach-theme="dark"]) .btnGhost,
+:global([data-admin-theme="dark"]) .btnGhost,
 :global([data-theme="dark"]) .btnGhost,
 :global([data-coach-theme="dark"]) .btnSmall,
+:global([data-admin-theme="dark"]) .btnSmall,
 :global([data-theme="dark"]) .btnSmall,
 :global([data-coach-theme="dark"]) .chip,
+:global([data-admin-theme="dark"]) .chip,
 :global([data-theme="dark"]) .chip,
 :global([data-coach-theme="dark"]) .code,
-:global([data-theme="dark"]) .code {
+:global([data-admin-theme="dark"]) .code,
+:global([data-theme="dark"]) .code,
+:global([data-admin-theme="dark"]) .code {
   background: #1e293b;
   border-color: #334155;
   color: #e2e8f0;
 }
 
 :global([data-coach-theme="dark"]) .alertErr,
+:global([data-admin-theme="dark"]) .alertErr,
 :global([data-theme="dark"]) .alertErr,
 :global([data-coach-theme="dark"]) .table td.heatDown,
+:global([data-admin-theme="dark"]) .table td.heatDown,
 :global([data-theme="dark"]) .table td.heatDown,
 :global([data-coach-theme="dark"]) .pillBad,
+:global([data-admin-theme="dark"]) .pillBad,
 :global([data-theme="dark"]) .pillBad,
 :global([data-coach-theme="dark"]) .areaBad,
+:global([data-admin-theme="dark"]) .areaBad,
 :global([data-theme="dark"]) .areaBad,
 :global([data-coach-theme="dark"]) .choiceBad,
-:global([data-theme="dark"]) .choiceBad {
+:global([data-admin-theme="dark"]) .choiceBad,
+:global([data-theme="dark"]) .choiceBad,
+:global([data-admin-theme="dark"]) .choiceBad {
   background: rgba(244, 63, 94, 0.16);
   border-color: rgba(244, 63, 94, 0.34);
   color: #fca5a5;
 }
 
 :global([data-coach-theme="dark"]) .table td.heatUp,
-:global([data-theme="dark"]) .table td.heatUp {
+:global([data-admin-theme="dark"]) .table td.heatUp,
+:global([data-theme="dark"]) .table td.heatUp,
+:global([data-admin-theme="dark"]) .table td.heatUp {
   background: rgba(16, 185, 129, 0.16);
   color: #6ee7b7;
 }
 
 :global([data-coach-theme="dark"]) .table th.ptOn,
+:global([data-admin-theme="dark"]) .table th.ptOn,
 :global([data-theme="dark"]) .table th.ptOn,
 :global([data-coach-theme="dark"]) .table td.ptOn,
-:global([data-theme="dark"]) .table td.ptOn {
+:global([data-admin-theme="dark"]) .table td.ptOn,
+:global([data-theme="dark"]) .table td.ptOn,
+:global([data-admin-theme="dark"]) .table td.ptOn {
   background: rgba(56, 189, 248, 0.12);
 }
 :global([data-coach-theme="dark"]) .alertWarn,
+:global([data-admin-theme="dark"]) .alertWarn,
 :global([data-theme="dark"]) .alertWarn,
 :global([data-coach-theme="dark"]) .pillWarn,
+:global([data-admin-theme="dark"]) .pillWarn,
 :global([data-theme="dark"]) .pillWarn,
 :global([data-coach-theme="dark"]) .pillMid,
+:global([data-admin-theme="dark"]) .pillMid,
 :global([data-theme="dark"]) .pillMid,
 :global([data-coach-theme="dark"]) .ratioMid,
-:global([data-theme="dark"]) .ratioMid {
+:global([data-admin-theme="dark"]) .ratioMid,
+:global([data-theme="dark"]) .ratioMid,
+:global([data-admin-theme="dark"]) .ratioMid {
   background: rgba(245, 158, 11, 0.14);
   border-color: rgba(245, 158, 11, 0.34);
   color: #fde68a;
 }
 
 :global([data-coach-theme="dark"]) .choiceOk,
-:global([data-theme="dark"]) .choiceOk {
+:global([data-admin-theme="dark"]) .choiceOk,
+:global([data-theme="dark"]) .choiceOk,
+:global([data-admin-theme="dark"]) .choiceOk {
   background: rgba(34, 197, 94, 0.16);
   border-color: rgba(34, 197, 94, 0.34);
   color: #86efac;
 }
 
 :global([data-coach-theme="dark"]) .accent,
-:global([data-theme="dark"]) .accent {
+:global([data-admin-theme="dark"]) .accent,
+:global([data-theme="dark"]) .accent,
+:global([data-admin-theme="dark"]) .accent {
   color: #38bdf8;
 }
 :global([data-coach-theme="dark"]) .good,
-:global([data-theme="dark"]) .good {
+:global([data-admin-theme="dark"]) .good,
+:global([data-theme="dark"]) .good,
+:global([data-admin-theme="dark"]) .good {
   color: #4ade80;
 }
 :global([data-coach-theme="dark"]) .bad,
-:global([data-theme="dark"]) .bad {
+:global([data-admin-theme="dark"]) .bad,
+:global([data-theme="dark"]) .bad,
+:global([data-admin-theme="dark"]) .bad {
   color: #fca5a5;
 }
 
 :global([data-coach-theme="dark"]) .warn,
-:global([data-theme="dark"]) .warn {
+:global([data-admin-theme="dark"]) .warn,
+:global([data-theme="dark"]) .warn,
+:global([data-admin-theme="dark"]) .warn {
   color: #fde68a;
 }
 :global([data-coach-theme="dark"]) .panelHead h3,
+:global([data-admin-theme="dark"]) .panelHead h3,
 :global([data-theme="dark"]) .panelHead h3,
 :global([data-coach-theme="dark"]) .num b,
+:global([data-admin-theme="dark"]) .num b,
 :global([data-theme="dark"]) .num b,
 :global([data-coach-theme="dark"]) .name,
+:global([data-admin-theme="dark"]) .name,
 :global([data-theme="dark"]) .name,
 :global([data-coach-theme="dark"]) .count b,
+:global([data-admin-theme="dark"]) .count b,
 :global([data-theme="dark"]) .count b,
 :global([data-coach-theme="dark"]) .rank,
+:global([data-admin-theme="dark"]) .rank,
 :global([data-theme="dark"]) .rank,
 :global([data-coach-theme="dark"]) .searchBox input,
+:global([data-admin-theme="dark"]) .searchBox input,
 :global([data-theme="dark"]) .searchBox input,
 :global([data-coach-theme="dark"]) .menu button,
+:global([data-admin-theme="dark"]) .menu button,
 :global([data-theme="dark"]) .menu button,
 :global([data-coach-theme="dark"]) .sortTh:hover,
-:global([data-theme="dark"]) .sortTh:hover {
+:global([data-admin-theme="dark"]) .sortTh:hover,
+:global([data-theme="dark"]) .sortTh:hover,
+:global([data-admin-theme="dark"]) .sortTh:hover {
   color: #f1f5f9;
 }

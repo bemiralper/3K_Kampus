@@ -1,5 +1,6 @@
 "use client";
 
+import { Download, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { brandingFromKurum, getAppLogo } from "@/lib/kurum-branding";
@@ -106,63 +107,41 @@ export default function KaynakExportModal({ open, onClose, filters }: Props) {
 
   return (
     <>
-      <div onClick={onClose} style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.5)", zIndex: 1000 }} />
-      <div
-        style={{
-          position: "fixed",
-          top: "50%",
-          left: "50%",
-          transform: "translate(-50%, -50%)",
-          background: "white",
-          borderRadius: 16,
-          padding: 24,
-          zIndex: 1001,
-          width: 640,
-          maxWidth: "94vw",
-          maxHeight: "88vh",
-          overflowY: "auto",
-          boxShadow: "0 25px 50px -12px rgba(0,0,0,0.25)",
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 12 }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: 18 }}>Kitap Listesini Dışa Aktar</h3>
-            <p style={{ margin: "4px 0 0", fontSize: 13, color: "#64748b" }}>
-              Sütunları tıklama sırasına göre seçin · aktif filtreler uygulanır
-            </p>
+      <div className="kk-modal-backdrop" onClick={onClose} />
+      <div className="kk-modal-card" role="dialog" aria-modal="true" style={{ width: 640, maxWidth: "94vw" }}>
+        <div className="kk-modal-head">
+          <div className="kk-modal-head-left">
+            <span className="kk-modal-icon" aria-hidden>
+              <Download size={18} strokeWidth={2.2} />
+            </span>
+            <div>
+              <h3>Kitap Listesini Dışa Aktar</h3>
+              <p>Sütunları tıklama sırasına göre seçin · aktif filtreler uygulanır</p>
+            </div>
           </div>
-          <button type="button" onClick={onClose} style={{ background: "none", border: "none", fontSize: 24, cursor: "pointer", color: "#64748b" }}>
-            ×
+          <button type="button" className="kk-modal-close" onClick={onClose} aria-label="Kapat">
+            <X size={16} strokeWidth={2.2} />
           </button>
         </div>
 
-        <h4 style={{ margin: "16px 0 8px", fontSize: 13, color: "#64748b" }}>Dosya formatı</h4>
+        <h4 className="kk-modal-label">Dosya formatı</h4>
         <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
           {FORMAT_OPTIONS.map((opt) => (
             <button
               key={opt.id}
               type="button"
+              className={`kk-format-card${format === opt.id ? " is-active" : ""}`}
               onClick={() => setFormat(opt.id)}
-              style={{
-                flex: 1,
-                minWidth: 120,
-                padding: 12,
-                borderRadius: 10,
-                border: format === opt.id ? "2px solid #1f3c88" : "1px solid #e2e8f0",
-                background: format === opt.id ? "#eff6ff" : "#fff",
-                cursor: "pointer",
-                textAlign: "left",
-              }}
             >
-              <div style={{ fontWeight: 700, fontSize: 14 }}>{opt.label}</div>
-              <div style={{ fontSize: 12, color: "#64748b" }}>{opt.desc}</div>
+              <div className="kk-format-title">{opt.label}</div>
+              <div className="kk-format-desc">{opt.desc}</div>
             </button>
           ))}
         </div>
 
         {format === "pdf" && (
           <>
-            <h4 style={{ margin: "16px 0 8px", fontSize: 13, color: "#64748b" }}>Sayfa yönü</h4>
+            <h4 className="kk-modal-label">Sayfa yönü</h4>
             <div style={{ display: "flex", gap: 8 }}>
               {(
                 [
@@ -173,16 +152,9 @@ export default function KaynakExportModal({ open, onClose, filters }: Props) {
                 <button
                   key={opt.id}
                   type="button"
+                  className={`kk-format-card${orientation === opt.id ? " is-active" : ""}`}
+                  style={{ textAlign: "center", fontWeight: 600 }}
                   onClick={() => setOrientation(opt.id)}
-                  style={{
-                    flex: 1,
-                    padding: 10,
-                    borderRadius: 8,
-                    border: orientation === opt.id ? "2px solid #1f3c88" : "1px solid #e2e8f0",
-                    background: orientation === opt.id ? "#eff6ff" : "#fff",
-                    cursor: "pointer",
-                    fontWeight: 600,
-                  }}
                 >
                   {opt.label}
                 </button>
@@ -192,19 +164,19 @@ export default function KaynakExportModal({ open, onClose, filters }: Props) {
         )}
 
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginTop: 16 }}>
-          <h4 style={{ margin: 0, fontSize: 13, color: "#64748b" }}>
-            Sütunlar <span style={{ fontWeight: 400 }}>(tıklama sırası = dosya sırası)</span>
+          <h4 className="kk-modal-label" style={{ margin: 0 }}>
+            Sütunlar <span style={{ fontWeight: 400, opacity: 0.8 }}>(tıklama sırası = dosya sırası)</span>
           </h4>
-          <div style={{ display: "flex", gap: 8 }}>
-            <button type="button" onClick={() => setSelectedKeys(BOOK_EXPORT_COLUMNS.map((c) => c.key))} style={{ fontSize: 12, border: "none", background: "none", color: "#1f3c88", cursor: "pointer" }}>
+          <div style={{ display: "flex", gap: 10 }}>
+            <button type="button" className="kk-link-btn" onClick={() => setSelectedKeys(BOOK_EXPORT_COLUMNS.map((c) => c.key))}>
               Tümü
             </button>
-            <button type="button" onClick={() => setSelectedKeys([])} style={{ fontSize: 12, border: "none", background: "none", color: "#64748b", cursor: "pointer" }}>
+            <button type="button" className="kk-link-btn is-muted" onClick={() => setSelectedKeys([])}>
               Temizle
             </button>
           </div>
         </div>
-        <div style={{ display: "flex", flexWrap: "wrap", gap: 8, marginTop: 10 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", gap: 7, marginTop: 10 }}>
           {BOOK_EXPORT_COLUMNS.map((col) => {
             const order = columnOrderMap.get(col.key);
             const active = order != null;
@@ -212,17 +184,8 @@ export default function KaynakExportModal({ open, onClose, filters }: Props) {
               <button
                 key={col.key}
                 type="button"
+                className={`kk-col-chip${active ? " is-active" : ""}`}
                 onClick={() => toggleKey(col.key)}
-                style={{
-                  padding: "8px 12px",
-                  borderRadius: 999,
-                  border: active ? "none" : "1px solid #e2e8f0",
-                  background: active ? "#1f3c88" : "#fff",
-                  color: active ? "#fff" : "#475569",
-                  fontSize: 13,
-                  cursor: "pointer",
-                  fontWeight: active ? 600 : 500,
-                }}
               >
                 {active ? `${order}. ` : ""}
                 {col.label}
@@ -231,31 +194,20 @@ export default function KaynakExportModal({ open, onClose, filters }: Props) {
           })}
         </div>
 
-        {error && (
-          <div style={{ marginTop: 14, padding: 10, background: "#fef2f2", color: "#dc2626", borderRadius: 8, fontSize: 13 }}>
-            {error}
-          </div>
-        )}
+        {error && <div className="kk-modal-error">{error}</div>}
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 20 }}>
-          <button type="button" onClick={onClose} style={{ padding: "10px 16px", borderRadius: 8, border: "1px solid #e2e8f0", background: "#fff", cursor: "pointer" }}>
+        <div className="kk-modal-foot">
+          <button type="button" className="kk-btn kk-btn-ghost" onClick={onClose}>
             İptal
           </button>
           <button
             type="button"
+            className="kk-btn kk-btn-primary"
             onClick={handleExport}
             disabled={loading}
-            style={{
-              padding: "10px 18px",
-              borderRadius: 8,
-              border: "none",
-              background: loading ? "#94a3b8" : "#1f3c88",
-              color: "#fff",
-              fontWeight: 600,
-              cursor: loading ? "not-allowed" : "pointer",
-            }}
           >
-            {loading ? "Hazırlanıyor…" : "İndir"}
+            <Download size={14} strokeWidth={2.2} />
+            <span>{loading ? "Hazırlanıyor…" : "İndir"}</span>
           </button>
         </div>
       </div>

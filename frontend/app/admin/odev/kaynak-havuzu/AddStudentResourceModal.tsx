@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import { BookOpen, Check, X } from "lucide-react";
 import {
   bulkAssignResources,
   fetchAvailableResources,
@@ -8,6 +9,7 @@ import {
 } from "@/lib/resources-api";
 import { BookCover } from "@/components/resources/BookCover";
 import { BookContentCompleteBadge } from "@/components/resources/BookContentCompleteBadge";
+import PortalSelect from "@/components/ui/PortalSelect";
 
 const OWNERSHIP = [
   { value: "STUDENT_OWNED", label: "Öğrencide var" },
@@ -197,15 +199,24 @@ export default function AddStudentResourceModal({
   if (!open) return null;
 
   return (
-    <div className="kh-add-shell" role="presentation">
+    <div
+      className="kh-add-shell"
+      role="presentation"
+      onClick={(e) => { if (e.target === e.currentTarget && !saving) onClose(); }}
+    >
       <div className="kh-add-dialog" role="dialog" aria-modal="true" aria-labelledby="kh-add-title">
         <header className="kh-add-head">
-          <div>
-            <h3 id="kh-add-title">Kaynak ekle</h3>
-            <p>Birden fazla kaynak seçin. Öğrencide olanlar listede durur, yeniden seçilemez.</p>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span className="kh-modal-icon" aria-hidden>
+              <BookOpen size={18} />
+            </span>
+            <div>
+              <h3 id="kh-add-title">Kaynak Ekle</h3>
+              <p>Birden fazla kaynak seçin. Öğrencide olanlar listede durur, yeniden seçilemez.</p>
+            </div>
           </div>
           <button type="button" className="kh-add-close" onClick={onClose} aria-label="Kapat" disabled={saving}>
-            ×
+            <X size={16} />
           </button>
         </header>
 
@@ -217,24 +228,40 @@ export default function AddStudentResourceModal({
             placeholder="Kaynak, yayınevi veya kod ara"
             autoFocus
           />
-          <select value={lesson} onChange={(event) => setLesson(event.target.value)} aria-label="Ders">
-            <option value="all">Tüm dersler</option>
-            {lessons.map((item) => (
-              <option key={item.id} value={item.id}>{item.name}</option>
-            ))}
-          </select>
-          <select value={bookType} onChange={(event) => setBookType(event.target.value)} aria-label="Kaynak türü">
-            <option value="all">Tüm türler</option>
-            {types.map((item) => (
-              <option key={item} value={item}>{item}</option>
-            ))}
-          </select>
-          <select value={publisher} onChange={(event) => setPublisher(event.target.value)} aria-label="Yayınevi">
-            <option value="all">Tüm yayınevleri</option>
-            {publishers.map((item) => (
-              <option key={item} value={item}>{item}</option>
-            ))}
-          </select>
+          <PortalSelect
+            size="sm"
+            fullWidth
+            ariaLabel="Ders"
+            value={lesson}
+            onChange={(val) => setLesson(val)}
+            options={[
+              { value: 'all', label: 'Tüm dersler' },
+              ...lessons.map((item) => ({ value: String(item.id), label: item.name })),
+            ]}
+          />
+          <PortalSelect
+            size="sm"
+            fullWidth
+            ariaLabel="Kaynak türü"
+            value={bookType}
+            onChange={(val) => setBookType(val)}
+            options={[
+              { value: 'all', label: 'Tüm türler' },
+              ...types.map((item) => ({ value: item, label: item })),
+            ]}
+          />
+          <PortalSelect
+            size="sm"
+            fullWidth
+            align="right"
+            ariaLabel="Yayınevi"
+            value={publisher}
+            onChange={(val) => setPublisher(val)}
+            options={[
+              { value: 'all', label: 'Tüm yayınevleri' },
+              ...publishers.map((item) => ({ value: item, label: item })),
+            ]}
+          />
         </div>
 
         <div className="kh-add-meta">
@@ -348,7 +375,9 @@ function ResourceRow({
   const className = `kh-add-row${checked ? " is-on" : ""}${owned ? " is-owned" : ""}`;
   const body = (
     <>
-      <span className="kh-add-check" aria-hidden="true">{owned ? "" : checked ? "✓" : ""}</span>
+      <span className="kh-add-check" aria-hidden="true">
+        {owned ? null : checked ? <Check size={12} strokeWidth={3} /> : null}
+      </span>
       <BookCover src={resource.kapak_url} alt="" size="sm" zoomable={false} />
       <span className="kh-add-copy">
         <span className="kh-add-name">{resource.ad}</span>

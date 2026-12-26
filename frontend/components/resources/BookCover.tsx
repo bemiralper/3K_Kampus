@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { BookOpen } from "lucide-react";
 import { resolveMediaUrl } from "@/lib/resolve-media-url";
 import "./book-cover.css";
 
@@ -40,7 +41,7 @@ export function BookCover({
         style={{ width: px, height: px }}
         aria-hidden
       >
-        📖
+        <BookOpen size={Math.round(px * 0.4)} strokeWidth={1.6} />
       </div>
     );
   }

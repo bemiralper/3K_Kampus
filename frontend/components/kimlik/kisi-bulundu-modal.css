@@ -1,0 +1,387 @@
+/* ============================================================
+   Aura Soft Glass — KisiBulunduModal (Light & Dark Mode)
+   320px → 2560px tam responsive, Koç portalına dokunmaz.
+   ============================================================ */
+
+.kbm-backdrop {
+  --kbm-brand: #0262a7;
+  --kbm-brand-hover: #014e87;
+  --kbm-brand-soft: rgba(2, 98, 167, 0.1);
+  --kbm-surface: rgba(255, 255, 255, 0.96);
+  --kbm-tile: #f4f7fc;
+  --kbm-border: rgba(15, 35, 68, 0.1);
+  --kbm-border-strong: rgba(15, 35, 68, 0.15);
+  --kbm-text: #0f172a;
+  --kbm-text-2: #334155;
+  --kbm-text-3: #64748b;
+  --kbm-text-4: #94a3b8;
+  --kbm-good: #16a36a;
+  --kbm-good-soft: #e2f6ec;
+  --kbm-good-border: #b8ebd1;
+  --kbm-warn: #a16207;
+  --kbm-warn-soft: #fff4dc;
+  --kbm-warn-border: #fde68a;
+  --kbm-danger: #dc2626;
+  --kbm-danger-soft: #fde8e8;
+  --kbm-danger-border: #fecaca;
+  --kbm-shadow: 0 30px 72px -18px rgba(15, 35, 68, 0.34);
+
+  position: fixed;
+  inset: 0;
+  z-index: 10040;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(11, 18, 32, 0.5);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+html[data-admin-theme="dark"] .kbm-backdrop {
+  color-scheme: dark;
+  --kbm-brand: #38bdf8;
+  --kbm-brand-hover: #7dd3fc;
+  --kbm-brand-soft: rgba(56, 189, 248, 0.16);
+  --kbm-surface: rgba(20, 27, 43, 0.97);
+  --kbm-tile: rgba(13, 19, 32, 0.85);
+  --kbm-border: rgba(255, 255, 255, 0.1);
+  --kbm-border-strong: rgba(255, 255, 255, 0.16);
+  --kbm-text: #eef3f9;
+  --kbm-text-2: #cbd5e1;
+  --kbm-text-3: #94a3b8;
+  --kbm-text-4: #64748b;
+  --kbm-good: #4ade80;
+  --kbm-good-soft: rgba(22, 163, 74, 0.2);
+  --kbm-good-border: rgba(74, 222, 128, 0.32);
+  --kbm-warn: #fcd34d;
+  --kbm-warn-soft: rgba(217, 119, 6, 0.2);
+  --kbm-warn-border: rgba(251, 191, 36, 0.32);
+  --kbm-danger: #f87171;
+  --kbm-danger-soft: rgba(239, 68, 68, 0.2);
+  --kbm-danger-border: rgba(248, 113, 113, 0.36);
+  --kbm-shadow: 0 32px 76px -18px rgba(0, 0, 0, 0.8);
+}
+
+.kbm-card {
+  width: min(500px, 100%);
+  max-height: min(90vh, 720px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 24px;
+  overflow: hidden;
+  background: var(--kbm-surface);
+  border: 1px solid var(--kbm-border-strong);
+  box-shadow: var(--kbm-shadow);
+  color: var(--kbm-text);
+  animation: kbmPop 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes kbmPop {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.kbm-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 20px 20px 16px;
+  border-bottom: 1px solid var(--kbm-border);
+}
+
+.kbm-head-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: var(--kbm-good-soft);
+  border: 1px solid var(--kbm-good-border);
+  color: var(--kbm-good);
+}
+
+.kbm-head-icon.is-danger {
+  background: var(--kbm-danger-soft);
+  border-color: var(--kbm-danger-border);
+  color: var(--kbm-danger);
+}
+
+.kbm-head-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.kbm-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.kbm-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: var(--kbm-text);
+}
+
+.kbm-match-chip {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--kbm-brand-soft);
+  color: var(--kbm-brand);
+}
+
+.kbm-subtitle {
+  margin: 4px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--kbm-text-3);
+}
+
+.kbm-close {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--kbm-border);
+  background: var(--kbm-tile);
+  color: var(--kbm-text-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  padding: 0;
+  transition: all 0.14s ease;
+}
+
+.kbm-close:hover {
+  background: var(--kbm-danger-soft);
+  border-color: var(--kbm-danger-border);
+  color: var(--kbm-danger);
+}
+
+.kbm-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 18px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.kbm-person-card {
+  padding: 14px 16px;
+  border-radius: 18px;
+  background: var(--kbm-tile);
+  border: 1px solid var(--kbm-border);
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+}
+
+@media (max-width: 480px) {
+  .kbm-person-card {
+    grid-template-columns: 1fr;
+  }
+}
+
+.kbm-info-wide {
+  grid-column: 1 / -1;
+}
+
+.kbm-info-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--kbm-text-4);
+}
+
+.kbm-info-value {
+  margin-top: 2px;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--kbm-text);
+  word-break: break-word;
+  font-variant-numeric: tabular-nums;
+}
+
+.kbm-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 3px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.kbm-badge.is-good {
+  background: var(--kbm-good-soft);
+  border: 1px solid var(--kbm-good-border);
+  color: var(--kbm-good);
+}
+
+.kbm-badge.is-muted {
+  background: var(--kbm-border);
+  color: var(--kbm-text-3);
+}
+
+.kbm-section-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--kbm-text-3);
+  margin-bottom: 6px;
+}
+
+.kbm-roles {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.kbm-role-card {
+  padding: 11px 14px;
+  border-radius: 14px;
+  background: var(--kbm-tile);
+  border: 1px solid var(--kbm-border);
+  font-size: 13px;
+}
+
+.kbm-role-top {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.kbm-role-name {
+  font-weight: 800;
+  color: var(--kbm-text);
+}
+
+.kbm-role-meta {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: var(--kbm-text-3);
+}
+
+.kbm-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 14px;
+  border-radius: 14px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.kbm-alert.is-danger {
+  background: var(--kbm-danger-soft);
+  border: 1px solid var(--kbm-danger-border);
+  color: var(--kbm-danger);
+}
+
+.kbm-alert.is-warn {
+  background: var(--kbm-warn-soft);
+  border: 1px solid var(--kbm-warn-border);
+  color: var(--kbm-warn);
+}
+
+.kbm-hint {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--kbm-text-3);
+}
+
+.kbm-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding: 14px 20px 18px;
+  border-top: 1px solid var(--kbm-border);
+}
+
+.kbm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 42px;
+  padding: 0 20px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.12s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.kbm-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.kbm-btn-secondary {
+  background: var(--kbm-tile);
+  border: 1px solid var(--kbm-border-strong);
+  color: var(--kbm-text-2);
+}
+
+.kbm-btn-secondary:hover:not(:disabled) {
+  border-color: var(--kbm-brand);
+  color: var(--kbm-brand);
+  background: var(--kbm-brand-soft);
+}
+
+.kbm-btn-primary {
+  background: linear-gradient(135deg, #0262a7, #0380d4);
+  border: 0;
+  color: #ffffff;
+  box-shadow: 0 10px 22px -10px rgba(2, 98, 167, 0.58);
+}
+
+html[data-admin-theme="dark"] .kbm-btn-primary {
+  background: linear-gradient(135deg, #38bdf8, #0ea5e9);
+  color: #062134;
+}
+
+.kbm-btn-primary:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+@media (max-width: 520px) {
+  .kbm-backdrop {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .kbm-card {
+    width: 100%;
+    max-height: 92vh;
+    border-radius: 24px 24px 0 0;
+  }
+
+  .kbm-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}

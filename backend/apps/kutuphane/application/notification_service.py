@@ -7,6 +7,7 @@ import logging
 from dataclasses import dataclass, field
 
 from django.db import transaction
+from django.utils import timezone
 
 from apps.communication.application.communication_service import MessageSource
 from apps.communication.application.contact_resolver import ContactResolver
@@ -57,6 +58,7 @@ class NotifyRecipientPreview:
     body: str
     skip_reason: str = ''
     warning: str = ''
+    delivery_status: str = ''
 
 
 @dataclass
@@ -74,6 +76,35 @@ class NotifySendResult:
     sent: int = 0
     skipped: int = 0
     errors: list[str] = field(default_factory=list)
+
+
+_TR_MONTHS = (
+    '', 'Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz',
+    'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara',
+)
+
+_DELIVERY_STATUS_LABELS = {
+    'QUEUED': 'Kuyrukta',
+    'PENDING': 'Kuyrukta',
+    'SENDING': 'Gönderiliyor',
+    'SENT': 'Gönderildi · Okunmadı',
+    'DELIVERED': 'İletildi · Okunmadı',
+    'READ': 'Okundu',
+    'FAILED': 'Başarısız',
+    'CANCELLED': 'İptal',
+}
+
+
+def _format_sent_at(sent_at) -> str:
+    local = timezone.localtime(sent_at)
+    return f'{local.day} {_TR_MONTHS[local.month]} {local.strftime("%H:%M")}'
+
+
+def _mask_phone(phone: str) -> str:
+    digits = ''.join(ch for ch in str(phone or '') if ch.isdigit())
+    if len(digits) > 6:
+        return digits[:4] + '***' + digits[-2:]
+    return '***'
 
 
 class AttendanceNotificationService:
@@ -95,14 +126,18 @@ class AttendanceNotificationService:
         }
         return mapping.get(event_type)
 
-    def _sent_veli_ids(self, session_id, ogrenci_id: int, event_type: str) -> set[int]:
-        return set(
-            AttendanceNotificationLog.objects.filter(
+    def _sent_veli_logs(self, session_id, ogrenci_id: int, event_type: str) -> dict[int, AttendanceNotificationLog]:
+        return {
+            log.veli_id: log
+            for log in AttendanceNotificationLog.objects.select_related('message').filter(
                 attendance_session_id=session_id,
                 ogrenci_id=ogrenci_id,
                 event_type=event_type,
-            ).values_list('veli_id', flat=True)
-        )
+            )
+        }
+
+    def _sent_veli_ids(self, session_id, ogrenci_id: int, event_type: str) -> set[int]:
+        return set(self._sent_veli_logs(session_id, ogrenci_id, event_type).keys())
 
     def _record_qualifies(self, record: AttendanceRecord, event_type: str) -> bool:
         if record.durum == AttendanceStatus.EXCUSED:
@@ -143,9 +178,10 @@ class AttendanceNotificationService:
             )
             sent_ogrenci = set(sent_logs.values_list('ogrenci_id', flat=True))
 
+            sent_count = sum(1 for r in records if r.ogrenci_id in sent_ogrenci)
             summary[event_type]['eligible'] = len(records)
-            summary[event_type]['sent'] = len(sent_ogrenci)
-            summary[event_type]['pending'] = max(0, len(records) - len(sent_ogrenci))
+            summary[event_type]['sent'] = sent_count
+            summary[event_type]['pending'] = max(0, len(records) - sent_count)
 
             for record in records:
                 og_key = record.ogrenci_id
@@ -163,11 +199,12 @@ class AttendanceNotificationService:
         }
 
         recent_sends = []
-        logs = (
-            AttendanceNotificationLog.objects.filter(attendance_session_id=session_id)
+        logs = list(
+            AttendanceNotificationLog.objects.select_related('message')
+            .filter(attendance_session_id=session_id)
             .order_by('-sent_at')[:50]
         )
-        if logs.exists():
+        if logs:
             from apps.ogrenci.domain.models import Ogrenci, OgrenciVeli
 
             ogrenci_ids = {log.ogrenci_id for log in logs}
@@ -181,6 +218,7 @@ class AttendanceNotificationService:
                 for v in OgrenciVeli.objects.filter(id__in=veli_ids)
             }
             for log in logs:
+                raw_status = getattr(log.message, 'status', '') if log.message_id else ''
                 recent_sends.append({
                     'ogrenci_id': log.ogrenci_id,
                     'ogrenci_ad': ogrenci_map.get(log.ogrenci_id, f'Öğrenci #{log.ogrenci_id}'),
@@ -188,6 +226,7 @@ class AttendanceNotificationService:
                     'event_type': log.event_type,
                     'event_label': EVENT_LABELS.get(log.event_type, log.event_type),
                     'sent_at': log.sent_at.isoformat() if log.sent_at else '',
+                    'delivery_status': _DELIVERY_STATUS_LABELS.get(str(raw_status or '').upper(), ''),
                 })
 
         return {
@@ -232,7 +271,7 @@ class AttendanceNotificationService:
             if not ogrenci:
                 continue
 
-            sent_veli = self._sent_veli_ids(session_id, record.ogrenci_id, event_type)
+            sent_logs_by_veli = self._sent_veli_logs(session_id, record.ogrenci_id, event_type)
             from apps.ogrenci.application.veli_contact import list_outbound_veliler
 
             veli_pairs = list_outbound_veliler(ogrenci)
@@ -261,8 +300,12 @@ class AttendanceNotificationService:
                 body = fallback_body
                 skip = ''
                 warning = ''
-                if veli.id in sent_veli:
-                    skip = 'Daha önce gönderildi'
+                delivery_status = ''
+                sent_log = sent_logs_by_veli.get(veli.id)
+                if sent_log is not None:
+                    skip = f'Daha önce gönderildi · {_format_sent_at(sent_log.sent_at)}'
+                    raw_status = getattr(sent_log.message, 'status', '') if sent_log.message_id else ''
+                    delivery_status = _DELIVERY_STATUS_LABELS.get(str(raw_status or '').upper(), '')
                 elif not ContactResolver.veli_allows_outbound(veli, OPT_IN_CATEGORY):
                     skip = 'Veli devamsızlık bildirimini kabul etmemiş'
                 else:
@@ -294,10 +337,11 @@ class AttendanceNotificationService:
                     ogrenci_ad=f'{ogrenci.ad} {ogrenci.soyad}'.strip(),
                     veli_id=veli.id,
                     veli_ad=veli.tam_ad,
-                    telefon=phone[:4] + '***' + phone[-2:] if len(phone) > 6 else '***',
+                    telefon=_mask_phone(phone),
                     body=body,
                     skip_reason=skip,
                     warning=warning,
+                    delivery_status=delivery_status,
                 ))
 
         pending = [r for r in recipients if not r.skip_reason]
@@ -321,10 +365,13 @@ class AttendanceNotificationService:
         exclude_veli_ids: list[int] | None = None,
         sent_by_user_id: int | None = None,
         force_resend: bool = False,
+        only_keys: set[str] | None = None,
     ) -> NotifySendResult:
         from apps.kurum.domain.models import Kurum
         from apps.ogrenci.domain.models import Ogrenci, OgrenciVeli
         from apps.communication.domain.models import Message
+
+        AttendanceSession.objects.select_for_update().filter(pk=session_id).first()
 
         preview = self.preview(
             kurum_id, session_id, event_type, ogrenci_ids,
@@ -344,7 +391,14 @@ class AttendanceNotificationService:
         }
 
         for item in preview.recipients:
-            if item.skip_reason and not force_resend:
+            if only_keys is not None and f'{item.ogrenci_id}:{item.veli_id}' not in only_keys:
+                continue
+            can_force_resend = (
+                force_resend
+                and bool(item.veli_id)
+                and item.skip_reason.startswith('Daha önce gönderildi')
+            )
+            if item.skip_reason and not can_force_resend:
                 result.skipped += 1
                 continue
             if not item.veli_id or item.veli_id in exclude:
@@ -412,6 +466,7 @@ class AttendanceNotificationService:
                     'message': message,
                     'template_id': template.id if template else None,
                     'sent_by_id': sent_by_user_id,
+                    'sent_at': timezone.now(),
                 },
             )
             result.sent += 1
@@ -429,6 +484,13 @@ class AttendanceNotificationService:
 
         return result
 
+    def _sent_event_pairs(self, session_id) -> set[tuple[int, str]]:
+        return set(
+            AttendanceNotificationLog.objects.filter(
+                attendance_session_id=session_id,
+            ).values_list('ogrenci_id', 'event_type')
+        )
+
     def detect_pending_after_save(
         self,
         session_id,
@@ -443,6 +505,8 @@ class AttendanceNotificationService:
             AttendanceNotificationEventType.EXIT: set(),
         }
 
+        sent_pairs: set[tuple[int, str]] = self._sent_event_pairs(session_id)
+
         for record in new_records:
             old = old_records.get(record.ogrenci_id)
             if record.durum == AttendanceStatus.EXCUSED:
@@ -450,7 +514,7 @@ class AttendanceNotificationService:
 
             if self._record_qualifies(record, AttendanceNotificationEventType.ABSENT):
                 if not old or old.durum != AttendanceStatus.ABSENT:
-                    if not self._sent_veli_ids(session_id, record.ogrenci_id, AttendanceNotificationEventType.ABSENT):
+                    if (record.ogrenci_id, AttendanceNotificationEventType.ABSENT) not in sent_pairs:
                         buckets[AttendanceNotificationEventType.ABSENT].add(record.ogrenci_id)
 
             if self._record_qualifies(record, AttendanceNotificationEventType.LATE):
@@ -459,12 +523,12 @@ class AttendanceNotificationService:
                     or old.durum != AttendanceStatus.LATE
                     or old.giris_saati != record.giris_saati
                 )
-                if changed and not self._sent_veli_ids(session_id, record.ogrenci_id, AttendanceNotificationEventType.LATE):
+                if changed and (record.ogrenci_id, AttendanceNotificationEventType.LATE) not in sent_pairs:
                     buckets[AttendanceNotificationEventType.LATE].add(record.ogrenci_id)
 
             if self._record_qualifies(record, AttendanceNotificationEventType.EXIT):
                 changed = not old or old.cikis_saati != record.cikis_saati
-                if changed and not self._sent_veli_ids(session_id, record.ogrenci_id, AttendanceNotificationEventType.EXIT):
+                if changed and (record.ogrenci_id, AttendanceNotificationEventType.EXIT) not in sent_pairs:
                     buckets[AttendanceNotificationEventType.EXIT].add(record.ogrenci_id)
 
         labels = {

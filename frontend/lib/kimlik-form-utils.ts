@@ -1,5 +1,35 @@
 import type { KimlikResolveResponse, KimlikRol } from '@/lib/kimlik-api';
 import type { TcCheckResponse, VeliTcCheckResponse } from '@/app/ogrenciler/yeni-kayit/types';
+import { formatPhone, normalizeTrPhoneDigits } from '@/lib/phone-format';
+
+/** T.C. Kimlik No 11 hane + algoritma doğrulaması (TEK KAYNAK). */
+export function validateTcKimlik(tc: string): boolean {
+  if (!/^\d{11}$/.test(tc)) return false;
+  if (tc[0] === '0') return false;
+
+  const digits = tc.split('').map(Number);
+  const oddSum = digits[0] + digits[2] + digits[4] + digits[6] + digits[8];
+  const evenSum = digits[1] + digits[3] + digits[5] + digits[7];
+
+  const digit10 = (((oddSum * 7 - evenSum) % 10) + 10) % 10;
+  const digit11 = digits.slice(0, 10).reduce((a, b) => a + b, 0) % 10;
+
+  return digits[9] === digit10 && digits[10] === digit11;
+}
+
+/** Basit e-posta doğrulaması (boş değer geçerli sayılır; opsiyonel alanlar için). */
+export function isValidEmail(email: string): boolean {
+  const trimmed = (email || '').trim();
+  if (!trimmed) return true;
+  return /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(trimmed);
+}
+
+/** Çakışma modalından 'değiştir' basıldığında hangi alanın temizleneceğini döndürür. */
+export function resolveConflictResetField(
+  result: KimlikResolveResponse | null | undefined,
+): 'tc' | 'telefon' {
+  return result?.eslesme === 'tc' ? 'tc' : 'telefon';
+}
 
 export const KIMLIK_APPLY_LABELS: Record<'personel' | 'ogrenci' | 'veli', string> = {
   personel: 'Mevcut Personeli Kullan',
@@ -7,9 +37,9 @@ export const KIMLIK_APPLY_LABELS: Record<'personel' | 'ogrenci' | 'veli', string
   veli: 'Mevcut Veliyi Kullan',
 };
 
-/** Telefon alanından sadece rakamları al (resolve API için). */
+/** Telefon alanından normalize edilmiş TR 10 haneli rakamları al (resolve API için). */
 export function digitsOnlyPhone(phone: string): string {
-  return phone.replace(/\D/g, '');
+  return normalizeTrPhoneDigits(phone || '');
 }
 
 /** Otomatik doldurulan alanları kısa süre vurgula. */
@@ -39,11 +69,8 @@ export function extractOrtakPrefill(result: KimlikResolveResponse | null): Recor
 
 export function formatKimlikPhone(phone?: string | null): string {
   if (!phone) return '—';
-  const d = digitsOnlyPhone(phone);
-  if (d.length === 11 && d.startsWith('0')) {
-    return `(${d.slice(1, 4)}) ${d.slice(4, 7)} ${d.slice(7, 9)} ${d.slice(9)}`;
-  }
-  return phone;
+  const formatted = formatPhone(phone);
+  return formatted || phone;
 }
 
 /** tc-check yanıtından modal için kimlik özeti (resolve boş dönerse). */

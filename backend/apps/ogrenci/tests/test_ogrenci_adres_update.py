@@ -5,7 +5,11 @@ from django.contrib.auth import get_user_model
 from django.test import Client, TestCase
 
 from apps.kurum.domain.models import Kurum
-from apps.ogrenci.application.services import format_ogrenci_adres_text, sync_default_ogrenci_adres
+from apps.ogrenci.application.services import (
+    format_ogrenci_adres_text,
+    sync_default_ogrenci_adres,
+    sync_structured_ogrenci_adres,
+)
 from apps.ogrenci.domain.models import Ogrenci, OgrenciAdres
 from apps.roller.models import Role, UserRole
 from apps.roller.seed import ensure_default_roles
@@ -166,3 +170,30 @@ class SyncDefaultOgrenciAdresUnitTests(TestCase):
         self.assertEqual(row.adres, 'Sokak 1')
         self.assertEqual(row.ilce, 'Çankaya')
         self.assertEqual(row.il, 'Ankara')
+
+    def test_sync_structured_preserves_and_updates_fields(self):
+        row = OgrenciAdres.objects.create(
+            ogrenci=self.ogrenci,
+            adres_turu='ev',
+            adres='Cumhuriyet Cad. No:18/B',
+            il='Erzurum',
+            ilce='Yakutiye',
+            posta_kodu='25100',
+            varsayilan=True,
+        )
+        summary = sync_structured_ogrenci_adres(self.ogrenci, {
+            'adres_turu': 'is',
+            'adres': 'Cumhuriyet Cad. No:18/B D:8',
+            'il': 'Erzurum',
+            'ilce': 'Palandöken',
+            'posta_kodu': '25070',
+        })
+        row.refresh_from_db()
+        self.ogrenci.refresh_from_db()
+        self.assertEqual(row.adres_turu, 'is')
+        self.assertEqual(row.adres, 'Cumhuriyet Cad. No:18/B D:8')
+        self.assertEqual(row.il, 'Erzurum')
+        self.assertEqual(row.ilce, 'Palandöken')
+        self.assertEqual(row.posta_kodu, '25070')
+        self.assertEqual(summary, 'Cumhuriyet Cad. No:18/B D:8, Palandöken, Erzurum')
+        self.assertEqual(self.ogrenci.adres, summary)

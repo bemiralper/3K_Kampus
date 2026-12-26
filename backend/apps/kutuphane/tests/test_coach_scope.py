@@ -236,7 +236,10 @@ class KutuphaneCoachScopeTest(TestCase):
         response = self.client.get('/kutuphane/api/salon/', {'yoklama_tarihi': day.isoformat()}, **self.headers)
         self.assertEqual(response.status_code, 200)
         rooms = {room['id']: room for room in response.json()['data']}
-        self.assertEqual(rooms[str(self.library.pk)]['attendance_summary'], {'open': 1, 'closed': 1})
+        self.assertEqual(
+            rooms[str(self.library.pk)]['attendance_summary'],
+            {'open': 1, 'closed': 1, 'periods': ['MORNING', 'AFTERNOON'], 'period_labels': ['Sabah', 'Öğle']},
+        )
         self.assertNotIn(str(other_room.pk), rooms)
         invalid = self.client.get('/kutuphane/api/salon/', {'yoklama_tarihi': '2026-09-31'}, **self.headers)
         self.assertEqual(invalid.status_code, 400)

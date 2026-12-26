@@ -20,14 +20,13 @@ const PAGE_TITLES: Record<string, string> = {
   "/muhasebe/bildirimler": "Bildirimler",
   "/muhasebe/ogrenci/liste": "Öğrenci Listesi",
   "/muhasebe/ogrenci/yeni-kayit": "Yeni Kayıt",
-  "/muhasebe/ogrenci/misafir": "Deneme Öğrencileri",
+  "/muhasebe/ogrenci/misafir": "Tek Deneme Kayıt",
   "/muhasebe/olcme-degerlendirme": "Ölçme & Değerlendirme",
   "/muhasebe/odeme-takip": "Sözleşme/Tahsilat",
   "/muhasebe/iletisim/sohbetler": "WhatsApp",
   "/muhasebe/iletisim/sablonlar": "WhatsApp Şablonları",
   "/muhasebe/iletisim/toplu-gonder": "Toplu Gönderim",
-  "/muhasebe/iletisim/kampanyalar": "Gönderim Geçmişi",
-  "/muhasebe/iletisim/kuyruk": "Mesaj Kuyruğu",
+  "/muhasebe/iletisim/kampanyalar": "Gönderim Takibi",
   "/muhasebe/finans": "Finans",
   "/muhasebe/personel": "Personel",
   "/muhasebe/personel/gorevlendirmeler": "Görevlendirmeler",
@@ -43,7 +42,7 @@ const PAGE_TITLES: Record<string, string> = {
 function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith("/muhasebe/ogrenci/liste/")) return "Öğrenci Detayı";
   if (pathname.startsWith("/muhasebe/ogrenci/misafir/yeni")) return "Tek deneme kayıt";
-  if (pathname.startsWith("/muhasebe/ogrenci/misafir")) return "Deneme Öğrencileri";
+  if (pathname.startsWith("/muhasebe/ogrenci/misafir")) return "Tek Deneme Kayıt";
   if (pathname.startsWith("/muhasebe/olcme-degerlendirme")) {
     if (pathname.includes("/yeni")) return "Yeni Sınav";
     if (pathname.includes("/deneme-takvimi")) return "Deneme Takvimi";
@@ -71,8 +70,7 @@ function resolvePageTitle(pathname: string): string {
   if (pathname.startsWith("/muhasebe/odeme-takip/")) return "Sözleşme/Tahsilat";
   if (pathname.startsWith("/muhasebe/iletisim")) {
     if (pathname.includes("sablonlar")) return "WhatsApp · Şablonlar";
-    if (pathname.includes("kampanyalar")) return "WhatsApp · Gönderim Geçmişi";
-    if (pathname.includes("kuyruk")) return "WhatsApp · Mesaj Kuyruğu";
+    if (pathname.includes("kampanyalar")) return "WhatsApp · Gönderim Takibi";
     if (pathname.includes("toplu-gonder")) return "WhatsApp · Toplu Gönderim";
     return "WhatsApp";
   }

@@ -14,14 +14,13 @@ const EVENT_META: Record<
   {
     title: string;
     className: string;
-    category: string;
     eventKey: string;
     templateKey: keyof AttendanceNotifyConfig;
   }
 > = {
-  ABSENT: { title: "Gelmedi", className: "absent", category: "yoklama_gelmedi", eventKey: "yoklama.gelmedi", templateKey: "absent_template" },
-  LATE: { title: "Geç kalma", className: "late", category: "yoklama_gec", eventKey: "yoklama.gec", templateKey: "late_template" },
-  EXIT: { title: "Çıkış", className: "exit", category: "yoklama_cikis", eventKey: "yoklama.cikis", templateKey: "exit_template" },
+  ABSENT: { title: "Gelmedi", className: "absent", eventKey: "yoklama.gelmedi", templateKey: "absent_template" },
+  LATE: { title: "Geç kalma", className: "late", eventKey: "yoklama.gec", templateKey: "late_template" },
+  EXIT: { title: "Çıkış", className: "exit", eventKey: "yoklama.cikis", templateKey: "exit_template" },
 };
 
 const DELIVERY_LABELS: Record<NotifyDeliveryStatus, string> = {
@@ -34,6 +33,7 @@ function formatSentAt(iso: string): string {
   if (!iso) return "";
   try {
     return new Date(iso).toLocaleString("tr-TR", {
+      timeZone: "Europe/Istanbul",
       day: "2-digit",
       month: "2-digit",
       hour: "2-digit",
@@ -50,6 +50,7 @@ interface AttendanceNotifyPanelProps {
   templatesBasePath?: string;
   onNotify: (event: AttendanceNotifyEventType) => void;
   onOpenSettings?: () => void;
+  showTemplateEditLinks?: boolean;
 }
 
 function WhatsAppIcon() {
@@ -66,6 +67,7 @@ export default function AttendanceNotifyPanel({
   templatesBasePath = "/admin/iletisim/bildirim-sablonlari",
   onNotify,
   onOpenSettings,
+  showTemplateEditLinks = true,
 }: AttendanceNotifyPanelProps) {
   const events: AttendanceNotifyEventType[] = ["ABSENT", "LATE", "EXIT"];
   const recentSends = status?.recent_sends ?? [];
@@ -118,12 +120,14 @@ export default function AttendanceNotifyPanel({
             <article key={event} className={`ycn-card is-${meta.className}`}>
               <div className="ycn-card-top">
                 <span className="ycn-tag">{meta.title}</span>
-                <Link
-                  href={`${templatesBasePath}?event=${encodeURIComponent(meta.eventKey)}`}
-                  className="ycn-edit"
-                >
-                  Şablonu düzenle
-                </Link>
+                {showTemplateEditLinks && (
+                  <Link
+                    href={`${templatesBasePath}?event=${encodeURIComponent(meta.eventKey)}`}
+                    className="ycn-edit"
+                  >
+                    Şablonu düzenle
+                  </Link>
+                )}
               </div>
 
               <div className="ycn-nums">
@@ -139,14 +143,14 @@ export default function AttendanceNotifyPanel({
               <button
                 type="button"
                 className="ycn-send"
-                disabled={!canSend}
+                disabled={!canSend && !(active && sent > 0)}
                 onClick={() => onNotify(event)}
               >
                 <WhatsAppIcon />
                 {pending > 0
                   ? `Gönder · ${pending} veli`
                   : sent > 0
-                    ? "Tümü iletildi"
+                    ? "Gönderimleri gör"
                     : "Gönderilecek yok"}
               </button>
             </article>
@@ -158,15 +162,18 @@ export default function AttendanceNotifyPanel({
         <section className="ycn-recent">
           <h4>Son gönderimler</h4>
           <ul>
-            {recentSends.map((item, idx) => (
-              <li key={`${item.ogrenci_id}-${item.event_type}-${idx}`}>
-                <span className="ycn-recent-time">{formatSentAt(item.sent_at)}</span>
-                <span className="ycn-recent-name">{item.ogrenci_ad}</span>
-                <span className="ycn-recent-event">{item.event_label}</span>
-                <span className="ycn-recent-veli">{item.veli_ad || "Veli"}</span>
-                <span className="ycn-recent-ok">iletildi</span>
-              </li>
-            ))}
+            {recentSends.map((item, idx) => {
+              const deliveryLabel = (item as { delivery_status?: string }).delivery_status || "İletildi";
+              return (
+                <li key={`${item.ogrenci_id}-${item.event_type}-${idx}`}>
+                  <span className="ycn-recent-time">{formatSentAt(item.sent_at)}</span>
+                  <span className="ycn-recent-name">{item.ogrenci_ad}</span>
+                  <span className="ycn-recent-event">{item.event_label}</span>
+                  <span className="ycn-recent-veli">{item.veli_ad || "Veli"}</span>
+                  <span className="ycn-recent-ok">{deliveryLabel}</span>
+                </li>
+              );
+            })}
           </ul>
         </section>
       )}
@@ -182,21 +189,19 @@ export function NotificationStatusChips({
   status: AttendanceNotifyStatusResponse | null;
 }) {
   const row = status?.by_ogrenci?.[String(ogrenciId)] ?? status?.by_ogrenci?.[ogrenciId];
-  if (!row) return <span style={{ fontSize: 10, color: "#cbd5e1" }}>—</span>;
+  if (!row) return null;
 
-  const items: { key: AttendanceNotifyEventType; short: string; full: string }[] = [
-    { key: "ABSENT", short: "Gelmedi", full: "Gelmedi" },
-    { key: "LATE", short: "Geç", full: "Geç kalma" },
-    { key: "EXIT", short: "Çıkış", full: "Çıkış" },
+  const items: { key: AttendanceNotifyEventType; full: string }[] = [
+    { key: "ABSENT", full: "Gelmedi" },
+    { key: "LATE", full: "Geç kalma" },
+    { key: "EXIT", full: "Çıkış" },
   ];
 
   const visible = items.filter(({ key }) => row[key] !== "none");
-  if (visible.length === 0) {
-    return <span style={{ fontSize: 10, color: "#cbd5e1" }}>—</span>;
-  }
+  if (visible.length === 0) return null;
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 3 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 4 }}>
       {visible.map(({ key, full }) => {
         const st = row[key] as NotifyDeliveryStatus;
         const label = DELIVERY_LABELS[st];
@@ -211,16 +216,5 @@ export function NotificationStatusChips({
         );
       })}
     </div>
-  );
-}
-
-export function NotificationColumnLegend() {
-  return (
-    <span
-      title="Gelmedi/Geç/Çıkış için bekliyor = henüz WhatsApp gönderilmedi. iletildi = veliye mesaj gitti."
-      style={{ fontSize: 10, color: "#94a3b8", cursor: "help" }}
-    >
-      WhatsApp ⓘ
-    </span>
   );
 }

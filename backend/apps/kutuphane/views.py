@@ -2,12 +2,15 @@
 Kütüphane Views — API Endpoints
 """
 import json
+import logging
 from datetime import date, datetime, timedelta
 from django.http import JsonResponse
 from django.views.decorators.csrf import csrf_exempt
 from django.shortcuts import get_object_or_404
 from django.db.models import Count, Q, Avg, F
 from django.utils import timezone
+
+logger = logging.getLogger(__name__)
 
 from apps.kutuphane.application.service import (
     LibraryService, SeatService, LockerService,
@@ -314,16 +317,77 @@ def _serialize_locker_assignment(a, anahtar_log=None):
     return data
 
 
-def _serialize_attendance_session(s):
+_PERIOD_SORT_ORDER = {'MORNING': 0, 'AFTERNOON': 1, 'EVENING': 2, 'CUSTOM': 3}
+
+
+def _attendance_stats_map(session_ids):
+    """Tek sorguda oturum bazlı yoklama istatistikleri (N+1 önlemi)."""
+    if not session_ids:
+        return {}
+    from apps.kutuphane.domain.models import AttendanceStatus as AttStatus
+    rows = (
+        AttendanceRecord.objects
+        .filter(attendance_session_id__in=session_ids)
+        .values('attendance_session_id')
+        .annotate(
+            toplam=Count('id'),
+            var=Count('id', filter=Q(durum=AttStatus.PRESENT)),
+            yok=Count('id', filter=Q(durum=AttStatus.ABSENT)),
+            gec=Count('id', filter=Q(durum=AttStatus.LATE)),
+            izinli=Count('id', filter=Q(durum=AttStatus.EXCUSED)),
+            masada_degil=Count('id', filter=Q(durum=AttStatus.NOT_AT_DESK)),
+        )
+    )
+    return {r['attendance_session_id']: r for r in rows}
+
+
+def _attendance_notify_pending_map(session_ids):
+    """2 sorguda oturum bazlı bekleyen (henüz bildirim gönderilmemiş) olay sayısı."""
+    if not session_ids:
+        return {}
+    from apps.kutuphane.domain.models import AttendanceNotificationLog, AttendanceStatus as AttStatus
+    sent_pairs = set(
+        AttendanceNotificationLog.objects.filter(attendance_session_id__in=session_ids)
+        .values_list('attendance_session_id', 'ogrenci_id', 'event_type')
+    )
+    records = (
+        AttendanceRecord.objects.filter(attendance_session_id__in=session_ids)
+        .exclude(durum=AttStatus.EXCUSED)
+        .values_list('attendance_session_id', 'ogrenci_id', 'durum', 'giris_saati', 'cikis_saati')
+    )
+    pending = {}
+    for sid, oid, durum, giris, cikis in records:
+        if durum == AttStatus.ABSENT and (sid, oid, 'ABSENT') not in sent_pairs:
+            pending[sid] = pending.get(sid, 0) + 1
+        elif durum == AttStatus.LATE and giris and (sid, oid, 'LATE') not in sent_pairs:
+            pending[sid] = pending.get(sid, 0) + 1
+        if durum in (AttStatus.PRESENT, AttStatus.LATE, AttStatus.NOT_AT_DESK) and cikis and (sid, oid, 'EXIT') not in sent_pairs:
+            pending[sid] = pending.get(sid, 0) + 1
+    return pending
+
+
+def _serialize_attendance_session(s, stats_map=None, pending_notify_map=None):
     PERIYOT_LABELS = {'MORNING': 'Sabah', 'AFTERNOON': 'Öğle', 'EVENING': 'Akşam', 'CUSTOM': 'Özel'}
-    # Kayıt istatistikleri
-    from apps.kutuphane.domain.models import AttendanceRecord, AttendanceStatus as AttStatus
-    toplam_kayit = AttendanceRecord.objects.filter(attendance_session_id=s.id).count()
-    var_sayisi = AttendanceRecord.objects.filter(
-        attendance_session_id=s.id,
-        durum=AttStatus.PRESENT
-    ).count()
-    katilim_orani = round(var_sayisi / toplam_kayit * 100) if toplam_kayit > 0 else 0
+    if stats_map is not None:
+        st = stats_map.get(s.id) or {}
+    else:
+        st = _attendance_stats_map([s.id]).get(s.id) or {}
+    if pending_notify_map is not None:
+        bildirim_bekleyen = int(pending_notify_map.get(s.id) or 0)
+    else:
+        bildirim_bekleyen = int(_attendance_notify_pending_map([s.id]).get(s.id) or 0)
+    toplam_kayit = int(st.get('toplam') or 0)
+    var_sayisi = int(st.get('var') or 0)
+    yok_sayisi = int(st.get('yok') or 0)
+    gec_sayisi = int(st.get('gec') or 0)
+    izinli_sayisi = int(st.get('izinli') or 0)
+    masada_degil_sayisi = int(st.get('masada_degil') or 0)
+    # İzinli kayıtlar paydadan çıkarılır; geç kalan öğrenciler katılım sayılır.
+    etkin_toplam = toplam_kayit - izinli_sayisi
+    if etkin_toplam > 0:
+        katilim_orani = round((var_sayisi + gec_sayisi) / etkin_toplam * 100)
+    else:
+        katilim_orani = 100 if toplam_kayit > 0 else 0
     return {
         'id': str(s.id),
         'library_id': str(s.library_id),
@@ -340,7 +404,13 @@ def _serialize_attendance_session(s):
         'kapanis_zamani': s.kapanis_zamani.isoformat() if s.kapanis_zamani else '',
         'sube_ders_programi_id': str(s.sube_ders_programi_id) if s.sube_ders_programi_id else None,
         'toplam_kayit': toplam_kayit,
+        'var_sayisi': var_sayisi,
+        'yok_sayisi': yok_sayisi,
+        'gec_sayisi': gec_sayisi,
+        'izinli_sayisi': izinli_sayisi,
+        'masada_degil_sayisi': masada_degil_sayisi,
         'katilim_orani': katilim_orani,
+        'bildirim_bekleyen': bildirim_bekleyen,
     }
 
 
@@ -386,7 +456,7 @@ def _serialize_attendance_records(records, now=None):
             if det:
                 sebepler[oid] = det.sebep_label()
     live_map = {}
-    if session is not None and rows and getattr(session, 'durum', None) == AttendanceSessionStatus.OPEN:
+    if session is not None and rows and getattr(session, 'tarih', None) == timezone.localdate():
         from apps.kutuphane.application.live_lesson import live_lessons_for_students
         moment = now or timezone.localtime()
         live_day = timezone.localdate(moment) if isinstance(moment, datetime) and timezone.is_aware(moment) else (
@@ -608,10 +678,11 @@ def api_student_resource_overview(request):
             id__in=kutuphane_ogrenci_ids,
         ).select_related('sube')
         if search:
-            ogrenci_qs = ogrenci_qs.filter(
-                Q(ad__icontains=search) | Q(soyad__icontains=search) |
-                Q(tc_kimlik_no__icontains=search)
-            )
+            for term in search.split():
+                ogrenci_qs = ogrenci_qs.filter(
+                    Q(ad__icontains=term) | Q(soyad__icontains=term) |
+                    Q(tc_kimlik_no__icontains=term)
+                )
         ogrenciler = list(ogrenci_qs.values('id', 'ad', 'soyad', 'sube__ad', 'profil_foto')[:500])
         all_student_ids |= {o['id'] for o in ogrenciler}
         ogrenci_map = {o['id']: o for o in ogrenciler}
@@ -629,7 +700,8 @@ def api_student_resource_overview(request):
         tam_ad = f"{ad} {soyad}".strip() if ad else _get_ogrenci_adi(sid)
         sinif_adi = oinfo.get('sube__ad', '') or ''
 
-        if search and search.lower() not in tam_ad.lower():
+        tc_no = str(oinfo.get('tc_kimlik_no') or '')
+        if search and search.lower() not in tam_ad.lower() and search not in tc_no:
             continue
 
         masa = seat_by_student.get(sid)
@@ -696,19 +768,29 @@ def api_library_list_create(request):
                 day = date.fromisoformat(attendance_date)
             except ValueError:
                 return JsonResponse({'success': False, 'error': 'Geçerli bir yoklama tarihi seçin.'}, status=400)
-            summaries = {
-                str(row['library_id']): {
-                    'open': row['open_count'], 'closed': row['closed_count'],
-                }
-                for row in AttendanceSession.objects.filter(
-                    library_id__in=[library.pk for library in libraries], tarih=day,
-                ).order_by().values('library_id').annotate(
-                    open_count=Count('pk', filter=Q(durum=AttendanceSessionStatus.OPEN)),
-                    closed_count=Count('pk', filter=Q(durum=AttendanceSessionStatus.CLOSED)),
-                )
-            }
+            period_labels = {'MORNING': 'Sabah', 'AFTERNOON': 'Öğle', 'EVENING': 'Akşam', 'CUSTOM': 'Özel'}
+            lib_ids = [library.pk for library in libraries]
+            summaries = {}
+            for lib_id, periyot_kodu, durum in (
+                AttendanceSession.objects.filter(library_id__in=lib_ids, tarih=day)
+                .values_list('library_id', 'periyot_kodu', 'durum')
+            ):
+                key = str(lib_id)
+                bucket = summaries.setdefault(key, {'open': 0, 'closed': 0, 'periods': []})
+                if durum == AttendanceSessionStatus.CLOSED:
+                    bucket['closed'] += 1
+                else:
+                    bucket['open'] += 1
+                if periyot_kodu and periyot_kodu not in bucket['periods']:
+                    bucket['periods'].append(periyot_kodu)
+            for bucket in summaries.values():
+                bucket['periods'].sort(key=lambda code: _PERIOD_SORT_ORDER.get(code, 99))
+                bucket['period_labels'] = [period_labels.get(code, code) for code in bucket['periods']]
             for row in data:
-                row['attendance_summary'] = summaries.get(str(row['id']), {'open': 0, 'closed': 0})
+                row['attendance_summary'] = summaries.get(
+                    str(row['id']),
+                    {'open': 0, 'closed': 0, 'periods': [], 'period_labels': []},
+                )
         return JsonResponse({'success': True, 'data': data})
 
     elif request.method == 'POST':
@@ -1476,7 +1558,6 @@ def api_locker_audit_logs(request):
 # ATTENDANCE
 # ──────────────────────────────────────
 
-@csrf_exempt
 def api_attendance_sessions(request, library_id):
     """Yoklama oturumları listele veya oluştur"""
     _, _, err = _resolve_library(request, library_id)
@@ -1485,25 +1566,37 @@ def api_attendance_sessions(request, library_id):
 
     if request.method == 'GET':
         tarih_str = request.GET.get('tarih')
-        tarih = date.fromisoformat(tarih_str) if tarih_str else None
-        sessions = AttendanceRepository.get_sessions(library_id, tarih)
+        try:
+            tarih = date.fromisoformat(tarih_str) if tarih_str else None
+        except ValueError:
+            return JsonResponse({'success': False, 'error': 'Geçersiz tarih formatı (YYYY-AA-GG).'}, status=400)
+        sessions = sorted(
+            AttendanceRepository.get_sessions(library_id, tarih),
+            key=lambda s: (s.tarih, _PERIOD_SORT_ORDER.get(s.periyot_kodu, 99), s.ders_no or 0),
+        )
+        sids = [s.id for s in sessions]
+        stats_map = _attendance_stats_map(sids)
+        pending_map = _attendance_notify_pending_map(sids)
         return JsonResponse({
             'success': True,
-            'data': [_serialize_attendance_session(s) for s in sessions]
+            'data': [_serialize_attendance_session(s, stats_map, pending_map) for s in sessions]
         })
 
     elif request.method == 'POST':
         try:
-            data = json.loads(request.body)
+            data = json.loads(request.body or '{}')
             user_id = _get_user_id(request)
             periyot_kodu = data.get('periyot_kodu')
             if not periyot_kodu:
                 return JsonResponse({'success': False, 'error': 'periyot_kodu gerekli (MORNING, AFTERNOON, EVENING)'}, status=400)
+            raw_tarih = data.get('tarih')
+            if not raw_tarih:
+                return JsonResponse({'success': False, 'error': 'tarih alanı zorunludur.'}, status=400)
             service = AttendanceService()
             session = service.open_session(
                 library_id,
                 periyot_kodu,
-                date.fromisoformat(data['tarih']),
+                date.fromisoformat(str(raw_tarih)),
                 user_id
             )
             return JsonResponse({
@@ -1511,13 +1604,15 @@ def api_attendance_sessions(request, library_id):
                 'data': _serialize_attendance_session(session),
                 'message': 'Yoklama oturumu açıldı'
             })
-        except (ValueError, Exception) as e:
+        except (json.JSONDecodeError, ValueError) as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_attendance_sessions failed library=%s', library_id)
+            return JsonResponse({'success': False, 'error': 'Yoklama oturumu açılamadı.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
 
-@csrf_exempt
 def api_attendance_session_detail(request, library_id, pk):
     """Yoklama oturumu detay ve kayıtlar"""
     _, _, err = _resolve_library(request, library_id)
@@ -1541,7 +1636,6 @@ def api_attendance_session_detail(request, library_id, pk):
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
 
-@csrf_exempt
 def api_attendance_close(request, library_id, pk):
     """Yoklama oturumu kapat"""
     if request.method != 'POST':
@@ -1562,11 +1656,13 @@ def api_attendance_close(request, library_id, pk):
             'data': _serialize_attendance_session(session),
             'message': 'Oturum kapatıldı'
         })
-    except (ValueError, Exception) as e:
+    except ValueError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
+    except Exception:
+        logger.exception('api_attendance_close failed session=%s', pk)
+        return JsonResponse({'success': False, 'error': 'Oturum kapatılamadı.'}, status=500)
 
 
-@csrf_exempt
 def api_attendance_reopen(request, library_id, pk):
     """Kapatılmış yoklama oturumunu tekrar aç"""
     if request.method != 'POST':
@@ -1587,11 +1683,13 @@ def api_attendance_reopen(request, library_id, pk):
             'data': _serialize_attendance_session(session),
             'message': 'Oturum tekrar açıldı'
         })
-    except (ValueError, Exception) as e:
+    except ValueError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
+    except Exception:
+        logger.exception('api_attendance_reopen failed session=%s', pk)
+        return JsonResponse({'success': False, 'error': 'Oturum tekrar açılamadı.'}, status=500)
 
 
-@csrf_exempt
 def api_attendance_records(request, library_id, session_id):
     """Yoklama kayıtları kaydet"""
     _, _, err = _resolve_library(request, library_id)
@@ -1609,7 +1707,7 @@ def api_attendance_records(request, library_id, session_id):
 
     elif request.method == 'POST':
         try:
-            data = json.loads(request.body)
+            data = json.loads(request.body or '{}')
             user_id = _get_user_id(request)
             service = AttendanceService()
             result = service.record_attendance(session_id, data.get('records', []), user_id)
@@ -1624,8 +1722,11 @@ def api_attendance_records(request, library_id, session_id):
                 },
                 'message': f'{saved_count} öğrenci güncellendi'
             })
-        except (ValueError, Exception) as e:
+        except (json.JSONDecodeError, ValueError) as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_attendance_records failed session=%s', session_id)
+            return JsonResponse({'success': False, 'error': 'Yoklama kayıtları kaydedilemedi.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
@@ -1646,7 +1747,6 @@ def _parse_ogrenci_ids_param(request) -> list[int] | None:
     return [int(x.strip()) for x in str(raw).split(',') if x.strip()]
 
 
-@csrf_exempt
 def api_attendance_notify_status(request, library_id, session_id):
     """Oturum veli bildirim durumu."""
     if request.method != 'GET':
@@ -1655,6 +1755,8 @@ def api_attendance_notify_status(request, library_id, session_id):
     _, _, err = _resolve_library(request, library_id)
     if err:
         return err
+    if not AttendanceSession.objects.filter(pk=session_id, library_id=library_id).exists():
+        return JsonResponse({'success': False, 'error': 'Oturum bulunamadı'}, status=404)
 
     try:
         from apps.kutuphane.application.notification_service import AttendanceNotificationService
@@ -1662,11 +1764,13 @@ def api_attendance_notify_status(request, library_id, session_id):
         service = AttendanceNotificationService()
         data = service.get_notification_status(session_id)
         return JsonResponse({'success': True, 'data': data})
-    except Exception as e:
+    except ValueError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
+    except Exception:
+        logger.exception('api_attendance_notify_status failed session=%s', session_id)
+        return JsonResponse({'success': False, 'error': 'Bildirim durumu yüklenemedi.'}, status=500)
 
 
-@csrf_exempt
 def api_attendance_notify_preview(request, library_id, session_id):
     """Veli bildirimi önizleme."""
     if request.method != 'GET':
@@ -1675,6 +1779,8 @@ def api_attendance_notify_preview(request, library_id, session_id):
     _, library, err = _resolve_library(request, library_id)
     if err:
         return err
+    if not AttendanceSession.objects.filter(pk=session_id, library_id=library_id).exists():
+        return JsonResponse({'success': False, 'error': 'Oturum bulunamadı'}, status=404)
 
     event_type = request.GET.get('event', '').upper()
     if event_type not in ('ABSENT', 'LATE', 'EXIT'):
@@ -1708,24 +1814,31 @@ def api_attendance_notify_preview(request, library_id, session_id):
                         'body': r.body,
                         'skip_reason': r.skip_reason,
                         'warning': r.warning,
+                        'delivery_status': r.delivery_status,
                     }
                     for r in preview.recipients
                 ],
             },
         })
-    except Exception as e:
+    except ValueError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
+    except Exception:
+        logger.exception('api_attendance_notify_preview failed session=%s', session_id)
+        return JsonResponse({'success': False, 'error': 'Önizleme yüklenemedi.'}, status=500)
 
 
-@csrf_exempt
 def api_attendance_notify_send(request, library_id, session_id):
     """Veli bildirimi gönder."""
+    if not getattr(request.user, 'is_authenticated', False):
+        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
     _, library, err = _resolve_library(request, library_id)
     if err:
         return err
+    if not AttendanceSession.objects.filter(pk=session_id, library_id=library_id).exists():
+        return JsonResponse({'success': False, 'error': 'Oturum bulunamadı'}, status=404)
 
     try:
         data = json.loads(request.body or '{}')
@@ -1735,6 +1848,8 @@ def api_attendance_notify_send(request, library_id, session_id):
 
         from apps.kutuphane.application.notification_service import AttendanceNotificationService
 
+        raw_keys = data.get('recipient_keys')
+        only_keys = {str(k) for k in raw_keys if k} if isinstance(raw_keys, list) else None
         user_id = _get_user_id(request)
         service = AttendanceNotificationService()
         result = service.send(
@@ -1745,6 +1860,7 @@ def api_attendance_notify_send(request, library_id, session_id):
             exclude_veli_ids=data.get('exclude_veli_ids'),
             sent_by_user_id=user_id,
             force_resend=bool(data.get('force_resend')),
+            only_keys=only_keys,
         )
         return JsonResponse({
             'success': True,
@@ -1757,21 +1873,17 @@ def api_attendance_notify_send(request, library_id, session_id):
         })
     except (json.JSONDecodeError, TypeError, ValueError) as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=400)
+    except Exception:
+        logger.exception('api_attendance_notify_send failed session=%s', session_id)
+        return JsonResponse({'success': False, 'error': 'Bildirim gönderilemedi.'}, status=500)
 
 
-@csrf_exempt
 def api_attendance_notify_config(request):
-    """Kurum yoklama bildirim şablon ayarları."""
-    kurum_id = getattr(request, 'active_kurum_id', None)
-    if not kurum_id:
-        kurum_id = request.GET.get('kurum_id') or (
-            json.loads(request.body).get('kurum_id') if request.method == 'PATCH' and request.body else None
-        )
-    if not kurum_id:
-        return JsonResponse({'success': False, 'error': 'kurum_id gerekli'}, status=400)
-    kurum_id = int(kurum_id)
+    """Kurum yoklama bildirim şablon ayarları (auth + kurum doğrulaması; yazma yalnızca admin/muhasebe)."""
+    ctx, err = _mandatory_ctx(request)
+    if err:
+        return err
+    kurum_id = int(ctx['kurum_id'])
 
     from apps.kutuphane.application.notification_service import AttendanceNotificationService
 
@@ -1782,6 +1894,9 @@ def api_attendance_notify_config(request):
         return JsonResponse({'success': True, 'data': service.serialize_config(config)})
 
     if request.method in ('PUT', 'PATCH', 'POST'):
+        admin_err = require_infra_admin(request)
+        if admin_err:
+            return admin_err
         try:
             data = json.loads(request.body or '{}')
             config = service.update_config(
@@ -1891,15 +2006,6 @@ def api_audit_logs(request, library_id):
 
     if request.method == 'GET':
         logs = AuditLogRepository.get_by_entity('Library', library_id)
-        # Ayrıca alt entity'lerin logları da dahil
-        from apps.kutuphane.domain.models import LibraryAuditLog
-        all_logs = LibraryAuditLog.objects.filter(
-            entity_id=library_id
-        ).union(
-            LibraryAuditLog.objects.filter(
-                description__icontains=str(library_id)
-            )
-        ).order_by('-performed_at')[:50]
 
         return JsonResponse({
             'success': True,
@@ -2328,6 +2434,8 @@ def api_ders_programi_list_create(request):
     POST /kutuphane/api/ders-programi/ — Yeni ders programı oluştur
     Opsiyonel query: ?sube_id=X
     """
+    if not getattr(request.user, 'is_authenticated', False):
+        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
     kurum_id = _get_kurum_id(request)
     if not kurum_id:
         return JsonResponse({'success': False, 'error': 'Kurum ID gerekli'}, status=400)
@@ -2336,6 +2444,8 @@ def api_ders_programi_list_create(request):
         sube_id = request.GET.get('sube_id')
         if sube_id:
             program = SubeDersProgramiRepository.get_by_sube(int(sube_id))
+            if program and int(program.kurum_id) != int(kurum_id):
+                return JsonResponse({'success': True, 'data': None})
             if program:
                 return JsonResponse({'success': True, 'data': _serialize_ders_programi(program)})
             return JsonResponse({'success': True, 'data': None})
@@ -2383,6 +2493,8 @@ def api_ders_programi_export(request):
     bu uç yalnızca kurumsal şablonla (logo, kurum/şube başlığı) dosyayı üretir.
     Body: { columns: [{key, label}], rows: [{...}], meta: {program_ad, sube_id?, sube_adi?, aktif_gun?, toplam_periyot?, toplam_ders?}, format: 'csv'|'xlsx' }
     """
+    if not getattr(request.user, 'is_authenticated', False):
+        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
     kurum_id = _get_kurum_id(request)
     if not kurum_id:
         return JsonResponse({'success': False, 'error': 'Kurum ID gerekli'}, status=400)
@@ -2456,13 +2568,15 @@ def api_ders_programi_detail(request, pk):
     PUT    /kutuphane/api/ders-programi/<pk>/ — Güncelle
     DELETE /kutuphane/api/ders-programi/<pk>/ — Sil
     """
+    if not getattr(request.user, 'is_authenticated', False):
+        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
     kurum_id = _get_kurum_id(request)
     if not kurum_id:
         return JsonResponse({'success': False, 'error': 'Kurum ID gerekli'}, status=400)
 
     if request.method == 'GET':
         program = SubeDersProgramiRepository.get_by_id(pk)
-        if not program:
+        if not program or int(program.kurum_id) != int(kurum_id):
             return JsonResponse({'success': False, 'error': 'Program bulunamadı'}, status=404)
         return JsonResponse({'success': True, 'data': _serialize_ders_programi(program)})
 
@@ -2471,6 +2585,9 @@ def api_ders_programi_detail(request, pk):
         if denied:
             return denied
         try:
+            existing = SubeDersProgramiRepository.get_by_id(pk)
+            if not existing or int(existing.kurum_id) != int(kurum_id):
+                return JsonResponse({'success': False, 'error': 'Program bulunamadı'}, status=404)
             body = json.loads(request.body)
             service = SubeDersProgramiService()
 
@@ -2496,6 +2613,9 @@ def api_ders_programi_detail(request, pk):
         if denied:
             return denied
         try:
+            existing = SubeDersProgramiRepository.get_by_id(pk)
+            if not existing or int(existing.kurum_id) != int(kurum_id):
+                return JsonResponse({'success': False, 'error': 'Program bulunamadı'}, status=404)
             service = SubeDersProgramiService()
             service.delete_program(pk, _get_user_id(request))
             return JsonResponse({'success': True, 'message': 'Program silindi'})
@@ -2690,6 +2810,8 @@ def api_ogrenci_izin_list_create(request):
          Opsiyonel query: ?ogrenci_id=X &library_id=Y
     POST /kutuphane/api/izinler/ — Yeni izin oluştur
     """
+    if not getattr(request.user, 'is_authenticated', False):
+        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
     kurum_id = _get_kurum_id(request)
     if not kurum_id:
         return JsonResponse({'success': False, 'error': 'Kurum ID gerekli'}, status=400)
@@ -2759,13 +2881,15 @@ def api_ogrenci_izin_detail(request, pk):
     PUT    /kutuphane/api/izinler/<pk>/ — İzin güncelle
     DELETE /kutuphane/api/izinler/<pk>/ — İzin sil
     """
+    if not getattr(request.user, 'is_authenticated', False):
+        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
     kurum_id = _get_kurum_id(request)
     if not kurum_id:
         return JsonResponse({'success': False, 'error': 'Kurum ID gerekli'}, status=400)
 
     if request.method == 'GET':
         izin = OgrenciIzinRepository.get_by_id(pk)
-        if not izin:
+        if not izin or int(izin.kurum_id) != int(kurum_id):
             return JsonResponse({'success': False, 'error': 'İzin bulunamadı'}, status=404)
         denied = require_kutuphane_operational_access(request, izin.ogrenci_id)
         if denied:
@@ -2775,7 +2899,7 @@ def api_ogrenci_izin_detail(request, pk):
     elif request.method == 'PUT':
         try:
             izin = OgrenciIzinRepository.get_by_id(pk)
-            if not izin:
+            if not izin or int(izin.kurum_id) != int(kurum_id):
                 return JsonResponse({'success': False, 'error': 'İzin bulunamadı'}, status=404)
             denied = require_kutuphane_operational_access(request, izin.ogrenci_id)
             if denied:
@@ -2813,7 +2937,7 @@ def api_ogrenci_izin_detail(request, pk):
     elif request.method == 'DELETE':
         try:
             izin = OgrenciIzinRepository.get_by_id(pk)
-            if not izin:
+            if not izin or int(izin.kurum_id) != int(kurum_id):
                 return JsonResponse({'success': False, 'error': 'İzin bulunamadı'}, status=404)
             denied = require_kutuphane_operational_access(request, izin.ogrenci_id)
             if denied:
@@ -2837,6 +2961,8 @@ def api_ogrenci_izin_replace(request):
     POST /kutuphane/api/izinler/degistir/ — Öğrencinin tüm izinlerini değiştir
     Body: { ogrenci_id: int, izinler: [...] }
     """
+    if not getattr(request.user, 'is_authenticated', False):
+        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
     kurum_id = _get_kurum_id(request)
     if not kurum_id:
         return JsonResponse({'success': False, 'error': 'Kurum ID gerekli'}, status=400)
@@ -2878,7 +3004,6 @@ def api_ogrenci_izin_replace(request):
 # GELİŞMİŞ YOKLAMA (DERS BAZLI)
 # ══════════════════════════════════════════════
 
-@csrf_exempt
 def api_attendance_open_lessons(request, library_id):
     """
     POST /kutuphane/api/salon/<library_id>/yoklama/ders-bazli-ac/
@@ -2893,11 +3018,11 @@ def api_attendance_open_lessons(request, library_id):
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
     try:
-        body = json.loads(request.body)
+        body = json.loads(request.body or '{}')
         service = AttendanceService()
 
-        tarih_str = body.get('tarih', date.today().isoformat())
-        tarih_obj = date.fromisoformat(tarih_str)
+        tarih_str = body.get('tarih', timezone.localdate().isoformat())
+        tarih_obj = date.fromisoformat(str(tarih_str))
 
         periyot_kodu = body.get('periyot_kodu')
         if not periyot_kodu:
@@ -2910,24 +3035,21 @@ def api_attendance_open_lessons(request, library_id):
             sube_id=body.get('sube_id', ctx['sube_id']),
             user_id=_get_user_id(request)
         )
-
+        stats_map = _attendance_stats_map([s.id for s in sessions])
         return JsonResponse({
             'success': True,
-            'data': [_serialize_attendance_session(s) for s in sessions],
+            'data': [_serialize_attendance_session(s, stats_map) for s in sessions],
             'message': f'{len(sessions)} ders yoklaması açıldı'
         }, status=201)
-    except (KeyError, ValueError) as e:
+    except (json.JSONDecodeError, KeyError, ValueError) as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
 
 
-
-
-@csrf_exempt
 def api_attendance_sheet_data(request, library_id):
     """
     GET /kutuphane/api/salon/<library_id>/yoklama-kagidi/
-    Yoklama kağıdı verilerini döndürür (PDF export için).
-    Query: ?tarih=YYYY-MM-DD &periyot_kodu=MORNING (opsiyonel)
+    Yoklama kağıdı verilerini döndürür (PDF/Excel export için).
+    Query: ?tarih=YYYY-MM-DD [&periyot_kodu=MORNING]  VEYA  ?baslangic=YYYY-MM-DD&bitis=YYYY-MM-DD
     """
     _, _, err = _resolve_library(request, library_id)
     if err:
@@ -2937,25 +3059,35 @@ def api_attendance_sheet_data(request, library_id):
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
     try:
-        tarih_str = request.GET.get('tarih', date.today().isoformat())
-        tarih_obj = date.fromisoformat(tarih_str)
-        periyot_kodu = request.GET.get('periyot_kodu')
-
+        baslangic_str = request.GET.get('baslangic')
+        bitis_str = request.GET.get('bitis')
         service = AttendanceService()
-        sheet_data = service.get_attendance_sheet_data(
-            library_id=library_id,
-            tarih=tarih_obj,
-            periyot_kodu=periyot_kodu
-        )
+        if baslangic_str and bitis_str:
+            baslangic_obj = date.fromisoformat(baslangic_str)
+            bitis_obj = date.fromisoformat(bitis_str)
+            sheet_data = service.get_attendance_sheet_range(
+                library_id=library_id,
+                baslangic=baslangic_obj,
+                bitis=bitis_obj,
+            )
+            tarih_str = baslangic_str
+        else:
+            tarih_str = request.GET.get('tarih', timezone.localdate().isoformat())
+            tarih_obj = date.fromisoformat(tarih_str)
+            periyot_kodu = request.GET.get('periyot_kodu')
+            sheet_data = service.get_attendance_sheet_data(
+                library_id=library_id,
+                tarih=tarih_obj,
+                periyot_kodu=periyot_kodu
+            )
 
         PERIYOT_LABELS = {
             'MORNING': 'Sabah',
-            'AFTERNOON': 'Öğleden Sonra',
+            'AFTERNOON': 'Öğle',
             'EVENING': 'Akşam',
             'CUSTOM': 'Özel',
         }
 
-        # Serialize session columns
         session_columns = []
         for s in sheet_data.get('sessions', []):
             col_label = PERIYOT_LABELS.get(s.periyot_kodu, s.periyot_kodu)
@@ -2967,6 +3099,7 @@ def api_attendance_sheet_data(request, library_id):
                 'periyot': s.periyot_kodu,
                 'ders_no': s.ders_no,
                 'durum': s.durum,
+                'tarih': s.tarih.isoformat() if s.tarih else '',
             })
 
         return JsonResponse({
@@ -2996,7 +3129,6 @@ def _get_kurum_adi(kurum_id):
     return ''
 
 
-@csrf_exempt
 def api_attendance_sheet_export(request, library_id):
     """
     POST /kutuphane/api/salon/<library_id>/yoklama-export/
@@ -3154,7 +3286,6 @@ def api_seat_list_export(request, library_id):
     return ExcelExportService.export(raw_rows, columns, meta=meta, stats=stats, filename=filename)
 
 
-@csrf_exempt
 def api_attendance_weekly_summary(request, library_id):
     """
     GET /kutuphane/api/salon/<library_id>/yoklama-ozet/
@@ -3169,7 +3300,7 @@ def api_attendance_weekly_summary(request, library_id):
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
     try:
-        today = date.today()
+        today = timezone.localdate()
         # Varsayılan: Bu haftanın Pazartesi-Pazar aralığı
         baslangic_str = request.GET.get('baslangic', (today - timedelta(days=today.weekday())).isoformat())
         bitis_str = request.GET.get('bitis', (today + timedelta(days=6 - today.weekday())).isoformat())
@@ -3177,9 +3308,15 @@ def api_attendance_weekly_summary(request, library_id):
         baslangic = date.fromisoformat(baslangic_str)
         bitis = date.fromisoformat(bitis_str)
 
-        sessions = AttendanceRepository.get_sessions_by_date_range(library_id, baslangic, bitis)
+        sessions = sorted(
+            AttendanceRepository.get_sessions_by_date_range(library_id, baslangic, bitis),
+            key=lambda s: (s.tarih, _PERIOD_SORT_ORDER.get(s.periyot_kodu, 99), s.ders_no or 0),
+        )
+        sids = [s.id for s in sessions]
+        stats_map = _attendance_stats_map(sids)
+        pending_map = _attendance_notify_pending_map(sids)
 
-        # Gün bazlı grupla
+        # Gün bazlı kronolojik grupla
         gunler = {}
         for session in sessions:
             tarih_key = session.tarih.isoformat()
@@ -3190,7 +3327,7 @@ def api_attendance_weekly_summary(request, library_id):
                                 'Cuma', 'Cumartesi', 'Pazar'][session.tarih.weekday()],
                     'oturumlar': []
                 }
-            gunler[tarih_key]['oturumlar'].append(_serialize_attendance_session(session))
+            gunler[tarih_key]['oturumlar'].append(_serialize_attendance_session(session, stats_map, pending_map))
 
         return JsonResponse({
             'success': True,

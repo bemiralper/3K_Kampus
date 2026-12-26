@@ -23,17 +23,54 @@ REQUIRED_YASAL_URLS = frozenset(
 
 
 def ensure_site_footer_links(kurum: Kurum) -> int:
-    """Eksik footer linklerini ekler / günceller; mevcut özel linkleri silmez."""
+    """Eksik footer linklerini ekler / günceller; mevcut özel linkleri silmez.
+
+    Not: Her public landing GET isteğinde çağrıldığı için toplu SELECT ile
+    çalışır; değişiklik yoksa hiçbir UPDATE/INSERT sorgusu üretmez (N+1 önler).
+    """
     changed = 0
-    legacy = SiteFooterLink.objects.filter(kurum=kurum, url='/sayfa/veri-silme').update(url='/veri-silme')
-    changed += legacy
+    existing_rows = list(SiteFooterLink.objects.filter(kurum=kurum))
+    by_key = {(row.kolon, row.etiket): row for row in existing_rows}
+
+    to_create: list[SiteFooterLink] = []
+    to_update: list[SiteFooterLink] = []
+
+    for row in existing_rows:
+        if row.url == '/sayfa/veri-silme':
+            row.url = '/veri-silme'
+            to_update.append(row)
+
     for kolon, etiket, url, sira in DEFAULT_FOOTER_LINKS:
-        _obj, created = SiteFooterLink.objects.update_or_create(
-            kurum=kurum,
-            kolon=kolon,
-            etiket=etiket,
-            defaults={'url': url, 'sira': sira, 'aktif': True},
-        )
-        if created:
-            changed += 1
+        existing = by_key.get((kolon, etiket))
+        if existing is None:
+            to_create.append(
+                SiteFooterLink(
+                    kurum=kurum,
+                    kolon=kolon,
+                    etiket=etiket,
+                    url=url,
+                    sira=sira,
+                    aktif=True,
+                )
+            )
+            continue
+        dirty = False
+        if existing.url != url:
+            existing.url = url
+            dirty = True
+        if existing.sira != sira:
+            existing.sira = sira
+            dirty = True
+        if not existing.aktif:
+            existing.aktif = True
+            dirty = True
+        if dirty and existing not in to_update:
+            to_update.append(existing)
+
+    if to_create:
+        SiteFooterLink.objects.bulk_create(to_create)
+        changed += len(to_create)
+    if to_update:
+        SiteFooterLink.objects.bulk_update(to_update, ['url', 'sira', 'aktif'])
+        changed += len(to_update)
     return changed

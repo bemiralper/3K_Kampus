@@ -269,7 +269,7 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
             gap: "6px",
             marginTop: "8px",
             paddingTop: "8px",
-            borderTop: "1px solid #e2e8f0",
+            borderTop: "1px solid var(--ogd-border, #e2e8f0)",
             width: "100%",
           }}
         >
@@ -278,14 +278,7 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
             value={selectedCoachId}
             onChange={e => setSelectedCoachId(e.target.value ? Number(e.target.value) : "")}
             disabled={submitting || selectableCoaches.length === 0}
-            style={{
-              width: "100%",
-              padding: "6px 8px",
-              borderRadius: "8px",
-              border: "1px solid #cbd5e1",
-              fontSize: "12px",
-              background: "#fff",
-            }}
+            className="ogd-coach-select"
           >
             <option value="">
               {activeAssignment ? "Yeni koç seç..." : "Koç seç..."}
@@ -318,21 +311,12 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
           )}
 
           <div style={{ display: "flex", gap: "6px" }}>
-            <button
+          <button
               type="button"
               onClick={handleAssign}
               disabled={submitting || !canSubmitSelection}
-              style={{
-                flex: 1,
-                padding: "6px 10px",
-                borderRadius: "8px",
-                border: "none",
-                fontSize: "11.5px",
-                fontWeight: 600,
-                cursor: submitting || !canSubmitSelection ? "not-allowed" : "pointer",
-                background: submitting || !canSubmitSelection ? "#cbd5e1" : "#2563eb",
-                color: "#fff",
-              }}
+              className="ogd-btn ogd-btn-primary"
+              style={{ flex: 1, height: 32, padding: "0 10px", fontSize: 12 }}
             >
               {submitting
                 ? "..."
@@ -349,16 +333,8 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
                 setError(null);
               }}
               disabled={submitting}
-              style={{
-                padding: "6px 10px",
-                borderRadius: "8px",
-                border: "1px solid #cbd5e1",
-                fontSize: "11.5px",
-                fontWeight: 600,
-                cursor: submitting ? "not-allowed" : "pointer",
-                background: "#fff",
-                color: "#475569",
-              }}
+              className="ogd-btn"
+              style={{ height: 32, padding: "0 10px", fontSize: 12 }}
             >
               Vazgeç
             </button>

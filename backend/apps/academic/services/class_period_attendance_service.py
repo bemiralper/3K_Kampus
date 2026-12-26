@@ -8,6 +8,10 @@ from typing import Any, Optional
 
 from django.db import transaction
 from django.db.models import Count, F as models_F
+from django.utils import timezone
+
+import logging
+logger = logging.getLogger('academic.class_period_attendance')
 
 from apps.academic.domain.class_period_attendance import (
     ClassPeriodAttendanceRecord,
@@ -223,6 +227,7 @@ def periods_available_for_date(
     session_date: date,
     classroom_id: int,
     version_id: Optional[int] = None,
+    allow_adopt: bool = False,
 ) -> list[dict[str, Any]]:
     """O gün sınıfta ders olan periyotları döner (oturum yoksa da planlanır)."""
     versions = _versions_for_classroom_on_date(
@@ -236,11 +241,12 @@ def periods_available_for_date(
     if not present:
         return []
 
-    _adopt_misclassified_evening_session(
-        classroom_id=classroom_id,
-        session_date=session_date,
-        present=present,
-    )
+    if allow_adopt:
+        _adopt_misclassified_evening_session(
+            classroom_id=classroom_id,
+            session_date=session_date,
+            present=present,
+        )
 
     existing = {
         s.period: s
@@ -285,6 +291,7 @@ def ensure_period_session(
         session_date=session_date,
         classroom_id=classroom_id,
         version_id=version_id,
+        allow_adopt=True,
     )
     if not any(r['period'] == period for r in available):
         raise LessonSessionError(
@@ -322,6 +329,39 @@ def ensure_period_session(
     return session
 
 
+def _first_lesson_start_for_session(session: ClassPeriodAttendanceSession) -> str | None:
+    if not session.schedule_version_id or not session.sinif_id:
+        return None
+    version = ScheduleVersion.objects.select_related('weekly_cycle', 'schedule_template').filter(
+        pk=session.schedule_version_id,
+    ).first()
+    if not version or not version.weekly_cycle_id:
+        return None
+    day = WeeklyDay.objects.filter(
+        weekly_cycle=version.weekly_cycle,
+        day_of_week=session.session_date.weekday(),
+        is_active=True,
+    ).first()
+    if not day:
+        return None
+    lunch = lunch_split_time(version.schedule_template_id)
+    starts = [
+        st for st in ProgramGridCell.objects.filter(
+            schedule_version=version,
+            weekly_day=day,
+            is_active=True,
+            status=CellStatus.FILLED,
+            sinif_id=session.sinif_id,
+            ders__isnull=False,
+            timeslot__isnull=False,
+        ).values_list('timeslot__start_time', flat=True)
+        if st and classify_period(st, lunch_start=lunch) == session.period
+    ]
+    if not starts:
+        return None
+    return min(starts).strftime('%H:%M')
+
+
 def serialize_period_session(session: ClassPeriodAttendanceSession) -> dict[str, Any]:
     taken = ClassPeriodAttendanceRecord.objects.filter(session=session).exists()
     return {
@@ -334,6 +374,7 @@ def serialize_period_session(session: ClassPeriodAttendanceSession) -> dict[str,
         'period_label': session.period_label,
         'schedule_version_id': session.schedule_version_id,
         'taken': taken,
+        'first_lesson_start': _first_lesson_start_for_session(session),
     }
 
 
@@ -512,6 +553,7 @@ def list_period_sessions_for_date(
         session_date=session_date,
         classroom_id=classroom_id,
         version_id=version_id,
+        allow_adopt=ensure,
     )
     sessions = []
     for row in available:
@@ -564,6 +606,7 @@ def _classroom_attendance_snapshot(
         except LessonSessionError:
             available = []
         except Exception:
+            logger.exception('_classroom_attendance_snapshot failed for classroom_id=%s date=%s', classroom_id, session_date)
             available = []
         for row in available:
             periods.append({
@@ -593,6 +636,56 @@ def _coach_list_year(egitim_yili_id: int | None):
         if year is not None:
             return year
     return get_active_academic_year()
+
+
+def _bulk_periods_by_classroom(
+    *,
+    classroom_ids: list[int],
+    term_ids: set[int],
+    session_date: date,
+) -> dict[tuple[int, int], set[str]]:
+    """Tüm sınıflar için o günkü ders periyotlarını tek toplu sorguda çözer (N+1 yok)."""
+    if not classroom_ids or not term_ids:
+        return {}
+    cells = ProgramGridCell.objects.filter(
+        schedule_version__term_id__in=term_ids,
+        schedule_version__weekly_cycle__isnull=False,
+        weekly_day__day_of_week=session_date.weekday(),
+        weekly_day__is_active=True,
+        weekly_day__weekly_cycle_id=models_F('schedule_version__weekly_cycle_id'),
+        is_active=True,
+        status=CellStatus.FILLED,
+        sinif_id__in=classroom_ids,
+        ders__isnull=False,
+        timeslot__isnull=False,
+    ).values_list(
+        'sinif_id',
+        'schedule_version__term_id',
+        'schedule_version__schedule_template_id',
+        'timeslot__start_time',
+    )
+    rows = list(cells)
+    if not rows:
+        return {}
+    template_ids = {tpl_id for _, _, tpl_id, _ in rows if tpl_id}
+    lunch_map: dict[int, time] = {}
+    if template_ids:
+        for tpl_id, start_time in TimeSlot.objects.filter(
+            schedule_template_id__in=template_ids,
+            slot_type=SlotType.LUNCH_BREAK,
+            is_active=True,
+        ).order_by('order', 'start_time').values_list('schedule_template_id', 'start_time'):
+            if tpl_id not in lunch_map and start_time:
+                lunch_map[tpl_id] = start_time
+    result: dict[tuple[int, int], set[str]] = {}
+    for sinif_id, term_id, tpl_id, start_time in rows:
+        if not start_time:
+            continue
+        key = (sinif_id, term_id)
+        result.setdefault(key, set()).add(
+            classify_period(start_time, lunch_start=lunch_map.get(tpl_id)),
+        )
+    return result
 
 
 def build_coach_period_attendance_context(
@@ -644,25 +737,65 @@ def build_coach_period_attendance_context(
         aktif_mi=True,
     ).select_related('term', 'sinif_seviyesi')
 
-    day = session_date or date.today()
+    day = session_date or timezone.localdate()
     classrooms = list(classroom_qs.order_by('sinif_seviyesi__ad', 'ad'))
+    classroom_ids = [s.id for s in classrooms]
     taken_keys: set[tuple[int, str]] = set(
         ClassPeriodAttendanceRecord.objects.filter(
             session__is_active=True,
             session__session_date=day,
-            session__sinif_id__in=[s.id for s in classrooms],
+            session__sinif_id__in=classroom_ids,
         ).values_list('session__sinif_id', 'session__period')
+    )
+    resolved_terms = {
+        s.id: (s.term_id or placement_terms.get(s.id) or (active_term.id if active_term else None))
+        for s in classrooms
+    }
+    term_id_set = {tid for tid in resolved_terms.values() if tid}
+    bulk_periods = _bulk_periods_by_classroom(
+        classroom_ids=classroom_ids,
+        term_ids=term_id_set,
+        session_date=day,
+    )
+    period_order = [ClassPeriodCode.MORNING, ClassPeriodCode.AFTERNOON, ClassPeriodCode.EVENING]
+    period_labels = dict(ClassPeriodCode.choices)
+
+    last_attendance_date = (
+        ClassPeriodAttendanceSession.objects.filter(
+            is_active=True,
+            sinif_id__in=classroom_ids,
+            session_date__lt=day,
+            records__isnull=False,
+        )
+        .order_by('-session_date')
+        .values_list('session_date', flat=True)
+        .first()
+        if classroom_ids
+        else None
     )
 
     classroom_rows = []
     for s in classrooms:
-        term_id = s.term_id or placement_terms.get(s.id) or (active_term.id if active_term else None)
-        snap = _classroom_attendance_snapshot(
-            classroom_id=s.id,
-            term_id=term_id,
-            session_date=day,
-            taken_keys=taken_keys,
-        )
+        term_id = resolved_terms[s.id]
+        present = bulk_periods.get((s.id, term_id), set()) if term_id else set()
+        periods = [
+            {
+                'period': code,
+                'period_label': period_labels[code],
+                'has_lessons': True,
+                'taken': (s.id, code) in taken_keys,
+            }
+            for code in period_order
+            if code in present
+        ]
+        if not periods:
+            state = 'no_lesson'
+        elif all(item['taken'] for item in periods):
+            state = 'done'
+        elif any(item['taken'] for item in periods):
+            state = 'partial'
+        else:
+            state = 'pending'
         classroom_rows.append({
             'id': s.id,
             'ad': s.ad,
@@ -674,8 +807,8 @@ def build_coach_period_attendance_context(
                 else term_names.get(term_id, active_term.name if active_term else '')
             ),
             'seviye': s.sinif_seviyesi.ad if s.sinif_seviyesi_id else '',
-            'attendance_state': snap['attendance_state'],
-            'periods': snap['periods'],
+            'attendance_state': state,
+            'periods': periods,
         })
 
     term_rows = [{
@@ -693,6 +826,7 @@ def build_coach_period_attendance_context(
         'terms': term_rows,
         'active_term_id': active_term.id if active_term else None,
         'date': day.isoformat(),
+        'last_attendance_date': last_attendance_date.isoformat() if last_attendance_date else None,
         'classrooms': classroom_rows,
     }
 
@@ -705,7 +839,9 @@ def build_coach_period_day_roster(
     session_date: date | None = None,
     egitim_yili_id: int | None = None,
 ) -> dict[str, Any]:
-    """Seçilen günde, seçili eğitim yılındaki sınıfların öğrenci yoklama durumları."""
+    """Seçilen günde, seçili şubedeki sınıf ve kütüphane yoklama durumları."""
+    from apps.kutuphane.domain.models import AttendanceRecord as LibraryAttendanceRecord
+    from apps.ogrenci.domain.models import Ogrenci
     from apps.sinif.domain.models import Sinif
 
     del user
@@ -717,7 +853,7 @@ def build_coach_period_day_roster(
         aktif_mi=True,
     ).values_list('id', flat=True))
 
-    day = session_date or date.today()
+    day = session_date or timezone.localdate()
     records = ClassPeriodAttendanceRecord.objects.filter(
         session__is_active=True,
         session__session_date=day,
@@ -728,6 +864,7 @@ def build_coach_period_day_roster(
         StudentAttendanceStatus.LATE: 0,
         StudentAttendanceStatus.ABSENT: 0,
         StudentAttendanceStatus.EXCUSED: 0,
+        'NOT_AT_DESK': 0,
     }
     rows: list[dict[str, Any]] = []
     classrooms: dict[int, str] = {}
@@ -742,6 +879,10 @@ def build_coach_period_day_roster(
         student = rec.student
         rows.append({
             'record_id': rec.id,
+            'source': 'CLASS',
+            'source_label': 'Sınıf',
+            'group_key': f'class:{rec.session.sinif_id}',
+            'library_id': None,
             'student_id': rec.student_id,
             'student_name': f'{student.ad} {student.soyad}'.strip() if student else '',
             'classroom_id': rec.session.sinif_id,
@@ -756,6 +897,76 @@ def build_coach_period_day_roster(
             'izinli_mi': rec.izinli_mi,
         })
 
+    # Kütüphane yoklamaları (tek toplu sorgu + öğrenci adları bulk)
+    lib_records = list(
+        LibraryAttendanceRecord.objects.select_related(
+            'attendance_session', 'attendance_session__library',
+        ).filter(
+            attendance_session__tarih=day,
+            attendance_session__library__kurum_id=kurum_id,
+            attendance_session__library__sube_id=sube_id,
+            attendance_session__library__is_deleted=False,
+        )
+    )
+    libraries: dict[str, str] = {}
+    if lib_records:
+        lib_student_ids = {r.ogrenci_id for r in lib_records if r.ogrenci_id}
+        name_map = {
+            o['id']: f"{(o['ad'] or '').strip()} {(o['soyad'] or '').strip()}".strip()
+            for o in Ogrenci.objects.filter(id__in=lib_student_ids).values('id', 'ad', 'soyad')
+        }
+        lib_period_labels = {
+            'MORNING': 'Sabah', 'AFTERNOON': 'Öğle', 'EVENING': 'Akşam', 'CUSTOM': 'Özel',
+        }
+        lib_status_labels = {
+            'PRESENT': 'Var',
+            'LATE': 'Geç',
+            'ABSENT': 'Yok',
+            'EXCUSED': 'İzinli',
+            'NOT_AT_DESK': 'Masada Değil',
+        }
+        for rec in lib_records:
+            sess = rec.attendance_session
+            lib = sess.library
+            lib_id = str(lib.id)
+            libraries[lib_id] = lib.ad
+            status = rec.durum
+            if status in status_counts:
+                status_counts[status] += 1
+            rows.append({
+                'record_id': f'lib:{rec.id}',
+                'source': 'LIBRARY',
+                'source_label': 'Kütüphane',
+                'group_key': f'library:{lib_id}',
+                'library_id': lib_id,
+                'student_id': rec.ogrenci_id,
+                'student_name': name_map.get(rec.ogrenci_id, f'Öğrenci #{rec.ogrenci_id}'),
+                'classroom_id': 0,
+                'classroom_ad': lib.ad,
+                'period': sess.periyot_kodu or 'CUSTOM',
+                'period_label': lib_period_labels.get(sess.periyot_kodu, sess.periyot_kodu or ''),
+                'status': status,
+                'status_display': lib_status_labels.get(status, status),
+                'late_time': format_late_time(rec.giris_saati),
+                'exit_time': format_late_time(rec.cikis_saati),
+                'note': rec.notlar or '',
+                'izinli_mi': bool(rec.izinli_mi),
+            })
+
+    period_rank = {
+        ClassPeriodCode.MORNING: 0,
+        ClassPeriodCode.AFTERNOON: 1,
+        ClassPeriodCode.EVENING: 2,
+    }
+    rows.sort(
+        key=lambda r: (
+            0 if r['source'] == 'CLASS' else 1,
+            r['classroom_ad'].lower(),
+            r['student_name'].lower(),
+            period_rank.get(r['period'], 9),
+        )
+    )
+
     return {
         'date': day.isoformat(),
         'rows': rows,
@@ -764,11 +975,16 @@ def build_coach_period_day_roster(
             'late': status_counts[StudentAttendanceStatus.LATE],
             'absent': status_counts[StudentAttendanceStatus.ABSENT],
             'excused': status_counts[StudentAttendanceStatus.EXCUSED],
+            'not_at_desk': status_counts['NOT_AT_DESK'],
             'total': len(rows),
         },
         'classrooms': [
             {'id': cid, 'ad': ad}
             for cid, ad in sorted(classrooms.items(), key=lambda item: item[1])
+        ],
+        'libraries': [
+            {'id': lid, 'ad': ad}
+            for lid, ad in sorted(libraries.items(), key=lambda item: item[1])
         ],
     }
 
@@ -783,9 +999,11 @@ def export_coach_period_day_roster(
     fmt: str = 'xlsx',
     statuses: list[str] | None = None,
     classroom_ids: list[int] | None = None,
+    library_ids: list[str] | None = None,
     period: str | None = None,
+    source: str | None = None,
 ):
-    """Kurumsal Excel/CSV — durum listesi."""
+    """Kurumsal Excel/CSV — günlük durum listesi (sınıf + kütüphane)."""
     from apps.kurum.domain.models import Kurum
     from apps.sube.domain.models import Sube
     from shared.export import CsvExportService, ExcelExportService
@@ -800,12 +1018,18 @@ def export_coach_period_day_roster(
     )
     wanted_status = {s.upper() for s in (statuses or []) if s}
     wanted_classes = {int(i) for i in (classroom_ids or []) if i}
+    wanted_libraries = {str(i) for i in (library_ids or []) if i}
     wanted_period = (period or '').upper()
+    wanted_source = (source or '').upper()
     rows = []
     for row in data['rows']:
+        if wanted_source in {'CLASS', 'LIBRARY'} and row['source'] != wanted_source:
+            continue
         if wanted_status and row['status'] not in wanted_status:
             continue
-        if wanted_classes and row['classroom_id'] not in wanted_classes:
+        if wanted_classes and (row['source'] != 'CLASS' or row['classroom_id'] not in wanted_classes):
+            continue
+        if wanted_libraries and (row['source'] != 'LIBRARY' or row['library_id'] not in wanted_libraries):
             continue
         if wanted_period in {
             ClassPeriodCode.MORNING,
@@ -821,6 +1045,7 @@ def export_coach_period_day_roster(
         StudentAttendanceStatus.LATE: 'Geç',
         StudentAttendanceStatus.ABSENT: 'Yok',
         StudentAttendanceStatus.EXCUSED: 'İzinli',
+        'NOT_AT_DESK': 'Masada Değil',
     }
     counts = {key: 0 for key in status_labels}
     for row in rows:
@@ -831,8 +1056,13 @@ def export_coach_period_day_roster(
     sube = Sube.objects.filter(id=sube_id).first()
     from apps.academic.services.active_academic_year import get_active_academic_year
     active_year = get_active_academic_year()
+    title_prefix = (
+        'SINIF YOKLAMASI' if wanted_source == 'CLASS'
+        else 'KÜTÜPHANE YOKLAMASI' if wanted_source == 'LIBRARY'
+        else 'GÜNLÜK YOKLAMA'
+    )
     meta = ReportMeta(
-        report_title=f'SINIF YOKLAMASI — {day}',
+        report_title=f'{title_prefix} — {day}',
         kurum_ad=getattr(kurum, 'ad', '') or '',
         sube_ad=getattr(sube, 'ad', '') or '',
         egitim_yili=str(active_year) if active_year else '',
@@ -841,10 +1071,11 @@ def export_coach_period_day_roster(
         ),
     )
     columns = [
-        ExportColumn(key='classroom_ad', label='Sınıf', width=22),
-        ExportColumn(key='period_label', label='Periyot', width=16),
+        ExportColumn(key='source_label', label='Kaynak', width=13),
+        ExportColumn(key='classroom_ad', label='Sınıf / Salon', width=22),
+        ExportColumn(key='period_label', label='Periyot', width=14),
         ExportColumn(key='student_name', label='Öğrenci', width=28),
-        ExportColumn(key='status_display', label='Durum', width=12),
+        ExportColumn(key='status_display', label='Durum', width=14),
         ExportColumn(key='late_time', label='Saat', width=10),
         ExportColumn(key='exit_time', label='Çıkış', width=10),
         ExportColumn(key='note', label='Not', width=32, wrap=True),
@@ -856,7 +1087,9 @@ def export_coach_period_day_roster(
         ExportStat(label='Yok', value=counts[StudentAttendanceStatus.ABSENT], type='integer'),
         ExportStat(label='İzinli', value=counts[StudentAttendanceStatus.EXCUSED], type='integer'),
     ]
-    filename = f'sinif_yoklama_{day.replace("-", "")}'
+    if counts['NOT_AT_DESK']:
+        stats.append(ExportStat(label='Masada Değil', value=counts['NOT_AT_DESK'], type='integer'))
+    filename = f'gunluk_yoklama_{day.replace("-", "")}'
     if fmt == 'csv':
         return CsvExportService.export(rows, columns, meta=meta, filename=filename)
     return ExcelExportService.export(

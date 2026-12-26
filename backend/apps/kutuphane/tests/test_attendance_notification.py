@@ -155,7 +155,7 @@ class AttendanceNotificationServiceTest(TestCase):
         new.cikis_saati = None
 
         service = AttendanceNotificationService()
-        service._sent_veli_ids = MagicMock(return_value=set())
+        service._sent_event_pairs = MagicMock(return_value=set())
 
         pending = service.detect_pending_after_save(
             'session-id',

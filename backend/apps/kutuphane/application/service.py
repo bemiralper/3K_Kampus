@@ -2,10 +2,13 @@
 Kütüphane Service
 Business logic layer following Service Pattern
 """
+import logging
 from typing import List, Optional, Dict, Any
 from datetime import date, datetime, timedelta
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
+
+logger = logging.getLogger(__name__)
 
 from apps.kutuphane.infrastructure.repository import (
     LibraryRepository, SeatRepository, LockerRepository,
@@ -99,10 +102,6 @@ class LibraryService:
         aktif_masa_atama = SeatAssignmentRepository.count_active(library_id)
         if aktif_masa_atama > 0:
             raise ValueError(f"{aktif_masa_atama} aktif masa ataması var, silinemez")
-
-        aktif_dolap_atama = LockerAssignmentRepository.count_active(library_id)
-        if aktif_dolap_atama > 0:
-            raise ValueError(f"{aktif_dolap_atama} aktif dolap ataması var, silinemez")
 
         open_sessions = AttendanceRepository.get_open_sessions(library_id)
         if open_sessions.exists():
@@ -700,9 +699,9 @@ class AttendanceService:
 
     @staticmethod
     def sync_izin_for_open_sessions(ogrenci_id: int, kurum_id: int):
-        """İzin değişikliğinden sonra açık oturumlardaki öğrenci kaydını günceller."""
+        """İzin değişikliğinden sonra bugün ve sonraki oturumlardaki öğrenci kaydını günceller."""
         open_sessions = AttendanceSession.objects.filter(
-            durum=AttendanceSessionStatus.OPEN,
+            tarih__gte=timezone.localdate(),
             library__kurum_id=kurum_id,
         ).select_related('library')
         service = AttendanceService()
@@ -748,11 +747,14 @@ class AttendanceService:
         if sube_ders_programi_id:
             session_data['sube_ders_programi_id'] = sube_ders_programi_id
 
-        session = AttendanceRepository.create_session(session_data)
+        try:
+            session = AttendanceRepository.create_session(session_data)
+        except IntegrityError as exc:
+            raise ValueError("Bu tarih ve periyot için zaten yoklama var") from exc
 
         # ─── Otomatik yoklama kayıtları oluştur ───
         # Bu salondaki aktif masa atamalarına sahip tüm öğrenciler için
-        # varsayılan ABSENT durumunda yoklama kaydı oluştur
+        # varsayılan PRESENT (izinli ise EXCUSED) durumunda yoklama kaydı oluştur
         aktif_atamalar = _active_seat_assignments_for_library(library_id)
 
         # İzinli öğrenci listesini al
@@ -849,6 +851,14 @@ class AttendanceService:
         session.kapatan_id = user_id
         session.kapanis_zamani = timezone.now()
         session.save()
+
+        AuditLogRepository.create({
+            'entity_type': 'AttendanceSession',
+            'entity_id': session.id,
+            'action': AuditAction.UPDATE,
+            'performed_by': user_id,
+            'description': f"Yoklama oturumu kapatıldı: {session.tarih}"
+        })
         return session
 
     @transaction.atomic
@@ -877,18 +887,17 @@ class AttendanceService:
     @transaction.atomic
     def record_attendance(self, session_id, records: list, user_id: int):
         """Toplu yoklama kaydet — izinli öğrencileri otomatik EXCUSED yapar"""
-        session = AttendanceRepository.get_session_by_id(session_id)
+        session = AttendanceSession.objects.select_related('library').select_for_update(of=('self',)).filter(id=session_id).first()
         if not session:
             raise ValueError("Yoklama oturumu bulunamadı")
-        if session.durum != AttendanceSessionStatus.OPEN:
-            raise ValueError("Bu oturum kapalı, kayıt eklenemez")
+        if session.durum == AttendanceSessionStatus.CLOSED:
+            raise ValueError("Kapalı yoklama oturumunda değişiklik yapılamaz. Önce oturumu yeniden açın.")
 
         # user_id None ise oturumu açan kişiyi kullan
         effective_user_id = user_id or session.acan_id
 
         # İzinli öğrenci listesini al
         library = session.library
-        kurum_id = library.kurum_id
         periyot_kodu = session.periyot_kodu
         gun = session.tarih.weekday()
 
@@ -904,62 +913,62 @@ class AttendanceService:
                 )
             )
 
-        # Mevcut kayıtları snapshot (bildirim değişiklik tespiti)
-        old_records = {
+        # Mevcut kayıtları tek sorguda çek (N+1 önlemi + bildirim değişiklik tespiti)
+        existing_map = {
             r.ogrenci_id: r
             for r in AttendanceRecord.objects.filter(attendance_session_id=session_id)
         }
+        import copy
+        old_records = {oid: copy.copy(r) for oid, r in existing_map.items()}
+        valid_statuses = set(AttendanceStatus.values)
+
+        def _parse_time(val):
+            if val and isinstance(val, str):
+                try:
+                    from datetime import time as dt_time
+                    parts = val.strip().split(':')
+                    return dt_time(int(parts[0]), int(parts[1]))
+                except (ValueError, IndexError):
+                    return None
+            return None if (val == '' or val is None) else val
 
         # Mevcut kayıtları güncelle veya yeni oluştur
         saved_count = 0
         for record_data in records:
-            record_data['kaydeden_id'] = effective_user_id
+            ogrenci_id = record_data.get('ogrenci_id')
+            if not ogrenci_id:
+                continue
+            durum = record_data.get('durum')
+            if durum is not None and durum not in valid_statuses:
+                raise ValueError(f"Geçersiz yoklama durumu: {durum}")
 
-            # giris_saati string ise time objesine çevir
-            gs = record_data.get('giris_saati')
-            if gs and isinstance(gs, str):
-                try:
-                    from datetime import time as dt_time
-                    parts = gs.strip().split(':')
-                    record_data['giris_saati'] = dt_time(int(parts[0]), int(parts[1]))
-                except (ValueError, IndexError):
-                    record_data['giris_saati'] = None
-            elif gs == '' or gs is None:
-                record_data['giris_saati'] = None
+            cleaned = dict(record_data)
+            cleaned['kaydeden_id'] = effective_user_id
+            if 'giris_saati' in record_data:
+                cleaned['giris_saati'] = _parse_time(record_data.get('giris_saati'))
+            if 'cikis_saati' in record_data:
+                cleaned['cikis_saati'] = _parse_time(record_data.get('cikis_saati'))
+            cleaned['izinli_mi'] = ogrenci_id in izinli_ogrenciler
 
-            cs = record_data.get('cikis_saati')
-            if cs and isinstance(cs, str):
-                try:
-                    from datetime import time as dt_time
-                    parts = cs.strip().split(':')
-                    record_data['cikis_saati'] = dt_time(int(parts[0]), int(parts[1]))
-                except (ValueError, IndexError):
-                    record_data['cikis_saati'] = None
-            elif cs == '' or cs is None:
-                record_data['cikis_saati'] = None
-
-            # İzin kaydı varsa rozeti koru; gelen durum elle seçilmişse ezme
-            ogrenci_id = record_data['ogrenci_id']
-            if ogrenci_id in izinli_ogrenciler:
-                record_data['izinli_mi'] = True
-            else:
-                record_data['izinli_mi'] = False
-
-            existing = AttendanceRecord.objects.filter(
-                attendance_session_id=session_id,
-                ogrenci_id=ogrenci_id
-            ).first()
+            existing = existing_map.get(ogrenci_id)
             if existing:
-                for key, value in record_data.items():
-                    setattr(existing, key, value)
-                existing.save()
+                update_fields = []
+                for key, value in cleaned.items():
+                    if key in ('ogrenci_id', 'attendance_session_id', 'id'):
+                        continue
+                    if hasattr(existing, key):
+                        setattr(existing, key, value)
+                        update_fields.append(key)
+                if update_fields:
+                    existing.save(update_fields=update_fields)
                 saved_count += 1
             else:
-                record_data['attendance_session_id'] = session_id
-                AttendanceRepository.create_record(record_data)
+                cleaned['attendance_session_id'] = session_id
+                created = AttendanceRepository.create_record(cleaned)
+                existing_map[ogrenci_id] = created
                 saved_count += 1
 
-        saved_records = list(AttendanceRecord.objects.filter(attendance_session_id=session_id))
+        saved_records = list(existing_map.values())
         pending_notifications = []
         try:
             from apps.kutuphane.application.notification_service import AttendanceNotificationService
@@ -970,14 +979,11 @@ class AttendanceService:
                 saved_records,
             )
         except Exception:
-            import logging
-            logging.getLogger('kutuphane.notification').exception(
-                'Yoklama bildirim tespiti başarısız session=%s', session_id,
-            )
+            logger.exception('Yoklama bildirim tespiti başarısız session=%s', session_id)
 
         from apps.coaching.services.attendance_followup import schedule_library_followup
 
-        schedule_library_followup(session_id)
+        transaction.on_commit(lambda sid=session_id: schedule_library_followup(sid))
         return {
             'records': AttendanceRepository.get_records(session_id),
             'saved': saved_count,
@@ -990,8 +996,8 @@ class AttendanceService:
             return None
         records = AttendanceRepository.get_records(session_id)
 
-        # Eğer session OPEN ise ve hiç kayıt yoksa, aktif atamalardan oluştur
-        if session.durum == AttendanceSessionStatus.OPEN and not records.exists():
+        # Eğer hiç kayıt yoksa, aktif atamalardan oluştur
+        if not records.exists():
             aktif_atamalar = _active_seat_assignments_for_library(session.library_id)
 
             # İzinli öğrenci listesini al
@@ -1016,7 +1022,7 @@ class AttendanceService:
                     'attendance_session_id': session.id,
                     'ogrenci_id': atama.ogrenci_id,
                     'seat_id': atama.seat_id,
-                    'durum': AttendanceStatus.EXCUSED if is_izinli else AttendanceStatus.ABSENT,
+                    'durum': AttendanceStatus.EXCUSED if is_izinli else AttendanceStatus.PRESENT,
                     'izinli_mi': is_izinli,
                     'kaydeden_id': session.acan_id,
                 })
@@ -1026,7 +1032,7 @@ class AttendanceService:
                 records = AttendanceRepository.get_records(session_id)
 
         records_list = list(records)
-        if session.durum == AttendanceSessionStatus.OPEN:
+        if session.tarih >= timezone.localdate():
             records_list = self._apply_live_izin_to_records(session, records_list, persist=True)
         else:
             records_list = self._apply_live_izin_to_records(session, records_list, persist=False)
@@ -1038,72 +1044,98 @@ class AttendanceService:
 
     def get_attendance_sheet_data(self, library_id, tarih: date, periyot_kodu=None) -> dict:
         """
-        Yoklama kağıdı verisi — PDF export için.
-        Ders bazlı sütunlu format.
+        Yoklama kağıdı verisi — PDF/CSV/Excel export için (toplu sorgu, kronolojik sıra).
         """
         library = LibraryRepository.get_by_id(library_id)
         if not library:
             raise ValueError("Kütüphane bulunamadı")
 
-        # Aktif masa atamalı öğrencileri getir (pasif öğrenciler hariç)
-        aktif_atamalar = _active_seat_assignments_for_library(library_id).order_by(
-            'seat__masa_no'
+        aktif_atamalar = list(
+            _active_seat_assignments_for_library(library_id).select_related('seat').order_by('seat__masa_no')
         )
-
-        if not aktif_atamalar.exists():
+        if not aktif_atamalar:
             return {'library': library, 'tarih': tarih, 'students': [], 'sessions': []}
 
-        # Yoklama oturumlarını getir
         session_filter = {'library_id': library_id, 'tarih': tarih}
         if periyot_kodu:
             session_filter['periyot_kodu'] = periyot_kodu
 
-        sessions = AttendanceSession.objects.filter(
-            **session_filter
-        ).order_by(
-            'periyot_kodu', 'ders_no'
+        period_order = {'MORNING': 0, 'AFTERNOON': 1, 'EVENING': 2, 'CUSTOM': 3}
+        sessions = sorted(
+            AttendanceSession.objects.select_related('library').filter(**session_filter),
+            key=lambda s: (period_order.get(s.periyot_kodu, 99), s.ders_no or 0),
         )
+        return self._build_sheet_payload(library, tarih, aktif_atamalar, sessions)
 
-        # Her öğrenci için yoklama verilerini derle
+    def get_attendance_sheet_range(self, library_id, baslangic: date, bitis: date) -> dict:
+        """Haftalık/aralık yoklama kağıdı verisi — tek istek, toplu sorgu."""
+        library = LibraryRepository.get_by_id(library_id)
+        if not library:
+            raise ValueError("Kütüphane bulunamadı")
+
+        aktif_atamalar = list(
+            _active_seat_assignments_for_library(library_id).select_related('seat').order_by('seat__masa_no')
+        )
+        period_order = {'MORNING': 0, 'AFTERNOON': 1, 'EVENING': 2, 'CUSTOM': 3}
+        sessions = sorted(
+            AttendanceSession.objects.select_related('library').filter(
+                library_id=library_id,
+                tarih__gte=baslangic,
+                tarih__lte=bitis,
+            ),
+            key=lambda s: (s.tarih, period_order.get(s.periyot_kodu, 99), s.ders_no or 0),
+        )
+        return self._build_sheet_payload(library, baslangic, aktif_atamalar, sessions)
+
+    def _build_sheet_payload(self, library, tarih, aktif_atamalar, sessions) -> dict:
+        from apps.ogrenci.domain.models import Ogrenci
+
+        student_ids = [a.ogrenci_id for a in aktif_atamalar]
+        name_map = {
+            o['id']: f"{(o['ad'] or '').strip()} {(o['soyad'] or '').strip()}".strip()
+            for o in Ogrenci.objects.filter(id__in=student_ids).values('id', 'ad', 'soyad')
+        }
+        session_ids = [s.id for s in sessions]
+        records_map = {
+            (r.attendance_session_id, r.ogrenci_id): r
+            for r in AttendanceRecord.objects.filter(attendance_session_id__in=session_ids)
+        } if session_ids else {}
+
+        izinli_by_session = {
+            s.id: self._izinli_ogrenciler_for_session(s)
+            for s in sessions
+        }
+
         students = []
         for atama in aktif_atamalar:
-            ogrenci_data = {
-                'ogrenci_id': atama.ogrenci_id,
-                'ogrenci_adi': self._get_ogrenci_adi(atama.ogrenci_id),
-                'masa_no': atama.seat.masa_no,
-                'yoklamalar': {}
-            }
-
+            yoklamalar = {}
             for session in sessions:
-                record = AttendanceRecord.objects.filter(
-                    attendance_session=session,
-                    ogrenci_id=atama.ogrenci_id
-                ).first()
-
-                izinli_ogrenciler = self._izinli_ogrenciler_for_session(session)
-                is_izinli = atama.ogrenci_id in izinli_ogrenciler
-
-                key = str(session.id)
+                record = records_map.get((session.id, atama.ogrenci_id))
+                is_izinli = atama.ogrenci_id in izinli_by_session.get(session.id, set())
                 if record:
                     durum = record.durum
                     izinli_mi = record.izinli_mi or is_izinli
                 else:
                     durum = AttendanceStatus.EXCUSED if is_izinli else None
                     izinli_mi = is_izinli
-
-                ogrenci_data['yoklamalar'][key] = {
+                yoklamalar[str(session.id)] = {
                     'durum': durum,
                     'izinli_mi': izinli_mi,
-                    'giris_saati': str(record.giris_saati) if record and record.giris_saati else None,
+                    'giris_saati': str(record.giris_saati)[:5] if record and record.giris_saati else None,
+                    'cikis_saati': str(record.cikis_saati)[:5] if record and record.cikis_saati else None,
                 }
-
-            students.append(ogrenci_data)
+            students.append({
+                'ogrenci_id': atama.ogrenci_id,
+                'ogrenci_adi': name_map.get(atama.ogrenci_id) or f"Öğrenci #{atama.ogrenci_id}",
+                'masa_no': atama.seat.masa_no,
+                'yoklamalar': yoklamalar,
+            })
 
         return {
             'library': library,
             'tarih': tarih,
             'students': students,
-            'sessions': list(sessions),
+            'sessions': sessions,
         }
 
     def _get_ogrenci_adi(self, ogrenci_id):
@@ -1726,13 +1758,27 @@ class TemporarySeatingService:
         return list(TemporarySeatingRepository.get_aktif(library_id))
 
     def expire_overdue(self, library_id) -> int:
-        """Süresi dolan geçici oturmaları sonlandır"""
-        expired_count = TemporarySeatingRepository.expire_overdue(library_id)
-        # Expired olan masaları AVAILABLE yap
-        expired = TemporarySeating.objects.filter(
-            library_id=library_id,
-            durum=TemporarySeatingStatus.EXPIRED
+        """Süresi dolan geçici oturmaları sonlandır (kalıcı atamalı veya bakımdaki masalara dokunmaz)."""
+        from apps.kutuphane.domain.models import Seat, SeatAssignment
+        now = timezone.now()
+        due_seat_ids = list(
+            TemporarySeating.objects.filter(
+                library_id=library_id,
+                durum=TemporarySeatingStatus.ACTIVE,
+                planlanan_bitis_zamani__lt=now,
+            ).values_list('seat_id', flat=True)
         )
-        for temp in expired:
-            SeatRepository.update(temp.seat_id, {'durum': SeatStatus.AVAILABLE})
+        if not due_seat_ids:
+            return 0
+        expired_count = TemporarySeatingRepository.expire_overdue(library_id)
+        occupied_seat_ids = set(
+            SeatAssignment.objects.filter(
+                seat_id__in=due_seat_ids,
+                durum=AssignmentStatus.ACTIVE,
+            ).values_list('seat_id', flat=True)
+        )
+        for sid in due_seat_ids:
+            if sid in occupied_seat_ids:
+                continue
+            Seat.objects.filter(pk=sid, durum=SeatStatus.RESERVED).update(durum=SeatStatus.AVAILABLE)
         return expired_count

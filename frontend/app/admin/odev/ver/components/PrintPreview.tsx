@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useRef, useCallback, useEffect, useState } from 'react';
+import { Download, Printer, Send, X } from 'lucide-react';
 import type { SelectedContent, ContentTaskHistory } from '../types';
 import { useVectorPrint } from '@/lib/useVectorPrint';
 import AssignmentNotifySendModal from '@/components/odev/AssignmentNotifySendModal';
@@ -77,36 +78,20 @@ export default function PrintPreview({
   const handleDownload = handlePDFA4;
 
   return (
-    <div style={{
-      position: 'fixed', inset: 0, zIndex: 2000,
-      background: 'rgba(0,0,0,0.6)',
-      display: 'flex', alignItems: 'flex-start', justifyContent: 'center',
-      padding: '20px', overflowY: 'auto',
-    }}>
-      <div style={{
-        background: '#fff', borderRadius: 16, maxWidth: 840, width: '100%',
-        boxShadow: '0 20px 60px rgba(0,0,0,0.3)', marginBottom: 40,
-      }}>
+    <div className="pp-backdrop">
+      <div className="pp-shell">
         {/* ── Toolbar ── */}
-        <div style={{
-          display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          padding: '12px 24px', borderBottom: '1px solid #e4e9f2',
-          position: 'sticky', top: 0, background: '#fff', zIndex: 1, borderRadius: '16px 16px 0 0',
-        }}>
-          <h3 style={{ fontSize: 15, fontWeight: 600, margin: 0, color: '#172b4c' }}>Yazdırma Önizleme</h3>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button onClick={handlePDFA4} disabled={pdfBusy} style={{
-              display: 'flex', alignItems: 'center', gap: 6,
-              padding: '8px 18px', borderRadius: 8, border: 'none',
-              background: pdfBusy ? '#93c5fd' : '#0061a6', color: '#fff', fontSize: 12, fontWeight: 600,
-              cursor: pdfBusy ? 'not-allowed' : 'pointer',
-            }}>{pdfBusy ? '⏳ Hazırlanıyor...' : '🖨️ PDF Önizle'}</button>
-            <button onClick={handleDownload} disabled={pdfBusy} style={{
-              display: 'flex', alignItems: 'center', gap: 6,
-              padding: '8px 16px', borderRadius: 8, border: '1px solid #0061a6',
-              background: '#fff', color: '#0061a6', fontSize: 12, fontWeight: 600,
-              cursor: pdfBusy ? 'not-allowed' : 'pointer',
-            }}>⬇️ İndir</button>
+        <div className="pp-toolbar">
+          <h3 className="pp-title">Yazdırma Önizleme</h3>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <button onClick={handlePDFA4} disabled={pdfBusy} className="pp-btn-primary">
+              <Printer size={14} strokeWidth={2.2} />
+              <span>{pdfBusy ? 'Hazırlanıyor…' : 'Yazdır / PDF'}</span>
+            </button>
+            <button onClick={handleDownload} disabled={pdfBusy} className="pp-btn-secondary">
+              <Download size={14} strokeWidth={2.2} />
+              <span>İndir</span>
+            </button>
             <button
               type="button"
               onClick={async () => {
@@ -123,19 +108,14 @@ export default function PrintPreview({
               }}
               disabled={sendBusy}
               title="Veli ve öğrenciye ödev planı PDF'ini WhatsApp ile gönder"
-              style={{
-                display: 'flex', alignItems: 'center', gap: 6,
-                padding: '8px 16px', borderRadius: 8, border: '1px solid #6ee7b7',
-                background: sendBusy ? '#f1f5f9' : '#ecfdf5',
-                color: sendBusy ? '#94a3b8' : '#047857',
-                fontSize: 12, fontWeight: 600,
-                cursor: sendBusy ? 'not-allowed' : 'pointer',
-              }}
-            >{sendBusy ? '⏳ Kaydediliyor…' : '📱 WhatsApp Gönder'}</button>
-            <button onClick={onClose} style={{
-              padding: '8px 14px', borderRadius: 8, border: '1px solid #e4e9f2',
-              background: '#fff', color: '#8c98a4', fontSize: 12, fontWeight: 500, cursor: 'pointer',
-            }}>✕</button>
+              className="pp-btn-wa"
+            >
+              <Send size={13} strokeWidth={2.2} />
+              <span>{sendBusy ? 'Kaydediliyor…' : 'WhatsApp Gönder'}</span>
+            </button>
+            <button onClick={onClose} className="pp-btn-close" aria-label="Kapat">
+              <X size={16} strokeWidth={2.2} />
+            </button>
           </div>
         </div>
 

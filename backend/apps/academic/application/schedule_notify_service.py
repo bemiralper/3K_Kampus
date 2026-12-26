@@ -1812,7 +1812,7 @@ def _teacher_phone(teacher) -> str:
 
 def _teacher_filled_count(term_id: int, teacher_id: int) -> int:
     from django.db.models import Q
-    from apps.ozel_ders.domain.models import BirebirHaftalikSlot, ProgramDurumu
+    from apps.ozel_ders.services.slot_service import list_active_teacher_slots
 
     group_count = ProgramGridCell.objects.filter(
         schedule_version__term_id=term_id,
@@ -1824,14 +1824,13 @@ def _teacher_filled_count(term_id: int, teacher_id: int) -> int:
     term = Term.objects.filter(pk=term_id).only('kurum_id', 'sube_id', 'egitim_yili_id').first()
     if not term or not term.egitim_yili_id:
         return group_count
-    private_count = BirebirHaftalikSlot.objects.filter(
-        ogretmen_id=teacher_id,
-        aktif=True,
-        program__durum=ProgramDurumu.AKTIF,
-        program__kurum_id=term.kurum_id,
-        program__sube_id=term.sube_id,
-        program__egitim_yili_id=term.egitim_yili_id,
-    ).count()
+    private_count = len(list_active_teacher_slots(
+        teacher_id=teacher_id,
+        kurum_id=term.kurum_id,
+        sube_id=term.sube_id,
+        egitim_yili_id=term.egitim_yili_id,
+        select_related=('program',),
+    ))
     return group_count + private_count
 
 

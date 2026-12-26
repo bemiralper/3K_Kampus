@@ -16,6 +16,7 @@ import {
 } from '@/lib/kutuphane-api';
 import { searchKutuphaneStudentsForIzin } from '@/lib/kutuphane-student-search';
 import { useKutuphanePath } from '@/components/kutuphane/KutuphanePathProvider';
+import PortalSelect from '@/components/ui/PortalSelect';
 import {
   DAYS,
   PERIODS,
@@ -643,10 +644,17 @@ export default function KutuphaneIzinClient() {
 
               <div className="ki-field">
                 <label>Sebep</label>
-                <select value={formSebepKodu} onChange={(e) => setFormSebepKodu(e.target.value as IzinSebepKodu | '')}>
-                  <option value="">Seçiniz (opsiyonel)</option>
-                  {SEBEP_OPTIONS.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
-                </select>
+                <PortalSelect
+                  fullWidth
+                  ariaLabel="İzin sebebi"
+                  value={formSebepKodu}
+                  onChange={(val) => setFormSebepKodu(val as IzinSebepKodu | '')}
+                  placeholder="Seçiniz (opsiyonel)"
+                  options={[
+                    { value: '', label: 'Seçiniz (opsiyonel)' },
+                    ...SEBEP_OPTIONS.map((opt) => ({ value: opt.value, label: opt.label })),
+                  ]}
+                />
                 <textarea className="ki-input" rows={2} placeholder="Not" value={formSebep} onChange={(e) => setFormSebep(e.target.value)} />
               </div>
 

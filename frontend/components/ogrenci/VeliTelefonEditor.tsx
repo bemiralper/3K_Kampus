@@ -84,7 +84,8 @@ export default function VeliTelefonEditor({ value, onChange, error, idPrefix = '
               <label className="vte__field">
                 <span>Numara</span>
                 <input
-                  type="text"
+                  type="tel"
+                  inputMode="tel"
                   value={row.numara}
                   onChange={(e) => update(index, { numara: formatPhone(e.target.value) })}
                   placeholder="05XX XXX XX XX"

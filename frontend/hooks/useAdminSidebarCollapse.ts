@@ -11,38 +11,43 @@ export function useAdminSidebarCollapse() {
   const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
 
   useEffect(() => {
-    const saved = localStorage.getItem(DESKTOP_STORAGE_KEY);
-    if (saved === "false") setDesktopExpanded(false);
-    else if (saved === "true") setDesktopExpanded(true);
-    // Eski tek anahtar — mobil/masaüstü karışıklığını önlemek için taşı
-    const legacy = localStorage.getItem("sidebarOpen");
-    if (legacy !== null && saved === null) {
-      try {
+    try {
+      const saved = localStorage.getItem(DESKTOP_STORAGE_KEY);
+      if (saved === "false") setDesktopExpanded(false);
+      else if (saved === "true") setDesktopExpanded(true);
+      const legacy = localStorage.getItem("sidebarOpen");
+      if (legacy !== null && saved === null) {
         setDesktopExpanded(JSON.parse(legacy));
-      } catch {
-        /* ignore */
       }
+      localStorage.removeItem("sidebarOpen");
+    } catch {
+      /* ignore */
     }
-    localStorage.removeItem("sidebarOpen");
   }, []);
 
   useEffect(() => {
     if (isDesktop) setMobileDrawerOpen(false);
   }, [isDesktop]);
 
-  const isSidebarWide = isDesktop ? desktopExpanded : mobileDrawerOpen;
+  // Resize geçişlerinde stale mobile drawer açık kalmasın
+  const effectiveMobileOpen = isDesktop ? false : mobileDrawerOpen;
+  const isSidebarWide = isDesktop ? desktopExpanded : effectiveMobileOpen;
 
-  const toggle = () => {
+  const toggle = useCallback(() => {
     if (isDesktop) {
       setDesktopExpanded((prev) => {
         const next = !prev;
-        localStorage.setItem(DESKTOP_STORAGE_KEY, String(next));
+        try {
+          localStorage.setItem(DESKTOP_STORAGE_KEY, String(next));
+        } catch {
+          /* ignore */
+        }
         return next;
       });
       return;
     }
     setMobileDrawerOpen((prev) => !prev);
-  };
+  }, [isDesktop]);
 
   const openMobileDrawer = useCallback(() => setMobileDrawerOpen(true), []);
   const closeMobileDrawer = useCallback(() => setMobileDrawerOpen(false), []);
@@ -50,7 +55,7 @@ export function useAdminSidebarCollapse() {
   return {
     isSidebarWide,
     isDesktop,
-    mobileDrawerOpen,
+    mobileDrawerOpen: effectiveMobileOpen,
     desktopExpanded,
     toggle,
     openMobileDrawer,

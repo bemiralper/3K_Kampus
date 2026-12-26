@@ -1,6 +1,7 @@
 // ========== Book List Panel ==========
 "use client";
 import React, { useEffect, useState } from "react";
+import { BookOpen, ChevronLeft, ChevronRight } from "lucide-react";
 import { BookCover } from "@/components/resources/BookCover";
 import { BookContentCompleteBadge } from "@/components/resources/BookContentCompleteBadge";
 import type { ResourceBook } from "../types";
@@ -37,8 +38,10 @@ export function BookList({ filteredBooks, selectedBook, loading, onSelectBook, g
         <BookListSkeleton />
       ) : filteredBooks.length === 0 ? (
         <div className="kk-empty">
-          <span style={{ fontSize: 48, display: "block", marginBottom: 12 }}>📖</span>
-          Henüz kitap bulunmuyor
+          <div style={{ display: "inline-flex", alignItems: "center", justifyContent: "center", width: 52, height: 52, borderRadius: 15, background: "rgba(148,163,184,0.14)", color: "#64748b", marginBottom: 12 }}>
+            <BookOpen size={24} strokeWidth={2} aria-hidden />
+          </div>
+          <div>Henüz kitap bulunmuyor</div>
         </div>
       ) : (
         <div style={{ flex: 1, overflowY: "auto" }}>
@@ -62,16 +65,17 @@ export function BookList({ filteredBooks, selectedBook, loading, onSelectBook, g
                 {book.icerik_tamamlandi_mi && <BookContentCompleteBadge />}
               </div>
               <div className="kk-book-stats">
-                {book.yayin_yili && <span>📅 {book.yayin_yili}</span>}
+                {book.yayin_yili && <span className="kk-meta-text">{book.yayin_yili}</span>}
                 {book.zorluk_display && (
-                  <span style={{ background: "#fef3c7", color: "#92400e", padding: "2px 8px", borderRadius: 6, fontWeight: 600 }}>
-                    📊 {book.zorluk_display}
-                  </span>
+                  <span className="kk-stat-pill is-warn">{book.zorluk_display}</span>
                 )}
-                <span>📑 {book.unit_count}</span>
-                <span>📝 {book.topic_count}</span>
-                <span>📄 {book.content_count}</span>
-                <span title="Toplam soru">❓ {(book.total_question_count ?? 0).toLocaleString("tr-TR")}</span>
+                <span className="kk-meta-text">{book.unit_count} ünite</span>
+                <span className="kk-meta-sep" aria-hidden>·</span>
+                <span className="kk-meta-text">{book.topic_count} konu</span>
+                <span className="kk-meta-sep" aria-hidden>·</span>
+                <span className="kk-meta-text">{book.content_count} içerik</span>
+                <span className="kk-meta-sep" aria-hidden>·</span>
+                <span className="kk-meta-strong">{(book.total_question_count ?? 0).toLocaleString("tr-TR")} soru</span>
               </div>
             </div>
           ))}
@@ -79,48 +83,27 @@ export function BookList({ filteredBooks, selectedBook, loading, onSelectBook, g
       )}
 
       {!loading && totalPages > 1 && (
-        <div style={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          gap: 8,
-          padding: "10px 8px",
-          borderTop: "1px solid #eef2f7",
-        }}>
+        <div className="kk-pager">
           <button
             type="button"
+            className="kk-pager-btn"
             onClick={() => setPage((p) => Math.max(1, p - 1))}
             disabled={currentPage <= 1}
-            style={{
-              padding: "4px 10px",
-              border: "1px solid #e2e8f0",
-              borderRadius: 6,
-              background: currentPage <= 1 ? "#f8fafc" : "white",
-              color: currentPage <= 1 ? "#cbd5e1" : "#334155",
-              cursor: currentPage <= 1 ? "not-allowed" : "pointer",
-              fontSize: 12,
-            }}
+            aria-label="Önceki sayfa"
           >
-            ‹
+            <ChevronLeft size={14} strokeWidth={2.2} />
           </button>
-          <span style={{ fontSize: 12, color: "#64748b" }}>
+          <span className="kk-pager-meta">
             {currentPage} / {totalPages}
           </span>
           <button
             type="button"
+            className="kk-pager-btn"
             onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             disabled={currentPage >= totalPages}
-            style={{
-              padding: "4px 10px",
-              border: "1px solid #e2e8f0",
-              borderRadius: 6,
-              background: currentPage >= totalPages ? "#f8fafc" : "white",
-              color: currentPage >= totalPages ? "#cbd5e1" : "#334155",
-              cursor: currentPage >= totalPages ? "not-allowed" : "pointer",
-              fontSize: 12,
-            }}
+            aria-label="Sonraki sayfa"
           >
-            ›
+            <ChevronRight size={14} strokeWidth={2.2} />
           </button>
         </div>
       )}

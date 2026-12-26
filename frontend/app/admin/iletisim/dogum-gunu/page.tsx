@@ -1,9 +1,5 @@
-import DogumGunuClient from "./DogumGunuClient";
+import { redirect } from "next/navigation";
 
-export const metadata = {
-  title: "Doğum Günü Görselleri — 3K Kampüs",
-};
-
-export default function DogumGunuPage() {
-  return <DogumGunuClient />;
+export default function DogumGunuRedirectPage() {
+  redirect("/admin/iletisim/sablonlar?tab=birthday");
 }

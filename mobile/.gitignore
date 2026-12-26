@@ -8,3 +8,5 @@ web-build/
 *.mobileprovision
 npm-debug.*
 .DS_Store
+.env.local
+.env.sentry-build-plugin

@@ -5,11 +5,29 @@ import { ActivityIndicator, View } from 'react-native';
 import { Stack } from 'expo-router';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
+import * as Sentry from '@sentry/react-native';
 
 import { loadProfile } from '@/auth/profile';
 import { useSession } from '@/auth/store';
 import { FontProvider, useFontState } from '@/design/fonts';
 import { ThemeProvider, usePalette } from '@/design/theme';
+
+const SENTRY_DSN =
+  process.env.EXPO_PUBLIC_SENTRY_DSN ??
+  'https://eeaa38b24675b4f036e00f2de8fdc741@o4512658475778048.ingest.de.sentry.io/4512658520997968';
+
+Sentry.init({
+  dsn: SENTRY_DSN,
+  enabled: Boolean(SENTRY_DSN),
+  environment: __DEV__ ? 'development' : 'production',
+  // KVKK uyumu için varsayılan kapalı
+  sendDefaultPii: false,
+  tracesSampleRate: __DEV__ ? 1.0 : 0.1,
+  profilesSampleRate: __DEV__ ? 1.0 : 0.1,
+  integrations: [Sentry.mobileReplayIntegration()],
+  replaysSessionSampleRate: 0.1,
+  replaysOnErrorSampleRate: 1.0,
+});
 
 const queryClient = new QueryClient();
 
@@ -37,7 +55,7 @@ function Boot() {
   return <Stack screenOptions={{ headerShown: false }} />;
 }
 
-export default function RootLayout() {
+function RootLayout() {
   return (
     <SafeAreaProvider>
       <QueryClientProvider client={queryClient}>
@@ -50,3 +68,5 @@ export default function RootLayout() {
     </SafeAreaProvider>
   );
 }
+
+export default Sentry.wrap(RootLayout);

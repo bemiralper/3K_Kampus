@@ -47,9 +47,6 @@ def ensure_pool_assignment(student, book, coach=None, started_on=None):
         if started_on and not existing.started_on:
             existing.started_on = started_on
             updates.append('started_on')
-        elif started_on and existing.status == StudentResourceAssignment.Status.IN_PROGRESS:
-            existing.started_on = started_on
-            updates.append('started_on')
         if coach and not existing.coach_id:
             existing.coach = coach
             updates.append('coach')
@@ -191,6 +188,7 @@ def last_quota_defaults_for_student(student_id):
                 lesson_block__assignment__student_id=student_id,
                 lesson_block__assignment__is_active=True,
             )
+            .exclude(lesson_block__assignment__status__in=['DRAFT', 'CANCELLED'])
             .select_related('lesson_block__resource_book')
             .order_by('-lesson_block__assignment__created_at', '-id')
             .first()

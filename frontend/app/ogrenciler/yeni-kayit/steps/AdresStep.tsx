@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { CityOption, DistrictOption, LookupOption, MetadataResponse, WizardData } from "../types";
+import { useEffect } from "react";
+import AuraSelect from "@/app/ogrenciler/[id]/components/AuraSelect";
+import { DistrictOption, LookupOption, MetadataResponse, WizardData } from "../types";
 import { formatAddress } from "../utils";
 
 interface AdresStepProps {
@@ -21,8 +22,6 @@ export default function AdresStep({
   onChange,
   onCityChange,
 }: AdresStepProps) {
-  const [manuelIlce, setManuelIlce] = useState("");
-
   // İlk yüklemede varsayılan il/ilçe yoksa ayarla
   useEffect(() => {
     if (!metadata.cities?.length) return;
@@ -43,9 +42,9 @@ export default function AdresStep({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [metadata.cities]);
 
-  // Erzurum ilçeleri yüklendiğinde varsayılan Yakutiye
+  // Erzurum ilçeleri yüklendiğinde varsayılan Yakutiye (yenileme ön-doldurmasını ezme!)
   useEffect(() => {
-    if (data.address.ilce || !districts.length) return;
+    if (data.address.ilce || data.address.ilce_adi || !districts.length) return;
     const yakutiye = districts.find((d) => d.ad === "Yakutiye");
     if (!yakutiye) return;
 
@@ -93,44 +92,43 @@ export default function AdresStep({
         {/* Adres Türü */}
         <div className="wizard-field">
           <label className="wizard-label required">Adres Türü</label>
-          <select
-            className={`wizard-select ${errors.adres_turu ? 'error' : ''}`}
-            value={data.address.adres_turu ?? ""}
-            onChange={(e) =>
+          <AuraSelect
+            value={data.address.adres_turu ? String(data.address.adres_turu) : ""}
+            placeholder="Seçiniz"
+            options={[
+              { value: "", label: "Seçiniz" },
+              ...(metadata.lookups.address_type || []).map((option: LookupOption) => ({
+                value: String(option.id),
+                label: option.label,
+              })),
+            ]}
+            onChange={(val) =>
               onChange({
                 ...data,
-                address: { ...data.address, adres_turu: Number(e.target.value) || undefined },
+                address: { ...data.address, adres_turu: val ? Number(val) : undefined },
               })
             }
-          >
-            <option value="">Seçiniz</option>
-            {metadata.lookups.address_type?.map((option: LookupOption) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+          />
           {errors.adres_turu && <span className="wizard-error">{errors.adres_turu}</span>}
         </div>
 
         {/* İl */}
         <div className="wizard-field">
           <label className="wizard-label required">İl</label>
-          <select
-            className={`wizard-select ${errors.il ? 'error' : ''}`}
-            value={data.address.il ?? ""}
-            onChange={(e) => {
-              const cityId = Number(e.target.value);
-              handleCityChange(cityId);
+          <AuraSelect
+            value={data.address.il ? String(data.address.il) : ""}
+            placeholder="Seçiniz"
+            options={[
+              { value: "", label: "Seçiniz" },
+              ...(metadata.cities || []).map((city) => ({
+                value: String(city.id),
+                label: city.name,
+              })),
+            ]}
+            onChange={(val) => {
+              if (val) handleCityChange(Number(val));
             }}
-          >
-            <option value="">Seçiniz</option>
-            {metadata.cities?.map((city) => (
-              <option key={city.id} value={city.id}>
-                {city.name}
-              </option>
-            ))}
-          </select>
+          />
           {errors.il && <span className="wizard-error">{errors.il}</span>}
         </div>
 
@@ -138,23 +136,23 @@ export default function AdresStep({
         <div className="wizard-field">
           <label className="wizard-label required">İlçe</label>
           {districts && districts.length > 0 ? (
-            <select
-              className={`wizard-select ${errors.ilce ? 'error' : ''}`}
-              value={data.address.ilce ?? ""}
-              onChange={(e) =>
+            <AuraSelect
+              value={data.address.ilce ? String(data.address.ilce) : ""}
+              placeholder="Seçiniz"
+              options={[
+                { value: "", label: "Seçiniz" },
+                ...districts.map((district) => ({
+                  value: String(district.id),
+                  label: district.ad,
+                })),
+              ]}
+              onChange={(val) =>
                 onChange({
                   ...data,
-                  address: { ...data.address, ilce: Number(e.target.value) || undefined },
+                  address: { ...data.address, ilce: val ? Number(val) : undefined },
                 })
               }
-            >
-              <option value="">Seçiniz</option>
-              {districts.map((district) => (
-                <option key={district.id} value={district.id}>
-                  {district.ad}
-                </option>
-              ))}
-            </select>
+            />
           ) : (
             <input
               type="text"

@@ -5,8 +5,8 @@ from __future__ import annotations
 
 import logging
 from datetime import date, timedelta
+from django.utils import timezone
 
-from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.authentication import SessionAuthentication
@@ -83,7 +83,6 @@ def _err(exc: LessonSessionError):
     return Response(body, status=status.HTTP_400_BAD_REQUEST)
 
 
-@csrf_exempt
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -136,7 +135,6 @@ def lesson_session_materialize_api(request):
         )
 
 
-@csrf_exempt
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -171,7 +169,6 @@ def lesson_session_list_api(request):
         return _err(e)
 
 
-@csrf_exempt
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -212,7 +209,6 @@ def lesson_session_create_api(request):
         return _err(e)
 
 
-@csrf_exempt
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -225,7 +221,6 @@ def lesson_session_detail_api(request, pk):
     return Response(data)
 
 
-@csrf_exempt
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -251,7 +246,6 @@ def lesson_session_action_api(request, pk, action):
         return _err(e)
 
 
-@csrf_exempt
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -276,7 +270,6 @@ def lesson_teacher_attendance_api(request, pk):
         return _err(e)
 
 
-@csrf_exempt
 @api_view(['GET', 'POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -313,7 +306,6 @@ def lesson_student_attendance_api(request, pk):
         return _err(e)
 
 
-@csrf_exempt
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -346,7 +338,6 @@ def lesson_pay_summary_api(request):
         return _err(e)
 
 
-@csrf_exempt
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -386,7 +377,6 @@ def schedule_revision_list_api(request):
     return Response({'logs': rows, 'count': len(rows)})
 
 
-@csrf_exempt
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -471,7 +461,6 @@ def _forbid_coach_notify(request, source_type: str, source_id: int):
     return _forbid_classroom(request, session.sinif_id)
 
 
-@csrf_exempt
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([ClassPeriodAttendancePermission])
@@ -486,7 +475,7 @@ def class_period_attendance_coach_context_api(request):
         try:
             session_date = date.fromisoformat(str(raw_date))
         except ValueError:
-            session_date = date.today()
+            return Response({'error': 'Geçersiz tarih biçimi (YYYY-AA-GG).'}, status=400)
     return Response(build_coach_period_attendance_context(
         user=request.user,
         kurum_id=ctx['kurum_id'],
@@ -496,7 +485,6 @@ def class_period_attendance_coach_context_api(request):
     ))
 
 
-@csrf_exempt
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([ClassPeriodAttendancePermission])
@@ -511,7 +499,7 @@ def class_period_attendance_coach_day_roster_api(request):
         try:
             session_date = date.fromisoformat(str(raw_date))
         except ValueError:
-            session_date = date.today()
+            return Response({'error': 'Geçersiz tarih biçimi (YYYY-AA-GG).'}, status=400)
     return Response(build_coach_period_day_roster(
         user=request.user,
         kurum_id=ctx['kurum_id'],
@@ -521,7 +509,6 @@ def class_period_attendance_coach_day_roster_api(request):
     ))
 
 
-@csrf_exempt
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([ClassPeriodAttendancePermission])
@@ -536,7 +523,7 @@ def class_period_attendance_coach_day_roster_export_api(request):
         try:
             session_date = date.fromisoformat(str(raw_date))
         except ValueError:
-            session_date = date.today()
+            return Response({'error': 'Geçersiz tarih biçimi (YYYY-AA-GG).'}, status=400)
     fmt = str(request.query_params.get('file_format') or request.query_params.get('fmt') or 'xlsx').lower()
     if fmt not in ('xlsx', 'csv'):
         fmt = 'xlsx'
@@ -555,6 +542,12 @@ def class_period_attendance_coach_day_roster_export_api(request):
         except ValueError:
             continue
     period = str(request.query_params.get('period') or '').upper() or None
+    source = str(request.query_params.get('source') or '').upper() or None
+    library_ids = [
+        part.strip()
+        for part in str(request.query_params.get('library_ids') or '').split(',')
+        if part.strip()
+    ]
     return export_coach_period_day_roster(
         user=request.user,
         kurum_id=ctx['kurum_id'],
@@ -564,11 +557,12 @@ def class_period_attendance_coach_day_roster_export_api(request):
         fmt=fmt,
         statuses=statuses,
         classroom_ids=classroom_ids,
+        library_ids=library_ids,
         period=period,
+        source=source,
     )
 
 
-@csrf_exempt
 @api_view(['GET', 'POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([ClassPeriodAttendancePermission])
@@ -603,12 +597,15 @@ def class_period_attendance_list_api(request):
 
     raw_date = request.data.get('date') or request.query_params.get('date')
     try:
-        session_date = _parse_date(raw_date) or date.today()
+        session_date = _parse_date(raw_date) or timezone.localdate()
     except LessonSessionError as e:
         return _err(e)
 
     version_raw = request.data.get('version_id') or request.query_params.get('version_id')
-    version_id = int(version_raw) if version_raw else None
+    try:
+        version_id = int(version_raw) if version_raw else None
+    except (TypeError, ValueError):
+        return Response({'error': 'version_id sayısal olmalıdır.'}, status=400)
     # GET yalnızca okur. Oturum oluşturmak POST ister.
     ensure = request.method == 'POST'
 
@@ -632,7 +629,6 @@ def class_period_attendance_list_api(request):
         )
 
 
-@csrf_exempt
 @api_view(['GET', 'POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([ClassPeriodAttendancePermission])
@@ -677,7 +673,6 @@ def class_period_student_attendance_api(request, pk):
         return _err(e)
 
 
-@csrf_exempt
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([ClassPeriodAttendancePermission])
@@ -725,13 +720,13 @@ def class_attendance_notify_preview_api(request):
                 'status': r.status,
                 'body': r.body,
                 'skip_reason': r.skip_reason,
+                'delivery_status': r.delivery_status,
             }
             for r in preview.recipients
         ],
     })
 
 
-@csrf_exempt
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([ClassPeriodAttendancePermission])
@@ -753,6 +748,8 @@ def class_attendance_notify_send_api(request):
 
     recipient_types = request.data.get('recipient_types') or ['VELI']
     force = bool(request.data.get('force_resend'))
+    raw_keys = request.data.get('recipient_keys')
+    only_keys = {str(k) for k in raw_keys if k} if isinstance(raw_keys, list) else None
     try:
         result = ClassAttendanceNotificationService().send(
             ctx['kurum_id'],
@@ -761,6 +758,7 @@ def class_attendance_notify_send_api(request):
             recipient_types=recipient_types,
             sent_by_user_id=getattr(request.user, 'id', None),
             force_resend=force,
+            only_keys=only_keys,
         )
     except ValueError as exc:
         return Response({'error': str(exc)}, status=400)

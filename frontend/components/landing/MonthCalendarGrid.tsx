@@ -16,16 +16,17 @@ const WEEKDAYS = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
 
 export function chipTone(tur: string) {
   switch (tur) {
+    case 'TYT':
+      return { bg: '#fff7ed', fg: '#c2410c' };
     case 'AYT':
-      return { bg: '#f4e9ff', fg: '#6d28d9' };
+      return { bg: '#fef2f2', fg: '#b91c1c' };
     case 'S11':
-      return { bg: '#f3e8ff', fg: '#7c3aed' };
+      return { bg: '#f5f3ff', fg: '#6d28d9' };
     case 'S7':
-      return { bg: '#e7f6f2', fg: '#0f766e' };
+      return { bg: '#f0fdfa', fg: '#0f766e' };
     case 'LGS':
-      return { bg: '#e7f1ff', fg: '#1d4e89' };
     default:
-      return { bg: '#e7f2ff', fg: '#1d4f91' };
+      return { bg: '#e3f0fa', fg: '#0262a7' };
   }
 }
 

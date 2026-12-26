@@ -2,7 +2,6 @@
 import json
 
 from django.http import HttpResponse, JsonResponse
-from django.views.decorators.csrf import csrf_exempt
 
 from apps.ogrenci.interfaces.list_helpers import paginate_queryset
 from apps.okul.application.bulk_import import BulkOkulImportService, build_excel_template
@@ -57,7 +56,6 @@ def _parse_page_params(request):
     return page, page_size
 
 
-@csrf_exempt
 def okul_list_create_api(request):
     ctx, err = mandatory_okul_context(request)
     if err:
@@ -89,7 +87,6 @@ def okul_list_create_api(request):
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
 
-@csrf_exempt
 def okul_autocomplete_api(request):
     ctx, err = mandatory_okul_context(request)
     if err:
@@ -109,11 +106,19 @@ def okul_autocomplete_api(request):
     items = service.autocomplete(ctx['sube_id'], q, limit=limit, aktif_only=aktif_only)
     return JsonResponse({
         'success': True,
-        'data': [{'id': o.id, 'ad': o.ad, 'okul_turu': o.okul_turu or ''} for o in items],
+        'data': [
+            {
+                'id': o.id,
+                'ad': o.ad,
+                'okul_turu': o.okul_turu or '',
+                'il': o.il or '',
+                'ilce': o.ilce or '',
+            }
+            for o in items
+        ],
     })
 
 
-@csrf_exempt
 def okul_detail_api(request, okul_id):
     ctx, err = mandatory_okul_context(request)
     if err:
@@ -157,7 +162,6 @@ def okul_detail_api(request, okul_id):
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
 
-@csrf_exempt
 def okul_delete_info_api(request, okul_id):
     ctx, err = mandatory_okul_context(request)
     if err:
@@ -176,7 +180,6 @@ def okul_delete_info_api(request, okul_id):
     return JsonResponse({'success': True, 'data': info})
 
 
-@csrf_exempt
 def okul_bulk_template_api(request):
     ctx, err = mandatory_okul_context(request)
     if err:
@@ -194,7 +197,6 @@ def okul_bulk_template_api(request):
     return response
 
 
-@csrf_exempt
 def okul_bulk_excel_api(request):
     ctx, err = mandatory_okul_context(request)
     if err:
@@ -218,7 +220,6 @@ def okul_bulk_excel_api(request):
         return JsonResponse({'success': False, 'error': f'Excel okunamadı: {exc}'}, status=400)
 
 
-@csrf_exempt
 def okul_bulk_list_api(request):
     """Hızlı liste girişi — her satır bir okul adı veya satır nesnesi."""
     ctx, err = mandatory_okul_context(request)

@@ -386,7 +386,8 @@ class GunSonuWhatsappService:
                 )
                 sent += int(result.get('sent') or 0)
                 errors.extend(result.get('errors') or [])
-        mark_sent(row, gun)
+        if sent > 0 or not errors:
+            mark_sent(row, gun)
         return {
             'kurum_id': row.kurum_id,
             'sube_ids': sube_ids,

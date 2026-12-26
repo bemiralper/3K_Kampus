@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import Link from 'next/link';
 import { useOgrenciPath } from '@/components/ogrenci/OgrenciPathProvider';
 import CoachPhotoLightbox from '@/components/coach/CoachPhotoLightbox';
+import FloatingMenu from '@/components/finans/FloatingMenu';
 import type { EgitimKalemiRow, OgrenciListColumnId } from '../lib/ogrenci-list-utils';
 import { LIST_COLUMNS } from '../lib/ogrenci-list-utils';
 import { trFold } from '@/lib/text-format';
@@ -89,35 +90,100 @@ interface OgrenciListResultsProps {
   onToggleSelectAll?: (ids: number[], checked: boolean) => void;
   hasKalemFilter?: boolean;
   visibleColumns: OgrenciListColumnId[];
+  viewMode?: 'list' | 'cards';
 }
 
-function kalemChipClass(tur: string): string {
+const MAX_INLINE_KALEM = 2;
+
+function kalemDotClass(tur: string): string {
   const known = ['grup_dersi', 'ozel_ders', 'deneme', 'ek_hizmet'];
-  return known.includes(tur) ? `ogrenci-kalem-chip--${tur}` : 'ogrenci-kalem-chip--default';
+  return known.includes(tur) ? `ogrenci-kalem-dot--${tur}` : 'ogrenci-kalem-dot--default';
+}
+
+function KalemlerCell({ ogrenci }: { ogrenci: OgrenciRow }) {
+  const [open, setOpen] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const kalemler = ogrenci.egitim_kalemleri || [];
+
+  if (kalemler.length === 0) {
+    if (ogrenci.kalem_ozet) {
+      return <span className="ogrenci-kalem-fallback">{ogrenci.kalem_ozet}</span>;
+    }
+    return <span className="ogrenci-kalem-empty">—</span>;
+  }
+
+  const visible = kalemler.slice(0, MAX_INLINE_KALEM);
+  const hiddenCount = kalemler.length - visible.length;
+
+  return (
+    <div className="ogrenci-kalem-chips">
+      {visible.map((kalem) => (
+        <span
+          key={`${kalem.kalem_turu}-${kalem.kalem_id}`}
+          className="ogrenci-kalem-chip"
+          title={`${kalem.kalem_turu_display}: ${kalem.kalem_adi}`}
+        >
+          <span className={`ogrenci-kalem-dot ${kalemDotClass(kalem.kalem_turu)}`} aria-hidden />
+          <span className="ogrenci-kalem-chip-name">{kalem.kalem_adi}</span>
+        </span>
+      ))}
+      {hiddenCount > 0 && (
+        <>
+          <button
+            ref={moreRef}
+            type="button"
+            className="ogrenci-kalem-more"
+            onClick={(e) => {
+              e.stopPropagation();
+              setOpen((v) => !v);
+            }}
+            aria-expanded={open}
+            aria-label={`${hiddenCount} eğitim kalemi daha göster`}
+            title={`${hiddenCount} kalem daha`}
+          >
+            +{hiddenCount}
+          </button>
+          <FloatingMenu
+            open={open}
+            anchorRef={moreRef}
+            onClose={() => setOpen(false)}
+            className="ogrenci-kalem-popover"
+            minWidth={240}
+          >
+            <div className="ogrenci-kalem-popover-head">
+              <span>Eğitim kalemleri</span>
+              <span className="ogrenci-kalem-popover-count">{kalemler.length}</span>
+            </div>
+            <ul className="ogrenci-kalem-popover-list">
+              {kalemler.map((kalem) => (
+                <li key={`${kalem.kalem_turu}-${kalem.kalem_id}`} className="ogrenci-kalem-popover-item">
+                  <span className={`ogrenci-kalem-dot ${kalemDotClass(kalem.kalem_turu)}`} aria-hidden />
+                  <div className="ogrenci-kalem-popover-copy">
+                    <strong>{kalem.kalem_adi}</strong>
+                    {kalem.kalem_turu_display && <span>{kalem.kalem_turu_display}</span>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </FloatingMenu>
+        </>
+      )}
+    </div>
+  );
 }
 
 function renderKalemChips(ogrenci: OgrenciRow) {
-  const kalemler = ogrenci.egitim_kalemleri || [];
-  if (kalemler.length > 0) {
-    return (
-      <div className="ogrenci-kalem-chips">
-        {kalemler.map((kalem) => (
-          <span
-            key={`${kalem.kalem_turu}-${kalem.kalem_id}`}
-            className={`ogrenci-kalem-chip ${kalemChipClass(kalem.kalem_turu)}`}
-            title={`${kalem.kalem_turu_display}: ${kalem.kalem_adi}`}
-          >
-            <span className="ogrenci-kalem-chip-type">{kalem.kalem_turu_display}</span>
-            <span className="ogrenci-kalem-chip-name">{kalem.kalem_adi}</span>
-          </span>
-        ))}
-      </div>
-    );
-  }
-  if (ogrenci.kalem_ozet) {
-    return <span className="ogrenci-kalem-fallback">{ogrenci.kalem_ozet}</span>;
-  }
-  return <span className="ogrenci-kalem-empty">—</span>;
+  return <KalemlerCell ogrenci={ogrenci} />;
+}
+
+function studentSubtitle(ogrenci: OgrenciRow, includeSinif = true): string {
+  return [
+    ogrenci.sinif_seviyesi,
+    ogrenci.alan_ad,
+    includeSinif ? ogrenci.sinif_ad : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
 }
 
 export function highlightText(text: string, query: string): React.ReactNode {
@@ -199,7 +265,8 @@ function renderDataCell(
   },
 ) {
   switch (colId) {
-    case 'student':
+    case 'student': {
+      const sub = studentSubtitle(ogrenci);
       return (
         <td key={colId}>
           <div className="cell-with-icon">
@@ -211,49 +278,25 @@ function renderDataCell(
               </div>
             )}
             <div className="cell-info">
-              <div className="cell-primary-row">
-                <Link href={ctx.href(String(ogrenci.id))} className="cell-primary cell-link">
-                  {highlightText(`${ogrenci.ad} ${ogrenci.soyad}`, ctx.searchQuery)}
-                </Link>
-                <button
-                  type="button"
-                  className="ogrenci-quick-info-btn"
-                  onClick={() => ctx.onQuickInfo(ogrenci)}
-                  title="İletişim bilgileri"
-                  aria-label={`${ogrenci.ad} ${ogrenci.soyad} iletişim bilgileri`}
-                >
-                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                    <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
-                  </svg>
-                </button>
-              </div>
-              <span className="cell-secondary">
-                {ogrenci.cinsiyet === 'E' ? 'Erkek' : ogrenci.cinsiyet === 'K' ? 'Kız' : 'Öğrenci'}
-                {ogrenci.okul_no && (
-                  <>
-                    {' · No: '}
-                    {highlightText(ogrenci.okul_no, ctx.searchQuery)}
-                  </>
-                )}
-              </span>
+              <Link href={ctx.href(String(ogrenci.id))} className="cell-primary cell-link">
+                {highlightText(`${ogrenci.ad} ${ogrenci.soyad}`, ctx.searchQuery)}
+              </Link>
+              {sub ? (
+                <span className="cell-secondary">{sub}</span>
+              ) : (
+                <span className="cell-secondary cell-secondary--muted">Seviye belirtilmemiş</span>
+              )}
             </div>
           </div>
         </td>
       );
-    case 'alan':
+    }
+    case 'okul_no':
       return (
         <td key={colId}>
-          {ogrenci.alan_ad ? <span className="ogl-tag">{ogrenci.alan_ad}</span> : <span className="ogrenci-kalem-empty">—</span>}
-        </td>
-      );
-    case 'sinif_seviyesi':
-      return (
-        <td key={colId}>
-          {ogrenci.sinif_seviyesi ? (
-            <span className="ogl-tag ogl-tag--level">{ogrenci.sinif_seviyesi}</span>
-          ) : (
-            <span className="ogrenci-kalem-empty">—</span>
-          )}
+          <span className="date-text">
+            {ogrenci.okul_no ? highlightText(ogrenci.okul_no, ctx.searchQuery) : '—'}
+          </span>
         </td>
       );
     case 'kalemler':
@@ -266,12 +309,6 @@ function renderDataCell(
       return (
         <td key={colId}>
           <span className="date-text">{ogrenci.kayit_tarihi || '-'}</span>
-        </td>
-      );
-    case 'sinif':
-      return (
-        <td key={colId}>
-          {ogrenci.sinif_ad ? <span className="ogl-tag">{ogrenci.sinif_ad}</span> : <span className="ogrenci-kalem-empty">—</span>}
         </td>
       );
     case 'egitim_yili':
@@ -352,17 +389,17 @@ function renderDataCell(
       return (
         <td key={colId}>
           <div className="row-actions">
-            <Link
-              href={ctx.href(String(ogrenci.id))}
+            <button
+              type="button"
               className="row-action-btn"
-              title="Görüntüle"
-              aria-label={`${ogrenci.ad} ${ogrenci.soyad} — görüntüle`}
+              onClick={() => ctx.onQuickInfo(ogrenci)}
+              title="İletişim bilgileri"
+              aria-label={`${ogrenci.ad} ${ogrenci.soyad} — iletişim`}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z" />
-                <circle cx="12" cy="12" r="3" />
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z" />
               </svg>
-            </Link>
+            </button>
             {ctx.onBelge && <OgrenciBelgeMenu student={ogrenci} onSelect={ctx.onBelge} />}
             <button
               className="row-action-btn danger"
@@ -371,7 +408,7 @@ function renderDataCell(
               type="button"
               onClick={() => ctx.onDelete(ogrenci)}
             >
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
                 <circle cx="12" cy="12" r="10" />
                 <line x1="4.93" y1="4.93" x2="19.07" y2="19.07" />
               </svg>
@@ -382,25 +419,6 @@ function renderDataCell(
     default:
       return null;
   }
-}
-
-function mobileMetaParts(
-  ogrenci: OgrenciRow,
-  visible: Set<OgrenciListColumnId>,
-): string[] {
-  const parts: string[] = [];
-  if (ogrenci.okul_no) parts.push(`No: ${ogrenci.okul_no}`);
-  if (visible.has('sinif') && ogrenci.sinif_ad) parts.push(ogrenci.sinif_ad);
-  else if (visible.has('sinif_seviyesi') && ogrenci.sinif_seviyesi) parts.push(ogrenci.sinif_seviyesi);
-  if (visible.has('alan') && ogrenci.alan_ad) parts.push(ogrenci.alan_ad);
-  if (visible.has('aktif_mi')) parts.push(ogrenci.aktif_mi ? 'Aktif' : 'Pasif');
-  if (visible.has('egitim_yili') && ogrenci.egitim_yili) parts.push(ogrenci.egitim_yili);
-  if (visible.has('kayit_tarihi') && ogrenci.kayit_tarihi) parts.push(ogrenci.kayit_tarihi);
-  if (visible.has('telefon') && ogrenci.telefon) parts.push(ogrenci.telefon);
-  if (visible.has('tc_kimlik_no') && ogrenci.tc_kimlik_no) parts.push(`TC: ${ogrenci.tc_kimlik_no}`);
-  if (visible.has('veli_ad_soyad') && ogrenci.veli_ad_soyad) parts.push(`Veli: ${ogrenci.veli_ad_soyad}`);
-  if (visible.has('veli_telefon') && ogrenci.veli_telefon) parts.push(`Veli tel: ${ogrenci.veli_telefon}`);
-  return parts;
 }
 
 export default function OgrenciListResults({
@@ -420,6 +438,7 @@ export default function OgrenciListResults({
   onToggleSelectAll,
   hasKalemFilter = false,
   visibleColumns,
+  viewMode = 'list',
 }: OgrenciListResultsProps) {
   const { href } = useOgrenciPath();
   const allIds = students.map((s) => s.id);
@@ -430,13 +449,21 @@ export default function OgrenciListResults({
 
   if (loading) {
     return (
-      <div className="ogrenci-table-wrap">
+      <div
+        className="ogrenci-table-wrap"
+        tabIndex={0}
+        role="region"
+        aria-label="Öğrenci listesi tablosu yükleniyor"
+      >
         <table className="table-modern ogrenci-desktop-table">
+          <caption className="sr-only">Öğrenci listesi</caption>
           <thead>
             <tr>
-              <th style={{ width: 40 }} />
+              <th scope="col" style={{ width: 34 }}>
+                <span className="sr-only">Seçim</span>
+              </th>
               {orderedVisible.map((id) => (
-                <th key={id} style={id === 'actions' ? { width: 148 } : undefined}>
+                <th key={id} scope="col" style={id === 'actions' ? { width: 102, textAlign: 'right' } : undefined}>
                   {columnLabel(id, hasKalemFilter)}
                 </th>
               ))}
@@ -512,12 +539,12 @@ export default function OgrenciListResults({
   };
 
   return (
-    <>
+    <div className={`ogrenci-results-shell ogrenci-results-shell--${viewMode}`}>
       <div className="ogrenci-mobile-list">
         {students.map((ogrenci, index) => {
-          const meta = mobileMetaParts(ogrenci, visibleSet);
+          const sub = studentSubtitle(ogrenci, false);
           return (
-            <div
+            <article
               key={ogrenci.kayit_id || ogrenci.id}
               className={`ogrenci-mobile-card${selectedIds?.has(ogrenci.id) ? ' is-selected' : ''}`}
             >
@@ -542,18 +569,22 @@ export default function OgrenciListResults({
                   <Link href={href(String(ogrenci.id))} className="ogrenci-mobile-name">
                     {ogrenci.ad} {ogrenci.soyad}
                   </Link>
-                  {meta.length > 0 && (
-                    <span className="ogrenci-mobile-meta">{meta.join(' · ')}</span>
-                  )}
-                  {visibleSet.has('kalemler') && (
-                    <div className="ogrenci-mobile-kalemler">{renderKalemChips(ogrenci)}</div>
-                  )}
-                  {visibleSet.has('koc') && (
-                    <span className="ogrenci-mobile-meta">
-                      Koç: {ogrenci.koc_adi || '—'}
-                    </span>
-                  )}
+                  {sub && <span className="ogrenci-mobile-meta">{sub}</span>}
                 </div>
+                {ogrenci.sinif_ad && (
+                  <span className="ogl-card-sinif">{ogrenci.sinif_ad}</span>
+                )}
+              </div>
+              {visibleSet.has('kalemler') && (
+                <div className="ogrenci-mobile-kalemler">{renderKalemChips(ogrenci)}</div>
+              )}
+              <div className="ogrenci-mobile-foot">
+                <span className="ogrenci-mobile-coach">
+                  {ogrenci.koc_adi ? `Koç · ${ogrenci.koc_adi}` : 'Koç atanmamış'}
+                </span>
+                {ogrenci.kayit_tarihi && (
+                  <span className="ogrenci-mobile-date">{ogrenci.kayit_tarihi}</span>
+                )}
               </div>
               <div className="ogrenci-mobile-card-actions">
                 <button type="button" className="ogl-btn ogl-btn--ghost ogl-btn--sm" onClick={() => onQuickInfo(ogrenci)}>
@@ -571,17 +602,23 @@ export default function OgrenciListResults({
                   Pasife al
                 </button>
               </div>
-            </div>
+            </article>
           );
         })}
       </div>
 
-      <div className="ogrenci-table-wrap">
+      <div
+        className="ogrenci-table-wrap"
+        tabIndex={0}
+        role="region"
+        aria-label="Öğrenci listesi tablosu"
+      >
         <table className="table-modern ogrenci-desktop-table">
+          <caption className="sr-only">Öğrenci listesi</caption>
           <thead>
             <tr>
-              <th style={{ width: 40 }}>
-                {onToggleSelectAll && (
+              <th scope="col" style={{ width: 34 }}>
+                {onToggleSelectAll ? (
                   <input
                     type="checkbox"
                     className="ogrenci-row-checkbox"
@@ -589,10 +626,12 @@ export default function OgrenciListResults({
                     onChange={(e) => onToggleSelectAll(allIds, e.target.checked)}
                     aria-label="Tümünü seç"
                   />
+                ) : (
+                  <span className="sr-only">Seçim</span>
                 )}
               </th>
               {orderedVisible.map((id) => (
-                <th key={id} style={id === 'actions' ? { width: 148 } : undefined}>
+                <th key={id} scope="col" style={id === 'actions' ? { width: 108, textAlign: 'right' } : undefined}>
                   {columnLabel(id, hasKalemFilter)}
                 </th>
               ))}
@@ -623,6 +662,6 @@ export default function OgrenciListResults({
           </tbody>
         </table>
       </div>
-    </>
+    </div>
   );
 }

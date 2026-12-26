@@ -3,7 +3,8 @@
  *
  * Backend: /takvim/api/
  */
-import { apiGet, apiPost, apiPut, apiPatch, apiDelete, type ApiResponse } from './api';
+import { apiGet, apiPost, apiPut, apiPatch, apiDelete, getContextHeaders, type ApiResponse } from './api';
+import { dedupeAsync } from './dedupe-fetch';
 
 const BASE = '/takvim/api';
 
@@ -377,7 +378,11 @@ export async function fetchNotificationBadge(
 }
 
 export async function fetchNotificationSummary(): Promise<ApiResponse<NotificationSummary>> {
-  return apiGet<NotificationSummary>(`${BASE}/bildirimler/ozet/`);
+  const h = getContextHeaders();
+  const key = `takvim_notif_summary:${h['X-Kurum-ID'] || ''}:${h['X-Sube-ID'] || ''}`;
+  return dedupeAsync(key, () =>
+    apiGet<NotificationSummary>(`${BASE}/bildirimler/ozet/`),
+  );
 }
 
 export async function fetchScreenNotifications(limit = 5): Promise<ApiResponse<AppNotification[]>> {

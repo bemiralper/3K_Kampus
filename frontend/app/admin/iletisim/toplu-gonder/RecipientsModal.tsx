@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { formatPhone } from "@/lib/phone-format";
 import { createPortal } from "react-dom";
 import {
+  AudienceDeliverabilityFilter,
   AudienceFilter,
   AudienceRecipientRow,
   BulkRecipientHit,
@@ -33,40 +35,66 @@ export default function RecipientsModal({
   onChangeQuery,
 }: RecipientsModalProps) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
   const [rows, setRows] = useState<AudienceRecipientRow[]>([]);
   const [total, setTotal] = useState(0);
+  const [counts, setCounts] = useState({ all: 0, deliverable: 0, unsuitable: 0 });
+  const [tab, setTab] = useState<AudienceDeliverabilityFilter>("all");
   const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
+  // Yalnızca filtre ağacı / kişi türü / sekme değiştiğinde 1. sayfaya dön; tek tek dışlama seçimi sayfayı bozmasın
+  const filterSig = useMemo(
+    () =>
+      JSON.stringify({
+        types: query.person_types,
+        tree: query.tree,
+        sube: query.sube_id,
+        yil: query.egitim_yili_id,
+        tab,
+      }),
+    [query.person_types, query.tree, query.sube_id, query.egitim_yili_id, tab],
+  );
   useEffect(() => {
     setPage(1);
-  }, [query]);
+  }, [filterSig]);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
-    fetchAudienceRecipients(query, { page, pageSize: PAGE_SIZE })
+    setLoadError(null);
+    fetchAudienceRecipients(query, { page, pageSize: PAGE_SIZE, deliverability: tab })
       .then((res) => {
         if (cancelled) return;
         setRows(res.recipients || []);
         setTotal(res.recipients_total || 0);
+        setCounts({
+          all: res.all_total ?? res.recipients_total ?? 0,
+          deliverable: res.deliverable_total ?? res.deliverable_count ?? 0,
+          unsuitable: res.unsuitable_total ?? res.unsuitable_count ?? 0,
+        });
       })
-      .catch(() => {
-        if (!cancelled) setRows([]);
+      .catch((err) => {
+        if (cancelled) return;
+        setRows([]);
+        setTotal(0);
+        setLoadError(err instanceof Error ? err.message : "Alıcı listesi yüklenemedi.");
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [query, page]);
+  }, [query, page, tab]);
 
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
+    prevFocusRef.current = document.activeElement as HTMLElement | null;
     const html = document.documentElement;
     const locked: HTMLElement[] = [html, document.body];
-    document.querySelectorAll(".app-main, .app-content, .coach-main, .coach-content").forEach((el) => {
+    document.querySelectorAll(".app-main, .app-content, .coach-main, .coach-content, .muhasebe-main, .muhasebe-content").forEach((el) => {
       locked.push(el as HTMLElement);
     });
     const previous = locked.map((el) => el.style.overflow);
@@ -113,6 +141,7 @@ export default function RecipientsModal({
       window.removeEventListener("keydown", onKey);
       document.removeEventListener("wheel", stopBackgroundScroll, true);
       document.removeEventListener("touchmove", stopBackgroundScroll, true);
+      prevFocusRef.current?.focus?.();
     };
   }, []);
 
@@ -198,6 +227,29 @@ export default function RecipientsModal({
           </button>
         </header>
 
+        <div className="bs-rcpt-tabs" role="tablist" aria-label="Alıcı durumu filtresi">
+          {([
+            { key: "all", label: "Tümü", count: counts.all },
+            { key: "deliverable", label: "Gönderilecek", count: counts.deliverable },
+            { key: "unsuitable", label: "Atlanacak", count: counts.unsuitable },
+          ] as Array<{ key: AudienceDeliverabilityFilter; label: string; count: number }>).map((item) => {
+            const active = tab === item.key;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`bs-rcpt-tab${active ? " is-on" : ""}${item.key === "unsuitable" && item.count > 0 ? " is-warn" : ""}`}
+                onClick={() => setTab(item.key)}
+              >
+                <span>{item.label}</span>
+                <b>{item.count.toLocaleString("tr-TR")}</b>
+              </button>
+            );
+          })}
+        </div>
+
         <div className="bs-rcpt-search">
           <span>Kitleye kişi ekle</span>
           <PersonPicker
@@ -212,6 +264,8 @@ export default function RecipientsModal({
         <div className="bs-rcpt-list">
           {loading ? (
             <p className="bs-rcpt-empty">Liste yükleniyor…</p>
+          ) : loadError ? (
+            <p className="bs-rcpt-empty" role="alert">{loadError}</p>
           ) : rows.length === 0 ? (
             <p className="bs-rcpt-empty">Bu kitlede gösterilecek kişi yok.</p>
           ) : (
@@ -254,7 +308,7 @@ export default function RecipientsModal({
                       </td>
                       <td>
                         <strong>{row.display_name}</strong>
-                        {row.covered_students ? <em>{row.covered_students}</em> : null}
+                        {row.covered_students ? <em className="is-covered">{row.covered_students}</em> : null}
                         {!row.deliverable && (
                           <em>{row.skip_reason || "Uygun değil"}</em>
                         )}
@@ -267,7 +321,7 @@ export default function RecipientsModal({
                       <td className="bs-rcpt-extra">{row.class_or_role || "—"}</td>
                       <td className="bs-rcpt-extra">{row.sube_name || "—"}</td>
                       <td className="bs-rcpt-extra">{row.coach_name || "—"}</td>
-                      <td className="bs-rcpt-phone">{row.phone || "—"}</td>
+                      <td className="bs-rcpt-phone">{row.phone ? formatPhone(row.phone) : "—"}</td>
                     </tr>
                   );
                 })}

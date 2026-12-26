@@ -703,7 +703,7 @@ class StudentResourceAssignmentViewSet(viewsets.ModelViewSet):
             is_active=True,
             student__kurum_id=ctx['kurum_id'],
             student__sube_id=ctx['sube_id'],
-        )
+        ).exclude(status='CANCELLED')
         if allowed is not None:
             assignment_qs = assignment_qs.filter(student_id__in=allowed)
 
@@ -713,28 +713,27 @@ class StudentResourceAssignmentViewSet(viewsets.ModelViewSet):
             completed=Count('id', filter=Q(status='COMPLETED')),
             in_progress=Count('id', filter=Q(status='IN_PROGRESS')),
             assigned=Count('id', filter=Q(status='ASSIGNED')),
-            cancelled=Count('id', filter=Q(status='CANCELLED')),
             overdue=Count('id', filter=Q(status='OVERDUE')),
             avg_progress=Avg('progress_percent')
         )
         
         stats_dict = {s['student_id']: s for s in student_stats}
 
-        students = students_qs.values(
+        students = list(students_qs.values(
             'id', 'ad', 'soyad', 'tc_kimlik_no', 'profil_foto'
-        ).order_by('ad', 'soyad')[:200]
+        ).order_by('ad', 'soyad'))
 
         assigned_student_ids = set(stats_dict.keys()) & {s['id'] for s in students}
 
         kpi = {
-            'total_students': students_qs.filter(aktif_mi=True).count(),
+            'total_students': len(students),
             'with_resources': len(assigned_student_ids),
             'without_resources': 0,
             'with_incomplete': 0,
             'with_overdue': 0,
             'avg_completion': 0
         }
-        kpi['without_resources'] = kpi['total_students'] - kpi['with_resources']
+        kpi['without_resources'] = max(0, kpi['total_students'] - kpi['with_resources'])
 
         total_progress = 0
         progress_count = 0
@@ -745,6 +744,7 @@ class StudentResourceAssignmentViewSet(viewsets.ModelViewSet):
             total = stats.get('total_resources', 0)
             completed = stats.get('completed', 0)
             in_progress = stats.get('in_progress', 0)
+            assigned = stats.get('assigned', 0)
             overdue = stats.get('overdue', 0)
             avg_progress = stats.get('avg_progress', 0) or 0
             
@@ -753,7 +753,7 @@ class StudentResourceAssignmentViewSet(viewsets.ModelViewSet):
                 kpi['with_incomplete'] += 1
             if overdue > 0:
                 kpi['with_overdue'] += 1
-            if avg_progress > 0:
+            if total > 0:
                 total_progress += avg_progress
                 progress_count += 1
             
@@ -778,6 +778,7 @@ class StudentResourceAssignmentViewSet(viewsets.ModelViewSet):
                 'total_resources': total,
                 'completed': completed,
                 'in_progress': in_progress,
+                'assigned': assigned,
                 'overdue': overdue,
                 'avg_progress': round(avg_progress, 1),
                 'risk_score': min(risk_score, 100),
@@ -808,11 +809,18 @@ class StudentResourceAssignmentViewSet(viewsets.ModelViewSet):
             return err
         self._student_resources_ctx = ctx
 
-        student_id = request.query_params.get('student_id')
-        if not student_id:
+        raw_student_id = request.query_params.get('student_id')
+        if not raw_student_id:
             return Response({
                 'success': False,
                 'error': 'student_id parametresi gerekli'
+            }, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            student_id = int(raw_student_id)
+        except (TypeError, ValueError):
+            return Response({
+                'success': False,
+                'error': 'Geçersiz student_id parametresi'
             }, status=status.HTTP_400_BAD_REQUEST)
 
         if not user_can_access_student(request.user, student_id):
@@ -854,11 +862,11 @@ class StudentResourceAssignmentViewSet(viewsets.ModelViewSet):
         )
         heal_mismatched_assignments(student_id=student_id)
 
-        # Öğrenci atamaları
-        assignments = StudentResourceAssignment.objects.filter(
+        # Öğrenci atamaları (iptal edilenler hariç)
+        assignments_qs = StudentResourceAssignment.objects.filter(
             student_id=student_id,
             is_active=True
-        ).select_related(
+        ).exclude(status='CANCELLED').select_related(
             'lesson',
             'resource_book',
             'resource_book__ders',
@@ -867,30 +875,28 @@ class StudentResourceAssignmentViewSet(viewsets.ModelViewSet):
         )
         resource_type = request.query_params.get('resource_type')
         publisher = request.query_params.get('publisher')
-        assignments = filter_resource_books_by_type_publisher(
-            assignments,
+        assignments_qs = filter_resource_books_by_type_publisher(
+            assignments_qs,
             resource_type=resource_type or None,
             publisher=publisher or None,
             prefix='resource_book__',
         )
-        assignments = assignments.order_by(
+        assignments = list(assignments_qs.order_by(
             'resource_book__ders__ad',
             'resource_book__book_type__ad',
             'resource_book__ad',
-        )
+        ))
         
         today = timezone.now().date()
         
-        # Özet istatistikler
-        total = assignments.count()
-        completed = assignments.filter(status='COMPLETED').count()
-        in_progress = assignments.filter(status='IN_PROGRESS').count()
-        assigned = assignments.filter(status='ASSIGNED').count()
-        overdue = assignments.filter(status='OVERDUE').count()
+        # Özet istatistikler (tek sorguda hesapla)
+        total = len(assignments)
+        completed = sum(1 for a in assignments if a.status == 'COMPLETED')
+        in_progress = sum(1 for a in assignments if a.status == 'IN_PROGRESS')
+        assigned = sum(1 for a in assignments if a.status == 'ASSIGNED')
+        overdue = sum(1 for a in assignments if a.status == 'OVERDUE')
         
-        avg_progress = 0
-        if total > 0:
-            avg_progress = sum(a.progress_percent for a in assignments) / total
+        avg_progress = (sum(a.progress_percent for a in assignments) / total) if total > 0 else 0
         
         # Ders bazlı gruplama — kaynak kütüphanesiyle aynı: ResourceBook.ders
         from apps.resources.application.kapak import resolve_book_kapak_url
@@ -1220,7 +1226,7 @@ class ResourcePurchaseListViewSet(viewsets.ModelViewSet):
         if missing:
             return Response({
                 'success': False,
-                'error': f'Seçilen kaynaklardan erişilemeyen veya bulunamayan ID: {missing}',
+                'error': 'Seçilen kaynaklardan bazıları erişilemiyor veya bu öğrencinin sınıf seviyesine uygun değil.',
             }, status=status.HTTP_400_BAD_REQUEST)
 
         acquisition_map = get_student_book_acquisition_map(student.id)

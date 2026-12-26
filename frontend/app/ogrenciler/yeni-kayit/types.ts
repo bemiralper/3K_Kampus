@@ -202,6 +202,7 @@ export type GuardianData = {
   meslek: string;
   is_sms_enabled: boolean;
   is_email_enabled: boolean;
+  sms_bildirimleri?: string[];
   // Veli adresi
   adres_ayni_mi: boolean; // true: öğrenci adresi ile aynı, false: farklı adres
   adres?: GuardianAddressData;
@@ -224,7 +225,7 @@ export type WizardData = {
   veliSecimi: 'self' | 'add' | null;
 };
 
-export type StepType = 'sinav' | 'ucret' | 'kimlik' | 'kurumsal' | 'adres' | 'veli' | 'paket' | 'ozet';
+export type StepType = 'ogrenci_adres' | 'sinav' | 'ucret' | 'kimlik' | 'kurumsal' | 'adres' | 'veli' | 'paket' | 'ozet';
 
 // ═══ TC Kimlik Kontrol Yanıtları ═══
 
@@ -262,6 +263,7 @@ export type TcCheckSonKayit = {
   alan_id?: number | null;
   okul_no?: string;
   school_id?: number | null;
+  school_ad?: string;
   aktif_mi: boolean;
 };
 
@@ -279,8 +281,11 @@ export type TcCheckVeli = {
   ad: string;
   soyad: string;
   telefon: string;
+  telefonlar?: { numara: string; etiket: string; whatsapp_varsayilan: boolean }[];
   email: string;
   meslek: string;
+  sms_bildirimleri?: string[] | null;
+  sms_tercih_kayitli?: boolean;
   ogrenci_kendi_velisi: boolean;
   varsayilan: boolean;
 };

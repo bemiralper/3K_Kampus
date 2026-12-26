@@ -1,7 +1,7 @@
 from django.contrib import admin
 from apps.website.models import (
     SiteSettings, SiteSocialLink, SiteFooterLink, HeroSlide, Duyuru,
-    SinavTakvim, NedenKart, BasariIstatistik, OgrenciYorumu, SSS,
+    SinavTakvim, SinavGorselArsiv, NedenKart, BasariIstatistik, OgrenciYorumu, SSS,
     YasalMetin, IletisimMesaji,
     WebPage, WebPageVersion, MediaAsset, NavMenu, NavItem, SiteTheme,
     RedirectRule, ContentEntry, FormDefinition, FormSubmission,
@@ -35,10 +35,24 @@ class ContentEntryAdmin(admin.ModelAdmin):
     prepopulated_fields = {'slug': ('title',)}
 
 
+@admin.register(SinavTakvim)
+class SinavTakvimAdmin(admin.ModelAdmin):
+    list_display = ('baslik', 'tur', 'tarih', 'kapsam', 'yayin_adi', 'aktif', 'kurum')
+    list_filter = ('tur', 'kapsam', 'aktif', 'kurum')
+    search_fields = ('baslik', 'yayin_adi', 'aciklama')
+    ordering = ('-tarih', 'saat')
+
+
+@admin.register(SinavGorselArsiv)
+class SinavGorselArsivAdmin(admin.ModelAdmin):
+    list_display = ('ad', 'etiketler', 'kurum', 'updated_at')
+    list_filter = ('kurum',)
+    search_fields = ('ad', 'etiketler')
+
+
 admin.site.register(SiteSocialLink)
 admin.site.register(SiteFooterLink)
 admin.site.register(HeroSlide)
-admin.site.register(SinavTakvim)
 admin.site.register(NedenKart)
 admin.site.register(BasariIstatistik)
 admin.site.register(OgrenciYorumu)

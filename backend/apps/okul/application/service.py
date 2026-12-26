@@ -55,6 +55,9 @@ class OkulService:
         ad = normalize_okul_ad(data.get('ad', ''))
         if not ad:
             raise ValueError('Okul adı zorunludur.')
+        sube_id = data.get('sube_id')
+        if sube_id and OkulRepository.get_all(sube_id).filter(ad__iexact=ad).exists():
+            raise ValueError('Bu şubede aynı okul adı zaten kayıtlı.')
         payload = {
             **data,
             'ad': ad,
@@ -78,6 +81,8 @@ class OkulService:
             ad = normalize_okul_ad(data.get('ad', ''))
             if not ad:
                 raise ValueError('Okul adı zorunludur.')
+            if OkulRepository.get_all(sube_id).filter(ad__iexact=ad).exclude(pk=okul_id).exists():
+                raise ValueError('Bu şubede aynı okul adı zaten kayıtlı.')
             update_data['ad'] = ad
         for field in ('okul_turu', 'il', 'ilce', 'not_metni', 'aktif_mi'):
             if field in data:

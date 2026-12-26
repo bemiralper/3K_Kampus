@@ -1,0 +1,224 @@
+.uploadGrid {
+  display: grid;
+  grid-template-columns: minmax(180px, 1fr) minmax(200px, 1.3fr) auto;
+  gap: 10px 12px;
+  align-items: end;
+}
+
+.uploadGrid :global(button) {
+  height: var(--tm-ctrl-h);
+  min-height: var(--tm-ctrl-h);
+}
+
+.fileInput {
+  width: 100%;
+  height: var(--tm-ctrl-h);
+  box-sizing: border-box;
+  border: 1px dashed var(--tm-border-strong);
+  border-radius: 11px;
+  padding: 0 8px 0 4px;
+  background: var(--tm-subtle);
+  color: var(--tm-text);
+  font: inherit;
+  font-size: 11.5px;
+  line-height: calc(var(--tm-ctrl-h) - 2px);
+  min-width: 0;
+}
+
+.fileInput::file-selector-button {
+  height: calc(var(--tm-ctrl-h) - 10px);
+  margin: 4px 8px 4px 0;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 8px;
+  background: #0262a7;
+  color: #fff;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+:global([data-admin-theme="dark"]) .fileInput::file-selector-button,
+:global([data-coach-theme="dark"]) .fileInput::file-selector-button {
+  background: #0284c7;
+}
+
+.fileInput:focus-visible {
+  outline: 2px solid var(--tm-primary);
+  outline-offset: 1px;
+}
+
+@media (max-width: 720px) {
+  .uploadGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .uploadGrid :global(button) {
+    width: 100%;
+  }
+}
+
+.jobsList {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr));
+  gap: 10px;
+}
+
+.jobBtn {
+  text-align: left;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  border: 1px solid var(--tm-border);
+  background: var(--tm-tile-bg);
+  color: var(--tm-text);
+  cursor: pointer;
+  min-width: 0;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.jobBtn:hover {
+  border-color: var(--tm-primary);
+  background: var(--tm-hover);
+}
+
+.jobBtnOn {
+  border-color: var(--tm-primary);
+  background: var(--tm-primary-soft);
+}
+
+.jobTitle {
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--tm-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.jobMeta {
+  font-size: 12px;
+  color: var(--tm-muted);
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.pagesStrip {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.pagePill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--tm-border);
+  background: var(--tm-tile-bg);
+  color: var(--tm-text);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  font-variant-numeric: tabular-nums;
+}
+
+.pagePill:hover {
+  border-color: var(--tm-primary);
+}
+
+.pagePillOn {
+  border-color: var(--tm-primary);
+  background: var(--tm-primary-soft);
+  color: var(--tm-primary);
+}
+
+.reviewGrid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.35fr) minmax(260px, 0.9fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.sheetWrap {
+  position: relative;
+  border: 1px solid var(--tm-border);
+  border-radius: 14px;
+  overflow: hidden;
+  background: #fff;
+  min-width: 0;
+}
+
+.sheetImg {
+  width: 100%;
+  display: block;
+}
+
+.sheetOverlay {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.inspector {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.fieldGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr));
+  gap: 8px;
+}
+
+.decodedBox {
+  padding: 9px 11px;
+  border-radius: 11px;
+  border: 1px solid var(--tm-border);
+  background: var(--tm-subtle);
+  min-width: 0;
+}
+
+.decodedLabel {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--tm-muted);
+}
+
+.decodedVal {
+  margin-top: 2px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--tm-text);
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.divider {
+  border: 0;
+  border-top: 1px solid var(--tm-border);
+  margin: 2px 0;
+}
+
+.hint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--tm-muted);
+}
+
+@media (max-width: 900px) {
+  .reviewGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

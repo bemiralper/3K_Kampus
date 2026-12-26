@@ -1,8 +1,10 @@
 'use client';
 
 import React, { useState, useMemo } from 'react';
+import { CheckCircle2, Search, User, Users, X } from 'lucide-react';
 import type { Student } from '../types';
 import '../odev-ver.css';
+import PortalSelect from '@/components/ui/PortalSelect';
 
 interface StudentStepProps {
   students: Student[];
@@ -15,154 +17,186 @@ interface StudentStepProps {
   getPhotoUrl: (path?: string | null) => string | undefined;
 }
 
-export default function StudentStep({ students, selectedStudent, selectedStudents = [], multiSelect = false, onSelect, onToggleMulti, onToggleMode, getPhotoUrl }: StudentStepProps) {
+type StudentWithLibrary = Student & { kutuphane?: string | null };
+
+function studentSubLabel(s: StudentWithLibrary): string | null {
+  const sinif = s.sinif_ad?.trim();
+  if (sinif) return sinif;
+  const kutuphane = s.kutuphane?.trim();
+  if (kutuphane) return kutuphane;
+  return null;
+}
+
+export default function StudentStep({
+  students,
+  selectedStudent,
+  selectedStudents = [],
+  multiSelect = false,
+  onSelect,
+  onToggleMulti,
+  onToggleMode,
+  getPhotoUrl,
+}: StudentStepProps) {
   const [search, setSearch] = useState('');
+  const [classFilter, setClassFilter] = useState<string>('ALL');
+  const [failedPhotoIds, setFailedPhotoIds] = useState<Record<number, boolean>>({});
+
+  const classOptions = useMemo(() => {
+    const set = new Set<string>();
+    students.forEach((s) => {
+      const label = studentSubLabel(s as StudentWithLibrary);
+      if (label) set.add(label);
+    });
+    return Array.from(set).sort((a, b) => a.localeCompare(b, 'tr'));
+  }, [students]);
 
   const filtered = useMemo(() => {
-    if (!search.trim()) return students;
-    const q = search.toLowerCase();
-    return students.filter(s =>
-      `${s.ad} ${s.soyad}`.toLowerCase().includes(q) ||
-      (s.numara && s.numara.toLowerCase().includes(q)) ||
-      (s.okul_no && s.okul_no.toLowerCase().includes(q)) ||
-      (s.sinif_ad && s.sinif_ad.toLowerCase().includes(q))
-    );
-  }, [students, search]);
+    const q = search.trim().toLowerCase();
+    return students.filter((s) => {
+      const sub = studentSubLabel(s as StudentWithLibrary);
+      if (classFilter !== 'ALL' && sub !== classFilter) return false;
+      if (!q) return true;
+      return (
+        `${s.ad} ${s.soyad}`.toLowerCase().includes(q) ||
+        (s.numara && s.numara.toLowerCase().includes(q)) ||
+        (s.okul_no && s.okul_no.toLowerCase().includes(q)) ||
+        (sub && sub.toLowerCase().includes(q))
+      );
+    });
+  }, [students, search, classFilter]);
 
-  const getInitials = (s: Student) => {
-    return `${(s.ad || '').charAt(0)}${(s.soyad || '').charAt(0)}`.toUpperCase();
-  };
+  const getInitials = (s: Student) =>
+    `${(s.ad || '').charAt(0)}${(s.soyad || '').charAt(0)}`.toUpperCase();
 
   const colors = ['blue', 'green', 'purple', 'orange', 'pink', 'teal'];
   const getColor = (id: number) => colors[id % colors.length];
 
   return (
-    <div>
-      {/* Step Header */}
-      <div className="step-header odev-step-header-row">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
-          <div className="step-icon blue">
-            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-              <circle cx="12" cy="7" r="4" />
-            </svg>
-          </div>
-          <div>
-            <h3>Öğrenci Seçimi</h3>
-            <p>{multiSelect ? 'Birden fazla öğrenci seçebilirsiniz' : 'Ödev vereceğiniz öğrenciyi seçin'}</p>
-          </div>
+    <div className="ov-student-step">
+      {/* Compact single-row toolbar: Search + Class + Count + Tekli/Çoklu */}
+      <div className="ov-filter-bar">
+        <div className="ov-search-wrap">
+          <Search size={15} strokeWidth={2.2} className="ov-search-icon" aria-hidden />
+          <input
+            type="text"
+            className="ov-search-input"
+            placeholder="Öğrenci adı, no veya sınıf ara..."
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          {search && (
+            <button
+              type="button"
+              className="ov-search-clear"
+              aria-label="Aramayı temizle"
+              onClick={() => setSearch('')}
+            >
+              <X size={13} strokeWidth={2.2} />
+            </button>
+          )}
         </div>
+        {classOptions.length > 1 && (
+          <PortalSelect
+            size="sm"
+            align="right"
+            ariaLabel="Sınıf filtresi"
+            value={classFilter}
+            onChange={(val) => setClassFilter(val)}
+            style={{ minWidth: 148 }}
+            options={[
+              { value: 'ALL', label: 'Tüm sınıflar' },
+              ...classOptions.map((cls) => ({ value: cls, label: cls })),
+            ]}
+          />
+        )}
+        <span className="ov-count-pill">{filtered.length} öğrenci</span>
         {onToggleMode && (
-          <button
-            onClick={onToggleMode}
-            style={{
-              padding: '8px 16px',
-              borderRadius: 8,
-              border: multiSelect ? '2px solid #0262a7' : '1px solid #cbd5e1',
-              background: multiSelect ? '#eff6ff' : '#f8fafc',
-              color: multiSelect ? '#0262a7' : '#64748b',
-              fontSize: 13,
-              fontWeight: 600,
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6,
-              whiteSpace: 'nowrap',
-            }}
-          >
-            {multiSelect ? '👥 Çoklu Seçim Açık' : '👤 Tekli Seçim'}
-            {multiSelect && selectedStudents.length > 0 && (
-              <span style={{ background: '#0262a7', color: 'white', borderRadius: 12, padding: '2px 8px', fontSize: 11, fontWeight: 700 }}>
-                {selectedStudents.length}
-              </span>
-            )}
-          </button>
+          <div className="ov-mode-switch" role="group" aria-label="Seçim modu">
+            <button
+              type="button"
+              className={`ov-mode-btn${!multiSelect ? ' is-active' : ''}`}
+              onClick={() => multiSelect && onToggleMode()}
+            >
+              <User size={13} strokeWidth={2.2} />
+              <span>Tekli</span>
+            </button>
+            <button
+              type="button"
+              className={`ov-mode-btn${multiSelect ? ' is-active' : ''}`}
+              onClick={() => !multiSelect && onToggleMode()}
+            >
+              <Users size={13} strokeWidth={2.2} />
+              <span>Çoklu</span>
+              {multiSelect && selectedStudents.length > 0 && (
+                <strong className="ov-mode-count">{selectedStudents.length}</strong>
+              )}
+            </button>
+          </div>
         )}
       </div>
 
-      {/* Search */}
-      <div className="search-modern" style={{ marginBottom: 20, maxWidth: 480 }}>
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <circle cx="11" cy="11" r="8" />
-          <path d="M21 21l-4.35-4.35" />
-        </svg>
-        <input
-          type="text"
-          placeholder="Öğrenci adı, numarası veya sınıfı ile arayın..."
-          value={search}
-          onChange={e => setSearch(e.target.value)}
-        />
-      </div>
-
-      {/* Count */}
-      <div style={{ fontSize: 13, color: 'var(--text-muted)', marginBottom: 16 }}>
-        {filtered.length} öğrenci bulundu
-      </div>
-
-      {/* Student Grid */}
+      {/* Grid */}
       {filtered.length === 0 ? (
-        <div className="empty-state">
-          <div className="empty-state-icon">🔍</div>
+        <div className="ov-empty-state">
+          <div className="ov-empty-icon">
+            <Search size={22} strokeWidth={2} />
+          </div>
           <h4>Öğrenci bulunamadı</h4>
-          <p>Arama kriterlerinizi değiştirmeyi deneyin</p>
+          <p>Arama veya sınıf filtresini temizleyip tekrar deneyin.</p>
+          {(search || classFilter !== 'ALL') && (
+            <button
+              type="button"
+              className="ov-empty-reset"
+              onClick={() => {
+                setSearch('');
+                setClassFilter('ALL');
+              }}
+            >
+              Filtreleri temizle
+            </button>
+          )}
         </div>
       ) : (
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fill, minmax(min(260px, 100%), 1fr))',
-          gap: 12,
-        }}>
-          {filtered.map(s => {
-            const isSelected = multiSelect 
-              ? selectedStudents.some(ss => ss.id === s.id)
+        <div className="ov-student-grid">
+          {filtered.map((s) => {
+            const isSelected = multiSelect
+              ? selectedStudents.some((ss) => ss.id === s.id)
               : selectedStudent?.id === s.id;
+            const photoUrl = getPhotoUrl(s.profil_foto);
+            const showPhoto = !!photoUrl && !failedPhotoIds[s.id];
+            const subLabel = studentSubLabel(s as StudentWithLibrary);
             return (
-              <div
+              <button
+                type="button"
                 key={s.id}
-                onClick={() => multiSelect && onToggleMulti ? onToggleMulti(s) : onSelect(s)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 14,
-                  padding: '14px 16px',
-                  borderRadius: 12,
-                  border: isSelected ? '2px solid var(--primary)' : '1px solid var(--border-color)',
-                  background: isSelected ? 'rgba(0,97,166,0.05)' : 'var(--card-bg)',
-                  cursor: 'pointer',
-                  transition: 'all 0.2s ease',
-                }}
+                className={`ov-student-card${isSelected ? ' is-selected' : ''}`}
+                onClick={() => (multiSelect && onToggleMulti ? onToggleMulti(s) : onSelect(s))}
               >
-                {getPhotoUrl(s.profil_foto) ? (
+                {showPhoto ? (
                   <img
-                    src={getPhotoUrl(s.profil_foto)}
+                    src={photoUrl}
                     alt={`${s.ad} ${s.soyad}`}
-                    style={{
-                      width: 44, height: 44, borderRadius: '50%',
-                      objectFit: 'cover', border: '2px solid var(--border-color)',
-                      flexShrink: 0,
-                    }}
+                    className="ov-student-avatar"
+                    onError={() => setFailedPhotoIds((prev) => ({ ...prev, [s.id]: true }))}
                   />
                 ) : (
-                  <div className={`avatar-circle ${getColor(s.id)}`}>
+                  <div className={`avatar-circle ov-student-avatar-fallback ${getColor(s.id)}`}>
                     {getInitials(s)}
                   </div>
                 )}
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-color)' }}>
+                <div className="ov-student-info">
+                  <div className="ov-student-name">
                     {s.ad} {s.soyad}
                   </div>
-                  <div style={{ fontSize: 12, color: 'var(--text-muted)', display: 'flex', gap: 8, marginTop: 2 }}>
-                    {s.sinif_ad && <span>{s.sinif_ad}</span>}
-                    {s.numara && <span>#{s.numara}</span>}
+                  <div className="ov-student-meta">
+                    {subLabel && <span>{subLabel}</span>}
+                    {s.numara && <span className="ov-student-num">#{s.numara}</span>}
                   </div>
                 </div>
                 {isSelected && (
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="var(--primary)" stroke="var(--primary)" strokeWidth="2">
-                    <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                    <polyline points="22 4 12 14.01 9 11.01" fill="none" stroke="white" strokeWidth="2.5" />
-                  </svg>
+                  <CheckCircle2 size={18} strokeWidth={2.4} className="ov-student-check" aria-hidden />
                 )}
-              </div>
+              </button>
             );
           })}
         </div>

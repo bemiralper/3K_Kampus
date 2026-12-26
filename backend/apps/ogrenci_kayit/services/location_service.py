@@ -17,6 +17,12 @@ def _load_data() -> dict:
 
 def ensure_locations() -> int:
     """Boşsa illeri ve Erzurum ilçelerini yükle."""
+    if LocationCity.objects.filter(is_active=True).exists() and LocationDistrict.objects.filter(
+        city__code=DEFAULT_CITY_CODE,
+        is_active=True,
+    ).exists():
+        return 0
+
     payload = _load_data()
     created = 0
 

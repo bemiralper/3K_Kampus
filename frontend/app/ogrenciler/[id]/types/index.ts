@@ -42,8 +42,17 @@ export type OgrenciEkHizmet = {
   bitis_tarihi: string | null;
 };
 
+export type OgrenciEgitimKalemi = {
+  kalem_turu: string;
+  kalem_turu_display: string;
+  kalem_adi: string;
+  sozlesme_id: number | null;
+  sozlesme_no: string;
+};
+
 export type OgrenciDetay = {
   id: number;
+  kisi_id?: number | null;
   ad: string;
   soyad: string;
   tam_ad: string;
@@ -54,6 +63,9 @@ export type OgrenciDetay = {
   cinsiyet_display: string;
   kayit_turu: string;
   kayit_turu_display: string;
+  giris_turu?: string;
+  giris_turu_display?: string;
+  egitim_kalemleri?: OgrenciEgitimKalemi[];
   deneme_sayisi?: number | null;
   telefon: string;
   whatsapp_uygun?: boolean;

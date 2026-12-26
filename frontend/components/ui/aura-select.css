@@ -1,0 +1,183 @@
+/* Shared AuraSelect styles (Light + Admin/Coach Dark Mode) */
+.ogd-aselect {
+  position: relative;
+  width: 100%;
+  --drw-brand: var(--ogd-brand, var(--etut-primary, var(--ekp-blue, #0262a7)));
+  --drw-brand-soft: var(--ogd-brand-soft, var(--etut-primary-soft, var(--ekp-blue-soft, rgba(2, 98, 167, 0.1))));
+  --drw-brand-ring: var(--ogd-brand-ring, rgba(2, 98, 167, 0.22));
+  --drw-card: var(--ogd-glass-strong, var(--etut-card, var(--ekp-surface, #ffffff)));
+  --drw-field-bg: var(--ogd-tile, var(--etut-subtle, var(--ekp-subtle, #f4f7fc)));
+  --drw-border-strong: var(--ogd-border-strong, var(--etut-border, var(--ekp-border, rgba(15, 35, 68, 0.14))));
+  --drw-text: var(--ogd-text, var(--etut-text, var(--ekp-ink, #0f172a)));
+  --drw-text-2: var(--ogd-text-2, var(--etut-text, var(--ekp-ink, #334155)));
+  --drw-text-4: var(--ogd-text-4, var(--etut-muted, var(--ekp-muted, #64748b)));
+}
+
+html[data-admin-theme="dark"] .ogd-aselect,
+html[data-coach-theme="dark"] .ogd-aselect {
+  --drw-brand: var(--ogd-brand, #38bdf8);
+  --drw-brand-soft: var(--ogd-brand-soft, rgba(56, 189, 248, 0.15));
+  --drw-brand-ring: var(--ogd-brand-ring, rgba(56, 189, 248, 0.3));
+  --drw-card: var(--ogd-glass-strong, #141b2b);
+  --drw-field-bg: var(--ogd-tile, rgba(13, 19, 32, 0.88));
+  --drw-border-strong: var(--ogd-border-strong, rgba(255, 255, 255, 0.15));
+  --drw-text: var(--ogd-text, #eef3f9);
+  --drw-text-2: var(--ogd-text-2, #cbd5e1);
+  --drw-text-4: var(--ogd-text-4, #64748b);
+}
+
+.ogd-aselect-trigger {
+  width: 100%;
+  height: 44px;
+  padding: 0 12px 0 14px;
+  border: 1.5px solid var(--drw-border-strong);
+  border-radius: 14px;
+  background: var(--drw-field-bg);
+  color: var(--drw-text);
+  font-size: 14px;
+  font-weight: 500;
+  font-family: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  cursor: pointer;
+  outline: none;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.ogd-aselect.is-sm .ogd-aselect-trigger {
+  height: 34px;
+  padding: 0 9px 0 11px;
+  border-radius: 10px;
+  border-width: 1px;
+  font-size: 12.5px;
+}
+
+.ogd-aselect-trigger:hover:not(:disabled) {
+  border-color: var(--drw-brand-ring);
+}
+
+.ogd-aselect.is-open .ogd-aselect-trigger,
+.ogd-aselect-trigger:focus-visible {
+  border-color: var(--drw-brand);
+  background: var(--drw-card);
+  box-shadow: 0 0 0 4px var(--drw-brand-ring);
+}
+
+.ogd-aselect-trigger.is-placeholder .ogd-aselect-value {
+  color: var(--drw-text-4);
+}
+
+.ogd-aselect-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ogd-aselect-value {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ogd-aselect-chevron {
+  color: var(--drw-text-4);
+  flex-shrink: 0;
+  transition: transform 0.18s ease, color 0.15s ease;
+}
+
+.ogd-aselect-chevron.is-open {
+  transform: rotate(180deg);
+  color: var(--drw-brand);
+}
+
+.ogd-aselect-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  min-width: 100%;
+  max-height: 240px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid var(--drw-border-strong);
+  box-shadow: 0 20px 44px -14px rgba(15, 35, 68, 0.28), 0 4px 12px -4px rgba(15, 23, 42, 0.08);
+  z-index: 2600;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: auraSelectFade 0.14s ease-out;
+}
+
+@keyframes auraSelectFade {
+  from { opacity: 0; transform: translateY(-4px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+html[data-admin-theme="dark"] .ogd-aselect-menu,
+html[data-coach-theme="dark"] .ogd-aselect-menu {
+  background: #141c2f;
+  box-shadow: 0 22px 48px -14px rgba(0, 0, 0, 0.72);
+}
+
+.ogd-aselect-menu.is-up {
+  top: auto;
+  bottom: calc(100% + 6px);
+}
+
+.ogd-aselect-option {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  font-size: 13.5px;
+  font-weight: 500;
+  color: var(--drw-text-2);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.ogd-aselect.is-sm .ogd-aselect-option {
+  padding: 7px 10px;
+  font-size: 12.5px;
+  border-radius: 9px;
+}
+
+.ogd-aselect-option.is-active,
+.ogd-aselect-option:hover {
+  background: var(--drw-brand-soft);
+  color: var(--drw-brand);
+}
+
+.ogd-aselect-option.is-selected {
+  background: var(--drw-brand-soft);
+  color: var(--drw-brand);
+  font-weight: 700;
+}
+
+.ogd-aselect-option-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ogd-aselect-check {
+  flex-shrink: 0;
+  color: var(--drw-brand);
+}
+
+.ogd-aselect-empty {
+  padding: 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--drw-text-4);
+}

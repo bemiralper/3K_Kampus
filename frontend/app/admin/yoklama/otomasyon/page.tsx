@@ -5,7 +5,7 @@ import { ArrowLeft, Bell, CalendarDays, Clock, MessageCircle, Plus, Save, Trash2
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { apiFetch } from '@/lib/api';
 import { useKurum } from '@/lib/contexts/KurumContext';
-import styles from '@/components/attendance/AttendanceCenter.module.css';
+import styles from '@/components/attendance/AttendanceAutomation.module.css';
 import local from './otomasyon.module.css';
 
 type Audience = 'manager' | 'coach' | 'parent';

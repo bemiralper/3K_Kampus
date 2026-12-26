@@ -3,7 +3,9 @@
 import { useState, useEffect, useCallback, useMemo } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { ArrowLeft, Building2, PenLine, Plus, Send, ShoppingBag, Trash2 } from "lucide-react";
 import { useKaynakPath } from "@/components/kaynak/KaynakPathProvider";
+import PortalSelect from "@/components/ui/PortalSelect";
 import {
   fetchStudentResourceDetail,
   patchStudentResourceAssignment,
@@ -116,9 +118,9 @@ export default function StudentResourceDetailPage() {
   // Ownership badge styles
   const getOwnershipBadge = (ownershipType: string) => {
     switch (ownershipType) {
-      case "STUDENT_OWNED": return { bg: "#dcfce7", color: "#16a34a", icon: "✅", label: "Öğrencide Var" };
-      case "TO_PURCHASE": return { bg: "#fef3c7", color: "#d97706", icon: "🛒", label: "Satın Alınacak" };
-      case "INSTITUTION_PROVIDED": return { bg: "#dbeafe", color: "#2563eb", icon: "🏫", label: "Kurum Verecek" };
+      case "STUDENT_OWNED": return { bg: "#dcfce7", color: "#16a34a", icon: "", label: "Öğrencide Var" };
+      case "TO_PURCHASE": return { bg: "#fef3c7", color: "#d97706", icon: "", label: "Satın Alınacak" };
+      case "INSTITUTION_PROVIDED": return { bg: "#dbeafe", color: "#2563eb", icon: "", label: "Kurum Verecek" };
       default: return { bg: "#f1f5f9", color: "#64748b", icon: "❓", label: ownershipType };
     }
   };
@@ -147,12 +149,12 @@ export default function StudentResourceDetailPage() {
       if (result.success) {
         setEditModalOpen(false);
         fetchData();
-        showToast("✅ Kaynak ataması güncellendi");
+        showToast("Kaynak ataması güncellendi");
       } else {
-        showToast(`❌ ${result.error || result.message || "Güncelleme hatası"}`, "error");
+        showToast(result.error || result.message || "Güncelleme hatası", "error");
       }
     } catch {
-      showToast("❌ Güncelleme hatası", "error");
+      showToast("Güncelleme hatası", "error");
     }
   };
 
@@ -183,13 +185,13 @@ export default function StudentResourceDetailPage() {
       const result = await deleteStudentResourceAssignment(resourceId);
       if (result.success) {
         fetchData();
-        showToast("✅ Kaynak ataması kaldırıldı");
+        showToast("Kaynak ataması kaldırıldı");
       } else {
-        showToast(`❌ ${result.error || result.message || "Silme işlemi başarısız"}`, "error");
+        showToast(result.error || result.message || "Silme işlemi başarısız", "error");
       }
     } catch (error) {
       console.error("Delete error:", error);
-      showToast("❌ Silme işlemi başarısız", "error");
+      showToast("Silme işlemi başarısız", "error");
     }
   };
 
@@ -276,177 +278,101 @@ export default function StudentResourceDetailPage() {
     <div className="kh-page">
       {/* Header */}
       <div style={{ marginBottom: "24px" }}>
-        <Link
-          href={havuzHref()}
-          style={{
-            display: "inline-flex",
-            alignItems: "center",
-            gap: "8px",
-            color: "#64748b",
-            textDecoration: "none",
-            fontSize: "14px",
-            marginBottom: "12px"
-          }}
-        >
-          ← Öğrenci Listesine Dön
+        <Link href={havuzHref()} className="kh-hero-back">
+          <ArrowLeft size={14} /> Öğrenci Listesi
         </Link>
-        <div className="kh-header-row">
-        <div className="kh-header-identity">
-          {/* Profil Foto */}
-          <div style={{
-            width: "64px",
-            height: "64px",
-            borderRadius: "50%",
-            background: data.student.profil_foto ? "transparent" : "#e2e8f0",
-            overflow: "hidden",
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            flexShrink: 0,
-            boxShadow: "0 2px 8px rgba(0,0,0,0.1)"
-          }}>
-            {data.student.profil_foto ? (
-              <img
-                src={getPhotoUrl(data.student.profil_foto)}
-                alt={data.student.full_name}
-                style={{ width: "100%", height: "100%", objectFit: "cover" }}
-              />
-            ) : (
-              <span style={{ fontSize: "24px", color: "#94a3b8", fontWeight: 600 }}>
-                {(data.student.ad || "?").charAt(0)}{(data.student.soyad || "").charAt(0)}
-              </span>
-            )}
+
+        <div className="kh-hero-card">
+          <div className="kh-hero-top">
+            <div className="kh-hero-id">
+              <div className="kh-hero-avatar">
+                {data.student.profil_foto ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={getPhotoUrl(data.student.profil_foto)} alt={data.student.full_name} />
+                ) : (
+                  <span>{(data.student.ad || "?").charAt(0)}{(data.student.soyad || "").charAt(0)}</span>
+                )}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <h1 className="kh-hero-name">{data.student.full_name}</h1>
+                <p className="kh-hero-meta">
+                  {data.summary.total_lessons} ders · {data.summary.total_resources} kaynak · Kaynak Havuzu
+                </p>
+              </div>
+            </div>
+
+            <div className="kh-hero-actions">
+              <button
+                type="button"
+                className="kh-btn-ghost kh-hero-btn"
+                onClick={() => setListModalType("PURCHASE")}
+                title="Kırtasiye Listesi oluştur"
+              >
+                <ShoppingBag size={14} /> Kırtasiye
+              </button>
+              <button
+                type="button"
+                className="kh-btn-ghost kh-hero-btn"
+                onClick={() => setListModalType("INSTITUTION")}
+                title="Kurum Kaynak Listesi oluştur"
+              >
+                <Building2 size={14} /> Kurum
+              </button>
+              <button
+                type="button"
+                className="kh-btn-ghost kh-hero-btn"
+                onClick={() => { setAddLessonId(null); setAddResourceOpen(true); }}
+                title="Yeni kaynak ekle"
+              >
+                <Plus size={14} /> Kaynak Ekle
+              </button>
+              <Link
+                href={
+                  isCoachMode
+                    ? `/coach/odev/ver?student=${studentId}&locked=1&return=${encodeURIComponent(`/coach/odev/kaynak-havuzu/${studentId}`)}`
+                    : `/admin/odev/ver?student=${studentId}`
+                }
+                className="kh-btn-primary kh-hero-cta"
+              >
+                <Send size={13} /> Ödev Ver
+              </Link>
+            </div>
           </div>
-          <div style={{ minWidth: 0 }}>
-            <h1>
-              {data.student.full_name}
-            </h1>
-            <p style={{ margin: "4px 0 0", color: "#64748b" }}>
-              Öğrenci Kaynak Yönetimi
-            </p>
+
+          <div className="kh-hero-stats">
+            <div className="kh-hero-stat">
+              <span className="kh-hero-stat-val is-success">{data.summary.completed}</span>
+              <span className="kh-hero-stat-lbl">Tamamlanan</span>
+            </div>
+            <div className="kh-hero-stat">
+              <span className="kh-hero-stat-val is-warning">{data.summary.in_progress}</span>
+              <span className="kh-hero-stat-lbl">Devam Eden</span>
+            </div>
+            <div className="kh-hero-stat">
+              <span className={`kh-hero-stat-val${data.summary.overdue > 0 ? " is-danger" : ""}`}>{data.summary.overdue}</span>
+              <span className="kh-hero-stat-lbl">Geciken</span>
+            </div>
+            <div className="kh-hero-stat">
+              <span className="kh-hero-stat-val is-brand">%{data.summary.avg_progress}</span>
+              <span className="kh-hero-stat-lbl">Ort. İlerleme</span>
+            </div>
+
+            <div className="kh-hero-progress">
+              <div className="kh-hero-progress-meta">
+                <span>Genel Tamamlanma</span>
+                <strong>{data.summary.completed} / {data.summary.total_resources}</strong>
+              </div>
+              <div className="kh-progress-lg-track">
+                <div
+                  className="kh-progress-lg-fill"
+                  style={{
+                    width: `${data.summary.total_resources > 0 ? (data.summary.completed / data.summary.total_resources) * 100 : 0}%`,
+                  }}
+                />
+              </div>
+            </div>
           </div>
         </div>
-        <Link
-          href={
-            isCoachMode
-              ? `/coach/odev/ver?student=${studentId}&locked=1&return=${encodeURIComponent(`/coach/odev/kaynak-havuzu/${studentId}`)}`
-              : `/admin/odev/ver?student=${studentId}`
-          }
-          className="kh-odev-btn"
-        >
-          📝 Bu Öğrenciye Ödev Ver
-        </Link>
-        </div>
-      </div>
-
-      {/* Summary Cards */}
-      <div style={{
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))",
-        gap: "16px",
-        marginBottom: "24px"
-      }}>
-        <div style={{ background: "white", padding: "20px", borderRadius: "12px", boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }}>
-          <div style={{ fontSize: "12px", color: "#64748b", marginBottom: "4px" }}>Toplam Ders</div>
-          <div style={{ fontSize: "28px", fontWeight: 700, color: "#1e293b" }}>{data.summary.total_lessons}</div>
-        </div>
-        <div style={{ background: "white", padding: "20px", borderRadius: "12px", boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }}>
-          <div style={{ fontSize: "12px", color: "#64748b", marginBottom: "4px" }}>Toplam Kaynak</div>
-          <div style={{ fontSize: "28px", fontWeight: 700, color: "#3b82f6" }}>{data.summary.total_resources}</div>
-        </div>
-        <div style={{ background: "white", padding: "20px", borderRadius: "12px", boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }}>
-          <div style={{ fontSize: "12px", color: "#64748b", marginBottom: "4px" }} title="Öğrencinin bitirdiği kaynak sayısı">Tamamlanan Kaynak</div>
-          <div style={{ fontSize: "28px", fontWeight: 700, color: "#10b981" }}>{data.summary.completed}</div>
-        </div>
-        <div style={{ background: "white", padding: "20px", borderRadius: "12px", boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }}>
-          <div style={{ fontSize: "12px", color: "#64748b", marginBottom: "4px" }}>Devam Eden</div>
-          <div style={{ fontSize: "28px", fontWeight: 700, color: "#f59e0b" }}>{data.summary.in_progress}</div>
-        </div>
-        <div style={{ background: "white", padding: "20px", borderRadius: "12px", boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }}>
-          <div style={{ fontSize: "12px", color: "#64748b", marginBottom: "4px" }}>Geciken</div>
-          <div style={{ fontSize: "28px", fontWeight: 700, color: "#ef4444" }}>{data.summary.overdue}</div>
-        </div>
-        <div style={{ background: "white", padding: "20px", borderRadius: "12px", boxShadow: "0 1px 3px rgba(0,0,0,0.1)" }}>
-          <div style={{ fontSize: "12px", color: "#64748b", marginBottom: "4px" }}>Ortalama İlerleme</div>
-          <div style={{ fontSize: "28px", fontWeight: 700, color: "#8b5cf6" }}>{data.summary.avg_progress}%</div>
-        </div>
-      </div>
-
-      {/* Progress Bar */}
-      <div style={{ background: "white", padding: "20px", borderRadius: "12px", boxShadow: "0 1px 3px rgba(0,0,0,0.1)", marginBottom: "24px" }}>
-        <div style={{ display: "flex", justifyContent: "space-between", marginBottom: "8px" }}>
-          <span style={{ fontSize: "14px", fontWeight: 500 }}>Genel İlerleme</span>
-          <span style={{ fontSize: "14px", color: "#64748b" }}>
-            {data.summary.completed} / {data.summary.total_resources} kaynak tamamlandı
-          </span>
-        </div>
-        <div style={{ height: "12px", background: "#e2e8f0", borderRadius: "6px", overflow: "hidden" }}>
-          <div style={{
-            height: "100%",
-            width: `${data.summary.total_resources > 0 ? (data.summary.completed / data.summary.total_resources) * 100 : 0}%`,
-            background: "linear-gradient(90deg, #10b981, #059669)",
-            borderRadius: "6px",
-            transition: "width 0.5s ease"
-          }} />
-        </div>
-      </div>
-
-      {/* Action Buttons */}
-      <div className="kh-actions-bar">
-        <div className="kh-actions-bar-left">
-          <button
-            onClick={() => setListModalType("PURCHASE")}
-            style={{
-              padding: "12px 24px",
-              background: "#f59e0b",
-              color: "white",
-              border: "none",
-              borderRadius: "8px",
-              cursor: "pointer",
-              fontWeight: 600,
-              display: "flex",
-              alignItems: "center",
-              gap: "8px"
-            }}
-          >
-            🛒 Kırtasiye Listesi
-          </button>
-          <button
-            onClick={() => setListModalType("INSTITUTION")}
-            style={{
-              padding: "12px 24px",
-              background: "#3b82f6",
-              color: "white",
-              border: "none",
-              borderRadius: "8px",
-              cursor: "pointer",
-              fontWeight: 600,
-              display: "flex",
-              alignItems: "center",
-              gap: "8px"
-            }}
-          >
-            🏫 Kurum Kaynak Listesi
-          </button>
-        </div>
-        <button
-          onClick={() => { setAddLessonId(null); setAddResourceOpen(true); }}
-          style={{
-            padding: "12px 24px",
-            background: "#10b981",
-            color: "white",
-            border: "none",
-            borderRadius: "8px",
-            cursor: "pointer",
-            fontWeight: 600,
-            fontSize: "14px",
-            display: "flex",
-            alignItems: "center",
-            gap: "8px"
-          }}
-        >
-          ➕ Yeni Kaynak Ekle
-        </button>
       </div>
 
       {/* Active purchase lists with per-item status buttons */}
@@ -477,7 +403,7 @@ export default function StudentResourceDetailPage() {
                 }}>
                   <div>
                     <div style={{ fontWeight: 700, fontSize: 15 }}>
-                      {list.list_type === "PURCHASE" ? "🛒" : "🏫"} {list.title}
+                      {list.title}
                     </div>
                     <div style={{ fontSize: 12, color: "#64748b", marginTop: 2 }}>
                       {list.list_type_display} · {list.items.length} bekleyen kalem
@@ -581,7 +507,7 @@ export default function StudentResourceDetailPage() {
               fontWeight: 600
             }}
           >
-            ➕ İlk Kaynağı Ekle
+            <Plus size={14} /> İlk Kaynağı Ekle
           </button>
         </div>
       ) : (
@@ -590,51 +516,35 @@ export default function StudentResourceDetailPage() {
             <div key={lesson.lesson_id ?? lesson.lesson_name} style={{ background: "white", borderRadius: "12px", boxShadow: "0 1px 3px rgba(0,0,0,0.1)", overflow: "hidden" }}>
               {/* Lesson Header */}
               <div
+                className="kh-lesson-head"
                 onClick={() => toggleLesson(lesson.lesson_id)}
                 style={{
-                  padding: "16px 20px",
-                  background: "#f8fafc",
-                  cursor: "pointer",
-                  display: "flex",
-                  alignItems: "center",
-                  justifyContent: "space-between",
-                  borderBottom: expandedLessons.includes(lesson.lesson_id) ? "1px solid #e2e8f0" : "none"
+                  borderBottom: expandedLessons.includes(lesson.lesson_id) ? "1px solid var(--kh-line, #e2e8f0)" : "none"
                 }}
               >
-                <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                  <span style={{ fontSize: "18px" }}>{expandedLessons.includes(lesson.lesson_id) ? "📖" : "📕"}</span>
-                  <span style={{ fontWeight: 600, fontSize: "16px" }}>{lesson.lesson_name}</span>
-                  <span style={{ background: "#e2e8f0", padding: "4px 10px", borderRadius: "12px", fontSize: "12px", fontWeight: 500 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "10px" }}>
+                  <span className="kh-lesson-name">{lesson.lesson_name}</span>
+                  <span className="kh-lesson-count">
                     {lesson.completed}/{lesson.total}
                   </span>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "16px" }}>
+                <div style={{ display: "flex", alignItems: "center", gap: "14px" }}>
                   {/* Mini progress */}
-                  <div style={{ width: "100px", height: "6px", background: "#e2e8f0", borderRadius: "3px", overflow: "hidden" }}>
-                    <div style={{
-                      height: "100%",
+                  <div className="kh-mini-track">
+                    <div className="kh-mini-fill" style={{
                       width: `${lesson.completion_percent}%`,
-                      background: lesson.completion_percent === 100 ? "#10b981" : "#3b82f6",
-                      borderRadius: "3px"
+                      background: lesson.completion_percent === 100 ? "#10b981" : undefined,
                     }} />
                   </div>
-                  <span style={{ fontSize: "13px", color: "#64748b", minWidth: "40px" }}>{lesson.completion_percent}%</span>
+                  <span className="kh-lesson-pct">{lesson.completion_percent}%</span>
                   <button
+                    type="button"
+                    className="kh-lesson-add-btn"
                     onClick={(e) => { e.stopPropagation(); setAddLessonId(lesson.lesson_id); setAddResourceOpen(true); }}
-                    style={{
-                      padding: "6px 12px",
-                      background: "#10b981",
-                      color: "white",
-                      border: "none",
-                      borderRadius: "6px",
-                      cursor: "pointer",
-                      fontSize: "12px",
-                      fontWeight: 500
-                    }}
                   >
-                    ➕ Ekle
+                    <Plus size={13} /> Ekle
                   </button>
-                  <span style={{ fontSize: "18px", color: "#94a3b8" }}>
+                  <span style={{ fontSize: "13px", color: "#94a3b8" }}>
                     {expandedLessons.includes(lesson.lesson_id) ? "▼" : "▶"}
                   </span>
                 </div>
@@ -675,14 +585,7 @@ export default function StudentResourceDetailPage() {
                               </div>
                             </td>
                             <td style={{ padding: "12px 8px" }}>
-                              <span style={{
-                                background: resource.resource_type_renk || "#dbeafe",
-                                color: "#1e40af",
-                                padding: "4px 8px",
-                                borderRadius: "4px",
-                                fontSize: "11px",
-                                fontWeight: 500
-                              }}>
+                              <span className="kh-pill is-brand">
                                 {resource.resource_type}
                               </span>
                             </td>
@@ -692,39 +595,43 @@ export default function StudentResourceDetailPage() {
                             <td style={{ padding: "12px 8px", textAlign: "center" }}>
                               {(() => {
                                 const ownershipStyle = getOwnershipBadge(resource.ownership_type);
+                                const ownCls =
+                                  resource.ownership_type === "STUDENT_OWNED"
+                                    ? "is-success"
+                                    : resource.ownership_type === "TO_PURCHASE"
+                                      ? "is-warning"
+                                      : "is-brand";
                                 return (
-                                  <span style={{
-                                    background: ownershipStyle.bg,
-                                    color: ownershipStyle.color,
-                                    padding: "4px 10px",
-                                    borderRadius: "6px",
-                                    fontSize: "11px",
-                                    fontWeight: 500
-                                  }}>
-                                    {ownershipStyle.icon} {ownershipStyle.label}
+                                  <span className={`kh-pill ${ownCls}`}>
+                                    {ownershipStyle.label}
                                   </span>
                                 );
                               })()}
                             </td>
                             <td style={{ padding: "12px 8px", textAlign: "center" }}>
-                              <span style={{
-                                background: statusStyle.bg,
-                                color: statusStyle.color,
-                                padding: "4px 10px",
-                                borderRadius: "6px",
-                                fontSize: "12px",
-                                fontWeight: 500
-                              }}>
-                                {resource.is_overdue ? "⚠️ Gecikti" : resource.status_display}
-                              </span>
+                              {(() => {
+                                const stCls = resource.is_overdue
+                                  ? "is-danger"
+                                  : resource.status === "COMPLETED"
+                                    ? "is-success"
+                                    : resource.status === "IN_PROGRESS"
+                                      ? "is-brand"
+                                      : resource.status === "CANCELLED"
+                                        ? "is-muted"
+                                        : "is-warning";
+                                return (
+                                  <span className={`kh-pill ${stCls}`}>
+                                    {resource.is_overdue ? "Gecikti" : resource.status_display}
+                                  </span>
+                                );
+                              })()}
                             </td>
                             <td style={{ padding: "12px 8px", textAlign: "center" }}>
                               <div style={{ display: "flex", alignItems: "center", gap: "8px", justifyContent: "center" }}>
-                                <div style={{ width: "60px", height: "6px", background: "#e2e8f0", borderRadius: "3px", overflow: "hidden" }}>
-                                  <div style={{
-                                    height: "100%",
+                                <div className="kh-mini-track" style={{ width: 64 }}>
+                                  <div className="kh-mini-fill" style={{
                                     width: `${resource.progress_percent}%`,
-                                    background: resource.progress_percent === 100 ? "#10b981" : "#3b82f6"
+                                    background: resource.progress_percent === 100 ? "#10b981" : undefined,
                                   }} />
                                 </div>
                                 <span style={{ fontSize: "12px", fontWeight: 500 }}>{resource.progress_percent}%</span>
@@ -746,18 +653,22 @@ export default function StudentResourceDetailPage() {
                                   </button>
                                 )}
                                 <button
+                                  type="button"
+                                  className="kh-row-icon"
                                   onClick={() => openEditModal(resource)}
-                                  style={{ padding: "6px 8px", background: "#f1f5f9", border: "none", borderRadius: "4px", cursor: "pointer" }}
                                   title="Düzenle"
+                                  aria-label="Düzenle"
                                 >
-                                  ✏️
+                                  <PenLine size={13} />
                                 </button>
                                 <button
+                                  type="button"
+                                  className="kh-row-icon is-danger"
                                   onClick={() => handleDelete(resource.id)}
-                                  style={{ padding: "6px 8px", background: "#fee2e2", border: "none", borderRadius: "4px", cursor: "pointer" }}
                                   title="Sil"
+                                  aria-label="Sil"
                                 >
-                                  🗑️
+                                  <Trash2 size={13} />
                                 </button>
                               </div>
                             </td>
@@ -787,39 +698,41 @@ export default function StudentResourceDetailPage() {
           justifyContent: "center",
           zIndex: 1000
         }}>
-          <div style={{ background: "white", borderRadius: "16px", width: "90%", maxWidth: "500px", padding: "24px" }}>
-            <h3 style={{ margin: "0 0 20px", fontSize: "18px", fontWeight: 600 }}>
-              ✏️ Kaynak Düzenle
-            </h3>
+          <div className="kh-edit-card" role="dialog" aria-modal="true" aria-label="Kaynak Düzenle">
+            <h3>Kaynak Düzenle</h3>
             <p style={{ margin: "0 0 20px", color: "#64748b", fontSize: "14px" }}>
               {editingResource.resource_name}
             </p>
             
             <div style={{ marginBottom: "16px" }}>
               <label style={{ display: "block", marginBottom: "6px", fontWeight: 500 }}>Durum</label>
-              <select
+              <PortalSelect
+                fullWidth
+                ariaLabel="Durum"
                 value={editStatus}
-                onChange={(e) => setEditStatus(e.target.value)}
-                style={{ width: "100%", padding: "10px 12px", border: "1px solid #e2e8f0", borderRadius: "8px" }}
-              >
-                <option value="ASSIGNED">Atandı</option>
-                <option value="IN_PROGRESS">Devam Ediyor</option>
-                <option value="COMPLETED">Tamamlandı</option>
-                <option value="CANCELLED">İptal</option>
-              </select>
+                onChange={(val) => setEditStatus(val)}
+                options={[
+                  { value: 'ASSIGNED', label: 'Atandı' },
+                  { value: 'IN_PROGRESS', label: 'Devam Ediyor' },
+                  { value: 'COMPLETED', label: 'Tamamlandı' },
+                  { value: 'CANCELLED', label: 'İptal' },
+                ]}
+              />
             </div>
             
             <div style={{ marginBottom: "16px" }}>
               <label style={{ display: "block", marginBottom: "6px", fontWeight: 500 }}>Sahiplik Durumu</label>
-              <select
+              <PortalSelect
+                fullWidth
+                ariaLabel="Sahiplik Durumu"
                 value={editOwnershipType}
-                onChange={(e) => setEditOwnershipType(e.target.value)}
-                style={{ width: "100%", padding: "10px 12px", border: "1px solid #e2e8f0", borderRadius: "8px" }}
-              >
-                <option value="STUDENT_OWNED">✅ Öğrencide Var</option>
-                <option value="TO_PURCHASE">🛒 Satın Alınacak</option>
-                <option value="INSTITUTION_PROVIDED">🏫 Kurum Verecek</option>
-              </select>
+                onChange={(val) => setEditOwnershipType(val)}
+                options={[
+                  { value: 'STUDENT_OWNED', label: 'Öğrencide Var' },
+                  { value: 'TO_PURCHASE', label: 'Satın Alınacak' },
+                  { value: 'INSTITUTION_PROVIDED', label: 'Kurum Verecek' },
+                ]}
+              />
             </div>
             
             <div style={{ marginBottom: "16px" }}>
@@ -846,14 +759,16 @@ export default function StudentResourceDetailPage() {
             
             <div style={{ display: "flex", gap: "12px", justifyContent: "flex-end" }}>
               <button
+                type="button"
+                className="kh-btn-ghost"
                 onClick={() => setEditModalOpen(false)}
-                style={{ padding: "10px 20px", background: "#f1f5f9", border: "none", borderRadius: "8px", cursor: "pointer" }}
               >
                 İptal
               </button>
               <button
+                type="button"
+                className="kh-btn-primary"
                 onClick={handleSaveEdit}
-                style={{ padding: "10px 20px", background: "#10b981", color: "white", border: "none", borderRadius: "8px", cursor: "pointer", fontWeight: 600 }}
               >
                 Kaydet
               </button>
@@ -869,7 +784,7 @@ export default function StudentResourceDetailPage() {
         initialLessonId={addLessonId}
         onClose={() => setAddResourceOpen(false)}
         onAdded={(message, tone) => {
-          showToast(tone === "success" ? `✅ ${message}` : `❌ ${message}`, tone);
+          showToast(message, tone);
           fetchData();
         }}
       />

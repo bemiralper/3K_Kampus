@@ -304,6 +304,9 @@ export default function OgrenciIzinBelgesiModal({ student, onClose }: Props) {
   return (
     <div className="ogrenci-belge-overlay" onClick={onClose}>
       <div
+        role="dialog"
+        aria-modal="true"
+        aria-label="Öğrenci İzin Belgesi"
         className={`ogrenci-belge-modal ogrenci-belge-modal--wide`}
         onClick={(e) => e.stopPropagation()}
       >

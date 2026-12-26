@@ -5,6 +5,7 @@ import { gorusmeService, gorusmeExportService } from "./services/gorusme-api";
 import { downloadBlob } from "@/lib/download-file";
 import GorusmeFormDrawer from "@/components/coaching/meetings/GorusmeFormDrawer";
 import GorusmeDetailDrawer from "@/components/coaching/meetings/GorusmeDetailDrawer";
+import PortalSelect from "@/components/ui/PortalSelect";
 import {
   GorusmeKaydiListItem,
   GorusmeOzet,
@@ -301,27 +302,32 @@ export default function MeetingsClient() {
               </svg>
             </div>
             {/* Tür filtre */}
-            <select
+            <PortalSelect
+              size="sm"
+              ariaLabel="Görüşme türü"
               value={turFiltre}
-              onChange={(e) => setTurFiltre(e.target.value)}
-              className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-[13px] text-gray-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 cursor-pointer"
-            >
-              <option value="">Tüm Türler</option>
-              {GORUSME_TURLERI.map((t) => (
-                <option key={t.value} value={t.value}>{t.label}</option>
-              ))}
-            </select>
+              onChange={(val) => setTurFiltre(val)}
+              placeholder="Tüm Türler"
+              style={{ minWidth: 150 }}
+              options={[
+                { value: '', label: 'Tüm Türler' },
+                ...GORUSME_TURLERI.map((t) => ({ value: t.value, label: t.label })),
+              ]}
+            />
             {/* Durum filtre */}
-            <select
+            <PortalSelect
+              size="sm"
+              align="right"
+              ariaLabel="Görüşme durumu"
               value={durumFiltre}
-              onChange={(e) => setDurumFiltre(e.target.value)}
-              className="px-3 py-2 bg-gray-50 border border-gray-200 rounded-xl text-[13px] text-gray-700 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/10 cursor-pointer"
-            >
-              <option value="">Tüm Durumlar</option>
-              {GORUSME_DURUMLARI.map((d) => (
-                <option key={d.value} value={d.value}>{d.label}</option>
-              ))}
-            </select>
+              onChange={(val) => setDurumFiltre(val)}
+              placeholder="Tüm Durumlar"
+              style={{ minWidth: 150 }}
+              options={[
+                { value: '', label: 'Tüm Durumlar' },
+                ...GORUSME_DURUMLARI.map((d) => ({ value: d.value, label: d.label })),
+              ]}
+            />
           </div>
 
           <div className="relative" ref={exportMenuRef}>

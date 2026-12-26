@@ -43,7 +43,7 @@ export interface Library {
   dolap_sayisi: number;
   created_at: string;
   updated_at: string;
-  attendance_summary?: { open: number; closed: number };
+  attendance_summary?: { open: number; closed: number; periods?: string[]; period_labels?: string[] };
   // Stats (get_with_stats)
   toplam_masa?: number;
   aktif_masa?: number;
@@ -169,7 +169,13 @@ export interface AttendanceSession {
   notlar: string;
   sube_ders_programi_id?: string | null;
   toplam_kayit?: number;
+  var_sayisi?: number;
+  yok_sayisi?: number;
+  gec_sayisi?: number;
+  izinli_sayisi?: number;
+  masada_degil_sayisi?: number;
   katilim_orani?: number;
+  bildirim_bekleyen?: number;
 }
 
 export interface LiveLessonInfo {
@@ -239,6 +245,7 @@ export interface AttendanceNotifyRecipientPreview {
   body: string;
   skip_reason: string;
   warning?: string;
+  delivery_status?: string;
 }
 
 export interface AttendanceNotifyPreviewResponse {
@@ -565,6 +572,7 @@ export async function sendAttendanceNotify(
     ogrenci_ids?: number[];
     exclude_veli_ids?: number[];
     force_resend?: boolean;
+    recipient_keys?: string[];
   },
 ): Promise<ApiResponse<{ sent: number; skipped: number; errors: string[] }>> {
   return apiPost(`${BASE}/salon/${libraryId}/yoklama/${sessionId}/bildirim-gonder/`, payload);
@@ -1020,10 +1028,14 @@ export interface AttendanceSheetData {
 
 export async function fetchAttendanceSheetData(libraryId: string, params?: {
   tarih?: string;
+  baslangic?: string;
+  bitis?: string;
   periyot_kodu?: string;
 }): Promise<ApiResponse<AttendanceSheetData>> {
   const query = new URLSearchParams();
   if (params?.tarih) query.set('tarih', params.tarih);
+  if (params?.baslangic) query.set('baslangic', params.baslangic);
+  if (params?.bitis) query.set('bitis', params.bitis);
   if (params?.periyot_kodu) query.set('periyot_kodu', params.periyot_kodu);
   const qs = query.toString();
   return apiGet<AttendanceSheetData>(`${BASE}/salon/${libraryId}/yoklama-kagidi/${qs ? '?' + qs : ''}`);
@@ -1048,11 +1060,15 @@ export async function downloadAttendanceSheetExport(
     format: 'csv' | 'xlsx';
   },
 ): Promise<Blob> {
-  const { getContextHeaders, resolveApiUrl } = await import('@/lib/api');
+  const { ensureCsrfCookie, getContextHeaders, getCsrfToken, resolveApiUrl } = await import('@/lib/api');
+  await ensureCsrfCookie();
+  const csrf = getCsrfToken();
+  const headers: Record<string, string> = { 'Content-Type': 'application/json', ...getContextHeaders() };
+  if (csrf) headers['X-CSRFToken'] = csrf;
   const res = await fetch(resolveApiUrl(`${BASE}/salon/${libraryId}/yoklama-export/`), {
     method: 'POST',
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...getContextHeaders() },
+    headers,
     body: JSON.stringify(data),
   });
   if (!res.ok) {

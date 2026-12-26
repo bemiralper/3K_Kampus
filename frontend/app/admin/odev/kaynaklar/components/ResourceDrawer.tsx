@@ -1,10 +1,12 @@
 // ========== Drawer (Book/Unit/Topic/Content Forms) ==========
 "use client";
 import React, { useEffect, useRef, useState } from "react";
+import { X } from "lucide-react";
 import { BookCover } from "@/components/resources/BookCover";
 import CmsCoverCropper, { type CoverAspectPreset } from "@/components/cms/CmsCoverCropper";
 import "@/components/cms/cms.css";
 import { toTitleCaseTr } from "@/lib/text-format";
+import PortalSelect from "@/components/ui/PortalSelect";
 import type { BookFormData, UnitFormData, TopicFormData, ContentFormData, Ders, SinifSeviyesi, BookType } from "../types";
 import PublisherPicker from "./PublisherPicker";
 
@@ -161,10 +163,12 @@ export function ResourceDrawer(props: DrawerProps) {
   return (
     <>
       <div className="kk-drawer-backdrop" onClick={onClose} />
-      <div className="kk-drawer">
+      <div className="kk-drawer" role="dialog" aria-modal="true" aria-label={title}>
         <div className="kk-drawer-header">
           <h3>{title}</h3>
-          <button type="button" onClick={onClose} className="kk-btn" style={{ background: "none", fontSize: 24, padding: 0 }}>×</button>
+          <button type="button" onClick={onClose} className="kk-drawer-close" aria-label="Kapat">
+            <X size={16} />
+          </button>
         </div>
 
         <div className="kk-drawer-body">
@@ -188,17 +192,29 @@ export function ResourceDrawer(props: DrawerProps) {
               <div className="kk-form-grid">
                 <div className="kk-field">
                   <label className="kk-label">Kitap Türü *</label>
-                  <select className="kk-select" value={bookForm.book_type} onChange={(e) => setBookForm({ ...bookForm, book_type: e.target.value })}>
-                    <option value="">Seçiniz</option>
-                    {bookTypes.map((bt) => <option key={bt.id} value={bt.id}>{bt.ikon} {bt.ad}</option>)}
-                  </select>
+                  <PortalSelect
+                    fullWidth
+                    ariaLabel="Kitap türü"
+                    value={bookForm.book_type}
+                    onChange={(val) => setBookForm({ ...bookForm, book_type: val })}
+                    options={[
+                      { value: "", label: "Seçiniz" },
+                      ...bookTypes.map((bt) => ({ value: String(bt.id), label: bt.ad })),
+                    ]}
+                  />
                 </div>
                 <div className="kk-field">
                   <label className="kk-label">Ders *</label>
-                  <select className="kk-select" value={bookForm.ders} onChange={(e) => setBookForm({ ...bookForm, ders: e.target.value })}>
-                    <option value="">Seçiniz</option>
-                    {dersler.map((d) => <option key={d.id} value={d.id}>{d.ad}</option>)}
-                  </select>
+                  <PortalSelect
+                    fullWidth
+                    ariaLabel="Ders"
+                    value={bookForm.ders}
+                    onChange={(val) => setBookForm({ ...bookForm, ders: val })}
+                    options={[
+                      { value: "", label: "Seçiniz" },
+                      ...dersler.map((d) => ({ value: String(d.id), label: d.ad })),
+                    ]}
+                  />
                 </div>
               </div>
 
@@ -289,15 +305,14 @@ export function ResourceDrawer(props: DrawerProps) {
                       disabled={kapakBusy || loading}
                       onClick={() => fileInputRef.current?.click()}
                     >
-                      {kapakBusy ? "Yükleniyor…" : coverSrc ? "📷 Kapak Değiştir" : "📷 Kapak Görseli Ekle"}
+                      {kapakBusy ? "Yükleniyor…" : coverSrc ? "Kapak Değiştir" : "Kapak Görseli Ekle"}
                     </button>
                     {coverSrc && (
                       <button
                         type="button"
-                        className="kk-btn kk-btn-secondary"
+                        className="kk-btn kk-btn-danger-soft"
                         disabled={kapakBusy || loading}
                         onClick={handleKapakRemove}
-                        style={{ color: "#b91c1c", borderColor: "#fecaca", background: "#fef2f2" }}
                       >
                         Kapağı Kaldır
                       </button>
@@ -384,8 +399,8 @@ export function ResourceDrawer(props: DrawerProps) {
 
           {mode === "topic" && (
             <div className="kk-form-stack">
-              <div className="kk-form-grid">
-                <div className="kk-field" style={{ gridColumn: "1 / -1" }}>
+              <div className="kk-form-grid" style={{ gridTemplateColumns: "minmax(0, 1fr) 110px" }}>
+                <div className="kk-field">
                   <label className="kk-label">Konu Adı *</label>
                   <input
                     type="text"
@@ -419,14 +434,20 @@ export function ResourceDrawer(props: DrawerProps) {
               <div className="kk-form-grid">
                 <div className="kk-field">
                   <label className="kk-label">İçerik Türü *</label>
-                  <select className="kk-select" value={contentForm.content_type} onChange={(e) => setContentForm({ ...contentForm, content_type: e.target.value })}>
-                    <option value="CUSTOM">Özel İçerik</option>
-                    <option value="TEST_SET">Test Seti</option>
-                    <option value="SUBJECT_SECTION">Konu Anlatımı</option>
-                    <option value="PAGE_RANGE">Sayfa Aralığı</option>
-                    <option value="EXERCISE">Alıştırma</option>
-                    <option value="VIDEO">Video</option>
-                  </select>
+                  <PortalSelect
+                    fullWidth
+                    ariaLabel="İçerik türü"
+                    value={contentForm.content_type}
+                    onChange={(val) => setContentForm({ ...contentForm, content_type: val })}
+                    options={[
+                      { value: "CUSTOM", label: "Özel İçerik" },
+                      { value: "TEST_SET", label: "Test Seti" },
+                      { value: "SUBJECT_SECTION", label: "Konu Anlatımı" },
+                      { value: "PAGE_RANGE", label: "Sayfa Aralığı" },
+                      { value: "EXERCISE", label: "Alıştırma" },
+                      { value: "VIDEO", label: "Video" },
+                    ]}
+                  />
                 </div>
                 <div className="kk-field">
                   <label className="kk-label">Sıra</label>
@@ -441,12 +462,18 @@ export function ResourceDrawer(props: DrawerProps) {
                   </div>
                   <div className="kk-field">
                     <label className="kk-label">Zorluk</label>
-                    <select className="kk-select" value={contentForm.difficulty} onChange={(e) => setContentForm({ ...contentForm, difficulty: e.target.value })}>
-                      <option value="EASY">Kolay</option>
-                      <option value="MEDIUM">Orta</option>
-                      <option value="HARD">Zor</option>
-                      <option value="MIXED">Karışık</option>
-                    </select>
+                    <PortalSelect
+                      fullWidth
+                      ariaLabel="Zorluk"
+                      value={contentForm.difficulty}
+                      onChange={(val) => setContentForm({ ...contentForm, difficulty: val })}
+                      options={[
+                        { value: "EASY", label: "Kolay" },
+                        { value: "MEDIUM", label: "Orta" },
+                        { value: "HARD", label: "Zor" },
+                        { value: "MIXED", label: "Karışık" },
+                      ]}
+                    />
                   </div>
                 </div>
               )}
@@ -483,8 +510,8 @@ export function ResourceDrawer(props: DrawerProps) {
         </div>
 
         <div className="kk-drawer-footer">
-          <button type="button" className="kk-btn" style={{ background: "#fff", border: "1px solid #e2e8f0" }} onClick={onClose}>İptal</button>
-          <button type="button" className="kk-btn kk-btn-primary" style={{ background: "#0061a6", color: "#fff" }} onClick={onSave} disabled={loading}>
+          <button type="button" className="kk-btn kk-btn-secondary" onClick={onClose}>İptal</button>
+          <button type="button" className="kk-btn kk-btn-primary" onClick={onSave} disabled={loading}>
             {loading ? "Kaydediliyor..." : "Kaydet"}
           </button>
         </div>

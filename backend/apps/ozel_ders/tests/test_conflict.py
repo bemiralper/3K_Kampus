@@ -53,3 +53,53 @@ class TeacherTemplateConflictMessageTests(TestCase):
         self.assertIn('Cuma 15:00–15:50', error.exception.message)
         self.assertIn('3K Kampüs', error.exception.message)
         self.assertNotIn('slot #', error.exception.message)
+
+    def test_expired_sibling_window_is_not_inherited_and_sync_checks_conflicts(self):
+        from datetime import timedelta
+        from django.utils import timezone
+        from apps.egitim_tanimlari.models import Ders
+        from apps.egitim_yili.domain.models import EgitimYili
+        from apps.kurum.domain.models import Kurum
+        from apps.ogrenci.domain.models import Ogrenci
+        from apps.ozel_ders.services.slot_service import _inherit_ders_plan, _sync_ders_plan_to_siblings
+        from apps.personel.domain.models import Personel
+        from apps.sube.domain.models import Sube
+
+        today = timezone.localdate()
+        kurum = Kurum.objects.create(ad='Miras Kurum', kod='MRS')
+        sube = Sube.objects.create(kurum=kurum, ad='3K Kampüs', kod='MRS1')
+        year, _ = EgitimYili.objects.get_or_create(
+            baslangic_yil=2026, bitis_yil=2027, defaults={'aktif_mi': True},
+        )
+        teacher = Personel.objects.create(kurum=kurum, sube=sube, ad='Behran', soyad='Özer', aktif_mi=True)
+        ders = Ders.objects.create(kurum=kurum, sube=sube, ad='Matematik-1', kod='MAT-MRS')
+        student = Ogrenci.objects.create(kurum=kurum, sube=sube, ad='Hiranur', soyad='Tozoğlu', aktif_mi=True)
+        program = BirebirOgrenciProgrami.objects.create(
+            kurum=kurum, sube=sube, egitim_yili=year, ogrenci=student,
+            baslangic_tarihi=today - timedelta(days=30), durum=ProgramDurumu.AKTIF,
+        )
+        # Eski, bitmiş tek günlük slot — miras alınmamalı
+        BirebirHaftalikSlot.objects.create(
+            program=program, gun=6, baslangic=time(17, 0), bitis=time(17, 50),
+            ders=ders, ogretmen=teacher, aktif=True,
+            baslangic_tarihi=today - timedelta(days=3), bitis_tarihi=today - timedelta(days=3),
+        )
+        self.assertEqual(_inherit_ders_plan(program, ders.pk), {})
+
+        # Açık uçlu asıl slot ve geçmiş tarihli kopya slot: pencere None'a çekilince çakışma yakalanmalı
+        BirebirHaftalikSlot.objects.create(
+            program=program, gun=4, baslangic=time(18, 0), bitis=time(18, 50),
+            ders=ders, ogretmen=teacher, aktif=True,
+        )
+        BirebirHaftalikSlot.objects.create(
+            program=program, gun=4, baslangic=time(18, 0), bitis=time(18, 50),
+            ders=ders, ogretmen=teacher, aktif=True,
+            baslangic_tarihi=today - timedelta(days=3), bitis_tarihi=today - timedelta(days=3),
+        )
+        sat_slot = BirebirHaftalikSlot.objects.create(
+            program=program, gun=6, baslangic=time(17, 0), bitis=time(17, 50),
+            ders=ders, ogretmen=teacher, aktif=True,
+        )
+        with self.assertRaises(OzelDersError) as err:
+            _sync_ders_plan_to_siblings(sat_slot)
+        self.assertEqual(err.exception.code, 'program_slot_conflict')

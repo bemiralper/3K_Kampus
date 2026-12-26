@@ -1671,6 +1671,7 @@ export type ClassPeriodSession = {
   period_label: string;
   schedule_version_id?: number | null;
   taken?: boolean;
+  first_lesson_start?: string | null;
 };
 
 export type ClassPeriodAvailable = {
@@ -1744,6 +1745,7 @@ export type CoachPeriodAttendanceContext = {
   terms: { id: number; name: string; code: string; is_active: boolean; order_no: number }[];
   active_term_id: number | null;
   date?: string;
+  last_attendance_date?: string | null;
   classrooms: CoachPeriodClassroom[];
 };
 
@@ -1757,10 +1759,15 @@ export async function fetchCoachPeriodAttendanceContext(
   return unwrap(res);
 }
 
-export type CoachDayRosterStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED';
+export type CoachDayRosterStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED' | 'NOT_AT_DESK';
+export type CoachDayRosterSource = 'CLASS' | 'LIBRARY';
 
 export type CoachDayRosterRow = {
-  record_id: number;
+  record_id: number | string;
+  source?: CoachDayRosterSource;
+  source_label?: string;
+  group_key?: string;
+  library_id?: string | null;
   student_id: number;
   student_name: string;
   classroom_id: number;
@@ -1783,9 +1790,11 @@ export type CoachDayRoster = {
     late: number;
     absent: number;
     excused: number;
+    not_at_desk?: number;
     total: number;
   };
   classrooms: { id: number; ad: string }[];
+  libraries?: { id: string; ad: string }[];
 };
 
 export async function fetchCoachPeriodDayRoster(date?: string): Promise<CoachDayRoster> {
@@ -1820,6 +1829,7 @@ export type ClassAttendanceNotifyRecipient = {
   status: string;
   body: string;
   skip_reason: string;
+  delivery_status?: string;
 };
 
 export async function previewClassAttendanceNotify(body: {
@@ -1851,6 +1861,7 @@ export async function sendClassAttendanceNotify(body: {
   source_id: number;
   recipient_types: Array<'VELI' | 'OGRENCI'>;
   force_resend?: boolean;
+  recipient_keys?: string[];
 }): Promise<{ sent: number; skipped: number; errors: string[] }> {
   const res = await apiFetch<{ sent: number; skipped: number; errors: string[] }>(
     '/api/academic/class-attendance/notify/send/',

@@ -4,7 +4,7 @@
   --yc-ink: #10131a;
   --yc-mute: #6b7280;
   --yc-line: #e6e9f0;
-  --yc-brand: #2563eb;
+  --yc-brand: #5446dc;
   --yc-present: #16a34a;
   --yc-present-bg: #eafaf0;
   --yc-present-line: #b7ecca;
@@ -759,7 +759,7 @@
 
 .yc-btn:disabled { opacity: 0.5; }
 .yc-btn.plain { background: #fff; color: #475569; border-color: var(--yc-line); }
-.yc-btn.save { background: var(--yc-brand); color: #fff; box-shadow: 0 6px 16px rgba(37, 99, 235, 0.24); }
+.yc-btn.save { background: var(--yc-brand); color: #fff; box-shadow: 0 6px 16px rgba(84, 70, 220, 0.24); }
 .yc-btn.warn { background: var(--yc-absent-bg); color: var(--yc-absent); border-color: var(--yc-absent-line); }
 .yc-btn.good { background: var(--yc-present); color: #fff; }
 
@@ -934,8 +934,6 @@
   line-height: 1.5;
   color: #475569;
   white-space: pre-wrap;
-  max-height: 92px;
-  overflow-y: auto;
 }
 
 .ycn-send {
@@ -1317,4 +1315,121 @@
   .yc-tile strong {
     font-size: 13px;
   }
+}
+
+/* ---------- Dark Mode (Coach Portal only) ---------- */
+[data-coach-theme="dark"] .yc-root {
+  --yc-bg: #0b1120;
+  --yc-card: #131c2b;
+  --yc-ink: #f1f5f9;
+  --yc-mute: #94a3b8;
+  --yc-line: #273549;
+  --yc-brand: #7b6ff0;
+  --yc-present: #4ade80;
+  --yc-present-bg: rgba(34, 197, 94, 0.16);
+  --yc-present-line: rgba(34, 197, 94, 0.35);
+  --yc-absent: #fb7185;
+  --yc-absent-bg: rgba(244, 63, 94, 0.16);
+  --yc-absent-line: rgba(244, 63, 94, 0.35);
+  --yc-late: #fbbf24;
+  --yc-late-bg: rgba(245, 158, 11, 0.16);
+  --yc-late-line: rgba(245, 158, 11, 0.35);
+  --yc-excused: #a5b4fc;
+  --yc-excused-bg: rgba(99, 102, 241, 0.18);
+  --yc-excused-line: rgba(99, 102, 241, 0.35);
+  --yc-desk: #d8b4fe;
+  --yc-desk-bg: rgba(168, 85, 247, 0.16);
+  --yc-desk-line: rgba(168, 85, 247, 0.35);
+  --yc-live: #5eead4;
+  --yc-live-bg: rgba(20, 184, 166, 0.16);
+  --yc-live-line: rgba(20, 184, 166, 0.35);
+}
+[data-coach-theme="dark"] .yc-meter {
+  background: #0f172a;
+  border-color: var(--yc-line);
+}
+[data-coach-theme="dark"] .yc-root input,
+[data-coach-theme="dark"] .yc-root select,
+[data-coach-theme="dark"] .yc-root textarea {
+  background-color: #0f172a;
+  border-color: var(--yc-line);
+  color: var(--yc-ink);
+  color-scheme: dark;
+}
+[data-coach-theme="dark"] .yc-btn.plain,
+[data-coach-theme="dark"] .yc-period,
+[data-coach-theme="dark"] .yc-key:not([class*="on-"]),
+[data-coach-theme="dark"] .yc-icon-btn,
+[data-coach-theme="dark"] .yc-arrow,
+[data-coach-theme="dark"] .yc-stepper button {
+  background: #1a2638;
+  border-color: #273549;
+  color: #e2e8f0;
+}
+[data-coach-theme="dark"] .yc-stepper button:hover:not(:disabled) {
+  background: #22324a;
+  color: #f8fafc;
+}
+[data-coach-theme="dark"] .yc-stepper button:active {
+  background: #2a3c58;
+}
+[data-coach-theme="dark"] .yc-veli.is-empty {
+  background: #1a2638;
+  color: #94a3b8;
+  border: 1px solid #273549;
+}
+[data-coach-theme="dark"] .ycn-tpl {
+  background: #0f172a;
+  border: 1px solid #273549;
+  color: #cbd5e1;
+}
+[data-coach-theme="dark"] .ycn-send:disabled {
+  background: #1e293b;
+  color: #64748b;
+  border: 1px solid #273549;
+}
+[data-coach-theme="dark"] .ycn-card {
+  background: #131c2b;
+  border-color: #273549;
+}
+[data-coach-theme="dark"] .ycn-recent {
+  background: #131c2b;
+  border-color: #273549;
+}
+[data-coach-theme="dark"] .ycn-recent h4 {
+  background: #162235;
+  border-bottom-color: #273549;
+  color: #cbd5e1;
+}
+[data-coach-theme="dark"] .ycn-recent li {
+  border-color: #1e293b;
+  color: #e2e8f0;
+}
+[data-coach-theme="dark"] .ycn-edit {
+  color: #a5b4fc;
+}
+[data-coach-theme="dark"] .yc-key:not([class*="on-"]) small {
+  background: rgba(255, 255, 255, 0.12);
+  color: #cbd5e1;
+}
+[data-coach-theme="dark"] .yc-btn.plain:hover:not(:disabled),
+[data-coach-theme="dark"] .yc-period:hover:not(.is-on) {
+  background: #22324a;
+  color: #f1f5f9;
+}
+[data-coach-theme="dark"] .yc-period.is-on {
+  background: #5446dc;
+  border-color: #5446dc;
+  color: #fff;
+}
+[data-coach-theme="dark"] .yc-root .yc-dock {
+  background: #131c2b;
+  border-top-color: #273549;
+}
+[data-coach-theme="dark"] .yc-root .yc-side,
+[data-coach-theme="dark"] .yc-root .yc-detail,
+[data-coach-theme="dark"] .yc-root .yc-nav {
+  background: #131c2b;
+  border-color: #273549;
+  color: #f1f5f9;
 }

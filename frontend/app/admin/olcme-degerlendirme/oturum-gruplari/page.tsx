@@ -1,14 +1,20 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { oturumAyarlariApi } from '../../../../components/olcme/api';
-import type { OturumOgrenciAyar, OturumSeviyeAyar } from '../../../../components/olcme/api';
-import Icon from '../../../../components/olcme/ui/Icon';
-import s from './oturumGruplari.module.css';
-import { trFold } from '@/lib/text-format';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, CalendarClock, ChevronLeft, ChevronRight, Save, Search, X } from 'lucide-react';
+import { oturumAyarlariApi } from '@/components/olcme/api';
+import type { OturumOgrenciAyar, OturumSeviyeAyar } from '@/components/olcme/api';
 import TanimlarTabs from '@/components/olcme/TanimlarTabs';
+import TanimlarToast from '@/components/olcme/tanimlar/TanimlarToast';
+import t from '@/components/olcme/tanimlar/tanimlar.module.css';
+import { trFold } from '@/lib/text-format';
+import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
+import UnsavedChangesModal from '@/components/UnsavedChangesModal';
+import { useUnsavedChangesGuard } from '@/lib/hooks/useUnsavedChangesGuard';
+import s from './oturumGruplari.module.css';
 
 type Pref = 'HAFTA_ICI' | 'HAFTA_SONU';
+const PAGE_SIZE = 25;
 
 function matchesStudent(row: OturumOgrenciAyar, query: string) {
   const tokens = trFold(query).split(/\s+/).filter(Boolean);
@@ -22,13 +28,31 @@ function initials(name: string) {
   return ((parts[0]?.[0] || '') + (parts[1]?.[0] || '')).toUpperCase() || '?';
 }
 
-function Seg({ value, onChange }: { value: Pref; onChange: (v: Pref) => void }) {
+function Seg({
+  value,
+  onChange,
+  label,
+}: {
+  value: Pref;
+  onChange: (v: Pref) => void;
+  label: string;
+}) {
   return (
-    <div className={s.seg} role="group">
-      <button type="button" className={`${s.segBtn} ${value === 'HAFTA_ICI' ? s.segOn : ''}`} onClick={() => onChange('HAFTA_ICI')}>
+    <div className={s.seg} role="group" aria-label={label}>
+      <button
+        type="button"
+        aria-pressed={value === 'HAFTA_ICI'}
+        className={`${s.segBtn} ${value === 'HAFTA_ICI' ? s.segOn : ''}`}
+        onClick={() => onChange('HAFTA_ICI')}
+      >
         Hafta içi
       </button>
-      <button type="button" className={`${s.segBtn} ${value === 'HAFTA_SONU' ? s.segOn : ''}`} onClick={() => onChange('HAFTA_SONU')}>
+      <button
+        type="button"
+        aria-pressed={value === 'HAFTA_SONU'}
+        className={`${s.segBtn} ${value === 'HAFTA_SONU' ? s.segOn : ''}`}
+        onClick={() => onChange('HAFTA_SONU')}
+      >
         Hafta sonu
       </button>
     </div>
@@ -44,16 +68,38 @@ export default function OturumGruplariPage() {
   const [seviyeId, setSeviyeId] = useState<number | ''>('');
   const [group, setGroup] = useState('');
   const [q, setQ] = useState('');
+  const [pageIdx, setPageIdx] = useState(1);
   const [booting, setBooting] = useState(true);
   const [listBusy, setListBusy] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [patchingIds, setPatchingIds] = useState<Set<number>>(new Set());
   const [error, setError] = useState('');
-  const [toast, setToast] = useState('');
+  const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+  const timerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    setToast({ msg, type });
+    timerRef.current = window.setTimeout(() => {
+      setToast(null);
+      timerRef.current = null;
+    }, 2800);
+  }, []);
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+  }, []);
 
   const dirty = useMemo(
     () => seviyeler.some((row, i) => row.preference !== savedSeviyeler[i]?.preference),
     [seviyeler, savedSeviyeler],
   );
+
+  const { leaveDialogProps } = useUnsavedChangesGuard({
+    isDirty: dirty,
+    title: 'Kaydedilmemiş seviye değişikliği',
+    message: 'Sınıf seviyesi değişiklikleri henüz kaydedilmedi.',
+  });
 
   const stats = useMemo(() => {
     const weekday = students.filter(x => x.preference === 'HAFTA_ICI').length;
@@ -62,10 +108,29 @@ export default function OturumGruplariPage() {
     return { weekday, weekend, special, total: students.length };
   }, [students]);
 
+  const countByLevel = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const st of students) {
+      if (st.sinif_seviyesi) map.set(st.sinif_seviyesi, (map.get(st.sinif_seviyesi) || 0) + 1);
+    }
+    return map;
+  }, [students]);
+
   const visible = useMemo(
     () => (q.trim() ? students.filter(row => matchesStudent(row, q)) : students),
     [students, q],
   );
+
+  const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
+  const safePage = Math.min(pageIdx, totalPages);
+  const pageRows = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return visible.slice(start, start + PAGE_SIZE);
+  }, [visible, safePage]);
+
+  useEffect(() => {
+    setPageIdx(1);
+  }, [q, paketId, seviyeId, group]);
 
   const hasFilter = Boolean(q.trim() || paketId || seviyeId || group);
 
@@ -92,9 +157,7 @@ export default function OturumGruplariPage() {
 
   useEffect(() => {
     setError('');
-    Promise.all([
-      loadSeviye(),
-    ])
+    loadSeviye()
       .catch(e => setError(e instanceof Error ? e.message : 'Yüklenemedi.'))
       .finally(() => setBooting(false));
   }, [loadSeviye]);
@@ -117,8 +180,7 @@ export default function OturumGruplariPage() {
       );
       setSeviyeler(data.items);
       setSavedSeviyeler(data.items);
-      setToast('Sınıf seviyeleri kaydedildi');
-      setTimeout(() => setToast(''), 2800);
+      showToast('Sınıf seviyeleri kaydedildi');
       await loadStudents();
     } catch (e: unknown) {
       setError(e instanceof Error ? e.message : 'Kaydedilemedi.');
@@ -135,199 +197,366 @@ export default function OturumGruplariPage() {
   };
 
   const patchStudent = async (id: number, preference: Pref | 'default') => {
+    if (patchingIds.has(id)) return;
     setError('');
+    setPatchingIds(prev => new Set(prev).add(id));
     const prev = students;
-    setStudents(p => p.map(row => {
-      if (row.ogrenci_id !== id) return row;
-      if (preference === 'default') return { ...row, is_override: false };
-      return { ...row, preference, is_override: true };
-    }));
+    setStudents(p =>
+      p.map(row => {
+        if (row.ogrenci_id !== id) return row;
+        if (preference === 'default') return { ...row, is_override: false };
+        return { ...row, preference, is_override: true };
+      }),
+    );
     try {
       await oturumAyarlariApi.patchOgrenci(id, preference);
+      showToast(preference === 'default' ? 'Varsayılana döndü' : 'Oturum grubu güncellendi');
       await loadStudents();
     } catch (e: unknown) {
       setStudents(prev);
       setError(e instanceof Error ? e.message : 'Öğrenci güncellenemedi.');
+    } finally {
+      setPatchingIds(prev => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
     }
   };
 
   return (
-    <div className={s.page}>
+    <div className={t.page}>
       <TanimlarTabs />
-      {toast && <div className={s.toast}>{toast}</div>}
+      <TanimlarToast toast={toast} />
 
-      <header className={s.header}>
-        <div className={s.headerTop}>
-          <div className={s.titleBlock}>
-            <span className={s.titleIcon}><Icon name="calendar" size={22} /></span>
+      <header className={t.hero}>
+        <div className={t.heroTop}>
+          <div className={t.heroMain}>
+            <span className={t.heroIcon} aria-hidden="true">
+              <CalendarClock size={22} />
+            </span>
             <div>
-              <h1 className={s.title}>Hafta içi ve hafta sonu</h1>
-              <p className={s.subtitle}>
-                Sınıf seviyesi hangi güne girer, buradan belirlenir. İsteyen öğrenci listeden ayrı güne alınır.
-              </p>
+              <h1 className={t.heroTitle}>Oturum Grupları</h1>
+              <p className={t.heroSub}>Seviye bazlı hafta içi / hafta sonu dağılımı.</p>
             </div>
           </div>
-          <button type="button" className={s.action} disabled={saving || !dirty} onClick={saveSeviyeler}>
-            <Icon name="save" size={14} />
-            {saving ? 'Kaydediliyor…' : 'Seviyeleri kaydet'}
-          </button>
+          <div className={t.heroActions}>
+            <button
+              type="button"
+              className={t.btnPrimary}
+              disabled={saving || !dirty}
+              onClick={() => void saveSeviyeler()}
+            >
+              <Save size={14} />
+              {saving ? 'Kaydediliyor…' : 'Seviyeleri kaydet'}
+            </button>
+          </div>
         </div>
-        <div className={s.metrics}>
-          <div className={s.metric}>
-            <span className={s.metricValue}>{booting ? '—' : stats.weekday}</span>
-            <span className={s.metricLabel}>Hafta içi öğrenci</span>
+        <div className={t.metrics}>
+          <div className={t.metric}>
+            <span className={t.metricValue}>{booting ? '—' : stats.weekday}</span>
+            <span className={t.metricLabel}>Hafta içi</span>
           </div>
-          <div className={s.metric}>
-            <span className={s.metricValue}>{booting ? '—' : stats.weekend}</span>
-            <span className={s.metricLabel}>Hafta sonu öğrenci</span>
+          <div className={t.metric}>
+            <span className={t.metricValue}>{booting ? '—' : stats.weekend}</span>
+            <span className={t.metricLabel}>Hafta sonu</span>
           </div>
-          <div className={s.metric}>
-            <span className={s.metricValue}>{booting ? '—' : stats.special}</span>
-            <span className={s.metricLabel}>Seviyesinden farklı</span>
+          <div className={t.metric}>
+            <span className={t.metricValue}>{booting ? '—' : stats.special}</span>
+            <span className={t.metricLabel}>Özel istisna</span>
           </div>
         </div>
       </header>
 
-      {error && <div className={s.error}>{error}</div>}
+      {error && (
+        <div className={t.bannerError} role="alert">
+          <AlertCircle size={16} />
+          <span>{error}</span>
+        </div>
+      )}
 
       {booting ? (
-        <div className={s.card}><div className={s.loading}>Yükleniyor…</div></div>
+        <div className={t.card}>
+          <div className={t.stateBox}>Yükleniyor…</div>
+        </div>
       ) : (
         <>
-          <section className={s.card}>
-            <div className={s.cardHead}>
-              <div>
-                <h2>Sınıf seviyeleri</h2>
-                <p>Eğitim Tanımları’ndaki sınıf seviyeleri. Mezun genelde hafta sonu, diğerleri hafta içi.</p>
-              </div>
-              {dirty && <span className={s.dirty}>Kaydedilmedi</span>}
+          <section className={t.card}>
+            <div className={t.cardHead}>
+              <h2 className={t.cardTitle}>Sınıf seviyeleri</h2>
+              {dirty && <span className={`${t.pill} ${t.pillWarn}`}>Kaydedilmedi</span>}
             </div>
             <div className={s.seviyeGrid}>
-              {seviyeler.map(row => (
-                <div key={row.sinif_seviyesi_id} className={`${s.seviyeCard}${row.aktif_mi === false ? ` ${s.seviyePasif}` : ''}`}>
-                  <div>
-                    <div className={s.seviyeName}>{row.sinif_seviyesi}</div>
-                    <div className={s.seviyeKod}>{row.kod || '—'}{row.aktif_mi === false ? ' · pasif' : ''}</div>
+              {seviyeler.map(row => {
+                const cnt = countByLevel.get(row.sinif_seviyesi);
+                return (
+                  <div
+                    key={row.sinif_seviyesi_id}
+                    className={`${s.seviyeCard}${row.aktif_mi === false ? ` ${s.seviyePasif}` : ''}`}
+                  >
+                    <div>
+                      <div className={s.seviyeName}>{row.sinif_seviyesi}</div>
+                      <div className={s.seviyeMeta}>
+                        {row.aktif_mi === false
+                          ? 'Pasif'
+                          : cnt != null
+                            ? `${cnt} öğrenci`
+                            : 'Varsayılan grup'}
+                      </div>
+                    </div>
+                    <Seg
+                      label={`${row.sinif_seviyesi} oturum grubu`}
+                      value={row.preference}
+                      onChange={pref => setSeviyePref(row.sinif_seviyesi_id, pref)}
+                    />
                   </div>
-                  <Seg value={row.preference} onChange={pref => setSeviyePref(row.sinif_seviyesi_id, pref)} />
-                </div>
-              ))}
+                );
+              })}
             </div>
           </section>
 
-          <section className={s.card}>
-            <div className={s.cardHead}>
-              <div>
-                <h2>Öğrenciler</h2>
-                <p>Deneme paketindeki öğrenciler. Seviyesinden farklı güne almak için satırdaki seçimi değiştirin.</p>
-              </div>
-              <span className={s.meta}>
+          <section className={t.card}>
+            <div className={t.cardHead}>
+              <h2 className={t.cardTitle}>Öğrenciler</h2>
+              <span className={t.pill}>
                 {q.trim() && visible.length !== stats.total
-                  ? `${visible.length} / ${stats.total} kişi`
+                  ? `${visible.length} / ${stats.total}`
                   : `${stats.total} kişi`}
               </span>
             </div>
 
             <div className={s.toolbar}>
-              <div className={s.searchBox}>
-                <Icon name="search" size={14} className={s.searchIcon} />
+              <div className={t.searchWrap}>
+                <Search size={14} className={t.searchIcon} aria-hidden="true" />
                 <input
-                  className={s.searchInput}
+                  className={t.searchInput}
                   type="search"
                   inputMode="search"
                   autoComplete="off"
-                  autoCorrect="off"
-                  spellCheck={false}
-                  placeholder="Ad, soyad, sınıf veya TC"
+                  placeholder="Ad, sınıf veya TC"
                   value={q}
                   onChange={e => setQ(e.target.value)}
                   onKeyDown={e => { if (e.key === 'Escape' && q) setQ(''); }}
                   aria-label="Öğrenci ara"
                 />
                 {q && (
-                  <button type="button" className={s.searchClear} onClick={() => setQ('')} aria-label="Aramayı temizle">
-                    <Icon name="close" size={13} />
+                  <button
+                    type="button"
+                    className={t.searchClear}
+                    onClick={() => setQ('')}
+                    aria-label="Aramayı temizle"
+                  >
+                    <X size={13} />
                   </button>
                 )}
               </div>
-              <select className={s.select} value={paketId} onChange={e => setPaketId(e.target.value ? Number(e.target.value) : '')} aria-label="Paket filtresi">
-                <option value="">Tüm paketler</option>
-                {paketler.map(p => <option key={p.id} value={p.id}>{p.ad}</option>)}
-              </select>
-              <select className={s.select} value={seviyeId} onChange={e => setSeviyeId(e.target.value ? Number(e.target.value) : '')} aria-label="Seviye filtresi">
-                <option value="">Tüm seviyeler</option>
-                {seviyeler.map(sv => (
-                  <option key={sv.sinif_seviyesi_id} value={sv.sinif_seviyesi_id}>{sv.sinif_seviyesi}</option>
-                ))}
-              </select>
-              <div className={s.chips}>
-                <button type="button" className={`${s.chip} ${group === '' ? s.chipOn : ''}`} onClick={() => setGroup('')}>Hepsi</button>
-                <button type="button" className={`${s.chip} ${group === 'HAFTA_ICI' ? s.chipOn : ''}`} onClick={() => setGroup('HAFTA_ICI')}>Hafta içi</button>
-                <button type="button" className={`${s.chip} ${group === 'HAFTA_SONU' ? s.chipOn : ''}`} onClick={() => setGroup('HAFTA_SONU')}>Hafta sonu</button>
+
+              <div className={s.filterSelect}>
+                <AuraSelect
+                  size="sm"
+                  value={paketId ? String(paketId) : ''}
+                  ariaLabel="Paket filtresi"
+                  placeholder="Tüm paketler"
+                  options={[
+                    { value: '', label: 'Tüm paketler' },
+                    ...paketler.map(p => ({ value: String(p.id), label: p.ad })),
+                  ]}
+                  onChange={val => setPaketId(val ? Number(val) : '')}
+                />
               </div>
+
+              <div className={s.filterSelect}>
+                <AuraSelect
+                  size="sm"
+                  value={seviyeId ? String(seviyeId) : ''}
+                  ariaLabel="Seviye filtresi"
+                  placeholder="Tüm seviyeler"
+                  options={[
+                    { value: '', label: 'Tüm seviyeler' },
+                    ...seviyeler.map(sv => ({ value: String(sv.sinif_seviyesi_id), label: sv.sinif_seviyesi })),
+                  ]}
+                  onChange={val => setSeviyeId(val ? Number(val) : '')}
+                />
+              </div>
+
+              <div className={s.chips} role="group" aria-label="Grup filtresi">
+                <button
+                  type="button"
+                  aria-pressed={group === ''}
+                  className={`${s.chip} ${group === '' ? s.chipOn : ''}`}
+                  onClick={() => setGroup('')}
+                >
+                  Hepsi
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={group === 'HAFTA_ICI'}
+                  className={`${s.chip} ${group === 'HAFTA_ICI' ? s.chipOn : ''}`}
+                  onClick={() => setGroup('HAFTA_ICI')}
+                >
+                  Hafta içi
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={group === 'HAFTA_SONU'}
+                  className={`${s.chip} ${group === 'HAFTA_SONU' ? s.chipOn : ''}`}
+                  onClick={() => setGroup('HAFTA_SONU')}
+                >
+                  Hafta sonu
+                </button>
+              </div>
+
               {hasFilter && (
-                <button type="button" className={s.clearFilters} onClick={clearFilters}>
-                  <Icon name="close" size={13} />
-                  Filtreleri temizle
+                <button type="button" className={t.btnLink} onClick={clearFilters}>
+                  <X size={13} /> Sıfırla
                 </button>
               )}
             </div>
 
             {listBusy && students.length === 0 ? (
-              <div className={s.loading}>Liste yükleniyor…</div>
+              <div className={t.stateBox}>Liste yükleniyor…</div>
             ) : students.length === 0 ? (
-              <div className={s.empty}>Bu filtrede deneme paketinde öğrenci yok.</div>
+              <div className={t.stateBox}>Bu filtrede öğrenci yok.</div>
             ) : visible.length === 0 ? (
-              <div className={s.empty}>
+              <div className={t.stateBox}>
                 Aramaya uyan öğrenci yok.
-                <button type="button" className={s.emptyClear} onClick={() => setQ('')}>Aramayı temizle</button>
+                <div>
+                  <button type="button" className={t.btnLink} onClick={() => setQ('')}>
+                    Aramayı temizle
+                  </button>
+                </div>
               </div>
             ) : (
-              <div className={s.tableWrap}>
-                <table className={s.table}>
-                  <thead>
-                    <tr>
-                      <th>Öğrenci</th>
-                      <th>Sınıf</th>
-                      <th>Gün</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visible.map(row => (
-                      <tr key={row.ogrenci_id}>
-                        <td>
-                          <div className={s.person}>
-                            <span className={s.avatar}>{initials(row.full_name)}</span>
-                            <div>
-                              <div className={s.name}>
-                                {row.full_name}
-                                {row.is_override && <span className={s.ozel}>Özel</span>}
+              <>
+                <div className={s.tableWrap} role="region" aria-label="Öğrenci oturum grupları" tabIndex={0}>
+                  <table className={s.table}>
+                    <thead>
+                      <tr>
+                        <th scope="col">Öğrenci</th>
+                        <th scope="col">Sınıf</th>
+                        <th scope="col">Gün</th>
+                        <th scope="col" className={s.actionCell} />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {pageRows.map(row => (
+                        <tr key={row.ogrenci_id}>
+                          <td>
+                            <div className={s.person}>
+                              <span className={s.avatar}>{initials(row.full_name)}</span>
+                              <div style={{ minWidth: 0 }}>
+                                <div className={s.name}>
+                                  {row.full_name}
+                                  {row.is_override && <span className={s.ozel}>Özel</span>}
+                                </div>
+                                {row.tc_kimlik_no && <div className={s.meta}>{row.tc_kimlik_no}</div>}
                               </div>
-                              {row.tc_kimlik_no && <div className={s.meta}>{row.tc_kimlik_no}</div>}
+                            </div>
+                          </td>
+                          <td className={s.meta}>{row.sinif || row.sinif_seviyesi || '—'}</td>
+                          <td>
+                            <Seg
+                              label={`${row.full_name} oturum grubu`}
+                              value={row.preference}
+                              onChange={pref => void patchStudent(row.ogrenci_id, pref)}
+                            />
+                          </td>
+                          <td className={s.actionCell}>
+                            {row.is_override && (
+                              <button
+                                type="button"
+                                className={t.btnLink}
+                                onClick={() => void patchStudent(row.ogrenci_id, 'default')}
+                              >
+                                Sıfırla
+                              </button>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+
+                <div className={s.mobileList} aria-label="Öğrenci oturum kartları">
+                  {pageRows.map(row => (
+                    <article key={row.ogrenci_id} className={s.mobileCard}>
+                      <div className={s.mobileCardTop}>
+                        <div className={s.person}>
+                          <span className={s.avatar}>{initials(row.full_name)}</span>
+                          <div style={{ minWidth: 0 }}>
+                            <div className={s.name}>
+                              {row.full_name}
+                              {row.is_override && <span className={s.ozel}>Özel</span>}
+                            </div>
+                            <div className={s.meta}>
+                              {row.sinif || row.sinif_seviyesi || '—'}
+                              {row.tc_kimlik_no ? ` · ${row.tc_kimlik_no}` : ''}
                             </div>
                           </div>
-                        </td>
-                        <td className={s.meta}>{row.sinif || row.sinif_seviyesi || '—'}</td>
-                        <td style={{ width: 220 }}>
-                          <Seg value={row.preference} onChange={pref => patchStudent(row.ogrenci_id, pref)} />
-                        </td>
-                        <td style={{ width: 88 }}>
-                          {row.is_override && (
-                            <button type="button" className={s.reset} onClick={() => patchStudent(row.ogrenci_id, 'default')}>
-                              Sıfırla
-                            </button>
-                          )}
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                        </div>
+                      </div>
+                      <div className={s.mobileCardFoot}>
+                        <Seg
+                          label={`${row.full_name} oturum grubu`}
+                          value={row.preference}
+                          onChange={pref => void patchStudent(row.ogrenci_id, pref)}
+                        />
+                        {row.is_override && (
+                          <button
+                            type="button"
+                            className={t.btnGhost}
+                            onClick={() => void patchStudent(row.ogrenci_id, 'default')}
+                          >
+                            Sıfırla
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  ))}
+                </div>
+
+                {totalPages > 1 && (
+                  <div className={s.pager}>
+                    <span>
+                      {(safePage - 1) * PAGE_SIZE + 1}–{Math.min(safePage * PAGE_SIZE, visible.length)} / {visible.length}
+                    </span>
+                    <div className={s.pagerBtns}>
+                      <button
+                        type="button"
+                        className={t.btnGhost}
+                        disabled={safePage <= 1}
+                        onClick={() => setPageIdx(p => Math.max(1, p - 1))}
+                        aria-label="Önceki sayfa"
+                      >
+                        <ChevronLeft size={14} />
+                      </button>
+                      <span style={{ paddingInline: 6, fontWeight: 700, color: 'var(--tm-text)' }}>
+                        {safePage} / {totalPages}
+                      </span>
+                      <button
+                        type="button"
+                        className={t.btnGhost}
+                        disabled={safePage >= totalPages}
+                        onClick={() => setPageIdx(p => Math.min(totalPages, p + 1))}
+                        aria-label="Sonraki sayfa"
+                      >
+                        <ChevronRight size={14} />
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </>
             )}
           </section>
         </>
       )}
+
+      <UnsavedChangesModal
+        {...leaveDialogProps}
+        cancelLabel="Düzenlemeye Dön"
+        confirmLabel="Kaydetmeden Çık"
+      />
     </div>
   );
 }

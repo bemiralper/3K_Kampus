@@ -49,6 +49,10 @@ class KimlikResolver:
         personel_qs = Personel.objects.filter(kurum_id=self.kurum_id)
         ogrenci_qs = Ogrenci.objects.filter(kurum_id=self.kurum_id)
         veli_qs = OgrenciVeli.objects.filter(ogrenci__kurum_id=self.kurum_id)
+        if exclude_kisi_id:
+            personel_qs = personel_qs.exclude(kisi_id=exclude_kisi_id)
+            ogrenci_qs = ogrenci_qs.exclude(kisi_id=exclude_kisi_id)
+            veli_qs = veli_qs.exclude(kisi_id=exclude_kisi_id)
 
         if tc:
             personel_qs = personel_qs.filter(tc_kimlik_no=tc)
@@ -190,7 +194,7 @@ class KimlikResolver:
                     'kisi': self._kisi_payload(tel_kisi) if tel_kisi else None,
                     'roller': [],
                     'ortak_alanlar': None,
-                    'uyarilar': [engellenen_mesaj] if engellenen_mesaj else [],
+                    'uyarilar': [],
                     'engellenen': True,
                     'engellenen_mesaj': engellenen_mesaj,
                     'eslesme': 'telefon',
@@ -217,8 +221,8 @@ class KimlikResolver:
             roller=roller,
             exclude_kisi_id=exclude_kisi_id,
         )
-        if engellenen_mesaj:
-            uyarilar.append(engellenen_mesaj)
+        # engellenen_mesaj zaten ayrı alanda döner; uyarilar içine tekrar ekleme!
+        uyarilar = list(dict.fromkeys(u for u in uyarilar if u and u != engellenen_mesaj))
 
         ortak = None
         if kisi:

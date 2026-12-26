@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import Link from 'next/link';
+import { Bell } from 'lucide-react';
 import { usePathname } from 'next/navigation';
 import {
   fetchNotificationSummary, markNotificationRead, markAllNotificationsRead,
@@ -71,10 +72,18 @@ function notificationsListPath(pathname: string): string {
   return '/admin/takvim/bildirimler';
 }
 
+function gorevListPath(pathname: string): string {
+  if (pathname.startsWith('/coach')) return '/coach/gorevler';
+  if (pathname.startsWith('/muhasebe')) return '/muhasebe/gorevler';
+  return '/admin/gorevler';
+}
+
 export default function NotificationBell({ pollInterval = 8000 }: Props) {
   const pathname = usePathname() || '';
   const inboxPortal = resolveInboxPortal(pathname);
   const allNotificationsHref = notificationsListPath(pathname);
+  const allGorevHref = gorevListPath(pathname);
+  const [tab, setTab] = useState<'all' | 'gorev'>('all');
   const [unreadCount, setUnreadCount] = useState(0);
   const [recent, setRecent] = useState<AppNotification[]>([]);
   const [open, setOpen] = useState(false);
@@ -122,9 +131,11 @@ export default function NotificationBell({ pollInterval = 8000 }: Props) {
       ? (wa.unread_conversations ?? wa.unread_count ?? 0)
       : waUnreadRef.current;
     waUnreadRef.current = waUnread;
+    if (wa && typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('lms:wa-unread-change', { detail: { unread: waUnread } }));
+    }
 
-    const baseRecent = (res.success && res.data ? (res.data.recent || []) : [])
-      .filter((n) => !isGorevNotification(n));
+    const baseRecent = res.success && res.data ? (res.data.recent || []) : [];
     // Aynı sohbet için hem WA kartı hem AppNotification varsa tek satır göster
     const waUrls = new Set(waItems.map((n) => n.url).filter(Boolean));
     const filteredBase = baseRecent
@@ -133,7 +144,7 @@ export default function NotificationBell({ pollInterval = 8000 }: Props) {
         return rewritten && rewritten !== n.url ? { ...n, url: rewritten } : n;
       })
       .filter((n) => !(n.url && waUrls.has(n.url)));
-    const merged = [...waItems, ...filteredBase].slice(0, 15);
+    const merged = [...waItems, ...filteredBase].slice(0, 30);
 
     const unreadKeys = merged.filter((n) => !n.is_read).map(notifFingerprint);
     // Kaynaklardan biri düştüyse eksik listeyle karşılaştırılmaz: sonraki başarılı
@@ -224,12 +235,20 @@ export default function NotificationBell({ pollInterval = 8000 }: Props) {
   }, [pollInterval]);
 
   useEffect(() => {
+    if (!open) return;
     const onClickOutside = (e: MouseEvent) => {
       if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpen(false);
+    };
     document.addEventListener('mousedown', onClickOutside);
-    return () => document.removeEventListener('mousedown', onClickOutside);
-  }, []);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onClickOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open]);
 
   const handleMarkAllRead = async () => {
     setLoading(true);
@@ -308,7 +327,10 @@ export default function NotificationBell({ pollInterval = 8000 }: Props) {
     return `${days} gün`;
   };
 
-  const branchNames = new Set(recent.map((n) => n.sube_ad).filter(Boolean));
+  const gorevItems = recent.filter(isGorevNotification);
+  const gorevUnreadCount = gorevItems.filter((n) => !n.is_read).length;
+  const shownItems = tab === 'gorev' ? gorevItems : recent;
+  const branchNames = new Set(shownItems.map((n) => n.sube_ad).filter(Boolean));
   const showBranch = branchNames.size > 1;
   const quiet = soundMuted || soundVolume === 0;
 
@@ -325,10 +347,7 @@ export default function NotificationBell({ pollInterval = 8000 }: Props) {
         aria-label="Bildirimler"
         aria-expanded={open}
       >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-        </svg>
+        <Bell size={18} strokeWidth={1.9} aria-hidden />
         {unreadCount > 0 && (
           <span className="notif-bell-count">
             {unreadCount > 99 ? '99+' : unreadCount}
@@ -396,11 +415,36 @@ export default function NotificationBell({ pollInterval = 8000 }: Props) {
             <span>{quiet ? 0 : soundVolume}%</span>
           </div>
 
+          <div className="notif-tabs" role="tablist" aria-label="Bildirim filtresi">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'all'}
+              className={`notif-tab${tab === 'all' ? ' is-active' : ''}`}
+              onClick={() => setTab('all')}
+            >
+              <span>Tümü</span>
+              {unreadCount > 0 && <span className="notif-tab-count">{unreadCount > 99 ? '99+' : unreadCount}</span>}
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'gorev'}
+              className={`notif-tab${tab === 'gorev' ? ' is-active' : ''}`}
+              onClick={() => setTab('gorev')}
+            >
+              <span>Görevler</span>
+              {gorevUnreadCount > 0 && <span className="notif-tab-count">{gorevUnreadCount > 99 ? '99+' : gorevUnreadCount}</span>}
+            </button>
+          </div>
+
           <div className="notif-list">
-            {recent.length === 0 ? (
-              <div className="notif-empty">Bildirim yok</div>
+            {shownItems.length === 0 ? (
+              <div className="notif-empty">
+                {tab === 'gorev' ? 'Yeni görev bildirimi yok.' : 'Bildirim yok'}
+              </div>
             ) : (
-              recent.map((n) => {
+              shownItems.map((n) => {
                 const parts = splitTitle(n.baslik);
                 return (
                   <button
@@ -409,8 +453,8 @@ export default function NotificationBell({ pollInterval = 8000 }: Props) {
                     className={`notif-row${n.is_read ? '' : ' is-unread'}`}
                     onClick={() => handleClick(n)}
                   >
-                    <span className="notif-row-icon" style={{ background: `${n.renk}18`, color: n.renk }}>
-                      {n.ikon}
+                    <span className="notif-row-icon" style={{ background: `${n.renk || '#0262a7'}18`, color: n.renk || '#0262a7' }}>
+                      {n.ikon || (isGorevNotification(n) ? '📋' : '🔔')}
                     </span>
                     <span className="notif-row-body">
                       {parts.kicker ? <span className="notif-kicker">{parts.kicker}</span> : null}
@@ -427,8 +471,12 @@ export default function NotificationBell({ pollInterval = 8000 }: Props) {
             )}
           </div>
 
-          <Link href={allNotificationsHref} className="notif-foot" onClick={() => setOpen(false)}>
-            Tüm bildirimleri görüntüle
+          <Link
+            href={tab === 'gorev' ? allGorevHref : allNotificationsHref}
+            className="notif-foot"
+            onClick={() => setOpen(false)}
+          >
+            {tab === 'gorev' ? 'Görevlere git' : 'Tüm bildirimleri görüntüle'}
           </Link>
         </div>
       )}

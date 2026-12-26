@@ -26,6 +26,7 @@ import {
   WEEKDAY_LABELS,
 } from '@/lib/study-program-api';
 import { fetchCoaches, fetchCoachStudents, type Coach, type CoachStudent } from '@/lib/coaching-api';
+import PortalSelect from '@/components/ui/PortalSelect';
 
 import HomeworkPoolCard from '@/components/admin/coaching/study-program/HomeworkPoolCard';
 import DayColumn from '@/components/admin/coaching/study-program/DayColumn';
@@ -1038,40 +1039,49 @@ export default function StudyProgramEditor({
           <div className="sps-pickers">
             <label className="sps-field">
               <span className="sps-field-tag">Koç</span>
-              <select
-                value={selectedCoach ?? ''}
-                onChange={(e) => setSelectedCoach(Number(e.target.value) || null)}
-              >
-                <option value="">Koç seçin</option>
-                {coaches.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.teacher_full_name}
-                  </option>
-                ))}
-              </select>
+              <PortalSelect
+                size="sm"
+                ariaLabel="Koç"
+                value={selectedCoach ? String(selectedCoach) : ''}
+                onChange={(val) => setSelectedCoach(Number(val) || null)}
+                placeholder="Koç seçin"
+                style={{ minWidth: 170 }}
+                options={[
+                  { value: '', label: 'Koç seçin' },
+                  ...coaches.map((c) => ({
+                    value: String(c.id),
+                    label: c.teacher_full_name,
+                  })),
+                ]}
+              />
             </label>
 
             <label className="sps-field">
               <span className="sps-field-tag">Öğrenci</span>
-              <select
-                value={selectedStudent ?? ''}
-                onChange={(e) => {
-                  setSelectedStudent(Number(e.target.value) || null);
+              <PortalSelect
+                size="sm"
+                ariaLabel="Öğrenci"
+                disabled={!selectedCoach || students.length === 0}
+                value={selectedStudent ? String(selectedStudent) : ''}
+                onChange={(val) => {
+                  setSelectedStudent(Number(val) || null);
                   setNewWeekStart('');
                   setNewWeekEnd('');
                   setDateSourceHomeworkId(null);
                 }}
-                disabled={!selectedCoach || students.length === 0}
-              >
-                <option value="">
-                  {!selectedCoach ? 'Önce koç seçin' : students.length === 0 ? 'Öğrenci yok' : 'Öğrenci seçin'}
-                </option>
-                {students.map((s) => (
-                  <option key={s.student_id ?? s.student} value={s.student_id ?? s.student}>
-                    {s.student_full_name}
-                  </option>
-                ))}
-              </select>
+                placeholder={!selectedCoach ? 'Önce koç seçin' : students.length === 0 ? 'Öğrenci yok' : 'Öğrenci seçin'}
+                style={{ minWidth: 190 }}
+                options={[
+                  {
+                    value: '',
+                    label: !selectedCoach ? 'Önce koç seçin' : students.length === 0 ? 'Öğrenci yok' : 'Öğrenci seçin',
+                  },
+                  ...students.map((s) => ({
+                    value: String(s.student_id ?? s.student),
+                    label: s.student_full_name,
+                  })),
+                ]}
+              />
             </label>
           </div>
         </header>

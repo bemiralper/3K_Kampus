@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
+import { Building2, Calendar, ChevronDown, MapPin } from "lucide-react";
 import { useKurum, Kurum, Sube, EgitimYili } from "@/lib/contexts/KurumContext";
 
 type ContextSelectorProps = {
@@ -28,14 +29,22 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
   const popoverRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
+    if (!showPopover) return;
     const handleClickOutside = (event: MouseEvent) => {
       if (popoverRef.current && !popoverRef.current.contains(event.target as Node)) {
         setShowPopover(false);
       }
     };
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setShowPopover(false);
+    };
     document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+    document.addEventListener("keydown", handleKey);
+    return () => {
+      document.removeEventListener("mousedown", handleClickOutside);
+      document.removeEventListener("keydown", handleKey);
+    };
+  }, [showPopover]);
 
   const handleKurumSelect = (kurum: Kurum) => {
     setActiveKurum(kurum);
@@ -53,8 +62,16 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
   };
 
   const summaryParts: string[] = [];
-  if (activeKurum) summaryParts.push(activeKurum.ad.length > 12 ? activeKurum.ad.substring(0, 12) + "…" : activeKurum.ad);
-  if (activeSube) summaryParts.push(activeSube.ad.length > 10 ? activeSube.ad.substring(0, 10) + "…" : activeSube.ad);
+  if (activeKurum) {
+    summaryParts.push(activeKurum.ad.length > 16 ? activeKurum.ad.substring(0, 16) + "…" : activeKurum.ad);
+  }
+  const sameKurumAndSube =
+    activeKurum &&
+    activeSube &&
+    activeKurum.ad.trim().toLocaleLowerCase("tr") === activeSube.ad.trim().toLocaleLowerCase("tr");
+  if (activeSube && !sameKurumAndSube) {
+    summaryParts.push(activeSube.ad.length > 14 ? activeSube.ad.substring(0, 14) + "…" : activeSube.ad);
+  }
   if (activeEgitimYili) summaryParts.push(`${activeEgitimYili.baslangic_yil}-${activeEgitimYili.bitis_yil}`);
   const summaryText = summaryParts.length > 0 ? summaryParts.join(" • ") : "Bağlam Seçin";
 
@@ -63,9 +80,9 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
   }
 
   const tabs = [
-    { key: "kurum" as const, label: "Kurum", icon: "🏢" },
-    { key: "sube" as const, label: "Şube", icon: "🏠" },
-    { key: "yil" as const, label: "Yıl", icon: "📅" },
+    { key: "kurum" as const, label: "Kurum", Icon: Building2 },
+    { key: "sube" as const, label: "Şube", Icon: MapPin },
+    { key: "yil" as const, label: "Yıl", Icon: Calendar },
   ];
 
   const isMobileBar = layout === "mobile-bar";
@@ -78,18 +95,16 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
         onClick={() => setShowPopover(!showPopover)}
         title="Kurum / Şube / Eğitim Yılı Seçimi"
         aria-label="Kurum, şube ve eğitim yılı seç"
+        aria-expanded={showPopover}
+        aria-haspopup="dialog"
       >
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6" />
-        </svg>
+        <Building2 size={15} strokeWidth={1.9} aria-hidden />
         <span className="ctx-compact-text">{summaryText}</span>
-        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ flexShrink: 0, opacity: 0.5 }}>
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
+        <ChevronDown size={13} strokeWidth={2} style={{ flexShrink: 0, opacity: 0.65 }} aria-hidden />
       </button>
 
       {showPopover && (
-        <div className="ctx-popover">
+        <div className="ctx-popover" role="dialog" aria-label="Kurum, şube ve eğitim yılı">
           <div className="ctx-popover-tabs">
             {tabs.map((tab) => (
               <button
@@ -98,7 +113,7 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
                 className={`ctx-tab ${activeTab === tab.key ? "active" : ""}`}
                 onClick={() => setActiveTab(tab.key)}
               >
-                <span>{tab.icon}</span>
+                <tab.Icon size={14} strokeWidth={1.9} aria-hidden />
                 <span>{tab.label}</span>
                 {tab.key === "kurum" && activeKurum && <span className="ctx-tab-dot" />}
                 {tab.key === "sube" && activeSube && <span className="ctx-tab-dot" />}
@@ -199,12 +214,12 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
           align-items: center;
           gap: 8px;
           padding: 7px 14px;
-          background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%);
-          border: 1px solid #e2e8f0;
-          border-radius: 8px;
+          background: var(--ctx-bg, linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%));
+          border: 1px solid var(--ctx-border, #e2e8f0);
+          border-radius: var(--ctx-radius, 8px);
           font-size: 12.5px;
           font-weight: 500;
-          color: #334155;
+          color: var(--ctx-text, #334155);
           cursor: pointer;
           transition: all 0.2s ease;
           max-width: 100%;
@@ -212,12 +227,12 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
           width: 100%;
         }
         .ctx-compact-btn:hover {
-          border-color: #0262a7;
-          background: linear-gradient(135deg, #f0f7ff 0%, #e8f2ff 100%);
+          border-color: var(--primary, #0262a7);
+          background: var(--ctx-bg-hover, linear-gradient(135deg, #f0f7ff 0%, #e8f2ff 100%));
         }
         .ctx-compact-btn svg {
           flex-shrink: 0;
-          color: #0262a7;
+          color: var(--ctx-accent, var(--primary, #0262a7));
         }
         .ctx-compact-text {
           min-width: 0;
@@ -228,6 +243,7 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
         }
         .ctx-compact-wrapper--mobile-bar {
           width: 100%;
+          max-width: none;
         }
         .ctx-compact-btn--mobile-bar {
           width: 100%;
@@ -235,8 +251,8 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
           justify-content: flex-start;
           padding: 8px 12px;
           font-size: 12px;
-          background: #f0f7ff;
-          border-color: #bfdbfe;
+          background: var(--ctx-bg, #f0f7ff);
+          border-color: var(--ctx-border, #bfdbfe);
         }
         .ctx-compact-btn--mobile-bar .ctx-compact-text {
           display: block;
@@ -254,10 +270,10 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
           left: 0;
           width: 340px;
           max-width: calc(100vw - 24px);
-          background: white;
-          border: 1px solid #e2e8f0;
-          border-radius: 12px;
-          box-shadow: 0 12px 40px rgba(0, 0, 0, 0.14);
+          background: var(--ctx-popover-bg, white);
+          border: 1px solid var(--ctx-border, #e2e8f0);
+          border-radius: 14px;
+          box-shadow: var(--ctx-popover-shadow, 0 12px 40px rgba(0, 0, 0, 0.14));
           z-index: 1000;
           overflow: hidden;
           animation: ctxFade 0.2s ease;
@@ -268,8 +284,8 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
         }
         .ctx-popover-tabs {
           display: flex;
-          border-bottom: 1px solid #e2e8f0;
-          background: #f8fafc;
+          border-bottom: 1px solid var(--ctx-border, #e2e8f0);
+          background: var(--ctx-tab-bar-bg, #f8fafc);
         }
         .ctx-tab {
           flex: 1;
@@ -282,19 +298,19 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
           background: none;
           font-size: 12px;
           font-weight: 500;
-          color: #64748b;
+          color: var(--ctx-muted, #64748b);
           cursor: pointer;
           transition: all 0.15s;
           position: relative;
         }
         .ctx-tab:hover {
-          color: #0262a7;
-          background: #f0f7ff;
+          color: var(--ctx-accent, var(--primary, #0262a7));
+          background: var(--ctx-item-active-bg, #f0f7ff);
         }
         .ctx-tab.active {
-          color: #0262a7;
-          background: white;
-          box-shadow: inset 0 -2px 0 #0262a7;
+          color: var(--ctx-accent, var(--primary, #0262a7));
+          background: var(--ctx-popover-bg, white);
+          box-shadow: inset 0 -2px 0 var(--ctx-accent, var(--primary, #0262a7));
         }
         .ctx-tab-dot {
           width: 6px;
@@ -317,19 +333,19 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
           padding: 9px 12px;
           background: none;
           border: none;
-          border-radius: 6px;
+          border-radius: 8px;
           font-size: 13px;
-          color: #334155;
+          color: var(--ctx-text, #334155);
           cursor: pointer;
           transition: all 0.15s;
           text-align: left;
         }
         .ctx-item:hover {
-          background: #f1f5f9;
+          background: var(--ctx-item-hover-bg, #f1f5f9);
         }
         .ctx-item.active {
-          background: #eff6ff;
-          color: #0262a7;
+          background: var(--ctx-item-active-bg, #eff6ff);
+          color: var(--ctx-accent, var(--primary, #0262a7));
           font-weight: 500;
         }
         .ctx-item-name {
@@ -351,7 +367,7 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
         .ctx-empty {
           padding: 20px;
           text-align: center;
-          color: #94a3b8;
+          color: var(--ctx-muted, #94a3b8);
           font-size: 13px;
         }
         .ctx-popover-footer {
@@ -359,16 +375,16 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
           align-items: center;
           gap: 6px;
           padding: 8px 14px;
-          background: #f8fafc;
-          border-top: 1px solid #e2e8f0;
+          background: var(--ctx-tab-bar-bg, #f8fafc);
+          border-top: 1px solid var(--ctx-border, #e2e8f0);
           font-size: 11px;
         }
         .ctx-footer-label {
-          color: #64748b;
+          color: var(--ctx-muted, #64748b);
           font-weight: 600;
         }
         .ctx-footer-value {
-          color: #334155;
+          color: var(--ctx-text, #334155);
           overflow: hidden;
           text-overflow: ellipsis;
           white-space: nowrap;

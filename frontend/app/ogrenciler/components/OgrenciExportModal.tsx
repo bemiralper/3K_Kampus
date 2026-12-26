@@ -84,6 +84,24 @@ function buildExportParams(
   return params;
 }
 
+const EXPORT_PRESETS: { id: string; label: string; keys: string[] }[] = [
+  {
+    id: 'ozet',
+    label: 'Özet',
+    keys: ['tam_ad', 'sinif_seviyesi', 'koc_adi'],
+  },
+  {
+    id: 'iletisim',
+    label: 'İletişim & Veli',
+    keys: ['tam_ad', 'telefon', 'veli_ad_soyad', 'veli_telefon', 'veli_yakinlik_display'],
+  },
+  {
+    id: 'tumu',
+    label: 'Tam Liste',
+    keys: EXPORT_COLUMNS.map((c) => c.key),
+  },
+];
+
 const ORIENTATION_OPTIONS: { id: PdfOrientation; label: string }[] = [
   { id: 'portrait', label: 'Dikey' },
   { id: 'landscape', label: 'Yatay' },
@@ -176,6 +194,21 @@ export default function OgrenciExportModal({
     return map;
   }, [selectedKeys]);
 
+  const columnLabelMap = useMemo(() => {
+    const map = new Map<string, string>();
+    EXPORT_COLUMNS.forEach((c) => map.set(c.key, c.label));
+    return map;
+  }, []);
+
+  const activePresetId = useMemo(() => {
+    const match = EXPORT_PRESETS.find(
+      (p) =>
+        p.keys.length === selectedKeys.length &&
+        p.keys.every((k, idx) => selectedKeys[idx] === k),
+    );
+    return match?.id || null;
+  }, [selectedKeys]);
+
   const groupedColumns = useMemo(() => groupExportColumns(EXPORT_COLUMNS), []);
 
   const selectedIdList = useMemo(
@@ -191,7 +224,7 @@ export default function OgrenciExportModal({
     ?? (mode === 'selected' ? 'Seçili Öğrencileri Dışa Aktar' : 'Listeyi Dışa Aktar');
   const modalSubtitle = exportContext?.subtitle
     ?? (mode === 'selected'
-      ? `${selectedCount} öğrenci · aktif filtreler uygulanır`
+      ? `${selectedCount} seçili öğrenci dışa aktarılacak`
       : 'Filtrelenmiş listenin tamamını indirin');
 
   if (!open) return null;
@@ -406,31 +439,28 @@ export default function OgrenciExportModal({
                   ))}
                 </div>
               </div>
-
-              <div className="ogrenci-export-summary ogrenci-export-summary--compact">
-                <div className="ogrenci-export-summary-row">
-                  <span>Kapsam</span>
-                  <strong>{mode === 'selected' ? `${selectedCount} seçili` : 'Tüm liste'}</strong>
-                </div>
-                <div className="ogrenci-export-summary-row">
-                  <span>Sütun</span>
-                  <strong>{selectedKeys.length} / {EXPORT_COLUMNS.length}</strong>
-                </div>
-                <div className="ogrenci-export-summary-row">
-                  <span>Çıktı</span>
-                  <strong>{fileNamePrefix}{formatMeta.ext}</strong>
-                </div>
-              </div>
             </section>
 
             <section className="ogrenci-export-section">
-              <div className="ogrenci-export-columns-header">
-                <div>
-                  <h4 className="ogrenci-filter-subsection-title">Sütun Seçimi</h4>
-                  <p className="ogrenci-export-columns-hint">
-                    Seçim sırası soldan sağa sütun sırasını belirler. Sağdaki numara sırayı gösterir.
-                  </p>
+              <div className="ogrenci-export-presets">
+                <span className="ogrenci-filter-subsection-title">Hazır Şablon</span>
+                <div className="ogrenci-export-preset-row" role="group" aria-label="Hazır şablonlar">
+                  {EXPORT_PRESETS.map((preset) => (
+                    <button
+                      key={preset.id}
+                      type="button"
+                      aria-pressed={activePresetId === preset.id}
+                      className={`ogrenci-export-preset-btn${activePresetId === preset.id ? ' active' : ''}`}
+                      onClick={() => setSelectedKeys([...preset.keys])}
+                    >
+                      {preset.label}
+                    </button>
+                  ))}
                 </div>
+              </div>
+
+              <div className="ogrenci-export-columns-header">
+                <h4 className="ogrenci-filter-subsection-title">Sütun Seçimi</h4>
                 <div className="ogrenci-export-columns-actions">
                   <button type="button" className="ogrenci-export-link-btn" onClick={selectAllColumns}>
                     Tümünü seç
@@ -440,9 +470,28 @@ export default function OgrenciExportModal({
                   </button>
                 </div>
               </div>
+
+              {selectedKeys.length > 0 && (
+                <div className="ogrenci-export-order-strip" aria-label="Çıktı sütun sırası">
+                  {selectedKeys.map((key, idx) => (
+                    <button
+                      key={key}
+                      type="button"
+                      className="ogrenci-export-order-chip"
+                      onClick={() => toggleKey(key)}
+                      title="Kaldırmak için tıklayın"
+                    >
+                      <span className="ogrenci-export-order-num">{idx + 1}</span>
+                      <span>{columnLabelMap.get(key) || key}</span>
+                      <span className="ogrenci-export-order-x" aria-hidden>×</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+
               <div className="ogrenci-export-columns-groups">
                 {groupedColumns.map(({ group, columns }) => (
-                  <div className="ogrenci-export-column-group" key={group}>
+                  <div className="ogrenci-export-column-group ogrenci-export-column-group--card" key={group}>
                     <span className="ogrenci-export-column-group-label">{group}</span>
                     <div className="ogrenci-export-columns-grid">
                       {columns.map((col) => {
@@ -481,26 +530,32 @@ export default function OgrenciExportModal({
         </div>
 
         <div className="ogrenci-filter-drawer-footer">
-          <button type="button" className="ogl-btn ogl-btn--ghost" onClick={onClose} disabled={loading}>
-            Vazgeç
-          </button>
-          <button type="button" className="ogl-btn ogl-btn--primary ogrenci-export-submit" onClick={handleExport} disabled={loading}>
-            {loading ? (
-              <>
-                <span className="ogl-spinner ogl-spinner--sm ogl-spinner--light" aria-hidden />
-                Hazırlanıyor…
-              </>
-            ) : (
-              <>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                  <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
-                  <polyline points="7 10 12 15 17 10" />
-                  <line x1="12" y1="15" x2="12" y2="3" />
-                </svg>
-                {formatMeta.label} İndir
-              </>
-            )}
-          </button>
+          <span className="ogrenci-filter-footer-info">
+            {fileNamePrefix}{formatMeta.ext} · {selectedKeys.length} sütun
+            {mode === 'selected' ? ` · ${selectedCount} seçili` : ''}
+          </span>
+          <div className="ogrenci-filter-footer-actions">
+            <button type="button" className="ogl-btn ogl-btn--ghost" onClick={onClose} disabled={loading}>
+              Vazgeç
+            </button>
+            <button type="button" className="ogl-btn ogl-btn--primary ogrenci-export-submit" onClick={handleExport} disabled={loading}>
+              {loading ? (
+                <>
+                  <span className="ogl-spinner ogl-spinner--sm ogl-spinner--light" aria-hidden />
+                  Hazırlanıyor…
+                </>
+              ) : (
+                <>
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
+                    <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                    <polyline points="7 10 12 15 17 10" />
+                    <line x1="12" y1="15" x2="12" y2="3" />
+                  </svg>
+                  {formatMeta.label} İndir
+                </>
+              )}
+            </button>
+          </div>
         </div>
       </div>
     </div>

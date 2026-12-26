@@ -261,11 +261,18 @@ class BookTypeViewSet(viewsets.ModelViewSet):
     
     def destroy(self, request, *args, **kwargs):
         instance = self.get_object()
-        # Önce bu türü kullanan kitap var mı kontrol et
-        if instance.books.filter(aktif_mi=True).exists():
+        # Aktif veya pasif/arşivlenmiş kitap bu türe bağlıysa silme engellenir
+        total_books = instance.books.count()
+        if total_books:
+            active_books = instance.books.filter(aktif_mi=True).count()
+            passive_books = total_books - active_books
             return Response({
                 'success': False,
-                'error': 'Bu türü kullanan aktif kitaplar var. Önce kitapları silin veya türlerini değiştirin.'
+                'error': (
+                    f'Bu kitap türü silinemez: {total_books} kitap bağlı '
+                    f'({active_books} aktif, {passive_books} pasif/arşiv). '
+                    'Önce kitapların türünü değiştirin.'
+                ),
             }, status=status.HTTP_400_BAD_REQUEST)
         # Hard delete - gerçekten sil
         instance.delete()
@@ -516,7 +523,11 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
             search = search.strip()
             if search:
                 queryset = queryset.filter(
-                    Q(ad__icontains=search) | Q(kod__icontains=search)
+                    Q(ad__icontains=search)
+                    | Q(kod__icontains=search)
+                    | Q(isbn__icontains=search)
+                    | Q(publisher__ad__icontains=search)
+                    | Q(yazar__icontains=search)
                 )
 
         return queryset

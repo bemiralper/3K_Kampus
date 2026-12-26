@@ -10,6 +10,8 @@ export function isChunkLoadError(message = "", stack = ""): boolean {
     combined.includes("originalFactory.call") ||
     combined.includes("parallelRoutes") ||
     combined.includes("newCache") ||
+    (combined.includes("__webpack_require__.") &&
+      combined.includes("is not a function")) ||
     (combined.includes("null is not an object") && combined.includes("evaluating"))
   );
 }

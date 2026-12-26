@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { ChevronDown, Plus, Check } from "lucide-react";
 import {
   createPublisher,
   fetchPublishers,
@@ -22,6 +23,7 @@ export default function PublisherPicker({ value, label, onChange }: Props) {
   const [quickKisa, setQuickKisa] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const wrapRef = useRef<HTMLDivElement>(null);
 
   const load = async () => {
     const res = await fetchPublishers({ aktif: "true" });
@@ -35,6 +37,24 @@ export default function PublisherPicker({ value, label, onChange }: Props) {
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onDocClick);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDocClick);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
 
   const selected = publishers.find((p) => p.id === value) || null;
   const display = label || selected?.ad || "";
@@ -73,44 +93,29 @@ export default function PublisherPicker({ value, label, onChange }: Props) {
   };
 
   return (
-    <div className="kk-field" style={{ position: "relative" }}>
+    <div ref={wrapRef} className="kk-field kk-pub-wrap">
       <label className="kk-label">Yayınevi</label>
       <button
         type="button"
-        className="kk-input"
-        style={{ textAlign: "left", cursor: "pointer" }}
+        className={`kk-input kk-pub-trigger${open ? " is-open" : ""}`}
         onClick={() => setOpen((v) => !v)}
       >
-        {display || "Yayınevi ara…"}
+        <span className={display ? "kk-pub-val" : "kk-pub-placeholder"}>
+          {display || "Yayınevi ara…"}
+        </span>
+        <ChevronDown size={15} className="kk-pub-chevron" />
       </button>
       {value != null && (
         <button
           type="button"
-          className="kk-hint"
-          style={{ marginTop: 4, background: "none", border: 0, cursor: "pointer", color: "#64748b" }}
+          className="kk-hint kk-pub-clear"
           onClick={() => onChange(null, "")}
         >
           Seçimi temizle
         </button>
       )}
       {open && (
-        <div
-          style={{
-            position: "absolute",
-            zIndex: 40,
-            left: 0,
-            right: 0,
-            top: "100%",
-            marginTop: 4,
-            background: "#fff",
-            border: "1px solid #e2e8f0",
-            borderRadius: 10,
-            boxShadow: "0 12px 28px rgba(15,23,42,0.12)",
-            maxHeight: 280,
-            overflow: "auto",
-            padding: 8,
-          }}
-        >
+        <div className="kk-pub-dropdown">
           <input
             className="kk-input"
             autoFocus
@@ -118,54 +123,43 @@ export default function PublisherPicker({ value, label, onChange }: Props) {
             value={query}
             onChange={(e) => setQuery(e.target.value)}
           />
-          <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 4 }}>
-            {filtered.map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => {
-                  onChange(p.id, p.ad);
-                  setOpen(false);
-                  setQuery("");
-                }}
-                style={{
-                  textAlign: "left",
-                  padding: "8px 10px",
-                  borderRadius: 8,
-                  border: value === p.id ? "1px solid #0061a6" : "1px solid transparent",
-                  background: value === p.id ? "#e8f3fb" : "transparent",
-                  cursor: "pointer",
-                }}
-              >
-                <div style={{ fontWeight: 600 }}>{p.ad}</div>
-                {p.kisa_ad && p.kisa_ad !== p.ad && (
-                  <div style={{ fontSize: 12, color: "#64748b" }}>{p.kisa_ad}</div>
-                )}
-              </button>
-            ))}
+          <div className="kk-pub-list">
+            {filtered.map((p) => {
+              const active = value === p.id;
+              return (
+                <button
+                  key={p.id}
+                  type="button"
+                  className={`kk-pub-item${active ? " is-active" : ""}`}
+                  onClick={() => {
+                    onChange(p.id, p.ad);
+                    setOpen(false);
+                    setQuery("");
+                  }}
+                >
+                  <div className="kk-pub-item-main">
+                    <div className="kk-pub-name">{p.ad}</div>
+                    {p.kisa_ad && p.kisa_ad !== p.ad && (
+                      <div className="kk-pub-sub">{p.kisa_ad}</div>
+                    )}
+                  </div>
+                  {active && <Check size={14} className="kk-pub-check" />}
+                </button>
+              );
+            })}
             {!filtered.length && (
-              <div style={{ padding: 8, color: "#64748b", fontSize: 13 }}>Sonuç yok</div>
+              <div className="kk-pub-empty">Sonuç bulunamadı</div>
             )}
           </div>
           <button
             type="button"
-            style={{
-              marginTop: 8,
-              width: "100%",
-              padding: "8px 10px",
-              borderRadius: 8,
-              border: "1px dashed #94a3b8",
-              background: "#f8fafc",
-              cursor: "pointer",
-              fontWeight: 600,
-              color: "#0061a6",
-            }}
-            onClick={() => setShowQuick(true)}
+            className="kk-pub-add-btn"
+            onClick={() => setShowQuick((v) => !v)}
           >
-            + Yeni Yayınevi Ekle
+            <Plus size={14} /> Yeni Yayınevi Ekle
           </button>
           {showQuick && (
-            <div style={{ marginTop: 8, display: "flex", flexDirection: "column", gap: 6 }}>
+            <div className="kk-pub-quick">
               <input
                 className="kk-input"
                 placeholder="Yayınevi adı"
@@ -178,7 +172,7 @@ export default function PublisherPicker({ value, label, onChange }: Props) {
                 value={quickKisa}
                 onChange={(e) => setQuickKisa(e.target.value)}
               />
-              {error && <div style={{ color: "#b91c1c", fontSize: 12 }}>{error}</div>}
+              {error && <div className="kk-pub-error">{error}</div>}
               <button
                 type="button"
                 className="kk-btn kk-btn-primary"

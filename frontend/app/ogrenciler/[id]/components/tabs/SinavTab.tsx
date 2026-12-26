@@ -28,6 +28,7 @@ import {
 } from "@/components/coach/student360/examAnalyticsModel";
 import StudentDetailModal from "@/components/olcme/analysis/StudentDetailModal";
 import { puanAyarlariApi, studentExamApi } from "@/components/olcme/api";
+import AuraSelect from "../AuraSelect";
 import type {
   DevelopmentResponse,
   StudentAnalysis,
@@ -596,18 +597,15 @@ export default function SinavTab({ ogrenciId }: { ogrenciId: number }) {
         </div>
         <div className={s.actions}>
           {yearOptions.length > 0 && (
-            <label className={s.year}>
-              Puan yılı
-              <select
-                aria-label="Puan referans yılı"
-                value={rankingYear ?? yearOptions[0]}
-                onChange={event => setRankingYear(Number(event.target.value))}
-              >
-                {yearOptions.map(year => (
-                  <option key={year} value={year}>{year}</option>
-                ))}
-              </select>
-            </label>
+            <div className={s.year}>
+              <span>Puan yılı</span>
+              <AuraSelect
+                ariaLabel="Puan referans yılı"
+                value={String(rankingYear ?? yearOptions[0])}
+                options={yearOptions.map(year => ({ value: String(year), label: String(year) }))}
+                onChange={val => setRankingYear(Number(val))}
+              />
+            </div>
           )}
           <button type="button" className={s.reportBtn} onClick={() => setReportOpen(true)}>
             Veli raporu
@@ -775,53 +773,179 @@ function ExamTable({
   onKarne: (exam: StudentExamResult) => void;
 }) {
   return (
-    <div className={s.tableCard}>
-      <div className={s.tableScroll}>
-        <table className={s.table}>
-          <thead>
-            <tr>
-              <th style={{ width: 36 }} />
-              <th>Sınav</th>
-              <th className={s.num}>Net</th>
-              <th className={s.num}>Puan</th>
-              <th>Ders netleri</th>
-              <th className={s.num}>Kurum sırası</th>
-              <th className={s.num}>İlk %</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {items.map(exam => {
-              const open = expanded === exam.exam_id;
-              const sections = sectionRows(exam);
-              const delta = deltas.get(exam.exam_id);
-              const chips = chipSections(exam);
-              const prevChips = delta ? new Map(chipSections(delta.prev).map(section => [sectionKey(section.section_name), section.net])) : null;
-              const score = scoreOf(exam);
-              const ilk = ilkOf(exam);
-              const rank = trRank(exam);
-              return (
-                <ExamBlock
-                  key={exam.exam_id}
-                  exam={exam}
-                  open={open}
-                  sections={sections}
-                  delta={delta}
-                  chips={chips}
-                  prevChips={prevChips}
-                  score={score}
-                  ilk={ilk}
-                  rank={rank}
-                  showType={showType}
-                  onToggle={() => onToggle(exam.exam_id)}
-                  onKarne={() => onKarne(exam)}
-                />
-              );
-            })}
-          </tbody>
-        </table>
+    <>
+      {/* Masaüstü (>= 900px): Geniş Aura cam tablo */}
+      <div className={`${s.tableCard} ${s.desktopOnly}`}>
+        <div className={s.tableScroll}>
+          <table className={s.table} data-no-cards="1">
+            <thead>
+              <tr>
+                <th style={{ width: 36 }} />
+                <th>Sınav</th>
+                <th className={s.num}>Net</th>
+                <th className={s.num}>Puan</th>
+                <th>Ders netleri</th>
+                <th className={s.num}>Kurum sırası</th>
+                <th className={s.num}>İlk %</th>
+                <th />
+              </tr>
+            </thead>
+            <tbody>
+              {items.map(exam => {
+                const open = expanded === exam.exam_id;
+                const sections = sectionRows(exam);
+                const delta = deltas.get(exam.exam_id);
+                const chips = chipSections(exam);
+                const prevChips = delta ? new Map(chipSections(delta.prev).map(section => [sectionKey(section.section_name), section.net])) : null;
+                const score = scoreOf(exam);
+                const ilk = ilkOf(exam);
+                const rank = trRank(exam);
+                return (
+                  <ExamBlock
+                    key={exam.exam_id}
+                    exam={exam}
+                    open={open}
+                    sections={sections}
+                    delta={delta}
+                    chips={chips}
+                    prevChips={prevChips}
+                    score={score}
+                    ilk={ilk}
+                    rank={rank}
+                    showType={showType}
+                    onToggle={() => onToggle(exam.exam_id)}
+                    onKarne={() => onKarne(exam)}
+                  />
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
-    </div>
+
+      {/* Mobil / Tablet Dikey (< 900px): Kompakt Aura sınav kartı + yatay D/Y/B/Net tablosu */}
+      <div className={s.mobileList}>
+        {items.map(exam => {
+          const open = expanded === exam.exam_id;
+          const sections = sectionRows(exam);
+          const delta = deltas.get(exam.exam_id);
+          const chips = chipSections(exam);
+          const score = scoreOf(exam);
+          const ilk = ilkOf(exam);
+          const rank = trRank(exam);
+          const canOpen = sections.length > 0;
+          return (
+            <article key={exam.exam_id} className={s.mCard}>
+              <div className={s.mHead}>
+                <div className={s.mHeadCopy}>
+                  <div className={s.examName}>{exam.exam_name}</div>
+                  <div className={s.examDate}>
+                    {dateLabel(exam.exam_date, true)}
+                    {showType ? ` · ${exam.exam_type_display || examTypeLabel(exam.exam_type)}` : ""}
+                  </div>
+                </div>
+                {exam.answer_id ? (
+                  <button type="button" className={s.karneBtn} onClick={() => onKarne(exam)}>
+                    Karne
+                  </button>
+                ) : null}
+              </div>
+
+              <div className={s.mStats}>
+                <div className={s.mStat}>
+                  <span className={s.mStatLabel}>Net</span>
+                  <span className={s.mStatVal}>{fixedLabel(exam.total_net)}</span>
+                  <Delta value={delta?.net ?? null} />
+                </div>
+                <div className={s.mStat}>
+                  <span className={s.mStatLabel}>Puan</span>
+                  <span className={s.mStatVal}>{fixedLabel(score)}</span>
+                  {rank && <span className={s.mStatSub}>TR {rank}</span>}
+                </div>
+                <div className={s.mStat}>
+                  <span className={s.mStatLabel}>Kurum</span>
+                  <span className={s.mStatVal}>
+                    {exam.kurum_ici_sira > 0 ? `${exam.kurum_ici_sira}/${exam.toplam_ogrenci}` : "—"}
+                  </span>
+                </div>
+                <div className={s.mStat}>
+                  <span className={s.mStatLabel}>İlk %</span>
+                  <span className={`${s.mStatVal} ${ilk ? ILK_CLASS[ilk.tone] : ""}`}>
+                    {ilk ? ilk.text.replace(/^ilk\s+/i, "") : "—"}
+                  </span>
+                </div>
+              </div>
+
+              {chips.length > 0 && (
+                <div className={s.mChips}>
+                  {chips.map(section => (
+                    <span
+                      key={section.section_id}
+                      className={`${s.chip} ${rateClass(section.net, section.question_count)}`}
+                    >
+                      <span className={s.chipName}>{shortSection(section.section_name)}</span>
+                      <span className={s.chipNet}>{chipNet(section.net)}</span>
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {canOpen && (
+                <button
+                  type="button"
+                  className={s.mToggle}
+                  aria-expanded={open}
+                  onClick={() => onToggle(exam.exam_id)}
+                >
+                  <span>Ders dökümü ({sections.length})</span>
+                  <svg
+                    width="14"
+                    height="14"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="2.4"
+                    style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.16s ease" }}
+                  >
+                    <path d="m6 9 6 6 6-6" />
+                  </svg>
+                </button>
+              )}
+
+              {open && (
+                <div className={s.mDetail}>
+                  <p className={s.detailMeta}>
+                    <span className={s.good}>{exam.total_correct}D</span> ·{" "}
+                    <span className={s.bad}>{exam.total_wrong}Y</span> ·{" "}
+                    <span>{exam.total_empty}B</span>
+                    {exam.ham_puan != null && exam.ham_puan > 0 ? ` · Ham ${fixedLabel(exam.ham_puan)}` : ""}
+                  </p>
+                  <div className={s.miniTableWrap}>
+                    <table className={s.detailTable} data-no-cards="1">
+                      <thead>
+                        <tr>
+                          <th>Ders</th>
+                          <th className={s.num}>D</th>
+                          <th className={s.num}>Y</th>
+                          <th className={s.num}>B</th>
+                          <th className={s.num}>Net</th>
+                          <th className={s.num}>S</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {sections.map(section => (
+                          <SectionLines key={section.section_id} section={section} depth={0} />
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    </>
   );
 }
 
@@ -941,7 +1065,7 @@ function ExamBlock({
                 {exam.ham_puan != null && exam.ham_puan > 0 ? ` · ham ${fixedLabel(exam.ham_puan)}` : ""}
                 {rank ? ` · Türkiye sırası ${rank}` : ""}
               </p>
-              <table className={s.detailTable}>
+              <table className={s.detailTable} data-no-cards="1">
                 <thead>
                   <tr>
                     <th>Ders</th>
@@ -967,10 +1091,28 @@ function ExamBlock({
 }
 
 function SectionLines({ section, depth }: { section: SectionNode; depth: number }) {
+  const pct = section.question_count > 0
+    ? Math.max(0, Math.min(100, (section.net / section.question_count) * 100))
+    : 0;
+  const barColor =
+    section.question_count > 0 && section.net / section.question_count >= 0.7
+      ? "var(--ogd-good)"
+      : section.question_count > 0 && section.net / section.question_count >= 0.4
+        ? "var(--ogd-brand)"
+        : "var(--ogd-danger)";
   return (
     <>
       <tr className={depth > 0 ? s.child : undefined}>
-        <td style={depth > 0 ? { paddingLeft: 28 } : undefined}>{section.section_name}</td>
+        <td style={depth > 0 ? { paddingLeft: 24 } : undefined}>
+          <div className={s.secNameCell}>
+            <span>{section.section_name}</span>
+            {depth === 0 && section.question_count > 0 && (
+              <span className={s.secBarTrack} aria-hidden>
+                <span className={s.secBarFill} style={{ width: `${pct}%`, background: barColor }} />
+              </span>
+            )}
+          </div>
+        </td>
         <td className={`${s.num} ${s.good}`}>{section.correct}</td>
         <td className={`${s.num} ${s.bad}`}>{section.wrong}</td>
         <td className={`${s.num} ${s.quiet}`}>{section.empty}</td>
@@ -1066,12 +1208,12 @@ function Gelisim({
             </p>
             <ResponsiveContainer width="100%" height={280}>
               <ComposedChart data={points} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                <CartesianGrid stroke="#eef2f6" vertical={false} />
-                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#7088a4" }} axisLine={false} tickLine={false} />
+                <CartesianGrid stroke="var(--ogd-border)" vertical={false} />
+                <XAxis dataKey="label" tick={{ fontSize: 11, fill: "var(--ogd-text-3)" }} axisLine={false} tickLine={false} />
                 <YAxis
                   yAxisId="net"
                   domain={ceiling ? [0, ceiling] : [0, "auto"]}
-                  tick={{ fontSize: 11, fill: "#7088a4" }}
+                  tick={{ fontSize: 11, fill: "var(--ogd-text-3)" }}
                   axisLine={false}
                   tickLine={false}
                   width={36}
@@ -1081,7 +1223,7 @@ function Gelisim({
                     yAxisId="puan"
                     orientation="right"
                     domain={[(min: number) => Math.floor(min - 15), (max: number) => Math.ceil(max + 15)]}
-                    tick={{ fontSize: 11, fill: "#7088a4" }}
+                    tick={{ fontSize: 11, fill: "var(--ogd-text-3)" }}
                     axisLine={false}
                     tickLine={false}
                     width={42}
@@ -1123,9 +1265,9 @@ function Gelisim({
               <p className={s.chartNote}>Aynı türün dersleri. Eksik ders o sınavda çizilmez.</p>
               <ResponsiveContainer width="100%" height={280}>
                 <LineChart data={points} margin={{ top: 8, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid stroke="#eef2f6" vertical={false} />
-                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: "#7088a4" }} axisLine={false} tickLine={false} />
-                  <YAxis domain={[0, "auto"]} tick={{ fontSize: 11, fill: "#7088a4" }} axisLine={false} tickLine={false} width={32} />
+                  <CartesianGrid stroke="var(--ogd-border)" vertical={false} />
+                  <XAxis dataKey="label" tick={{ fontSize: 11, fill: "var(--ogd-text-3)" }} axisLine={false} tickLine={false} />
+                  <YAxis domain={[0, "auto"]} tick={{ fontSize: 11, fill: "var(--ogd-text-3)" }} axisLine={false} tickLine={false} width={32} />
                   <Tooltip content={<ChartTip />} />
                   <Legend wrapperStyle={{ fontSize: 12, paddingTop: 8 }} />
                   {series.map((item, index) => (

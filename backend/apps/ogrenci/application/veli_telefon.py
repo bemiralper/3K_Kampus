@@ -7,6 +7,18 @@ OgrenciVeli.telefonlar = tüm numaralar (JSON listesi).
 from __future__ import annotations
 
 
+def normalize_tr_phone_digits(value: str) -> str:
+    """Türkiye telefon numarasını +90 / 0090 / baştaki 0 ön eklerinden arındırır."""
+    digits = ''.join(ch for ch in (value or '') if ch.isdigit())
+    if digits.startswith('0090') and len(digits) >= 14:
+        digits = digits[4:]
+    elif digits.startswith('90') and len(digits) >= 12:
+        digits = digits[2:]
+    while digits.startswith('0'):
+        digits = digits[1:]
+    return digits
+
+
 def _clean_numara(value) -> str:
     return (value or '').strip()
 
@@ -38,12 +50,12 @@ def normalize_telefonlar(raw, *, fallback_telefon: str = '') -> list[dict]:
     if not items:
         return []
 
-    # Tekrarlı numaraları birleştir (ilk etiket / WA bayrağı korunur)
+    # Tekrarlı numaraları birleştir (+90 / 0 / parantez farkları aynı numara sayılır)
     seen: set[str] = set()
     deduped: list[dict] = []
     for item in items:
-        key = ''.join(ch for ch in item['numara'] if ch.isdigit())
-        if key in seen:
+        key = normalize_tr_phone_digits(item['numara'])
+        if not key or key in seen:
             continue
         seen.add(key)
         deduped.append(item)

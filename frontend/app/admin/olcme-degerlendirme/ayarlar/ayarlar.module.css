@@ -1,0 +1,216 @@
+.defaultBar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  align-items: flex-end;
+}
+
+.defaultSelect {
+  flex: 1 1 200px;
+  max-width: 280px;
+  min-width: 0;
+}
+
+.defaultSelect :global(button) {
+  height: var(--tm-ctrl-h);
+  min-height: var(--tm-ctrl-h);
+}
+
+.yearTabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  border: 1px solid var(--tm-border);
+  background: var(--tm-subtle);
+  max-width: 100%;
+}
+
+.yearTab {
+  height: 32px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--tm-muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.yearTab:hover {
+  color: var(--tm-text);
+}
+
+.yearTabOn {
+  background: #0262a7;
+  color: #fff;
+}
+
+:global([data-admin-theme="dark"]) .yearTabOn,
+:global([data-coach-theme="dark"]) .yearTabOn {
+  background: #0284c7;
+  color: #fff;
+}
+
+.families {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.family {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+}
+
+.familyTitle {
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--tm-muted);
+}
+
+.familyGrid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.familyGrid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.coeffCard {
+  container-type: inline-size;
+  border: 1px solid var(--tm-border);
+  border-radius: 16px;
+  background: var(--tm-tile-bg);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.coeffHead {
+  padding: 10px 13px;
+  border-bottom: 1px solid var(--tm-border);
+  background: var(--tm-subtle);
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--tm-text);
+}
+
+.coeffBody {
+  padding: 4px 13px 6px;
+  display: flex;
+  flex-direction: column;
+}
+
+.coeffRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--tm-border);
+  font-size: 12px;
+  color: var(--tm-text);
+  min-width: 0;
+}
+
+.coeffRow:last-child {
+  border-bottom: 0;
+}
+
+.coeffLabel {
+  flex: 1 1 auto;
+  min-width: 0;
+  line-height: 1.3;
+  overflow-wrap: break-word;
+}
+
+.coeffInput {
+  width: 82px;
+  height: 32px;
+  padding: 0 8px;
+  text-align: right;
+  flex: 0 0 82px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+@container (max-width: 240px) {
+  .coeffRow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 7px 0;
+  }
+
+  .coeffInput {
+    width: 100%;
+    flex: none;
+    text-align: left;
+  }
+}
+
+@media (max-width: 340px) {
+  .coeffRow {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    padding: 7px 0;
+  }
+
+  .coeffInput {
+    width: 100%;
+    flex: none;
+    text-align: left;
+  }
+}
+
+.coeffFooter {
+  padding: 6px 14px 10px;
+  background: var(--tm-subtle);
+  border-top: 1px solid var(--tm-border);
+  display: flex;
+  flex-direction: column;
+}
+
+.noticeText {
+  max-width: 68ch;
+  font-weight: 500;
+}
+
+@media (max-width: 1100px) {
+  .familyGrid3 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 720px) {
+  .familyGrid2,
+  .familyGrid3 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .yearTab {
+    padding: 0 11px;
+    font-size: 12.5px;
+  }
+
+  .defaultSelect {
+    max-width: none;
+  }
+}

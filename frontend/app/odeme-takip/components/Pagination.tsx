@@ -52,11 +52,13 @@ export default function Pagination({
   const btnBase: React.CSSProperties = {
     padding: "6px 10px",
     borderRadius: 6,
-    border: "1px solid #d1d5db",
-    background: "#fff",
+    borderWidth: 1,
+    borderStyle: "solid",
+    borderColor: "var(--ogl-border, var(--aura-border, #d1d5db))",
+    background: "var(--ogl-surface, var(--aura-glass-strong, #fff))",
     fontSize: 13,
     cursor: "pointer",
-    color: "#374151",
+    color: "var(--ogl-text-2, var(--aura-text, #374151))",
     minWidth: 34,
     textAlign: "center",
     transition: "all .15s",
@@ -65,9 +67,9 @@ export default function Pagination({
 
   const btnActive: React.CSSProperties = {
     ...btnBase,
-    background: KURUM_COLOR,
+    background: "var(--aura-primary, " + KURUM_COLOR + ")",
     color: "#fff",
-    borderColor: KURUM_COLOR,
+    borderColor: "var(--aura-primary, " + KURUM_COLOR + ")",
     fontWeight: 600,
   };
 
@@ -90,10 +92,11 @@ export default function Pagination({
     >
       {/* Sol — Bilgi + Sayfa boyutu */}
       <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-        <span style={{ fontSize: 13, color: "#6b7280" }}>
+        <span style={{ fontSize: 13, color: "var(--ogl-text-3, var(--aura-muted, #6b7280))" }}>
           {totalItems} kayıttan {startItem}-{endItem} arası gösteriliyor
         </span>
         <select
+          aria-label="Sayfa başına kayıt"
           value={pageSize}
           onChange={(e) => {
             onPageSizeChange(Number(e.target.value));
@@ -101,11 +104,13 @@ export default function Pagination({
           }}
           style={{
             padding: "5px 8px",
-            border: "1px solid #d1d5db",
+            borderWidth: 1,
+            borderStyle: "solid",
+            borderColor: "var(--ogl-border, var(--aura-border, #d1d5db))",
             borderRadius: 6,
             fontSize: 13,
-            color: "#374151",
-            background: "#fff",
+            color: "var(--ogl-text-2, var(--aura-text, #374151))",
+            background: "var(--ogl-surface, var(--aura-glass-strong, #fff))",
             cursor: "pointer",
           }}
         >
@@ -122,10 +127,12 @@ export default function Pagination({
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
           {/* Önceki */}
           <button
+            type="button"
             onClick={() => onPageChange(currentPage - 1)}
             disabled={currentPage <= 1}
             style={currentPage <= 1 ? btnDisabled : btnBase}
             title="Önceki sayfa"
+            aria-label="Önceki sayfa"
           >
             ‹
           </button>
@@ -139,6 +146,9 @@ export default function Pagination({
             ) : (
               <button
                 key={page}
+                type="button"
+                aria-current={page === currentPage ? "page" : undefined}
+                aria-label={`Sayfa ${page}`}
                 onClick={() => onPageChange(page as number)}
                 style={page === currentPage ? btnActive : btnBase}
               >
@@ -149,10 +159,12 @@ export default function Pagination({
 
           {/* Sonraki */}
           <button
+            type="button"
             onClick={() => onPageChange(currentPage + 1)}
             disabled={currentPage >= totalPages}
             style={currentPage >= totalPages ? btnDisabled : btnBase}
             title="Sonraki sayfa"
+            aria-label="Sonraki sayfa"
           >
             ›
           </button>

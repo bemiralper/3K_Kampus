@@ -1,8 +1,11 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import ReactDOM from "react-dom";
+import { AlertTriangle, ShieldAlert, UserCheck, X } from "lucide-react";
 import type { KimlikResolveResponse } from "@/lib/kimlik-api";
 import { KIMLIK_APPLY_LABELS, formatKimlikPhone } from "@/lib/kimlik-form-utils";
+import "./kisi-bulundu-modal.css";
 
 type KisiBulunduModalProps = {
   open: boolean;
@@ -11,12 +14,12 @@ type KisiBulunduModalProps = {
   loading?: boolean;
   applyDisabled?: boolean;
   applyLabel?: string;
-  /** Varsayılan: Numarayı değiştir */
+  /** Varsayılan eşleşme türüne göre: "Numarayı değiştir" / "TC'yi değiştir" */
   changeNumberLabel?: string;
   hideApply?: boolean;
   extraContent?: ReactNode;
   onApply: () => void;
-  /** Sadece telefon alanını temizle */
+  /** Sadece çakışan alanı temizle */
   onChangeNumber: () => void;
   /** X / arka plan — formu değiştirmeden kapat */
   onClose?: () => void;
@@ -35,17 +38,41 @@ export default function KisiBulunduModal({
   loading = false,
   applyDisabled = false,
   applyLabel,
-  changeNumberLabel = "Numarayı değiştir",
+  changeNumberLabel,
   hideApply = false,
   extraContent,
   onApply,
   onChangeNumber,
   onClose,
 }: KisiBulunduModalProps) {
-  if (!open || !result?.found) return null;
+  const [mounted, setMounted] = useState(false);
 
-  const blocked = applyDisabled || Boolean(result.engellenen);
+  useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  const blocked = applyDisabled || Boolean(result?.engellenen);
   const handleClose = onClose || onChangeNumber;
+
+  useEffect(() => {
+    if (!open || !result?.found) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        handleClose();
+      }
+    };
+    document.addEventListener("keydown", onKey, true);
+    return () => {
+      document.body.style.overflow = prevOverflow || "";
+      document.removeEventListener("keydown", onKey, true);
+    };
+  }, [open, result?.found, handleClose]);
+
+  if (!open || !mounted || !result?.found) return null;
 
   const kisi = result.kisi;
   const displayName =
@@ -56,180 +83,191 @@ export default function KisiBulunduModal({
   const tc = kisi?.tc_kimlik_no || "";
   const telefon = kisi?.telefon || result.roller?.find((r) => r.telefon)?.telefon;
   const email = kisi?.email || result.roller?.find((r) => r.email)?.email;
+  const isTcMatch = result.eslesme === "tc";
 
   const primaryLabel = applyLabel || KIMLIK_APPLY_LABELS[context];
+  const resolvedChangeLabel =
+    changeNumberLabel || (isTcMatch ? "TC'yi değiştir" : "Numarayı değiştir");
 
-  return (
+  // Dedupe: engellenen_mesaj zaten kırmızı kutuda gösteriliyor; uyarilar içinde aynı cümleyi tekrarlama.
+  const blockedMsgNorm = (result.engellenen_mesaj || "").trim();
+  const uniqueWarnings = Array.from(
+    new Set(
+      (result.uyarilar || [])
+        .map((u) => (u || "").trim())
+        .filter((u) => u && u !== blockedMsgNorm),
+    ),
+  );
+
+  const showApply = !hideApply && !blocked;
+
+  const headerTitle = blocked ? "Kayıt Çakışması" : "Kişi Bulundu";
+  const headerSubtitle = blocked
+    ? isTcMatch
+      ? "Bu T.C. Kimlik No sistemde farklı bir rolde kayıtlı."
+      : "Bu telefon numarası sistemde farklı bir kayda ait."
+    : isTcMatch
+      ? "Bu T.C. Kimlik No sistemde kayıtlı. Mevcut kişiyi kullanabilirsiniz."
+      : "Bu telefon numarası sistemde kayıtlı. Mevcut kişiyi kullanabilir veya farklı numara girebilirsiniz.";
+
+  return ReactDOM.createPortal(
     <div
-      className="fixed inset-0 z-[1200] flex items-end justify-center bg-black/45 p-0 sm:items-center sm:p-4"
+      className="kbm-backdrop"
       role="dialog"
       aria-modal="true"
       aria-labelledby="kisi-bulundu-title"
       onClick={handleClose}
     >
-      <div
-        className="flex max-h-[92vh] w-full max-w-lg flex-col rounded-t-2xl bg-white shadow-2xl sm:rounded-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="border-b border-slate-100 px-5 py-4 sm:px-6">
-          <div className="flex items-start gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-emerald-100 text-emerald-700">
-              ✓
-            </div>
-            <div className="min-w-0 flex-1">
-              <h3 id="kisi-bulundu-title" className="text-lg font-semibold text-slate-900">
-                Kişi Bulundu
-              </h3>
-              <p className="text-sm text-slate-600">
-                Bu telefon numarası sistemde kayıtlı. Mevcut kişiyi kullanabilir veya farklı
-                numara girebilirsiniz.
-                {result.eslesme === "telefon" && (
-                  <span className="ml-1 rounded bg-blue-100 px-1.5 py-0.5 text-xs text-blue-800">
-                    Telefon eşleşmesi
-                  </span>
-                )}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={handleClose}
-              className="rounded-lg p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
-              aria-label="Kapat"
-            >
-              ✕
-            </button>
+      <div className="kbm-card" onClick={(e) => e.stopPropagation()}>
+        <div className="kbm-header">
+          <div className={`kbm-head-icon${blocked ? " is-danger" : ""}`} aria-hidden="true">
+            {blocked ? <ShieldAlert size={20} strokeWidth={2.2} /> : <UserCheck size={20} strokeWidth={2.2} />}
           </div>
+          <div className="kbm-head-copy">
+            <div className="kbm-title-row">
+              <h3 id="kisi-bulundu-title" className="kbm-title">
+                {headerTitle}
+              </h3>
+              <span className="kbm-match-chip">
+                {isTcMatch ? "TC eşleşmesi" : "Telefon eşleşmesi"}
+              </span>
+            </div>
+            <p className="kbm-subtitle">{headerSubtitle}</p>
+          </div>
+          <button
+            type="button"
+            className="kbm-close"
+            onClick={handleClose}
+            aria-label="Kapat"
+          >
+            <X size={16} strokeWidth={2.2} />
+          </button>
         </div>
 
-        <div className="flex-1 space-y-4 overflow-y-auto px-5 py-4 sm:px-6">
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-            <InfoRow label="Ad Soyad" value={displayName || "—"} wide />
-            <InfoRow label="TC Kimlik No" value={tc || "—"} />
-            <InfoRow label="Telefon" value={formatKimlikPhone(telefon)} />
-            <InfoRow label="E-posta" value={email || "—"} />
+        <div className="kbm-body">
+          <div className="kbm-person-card">
+            <div className="kbm-info-wide">
+              <div className="kbm-info-label">Ad Soyad</div>
+              <div className="kbm-info-value">{displayName || "—"}</div>
+            </div>
+            <div>
+              <div className="kbm-info-label">T.C. Kimlik No</div>
+              <div className="kbm-info-value">{tc || "—"}</div>
+            </div>
+            <div>
+              <div className="kbm-info-label">Telefon</div>
+              <div className="kbm-info-value">{formatKimlikPhone(telefon)}</div>
+            </div>
+            <div>
+              <div className="kbm-info-label">E-posta</div>
+              <div className="kbm-info-value">{email || "—"}</div>
+            </div>
             {typeof kisi?.aktif_mi === "boolean" && (
-              <InfoRow
-                label="Durum"
-                value={kisi.aktif_mi ? "Aktif" : "Pasif"}
-                badge={kisi.aktif_mi ? "success" : "muted"}
-              />
+              <div>
+                <div className="kbm-info-label">Durum</div>
+                <span className={`kbm-badge ${kisi.aktif_mi ? "is-good" : "is-muted"}`}>
+                  {kisi.aktif_mi ? "Aktif" : "Pasif"}
+                </span>
+              </div>
             )}
           </div>
 
           {result.roller && result.roller.length > 0 && (
             <div>
-              <div className="mb-2 text-sm font-medium text-slate-700">Roller</div>
-              <div className="space-y-2">
-                {result.roller.map((rol) => (
-                  <div
-                    key={`${rol.tip}-${rol.id}`}
-                    className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm"
-                  >
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-medium text-slate-900">{ROL_LABEL[rol.tip] || rol.tip}</span>
-                      {typeof rol.aktif_mi === "boolean" && (
-                        <span
-                          className={`rounded-full px-2 py-0.5 text-xs ${
-                            rol.aktif_mi ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"
-                          }`}
-                        >
-                          {rol.aktif_mi ? "Aktif" : "Pasif"}
-                        </span>
+              <div className="kbm-section-label">Mevcut Roller</div>
+              <div className="kbm-roles">
+                {result.roller.map((rol) => {
+                  const subeler = rol.subeler || [];
+                  const showGorevSube =
+                    Boolean(rol.gorev_sube) && !subeler.includes(rol.gorev_sube!);
+                  return (
+                    <div key={`${rol.tip}-${rol.id}`} className="kbm-role-card">
+                      <div className="kbm-role-top">
+                        <span className="kbm-role-name">{ROL_LABEL[rol.tip] || rol.tip}</span>
+                        {typeof rol.aktif_mi === "boolean" && (
+                          <span className={`kbm-badge ${rol.aktif_mi ? "is-good" : "is-muted"}`}>
+                            {rol.aktif_mi ? "Aktif" : "Pasif"}
+                          </span>
+                        )}
+                      </div>
+                      {subeler.length > 0 && (
+                        <div className="kbm-role-meta">Şube: {subeler.join(", ")}</div>
+                      )}
+                      {showGorevSube && (
+                        <div className="kbm-role-meta">Görev şubesi: {rol.gorev_sube}</div>
+                      )}
+                      {rol.egitim_yili && (
+                        <div className="kbm-role-meta">Eğitim yılı: {rol.egitim_yili}</div>
+                      )}
+                      {rol.sinif_seviyesi && (
+                        <div className="kbm-role-meta">Sınıf seviyesi: {rol.sinif_seviyesi}</div>
+                      )}
+                      {rol.bagli_ogrenciler && rol.bagli_ogrenciler.length > 0 && (
+                        <div className="kbm-role-meta">
+                          Bağlı öğrenciler:{" "}
+                          {rol.bagli_ogrenciler.map((o) => `${o.ad} ${o.soyad}`).join(", ")}
+                        </div>
+                      )}
+                      {rol.meslek && <div className="kbm-role-meta">Meslek: {rol.meslek}</div>}
+                      {rol.veli_turu_display && (
+                        <div className="kbm-role-meta">{rol.veli_turu_display}</div>
                       )}
                     </div>
-                    {rol.subeler && rol.subeler.length > 0 && (
-                      <div className="mt-1 text-slate-600">Şubeler: {rol.subeler.join(", ")}</div>
-                    )}
-                    {rol.gorev_sube && <div className="text-slate-600">Görev şubesi: {rol.gorev_sube}</div>}
-                    {rol.egitim_yili && <div className="text-slate-600">Eğitim yılı: {rol.egitim_yili}</div>}
-                    {rol.sinif_seviyesi && <div className="text-slate-600">Sınıf seviyesi: {rol.sinif_seviyesi}</div>}
-                    {rol.bagli_ogrenciler && rol.bagli_ogrenciler.length > 0 && (
-                      <div className="text-slate-600">
-                        Bağlı öğrenciler:{" "}
-                        {rol.bagli_ogrenciler.map((o) => `${o.ad} ${o.soyad}`).join(", ")}
-                      </div>
-                    )}
-                    {rol.meslek && <div className="text-slate-600">Meslek: {rol.meslek}</div>}
-                    {rol.veli_turu_display && <div className="text-slate-600">{rol.veli_turu_display}</div>}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             </div>
           )}
 
           {result.engellenen && result.engellenen_mesaj && (
-            <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
-              {result.engellenen_mesaj}
+            <div className="kbm-alert is-danger" role="alert">
+              <ShieldAlert size={17} strokeWidth={2.2} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>{result.engellenen_mesaj}</span>
             </div>
           )}
 
-          {result.uyarilar && result.uyarilar.length > 0 && (
-            <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900">
-              {result.uyarilar.map((u) => (
-                <div key={u}>{u}</div>
-              ))}
+          {uniqueWarnings.length > 0 && (
+            <div className="kbm-alert is-warn">
+              <AlertTriangle size={17} strokeWidth={2.2} style={{ flexShrink: 0, marginTop: 1 }} />
+              <div>
+                {uniqueWarnings.map((u) => (
+                  <div key={u}>{u}</div>
+                ))}
+              </div>
             </div>
           )}
 
           {extraContent}
 
-          <p className="text-xs text-slate-500">
-            Mevcut kişiyi seçerseniz TC kilitlenir; iletişim bilgilerini formda güncelleyebilirsiniz.
-            Farklı bir numara kullanacaksanız «{changeNumberLabel}»e tıklayın — yalnızca telefon alanı
-            temizlenir.
-          </p>
+          {!blocked && (
+            <p className="kbm-hint">
+              Mevcut kişiyi seçerseniz TC kilitlenir; iletişim bilgilerini formda
+              güncelleyebilirsiniz.
+            </p>
+          )}
         </div>
 
-        <div className="flex flex-col-reverse gap-2 border-t border-slate-100 px-5 py-4 sm:flex-row sm:justify-end sm:gap-3 sm:px-6">
+        <div className="kbm-footer">
           <button
             type="button"
+            className={`kbm-btn ${showApply ? "kbm-btn-secondary" : "kbm-btn-primary"}`}
             onClick={onChangeNumber}
-            className="rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-medium text-slate-700 hover:bg-slate-50"
           >
-            {changeNumberLabel}
+            {resolvedChangeLabel}
           </button>
-          {!hideApply && (
+          {showApply && (
             <button
               type="button"
-              disabled={loading || blocked}
+              className="kbm-btn kbm-btn-primary"
+              disabled={loading}
               onClick={onApply}
-              className="rounded-lg bg-[#1e3a5f] px-4 py-2.5 text-sm font-medium text-white hover:bg-[#2d5a87] disabled:opacity-60"
-              title={blocked ? result.engellenen_mesaj || "Bu kayıt tamamlanamaz" : undefined}
             >
               {loading ? "Yükleniyor…" : primaryLabel}
             </button>
           )}
         </div>
       </div>
-    </div>
-  );
-}
-
-function InfoRow({
-  label,
-  value,
-  wide,
-  badge,
-}: {
-  label: string;
-  value: string;
-  wide?: boolean;
-  badge?: "success" | "muted";
-}) {
-  return (
-    <div className={wide ? "sm:col-span-2" : ""}>
-      <div className="text-xs text-slate-500">{label}</div>
-      {badge ? (
-        <span
-          className={`mt-0.5 inline-block rounded-full px-2 py-0.5 text-sm font-medium ${
-            badge === "success" ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-700"
-          }`}
-        >
-          {value}
-        </span>
-      ) : (
-        <div className="text-sm font-medium text-slate-900">{value}</div>
-      )}
-    </div>
+    </div>,
+    document.body,
   );
 }

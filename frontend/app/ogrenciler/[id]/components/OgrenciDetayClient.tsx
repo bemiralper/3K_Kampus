@@ -1,123 +1,146 @@
 "use client";
 
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useOgrenciPath } from "@/components/ogrenci/OgrenciPathProvider";
 import { useRouter, useSearchParams } from "next/navigation";
+import {
+  ArrowLeft,
+  Calendar,
+  CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  FileText,
+  Lock,
+  MessageSquare,
+  Users,
+  Wallet,
+  X,
+} from "lucide-react";
 import { useAuth } from "@/lib/contexts/AuthContext";
-import { apiGet } from "@/lib/api";
+import { apiDelete, apiGet } from "@/lib/api";
 import { ModulePermissions, PermissionChecks } from "@/app/roles/role.permissions";
 import { OgrenciDetay, TabType, TabConfig } from "../types";
 import OgrenciProfilKart from "./OgrenciProfilKart";
 import OgrenciBilgiDrawer from "./OgrenciBilgiDrawer";
-import { VeliTab, AkademikTab, SinavTab, FinansTab, IletisimTab, NotlarTab, PortalHesabiTab } from "./tabs";
-import "../ogrenci-profil-modern.css";
+import ConfirmModal from "./ConfirmModal";
+import { VeliTab, SinavTab, FinansTab, IletisimTab, NotlarTab, PortalHesabiTab } from "./tabs";
+import "../ogrenci-detay-aura.css";
 
 const GUEST_TAB_IDS = new Set(['veli', 'sinav', 'finans', 'notlar']);
 
 const ALL_TABS: TabConfig[] = [
-  {
-    id: 'veli',
-    label: 'Veli',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-        <circle cx="9" cy="7" r="4" />
-        <path d="M23 21v-2a4 4 0 0 0-3-3.87" />
-        <path d="M16 3.13a4 4 0 0 1 0 7.75" />
-      </svg>
-    ),
-  },
-  {
-    id: 'akademik',
-    label: 'Akademik',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
-        <path d="M6 12v5c3 3 9 3 12 0v-5" />
-      </svg>
-    ),
-  },
-  {
-    id: 'sinav',
-    label: 'Sınav',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <path d="M9 11l3 3L22 4" />
-        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-      </svg>
-    ),
-  },
-  {
-    id: 'finans',
-    label: 'Finans',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <line x1="12" y1="1" x2="12" y2="23" />
-        <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6" />
-      </svg>
-    ),
-  },
-  {
-    id: 'iletisim',
-    label: 'İletişim',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z" />
-      </svg>
-    ),
-  },
-  {
-    id: 'notlar',
-    label: 'Notlar',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
-        <polyline points="14 2 14 8 20 8" />
-        <line x1="16" y1="13" x2="8" y2="13" />
-        <line x1="16" y1="17" x2="8" y2="17" />
-        <line x1="10" y1="9" x2="8" y2="9" />
-      </svg>
-    ),
-  },
-  {
-    id: 'portal',
-    label: 'Portal Hesabı',
-    icon: (
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <rect x="3" y="11" width="18" height="11" rx="2" ry="2" />
-        <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-      </svg>
-    ),
-  },
+  { id: 'veli', label: 'Veli', icon: <Users size={15} strokeWidth={2.1} /> },
+  { id: 'sinav', label: 'Sınav', icon: <ClipboardCheck size={15} strokeWidth={2.1} /> },
+  { id: 'finans', label: 'Finans', icon: <Wallet size={15} strokeWidth={2.1} /> },
+  { id: 'iletisim', label: 'İletişim', icon: <MessageSquare size={15} strokeWidth={2.1} /> },
+  { id: 'notlar', label: 'Notlar', icon: <FileText size={15} strokeWidth={2.1} /> },
+  { id: 'portal', label: 'Portal Hesabı', icon: <Lock size={15} strokeWidth={2.1} /> },
 ];
 
 export default function OgrenciDetayClient({ data: initialData }: { data: OgrenciDetay }) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { user } = useAuth();
-  const { listHref, portalHomeHref, href: ogrenciHref } = useOgrenciPath();
+  const { listHref, href: ogrenciHref } = useOgrenciPath();
   const backHref = initialData.kayit_turu === 'gunu_birlik' ? ogrenciHref('misafir') : listHref;
-  const backLabel = initialData.kayit_turu === 'gunu_birlik' ? 'Deneme Öğrencileri' : 'Öğrenci Listesi';
+  const backLabel = initialData.kayit_turu === 'gunu_birlik' ? 'Tek Deneme Kayıt' : 'Öğrenci Listesi';
+
   const perms = user?.permissions || [];
-  const canViewNotes = PermissionChecks.hasAnyPermission(perms, [
-    ModulePermissions.OGRENCI.NOTES,
-    ModulePermissions.OGRENCI.MANAGE,
-  ]);
-  const canEditOgrenci = PermissionChecks.canWrite(perms, 'ogrenci');
+  const isSuperUser = Boolean(user?.is_superuser);
+  const canViewNotes =
+    isSuperUser ||
+    PermissionChecks.hasAnyPermission(perms, [
+      ModulePermissions.OGRENCI.NOTES,
+      ModulePermissions.SISTEM.ADMIN,
+    ]);
+  const canViewFinans =
+    isSuperUser ||
+    PermissionChecks.hasAnyPermission(perms, [
+      ModulePermissions.FINANS.READ,
+      ModulePermissions.FINANS.WRITE,
+      ModulePermissions.FINANS.MANAGE,
+      ModulePermissions.SISTEM.ADMIN,
+    ]);
+  const canEditOgrenci = isSuperUser || PermissionChecks.canWrite(perms, 'ogrenci');
+  const canDeleteOgrenci =
+    isSuperUser ||
+    PermissionChecks.hasAnyPermission(perms, [
+      ModulePermissions.OGRENCI.DELETE,
+      ModulePermissions.OGRENCI.MANAGE,
+      ModulePermissions.SISTEM.ADMIN,
+    ]);
+
   const isGuest = initialData.kayit_turu === 'gunu_birlik';
   const tabs = useMemo(() => {
     const source = isGuest ? ALL_TABS.filter((t) => GUEST_TAB_IDS.has(t.id)) : ALL_TABS;
-    return canViewNotes ? source : source.filter((t) => t.id !== 'notlar');
-  }, [canViewNotes, isGuest]);
+    return source.filter((t) => {
+      if (t.id === 'notlar' && !canViewNotes) return false;
+      if (t.id === 'finans' && !canViewFinans) return false;
+      return true;
+    });
+  }, [canViewNotes, canViewFinans, isGuest]);
+
   const tabFromUrl = searchParams.get('tab') as TabType | null;
-  const hasAkademikQuery = Boolean(searchParams.get('akademik'));
   const [activeTab, setActiveTab] = useState<TabType>(() => {
     if (tabFromUrl && tabs.some((t) => t.id === tabFromUrl)) return tabFromUrl;
-    if (hasAkademikQuery && tabs.some((t) => t.id === 'akademik')) return 'akademik';
     return tabs[0]?.id || 'veli';
   });
   const [data, setData] = useState<OgrenciDetay>(initialData);
+  const [notesCount, setNotesCount] = useState<number | null>(null);
+  const [showEditDrawer, setShowEditDrawer] = useState(searchParams.get('edit') === '1' && canEditOgrenci);
+  const [editDrawerStep, setEditDrawerStep] = useState<'kisisel' | 'iletisim' | 'egitim'>('kisisel');
+  const [showDeactivateModal, setShowDeactivateModal] = useState(false);
+  const [deactivating, setDeactivating] = useState(false);
+  const [actionNotice, setActionNotice] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null);
+
+  const tabsRef = useRef<HTMLDivElement | null>(null);
+  const [tabsScrollState, setTabsScrollState] = useState({ left: false, right: false });
+
+  const updateTabsOverflow = useCallback(() => {
+    const el = tabsRef.current;
+    if (!el) return;
+    const left = el.scrollLeft > 4;
+    const right = el.scrollWidth - el.clientWidth - el.scrollLeft > 4;
+    setTabsScrollState((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right }
+    );
+  }, []);
+
+  const scrollTabsBy = useCallback((delta: number) => {
+    const el = tabsRef.current;
+    if (!el) return;
+    el.scrollBy({ left: delta, behavior: 'smooth' });
+  }, []);
+
+  useEffect(() => {
+    const list = tabsRef.current;
+    const btn = list?.querySelector<HTMLButtonElement>(`#ogd-tab-${activeTab}`);
+    if (!list || !btn || list.scrollWidth <= list.clientWidth + 4) return;
+    const pad = 42;
+    const btnLeft = btn.offsetLeft;
+    const btnRight = btnLeft + btn.offsetWidth;
+    if (btnLeft < list.scrollLeft + pad) {
+      list.scrollTo({ left: Math.max(0, btnLeft - pad), behavior: 'smooth' });
+    } else if (btnRight > list.scrollLeft + list.clientWidth - pad) {
+      list.scrollTo({
+        left: Math.min(list.scrollWidth - list.clientWidth, btnRight - list.clientWidth + pad),
+        behavior: 'smooth',
+      });
+    }
+  }, [activeTab]);
+
+  useEffect(() => {
+    updateTabsOverflow();
+    const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(updateTabsOverflow) : null;
+    if (ro && tabsRef.current) ro.observe(tabsRef.current);
+    window.addEventListener('resize', updateTabsOverflow);
+    return () => {
+      ro?.disconnect();
+      window.removeEventListener('resize', updateTabsOverflow);
+    };
+  }, [updateTabsOverflow, tabs.length]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -130,12 +153,11 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
       delete root.dataset.menuHint;
     };
   }, [data.kayit_turu, ogrenciHref]);
-  const [showEditDrawer, setShowEditDrawer] = useState(searchParams.get('edit') === '1');
-  const [editDrawerStep, setEditDrawerStep] = useState<'kisisel' | 'iletisim' | 'egitim'>('kisisel');
-  const openEditDrawer = (step: 'kisisel' | 'iletisim' | 'egitim' = 'kisisel') => {
+
+  const openEditDrawer = useCallback((step: 'kisisel' | 'iletisim' | 'egitim' = 'kisisel') => {
     setEditDrawerStep(step);
     setShowEditDrawer(true);
-  };
+  }, []);
 
   useEffect(() => {
     if (searchParams.get('edit') === '1' && canEditOgrenci) {
@@ -149,25 +171,44 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
       const t = params.get('tab') as TabType | null;
       if (t && tabs.some((x) => x.id === t)) {
         setActiveTab(t);
-      } else if (t === 'notlar' && !canViewNotes) {
-        setActiveTab('veli');
-      } else if (params.get('akademik') && tabs.some((x) => x.id === 'akademik')) {
-        setActiveTab('akademik');
       } else {
         setActiveTab(tabs[0]?.id || 'veli');
       }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [tabs, canViewNotes]);
+  }, [tabs]);
 
   useEffect(() => {
-    if (activeTab === 'notlar' && !canViewNotes) {
-      setActiveTab('veli');
-    } else if (!tabs.some((x) => x.id === activeTab)) {
+    if (!tabs.some((x) => x.id === activeTab)) {
       setActiveTab(tabs[0]?.id || 'veli');
     }
-  }, [activeTab, tabs, canViewNotes]);
+  }, [activeTab, tabs]);
+
+  useEffect(() => {
+    if (!canViewNotes) {
+      setNotesCount(null);
+      return;
+    }
+    let cancelled = false;
+    apiGet<{ notlar?: unknown[] }>(`/ogrenciler/api/${data.id}/notlar/`)
+      .then((res) => {
+        if (cancelled) return;
+        const raw = res.data as unknown;
+        const list = Array.isArray((res as { notlar?: unknown[] }).notlar)
+          ? (res as { notlar?: unknown[] }).notlar
+          : Array.isArray((raw as { notlar?: unknown[] } | undefined)?.notlar)
+            ? (raw as { notlar?: unknown[] }).notlar
+            : null;
+        if (list) setNotesCount(list.length);
+      })
+      .catch(() => {
+        /* sessiz geç */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [data.id, canViewNotes, activeTab]);
 
   const handleSelectTab = useCallback((nextTab: TabType) => {
     setActiveTab(nextTab);
@@ -192,21 +233,35 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
     }
   }, [data.id, router]);
 
+  const handleDeactivateConfirm = async () => {
+    setDeactivating(true);
+    setActionNotice(null);
+    try {
+      const res = await apiDelete(`/ogrenciler/api/${data.id}/delete/`);
+      if (res.success) {
+        setShowDeactivateModal(false);
+        setActionNotice({ kind: 'ok', text: `${data.tam_ad} pasife alındı.` });
+        await refreshStudent();
+      } else {
+        setShowDeactivateModal(false);
+        setActionNotice({ kind: 'err', text: res.error || 'Öğrenci pasife alınamadı.' });
+      }
+    } catch {
+      setShowDeactivateModal(false);
+      setActionNotice({ kind: 'err', text: 'Bağlantı hatası. Lütfen tekrar deneyin.' });
+    } finally {
+      setDeactivating(false);
+    }
+  };
+
   function renderTabContent(tab: TabType) {
     switch (tab) {
       case 'veli':
         return <VeliTab data={data} canEdit={canEditOgrenci} onChanged={refreshStudent} />;
-      case 'akademik':
-        return (
-          <AkademikTab
-            ogrenciId={data.id}
-            onSwitchTopTab={(id) => handleSelectTab(id as TabType)}
-          />
-        );
       case 'sinav':
         return <SinavTab ogrenciId={data.id} />;
       case 'finans':
-        return <FinansTab ogrenciId={data.id} />;
+        return canViewFinans ? <FinansTab ogrenciId={data.id} /> : null;
       case 'iletisim':
         return (
           <IletisimTab
@@ -235,70 +290,124 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
   };
 
   return (
-    <div className="section mobile-cards ogrenci-detay-page">
-      <div className="ogrenci-detay-header-card">
-        <div className="ogrenci-detay-header-left">
-          <h2>Öğrenci Detayı</h2>
-          <div className="breadcrumb">
-            <Link href={portalHomeHref}>Ana Sayfa</Link>
-            <span>/</span>
-            <Link href={backHref}>{backLabel}</Link>
-            <span>/</span>
-            <span>{data.tam_ad}</span>
-          </div>
-        </div>
-        <div className="ogrenci-detay-header-right">
-          <Link href={backHref} className="btn-modern btn-secondary">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="19" y1="12" x2="5" y2="12" />
-              <polyline points="12 19 5 12 12 5" />
-            </svg>
-            Geri Dön
-          </Link>
-          {canEditOgrenci ? (
-            <button
-              type="button"
-              onClick={() => openEditDrawer('kisisel')}
-              className="btn-modern btn-primary"
-            >
-              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-              </svg>
-              Düzenle
-            </button>
-          ) : null}
+    <div className="section ogd-page">
+      <div className="ogd-topbar">
+        <Link href={backHref} className="ogd-back-link">
+          <ArrowLeft size={15} strokeWidth={2.2} />
+          {backLabel}
+        </Link>
+
+        <div className="ogd-topbar-meta">
+          {data.egitim_yili?.ad && (
+            <span className="ogd-context-pill">
+              <Calendar size={13} strokeWidth={2} />
+              {data.egitim_yili.ad}
+            </span>
+          )}
         </div>
       </div>
+
+      {actionNotice && (
+        <div role="status" className={`ogd-notice ${actionNotice.kind === 'ok' ? 'is-ok' : 'is-err'}`}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+            <CheckCircle2 size={16} strokeWidth={2.2} />
+            {actionNotice.text}
+          </span>
+          <button
+            type="button"
+            className="ogd-notice-close"
+            onClick={() => setActionNotice(null)}
+            aria-label="Bildirimi kapat"
+          >
+            <X size={16} strokeWidth={2.2} />
+          </button>
+        </div>
+      )}
 
       <OgrenciProfilKart
         data={data}
+        onEditClick={canEditOgrenci ? openEditDrawer : undefined}
+        onDeactivateClick={canDeleteOgrenci && data.aktif_mi ? () => setShowDeactivateModal(true) : undefined}
         onPhotoUpdate={canEditOgrenci ? handlePhotoUpdate : undefined}
+        onJumpToTab={(tab) => handleSelectTab(tab)}
       />
 
-      <div className="tabs-modern" role="tablist" aria-label="Öğrenci detay sekmeleri" style={{ overflowX: 'auto', scrollbarWidth: 'none' }}>
-        {tabs.map((tab) => {
-          const isActive = activeTab === tab.id;
-          const count = tab.id === 'veli' ? (data.veliler?.length || 0) : 0;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              role="tab"
-              aria-selected={isActive}
-              className={`tab-modern${isActive ? ' active' : ''}`}
-              style={{ border: 0, background: isActive ? undefined : 'transparent', whiteSpace: 'nowrap' }}
-              onClick={() => handleSelectTab(tab.id)}
-            >
-              {tab.icon}
-              <span>{tab.label}</span>
-              {count > 0 && <span className="tab-count">{count}</span>}
-            </button>
-          );
-        })}
+      <div
+        className={`ogd-tabs-wrap${tabsScrollState.left ? ' has-left-overflow' : ''}${tabsScrollState.right ? ' has-right-overflow' : ''}`}
+      >
+        {tabsScrollState.left && (
+          <button
+            type="button"
+            className="ogd-tabs-scroll-btn is-left"
+            onClick={() => scrollTabsBy(-220)}
+            aria-label="Önceki sekmeler"
+          >
+            <ChevronLeft size={16} strokeWidth={2.4} />
+          </button>
+        )}
+        <div
+          ref={tabsRef}
+          className="ogd-tabs"
+          role="tablist"
+          aria-label="Öğrenci detay sekmeleri"
+          onScroll={updateTabsOverflow}
+        >
+          {tabs.map((tab, idx) => {
+            const isActive = activeTab === tab.id;
+            const count =
+              tab.id === 'veli'
+                ? data.veliler?.length || 0
+                : tab.id === 'notlar'
+                  ? notesCount || 0
+                  : 0;
+            return (
+              <button
+                key={tab.id}
+                id={`ogd-tab-${tab.id}`}
+                type="button"
+                role="tab"
+                tabIndex={isActive ? 0 : -1}
+                aria-selected={isActive}
+                className={`ogd-tab${isActive ? ' is-active' : ''}`}
+                onClick={() => handleSelectTab(tab.id)}
+                onKeyDown={(e) => {
+                  let targetIdx: number | null = null;
+                  if (e.key === 'ArrowRight') targetIdx = (idx + 1) % tabs.length;
+                  else if (e.key === 'ArrowLeft') targetIdx = (idx - 1 + tabs.length) % tabs.length;
+                  else if (e.key === 'Home') targetIdx = 0;
+                  else if (e.key === 'End') targetIdx = tabs.length - 1;
+                  if (targetIdx === null) return;
+                  e.preventDefault();
+                  const next = tabs[targetIdx];
+                  handleSelectTab(next.id);
+                  const btn = tabsRef.current?.querySelector<HTMLButtonElement>(`#ogd-tab-${next.id}`);
+                  btn?.focus();
+                }}
+              >
+                {tab.icon}
+                <span>{tab.label}</span>
+                {count > 0 && <span className="ogd-tab-count">{count}</span>}
+              </button>
+            );
+          })}
+        </div>
+        {tabsScrollState.right && (
+          <button
+            type="button"
+            className="ogd-tabs-scroll-btn is-right"
+            onClick={() => scrollTabsBy(220)}
+            aria-label="Sonraki sekmeler"
+          >
+            <ChevronRight size={16} strokeWidth={2.4} />
+          </button>
+        )}
       </div>
 
-      <div className="student-tab-content">
+      <div
+        className="ogd-tab-panel"
+        role="tabpanel"
+        aria-labelledby={`ogd-tab-${activeTab}`}
+      >
         {renderTabContent(activeTab)}
       </div>
 
@@ -308,6 +417,17 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
         data={data}
         onSuccess={handleUpdateSuccess}
         initialStep={editDrawerStep}
+      />
+
+      <ConfirmModal
+        open={showDeactivateModal}
+        title="Öğrenciyi pasife al"
+        description={`${data.tam_ad} adlı öğrenci pasif duruma alınacak. Aktif sözleşmesi varsa işlem sistem tarafından engellenir.`}
+        confirmLabel="Pasife Al"
+        danger
+        loading={deactivating}
+        onConfirm={handleDeactivateConfirm}
+        onCancel={() => setShowDeactivateModal(false)}
       />
     </div>
   );

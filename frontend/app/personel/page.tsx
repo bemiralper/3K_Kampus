@@ -11,6 +11,7 @@ import { resolveMediaUrl } from "@/lib/resolve-media-url";
 import KisiBulunduModal from "@/components/kimlik/KisiBulunduModal";
 import { pickPersonelRol } from "@/lib/kimlik-api";
 import { useKimlikLookup } from "@/hooks/useKimlikLookup";
+import { resolveConflictResetField } from "@/lib/kimlik-form-utils";
 import {
   kimlikFieldClass,
   tcReadonlyClass,
@@ -3064,6 +3065,16 @@ export default function PersonelListesiPage() {
         onApply={applyKimlikToForm}
         onClose={() => kimlik.dismissForChangeNumber(formData.cep_telefon)}
         onChangeNumber={() => {
+          if (resolveConflictResetField(kimlik.result) === "tc") {
+            kimlik.dismissForChangeNumber();
+            setFormData((prev) => ({ ...prev, tc_kimlik_no: "" }));
+            if (editingPersonel) {
+              setFormError("Bu T.C. Kimlik No başka bir kişiye ait. Lütfen farklı bir TC girin.");
+              return;
+            }
+            setFormError("");
+            return;
+          }
           kimlik.dismissForChangeNumber(formData.cep_telefon);
           setFormData((prev) => ({ ...prev, cep_telefon: "" }));
           if (editingPersonel) {

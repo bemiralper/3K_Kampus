@@ -21,6 +21,7 @@ import {
   type AutoScheduleConfig, type DaySessionCode, type GunlukDersSaatleri, type ProgramTemplateId,
 } from '@/lib/ders-programi-utils';
 import s from './ders-programi.module.css';
+import PortalSelect from '@/components/ui/PortalSelect';
 
 type FontSize = 's' | 'm' | 'l' | 'xl';
 
@@ -869,17 +870,17 @@ export default function DersProgramiPage() {
                 <div className={s.copyPanel}>
                   <div className={s.copyTitle}>Bir günü diğerlerine kopyala</div>
                   <div className={s.btnRow} style={{ marginBottom: 10 }}>
-                    <label className={s.field}>
+                    <div className={s.field}>
                       <span>Kaynak gün</span>
-                      <select
-                        className={s.numInput}
+                      <PortalSelect
+                        size="sm"
+                        ariaLabel="Kaynak gün"
                         style={{ width: 150 }}
                         value={copySource}
-                        onChange={(e) => setCopySource(e.target.value)}
-                      >
-                        {DAY_DEFS.map((day) => <option key={day.key} value={day.key}>{day.label}</option>)}
-                      </select>
-                    </label>
+                        onChange={(val) => setCopySource(val)}
+                        options={DAY_DEFS.map((day) => ({ value: day.key, label: day.label }))}
+                      />
+                    </div>
                   </div>
                   <div className={s.copyGrid}>
                     {DAY_DEFS.filter((d) => d.key !== copySource).map((day) => (

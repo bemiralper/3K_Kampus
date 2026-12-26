@@ -1,342 +1,200 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import Link from 'next/link';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { AlertTriangle, Building2, RefreshCw } from 'lucide-react';
+import { useAuth } from '@/lib/contexts/AuthContext';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import {
   fetchAdminDashboard,
   type AdminDashboardData,
 } from '@/lib/admin-dashboard-api';
-import DashKpiCard from './components/DashKpiCard';
-import DashOgrenciSection from './components/DashOgrenciSection';
-import {
-  DashCard,
-  DashDonut,
-  DashRankList,
-  DashRatio,
-  DashTrend,
-  fmtMoney,
-  fmtNum,
-  pctOf,
-} from './components/DashCharts';
+import CommandKpiGrid from './components/CommandKpiGrid';
+import AttentionFocusCard from './components/AttentionFocusCard';
+import AgendaCard from './components/AgendaCard';
+import { GelirGiderChart, KayitAkisiChart } from './components/CommandCharts';
 import './admin-dashboard.css';
 
-type TabId = 'ogrenci' | 'personel' | 'finans';
-
-const TABS: { id: TabId; label: string; icon: string }[] = [
-  { id: 'ogrenci', label: 'Öğrenci', icon: '🎓' },
-  { id: 'personel', label: 'Personel', icon: '👥' },
-  { id: 'finans', label: 'Finans', icon: '💰' },
-];
-
-function QuickLinks({ items }: { items: { href: string; label: string; desc: string; icon: string }[] }) {
-  return (
-    <ul className="adm-links">
-      {items.map((item) => (
-        <li key={item.href}>
-          <Link href={item.href}>
-            <span className="adm-links__icon" aria-hidden="true">
-              {item.icon}
-            </span>
-            <span className="adm-links__text">
-              <strong>{item.label}</strong>
-              <span>{item.desc}</span>
-            </span>
-            <span className="adm-links__chev" aria-hidden="true">
-              ›
-            </span>
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
+function greetingForNow(fullName?: string): string {
+  const hour = new Date().getHours();
+  const base = hour < 12 ? 'Günaydın' : hour < 18 ? 'İyi günler' : 'İyi akşamlar';
+  const first = (fullName || '').trim().split(/\s+/)[0];
+  return first ? `${base}, ${first}` : base;
 }
 
-function Skeleton() {
+function formatTodayLabel(iso?: string): string {
+  const d = iso ? new Date(`${iso}T12:00:00`) : new Date();
+  if (Number.isNaN(d.getTime())) return '';
+  return new Intl.DateTimeFormat('tr-TR', {
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    weekday: 'long',
+  }).format(d);
+}
+
+function DashboardSkeleton() {
   return (
-    <div className="adm-dash">
-      <div className="adm-skel adm-skel--head" />
-      <div className="adm-kpi-grid">
+    <div className="cmd-dash" aria-busy="true" aria-label="Panel yükleniyor">
+      <div className="cmd-head">
+        <div className="cmd-skel cmd-skel--title" />
+        <div className="cmd-skel cmd-skel--btn" />
+      </div>
+      <div className="cmd-kpi-grid">
         {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="adm-skel adm-skel--kpi" />
+          <div key={i} className="cmd-skel cmd-skel--kpi" />
         ))}
       </div>
-      <div className="adm-skel adm-skel--tabs" />
-      <div className="adm-grid">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="adm-skel adm-skel--card" />
-        ))}
+      <div className="cmd-bento">
+        <div className="cmd-skel cmd-skel--focus" />
+        <div className="cmd-skel cmd-skel--agenda" />
+      </div>
+      <div className="cmd-charts">
+        <div className="cmd-skel cmd-skel--chart" />
+        <div className="cmd-skel cmd-skel--chart" />
       </div>
     </div>
   );
 }
 
 export default function AdminDashboardClient() {
+  const { user } = useAuth();
   const { activeKurum, activeSube, activeEgitimYili } = useKurum();
-  const [tab, setTab] = useState<TabId>('ogrenci');
   const [data, setData] = useState<AdminDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    if (!activeKurum || !activeSube || !activeEgitimYili) {
-      setLoading(false);
-      return;
-    }
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await fetchAdminDashboard();
-      setData(res);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Dashboard yüklenemedi');
-    } finally {
-      setLoading(false);
-    }
-  }, [activeKurum, activeSube, activeEgitimYili]);
+  const kurumId = activeKurum?.id ?? null;
+  const subeId = activeSube?.id ?? null;
+  const egitimYiliId = activeEgitimYili?.id ?? null;
+
+  const load = useCallback(
+    async (isManual = false) => {
+      if (!kurumId || !subeId || !egitimYiliId) {
+        setLoading(false);
+        setRefreshing(false);
+        return;
+      }
+      if (isManual) setRefreshing(true);
+      else setLoading(true);
+      setError(null);
+      try {
+        const res = await fetchAdminDashboard();
+        setData(res);
+      } catch (e) {
+        setError(e instanceof Error ? e.message : 'Yönetim paneli yüklenemedi.');
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [kurumId, subeId, egitimYiliId],
+  );
 
   useEffect(() => {
-    load();
+    load(false);
   }, [load]);
+
+  const greeting = useMemo(() => {
+    const u = user as { full_name?: string; first_name?: string; ad?: string } | null;
+    return greetingForNow(u?.full_name || u?.first_name || u?.ad);
+  }, [user]);
 
   if (!activeKurum || !activeSube || !activeEgitimYili) {
     return (
-      <div className="adm-dash adm-dash--state">
-        <span aria-hidden="true">🏫</span>
-        <h2>Bağlam seçilmedi</h2>
-        <p>Üst menüden kurum, şube ve eğitim yılını seçtiğinizde panel yüklenir.</p>
+      <div className="cmd-dash">
+        <div className="cmd-card cmd-state">
+          <span className="cmd-state__icon" aria-hidden="true">
+            <Building2 size={28} strokeWidth={1.7} />
+          </span>
+          <h2>Kurum bağlamı seçilmedi</h2>
+          <p>Üst menüden kurum, şube ve eğitim yılını seçtiğinizde komuta merkezi yüklenir.</p>
+        </div>
       </div>
     );
   }
 
-  if (loading) return <Skeleton />;
+  if (loading && !data) return <DashboardSkeleton />;
 
-  if (error || !data) {
+  if ((error || !data) && !refreshing) {
     return (
-      <div className="adm-dash adm-dash--state">
-        <span aria-hidden="true">⚠️</span>
-        <h2>Panel yüklenemedi</h2>
-        <p>{error || 'Veri alınamadı.'}</p>
-        <button type="button" className="adm-btn" onClick={load}>
-          Tekrar dene
-        </button>
+      <div className="cmd-dash">
+        <div className="cmd-card cmd-state is-error">
+          <span className="cmd-state__icon" aria-hidden="true">
+            <AlertTriangle size={28} strokeWidth={1.7} />
+          </span>
+          <h2>Panel yüklenemedi</h2>
+          <p>{error || 'Sunucudan veri alınamadı.'}</p>
+          <button type="button" className="cmd-btn" onClick={() => load(false)}>
+            <RefreshCw size={15} strokeWidth={2} aria-hidden="true" />
+            Tekrar dene
+          </button>
+        </div>
       </div>
     );
   }
 
-  const ctxChips = [
-    activeKurum.ad,
-    activeSube.ad,
-    activeEgitimYili
-      ? `${activeEgitimYili.baslangic_yil}-${activeEgitimYili.bitis_yil}`
-      : '',
-  ].filter(Boolean);
+  if (!data) return <DashboardSkeleton />;
 
-  const tahsilatOrani = pctOf(data.finans.kpis.tahsil_edilen, data.finans.kpis.toplam_kayit);
+  const canViewFinans = Boolean(data.permissions?.can_view_finans);
+  const dateLabel = formatTodayLabel(data.context.referans_tarih);
 
   return (
-    <div className="adm-dash">
-      <header className="adm-head">
-        <div className="adm-head__row">
-          <h1>Yönetim Paneli</h1>
-          <button type="button" className="adm-btn adm-btn--ghost" onClick={load}>
-            <span aria-hidden="true">↻</span> Yenile
-          </button>
+    <div className="cmd-dash">
+      {/* Başlık + Yenile */}
+      <header className="cmd-head">
+        <div>
+          <h1 className="cmd-head__title">{greeting}</h1>
+          <p className="cmd-head__sub">{dateLabel} · Kurum genel durumu</p>
         </div>
-        <div className="adm-head__chips">
-          {ctxChips.map((chip) => (
-            <span key={chip} className="adm-chip">
-              {chip}
-            </span>
-          ))}
-        </div>
+        <button
+          type="button"
+          className="cmd-refresh-btn"
+          onClick={() => load(true)}
+          disabled={refreshing}
+          aria-label="Panel verilerini yenile"
+        >
+          <RefreshCw
+            size={15}
+            strokeWidth={2}
+            className={refreshing ? 'is-spinning' : undefined}
+            aria-hidden="true"
+          />
+          <span>Yenile</span>
+        </button>
       </header>
 
-      <section className="adm-kpi-grid" aria-label="Genel özet">
-        <DashKpiCard
-          label="Aktif Öğrenci"
-          value={fmtNum(data.genel.aktif_ogrenci)}
-          href="/ogrenciler"
-          tone="blue"
-          icon="🎓"
-        />
-        <DashKpiCard
-          label="Aktif Personel"
-          value={fmtNum(data.genel.aktif_personel)}
-          href="/personel"
-          tone="green"
-          icon="👥"
-        />
-        <DashKpiCard
-          label="Aktif Sözleşme"
-          value={fmtNum(data.genel.aktif_sozlesme)}
-          href="/odeme-takip"
-          tone="violet"
-          icon="📄"
-        />
-        <DashKpiCard
-          label="Kasa + Banka"
-          value={fmtMoney(data.genel.kasa_banka_toplam)}
-          hint={`Kasa ${fmtMoney(data.genel.kasa_toplam)} · Banka ${fmtMoney(
-            data.genel.banka_toplam,
-          )}${data.genel.pos_toplam ? ` · POS ${fmtMoney(data.genel.pos_toplam)}` : ''}`}
-          href="/finans"
-          tone="amber"
-          icon="💰"
-        />
+      {/* Satır içi yenileme hatası (eski veri ekranda kalır) */}
+      {error && (
+        <div className="cmd-inline-error" role="alert">
+          <AlertTriangle size={15} strokeWidth={2} aria-hidden="true" />
+          <span>{error}</span>
+          <button type="button" onClick={() => load(true)}>
+            Tekrar dene
+          </button>
+        </div>
+      )}
+
+      {/* 1. Üst Pulse KPI Kartları (finansal rakamlar Finans panelinde) */}
+      <CommandKpiGrid kpi={data.komuta.kpi} />
+
+      {/* 2 & 3. Ana Bento Satırı: Dikkat Gerektirenler (5) + Bugün & Bu Hafta (7) */}
+      <section className="cmd-bento" aria-label="Operasyon özeti">
+        <AttentionFocusCard satirlar={data.komuta.dikkat.satirlar} />
+        <AgendaCard ajanda={data.komuta.ajanda} />
       </section>
 
-      <nav className="adm-tabs" aria-label="Panel bölümleri">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            className={`adm-tab${tab === t.id ? ' is-active' : ''}`}
-            aria-current={tab === t.id ? 'page' : undefined}
-            onClick={() => setTab(t.id)}
-          >
-            <span aria-hidden="true">{t.icon}</span>
-            {t.label}
-          </button>
-        ))}
-      </nav>
-
-      {tab === 'ogrenci' && (
-        <>
-          <section className="adm-kpi-grid adm-kpi-grid--compact" aria-label="Öğrenci özeti">
-            <DashKpiCard label="Aktif" value={fmtNum(data.ogrenci.kpis.aktif)} href="/ogrenciler" tone="blue" icon="✅" />
-            <DashKpiCard label="Pasif" value={fmtNum(data.ogrenci.kpis.pasif)} href="/ogrenciler" tone="slate" icon="⏸️" />
-            <DashKpiCard
-              label="Aktif Sözleşme"
-              value={fmtNum(data.ogrenci.kpis.aktif_sozlesme)}
-              href="/odeme-takip"
-              tone="violet"
-              icon="📄"
-            />
-            <DashKpiCard
-              label="Bu Ay Yeni Kayıt"
-              value={fmtNum(data.ogrenci.kpis.yeni_kayit_bu_ay)}
-              href="/ogrenciler/yeni-kayit"
-              tone="green"
-              icon="🆕"
-            />
-          </section>
-          <DashOgrenciSection data={data.ogrenci} />
-        </>
-      )}
-
-      {tab === 'personel' && (
-        <>
-          <section className="adm-kpi-grid adm-kpi-grid--compact" aria-label="Personel özeti">
-            <DashKpiCard label="Toplam Personel" value={fmtNum(data.personel.kpis.toplam)} href="/personel" tone="blue" icon="👥" />
-            <DashKpiCard label="Öğretmen" value={fmtNum(data.personel.kpis.ogretmen)} href="/personel" tone="green" icon="🧑‍🏫" />
-            <DashKpiCard label="İdari Personel" value={fmtNum(data.personel.kpis.idari)} href="/personel" tone="slate" icon="🗂️" />
-            <DashKpiCard
-              label="Verilen Ders"
-              value={`${fmtNum(data.personel.kpis.verilen_ders_saati)} saat`}
-              href="/personel/gorevlendirmeler"
-              tone="violet"
-              icon="⏱️"
-            />
-          </section>
-          <div className="adm-grid">
-            <DashCard title="Branşlara Göre Öğretmen" subtitle="En çok öğretmeni olan branşlar" href="/personel" span>
-              <DashRankList data={data.personel.brans_dagilimi} emptyText="Branş verisi bulunamadı" />
-            </DashCard>
-            <DashCard title="Personel Türleri" subtitle="Kadro dağılımı" href="/personel">
-              <DashDonut data={data.personel.tur_dagilimi} centerLabel="Personel" emptyText="Tür verisi bulunamadı" />
-            </DashCard>
-            <DashCard title="Son 12 Ay İşe Başlayan" subtitle="Aylık işe giriş sayısı" href="/personel">
-              <DashTrend
-                data={data.personel.ise_giris_12_ay}
-                seriesName="İşe giriş"
-                color="#10b981"
-                emptyText="İşe giriş verisi bulunamadı"
-              />
-            </DashCard>
-            <DashCard title="Hızlı İşlemler" subtitle="Personel modülü kısayolları">
-              <QuickLinks
-                items={[
-                  { href: '/personel', label: 'Personel listesi', desc: 'Tüm kadroyu görüntüle ve filtrele', icon: '📋' },
-                  { href: '/personel/gorevlendirmeler', label: 'Görevlendirmeler', desc: 'Ders ve görev atamaları', icon: '🗓️' },
-                  { href: '/personel/ayarlar', label: 'Personel ayarları', desc: 'Kadro ve unvan tanımları', icon: '⚙️' },
-                ]}
-              />
-            </DashCard>
-          </div>
-        </>
-      )}
-
-      {tab === 'finans' && (
-        <>
-          <section className="adm-kpi-grid" aria-label="Finans özeti">
-            <DashKpiCard
-              label="Toplam Kayıt Tutarı"
-              value={fmtMoney(data.finans.kpis.toplam_kayit)}
-              href="/odeme-takip"
-              tone="blue"
-              icon="🧾"
-            />
-            <DashKpiCard
-              label="Tahsil Edilen"
-              value={fmtMoney(data.finans.kpis.tahsil_edilen)}
-              href="/odeme-takip"
-              tone="green"
-              icon="✅"
-            />
-            <DashKpiCard
-              label="Kalan Tahsilat"
-              value={fmtMoney(data.finans.kpis.kalan)}
-              href="/finans/gecikmis-odemeler"
-              tone="amber"
-              icon="⏳"
-            />
-            <DashKpiCard
-              label="Kasa + Banka"
-              value={fmtMoney(data.finans.kpis.kasa_banka)}
-              href="/finans/tanimlar?tab=mali-hesaplar"
-              tone="violet"
-              icon="🏦"
-            />
-          </section>
-          <div className="adm-grid">
-            <DashCard title="Aylık Tahsilat" subtitle="Son 12 ayın tahsilat tutarı" href="/finans/tahsilat-raporlar" span>
-              <DashTrend
-                data={data.finans.tahsilat_12_ay}
-                format="money"
-                seriesName="Tahsilat"
-                emptyText="Tahsilat verisi bulunamadı"
-              />
-            </DashCard>
-            <DashCard title="Tahsilat Oranı" subtitle="Kayıt tutarına göre tahsilat">
-              <DashRatio
-                ratio={tahsilatOrani}
-                ratioLabel="tahsil edildi"
-                rows={[
-                  { label: 'Toplam kayıt', value: data.finans.kpis.toplam_kayit },
-                  { label: 'Tahsil edilen', value: data.finans.kpis.tahsil_edilen, tone: 'green' },
-                  { label: 'Kalan', value: data.finans.kpis.kalan, tone: 'amber' },
-                ]}
-              />
-            </DashCard>
-            <DashCard title="Tahsilat Durumu" subtitle="Taksit durumlarına göre" href="/odeme-takip">
-              <DashDonut
-                data={data.finans.tahsilat_durumu}
-                format="money"
-                centerLabel="Tutar"
-                emptyText="Durum verisi bulunamadı"
-              />
-            </DashCard>
-            <DashCard title="Kasa Dağılımı" subtitle="Mali hesap bakiyeleri" href="/finans/tanimlar?tab=mali-hesaplar">
-              <DashRankList
-                data={data.finans.kasa_dagilimi}
-                format="money"
-                emptyText="Mali hesap verisi bulunamadı"
-              />
-            </DashCard>
-          </div>
-        </>
-      )}
+      {/* 4. Trend Grafikleri */}
+      <section
+        className={`cmd-charts${canViewFinans ? '' : ' cmd-charts--single'}`}
+        aria-label="12 aylık trendler"
+      >
+        {canViewFinans && <GelirGiderChart data={data.komuta.trendler.gelir_gider_12_ay} />}
+        <KayitAkisiChart
+          data={data.komuta.trendler.kayit_akisi_12_ay}
+          spanFull={!canViewFinans}
+        />
+      </section>
     </div>
   );
 }

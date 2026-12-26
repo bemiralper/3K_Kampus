@@ -1,12 +1,37 @@
 'use client';
 
 import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  BookOpen,
+  CheckCircle2,
+  ChevronDown,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  ClipboardList,
+  Download,
+  FolderOpen,
+  GripVertical,
+  Link2,
+  ListChecks,
+  Pencil,
+  Plus,
+  Save,
+  Target,
+  Trash2,
+  Upload,
+  X,
+} from 'lucide-react';
 import { curriculumApi } from '../../../../components/olcme/api';
 import type { SubjectItem, TopicItem, OutcomeItem, SubOutcomeItem } from '../../../../components/olcme/types';
 import { filterTopicsByQuery, codeQueryHits } from '../../../../components/olcme/outcome-search';
 import { trIncludes } from '@/lib/text-format';
 import styles from './kazanimlar.module.css';
 import TanimlarTabs from '@/components/olcme/TanimlarTabs';
+import { TanimConfirmModal } from '@/components/olcme/tanimlar/TanimlarModal';
+import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
 
 /* ── Yardımcı ─────────────────────────────────────────────────────────────── */
 const EXAM_TYPE_OPTIONS = [
@@ -35,6 +60,9 @@ export default function KazanimlarPage() {
   const [excelBusy, setExcelBusy] = useState(false);
   const [pickedCodes, setPickedCodes] = useState<string[] | null>(null);
   const excelInputRef = useRef<HTMLInputElement>(null);
+  const excelDetailsRef = useRef<HTMLDetailsElement>(null);
+  const layoutTopRef = useRef<HTMLDivElement>(null);
+  const [mobileDetailOpen, setMobileDetailOpen] = useState(false);
   const [treeSearch, setTreeSearch] = useState('');
 
   // Ağaç açma/kapama durumları
@@ -66,10 +94,23 @@ export default function KazanimlarPage() {
 
   // İşlem mesajı
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const detailReqRef = useRef(0);
+  const [mutating, setMutating] = useState(false);
 
   // Drag & Drop state
   const [dragTopicId, setDragTopicId] = useState<number | null>(null);
   const [dragOverTopicId, setDragOverTopicId] = useState<number | null>(null);
+
+  // Onay modalı state'i (window.confirm yerine)
+  const [confirmAction, setConfirmAction] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    danger?: boolean;
+    run: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
 
   /* ── Fetch ── */
   const fetchSubjects = useCallback(async () => {
@@ -85,9 +126,11 @@ export default function KazanimlarPage() {
   }, [examTypeFilter, program]);
 
   const fetchSubjectDetail = useCallback(async (id: number) => {
+    const reqId = ++detailReqRef.current;
     setDetailLoading(true);
     try {
       const data = await curriculumApi.getSubject(id, program);
+      if (reqId !== detailReqRef.current) return;
       setSelectedSubject(data);
       // İlk açılışta ağacı kapalı tut (yüzlerce kazanım DOM'a dökülmesin).
       // Sonradan yenilemede kullanıcının açık bıraktığı konular korunur.
@@ -97,14 +140,42 @@ export default function KazanimlarPage() {
         return kept;
       });
     } catch (e: unknown) {
+      if (reqId !== detailReqRef.current) return;
       showToast(e instanceof Error ? e.message : 'Detay yüklenemedi', 'error');
     } finally {
-      setDetailLoading(false);
+      if (reqId === detailReqRef.current) setDetailLoading(false);
     }
   }, [program]);
 
   useEffect(() => { fetchSubjects(); }, [fetchSubjects]);
   useEffect(() => { setPickedCodes(null); }, [program, examTypeFilter]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        if (excelDetailsRef.current?.open) {
+          excelDetailsRef.current.open = false;
+          return;
+        }
+        if (showBulkModal && !bulkLoading) setShowBulkModal(false);
+        else if (showNewSubject) setShowNewSubject(false);
+      }
+    };
+    const onClickOutside = (e: MouseEvent) => {
+      if (
+        excelDetailsRef.current?.open
+        && e.target instanceof Node
+        && !excelDetailsRef.current.contains(e.target)
+      ) {
+        excelDetailsRef.current.open = false;
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('mousedown', onClickOutside);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('mousedown', onClickOutside);
+    };
+  }, [showNewSubject, showBulkModal, bulkLoading]);
 
   const excelCodes = useMemo(() => {
     const listed = subjects.map(subject => subject.code);
@@ -126,14 +197,23 @@ export default function KazanimlarPage() {
   }, [program]);
 
   /* ── Toast ── */
+  useEffect(() => () => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
+  }, []);
+
   const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
+    if (toastTimerRef.current !== null) window.clearTimeout(toastTimerRef.current);
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 4000);
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 4000);
   };
 
   /* ── Ders Oluştur ── */
   const handleCreateSubject = async () => {
-    if (!newSubjectForm.code || !newSubjectForm.name) return;
+    if (!newSubjectForm.code || !newSubjectForm.name || mutating) return;
+    setMutating(true);
     try {
       await curriculumApi.createSubject(newSubjectForm);
       showToast('Ders başarıyla oluşturuldu');
@@ -142,25 +222,38 @@ export default function KazanimlarPage() {
       fetchSubjects();
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : 'Ders oluşturulamadı', 'error');
+    } finally {
+      setMutating(false);
     }
   };
 
   /* ── Ders Sil ── */
-  const handleDeleteSubject = async (id: number, name: string) => {
-    if (!confirm(`"${name}" dersi ve tüm kazanımları silinecek. Devam?`)) return;
-    try {
-      await curriculumApi.deleteSubject(id);
-      showToast('Ders silindi');
-      if (selectedSubject?.id === id) setSelectedSubject(null);
-      fetchSubjects();
-    } catch (e: unknown) {
-      showToast(e instanceof Error ? e.message : 'Silinemedi', 'error');
-    }
+  const handleDeleteSubject = (id: number, name: string) => {
+    setConfirmAction({
+      title: 'Dersi sil',
+      description: `“${name}” dersi ve tüm kazanımları silinecek. Bu işlem geri alınamaz.`,
+      confirmLabel: 'Sil',
+      danger: true,
+      run: async () => {
+        try {
+          await curriculumApi.deleteSubject(id);
+          showToast('Ders silindi');
+          if (selectedSubject?.id === id) {
+            setSelectedSubject(null);
+            setMobileDetailOpen(false);
+          }
+          fetchSubjects();
+        } catch (e: unknown) {
+          showToast(e instanceof Error ? e.message : 'Silinemedi', 'error');
+        }
+      },
+    });
   };
 
   /* ── Konu CRUD ── */
   const handleAddTopic = async () => {
-    if (!selectedSubject || !newTopicForm.name) return;
+    if (!selectedSubject || !newTopicForm.name || mutating) return;
+    setMutating(true);
     try {
       // code boşsa backend otomatik atayacak
       await curriculumApi.createTopic(selectedSubject.id, {
@@ -174,6 +267,8 @@ export default function KazanimlarPage() {
       fetchSubjectDetail(selectedSubject.id);
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : 'Konu eklenemedi', 'error');
+    } finally {
+      setMutating(false);
     }
   };
 
@@ -192,16 +287,24 @@ export default function KazanimlarPage() {
     }
   };
 
-  const handleDeleteTopic = async (topicId: number) => {
+  const handleDeleteTopic = (topicId: number) => {
     if (!selectedSubject) return;
-    if (!confirm('Bu konu ve tüm kazanımları silinecek. Devam?')) return;
-    try {
-      await curriculumApi.deleteTopic(selectedSubject.id, topicId);
-      showToast('Konu silindi');
-      fetchSubjectDetail(selectedSubject.id);
-    } catch (e: unknown) {
-      showToast(e instanceof Error ? e.message : 'Silinemedi', 'error');
-    }
+    const subjectId = selectedSubject.id;
+    setConfirmAction({
+      title: 'Konuyu sil',
+      description: 'Bu konu ve bağlı tüm kazanımlar silinecek.',
+      confirmLabel: 'Sil',
+      danger: true,
+      run: async () => {
+        try {
+          await curriculumApi.deleteTopic(subjectId, topicId);
+          showToast('Konu silindi');
+          fetchSubjectDetail(subjectId);
+        } catch (e: unknown) {
+          showToast(e instanceof Error ? e.message : 'Silinemedi', 'error');
+        }
+      },
+    });
   };
 
   /* ── Kazanım CRUD ── */
@@ -237,16 +340,24 @@ export default function KazanimlarPage() {
     }
   };
 
-  const handleDeleteOutcome = async (topicId: number, outcomeId: number) => {
+  const handleDeleteOutcome = (topicId: number, outcomeId: number) => {
     if (!selectedSubject) return;
-    if (!confirm('Bu kazanım ve alt kazanımları silinecek. Devam?')) return;
-    try {
-      await curriculumApi.deleteOutcome(selectedSubject.id, topicId, outcomeId);
-      showToast('Kazanım silindi');
-      fetchSubjectDetail(selectedSubject.id);
-    } catch (e: unknown) {
-      showToast(e instanceof Error ? e.message : 'Silinemedi', 'error');
-    }
+    const subjectId = selectedSubject.id;
+    setConfirmAction({
+      title: 'Kazanımı sil',
+      description: 'Bu kazanım ve bağlı alt kazanımlar silinecek.',
+      confirmLabel: 'Sil',
+      danger: true,
+      run: async () => {
+        try {
+          await curriculumApi.deleteOutcome(subjectId, topicId, outcomeId);
+          showToast('Kazanım silindi');
+          fetchSubjectDetail(subjectId);
+        } catch (e: unknown) {
+          showToast(e instanceof Error ? e.message : 'Silinemedi', 'error');
+        }
+      },
+    });
   };
 
   /* ── Alt Kazanım CRUD ── */
@@ -283,16 +394,24 @@ export default function KazanimlarPage() {
     }
   };
 
-  const handleDeleteSubOutcome = async (topicId: number, outcomeId: number, subId: number) => {
+  const handleDeleteSubOutcome = (topicId: number, outcomeId: number, subId: number) => {
     if (!selectedSubject) return;
-    if (!confirm('Bu alt kazanım silinecek. Devam?')) return;
-    try {
-      await curriculumApi.deleteSubOutcome(selectedSubject.id, topicId, outcomeId, subId);
-      showToast('Alt kazanım silindi');
-      fetchSubjectDetail(selectedSubject.id);
-    } catch (e: unknown) {
-      showToast(e instanceof Error ? e.message : 'Silinemedi', 'error');
-    }
+    const subjectId = selectedSubject.id;
+    setConfirmAction({
+      title: 'Alt kazanımı sil',
+      description: 'Bu alt kazanım kalıcı olarak silinecek.',
+      confirmLabel: 'Sil',
+      danger: true,
+      run: async () => {
+        try {
+          await curriculumApi.deleteSubOutcome(subjectId, topicId, outcomeId, subId);
+          showToast('Alt kazanım silindi');
+          fetchSubjectDetail(subjectId);
+        } catch (e: unknown) {
+          showToast(e instanceof Error ? e.message : 'Silinemedi', 'error');
+        }
+      },
+    });
   };
 
   /* ── Toplu İçe Aktarım (metin) ── */
@@ -441,8 +560,9 @@ export default function KazanimlarPage() {
       <TanimlarTabs />
       {/* Toast */}
       {toast && (
-        <div className={`${styles.toast} ${styles[toast.type]}`}>
-          {toast.type === 'success' ? '✅' : '❌'} {toast.msg}
+        <div className={`${styles.toast} ${styles[toast.type]}`} role={toast.type === 'error' ? 'alert' : 'status'}>
+          {toast.type === 'success' ? <CheckCircle2 size={16} /> : <AlertCircle size={16} />}
+          <span>{toast.msg}</span>
         </div>
       )}
 
@@ -450,13 +570,13 @@ export default function KazanimlarPage() {
       <div className={styles.header}>
         <div className={styles.headerLeft}>
           <h1 className={styles.title}>
-            <span className={styles.titleIcon}>📚</span>
-            Kazanım Yönetimi
+            <span className={styles.titleIcon} aria-hidden="true">
+              <BookOpen size={20} />
+            </span>
+            Konu & Kazanımlar
           </h1>
-          <p className={styles.subtitle}>
-            Ders, konu, kazanım ve alt kazanım tanımlarını yönetin
-          </p>
-          <div className={styles.programs} role="tablist">
+          <p className={styles.subtitle}>Ders, konu ve kazanımlar</p>
+          <div className={styles.programs} role="tablist" aria-label="Müfredat programı">
             {PROGRAMS.map(item => (
               <button
                 key={item.id}
@@ -472,7 +592,7 @@ export default function KazanimlarPage() {
           </div>
         </div>
         <div className={styles.headerActions}>
-          <details className={styles.excelPick}>
+          <details ref={excelDetailsRef} className={styles.excelPick}>
             <summary className={styles.btnOutline}>Excel: {excelScopeLabel}</summary>
             <div className={styles.excelPickPanel}>
               <label className={styles.excelPickRow}>
@@ -508,7 +628,7 @@ export default function KazanimlarPage() {
             type="file"
             accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
             hidden
-            onChange={async event => {
+            onChange={event => {
               const file = event.target.files?.[0];
               event.target.value = '';
               if (!file) return;
@@ -519,21 +639,28 @@ export default function KazanimlarPage() {
                   .filter(subject => excelCodes.includes(subject.code))
                   .map(subject => subject.display_name || subject.name)
                   .join(', ');
-              const ok = window.confirm(
-                `${label} — ${scope} bu dosyayla güncellensin mi?\n\nYalnız seçilen derslerin bu programdaki konuları değişir. Dosyada olup seçilmeyen dersler aynı kalır.`,
-              );
-              if (!ok) return;
-              setExcelBusy(true);
-              try {
-                const result = await curriculumApi.importCatalog(file, 'replace', false, program, excelCodes);
-                showToast(result.message || 'Excel yüklendi');
-                await fetchSubjects();
-                if (selectedSubject?.id) await fetchSubjectDetail(selectedSubject.id);
-              } catch (e: unknown) {
-                showToast(e instanceof Error ? e.message : 'Excel yüklenemedi', 'error');
-              } finally {
-                setExcelBusy(false);
-              }
+              const currentProgram = program;
+              const currentCodes = [...excelCodes];
+              const currentSubjectId = selectedSubject?.id;
+              setConfirmAction({
+                title: 'Excel ile güncelle',
+                description: `${label} — ${scope} bu dosyayla güncellenecek. Yalnız seçilen derslerin bu programdaki konuları değişir; dosyada olup seçilmeyen dersler aynı kalır.`,
+                confirmLabel: 'Güncelle',
+                danger: false,
+                run: async () => {
+                  setExcelBusy(true);
+                  try {
+                    const result = await curriculumApi.importCatalog(file, 'replace', false, currentProgram, currentCodes);
+                    showToast(result.message || 'Excel yüklendi');
+                    await fetchSubjects();
+                    if (currentSubjectId) await fetchSubjectDetail(currentSubjectId);
+                  } catch (e: unknown) {
+                    showToast(e instanceof Error ? e.message : 'Excel yüklenemedi', 'error');
+                  } finally {
+                    setExcelBusy(false);
+                  }
+                },
+              });
             }}
           />
           <button
@@ -542,6 +669,7 @@ export default function KazanimlarPage() {
             disabled={excelBusy || excelCodes.length === 0}
             onClick={() => excelInputRef.current?.click()}
           >
+            <Upload size={14} />
             {excelBusy ? 'İşleniyor…' : 'Excel yükle'}
           </button>
           <button
@@ -559,33 +687,35 @@ export default function KazanimlarPage() {
               }
             }}
           >
+            <Download size={14} />
             Excel indir
           </button>
-          <select
-            className={styles.filterSelect}
-            value={examTypeFilter}
-            onChange={e => setExamTypeFilter(e.target.value)}
-          >
-            {EXAM_TYPE_OPTIONS.map(o => (
-              <option key={o.value} value={o.value}>{o.label}</option>
-            ))}
-          </select>
-          <button className={styles.btnPrimary} onClick={() => setShowNewSubject(true)}>
-            ➕ Yeni Ders
+          <div className={styles.examFilterWrap}>
+            <AuraSelect
+              size="sm"
+              value={examTypeFilter}
+              ariaLabel="Sınav türü filtresi"
+              options={EXAM_TYPE_OPTIONS.map(o => ({ value: o.value, label: o.label }))}
+              onChange={setExamTypeFilter}
+            />
+          </div>
+          <button type="button" className={styles.btnPrimary} onClick={() => setShowNewSubject(true)}>
+            <Plus size={15} /> Yeni Ders
           </button>
         </div>
       </div>
 
-      <div className={styles.layout}>
+      <div ref={layoutTopRef} className={`${styles.layout}${mobileDetailOpen && selectedSubject ? ` ${styles.layoutDetailOpen}` : ''}`}>
         {/* SOL PANEL — Ders Listesi */}
         <div className={styles.sidebar}>
           <div className={styles.sidebarHeader}>
             <h2>Dersler</h2>
+            <span className={styles.badge}>{subjects.length}</span>
           </div>
           {loading ? (
             <div className={styles.loading}>Yükleniyor...</div>
           ) : error ? (
-            <div className={styles.error}>{error}</div>
+            <div className={styles.errorBox}>{error}</div>
           ) : subjects.length === 0 ? (
             <div className={styles.empty}>Henüz ders tanımlanmamış</div>
           ) : (
@@ -594,15 +724,27 @@ export default function KazanimlarPage() {
                 <div
                   key={s.id}
                   className={`${styles.subjectCard} ${selectedSubject?.id === s.id ? styles.active : ''}`}
-                  onClick={() => fetchSubjectDetail(s.id)}
+                  onClick={() => {
+                    fetchSubjectDetail(s.id);
+                    setMobileDetailOpen(true);
+                    if (typeof window !== 'undefined' && window.innerWidth <= 1024) {
+                      window.requestAnimationFrame(() => {
+                        layoutTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      });
+                    }
+                  }}
                 >
                   <div className={styles.subjectCardHeader}>
                     <span className={styles.subjectCode}>{s.code}</span>
                     <button
+                      type="button"
                       className={styles.btnDanger}
                       onClick={e => { e.stopPropagation(); handleDeleteSubject(s.id, s.name); }}
                       title="Sil"
-                    >🗑</button>
+                      aria-label={`${s.name} dersini sil`}
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
                   <div className={styles.subjectName}>{s.display_name || s.name}</div>
                   <div className={styles.subjectMeta}>
@@ -611,7 +753,8 @@ export default function KazanimlarPage() {
                   </div>
                   {(s.linked_sections?.length ?? 0) > 0 && (
                     <div className={styles.linkedSections}>
-                      🔗 {[...new Set(s.linked_sections?.map(ls => ls.section_name))].join(', ')}
+                      <Link2 size={12} aria-hidden="true" />
+                      <span>{[...new Set(s.linked_sections?.map(ls => ls.section_name))].join(', ')}</span>
                     </div>
                   )}
                 </div>
@@ -624,7 +767,9 @@ export default function KazanimlarPage() {
         <div className={styles.mainPanel}>
           {!selectedSubject ? (
             <div className={styles.emptyState}>
-              <div className={styles.emptyIcon}>📖</div>
+              <div className={styles.emptyIcon} aria-hidden="true">
+                <BookOpen size={26} />
+              </div>
               <h2>Bir ders seçin</h2>
               <p>Sol panelden bir ders seçerek kazanım ağacını görüntüleyebilirsiniz.</p>
             </div>
@@ -635,13 +780,32 @@ export default function KazanimlarPage() {
               {/* Ders Başlığı */}
               <div className={styles.detailHeader}>
                 <div className={styles.detailHeaderLeft}>
+                  <button
+                    type="button"
+                    className={styles.mobileBackBtn}
+                    onClick={() => {
+                      setMobileDetailOpen(false);
+                      window.requestAnimationFrame(() => {
+                        layoutTopRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+                      });
+                    }}
+                  >
+                    <ArrowLeft size={14} />
+                    Dersler
+                  </button>
                   <h2 className={styles.detailTitle}>
                     {selectedSubject.display_name || selectedSubject.name}
                   </h2>
                   <div className={styles.detailStats}>
-                    <span className={styles.statBadge}>📂 {selectedSubject.topic_count} konu</span>
-                    <span className={styles.statBadge}>🎯 {selectedSubject.total_outcomes} kazanım</span>
-                    <span className={styles.statBadge}>📝 {selectedSubject.total_sub_outcomes} alt kazanım</span>
+                    <span className={styles.statBadge}>
+                      <FolderOpen size={13} aria-hidden="true" /> {selectedSubject.topic_count} konu
+                    </span>
+                    <span className={styles.statBadge}>
+                      <Target size={13} aria-hidden="true" /> {selectedSubject.total_outcomes} kazanım
+                    </span>
+                    <span className={styles.statBadge}>
+                      <ListChecks size={13} aria-hidden="true" /> {selectedSubject.total_sub_outcomes} alt kazanım
+                    </span>
                   </div>
                 </div>
                 <div className={styles.detailActions}>
@@ -652,23 +816,25 @@ export default function KazanimlarPage() {
                     value={treeSearch}
                     onChange={e => setTreeSearch(e.target.value)}
                   />
-                  <button className={styles.btnOutline} onClick={expandAll} title="Tümünü Aç">
-                    🔽 Aç
+                  <button type="button" className={styles.btnOutline} onClick={expandAll} title="Tümünü Aç">
+                    <ChevronsUpDown size={14} /> Aç
                   </button>
-                  <button className={styles.btnOutline} onClick={collapseAll} title="Tümünü Kapat">
-                    🔼 Kapat
+                  <button type="button" className={styles.btnOutline} onClick={collapseAll} title="Tümünü Kapat">
+                    <ChevronsDownUp size={14} /> Kapat
                   </button>
                   <button
+                    type="button"
                     className={styles.btnSecondary}
                     onClick={() => { setShowBulkModal(true); setBulkText(''); setBulkResult(null); }}
                   >
-                    📋 Toplu Ekle
+                    <ClipboardList size={14} /> Toplu Ekle
                   </button>
                   <button
+                    type="button"
                     className={styles.btnOutline}
                     onClick={() => setAddingTopicTo(selectedSubject.id)}
                   >
-                    ➕ Konu Ekle
+                    <Plus size={14} /> Konu Ekle
                   </button>
                 </div>
               </div>
@@ -689,7 +855,9 @@ export default function KazanimlarPage() {
                     onChange={e => setNewTopicForm(p => ({ ...p, name: e.target.value }))}
                     style={{ flex: 2 }}
                   />
-                  <button className={styles.btnPrimary} onClick={handleAddTopic}>Ekle</button>
+                  <button type="button" className={styles.btnPrimary} onClick={handleAddTopic} disabled={mutating}>
+                    {mutating ? 'Ekleniyor…' : 'Ekle'}
+                  </button>
                   <button className={styles.btnOutline} onClick={() => setAddingTopicTo(null)}>İptal</button>
                 </div>
               )}
@@ -713,9 +881,11 @@ export default function KazanimlarPage() {
                         className={styles.dragHandle}
                         onMouseDown={e => e.stopPropagation()}
                         title="Sürükle"
-                      >⠿</span>
+                      >
+                        <GripVertical size={14} />
+                      </span>
                       <span className={styles.toggleIcon}>
-                        {openTopics.has(topic.id) ? '▼' : '▶'}
+                        {openTopics.has(topic.id) ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                       </span>
                       {editingTopic?.id === topic.id ? (
                         <div className={styles.inlineEdit} onClick={e => e.stopPropagation()}>
@@ -732,8 +902,12 @@ export default function KazanimlarPage() {
                             placeholder="Ad"
                             style={{ flex: 2 }}
                           />
-                          <button className={styles.btnSmPrimary} onClick={handleUpdateTopic}>💾</button>
-                          <button className={styles.btnSmOutline} onClick={() => setEditingTopic(null)}>✕</button>
+                          <button type="button" className={styles.btnSmPrimary} onClick={handleUpdateTopic} aria-label="Kaydet">
+                            <Save size={13} />
+                          </button>
+                          <button type="button" className={styles.btnSmOutline} onClick={() => setEditingTopic(null)} aria-label="İptal">
+                            <X size={13} />
+                          </button>
                         </div>
                       ) : (
                         <>
@@ -742,11 +916,16 @@ export default function KazanimlarPage() {
                           <span className={styles.topicCount}>({topic.outcome_count || topic.outcomes?.length || 0} kazanım)</span>
                           <div className={styles.nodeActions} onClick={e => e.stopPropagation()}>
                             <button
+                              type="button"
                               className={styles.btnSmOutline}
                               onClick={() => setEditingTopic({ id: topic.id, code: topic.code || '', name: topic.name })}
                               title="Düzenle"
-                            >✏️</button>
+                              aria-label="Konuyu düzenle"
+                            >
+                              <Pencil size={12} />
+                            </button>
                             <button
+                              type="button"
                               className={styles.btnSmOutline}
                               onClick={() => {
                                 setOpenTopics(prev => new Set(prev).add(topic.id));
@@ -754,12 +933,19 @@ export default function KazanimlarPage() {
                                 setNewOutcomeForm({ code: '', text: '' });
                               }}
                               title="Kazanım Ekle"
-                            >➕</button>
+                              aria-label="Kazanım ekle"
+                            >
+                              <Plus size={13} />
+                            </button>
                             <button
+                              type="button"
                               className={styles.btnSmDanger}
                               onClick={() => handleDeleteTopic(topic.id)}
                               title="Sil"
-                            >🗑</button>
+                              aria-label="Konuyu sil"
+                            >
+                              <Trash2 size={13} />
+                            </button>
                           </div>
                         </>
                       )}
@@ -794,7 +980,7 @@ export default function KazanimlarPage() {
                             {/* Kazanım Başlığı */}
                             <div className={styles.outcomeHeader} onClick={() => toggleOutcome(outcome.id)}>
                               <span className={styles.toggleIconSm}>
-                                {openOutcomes.has(outcome.id) ? '▾' : '▸'}
+                                {openOutcomes.has(outcome.id) ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                               </span>
                               {editingOutcome?.id === outcome.id ? (
                                 <div className={styles.inlineEdit} onClick={e => e.stopPropagation()}>
@@ -811,8 +997,12 @@ export default function KazanimlarPage() {
                                     placeholder="Metin"
                                     style={{ flex: 3 }}
                                   />
-                                  <button className={styles.btnSmPrimary} onClick={handleUpdateOutcome}>💾</button>
-                                  <button className={styles.btnSmOutline} onClick={() => setEditingOutcome(null)}>✕</button>
+                                  <button type="button" className={styles.btnSmPrimary} onClick={handleUpdateOutcome} aria-label="Kaydet">
+                                    <Save size={13} />
+                                  </button>
+                                  <button type="button" className={styles.btnSmOutline} onClick={() => setEditingOutcome(null)} aria-label="İptal">
+                                    <X size={13} />
+                                  </button>
                                 </div>
                               ) : (
                                 <>
@@ -823,14 +1013,19 @@ export default function KazanimlarPage() {
                                   </span>
                                   <div className={styles.nodeActions} onClick={e => e.stopPropagation()}>
                                     <button
+                                      type="button"
                                       className={styles.btnSmOutline}
                                       onClick={() => setEditingOutcome({
                                         id: outcome.id, topicId: topic.id,
                                         code: outcome.code, text: outcome.text,
                                       })}
                                       title="Düzenle"
-                                    >✏️</button>
+                                      aria-label="Kazanımı düzenle"
+                                    >
+                                      <Pencil size={12} />
+                                    </button>
                                     <button
+                                      type="button"
                                       className={styles.btnSmOutline}
                                       onClick={() => {
                                         setOpenTopics(prev => new Set(prev).add(topic.id));
@@ -839,12 +1034,19 @@ export default function KazanimlarPage() {
                                         setNewSubOutcomeForm({ code: '', text: '' });
                                       }}
                                       title="Alt Kazanım Ekle"
-                                    >➕</button>
+                                      aria-label="Alt kazanım ekle"
+                                    >
+                                      <Plus size={13} />
+                                    </button>
                                     <button
+                                      type="button"
                                       className={styles.btnSmDanger}
                                       onClick={() => handleDeleteOutcome(topic.id, outcome.id)}
                                       title="Sil"
-                                    >🗑</button>
+                                      aria-label="Kazanımı sil"
+                                    >
+                                      <Trash2 size={13} />
+                                    </button>
                                   </div>
                                 </>
                               )}
@@ -891,8 +1093,12 @@ export default function KazanimlarPage() {
                                           placeholder="Metin"
                                           style={{ flex: 3 }}
                                         />
-                                        <button className={styles.btnSmPrimary} onClick={handleUpdateSubOutcome}>💾</button>
-                                        <button className={styles.btnSmOutline} onClick={() => setEditingSubOutcome(null)}>✕</button>
+                                        <button type="button" className={styles.btnSmPrimary} onClick={handleUpdateSubOutcome} aria-label="Kaydet">
+                                          <Save size={13} />
+                                        </button>
+                                        <button type="button" className={styles.btnSmOutline} onClick={() => setEditingSubOutcome(null)} aria-label="İptal">
+                                          <X size={13} />
+                                        </button>
                                       </div>
                                     ) : (
                                       <>
@@ -900,18 +1106,26 @@ export default function KazanimlarPage() {
                                         <span className={styles.subOutcomeText}>{sub.text}</span>
                                         <div className={styles.nodeActions}>
                                           <button
+                                            type="button"
                                             className={styles.btnSmOutline}
                                             onClick={() => setEditingSubOutcome({
                                               id: sub.id, outcomeId: outcome.id, topicId: topic.id,
                                               code: sub.code, text: sub.text,
                                             })}
                                             title="Düzenle"
-                                          >✏️</button>
+                                            aria-label="Alt kazanımı düzenle"
+                                          >
+                                            <Pencil size={12} />
+                                          </button>
                                           <button
+                                            type="button"
                                             className={styles.btnSmDanger}
                                             onClick={() => handleDeleteSubOutcome(topic.id, outcome.id, sub.id)}
                                             title="Sil"
-                                          >🗑</button>
+                                            aria-label="Alt kazanımı sil"
+                                          >
+                                            <Trash2 size={13} />
+                                          </button>
                                         </div>
                                       </>
                                     )}
@@ -967,8 +1181,14 @@ export default function KazanimlarPage() {
       {/* ── Yeni Ders Modal ── */}
       {showNewSubject && (
         <div className={styles.modalOverlay} onClick={() => setShowNewSubject(false)}>
-          <div className={styles.modal} onClick={e => e.stopPropagation()}>
-            <h3 className={styles.modalTitle}>Yeni Ders Oluştur</h3>
+          <div
+            className={styles.modal}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="new-subject-title"
+            onClick={e => e.stopPropagation()}
+          >
+            <h3 id="new-subject-title" className={styles.modalTitle}>Yeni Ders Oluştur</h3>
             <div className={styles.formGroup}>
               <label>Ders Kodu *</label>
               <input
@@ -997,21 +1217,25 @@ export default function KazanimlarPage() {
               />
             </div>
             <div className={styles.formGroup}>
-              <label>Sınav Türü</label>
-              <select
-                className={styles.formInput}
+              <label htmlFor="new-subj-exam-type">Sınav Türü</label>
+              <AuraSelect
+                id="new-subj-exam-type"
+                size="sm"
                 value={newSubjectForm.exam_type_filter}
-                onChange={e => setNewSubjectForm(p => ({ ...p, exam_type_filter: e.target.value }))}
-              >
-                <option value="ALL">Tüm Sınav Türleri</option>
-                <option value="YKS_TYT">YKS – TYT</option>
-                <option value="YKS_AYT">YKS – AYT</option>
-                <option value="LGS">LGS</option>
-              </select>
+                options={[
+                  { value: 'ALL', label: 'Tüm Sınav Türleri' },
+                  { value: 'YKS_TYT', label: 'YKS – TYT' },
+                  { value: 'YKS_AYT', label: 'YKS – AYT' },
+                  { value: 'LGS', label: 'LGS' },
+                ]}
+                onChange={val => setNewSubjectForm(p => ({ ...p, exam_type_filter: val }))}
+              />
             </div>
             <div className={styles.modalFooter}>
               <button className={styles.btnOutline} onClick={() => setShowNewSubject(false)}>İptal</button>
-              <button className={styles.btnPrimary} onClick={handleCreateSubject}>Oluştur</button>
+              <button type="button" className={styles.btnPrimary} onClick={handleCreateSubject} disabled={mutating}>
+                {mutating ? 'Oluşturuluyor…' : 'Oluştur'}
+              </button>
             </div>
           </div>
         </div>
@@ -1020,12 +1244,19 @@ export default function KazanimlarPage() {
       {/* ── Toplu Ekleme Modal ── */}
       {showBulkModal && selectedSubject && (
         <div className={styles.modalOverlay} onClick={() => setShowBulkModal(false)}>
-          <div className={`${styles.modal} ${styles.modalWide}`} onClick={e => e.stopPropagation()}>
-            <h3 className={styles.modalTitle}>
-              📋 Toplu Kazanım Ekle — {selectedSubject.display_name || selectedSubject.name}
+          <div
+            className={`${styles.modal} ${styles.modalWide}`}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="bulk-import-title"
+            onClick={e => e.stopPropagation()}
+          >
+            <h3 id="bulk-import-title" className={styles.modalTitle}>
+              <ClipboardList size={18} aria-hidden="true" />
+              Toplu Kazanım Ekle — {selectedSubject.display_name || selectedSubject.name}
             </h3>
             <p className={styles.modalHint}>
-              Aşağıdaki formata uygun metni yapıştırın. Sistem otomatik olarak konu, kazanım ve alt kazanımları tanıyacaktır.
+              Her satırda bir kod ve metin yapıştırın.
             </p>
             <div className={styles.formatExample}>
               <strong>Format:</strong><br />
@@ -1038,37 +1269,58 @@ export default function KazanimlarPage() {
             <textarea
               className={styles.bulkTextarea}
               placeholder="Kazanım metnini buraya yapıştırın..."
-              rows={15}
+              rows={9}
               value={bulkText}
               onChange={e => setBulkText(e.target.value)}
             />
             {bulkResult && (
               <div className={styles.bulkResult}>
-                ✅ {bulkResult.message}
+                <CheckCircle2 size={15} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />
+                {bulkResult.message}
                 <div className={styles.bulkStats}>
-                  📂 {bulkResult.stats.topics} konu &nbsp;|&nbsp;
-                  🎯 {bulkResult.stats.outcomes} kazanım &nbsp;|&nbsp;
-                  📝 {bulkResult.stats.sub_outcomes} alt kazanım
+                  {bulkResult.stats.topics} konu &nbsp;|&nbsp;
+                  {bulkResult.stats.outcomes} kazanım &nbsp;|&nbsp;
+                  {bulkResult.stats.sub_outcomes} alt kazanım
                 </div>
               </div>
             )}
             <div className={styles.modalFooter}>
-              <button className={styles.btnOutline} onClick={() => setShowBulkModal(false)}>
+              <button type="button" className={styles.btnOutline} onClick={() => setShowBulkModal(false)}>
                 {bulkResult ? 'Kapat' : 'İptal'}
               </button>
               {!bulkResult && (
                 <button
+                  type="button"
                   className={styles.btnPrimary}
                   onClick={handleBulkTextImport}
                   disabled={bulkLoading || !bulkText.trim()}
                 >
-                  {bulkLoading ? '⏳ Yükleniyor...' : '📥 İçe Aktar'}
+                  <Upload size={14} />
+                  {bulkLoading ? 'Yükleniyor…' : 'İçe Aktar'}
                 </button>
               )}
             </div>
           </div>
         </div>
       )}
+      <TanimConfirmModal
+        open={confirmAction !== null}
+        title={confirmAction?.title || ''}
+        description={confirmAction?.description || ''}
+        confirmLabel={confirmAction?.confirmLabel}
+        danger={confirmAction?.danger ?? true}
+        loading={confirmBusy}
+        onConfirm={() => {
+          if (!confirmAction) return;
+          setConfirmBusy(true);
+          confirmAction.run()
+            .finally(() => {
+              setConfirmBusy(false);
+              setConfirmAction(null);
+            });
+        }}
+        onCancel={() => { if (!confirmBusy) setConfirmAction(null); }}
+      />
     </div>
   );
 }

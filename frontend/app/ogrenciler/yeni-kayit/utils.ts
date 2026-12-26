@@ -1,94 +1,29 @@
 import type { WizardData } from "./types";
+import {
+  formatPhone,
+  normalizeTrPhoneDigits,
+} from "@/lib/phone-format";
+import {
+  formatAddressInputTr as formatAddress,
+  formatNameInputTr as titleCase,
+} from "@/lib/text-format";
+import { isValidEmail, validateTcKimlik } from "@/lib/kimlik-form-utils";
 
-// Phone formatting helper - (5XX) XXX XX XX format
-export function formatPhone(value: string): string {
-  // Sadece rakamları al
-  const digits = value.replace(/\D/g, "").slice(0, 10);
-  
-  if (digits.length === 0) return "";
-  
-  // Format: (5XX) XXX XX XX
-  let formatted = "";
-  if (digits.length > 0) {
-    formatted = "(" + digits.slice(0, Math.min(3, digits.length));
-  }
-  if (digits.length >= 3) {
-    formatted += ") ";
-  }
-  if (digits.length > 3) {
-    formatted += digits.slice(3, Math.min(6, digits.length));
-  }
-  if (digits.length > 6) {
-    formatted += " " + digits.slice(6, Math.min(8, digits.length));
-  }
-  if (digits.length > 8) {
-    formatted += " " + digits.slice(8, 10);
-  }
-  
-  return formatted;
-}
-
-// Title case converter for Turkish (her kelime büyük harf ile başlar)
-// Kullanıcı yazarken boşlukları korur
-export function titleCase(value: string): string {
-  // Eğer string boşlukla bitiyorsa, koruyalım
-  const endsWithSpace = value.endsWith(" ");
-  const words = value.split(" ");
-  const formatted = words
-    .map((word) => {
-      if (!word) return "";
-      return word.charAt(0).toLocaleUpperCase("tr") + word.slice(1).toLocaleLowerCase("tr");
-    })
-    .filter((word, index, arr) => {
-      // Son boşluk için boş string'i koru
-      if (index === arr.length - 1 && endsWithSpace && word === "") return false;
-      return true;
-    })
-    .join(" ");
-  return endsWithSpace ? formatted + " " : formatted;
-}
-
-// Address text formatter (her kelime büyük harf ile başlar)
-// Kullanıcı yazarken boşlukları korur
-export function formatAddress(value: string): string {
-  // Eğer string boşlukla bitiyorsa, koruyalım
-  const endsWithSpace = value.endsWith(" ");
-  const words = value.split(" ");
-  const formatted = words
-    .map((word) => {
-      if (!word) return "";
-      return word.charAt(0).toLocaleUpperCase("tr") + word.slice(1).toLocaleLowerCase("tr");
-    })
-    .filter((word, index, arr) => {
-      // Son boşluk için boş string'i koru
-      if (index === arr.length - 1 && endsWithSpace && word === "") return false;
-      return true;
-    })
-    .join(" ");
-  return endsWithSpace ? formatted + " " : formatted;
-}
-
-// TC Kimlik No validation
-export function validateTcKimlik(tc: string): boolean {
-  if (!/^\d{11}$/.test(tc)) return false;
-  if (tc[0] === '0') return false;
-
-  const digits = tc.split('').map(Number);
-  const oddSum = digits[0] + digits[2] + digits[4] + digits[6] + digits[8];
-  const evenSum = digits[1] + digits[3] + digits[5] + digits[7];
-
-  // JS'te % negatif sonuç verebilir; pozitif modulo gerekir ((a % 10) + 10) % 10
-  const digit10 = (((oddSum * 7 - evenSum) % 10) + 10) % 10;
-  const digit11 = digits.slice(0, 10).reduce((a, b) => a + b, 0) % 10;
-
-  return digits[9] === digit10 && digits[10] === digit11;
-}
+// Tek kaynak re-export (eski import yolları kırılmasın)
+export {
+  formatPhone,
+  normalizeTrPhoneDigits,
+  titleCase,
+  formatAddress,
+  validateTcKimlik,
+  isValidEmail,
+};
 
 // Format date for display
 export function formatDate(dateStr: string): string {
-  if (!dateStr) return '-';
+  if (!dateStr) return "-";
   const date = new Date(dateStr);
-  return date.toLocaleDateString('tr-TR');
+  return date.toLocaleDateString("tr-TR");
 }
 
 /** Kullanıcının anlamlı veri girip girmediğini kontrol eder (sistem varsayılanları hariç). */
@@ -149,6 +84,7 @@ export function clearResolvedWizardErrors(
   drop("soyad", Boolean(data.student.soyad.trim()));
   drop("dogum_tarihi", Boolean(data.student.dogum_tarihi));
   drop("cinsiyet", data.student.cinsiyet != null);
+  drop("email", isValidEmail(data.student.email));
 
   drop("ogrenci_no", Boolean(data.enrollment.ogrenci_no.trim()));
   drop("egitim_yili", data.enrollment.egitim_yili != null);
@@ -171,11 +107,15 @@ export function clearResolvedWizardErrors(
     drop(`guardian_${index}_yakinlik_turu`, g.yakinlik_turu != null);
     drop(
       `guardian_${index}_tc_kimlik_no`,
-      Boolean(g.tc_kimlik_no && g.tc_kimlik_no.length === 11),
+      Boolean(g.tc_kimlik_no && g.tc_kimlik_no.length === 11 && validateTcKimlik(g.tc_kimlik_no)),
     );
     drop(`guardian_${index}_ad`, Boolean(g.ad.trim()));
     drop(`guardian_${index}_soyad`, Boolean(g.soyad.trim()));
-    drop(`guardian_${index}_telefon`, Boolean(g.telefon.trim()));
+    drop(
+      `guardian_${index}_telefon`,
+      normalizeTrPhoneDigits(g.telefon).length === 10,
+    );
+    drop(`guardian_${index}_email`, isValidEmail(g.email));
     drop(`guardian_${index}_adres_il`, Boolean(g.adres?.il));
     drop(`guardian_${index}_adres_acik_adres`, Boolean(g.adres?.acik_adres?.trim()));
   });

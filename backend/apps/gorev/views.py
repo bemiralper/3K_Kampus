@@ -277,6 +277,7 @@ def api_atama_list(request):
 
 
 @csrf_exempt
+@require_gorev_api
 def api_atama_filter_options(request):
     """Admin filtreleri — kurumdaki atanan kişi listesi."""
     if request.method != 'GET':
@@ -330,6 +331,8 @@ def api_atama_detail(request, pk):
         return JsonResponse({'success': True, 'data': serialize_atama(atama, include_gorev=True)})
 
     if request.method in ('PUT', 'PATCH'):
+        if not _can_view_all_gorevler(request, _get_role_code(request)):
+            return JsonResponse({'success': False, 'error': 'Yetkisiz'}, status=403)
         try:
             data = json.loads(request.body)
             if 'kisisel_hatirlatma_at' in data:
@@ -360,6 +363,8 @@ def api_gorev_tipler(request):
         })
 
     if request.method == 'POST':
+        if not _can_view_all_gorevler(request, _get_role_code(request)):
+            return JsonResponse({'success': False, 'error': 'Yetkisiz'}, status=403)
         from apps.gorev.domain.models import GorevTipi
         try:
             data = json.loads(request.body)
@@ -394,6 +399,7 @@ def api_gorev_tipler_seed(request):
 
 
 @csrf_exempt
+@require_gorev_api
 def api_dashboard_ozet(request):
     kurum_id = _get_kurum_id(request)
     user_id = _get_user_id(request)
@@ -407,6 +413,7 @@ def api_dashboard_ozet(request):
 
 
 @csrf_exempt
+@require_gorev_api
 def api_analitik(request):
     kurum_id = _get_kurum_id(request)
     user_id = _get_user_id(request)
@@ -433,6 +440,7 @@ def api_analitik(request):
 
 
 @csrf_exempt
+@require_gorev_api
 def api_takvim(request):
     kurum_id = _get_kurum_id(request)
     user_id = _get_user_id(request)
@@ -499,6 +507,8 @@ def api_tekrar_sablonlari(request):
         })
 
     if request.method == 'POST':
+        if not _can_view_all_gorevler(request, _get_role_code(request)):
+            return JsonResponse({'success': False, 'error': 'Yetkisiz'}, status=403)
         try:
             data = json.loads(request.body)
             from datetime import date as date_cls
@@ -548,6 +558,8 @@ def api_tekrar_sablon_detail(request, pk):
         return JsonResponse({'success': True, 'data': serialize_tekrar_sablon(sablon)})
 
     if request.method in ('PUT', 'PATCH'):
+        if not _can_view_all_gorevler(request, _get_role_code(request)):
+            return JsonResponse({'success': False, 'error': 'Yetkisiz'}, status=403)
         try:
             data = json.loads(request.body)
             for field in ('baslik', 'aciklama', 'oncelik', 'tahmini_sure_dk', 'tum_gun',
@@ -564,6 +576,8 @@ def api_tekrar_sablon_detail(request, pk):
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
 
     if request.method == 'DELETE':
+        if not _can_view_all_gorevler(request, _get_role_code(request)):
+            return JsonResponse({'success': False, 'error': 'Yetkisiz'}, status=403)
         sablon.is_deleted = True
         sablon.save(update_fields=['is_deleted'])
         return JsonResponse({'success': True})

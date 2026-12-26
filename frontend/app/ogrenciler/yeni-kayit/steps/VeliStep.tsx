@@ -1,8 +1,24 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { GuardianAddressData, LookupOption, MetadataResponse, RenewalState, VeliTcCheckResponse, WizardData } from "../types";
-import { formatAddress, formatPhone, titleCase, validateTcKimlik } from "../utils";
+import AuraSelect from "@/app/ogrenciler/[id]/components/AuraSelect";
+import {
+  DistrictOption,
+  GuardianAddressData,
+  LookupOption,
+  MetadataResponse,
+  RenewalState,
+  VeliTcCheckResponse,
+  WizardData,
+} from "../types";
+import {
+  calculateAge,
+  formatAddress,
+  isValidEmail,
+  normalizeTrPhoneDigits,
+  titleCase,
+  validateTcKimlik,
+} from "../utils";
 import { apiFetch } from "@/lib/api";
 import KisiBulunduModal from "@/components/kimlik/KisiBulunduModal";
 import { pickVeliRol, resolveKimlik, type KimlikResolveResponse } from "@/lib/kimlik-api";
@@ -11,6 +27,7 @@ import {
   flashHighlightedFields,
   kimlikFieldClass,
   mergeKimlikForVeli,
+  resolveConflictResetField,
   tcReadonlyClass,
 } from "@/lib/kimlik-form-utils";
 import VeliTelefonEditor, {
@@ -21,13 +38,21 @@ import VeliTelefonEditor, {
 interface VeliStepProps {
   data: WizardData;
   metadata: MetadataResponse;
+  districts?: DistrictOption[];
   errors: Record<string, string>;
   onChange: (data: WizardData) => void;
   renewalState: RenewalState;
 }
 
-export default function VeliStep({ data, metadata, errors, onChange, renewalState }: VeliStepProps) {
-  
+const DEFAULT_SMS_CHANNELS = ["duyuru", "devamsizlik", "odeme"];
+
+const SMS_CHANNELS = [
+  { key: "duyuru", title: "Duyuru", desc: "Kurum ve sınav duyuruları" },
+  { key: "devamsizlik", title: "Devamsızlık", desc: "Gelmeme ve geç kalma bildirimi" },
+  { key: "odeme", title: "Ödeme", desc: "Taksit ve hatırlatma bildirimleri" },
+];
+
+export default function VeliStep({ data, metadata, districts = [], errors, onChange }: VeliStepProps) {
   // Veli TC kontrolü state'leri
   const [veliTcChecking, setVeliTcChecking] = useState<number | null>(null);
   const [veliTcResult, setVeliTcResult] = useState<VeliTcCheckResponse | null>(null);
@@ -35,63 +60,83 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
   const [showKimlikModal, setShowKimlikModal] = useState(false);
   const [veliModalIndex, setVeliModalIndex] = useState<number>(0);
   const [phoneConflictByIndex, setPhoneConflictByIndex] = useState<Record<number, string>>({});
+  const [emailTouchedByIndex, setEmailTouchedByIndex] = useState<Record<number, boolean>>({});
   const [highlightedFields, setHighlightedFields] = useState<Set<string>>(new Set());
+  const [veliDistrictsByCity, setVeliDistrictsByCity] = useState<Record<number, DistrictOption[]>>({});
   const veliDebounceRef = useRef<NodeJS.Timeout | null>(null);
   const phoneDebounceRef = useRef<NodeJS.Timeout | null>(null);
   const phoneResolveSeqRef = useRef(0);
   const suppressedPhoneByIndexRef = useRef<Record<number, string>>({});
 
-  // Varsayılan ili bul (Erzurum)
-  const defaultCity = metadata.cities?.find(c => c.is_default) || metadata.cities?.[0];
-  
+  // Varsayılan il ve adres türü
+  const defaultCity = metadata.cities?.find((c) => c.is_default) || metadata.cities?.[0];
+  const defaultAddressTypeId = metadata.lookups.address_type?.[0]?.id;
+  const studentAge = calculateAge(data.student.dogum_tarihi);
+  const isUnder18 = studentAge !== null && studentAge < 18;
+
+  const ensureCityDistricts = useCallback(async (cityId?: number) => {
+    if (!cityId || veliDistrictsByCity[cityId]) return;
+    try {
+      const res = await apiFetch<{ districts?: DistrictOption[] } | DistrictOption[]>(
+        `/api/ogrenci-kayit/districts/?city_id=${cityId}`,
+      );
+      if (res.success && res.data) {
+        const list = Array.isArray(res.data) ? res.data : res.data.districts || [];
+        setVeliDistrictsByCity((prev) => ({
+          ...prev,
+          [cityId]: list.map((item) => ({ id: item.id, ad: item.ad || "" })),
+        }));
+      }
+    } catch {
+      // ignore — text fallback available
+    }
+  }, [veliDistrictsByCity]);
+
   // Öğrenci adresini göster
   const getOgrenciAdresBilgisi = () => {
     const { address } = data;
-    const il = metadata.cities?.find(c => c.id === address.il);
-    let ilce = "";
-    if (address.ilce) {
-      // İlçe ID'si varsa, metadata'dan al
-      ilce = address.ilce.toString();
-    } else {
-      ilce = address.ilce_adi || "";
-    }
-    
+    const il = metadata.cities?.find((c) => c.id === address.il);
+    const ilce = address.ilce
+      ? districts.find((d) => d.id === address.ilce)?.ad || address.ilce_adi || "Belirtilmemiş"
+      : address.ilce_adi || "Belirtilmemiş";
+
     return {
       il: il?.name || "Belirtilmemiş",
-      ilce: ilce || "Belirtilmemiş",
+      ilce,
       acik_adres: address.acik_adres || "Belirtilmemiş",
-      posta_kodu: address.posta_kodu || "Belirtilmemiş",
+      posta_kodu: address.posta_kodu || "",
     };
   };
 
-  const handleVeliSecimi = (secim: 'self' | 'add') => {
-    if (secim === 'self') {
-      // Öğrenci kendi velisi, guardians'ı boşalt
-      onChange({ ...data, veliSecimi: 'self', guardians: [] });
+  const handleVeliSecimi = (secim: "self" | "add") => {
+    if (secim === "self") {
+      if (isUnder18) return;
+      onChange({ ...data, veliSecimi: "self", guardians: [] });
     } else {
-      // Veli ekle seçildi
       if (data.guardians.length === 0) {
-        // İlk veliyi ekle
         onChange({
           ...data,
-          veliSecimi: 'add',
-          guardians: [{
-            yakinlik_turu: undefined,
-            tc_kimlik_no: "",
-            ad: "",
-            soyad: "",
-            telefon: "",
-            telefonlar: ensureTelefonlar(null, ""),
-            email: "",
-            meslek: "",
-            is_sms_enabled: true,
-            is_email_enabled: true,
-            adres_ayni_mi: true,
-            adres: undefined,
-          }]
+          veliSecimi: "add",
+          guardians: [
+            {
+              yakinlik_turu: undefined,
+              tc_kimlik_no: "",
+              ad: "",
+              soyad: "",
+              telefon: "",
+              telefonlar: ensureTelefonlar(null, ""),
+              email: "",
+              meslek: "",
+              is_sms_enabled: true,
+              is_email_enabled: true,
+              sms_bildirimleri: [...DEFAULT_SMS_CHANNELS],
+              adres_ayni_mi: true,
+              adres: undefined,
+            },
+          ],
         });
       } else {
-        onChange({ ...data, veliSecimi: 'add' });
+        onChange({ ...data, veliSecimi: "add" });
       }
     }
   };
@@ -237,44 +282,49 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
     onChange({ ...data, guardians: newGuardians });
   };
 
-  const handlePhoneChange = (index: number, field: string, value: string) => {
-    const formatted = formatPhone(value);
-    handleFieldChange(index, field, formatted);
-    setPhoneConflictByIndex((prev) => {
-      const next = { ...prev };
-      delete next[index];
-      return next;
-    });
-    if (phoneDebounceRef.current) clearTimeout(phoneDebounceRef.current);
-    phoneDebounceRef.current = setTimeout(
-      () => checkVeliPhone(formatted, index, data.guardians[index]?.kisi_id),
-      400,
-    );
+  const getGuardianSmsChannels = (guardian: WizardData["guardians"][number]) =>
+    Array.isArray(guardian.sms_bildirimleri)
+      ? guardian.sms_bildirimleri
+      : guardian.is_sms_enabled
+        ? DEFAULT_SMS_CHANNELS
+        : [];
+
+  const handleToggleSmsChannel = (index: number, channel: string) => {
+    const newGuardians = [...data.guardians];
+    const current = getGuardianSmsChannels(newGuardians[index]);
+    const next = current.includes(channel)
+      ? current.filter((c) => c !== channel)
+      : [...current, channel];
+    newGuardians[index] = {
+      ...newGuardians[index],
+      sms_bildirimleri: next,
+      is_sms_enabled: next.length > 0,
+    };
+    onChange({ ...data, guardians: newGuardians });
   };
 
   const handleAdresSecimi = (index: number, ayniMi: boolean) => {
     const newGuardians = [...data.guardians];
     if (ayniMi) {
-      // Öğrenci adresi ile aynı
-      newGuardians[index] = { 
-        ...newGuardians[index], 
-        adres_ayni_mi: true, 
-        adres: undefined 
+      newGuardians[index] = {
+        ...newGuardians[index],
+        adres_ayni_mi: true,
+        adres: undefined,
       };
     } else {
-      // Farklı adres ekle - varsayılan değerlerle
-      newGuardians[index] = { 
-        ...newGuardians[index], 
-        adres_ayni_mi: false, 
+      newGuardians[index] = {
+        ...newGuardians[index],
+        adres_ayni_mi: false,
         adres: {
-          adres_turu: 1,
+          adres_turu: defaultAddressTypeId,
           il: defaultCity?.id,
           ilce: undefined,
-          ilce_adi: undefined,
+          ilce_adi: "",
           posta_kodu: "",
           acik_adres: "",
-        }
+        },
       };
+      if (defaultCity?.id) void ensureCityDistricts(defaultCity.id);
     }
     onChange({ ...data, guardians: newGuardians });
   };
@@ -282,23 +332,25 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
   const handleAdresFieldChange = (index: number, field: keyof GuardianAddressData, value: any) => {
     const newGuardians = [...data.guardians];
     const currentAdres = newGuardians[index].adres || {
-      adres_turu: 1,
+      adres_turu: defaultAddressTypeId,
       il: defaultCity?.id,
       ilce: undefined,
+      ilce_adi: "",
       posta_kodu: "",
       acik_adres: "",
     };
-    
-    if (field === 'il') {
-      // İl değiştiğinde ilçeyi sıfırla
-      newGuardians[index] = { 
-        ...newGuardians[index], 
-        adres: { ...currentAdres, il: value, ilce: undefined, ilce_adi: "" }
+
+    if (field === "il") {
+      const nextCityId = value ? Number(value) : undefined;
+      newGuardians[index] = {
+        ...newGuardians[index],
+        adres: { ...currentAdres, il: nextCityId, ilce: undefined, ilce_adi: "" },
       };
+      if (nextCityId) void ensureCityDistricts(nextCityId);
     } else {
-      newGuardians[index] = { 
-        ...newGuardians[index], 
-        adres: { ...currentAdres, [field]: value }
+      newGuardians[index] = {
+        ...newGuardians[index],
+        adres: { ...currentAdres, [field]: value },
       };
     }
     onChange({ ...data, guardians: newGuardians });
@@ -321,6 +373,7 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
           meslek: "",
           is_sms_enabled: true,
           is_email_enabled: true,
+          sms_bildirimleri: [...DEFAULT_SMS_CHANNELS],
           adres_ayni_mi: true,
           adres: undefined,
         },
@@ -357,10 +410,16 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
       {data.veliSecimi === null && (
         <div className="veli-secim-container">
           <h4 className="secim-baslik">Veli durumunu seçin</h4>
+          {isUnder18 && (
+            <div className="oyk-banner is-warn" style={{ marginBottom: 16 }}>
+              Öğrenci <strong>{studentAge} yaşında</strong> olduğu için kendi velisi olarak kaydedilemez. Lütfen veli bilgisi ekleyin.
+            </div>
+          )}
           <div className="veli-secim-grid">
             <button
               type="button"
               className="veli-secim-card"
+              disabled={isUnder18}
               onClick={() => handleVeliSecimi('self')}
             >
               <div className="secim-icon green">
@@ -370,7 +429,11 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
                 </svg>
               </div>
               <h5>Öğrenci Kendi Velisi</h5>
-              <p>18 yaş üstü öğrenci kendi velisi olarak kaydedilecek</p>
+              <p>
+                {isUnder18
+                  ? "18 yaş altı öğrenciler için kullanılamaz"
+                  : "18 yaş üstü öğrenci kendi velisi olarak kaydedilecek"}
+              </p>
             </button>
             
             <button
@@ -390,27 +453,31 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
               <p>Öğrenci için veli/vasi bilgilerini gireceksiniz</p>
             </button>
           </div>
+          {errors.veli_secimi && <div className="oyk-banner is-danger" style={{ marginTop: 14 }}>{errors.veli_secimi}</div>}
         </div>
       )}
 
       {/* Öğrenci Kendi Velisi */}
       {data.veliSecimi === 'self' && (
         <div className="veli-self-info">
-          <div className="info-card success">
-            <div className="info-icon">
-              <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14" />
-                <polyline points="22 4 12 14.01 9 11.01" />
-              </svg>
+          {isUnder18 ? (
+            <div className="oyk-banner is-danger" style={{ marginBottom: 16 }}>
+              <div>
+                <strong>Yaş sınırı uyarısı:</strong>{" "}
+                {data.student.ad} {data.student.soyad} ({studentAge} yaş) 18 yaşından küçük olduğu için
+                kendi velisi olamaz. Lütfen seçimi değiştirip veli ekleyin.
+              </div>
             </div>
-            <div className="info-content">
-              <h4>Öğrenci Kendi Velisi Olarak Kaydedilecek</h4>
-              <p>
-                <strong>{data.student.ad} {data.student.soyad}</strong> 18 yaş üstü olduğu için 
-                kendi velisi olarak sisteme kaydedilecektir.
-              </p>
+          ) : (
+            <div className="oyk-banner is-good" style={{ marginBottom: 16 }}>
+              <div>
+                <strong>Öğrenci Kendi Velisi Olarak Kaydedilecek</strong> —{" "}
+                {data.student.ad} {data.student.soyad}
+                {studentAge !== null ? ` (${studentAge} yaş)` : ""} kendi velisi olarak sisteme kaydedilecektir.
+              </div>
             </div>
-          </div>
+          )}
+          {errors.veli_secimi && <div className="oyk-banner is-danger" style={{ marginBottom: 14 }}>{errors.veli_secimi}</div>}
           
           <button
             type="button"
@@ -461,20 +528,20 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
                 {/* Yakınlık Türü */}
                 <div className="wizard-field">
                   <label className="wizard-label required">Yakınlık Türü</label>
-                  <select
-                    className={"wizard-select " + (errors["guardian_" + index + "_yakinlik_turu"] ? "error" : "")}
-                    value={guardian.yakinlik_turu ?? ""}
-                    onChange={(e) =>
-                      handleFieldChange(index, "yakinlik_turu", Number(e.target.value) || undefined)
+                  <AuraSelect
+                    value={guardian.yakinlik_turu ? String(guardian.yakinlik_turu) : ""}
+                    placeholder="Seçiniz"
+                    options={[
+                      { value: "", label: "Seçiniz" },
+                      ...(metadata.lookups.guardian_type || []).map((option: LookupOption) => ({
+                        value: String(option.id),
+                        label: option.label,
+                      })),
+                    ]}
+                    onChange={(val) =>
+                      handleFieldChange(index, "yakinlik_turu", val ? Number(val) : undefined)
                     }
-                  >
-                    <option value="">Seçiniz</option>
-                    {metadata.lookups.guardian_type?.map((option: LookupOption) => (
-                      <option key={option.id} value={option.id}>
-                        {option.label}
-                      </option>
-                    ))}
-                  </select>
+                  />
                   {errors["guardian_" + index + "_yakinlik_turu"] && (
                     <span className="wizard-error">{errors["guardian_" + index + "_yakinlik_turu"]}</span>
                   )}
@@ -576,6 +643,18 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
                   {phoneConflictByIndex[index] && (
                     <span className="kimlik-phone-error">{phoneConflictByIndex[index]}</span>
                   )}
+                  {(() => {
+                    const sDigits = normalizeTrPhoneDigits(data.student.telefon);
+                    const gDigits = normalizeTrPhoneDigits(guardian.telefon);
+                    if (sDigits.length === 10 && gDigits.length === 10 && sDigits === gDigits) {
+                      return (
+                        <div className="oyk-banner is-warn" style={{ marginTop: 8 }}>
+                          Öğrencinin telefonu ile velinin telefonu aynı görünüyor. Farklı bir numaranız varsa ayrı girmeniz önerilir.
+                        </div>
+                      );
+                    }
+                    return null;
+                  })()}
                 </div>
 
                 {/* E-posta */}
@@ -583,11 +662,30 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
                   <label className="wizard-label">E-posta</label>
                   <input
                     type="email"
-                    className={kimlikFieldClass("wizard-input", `g${index}_email`, highlightedFields)}
+                    className={kimlikFieldClass(
+                      `wizard-input${
+                        errors["guardian_" + index + "_email"] ||
+                        (emailTouchedByIndex[index] && !isValidEmail(guardian.email))
+                          ? " error"
+                          : ""
+                      }`,
+                      `g${index}_email`,
+                      highlightedFields,
+                    )}
                     value={guardian.email}
                     placeholder="veli@email.com"
                     onChange={(e) => handleFieldChange(index, "email", e.target.value)}
+                    onBlur={() =>
+                      setEmailTouchedByIndex((prev) => ({ ...prev, [index]: true }))
+                    }
                   />
+                  {(errors["guardian_" + index + "_email"] ||
+                    (emailTouchedByIndex[index] && !isValidEmail(guardian.email))) && (
+                    <span className="wizard-error">
+                      {errors["guardian_" + index + "_email"] ||
+                        "Geçerli bir e-posta adresi giriniz"}
+                    </span>
+                  )}
                 </div>
 
                 {/* Meslek */}
@@ -604,24 +702,38 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
 
                 {/* Bildirim Tercihleri */}
                 <div className="wizard-field full-width">
-                  <label className="wizard-label">Bildirim Tercihleri</label>
-                  <div className="wizard-checkbox-group">
-                    <label className="wizard-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={guardian.is_sms_enabled}
-                        onChange={(e) => handleFieldChange(index, "is_sms_enabled", e.target.checked)}
-                      />
-                      <span className="checkbox-label">SMS Bildirimleri</span>
-                    </label>
-                    <label className="wizard-checkbox">
-                      <input
-                        type="checkbox"
-                        checked={guardian.is_email_enabled}
-                        onChange={(e) => handleFieldChange(index, "is_email_enabled", e.target.checked)}
-                      />
-                      <span className="checkbox-label">E-posta Bildirimleri</span>
-                    </label>
+                  <label className="wizard-label">Otomatik Bildirimler (WhatsApp / SMS & E-posta)</label>
+                  <div className="oyk-notif-grid">
+                    {SMS_CHANNELS.map((ch) => {
+                      const active = getGuardianSmsChannels(guardian).includes(ch.key);
+                      return (
+                        <button
+                          key={ch.key}
+                          type="button"
+                          className={`oyk-toggle-card${active ? " is-on" : ""}`}
+                          aria-pressed={active}
+                          onClick={() => handleToggleSmsChannel(index, ch.key)}
+                        >
+                          <div className="oyk-toggle-copy">
+                            <span className="oyk-toggle-title">{ch.title}</span>
+                            <span className="oyk-toggle-desc">{ch.desc}</span>
+                          </div>
+                          <span className={`oyk-switch${active ? " is-on" : ""}`} aria-hidden="true" />
+                        </button>
+                      );
+                    })}
+                    <button
+                      type="button"
+                      className={`oyk-toggle-card is-brand${guardian.is_email_enabled ? " is-on" : ""}`}
+                      aria-pressed={guardian.is_email_enabled}
+                      onClick={() => handleFieldChange(index, "is_email_enabled", !guardian.is_email_enabled)}
+                    >
+                      <div className="oyk-toggle-copy">
+                        <span className="oyk-toggle-title">E-posta Bildirimleri</span>
+                        <span className="oyk-toggle-desc">Bilgilendirmeleri e-posta ile de ilet</span>
+                      </div>
+                      <span className={`oyk-switch is-brand${guardian.is_email_enabled ? " is-on" : ""}`} aria-hidden="true" />
+                    </button>
                   </div>
                 </div>
               </div>
@@ -678,69 +790,112 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
                 )}
 
                 {/* Farklı Adres Formu */}
-                {!guardian.adres_ayni_mi && guardian.adres && (
-                  <div className="veli-adres-form">
-                    <div className="wizard-form-grid">
-                      {/* İl */}
-                      <div className="wizard-field">
-                        <label className="wizard-label required">İl</label>
-                        <select
-                          className="wizard-select"
-                          value={guardian.adres.il ?? ""}
-                          onChange={(e) => handleAdresFieldChange(index, 'il', Number(e.target.value))}
-                        >
-                          <option value="">Seçiniz</option>
-                          {metadata.cities?.map((city) => (
-                            <option key={city.id} value={city.id}>
-                              {city.name}
-                            </option>
-                          ))}
-                        </select>
-                      </div>
+                {!guardian.adres_ayni_mi && guardian.adres && (() => {
+                  const guardianCityId = guardian.adres.il;
+                  const guardianDistricts = guardianCityId ? veliDistrictsByCity[guardianCityId] || [] : [];
+                  return (
+                    <div className="veli-adres-form">
+                      <div className="wizard-form-grid">
+                        {/* İl */}
+                        <div className="wizard-field">
+                          <label className="wizard-label required">İl</label>
+                          <AuraSelect
+                            value={guardian.adres.il ? String(guardian.adres.il) : ""}
+                            placeholder="Seçiniz"
+                            options={[
+                              { value: "", label: "Seçiniz" },
+                              ...(metadata.cities || []).map((city) => ({
+                                value: String(city.id),
+                                label: city.name,
+                              })),
+                            ]}
+                            onChange={(val) =>
+                              handleAdresFieldChange(index, "il", val ? Number(val) : undefined)
+                            }
+                          />
+                          {errors["guardian_" + index + "_adres_il"] && (
+                            <span className="wizard-error">{errors["guardian_" + index + "_adres_il"]}</span>
+                          )}
+                        </div>
 
-                      {/* İlçe */}
-                      <div className="wizard-field">
-                        <label className="wizard-label required">İlçe</label>
-                        <input
-                          type="text"
-                          className="wizard-input"
-                          value={guardian.adres.ilce_adi || ""}
-                          placeholder="İlçe adını girin"
-                          onChange={(e) =>
-                            handleAdresFieldChange(index, 'ilce_adi', formatAddress(e.target.value))
-                          }
-                        />
-                      </div>
+                        {/* İlçe */}
+                        <div className="wizard-field">
+                          <label className="wizard-label">İlçe</label>
+                          {guardianDistricts.length > 0 ? (
+                            <AuraSelect
+                              value={guardian.adres.ilce ? String(guardian.adres.ilce) : ""}
+                              placeholder="Seçiniz"
+                              options={[
+                                { value: "", label: "Seçiniz" },
+                                ...guardianDistricts.map((d) => ({
+                                  value: String(d.id),
+                                  label: d.ad,
+                                })),
+                              ]}
+                              onChange={(val) => {
+                                const picked = guardianDistricts.find((d) => String(d.id) === val);
+                                const newGuardians = [...data.guardians];
+                                if (newGuardians[index].adres) {
+                                  newGuardians[index] = {
+                                    ...newGuardians[index],
+                                    adres: {
+                                      ...newGuardians[index].adres!,
+                                      ilce: val ? Number(val) : undefined,
+                                      ilce_adi: picked?.ad || "",
+                                    },
+                                  };
+                                  onChange({ ...data, guardians: newGuardians });
+                                }
+                              }}
+                            />
+                          ) : (
+                            <input
+                              type="text"
+                              className="wizard-input"
+                              value={guardian.adres.ilce_adi || ""}
+                              placeholder="İlçe adını girin"
+                              onChange={(e) =>
+                                handleAdresFieldChange(index, "ilce_adi", formatAddress(e.target.value))
+                              }
+                            />
+                          )}
+                        </div>
 
-                      {/* Posta Kodu */}
-                      <div className="wizard-field">
-                        <label className="wizard-label">Posta Kodu</label>
-                        <input
-                          type="text"
-                          className="wizard-input"
-                          value={guardian.adres.posta_kodu}
-                          placeholder="Posta kodu"
-                          maxLength={5}
-                          onChange={(e) => handleAdresFieldChange(index, 'posta_kodu', e.target.value.replace(/\D/g, ""))}
-                        />
-                      </div>
+                        {/* Posta Kodu */}
+                        <div className="wizard-field">
+                          <label className="wizard-label">Posta Kodu</label>
+                          <input
+                            type="text"
+                            className="wizard-input"
+                            value={guardian.adres.posta_kodu}
+                            placeholder="Posta kodu"
+                            maxLength={5}
+                            onChange={(e) =>
+                              handleAdresFieldChange(index, "posta_kodu", e.target.value.replace(/\D/g, ""))
+                            }
+                          />
+                        </div>
 
-                      {/* Açık Adres */}
-                      <div className="wizard-field full-width">
-                        <label className="wizard-label required">Açık Adres</label>
-                        <textarea
-                          className="wizard-textarea"
-                          value={guardian.adres.acik_adres}
-                          placeholder="Mahalle, sokak, bina no, daire no vb."
-                          rows={3}
-                          onChange={(e) =>
-                            handleAdresFieldChange(index, 'acik_adres', formatAddress(e.target.value))
-                          }
-                        />
+                        {/* Açık Adres */}
+                        <div className="wizard-field full-width">
+                          <label className="wizard-label required">Açık Adres</label>
+                          <textarea
+                            className={`wizard-textarea ${errors["guardian_" + index + "_adres_acik_adres"] ? "error" : ""}`}
+                            value={guardian.adres.acik_adres}
+                            placeholder="Mahalle, sokak, bina no, daire no vb."
+                            rows={3}
+                            onChange={(e) =>
+                              handleAdresFieldChange(index, "acik_adres", formatAddress(e.target.value))
+                            }
+                          />
+                          {errors["guardian_" + index + "_adres_acik_adres"] && (
+                            <span className="wizard-error">{errors["guardian_" + index + "_adres_acik_adres"]}</span>
+                          )}
+                        </div>
                       </div>
                     </div>
-                  </div>
-                )}
+                  );
+                })()}
               </div>
             </div>
           ))}
@@ -979,6 +1134,16 @@ export default function VeliStep({ data, metadata, errors, onChange, renewalStat
         }}
         onChangeNumber={() => {
           const idx = veliModalIndex;
+          if (resolveConflictResetField(modalKimlik) === "tc") {
+            if (veliDebounceRef.current) clearTimeout(veliDebounceRef.current);
+            const newGuardians = [...data.guardians];
+            newGuardians[idx] = { ...newGuardians[idx], tc_kimlik_no: "" };
+            onChange({ ...data, guardians: newGuardians });
+            setVeliTcResult(null);
+            setKimlikResult(null);
+            setShowKimlikModal(false);
+            return;
+          }
           const phone = data.guardians[idx]?.telefon || "";
           const digits = digitsOnlyPhone(phone);
           if (phoneDebounceRef.current) clearTimeout(phoneDebounceRef.current);

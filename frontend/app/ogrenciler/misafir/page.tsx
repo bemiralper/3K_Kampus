@@ -9,7 +9,11 @@ import { useAuth } from "@/lib/contexts/AuthContext";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { useOgrenciPath } from "@/components/ogrenci/OgrenciPathProvider";
 import { downloadPdfBlob } from "@/lib/download-file";
+import { formatPhone } from "@/lib/phone-format";
+import { Eye, EyeOff, X } from "lucide-react";
+import AuraSelect from "../[id]/components/AuraSelect";
 import "../ogrenci-list.css";
+import "../[id]/ogrenci-drawers-aura.css";
 import "./misafir.css";
 
 type Oturum = {
@@ -197,6 +201,66 @@ function DenemeOgrencileriContent() {
   const [belgeVeli, setBelgeVeli] = useState(false);
 
   const [excelModal, setExcelModal] = useState<ExcelModalState | null>(null);
+  const [showKurumKaydi, setShowKurumKaydi] = useState(false);
+
+  const kurumKaydiCount = useMemo(
+    () => rows.filter((r) => Boolean(r.kurum_kaydi)).length,
+    [rows]
+  );
+
+  const visibleRows = useMemo(
+    () =>
+      showKurumKaydi || durumFilter === "pasif"
+        ? rows
+        : rows.filter((r) => !r.kurum_kaydi),
+    [rows, showKurumKaydi, durumFilter]
+  );
+
+  const hiddenKurumCount = rows.length - visibleRows.length;
+
+  const anyModalOpen = Boolean(
+    pasif || iptal || oturum || excelModal || belgeModal || secim || kayit
+  );
+
+  useEffect(() => {
+    if (!anyModalOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (event.defaultPrevented) return;
+      if (pasif) {
+        if (!pasifBusy) {
+          setPasif(null);
+          setPasifError("");
+        }
+        return;
+      }
+      if (iptal) {
+        if (!busyKey) setIptal(null);
+        return;
+      }
+      if (oturum) {
+        if (!busyKey) setOturum(null);
+        return;
+      }
+      if (excelModal) {
+        if (!excelModal.uploading && !excelModal.committing) setExcelModal(null);
+        return;
+      }
+      if (belgeModal) {
+        if (!belgeBusy) setBelgeModal(null);
+        return;
+      }
+      if (secim) {
+        if (!busyKey) setSecim(null);
+        return;
+      }
+      if (kayit && !busyKey) {
+        setKayit(null);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [anyModalOpen, pasif, pasifBusy, iptal, oturum, excelModal, belgeModal, belgeBusy, secim, kayit, busyKey]);
 
   const { canWrite, canDeactivate, canReactivate } = useMemo(() => {
     if (!user) {
@@ -838,11 +902,11 @@ function DenemeOgrencileriContent() {
           <nav className="ogl-crumbs" aria-label="Sayfa yolu">
             <Link href={listHref}>Öğrenciler</Link>
             <span aria-hidden>/</span>
-            <span aria-current="page">Deneme Öğrencileri</span>
+            <span aria-current="page">Tek Deneme Kayıt</span>
           </nav>
-          <h1 className="ogl-title">Deneme Öğrencileri</h1>
+          <h1 className="ogl-title">Tek Deneme Kayıt</h1>
           <p className="ogl-subtitle">
-            Denemeye kaydı açılan öğrenciler. Kuruma kayıt olunca öğrenci listesine de geçer.
+            Tek seferlik ücretle denemeye giren öğrenciler. Deneme Kulübü değildir; kuruma kayıt olunca öğrenci listesine de geçer.
           </p>
         </div>
         {canWrite && (
@@ -864,7 +928,7 @@ function DenemeOgrencileriContent() {
                 <line x1="12" y1="5" x2="12" y2="19" />
                 <line x1="5" y1="12" x2="19" y2="12" />
               </svg>
-              Tek deneme kayıt
+              Yeni Kayıt
             </Link>
           </div>
         )}
@@ -894,7 +958,7 @@ function DenemeOgrencileriContent() {
               className="ogrenci-search-input"
               value={q}
               placeholder="Ad, soyad, numara, telefon veya TC ile ara"
-              aria-label="Deneme öğrencisi ara"
+              aria-label="Tek deneme kaydı ara"
               onChange={(event) => setQ(event.target.value)}
             />
             {q && (
@@ -906,11 +970,10 @@ function DenemeOgrencileriContent() {
               </button>
             )}
           </div>
-          <div className="deneme-status-tabs" role="tablist" aria-label="Kayıt durumu filtresi">
+          <div className="deneme-status-tabs" role="group" aria-label="Kayıt durumu filtresi">
             <button
               type="button"
-              role="tab"
-              aria-selected={durumFilter === "aktif"}
+              aria-pressed={durumFilter === "aktif"}
               className={`deneme-status-tab${durumFilter === "aktif" ? " is-active" : ""}`}
               onClick={() => setDurumFilter("aktif")}
             >
@@ -918,15 +981,36 @@ function DenemeOgrencileriContent() {
             </button>
             <button
               type="button"
-              role="tab"
-              aria-selected={durumFilter === "pasif"}
+              aria-pressed={durumFilter === "pasif"}
               className={`deneme-status-tab${durumFilter === "pasif" ? " is-active" : ""}`}
               onClick={() => setDurumFilter("pasif")}
             >
               Pasif{counts.pasif != null ? ` (${counts.pasif})` : ""}
             </button>
           </div>
-          <span className="deneme-count">{loading ? "…" : error ? "—" : `${rows.length} öğrenci`}</span>
+          {durumFilter === "aktif" && kurumKaydiCount > 0 && (
+            <button
+              type="button"
+              aria-pressed={showKurumKaydi}
+              className={`deneme-kurum-toggle${showKurumKaydi ? " is-active" : ""}`}
+              title={
+                showKurumKaydi
+                  ? "Sonradan kuruma kayıt olan öğrencileri gizle"
+                  : "Sonradan kuruma kayıt olan öğrencileri göster"
+              }
+              onClick={() => setShowKurumKaydi((prev) => !prev)}
+            >
+              {showKurumKaydi ? (
+                <Eye size={14} strokeWidth={2.2} aria-hidden />
+              ) : (
+                <EyeOff size={14} strokeWidth={2.2} aria-hidden />
+              )}
+              <span>Kurum kaydı ({kurumKaydiCount})</span>
+            </button>
+          )}
+          <span className="deneme-count">
+            {loading ? "…" : error ? "—" : `${visibleRows.length} öğrenci`}
+          </span>
         </div>
 
         {loading ? (
@@ -937,7 +1021,7 @@ function DenemeOgrencileriContent() {
             <p>Öğrenciler alınırken bir hata oluştu.</p>
             <button type="button" className="ogl-btn ogl-btn--soft" onClick={() => load(q, durumFilter)}>Tekrar dene</button>
           </div>
-        ) : rows.length === 0 ? (
+        ) : visibleRows.length === 0 ? (
           <div className="ogrenci-empty">
             <div className="ogrenci-empty-visual" aria-hidden>
               <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8">
@@ -948,24 +1032,37 @@ function DenemeOgrencileriContent() {
               </svg>
             </div>
             <h4>
-              {q.trim()
-                ? "Aramanızla eşleşen öğrenci yok"
-                : durumFilter === "pasif"
-                  ? "Pasif deneme öğrencisi yok"
-                  : "Deneme öğrencisi yok"}
+              {hiddenKurumCount > 0
+                ? "Kurum kaydına geçen eşleşme gizlendi"
+                : q.trim()
+                  ? "Aramanızla eşleşen öğrenci yok"
+                  : durumFilter === "pasif"
+                    ? "Pasif tek deneme kaydı yok"
+                    : "Tek deneme kaydı yok"}
             </h4>
             <p>
-              {q.trim()
-                ? "Farklı bir ad, telefon veya TC deneyin."
-                : durumFilter === "pasif"
-                  ? "Pasife alınan tek deneme öğrencileri burada listelenir."
-                  : "Tek deneme kayıt ile ilk öğrenciyi ekleyin."}
+              {hiddenKurumCount > 0
+                ? `Sonradan kuruma kayıt olan ${hiddenKurumCount} öğrenci varsayılan olarak gizleniyor.`
+                : q.trim()
+                  ? "Farklı bir ad, telefon veya TC deneyin."
+                  : durumFilter === "pasif"
+                    ? "Pasife alınan tek deneme kayıtları burada listelenir."
+                    : "Yeni kayıt ile ilk öğrenciyi ekleyin."}
             </p>
+            {hiddenKurumCount > 0 && (
+              <button
+                type="button"
+                className="ogl-btn ogl-btn--soft ogl-btn--sm"
+                onClick={() => setShowKurumKaydi(true)}
+              >
+                Kurum kaydı olanları göster ({hiddenKurumCount})
+              </button>
+            )}
           </div>
         ) : (
           <>
             <div className="ogrenci-mobile-list">
-              {rows.map((row, index) => {
+              {visibleRows.map((row, index) => {
                 const isPassive = row.aktif_mi === false || durumFilter === "pasif";
                 return (
                   <div key={row.id} className="ogrenci-mobile-card">
@@ -977,7 +1074,7 @@ function DenemeOgrencileriContent() {
                           {row.ogrenci_no ? `No: ${row.ogrenci_no}` : "No yok"}
                           {row.sinif_seviyesi ? ` · ${row.sinif_seviyesi}` : ""}
                           {` · ${row.deneme_sayisi ?? row.sinavlar.length} deneme`}
-                          {row.telefon ? ` · ${row.telefon}` : ""}
+                          {row.telefon ? ` · ${formatPhone(row.telefon)}` : ""}
                         </span>
                       </div>
                     </div>
@@ -1019,26 +1116,32 @@ function DenemeOgrencileriContent() {
                 );
               })}
             </div>
-            <div className="ogrenci-table-wrap">
+            <div
+              className="ogrenci-table-wrap"
+              tabIndex={0}
+              role="region"
+              aria-label="Tek deneme kayıt tablosu"
+            >
               <table className="table-modern ogrenci-desktop-table">
+                <caption className="sr-only">Tek deneme kayıt listesi</caption>
                 <thead>
                   <tr>
-                    <th>Öğrenci bilgisi</th>
-                    <th>Telefon</th>
-                    <th>Sınıf seviyesi</th>
-                    <th>Deneme</th>
-                    <th style={{ width: 164 }}>İşlemler</th>
+                    <th scope="col">Öğrenci bilgisi</th>
+                    <th scope="col">Telefon</th>
+                    <th scope="col">Sınıf seviyesi</th>
+                    <th scope="col">Deneme</th>
+                    <th scope="col" style={{ width: 164 }}>İşlemler</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {rows.map((row, index) => {
+                  {visibleRows.map((row, index) => {
                     const isPassive = row.aktif_mi === false || durumFilter === "pasif";
                     return (
                       <tr key={row.id}>
                         <td>
                           <StudentCell row={row} color={colors[index % colors.length]} isPassive={isPassive} />
                         </td>
-                        <td><span className="date-text">{row.telefon || "—"}</span></td>
+                        <td><span className="date-text">{row.telefon ? formatPhone(row.telefon) : "—"}</span></td>
                         <td>
                           {row.sinif_seviyesi ? (
                             <span className="ogl-tag ogl-tag--level">{row.sinif_seviyesi}</span>
@@ -1078,42 +1181,38 @@ function DenemeOgrencileriContent() {
           <div className="ogl-dialog deneme-kayit-dialog" role="dialog" aria-modal="true" aria-labelledby="deneme-kayit-title" onClick={(event) => event.stopPropagation()}>
             <h3 id="deneme-kayit-title" className="deneme-dialog-title">Denemeye kaydet</h3>
             <p className="deneme-dialog-text">{kayit.row.ad} {kayit.row.soyad}</p>
-            <label className="deneme-field">
+            <div className="deneme-field">
               <span>Deneme</span>
-              <select
-                className="deneme-select"
+              <AuraSelect
+                id="deneme-kayit-exam"
+                ariaLabel="Deneme seçimi"
                 value={kayit.examId}
                 disabled={kayit.loading}
-                onChange={(event) => selectKayitExam(event.target.value)}
-              >
-                <option value="">{kayit.loading ? "Yükleniyor…" : "Seçiniz"}</option>
-                {kayit.exams.map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}
-                    {item.exam_date ? ` · ${formatDate(item.exam_date)}` : ""}
-                    {item.exam_type ? ` (${item.exam_type})` : ""}
-                  </option>
-                ))}
-              </select>
-            </label>
+                placeholder={kayit.loading ? "Yükleniyor…" : "Seçiniz"}
+                options={kayit.exams.map((item) => ({
+                  value: String(item.id),
+                  label: `${item.name}${item.exam_date ? ` · ${formatDate(item.exam_date)}` : ""}${item.exam_type ? ` (${item.exam_type})` : ""}`,
+                }))}
+                onChange={selectKayitExam}
+              />
+            </div>
             {(kayit.exams.find((item) => String(item.id) === kayit.examId)?.sessions.length || 0) > 1 && (
-              <label className="deneme-field">
+              <div className="deneme-field">
                 <span>Oturum</span>
-                <select
-                  className="deneme-select"
+                <AuraSelect
+                  id="deneme-kayit-session"
+                  ariaLabel="Oturum seçimi"
                   value={kayit.sessionId}
-                  onChange={(event) => setKayit({ ...kayit, sessionId: event.target.value, error: "" })}
-                >
-                  <option value="">Seçiniz</option>
-                  {kayit.exams
-                    .find((item) => String(item.id) === kayit.examId)
-                    ?.sessions.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}{item.session_date ? ` · ${formatDate(item.session_date)}` : ""}
-                      </option>
-                    ))}
-                </select>
-              </label>
+                  placeholder="Seçiniz"
+                  options={(
+                    kayit.exams.find((item) => String(item.id) === kayit.examId)?.sessions || []
+                  ).map((item) => ({
+                    value: String(item.id),
+                    label: `${item.name}${item.session_date ? ` · ${formatDate(item.session_date)}` : ""}`,
+                  }))}
+                  onChange={(val) => setKayit({ ...kayit, sessionId: val, error: "" })}
+                />
+              </div>
             )}
             <label className="deneme-field">
               <span>Deneme ücreti (TL)</span>
@@ -1131,13 +1230,18 @@ function DenemeOgrencileriContent() {
             </label>
             {Number(kayit.ucret.replace(/\./g, "")) > 0 && (
               <>
-                <label className="deneme-field">
+                <div className="deneme-field">
                   <span>Ödeme şekli</span>
-                  <select
-                    className="deneme-select"
+                  <AuraSelect
+                    id="deneme-kayit-odeme"
+                    ariaLabel="Ödeme şekli"
                     value={kayit.odemeYontemiId}
-                    onChange={(event) => {
-                      const id = event.target.value;
+                    placeholder="Seçiniz"
+                    options={kayit.odemeYontemleri.map((item) => ({
+                      value: String(item.id),
+                      label: item.ad,
+                    }))}
+                    onChange={(id) => {
                       const yontem = kayit.odemeYontemleri.find((item) => String(item.id) === id);
                       setKayit({
                         ...kayit,
@@ -1146,26 +1250,22 @@ function DenemeOgrencileriContent() {
                         error: "",
                       });
                     }}
-                  >
-                    <option value="">Seçiniz</option>
-                    {kayit.odemeYontemleri.map((item) => (
-                      <option key={item.id} value={item.id}>{item.ad}</option>
-                    ))}
-                  </select>
-                </label>
-                <label className="deneme-field">
+                  />
+                </div>
+                <div className="deneme-field">
                   <span>Mali hesap</span>
-                  <select
-                    className="deneme-select"
+                  <AuraSelect
+                    id="deneme-kayit-hesap"
+                    ariaLabel="Mali hesap"
                     value={kayit.maliHesapId}
-                    onChange={(event) => setKayit({ ...kayit, maliHesapId: event.target.value, error: "" })}
-                  >
-                    <option value="">Seçiniz</option>
-                    {kayit.maliHesaplar.map((item) => (
-                      <option key={item.id} value={item.id}>{item.ad}</option>
-                    ))}
-                  </select>
-                </label>
+                    placeholder="Seçiniz"
+                    options={kayit.maliHesaplar.map((item) => ({
+                      value: String(item.id),
+                      label: item.ad,
+                    }))}
+                    onChange={(val) => setKayit({ ...kayit, maliHesapId: val, error: "" })}
+                  />
+                </div>
               </>
             )}
             {!kayit.loading && kayit.exams.length === 0 && !kayit.error && (
@@ -1262,7 +1362,7 @@ function DenemeOgrencileriContent() {
                     checked={belgeOgrenci}
                     onChange={(event) => setBelgeOgrenci(event.target.checked)}
                   />
-                  <span>Öğrenci{belgeModal.ogrenci.telefon ? ` (${belgeModal.ogrenci.telefon})` : ""}</span>
+                  <span>Öğrenci{belgeModal.ogrenci.telefon ? ` (${formatPhone(belgeModal.ogrenci.telefon)})` : ""}</span>
                 </label>
                 <label>
                   <input
@@ -1304,20 +1404,36 @@ function DenemeOgrencileriContent() {
                   Şablon dosyasını doldurup yükleyin; uygun öğrenciler sınava eklenir ve boş sıralara yerleştirilir.
                 </p>
               </div>
-              <button type="button" className="ogl-btn ogl-btn--soft ogl-btn--sm" onClick={downloadExcelTemplate}>
-                Şablon indir (.xlsx)
-              </button>
+              <div className="deneme-excel-head-actions">
+                <button type="button" className="ogl-btn ogl-btn--soft ogl-btn--sm" onClick={downloadExcelTemplate}>
+                  Şablon indir (.xlsx)
+                </button>
+                <button
+                  type="button"
+                  className="deneme-dialog-close"
+                  aria-label="Kapat"
+                  disabled={excelModal.uploading || excelModal.committing}
+                  onClick={() => setExcelModal(null)}
+                >
+                  <X size={16} strokeWidth={2.2} />
+                </button>
+              </div>
             </div>
 
             <div className="deneme-excel-controls">
-              <label className="deneme-field">
+              <div className="deneme-field">
                 <span>Deneme sınavı</span>
-                <select
-                  className="deneme-select"
+                <AuraSelect
+                  id="deneme-excel-exam"
+                  ariaLabel="Deneme sınavı"
                   value={excelModal.examId}
                   disabled={excelModal.loadingExams || excelModal.committing}
-                  onChange={(event) => {
-                    const nextId = event.target.value;
+                  placeholder={excelModal.loadingExams ? "Yükleniyor…" : "Seçiniz"}
+                  options={excelModal.exams.map((item) => ({
+                    value: String(item.id),
+                    label: `${item.name}${item.exam_date ? ` · ${formatDate(item.exam_date)}` : ""}`,
+                  }))}
+                  onChange={(nextId) => {
                     const ex = excelModal.exams.find((item) => String(item.id) === nextId);
                     setExcelModal({
                       ...excelModal,
@@ -1328,46 +1444,38 @@ function DenemeOgrencileriContent() {
                       error: "",
                     });
                   }}
-                >
-                  <option value="">{excelModal.loadingExams ? "Yükleniyor…" : "Seçiniz"}</option>
-                  {excelModal.exams.map((item) => (
-                    <option key={item.id} value={item.id}>
-                      {item.name}{item.exam_date ? ` · ${formatDate(item.exam_date)}` : ""}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                />
+              </div>
 
               {(excelModal.exams.find((item) => String(item.id) === excelModal.examId)?.sessions.length || 0) > 1 && (
-                <label className="deneme-field">
+                <div className="deneme-field">
                   <span>Oturum</span>
-                  <select
-                    className="deneme-select"
+                  <AuraSelect
+                    id="deneme-excel-session"
+                    ariaLabel="Oturum seçimi"
                     value={excelModal.sessionId}
                     disabled={excelModal.committing}
-                    onChange={(event) =>
+                    placeholder="Seçiniz"
+                    options={(
+                      excelModal.exams.find((item) => String(item.id) === excelModal.examId)?.sessions || []
+                    ).map((item) => ({
+                      value: String(item.id),
+                      label: `${item.name}${item.session_date ? ` · ${formatDate(item.session_date)}` : ""}`,
+                    }))}
+                    onChange={(val) =>
                       setExcelModal({
                         ...excelModal,
-                        sessionId: event.target.value,
+                        sessionId: val,
                         rows: [],
                         ozet: null,
                         error: "",
                       })
                     }
-                  >
-                    <option value="">Seçiniz</option>
-                    {excelModal.exams
-                      .find((item) => String(item.id) === excelModal.examId)
-                      ?.sessions.map((item) => (
-                        <option key={item.id} value={item.id}>
-                          {item.name}{item.session_date ? ` · ${formatDate(item.session_date)}` : ""}
-                        </option>
-                      ))}
-                  </select>
-                </label>
+                  />
+                </div>
               )}
 
-              <label className="deneme-field">
+              <label className="deneme-field deneme-field--full">
                 <span>Excel dosyası (.xlsx)</span>
                 <input
                   type="file"
@@ -1393,15 +1501,21 @@ function DenemeOgrencileriContent() {
             )}
 
             {excelModal.rows.length > 0 && (
-              <div className="deneme-excel-table-wrap">
+              <div
+                className="deneme-excel-table-wrap"
+                tabIndex={0}
+                role="region"
+                aria-label="Excel önizleme tablosu"
+              >
                 <table className="table-modern">
+                  <caption className="sr-only">Excel toplu kayıt önizlemesi</caption>
                   <thead>
                     <tr>
-                      <th>Öğrenci</th>
-                      <th>Sınıf</th>
-                      <th>TC / Telefon</th>
-                      <th>Durum</th>
-                      <th>Açıklama</th>
+                      <th scope="col">Öğrenci</th>
+                      <th scope="col">Sınıf</th>
+                      <th scope="col">TC / Telefon</th>
+                      <th scope="col">Durum</th>
+                      <th scope="col">Açıklama</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1411,7 +1525,7 @@ function DenemeOgrencileriContent() {
                         <td>{r.sinif || "—"}</td>
                         <td>
                           {r.tc_kimlik_no || "—"}
-                          {r.telefon ? ` · ${r.telefon}` : ""}
+                          {r.telefon ? ` · ${formatPhone(r.telefon)}` : ""}
                         </td>
                         <td>
                           <span className={`gb-badge gb-badge--${r.status}`}>
@@ -1455,22 +1569,24 @@ function DenemeOgrencileriContent() {
 
       {oturum && (
         <div className="ogl-dialog-overlay" role="presentation" onClick={() => !busyKey && setOturum(null)}>
-          <div className="ogl-dialog" role="dialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-            <h3 className="deneme-dialog-title">Oturum değiştir</h3>
+          <div className="ogl-dialog" role="dialog" aria-modal="true" aria-labelledby="deneme-oturum-title" onClick={(event) => event.stopPropagation()}>
+            <h3 id="deneme-oturum-title" className="deneme-dialog-title">Oturum değiştir</h3>
             <p className="deneme-dialog-text">{oturum.ogrenci.ad} {oturum.ogrenci.soyad} · {oturum.sinav.name}</p>
-            <select
-              className="deneme-select"
-              value={oturum.sessionId}
-              onChange={(event) => setOturum({ ...oturum, sessionId: event.target.value })}
-            >
-              {(oturum.sinav.sessions || [])
-                .filter((item) => item.id !== oturum.sinav.session_id)
-                .map((item) => (
-                  <option key={item.id} value={item.id}>
-                    {item.name}{item.session_date ? ` · ${formatDate(item.session_date)}` : ""}
-                  </option>
-                ))}
-            </select>
+            <div className="deneme-field">
+              <AuraSelect
+                id="deneme-oturum-select"
+                ariaLabel="Yeni oturum"
+                value={oturum.sessionId}
+                placeholder="Seçiniz"
+                options={(oturum.sinav.sessions || [])
+                  .filter((item) => item.id !== oturum.sinav.session_id)
+                  .map((item) => ({
+                    value: String(item.id),
+                    label: `${item.name}${item.session_date ? ` · ${formatDate(item.session_date)}` : ""}`,
+                  }))}
+                onChange={(val) => setOturum({ ...oturum, sessionId: val })}
+              />
+            </div>
             <div className="deneme-dialog-actions">
               <button type="button" className="ogl-btn ogl-btn--ghost" onClick={() => !busyKey && setOturum(null)}>Vazgeç</button>
               <button type="button" className="ogl-btn ogl-btn--primary" disabled={Boolean(busyKey)} onClick={confirmOturum}>Kaydet</button>
@@ -1481,8 +1597,8 @@ function DenemeOgrencileriContent() {
 
       {iptal && (
         <div className="ogl-dialog-overlay" role="presentation" onClick={() => !busyKey && setIptal(null)}>
-          <div className="ogl-dialog" role="alertdialog" aria-modal="true" onClick={(event) => event.stopPropagation()}>
-            <h3 className="deneme-dialog-title">Deneme kaydını iptal et</h3>
+          <div className="ogl-dialog" role="alertdialog" aria-modal="true" aria-labelledby="deneme-iptal-title" onClick={(event) => event.stopPropagation()}>
+            <h3 id="deneme-iptal-title" className="deneme-dialog-title">Deneme kaydını iptal et</h3>
             <p className="deneme-dialog-text">
               {iptal.ogrenci.ad} {iptal.ogrenci.soyad} için {iptal.sinav.name}
               {iptal.sinav.session_name ? ` · ${iptal.sinav.session_name}` : ""} kaydı iptal edilecek. Bu sınavda başka oturum kaydı kalmazsa deneme ücreti de finans kaydında iptal edilir.

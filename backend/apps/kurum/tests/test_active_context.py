@@ -101,3 +101,47 @@ class ActiveContextApiTest(TestCase):
         ids = {s['id'] for s in body['subeler']}
         self.assertIn(self.sube_a.id, ids)
         self.assertNotIn(self.sube_b.id, ids)
+
+    def test_unauthenticated_context_and_kurum_apis_rejected(self):
+        anon = Client()
+        self.assertEqual(anon.get('/kurum-yonetimi/api/legacy/kurumlar/').status_code, 401)
+        self.assertEqual(anon.get('/kurum-yonetimi/api/context/get/').status_code, 401)
+        self.assertEqual(anon.get(f'/kurum-yonetimi/api/kurum/{self.kurum.id}/subeler/').status_code, 401)
+        res = anon.post(
+            self.set_context_url,
+            data=json.dumps({'kurum_id': self.kurum.id}),
+            content_type='application/json',
+        )
+        self.assertEqual(res.status_code, 401)
+
+    def test_cross_tenant_kurum_rejected_for_linked_user(self):
+        from apps.personel.domain.models import Personel
+
+        other_kurum = Kurum.objects.create(ad='Başka Kurum', kod='OTH2', aktif_mi=True)
+        other_sube = Sube.objects.create(kurum=other_kurum, ad='Başka Şube', kod='OTH-S', aktif_mi=True)
+
+        staff = User.objects.create_user(username='staff1', email='s1@test.com', password='test')
+        Personel.objects.create(
+            user=staff,
+            kurum=self.kurum,
+            sube=self.sube_a,
+            ad='Test',
+            soyad='Staff',
+            aktif_mi=True,
+        )
+        c = Client()
+        c.force_login(staff)
+
+        self.assertEqual(c.get(f'/kurum-yonetimi/api/kurum/{other_kurum.id}/subeler/').status_code, 403)
+        res = c.post(
+            self.set_context_url,
+            data=json.dumps({'kurum_id': other_kurum.id, 'sube_id': other_sube.id}),
+            content_type='application/json',
+        )
+        self.assertEqual(res.status_code, 403)
+
+        legacy = c.get('/kurum-yonetimi/api/legacy/kurumlar/')
+        self.assertEqual(legacy.status_code, 200)
+        kurum_ids = {k['id'] for k in legacy.json()['data']['kurumlar']}
+        self.assertIn(self.kurum.id, kurum_ids)
+        self.assertNotIn(other_kurum.id, kurum_ids)

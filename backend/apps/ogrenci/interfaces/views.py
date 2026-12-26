@@ -10,19 +10,24 @@ from django.contrib.auth.decorators import login_required
 from django.contrib import messages
 from django.http import JsonResponse
 from django.views.decorators.http import require_POST
-from django.views.decorators.csrf import csrf_exempt
 from django.db import models, transaction
 from datetime import datetime
 
-from apps.ogrenci.application.services import OgrenciService, sync_default_ogrenci_adres
+from apps.ogrenci.application.services import (
+    OgrenciService,
+    sync_default_ogrenci_adres,
+    sync_structured_ogrenci_adres,
+)
 from apps.ogrenci.domain.models import Ogrenci, OgrenciKayit, OgrenciVeli
 from apps.egitim_yili.domain.models import EgitimYili
 from shared.permissions import (
     api_permission_required,
+    require_api_login,
     require_ogrenci_api,
     require_ogrenci_delete_api,
     require_ogrenci_foto_api,
     user_has_any_permission,
+    user_has_module_permission,
 )
 
 logger = logging.getLogger(__name__)
@@ -222,6 +227,7 @@ def ogrenci_listesi(request):
     return render(request, 'ogrenci/ogrenci_listesi.html', context)
 
 
+@require_ogrenci_api
 def ogrenci_list_api(request):
     """
     Öğrenci listesi API — filtre, sayfalama ve akıllı arama.
@@ -307,6 +313,7 @@ def ogrenci_list_api(request):
     return JsonResponse(response_data)
 
 
+@require_ogrenci_api
 def ogrenci_list_export_api(request):
     """CSV/XLSX/JSON export — aynı filtreler, max 5000 satır."""
     from apps.ogrenci.interfaces.list_helpers import (
@@ -380,9 +387,24 @@ def ogrenci_list_export_api(request):
     return build_csv_response(rows, column_keys, meta=meta)
 
 
+_TR_ALPHABET = '0123456789abcçdefgğhıijklmnoöpqrsştuüvwxyz'
+_TR_ORDER = {ch: i for i, ch in enumerate(_TR_ALPHABET)}
+
+
+def _tr_lower(text: str) -> str:
+    return (text or '').replace('İ', 'i').replace('I', 'ı').lower()
+
+
+def _tr_sort_key(text: str) -> tuple:
+    low = _tr_lower(text)
+    return tuple(_TR_ORDER.get(ch, 100 + ord(ch)) for ch in low)
+
+
+@require_ogrenci_api
 def ogrenci_filter_options_api(request):
-    """Filtre drawer seçenekleri."""
+    """Filtre drawer seçenekleri (salt okunur — DB yazma yan etkisi yok)."""
     from apps.ogrenci.interfaces.list_helpers import build_kalem_gruplari
+    from apps.ogrenci.services.kayit_turu import GUNU_BIRLIK_CODE
     from apps.egitim_tanimlari.models import SinifSeviyesi
     from apps.kurum.services.kayit_tanimlari_service import list_registration_types
     from apps.ogrenci.domain.models import Ogrenci, OgrenciKayit
@@ -398,7 +420,7 @@ def ogrenci_filter_options_api(request):
         return err
 
     sinif_seviyeleri = [
-        {'id': s.id, 'ad': s.ad, 'kod': s.kod, 'sira': s.sira}
+        {'id': s.id, 'ad': s.ad, 'sira': s.sira}
         for s in SinifSeviyesi.objects.filter(
             aktif_mi=True,
             kurum_id=ctx['kurum_id'],
@@ -413,19 +435,23 @@ def ogrenci_filter_options_api(request):
         {'value': key, 'label': label}
         for key, label in Ogrenci.CINSIYET_CHOICES
     ]
+    # Ana öğrenci listesi varsayılanda tek deneme (gunu_birlik) kayıtlarını hariç tutar;
+    # onlar "Deneme Öğrencileri" ekranında yönetilir.
     kayit_turleri = [
         {'value': opt.code, 'label': opt.label}
         for opt in list_registration_types()
+        if opt.code != GUNU_BIRLIK_CODE
     ]
     kalem_gruplari = build_kalem_gruplari(ctx)
-    egitim_kalemleri = []
-    for grup in kalem_gruplari:
-        for kalem in grup['kalemler']:
-            egitim_kalemleri.append({
-                'kalem_turu': grup['tur'],
-                'kalem_id': kalem['kalem_id'],
-                'kalem_adi': kalem['kalem_adi'],
-            })
+    egitim_kalemleri = [
+        {
+            'kalem_turu': grup['tur'],
+            'kalem_id': kalem['kalem_id'],
+            'kalem_adi': kalem['kalem_adi'],
+        }
+        for grup in kalem_gruplari
+        for kalem in grup['kalemler']
+    ]
 
     sinif_qs = Sinif.objects.filter(
         kurum_id=ctx['kurum_id'],
@@ -437,43 +463,50 @@ def ogrenci_filter_options_api(request):
     from apps.academic.services.active_term import get_active_term_or_none
     aktif_donem = get_active_term_or_none(kurum_id=ctx['kurum_id'], sube_id=ctx['sube_id'])
     if aktif_donem:
-        from apps.sinif.application.placement_helpers import rebind_placements_onto_term
-        rebind_placements_onto_term(aktif_donem)
         sinif_qs = sinif_qs.filter(term_id=aktif_donem.id)
 
-    siniflar = [
-        {
-            'id': s.id,
-            'ad': s.ad,
-            'sinif_seviyesi_id': s.sinif_seviyesi_id,
-        }
-        for s in sinif_qs.order_by('ad')
-    ]
+    siniflar = sorted(
+        [
+            {
+                'id': s.id,
+                'ad': s.ad,
+                'sinif_seviyesi_id': s.sinif_seviyesi_id,
+            }
+            for s in sinif_qs
+        ],
+        key=lambda x: _tr_sort_key(x['ad']),
+    )
 
     from apps.okul.models import Okul
     from apps.egitim_tanimlari.models import Alan
 
-    okullar = [
-        {
-            'id': o.id,
-            'ad': o.ad,
-            'okul_turu': o.okul_turu or '',
-        }
-        for o in Okul.objects.filter(
-            kurum_id=ctx['kurum_id'],
-            sube_id=ctx['sube_id'],
-            aktif_mi=True,
-        ).order_by('ad')
-    ]
+    okullar = sorted(
+        [
+            {
+                'id': o.id,
+                'ad': o.ad,
+                'okul_turu': o.okul_turu or '',
+            }
+            for o in Okul.objects.filter(
+                kurum_id=ctx['kurum_id'],
+                sube_id=ctx['sube_id'],
+                aktif_mi=True,
+            )
+        ],
+        key=lambda x: _tr_sort_key(x['ad']),
+    )
 
-    alanlar = [
-        {'id': a.id, 'ad': a.ad, 'kod': a.kod}
-        for a in Alan.objects.filter(
-            kurum_id=ctx['kurum_id'],
-            sube_id=ctx['sube_id'],
-            aktif_mi=True,
-        ).order_by('sira', 'ad')
-    ]
+    alanlar = sorted(
+        [
+            {'id': a.id, 'ad': a.ad, 'kod': a.kod, 'sira': a.sira}
+            for a in Alan.objects.filter(
+                kurum_id=ctx['kurum_id'],
+                sube_id=ctx['sube_id'],
+                aktif_mi=True,
+            )
+        ],
+        key=lambda x: (x['sira'], _tr_sort_key(x['ad'])),
+    )
 
     from django.db.models import Q
     from apps.coaching.models import CoachProfile, CoachStudentAssignment
@@ -489,13 +522,15 @@ def ogrenci_filter_options_api(request):
         gorev_sube_id=ctx['sube_id'],
         aktif_mi=True,
     ).values_list('personel_id', flat=True)
-    rehberler = [
-        {'id': c.id, 'ad': c.teacher.tam_ad}
-        for c in CoachProfile.objects.filter(is_active=True)
-        .filter(Q(id__in=coach_ids_in_sube) | Q(teacher_id__in=personel_ids))
-        .select_related('teacher')
-        .order_by('teacher__ad', 'teacher__soyad')
-    ]
+    rehberler = sorted(
+        [
+            {'id': c.id, 'ad': c.teacher.tam_ad}
+            for c in CoachProfile.objects.filter(is_active=True)
+            .filter(Q(id__in=coach_ids_in_sube) | Q(teacher_id__in=personel_ids))
+            .select_related('teacher')
+        ],
+        key=lambda x: _tr_sort_key(x['ad']),
+    )
 
     return JsonResponse({
         'success': True,
@@ -522,6 +557,7 @@ def _ogrenci_sube_gate(request, ogrenci):
     return assert_ogrenci_record_sube_access(request, ogrenci.kurum_id, ogrenci.sube_id)
 
 
+@require_ogrenci_api
 def ogrenci_akademik_api(request, pk):
     """Öğrenci akademik geçmiş — kayıtlar, sözleşme kalemleri ve ek hizmetler."""
     from apps.ogrenci.domain.models import OgrenciEkHizmet
@@ -722,7 +758,6 @@ def _deneme_sayisi(ogrenci_id: int) -> int:
     )
 
 
-@csrf_exempt
 @require_ogrenci_api
 @transaction.atomic
 def ogrenci_api(request, pk):
@@ -846,7 +881,9 @@ def ogrenci_api(request, pk):
         if errors:
             transaction.set_rollback(True)
             return JsonResponse({'success': False, 'errors': errors}, status=400)
-        if 'adres' in update_data:
+        if isinstance(data.get('default_adres'), dict):
+            sync_structured_ogrenci_adres(updated_ogrenci, data['default_adres'])
+        elif 'adres' in update_data:
             sync_default_ogrenci_adres(updated_ogrenci, update_data['adres'])
         if was_gunu_birlik and (updated_ogrenci.kayit_turu or '') != 'gunu_birlik':
             from apps.ogrenci_kayit.application.deneme_ucret import ensure_deneme_izi
@@ -1018,6 +1055,57 @@ def ogrenci_api(request, pk):
         or kayit_turu_code
     )
 
+    giris_turu_code = ''
+    giris_turu_display = ''
+    egitim_kalemleri = []
+    if aktif_kayit:
+        giris_turu_code = aktif_kayit.giris_turu or ''
+        giris_turu_display = dict(OgrenciKayit.GIRIS_TURU_CHOICES).get(
+            giris_turu_code, giris_turu_code
+        ) if giris_turu_code else ''
+        try:
+            from apps.ogrenci.interfaces.list_helpers import (
+                FILTER_KALEM_TURLERI,
+                _catalog_kalem_adi,
+                build_catalog_id_index,
+                resolve_kalem_filter_turu,
+            )
+            from apps.odeme_takip.domain.models import Sozlesme
+            from apps.odeme_takip.domain.enums import SozlesmeDurum
+
+            cancelled = [SozlesmeDurum.IPTAL, SozlesmeDurum.FESHEDILMIS]
+            kalem_turu_labels = dict(FILTER_KALEM_TURLERI)
+            catalog_index = build_catalog_id_index()
+            sozlesmeler = Sozlesme.objects.filter(
+                ogrenci=ogrenci,
+                egitim_yili_id=aktif_kayit.egitim_yili_id,
+            ).exclude(durum__in=cancelled).prefetch_related('kalemler').order_by('-created_at')
+            seen_kalem = set()
+            for sozlesme in sozlesmeler:
+                for kalem in sozlesme.kalemler.all():
+                    resolved_tur = resolve_kalem_filter_turu(
+                        kalem, sozlesme, catalog_index=catalog_index,
+                    )
+                    if not resolved_tur:
+                        continue
+                    dedupe = (resolved_tur, kalem.kalem_id, sozlesme.id)
+                    if dedupe in seen_kalem:
+                        continue
+                    seen_kalem.add(dedupe)
+                    kalem_adi = (
+                        _catalog_kalem_adi(resolved_tur, kalem.kalem_id, catalog_index)
+                        or kalem.kalem_adi
+                    )
+                    egitim_kalemleri.append({
+                        'kalem_turu': resolved_tur,
+                        'kalem_turu_display': kalem_turu_labels.get(resolved_tur, resolved_tur),
+                        'kalem_adi': kalem_adi,
+                        'sozlesme_id': sozlesme.id,
+                        'sozlesme_no': sozlesme.sozlesme_no,
+                    })
+        except ImportError:
+            pass
+
     ek_hizmetler = []
     for eh in OgrenciEkHizmet.objects.filter(
         ogrenci=ogrenci, aktif_mi=True
@@ -1037,11 +1125,15 @@ def ogrenci_api(request, pk):
     
     return JsonResponse({
         'id': ogrenci.id,
+        'kisi_id': ogrenci.kisi_id,
         'tc_kimlik_no': ogrenci.tc_kimlik_no or '',
         'ad': ogrenci.ad,
         'soyad': ogrenci.soyad,
         'tam_ad': ogrenci.tam_ad,
         'dogum_tarihi': format_date(ogrenci.dogum_tarihi),
+        'giris_turu': giris_turu_code,
+        'giris_turu_display': giris_turu_display,
+        'egitim_kalemleri': egitim_kalemleri,
         'dogum_tarihi_iso': ogrenci.dogum_tarihi.isoformat() if ogrenci.dogum_tarihi else '',
         'cinsiyet': ogrenci.cinsiyet or '',
         'cinsiyet_display': dict(ogrenci.CINSIYET_CHOICES).get(ogrenci.cinsiyet, '-'),
@@ -1089,7 +1181,7 @@ def ogrenci_api(request, pk):
     })
 
 
-@login_required
+@require_ogrenci_api
 def ogrenci_search_api(request):
     """Öğrenci arama API — aktif eğitim yılı kaydına göre (sözleşme / seçici ekranları)."""
     from apps.ogrenci.domain.models import OgrenciKayit
@@ -1141,7 +1233,47 @@ def ogrenci_search_api(request):
 # ==================== VELİ CRUD API ====================
 
 
-@csrf_exempt
+def _validate_veli_payload(*, data: dict, model_cls, is_create: bool) -> str | None:
+    """Veli oluşturma / güncelleme istekleri için alan doğrulaması."""
+    from django.core.exceptions import ValidationError
+    from django.core.validators import validate_email
+    from apps.ogrenci.application.veli_telefon import normalize_tr_phone_digits
+
+    valid_types = {code for code, _ in model_cls.VELI_TURU_CHOICES}
+    if is_create or 'veli_turu' in data:
+        veli_turu = str(data.get('veli_turu', 'diger') if is_create else data.get('veli_turu') or '').strip()
+        if veli_turu not in valid_types:
+            return 'Geçersiz yakınlık türü.'
+
+    if 'tc_kimlik_no' in data:
+        tc = _json_str(data, 'tc_kimlik_no')
+        if tc and (len(tc) != 11 or not tc.isdigit()):
+            return 'TC Kimlik No 11 haneli rakam olmalıdır.'
+
+    if 'email' in data:
+        email = _json_str(data, 'email')
+        if email:
+            try:
+                validate_email(email)
+            except ValidationError:
+                return 'Geçerli bir e-posta adresi giriniz.'
+
+    if 'telefon' in data:
+        tel = _json_str(data, 'telefon')
+        if tel and len(normalize_tr_phone_digits(tel)) != 10:
+            return 'Telefon numarası 10 haneli olmalıdır.'
+
+    if 'telefonlar' in data and isinstance(data.get('telefonlar'), list):
+        for row in data['telefonlar']:
+            if not isinstance(row, dict):
+                continue
+            numara = str(row.get('numara') or row.get('telefon') or '').strip()
+            if numara and len(normalize_tr_phone_digits(numara)) != 10:
+                return 'Tüm telefon numaraları 10 haneli olmalıdır.'
+
+    return None
+
+
 @require_ogrenci_api
 def ogrenci_veliler_api(request, pk):
     """
@@ -1177,7 +1309,11 @@ def ogrenci_veliler_api(request, pk):
         
         if not ad or not soyad:
             return JsonResponse({'error': 'Ad ve soyad zorunludur'}, status=400)
-        
+
+        validation_err = _validate_veli_payload(data=data, model_cls=OgrenciVeli, is_create=True)
+        if validation_err:
+            return JsonResponse({'error': validation_err}, status=400)
+
         # Eğer varsayılan seçildiyse, diğer velilerin varsayılanını kaldır
         varsayilan = data.get('varsayilan', False)
         if varsayilan:
@@ -1241,7 +1377,6 @@ def ogrenci_veliler_api(request, pk):
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 
 
-@csrf_exempt
 @require_ogrenci_api
 def ogrenci_veli_detail_api(request, pk, veli_id):
     """
@@ -1278,6 +1413,11 @@ def ogrenci_veli_detail_api(request, pk, veli_id):
             return JsonResponse({'error': 'Ad zorunludur'}, status=400)
         if 'soyad' in data and not _json_str(data, 'soyad'):
             return JsonResponse({'error': 'Soyad zorunludur'}, status=400)
+
+        validation_err = _validate_veli_payload(data=data, model_cls=OgrenciVeli, is_create=False)
+        if validation_err:
+            return JsonResponse({'error': validation_err}, status=400)
+
         if 'veli_turu' in data:
             veli.veli_turu = data['veli_turu']
         if 'tc_kimlik_no' in data:
@@ -1333,7 +1473,6 @@ def ogrenci_veli_detail_api(request, pk, veli_id):
 
 # ==================== ADRES CRUD API ====================
 
-@csrf_exempt
 @require_ogrenci_api
 def ogrenci_adresler_api(request, pk):
     """
@@ -1407,7 +1546,6 @@ def ogrenci_adresler_api(request, pk):
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 
 
-@csrf_exempt
 @require_ogrenci_api
 def ogrenci_adres_detail_api(request, pk, adres_id):
     """
@@ -1488,6 +1626,7 @@ def ogrenci_adres_detail_api(request, pk, adres_id):
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 
 
+@require_api_login
 def kayit_turleri_api(request):
     """Kayıt türleri — Kurum Yönetimi lookup tanımlarından."""
     from apps.kurum.services.kayit_tanimlari_service import list_registration_types
@@ -1503,6 +1642,7 @@ def kayit_turleri_api(request):
     })
 
 
+@require_api_login
 def cinsiyet_secenekleri_api(request):
     """Cinsiyet seçenekleri API (login gerektirmez)"""
     from apps.ogrenci.domain.models import Ogrenci
@@ -1518,7 +1658,6 @@ def cinsiyet_secenekleri_api(request):
     })
 
 
-@csrf_exempt
 @require_ogrenci_foto_api
 def ogrenci_profil_foto_api(request, pk):
     """
@@ -1526,15 +1665,11 @@ def ogrenci_profil_foto_api(request, pk):
     POST: Fotoğraf yükle
     DELETE: Fotoğrafı sil
 
-    Şube gate sonrası: aktif koç, kütüphane operasyonunda (atamalar/yoklama)
-    gördüğü şube öğrencilerinin fotosunu yükleyebilir. Admin / kaynak admin
-    için mevcut şube davranışı korunur.
-    Yazma → ogrenci.write/manage veya aktif koç profili.
+    Kurum/şube gate sonrası: aynı şubedeki tüm çalışanlar (admin, muhasebe,
+    koç, öğretmen, personel) öğrenci profil fotoğrafını değiştirebilir.
+    Öğrenci/veli rolleri ve çapraz şube/kurum erişimi engellenir.
     """
     from apps.ogrenci.domain.models import Ogrenci
-    import os
-    from apps.coaching.services.coach_access import get_coach_profile, user_can_access_student
-    from apps.kutuphane.coach_scope import is_kutuphane_operational_coach
     
     try:
         ogrenci = Ogrenci.objects.get(pk=pk)
@@ -1544,14 +1679,6 @@ def ogrenci_profil_foto_api(request, pk):
     gate = _ogrenci_sube_gate(request, ogrenci)
     if gate:
         return gate
-
-    user = getattr(request, 'user', None)
-    if user and getattr(user, 'is_authenticated', False) and get_coach_profile(user) is not None:
-        if not user_can_access_student(user, pk) and not is_kutuphane_operational_coach(user):
-            return JsonResponse(
-                {'error': 'Bu öğrencinin profil fotoğrafını değiştirme yetkiniz yok.'},
-                status=403,
-            )
     
     if request.method == 'POST':
         if 'foto' not in request.FILES:
@@ -1563,16 +1690,29 @@ def ogrenci_profil_foto_api(request, pk):
         if foto.size > 5 * 1024 * 1024:
             return JsonResponse({'error': 'Dosya boyutu 5MB\'dan büyük olamaz'}, status=400)
         
-        # Dosya tipi kontrolü
+        # Dosya tipi ve gerçek içerik (magic byte / Pillow) kontrolü
         allowed_types = ['image/jpeg', 'image/png', 'image/webp']
+        allowed_formats = {'JPEG', 'PNG', 'WEBP'}
         if foto.content_type not in allowed_types:
             return JsonResponse({'error': 'Sadece JPEG, PNG ve WebP formatları desteklenir'}, status=400)
+        try:
+            from PIL import Image, UnidentifiedImageError
+            foto.seek(0)
+            with Image.open(foto) as img:
+                img.verify()
+                img_format = (img.format or '').upper()
+            foto.seek(0)
+            if img_format not in allowed_formats:
+                return JsonResponse({'error': 'Geçersiz görsel formatı. Sadece JPEG, PNG ve WebP yükleyebilirsiniz.'}, status=400)
+        except (UnidentifiedImageError, OSError, ValueError):
+            return JsonResponse({'error': 'Dosya geçerli bir görsel değil.'}, status=400)
         
-        # Eski fotoğrafı sil
+        # Eski fotoğrafı güvenli şekilde sil
         if ogrenci.profil_foto:
-            old_path = ogrenci.profil_foto.path
-            if os.path.exists(old_path):
-                os.remove(old_path)
+            try:
+                ogrenci.profil_foto.delete(save=False)
+            except Exception:
+                logger.warning('Eski profil fotoğrafı silinemedi (ogrenci_id=%s)', ogrenci.id)
         
         # Yeni fotoğrafı kaydet
         ogrenci.profil_foto = foto
@@ -1586,9 +1726,10 @@ def ogrenci_profil_foto_api(request, pk):
     
     elif request.method == 'DELETE':
         if ogrenci.profil_foto:
-            old_path = ogrenci.profil_foto.path
-            if os.path.exists(old_path):
-                os.remove(old_path)
+            try:
+                ogrenci.profil_foto.delete(save=False)
+            except Exception:
+                logger.warning('Profil fotoğrafı dosyası silinemedi (ogrenci_id=%s)', ogrenci.id)
             ogrenci.profil_foto = None
             ogrenci.save()
         
@@ -1600,7 +1741,6 @@ def ogrenci_profil_foto_api(request, pk):
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 
 
-@csrf_exempt
 @require_ogrenci_delete_api
 def ogrenci_delete_api(request, pk):
     """
@@ -1657,7 +1797,6 @@ def ogrenci_delete_api(request, pk):
         }, status=500)
 
 
-@csrf_exempt
 @require_ogrenci_api
 def ogrenci_finans_ozet_api(request, pk):
     """
@@ -1672,6 +1811,13 @@ def ogrenci_finans_ozet_api(request, pk):
     """
     if request.method != 'GET':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
+
+    # Finansal sözleşme/taksit/tahsilat verisi yalnızca finans modül yetkisine açılır.
+    if not user_has_module_permission(request.user, 'finans'):
+        return JsonResponse(
+            {'error': 'Finansal bilgileri görüntüleme yetkiniz yok.'},
+            status=403,
+        )
     
     service = OgrenciService()
     ogrenci = service.get_by_id(pk)
@@ -1686,14 +1832,26 @@ def ogrenci_finans_ozet_api(request, pk):
     try:
         from apps.odeme_takip.domain.models import Sozlesme, Taksit, Tahsilat
         from apps.odeme_takip.domain.enums import SozlesmeDurum, TaksitDurum, TahsilatDurum, TahsilatTuru
-        from django.db.models import Sum, Q
+        from django.db.models import Prefetch
+        from django.utils import timezone
         from decimal import Decimal
         
         # Tüm sözleşmeleri al (0 TL'lik kurum geçiş deneme izi satırları hariç)
-        from apps.ogrenci_kayit.application.deneme_ucret import IZI_MARKER
+        from apps.ogrenci_kayit.application.deneme_ucret import IZI_MARKER, _gelir_id, deneme_gelir_tahsilatlari
+        from apps.odeme_takip.domain.contract_scope import DENEME_SATIS_MARKER
 
-        sozlesmeler = (
-            Sozlesme.objects.select_related('egitim_yili', 'odeme_yontemi', 'veli')
+        bugun = timezone.now().date()
+        sozlesmeler = list(
+            Sozlesme.objects.select_related('egitim_yili', 'odeme_yontemi', 'veli', 'fesih')
+            .prefetch_related(
+                Prefetch('taksitler', queryset=Taksit.objects.order_by('taksit_no')),
+                Prefetch(
+                    'tahsilatlar',
+                    queryset=Tahsilat.objects.select_related('taksit', 'odeme_yontemi')
+                    .prefetch_related('dagitimlar__taksit')
+                    .order_by('-tahsilat_tarihi', '-created_at'),
+                ),
+            )
             .filter(ogrenci=ogrenci)
             .exclude(notlar__contains=IZI_MARKER)
             .exclude(
@@ -1703,6 +1861,27 @@ def ogrenci_finans_ozet_api(request, pk):
             )
             .order_by('-created_at')
         )
+
+        # Deneme ücreti gelir tahsilatlarını tek sorguda toplu çek (O(1))
+        deneme_gelir_map = {}
+        deneme_gelir_ids = {
+            gid
+            for s in sozlesmeler
+            if 'gunu_birlik_deneme_ucreti' in (s.notlar or '')
+            for gid in [_gelir_id(s.notlar)]
+            if gid
+        }
+        if deneme_gelir_ids:
+            from apps.finans.constants.gider_types import OdemeDurum
+            from apps.finans.domain.gelir_tahsilat import GelirTahsilat
+
+            for gt in GelirTahsilat.objects.filter(
+                gelir_kaydi_id__in=deneme_gelir_ids,
+                gelir_kaydi__kurum_id=ogrenci.kurum_id,
+                gelir_kaydi__sube_id=ogrenci.sube_id,
+                durum=OdemeDurum.TAMAMLANDI,
+            ).select_related('odeme_yontemi'):
+                deneme_gelir_map.setdefault(gt.gelir_kaydi_id, []).append(gt)
         
         sozlesme_list = []
         toplam_net_tutar = Decimal('0')
@@ -1710,11 +1889,14 @@ def ogrenci_finans_ozet_api(request, pk):
         toplam_kalan = Decimal('0')
         vadesi_gecen_toplam = Decimal('0')
         vadesi_gecen_sayisi = 0
+        gecikme_durumlari = {TaksitDurum.BEKLEMEDE, TaksitDurum.KISMI_ODENDI, TaksitDurum.GECIKTI}
         
         for s in sozlesmeler:
-            # Taksitler
-            taksitler = Taksit.objects.filter(sozlesme=s).order_by('taksit_no')
+            # Prefetched taksitler
+            taksitler = list(s.taksitler.all())
             taksit_list = []
+            s_vadesi_gecen_dec = Decimal('0')
+            s_vadesi_gecen_sayisi = 0
             for t in taksitler:
                 taksit_list.append({
                     'id': t.id,
@@ -1725,30 +1907,26 @@ def ogrenci_finans_ozet_api(request, pk):
                     'kalan_tutar': float(t.kalan_tutar or 0),
                     'durum': t.durum,
                 })
+                if t.vade_tarihi and t.vade_tarihi < bugun and t.durum in gecikme_durumlari:
+                    s_vadesi_gecen_dec += Decimal(str(t.kalan_tutar or 0))
+                    s_vadesi_gecen_sayisi += 1
+            s_vadesi_gecen = float(s_vadesi_gecen_dec)
             
-            # Vadesi geçenler
-            from django.utils import timezone
-            bugun = timezone.now().date()
-            vadesi_gecenler = taksitler.filter(
-                vade_tarihi__lt=bugun,
-                durum__in=[TaksitDurum.BEKLEMEDE, TaksitDurum.KISMI_ODENDI, TaksitDurum.GECIKTI]
-            )
-            
-            s_vadesi_gecen = float(vadesi_gecenler.aggregate(
-                toplam=Sum('kalan_tutar')
-            )['toplam'] or 0)
-            s_vadesi_gecen_sayisi = vadesi_gecenler.count()
-            
-            # Tahsilatlar
-            tahsilatlar = Tahsilat.objects.select_related(
-                'taksit', 'odeme_yontemi'
-            ).filter(sozlesme=s).order_by('-tahsilat_tarihi', '-created_at')
-            
+            # Prefetched tahsilatlar (+ dağıtım detayları)
+            tahsilatlar = list(s.tahsilatlar.all())
             tahsilat_list = []
+            tahsilat_odenen_dec = Decimal('0')
             for th in tahsilatlar:
+                if th.durum == TahsilatDurum.AKTIF and th.tahsilat_turu != TahsilatTuru.IADE:
+                    tahsilat_odenen_dec += Decimal(str(th.tutar or 0))
+                dagitim_list = [
+                    {'taksit_no': d.taksit.taksit_no, 'tutar': float(d.tutar or 0)}
+                    for d in th.dagitimlar.all()
+                ]
                 tahsilat_list.append({
                     'id': th.id,
                     'taksit_no': th.taksit.taksit_no if th.taksit else None,
+                    'dagitim': dagitim_list,
                     'tutar': float(th.tutar or 0),
                     'tahsilat_tarihi': str(th.tahsilat_tarihi) if th.tahsilat_tarihi else None,
                     'tahsilat_turu': th.tahsilat_turu,
@@ -1759,19 +1937,17 @@ def ogrenci_finans_ozet_api(request, pk):
                     'aciklama': th.aciklama or '',
                 })
             
-            s_odenen = float(s.toplam_odenen)
-            s_kalan = float(s.kalan_borc)
-            s_yuzde = float(s.odeme_yuzdesi)
             deneme_kaydi = 'gunu_birlik_deneme_ucreti' in (s.notlar or '')
             # Tek denemenin ödeme bilgisi gerçek gelir tahsilatından gelir.
             # Tamamlandı statüsü tek başına ödeme kanıtı değildir.
+            gelir_id = _gelir_id(s.notlar) if deneme_kaydi else None
+            gelir_tahsilat_list = deneme_gelir_map.get(gelir_id, []) if gelir_id else []
             if deneme_kaydi:
-                from apps.ogrenci_kayit.application.deneme_ucret import deneme_gelir_tahsilatlari
-
-                for gelir_tahsilat in deneme_gelir_tahsilatlari(s):
+                for gelir_tahsilat in gelir_tahsilat_list:
                     tahsilat_list.append({
                         'id': -gelir_tahsilat.id,
                         'taksit_no': None,
+                        'dagitim': [],
                         'tutar': float(gelir_tahsilat.tutar),
                         'tahsilat_tarihi': str(gelir_tahsilat.tahsilat_tarihi),
                         'tahsilat_turu': TahsilatTuru.NORMAL,
@@ -1781,6 +1957,16 @@ def ogrenci_finans_ozet_api(request, pk):
                         'iptal_nedeni': '',
                         'aciklama': 'Deneme ücreti gelir tahsilatı.',
                     })
+
+            if DENEME_SATIS_MARKER in (s.notlar or '') and _gelir_id(s.notlar):
+                s_odenen_dec = sum((Decimal(str(gt.tutar or 0)) for gt in gelir_tahsilat_list), Decimal('0'))
+            else:
+                s_odenen_dec = tahsilat_odenen_dec
+            net_dec = Decimal(str(s.net_tutar or 0))
+            s_kalan_dec = net_dec - s_odenen_dec
+            s_odenen = float(s_odenen_dec)
+            s_kalan = float(s_kalan_dec)
+            s_yuzde = 100.0 if net_dec <= 0 else float((s_odenen_dec * Decimal('100') / net_dec).quantize(Decimal('0.1')))
 
             sozlesme_data = {
                 'id': s.id,
@@ -1815,7 +2001,6 @@ def ogrenci_finans_ozet_api(request, pk):
             }
             
             # Fesih bilgisi
-            fesih = getattr(s, 'fesih', None)
             try:
                 fesih_obj = s.fesih
                 if fesih_obj:
@@ -1871,9 +2056,10 @@ def ogrenci_finans_ozet_api(request, pk):
             },
             'sozlesmeler': [],
         })
-    except Exception as e:
+    except Exception:
+        logger.exception('Finans bilgileri alınırken hata oluştu (ogrenci_id=%s)', ogrenci.id)
         return JsonResponse({
-            'error': f'Finans bilgileri alınırken hata oluştu: {str(e)}'
+            'error': 'Finans bilgileri alınırken bir hata oluştu.'
         }, status=500)
 
 
@@ -1887,7 +2073,6 @@ def _parse_optional_date_param(value):
         return None
 
 
-@csrf_exempt
 @api_permission_required('ogrenci.notes', 'sistem.admin')
 def ogrenci_notlar_api(request, pk):
     """Öğrenci notları — GET liste (manuel + sözleşme), POST yeni not."""
@@ -1945,7 +2130,6 @@ def ogrenci_notlar_api(request, pk):
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 
 
-@csrf_exempt
 @api_permission_required('ogrenci.notes', 'sistem.admin')
 def ogrenci_not_detail_api(request, pk, not_id):
     """Manuel not — PATCH / DELETE (soft)."""
@@ -1990,7 +2174,6 @@ def ogrenci_not_detail_api(request, pk, not_id):
     return JsonResponse({'error': 'Method not allowed'}, status=405)
 
 
-@csrf_exempt
 @api_permission_required('ogrenci.notes', 'sistem.admin')
 def ogrenci_not_gecmis_api(request, pk, not_id):
     """Not işlem geçmişi."""

@@ -1,14 +1,5 @@
-import { Suspense } from "react";
-import BildirimSablonlariClient from "./BildirimSablonlariClient";
+import { redirect } from "next/navigation";
 
-export const metadata = {
-  title: "Bildirim Şablonları — 3K Kampüs",
-};
-
-export default function BildirimSablonlariPage() {
-  return (
-    <Suspense fallback={<div style={{ padding: 24 }}>Yükleniyor…</div>}>
-      <BildirimSablonlariClient />
-    </Suspense>
-  );
+export default function BildirimSablonlariRedirectPage() {
+  redirect("/admin/iletisim/sablonlar?tab=auto");
 }

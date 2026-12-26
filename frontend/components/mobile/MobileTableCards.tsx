@@ -64,6 +64,9 @@ function bodyRows(table: HTMLTableElement): HTMLTableRowElement[] {
 function decorate(root: ParentNode) {
   root.querySelectorAll<HTMLTableElement>("table").forEach((table) => {
     if (!table.closest(SCOPES)) return;
+    // Özel mobil düzeni olan veya başka bir tablonun içinde açılan alt döküm tablolarına dokunma
+    if (table.hasAttribute("data-no-cards") || table.closest("[data-no-cards]")) return;
+    if (table.parentElement?.closest("table")) return;
 
     const headRow = headRowFor(table);
     if (!headRow) return;

@@ -165,6 +165,8 @@ def serialize_sinav(sinav, request):
         'gorsel_url': _versioned_media_url(request, _sinav_gorsel_field(sinav)),
         'gorsel_arsiv_id': sinav.gorsel_arsiv_id,
         'grup_id': str(sinav.grup_id) if sinav.grup_id else None,
+        'aktif': bool(sinav.aktif),
+        'updated_at': sinav.updated_at.isoformat() if getattr(sinav, 'updated_at', None) else None,
     }
     return data
 

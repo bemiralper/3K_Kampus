@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { trFold } from '@/lib/text-format';
 
 export type FilterListItem = {
   id: string | number;
@@ -37,13 +38,13 @@ export default function FilterSearchableList({
   const [query, setQuery] = useState('');
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLocaleLowerCase('tr');
+    const q = trFold(query.trim());
     if (!q) return items;
     return items.filter(
       (item) =>
-        item.label.toLocaleLowerCase('tr').includes(q) ||
-        (item.meta || '').toLocaleLowerCase('tr').includes(q) ||
-        (item.group || '').toLocaleLowerCase('tr').includes(q),
+        trFold(item.label).includes(q) ||
+        trFold(item.meta || '').includes(q) ||
+        trFold(item.group || '').includes(q),
     );
   }, [items, query]);
 

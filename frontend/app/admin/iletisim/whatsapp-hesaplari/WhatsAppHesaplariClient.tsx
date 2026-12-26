@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { CommunicationPageShell } from "@/components/communication";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertTriangle, Inbox, PhoneCall } from "lucide-react";
+import { CommConfirmDialog, CommConfirmState, CommunicationPageShell } from "@/components/communication";
 import "@/components/communication/communication.css";
 import {
   AccountDeleteBlockedError,
@@ -14,6 +15,7 @@ import {
   WhatsAppAccountDependencies,
   WhatsAppConfig,
 } from "@/lib/communication-api";
+import { formatPhoneDisplay } from "@/lib/phone-format";
 import AccountFormDrawer from "./AccountFormDrawer";
 import WebhookInfoCard from "./WebhookInfoCard";
 
@@ -68,50 +70,81 @@ function StatusBadge({ account }: { account: WhatsAppAccount }) {
 export default function WhatsAppHesaplariClient() {
   const [accounts, setAccounts] = useState<WhatsAppAccount[]>([]);
   const [config, setConfig] = useState<WhatsAppConfig>({});
+  const [configLoaded, setConfigLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [editing, setEditing] = useState<WhatsAppAccount | null>(null);
-  const [actionId, setActionId] = useState<string | null>(null);
+  const [busyAction, setBusyAction] = useState<Record<string, string>>({});
+  const [confirmState, setConfirmState] = useState<CommConfirmState | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const reqSeqRef = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     try {
       setError(null);
       const data = await fetchWhatsAppAccounts();
+      if (seq !== reqSeqRef.current) return;
       setAccounts(data.accounts || []);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Hesaplar yüklenemedi");
+      if (seq !== reqSeqRef.current) return;
+      setError(err instanceof Error ? err.message : "Hatlar yüklenemedi");
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    let alive = true;
     load();
-    fetchWhatsAppConfig().then(setConfig).catch(() => setConfig({}));
+    fetchWhatsAppConfig()
+      .then((res) => {
+        if (!alive) return;
+        setConfig(res || {});
+        setConfigLoaded(true);
+      })
+      .catch(() => {
+        if (!alive) return;
+        setConfig({});
+        setConfigLoaded(false);
+      });
+    return () => {
+      alive = false;
+    };
   }, [load]);
 
+  const setAccountBusy = (id: string, action: string | null) => {
+    setBusyAction((prev) => {
+      const next = { ...prev };
+      if (action) next[id] = action;
+      else delete next[id];
+      return next;
+    });
+  };
+
   const handleTest = async (account: WhatsAppAccount) => {
-    setActionId(`test-${account.id}`);
+    setAccountBusy(account.id, "test");
     setMessage(null);
     setError(null);
     try {
       const result = await testWhatsAppAccount(account.id);
-      setMessage(
-        `${account.name || account.display_phone}: ${
-          result.message || (result.success ? "Bağlantı başarılı" : "Bağlantı başarısız")
-        }`,
-      );
+      const label = account.name || account.display_phone || "Hat";
+      if (result.success) {
+        setMessage(`${label}: ${result.message || "Bağlantı başarılı"}`);
+      } else {
+        setError(`${label}: ${result.message || "Bağlantı başarısız"}`);
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Test başarısız");
     } finally {
-      setActionId(null);
+      setAccountBusy(account.id, null);
     }
   };
 
   const handleSync = async (account: WhatsAppAccount) => {
-    setActionId(`sync-${account.id}`);
+    setAccountBusy(account.id, "sync");
     setMessage(null);
     setError(null);
     try {
@@ -130,59 +163,80 @@ export default function WhatsAppHesaplariClient() {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Şablon senkronizasyonu başarısız");
     } finally {
-      setActionId(null);
+      setAccountBusy(account.id, null);
     }
   };
 
-  const handleDeactivate = async (account: WhatsAppAccount) => {
-    if (!confirm(`"${account.name || account.display_phone}" hesabını pasifleştirmek istediğinize emin misiniz?`)) {
-      return;
-    }
-    setActionId(`deactivate-${account.id}`);
+  const performDeactivate = async (account: WhatsAppAccount) => {
+    setConfirmBusy(true);
+    setAccountBusy(account.id, "deactivate");
     setError(null);
     setMessage(null);
     try {
       await deleteWhatsAppAccount(account.id);
+      setConfirmState(null);
       setMessage(`${account.name || account.display_phone} pasifleştirildi.`);
       await load();
     } catch (err) {
+      setConfirmState(null);
       setError(err instanceof Error ? err.message : "İşlem başarısız");
     } finally {
-      setActionId(null);
+      setConfirmBusy(false);
+      setAccountBusy(account.id, null);
     }
   };
 
-  const handlePermanentDelete = async (account: WhatsAppAccount) => {
-    const label = account.name || account.display_phone || "WhatsApp hesabı";
-    if (
-      !confirm(
-        `"${label}" hesabını kalıcı olarak silmek istediğinize emin misiniz?\n\nBu işlem geri alınamaz.`,
-      )
-    ) {
-      return;
-    }
-    setActionId(`delete-${account.id}`);
+  const handleDeactivate = (account: WhatsAppAccount) => {
+    const label = account.name || account.display_phone || "WhatsApp hattı";
+    setConfirmState({
+      title: "Hattı pasifleştir",
+      description: `"${label}" hattını pasifleştirmek istediğinize emin misiniz?`,
+      confirmLabel: "Pasifleştir",
+      danger: true,
+      onConfirm: () => performDeactivate(account),
+    });
+  };
+
+  const performPermanentDelete = async (account: WhatsAppAccount, force = false) => {
+    const label = account.name || account.display_phone || "WhatsApp hattı";
+    setConfirmBusy(true);
+    setAccountBusy(account.id, "delete");
     setError(null);
     setMessage(null);
     try {
-      try {
-        await deleteWhatsAppAccount(account.id, { permanent: true });
-      } catch (err) {
-        if (!(err instanceof AccountDeleteBlockedError)) throw err;
-        const detail = formatDependencies(err.dependencies);
-        const ok = confirm(
-          `${err.message}\n\n${detail}\n\nYine de kalıcı silinsin mi?`,
-        );
-        if (!ok) return;
-        await deleteWhatsAppAccount(account.id, { permanent: true, force: true });
-      }
+      await deleteWhatsAppAccount(account.id, { permanent: true, force });
+      setConfirmState(null);
       setMessage(`"${label}" kalıcı olarak silindi.`);
       await load();
     } catch (err) {
+      if (!force && err instanceof AccountDeleteBlockedError) {
+        const detail = formatDependencies(err.dependencies);
+        setConfirmState({
+          title: "Bağlı kayıtlar var",
+          description: `${err.message}\n\n${detail}\n\nYine de kalıcı olarak silinsin mi?`,
+          confirmLabel: "Yine de sil",
+          danger: true,
+          onConfirm: () => performPermanentDelete(account, true),
+        });
+        return;
+      }
+      setConfirmState(null);
       setError(err instanceof Error ? err.message : "Silme başarısız");
     } finally {
-      setActionId(null);
+      setConfirmBusy(false);
+      setAccountBusy(account.id, null);
     }
+  };
+
+  const handlePermanentDelete = (account: WhatsAppAccount) => {
+    const label = account.name || account.display_phone || "WhatsApp hattı";
+    setConfirmState({
+      title: "Hattı kalıcı olarak sil",
+      description: `"${label}" hattını kalıcı olarak silmek istediğinize emin misiniz? Bu işlem geri alınamaz.`,
+      confirmLabel: "Kalıcı Sil",
+      danger: true,
+      onConfirm: () => performPermanentDelete(account, false),
+    });
   };
 
   const openCreate = () => {
@@ -195,149 +249,159 @@ export default function WhatsAppHesaplariClient() {
     setDrawerOpen(true);
   };
 
+  const handleSaved = (feedback?: string) => {
+    if (feedback) setMessage(feedback);
+    load();
+  };
+
   if (loading) {
     return (
       <CommunicationPageShell
-        title="WhatsApp Hesapları"
+        title="WhatsApp Hatları"
         subtitle="Aynı numarayı birden fazla şubeye bağlayın; token tekrar girilmez"
-        icon="📱"
-        breadcrumbs={[{ label: "İletişim" }, { label: "WhatsApp Hesapları" }]}
+        icon={<PhoneCall size={20} strokeWidth={2} />}
+        breadcrumbs={[{ label: "İletişim", href: "/admin/iletisim/sohbetler" }, { label: "WhatsApp Hatları" }]}
       >
-        <p style={{ color: "#667781" }}>Hesaplar yükleniyor…</p>
+        <p className="comm-route-fallback">Hatlar yükleniyor…</p>
       </CommunicationPageShell>
     );
   }
 
   return (
     <CommunicationPageShell
-      title="WhatsApp Hesapları"
+      title="WhatsApp Hatları"
       subtitle="Aynı numarayı birden fazla şubeye bağlayın. Token, WABA ve şablon ayarlarını her şube için tekrar girmeniz gerekmez."
-      icon="📱"
-      breadcrumbs={[{ label: "İletişim" }, { label: "WhatsApp Hesapları" }]}
+      icon={<PhoneCall size={20} strokeWidth={2} />}
+      breadcrumbs={[{ label: "İletişim", href: "/admin/iletisim/sohbetler" }, { label: "WhatsApp Hatları" }]}
       actions={
         <button type="button" className="comm-btn-primary" onClick={openCreate}>
           + Yeni Hesap
         </button>
       }
     >
-      {message && <div className="comm-alert comm-alert-success">{message}</div>}
-      {error && <div className="comm-alert comm-alert-danger">{error}</div>}
+      {message && <div className="comm-alert comm-alert-success" role="status">{message}</div>}
+      {error && <div className="comm-alert comm-alert-danger" role="alert">{error}</div>}
 
-      <WebhookInfoCard config={config} />
+      <WebhookInfoCard config={config} configLoaded={configLoaded} />
 
       {accounts.length === 0 ? (
         <div className="comm-card" style={{ textAlign: "center", padding: "2.5rem" }}>
-          <span style={{ fontSize: "2.5rem", display: "block", marginBottom: "0.75rem" }}>📭</span>
-          <p style={{ color: "#667781", margin: "0 0 1rem" }}>Henüz WhatsApp hesabı tanımlanmadı.</p>
+          <Inbox size={36} strokeWidth={1.5} style={{ opacity: 0.55, marginBottom: "0.75rem" }} aria-hidden="true" />
+          <p className="comm-studio-muted" style={{ margin: "0 0 1rem" }}>Henüz WhatsApp hattı tanımlanmadı.</p>
           <button type="button" className="comm-btn-primary" onClick={openCreate}>
-            İlk hesabınızı oluşturun
+            İlk hattınızı oluşturun
           </button>
         </div>
       ) : (
         <div className="comm-account-grid">
-          {accounts.map((account) => (
-            <div key={account.id} className="comm-account-card">
-              <div className="comm-account-card-head">
-                <div>
-                  <h3 className="comm-account-card-title">
-                    {account.name || account.display_phone || "WhatsApp Hesabı"}
-                    {account.is_default && <span className="comm-account-default-badge">Varsayılan</span>}
-                    {account.send_error && (
-                      <span
-                        className="comm-account-error-badge"
-                        title={`${account.send_error.error}${account.send_error.at ? ` · ${new Date(account.send_error.at).toLocaleString("tr-TR")}` : ""}`}
-                      >
-                        ⚠ Hesap hatası
+          {accounts.map((account) => {
+            const busy = busyAction[account.id] || null;
+            const formattedPhone = account.display_phone ? formatPhoneDisplay(account.display_phone) : "—";
+            return (
+              <div key={account.id} className="comm-account-card">
+                <div className="comm-account-card-head">
+                  <div className="comm-account-card-title-wrap">
+                    <h3 className="comm-account-card-title">
+                      {account.name || formattedPhone || "WhatsApp Hattı"}
+                      {account.is_default && <span className="comm-account-default-badge">Varsayılan</span>}
+                      {account.send_error && (
+                        <span
+                          className="comm-account-error-badge"
+                          title={`${account.send_error.error}${account.send_error.at ? ` · ${new Date(account.send_error.at).toLocaleString("tr-TR")}` : ""}`}
+                        >
+                          <AlertTriangle size={12} aria-hidden="true" />
+                          Hesap hatası
+                        </span>
+                      )}
+                    </h3>
+                    <p className="comm-account-card-phone">{formattedPhone}</p>
+                  </div>
+                  <StatusBadge account={account} />
+                </div>
+
+                <dl className="comm-account-meta">
+                  <div>
+                    <dt>Phone Number ID</dt>
+                    <dd>{account.phone_number_id || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt>WABA ID</dt>
+                    <dd>{account.waba_id || "—"}</dd>
+                  </div>
+                  <div>
+                    <dt>Son senkron</dt>
+                    <dd>
+                      {account.last_synced_at
+                        ? new Date(account.last_synced_at).toLocaleString("tr-TR")
+                        : "Henüz yok"}
+                    </dd>
+                  </div>
+                </dl>
+
+                <div className="comm-account-chip-row">
+                  <span className="comm-scope-chip">
+                    {account.scope_type === "ALL_SUBES" ? "Tüm şubeler" : "Seçili şubeler"}
+                  </span>
+                  {account.scope_type === "SELECTED_SUBES" &&
+                    (account.sube_names || []).map((name) => (
+                      <span key={name} className="comm-scope-chip muted">
+                        {name}
                       </span>
-                    )}
-                  </h3>
-                  <p className="comm-account-card-phone">{account.display_phone || "—"}</p>
+                    ))}
+                  {(account.role_names || []).length === 0 ? (
+                    <span className="comm-scope-chip muted">Tüm roller</span>
+                  ) : (
+                    account.role_names.map((name) => (
+                      <span key={name} className="comm-scope-chip muted">
+                        {name}
+                      </span>
+                    ))
+                  )}
                 </div>
-                <StatusBadge account={account} />
-              </div>
 
-              <dl className="comm-account-meta">
-                <div>
-                  <dt>Phone Number ID</dt>
-                  <dd>{account.phone_number_id || "—"}</dd>
-                </div>
-                <div>
-                  <dt>WABA ID</dt>
-                  <dd>{account.waba_id || "—"}</dd>
-                </div>
-                <div>
-                  <dt>Son senkron</dt>
-                  <dd>
-                    {account.last_synced_at
-                      ? new Date(account.last_synced_at).toLocaleString("tr-TR")
-                      : "Henüz yok"}
-                  </dd>
-                </div>
-              </dl>
-
-              <div className="comm-account-chip-row">
-                <span className="comm-scope-chip">
-                  {account.scope_type === "ALL_SUBES" ? "Tüm şubeler" : "Seçili şubeler"}
-                </span>
-                {account.scope_type === "SELECTED_SUBES" &&
-                  (account.sube_names || []).map((name) => (
-                    <span key={name} className="comm-scope-chip muted">
-                      {name}
-                    </span>
-                  ))}
-                {(account.role_names || []).length === 0 ? (
-                  <span className="comm-scope-chip muted">Tüm roller</span>
-                ) : (
-                  account.role_names.map((name) => (
-                    <span key={name} className="comm-scope-chip muted">
-                      {name}
-                    </span>
-                  ))
-                )}
-              </div>
-
-              <div className="comm-account-actions">
-                <button type="button" className="comm-btn-secondary" onClick={() => openEdit(account)}>
-                  Düzenle
-                </button>
-                <button
-                  type="button"
-                  className="comm-btn-secondary"
-                  disabled={actionId === `test-${account.id}`}
-                  onClick={() => handleTest(account)}
-                >
-                  {actionId === `test-${account.id}` ? "Test ediliyor…" : "Bağlantıyı Test Et"}
-                </button>
-                <button
-                  type="button"
-                  className="comm-btn-secondary"
-                  disabled={actionId === `sync-${account.id}`}
-                  onClick={() => handleSync(account)}
-                >
-                  {actionId === `sync-${account.id}` ? "Senkronize ediliyor…" : "Şablonları Senkronize Et"}
-                </button>
-                {account.is_active ? (
+                <div className="comm-account-actions">
+                  <button type="button" className="comm-btn-secondary" onClick={() => openEdit(account)}>
+                    Düzenle
+                  </button>
                   <button
                     type="button"
-                    className="comm-btn-secondary comm-btn-danger"
-                    disabled={actionId === `deactivate-${account.id}`}
-                    onClick={() => handleDeactivate(account)}
+                    className="comm-btn-secondary"
+                    disabled={Boolean(busy)}
+                    onClick={() => handleTest(account)}
                   >
-                    {actionId === `deactivate-${account.id}` ? "…" : "Pasifleştir"}
+                    {busy === "test" ? "Test ediliyor…" : "Bağlantıyı Test Et"}
                   </button>
-                ) : (
                   <button
                     type="button"
-                    className="comm-btn-secondary comm-btn-danger"
-                    disabled={actionId === `delete-${account.id}`}
-                    onClick={() => handlePermanentDelete(account)}
+                    className="comm-btn-secondary"
+                    disabled={Boolean(busy)}
+                    onClick={() => handleSync(account)}
                   >
-                    {actionId === `delete-${account.id}` ? "…" : "Kalıcı Sil"}
+                    {busy === "sync" ? "Senkronize ediliyor…" : "Şablonları Senkronize Et"}
                   </button>
-                )}
+                  {account.is_active ? (
+                    <button
+                      type="button"
+                      className="comm-btn-secondary comm-btn-danger"
+                      disabled={Boolean(busy)}
+                      onClick={() => handleDeactivate(account)}
+                    >
+                      {busy === "deactivate" ? "…" : "Pasifleştir"}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="comm-btn-secondary comm-btn-danger"
+                      disabled={Boolean(busy)}
+                      onClick={() => handlePermanentDelete(account)}
+                    >
+                      {busy === "delete" ? "…" : "Kalıcı Sil"}
+                    </button>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
@@ -346,7 +410,13 @@ export default function WhatsAppHesaplariClient() {
         account={editing}
         existingAccounts={accounts}
         onClose={() => setDrawerOpen(false)}
-        onSaved={load}
+        onSaved={handleSaved}
+      />
+
+      <CommConfirmDialog
+        state={confirmState}
+        busy={confirmBusy}
+        onClose={() => setConfirmState(null)}
       />
     </CommunicationPageShell>
   );

@@ -10,7 +10,7 @@ export const metadata = {
 
 export default function Page() {
   return (
-    <Suspense fallback={<p style={{ color: "#667781", padding: "1rem" }}>Toplu gönderim yükleniyor…</p>}>
+    <Suspense fallback={<p className="comm-route-fallback">Toplu gönderim yükleniyor…</p>}>
       <BulkSendStudio mode="muhasebe" />
     </Suspense>
   );

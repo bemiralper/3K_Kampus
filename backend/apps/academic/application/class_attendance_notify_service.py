@@ -59,6 +59,7 @@ class ClassNotifyItem:
     body: str
     skip_reason: str = ''
     late_time: Any = None
+    delivery_status: str = ''
 
 
 @dataclass
@@ -78,8 +79,9 @@ class ClassNotifySendResult:
 
 
 def _mask_phone(phone: str) -> str:
-    if len(phone) > 6:
-        return phone[:4] + '***' + phone[-2:]
+    digits = ''.join(ch for ch in str(phone or '') if ch.isdigit())
+    if len(digits) > 6:
+        return digits[:4] + '***' + digits[-2:]
     return '***'
 
 
@@ -183,6 +185,58 @@ def _resolved_body(
     raw = _apply_variable_map(raw, mapping)
     filled = resolve_variables(raw, ctx)
     return filled or _default_body(event_key, recipient_type, ctx)
+
+
+_TR_MONTHS = (
+    '', 'Oca', 'Şub', 'Mar', 'Nis', 'May', 'Haz',
+    'Tem', 'Ağu', 'Eyl', 'Eki', 'Kas', 'Ara',
+)
+
+
+def _format_sent_at(sent_at) -> str:
+    local = timezone.localtime(sent_at)
+    return f'{local.day} {_TR_MONTHS[local.month]} {local.strftime("%H:%M")}'
+
+
+_DELIVERY_STATUS_LABELS = {
+    'QUEUED': 'Kuyrukta',
+    'PENDING': 'Kuyrukta',
+    'SENDING': 'Gönderiliyor',
+    'SENT': 'Gönderildi · Okunmadı',
+    'DELIVERED': 'İletildi · Okunmadı',
+    'READ': 'Okundu',
+    'FAILED': 'Başarısız',
+    'CANCELLED': 'İptal',
+}
+
+
+def _already_sent_skip_reason(
+    *,
+    source_type: str,
+    source_id: int,
+    ogrenci_id: int,
+    recipient_type: str,
+    recipient_id: int,
+    event_key: str,
+) -> tuple[str | None, str]:
+    log = (
+        ClassAttendanceNotificationLog.objects
+        .select_related('message')
+        .filter(
+            source_type=source_type,
+            source_id=source_id,
+            ogrenci_id=ogrenci_id,
+            recipient_type=recipient_type,
+            recipient_id=recipient_id,
+            event_key=event_key,
+        )
+        .first()
+    )
+    if log is None:
+        return None, ''
+    raw_status = getattr(log.message, 'status', '') if log.message_id else ''
+    delivery_label = _DELIVERY_STATUS_LABELS.get(str(raw_status or '').upper(), '')
+    return f'Daha önce gönderildi · {_format_sent_at(log.sent_at)}', delivery_label
 
 
 def _already_sent(
@@ -344,15 +398,17 @@ class ClassAttendanceNotificationService:
                             sube_id=getattr(ogrenci, 'sube_id', None),
                         )
                         skip = ''
-                        if _already_sent(
+                        delivery_status = ''
+                        already_msg, delivery_status = _already_sent_skip_reason(
                             source_type=source_type,
                             source_id=source_id,
                             ogrenci_id=student_id,
                             recipient_type=RecipientType.VELI,
                             recipient_id=veli.id,
                             event_key=event_key,
-                        ):
-                            skip = 'Daha önce gönderildi'
+                        )
+                        if already_msg:
+                            skip = already_msg
                         elif not ContactResolver.veli_allows_outbound(veli, OPT_IN_CATEGORY):
                             skip = 'Veli devamsızlık bildirimini kabul etmemiş'
                         items.append(ClassNotifyItem(
@@ -367,6 +423,7 @@ class ClassAttendanceNotificationService:
                             body=body,
                             skip_reason=skip,
                             late_time=late_time,
+                            delivery_status=delivery_status,
                         ))
 
             if RecipientType.OGRENCI in types:
@@ -387,15 +444,18 @@ class ClassAttendanceNotificationService:
                 skip = ContactResolver.ogrenci_outbound_skip(
                     ogrenci, empty='Öğrenci telefonu bulunamadı',
                 )
-                if not skip and _already_sent(
-                    source_type=source_type,
-                    source_id=source_id,
-                    ogrenci_id=student_id,
-                    recipient_type=RecipientType.OGRENCI,
-                    recipient_id=student_id,
-                    event_key=event_key,
-                ):
-                    skip = 'Daha önce gönderildi'
+                delivery_status = ''
+                if not skip:
+                    already_msg, delivery_status = _already_sent_skip_reason(
+                        source_type=source_type,
+                        source_id=source_id,
+                        ogrenci_id=student_id,
+                        recipient_type=RecipientType.OGRENCI,
+                        recipient_id=student_id,
+                        event_key=event_key,
+                    )
+                    if already_msg:
+                        skip = already_msg
                 items.append(ClassNotifyItem(
                     ogrenci_id=student_id,
                     ogrenci_ad=student_name,
@@ -408,6 +468,7 @@ class ClassAttendanceNotificationService:
                     body=body,
                     skip_reason=skip,
                     late_time=late_time,
+                    delivery_status=delivery_status,
                 ))
 
         pending = [i for i in items if not i.skip_reason]
@@ -420,7 +481,6 @@ class ClassAttendanceNotificationService:
         )
 
     @transaction.atomic
-    @transaction.atomic
     def send(
         self,
         kurum_id: int,
@@ -431,6 +491,7 @@ class ClassAttendanceNotificationService:
         sent_by_user_id: int | None = None,
         force_resend: bool = False,
         eligible_guardian_ids: set[int] | None = None,
+        only_keys: set[str] | None = None,
     ) -> ClassNotifySendResult:
         from apps.kurum.domain.models import Kurum
         from apps.ogrenci.domain.models import Ogrenci, OgrenciVeli
@@ -458,13 +519,22 @@ class ClassAttendanceNotificationService:
         result = ClassNotifySendResult()
 
         for item in preview.recipients:
+            if only_keys is not None:
+                key = f'{item.recipient_type}:{item.ogrenci_id}:{item.recipient_id}'
+                if key not in only_keys:
+                    continue
             if eligible_guardian_ids is not None and (
                 item.status != StudentAttendanceStatus.ABSENT
                 or item.recipient_type != RecipientType.VELI
                 or item.recipient_id not in eligible_guardian_ids
             ):
                 continue
-            if item.skip_reason and not (force_resend and item.recipient_id):
+            can_force_resend = (
+                force_resend
+                and bool(item.recipient_id)
+                and item.skip_reason.startswith('Daha önce gönderildi')
+            )
+            if item.skip_reason and not can_force_resend:
                 result.skipped += 1
                 continue
             if not item.recipient_id:
@@ -547,6 +617,7 @@ class ClassAttendanceNotificationService:
                 defaults={
                     'message': message,
                     'sent_by_id': sent_by_user_id,
+                    'sent_at': timezone.now(),
                 },
             )
             result.sent += 1

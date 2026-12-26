@@ -1,0 +1,1723 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   3K Kampüs Yönetici Portalı — Koç "Aura Soft Glass + Bento" Teması
+   - frontend/app/coach/coach-aura.css & coach-theme.css ile birebir tasarım dili
+   - Yüzen yuvarlatılmış buzlu cam sidebar + topbar (masaüstü)
+   - Şeffaf tam logo wordmark (açık: 3k-logo-transparent.png, koyu: beyaz-logo.png)
+   - Gizli scrollbar, spring layoutId aktif kapsül, altta "Bugünkü Durum" kartı
+   - Kurum / logo ana rengi var(--primary, #0262a7) üzerinden tek kaynaklı
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ───────────── 1. Ortak Aura Açık Mod Tokenları ───────────── */
+:root {
+  --aura-primary: var(--primary, #0262a7);
+  --aura-primary-dark: color-mix(in srgb, var(--aura-primary) 82%, #000);
+  --aura-primary-light: #38bdf8;
+  --aura-primary-soft: color-mix(in srgb, var(--aura-primary) 10%, transparent);
+  --aura-slate: #3b4254;
+  --aura-slate-deep: #2a3040;
+  --aura-glass-bg: rgba(255, 255, 255, 0.86);
+  --aura-glass-strong: rgba(255, 255, 255, 0.94);
+  --aura-glass-border: rgba(255, 255, 255, 0.96);
+  --aura-ring-border: color-mix(in srgb, var(--aura-primary) 12%, transparent);
+  --aura-border: rgba(100, 116, 139, 0.15);
+  --aura-border-subtle: rgba(100, 116, 139, 0.09);
+  --aura-border-strong: color-mix(in srgb, var(--aura-primary) 28%, transparent);
+  --aura-surface: #e9eff7;
+  --aura-surface-subtle: rgba(241, 245, 251, 0.86);
+  --aura-surface-hover: rgba(226, 238, 250, 0.78);
+  --aura-sidebar-bg: rgba(255, 255, 255, 0.72);
+  --aura-topbar-bg: rgba(241, 245, 251, 0.78);
+  --aura-popover-bg: #ffffff;
+  --aura-text: #0f172a;
+  --aura-text-secondary: #4f5d73;
+  --aura-muted: #64748b;
+  --aura-faint: #7b8aa0;
+  --aura-radius: 22px;
+  --aura-radius-sm: 15px;
+  --aura-shadow-card:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -2px 6px rgba(2, 98, 167, 0.025),
+    0 20px 42px -20px rgba(15, 35, 68, 0.15),
+    0 8px 18px -10px rgba(2, 98, 167, 0.1),
+    0 1px 3px rgba(15, 23, 42, 0.05);
+  --aura-shadow-card-lg:
+    0 2px 4px rgba(15, 23, 42, 0.05),
+    0 18px 42px -14px rgba(2, 98, 167, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  --aura-shadow-float:
+    0 12px 28px -10px color-mix(in srgb, var(--aura-primary) 42%, transparent),
+    0 3px 8px color-mix(in srgb, var(--aura-primary) 16%, transparent),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+
+  /* ContextSelector & shared header tokens (light) */
+  --ctx-bg: var(--aura-glass-bg);
+  --ctx-bg-hover: var(--aura-glass-strong);
+  --ctx-border: var(--aura-glass-border);
+  --ctx-radius: 999px;
+  --ctx-text: #334155;
+  --ctx-muted: #64748b;
+  --ctx-accent: var(--aura-primary);
+  --ctx-popover-bg: var(--aura-popover-bg);
+  --ctx-popover-shadow: 0 16px 44px -10px rgba(15, 23, 42, 0.16);
+  --ctx-tab-bar-bg: #f8fafc;
+  --ctx-item-hover-bg: #f1f5f9;
+  --ctx-item-active-bg: color-mix(in srgb, var(--aura-primary) 10%, transparent);
+}
+
+/* ───────────── 2. Ortak Aura Koyu Mod Tokenları ───────────── */
+html[data-admin-theme="dark"],
+html[data-admin-theme="dark"] .app-container {
+  color-scheme: dark;
+  --aura-primary: #38bdf8;
+  --aura-primary-dark: #0284c7;
+  --aura-primary-light: #7dd3fc;
+  --aura-primary-soft: rgba(56, 189, 248, 0.16);
+  --aura-glass-bg: rgba(19, 26, 42, 0.84);
+  --aura-glass-strong: rgba(24, 33, 52, 0.94);
+  --aura-glass-border: rgba(255, 255, 255, 0.09);
+  --aura-ring-border: rgba(56, 189, 248, 0.16);
+  --aura-border: rgba(148, 163, 184, 0.16);
+  --aura-border-subtle: rgba(148, 163, 184, 0.1);
+  --aura-border-strong: rgba(56, 189, 248, 0.34);
+  --aura-surface: #0b1120;
+  --aura-surface-subtle: rgba(26, 36, 56, 0.78);
+  --aura-surface-hover: rgba(34, 48, 74, 0.8);
+  --aura-sidebar-bg: rgba(15, 23, 42, 0.72);
+  --aura-topbar-bg: rgba(15, 23, 42, 0.72);
+  --aura-popover-bg: #0f172a;
+  --aura-text: #f1f5f9;
+  --aura-text-secondary: #cbd5e1;
+  --aura-muted: #94a3b8;
+  --aura-faint: #64748b;
+  --aura-shadow-card:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 22px 44px -18px rgba(0, 0, 0, 0.6),
+    0 6px 16px -8px rgba(0, 0, 0, 0.35);
+  --aura-shadow-card-lg:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 24px 48px -18px rgba(0, 0, 0, 0.68);
+  --aura-shadow-float: 0 8px 22px -8px rgba(2, 132, 199, 0.55);
+
+  /* Core globals override for admin dark mode */
+  --sidebar-bg: rgba(15, 23, 42, 0.72);
+  --sidebar-text: #cbd5e1;
+  --sidebar-text-hover: #f1f5f9;
+  --sidebar-header-color: #f8fafc;
+  --sidebar-border: rgba(148, 163, 184, 0.16);
+  --sidebar-active-bg: rgba(56, 189, 248, 0.14);
+  --sidebar-active-text: #7dd3fc;
+  --topbar-bg: rgba(15, 23, 42, 0.72);
+  --topbar-text: #e2e8f0;
+  --body-bg: #0b1120;
+  --card-bg: rgba(19, 26, 42, 0.88);
+  --text-color: #f1f5f9;
+  --text-muted: #94a3b8;
+  --border-color: rgba(148, 163, 184, 0.18);
+
+  /* ContextSelector dark tokens */
+  --ctx-bg: rgba(19, 26, 42, 0.88);
+  --ctx-bg-hover: rgba(30, 41, 62, 0.94);
+  --ctx-border: rgba(148, 163, 184, 0.2);
+  --ctx-text: #e2e8f0;
+  --ctx-muted: #94a3b8;
+  --ctx-accent: #38bdf8;
+  --ctx-popover-bg: #0f172a;
+  --ctx-popover-shadow: 0 22px 52px rgba(0, 0, 0, 0.65);
+  --ctx-tab-bar-bg: rgba(24, 33, 52, 0.92);
+  --ctx-item-hover-bg: rgba(56, 189, 248, 0.1);
+  --ctx-item-active-bg: rgba(56, 189, 248, 0.16);
+}
+
+/* ───────────── 3. Serin İnci-Buz Mavisi Ambiyans Tuvali (coach-aura birebir) ───────────── */
+.app-container {
+  background-color: var(--aura-surface);
+  background-image:
+    radial-gradient(ellipse 56% 44% at 6% 0%, color-mix(in srgb, var(--primary, #0262a7) 11%, transparent), transparent 62%),
+    radial-gradient(ellipse 50% 46% at 95% 4%, rgba(56, 189, 248, 0.14), transparent 60%),
+    radial-gradient(ellipse 42% 38% at 50% 100%, rgba(99, 102, 241, 0.055), transparent 64%),
+    radial-gradient(ellipse 44% 40% at 86% 90%, rgba(14, 165, 233, 0.08), transparent 62%),
+    linear-gradient(155deg, #eaf0f8 0%, #e4ecf6 48%, #edf1f8 100%);
+  background-attachment: fixed;
+  color: var(--aura-text);
+}
+
+html[data-admin-theme="dark"] .app-container {
+  background-color: #0b1120;
+  background-image:
+    radial-gradient(ellipse 58% 46% at 8% 0%, rgba(2, 98, 167, 0.22), transparent 60%),
+    radial-gradient(ellipse 50% 44% at 92% 6%, rgba(56, 189, 248, 0.13), transparent 58%),
+    linear-gradient(160deg, #0a101d 0%, #0e1628 55%, #0b1220 100%);
+}
+
+.app-main {
+  background: transparent;
+}
+
+.app-container .app-content {
+  background: transparent;
+  color: var(--aura-text);
+}
+
+/* Yüzen sidebar ofseti (masaüstü) */
+@media (min-width: 992px) {
+  .app-container.admin-sidebar-expanded .app-main {
+    margin-left: calc(var(--sidebar-width) + 12px);
+    width: calc(100% - var(--sidebar-width) - 12px);
+  }
+
+  .app-container.admin-sidebar-collapsed .app-main {
+    margin-left: calc(var(--sidebar-collapsed-width) + 12px);
+    width: calc(100% - var(--sidebar-collapsed-width) - 12px);
+  }
+}
+
+/* Mobil → masaüstü geçişinde sidebar/main çakışmasını engelle */
+.app-container.admin-mobile-shell .app-main,
+.app-container.admin-bp-switching .app-main,
+.app-container.admin-bp-switching .sidebar,
+.app-container.admin-bp-switching .admin-coach-sidebar {
+  transition: none !important;
+}
+
+/* ───────────── 4. Yüzen Buzlu Cam Sol Panel (Koç portalı birebir) ───────────── */
+.app-container .admin-coach-sidebar {
+  display: flex;
+  flex-direction: column;
+  background: rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-right: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 16px 40px -22px rgba(15, 27, 45, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  transition: width 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-admin-theme="dark"] .app-container .admin-coach-sidebar {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 18px 44px -22px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+@media (min-width: 992px) {
+  .app-container .admin-coach-sidebar {
+    margin: 12px 0 12px 12px;
+    top: 0;
+    left: 0;
+    height: calc(100vh - 24px);
+    height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 24px);
+    border: 1px solid rgba(255, 255, 255, 0.9);
+    border-radius: 22px;
+  }
+
+  html[data-admin-theme="dark"] .app-container .admin-coach-sidebar {
+    border: 1px solid rgba(255, 255, 255, 0.09);
+  }
+}
+
+@media (max-width: 991px) {
+  .app-container .admin-coach-sidebar {
+    border-radius: 0 24px 24px 0;
+  }
+}
+
+/* Header: sadece şeffaf logo wordmark + yuvarlak daraltma butonu */
+.app-container .admin-sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 18px 16px 12px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid var(--aura-border-subtle);
+  flex-shrink: 0;
+}
+
+.app-container .admin-logo-container {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 0;
+  background: transparent;
+  text-decoration: none;
+}
+
+.app-container .admin-logo-light {
+  display: block;
+  max-height: 48px;
+  max-width: 168px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.app-container .admin-logo-dark {
+  display: none;
+  max-height: 48px;
+  max-width: 168px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+html[data-admin-theme="dark"] .app-container .admin-logo-light {
+  display: none;
+}
+
+html[data-admin-theme="dark"] .app-container .admin-logo-dark {
+  display: block;
+}
+
+.app-container .admin-sidebar-toggle {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  border: 1px solid var(--aura-border);
+  background: var(--aura-glass-bg);
+  color: var(--aura-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.app-container .admin-sidebar-toggle:hover {
+  background: var(--aura-primary-soft);
+  border-color: var(--aura-border-strong);
+  color: var(--aura-primary);
+}
+
+.app-container .admin-sidebar-toggle:focus-visible {
+  outline: none;
+  border-color: var(--aura-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--aura-primary) 22%, transparent);
+}
+
+/* Daraltılmış header: dikey hizalı (Koç portalı birebir) */
+.app-container .admin-coach-sidebar.is-collapsed .admin-sidebar-header {
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 8px 12px;
+}
+
+.app-container .admin-coach-sidebar.is-collapsed .admin-logo-light,
+.app-container .admin-coach-sidebar.is-collapsed .admin-logo-dark {
+  max-width: 42px;
+  max-height: 42px;
+}
+
+.app-container .admin-coach-sidebar.is-collapsed .admin-sidebar-toggle {
+  width: 32px;
+  height: 32px;
+}
+
+/* Gizli scrollbar + temiz nefes alanları */
+.app-container .admin-nav-sidebar {
+  flex: 1;
+  min-height: 0;
+  padding: 8px 12px 16px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.app-container .admin-nav-sidebar::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+/* Mobil çekmecede menü arama kutusu */
+.app-container .admin-menu-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 38px;
+  margin: 2px 0 12px;
+  padding: 0 12px;
+  border-radius: 12px;
+  background: var(--aura-surface-subtle);
+  border: 1px solid var(--aura-border);
+  color: var(--aura-muted);
+}
+
+.app-container .admin-menu-search input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-size: 13.5px;
+  color: var(--aura-text);
+}
+
+.app-container .admin-menu-search input::placeholder {
+  color: var(--aura-muted);
+}
+
+.app-container .admin-menu-search-clear {
+  border: none;
+  background: transparent;
+  color: var(--aura-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 2px;
+}
+
+.app-container .sidebar-search-empty {
+  padding: 24px 12px;
+  text-align: center;
+  font-size: 12.5px;
+  color: var(--aura-muted);
+}
+
+/* Gruplu kategori başlıkları (Koç portalıyla birebir) */
+.app-container .admin-nav-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding-top: 4px;
+}
+
+.app-container .admin-nav-section-title {
+  padding: 0 10px 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--aura-muted);
+  opacity: 0.82;
+}
+
+.app-container .admin-nav-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.app-container .admin-nav-item {
+  position: relative;
+}
+
+.app-container .admin-nav-item.dragging {
+  opacity: 0.4;
+}
+
+.app-container .admin-nav-item.drag-over-top::before,
+.app-container .admin-nav-item.drag-over-bottom::after {
+  content: "";
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  background: var(--aura-primary);
+  border-radius: 2px;
+  z-index: 10;
+}
+
+.app-container .admin-nav-item.drag-over-top::before { top: -2px; }
+.app-container .admin-nav-item.drag-over-bottom::after { bottom: -2px; }
+
+/* Menü satırları (Coach .coach-nav-link birebir) */
+.app-container .admin-nav-link {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--aura-text-secondary);
+  font-size: 13.5px;
+  font-weight: 500;
+  font-family: inherit;
+  text-decoration: none;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease;
+}
+
+.app-container .admin-nav-link:hover {
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--aura-text);
+}
+
+html[data-admin-theme="dark"] .app-container .admin-nav-link:hover {
+  background: rgba(56, 189, 248, 0.12);
+  color: #f8fafc;
+}
+
+.app-container .admin-nav-link.is-active {
+  background: transparent;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+/* Framer-motion spring aktif kapsül (Koç portalı birebir) */
+.app-container .admin-nav-active-pill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 999px;
+  background: linear-gradient(135deg, var(--primary, #0262a7) 0%, color-mix(in srgb, var(--primary, #0262a7) 80%, #000) 100%);
+  box-shadow: var(--aura-shadow-float);
+}
+
+html[data-admin-theme="dark"] .app-container .admin-nav-active-pill {
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  background: linear-gradient(135deg, #0284c7 0%, #0262a7 100%);
+  box-shadow: 0 8px 22px -8px rgba(2, 132, 199, 0.55);
+}
+
+.app-container .admin-nav-icon {
+  width: 22px;
+  height: 22px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.app-container .admin-nav-icon svg {
+  width: 20px;
+  height: 20px;
+  stroke-width: 1.9;
+}
+
+.app-container .admin-nav-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-container .admin-nav-chevron {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  opacity: 0.7;
+  transition: transform 0.2s ease, opacity 0.15s ease;
+}
+
+.app-container .admin-nav-chevron.is-expanded {
+  transform: rotate(180deg);
+  opacity: 1;
+}
+
+.app-container .admin-nav-link.is-active .admin-nav-icon,
+.app-container .admin-nav-link.is-active .admin-nav-chevron {
+  color: #ffffff;
+}
+
+/* Daraltılmış rail: 40×40 ortalanmış ikonlar */
+.app-container .admin-coach-sidebar.is-collapsed .admin-nav-link {
+  width: 42px;
+  height: 42px;
+  min-height: 42px;
+  padding: 0;
+  margin: 0 auto;
+  justify-content: center;
+}
+
+.app-container .admin-nav-collapsed-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #ef4444;
+  border: 2px solid var(--aura-sidebar-bg);
+  pointer-events: none;
+}
+
+.app-container .admin-nav-badge {
+  flex-shrink: 0;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--aura-primary);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.app-container .admin-nav-link.is-active .admin-nav-badge {
+  background: rgba(255, 255, 255, 0.25);
+  color: #ffffff;
+}
+
+/* Alt menü rayı — noktasız temiz satırlar, sadece aktif olanda nokta (Koç portalı birebir) */
+.app-container .admin-nav-submenu {
+  list-style: none;
+  margin: 4px 0 4px 21px;
+  padding: 0 0 0 10px;
+  border-left: 1.5px solid color-mix(in srgb, var(--aura-primary) 18%, transparent);
+}
+
+html[data-admin-theme="dark"] .app-container .admin-nav-submenu {
+  border-left-color: rgba(56, 189, 248, 0.22);
+}
+
+.app-container .admin-nav-sublink {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  color: var(--aura-muted);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.app-container .admin-nav-sublink:hover {
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--aura-text);
+}
+
+html[data-admin-theme="dark"] .app-container .admin-nav-sublink:hover {
+  background: rgba(56, 189, 248, 0.1);
+  color: #f1f5f9;
+}
+
+.app-container .admin-nav-sublink.is-active {
+  background: var(--aura-primary-soft);
+  color: var(--aura-primary);
+  font-weight: 600;
+}
+
+.app-container .admin-nav-sublink.is-active::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--aura-primary);
+  flex: none;
+}
+
+.app-container .admin-nav-sublabel {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-container .submenu-group-title {
+  padding: 8px 12px 2px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--aura-muted);
+  opacity: 0.78;
+}
+
+/* Daraltılmış menü: tekil tooltip & alt menü flyout (opak) */
+.app-container .admin-nav-tooltip {
+  position: fixed;
+  transform: translateY(2px);
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 12.5px;
+  font-weight: 600;
+  white-space: nowrap;
+  z-index: 1300;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.25);
+  transition: opacity 0.14s ease, visibility 0.14s ease;
+}
+
+html[data-admin-theme="dark"] .app-container .admin-nav-tooltip {
+  background: #1e293b;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+.app-container .admin-nav-tooltip.visible {
+  opacity: 1;
+  visibility: visible;
+}
+
+.app-container .submenu-tooltip {
+  min-width: 228px;
+  max-width: 272px;
+  padding: 6px;
+  background: var(--aura-popover-bg);
+  border: 1px solid var(--aura-border-strong);
+  border-radius: 16px;
+  box-shadow:
+    0 6px 18px -4px rgba(15, 23, 42, 0.14),
+    0 22px 48px -14px rgba(2, 98, 167, 0.22);
+}
+
+html[data-admin-theme="dark"] .app-container .submenu-tooltip {
+  background: #0f172a;
+  border-color: rgba(56, 189, 248, 0.26);
+  box-shadow: 0 22px 52px rgba(0, 0, 0, 0.7);
+}
+
+.app-container .submenu-tooltip::after {
+  display: none;
+}
+
+.app-container .submenu-tooltip-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px 9px;
+  margin-bottom: 4px;
+  font-size: 12.5px;
+  font-weight: 700;
+  text-transform: none;
+  letter-spacing: -0.01em;
+  color: var(--aura-text);
+  border-bottom: 1px solid var(--aura-border-subtle);
+}
+
+.app-container .submenu-tooltip-header::before {
+  display: none;
+}
+
+.app-container .submenu-tooltip-title-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: inline-grid;
+  place-items: center;
+  background: var(--aura-primary-soft);
+  color: var(--aura-primary);
+  flex-shrink: 0;
+}
+
+.app-container .submenu-tooltip-title-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.app-container .submenu-tooltip-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.app-container .submenu-tooltip-group + .submenu-tooltip-group {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--aura-border-subtle);
+}
+
+.app-container .submenu-tooltip-group-title {
+  padding: 2px 10px 4px;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--aura-muted);
+}
+
+.app-container .submenu-tooltip-item {
+  border-radius: 10px;
+  padding: 7px 10px;
+  margin: 0;
+  color: var(--aura-text-secondary);
+  gap: 8px;
+}
+
+.app-container .submenu-tooltip-item::before,
+.app-container .submenu-tooltip-item.active::after {
+  display: none;
+}
+
+.app-container .submenu-tooltip-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-container .submenu-tooltip-arrow {
+  color: var(--aura-primary);
+  opacity: 0;
+  transform: translateX(-3px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  flex-shrink: 0;
+}
+
+.app-container .submenu-tooltip-item:hover {
+  background: var(--aura-primary-soft);
+  color: var(--aura-primary);
+  transform: translateX(2px);
+}
+
+.app-container .submenu-tooltip-item:hover .submenu-tooltip-arrow {
+  opacity: 0.85;
+  transform: translateX(0);
+}
+
+.app-container .submenu-tooltip-item.active {
+  background: var(--aura-primary-soft);
+  color: var(--aura-primary);
+  font-weight: 600;
+}
+
+/* ───────────── 5. Yüzen Üst Çubuk (Koç portalı birebir) ───────────── */
+.app-container .app-topbar {
+  background: var(--aura-topbar-bg);
+  backdrop-filter: saturate(1.5) blur(18px);
+  -webkit-backdrop-filter: saturate(1.5) blur(18px);
+  border-bottom: 1px solid var(--aura-border-subtle);
+  box-shadow: none;
+}
+
+@media (min-width: 992px) {
+  .app-container .app-topbar {
+    margin: 12px 16px 0;
+    padding: 0 18px;
+    border-radius: 18px;
+    border: 1px solid var(--aura-border);
+    box-shadow: 0 4px 20px rgba(15, 27, 45, 0.04);
+    height: 62px;
+  }
+
+  html[data-admin-theme="dark"] .app-container .app-topbar {
+    border-color: rgba(255, 255, 255, 0.09);
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.32);
+  }
+}
+
+.topbar-primary-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  min-width: 0;
+}
+
+.topbar-context-row {
+  width: 100%;
+  padding-top: 6px;
+}
+
+.app-topbar--stacked {
+  flex-direction: column;
+  align-items: stretch;
+  height: auto;
+  min-height: var(--topbar-height);
+  padding-top: 8px;
+  padding-bottom: 8px;
+}
+
+@media (min-width: 992px) {
+  .app-container .admin-topbar-mobile-menu {
+    display: none;
+  }
+}
+
+.app-container .topbar-search,
+.app-container .cmd-trigger-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 300px;
+  flex: 1 1 180px;
+  overflow: hidden;
+  padding: 7px 14px;
+  border-radius: 999px;
+  background: var(--aura-glass-bg);
+  border: 1px solid var(--aura-glass-border);
+  font-size: 13px;
+  color: var(--aura-muted);
+  cursor: pointer;
+  box-shadow:
+    0 1px 2px rgba(45, 51, 74, 0.04),
+    0 6px 18px -8px rgba(2, 98, 167, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
+}
+
+.app-container .cmd-trigger-btn:hover,
+.app-container .topbar-search:focus-within {
+  background: var(--aura-glass-strong);
+  border-color: var(--aura-border-strong);
+  color: var(--aura-primary);
+}
+
+.app-container .cmd-trigger-btn:focus-visible {
+  outline: none;
+  border-color: var(--aura-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--aura-primary) 22%, transparent);
+}
+
+.app-container .cmd-trigger-btn svg {
+  flex-shrink: 0;
+}
+
+.app-container .cmd-trigger-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+
+.app-container .cmd-trigger-kbd {
+  flex-shrink: 0;
+  padding: 1px 6px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--aura-muted);
+  background: var(--aura-surface-subtle);
+  border: 1px solid var(--aura-border);
+  border-radius: 6px;
+  font-family: inherit;
+}
+
+@media (max-width: 1180px) {
+  .app-container .cmd-trigger-text,
+  .app-container .cmd-trigger-kbd {
+    display: none;
+  }
+
+  .app-container .cmd-trigger-btn {
+    flex: 0 0 auto;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+.app-container .topbar-icon-btn,
+.app-container .sidebar-toggle-btn {
+  border-radius: 999px;
+  color: var(--aura-text-secondary);
+}
+
+.app-container .topbar-icon-btn:hover,
+.app-container .sidebar-toggle-btn:hover {
+  background: var(--aura-surface-hover);
+  color: var(--aura-primary);
+}
+
+.app-container .topbar-icon-btn:focus-visible,
+.app-container .sidebar-toggle-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--aura-primary) 22%, transparent);
+}
+
+html[data-admin-theme="dark"] .app-container .topbar-icon-btn,
+html[data-admin-theme="dark"] .app-container .sidebar-toggle-btn {
+  color: #e2e8f0;
+}
+
+html[data-admin-theme="dark"] .app-container .admin-theme-toggle {
+  color: #fbbf24;
+  background: rgba(251, 191, 36, 0.12);
+}
+
+html[data-admin-theme="dark"] .app-container .admin-theme-toggle:hover {
+  background: rgba(251, 191, 36, 0.2);
+  color: #fcd34d;
+}
+
+html[data-admin-theme="dark"] .app-container .notification-badge {
+  border-color: #0b1120;
+}
+
+/* Quick Actions (+ button) */
+.quick-actions-wrapper {
+  position: relative;
+}
+
+.quick-actions-btn {
+  width: 36px;
+  height: 36px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, var(--aura-primary) 0%, var(--aura-primary-dark) 100%);
+  border: none;
+  border-radius: 999px;
+  color: #ffffff;
+  cursor: pointer;
+  box-shadow: var(--aura-shadow-float);
+  transition: transform 0.14s ease, filter 0.15s ease;
+}
+
+.quick-actions-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.quick-actions-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--aura-primary) 30%, transparent);
+}
+
+.quick-actions-menu {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 228px;
+  background: var(--aura-popover-bg);
+  border: 1px solid var(--aura-border);
+  border-radius: 16px;
+  box-shadow: var(--ctx-popover-shadow);
+  z-index: 1000;
+  overflow: hidden;
+  animation: adminFadeIn 0.16s ease;
+}
+
+.quick-actions-header {
+  padding: 10px 14px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--aura-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  border-bottom: 1px solid var(--aura-border-subtle);
+  background: var(--aura-surface-subtle);
+}
+
+.quick-actions-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 10px 14px;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--aura-text-secondary);
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+  text-align: left;
+}
+
+.quick-actions-item:hover {
+  background: var(--aura-primary-soft);
+  color: var(--aura-primary);
+}
+
+.qa-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: var(--aura-primary-soft);
+  color: var(--aura-primary);
+  flex-shrink: 0;
+}
+
+.qa-label {
+  flex: 1;
+}
+
+@keyframes adminFadeIn {
+  from { opacity: 0; transform: translateY(-5px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+/* ───────────── 6. Command Palette (Açık + Koyu Tema) ───────────── */
+.cmd-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(5, 10, 20, 0.48);
+  backdrop-filter: blur(5px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding-top: 13vh;
+  z-index: 9999;
+  animation: cmdOverlayIn 0.14s ease;
+}
+
+@keyframes cmdOverlayIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.cmd-palette {
+  width: 600px;
+  max-width: 92vw;
+  background: var(--aura-popover-bg);
+  border: 1px solid var(--aura-border);
+  border-radius: 18px;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.28);
+  overflow: hidden;
+  animation: cmdPaletteIn 0.18s ease;
+}
+
+@keyframes cmdPaletteIn {
+  from { opacity: 0; transform: scale(0.97) translateY(-8px); }
+  to { opacity: 1; transform: scale(1) translateY(0); }
+}
+
+.cmd-input-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--aura-border-subtle);
+  color: var(--aura-muted);
+}
+
+.cmd-input {
+  flex: 1;
+  border: none;
+  outline: none;
+  font-size: 15px;
+  color: var(--aura-text);
+  background: transparent;
+}
+
+.cmd-input::placeholder {
+  color: var(--aura-muted);
+}
+
+.cmd-kbd {
+  padding: 2px 8px;
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--aura-muted);
+  background: var(--aura-surface-subtle);
+  border: 1px solid var(--aura-border);
+  border-radius: 6px;
+  font-family: inherit;
+}
+
+.cmd-spinner,
+.cmd-spinner-large {
+  border: 2px solid var(--aura-border);
+  border-top-color: var(--aura-primary);
+  border-radius: 50%;
+  animation: cmdSpin 0.6s linear infinite;
+}
+
+.cmd-spinner {
+  width: 16px;
+  height: 16px;
+  flex-shrink: 0;
+}
+
+.cmd-spinner-large {
+  width: 20px;
+  height: 20px;
+  display: inline-block;
+  margin-right: 8px;
+}
+
+@keyframes cmdSpin {
+  to { transform: rotate(360deg); }
+}
+
+.cmd-results {
+  max-height: 440px;
+  overflow-y: auto;
+  padding: 6px;
+}
+
+.cmd-section { margin-bottom: 4px; }
+
+.cmd-section-theme {
+  border-top: 1px solid var(--aura-border-subtle);
+  padding-top: 4px;
+  margin-top: 4px;
+}
+
+.cmd-section-title {
+  padding: 9px 12px 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--aura-primary);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  display: flex;
+  align-items: center;
+}
+
+.cmd-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding: 9px 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  font-size: 13.5px;
+  color: var(--aura-text-secondary);
+  cursor: pointer;
+  transition: background 0.1s ease, color 0.1s ease;
+  text-align: left;
+  gap: 8px;
+}
+
+.cmd-item:hover,
+.cmd-item.selected {
+  background: var(--aura-primary-soft);
+  color: var(--aura-primary);
+}
+
+.cmd-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cmd-item-section {
+  font-size: 11px;
+  color: var(--aura-muted);
+  flex-shrink: 0;
+}
+
+.cmd-item-hint {
+  font-size: 12px;
+  color: var(--aura-muted);
+  opacity: 0;
+  flex-shrink: 0;
+}
+
+.cmd-item.selected .cmd-item-hint {
+  opacity: 1;
+}
+
+.cmd-item-person {
+  padding: 8px 12px;
+  gap: 10px;
+}
+
+.cmd-person-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+  overflow: hidden;
+}
+
+.cmd-avatar-student {
+  background: var(--aura-primary-soft);
+  color: var(--aura-primary);
+}
+
+.cmd-avatar-personel {
+  background: rgba(16, 185, 129, 0.14);
+  color: #10b981;
+}
+
+.cmd-person-photo {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.cmd-person-info {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.cmd-person-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--aura-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cmd-item.selected .cmd-person-name {
+  color: var(--aura-primary);
+}
+
+.cmd-person-meta {
+  display: flex;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--aura-muted);
+  flex-wrap: wrap;
+}
+
+.cmd-empty {
+  padding: 28px;
+  text-align: center;
+  color: var(--aura-muted);
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.cmd-empty-block {
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.cmd-empty-block .cmd-empty {
+  padding: 8px;
+}
+
+.cmd-all-years-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border: 1px solid var(--aura-primary);
+  border-radius: 999px;
+  background: var(--aura-primary-soft);
+  color: var(--aura-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.cmd-all-years-btn:hover {
+  background: var(--aura-primary);
+  color: #ffffff;
+}
+
+/* Mobil alt çubuk koyu tema */
+html[data-admin-theme="dark"] .admin-bottom-nav {
+  background: rgba(15, 22, 36, 0.96);
+  border-top-color: rgba(148, 163, 184, 0.16);
+  box-shadow: 0 -4px 24px rgba(0, 0, 0, 0.45);
+}
+
+html[data-admin-theme="dark"] .admin-bottom-nav-link {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .admin-bottom-nav-link.is-active {
+  color: #38bdf8;
+}
+
+html[data-admin-theme="dark"] .admin-bottom-nav-link:active {
+  background: rgba(56, 189, 248, 0.12);
+}
+
+/* ───────────── 7. Admin Dashboard: Koç "Bugün" Bento Kartları ───────────── */
+.app-container .adm-dash {
+  --adm-radius: var(--aura-radius);
+  --adm-border: var(--aura-ring-border);
+  --adm-ink: var(--aura-text);
+  --adm-muted: var(--aura-muted);
+  --adm-faint: var(--aura-faint);
+  --adm-brand: var(--aura-primary);
+  gap: 18px;
+}
+
+.app-container .adm-dash--state {
+  background: var(--aura-glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--aura-glass-border);
+  border-radius: var(--aura-radius);
+  box-shadow: var(--aura-shadow-card);
+  color: var(--aura-text);
+}
+
+.app-container .adm-head h1 {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--aura-text);
+}
+
+.app-container .adm-chip {
+  padding: 4px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--aura-glass-border);
+  background: var(--aura-glass-bg);
+  color: var(--aura-text-secondary);
+  font-weight: 600;
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 4px 12px -6px rgba(2, 98, 167, 0.1);
+}
+
+.app-container .adm-btn {
+  border-radius: 11px;
+  background: linear-gradient(135deg, var(--primary, #0262a7) 0%, color-mix(in srgb, var(--primary, #0262a7) 80%, #000) 100%);
+  box-shadow: var(--aura-shadow-float);
+  transition: transform 0.14s ease, box-shadow 0.15s ease, filter 0.15s ease;
+}
+
+.app-container .adm-btn:hover {
+  transform: translateY(-1px);
+  filter: brightness(1.06);
+}
+
+.app-container .adm-btn--ghost {
+  background: var(--aura-glass-strong);
+  color: var(--aura-text);
+  border: 1px solid var(--aura-border);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+.app-container .adm-btn--ghost:hover {
+  background: var(--aura-surface-hover);
+  border-color: var(--aura-border-strong);
+  color: var(--aura-primary);
+}
+
+.app-container .adm-kpi-grid {
+  gap: 14px;
+}
+
+.app-container .adm-kpi {
+  border: 1px solid var(--aura-glass-border);
+  border-left: 1px solid var(--aura-glass-border);
+  border-radius: var(--aura-radius);
+  padding: 15px 16px;
+  gap: 13px;
+  background: var(--aura-glass-bg);
+  backdrop-filter: saturate(1.4) blur(14px);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  box-shadow: var(--aura-shadow-card);
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.app-container .adm-kpi--link:hover {
+  transform: translateY(-2px);
+  background: var(--aura-glass-strong);
+  border-color: var(--aura-ring-border);
+  box-shadow: var(--aura-shadow-card-lg);
+}
+
+.app-container .adm-kpi__icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 13px;
+  font-size: 18px;
+  background: var(--adm-kpi-soft, var(--aura-primary-soft));
+}
+
+.app-container .adm-kpi--blue   { --adm-kpi-tone: var(--aura-primary); --adm-kpi-soft: var(--aura-primary-soft); }
+.app-container .adm-kpi--green  { --adm-kpi-tone: #0d9488; --adm-kpi-soft: rgba(13, 148, 136, 0.14); }
+.app-container .adm-kpi--amber  { --adm-kpi-tone: #d97706; --adm-kpi-soft: rgba(217, 119, 6, 0.14); }
+.app-container .adm-kpi--violet { --adm-kpi-tone: #6366f1; --adm-kpi-soft: rgba(99, 102, 241, 0.14); }
+.app-container .adm-kpi--rose   { --adm-kpi-tone: #e11d48; --adm-kpi-soft: rgba(225, 29, 72, 0.12); }
+.app-container .adm-kpi--slate  { --adm-kpi-tone: #64748b; --adm-kpi-soft: rgba(100, 116, 139, 0.14); }
+
+.app-container .adm-kpi__value {
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--aura-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.app-container .adm-kpi__chev {
+  color: var(--aura-faint);
+}
+
+.app-container .adm-tabs {
+  width: fit-content;
+  max-width: 100%;
+  padding: 5px;
+  gap: 5px;
+  border-radius: 999px;
+  background: var(--aura-glass-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid var(--aura-glass-border);
+  box-shadow: var(--aura-shadow-card);
+}
+
+.app-container .adm-tab {
+  border-radius: 999px;
+  padding: 8px 18px;
+  min-height: 36px;
+  color: var(--aura-muted);
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.app-container .adm-tab:hover:not(.is-active) {
+  background: var(--aura-surface-hover);
+  color: var(--aura-text);
+}
+
+.app-container .adm-tab.is-active {
+  background: linear-gradient(135deg, var(--primary, #0262a7) 0%, color-mix(in srgb, var(--primary, #0262a7) 80%, #000) 100%);
+  color: #ffffff;
+  box-shadow: var(--aura-shadow-float);
+}
+
+.app-container .adm-grid {
+  gap: 16px;
+}
+
+.app-container .adm-card {
+  border: 1px solid var(--aura-glass-border);
+  border-radius: var(--aura-radius);
+  background: var(--aura-glass-bg);
+  backdrop-filter: saturate(1.4) blur(14px);
+  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  box-shadow: var(--aura-shadow-card);
+  transition: box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
+}
+
+.app-container .adm-card:hover {
+  background: var(--aura-glass-strong);
+  border-color: var(--aura-ring-border);
+  box-shadow: var(--aura-shadow-card-lg);
+}
+
+.app-container .adm-card__titles h3 {
+  font-size: 14.5px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--aura-text);
+}
+
+.app-container .adm-card__link {
+  border-radius: 999px;
+  background: var(--aura-primary-soft);
+  color: var(--aura-primary);
+  padding: 6px 12px;
+  min-height: 32px;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.app-container .adm-card__link:hover {
+  background: color-mix(in srgb, var(--aura-primary) 18%, transparent);
+}
+
+.app-container .adm-card__foot {
+  border-top-color: var(--aura-border-subtle);
+}
+
+.app-container .adm-links a {
+  border-radius: var(--aura-radius-sm);
+  background: var(--aura-surface-subtle);
+  border: 1px solid var(--aura-border-subtle);
+  color: var(--aura-text);
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.15s ease;
+}
+
+.app-container .adm-links a:hover {
+  background: var(--aura-glass-strong);
+  border-color: var(--aura-border-strong);
+  transform: translateX(2px);
+}
+
+.app-container .adm-links__icon {
+  border-radius: 11px;
+  background: var(--aura-primary-soft);
+  border: 1px solid transparent;
+}
+
+.app-container .adm-skel {
+  border-radius: var(--aura-radius);
+  background: linear-gradient(90deg, rgba(226, 232, 240, 0.5) 25%, rgba(241, 245, 249, 0.85) 38%, rgba(226, 232, 240, 0.5) 63%);
+  background-size: 400% 100%;
+}
+
+html[data-admin-theme="dark"] .app-container .adm-skel {
+  background: linear-gradient(90deg, rgba(30, 41, 59, 0.65) 25%, rgba(51, 65, 85, 0.75) 38%, rgba(30, 41, 59, 0.65) 63%);
+  background-size: 400% 100%;
+}
+
+/* Mobil uyum */
+@media (max-width: 767px) {
+  .app-container .adm-tabs {
+    width: 100%;
+    border-radius: 16px;
+  }
+
+  .app-container .adm-tab {
+    border-radius: 12px;
+  }
+
+  .app-container .adm-kpi,
+  .app-container .adm-card {
+    border-radius: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .app-container .adm-kpi,
+  .app-container .adm-card,
+  .app-container .adm-btn,
+  .app-container .adm-card__link,
+  .app-container .adm-links a,
+  .app-container .admin-nav-link,
+  .app-container .app-main,
+  .app-container .sidebar {
+    transition: none;
+  }
+}
+
+/* ── Shared UnsavedChangesModal (Admin Portal Light + Dark) ── */
+.unsaved-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+}
+
+.unsaved-card {
+  width: min(400px, 100%);
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 22px;
+  overflow: hidden;
+  box-shadow: 0 28px 68px -16px rgba(15, 23, 42, 0.34);
+}
+
+html[data-admin-theme="dark"] .unsaved-card {
+  background: #141b2b;
+  border-color: rgba(255, 255, 255, 0.12);
+  box-shadow: 0 32px 76px rgba(2, 6, 23, 0.78);
+}
+
+.unsaved-body {
+  display: flex;
+  gap: 13px;
+  align-items: flex-start;
+  padding: 20px 20px 18px;
+}
+
+.unsaved-icon {
+  flex-shrink: 0;
+  width: 40px;
+  height: 40px;
+  border-radius: 13px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.3);
+  color: #d97706;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html[data-admin-theme="dark"] .unsaved-icon {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.2);
+}
+
+.unsaved-title {
+  margin: 0 0 4px;
+  font-size: 16px;
+  font-weight: 800;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+html[data-admin-theme="dark"] .unsaved-title {
+  color: #eef3f9;
+}
+
+.unsaved-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+html[data-admin-theme="dark"] .unsaved-desc {
+  color: #94a3b8;
+}
+
+.unsaved-actions {
+  display: flex;
+  gap: 10px;
+  padding: 0 20px 20px;
+}
+
+.unsaved-btn-cancel,
+.unsaved-btn-confirm {
+  flex: 1;
+  height: 42px;
+  padding: 0 16px;
+  border-radius: 999px;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.unsaved-btn-cancel {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: rgba(15, 23, 42, 0.08);
+}
+
+.unsaved-btn-cancel:hover {
+  background: #e2e8f0;
+}
+
+html[data-admin-theme="dark"] .unsaved-btn-cancel {
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+.unsaved-btn-confirm {
+  background: #e5484d;
+  color: #ffffff;
+}
+
+.unsaved-btn-confirm:hover {
+  background: #dc2626;
+}
+

@@ -79,11 +79,9 @@ export const DEFAULT_EXPORT_KEYS = EXPORT_COLUMNS.filter((c) => c.default).map((
 /** Liste tablosu sütun tercihleri */
 export type OgrenciListColumnId =
   | 'student'
-  | 'alan'
-  | 'sinif_seviyesi'
+  | 'okul_no'
   | 'kalemler'
   | 'kayit_tarihi'
-  | 'sinif'
   | 'egitim_yili'
   | 'koc'
   | 'aktif_mi'
@@ -103,20 +101,18 @@ export type OgrenciListColumnDef = {
 };
 
 export const LIST_COLUMNS: OgrenciListColumnDef[] = [
-  { id: 'student', label: 'Öğrenci Bilgisi', locked: true, defaultVisible: true },
-  { id: 'alan', label: 'Alan', defaultVisible: true },
-  { id: 'sinif_seviyesi', label: 'Sınıf Seviyesi', defaultVisible: true },
-  { id: 'kalemler', label: 'Eğitim Kalemleri', defaultVisible: true },
-  { id: 'kayit_tarihi', label: 'Giriş / Kayıt Tarihi', defaultVisible: true },
-  { id: 'sinif', label: 'Sınıf', defaultVisible: true },
+  { id: 'student', label: 'Öğrenci', locked: true, defaultVisible: true },
+  { id: 'kalemler', label: 'Program', defaultVisible: true },
   { id: 'koc', label: 'Koç', defaultVisible: true },
+  { id: 'kayit_tarihi', label: 'Kayıt', defaultVisible: true },
+  { id: 'okul_no', label: 'Okul No', defaultVisible: false },
   { id: 'aktif_mi', label: 'Durum', defaultVisible: false },
   { id: 'egitim_yili', label: 'Eğitim Yılı', defaultVisible: false },
   { id: 'tc_kimlik_no', label: 'TC Kimlik No', defaultVisible: false },
   { id: 'telefon', label: 'Telefon', defaultVisible: false },
   { id: 'veli_ad_soyad', label: 'Veli Adı', defaultVisible: false },
   { id: 'veli_telefon', label: 'Veli Telefon', defaultVisible: false },
-  { id: 'actions', label: 'İşlemler', locked: true, defaultVisible: true },
+  { id: 'actions', label: 'İşlem', locked: true, defaultVisible: true },
 ];
 
 export const LIST_COLUMN_IDS = LIST_COLUMNS.map((c) => c.id);
@@ -125,7 +121,7 @@ export const DEFAULT_VISIBLE_LIST_COLUMNS: OgrenciListColumnId[] = LIST_COLUMNS
   .filter((c) => c.defaultVisible !== false)
   .map((c) => c.id);
 
-export const OGRENCI_LIST_COLUMNS_STORAGE_KEY = 'ogrenci-list-columns-v1';
+export const OGRENCI_LIST_COLUMNS_STORAGE_KEY = 'ogrenci-list-columns-v5';
 
 export function isListColumnVisible(
   visible: readonly OgrenciListColumnId[],
@@ -231,9 +227,13 @@ export function parseFiltersFromSearchParams(params: URLSearchParams): OgrenciLi
   const alanIds = parseIntListParam(params.get('alan_ids'));
   const coachIds = parseIntListParam(params.get('coach_ids'));
 
+  const rawDurum = params.get('durum');
+  const durum: OgrenciListFilters['durum'] =
+    rawDurum === 'all' || rawDurum === 'aktif' || rawDurum === 'pasif' ? rawDurum : 'aktif';
+
   return {
     q: params.get('q') || '',
-    durum: (params.get('durum') as OgrenciListFilters['durum']) || 'aktif',
+    durum,
     all_years: params.get('all_years') === '1',
     sinif_seviyesi_ids: sinifSeviyesiIds,
     sinif_ids: sinifIds,
@@ -255,7 +255,8 @@ export function parseFiltersFromSearchParams(params: URLSearchParams): OgrenciLi
 export function filtersToSearchParams(filters: OgrenciListFilters): URLSearchParams {
   const p = new URLSearchParams();
   if (filters.q) p.set('q', filters.q);
-  if (filters.durum && filters.durum !== 'all') p.set('durum', filters.durum);
+  // durum=all açıkça yazılır ki URL senkronizasyonu varsayılan 'aktif'e geri düşürmesin.
+  if (filters.durum) p.set('durum', filters.durum);
   if (filters.all_years) p.set('all_years', '1');
   if (filters.sinif_seviyesi_ids && filters.sinif_seviyesi_ids.length > 0) {
     p.set('sinif_seviyesi_ids', serializeIntListParam(filters.sinif_seviyesi_ids));
@@ -288,6 +289,8 @@ export function filtersToSearchParams(filters: OgrenciListFilters): URLSearchPar
 
 export function buildListApiQuery(filters: OgrenciListFilters): string {
   const p = filtersToSearchParams(filters);
+  // Backend list_helpers.parse_list_params eksik 'durum' parametresini 'aktif' varsayar;
+  // bu yüzden 'all' değeri API'ye de açıkça gönderilmelidir.
   const qs = p.toString();
   return qs ? `?${qs}` : '';
 }

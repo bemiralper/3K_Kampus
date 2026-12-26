@@ -96,7 +96,7 @@ type OgrenciResponse = {
 };
 
 export default function OgrenciListesiPage() {
-  const { listHref, href, portalHomeHref } = useOgrenciPath();
+  const { listHref, href } = useOgrenciPath();
   const router = useRouter();
   const searchParams = useSearchParams();
   const { activeKurum, activeSube, activeEgitimYili, loading: contextLoading, initialized, applyStoredContext } = useKurum();
@@ -110,6 +110,8 @@ export default function OgrenciListesiPage() {
   const [filters, setFilters] = useState<OgrenciListFilters>(() =>
     parseFiltersFromSearchParams(new URLSearchParams(searchParams.toString()))
   );
+  const filtersRef = useRef(filters);
+  filtersRef.current = filters;
   const [ogrenciler, setOgrenciler] = useState<OgrenciData[]>([]);
   const [aktifOgrenci, setAktifOgrenci] = useState(0);
   const [pasifOgrenci, setPasifOgrenci] = useState(0);
@@ -132,6 +134,25 @@ export default function OgrenciListesiPage() {
   const [exportModalOpen, setExportModalOpen] = useState(false);
   const [exportMode, setExportMode] = useState<"all" | "selected">("all");
   const [belgeTarget, setBelgeTarget] = useState<{ student: OgrenciData; tip: OgrenciBelgeTipi } | null>(null);
+  const [viewMode, setViewMode] = useState<"list" | "cards">("list");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem("ogrenci-list-view-v1");
+      if (saved === "cards" || saved === "list") setViewMode(saved);
+    } catch {
+      /* ignore */
+    }
+  }, []);
+
+  const handleViewModeChange = useCallback((mode: "list" | "cards") => {
+    setViewMode(mode);
+    try {
+      window.localStorage.setItem("ogrenci-list-view-v1", mode);
+    } catch {
+      /* ignore */
+    }
+  }, []);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [filterOptions, setFilterOptions] = useState<{
     kalem_gruplari: {
@@ -179,16 +200,15 @@ export default function OgrenciListesiPage() {
       const qs = filtersToSearchParams(next).toString();
       router.replace(qs ? `${listHref}?${qs}` : listHref, { scroll: false });
     },
-    [router]
+    [router, listHref]
   );
 
   const updateFilters = useCallback(
     (patch: Partial<OgrenciListFilters>) => {
-      setFilters((prev) => {
-        const next = { ...prev, ...patch };
-        syncUrl(next);
-        return next;
-      });
+      const next = { ...filtersRef.current, ...patch };
+      filtersRef.current = next;
+      setFilters(next);
+      syncUrl(next);
     },
     [syncUrl]
   );
@@ -301,9 +321,19 @@ export default function OgrenciListesiPage() {
     updateFilters({ q: "", page: 1 });
   };
 
-  useEffect(() => {
+  const [filterOptionsLoading, setFilterOptionsLoading] = useState(false);
+  const [filterOptionsError, setFilterOptionsError] = useState<string | null>(null);
+
+  const loadFilterOptions = useCallback(async () => {
     if (contextLoading || !activeKurum || !activeSube) return;
-    apiGet<typeof filterOptions>('/ogrenciler/api/filter-options/').then((res) => {
+    setFilterOptionsLoading(true);
+    setFilterOptionsError(null);
+    try {
+      const res = await apiGet<typeof filterOptions>('/ogrenciler/api/filter-options/');
+      if (!res.success) {
+        setFilterOptionsError(res.error || 'Filtre seçenekleri yüklenemedi.');
+        return;
+      }
       const data = (res.data || res) as typeof filterOptions;
       setFilterOptions({
         kalem_gruplari: data.kalem_gruplari || [],
@@ -311,14 +341,22 @@ export default function OgrenciListesiPage() {
         siniflar: data.siniflar || [],
         sinif_seviyeleri: data.sinif_seviyeleri || [],
         okullar: data.okullar || [],
-        alanlar: (data as typeof filterOptions).alanlar || [],
-        rehberler: (data as typeof filterOptions).rehberler || [],
+        alanlar: data.alanlar || [],
+        rehberler: data.rehberler || [],
         kayit_turleri: data.kayit_turleri || [],
         giris_turu: data.giris_turu || [],
         cinsiyet: data.cinsiyet || [],
       });
-    });
+    } catch {
+      setFilterOptionsError('Filtre seçenekleri alınırken bağlantı hatası oluştu.');
+    } finally {
+      setFilterOptionsLoading(false);
+    }
   }, [contextLoading, activeKurum?.id, activeSube?.id, activeEgitimYili?.id]);
+
+  useEffect(() => {
+    loadFilterOptions();
+  }, [loadFilterOptions]);
 
   const handleClearFilters = () => {
     setSearchInput("");
@@ -546,7 +584,7 @@ export default function OgrenciListesiPage() {
 
   const hasActiveFilters =
     Boolean(searchInput.trim()) ||
-    statusFilter !== "all" ||
+    statusFilter === "pasif" ||
     sortBy !== "created_at_desc" ||
     advancedFilterCount > 0;
 
@@ -622,7 +660,11 @@ export default function OgrenciListesiPage() {
 
   const contextParts = [
     activeKurum?.ad,
-    activeSube?.ad,
+    activeSube?.ad &&
+    activeSube.ad.trim().toLocaleLowerCase("tr") !==
+      (activeKurum?.ad || "").trim().toLocaleLowerCase("tr")
+      ? activeSube.ad
+      : null,
     activeEgitimYili ? `${activeEgitimYili.baslangic_yil}-${activeEgitimYili.bitis_yil}` : null,
   ].filter(Boolean);
 
@@ -630,16 +672,28 @@ export default function OgrenciListesiPage() {
     <div className="section ogl-page">
       <header className="ogl-head">
         <div className="ogl-head-main">
-          <nav className="ogl-crumbs" aria-label="Sayfa yolu">
-            <Link href={portalHomeHref}>Ana Sayfa</Link>
-            <span aria-hidden>/</span>
-            <span aria-current="page">Öğrenci Listesi</span>
-          </nav>
-          <h1 className="ogl-title">Öğrenci Listesi</h1>
-          <p className="ogl-subtitle">
-            {contextParts.length > 0 ? `${contextParts.join(" · ")} — ` : ""}
-            Kayıtlı öğrencileri arayın, filtreleyin ve dışa aktarın.
-          </p>
+          <div className="ogl-head-badge" aria-hidden>
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2" />
+              <circle cx="9" cy="7" r="4" />
+              <path d="M22 21v-2a4 4 0 0 0-3-3.87" />
+              <path d="M16 3.13a4 4 0 0 1 0 7.75" />
+            </svg>
+          </div>
+          <div className="ogl-head-copy">
+            <h1 className="ogl-title">Öğrenciler</h1>
+            <p className="ogl-subtitle">
+              {contextParts.length > 0 ? contextParts.join(" · ") : "Tüm şubeler"}
+              <span className="ogl-subtitle-dot" aria-hidden>·</span>
+              <span><strong>{statusCounts.aktif}</strong> aktif</span>
+              {statusCounts.pasif > 0 && (
+                <>
+                  <span className="ogl-subtitle-dot" aria-hidden>·</span>
+                  <span>{statusCounts.pasif} pasif</span>
+                </>
+              )}
+            </p>
+          </div>
         </div>
         <div className="ogl-head-actions">
           <Link href={href("yeni-kayit")} className="ogl-btn ogl-btn--primary">
@@ -670,13 +724,13 @@ export default function OgrenciListesiPage() {
       {denemeCount != null && denemeCount > 0 && searchQuery.trim() && (
         <div className="ogl-notice ogl-notice--warn" role="status">
           <span>
-            Öğrenci listesinde yok. Deneme öğrencilerinde <strong>{denemeCount}</strong> eşleşme var.
+            Öğrenci listesinde yok. Tek deneme kayıtlarında <strong>{denemeCount}</strong> eşleşme var.
           </span>
           <Link
             href={`${href("misafir")}?q=${encodeURIComponent(searchQuery.trim())}`}
             className="ogl-btn ogl-btn--ghost ogl-btn--sm"
           >
-            Deneme öğrencilerinde ara
+            Deneme kayıtlarında ara
           </Link>
         </div>
       )}
@@ -728,6 +782,8 @@ export default function OgrenciListesiPage() {
           activeFilterChips={activeFilterChips}
           onRemoveFilter={handleRemoveFilter}
           rosterExport={<OgrenciSinifRosterExportButton filters={filters} />}
+          viewMode={viewMode}
+          onViewModeChange={handleViewModeChange}
           columnsApi={{
             toggleableColumns,
             visibleColumns,
@@ -759,6 +815,7 @@ export default function OgrenciListesiPage() {
           onToggleSelectAll={toggleSelectAll}
           hasKalemFilter={activeKalemFilters.length > 0}
           visibleColumns={visibleColumns}
+          viewMode={viewMode}
         />
         <div className="ogl-footer">
           <Pagination
@@ -780,6 +837,10 @@ export default function OgrenciListesiPage() {
           syncUrl(f);
         }}
         onClear={handleClearFilters}
+        options={filterOptions}
+        optionsLoading={filterOptionsLoading}
+        optionsError={filterOptionsError}
+        onRetryOptions={loadFilterOptions}
       />
 
       <OgrenciExportModal

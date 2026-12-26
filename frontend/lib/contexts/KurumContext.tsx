@@ -393,7 +393,6 @@ export function KurumProvider({ children }: { children: ReactNode }) {
   ) => {
     try {
       await apiSetActiveContext(kurumId, subeId, egitimYiliId);
-      console.log("[KurumContext] Backend context synced:", { kurumId, subeId, egitimYiliId });
     } catch (err) {
       console.error("[KurumContext] Backend sync error:", err);
     }
@@ -401,7 +400,6 @@ export function KurumProvider({ children }: { children: ReactNode }) {
 
   // Set active kurum with cascade reset
   const setActiveKurum = useCallback((kurum: Kurum | null) => {
-    console.log("[KurumContext] setActiveKurum called:", kurum?.id);
     setActiveKurumState(kurum);
     
     // localStorage'ı HEMEN güncelle (useEffect beklemeden)
@@ -436,7 +434,6 @@ export function KurumProvider({ children }: { children: ReactNode }) {
 
   // Set active sube (egitim yili global, değişmez)
   const setActiveSube = useCallback((sube: Sube | null) => {
-    console.log("[KurumContext] setActiveSube called:", sube?.id);
     setActiveSubeState(sube);
     // localStorage'ı HEMEN güncelle
     if (sube) {
@@ -452,7 +449,6 @@ export function KurumProvider({ children }: { children: ReactNode }) {
 
   // Set active egitim yili
   const setActiveEgitimYili = useCallback((yil: EgitimYili | null) => {
-    console.log("[KurumContext] setActiveEgitimYili called:", yil?.id);
     setActiveEgitimYiliState(yil);
     // localStorage'ı HEMEN güncelle
     if (yil) {

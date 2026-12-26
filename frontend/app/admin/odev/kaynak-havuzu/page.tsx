@@ -2,7 +2,26 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import {
+  AlertTriangle,
+  ArrowDown,
+  ArrowRight,
+  ArrowUp,
+  BarChart3,
+  BookCheck,
+  BookOpen,
+  BookX,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  HelpCircle,
+  Plus,
+  Search,
+  Users,
+  X,
+} from "lucide-react";
 import { useKaynakPath } from "@/components/kaynak/KaynakPathProvider";
+import PortalSelect from "@/components/ui/PortalSelect";
 import {
   fetchStudentResourceList,
   fetchDersler,
@@ -21,13 +40,47 @@ type FilterType = "all" | "with_resources" | "without_resources" | "with_overdue
 
 function getPhotoUrl(path?: string | null): string | undefined {
   if (!path) return undefined;
-  if (path.startsWith("http")) return path;
   return path;
+}
+
+function StudentAvatar({
+  src,
+  ad,
+  soyad,
+  size = 38,
+}: {
+  src?: string | null;
+  ad: string;
+  soyad: string;
+  size?: number;
+}) {
+  const [failed, setFailed] = useState(false);
+  const url = getPhotoUrl(src);
+  const initials = `${ad.charAt(0)}${soyad.charAt(0)}`.toUpperCase();
+
+  return (
+    <div
+      className="kh-avatar"
+      style={{ width: size, height: size }}
+    >
+      {url && !failed ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={url}
+          alt={`${ad} ${soyad}`}
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span>{initials}</span>
+      )}
+    </div>
+  );
 }
 
 export default function StudentResourcePoolPage() {
   const { havuzHref } = useKaynakPath();
   const { toast, showToast } = useToast();
+
   // Data state
   const [students, setStudents] = useState<StudentWithResources[]>([]);
   const [kpi, setKpi] = useState<StudentResourceKPI | null>(null);
@@ -39,22 +92,23 @@ export default function StudentResourcePoolPage() {
   const [sortBy, setSortBy] = useState<"name" | "progress" | "resources" | "risk">("name");
   const [sortOrder, setSortOrder] = useState<"asc" | "desc">("asc");
 
-  // Sayfalama
+  // Pagination
   const PAGE_SIZE = 25;
   const [page, setPage] = useState(1);
 
-  // Toplu kaynak atama
+  // Bulk assign modal
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [bulkModalOpen, setBulkModalOpen] = useState(false);
   const [bulkDersler, setBulkDersler] = useState<Ders[]>([]);
   const [bulkLessonId, setBulkLessonId] = useState<string>("");
   const [bulkAvailable, setBulkAvailable] = useState<AvailableResource[]>([]);
+  const [bulkAvailableLoading, setBulkAvailableLoading] = useState(false);
+  const [bulkError, setBulkError] = useState<string | null>(null);
   const [bulkSelectedBooks, setBulkSelectedBooks] = useState<number[]>([]);
   const [bulkOwnership, setBulkOwnership] = useState("TO_PURCHASE");
   const [bulkDueDate, setBulkDueDate] = useState("");
   const [bulkLoading, setBulkLoading] = useState(false);
 
-  // Fetch data
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
@@ -73,17 +127,23 @@ export default function StudentResourcePoolPage() {
     fetchData();
   }, [fetchData]);
 
+  useEffect(() => {
+    if (!bulkModalOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setBulkModalOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [bulkModalOpen]);
+
   // Filter students
-  const filteredStudents = students.filter(s => {
-    // Search filter
+  const filteredStudents = students.filter((s) => {
     if (searchQuery) {
       const query = searchQuery.toLowerCase();
       if (!`${s.ad} ${s.soyad} ${s.ogrenci_no}`.toLowerCase().includes(query)) {
         return false;
       }
     }
-
-    // Status filter
     switch (activeFilter) {
       case "with_resources":
         return s.has_resources;
@@ -103,7 +163,7 @@ export default function StudentResourcePoolPage() {
     let comparison = 0;
     switch (sortBy) {
       case "name":
-        comparison = `${a.ad} ${a.soyad}`.localeCompare(`${b.ad} ${b.soyad}`);
+        comparison = `${a.ad} ${a.soyad}`.localeCompare(`${b.ad} ${b.soyad}`, "tr");
         break;
       case "progress":
         comparison = a.avg_progress - b.avg_progress;
@@ -138,13 +198,12 @@ export default function StudentResourcePoolPage() {
   const allVisibleSelected = pagedStudents.length > 0 && pagedStudents.every((s) => selectedIds.has(s.id));
   const toggleSelectAllVisible = () => {
     setSelectedIds((prev) => {
-      if (allVisibleSelected) {
-        const next = new Set(prev);
-        pagedStudents.forEach((s) => next.delete(s.id));
-        return next;
-      }
       const next = new Set(prev);
-      pagedStudents.forEach((s) => next.add(s.id));
+      if (allVisibleSelected) {
+        pagedStudents.forEach((s) => next.delete(s.id));
+      } else {
+        pagedStudents.forEach((s) => next.add(s.id));
+      }
       return next;
     });
   };
@@ -153,32 +212,48 @@ export default function StudentResourcePoolPage() {
     setBulkModalOpen(true);
     setBulkLessonId("");
     setBulkAvailable([]);
+    setBulkError(null);
     setBulkSelectedBooks([]);
     setBulkOwnership("TO_PURCHASE");
     setBulkDueDate("");
     if (bulkDersler.length === 0) {
       const res = await fetchDersler();
       if (res.success && res.data) setBulkDersler(res.data);
+      else setBulkError("Ders listesi yüklenemedi.");
     }
   };
 
   const handleBulkLessonChange = async (lessonId: string) => {
     setBulkLessonId(lessonId);
     setBulkSelectedBooks([]);
+    setBulkError(null);
     if (!lessonId) {
       setBulkAvailable([]);
       return;
     }
-    const res = await fetchAvailableResources({
-      lesson_ids: parseInt(lessonId, 10),
-      student_ids: Array.from(selectedIds),
-    });
-    setBulkAvailable(res.success && res.data ? res.data : []);
+    setBulkAvailableLoading(true);
+    try {
+      const res = await fetchAvailableResources({
+        lesson_ids: parseInt(lessonId, 10),
+        student_ids: Array.from(selectedIds),
+      });
+      if (res.success && res.data) {
+        setBulkAvailable(res.data);
+      } else {
+        setBulkAvailable([]);
+        setBulkError("Uygun kaynaklar yüklenemedi.");
+      }
+    } catch {
+      setBulkAvailable([]);
+      setBulkError("Kaynaklar alınırken bağlantı hatası oluştu.");
+    }
+    setBulkAvailableLoading(false);
   };
 
   const handleBulkAssign = async () => {
     if (bulkSelectedBooks.length === 0 || selectedIds.size === 0) return;
     setBulkLoading(true);
+    setBulkError(null);
     try {
       const result = await bulkAssignResources({
         student_ids: Array.from(selectedIds),
@@ -190,7 +265,7 @@ export default function StudentResourcePoolPage() {
         const created = result.data?.created ?? 0;
         const skipped = result.data?.skipped ?? 0;
         const errorCount = result.data?.errors?.length ?? 0;
-        let msg = `✅ ${created} atama oluşturuldu`;
+        let msg = `${created} atama oluşturuldu`;
         if (skipped) msg += ` · ${skipped} zaten mevcuttu, atlandı`;
         if (errorCount) msg += ` · ${errorCount} hata`;
         showToast(msg, errorCount ? "error" : "success");
@@ -199,423 +274,283 @@ export default function StudentResourcePoolPage() {
         fetchData();
       } else {
         const errMsg = typeof result.error === "string" ? result.error : JSON.stringify(result.error);
-        showToast(`❌ ${errMsg}`, "error");
+        setBulkError(errMsg);
+        showToast(errMsg, "error");
       }
     } catch {
-      showToast("❌ Toplu atama sırasında hata oluştu", "error");
+      setBulkError("Toplu atama sırasında hata oluştu.");
+      showToast("Toplu atama sırasında hata oluştu", "error");
     }
     setBulkLoading(false);
   };
 
-  // Risk badge color
-  const getRiskColor = (risk: number) => {
-    if (risk >= 60) return { bg: "#fee2e2", color: "#dc2626" };
-    if (risk >= 30) return { bg: "#fef3c7", color: "#d97706" };
-    if (risk > 0) return { bg: "#fef9c3", color: "#ca8a04" };
-    return { bg: "#d1fae5", color: "#059669" };
+  const getRiskClass = (risk: number) => {
+    if (risk >= 60) return "is-high";
+    if (risk >= 30) return "is-med";
+    if (risk > 0) return "is-low";
+    return "is-good";
   };
-
-  // KPI Card Component
-  const KPICard = ({ title, value, icon, color, onClick, active }: { title: string; value: number; icon: string; color: string; onClick?: () => void; active?: boolean }) => (
-    <div
-      onClick={onClick}
-      style={{
-        background: active ? color : "white",
-        padding: "20px",
-        borderRadius: "12px",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.1)",
-        cursor: onClick ? "pointer" : "default",
-        border: active ? "2px solid" : "1px solid transparent",
-        borderColor: active ? color : "transparent",
-        transition: "all 0.2s"
-      }}
-    >
-      <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-        <span style={{ fontSize: "28px" }}>{icon}</span>
-        <div>
-          <div style={{ fontSize: "12px", color: active ? "rgba(255,255,255,0.8)" : "#64748b", marginBottom: "2px" }}>{title}</div>
-          <div style={{ fontSize: "28px", fontWeight: 700, color: active ? "white" : "#1e293b" }}>{value}</div>
-        </div>
-      </div>
-    </div>
-  );
 
   return (
     <div className="kh-page">
       {/* Header */}
-      <div style={{ marginBottom: "24px" }}>
-        <h1 style={{ margin: 0, fontSize: "24px", fontWeight: 700 }}>📚 Kitap Atamaları</h1>
-        <p style={{ margin: "8px 0 0", color: "#64748b" }}>Öğrencilerin kaynak atamalarını yönetin</p>
+      <div className="kh-header">
+        <div className="kh-header-left">
+          <div className="kh-header-icon" aria-hidden>
+            <BookOpen size={20} strokeWidth={2} />
+          </div>
+          <div>
+            <h1 className="kh-title">Kitap Atamaları</h1>
+            <p className="kh-subtitle">Öğrencilerin kaynak havuzlarını ve ilerleme durumlarını yönetin</p>
+          </div>
+        </div>
       </div>
 
       {/* KPI Cards */}
       {kpi && (
-        <div style={{
-          display: "grid",
-          gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
-          gap: "16px",
-          marginBottom: "24px"
-        }}>
-          <KPICard
-            title="Toplam Öğrenci"
-            value={kpi.total_students}
-            icon="👥"
-            color="#3b82f6"
+        <div className="kh-kpi-grid">
+          <button
+            type="button"
+            className={`kh-kpi-card${activeFilter === "all" ? " is-active" : ""}`}
             onClick={() => setActiveFilter("all")}
-            active={activeFilter === "all"}
-          />
-          <KPICard
-            title="Kaynak Atanmış"
-            value={kpi.with_resources}
-            icon="📗"
-            color="#10b981"
+          >
+            <span className="kh-kpi-icon is-brand" aria-hidden><Users size={18} /></span>
+            <span className="kh-kpi-body">
+              <span className="kh-kpi-label">Toplam Öğrenci</span>
+              <span className="kh-kpi-value">{kpi.total_students}</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`kh-kpi-card${activeFilter === "with_resources" ? " is-active" : ""}`}
             onClick={() => setActiveFilter("with_resources")}
-            active={activeFilter === "with_resources"}
-          />
-          <KPICard
-            title="Kaynak Atanmamış"
-            value={kpi.without_resources}
-            icon="📕"
-            color="#f59e0b"
+          >
+            <span className="kh-kpi-icon is-success" aria-hidden><BookCheck size={18} /></span>
+            <span className="kh-kpi-body">
+              <span className="kh-kpi-label">Atanmış</span>
+              <span className="kh-kpi-value">{kpi.with_resources}</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`kh-kpi-card${activeFilter === "without_resources" ? " is-active" : ""}`}
             onClick={() => setActiveFilter("without_resources")}
-            active={activeFilter === "without_resources"}
-          />
-          <KPICard
-            title="Tamamlanmamış"
-            value={kpi.with_incomplete}
-            icon="⏳"
-            color="#8b5cf6"
+          >
+            <span className="kh-kpi-icon is-warning" aria-hidden><BookX size={18} /></span>
+            <span className="kh-kpi-body">
+              <span className="kh-kpi-label">Atanmamış</span>
+              <span className="kh-kpi-value">{kpi.without_resources}</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`kh-kpi-card${activeFilter === "with_incomplete" ? " is-active" : ""}`}
             onClick={() => setActiveFilter("with_incomplete")}
-            active={activeFilter === "with_incomplete"}
-          />
-          <KPICard
-            title="Geciken"
-            value={kpi.with_overdue}
-            icon="⚠️"
-            color="#ef4444"
+          >
+            <span className="kh-kpi-icon is-info" aria-hidden><Clock size={18} /></span>
+            <span className="kh-kpi-body">
+              <span className="kh-kpi-label">Tamamlanmamış</span>
+              <span className="kh-kpi-value">{kpi.with_incomplete}</span>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            className={`kh-kpi-card${activeFilter === "with_overdue" ? " is-active" : ""}`}
             onClick={() => setActiveFilter("with_overdue")}
-            active={activeFilter === "with_overdue"}
-          />
-          <div style={{
-            background: "white",
-            padding: "20px",
-            borderRadius: "12px",
-            boxShadow: "0 1px 3px rgba(0,0,0,0.1)"
-          }}>
-            <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-              <span style={{ fontSize: "28px" }}>📊</span>
-              <div>
-                <div style={{ fontSize: "12px", color: "#64748b", marginBottom: "2px" }}>Ort. Tamamlama</div>
-                <div style={{ fontSize: "28px", fontWeight: 700, color: "#1e293b" }}>{kpi.avg_completion}%</div>
-              </div>
-            </div>
+          >
+            <span className="kh-kpi-icon is-danger" aria-hidden><AlertTriangle size={18} /></span>
+            <span className="kh-kpi-body">
+              <span className="kh-kpi-label">Geciken</span>
+              <span className="kh-kpi-value">{kpi.with_overdue}</span>
+            </span>
+          </button>
+
+          <div className="kh-kpi-card is-static">
+            <span className="kh-kpi-icon is-brand" aria-hidden><BarChart3 size={18} /></span>
+            <span className="kh-kpi-body">
+              <span className="kh-kpi-label">Ort. İlerleme</span>
+              <span className="kh-kpi-value">%{kpi.avg_completion}</span>
+            </span>
           </div>
         </div>
       )}
 
       {/* Filters & Search */}
-      <div style={{
-        background: "white",
-        padding: "16px 20px",
-        borderRadius: "12px",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.1)",
-        marginBottom: "16px",
-        display: "flex",
-        gap: "16px",
-        flexWrap: "wrap",
-        alignItems: "center"
-      }}>
-        <div style={{ flex: 1, minWidth: "200px" }}>
+      <div className="kh-toolbar">
+        <div className="kh-search-wrap">
+          <Search size={15} className="kh-search-icon" aria-hidden />
           <input
             type="text"
-            placeholder="🔍 Öğrenci ara..."
+            className="kh-search-input"
+            placeholder="Öğrenci ara..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            style={{
-              width: "100%",
-              padding: "10px 14px",
-              border: "1px solid #e2e8f0",
-              borderRadius: "8px",
-              fontSize: "14px"
-            }}
           />
         </div>
-        
-        <div style={{ display: "flex", gap: "8px", alignItems: "center" }}>
-          <span style={{ fontSize: "13px", color: "#64748b" }}>Sırala:</span>
-          <select
+
+        <div className="kh-sort-wrap">
+          <span className="kh-sort-label">Sırala:</span>
+          <PortalSelect
+            size="sm"
+            align="right"
+            ariaLabel="Sıralama ölçütü"
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as typeof sortBy)}
-            style={{ padding: "8px 12px", border: "1px solid #e2e8f0", borderRadius: "6px", fontSize: "13px" }}
-          >
-            <option value="name">İsim</option>
-            <option value="progress">İlerleme</option>
-            <option value="resources">Kaynak Sayısı</option>
-            <option value="risk">Risk Skoru</option>
-          </select>
+            onChange={(val) => setSortBy(val as typeof sortBy)}
+            options={[
+              { value: 'name', label: 'İsim' },
+              { value: 'progress', label: 'İlerleme' },
+              { value: 'resources', label: 'Kaynak Sayısı' },
+              { value: 'risk', label: 'Risk Skoru' },
+            ]}
+          />
           <button
-            onClick={() => setSortOrder(prev => prev === "asc" ? "desc" : "asc")}
-            style={{
-              padding: "8px 12px",
-              background: "#f1f5f9",
-              border: "none",
-              borderRadius: "6px",
-              cursor: "pointer",
-              fontSize: "13px"
-            }}
+            type="button"
+            className="kh-sort-dir"
+            onClick={() => setSortOrder((prev) => (prev === "asc" ? "desc" : "asc"))}
+            title={sortOrder === "asc" ? "Artan sırala" : "Azalan sırala"}
+            aria-label="Sıralama yönünü değiştir"
           >
-            {sortOrder === "asc" ? "↑" : "↓"}
+            {sortOrder === "asc" ? <ArrowUp size={15} /> : <ArrowDown size={15} />}
           </button>
         </div>
 
-        <div style={{ fontSize: "13px", color: "#64748b" }}>
+        <div className="kh-count-text">
           {sortedStudents.length === 0
-            ? "0 öğrenci gösteriliyor"
-            : `${(currentPage - 1) * PAGE_SIZE + 1}-${Math.min(currentPage * PAGE_SIZE, sortedStudents.length)} / ${sortedStudents.length} öğrenci gösteriliyor`}
+            ? "0 öğrenci"
+            : `${(currentPage - 1) * PAGE_SIZE + 1}–${Math.min(currentPage * PAGE_SIZE, sortedStudents.length)} / ${sortedStudents.length} öğrenci`}
         </div>
       </div>
 
+      {/* Bulk action bar */}
       {selectedIds.size > 0 && (
-        <div style={{
-          background: "#eff6ff",
-          border: "1px solid #bfdbfe",
-          padding: "12px 20px",
-          borderRadius: "12px",
-          marginBottom: "16px",
-          display: "flex",
-          gap: "12px",
-          flexWrap: "wrap",
-          alignItems: "center",
-        }}>
-          <span style={{ fontSize: "13px", fontWeight: 600, color: "#1e40af" }}>
-            {selectedIds.size} öğrenci seçili
-          </span>
-          <button
-            type="button"
-            onClick={openBulkModal}
-            style={{
-              padding: "8px 16px",
-              background: "#2563eb",
-              color: "white",
-              border: "none",
-              borderRadius: "8px",
-              cursor: "pointer",
-              fontSize: "13px",
-              fontWeight: 600,
-            }}
-          >
-            📚 Toplu Kaynak Ata
+        <div className="kh-bulk-bar">
+          <span className="kh-bulk-count">{selectedIds.size} öğrenci seçili</span>
+          <button type="button" className="kh-btn-primary" onClick={openBulkModal}>
+            <Plus size={14} /> Toplu Kaynak Ata
           </button>
-          <button
-            type="button"
-            onClick={() => setSelectedIds(new Set())}
-            style={{
-              padding: "8px 16px",
-              background: "transparent",
-              color: "#64748b",
-              border: "1px solid #e2e8f0",
-              borderRadius: "8px",
-              cursor: "pointer",
-              fontSize: "13px",
-            }}
-          >
+          <button type="button" className="kh-btn-ghost" onClick={() => setSelectedIds(new Set())}>
             Seçimi Temizle
           </button>
         </div>
       )}
 
       {/* Student List */}
-      <div style={{
-        background: "white",
-        borderRadius: "12px",
-        boxShadow: "0 1px 3px rgba(0,0,0,0.1)",
-        overflow: "hidden"
-      }}>
+      <div className="kh-card">
         {loading ? (
-          <div style={{ padding: "60px", textAlign: "center", color: "#64748b" }}>
-            Yükleniyor...
-          </div>
+          <div className="kh-empty">Yükleniyor...</div>
         ) : sortedStudents.length === 0 ? (
-          <div style={{ padding: "60px", textAlign: "center", color: "#64748b" }}>
-            Öğrenci bulunamadı
-          </div>
+          <div className="kh-empty">Öğrenci bulunamadı</div>
         ) : (
           <>
             <div className="kh-list-desktop kh-table-wrap">
-              <table style={{ width: "100%", borderCollapse: "collapse", minWidth: 720 }}>
+              <table className="kh-table">
                 <thead>
-                  <tr style={{ background: "#f8fafc", borderBottom: "1px solid #e2e8f0" }}>
-                    <th style={{ padding: "14px 8px", width: 36 }}>
+                  <tr>
+                    <th style={{ width: 42 }}>
                       <input
                         type="checkbox"
                         checked={allVisibleSelected}
                         onChange={toggleSelectAllVisible}
                         title="Bu sayfadaki tüm öğrencileri seç"
+                        aria-label="Tüm öğrencileri seç"
                       />
                     </th>
-                    <th style={{ textAlign: "left", padding: "14px 16px", fontSize: "13px", color: "#64748b", fontWeight: 500 }}>Öğrenci</th>
-                    <th style={{ textAlign: "center", padding: "14px 16px", fontSize: "13px", color: "#64748b", fontWeight: 500 }}>Toplam Kaynak</th>
-                    <th style={{ textAlign: "center", padding: "14px 16px", fontSize: "13px", color: "#64748b", fontWeight: 500 }} title="Öğrencinin bitirdiği kaynak sayısı (kitap içeriğinin tamamlanma durumuyla ilgisi yoktur)">Tamamlanan Kaynak</th>
-                    <th style={{ textAlign: "center", padding: "14px 16px", fontSize: "13px", color: "#64748b", fontWeight: 500 }}>Devam Eden</th>
-                    <th style={{ textAlign: "center", padding: "14px 16px", fontSize: "13px", color: "#64748b", fontWeight: 500 }}>Geciken</th>
-                    <th style={{ textAlign: "center", padding: "14px 16px", fontSize: "13px", color: "#64748b", fontWeight: 500 }}>İlerleme</th>
-                    <th style={{ textAlign: "center", padding: "14px 16px", fontSize: "13px", color: "#64748b", fontWeight: 500 }}>Risk</th>
-                    <th style={{ textAlign: "center", padding: "14px 16px", fontSize: "13px", color: "#64748b", fontWeight: 500 }}>İşlem</th>
+                    <th className="is-left">Öğrenci</th>
+                    <th>Toplam</th>
+                    <th title="Öğrencinin bitirdiği kaynak sayısı">Tamamlanan</th>
+                    <th title="Devam eden / henüz başlanmamış aktif kaynaklar">Devam / Atalı</th>
+                    <th>Geciken</th>
+                    <th>İlerleme</th>
+                    <th title="Geciken her kaynak +20 puan; ortalama ilerleme %30 altındaysa +20 puan">
+                      <span className="kh-th-help">
+                        Risk <HelpCircle size={12} />
+                      </span>
+                    </th>
+                    <th>İşlem</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {pagedStudents.map((student, index) => {
-                    const riskStyle = getRiskColor(student.risk_score);
+                  {pagedStudents.map((student) => {
+                    const activeAssigned = student.assigned ?? Math.max(0, student.total_resources - student.completed - student.in_progress - student.overdue);
+                    const pctClass = student.avg_progress === 100 ? "is-done" : student.avg_progress >= 50 ? "is-mid" : "is-low";
                     return (
                       <tr
                         key={student.id}
-                        style={{
-                          borderBottom: "1px solid #f1f5f9",
-                          background: selectedIds.has(student.id) ? "#eff6ff" : index % 2 === 0 ? "white" : "#fafafa"
-                        }}
+                        className={selectedIds.has(student.id) ? "is-selected" : undefined}
                       >
-                        <td style={{ padding: "14px 8px", textAlign: "center" }}>
+                        <td className="is-center">
                           <input
                             type="checkbox"
                             checked={selectedIds.has(student.id)}
                             onChange={() => toggleSelect(student.id)}
+                            aria-label={`${student.ad} ${student.soyad} seç`}
                           />
                         </td>
-                        <td style={{ padding: "14px 16px" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: "12px" }}>
-                            <div style={{
-                              width: "40px",
-                              height: "40px",
-                              borderRadius: "50%",
-                              background: student.profil_foto ? "transparent" : "#e2e8f0",
-                              overflow: "hidden",
-                              display: "flex",
-                              alignItems: "center",
-                              justifyContent: "center",
-                              flexShrink: 0
-                            }}>
-                              {student.profil_foto ? (
-                                <img
-                                  src={getPhotoUrl(student.profil_foto)}
-                                  alt={`${student.ad} ${student.soyad}`}
-                                  style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                                />
-                              ) : (
-                                <span style={{ fontSize: "16px", color: "#94a3b8" }}>
-                                  {student.ad.charAt(0)}{student.soyad.charAt(0)}
-                                </span>
-                              )}
-                            </div>
+                        <td>
+                          <div className="kh-student-cell">
+                            <StudentAvatar src={student.profil_foto} ad={student.ad} soyad={student.soyad} />
                             <div>
-                              <div style={{ fontWeight: 500 }}>{student.ad} {student.soyad}</div>
-                              <div style={{ fontSize: "12px", color: "#94a3b8" }}>{student.ogrenci_no}</div>
+                              <div className="kh-student-name">{student.ad} {student.soyad}</div>
+                              {student.ogrenci_no && (
+                                <div className="kh-student-sub">{student.ogrenci_no}</div>
+                              )}
                             </div>
                           </div>
                         </td>
-                        <td style={{ padding: "14px 16px", textAlign: "center" }}>
-                          <span style={{
-                            background: student.total_resources > 0 ? "#dbeafe" : "#f1f5f9",
-                            color: student.total_resources > 0 ? "#2563eb" : "#64748b",
-                            padding: "4px 12px",
-                            borderRadius: "12px",
-                            fontSize: "13px",
-                            fontWeight: 500
-                          }}>
+                        <td className="is-center">
+                          <span className={`kh-pill ${student.total_resources > 0 ? "is-brand" : "is-muted"}`}>
                             {student.total_resources}
                           </span>
                         </td>
-                        <td style={{ padding: "14px 16px", textAlign: "center" }}>
-                          <span style={{
-                            background: "#d1fae5",
-                            color: "#059669",
-                            padding: "4px 12px",
-                            borderRadius: "12px",
-                            fontSize: "13px",
-                            fontWeight: 500
-                          }}>
+                        <td className="is-center">
+                          <span className={`kh-pill ${student.completed > 0 ? "is-success" : "is-muted"}`}>
                             {student.completed}
                           </span>
                         </td>
-                        <td style={{ padding: "14px 16px", textAlign: "center" }}>
-                          <span style={{
-                            background: "#fef3c7",
-                            color: "#d97706",
-                            padding: "4px 12px",
-                            borderRadius: "12px",
-                            fontSize: "13px",
-                            fontWeight: 500
-                          }}>
-                            {student.in_progress}
+                        <td className="is-center">
+                          <span className="kh-pill is-warning" title={`Devam eden: ${student.in_progress} · Atalı (başlanmamış): ${activeAssigned}`}>
+                            {student.in_progress + activeAssigned}
                           </span>
                         </td>
-                        <td style={{ padding: "14px 16px", textAlign: "center" }}>
+                        <td className="is-center">
                           {student.overdue > 0 ? (
-                            <span style={{
-                              background: "#fee2e2",
-                              color: "#dc2626",
-                              padding: "4px 12px",
-                              borderRadius: "12px",
-                              fontSize: "13px",
-                              fontWeight: 500
-                            }}>
-                              ⚠️ {student.overdue}
+                            <span className="kh-pill is-danger">
+                              <AlertTriangle size={12} /> {student.overdue}
                             </span>
                           ) : (
-                            <span style={{ color: "#94a3b8" }}>-</span>
+                            <span className="kh-dash">—</span>
                           )}
                         </td>
-                        <td style={{ padding: "14px 16px" }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: "8px", justifyContent: "center" }}>
-                            <div style={{
-                              width: "80px",
-                              height: "8px",
-                              background: "#e2e8f0",
-                              borderRadius: "4px",
-                              overflow: "hidden"
-                            }}>
-                              <div style={{
-                                height: "100%",
-                                width: `${student.avg_progress}%`,
-                                background: student.avg_progress === 100 ? "#10b981" : student.avg_progress >= 50 ? "#3b82f6" : "#f59e0b",
-                                borderRadius: "4px"
-                              }} />
+                        <td className="is-center">
+                          <div className="kh-progress">
+                            <div className="kh-progress-track">
+                              <div
+                                className={`kh-progress-fill ${pctClass}`}
+                                style={{ width: `${Math.min(100, Math.max(0, student.avg_progress))}%` }}
+                              />
                             </div>
-                            <span style={{ fontSize: "12px", fontWeight: 500, minWidth: "35px" }}>{student.avg_progress}%</span>
+                            <span className="kh-progress-val">%{student.avg_progress}</span>
                           </div>
                         </td>
-                        <td style={{ padding: "14px 16px", textAlign: "center" }}>
+                        <td className="is-center">
                           {student.has_resources ? (
-                            <span style={{
-                              background: riskStyle.bg,
-                              color: riskStyle.color,
-                              padding: "4px 10px",
-                              borderRadius: "6px",
-                              fontSize: "12px",
-                              fontWeight: 500
-                            }}>
+                            <span
+                              className={`kh-risk ${getRiskClass(student.risk_score)}`}
+                              title="Her geciken kaynak +20, ortalama ilerleme %30 altındaysa +20 puan"
+                            >
                               {student.risk_score === 0 ? "İyi" : student.risk_score}
                             </span>
                           ) : (
-                            <span style={{ color: "#94a3b8", fontSize: "12px" }}>-</span>
+                            <span className="kh-dash">—</span>
                           )}
                         </td>
-                        <td style={{ padding: "14px 16px", textAlign: "center" }}>
-                          <Link
-                            href={havuzHref(String(student.id))}
-                            style={{
-                              display: "inline-flex",
-                              alignItems: "center",
-                              gap: "4px",
-                              padding: "8px 16px",
-                              background: "#3b82f6",
-                              color: "white",
-                              textDecoration: "none",
-                              borderRadius: "6px",
-                              fontSize: "13px",
-                              fontWeight: 500
-                            }}
-                          >
-                            Detay →
+                        <td className="is-center">
+                          <Link href={havuzHref(String(student.id))} className="kh-detail-btn">
+                            Detay <ArrowRight size={13} />
                           </Link>
                         </td>
                       </tr>
@@ -625,228 +560,185 @@ export default function StudentResourcePoolPage() {
               </table>
             </div>
 
+            {/* Mobile cards */}
             <div className="kh-list-mobile">
-              {pagedStudents.map((student) => {
-                const riskStyle = getRiskColor(student.risk_score);
-                return (
-                  <Link
-                    key={student.id}
-                    href={havuzHref(String(student.id))}
-                    className="kh-mobile-card"
-                  >
-                    <div className="kh-mobile-card-top">
-                      <div style={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: "50%",
-                        background: student.profil_foto ? "transparent" : "#e2e8f0",
-                        overflow: "hidden",
-                        display: "flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        flexShrink: 0,
-                      }}>
-                        {student.profil_foto ? (
-                          <img
-                            src={getPhotoUrl(student.profil_foto)}
-                            alt={`${student.ad} ${student.soyad}`}
-                            style={{ width: "100%", height: "100%", objectFit: "cover" }}
-                          />
-                        ) : (
-                          <span style={{ fontSize: 14, color: "#94a3b8", fontWeight: 600 }}>
-                            {student.ad.charAt(0)}{student.soyad.charAt(0)}
-                          </span>
-                        )}
-                      </div>
-                      <div style={{ flex: 1, minWidth: 0 }}>
-                        <div style={{ fontWeight: 600, fontSize: 15, color: "#1e293b" }}>
-                          {student.ad} {student.soyad}
-                        </div>
-                        <div style={{ fontSize: 12, color: "#94a3b8" }}>{student.ogrenci_no}</div>
-                      </div>
-                      <span style={{ fontSize: 18, color: "#94a3b8" }}>›</span>
+              {pagedStudents.map((student) => (
+                <Link
+                  key={student.id}
+                  href={havuzHref(String(student.id))}
+                  className="kh-mobile-card"
+                >
+                  <div className="kh-mobile-card-top">
+                    <StudentAvatar src={student.profil_foto} ad={student.ad} soyad={student.soyad} size={42} />
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className="kh-student-name">{student.ad} {student.soyad}</div>
+                      {student.ogrenci_no && <div className="kh-student-sub">{student.ogrenci_no}</div>}
                     </div>
-                    <div className="kh-mobile-card-meta">
-                      <span className="kh-mobile-chip" style={{
-                        background: student.total_resources > 0 ? "#dbeafe" : "#f1f5f9",
-                        color: student.total_resources > 0 ? "#2563eb" : "#64748b",
-                      }}>
-                        {student.total_resources} kaynak
+                    <ChevronRight size={18} className="kh-dash" />
+                  </div>
+                  <div className="kh-mobile-card-meta">
+                    <span className="kh-pill is-brand">{student.total_resources} kaynak</span>
+                    <span className="kh-pill is-success">{student.completed} tamam</span>
+                    {student.overdue > 0 && (
+                      <span className="kh-pill is-danger">
+                        <AlertTriangle size={11} /> {student.overdue} geciken
                       </span>
-                      <span className="kh-mobile-chip" style={{ background: "#d1fae5", color: "#059669" }}>
-                        {student.completed} tamam
+                    )}
+                    <span className="kh-pill is-muted">%{student.avg_progress}</span>
+                    {student.has_resources && (
+                      <span className={`kh-risk ${getRiskClass(student.risk_score)}`}>
+                        {student.risk_score === 0 ? "İyi" : `Risk ${student.risk_score}`}
                       </span>
-                      {student.overdue > 0 && (
-                        <span className="kh-mobile-chip" style={{ background: "#fee2e2", color: "#dc2626" }}>
-                          ⚠️ {student.overdue} geciken
-                        </span>
-                      )}
-                      <span className="kh-mobile-chip">%{student.avg_progress}</span>
-                      {student.has_resources && (
-                        <span className="kh-mobile-chip" style={{ background: riskStyle.bg, color: riskStyle.color }}>
-                          {student.risk_score === 0 ? "İyi" : `Risk ${student.risk_score}`}
-                        </span>
-                      )}
-                    </div>
-                  </Link>
-                );
-              })}
+                    )}
+                  </div>
+                </Link>
+              ))}
             </div>
           </>
         )}
 
         {totalPages > 1 && (
-          <div style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "center",
-            gap: 8,
-            padding: "14px 16px",
-            borderTop: "1px solid #f1f5f9",
-          }}>
+          <div className="kh-pager">
             <button
               type="button"
+              className="kh-btn-ghost"
               onClick={() => setPage((p) => Math.max(1, p - 1))}
               disabled={currentPage <= 1}
-              style={{
-                padding: "6px 12px",
-                border: "1px solid #e2e8f0",
-                borderRadius: 8,
-                background: currentPage <= 1 ? "#f8fafc" : "white",
-                color: currentPage <= 1 ? "#cbd5e1" : "#334155",
-                cursor: currentPage <= 1 ? "not-allowed" : "pointer",
-                fontSize: 13,
-              }}
             >
-              ‹ Önceki
+              <ChevronLeft size={14} /> Önceki
             </button>
-            <span style={{ fontSize: 13, color: "#64748b", minWidth: 90, textAlign: "center" }}>
+            <span className="kh-pager-info">
               Sayfa {currentPage} / {totalPages}
             </span>
             <button
               type="button"
+              className="kh-btn-ghost"
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
               disabled={currentPage >= totalPages}
-              style={{
-                padding: "6px 12px",
-                border: "1px solid #e2e8f0",
-                borderRadius: 8,
-                background: currentPage >= totalPages ? "#f8fafc" : "white",
-                color: currentPage >= totalPages ? "#cbd5e1" : "#334155",
-                cursor: currentPage >= totalPages ? "not-allowed" : "pointer",
-                fontSize: 13,
-              }}
             >
-              Sonraki ›
+              Sonraki <ChevronRight size={14} />
             </button>
           </div>
         )}
       </div>
 
+      {/* Bulk Assign Modal */}
       {bulkModalOpen && (
-        <div className="kh-modal-shell" style={{ zIndex: 1001 }}>
+        <div
+          className="kh-modal-shell"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Toplu Kaynak Ata"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setBulkModalOpen(false);
+          }}
+        >
           <div className="kh-modal is-md">
-            <div style={{ padding: "20px 24px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 600 }}>📚 Toplu Kaynak Ata</h3>
-                <p style={{ margin: "4px 0 0", fontSize: "13px", color: "#64748b" }}>
-                  {selectedIds.size} öğrenciye aynı anda kaynak atayın
-                </p>
+            <div className="kh-modal-head">
+              <div className="kh-modal-head-left">
+                <span className="kh-modal-icon" aria-hidden><BookOpen size={18} /></span>
+                <div>
+                  <h3>Toplu Kaynak Ata</h3>
+                  <p>{selectedIds.size} öğrenciye aynı anda kaynak atayın</p>
+                </div>
               </div>
-              <button onClick={() => setBulkModalOpen(false)} style={{ background: "none", border: "none", fontSize: "24px", cursor: "pointer", color: "#64748b" }}>×</button>
+              <button
+                type="button"
+                className="kh-modal-close"
+                onClick={() => setBulkModalOpen(false)}
+                aria-label="Kapat"
+              >
+                <X size={16} />
+              </button>
             </div>
 
-            <div style={{ padding: "20px 24px", overflowY: "auto", flex: 1 }}>
-              <div style={{ marginBottom: "16px" }}>
-                <label style={{ display: "block", marginBottom: "6px", fontWeight: 500, fontSize: "14px" }}>Ders</label>
-                <select
+            <div className="kh-modal-body">
+              {bulkError && <div className="kh-modal-error">{bulkError}</div>}
+
+              <div className="kh-field">
+                <label className="kh-label">Ders</label>
+                <PortalSelect
+                  fullWidth
+                  ariaLabel="Ders"
                   value={bulkLessonId}
-                  onChange={(e) => handleBulkLessonChange(e.target.value)}
-                  style={{ width: "100%", padding: "10px 12px", border: "1px solid #e2e8f0", borderRadius: "8px" }}
-                >
-                  <option value="">Ders seçin…</option>
-                  {bulkDersler.map((d) => (
-                    <option key={d.id} value={d.id}>{d.ad}</option>
-                  ))}
-                </select>
+                  onChange={(val) => handleBulkLessonChange(val)}
+                  placeholder="Ders seçin…"
+                  options={[
+                    { value: '', label: 'Ders seçin…' },
+                    ...bulkDersler.map((d) => ({ value: String(d.id), label: d.ad })),
+                  ]}
+                />
               </div>
 
               {!bulkLessonId ? (
-                <div style={{ textAlign: "center", padding: "24px", color: "#64748b", fontSize: 13 }}>
-                  Kaynakları görmek için önce bir ders seçin.
-                </div>
+                <div className="kh-modal-empty">Kaynakları görmek için önce bir ders seçin.</div>
+              ) : bulkAvailableLoading ? (
+                <div className="kh-modal-empty">Kaynaklar yükleniyor…</div>
               ) : bulkAvailable.length === 0 ? (
-                <div style={{ textAlign: "center", padding: "24px", color: "#64748b", fontSize: 13 }}>
-                  Bu ders için uygun kaynak bulunamadı.
-                </div>
+                <div className="kh-modal-empty">Bu ders için uygun kaynak bulunamadı.</div>
               ) : (
                 <>
-                  <p style={{ margin: "0 0 12px", fontSize: "13px", color: "#64748b" }}>
-                    {bulkAvailable.length} kaynak mevcut. Seçili: {bulkSelectedBooks.length}
-                    {" · "}Zaten atanmış öğrenci-kaynak eşleşmeleri otomatik atlanır.
+                  <p className="kh-modal-note">
+                    {bulkAvailable.length} kaynak mevcut · Seçili: <strong>{bulkSelectedBooks.length}</strong> · Zaten atanmış eşleşmeler otomatik atlanır.
                   </p>
-                  <div style={{ display: "flex", flexDirection: "column", gap: "8px", marginBottom: "16px", maxHeight: 320, overflowY: "auto" }}>
-                    {bulkAvailable.map((resource) => (
-                      <label
-                        key={resource.id}
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          padding: "10px 12px",
-                          border: bulkSelectedBooks.includes(resource.id) ? "2px solid #10b981" : "1px solid #e2e8f0",
-                          borderRadius: "8px",
-                          cursor: "pointer",
-                          background: bulkSelectedBooks.includes(resource.id) ? "#f0fdf4" : "white",
-                        }}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={bulkSelectedBooks.includes(resource.id)}
-                          onChange={() => {
-                            setBulkSelectedBooks((prev) =>
-                              prev.includes(resource.id) ? prev.filter((id) => id !== resource.id) : [...prev, resource.id]
-                            );
-                          }}
-                          style={{ marginRight: "12px" }}
-                        />
-                        <BookCover src={resource.kapak_url} alt={resource.ad} size="sm" />
-                        <div style={{ flex: 1, marginLeft: 10 }}>
-                          <div style={{ display: "flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
-                            <span style={{ fontWeight: 500 }}>{resource.ad}</span>
-                            {resource.book_type && (
-                              <span style={{ background: resource.book_type_renk || "#dbeafe", color: "#1d4ed8", padding: "2px 8px", borderRadius: "4px", fontSize: "11px", fontWeight: 500 }}>
-                                {resource.book_type}
-                              </span>
-                            )}
+                  <div className="kh-book-pick-list">
+                    {bulkAvailable.map((resource) => {
+                      const checked = bulkSelectedBooks.includes(resource.id);
+                      return (
+                        <label
+                          key={resource.id}
+                          className={`kh-book-pick-item${checked ? " is-selected" : ""}`}
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => {
+                              setBulkSelectedBooks((prev) =>
+                                prev.includes(resource.id)
+                                  ? prev.filter((id) => id !== resource.id)
+                                  : [...prev, resource.id],
+                              );
+                            }}
+                          />
+                          <BookCover src={resource.kapak_url} alt={resource.ad} size="sm" zoomable={false} />
+                          <div className="kh-book-pick-info">
+                            <div className="kh-book-pick-title">
+                              <span>{resource.ad}</span>
+                              {resource.book_type && (
+                                <span className="kh-pill is-brand">{resource.book_type}</span>
+                              )}
+                            </div>
+                            <div className="kh-student-sub">
+                              {resource.yayinevi || "Yayınevi belirtilmemiş"}
+                            </div>
                           </div>
-                          <div style={{ fontSize: "12px", color: "#64748b", marginTop: "4px" }}>
-                            {resource.yayinevi || "Yayınevi yok"}
-                          </div>
-                        </div>
-                      </label>
-                    ))}
+                        </label>
+                      );
+                    })}
                   </div>
 
-                  <div style={{ display: "flex", gap: "16px", flexWrap: "wrap" }}>
-                    <div style={{ flex: 1, minWidth: 180 }}>
-                      <label style={{ display: "block", marginBottom: "6px", fontWeight: 500, fontSize: "14px" }}>Sahiplik Durumu</label>
-                      <select
+                  <div className="kh-form-row">
+                    <div className="kh-field">
+                      <label className="kh-label">Sahiplik Durumu</label>
+                      <PortalSelect
+                        fullWidth
+                        ariaLabel="Sahiplik Durumu"
                         value={bulkOwnership}
-                        onChange={(e) => setBulkOwnership(e.target.value)}
-                        style={{ width: "100%", padding: "10px 12px", border: "1px solid #e2e8f0", borderRadius: "8px" }}
-                      >
-                        <option value="STUDENT_OWNED">✅ Öğrencide Var</option>
-                        <option value="TO_PURCHASE">🛒 Satın Alınacak</option>
-                        <option value="INSTITUTION_PROVIDED">🏫 Kurum Verecek</option>
-                      </select>
+                        onChange={(val) => setBulkOwnership(val)}
+                        options={[
+                          { value: 'STUDENT_OWNED', label: 'Öğrencide Var' },
+                          { value: 'TO_PURCHASE', label: 'Satın Alınacak' },
+                          { value: 'INSTITUTION_PROVIDED', label: 'Kurum Verecek' },
+                        ]}
+                      />
                     </div>
-                    <div style={{ flex: 1, minWidth: 180 }}>
-                      <label style={{ display: "block", marginBottom: "6px", fontWeight: 500, fontSize: "14px" }}>Son Tarih (Opsiyonel)</label>
+                    <div className="kh-field">
+                      <label className="kh-label">Son Tarih (Opsiyonel)</label>
                       <input
                         type="date"
+                        className="kh-search-input is-plain"
                         value={bulkDueDate}
                         onChange={(e) => setBulkDueDate(e.target.value)}
-                        style={{ width: "100%", padding: "10px 12px", border: "1px solid #e2e8f0", borderRadius: "8px" }}
                       />
                     </div>
                   </div>
@@ -854,22 +746,15 @@ export default function StudentResourcePoolPage() {
               )}
             </div>
 
-            <div style={{ padding: "16px 24px", borderTop: "1px solid #e2e8f0", display: "flex", gap: "12px", justifyContent: "flex-end" }}>
-              <button onClick={() => setBulkModalOpen(false)} style={{ padding: "10px 20px", background: "#f1f5f9", border: "none", borderRadius: "8px", cursor: "pointer" }}>
+            <div className="kh-modal-foot">
+              <button type="button" className="kh-btn-ghost" onClick={() => setBulkModalOpen(false)}>
                 İptal
               </button>
               <button
+                type="button"
+                className="kh-btn-primary"
                 onClick={handleBulkAssign}
                 disabled={bulkSelectedBooks.length === 0 || bulkLoading}
-                style={{
-                  padding: "10px 20px",
-                  background: bulkSelectedBooks.length === 0 ? "#94a3b8" : "#10b981",
-                  color: "white",
-                  border: "none",
-                  borderRadius: "8px",
-                  cursor: bulkSelectedBooks.length === 0 ? "not-allowed" : "pointer",
-                  fontWeight: 600,
-                }}
               >
                 {bulkLoading
                   ? "Atanıyor…"

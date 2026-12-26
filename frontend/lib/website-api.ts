@@ -163,6 +163,8 @@ export type SinavTakvim = {
   kapsam: string; baslik: string; yayin_adi?: string; aciklama: string; gorsel_url?: string | null;
   grup_id?: string | null;
   gorsel_arsiv_id?: number | null;
+  aktif?: boolean;
+  updated_at?: string | null;
 };
 
 export type SinavGorselArsiv = {
@@ -188,6 +190,7 @@ export type SinavTakvimWrite = {
   aciklama: string;
   gunler: SinavGunWrite[];
   gorsel_arsiv_id?: number | null;
+  aktif?: boolean;
 };
 
 export type SinavTakvimGroupSave = {
@@ -219,7 +222,16 @@ export type LandingData = {
   yasal_metinler: YasalOzet[];
 };
 
-type ApiResponse<T> = { success: boolean; data?: T; error?: string; message?: string; kurum_id?: number; kurum_kod?: string; kurum_ad?: string };
+type ApiResponse<T> = {
+  success: boolean;
+  data?: T;
+  error?: string;
+  message?: string;
+  kurum_id?: number;
+  kurum_kod?: string;
+  kurum_ad?: string;
+  can_write?: boolean;
+};
 
 const LANDING_CACHE_TTL_MS = 30_000;
 const landingCache = new Map<
@@ -404,6 +416,12 @@ export const websiteAdminApi = {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
     }),
+  moveSinavDay: (id: number, tarih: string) =>
+    adminFetch<SinavTakvim>(`/sinav-takvim/${id}/`, {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ tarih }),
+    }),
   removeSinavGroup: (id: number) =>
     adminFetch<unknown>(`/sinav-takvim/${id}/?tum_gunler=1`, { method: 'DELETE' }),
   copySinav: (id: number, data: { tarih: string; saat?: string | null; saat_bitis?: string | null }) =>
@@ -411,12 +429,6 @@ export const websiteAdminApi = {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(data),
-    }),
-  reuseSinavImage: (id: number, kaynakId: number) =>
-    adminFetch<SinavTakvim>(`/sinav-takvim/${id}/gorsel-kopyala/`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ kaynak_id: kaynakId }),
     }),
   removeSinavImage: (id: number) =>
     adminFetch<SinavTakvim>(`/sinav-takvim/${id}/gorsel/`, { method: 'DELETE' }),

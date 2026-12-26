@@ -872,6 +872,13 @@
   border-radius: 10px;
 }
 
+@media (max-width: 1024px) {
+  .sp-btn-sm {
+    min-height: 36px;
+    padding: 8px 12px;
+  }
+}
+
 .sp-btn-lg {
   padding: 12px 20px;
   font-size: 14px;
@@ -4394,6 +4401,12 @@
   transition: background 0.15s ease, color 0.15s ease;
 }
 
+@media (max-width: 1024px) {
+  .sp-exam-seg-btn {
+    min-height: 36px;
+  }
+}
+
 .sp-exam-seg-btn:hover {
   color: var(--sp-ink);
 }
@@ -5933,7 +5946,26 @@
 .sp-yks-cd-settings {
   color: var(--sp-muted);
   display: inline-flex;
-  padding: 4px;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 6px;
+  border-radius: 9px;
+}
+
+@media (max-width: 1024px) {
+  .sp-shell input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  .sp-shell select,
+  .sp-shell textarea,
+  .sp-main input:not([type='checkbox']):not([type='radio']):not([type='range']),
+  .sp-main select,
+  .sp-main textarea,
+  .sp-comm-search input,
+  .sp-comm-composer textarea,
+  .sp-comm-composer input {
+    font-size: 16px;
+  }
 }
 
 .sp-yks-cd-pair {
@@ -6456,6 +6488,12 @@
 .sp-inbox-search-box input:focus {
   border-color: var(--sp-accent);
   box-shadow: 0 0 0 3px var(--sp-accent-soft);
+}
+
+@media (max-width: 1024px) {
+  .sp-inbox-search-box input {
+    font-size: 16px;
+  }
 }
 
 .sp-inbox-search-clear {

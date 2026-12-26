@@ -32,7 +32,24 @@ export type OkulAutocompleteItem = {
   id: number;
   ad: string;
   okul_turu: string;
+  il?: string;
+  ilce?: string;
 };
+
+export const OKUL_TURU_OPTIONS = [
+  { value: "", label: "Seçiniz..." },
+  { value: "Anadolu Lisesi", label: "Anadolu Lisesi" },
+  { value: "Fen Lisesi", label: "Fen Lisesi" },
+  { value: "Sosyal Bilimler Lisesi", label: "Sosyal Bilimler Lisesi" },
+  { value: "Mesleki ve Teknik Anadolu Lisesi", label: "Mesleki ve Teknik Anadolu Lisesi" },
+  { value: "Anadolu İmam Hatip Lisesi", label: "Anadolu İmam Hatip Lisesi" },
+  { value: "Özel Lise", label: "Özel Lise" },
+  { value: "Açık Öğretim Lisesi", label: "Açık Öğretim Lisesi" },
+  { value: "Ortaokul", label: "Ortaokul" },
+  { value: "İlkokul", label: "İlkokul" },
+  { value: "Üniversite", label: "Üniversite" },
+  { value: "Diğer", label: "Diğer" },
+] as const;
 
 export type OkulBulkImportError = {
   satir: number;

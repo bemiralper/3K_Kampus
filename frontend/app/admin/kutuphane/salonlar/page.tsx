@@ -4,6 +4,7 @@ import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
 import { fetchLibraries, deleteLibrary, rememberLibrary, fetchLibrary, type Library } from '@/lib/kutuphane-api';
 import { useKutuphanePath } from '@/components/kutuphane/KutuphanePathProvider';
+import PortalSelect from '@/components/ui/PortalSelect';
 
 const STATUS_LABELS: Record<string, string> = {
   ACTIVE: 'Aktif', INACTIVE: 'Pasif', MAINTENANCE: 'Bakımda',
@@ -135,20 +136,30 @@ export default function SalonlarListPage() {
             onBlur={e => e.target.style.borderColor = '#e5e7eb'}
           />
         </div>
-        <select value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}
-          style={{ padding: '10px 14px', borderRadius: '10px', border: '1.5px solid #e5e7eb', fontSize: '14px', minWidth: '150px', backgroundColor: '#fff', cursor: 'pointer' }}>
-          <option value="all">Tüm Durumlar</option>
-          <option value="ACTIVE">✅ Aktif</option>
-          <option value="INACTIVE">⏸️ Pasif</option>
-          <option value="MAINTENANCE">🔧 Bakımda</option>
-        </select>
-        <select value={sortBy} onChange={(e) => setSortBy(e.target.value as any)}
-          style={{ padding: '10px 14px', borderRadius: '10px', border: '1.5px solid #e5e7eb', fontSize: '14px', minWidth: '150px', backgroundColor: '#fff', cursor: 'pointer' }}>
-          <option value="ad">🔤 Ada Göre</option>
-          <option value="doluluk">📊 Doluluk</option>
-          <option value="masa">🪑 Masa Sayısı</option>
-          <option value="durum">📋 Durum</option>
-        </select>
+        <PortalSelect
+          ariaLabel="Salon durumu"
+          value={filterStatus}
+          onChange={(val) => setFilterStatus(val)}
+          style={{ minWidth: 160 }}
+          options={[
+            { value: 'all', label: 'Tüm Durumlar' },
+            { value: 'ACTIVE', label: '✅ Aktif' },
+            { value: 'INACTIVE', label: '⏸️ Pasif' },
+            { value: 'MAINTENANCE', label: '🔧 Bakımda' },
+          ]}
+        />
+        <PortalSelect
+          ariaLabel="Sıralama"
+          value={sortBy}
+          onChange={(val) => setSortBy(val as typeof sortBy)}
+          style={{ minWidth: 160 }}
+          options={[
+            { value: 'ad', label: '🔤 Ada Göre' },
+            { value: 'doluluk', label: '📊 Doluluk' },
+            { value: 'masa', label: '🪑 Masa Sayısı' },
+            { value: 'durum', label: '📋 Durum' },
+          ]}
+        />
         <div style={{ fontSize: '14px', color: '#6b7280', fontWeight: 500 }}>{libraries.length} salon</div>
       </div>
 

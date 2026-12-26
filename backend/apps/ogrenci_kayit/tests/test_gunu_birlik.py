@@ -436,6 +436,7 @@ class GunuBirlikTamKayitTests(TestCase):
         payload['package'] = {}
         res = self._register(payload)
         self.assertEqual(res.status_code, 201, res.content)
+        self.client.force_login(self.user)
         listed = self.client.get('/ogrenciler/api/list/?q=Misafir', **self.headers)
         self.assertEqual(listed.status_code, 200, listed.content)
         body = listed.json()

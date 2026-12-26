@@ -264,11 +264,15 @@ class SinavTakvim(models.Model):
         help_text='Aynı sınavın birden fazla uygulama günü bu kimliği paylaşır.',
     )
     created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
         ordering = ['tarih', 'saat']
         verbose_name = 'Sınav Takvimi'
         verbose_name_plural = 'Sınav Takvimi'
+        indexes = [
+            models.Index(fields=['kurum', 'aktif', 'tarih'], name='website_sin_kurum_akt_tar_idx'),
+        ]
 
     def __str__(self):
         return f'{self.tur} — {self.baslik}'

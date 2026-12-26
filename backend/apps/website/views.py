@@ -800,6 +800,10 @@ def _sync_sinav_gunler(request, anchor, data):
     return JsonResponse({'success': True, 'data': _sinav_group_payload(request, rows)})
 
 
+def _can_write_sinav(request) -> bool:
+    return _require_auth(request, write=True, extra_write_modules=('olcme',)) is None
+
+
 @csrf_exempt
 def api_admin_sinav_takvim(request):
     kurum, err = _admin_kurum(request, extra_write_modules=('olcme',))
@@ -810,7 +814,7 @@ def api_admin_sinav_takvim(request):
             serialize_sinav(s, request)
             for s in SinavTakvim.objects.filter(kurum=kurum).select_related('gorsel_arsiv')
         ]
-        return JsonResponse({'success': True, 'data': data})
+        return JsonResponse({'success': True, 'data': data, 'can_write': _can_write_sinav(request)})
     if request.method == 'POST':
         data = _parse_json(request)
         if data is None:
@@ -845,10 +849,20 @@ def api_admin_sinav_detail(request, pk):
     kurum, err = _admin_kurum(request, extra_write_modules=('olcme',))
     if err:
         return err
-    if request.method == 'DELETE' and request.GET.get('tum_gunler') == '1':
+    if request.method == 'DELETE':
         sinav = get_object_or_404(SinavTakvim, pk=pk, kurum=kurum)
-        deleted, _ = _sinav_group(sinav).delete()
-        return JsonResponse({'success': True, 'message': 'Silindi', 'silinen': deleted})
+        if request.GET.get('tum_gunler') == '1':
+            deleted, _ = _sinav_group(sinav).delete()
+            return JsonResponse({'success': True, 'message': 'Silindi', 'silinen': deleted})
+        grup_id = sinav.grup_id
+        kurum_id = sinav.kurum_id
+        sinav.delete()
+        if grup_id:
+            remaining = list(SinavTakvim.objects.filter(kurum_id=kurum_id, grup_id=grup_id))
+            if len(remaining) == 1:
+                remaining[0].grup_id = None
+                remaining[0].save(update_fields=['grup_id'])
+        return JsonResponse({'success': True, 'message': 'Silindi'})
     if request.method in ('PUT', 'PATCH'):
         data = _parse_json(request)
         if data is None:

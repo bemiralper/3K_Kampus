@@ -1,24 +1,36 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { puanAyarlariApi } from '../../../../components/olcme/api';
-import type { KatsayiKind, PuanAyarlari, PuanYilSeti } from '../../../../components/olcme/types';
-import s from '../olcme.module.css';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { AlertCircle, Calculator, Info, RotateCcw, Save } from 'lucide-react';
+import { puanAyarlariApi } from '@/components/olcme/api';
+import type { KatsayiKind, PuanAyarlari, PuanYilSeti } from '@/components/olcme/types';
 import TanimlarTabs from '@/components/olcme/TanimlarTabs';
+import { TanimConfirmModal } from '@/components/olcme/tanimlar/TanimlarModal';
+import TanimlarToast from '@/components/olcme/tanimlar/TanimlarToast';
+import t from '@/components/olcme/tanimlar/tanimlar.module.css';
+import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
+import UnsavedChangesModal from '@/components/UnsavedChangesModal';
+import { useUnsavedChangesGuard } from '@/lib/hooks/useUnsavedChangesGuard';
+import s from './ayarlar.module.css';
 
 const KIND_ORDER: KatsayiKind[] = ['TYT', 'TYT_11', 'AYT_SAY', 'AYT_EA', 'AYT_SOZ', 'LGS', 'LGS_7'];
 
-function coeffEntries(coefficients: Record<string, number>) {
-  const subjects = Object.keys(coefficients).filter(k => !k.startsWith('_'));
+const KIND_GROUPS: Array<{ title: string; kinds: KatsayiKind[]; cols: 2 | 3 }> = [
+  { title: 'TYT', kinds: ['TYT', 'TYT_11'], cols: 2 },
+  { title: 'AYT', kinds: ['AYT_SAY', 'AYT_EA', 'AYT_SOZ'], cols: 3 },
+  { title: 'LGS', kinds: ['LGS', 'LGS_7'], cols: 2 },
+];
+
+function splitEntries(coefficients: Record<string, number>) {
+  const subjects = Object.keys(coefficients)
+    .filter(k => !k.startsWith('_'))
+    .map(k => [k, coefficients[k]] as const);
   const extras: Array<readonly [string, number]> = [];
   if ('_max_weighted' in coefficients) {
     extras.push(['_max_weighted', coefficients._max_weighted ?? 0]);
   }
-  return [
-    ...subjects.map(k => [k, coefficients[k]] as const),
-    ...extras,
-    ['_base', coefficients._base ?? 0] as const,
-  ];
+  extras.push(['_base', coefficients._base ?? 0]);
+  return { subjects, extras };
 }
 
 function labelForKey(key: string) {
@@ -27,22 +39,50 @@ function labelForKey(key: string) {
   return key;
 }
 
+function serializeSet(set: PuanYilSeti | null): string {
+  if (!set) return '';
+  return JSON.stringify(
+    KIND_ORDER.map(kind => [kind, set.sets[kind]?.coefficients ?? {}]),
+  );
+}
+
 export default function PuanKatsayilariPage() {
   const [data, setData] = useState<PuanAyarlari | null>(null);
   const [defaultYear, setDefaultYear] = useState(2025);
   const [activeYear, setActiveYear] = useState(2025);
   const [yearSet, setYearSet] = useState<PuanYilSeti | null>(null);
+  const [savedSig, setSavedSig] = useState('');
   const [loading, setLoading] = useState(true);
   const [savingDefault, setSavingDefault] = useState(false);
   const [savingYear, setSavingYear] = useState(false);
   const [resetting, setResetting] = useState(false);
+  const [confirmReset, setConfirmReset] = useState(false);
   const [error, setError] = useState('');
   const [toast, setToast] = useState<{ msg: string; type: 'success' | 'error' } | null>(null);
+  const timerRef = useRef<number | null>(null);
+  const didFetchRef = useRef(false);
 
-  const showToast = (msg: string, type: 'success' | 'error' = 'success') => {
+  const showToast = useCallback((msg: string, type: 'success' | 'error' = 'success') => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
     setToast({ msg, type });
-    setTimeout(() => setToast(null), 3500);
-  };
+    timerRef.current = window.setTimeout(() => {
+      setToast(null);
+      timerRef.current = null;
+    }, 3500);
+  }, []);
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+  }, []);
+
+  const dirty = useMemo(() => Boolean(yearSet && serializeSet(yearSet) !== savedSig), [yearSet, savedSig]);
+  const defaultDirty = Boolean(data && defaultYear !== data.default_puan_yili);
+
+  const { leaveDialogProps, requestNavigation } = useUnsavedChangesGuard({
+    isDirty: dirty || defaultDirty,
+    title: 'Kaydedilmemiş katsayı değişikliği',
+    message: 'Kaydetmediğiniz puan katsayısı değişiklikleri kaybolur.',
+  });
 
   const applyPayload = useCallback((payload: PuanAyarlari, year?: number) => {
     setData(payload);
@@ -50,7 +90,9 @@ export default function PuanKatsayilariPage() {
     const y = year ?? payload.default_puan_yili;
     setActiveYear(y);
     const found = payload.years.find(item => item.year === y) || payload.years[0];
-    setYearSet(found ? structuredClone(found) : null);
+    const cloned = found ? structuredClone(found) : null;
+    setYearSet(cloned);
+    setSavedSig(serializeSet(cloned));
   }, []);
 
   const load = useCallback(async () => {
@@ -66,13 +108,21 @@ export default function PuanKatsayilariPage() {
     }
   }, [applyPayload]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (didFetchRef.current) return;
+    didFetchRef.current = true;
+    void load();
+  }, [load]);
 
   const selectYear = (year: number) => {
-    if (!data) return;
-    setActiveYear(year);
-    const found = data.years.find(item => item.year === year);
-    setYearSet(found ? structuredClone(found) : null);
+    if (!data || year === activeYear) return;
+    requestNavigation(() => {
+      setActiveYear(year);
+      const found = data.years.find(item => item.year === year);
+      const cloned = found ? structuredClone(found) : null;
+      setYearSet(cloned);
+      setSavedSig(serializeSet(cloned));
+    });
   };
 
   const handleSaveDefault = async () => {
@@ -93,7 +143,7 @@ export default function PuanKatsayilariPage() {
     setYearSet(prev => {
       if (!prev) return prev;
       const next = structuredClone(prev);
-      next.sets[kind].coefficients[key] = Number.isFinite(num) ? num : 0;
+      next.sets[kind].coefficients[key] = Number.isFinite(num) && num >= 0 ? num : 0;
       return next;
     });
   };
@@ -106,11 +156,13 @@ export default function PuanKatsayilariPage() {
         KIND_ORDER.map(kind => [kind, { coefficients: yearSet.sets[kind].coefficients }]),
       ) as Parameters<typeof puanAyarlariApi.saveYear>[1];
       const updated = await puanAyarlariApi.saveYear(activeYear, sets);
-      setYearSet(structuredClone(updated));
-      setData(prev => prev ? {
+      const cloned = structuredClone(updated);
+      setYearSet(cloned);
+      setSavedSig(serializeSet(cloned));
+      setData(prev => (prev ? {
         ...prev,
-        years: prev.years.map(y => y.year === activeYear ? updated : y),
-      } : prev);
+        years: prev.years.map(y => (y.year === activeYear ? updated : y)),
+      } : prev));
       showToast(`${activeYear} katsayıları kaydedildi`);
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : 'Kaydedilemedi', 'error');
@@ -120,15 +172,17 @@ export default function PuanKatsayilariPage() {
   };
 
   const handleReset = async () => {
-    if (!confirm(`${activeYear} katsayıları varsayılana sıfırlansın mı?`)) return;
     setResetting(true);
     try {
       const updated = await puanAyarlariApi.resetYear(activeYear);
-      setYearSet(structuredClone(updated));
-      setData(prev => prev ? {
+      const cloned = structuredClone(updated);
+      setYearSet(cloned);
+      setSavedSig(serializeSet(cloned));
+      setData(prev => (prev ? {
         ...prev,
-        years: prev.years.map(y => y.year === activeYear ? updated : y),
-      } : prev);
+        years: prev.years.map(y => (y.year === activeYear ? updated : y)),
+      } : prev));
+      setConfirmReset(false);
       showToast(`${activeYear} varsayılana sıfırlandı`);
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : 'Sıfırlanamadı', 'error');
@@ -138,175 +192,213 @@ export default function PuanKatsayilariPage() {
   };
 
   return (
-    <div className="section">
+    <div className={t.page}>
       <TanimlarTabs />
-      {toast && (
-        <div style={{
-          position: 'fixed', top: 20, right: 20, zIndex: 50,
-          padding: '10px 16px', borderRadius: 10, fontSize: 13, fontWeight: 600,
-          background: toast.type === 'success' ? '#ecfdf5' : '#fef2f2',
-          color: toast.type === 'success' ? '#047857' : '#991b1b',
-          border: `1px solid ${toast.type === 'success' ? '#a7f3d0' : '#fecaca'}`,
-        }}>
-          {toast.msg}
-        </div>
-      )}
+      <TanimlarToast toast={toast} />
 
-      <div className="hero-header">
-        <div className="hero-content">
-          <div className="hero-breadcrumb">
-            <span>Ölçme & Değerlendirme</span>
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polyline points="9 18 15 12 9 6"/></svg>
-            <span>Puan Katsayıları</span>
+      <header className={t.hero}>
+        <div className={t.heroTop}>
+          <div className={t.heroMain}>
+            <span className={t.heroIcon} aria-hidden="true">
+              <Calculator size={22} />
+            </span>
+            <div>
+              <h1 className={t.heroTitle}>Puan Katsayıları</h1>
+              <p className={t.heroSub}>Yıl bazlı TYT, AYT ve LGS tabloları.</p>
+            </div>
           </div>
-          <h1 className="hero-title">Puan Katsayıları</h1>
-          <p className="hero-subtitle">
-            Kurumunuzun TYT, 11. sınıf TYT, AYT ve LGS puan tablolarını düzenleyin. 11. sınıf TYT, Okulizyon karnesindeki gibi başlangıç puanı artı dört ana dersin net × katsayısıdır. Yeni denemeler varsayılan yılı alır; tek sınavda değiştirilebilir.
-          </p>
+          {!loading && data && (
+            <div className={t.heroActions}>
+              <button
+                type="button"
+                className={t.btnGhost}
+                onClick={() => setConfirmReset(true)}
+                disabled={resetting || savingYear}
+              >
+                <RotateCcw size={14} />
+                Sıfırla
+              </button>
+              <button
+                type="button"
+                className={t.btnPrimary}
+                onClick={() => void handleSaveYear()}
+                disabled={savingYear || !yearSet || !dirty}
+              >
+                <Save size={14} />
+                {savingYear ? 'Kaydediliyor…' : `${activeYear} kaydet`}
+              </button>
+            </div>
+          )}
         </div>
-      </div>
+        <div className={t.metrics}>
+          <div className={t.metric}>
+            <span className={t.metricValue}>{loading ? '—' : data?.default_puan_yili ?? '—'}</span>
+            <span className={t.metricLabel}>Varsayılan yıl</span>
+          </div>
+          <div className={t.metric}>
+            <span className={t.metricValue}>{loading ? '—' : activeYear}</span>
+            <span className={t.metricLabel}>Düzenlenen</span>
+          </div>
+          <div className={t.metric}>
+            <span className={t.metricValue}>{loading ? '—' : KIND_ORDER.length}</span>
+            <span className={t.metricLabel}>Puan seti</span>
+          </div>
+        </div>
+      </header>
 
       {error && (
-        <div style={{ padding: '14px 20px', background: '#fef2f2', border: '1px solid #fecaca', borderRadius: 10, color: '#991b1b', marginBottom: 20, fontSize: 13 }}>
-          {error}
+        <div className={t.bannerError} role="alert">
+          <AlertCircle size={16} />
+          <span>{error}</span>
         </div>
       )}
 
       {loading && (
-        <div className="card-modern" style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>
-          Yükleniyor…
+        <div className={t.card}>
+          <div className={t.stateBox}>Yükleniyor…</div>
         </div>
       )}
 
       {!loading && data && (
         <>
-          <div className="card-modern" style={{ marginBottom: 20 }}>
-            <div className="card-modern-header">
-              <h3>Varsayılan puan yılı</h3>
+          <section className={t.card}>
+            <div className={t.cardHead}>
+              <div>
+                <h2 className={t.cardTitle}>Varsayılan puan yılı</h2>
+              </div>
+              {defaultDirty && <span className={`${t.pill} ${t.pillWarn}`}>Kaydedilmedi</span>}
             </div>
-            <div className={`card-modern-body ${s.cardBody}`}>
-              <p style={{ margin: '0 0 14px', fontSize: 13, color: '#64748b' }}>
-                Yeni denemeler bu yılı alır. Analizde geçici olarak başka bir yıl seçilebilir.
-              </p>
-              <div className={s.formGrid} style={{ alignItems: 'end' }}>
-                <div className={s.formGroup}>
-                  <label>Varsayılan yıl</label>
-                  <select value={defaultYear} onChange={e => setDefaultYear(Number(e.target.value))}>
-                    {data.managed_years.map(y => (
-                      <option key={y} value={y}>{y} YKS / LGS</option>
-                    ))}
-                  </select>
+            <div className={t.cardBody}>
+              <div className={s.defaultBar}>
+                <div className={`${t.field} ${s.defaultSelect}`}>
+                  <label htmlFor="puan-default-year">Varsayılan yıl</label>
+                  <AuraSelect
+                    id="puan-default-year"
+                    size="sm"
+                    value={String(defaultYear)}
+                    options={data.managed_years.map(y => ({ value: String(y), label: `${y} YKS / LGS` }))}
+                    onChange={val => setDefaultYear(Number(val))}
+                  />
                 </div>
-                <div className={s.formGroup}>
-                  <button
-                    type="button"
-                    className="btn-modern btn-primary"
-                    onClick={handleSaveDefault}
-                    disabled={savingDefault}
-                    style={{ opacity: savingDefault ? 0.6 : 1 }}
-                  >
-                    {savingDefault ? 'Kaydediliyor…' : 'Kaydet'}
-                  </button>
-                </div>
+                <button
+                  type="button"
+                  className={t.btnPrimary}
+                  onClick={() => void handleSaveDefault()}
+                  disabled={savingDefault || !defaultDirty}
+                >
+                  <Save size={14} />
+                  {savingDefault ? 'Kaydediliyor…' : 'Kaydet'}
+                </button>
               </div>
             </div>
-          </div>
+          </section>
 
-          <div className="card-modern">
-            <div className="card-modern-header" style={{ display: 'flex', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap' }}>
-              <h3>Yıl tabloları</h3>
-              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                {data.managed_years.map(y => (
-                  <button
-                    key={y}
-                    type="button"
-                    onClick={() => selectYear(y)}
-                    className="btn-modern"
-                    style={{
-                      padding: '6px 14px',
-                      fontWeight: 600,
-                      background: activeYear === y ? 'var(--primary, #0262a7)' : '#fff',
-                      color: activeYear === y ? '#fff' : '#334155',
-                      border: `1px solid ${activeYear === y ? 'var(--primary, #0262a7)' : '#d1d5db'}`,
-                    }}
-                  >
-                    {y}
-                  </button>
-                ))}
+          <section className={t.card}>
+            <div className={t.cardHead}>
+              <h2 className={t.cardTitle}>Yıl tabloları</h2>
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                {dirty && <span className={`${t.pill} ${t.pillWarn}`}>Kaydedilmedi</span>}
+                <div className={s.yearTabs} role="tablist" aria-label="Puan yılı">
+                  {data.managed_years.map(y => (
+                    <button
+                      key={y}
+                      type="button"
+                      role="tab"
+                      aria-selected={activeYear === y}
+                      onClick={() => selectYear(y)}
+                      className={`${s.yearTab}${activeYear === y ? ` ${s.yearTabOn}` : ''}`}
+                    >
+                      {y}
+                    </button>
+                  ))}
+                </div>
               </div>
             </div>
-            <div className={`card-modern-body ${s.cardBody}`}>
+            <div className={t.cardBody}>
               {activeYear === 2026 && (
-                <div style={{
-                  marginBottom: 16, padding: '12px 14px', borderRadius: 10,
-                  background: '#fffbeb', border: '1px solid #fde68a', color: '#92400e', fontSize: 13,
-                }}>
-                  TYT ve 11. sınıf TYT katsayıları Okulizyon 2026 karnesine göredir. 11. sınıf TYT her yılda aynı formülle başlar ve buradan değiştirilebilir. Tahmini Türkiye sırası ÖSYM 2026 ham puan dağılımından okunur. AYT katsayıları 2025 tablosudur.
+                <div className={t.bannerWarn} style={{ marginBottom: 16 }}>
+                  <Info size={16} />
+                  <span className={s.noticeText}>
+                    TYT/11. sınıf: Okulizyon 2026. Sıra: ÖSYM 2026. AYT: 2025 tablosu.
+                  </span>
                 </div>
               )}
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginBottom: 16 }}>
-                <button
-                  type="button"
-                  className="btn-modern"
-                  onClick={handleReset}
-                  disabled={resetting}
-                >
-                  {resetting ? 'Sıfırlanıyor…' : 'Varsayılana sıfırla'}
-                </button>
-                <button
-                  type="button"
-                  className="btn-modern btn-primary"
-                  onClick={handleSaveYear}
-                  disabled={savingYear || !yearSet}
-                >
-                  {savingYear ? 'Kaydediliyor…' : `${activeYear} tablosunu kaydet`}
-                </button>
-              </div>
 
               {yearSet && (
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: 16 }}>
-                  {KIND_ORDER.map(kind => {
-                    const set = yearSet.sets[kind];
-                    if (!set) return null;
-                    return (
-                      <div key={kind} style={{ border: '1px solid #e2e8f0', borderRadius: 12, overflow: 'hidden' }}>
-                        <div style={{ padding: '10px 14px', background: '#f8fafc', fontWeight: 700, fontSize: 13 }}>
-                          {set.kind_display}
-                        </div>
-                        <table className="table-modern" style={{ margin: 0 }}>
-                          <thead>
-                            <tr>
-                              <th>Ders</th>
-                              <th style={{ width: 110 }}>Katsayı</th>
-                            </tr>
-                          </thead>
-                          <tbody>
-                            {coeffEntries(set.coefficients).map(([key, val]) => (
-                              <tr key={key}>
-                                <td>{labelForKey(key)}</td>
-                                <td>
-                                  <input
-                                    type="number"
-                                    step="0.01"
-                                    value={val}
-                                    onChange={e => updateCoeff(kind, key, e.target.value)}
-                                    style={{ width: '100%', padding: '6px 8px', border: '1px solid #d1d5db', borderRadius: 6 }}
-                                  />
-                                </td>
-                              </tr>
-                            ))}
-                          </tbody>
-                        </table>
+                <div className={s.families}>
+                  {KIND_GROUPS.map(group => (
+                    <div key={group.title} className={s.family}>
+                      <h3 className={s.familyTitle}>{group.title}</h3>
+                      <div className={group.cols === 3 ? s.familyGrid3 : s.familyGrid2}>
+                        {group.kinds.map(kind => {
+                          const set = yearSet.sets[kind];
+                          if (!set) return null;
+                          const { subjects, extras } = splitEntries(set.coefficients);
+                          return (
+                            <article key={kind} className={s.coeffCard}>
+                              <div className={s.coeffHead}>{set.kind_display}</div>
+                              <div className={s.coeffBody}>
+                                {subjects.map(([key, val]) => (
+                                  <label key={key} className={s.coeffRow}>
+                                    <span className={s.coeffLabel}>{labelForKey(key)}</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={1000}
+                                      step="0.01"
+                                      value={val}
+                                      onChange={e => updateCoeff(kind, key, e.target.value)}
+                                      className={`${t.input} ${s.coeffInput}`}
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+                              <div className={s.coeffFooter}>
+                                {extras.map(([key, val]) => (
+                                  <label key={key} className={s.coeffRow}>
+                                    <span className={s.coeffLabel}>{labelForKey(key)}</span>
+                                    <input
+                                      type="number"
+                                      min={0}
+                                      max={1000}
+                                      step="0.01"
+                                      value={val}
+                                      onChange={e => updateCoeff(kind, key, e.target.value)}
+                                      className={`${t.input} ${s.coeffInput}`}
+                                    />
+                                  </label>
+                                ))}
+                              </div>
+                            </article>
+                          );
+                        })}
                       </div>
-                    );
-                  })}
+                    </div>
+                  ))}
                 </div>
               )}
             </div>
-          </div>
+          </section>
         </>
       )}
+
+      <TanimConfirmModal
+        open={confirmReset}
+        title={`${activeYear} katsayılarını sıfırla`}
+        description={`${activeYear} katsayıları varsayılanlara döndürülecek.`}
+        confirmLabel="Sıfırla"
+        loading={resetting}
+        onConfirm={() => void handleReset()}
+        onCancel={() => {
+          if (!resetting) setConfirmReset(false);
+        }}
+      />
+
+      <UnsavedChangesModal
+        {...leaveDialogProps}
+        cancelLabel="Düzenlemeye Dön"
+        confirmLabel="Kaydetmeden Çık"
+      />
     </div>
   );
 }

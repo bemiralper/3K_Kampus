@@ -434,3 +434,91 @@
   }
 }
 
+/* ============================================================
+   Dark Mode (Yönetici Portalı — html[data-admin-theme="dark"])
+   Koç portalına (data-coach-theme) dokunmaz.
+   ============================================================ */
+@media (max-width: 899px) {
+  html[data-admin-theme='dark']
+    .mobile-cards-host
+    table[data-cards='1']
+    > tbody
+    > tr,
+  html[data-admin-theme='dark']
+    .mobile-cards-host
+    table[data-cards='1']
+    > tbody
+    > tr:hover,
+  html[data-admin-theme='dark']
+    .mobile-antd-cards
+    table[data-cards='1']
+    tbody
+    > tr {
+    background: rgba(28, 38, 58, 0.86);
+    border-color: rgba(255, 255, 255, 0.1);
+    color: #eef3f9;
+    box-shadow: 0 10px 24px -14px rgba(0, 0, 0, 0.55);
+  }
+
+  html[data-admin-theme='dark']
+    .mobile-cards-host
+    table[data-cards='1']
+    > tbody
+    > tr
+    > td,
+  html[data-admin-theme='dark']
+    .mobile-antd-cards
+    table[data-cards='1']
+    tbody
+    > tr
+    > td {
+    color: #cbd5e1;
+  }
+
+  html[data-admin-theme='dark']
+    .mobile-cards-host
+    table[data-cards='1']
+    > tbody
+    > tr
+    > td[data-label]::before,
+  html[data-admin-theme='dark']
+    .mobile-antd-cards
+    table[data-cards='1']
+    tbody
+    > tr
+    > td[data-label]::before {
+    color: #94a3b8;
+  }
+
+  html[data-admin-theme='dark']
+    .mobile-cards-host
+    table[data-cards='1']
+    > tbody
+    > tr
+    > td[data-role='primary'],
+  html[data-admin-theme='dark']
+    .mobile-antd-cards
+    table[data-cards='1']
+    tbody
+    > tr
+    > td[data-role='primary'] {
+    border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+    color: #eef3f9;
+  }
+
+  html[data-admin-theme='dark']
+    .mobile-cards-host
+    table[data-cards='1']
+    > tbody
+    > tr
+    > td[data-role='actions'],
+  html[data-admin-theme='dark']
+    .mobile-antd-cards
+    table[data-cards='1']
+    tbody
+    > tr
+    > td[data-role='actions'] {
+    border-top-color: rgba(255, 255, 255, 0.08) !important;
+  }
+}
+

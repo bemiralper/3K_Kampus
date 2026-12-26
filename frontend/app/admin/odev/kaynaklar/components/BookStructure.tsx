@@ -2,6 +2,28 @@
 "use client";
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import {
+  ArrowLeft,
+  ArrowUpRight,
+  BookOpen,
+  ChevronRight,
+  ChevronsDownUp,
+  ChevronsUpDown,
+  Copy,
+  File,
+  FileText,
+  Layers,
+  PenLine,
+  Pin,
+  Plus,
+  Search,
+  Trash2,
+  Upload,
+  Users,
+  Video,
+  X,
+} from "lucide-react";
+import { useKaynakPath } from "@/components/kaynak/KaynakPathProvider";
 import type { ResourceBook, ResourceUnit, ResourceTopic, ResourceContent } from "../types";
 import { BookContentCompleteBadge } from "@/components/resources/BookContentCompleteBadge";
 import { fetchAnalyticsBookStudents } from "@/lib/resources-api";
@@ -287,16 +309,26 @@ function InlineContentAd({
   );
 }
 
-const CONTENT_TYPE_ICON: Record<string, string> = {
-  TEST_SET: "📝",
-  SUBJECT_SECTION: "📖",
-  PAGE_RANGE: "📄",
-  EXERCISE: "✏️",
-  VIDEO: "🎬",
-  CUSTOM: "📌",
-};
+function ContentTypeIcon({ type }: { type: string }) {
+  const cls = "kk-st-ctype-icon";
+  switch (type) {
+    case "TEST_SET":
+      return <FileText size={14} className={cls} />;
+    case "SUBJECT_SECTION":
+      return <BookOpen size={14} className={cls} />;
+    case "PAGE_RANGE":
+      return <File size={14} className={cls} />;
+    case "EXERCISE":
+      return <PenLine size={14} className={cls} />;
+    case "VIDEO":
+      return <Video size={14} className={cls} />;
+    default:
+      return <Pin size={14} className={cls} />;
+  }
+}
 
 export function BookStructure(props: BookStructureProps) {
+  const { havuzHref, isCoachMode } = useKaynakPath();
   const {
     selectedBook, bookStructure, loadingStructure,
     expandedUnits, expandedTopics, toggleUnit, toggleTopic, expandAll, collapseAll,
@@ -617,75 +649,104 @@ export function BookStructure(props: BookStructureProps) {
     return selectedBook.total_question_count ?? 0;
   })();
 
+  const cleanGrades = (selectedBook.sinif_seviyeleri_ad || selectedBook.sinif_seviyesi_ad || "")
+    .replace(/\s*,\s*/g, ", ")
+    .trim();
+
   return (
     <div className={`kk-st${fullPage ? " kk-structure-fullpage" : ""}`}>
       <div className="kk-st-head">
+        {fullPage && (
+          <button
+            type="button"
+            className="kk-st-back"
+            onClick={onClose}
+            title="Eğitim Kaynakları listesine dön"
+          >
+            <ArrowLeft size={14} /> Eğitim Kaynakları
+          </button>
+        )}
         <div className="kk-st-head-row">
           <div style={{ flex: 1, minWidth: 0 }}>
             <h2 className="kk-st-title">{selectedBook.ad}</h2>
             <div className="kk-st-meta">
               <span className={`badge ${getBookTypeBadgeClass(selectedBook.book_type_renk)}`}>{selectedBook.book_type_display}</span>
-              <span className="badge badge-secondary">{selectedBook.ders_ad}</span>
-              <span className="badge badge-secondary">
-                {selectedBook.sinif_seviyeleri_ad || selectedBook.sinif_seviyesi_ad}
+              <span className="kk-st-meta-dot-line">
+                {[
+                  selectedBook.ders_ad,
+                  cleanGrades,
+                  selectedBook.yayinevi,
+                  selectedBook.zorluk_display ? `Zorluk ${selectedBook.zorluk_display}` : null,
+                  `${totalQuestionCount.toLocaleString("tr-TR")} soru`,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
               </span>
-              {selectedBook.zorluk_display && (
-                <span className="kk-st-chip">Zorluk: {selectedBook.zorluk_display}</span>
-              )}
-              {selectedBook.yayinevi && <span className="badge badge-light">{selectedBook.yayinevi}</span>}
               {selectedBook.icerik_tamamlandi_mi && <BookContentCompleteBadge />}
-              <span className="kk-st-chip" title="Kitaptaki tüm aktif içeriklerin soru sayısı toplamı">
-                {totalQuestionCount.toLocaleString("tr-TR")} soru
-              </span>
             </div>
           </div>
           <div className="kk-st-actions">
             <button type="button" className="kk-st-btn" onClick={openUsersDrawer} title="Bu kaynağı kullanan öğrencileri göster">
-              Kullanan öğrenciler
+              <Users size={14} /> Kullanan öğrenciler
             </button>
             {!readOnly && (
               <>
                 <button type="button" className="kk-st-btn" onClick={() => onDuplicateBook(selectedBook)} title="Kitabı kopyala">
-                  Kopyala
+                  <Copy size={14} /> Kopyala
                 </button>
                 <button type="button" className="kk-st-btn kk-st-btn--primary" onClick={() => onEditBook(selectedBook)}>
-                  Düzenle
+                  <PenLine size={14} /> Düzenle
                 </button>
                 <button type="button" className="kk-st-btn kk-st-btn--danger" onClick={() => onDeleteBook(selectedBook.id)}>
-                  Sil
+                  <Trash2 size={14} /> Sil
                 </button>
               </>
             )}
-            <button
-              type="button"
-              className="kk-st-btn"
-              onClick={onClose}
-              title={fullPage ? "Kitap listesine dön" : "Kapat"}
-            >
-              {fullPage ? "Listeye dön" : "Kapat"}
-            </button>
+            {!fullPage && (
+              <button
+                type="button"
+                className="kk-st-btn"
+                onClick={onClose}
+                title="Kapat"
+              >
+                <X size={14} /> Kapat
+              </button>
+            )}
           </div>
         </div>
       </div>
 
       <div className="kk-st-toolbar">
-        <input
-          type="text"
-          className="kk-st-search"
-          placeholder="Yapıda ara"
-          aria-label="Yapıda ara"
-          value={structureSearch}
-          onChange={e => setStructureSearch(e.target.value)}
-        />
+        <div className="kk-st-search-wrap">
+          <Search size={14} className="kk-st-search-icon" />
+          <input
+            type="text"
+            className="kk-st-search"
+            placeholder="Ünite, konu veya içerik ara..."
+            aria-label="Yapıda ara"
+            value={structureSearch}
+            onChange={e => setStructureSearch(e.target.value)}
+          />
+        </div>
         <div className="kk-st-tools">
-          <button type="button" className="kk-st-btn kk-st-btn--sm" onClick={expandAll}>Hepsini aç</button>
-          <button type="button" className="kk-st-btn kk-st-btn--sm" onClick={collapseAll}>Hepsini kapat</button>
+          <button type="button" className="kk-st-btn kk-st-btn--sm" onClick={expandAll}>
+            <ChevronsUpDown size={13} /> Hepsini aç
+          </button>
+          <button type="button" className="kk-st-btn kk-st-btn--sm" onClick={collapseAll}>
+            <ChevronsDownUp size={13} /> Hepsini kapat
+          </button>
           {!readOnly && (
             <>
               <span className="kk-st-split" aria-hidden />
-              <button type="button" className="kk-st-btn kk-st-btn--sm kk-st-btn--primary" onClick={onAddUnit}>Ünite ekle</button>
-              <button type="button" className="kk-st-btn kk-st-btn--sm" onClick={onBulkUnit}>Toplu ünite</button>
-              <button type="button" className="kk-st-btn kk-st-btn--sm" onClick={onImport}>İçe aktar</button>
+              <button type="button" className="kk-st-btn kk-st-btn--sm kk-st-btn--primary" onClick={onAddUnit}>
+                <Plus size={13} /> Ünite ekle
+              </button>
+              <button type="button" className="kk-st-btn kk-st-btn--sm" onClick={onBulkUnit}>
+                <Layers size={13} /> Toplu ünite
+              </button>
+              <button type="button" className="kk-st-btn kk-st-btn--sm" onClick={onImport}>
+                <Upload size={13} /> İçe aktar
+              </button>
             </>
           )}
         </div>
@@ -753,16 +814,16 @@ export function BookStructure(props: BookStructureProps) {
                           <DragHandle />
                         </span>
                       )}
-                      <span className={`kk-st-caret${expandedUnits.includes(unit.id) ? " is-open" : ""}`}>▶</span>
+                      <ChevronRight size={14} className={`kk-st-caret${expandedUnits.includes(unit.id) ? " is-open" : ""}`} />
                       <span className="kk-st-name">{unit.ad}</span>
                     </div>
                     <div className="kk-st-inline-actions">
                       <span className="kk-st-count">{unit.topic_count || (unit.topics?.length || 0)} konu</span>
                       {!readOnly && (
                         <>
-                          <button type="button" className="kk-st-icon" onClick={(e) => { e.stopPropagation(); onEditUnit(unit); }} title="Düzenle" aria-label="Üniteyi düzenle">✏️</button>
-                          <button type="button" className="kk-st-icon" onClick={(e) => { e.stopPropagation(); onDuplicateUnit(unit); }} title="Üniteyi kopyala" aria-label="Üniteyi kopyala">📋</button>
-                          <button type="button" className="kk-st-icon" onClick={(e) => { e.stopPropagation(); onDeleteUnit(unit.id); }} title="Sil" aria-label="Üniteyi sil">🗑️</button>
+                          <button type="button" className="kk-st-icon" onClick={(e) => { e.stopPropagation(); onEditUnit(unit); }} title="Düzenle" aria-label="Üniteyi düzenle"><PenLine size={13} /></button>
+                          <button type="button" className="kk-st-icon" onClick={(e) => { e.stopPropagation(); onDuplicateUnit(unit); }} title="Üniteyi kopyala" aria-label="Üniteyi kopyala"><Copy size={13} /></button>
+                          <button type="button" className="kk-st-icon kk-st-icon--danger" onClick={(e) => { e.stopPropagation(); onDeleteUnit(unit.id); }} title="Sil" aria-label="Üniteyi sil"><Trash2 size={13} /></button>
                         </>
                       )}
                     </div>
@@ -802,17 +863,17 @@ export function BookStructure(props: BookStructureProps) {
                                       <DragHandle />
                                     </span>
                                   )}
-                                  <span className={`kk-st-caret${expandedTopics.includes(topic.id) ? " is-open" : ""}`}>▶</span>
+                                  <ChevronRight size={13} className={`kk-st-caret${expandedTopics.includes(topic.id) ? " is-open" : ""}`} />
                                   <span>{topic.ad}</span>
                                 </div>
                                 <div className="kk-st-inline-actions">
                                   <span className="kk-st-count">{topic.content_count || (topic.contents?.length || 0)} içerik</span>
                                   {!readOnly && (
                                     <>
-                                      <button type="button" className="kk-st-icon" onClick={(e) => { e.stopPropagation(); onEditTopic(unit.id, topic); }} title="Düzenle" aria-label="Konuyu düzenle">✏️</button>
-                                      <button type="button" className="kk-st-icon" onClick={(e) => { e.stopPropagation(); onDuplicateTopic(topic); }} title="Konuyu kopyala" aria-label="Konuyu kopyala">📋</button>
-                                      <button type="button" className="kk-st-icon" onClick={(e) => { e.stopPropagation(); openMoveTopic(unit.id, topic); }} title="Başka üniteye taşı veya kopyala" aria-label="Konuyu taşı">↗</button>
-                                      <button type="button" className="kk-st-icon" onClick={(e) => { e.stopPropagation(); onDeleteTopic(topic.id); }} title="Sil" aria-label="Konuyu sil">🗑️</button>
+                                      <button type="button" className="kk-st-icon" onClick={(e) => { e.stopPropagation(); onEditTopic(unit.id, topic); }} title="Düzenle" aria-label="Konuyu düzenle"><PenLine size={13} /></button>
+                                      <button type="button" className="kk-st-icon" onClick={(e) => { e.stopPropagation(); onDuplicateTopic(topic); }} title="Konuyu kopyala" aria-label="Konuyu kopyala"><Copy size={13} /></button>
+                                      <button type="button" className="kk-st-icon" onClick={(e) => { e.stopPropagation(); openMoveTopic(unit.id, topic); }} title="Başka üniteye taşı veya kopyala" aria-label="Konuyu taşı"><ArrowUpRight size={13} /></button>
+                                      <button type="button" className="kk-st-icon kk-st-icon--danger" onClick={(e) => { e.stopPropagation(); onDeleteTopic(topic.id); }} title="Sil" aria-label="Konuyu sil"><Trash2 size={13} /></button>
                                     </>
                                   )}
                                 </div>
@@ -875,7 +936,7 @@ export function BookStructure(props: BookStructureProps) {
                                                 </span>
                                               </>
                                             )}
-                                            <span aria-hidden>{CONTENT_TYPE_ICON[content.content_type] || "•"}</span>
+                                            <ContentTypeIcon type={content.content_type} />
                                             {content.content_type === "TEST_SET" ? (
                                               <InlineContentAd
                                                 contentId={content.id}
@@ -912,11 +973,11 @@ export function BookStructure(props: BookStructureProps) {
                                                     title="Testi çoğalt (numara +1)"
                                                     aria-label="Testi çoğalt"
                                                   >
-                                                    📋
+                                                    <Copy size={13} />
                                                   </button>
                                                 )}
-                                                <button type="button" className="kk-st-icon" onClick={() => onEditContent(topic.id, content)} title="Düzenle" aria-label="İçeriği düzenle">✏️</button>
-                                                <button type="button" className="kk-st-icon" onClick={() => onDeleteContent(content.id)} title="Sil" aria-label="İçeriği sil">🗑️</button>
+                                                <button type="button" className="kk-st-icon" onClick={() => onEditContent(topic.id, content)} title="Düzenle" aria-label="İçeriği düzenle"><PenLine size={13} /></button>
+                                                <button type="button" className="kk-st-icon kk-st-icon--danger" onClick={() => onDeleteContent(content.id)} title="Sil" aria-label="İçeriği sil"><Trash2 size={13} /></button>
                                               </>
                                             )}
                                           </div>
@@ -1001,7 +1062,9 @@ export function BookStructure(props: BookStructureProps) {
                 <h3>Kullanan öğrenciler</h3>
                 <p>{selectedBook.ad}</p>
               </div>
-              <button type="button" className="kk-st-icon" onClick={() => setUsersDrawerOpen(false)} aria-label="Kapat">✕</button>
+              <button type="button" className="kk-st-icon" onClick={() => setUsersDrawerOpen(false)} aria-label="Kapat">
+                <X size={15} />
+              </button>
             </div>
             <div className="kk-st-drawer-b">
               {usersLoading ? (
@@ -1013,7 +1076,7 @@ export function BookStructure(props: BookStructureProps) {
                   <Link
                     key={u.assignment_id}
                     className="kk-st-person"
-                    href={`/admin/odev/kaynak-havuzu/${u.student_id}`}
+                    href={havuzHref(String(u.student_id))}
                   >
                     <span>{`${u.ad || ""} ${u.soyad || ""}`.trim() || "—"}</span>
                     <small>Detay</small>
@@ -1021,11 +1084,13 @@ export function BookStructure(props: BookStructureProps) {
                 ))
               )}
             </div>
-            <div className="kk-st-drawer-f">
-              <Link href="/admin/odev/analizler">
-                Kaynak analizlerinde görüntüle
-              </Link>
-            </div>
+            {!isCoachMode && (
+              <div className="kk-st-drawer-f">
+                <Link href="/admin/odev/analizler">
+                  Kaynak analizlerinde görüntüle
+                </Link>
+              </div>
+            )}
           </div>
         </>
       )}

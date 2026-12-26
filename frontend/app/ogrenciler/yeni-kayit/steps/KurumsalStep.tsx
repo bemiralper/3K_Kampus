@@ -1,7 +1,10 @@
 "use client";
 
+import { useState } from "react";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import SchoolAutocomplete from "@/components/okul/SchoolAutocomplete";
+import AuraSelect from "@/app/ogrenciler/[id]/components/AuraSelect";
+import AppDatePicker from "@/components/ui/AppDatePicker";
 import { LookupOption, MetadataResponse, WizardData } from "../types";
 
 interface KurumsalStepProps {
@@ -20,6 +23,7 @@ export default function KurumsalStep({
   onStudentNumberRefresh 
 }: KurumsalStepProps) {
   const { activeSube } = useKurum();
+  const [noEditable, setNoEditable] = useState(false);
   const selectedSeviye = metadata.sinif_seviyeleri.find(
     (seviye) => seviye.id === data.enrollment.sinif_seviyesi
   );
@@ -54,33 +58,31 @@ export default function KurumsalStep({
       </div>
 
       {!activeSube && (
-        <div style={{
-          marginBottom: 16, padding: "10px 14px", borderRadius: 8,
-          background: "#fef2f2", border: "1px solid #fecaca", fontSize: 13, color: "#991b1b",
-        }}>
+        <div className="oyk-banner is-danger">
           Okul listesi ve paket seçimi için üst menüden <strong>şube seçin</strong>.
-        </div>
-      )}
-
-      {activeSube && (
-        <div style={{
-          marginBottom: 16, padding: "10px 14px", borderRadius: 8,
-          background: "#eff6ff", border: "1px solid #bfdbfe", fontSize: 13, color: "#1e40af",
-        }}>
-          Kayıt şubesi: <strong>{activeSube.ad}</strong> (üst bardaki seçim)
         </div>
       )}
 
       <div className="wizard-form-grid">
         {/* Öğrenci Numarası - Otomatik Üret */}
         <div className="wizard-field">
-          <label className="wizard-label required">Öğrenci Numarası</label>
+          <div className="oyk-label-bar">
+            <label className="wizard-label required">Öğrenci Numarası</label>
+            <button
+              type="button"
+              className="oyk-mini-link"
+              onClick={() => setNoEditable((v) => !v)}
+            >
+              {noEditable ? "Kilitle" : "Düzenle"}
+            </button>
+          </div>
           <input
             type="text"
+            readOnly={!noEditable && Boolean(data.enrollment.ogrenci_no)}
             className={`wizard-input ${errors.ogrenci_no ? 'error' : ''}`}
             value={data.enrollment.ogrenci_no}
             maxLength={5}
-            placeholder="Otomatik oluşturulur, isterseniz düzenleyebilirsiniz"
+            placeholder="Sınıf seçilince otomatik üretilir"
             onChange={(e) =>
               onChange({
                 ...data,
@@ -91,8 +93,8 @@ export default function KurumsalStep({
               })
             }
           />
-          <small style={{ color: '#666', fontSize: '12px', marginTop: '4px', display: 'block' }}>
-            Sınıf seviyesi seçildiğinde otomatik oluşturulur
+          <small className="oyk-field-help">
+            Otomatik atanır; değiştirmek için &quot;Düzenle&quot;ye tıklayın.
           </small>
           {errors.ogrenci_no && <span className="wizard-error">{errors.ogrenci_no}</span>}
         </div>
@@ -100,32 +102,36 @@ export default function KurumsalStep({
         {/* Eğitim Yılı - Disabled (Aktif olan) */}
         <div className="wizard-field">
           <label className="wizard-label required">Eğitim Yılı</label>
-          <select
-            className="wizard-select"
-            value={data.enrollment.egitim_yili ?? ""}
+          <AuraSelect
+            value={data.enrollment.egitim_yili ? String(data.enrollment.egitim_yili) : ""}
             disabled
-            style={{ backgroundColor: '#f5f5f5', cursor: 'not-allowed' }}
-          >
-            <option value="">Seçiniz</option>
-            {metadata.egitim_yillari.map((yil) => (
-              <option key={yil.id} value={yil.id}>
-                {yil.yil} {yil.aktif_mi ? '(Aktif)' : ''}
-              </option>
-            ))}
-          </select>
-          <small style={{ color: '#666', fontSize: '12px', marginTop: '4px', display: 'block' }}>
-            Üst menüde seçili eğitim yılı otomatik kullanılır (Eğitim Paketleri ile aynı kapsam)
+            placeholder="Seçiniz"
+            options={metadata.egitim_yillari.map((yil) => ({
+              value: String(yil.id),
+              label: `${yil.yil}${yil.aktif_mi ? ' (Aktif)' : ''}`,
+            }))}
+            onChange={() => {}}
+          />
+          <small className="oyk-field-help">
+            Üst menüde seçili eğitim yılı otomatik kullanılır
           </small>
         </div>
 
         {/* Sınıf Seviyesi */}
         <div className="wizard-field">
           <label className="wizard-label required">Sınıf Seviyesi</label>
-          <select
-            className={`wizard-select ${errors.sinif_seviyesi ? 'error' : ''}`}
-            value={data.enrollment.sinif_seviyesi ?? ""}
-            onChange={(e) => {
-              const seviyeId = Number(e.target.value) || undefined;
+          <AuraSelect
+            value={data.enrollment.sinif_seviyesi ? String(data.enrollment.sinif_seviyesi) : ""}
+            placeholder="Seçiniz"
+            options={[
+              { value: "", label: "Seçiniz" },
+              ...metadata.sinif_seviyeleri.map((seviye) => ({
+                value: String(seviye.id),
+                label: seviye.ad,
+              })),
+            ]}
+            onChange={(val) => {
+              const seviyeId = val ? Number(val) : undefined;
               onChange({
                 ...data,
                 enrollment: {
@@ -137,14 +143,7 @@ export default function KurumsalStep({
               });
               if (seviyeId) onStudentNumberRefresh(seviyeId);
             }}
-          >
-            <option value="">Seçiniz</option>
-            {metadata.sinif_seviyeleri.map((seviye) => (
-              <option key={seviye.id} value={seviye.id}>
-                {seviye.ad}
-              </option>
-            ))}
-          </select>
+          />
           {errors.sinif_seviyesi && <span className="wizard-error">{errors.sinif_seviyesi}</span>}
         </div>
 
@@ -152,23 +151,23 @@ export default function KurumsalStep({
         {selectedSeviye?.has_alan && (
           <div className="wizard-field">
             <label className="wizard-label required">Alan</label>
-            <select
-              className={`wizard-select ${errors.alan ? 'error' : ''}`}
-              value={data.enrollment.alan ?? ""}
-              onChange={(e) =>
+            <AuraSelect
+              value={data.enrollment.alan ? String(data.enrollment.alan) : ""}
+              placeholder="Seçiniz"
+              options={[
+                { value: "", label: "Seçiniz" },
+                ...metadata.alanlar.map((alan) => ({
+                  value: String(alan.id),
+                  label: alan.ad,
+                })),
+              ]}
+              onChange={(val) =>
                 onChange({
                   ...data,
-                  enrollment: { ...data.enrollment, alan: Number(e.target.value) || undefined, sinif: undefined },
+                  enrollment: { ...data.enrollment, alan: val ? Number(val) : undefined, sinif: undefined },
                 })
               }
-            >
-              <option value="">Seçiniz</option>
-              {metadata.alanlar.map((alan) => (
-                <option key={alan.id} value={alan.id}>
-                  {alan.ad}
-                </option>
-              ))}
-            </select>
+            />
             {errors.alan && <span className="wizard-error">{errors.alan}</span>}
           </div>
         )}
@@ -176,44 +175,44 @@ export default function KurumsalStep({
         {/* Sınıf ataması (opsiyonel) */}
         <div className="wizard-field">
           <label className="wizard-label">Sınıf</label>
-          <select
-            className="wizard-select"
-            value={data.enrollment.sinif ?? ""}
+          <AuraSelect
+            value={data.enrollment.sinif ? String(data.enrollment.sinif) : ""}
             disabled={!data.enrollment.sinif_seviyesi}
-            onChange={(e) =>
+            placeholder="Seçiniz (opsiyonel)"
+            options={[
+              { value: "", label: "Seçiniz (opsiyonel — manuel atama)" },
+              ...filteredSiniflar.map((sinif) => ({
+                value: String(sinif.id),
+                label: sinif.ad,
+              })),
+            ]}
+            onChange={(val) =>
               onChange({
                 ...data,
                 enrollment: {
                   ...data.enrollment,
-                  sinif: Number(e.target.value) || undefined,
+                  sinif: val ? Number(val) : undefined,
                 },
               })
             }
-          >
-            <option value="">Seçiniz (opsiyonel — manuel atama)</option>
-            {filteredSiniflar.map((sinif) => (
-              <option key={sinif.id} value={sinif.id}>
-                {sinif.ad}
-              </option>
-            ))}
-          </select>
-          <small style={{ color: "#666", fontSize: "12px", marginTop: "4px", display: "block" }}>
-            Sınıf seviyesi ve alana göre filtrelenir. Boş bırakılırsa kayıt sınıfsız oluşturulur; sınıf daha sonra atanabilir.
+          />
+          <small className="oyk-field-help">
+            Boş bırakılırsa kayıt sınıfsız oluşturulur; sınıf daha sonra atanabilir.
           </small>
         </div>
 
         {/* Giriş Tarihi */}
         <div className="wizard-field">
           <label className="wizard-label required">Giriş Tarihi</label>
-          <input
-            type="date"
-            className={`wizard-input ${errors.giris_tarihi ? 'error' : ''}`}
+          <AppDatePicker
             value={data.enrollment.giris_tarihi}
-            max={new Date().toISOString().split('T')[0]}
-            onChange={(e) =>
+            disableFuture
+            allowClear={false}
+            status={errors.giris_tarihi ? "error" : undefined}
+            onChange={(iso) =>
               onChange({
                 ...data,
-                enrollment: { ...data.enrollment, giris_tarihi: e.target.value },
+                enrollment: { ...data.enrollment, giris_tarihi: iso },
               })
             }
           />
@@ -223,23 +222,23 @@ export default function KurumsalStep({
         {/* Giriş Türü */}
         <div className="wizard-field">
           <label className="wizard-label required">Giriş Türü</label>
-          <select
-            className={`wizard-select ${errors.giris_turu ? 'error' : ''}`}
-            value={data.enrollment.giris_turu ?? ""}
-            onChange={(e) =>
+          <AuraSelect
+            value={data.enrollment.giris_turu ? String(data.enrollment.giris_turu) : ""}
+            placeholder="Seçiniz"
+            options={[
+              { value: "", label: "Seçiniz" },
+              ...(metadata.lookups.entry_type || []).map((option: LookupOption) => ({
+                value: String(option.id),
+                label: option.label,
+              })),
+            ]}
+            onChange={(val) =>
               onChange({
                 ...data,
-                enrollment: { ...data.enrollment, giris_turu: Number(e.target.value) || undefined },
+                enrollment: { ...data.enrollment, giris_turu: val ? Number(val) : undefined },
               })
             }
-          >
-            <option value="">Seçiniz</option>
-            {metadata.lookups.entry_type?.map((option: LookupOption) => (
-              <option key={option.id} value={option.id}>
-                {option.label}
-              </option>
-            ))}
-          </select>
+          />
           {errors.giris_turu && <span className="wizard-error">{errors.giris_turu}</span>}
         </div>
 

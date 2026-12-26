@@ -22,18 +22,59 @@ from apps.sinif.domain.models import Sinif
 from apps.sube.domain.models import Sube
 from apps.okul.application.enrollment import resolve_school_for_enrollment
 
+import logging
 import re
+from datetime import date, datetime
+
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+
+logger = logging.getLogger(__name__)
 
 
 def normalize_phone(value: str) -> str:
-    """Telefon numarasını normalize eder: (532) 123 45 67 -> 0532 123 45 67"""
+    """Telefon numarasını normalize eder: +90 / 0090 / (532)... -> 05321234567"""
     if not value:
         return ""
-    # Parantez ve ekstra boşlukları temizle, 0 ile başlamasını sağla
-    digits = re.sub(r'\D', '', value)
-    if len(digits) == 10 and digits.startswith('5'):
-        digits = '0' + digits
-    return digits  # 05321234567 formatında sakla
+    from apps.ogrenci.application.veli_telefon import normalize_tr_phone_digits
+
+    digits = normalize_tr_phone_digits(str(value))
+    if not digits:
+        return ""
+    return f"0{digits}" if len(digits) == 10 else re.sub(r'\D', '', str(value))
+
+
+def _calc_age(dogum_tarihi_raw) -> int | None:
+    if not dogum_tarihi_raw:
+        return None
+    try:
+        dob = (
+            dogum_tarihi_raw
+            if isinstance(dogum_tarihi_raw, date)
+            else datetime.strptime(str(dogum_tarihi_raw).strip()[:10], "%Y-%m-%d").date()
+        )
+    except (ValueError, TypeError):
+        return None
+    today = date.today()
+    return today.year - dob.year - ((today.month, today.day) < (dob.month, dob.day))
+
+
+def _parse_guardian_sms_bildirimleri(guardian_data: dict) -> tuple[list[str], bool]:
+    """Veli bildirim tercihlerini normalize eder (duyuru/devamsizlik/odeme + legacy is_sms_enabled)."""
+    valid_codes = {"duyuru", "devamsizlik", "odeme"}
+    if "sms_bildirimleri" in guardian_data and isinstance(guardian_data.get("sms_bildirimleri"), list):
+        cleaned = [
+            str(c).strip()
+            for c in guardian_data["sms_bildirimleri"]
+            if str(c).strip() in valid_codes
+        ]
+        # Tekrarları temizle
+        return list(dict.fromkeys(cleaned)), True
+    if "is_sms_enabled" in guardian_data:
+        if guardian_data.get("is_sms_enabled") is False:
+            return [], True
+        return ["duyuru", "devamsizlik", "odeme"], True
+    return ["duyuru", "devamsizlik", "odeme"], False
 
 from ..domain.sinif_seviyesi_rules import sinif_seviyesi_requires_alan
 from ..application.package_selection import (
@@ -97,7 +138,7 @@ class TcCheckView(APIView):
 
         kayit_related = (
             'sinif', 'sinif__sinif_seviyesi', 'sinif__alan',
-            'sinif_seviyesi', 'alan', 'egitim_yili',
+            'sinif_seviyesi', 'alan', 'egitim_yili', 'school',
         )
 
         # Son kayıt bilgisi (aktif eğitim yılı öncelikli)
@@ -177,14 +218,20 @@ class TcCheckView(APIView):
                 "ad": v.ad,
                 "soyad": v.soyad,
                 "telefon": v.telefon,
+                "telefonlar": v.telefonlar or [],
                 "email": v.email,
                 "meslek": v.meslek,
+                "sms_bildirimleri": v.sms_bildirimleri if v.sms_tercih_kayitli else None,
+                "sms_tercih_kayitli": bool(v.sms_tercih_kayitli),
                 "ogrenci_kendi_velisi": v.ogrenci_kendi_velisi,
                 "varsayilan": v.varsayilan,
             })
 
-        # Adres bilgileri
-        adres = ogrenci.adresler.filter(varsayilan=True).first()
+        # Adres bilgileri (varsayılan yoksa son kaydedilen adres)
+        adres = (
+            ogrenci.adresler.filter(varsayilan=True).first()
+            or ogrenci.adresler.order_by('-id').first()
+        )
         adres_info = None
         if adres:
             adres_info = {
@@ -260,6 +307,7 @@ class TcCheckView(APIView):
                 "alan_id": son_alan_id,
                 "okul_no": son_kayit.okul_no or "",
                 "school_id": son_kayit.school_id,
+                "school_ad": son_kayit.school.ad if son_kayit.school_id and getattr(son_kayit, "school", None) else "",
                 "aktif_mi": son_kayit.aktif_mi,
             }
         elif deneme_seviye:
@@ -533,12 +581,13 @@ def _whatsapp_uygun_flag(student_data, default=True) -> bool:
     return bool(raw)
 
 
-@method_decorator(csrf_exempt, name='dispatch')
 class DirectRegistrationView(APIView):
-    """Doğrudan öğrenci kaydı - CSRF muaf"""
+    """Doğrudan öğrenci kaydı (CSRF korumalı)"""
     permission_classes = [IsAuthenticated, OgrenciKayitModulePermission]
 
     def post(self, request):
+        from apps.ogrenci.application.veli_telefon import normalize_tr_phone_digits
+
         data = request.data
         kurum_id, sube_id, _, ctx_err = get_mandatory_context(request)
         if ctx_err:
@@ -557,16 +606,87 @@ class DirectRegistrationView(APIView):
             if not student_data.get(field):
                 return Response({"detail": f"{field} zorunludur"}, status=status.HTTP_400_BAD_REQUEST)
 
+        student_tc = str(student_data.get("tc_kimlik_no") or "").strip()
+        if len(student_tc) != 11 or not student_tc.isdigit():
+            return Response(
+                {"detail": "Öğrenci T.C. Kimlik No 11 haneli rakam olmalıdır."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        student_email = str(student_data.get("email") or "").strip()
+        if student_email:
+            try:
+                validate_email(student_email)
+            except ValidationError:
+                return Response(
+                    {"detail": "Geçerli bir öğrenci e-posta adresi giriniz."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+        student_tel_raw = str(student_data.get("telefon") or "").strip()
+        if student_tel_raw and len(normalize_tr_phone_digits(student_tel_raw)) != 10:
+            return Response(
+                {"detail": "Öğrenci telefon numarası 10 haneli olmalıdır."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        age = _calc_age(student_data.get("dogum_tarihi"))
+        if age is None or age < 0:
+            return Response(
+                {"detail": "Geçerli bir doğum tarihi giriniz."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if veli_secimi == 'self' and age < 18:
+            return Response(
+                {"detail": "18 yaşından küçük öğrenci kendi velisi olarak kaydedilemez."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         required_enrollment_fields = ["egitim_yili", "sinif_seviyesi"]
         for field in required_enrollment_fields:
             if not enrollment_data.get(field):
                 return Response({"detail": f"{field} zorunludur"}, status=status.HTTP_400_BAD_REQUEST)
 
         sinif_seviyesi = SinifSeviyesi.objects.filter(
-            id=enrollment_data.get("sinif_seviyesi"), aktif_mi=True
+            id=enrollment_data.get("sinif_seviyesi"),
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            aktif_mi=True,
         ).first()
-        if sinif_seviyesi and sinif_seviyesi_requires_alan(sinif_seviyesi) and not enrollment_data.get("alan"):
+        if not sinif_seviyesi:
+            return Response(
+                {"detail": "Geçerli bir sınıf seviyesi seçiniz."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if sinif_seviyesi_requires_alan(sinif_seviyesi) and not enrollment_data.get("alan"):
             return Response({"detail": "alan zorunludur"}, status=status.HTTP_400_BAD_REQUEST)
+
+        # Veli alan doğrulamaları
+        if veli_secimi == 'add' and isinstance(guardians_data, list):
+            for g in guardians_data:
+                if not isinstance(g, dict):
+                    continue
+                g_tc = str(g.get("tc_kimlik_no") or "").strip()
+                if g_tc and (len(g_tc) != 11 or not g_tc.isdigit()):
+                    return Response(
+                        {"detail": "Veli T.C. Kimlik No 11 haneli rakam olmalıdır."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
+                g_email = str(g.get("email") or "").strip()
+                if g_email:
+                    try:
+                        validate_email(g_email)
+                    except ValidationError:
+                        return Response(
+                            {"detail": "Geçerli bir veli e-posta adresi giriniz."},
+                            status=status.HTTP_400_BAD_REQUEST,
+                        )
+                g_tel = str(g.get("telefon") or "").strip()
+                if g_tel and len(normalize_tr_phone_digits(g_tel)) != 10:
+                    return Response(
+                        {"detail": "Veli telefon numarası 10 haneli olmalıdır."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
 
         # Günü birlik kayıtta paket yok. Deneme, listeden ayrıca seçilir.
         walk = data.get("gunu_birlik") if isinstance(data.get("gunu_birlik"), dict) else {}
@@ -838,6 +958,7 @@ class DirectRegistrationView(APIView):
                                 veli_turu_code = veli_turu_opt.code if veli_turu_opt else "anne"
                             
                             from apps.ogrenci.application.veli_telefon import apply_telefonlar
+                            sms_list, sms_kayitli = _parse_guardian_sms_bildirimleri(guardian_data)
                             veli = OgrenciVeli(
                                 ogrenci=ogrenci,
                                 veli_turu=veli_turu_code,
@@ -846,6 +967,8 @@ class DirectRegistrationView(APIView):
                                 soyad=guardian_data.get("soyad") or "",
                                 email=guardian_data.get("email") or "",
                                 meslek=guardian_data.get("meslek") or "",
+                                sms_bildirimleri=sms_list,
+                                sms_tercih_kayitli=sms_kayitli,
                                 varsayilan=idx == 0,
                             )
                             apply_telefonlar(
@@ -935,22 +1058,22 @@ class DirectRegistrationView(APIView):
                     
                     if kategori == "grup_dersleri":
                         paket_turu = "grup_dersi"
-                        paket_obj = GrupDersi.objects.filter(id=db_id).first()
+                        paket_obj = GrupDersi.objects.filter(id=db_id, kurum_id=kurum_id, sube_id=sube_id, aktif_mi=True).first()
                         if paket_obj:
                             paket_adi = paket_obj.ad
                     elif kategori == "premium_paketler":
                         paket_turu = "premium"
-                        paket_obj = PremiumPaket.objects.filter(id=db_id).first()
+                        paket_obj = PremiumPaket.objects.filter(id=db_id, kurum_id=kurum_id, sube_id=sube_id, aktif_mi=True).first()
                         if paket_obj:
                             paket_adi = paket_obj.ad
                     elif kategori == "ozel_dersler":
                         paket_turu = "ozel_ders"
-                        paket_obj = OzelDers.objects.filter(id=db_id).first()
+                        paket_obj = OzelDers.objects.filter(id=db_id, kurum_id=kurum_id, sube_id=sube_id, aktif_mi=True).first()
                         if paket_obj:
                             paket_adi = paket_obj.ad
                     elif kategori == "denemeler":
                         paket_turu = "deneme"
-                        paket_obj = Deneme.objects.filter(id=db_id).first()
+                        paket_obj = Deneme.objects.filter(id=db_id, kurum_id=kurum_id, sube_id=sube_id, aktif_mi=True).first()
                         if paket_obj:
                             paket_adi = paket_obj.ad
                     
@@ -1025,7 +1148,9 @@ class DirectRegistrationView(APIView):
                 ek_hizmet_ids = package_data.get("ek_hizmet_ids", [])
                 for ek_hizmet_id in ek_hizmet_ids:
                     try:
-                        ek_hizmet = EkHizmet.objects.get(id=ek_hizmet_id, aktif_mi=True)
+                        ek_hizmet = EkHizmet.objects.get(
+                            id=ek_hizmet_id, kurum_id=kurum_id, sube_id=sube_id, aktif_mi=True
+                        )
                         OgrenciEkHizmet.objects.get_or_create(
                             ogrenci=ogrenci,
                             ek_hizmet=ek_hizmet,
@@ -1049,7 +1174,9 @@ class DirectRegistrationView(APIView):
                     deneme_paketi_id = legacy_ids[0] if legacy_ids else None
                 if deneme_paketi_id is not None:
                     try:
-                        deneme_paketi = Deneme.objects.get(id=deneme_paketi_id, aktif_mi=True)
+                        deneme_paketi = Deneme.objects.get(
+                            id=deneme_paketi_id, kurum_id=kurum_id, sube_id=sube_id, aktif_mi=True
+                        )
                         
                         # Bu deneme paketiyle ilişkili ek hizmet var mı? Yoksa oluştur
                         ek_hizmet = EkHizmet.objects.filter(
@@ -1105,7 +1232,9 @@ class DirectRegistrationView(APIView):
                 yayin_paketi_ids = package_data.get("yayin_paketi_ids", [])
                 for yayin_paketi_id in yayin_paketi_ids:
                     try:
-                        yp = YayinPaketi.objects.get(id=yayin_paketi_id, aktif_mi=True)
+                        yp = YayinPaketi.objects.get(
+                            id=yayin_paketi_id, kurum_id=kurum_id, sube_id=sube_id, aktif_mi=True
+                        )
                         OgrenciEgitimPaketi.objects.get_or_create(
                             ogrenci=ogrenci,
                             paket_turu="yayin",
@@ -1178,19 +1307,35 @@ class DirectRegistrationView(APIView):
 
         except KimlikConflictError as e:
             return Response(e.as_dict(), status=status.HTTP_409_CONFLICT)
-        except Exception as e:
+        except ValueError as e:
             return Response({"detail": str(e)}, status=status.HTTP_400_BAD_REQUEST)
+        except Exception:
+            logger.exception("Öğrenci kaydı sırasında beklenmeyen hata")
+            return Response(
+                {"detail": "Kayıt sırasında beklenmeyen bir hata oluştu. Lütfen tekrar deneyin."},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
 
 
 class WizardNextStudentNumberView(APIView):
     permission_classes = [IsAuthenticated, OgrenciKayitModulePermission]
 
     def get(self, request):
-        sinif_seviyesi_id = request.query_params.get("sinif_seviyesi")
-        if not sinif_seviyesi_id:
+        sinif_seviyesi_raw = request.query_params.get("sinif_seviyesi")
+        if not sinif_seviyesi_raw:
             return Response({"detail": "sinif_seviyesi zorunludur"}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            sinif_seviyesi_id = int(sinif_seviyesi_raw)
+        except (TypeError, ValueError):
+            return Response({"detail": "sinif_seviyesi geçerli bir sayı olmalıdır"}, status=status.HTTP_400_BAD_REQUEST)
 
-        sinif_seviyesi = get_object_or_404(SinifSeviyesi, id=sinif_seviyesi_id)
+        kurum_id, sube_id = get_active_context(request)[:2]
+        qs = SinifSeviyesi.objects.filter(id=sinif_seviyesi_id)
+        if kurum_id:
+            qs = qs.filter(kurum_id=kurum_id)
+        if sube_id:
+            qs = qs.filter(sube_id=sube_id)
+        sinif_seviyesi = get_object_or_404(qs)
         return Response({"next_number": generate_student_number(sinif_seviyesi)})
 
 
@@ -1272,14 +1417,20 @@ class WizardPackageView(APIView):
         })
 
 
-@method_decorator(csrf_exempt, name='dispatch')
 class WizardDraftViewSet(viewsets.ViewSet):
     permission_classes = [IsAuthenticated, OgrenciKayitModulePermission]
 
+    def _get_scoped_draft(self, request, pk):
+        kurum_id, sube_id, _, ctx_err = get_mandatory_context(request)
+        if ctx_err:
+            return None, Response({"detail": ctx_err['detail']}, status=ctx_err['status'])
+        draft = get_object_or_404(WizardDraft, pk=pk, kurum_id=kurum_id, sube_id=sube_id)
+        return draft, None
+
     def create(self, request):
-        kurum_id, sube_id = get_active_context(request)[:2]
-        if not kurum_id or not sube_id:
-            return Response({"detail": "Kurum/Şube bilgisi bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+        kurum_id, sube_id, _, ctx_err = get_mandatory_context(request)
+        if ctx_err:
+            return Response({"detail": ctx_err['detail']}, status=ctx_err['status'])
 
         draft = WizardDraft.objects.create(
             kurum_id=kurum_id,
@@ -1290,11 +1441,15 @@ class WizardDraftViewSet(viewsets.ViewSet):
         return Response(WizardDraftSerializer(draft).data, status=status.HTTP_201_CREATED)
 
     def retrieve(self, request, pk=None):
-        draft = get_object_or_404(WizardDraft, pk=pk)
+        draft, err = self._get_scoped_draft(request, pk)
+        if err:
+            return err
         return Response(WizardDraftSerializer(draft).data)
 
     def partial_update(self, request, pk=None):
-        draft = get_object_or_404(WizardDraft, pk=pk)
+        draft, err = self._get_scoped_draft(request, pk)
+        if err:
+            return err
         step = int(request.data.get("step", 0))
 
         if step == 1:
@@ -1348,7 +1503,9 @@ class WizardDraftViewSet(viewsets.ViewSet):
 
     @action(detail=True, methods=["post"])
     def submit(self, request, pk=None):
-        draft = get_object_or_404(WizardDraft, pk=pk)
+        draft, err = self._get_scoped_draft(request, pk)
+        if err:
+            return err
         kayit, error = submit_draft(draft, request.user if request.user.is_authenticated else None)
         if error:
             return Response({"detail": error}, status=status.HTTP_400_BAD_REQUEST)

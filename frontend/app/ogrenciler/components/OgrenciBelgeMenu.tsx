@@ -86,13 +86,13 @@ export default function OgrenciBelgeMenu({
 
     const handleReposition = () => updatePosition();
 
-    document.addEventListener('mousedown', handleClick);
+    document.addEventListener('pointerdown', handleClick);
     document.addEventListener('keydown', handleKey);
     window.addEventListener('resize', handleReposition);
     window.addEventListener('scroll', handleReposition, true);
 
     return () => {
-      document.removeEventListener('mousedown', handleClick);
+      document.removeEventListener('pointerdown', handleClick);
       document.removeEventListener('keydown', handleKey);
       window.removeEventListener('resize', handleReposition);
       window.removeEventListener('scroll', handleReposition, true);
@@ -104,7 +104,8 @@ export default function OgrenciBelgeMenu({
     onSelect(student, tip);
   };
 
-  const toggle = () => {
+  const toggle = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.stopPropagation();
     setOpen((v) => {
       const next = !v;
       if (next && btnRef.current) {
@@ -127,7 +128,7 @@ export default function OgrenciBelgeMenu({
               bottom: pos.placement === 'top' ? window.innerHeight - pos.top : undefined,
               left: pos.left,
               minWidth: pos.minWidth,
-              zIndex: 3000,
+              zIndex: 10050,
             }}
           >
             <button type="button" role="menuitem" onClick={() => pick('ogrenci_belgesi')}>

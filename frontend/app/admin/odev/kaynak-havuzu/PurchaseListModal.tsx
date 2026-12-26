@@ -2,6 +2,16 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import {
+  BookOpen,
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  Search,
+  ShoppingBag,
+  SlidersHorizontal,
+  X,
+} from "lucide-react";
+import {
   fetchAvailableResources,
   fetchDersler,
   createPurchaseListFromLibrary,
@@ -219,50 +229,57 @@ export default function PurchaseListModal({
     setSaving(false);
   };
 
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, onClose]);
+
   if (!open) return null;
 
   return (
-    <div style={{
-      position: "fixed", inset: 0, background: "rgba(15,23,42,0.55)",
-      display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1100, padding: 16,
-    }}>
-      <div style={{
-        background: "white", borderRadius: "16px", width: "min(920px, 100%)",
-        maxHeight: "92vh", display: "flex", flexDirection: "column",
-        boxShadow: "0 24px 60px rgba(31,60,136,0.2)",
-      }}>
+    <div
+      className="kh-pl-shell"
+      role="dialog"
+      aria-modal="true"
+      aria-label={isPurchase ? "Kırtasiye Listesi" : "Kurum Kaynak Listesi"}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}
+    >
+      <div className="kh-pl-dialog">
         {/* Header */}
-        <div style={{
-          padding: "18px 22px",
-          background: isPurchase
-            ? "linear-gradient(135deg, #1F3C88, #162D6B)"
-            : "linear-gradient(135deg, #1F3C88, #2EC4B6)",
-          color: "white", borderRadius: "16px 16px 0 0",
-        }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "flex-start" }}>
-            <div>
-              <h3 style={{ margin: 0, fontSize: "18px", fontWeight: 700 }}>
-                {isPurchase ? "🛒 Kırtasiye Listesi" : "🏫 Kurum Kaynak Listesi"}
-              </h3>
-              <p style={{ margin: "6px 0 0", fontSize: "13px", opacity: 0.9 }}>
-                Ders seçin, kitapları işaretleyin, başka derse geçip seçmeye devam edin.
-              </p>
+        <div className="kh-pl-head">
+          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12 }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+              <span className="kh-pl-head-icon" aria-hidden>
+                {isPurchase ? <ShoppingBag size={18} /> : <Building2 size={18} />}
+              </span>
+              <div>
+                <h3>{isPurchase ? "Kırtasiye Listesi" : "Kurum Kaynak Listesi"}</h3>
+                <p>Ders seçin, kitapları işaretleyin, başka derse geçip seçmeye devam edin.</p>
+              </div>
             </div>
-            <button onClick={onClose} style={{ background: "rgba(255,255,255,0.15)", border: "none", color: "white", width: 32, height: 32, borderRadius: 8, cursor: "pointer", fontSize: 18 }}>×</button>
+            <button type="button" className="kh-pl-close" onClick={onClose} aria-label="Kapat">
+              <X size={16} />
+            </button>
           </div>
         </div>
 
         {/* Liste ayarları (katlanır) */}
-        <div style={{ borderBottom: "1px solid #e2e8f0" }}>
+        <div className="kh-pl-settings">
           <button
             type="button"
+            className="kh-pl-settings-toggle"
             onClick={() => setSettingsOpen(v => !v)}
-            style={{
-              width: "100%", padding: "10px 22px", background: "#f8fafc", border: "none",
-              textAlign: "left", cursor: "pointer", fontSize: 13, fontWeight: 600, color: "#475569",
-            }}
           >
-            {settingsOpen ? "▼" : "▶"} Liste ayarları (ad, kırtasiye, not…)
+            <SlidersHorizontal size={13} />
+            <span>Liste ayarları</span>
+            <span className="kh-pl-settings-hint">(ad, kırtasiye, not)</span>
+            <span className="kh-pl-settings-chev">
+              {settingsOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+            </span>
           </button>
           {settingsOpen && (
             <div style={{ padding: "12px 22px 16px", display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
@@ -302,10 +319,7 @@ export default function PurchaseListModal({
         {/* Ders + kitap alanı */}
         <div style={{ display: "flex", flex: 1, minHeight: 0, overflow: "hidden" }}>
           {/* Sol: dersler */}
-          <div style={{
-            width: 220, flexShrink: 0, borderRight: "1px solid #e2e8f0",
-            display: "flex", flexDirection: "column", background: "#f8fafc",
-          }}>
+          <div className="kh-pl-sidebar">
             <div style={{ padding: "12px 12px 8px" }}>
               <div style={{ fontSize: 12, fontWeight: 700, color: "#64748b", marginBottom: 8 }}>DERSLER</div>
               <input
@@ -329,14 +343,8 @@ export default function PurchaseListModal({
                     <button
                       key={ders.id}
                       type="button"
+                      className={`kh-pl-lesson${isActive ? " is-active" : ""}`}
                       onClick={() => { setActiveDersId(ders.id); setBookSearch(""); }}
-                      style={{
-                        width: "100%", textAlign: "left", padding: "10px 12px", marginBottom: 4,
-                        border: isActive ? "2px solid #1F3C88" : "1px solid #e2e8f0",
-                        borderRadius: 8, cursor: "pointer",
-                        background: isActive ? "#eef2ff" : "white",
-                        fontSize: 13, fontWeight: isActive ? 600 : 500,
-                      }}
                     >
                       <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 6 }}>
                         <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{ders.ad}</span>
@@ -361,62 +369,65 @@ export default function PurchaseListModal({
           </div>
 
           {/* Sağ: seçili dersin kitapları */}
-          <div style={{ flex: 1, display: "flex", flexDirection: "column", minWidth: 0 }}>
+          <div className="kh-pl-main">
             {activeDersId == null ? (
-              <div style={{
-                flex: 1, display: "flex", alignItems: "center", justifyContent: "center",
-                color: "#94a3b8", fontSize: 14, padding: 24, textAlign: "center",
-              }}>
-                ← Soldan bir ders seçin,<br />o derse ait kitaplar burada listelenir.
+              <div className="kh-pl-empty">
+                <div className="kh-pl-empty-icon" aria-hidden>
+                  <BookOpen size={22} strokeWidth={1.7} />
+                </div>
+                <div className="kh-pl-empty-title">Bir ders seçin</div>
+                <div className="kh-pl-empty-sub">
+                  Soldaki listeden bir ders seçtiğinizde uygun kitaplar burada listelenir.
+                </div>
               </div>
             ) : (
               <>
-                <div style={{ padding: "12px 16px", borderBottom: "1px solid #f1f5f9" }}>
-                  <div style={{ fontWeight: 700, fontSize: 15, marginBottom: 8 }}>{activeDers?.ad}</div>
-                  <input
-                    value={bookSearch}
-                    onChange={e => setBookSearch(e.target.value)}
-                    placeholder="Bu derste kitap ara..."
-                    style={{ width: "100%", padding: "8px 10px", border: "1px solid #e2e8f0", borderRadius: 8, fontSize: 13 }}
-                  />
+                <div className="kh-pl-main-head">
+                  <div className="kh-pl-main-title">{activeDers?.ad}</div>
+                  <div className="kh-pl-search-wrap">
+                    <Search size={14} className="kh-pl-search-icon" aria-hidden />
+                    <input
+                      className="kh-pl-search-input"
+                      value={bookSearch}
+                      onChange={e => setBookSearch(e.target.value)}
+                      placeholder="Bu derste kitap ara..."
+                    />
+                  </div>
                 </div>
-                <div style={{ flex: 1, overflowY: "auto", padding: "8px 16px 12px" }}>
-                  {error && (
-                    <div style={{ background: "#fee2e2", color: "#b91c1c", padding: 8, borderRadius: 8, marginBottom: 8, fontSize: 12 }}>{error}</div>
-                  )}
+                <div className="kh-pl-book-scroll">
+                  {error && <div className="kh-pl-error">{error}</div>}
                   {booksLoading && !booksByDers[activeDersId] ? (
-                    <div style={{ textAlign: "center", padding: 32, color: "#64748b" }}>Kitaplar yükleniyor…</div>
+                    <div className="kh-pl-state">Kitaplar yükleniyor…</div>
                   ) : booksToPick.length === 0 && booksBlocked.length === 0 ? (
-                    <div style={{ textAlign: "center", padding: 32, color: "#64748b" }}>
+                    <div className="kh-pl-state">
                       {hiddenBookCount > 0
                         ? "Bu dersteki kitapların tamamı zaten alınmış."
                         : "Bu derste uygun kitap bulunamadı."}
                     </div>
                   ) : (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    <div className="kh-pl-book-list">
                       {booksToPick.map(book => {
                         const diff = formatDifficulty(book);
                         const diffStyle = difficultyStyle(diff);
                         const checked = !!selectedMap[book.id];
                         return (
-                          <div key={book.id} style={{
-                            border: checked ? "2px solid #1F3C88" : "1px solid #e2e8f0",
-                            borderRadius: 8, padding: "10px 12px", background: checked ? "#f0f4ff" : "white",
-                          }}>
-                            <label style={{ display: "flex", gap: 10, alignItems: "flex-start", cursor: "pointer" }}>
-                              <input type="checkbox" checked={checked} onChange={() => toggleBook(book)} style={{ marginTop: 3 }} />
-                              <BookCover src={book.kapak_url} alt={book.ad} size="sm" />
-                              <div style={{ flex: 1, minWidth: 0 }}>
-                                <div style={{ display: "flex", justifyContent: "space-between", gap: 8 }}>
-                                  <span style={{ fontWeight: 600, fontSize: 13 }}>{book.ad}</span>
-                                  <span style={{
-                                    background: diffStyle.bg, color: diffStyle.color,
-                                    padding: "2px 8px", borderRadius: 999, fontSize: 11, fontWeight: 700, flexShrink: 0,
-                                  }}>
-                                    {diff || "—"}
-                                  </span>
+                          <div key={book.id} className={`kh-pl-book${checked ? " is-checked" : ""}`}>
+                            <label className="kh-pl-book-label">
+                              <input type="checkbox" checked={checked} onChange={() => toggleBook(book)} />
+                              <BookCover src={book.kapak_url} alt={book.ad} size="sm" zoomable={false} />
+                              <div className="kh-pl-book-body">
+                                <div className="kh-pl-book-top">
+                                  <span className="kh-pl-book-title">{book.ad}</span>
+                                  {diff && (
+                                    <span
+                                      className="kh-pl-diff"
+                                      style={{ background: diffStyle.bg, color: diffStyle.color }}
+                                    >
+                                      {diff}
+                                    </span>
+                                  )}
                                 </div>
-                                <div style={{ fontSize: 11, color: "#64748b", marginTop: 3, display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                                <div className="kh-pl-book-meta">
                                   <span>
                                     {book.book_type}{book.yayinevi ? ` · ${book.yayinevi}` : ""}{book.yayin_yili ? ` · ${book.yayin_yili}` : ""}
                                   </span>
@@ -424,10 +435,10 @@ export default function PurchaseListModal({
                                 </div>
                                 {checked && !isPurchase && (
                                   <input
+                                    className="kh-pl-note-input"
                                     value={sourceNotes[book.id] || ""}
                                     onChange={e => setSourceNotes(prev => ({ ...prev, [book.id]: e.target.value }))}
                                     placeholder={defaultSource || "Temin yeri (opsiyonel)"}
-                                    style={{ width: "100%", marginTop: 6, padding: "6px 8px", border: "1px solid #e2e8f0", borderRadius: 6, fontSize: 11 }}
                                     onClick={e => e.stopPropagation()}
                                   />
                                 )}
@@ -439,33 +450,22 @@ export default function PurchaseListModal({
 
                       {booksBlocked.length > 0 && (
                         <>
-                          <div style={{ fontSize: 11, fontWeight: 600, color: "#94a3b8", marginTop: 8, marginBottom: 2 }}>
-                            Listede / eklenemez
-                          </div>
+                          <div className="kh-pl-section-label">Listede / eklenemez</div>
                           {booksBlocked.map(book => {
                             const diff = formatDifficulty(book);
                             return (
-                              <div key={book.id} style={{
-                                border: "1px solid #e2e8f0",
-                                borderRadius: 8,
-                                padding: "10px 12px",
-                                background: "#f8fafc",
-                                opacity: 0.85,
-                              }}>
-                                <div style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
-                                  <input type="checkbox" checked disabled style={{ marginTop: 3 }} />
-                                  <BookCover src={book.kapak_url} alt={book.ad} size="sm" />
-                                  <div style={{ flex: 1, minWidth: 0 }}>
-                                    <div style={{ display: "flex", justifyContent: "space-between", gap: 8, alignItems: "center" }}>
-                                      <span style={{ fontWeight: 600, fontSize: 13, color: "#64748b" }}>{book.ad}</span>
-                                      <span style={{
-                                        background: "#e2e8f0", color: "#475569",
-                                        padding: "3px 8px", borderRadius: 999, fontSize: 10, fontWeight: 700,
-                                      }}>
+                              <div key={book.id} className="kh-pl-book is-blocked">
+                                <div className="kh-pl-book-label">
+                                  <input type="checkbox" checked disabled />
+                                  <BookCover src={book.kapak_url} alt={book.ad} size="sm" zoomable={false} />
+                                  <div className="kh-pl-book-body">
+                                    <div className="kh-pl-book-top">
+                                      <span className="kh-pl-book-title is-muted">{book.ad}</span>
+                                      <span className="kh-pill is-muted">
                                         {book.acquisition_label || "Listede"}
                                       </span>
                                     </div>
-                                    <div style={{ fontSize: 11, color: "#94a3b8", marginTop: 3 }}>
+                                    <div className="kh-pl-book-meta">
                                       {book.book_type}{diff ? ` · Zorluk ${diff}` : ""}
                                     </div>
                                   </div>
@@ -477,7 +477,7 @@ export default function PurchaseListModal({
                       )}
 
                       {hiddenBookCount > 0 && (
-                        <p style={{ margin: "8px 0 0", fontSize: 11, color: "#94a3b8", textAlign: "center" }}>
+                        <p className="kh-pl-hidden-note">
                           {hiddenBookCount} kitap daha önce alındığı için gösterilmiyor.
                         </p>
                       )}
@@ -491,34 +491,30 @@ export default function PurchaseListModal({
 
         {/* Seçilen kitaplar özeti */}
         {selectedCount > 0 && (
-          <div style={{ borderTop: "1px solid #e2e8f0", background: "#fafbff" }}>
+          <div className="kh-pl-selected">
             <button
               type="button"
+              className="kh-pl-selected-toggle"
               onClick={() => setSelectedPanelOpen(v => !v)}
-              style={{
-                width: "100%", padding: "8px 22px", background: "transparent", border: "none",
-                textAlign: "left", cursor: "pointer", fontSize: 12, fontWeight: 600, color: "#1F3C88",
-              }}
             >
-              {selectedPanelOpen ? "▼" : "▶"} Listeye eklenecek kitaplar ({selectedCount})
+              {selectedPanelOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+              <span>Listeye eklenecek kitaplar ({selectedCount})</span>
             </button>
             {selectedPanelOpen && (
-              <div style={{ padding: "0 22px 12px", display: "flex", flexWrap: "wrap", gap: 6, maxHeight: 88, overflowY: "auto" }}>
+              <div className="kh-pl-chip-row">
                 {Object.values(selectedMap).map(book => (
-                  <span key={book.id} style={{
-                    display: "inline-flex", alignItems: "center", gap: 6,
-                    background: "white", border: "1px solid #c7d2fe", borderRadius: 999,
-                    padding: "4px 6px 4px 10px", fontSize: 11, maxWidth: "100%",
-                  }}>
-                    <BookCover src={book.kapak_url} alt={book.ad} size="sm" />
-                    <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  <span key={book.id} className="kh-pl-chip">
+                    <span className="kh-pl-chip-text">
                       {book.ders_ad}: {book.ad}
                     </span>
                     <button
                       type="button"
+                      className="kh-pl-chip-x"
                       onClick={() => removeSelected(book.id)}
-                      style={{ border: "none", background: "#fee2e2", color: "#b91c1c", borderRadius: 999, width: 18, height: 18, cursor: "pointer", fontSize: 12, lineHeight: 1 }}
-                    >×</button>
+                      aria-label="Kaldır"
+                    >
+                      <X size={11} />
+                    </button>
                   </span>
                 ))}
               </div>
@@ -527,24 +523,17 @@ export default function PurchaseListModal({
         )}
 
         {/* Footer */}
-        <div style={{
-          padding: "14px 22px", borderTop: "1px solid #e2e8f0",
-          display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12,
-        }}>
-          <span style={{ fontSize: 13, color: "#64748b" }}>
+        <div className="kh-pl-foot">
+          <span className="kh-pl-foot-note">
             {selectedCount === 0 ? "Henüz kitap seçilmedi" : `${selectedCount} kitap listeye eklenecek`}
           </span>
           <div style={{ display: "flex", gap: 10 }}>
-            <button onClick={onClose} style={{ padding: "10px 18px", background: "#f1f5f9", border: "none", borderRadius: 8, cursor: "pointer" }}>İptal</button>
+            <button type="button" className="kh-pl-cancel" onClick={onClose}>İptal</button>
             <button
+              type="button"
+              className="kh-pl-save"
               onClick={handleSave}
               disabled={selectedCount === 0 || saving}
-              style={{
-                padding: "10px 20px",
-                background: selectedCount === 0 ? "#94a3b8" : "#1F3C88",
-                color: "white", border: "none", borderRadius: 8,
-                cursor: selectedCount === 0 ? "not-allowed" : "pointer", fontWeight: 600,
-              }}
             >
               {saving ? "Oluşturuluyor…" : `Listeyi Oluştur (${selectedCount})`}
             </button>

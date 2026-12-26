@@ -3,6 +3,9 @@ Ogrenci Service Layer
 DDD Pattern - Application
 """
 from datetime import date
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
+from apps.ogrenci.application.veli_telefon import normalize_tr_phone_digits
 from apps.ogrenci.infrastructure.repositories import OgrenciRepository, OgrenciKayitRepository
 from apps.ogrenci.domain.models import Ogrenci, OgrenciAdres, OgrenciKayit
 
@@ -47,6 +50,54 @@ def sync_default_ogrenci_adres(ogrenci, adres_text):
     default.ilce = ''
     default.posta_kodu = ''
     default.save(update_fields=['adres', 'il', 'ilce', 'posta_kodu', 'updated_at'])
+
+
+def sync_structured_ogrenci_adres(ogrenci, payload: dict) -> str:
+    """
+    Yapılandırılmış adres alanlarını (adres_turu, il, ilce, posta_kodu, adres)
+    il/ilçe/posta kodunu sessizce silmeden varsayılan OgrenciAdres satırına yazar
+    ve Ogrenci.adres özet metnini senkronlar.
+    """
+    valid_types = {code for code, _ in OgrenciAdres.ADRES_TURU_CHOICES}
+    adres_turu = str(payload.get('adres_turu') or 'ev').strip().lower()
+    if adres_turu not in valid_types:
+        adres_turu = 'ev'
+
+    acik_adres = str(payload.get('adres') or '').strip()
+    il = str(payload.get('il') or '').strip()
+    ilce = str(payload.get('ilce') or '').strip()
+    posta_kodu = ''.join(ch for ch in str(payload.get('posta_kodu') or '') if ch.isdigit())[:5]
+
+    default = (
+        OgrenciAdres.objects.filter(ogrenci=ogrenci, varsayilan=True).first()
+        or OgrenciAdres.objects.filter(ogrenci=ogrenci).order_by('-id').first()
+    )
+
+    has_any = any([acik_adres, il, ilce, posta_kodu])
+    if not default:
+        if has_any:
+            OgrenciAdres.objects.create(
+                ogrenci=ogrenci,
+                adres_turu=adres_turu,
+                adres=acik_adres,
+                il=il,
+                ilce=ilce,
+                posta_kodu=posta_kodu,
+                varsayilan=True,
+            )
+    else:
+        default.adres_turu = adres_turu
+        default.adres = acik_adres
+        default.il = il
+        default.ilce = ilce
+        default.posta_kodu = posta_kodu
+        default.varsayilan = True
+        default.save(update_fields=['adres_turu', 'adres', 'il', 'ilce', 'posta_kodu', 'varsayilan', 'updated_at'])
+
+    summary = format_ogrenci_adres_text(acik_adres, ilce, il)
+    ogrenci.adres = summary
+    ogrenci.save(update_fields=['adres', 'updated_at'])
+    return summary
 
 
 class OgrenciService:
@@ -140,7 +191,20 @@ class OgrenciService:
         if tc:
             if len(tc) != 11 or not tc.isdigit():
                 errors['tc_kimlik_no'] = 'TC Kimlik No 11 haneli olmalıdır'
-        
+
+        # E-posta validasyonu
+        email = (data.get('email') or '').strip()
+        if email:
+            try:
+                validate_email(email)
+            except ValidationError:
+                errors['email'] = 'Geçerli bir e-posta adresi giriniz'
+
+        # Telefon validasyonu
+        telefon = (data.get('telefon') or '').strip()
+        if telefon and len(normalize_tr_phone_digits(telefon)) != 10:
+            errors['telefon'] = 'Telefon numarası 10 haneli olmalıdır'
+
         return errors if errors else None
 
 

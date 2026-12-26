@@ -4,6 +4,7 @@ from datetime import datetime, date, time
 from typing import Any, Optional
 
 from django.db import transaction
+from django.db.models import Q
 
 from apps.ozel_ders.domain.models import BirebirHaftalikSlot, BirebirOgrenciProgrami, ProgramDurumu
 from apps.ozel_ders.services.conflict_service import validate_slot_window
@@ -60,6 +61,9 @@ def _slot_overlap(a_start: time, a_end: time, b_start: time, b_end: time) -> boo
 
 
 def _inherit_ders_plan(program: BirebirOgrenciProgrami, ders_id: int) -> dict:
+    from django.utils import timezone
+
+    today = timezone.localdate()
     sibling = (
         BirebirHaftalikSlot.objects.filter(
             aktif=True,
@@ -67,6 +71,7 @@ def _inherit_ders_plan(program: BirebirOgrenciProgrami, ders_id: int) -> dict:
             program__ogrenci_id=program.ogrenci_id,
             program__durum=ProgramDurumu.AKTIF,
         )
+        .filter(Q(bitis_tarihi__isnull=True) | Q(bitis_tarihi__gte=today))
         .exclude(baslangic_tarihi__isnull=True, bitis_tarihi__isnull=True, hedef_dakika__isnull=True)
         .order_by('-id')
         .first()
@@ -86,7 +91,7 @@ def _sync_ders_plan_to_siblings(slot: BirebirHaftalikSlot) -> None:
         ders_id=slot.ders_id,
         program__ogrenci_id=slot.program.ogrenci_id,
         program__durum=ProgramDurumu.AKTIF,
-    ).exclude(pk=slot.id)
+    ).exclude(pk=slot.id).select_related('program')
     from apps.ozel_ders.services.materialize_service import sync_future_sessions_for_slot
     for s in siblings:
         if (
@@ -95,6 +100,20 @@ def _sync_ders_plan_to_siblings(slot: BirebirHaftalikSlot) -> None:
             and s.hedef_dakika == slot.hedef_dakika
         ):
             continue
+        if (
+            s.baslangic_tarihi != slot.baslangic_tarihi
+            or s.bitis_tarihi != slot.bitis_tarihi
+        ):
+            _check_template_conflicts(
+                s.program,
+                gun=s.gun,
+                baslangic=s.baslangic,
+                bitis=s.bitis,
+                ogretmen_id=s.ogretmen_id,
+                oda_id=s.oda_id,
+                exclude_id=s.id,
+                window=(slot.baslangic_tarihi, slot.bitis_tarihi),
+            )
         s.baslangic_tarihi = slot.baslangic_tarihi
         s.bitis_tarihi = slot.bitis_tarihi
         s.hedef_dakika = slot.hedef_dakika
@@ -233,6 +252,69 @@ def _check_template_conflicts(
                     f'Derslik şablon çakışması: {_conflict_detail(s)}.',
                     'room_template_conflict',
                 )
+
+
+def active_on_date_q(ref_date: date) -> Q:
+    """Tarih penceresi ref_date gününü kapsayan haftalık slotlar."""
+    start_ok = (
+        Q(baslangic_tarihi__lte=ref_date)
+        | (
+            Q(baslangic_tarihi__isnull=True)
+            & (
+                Q(program__baslangic_tarihi__lte=ref_date)
+                | Q(program__baslangic_tarihi__isnull=True)
+            )
+        )
+    )
+    end_ok = (
+        Q(bitis_tarihi__gte=ref_date)
+        | (
+            Q(bitis_tarihi__isnull=True)
+            & (
+                Q(program__bitis_tarihi__gte=ref_date)
+                | Q(program__bitis_tarihi__isnull=True)
+            )
+        )
+    )
+    return start_ok & end_ok
+
+
+def list_active_teacher_slots(
+    *,
+    teacher_id: int,
+    kurum_id: int,
+    sube_id: int,
+    egitim_yili_id: int,
+    ref_date: Optional[date] = None,
+    select_related: tuple[str, ...] = ('ders', 'program', 'program__ogrenci'),
+) -> list[BirebirHaftalikSlot]:
+    """Öğretmenin ref_date günü geçerli birebir haftalık slotlarını tekilleştirerek döner."""
+    from django.utils import timezone
+
+    day = ref_date or timezone.localdate()
+    qs = (
+        BirebirHaftalikSlot.objects.filter(
+            ogretmen_id=teacher_id,
+            aktif=True,
+            program__durum=ProgramDurumu.AKTIF,
+            program__kurum_id=kurum_id,
+            program__sube_id=sube_id,
+            program__egitim_yili_id=egitim_yili_id,
+        )
+        .filter(active_on_date_q(day))
+        .select_related(*select_related)
+        .order_by('gun', 'baslangic', '-id')
+    )
+    seen: set[tuple] = set()
+    result: list[BirebirHaftalikSlot] = []
+    for slot in qs:
+        key = (slot.gun, slot.baslangic, slot.bitis, slot.ders_id, slot.program.ogrenci_id)
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(slot)
+    result.sort(key=lambda s: (s.gun, s.baslangic, s.id))
+    return result
 
 
 def list_slots(program_id: int, *, kurum_id: int, sube_id: int) -> list[dict]:

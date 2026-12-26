@@ -973,7 +973,6 @@ def coach_portal_thread_api(request, student_id: int):
 # Personel / Yönetici Tarafı Öğrenci Hesap Yönetimi (`/ogrenciler/api/<pk>/portal-account/`)
 # ─────────────────────────────────────────────────────────────────────────────
 
-@csrf_exempt
 @require_http_methods(['GET', 'POST', 'PATCH'])
 def staff_student_portal_account_api(request, pk: int):
     """

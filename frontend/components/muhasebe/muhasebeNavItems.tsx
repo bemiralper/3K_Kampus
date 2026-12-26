@@ -202,13 +202,6 @@ export const MUHASEBE_OLCME_CHILDREN: MuhasebeNavChildDef[] = [
     group: "Sınavlar",
   },
   {
-    id: "olcme-yeni",
-    href: `${MUHASEBE_OLCME_BASE}/yeni`,
-    label: "Yeni Sınav Oluştur",
-    matchPrefix: `${MUHASEBE_OLCME_BASE}/yeni`,
-    group: "Sınavlar",
-  },
-  {
     id: "olcme-takvim",
     href: `${MUHASEBE_OLCME_BASE}/deneme-takvimi`,
     label: "Deneme Takvimi",
@@ -290,7 +283,7 @@ export const MUHASEBE_NAV_ITEMS: MuhasebeNavItemDef[] = [
     children: [
       { id: "ogrenci-liste", href: "/muhasebe/ogrenci/liste", label: "Öğrenci Listesi", matchPrefix: "/muhasebe/ogrenci/liste" },
       { id: "yeni-kayit", href: "/muhasebe/ogrenci/yeni-kayit", label: "Yeni Kayıt", matchPrefix: "/muhasebe/ogrenci/yeni-kayit", icon: YENI_KAYIT_ICON },
-      { id: "deneme-ogrencileri", href: "/muhasebe/ogrenci/misafir", label: "Deneme Öğrencileri", matchPrefix: "/muhasebe/ogrenci/misafir" },
+      { id: "deneme-ogrencileri", href: "/muhasebe/ogrenci/misafir", label: "Tek Deneme Kayıt", matchPrefix: "/muhasebe/ogrenci/misafir" },
     ],
   },
   {
@@ -330,12 +323,6 @@ export const MUHASEBE_NAV_ITEMS: MuhasebeNavItemDef[] = [
         matchPrefix: "/muhasebe/iletisim/sohbetler",
       },
       {
-        id: "iletisim-sablonlar",
-        href: "/muhasebe/iletisim/sablonlar",
-        label: "Şablonlar",
-        matchPrefix: "/muhasebe/iletisim/sablonlar",
-      },
-      {
         id: "iletisim-toplu",
         href: "/muhasebe/iletisim/toplu-gonder",
         label: "Toplu Gönderim",
@@ -344,14 +331,14 @@ export const MUHASEBE_NAV_ITEMS: MuhasebeNavItemDef[] = [
       {
         id: "iletisim-kampanyalar",
         href: "/muhasebe/iletisim/kampanyalar",
-        label: "Gönderim Geçmişi",
+        label: "Gönderim Takibi",
         matchPrefix: "/muhasebe/iletisim/kampanyalar",
       },
       {
-        id: "iletisim-kuyruk",
-        href: "/muhasebe/iletisim/kuyruk",
-        label: "Mesaj Kuyruğu",
-        matchPrefix: "/muhasebe/iletisim/kuyruk",
+        id: "iletisim-sablonlar",
+        href: "/muhasebe/iletisim/sablonlar",
+        label: "Şablonlar",
+        matchPrefix: "/muhasebe/iletisim/sablonlar",
       },
     ],
   },

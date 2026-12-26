@@ -1153,6 +1153,9 @@ export default function YeniSinavPage() {
         .map(m => m.student_id);
       const exam = await examApi.create({
         ...form,
+        include_optional_philosophy: examSupportsOptionalPhilosophy(form.exam_type)
+          ? form.include_optional_philosophy
+          : false,
         apply_template: editingTemplate ? false : form.apply_template,
         sections: editingTemplate ? rangesFromCounts(manualSections) : undefined,
         deneme_paketi: form.deneme_paketi_ids[0] ?? form.deneme_paketi,

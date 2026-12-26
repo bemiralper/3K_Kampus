@@ -506,20 +506,19 @@ def build_teacher_schedule_payload(
         if day_id in cards_by_day:
             cards_by_day[day_id].append(item)
 
-    # Birebir haftalık slotlar dönem yerine eğitim yılına bağlıdır. Aktif
-    # programlar bitene kadar öğretmen görünümü ve export içinde kalır.
+    # Birebir haftalık slotlar dönem yerine eğitim yılına bağlıdır. Yalnızca bugünün
+    # tarih penceresinde geçerli olan aktif slotlar gösterilir (tekilleştirilmiş).
     from apps.egitim_tanimlari.display import resolve_ders_display_name
-    from apps.ozel_ders.domain.models import BirebirHaftalikSlot, ProgramDurumu
+    from apps.ozel_ders.services.slot_service import list_active_teacher_slots
 
     private_count = 0
-    private_slots = BirebirHaftalikSlot.objects.filter(
-        ogretmen_id=teacher_id,
-        aktif=True,
-        program__durum=ProgramDurumu.AKTIF,
-        program__kurum_id=term.kurum_id,
-        program__sube_id=sube_id,
-        program__egitim_yili_id=term.egitim_yili_id,
-    ).select_related('ders', 'program__ogrenci').order_by('gun', 'baslangic', 'id')
+    private_slots = list_active_teacher_slots(
+        teacher_id=teacher_id,
+        kurum_id=term.kurum_id,
+        sube_id=sube_id,
+        egitim_yili_id=term.egitim_yili_id,
+        select_related=('ders', 'program', 'program__ogrenci'),
+    )
     for slot in private_slots:
         day_id = slot.gun - 1
         if day_id not in cards_by_day:

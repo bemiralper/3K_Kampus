@@ -1,10 +1,12 @@
 'use client';
 
 import { useState, useEffect, useRef, useCallback } from 'react';
+import { CalendarPlus } from 'lucide-react';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import { gorusmeService } from '@/app/admin/coaching/meetings/services/gorusme-api';
 import KutuphaneConfirmModal from '@/components/kutuphane/KutuphaneConfirmModal';
 import CoachActionSheet from '@/components/coach/CoachActionSheet';
+import PortalSelect from '@/components/ui/PortalSelect';
 import {
   fetchStudentAssignmentStats,
   type StudentAssignmentStats,
@@ -545,34 +547,35 @@ export default function GorusmeFormDrawer({
 
       <OdevOzetStrip stats={odevStats} coachMode />
 
-      <div className="coach-form-row">
-        <div className="coach-form-field">
-          <label htmlFor="gf-tur">Tür</label>
-          <select
-            id="gf-tur"
-            value={form.gorusme_turu}
-            onChange={(e) => setForm({ ...form, gorusme_turu: e.target.value })}
-          >
-            {GORUSME_TURLERI.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.icon} {t.label}
-              </option>
-            ))}
-          </select>
+      <div className="cam-field">
+        <span className="cam-label">Tür</span>
+        <div className="cam-chips">
+          {GORUSME_TURLERI.map((t) => (
+            <button
+              key={t.value}
+              type="button"
+              className={`cam-chip${form.gorusme_turu === t.value ? ' is-active' : ''}`}
+              onClick={() => setForm({ ...form, gorusme_turu: t.value })}
+            >
+              {t.label}
+            </button>
+          ))}
         </div>
-        <div className="coach-form-field">
-          <label htmlFor="gf-yontem">Yöntem</label>
-          <select
-            id="gf-yontem"
-            value={form.yontem}
-            onChange={(e) => setForm({ ...form, yontem: e.target.value })}
-          >
-            {GORUSME_YONTEMLERI.map((y) => (
-              <option key={y.value} value={y.value}>
-                {y.icon} {y.label}
-              </option>
-            ))}
-          </select>
+      </div>
+
+      <div className="cam-field">
+        <span className="cam-label">Yöntem</span>
+        <div className="cam-chips">
+          {GORUSME_YONTEMLERI.map((y) => (
+            <button
+              key={y.value}
+              type="button"
+              className={`cam-chip${form.yontem === y.value ? ' is-active' : ''}`}
+              onClick={() => setForm({ ...form, yontem: y.value })}
+            >
+              {y.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -675,17 +678,17 @@ export default function GorusmeFormDrawer({
               />
             </div>
             <div className="coach-form-row">
-              <select
+              <PortalSelect
+                size="sm"
+                ariaLabel="Aksiyon sorumlusu"
                 value={newAksiyon.sorumlu}
-                onChange={(e) => setNewAksiyon({ ...newAksiyon, sorumlu: e.target.value })}
-                className="coach-form-field select-inline"
-              >
-                {AKSIYON_SORUMLULARI.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setNewAksiyon({ ...newAksiyon, sorumlu: val })}
+                style={{ minWidth: 132 }}
+                options={AKSIYON_SORUMLULARI.map((s) => ({
+                  value: s.value,
+                  label: s.label,
+                }))}
+              />
               <input
                 type="date"
                 value={newAksiyon.deadline}
@@ -744,18 +747,20 @@ export default function GorusmeFormDrawer({
             <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2">
               Öğrenci *
             </label>
-            <select
-              value={form.ogrenci_id || ''}
-              onChange={(e) => setForm({ ...form, ogrenci_id: Number(e.target.value) })}
-              className={ADMIN_SEL}
-            >
-              <option value="">Öğrenci seçin...</option>
-              {ogrenciler.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.ad} {o.soyad}
-                </option>
-              ))}
-            </select>
+            <PortalSelect
+              fullWidth
+              ariaLabel="Öğrenci"
+              value={form.ogrenci_id ? String(form.ogrenci_id) : ''}
+              onChange={(val) => setForm({ ...form, ogrenci_id: Number(val) })}
+              placeholder="Öğrenci seçin..."
+              options={[
+                { value: '', label: 'Öğrenci seçin...' },
+                ...ogrenciler.map((o) => ({
+                  value: String(o.id),
+                  label: `${o.ad} ${o.soyad}`,
+                })),
+              ]}
+            />
             {formErrors.ogrenci_id && (
               <p className="text-[11px] text-rose-500 mt-1">{formErrors.ogrenci_id}</p>
             )}
@@ -764,18 +769,20 @@ export default function GorusmeFormDrawer({
             <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2">
               Koç *
             </label>
-            <select
-              value={form.koc_id || ''}
-              onChange={(e) => setForm({ ...form, koc_id: Number(e.target.value) })}
-              className={ADMIN_SEL}
-            >
-              <option value="">Koç seçin...</option>
-              {koclar.map((k) => (
-                <option key={k.id} value={k.id}>
-                  {k.teacher_full_name}
-                </option>
-              ))}
-            </select>
+            <PortalSelect
+              fullWidth
+              ariaLabel="Koç"
+              value={form.koc_id ? String(form.koc_id) : ''}
+              onChange={(val) => setForm({ ...form, koc_id: Number(val) })}
+              placeholder="Koç seçin..."
+              options={[
+                { value: '', label: 'Koç seçin...' },
+                ...koclar.map((k) => ({
+                  value: String(k.id),
+                  label: k.teacher_full_name,
+                })),
+              ]}
+            />
             {formErrors.koc_id && (
               <p className="text-[11px] text-rose-500 mt-1">{formErrors.koc_id}</p>
             )}
@@ -789,18 +796,20 @@ export default function GorusmeFormDrawer({
             <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2">
               Öğrenci *
             </label>
-            <select
-              value={form.ogrenci_id || ''}
-              onChange={(e) => setForm({ ...form, ogrenci_id: Number(e.target.value) })}
-              className={ADMIN_SEL}
-            >
-              <option value="">Öğrenci seçin...</option>
-              {ogrenciler.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.ad} {o.soyad}
-                </option>
-              ))}
-            </select>
+            <PortalSelect
+              fullWidth
+              ariaLabel="Öğrenci"
+              value={form.ogrenci_id ? String(form.ogrenci_id) : ''}
+              onChange={(val) => setForm({ ...form, ogrenci_id: Number(val) })}
+              placeholder="Öğrenci seçin..."
+              options={[
+                { value: '', label: 'Öğrenci seçin...' },
+                ...ogrenciler.map((o) => ({
+                  value: String(o.id),
+                  label: `${o.ad} ${o.soyad}`,
+                })),
+              ]}
+            />
             {formErrors.ogrenci_id && (
               <p className="text-[11px] text-rose-500 mt-1">{formErrors.ogrenci_id}</p>
             )}
@@ -815,49 +824,46 @@ export default function GorusmeFormDrawer({
           <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2">
             Görüşme Türü *
           </label>
-          <select
+          <PortalSelect
+            fullWidth
+            ariaLabel="Görüşme Türü"
             value={form.gorusme_turu}
-            onChange={(e) => setForm({ ...form, gorusme_turu: e.target.value })}
-            className={ADMIN_SEL}
-          >
-            {GORUSME_TURLERI.map((t) => (
-              <option key={t.value} value={t.value}>
-                {t.icon} {t.label}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setForm({ ...form, gorusme_turu: val })}
+            options={GORUSME_TURLERI.map((t) => ({
+              value: t.value,
+              label: `${t.icon} ${t.label}`,
+            }))}
+          />
         </div>
         <div>
           <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2">
             Yöntem
           </label>
-          <select
-            value={form.yontem}
-            onChange={(e) => setForm({ ...form, yontem: e.target.value })}
-            className={ADMIN_SEL}
-          >
-            {GORUSME_YONTEMLERI.map((y) => (
-              <option key={y.value} value={y.value}>
-                {y.icon} {y.label}
-              </option>
-            ))}
-          </select>
+          <PortalSelect
+            fullWidth
+            ariaLabel="Yöntem"
+            value={form.yontem ?? ''}
+            onChange={(val) => setForm({ ...form, yontem: val })}
+            options={GORUSME_YONTEMLERI.map((y) => ({
+              value: y.value,
+              label: `${y.icon} ${y.label}`,
+            }))}
+          />
         </div>
         <div>
           <label className="block text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-2">
             Öncelik
           </label>
-          <select
-            value={form.oncelik}
-            onChange={(e) => setForm({ ...form, oncelik: e.target.value })}
-            className={ADMIN_SEL}
-          >
-            {ONCELIK_SEVIYELERI.map((o) => (
-              <option key={o.value} value={o.value}>
-                {o.label}
-              </option>
-            ))}
-          </select>
+          <PortalSelect
+            fullWidth
+            ariaLabel="Öncelik"
+            value={form.oncelik ?? ''}
+            onChange={(val) => setForm({ ...form, oncelik: val })}
+            options={ONCELIK_SEVIYELERI.map((o) => ({
+              value: o.value,
+              label: o.label,
+            }))}
+          />
         </div>
       </div>
 
@@ -1090,17 +1096,17 @@ export default function GorusmeFormDrawer({
                 placeholder="Aksiyon maddesi"
                 className={ADMIN_INP + ' flex-1 min-w-[160px]'}
               />
-              <select
+              <PortalSelect
+                size="sm"
+                ariaLabel="Aksiyon sorumlusu"
                 value={newAksiyon.sorumlu}
-                onChange={(e) => setNewAksiyon({ ...newAksiyon, sorumlu: e.target.value })}
-                className={ADMIN_SEL + ' w-auto'}
-              >
-                {AKSIYON_SORUMLULARI.map((s) => (
-                  <option key={s.value} value={s.value}>
-                    {s.label}
-                  </option>
-                ))}
-              </select>
+                onChange={(val) => setNewAksiyon({ ...newAksiyon, sorumlu: val })}
+                style={{ minWidth: 132 }}
+                options={AKSIYON_SORUMLULARI.map((s) => ({
+                  value: s.value,
+                  label: s.label,
+                }))}
+              />
               <input
                 type="date"
                 value={newAksiyon.deadline}
@@ -1187,8 +1193,9 @@ export default function GorusmeFormDrawer({
       <>
         <CoachActionSheet
           title={editId ? 'Görüşmeyi Düzenle' : 'Görüşme Ekle'}
-          subtitle={subtitle}
+          subtitle={editId ? 'Mevcut görüşme bilgilerini güncelleyin.' : 'Görüşme tarihini, türünü ve değerlendirme notlarını kaydedin.'}
           studentName={studentName}
+          icon={<CalendarPlus size={18} strokeWidth={2.1} />}
           onClose={tryClose}
           footer={footer}
         >

@@ -11,7 +11,16 @@
       "expo-router",
       "expo-secure-store",
       "expo-asset",
-      "expo-font"
+      "expo-font",
+      [
+        "@sentry/react-native/expo",
+        {
+          "url": "https://de.sentry.io/",
+          "note": "Use SENTRY_AUTH_TOKEN env to authenticate with Sentry.",
+          "project": "3k-kampus-mobile",
+          "organization": "3k-kampus"
+        }
+      ]
     ],
     "ios": {
       "bundleIdentifier": "com.kkampus.ogretmen",

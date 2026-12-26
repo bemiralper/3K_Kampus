@@ -1,26 +1,45 @@
 /**
- * Türkiye telefon formatı — giriş ve gösterim: 0XXX XXX XX XX
- * Örnek: 0212 555 00 00, 0532 555 00 00
+ * Türkiye telefon formatı — TEK KAYNAK (giriş ve gösterim: 0XXX XXX XX XX)
+ * Örnek: +90 532 555 00 00, 0090 532 555 00 00, 5325550000 -> 0532 555 00 00
  */
 
-function normalizeDigits(value: string): string {
-  let digits = value.replace(/\D/g, '');
-
-  if (digits.startsWith('90') && digits.length >= 12) {
-    digits = '0' + digits.slice(2);
+/** Türkiye telefonu için normalize edilmiş 10 haneli rakamları döndürür (+90 / 0090 / 090 / 0 temizlenir). */
+export function normalizeTrPhoneDigits(value: string | null | undefined): string {
+  let digits = (value || "").replace(/\D/g, "");
+  if (digits.startsWith("0090")) {
+    digits = digits.slice(4);
+  } else if (digits.startsWith("090")) {
+    digits = digits.slice(3);
+  } else if (digits.startsWith("90")) {
+    digits = digits.slice(2);
   }
-
-  if (!digits.startsWith('0') && digits.startsWith('5')) {
-    digits = `0${digits}`;
+  while (digits.startsWith("0")) {
+    digits = digits.slice(1);
   }
-
-  return digits.slice(0, 11);
+  return digits;
 }
 
-/** Kullanıcı yazarken otomatik biçimlendirme */
-export function formatPhoneInput(value: string): string {
-  const digits = normalizeDigits(value);
-  if (!digits) return '';
+/** Kullanıcı yazarken veya yapıştırırken otomatik biçimlendirme (0XXX XXX XX XX) */
+export function formatPhoneInput(value: string | null | undefined): string {
+  let digits = (value || "").replace(/\D/g, "");
+  if (!digits) return "";
+
+  if (digits.startsWith("0090")) {
+    digits = digits.slice(4);
+  } else if (digits.startsWith("090")) {
+    digits = digits.slice(3);
+  } else if (digits.startsWith("90")) {
+    digits = digits.slice(2);
+  }
+  while (digits.startsWith("00")) {
+    digits = digits.slice(1);
+  }
+  if (!digits) return "";
+  if (!digits.startsWith("0")) {
+    digits = "0" + digits;
+  }
+
+  digits = digits.slice(0, 11);
 
   if (digits.length <= 4) return digits;
   if (digits.length <= 7) return `${digits.slice(0, 4)} ${digits.slice(4)}`;
@@ -28,16 +47,19 @@ export function formatPhoneInput(value: string): string {
   return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7, 9)} ${digits.slice(9, 11)}`;
 }
 
+/** Standart kısa ad (form ve gösterim aynı: 0XXX XXX XX XX) */
+export const formatPhone = formatPhoneInput;
+
 /** Sayfada gösterim — ham değeri biçimlendirilmiş metne çevirir */
 export function formatPhoneDisplay(phone: string | null | undefined): string {
-  if (!phone) return '';
+  if (!phone) return "";
   const formatted = formatPhoneInput(phone);
   return formatted || phone.trim();
 }
 
 /** tel: / wa.me linkleri için yalnızca rakamlar */
 export function phoneDigits(phone: string): string {
-  return phone.replace(/\D/g, '');
+  return (phone || "").replace(/\D/g, "");
 }
 
 /**
@@ -64,5 +86,5 @@ export function parsePhoneList(raw: string | null | undefined): string[] {
 
 /** Admin kaydı için satır satır telefon listesi */
 export function formatPhoneListInput(raw: string | null | undefined): string {
-  return parsePhoneList(raw).join('\n');
+  return parsePhoneList(raw).join("\n");
 }

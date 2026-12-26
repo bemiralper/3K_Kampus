@@ -556,6 +556,20 @@
   scrollbar-width: none;
 }
 
+@media (max-width: 520px) {
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    width: 100%;
+    overflow-x: visible;
+  }
+  .chip {
+    height: 28px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+}
+
 .chips::-webkit-scrollbar {
   display: none;
 }
@@ -1739,26 +1753,18 @@ a.linkChip:hover {
   }
 
   .chipsWrap::after {
-    content: '';
-    position: absolute;
-    top: 0;
-    right: 0;
-    bottom: 0;
-    width: 24px;
-    pointer-events: none;
-    background: linear-gradient(90deg, rgba(255, 255, 255, 0), var(--el-card));
+    display: none;
   }
 
   .chips {
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     width: 100%;
-    gap: 5px;
-    padding: 0 20px 0 0;
+    gap: 6px;
+    padding: 0;
     background: transparent;
     border: 0;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
+    overflow-x: visible;
   }
 
   .chip {
@@ -1813,7 +1819,9 @@ a.linkChip:hover {
 /* ── Koyu Tema ─────────────────────────────────────────────────────────── */
 
 :global([data-coach-theme="dark"]) .page,
-:global([data-theme="dark"]) .page {
+:global([data-admin-theme="dark"]) .page,
+:global([data-theme="dark"]) .page,
+:global([data-admin-theme="dark"]) .page {
   --el-ink: #f1f5f9;
   --el-mute: #94a3b8;
   --el-line: #273549;
@@ -1848,47 +1856,64 @@ a.linkChip:hover {
 }
 
 :global([data-coach-theme="dark"]) .actionPrimary,
-:global([data-theme="dark"]) .actionPrimary {
+:global([data-admin-theme="dark"]) .actionPrimary,
+:global([data-theme="dark"]) .actionPrimary,
+:global([data-admin-theme="dark"]) .actionPrimary {
   background: #0284c7;
   border-color: #0284c7;
   color: #ffffff;
 }
 
 :global([data-coach-theme="dark"]) .actionPrimary:hover:not(:disabled),
-:global([data-theme="dark"]) .actionPrimary:hover:not(:disabled) {
+:global([data-admin-theme="dark"]) .actionPrimary:hover:not(:disabled),
+:global([data-theme="dark"]) .actionPrimary:hover:not(:disabled),
+:global([data-admin-theme="dark"]) .actionPrimary:hover:not(:disabled) {
   background: #0369a1;
   border-color: #0369a1;
 }
 
 :global([data-coach-theme="dark"]) .action:hover:not(:disabled),
+:global([data-admin-theme="dark"]) .action:hover:not(:disabled),
 :global([data-theme="dark"]) .action:hover:not(:disabled),
 :global([data-coach-theme="dark"]) .dropdownBtn:hover,
+:global([data-admin-theme="dark"]) .dropdownBtn:hover,
 :global([data-theme="dark"]) .dropdownBtn:hover,
 :global([data-coach-theme="dark"]) .linkBtn:hover:not(:disabled),
+:global([data-admin-theme="dark"]) .linkBtn:hover:not(:disabled),
 :global([data-theme="dark"]) .linkBtn:hover:not(:disabled),
 :global([data-coach-theme="dark"]) .pageBtn:hover:not(:disabled),
-:global([data-theme="dark"]) .pageBtn:hover:not(:disabled) {
+:global([data-admin-theme="dark"]) .pageBtn:hover:not(:disabled),
+:global([data-theme="dark"]) .pageBtn:hover:not(:disabled),
+:global([data-admin-theme="dark"]) .pageBtn:hover:not(:disabled) {
   border-color: #3a4c66;
 }
 
 :global([data-coach-theme="dark"]) .chipActive,
-:global([data-theme="dark"]) .chipActive {
+:global([data-admin-theme="dark"]) .chipActive,
+:global([data-theme="dark"]) .chipActive,
+:global([data-admin-theme="dark"]) .chipActive {
   background: #1e293b;
   color: #7dd3fc;
 }
 
 @media (max-width: 640px) {
   :global([data-coach-theme="dark"]) .chipsWrap::after,
-  :global([data-theme="dark"]) .chipsWrap::after {
+  :global([data-admin-theme="dark"]) .chipsWrap::after,
+  :global([data-theme="dark"]) .chipsWrap::after,
+  :global([data-admin-theme="dark"]) .chipsWrap::after {
     background: linear-gradient(90deg, rgba(19, 28, 43, 0), var(--el-card));
   }
   :global([data-coach-theme="dark"]) .chip,
-  :global([data-theme="dark"]) .chip {
+  :global([data-admin-theme="dark"]) .chip,
+  :global([data-theme="dark"]) .chip,
+  :global([data-admin-theme="dark"]) .chip {
     background: #0f172a;
     border-color: #273549;
   }
   :global([data-coach-theme="dark"]) .chipActive,
-  :global([data-theme="dark"]) .chipActive {
+  :global([data-admin-theme="dark"]) .chipActive,
+  :global([data-theme="dark"]) .chipActive,
+  :global([data-admin-theme="dark"]) .chipActive {
     background: rgba(56, 189, 248, 0.14);
     border-color: rgba(56, 189, 248, 0.34);
     color: #7dd3fc;
@@ -1896,125 +1921,167 @@ a.linkChip:hover {
 }
 
 :global([data-coach-theme="dark"]) .noticeOk,
-:global([data-theme="dark"]) .noticeOk {
+:global([data-admin-theme="dark"]) .noticeOk,
+:global([data-theme="dark"]) .noticeOk,
+:global([data-admin-theme="dark"]) .noticeOk {
   background: rgba(34, 197, 94, 0.13);
   border-color: rgba(34, 197, 94, 0.32);
   color: #86efac;
 }
 
 :global([data-coach-theme="dark"]) .noticeWarn,
-:global([data-theme="dark"]) .noticeWarn {
+:global([data-admin-theme="dark"]) .noticeWarn,
+:global([data-theme="dark"]) .noticeWarn,
+:global([data-admin-theme="dark"]) .noticeWarn {
   background: rgba(245, 158, 11, 0.13);
   border-color: rgba(245, 158, 11, 0.32);
   color: #fde68a;
 }
 
 :global([data-coach-theme="dark"]) .noticeError,
-:global([data-theme="dark"]) .noticeError {
+:global([data-admin-theme="dark"]) .noticeError,
+:global([data-theme="dark"]) .noticeError,
+:global([data-admin-theme="dark"]) .noticeError {
   background: rgba(244, 63, 94, 0.14);
   border-color: rgba(244, 63, 94, 0.34);
   color: #fda4af;
 }
 
 :global([data-coach-theme="dark"]) .skeletonBar,
-:global([data-theme="dark"]) .skeletonBar {
+:global([data-admin-theme="dark"]) .skeletonBar,
+:global([data-theme="dark"]) .skeletonBar,
+:global([data-admin-theme="dark"]) .skeletonBar {
   background: linear-gradient(90deg, #131c2b 25%, #1e293b 50%, #131c2b 75%);
   background-size: 200% 100%;
 }
 
 :global([data-coach-theme="dark"]) .toast,
-:global([data-theme="dark"]) .toast {
+:global([data-admin-theme="dark"]) .toast,
+:global([data-theme="dark"]) .toast,
+:global([data-admin-theme="dark"]) .toast {
   background: #1e293b;
   border: 1px solid #334155;
   color: #f8fafc;
 }
 
 :global([data-coach-theme="dark"]) .modal,
-:global([data-theme="dark"]) .modal {
+:global([data-admin-theme="dark"]) .modal,
+:global([data-theme="dark"]) .modal,
+:global([data-admin-theme="dark"]) .modal {
   background: #131c2b;
   color: #f1f5f9;
   border-color: #273549;
 }
 
 :global([data-coach-theme="dark"]) .modalHead,
-:global([data-theme="dark"]) .modalHead {
+:global([data-admin-theme="dark"]) .modalHead,
+:global([data-theme="dark"]) .modalHead,
+:global([data-admin-theme="dark"]) .modalHead {
   background: rgba(244, 63, 94, 0.12);
   border-bottom-color: rgba(244, 63, 94, 0.28);
 }
 
 :global([data-coach-theme="dark"]) .modalHeadInfo,
-:global([data-theme="dark"]) .modalHeadInfo {
+:global([data-admin-theme="dark"]) .modalHeadInfo,
+:global([data-theme="dark"]) .modalHeadInfo,
+:global([data-admin-theme="dark"]) .modalHeadInfo {
   background: rgba(56, 189, 248, 0.1);
   border-bottom-color: rgba(56, 189, 248, 0.22);
 }
 
 :global([data-coach-theme="dark"]) .modalTitle,
-:global([data-theme="dark"]) .modalTitle {
+:global([data-admin-theme="dark"]) .modalTitle,
+:global([data-theme="dark"]) .modalTitle,
+:global([data-admin-theme="dark"]) .modalTitle {
   color: #fda4af;
 }
 
 :global([data-coach-theme="dark"]) .modalTitleInfo,
-:global([data-theme="dark"]) .modalTitleInfo {
+:global([data-admin-theme="dark"]) .modalTitleInfo,
+:global([data-theme="dark"]) .modalTitleInfo,
+:global([data-admin-theme="dark"]) .modalTitleInfo {
   color: #f1f5f9;
 }
 
 :global([data-coach-theme="dark"]) .modalSubtitle,
-:global([data-theme="dark"]) .modalSubtitle {
+:global([data-admin-theme="dark"]) .modalSubtitle,
+:global([data-theme="dark"]) .modalSubtitle,
+:global([data-admin-theme="dark"]) .modalSubtitle {
   color: #fecdd3;
 }
 
 :global([data-coach-theme="dark"]) .modalSubtitleInfo,
-:global([data-theme="dark"]) .modalSubtitleInfo {
+:global([data-admin-theme="dark"]) .modalSubtitleInfo,
+:global([data-theme="dark"]) .modalSubtitleInfo,
+:global([data-admin-theme="dark"]) .modalSubtitleInfo {
   color: #94a3b8;
 }
 
 :global([data-coach-theme="dark"]) .modalExam,
-:global([data-theme="dark"]) .modalExam {
+:global([data-admin-theme="dark"]) .modalExam,
+:global([data-theme="dark"]) .modalExam,
+:global([data-admin-theme="dark"]) .modalExam {
   background: #0f172a;
   border-color: #273549;
 }
 
 :global([data-coach-theme="dark"]) .modalExamName,
-:global([data-theme="dark"]) .modalExamName {
+:global([data-admin-theme="dark"]) .modalExamName,
+:global([data-theme="dark"]) .modalExamName,
+:global([data-admin-theme="dark"]) .modalExamName {
   color: #f1f5f9;
 }
 
 :global([data-coach-theme="dark"]) .modalExamMeta,
+:global([data-admin-theme="dark"]) .modalExamMeta,
 :global([data-theme="dark"]) .modalExamMeta,
 :global([data-coach-theme="dark"]) .modalList,
+:global([data-admin-theme="dark"]) .modalList,
 :global([data-theme="dark"]) .modalList,
 :global([data-coach-theme="dark"]) .modalLabel,
-:global([data-theme="dark"]) .modalLabel {
+:global([data-admin-theme="dark"]) .modalLabel,
+:global([data-theme="dark"]) .modalLabel,
+:global([data-admin-theme="dark"]) .modalLabel {
   color: #cbd5e1;
 }
 
 :global([data-coach-theme="dark"]) .modalInput,
-:global([data-theme="dark"]) .modalInput {
+:global([data-admin-theme="dark"]) .modalInput,
+:global([data-theme="dark"]) .modalInput,
+:global([data-admin-theme="dark"]) .modalInput {
   background: #0f172a;
   color: #f1f5f9;
   border-color: #334155;
 }
 
 :global([data-coach-theme="dark"]) .modalFoot,
-:global([data-theme="dark"]) .modalFoot {
+:global([data-admin-theme="dark"]) .modalFoot,
+:global([data-theme="dark"]) .modalFoot,
+:global([data-admin-theme="dark"]) .modalFoot {
   background: #0f172a;
   border-top-color: #273549;
 }
 
 :global([data-coach-theme="dark"]) .modalCancel,
-:global([data-theme="dark"]) .modalCancel {
+:global([data-admin-theme="dark"]) .modalCancel,
+:global([data-theme="dark"]) .modalCancel,
+:global([data-admin-theme="dark"]) .modalCancel {
   background: #1e293b;
   border-color: #334155;
   color: #e2e8f0;
 }
 
 :global([data-coach-theme="dark"]) .modalCancel:hover,
-:global([data-theme="dark"]) .modalCancel:hover {
+:global([data-admin-theme="dark"]) .modalCancel:hover,
+:global([data-theme="dark"]) .modalCancel:hover,
+:global([data-admin-theme="dark"]) .modalCancel:hover {
   background: #273549;
 }
 
 :global([data-coach-theme="dark"]) .modalConfirmPrimary,
-:global([data-theme="dark"]) .modalConfirmPrimary {
+:global([data-admin-theme="dark"]) .modalConfirmPrimary,
+:global([data-theme="dark"]) .modalConfirmPrimary,
+:global([data-admin-theme="dark"]) .modalConfirmPrimary {
   background: #0284c7;
   border-color: #0284c7;
 }

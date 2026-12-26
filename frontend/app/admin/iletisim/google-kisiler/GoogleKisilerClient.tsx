@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { CommunicationPageShell } from "@/components/communication";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { Check, Contact2, Copy } from "lucide-react";
+import { CommConfirmDialog, CommConfirmState, CommunicationPageShell } from "@/components/communication";
 import "@/components/communication/communication.css";
 import {
   connectGoogleContacts,
@@ -25,12 +26,17 @@ function queueSize(account: GoogleContactsAccountStatus | undefined): number {
   return (account.counts.pending ?? 0) + (account.counts.pending_delete ?? 0) + (account.counts.removing ?? 0);
 }
 
-function sleep(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
 function purgeConfirmed(value: string): boolean {
   return value.trim().toLocaleUpperCase("tr-TR").replace(/İ/g, "I") === "SIL";
+}
+
+function isSafeGoogleAuthUrl(rawUrl: string): boolean {
+  try {
+    const parsed = new URL(rawUrl);
+    return parsed.protocol === "https:" && parsed.hostname === "accounts.google.com";
+  } catch {
+    return false;
+  }
 }
 
 export default function GoogleKisilerClient() {
@@ -41,24 +47,45 @@ export default function GoogleKisilerClient() {
   const [progress, setProgress] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const [redirectUri, setRedirectUri] = useState("");
+  const [copiedUri, setCopiedUri] = useState(false);
   const [clientId, setClientId] = useState("");
   const [clientSecret, setClientSecret] = useState("");
   const [purgeAccountId, setPurgeAccountId] = useState<string | null>(null);
   const [purgeText, setPurgeText] = useState("");
+  const [pollingAccountId, setPollingAccountId] = useState<string | null>(null);
+  const [confirmState, setConfirmState] = useState<CommConfirmState | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+  const reqSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+  const purgeAbortRef = useRef(false);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    purgeAbortRef.current = false;
+    return () => {
+      mountedRef.current = false;
+      purgeAbortRef.current = true;
+    };
+  }, []);
 
   const load = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     try {
       const data = await fetchGoogleContactsStatus();
+      if (!mountedRef.current || seq !== reqSeqRef.current) return null;
       setStatus(data);
       const override = (data.redirect_uri_override || "").trim();
       const path = data.redirect_path || "/api/communication/google-contacts/oauth/callback/";
       setRedirectUri(override || `${window.location.origin}${path}`);
       setClientId((current) => current || data.client_id || "");
       setError(null);
+      return data;
     } catch (err) {
+      if (!mountedRef.current || seq !== reqSeqRef.current) return null;
       setError(err instanceof Error ? err.message : "Durum yüklenemedi");
+      return null;
     } finally {
-      setLoading(false);
+      if (mountedRef.current && seq === reqSeqRef.current) setLoading(false);
     }
   }, []);
 
@@ -72,37 +99,95 @@ export default function GoogleKisilerClient() {
       setError(params.get("message") || "Google bağlantısı tamamlanamadı.");
     }
     if (google) {
-      window.history.replaceState({}, "", window.location.pathname);
+      // `?tab=google` parametresini koru; sadece OAuth callback anahtarlarını temizle.
+      params.delete("google");
+      params.delete("email");
+      params.delete("message");
+      const nextSearch = params.toString();
+      const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ""}`;
+      window.history.replaceState({}, "", nextUrl);
     }
     load();
   }, [load]);
 
   const anySyncing = (status?.accounts || []).some((account) => account.syncing);
+  const shouldPoll = Boolean(pollingAccountId) || anySyncing;
+
   useEffect(() => {
-    if (!anySyncing) return;
-    const timer = window.setInterval(() => {
-      load();
+    if (!shouldPoll) return;
+    let cancelled = false;
+    let quietPolls = 0;
+    const timer = window.setInterval(async () => {
+      if (cancelled) return;
+      const data = await load();
+      if (cancelled || !data) return;
+      if (pollingAccountId) {
+        const current = data.accounts.find((item) => item.id === pollingAccountId);
+        const pending = queueSize(current);
+        const synced = current?.counts?.synced ?? 0;
+        if (current) {
+          setProgress(
+            `${current.email}: rehberde ${synced}, kuyrukta ${pending}. Sayfadan çıksanız da yazma sürer.`,
+          );
+          if (!current.syncing && pending === 0) {
+            setPollingAccountId(null);
+            setProgress(null);
+            setBusy(null);
+            setMessage(`${current.email} eşitlendi. Rehberde ${synced} kişi var.`);
+          } else if (!current.syncing && pending > 0) {
+            quietPolls += 1;
+            if (quietPolls >= 3) {
+              setPollingAccountId(null);
+              setProgress(null);
+              setBusy(null);
+              if (current.last_sync_error) setError(current.last_sync_error);
+              setMessage(`Durdu. Rehberde ${synced}, kuyrukta ${pending}. Tekrar başlatınca kaldığı yerden sürer.`);
+            }
+          } else {
+            quietPolls = 0;
+          }
+        }
+      }
     }, 4000);
-    return () => window.clearInterval(timer);
-  }, [anySyncing, load]);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [load, pollingAccountId, shouldPoll]);
 
   const copyRedirect = async () => {
     try {
       await navigator.clipboard.writeText(redirectUri);
+      setCopiedUri(true);
       setMessage("Yönlendirme adresi kopyalandı.");
+      window.setTimeout(() => setCopiedUri(false), 1800);
     } catch {
       setError("Adres kopyalanamadı. Elle seçip kopyalayın.");
     }
   };
 
   const handleSaveCredentials = async () => {
+    const trimmedId = clientId.trim();
+    if (!trimmedId) {
+      setError("Client ID zorunludur.");
+      return;
+    }
+    const clientChanged = status?.client_id && status.client_id.trim() !== trimmedId;
+    if ((!status?.has_client_secret || clientChanged) && !clientSecret.trim()) {
+      setError(
+        clientChanged
+          ? "Client ID değiştiğinde yeni Client secret girilmelidir."
+          : "Client secret zorunludur.",
+      );
+      return;
+    }
     setBusy("credentials");
     setError(null);
     setMessage(null);
     try {
       await saveGoogleContactsCredentials({
-        client_id: clientId.trim(),
-        client_secret: clientSecret,
+        client_id: trimmedId,
+        client_secret: clientSecret.trim(),
       });
       setClientSecret("");
       setMessage("Google istemci bilgileri bu kuruma kaydedildi.");
@@ -120,6 +205,9 @@ export default function GoogleKisilerClient() {
     setMessage(null);
     try {
       const result = await connectGoogleContacts(window.location.origin);
+      if (!isSafeGoogleAuthUrl(result.authorization_url)) {
+        throw new Error("Geçersiz Google yetkilendirme adresi alındı.");
+      }
       window.location.href = result.authorization_url;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Bağlantı başlatılamadı");
@@ -142,67 +230,41 @@ export default function GoogleKisilerClient() {
       if (result.error && !result.started && !result.already_running) {
         throw new Error(result.error);
       }
-      const startedAt = Date.now();
-      let previous = queueSize(account);
-      let quietPolls = 0;
-      while (Date.now() - startedAt < 25 * 60 * 1000) {
-        await sleep(4000);
-        const data = await fetchGoogleContactsStatus();
-        setStatus(data);
-        const current = data.accounts.find((item) => item.id === account.id);
-        const pending = queueSize(current);
-        const synced = current?.counts?.synced ?? 0;
-        setProgress(
-          pending === previous
-            ? `${account.email}: liste taranıyor. Rehberde ${synced}, kuyrukta ${pending}.`
-            : `${account.email}: rehberde ${synced}, kuyrukta ${pending}. Sayfadan çıksanız da yazma sürer.`,
-        );
-        if (current && !current.syncing && pending === 0) {
-          setMessage(`${account.email} eşitlendi. Rehberde ${synced} kişi var.`);
-          return;
-        }
-        if (current && !current.syncing && pending > 0) {
-          quietPolls += 1;
-          if (quietPolls < 3) continue;
-          if (current.last_sync_error) setError(current.last_sync_error);
-          setMessage(`Durdu. Rehberde ${synced}, kuyrukta ${pending}. Tekrar başlatınca kaldığı yerden sürer.`);
-          return;
-        }
-        quietPolls = 0;
-        if (pending >= previous && Date.now() - startedAt > 3 * 60 * 1000) {
-          setMessage(`Yazma sürüyor. Rehberde ${synced}, kuyrukta ${pending}.`);
-        }
-        previous = pending;
-      }
-      setMessage("Eşitleme uzun sürdü. Sayıları yenileyip gerekirse yeniden başlatın.");
+      setPollingAccountId(account.id);
+      await load();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Eşitleme başarısız");
-    } finally {
       setProgress(null);
       setBusy(null);
-      await load();
     }
   };
 
-  const handleDisconnect = async (account: GoogleContactsAccountStatus, purge: boolean) => {
-    if (!purge && !confirm(`${account.email} bağlantısı kesilsin mi? Rehberdeki kişiler Google'da kalır.`)) {
-      return;
-    }
+  const performDisconnect = async (account: GoogleContactsAccountStatus, purge: boolean) => {
     setBusy(`off-${account.id}`);
     setError(null);
     setMessage(null);
     try {
       let result = await disconnectGoogleContacts(account.id, purge);
-      while (purge && !result.disconnected && result.remaining > 0 && result.failed === 0) {
+      while (
+        purge
+        && !purgeAbortRef.current
+        && !result.disconnected
+        && result.remaining > 0
+        && result.failed === 0
+      ) {
         const wait = result.retry_after_seconds || 0;
         setProgress(
           wait
             ? `${account.email}: Google limiti doldu, ${wait} sn sonra silmeye devam`
             : `${account.email}: rehberden siliniyor, ${result.remaining} kaldı`,
         );
-        if (wait) await sleep(wait * 1000);
+        if (wait) {
+          await new Promise((resolve) => window.setTimeout(resolve, wait * 1000));
+          if (purgeAbortRef.current) return;
+        }
         result = await disconnectGoogleContacts(account.id, true);
       }
+      if (!mountedRef.current) return;
       if (purge && !result.disconnected) {
         setError(result.error || "Kişiler tamamen silinemedi. Bağlantı duruyor.");
       } else {
@@ -212,11 +274,31 @@ export default function GoogleKisilerClient() {
       }
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Bağlantı kesilemedi");
+      if (mountedRef.current) setError(err instanceof Error ? err.message : "Bağlantı kesilemedi");
     } finally {
-      setProgress(null);
-      setBusy(null);
+      if (mountedRef.current) {
+        setProgress(null);
+        setBusy(null);
+      }
     }
+  };
+
+  const requestDisconnect = (account: GoogleContactsAccountStatus) => {
+    setConfirmState({
+      title: "Google bağlantısını kes",
+      description: `${account.email} bağlantısı kesilsin mi? Rehberdeki kişiler Google'da kalır.`,
+      confirmLabel: "Bağlantıyı kes",
+      danger: false,
+      onConfirm: async () => {
+        setConfirmBusy(true);
+        try {
+          await performDisconnect(account, false);
+        } finally {
+          setConfirmBusy(false);
+          setConfirmState(null);
+        }
+      },
+    });
   };
 
   if (loading) {
@@ -224,10 +306,10 @@ export default function GoogleKisilerClient() {
       <CommunicationPageShell
         title="Google Kişiler"
         subtitle="Öğrenci, veli ve personel telefonlarını kurumun Google rehberine yazar"
-        icon="👤"
-        breadcrumbs={[{ label: "İletişim" }, { label: "Google Kişiler" }]}
+        icon={<Contact2 size={20} strokeWidth={2} />}
+        breadcrumbs={[{ label: "İletişim", href: "/admin/iletisim/sohbetler" }, { label: "Google Kişiler" }]}
       >
-        <p style={{ color: "#667781" }}>Yükleniyor…</p>
+        <p className="comm-route-fallback">Yükleniyor…</p>
       </CommunicationPageShell>
     );
   }
@@ -239,8 +321,8 @@ export default function GoogleKisilerClient() {
     <CommunicationPageShell
       title="Google Kişiler"
       subtitle="Merkez Google hesabına öğrenci, veli ve personel numaralarını isimle yazar. Varsa profil fotoğrafı kartın fotoğrafı olur; öğretmen branşı da yazılır."
-      icon="👤"
-      breadcrumbs={[{ label: "İletişim" }, { label: "Google Kişiler" }]}
+      icon={<Contact2 size={20} strokeWidth={2} />}
+      breadcrumbs={[{ label: "İletişim", href: "/admin/iletisim/sohbetler" }, { label: "Google Kişiler" }]}
       actions={
         status?.oauth_configured ? (
           <button type="button" className="comm-btn-primary" onClick={handleConnect} disabled={busy !== null}>
@@ -249,16 +331,16 @@ export default function GoogleKisilerClient() {
         ) : null
       }
     >
-      {message && <div className="comm-alert comm-alert-success">{message}</div>}
-      {error && <div className="comm-alert comm-alert-danger">{error}</div>}
-      {progress && <div className="comm-alert">{progress}</div>}
+      {message && <div className="comm-alert comm-alert-success" role="status">{message}</div>}
+      {error && <div className="comm-alert comm-alert-danger" role="alert">{error}</div>}
+      {progress && <div className="comm-alert comm-alert-info" role="status">{progress}</div>}
 
       <section className="comm-card">
-        <h2 style={{ margin: "0 0 0.5rem", fontSize: "1.05rem" }}>Nasıl görünür?</h2>
-        <p style={{ margin: "0 0 0.75rem", color: "#667781" }}>
+        <h2 className="comm-gcontact-title">Nasıl görünür?</h2>
+        <p className="comm-gcontact-muted">
           Aktif öğrenciler ve velileri rehbere şu adlarla düşer. Pasif öğrenci ve numarası silinen kayıt rehberden de kalkar.
         </p>
-        <ul style={{ margin: 0, paddingLeft: "1.2rem", color: "#3b4a54" }}>
+        <ul className="comm-gcontact-list">
           <li>Ali Yılmaz [Öğrenci]</li>
           <li>Fatma Yılmaz [Ali Yılmaz - Anne]</li>
           <li>Gruplar: 3K - Öğrenciler ve 3K - Veliler</li>
@@ -266,18 +348,18 @@ export default function GoogleKisilerClient() {
       </section>
 
       <section className="comm-card">
-        <h2 style={{ margin: "0 0 0.5rem", fontSize: "1.05rem" }}>Google istemcisi</h2>
-        <p style={{ margin: "0 0 0.75rem", color: "#667781" }}>
+        <h2 className="comm-gcontact-title">Google istemcisi</h2>
+        <p className="comm-gcontact-muted">
           Client ID ve Client secret buraya yapıştırılır. Sunucu dosyasına yazmanız gerekmez.
           Sır kaydedildikten sonra tekrar gösterilmez.
         </p>
         {status?.credential_source === "environment" && (
-          <p style={{ margin: "0 0 0.75rem" }}>
+          <p className="comm-gcontact-note">
             Şu an sunucu ayarından okunuyor. Kaydet derseniz bu kurumun kaydına geçer.
           </p>
         )}
         {status?.has_client_secret && status.credential_source === "database" && (
-          <p style={{ margin: "0 0 0.75rem" }}>İstemci sırrı kayıtlı. Değiştirmek için yenisini yazın.</p>
+          <p className="comm-gcontact-note">İstemci sırrı kayıtlı. Değiştirmek için yenisini yazın.</p>
         )}
         <div className="comm-form-grid">
           <div className="comm-form-field">
@@ -313,26 +395,27 @@ export default function GoogleKisilerClient() {
             {busy === "credentials" ? "Kaydediliyor…" : "İstemciyi kaydet"}
           </button>
         </div>
-        <label style={{ display: "block", fontSize: "0.8125rem", fontWeight: 600, margin: "1rem 0 0.35rem" }}>
+        <label className="comm-gcontact-uri-label">
           Google Cloud’a yazılacak yönlendirme adresi
         </label>
-        <div className="comm-btn-row" style={{ alignItems: "center" }}>
-          <code style={{ flex: 1, wordBreak: "break-all" }}>{redirectUri}</code>
+        <div className="comm-gcontact-uri-row">
+          <code className="comm-gcontact-uri-code">{redirectUri}</code>
           <button type="button" className="comm-btn-secondary" onClick={copyRedirect}>
-            Kopyala
+            {copiedUri ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+            {copiedUri ? "Kopyalandı" : "Kopyala"}
           </button>
         </div>
       </section>
 
       {status?.oauth_configured && accounts.length === 0 && (
         <section className="comm-card" style={{ textAlign: "center", padding: "2rem" }}>
-          <p style={{ color: "#667781", margin: "0 0 1rem" }}>
+          <p className="comm-gcontact-muted" style={{ margin: "0 0 1rem" }}>
             Henüz bağlı hesap yok. Kurumun resmi Workspace adresiyle bağlayın; telefon da aynı hesapla açık olsun.
           </p>
           <button type="button" className="comm-btn-primary" onClick={handleConnect} disabled={busy !== null}>
             Google ile bağlan
           </button>
-          <p style={{ margin: "1rem 0 0", fontSize: "0.8125rem", color: "#667781" }}>
+          <p className="comm-gcontact-muted" style={{ margin: "1rem 0 0", fontSize: "0.8125rem", wordBreak: "break-all" }}>
             Google Cloud yönlendirme adresi: {redirectUri}
           </p>
         </section>
@@ -342,13 +425,13 @@ export default function GoogleKisilerClient() {
         <section key={account.id} className="comm-card">
           <div style={{ display: "flex", justifyContent: "space-between", gap: "1rem", flexWrap: "wrap" }}>
             <div>
-              <h2 style={{ margin: 0, fontSize: "1.05rem" }}>
+              <h2 className="comm-gcontact-title" style={{ margin: 0 }}>
                 {account.email}
                 {account.is_default && (
                   <span className="comm-account-default-badge" style={{ marginLeft: "0.5rem" }}>Varsayılan</span>
                 )}
               </h2>
-              <p style={{ margin: "0.25rem 0 0", color: "#667781" }}>
+              <p className="comm-gcontact-muted" style={{ margin: "0.25rem 0 0" }}>
                 {account.account_type_label}
                 {account.connected ? " · Bağlı" : " · Bağlantı kapalı"}
               </p>
@@ -377,10 +460,10 @@ export default function GoogleKisilerClient() {
             </div>
           </dl>
           {account.last_sync_error && (
-            <p style={{ color: "#b91c1c", margin: "0.75rem 0 0" }}>{account.last_sync_error}</p>
+            <p className="comm-gcontact-err">{account.last_sync_error}</p>
           )}
           {(account.counts?.photo_errors ?? 0) > 0 && (
-            <p style={{ color: "#b91c1c", margin: "0.75rem 0 0" }}>
+            <p className="comm-gcontact-err">
               {account.counts?.photo_errors} kişinin profil fotoğrafı Google kartına yazılamadı.
               {account.photo_error ? ` ${account.photo_error}` : ""} Eşitleme bu kartları yeniden dener.
             </p>
@@ -388,13 +471,13 @@ export default function GoogleKisilerClient() {
           {account.connected && (
             <>
               {queueSize(account) >= 20 && !account.syncing && (
-                <p style={{ margin: "0.75rem 0 0", color: "#3f6212" }}>
+                <p className="comm-gcontact-warn">
                   Takılmadı. Rehberde {account.counts?.synced ?? 0} kişi yazıldı, {queueSize(account)} kişi
                   kuyrukta kaldı. Tur yarım kesilmiş; devam edince sunucu kalanını kendi yazar.
                 </p>
               )}
               {account.syncing && (
-                <p style={{ margin: "0.75rem 0 0", color: "#1d4ed8" }}>
+                <p className="comm-gcontact-info">
                   Eşitleniyor. Rehberde {account.counts?.synced ?? 0}, kuyrukta {queueSize(account)}.
                   Bu sayfadan çıksanız da yazma sürer.
                 </p>
@@ -416,34 +499,26 @@ export default function GoogleKisilerClient() {
                   type="button"
                   className="comm-btn-secondary"
                   disabled={busy !== null || Boolean(account.syncing)}
-                  onClick={() => handleDisconnect(account, false)}
+                  onClick={() => requestDisconnect(account)}
                 >
                   Bağlantıyı kes
                 </button>
               </div>
-              <p style={{ margin: "0.4rem 0 0", color: "#667781", fontSize: "0.85rem" }}>
+              <p className="comm-gcontact-hint">
                 Bağlantıyı kesmek Google’daki kişilere dokunmaz. Yalnızca yeni kayıtların yazılması durur.
               </p>
-              <div
-                style={{
-                  marginTop: "1rem",
-                  padding: "0.85rem 1rem",
-                  border: "1px solid #fecaca",
-                  borderRadius: "8px",
-                  background: "#fffafa",
-                }}
-              >
-                <div style={{ display: "flex", justifyContent: "space-between", gap: "0.75rem", flexWrap: "wrap" }}>
+              <div className="comm-danger-zone">
+                <div className="comm-danger-zone-head">
                   <div>
-                    <strong style={{ color: "#991b1b" }}>Rehberden sil</strong>
-                    <p style={{ margin: "0.25rem 0 0", color: "#7f1d1d", fontSize: "0.9rem" }}>
+                    <strong>Rehberden sil</strong>
+                    <p>
                       Yalnızca bu uygulamanın eklediği öğrenci, veli ve personel kartları silinir. Kişisel rehberinize dokunulmaz.
                     </p>
                   </div>
                   {purgeAccountId !== account.id && (
                     <button
                       type="button"
-                      className="comm-btn-danger"
+                      className="comm-btn-secondary comm-btn-danger"
                       disabled={busy !== null || Boolean(account.syncing)}
                       onClick={() => {
                         setPurgeAccountId(account.id);
@@ -455,34 +530,27 @@ export default function GoogleKisilerClient() {
                   )}
                 </div>
                 {purgeAccountId === account.id && (
-                  <div style={{ marginTop: "0.75rem" }}>
-                    <p style={{ margin: "0 0 0.75rem", color: "#7f1d1d" }}>
+                  <div className="comm-danger-zone-confirm">
+                    <p>
                       Google’da yazılmış {account.counts?.synced ?? 0} kişi silinir.
                       Henüz yazılmamış {queueSize(account)} kayıt yalnızca kuyruktan düşer.
                       İş bitince {account.email} bağlantısı da kapanır.
                     </p>
-                    <label style={{ display: "block", fontSize: "0.85rem", color: "#7f1d1d" }}>
+                    <label>
                       Onay için SİL yazın
                       <input
+                        type="text"
                         value={purgeText}
                         onChange={(event) => setPurgeText(event.target.value)}
                         autoComplete="off"
-                        style={{
-                          display: "block",
-                          marginTop: "0.35rem",
-                          padding: "0.45rem 0.6rem",
-                          border: "1px solid #fecaca",
-                          borderRadius: "6px",
-                          width: "8rem",
-                        }}
                       />
                     </label>
                     <div className="comm-btn-row" style={{ marginTop: "0.75rem" }}>
                       <button
                         type="button"
-                        className="comm-btn-danger"
+                        className="comm-btn-secondary comm-btn-danger"
                         disabled={busy !== null || !purgeConfirmed(purgeText)}
-                        onClick={() => handleDisconnect(account, true)}
+                        onClick={() => performDisconnect(account, true)}
                       >
                         Sil ve bağlantıyı kes
                       </button>
@@ -505,6 +573,12 @@ export default function GoogleKisilerClient() {
           )}
         </section>
       ))}
+
+      <CommConfirmDialog
+        state={confirmState}
+        busy={confirmBusy}
+        onClose={() => setConfirmState(null)}
+      />
     </CommunicationPageShell>
   );
 }

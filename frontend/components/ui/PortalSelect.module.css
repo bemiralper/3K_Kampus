@@ -1,0 +1,287 @@
+/* Shared sleek dropdown (Light + Dark Mode, Admin + Coach Portal) */
+
+.root {
+  position: relative;
+  display: inline-flex;
+  min-width: 0;
+}
+
+.fullWidth {
+  width: 100%;
+  display: flex;
+}
+
+.trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 120px;
+  height: 36px;
+  padding: 0 10px 0 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: rgba(255, 255, 255, 0.96);
+  color: #0f172a;
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  line-height: 1;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+
+.sm {
+  height: 32px;
+  padding: 0 9px 0 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  min-width: 104px;
+}
+
+.trigger:hover:not(:disabled) {
+  border-color: rgba(2, 98, 167, 0.34);
+  background: #f8fafc;
+}
+
+.trigger:focus,
+.trigger:focus-visible,
+.open {
+  outline: none;
+  border-color: #0262a7;
+  box-shadow: 0 0 0 3px rgba(2, 98, 167, 0.13);
+}
+
+.trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.label {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.placeholder {
+  color: #64748b;
+  font-weight: 500;
+}
+
+.chevron {
+  flex-shrink: 0;
+  color: #64748b;
+  transition: transform 0.15s ease, color 0.14s ease;
+}
+
+.open .chevron {
+  transform: rotate(180deg);
+  color: #0262a7;
+}
+
+@keyframes menuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.menu {
+  position: fixed;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 5px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: rgba(255, 255, 255, 0.98);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  box-shadow:
+    0 18px 40px -12px rgba(15, 23, 42, 0.22),
+    0 2px 8px rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+  font-family: inherit;
+  animation: menuIn 0.12s ease-out;
+}
+
+.searchWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding: 2px 2px 5px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+  margin-bottom: 4px;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 10px;
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.searchInput {
+  width: 100%;
+  height: 30px;
+  padding: 0 8px 0 28px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12px;
+  font-family: inherit;
+  outline: none;
+}
+
+.searchInput:focus {
+  border-color: #0262a7;
+  background: #ffffff;
+}
+
+.list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 260px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.opt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 500;
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s ease, color 0.1s ease;
+}
+
+.opt span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.opt:hover:not(:disabled),
+.optActive:not(:disabled) {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.optSelected {
+  background: rgba(2, 98, 167, 0.09);
+  color: #0262a7;
+  font-weight: 700;
+}
+
+.optSelected:hover:not(:disabled),
+.optSelected.optActive:not(:disabled) {
+  background: rgba(2, 98, 167, 0.14);
+  color: #0262a7;
+}
+
+.opt:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.empty {
+  padding: 12px 10px;
+  text-align: center;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+/* ─── Koç Portalı Koyu Mod ─── */
+:global(html[data-coach-theme="dark"]) .trigger {
+  background: rgba(30, 41, 59, 0.82);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #f1f5f9;
+}
+
+:global(html[data-coach-theme="dark"]) .trigger:hover:not(:disabled) {
+  background: rgba(30, 41, 59, 0.96);
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+:global(html[data-coach-theme="dark"]) .trigger:focus,
+:global(html[data-coach-theme="dark"]) .trigger:focus-visible,
+:global(html[data-coach-theme="dark"]) .open {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
+}
+
+:global(html[data-coach-theme="dark"]) .placeholder,
+:global(html[data-coach-theme="dark"]) .chevron {
+  color: #94a3b8;
+}
+
+:global(html[data-coach-theme="dark"]) .open .chevron {
+  color: #38bdf8;
+}
+
+:global(html[data-coach-theme="dark"]) .menu {
+  background: rgba(15, 23, 42, 0.98);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #f1f5f9;
+  box-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.7);
+}
+
+:global(html[data-coach-theme="dark"]) .searchWrap {
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+}
+
+:global(html[data-coach-theme="dark"]) .searchInput {
+  background: rgba(30, 41, 59, 0.85);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #f1f5f9;
+}
+
+:global(html[data-coach-theme="dark"]) .searchInput:focus {
+  border-color: #38bdf8;
+}
+
+:global(html[data-coach-theme="dark"]) .opt {
+  color: #cbd5e1;
+}
+
+:global(html[data-coach-theme="dark"]) .opt:hover:not(:disabled),
+:global(html[data-coach-theme="dark"]) .optActive:not(:disabled) {
+  background: rgba(56, 189, 248, 0.12);
+  color: #f8fafc;
+}
+
+:global(html[data-coach-theme="dark"]) .optSelected {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+:global(html[data-coach-theme="dark"]) .optSelected:hover:not(:disabled),
+:global(html[data-coach-theme="dark"]) .optSelected.optActive:not(:disabled) {
+  background: rgba(56, 189, 248, 0.25);
+  color: #bae6fd;
+}

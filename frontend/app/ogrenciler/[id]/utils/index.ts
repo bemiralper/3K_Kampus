@@ -36,20 +36,22 @@ export function calculateAge(birthDate: string): number | null {
 
 // Format phone number for WhatsApp link
 export function formatWhatsAppLink(phone: string): string {
-  const cleaned = phone.replace(/\D/g, '');
-  const withCountry = cleaned.startsWith('90') ? cleaned : `90${cleaned}`;
-  return `https://wa.me/${withCountry}`;
+  let cleaned = phone.replace(/\D/g, '');
+  if (cleaned.startsWith('0090') && cleaned.length >= 14) cleaned = cleaned.slice(4);
+  else if (cleaned.startsWith('90') && cleaned.length >= 12) cleaned = cleaned.slice(2);
+  while (cleaned.startsWith('0')) cleaned = cleaned.slice(1);
+  return `https://wa.me/90${cleaned}`;
 }
 
 // Format phone number for display (0XXX XXX XX XX)
 export function formatPhoneDisplay(phone: string): string {
   if (!phone) return '-';
-  const cleaned = phone.replace(/\D/g, '');
+  let cleaned = phone.replace(/\D/g, '');
+  if (cleaned.startsWith('0090') && cleaned.length >= 14) cleaned = cleaned.slice(4);
+  else if (cleaned.startsWith('90') && cleaned.length >= 12) cleaned = cleaned.slice(2);
+  while (cleaned.startsWith('0')) cleaned = cleaned.slice(1);
   if (cleaned.length === 10) {
     return `0${cleaned.slice(0, 3)} ${cleaned.slice(3, 6)} ${cleaned.slice(6, 8)} ${cleaned.slice(8)}`;
-  }
-  if (cleaned.length === 11 && cleaned.startsWith('0')) {
-    return `${cleaned.slice(0, 4)} ${cleaned.slice(4, 7)} ${cleaned.slice(7, 9)} ${cleaned.slice(9)}`;
   }
   return phone;
 }

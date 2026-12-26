@@ -8,6 +8,7 @@ import { KaynaklarOverlays } from "./components/KaynaklarOverlays";
 import TopluKitapEkleModal from "./components/TopluKitapEkleModal";
 import KaynakExportModal from "./components/KaynakExportModal";
 import { useKaynakPath } from "@/components/kaynak/KaynakPathProvider";
+import PortalSelect from "@/components/ui/PortalSelect";
 import type { ResourceBook } from "./types";
 import "./kaynaklar.css";
 
@@ -85,37 +86,73 @@ export default function KaynaklarPage() {
           value={r.searchTerm}
           onChange={(e) => r.setSearchTerm(e.target.value)}
         />
-        <select className="kk-select" value={r.filterDers} onChange={(e) => r.setFilterDers(e.target.value)}>
-          <option value="">Tüm Dersler</option>
-          {r.dersler.map((d) => <option key={d.id} value={d.id}>{d.ad}</option>)}
-        </select>
-        <select className="kk-select" value={r.filterSinif} onChange={(e) => r.setFilterSinif(e.target.value)}>
-          <option value="">Tüm Sınıflar</option>
-          {r.sinifSeviyeleri.map((s) => <option key={s.id} value={s.id}>{s.ad}</option>)}
-        </select>
-        <select className="kk-select" value={r.filterBookType} onChange={(e) => r.setFilterBookType(e.target.value)}>
-          <option value="">Tüm Türler</option>
-          {r.bookTypes.map((bt) => <option key={bt.id} value={bt.id}>{bt.ikon || "📖"} {bt.ad}</option>)}
-        </select>
-        <select className="kk-select" value={r.filterPublisher} onChange={(e) => r.setFilterPublisher(e.target.value)}>
-          <option value="">Tüm Yayın Evleri</option>
-          {r.publishers.map((p) => <option key={p.id} value={p.id}>{p.ad}</option>)}
-        </select>
-        <select className="kk-select" value={r.filterYayinYili} onChange={(e) => r.setFilterYayinYili(e.target.value)}>
-          <option value="">Tüm Yıllar</option>
-          {yayinYillari.map((y) => <option key={y} value={y}>{y}</option>)}
-        </select>
-        <select className="kk-select" value={r.filterIcerikTamamlandi} onChange={(e) => r.setFilterIcerikTamamlandi(e.target.value)}>
-          <option value="">Tüm Durumlar</option>
-          <option value="true">İçerik Tamamlanan</option>
-          <option value="false">İçerik Eksik</option>
-        </select>
-        {(r.filterDers || r.filterSinif || r.filterBookType || r.filterYayinYili || r.filterPublisher || r.filterIcerikTamamlandi) && (
+        <PortalSelect
+          className="kk-select-slot"
+          value={r.filterDers}
+          ariaLabel="Ders filtresi"
+          onChange={r.setFilterDers}
+          options={[
+            { value: "", label: "Tüm Dersler" },
+            ...r.dersler.map((d) => ({ value: String(d.id), label: d.ad })),
+          ]}
+        />
+        <PortalSelect
+          className="kk-select-slot"
+          value={r.filterSinif}
+          ariaLabel="Sınıf filtresi"
+          onChange={r.setFilterSinif}
+          options={[
+            { value: "", label: "Tüm Sınıflar" },
+            ...r.sinifSeviyeleri.map((s) => ({ value: String(s.id), label: s.ad })),
+          ]}
+        />
+        <PortalSelect
+          className="kk-select-slot"
+          value={r.filterBookType}
+          ariaLabel="Kitap türü filtresi"
+          onChange={r.setFilterBookType}
+          options={[
+            { value: "", label: "Tüm Türler" },
+            ...r.bookTypes.map((bt) => ({ value: String(bt.id), label: bt.ad })),
+          ]}
+        />
+        <PortalSelect
+          className="kk-select-slot"
+          value={r.filterPublisher}
+          ariaLabel="Yayınevi filtresi"
+          onChange={r.setFilterPublisher}
+          options={[
+            { value: "", label: "Tüm Yayın Evleri" },
+            ...r.publishers.map((p) => ({ value: String(p.id), label: p.ad })),
+          ]}
+        />
+        <PortalSelect
+          className="kk-select-slot"
+          value={r.filterYayinYili}
+          ariaLabel="Yayın yılı filtresi"
+          onChange={r.setFilterYayinYili}
+          options={[
+            { value: "", label: "Tüm Yıllar" },
+            ...yayinYillari.map((y) => ({ value: String(y), label: String(y) })),
+          ]}
+        />
+        <PortalSelect
+          className="kk-select-slot"
+          value={r.filterIcerikTamamlandi}
+          ariaLabel="İçerik durumu filtresi"
+          onChange={r.setFilterIcerikTamamlandi}
+          options={[
+            { value: "", label: "Tüm Durumlar" },
+            { value: "true", label: "İçerik Tamamlanan" },
+            { value: "false", label: "İçerik Eksik" },
+          ]}
+        />
+        {(r.searchTerm || r.filterDers || r.filterSinif || r.filterBookType || r.filterYayinYili || r.filterPublisher || r.filterIcerikTamamlandi) && (
           <button
             type="button"
-            className="kk-btn"
-            style={{ background: "#fee2e2", color: "#dc2626" }}
+            className="kk-btn kk-btn-clear"
             onClick={() => {
+              r.setSearchTerm("");
               r.setFilterDers("");
               r.setFilterSinif("");
               r.setFilterBookType("");
@@ -124,7 +161,7 @@ export default function KaynaklarPage() {
               r.setFilterIcerikTamamlandi("");
             }}
           >
-            Filtreleri Temizle
+            Temizle
           </button>
         )}
       </section>

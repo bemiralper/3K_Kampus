@@ -457,7 +457,7 @@ function StudentCoachAndAnnouncementsInner() {
               onClick={() => changeTab('koc')}
             >
               <MessageCircle size={13} style={{ marginRight: 5, verticalAlign: -2 }} />
-              {thread?.coach ? `Koçum (${thread.coach.full_name})` : 'Koçumla Sohbet'}
+              {thread?.coach?.full_name ? `Koçum (${thread.coach.full_name})` : 'Koçumla Sohbet'}
               {thread?.unread_count ? (
                 <span className="sp-comm-seg-badge">{thread.unread_count}</span>
               ) : null}

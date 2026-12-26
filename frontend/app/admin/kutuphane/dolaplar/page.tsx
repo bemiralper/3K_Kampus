@@ -13,6 +13,7 @@ import { useKurum } from '@/lib/contexts/KurumContext';
 import { buildLockerStudentListPrintHtml, openKutuphanePrintWindow } from '@/lib/kutuphane-list-print';
 import KutuphaneConfirmModal from '@/components/kutuphane/KutuphaneConfirmModal';
 import KutuphaneToast from '@/components/kutuphane/KutuphaneToast';
+import PortalSelect from '@/components/ui/PortalSelect';
 
 interface OgrenciItem {
   id: number;
@@ -671,12 +672,18 @@ export default function DolaplarPage() {
         )}
 
         {activeTab === 'atamalar' && (
-          <select className="filter-select" value={filterStatus} onChange={(e) => setFilterStatus(e.target.value)}>
-            <option value="all">Tüm Durumlar</option>
-            <option value="ACTIVE">Aktif</option>
-            <option value="ENDED">Sona Ermiş</option>
-            <option value="CANCELLED">İptal</option>
-          </select>
+          <PortalSelect
+            size="sm"
+            ariaLabel="Atama durumu"
+            value={filterStatus}
+            onChange={(val) => setFilterStatus(val)}
+            options={[
+              { value: 'all', label: 'Tüm Durumlar' },
+              { value: 'ACTIVE', label: 'Aktif' },
+              { value: 'ENDED', label: 'Sona Ermiş' },
+              { value: 'CANCELLED', label: 'İptal' },
+            ]}
+          />
         )}
 
         {activeTab === 'gecmis' && (
@@ -688,12 +695,18 @@ export default function DolaplarPage() {
               <input type="text" placeholder="Öğrenci, dolap, personel ara..."
                 value={logSearch} onChange={(e) => setLogSearch(e.target.value)} />
             </div>
-            <select className="filter-select" value={logFilter} onChange={(e) => setLogFilter(e.target.value as typeof logFilter)}>
-              <option value="all">Tüm işlemler</option>
-              <option value="anahtar">🔑 Anahtar</option>
-              <option value="atama">👤 Atama</option>
-              <option value="dolap">🗄️ Dolap</option>
-            </select>
+            <PortalSelect
+              size="sm"
+              ariaLabel="İşlem türü"
+              value={logFilter}
+              onChange={(val) => setLogFilter(val as typeof logFilter)}
+              options={[
+                { value: 'all', label: 'Tüm işlemler' },
+                { value: 'anahtar', label: '🔑 Anahtar' },
+                { value: 'atama', label: '👤 Atama' },
+                { value: 'dolap', label: '🗄️ Dolap' },
+              ]}
+            />
           </>
         )}
 
@@ -1099,8 +1112,26 @@ export default function DolaplarPage() {
               )}
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
-                <div><label className="form-label">Boyut</label><select value={addForm.boyut} onChange={(e) => setAddForm({ ...addForm, boyut: e.target.value })} className="form-input">{BOYUT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
-                <div><label className="form-label">Kilit Tipi</label><select value={addForm.kilit_tipi} onChange={(e) => setAddForm({ ...addForm, kilit_tipi: e.target.value })} className="form-input">{KILIT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
+                <div>
+                  <label className="form-label">Boyut</label>
+                  <PortalSelect
+                    fullWidth
+                    ariaLabel="Boyut"
+                    value={addForm.boyut}
+                    onChange={(val) => setAddForm({ ...addForm, boyut: val })}
+                    options={BOYUT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Kilit Tipi</label>
+                  <PortalSelect
+                    fullWidth
+                    ariaLabel="Kilit Tipi"
+                    value={addForm.kilit_tipi}
+                    onChange={(val) => setAddForm({ ...addForm, kilit_tipi: val })}
+                    options={KILIT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                  />
+                </div>
               </div>
 
               <div style={{ marginBottom: 16 }}><label className="form-label">Notlar</label><textarea value={addForm.notlar} onChange={(e) => setAddForm({ ...addForm, notlar: e.target.value })} placeholder="Opsiyonel..." rows={2} className="form-input" style={{ resize: 'vertical' }} /></div>
@@ -1140,17 +1171,43 @@ export default function DolaplarPage() {
               <div style={{ marginBottom: 16 }}><label className="form-label">Dolap No <span style={{ color: '#ef4444' }}>*</span></label><input type="text" value={editForm.dolap_no} onChange={(e) => setEditForm({ ...editForm, dolap_no: e.target.value })} className="form-input" /></div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
-                <div><label className="form-label">Boyut</label><select value={editForm.boyut} onChange={(e) => setEditForm({ ...editForm, boyut: e.target.value })} className="form-input">{BOYUT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
-                <div><label className="form-label">Kilit Tipi</label><select value={editForm.kilit_tipi} onChange={(e) => setEditForm({ ...editForm, kilit_tipi: e.target.value })} className="form-input">{KILIT_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
+                <div>
+                  <label className="form-label">Boyut</label>
+                  <PortalSelect
+                    fullWidth
+                    ariaLabel="Boyut"
+                    value={editForm.boyut}
+                    onChange={(val) => setEditForm({ ...editForm, boyut: val })}
+                    options={BOYUT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Kilit Tipi</label>
+                  <PortalSelect
+                    fullWidth
+                    ariaLabel="Kilit Tipi"
+                    value={editForm.kilit_tipi}
+                    onChange={(val) => setEditForm({ ...editForm, kilit_tipi: val })}
+                    options={KILIT_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                  />
+                </div>
               </div>
 
               <div style={{ marginBottom: 16 }}>
                 <label className="form-label">Durum</label>
-                <select value={editForm.durum} onChange={(e) => setEditForm({ ...editForm, durum: e.target.value })} className="form-input">
-                  <option value="AVAILABLE">✅ Müsait</option>
-                  <option value="OUT_OF_SERVICE">🚫 Hizmet Dışı</option>
-                  {editLocker.durum === 'ASSIGNED' && <option value="ASSIGNED">👤 Atanmış</option>}
-                </select>
+                <PortalSelect
+                  fullWidth
+                  ariaLabel="Dolap durumu"
+                  value={editForm.durum}
+                  onChange={(val) => setEditForm({ ...editForm, durum: val })}
+                  options={[
+                    { value: 'AVAILABLE', label: '✅ Müsait' },
+                    { value: 'OUT_OF_SERVICE', label: '🚫 Hizmet Dışı' },
+                    ...(editLocker.durum === 'ASSIGNED'
+                      ? [{ value: 'ASSIGNED', label: '👤 Atanmış' }]
+                      : []),
+                  ]}
+                />
                 {editLocker.durum === 'ASSIGNED' && (
                   <div style={{ marginTop: 6, fontSize: 12, color: '#d97706', background: '#fffbeb', padding: '8px 12px', borderRadius: 8, border: '1px solid #fde68a' }}>
                     ⚠️ Atanmış dolabın durumunu değiştirmek için önce atamayı sonlandırmalısınız.
@@ -1220,20 +1277,41 @@ export default function DolaplarPage() {
 
               <div style={{ marginBottom: 16 }}>
                 <label className="form-label">Dolap <span style={{ color: '#ef4444' }}>*</span></label>
-                <select value={assignForm.locker_id} onChange={(e) => setAssignForm({ ...assignForm, locker_id: e.target.value })} className="form-input">
-                  <option value="">Dolap seçin ({allLockers.filter(l => l.durum === 'AVAILABLE').length} müsait)</option>
-                  {allLockers.map(l => {
-                    const isOccupied = l.durum !== 'AVAILABLE';
-                    return (
-                      <option key={l.id} value={l.id} disabled={isOccupied}>
-                        {isOccupied ? '🔴' : '🟢'} {l.dolap_no} — {BOYUT_OPTIONS.find(b => b.value === l.boyut)?.label || l.boyut} / {KILIT_OPTIONS.find(k => k.value === l.kilit_tipi)?.label || l.kilit_tipi}{isOccupied && l.atanan_ogrenci ? ` ← ${l.atanan_ogrenci}` : ''}
-                      </option>
-                    );
-                  })}
-                </select>
+                <PortalSelect
+                  fullWidth
+                  ariaLabel="Dolap"
+                  value={assignForm.locker_id}
+                  onChange={(val) => setAssignForm({ ...assignForm, locker_id: val })}
+                  placeholder={`Dolap seçin (${allLockers.filter((l) => l.durum === 'AVAILABLE').length} müsait)`}
+                  options={[
+                    {
+                      value: '',
+                      label: `Dolap seçin (${allLockers.filter((l) => l.durum === 'AVAILABLE').length} müsait)`,
+                    },
+                    ...allLockers.map((l) => {
+                      const isOccupied = l.durum !== 'AVAILABLE';
+                      const boyut = BOYUT_OPTIONS.find((b) => b.value === l.boyut)?.label || l.boyut;
+                      const kilit = KILIT_OPTIONS.find((k) => k.value === l.kilit_tipi)?.label || l.kilit_tipi;
+                      return {
+                        value: String(l.id),
+                        label: `${isOccupied ? '🔴' : '🟢'} ${l.dolap_no} — ${boyut} / ${kilit}${isOccupied && l.atanan_ogrenci ? ` ← ${l.atanan_ogrenci}` : ''}`,
+                        disabled: isOccupied,
+                      };
+                    }),
+                  ]}
+                />
               </div>
 
-              <div style={{ marginBottom: 16 }}><label className="form-label">Atama Tipi</label><select value={assignForm.atama_tipi} onChange={(e) => setAssignForm({ ...assignForm, atama_tipi: e.target.value })} className="form-input">{ATAMA_TIPI_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}</select></div>
+              <div style={{ marginBottom: 16 }}>
+                <label className="form-label">Atama Tipi</label>
+                <PortalSelect
+                  fullWidth
+                  ariaLabel="Atama Tipi"
+                  value={assignForm.atama_tipi}
+                  onChange={(val) => setAssignForm({ ...assignForm, atama_tipi: val })}
+                  options={ATAMA_TIPI_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+                />
+              </div>
 
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, marginBottom: 16 }}>
                 <div><label className="form-label">Başlangıç <span style={{ color: '#ef4444' }}>*</span></label><input type="date" value={assignForm.baslangic_tarihi} onChange={(e) => setAssignForm({ ...assignForm, baslangic_tarihi: e.target.value })} className="form-input" /></div>

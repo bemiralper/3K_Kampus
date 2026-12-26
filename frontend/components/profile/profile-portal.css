@@ -17,7 +17,7 @@
   padding: 6px 14px;
   border-radius: 8px;
   border: none;
-  background: #2563eb;
+  background: var(--primary, #0262a7);
   color: #fff;
   font-size: 12px;
   font-weight: 600;
@@ -26,15 +26,15 @@
 }
 
 .admin-portal-return-btn:hover {
-  background: #1d4ed8;
+  background: var(--primary-hover, #014e87);
 }
 
 .admin-portal-return-compact {
   padding: 6px 12px;
   border-radius: 8px;
-  border: 1px solid #bfdbfe;
-  background: #eff6ff;
-  color: #1d4ed8;
+  border: 1px solid rgba(2, 98, 167, 0.25);
+  background: rgba(2, 98, 167, 0.08);
+  color: var(--primary, #0262a7);
   font-size: 12px;
   font-weight: 600;
   cursor: pointer;
@@ -42,7 +42,7 @@
 }
 
 .admin-portal-return-compact:hover {
-  background: #dbeafe;
+  background: rgba(2, 98, 167, 0.14);
 }
 
 .admin-portal-dropdown-item {
@@ -70,16 +70,16 @@
 }
 
 .admin-portal-dropdown-item--accent {
-  color: #1d4ed8;
+  color: var(--primary, #0262a7);
   font-weight: 600;
 }
 
 .admin-portal-dropdown-item--accent svg {
-  color: #2563eb;
+  color: var(--primary, #0262a7);
 }
 
 .admin-portal-dropdown-item--accent:hover {
-  background: #eff6ff;
+  background: rgba(2, 98, 167, 0.08);
 }
 
 .user-dropdown-section-label {

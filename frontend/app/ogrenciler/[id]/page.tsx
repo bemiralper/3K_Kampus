@@ -8,6 +8,7 @@ import { useKurum } from "@/lib/contexts/KurumContext";
 import { apiGet } from "@/lib/api";
 import { OgrenciDetayClient } from "./components";
 import { OgrenciDetay } from "./types";
+import "./ogrenci-detay-aura.css";
 
 export default function OgrenciDetayPage() {
   const { listHref } = useOgrenciPath();
@@ -39,23 +40,18 @@ export default function OgrenciDetayPage() {
         if (cancelled) return;
 
         if (response.success && response.data) {
-          const ogrenciData = response.data;
-          setData(ogrenciData);
+          setData(response.data);
           setError(null);
         } else {
           const msg = response.error || "Öğrenci kaydına ulaşılamadı.";
-          // 403 / şube uyumsuzluğu için daha net mesaj
-          if (typeof msg === "string" && (msg.includes("şube") || msg.includes("Sube") || msg.includes("403"))) {
-            setError(msg);
-          } else if (typeof msg === "string" && (msg.includes("400") || msg.toLowerCase().includes("zorunlu"))) {
+          if (typeof msg === "string" && (msg.includes("400") || msg.toLowerCase().includes("zorunlu"))) {
             setError("Şube bağlamı eksik. Üst menüden şube seçip tekrar deneyin.");
           } else {
             setError(msg);
           }
           setData(null);
         }
-      } catch (err) {
-        console.error("Öğrenci verisi alınamadı:", err);
+      } catch {
         if (!cancelled) {
           setError("Bağlantı hatası. Lütfen tekrar deneyin.");
           setData(null);
@@ -73,30 +69,10 @@ export default function OgrenciDetayPage() {
 
   if (!initialized || contextLoading || loading) {
     return (
-      <div className="section">
-        <div className="card-modern">
-          <div className="card-modern-body" style={{ textAlign: "center", padding: "60px 20px" }}>
-            <div
-              className="loading-spinner"
-              style={{
-                width: "40px",
-                height: "40px",
-                border: "4px solid #e2e8f0",
-                borderTopColor: "#2d5a87",
-                borderRadius: "50%",
-                animation: "spin 1s linear infinite",
-                margin: "0 auto 16px",
-              }}
-            />
-            <p style={{ color: "#64748b" }}>Yükleniyor...</p>
-            <style jsx>{`
-              @keyframes spin {
-                to {
-                  transform: rotate(360deg);
-                }
-              }
-            `}</style>
-          </div>
+      <div className="section ogd-page">
+        <div className="ogd-state-card">
+          <div className="ogd-spinner" />
+          <p style={{ color: "var(--ogd-text-3)", margin: 0, fontSize: 14 }}>Öğrenci profili yükleniyor…</p>
         </div>
       </div>
     );
@@ -104,30 +80,27 @@ export default function OgrenciDetayPage() {
 
   if (error || !data) {
     return (
-      <div className="section">
-        <div className="card-modern">
-          <div className="card-modern-body" style={{ textAlign: "center", padding: "60px 20px" }}>
-            <svg
-              width="64"
-              height="64"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="#94a3b8"
-              strokeWidth="1.5"
-              style={{ marginBottom: "16px" }}
-            >
-              <circle cx="12" cy="12" r="10" />
-              <line x1="12" y1="8" x2="12" y2="12" />
-              <line x1="12" y1="16" x2="12.01" y2="16" />
-            </svg>
-            <h3 style={{ color: "#64748b", marginBottom: "8px" }}>Öğrenci yüklenemedi</h3>
-            <p style={{ color: "#94a3b8", marginBottom: "24px" }}>
-              {error || "İstediğiniz öğrenci kaydına ulaşılamadı."}
-            </p>
-            <Link href={listHref} className="btn-modern btn-secondary">
-              Öğrenci Listesine Dön
-            </Link>
-          </div>
+      <div className="section ogd-page">
+        <div className="ogd-state-card">
+          <svg
+            width="52"
+            height="52"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="var(--ogd-text-4)"
+            strokeWidth="1.6"
+          >
+            <circle cx="12" cy="12" r="10" />
+            <line x1="12" y1="8" x2="12" y2="12" />
+            <line x1="12" y1="16" x2="12.01" y2="16" />
+          </svg>
+          <h3 style={{ color: "var(--ogd-text)", margin: 0, fontSize: 18 }}>Öğrenci yüklenemedi</h3>
+          <p style={{ color: "var(--ogd-text-3)", margin: 0, maxWidth: 420, fontSize: 14 }}>
+            {error || "İstediğiniz öğrenci kaydına ulaşılamadı."}
+          </p>
+          <Link href={listHref} className="ogd-btn">
+            Öğrenci Listesine Dön
+          </Link>
         </div>
       </div>
     );

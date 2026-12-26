@@ -20,11 +20,21 @@ import {
   TcCheckResponse,
   GunuBirlikSinav,
 } from "./types";
-import { validateTcKimlik, hasWizardUserInput, clearResolvedWizardErrors } from "./utils";
+import {
+  calculateAge,
+  formatPhone,
+  isValidEmail,
+  validateTcKimlik,
+  hasWizardUserInput,
+  clearResolvedWizardErrors,
+  normalizeTrPhoneDigits,
+} from "./utils";
+import "../[id]/ogrenci-drawers-aura.css";
+import "./yeni-kayit-aura.css";
 import { apiFetch, getContextHeaders } from "@/lib/api";
 import { downloadPdfBlob } from "@/lib/download-file";
 import { ensureTelefonlar } from "@/components/ogrenci/VeliTelefonEditor";
-import { isKimlikConflictCode, useKimlikLookup } from "@/hooks/useKimlikLookup";
+import { isKimlikConflictCode } from "@/hooks/useKimlikLookup";
 import type { KimlikResolveResponse } from "@/lib/kimlik-api";
 import SinavStep from "./steps/SinavStep";
 import UcretStep, { WalkMaliHesap, WalkOdemeYontemi } from "./steps/UcretStep";
@@ -33,12 +43,12 @@ import KurumsalStep from "./steps/KurumsalStep";
 import AdresStep from "./steps/AdresStep";
 import VeliStep from "./steps/VeliStep";
 import PaketStep from "./steps/PaketStep";
-import OzetStep from "./steps/OzetStep";
+import LiveSummaryPanel from "./components/LiveSummaryPanel";
 
-const STEPS: { id: StepType; label: string; icon: JSX.Element }[] = [
+const STANDARD_STEPS: { id: StepType; label: string; icon: JSX.Element }[] = [
   {
-    id: "kimlik",
-    label: "Kimlik",
+    id: "ogrenci_adres",
+    label: "Öğrenci & Adres",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
@@ -48,7 +58,7 @@ const STEPS: { id: StepType; label: string; icon: JSX.Element }[] = [
   },
   {
     id: "kurumsal",
-    label: "Kurumsal",
+    label: "Eğitim",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
@@ -57,18 +67,8 @@ const STEPS: { id: StepType; label: string; icon: JSX.Element }[] = [
     ),
   },
   {
-    id: "adres",
-    label: "Adres",
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z" />
-        <circle cx="12" cy="10" r="3" />
-      </svg>
-    ),
-  },
-  {
     id: "veli",
-    label: "Veli",
+    label: "Veli & Bildirim",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
@@ -80,7 +80,7 @@ const STEPS: { id: StepType; label: string; icon: JSX.Element }[] = [
   },
   {
     id: "paket",
-    label: "Paket",
+    label: "Paket & Onay",
     icon: (
       <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
         <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
@@ -89,17 +89,23 @@ const STEPS: { id: StepType; label: string; icon: JSX.Element }[] = [
       </svg>
     ),
   },
+];
+
+const WALK_BASE_STEPS: { id: StepType; label: string; icon: JSX.Element }[] = [
+  STANDARD_STEPS[0],
   {
-    id: "ozet",
-    label: "Özet",
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-        <path d="M9 11l3 3L22 4" />
-        <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
-      </svg>
-    ),
+    id: "kurumsal",
+    label: "Kurumsal",
+    icon: STANDARD_STEPS[1].icon,
+  },
+  {
+    id: "veli",
+    label: "Veli",
+    icon: STANDARD_STEPS[2].icon,
   },
 ];
+
+const DRAFT_SESSION_KEY = "oyk_wizard_draft_v1";
 
 const WALK_EXAM_STEPS: { id: StepType; label: string; icon: JSX.Element }[] = [
   {
@@ -125,9 +131,8 @@ const WALK_EXAM_STEPS: { id: StepType; label: string; icon: JSX.Element }[] = [
 ];
 
 function wizardSteps(mode: "standard" | "gunu_birlik", hasInitialExam = false) {
-  if (mode !== "gunu_birlik") return STEPS;
-  const base = STEPS.filter((step) => step.id !== "paket" && step.id !== "ozet");
-  return hasInitialExam ? [...base, ...WALK_EXAM_STEPS] : base;
+  if (mode !== "gunu_birlik") return STANDARD_STEPS;
+  return hasInitialExam ? [...WALK_BASE_STEPS, ...WALK_EXAM_STEPS] : WALK_BASE_STEPS;
 }
 
 const initialData: WizardData = {
@@ -171,16 +176,6 @@ const initialData: WizardData = {
   },
   veliSecimi: null,
 };
-
-const DRAFT_STORAGE_KEY = "ogrenci_kayit_wizard_draft";
-
-function clearWizardStorage() {
-  try {
-    localStorage.removeItem(DRAFT_STORAGE_KEY);
-  } catch {
-    // ignore
-  }
-}
 
 export default function OgrenciKayitClient({
   mode = "standard",
@@ -238,7 +233,52 @@ export default function OgrenciKayitClient({
     isRenewal: false,
   });
   const [kimlikConflictNonce, setKimlikConflictNonce] = useState(0);
+  const [savedDraft, setSavedDraft] = useState<{ data: WizardData; step: number } | null>(null);
   const isDirty = useMemo(() => hasWizardUserInput(data), [data]);
+
+  // Mevcut sessionStorage taslağını yalnızca ilk açılışta (boşken) kontrol et
+  useEffect(() => {
+    if (isWalkIn) return;
+    try {
+      const raw = sessionStorage.getItem(DRAFT_SESSION_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as { data?: WizardData; step?: number };
+      if (parsed?.data && hasWizardUserInput(parsed.data)) {
+        setSavedDraft({
+          data: parsed.data,
+          step: typeof parsed.step === "number" ? parsed.step : 0,
+        });
+      }
+    } catch {
+      // ignore invalid JSON
+    }
+  }, [isWalkIn]);
+
+  // Anlamlı değişiklikte taslağı sessionStorage'a kaydet (DB'yi kirletmeden)
+  useEffect(() => {
+    if (isWalkIn || showSuccessModal) return;
+    if (!isDirty) return;
+    const t = window.setTimeout(() => {
+      try {
+        sessionStorage.setItem(
+          DRAFT_SESSION_KEY,
+          JSON.stringify({ data, step: currentStep, updatedAt: Date.now() }),
+        );
+      } catch {
+        // quota / private mode
+      }
+    }, 350);
+    return () => window.clearTimeout(t);
+  }, [data, currentStep, isDirty, isWalkIn, showSuccessModal]);
+
+  const clearSavedDraft = useCallback(() => {
+    setSavedDraft(null);
+    try {
+      sessionStorage.removeItem(DRAFT_SESSION_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   const { leaveDialogProps, markClean, requestNavigation } = useUnsavedChangesGuard({
     // Başarı modalı açıkken form verisi hâlâ dolu olsa bile koruma kapanır;
@@ -251,10 +291,10 @@ export default function OgrenciKayitClient({
   });
 
   const handleConfirmLeave = useCallback(() => {
-    clearWizardStorage();
+    clearSavedDraft();
     markClean();
     leaveDialogProps.onConfirm();
-  }, [leaveDialogProps.onConfirm, markClean]);
+  }, [clearSavedDraft, leaveDialogProps.onConfirm, markClean]);
 
   const handleDataChange = useCallback((value: WizardData | ((prev: WizardData) => WizardData)) => {
     setData((prev) => {
@@ -265,12 +305,6 @@ export default function OgrenciKayitClient({
       });
       return next;
     });
-  }, []);
-
-  useEffect(() => {
-    return () => {
-      clearWizardStorage();
-    };
   }, []);
 
   // Metadata yükle
@@ -484,9 +518,10 @@ export default function OgrenciKayitClient({
     }
   }, [activeSube?.id, metadataUrl]);
 
-  // Paketleri yükle
+  // Paketleri yükle (standard modda canlı özet ve hızlı seçim için şube+yıl hazır olunca önceden de yükle)
   useEffect(() => {
-    if (steps[currentStep]?.id !== "paket" || !activeSube?.id || !activeEgitimYili?.id) return;
+    if (isWalkIn || !activeSube?.id || !activeEgitimYili?.id) return;
+    if (steps[currentStep]?.id !== "paket" && packages.length > 0) return;
 
     const fetchPackages = async () => {
       if (!activeSube?.id) {
@@ -601,7 +636,7 @@ export default function OgrenciKayitClient({
   ]);
 
   // İlçeleri yükle
-  const fetchDistricts = useCallback(async (cityId: number) => {
+  const fetchDistricts = useCallback(async (cityId: number): Promise<DistrictOption[]> => {
     try {
       const result = await apiFetch<{ districts?: DistrictOption[] } | DistrictOption[]>(
         `/api/ogrenci-kayit/districts/?city_id=${cityId}`
@@ -614,9 +649,11 @@ export default function OgrenciKayitClient({
         ad: item.ad || "",
       }));
       setDistricts(normalized);
+      return normalized;
     } catch (error) {
       console.error("İlçe yükleme hatası:", error);
       setDistricts([]);
+      return [];
     }
   }, []);
 
@@ -663,40 +700,71 @@ export default function OgrenciKayitClient({
           ? (tcResult.son_kayit?.okul_no || "").trim()
           : "";
 
-      const guardians = (tcResult.veliler || []).map((v) => ({
-        yakinlik_turu: metadata?.lookups.guardian_type?.find((g) => g.code === v.veli_turu)?.id,
-        tc_kimlik_no: v.tc_kimlik_no || "",
-        ad: v.ad,
-        soyad: v.soyad,
-        email: v.email || "",
-        telefon: v.telefon || "",
-        telefonlar: ensureTelefonlar(
-          (v as { telefonlar?: { numara: string; etiket: string; whatsapp_varsayilan: boolean }[] }).telefonlar,
-          v.telefon || "",
-        ),
-        meslek: v.meslek || "",
-        is_sms_enabled: true,
-        is_email_enabled: true,
-        adres_ayni_mi: true,
-      }));
+      const hasSelfGuardian = (tcResult.veliler || []).some((v) => v.ogrenci_kendi_velisi);
+      const guardians = hasSelfGuardian
+        ? []
+        : (tcResult.veliler || []).map((v) => {
+            const formattedTel = formatPhone(v.telefon || "");
+            const rawPhones = (v.telefonlar || []).map((row) => ({
+              ...row,
+              numara: formatPhone(row.numara || ""),
+            }));
+            const channels =
+              v.sms_tercih_kayitli && Array.isArray(v.sms_bildirimleri)
+                ? v.sms_bildirimleri
+                : ["duyuru", "devamsizlik", "odeme"];
+            return {
+              yakinlik_turu: metadata?.lookups.guardian_type?.find((g) => g.code === v.veli_turu)?.id,
+              tc_kimlik_no: v.tc_kimlik_no || "",
+              ad: v.ad,
+              soyad: v.soyad,
+              email: v.email || "",
+              telefon: formattedTel,
+              telefonlar: ensureTelefonlar(rawPhones, formattedTel),
+              meslek: v.meslek || "",
+              is_sms_enabled: channels.length > 0,
+              is_email_enabled: true,
+              sms_bildirimleri: channels,
+              adres_ayni_mi: true,
+            };
+          });
 
-      let addressPatch = {};
+      const targetKayitTuruOpt =
+        !isWalkIn && ogr.kayit_turu && ogr.kayit_turu !== "gunu_birlik"
+          ? metadata?.lookups.registration_type?.find((rt) => rt.code === ogr.kayit_turu)
+          : undefined;
+
+      let addressPatch: Partial<WizardData["address"]> = {};
       if (tcResult.adres) {
         const city = metadata?.cities?.find(
-          (c) => c.name === tcResult.adres!.il || c.ad === tcResult.adres!.il
+          (c) =>
+            c.name?.toLocaleLowerCase("tr") === tcResult.adres!.il?.toLocaleLowerCase("tr") ||
+            c.ad?.toLocaleLowerCase("tr") === tcResult.adres!.il?.toLocaleLowerCase("tr"),
         );
         const adresTuru = metadata?.lookups.address_type?.find(
           (a) => a.code === tcResult.adres!.adres_turu
         );
+        const rawIlce = (tcResult.adres.ilce || "").trim();
         addressPatch = {
           adres_turu: adresTuru?.id,
           il: city?.id,
-          ilce_adi: tcResult.adres.ilce || "",
+          ilce: undefined,
+          ilce_adi: rawIlce,
           posta_kodu: tcResult.adres.posta_kodu || "",
           acik_adres: tcResult.adres.acik_adres || "",
         };
         if (city?.id) {
-          fetchDistricts(city.id);
+          void fetchDistricts(city.id).then((list) => {
+            if (!rawIlce || !list.length) return;
+            const norm = rawIlce.toLocaleLowerCase("tr");
+            const matched = list.find((d) => d.ad.toLocaleLowerCase("tr") === norm);
+            if (matched) {
+              setData((curr) => ({
+                ...curr,
+                address: { ...curr.address, ilce: matched.id, ilce_adi: "" },
+              }));
+            }
+          });
         }
       }
 
@@ -704,6 +772,7 @@ export default function OgrenciKayitClient({
         ...prev,
         student: {
           ...prev.student,
+          ...(targetKayitTuruOpt?.id ? { kayit_turu: targetKayitTuruOpt.id } : {}),
           tc_kimlik_no: ogr.tc_kimlik_no,
           kisi_id: ogr.kisi_id ?? undefined,
           tc_locked: true,
@@ -711,7 +780,7 @@ export default function OgrenciKayitClient({
           soyad: ogr.soyad,
           dogum_tarihi: ogr.dogum_tarihi || "",
           cinsiyet: cinsiyetOpt?.id || prev.student.cinsiyet,
-          telefon: ogr.telefon || prev.student.telefon,
+          telefon: ogr.telefon ? formatPhone(ogr.telefon) : prev.student.telefon,
           whatsapp_uygun: ogr.whatsapp_uygun !== false,
           email: ogr.email || prev.student.email,
         },
@@ -722,13 +791,17 @@ export default function OgrenciKayitClient({
           ...(sameYearWalkInUpgrade && tcResult.son_kayit?.alan_id
             ? { alan: tcResult.son_kayit.alan_id }
             : {}),
-          ...(sameYearWalkInUpgrade && tcResult.son_kayit?.school_id
-            ? { school_id: tcResult.son_kayit.school_id }
+          ...(tcResult.son_kayit?.school_id
+            ? {
+                school_id: tcResult.son_kayit.school_id,
+                school_ad: tcResult.son_kayit.school_ad || "",
+                geldigi_okul: tcResult.son_kayit.school_ad || "",
+              }
             : {}),
           ...(existingSameYearNo ? { ogrenci_no: existingSameYearNo } : {}),
         },
-        guardians: guardians.length ? guardians : prev.guardians,
-        veliSecimi: guardians.length ? "add" : prev.veliSecimi,
+        guardians: hasSelfGuardian ? [] : guardians.length ? guardians : prev.guardians,
+        veliSecimi: hasSelfGuardian ? "self" : guardians.length ? "add" : prev.veliSecimi,
         address: tcResult.adres ? { ...prev.address, ...addressPatch } : prev.address,
       }));
 
@@ -752,6 +825,7 @@ export default function OgrenciKayitClient({
       setRenewalState({ isRenewal: false });
     } else {
       // İptal
+      clearSavedDraft();
       setRenewalState({ isRenewal: false });
       setData((prev) => ({
         ...prev,
@@ -825,6 +899,30 @@ export default function OgrenciKayitClient({
         break;
       }
 
+      case "ogrenci_adres":
+        if (!data.student.kayit_turu) newErrors.kayit_turu = "Kayıt türü seçiniz";
+        if (!data.student.tc_kimlik_no) {
+          newErrors.tc_kimlik_no = "TC Kimlik No giriniz";
+        } else if (data.student.tc_kimlik_no.length !== 11) {
+          newErrors.tc_kimlik_no = "TC Kimlik No 11 haneli olmalıdır";
+        } else if (!validateTcKimlik(data.student.tc_kimlik_no)) {
+          newErrors.tc_kimlik_no = "Geçersiz TC Kimlik No";
+        }
+        if (!data.student.ad.trim()) newErrors.ad = "Ad giriniz";
+        if (!data.student.soyad.trim()) newErrors.soyad = "Soyad giriniz";
+        if (!data.student.dogum_tarihi) newErrors.dogum_tarihi = "Doğum tarihi seçiniz";
+        if (!data.student.cinsiyet) newErrors.cinsiyet = "Cinsiyet seçiniz";
+        if (!isValidEmail(data.student.email)) newErrors.email = "Geçerli bir e-posta adresi giriniz";
+        if (!data.address.adres_turu) newErrors.adres_turu = "Adres türü seçiniz";
+        if (!data.address.il) newErrors.il = "İl seçiniz";
+        if (districts.length > 0) {
+          if (!data.address.ilce) newErrors.ilce = "İlçe seçiniz";
+        } else {
+          if (!data.address.ilce_adi?.trim()) newErrors.ilce = "İlçe giriniz";
+        }
+        if (!data.address.acik_adres.trim()) newErrors.acik_adres = "Açık adres giriniz";
+        break;
+
       case "kimlik":
         if (!data.student.kayit_turu) newErrors.kayit_turu = "Kayıt türü seçiniz";
         if (!data.student.tc_kimlik_no) {
@@ -838,6 +936,7 @@ export default function OgrenciKayitClient({
         if (!data.student.soyad.trim()) newErrors.soyad = "Soyad giriniz";
         if (!data.student.dogum_tarihi) newErrors.dogum_tarihi = "Doğum tarihi seçiniz";
         if (!data.student.cinsiyet) newErrors.cinsiyet = "Cinsiyet seçiniz";
+        if (!isValidEmail(data.student.email)) newErrors.email = "Geçerli bir e-posta adresi giriniz";
         break;
 
       case "kurumsal":
@@ -865,8 +964,12 @@ export default function OgrenciKayitClient({
         break;
 
       case "veli":
-        // Eğer öğrenci kendi velisi ise validasyon gerekmez
-        if (data.veliSecimi === 'self') {
+        // Eğer öğrenci kendi velisi ise 18+ kontrolü yap
+        if (data.veliSecimi === "self") {
+          const age = calculateAge(data.student.dogum_tarihi);
+          if (age !== null && age < 18) {
+            newErrors.veli_secimi = "18 yaşından küçük öğrenci kendi velisi olarak kaydedilemez. Lütfen veli ekleyin.";
+          }
           break;
         }
         // Veli seçimi yapılmamışsa hata ver
@@ -883,6 +986,8 @@ export default function OgrenciKayitClient({
             newErrors[`guardian_${index}_tc_kimlik_no`] = "TC Kimlik No giriniz";
           } else if (guardian.tc_kimlik_no.length !== 11) {
             newErrors[`guardian_${index}_tc_kimlik_no`] = "TC Kimlik No 11 haneli olmalıdır";
+          } else if (!validateTcKimlik(guardian.tc_kimlik_no)) {
+            newErrors[`guardian_${index}_tc_kimlik_no`] = "Geçersiz TC Kimlik No";
           }
           if (!guardian.ad.trim()) {
             newErrors[`guardian_${index}_ad`] = "Ad giriniz";
@@ -890,8 +995,14 @@ export default function OgrenciKayitClient({
           if (!guardian.soyad.trim()) {
             newErrors[`guardian_${index}_soyad`] = "Soyad giriniz";
           }
-          if (!guardian.telefon.trim()) {
+          const phoneDigits = normalizeTrPhoneDigits(guardian.telefon);
+          if (!phoneDigits) {
             newErrors[`guardian_${index}_telefon`] = "Telefon giriniz";
+          } else if (phoneDigits.length !== 10) {
+            newErrors[`guardian_${index}_telefon`] = "Geçerli bir 10 haneli telefon numarası giriniz";
+          }
+          if (!isValidEmail(guardian.email)) {
+            newErrors[`guardian_${index}_email`] = "Geçerli bir e-posta adresi giriniz";
           }
           // Farklı adres seçildiyse adres validasyonu
           if (!guardian.adres_ayni_mi && guardian.adres) {
@@ -926,17 +1037,24 @@ export default function OgrenciKayitClient({
   const handleNext = () => {
     if (validateStep(currentStep)) {
       setCurrentStep((prev) => Math.min(prev + 1, steps.length - 1));
+      window.scrollTo({ top: 0, behavior: "smooth" });
     }
   };
 
   // Geri git
   const handleBack = () => {
     setCurrentStep((prev) => Math.max(prev - 1, 0));
+    window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  // Kaydet
+  // Kaydet — tüm adımları kontrol et
   const handleSubmit = async () => {
-    if (!validateStep(currentStep)) return;
+    for (let i = 0; i < steps.length; i++) {
+      if (!validateStep(i)) {
+        setCurrentStep(i);
+        return;
+      }
+    }
 
     setSaving(true);
     try {
@@ -989,7 +1107,7 @@ export default function OgrenciKayitClient({
         throw new Error(result.error || "Kayıt başarısız");
       }
 
-      clearWizardStorage();
+      clearSavedDraft();
       const payloadData = result.data as Record<string, unknown>;
       const ogrenciId = payloadData.id ?? payloadData.ogrenci_id;
       setRegisteredStudent({
@@ -1159,7 +1277,7 @@ export default function OgrenciKayitClient({
   return (
     <>
       <UnsavedChangesModal {...leaveDialogProps} onConfirm={handleConfirmLeave} />
-    <div className="wizard-container">
+    <div className="wizard-container oyk-page">
       {/* Header */}
       <div className="wizard-header">
         <div className="wizard-title">
@@ -1170,10 +1288,55 @@ export default function OgrenciKayitClient({
               : "Adım adım öğrenci kayıt işlemini tamamlayın"}
           </p>
         </div>
+        {(activeSube?.ad || activeEgitimYili) && (
+          <div className="oyk-context-pills">
+            {activeSube?.ad && <span className="oyk-context-pill">{activeSube.ad}</span>}
+            {activeEgitimYili && (
+              <span className="oyk-context-pill">
+                {activeEgitimYili.baslangic_yil}-{activeEgitimYili.bitis_yil}
+              </span>
+            )}
+          </div>
+        )}
       </div>
 
+      {/* Taslak Geri Yükleme Bandı */}
+      {savedDraft && !isWalkIn && !isDirty && (
+        <div className="oyk-draft-banner" role="status">
+          <div className="oyk-draft-copy">
+            <strong>Yarım kalan bir kayıt taslağınız var</strong>
+            <span>Önceki oturumda girdiğiniz bilgiler tarayıcıda saklandı.</span>
+          </div>
+          <div className="oyk-draft-actions">
+            <button
+              type="button"
+              className="wizard-btn-secondary"
+              style={{ height: 34, padding: "0 14px", fontSize: 12.5 }}
+              onClick={clearSavedDraft}
+            >
+              Temizle
+            </button>
+            <button
+              type="button"
+              className="wizard-btn-primary"
+              style={{ height: 34, padding: "0 16px", fontSize: 12.5 }}
+              onClick={() => {
+                setData(savedDraft.data);
+                setCurrentStep(Math.min(savedDraft.step, steps.length - 1));
+                if (savedDraft.data.address.il) {
+                  void fetchDistricts(savedDraft.data.address.il);
+                }
+                setSavedDraft(null);
+              }}
+            >
+              Taslağı Geri Yükle
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Steps Navigation */}
-      <div className="wizard-steps-nav">
+      <div className={`wizard-steps-nav${steps.length === 4 ? " is-4" : steps.length === 3 ? " is-3" : ""}`}>
         {steps.map((step, index) => (
           <div
             key={step.id}
@@ -1182,11 +1345,19 @@ export default function OgrenciKayitClient({
                 ? "active"
                 : index < currentStep
                 ? "completed"
+                : renewalState.isRenewal
+                ? "completed"
                 : "pending"
             }`}
             onClick={() => {
-              if (index >= currentStep) return;
-              requestNavigation(() => setCurrentStep(index));
+              if (index === currentStep) return;
+              if (index < currentStep || renewalState.isRenewal) {
+                setCurrentStep(index);
+                return;
+              }
+              if (validateStep(currentStep)) {
+                setCurrentStep(index);
+              }
             }}
           >
             <div className="step-indicator">
@@ -1205,7 +1376,14 @@ export default function OgrenciKayitClient({
           </div>
         ))}
       </div>
+      <div className="oyk-mobile-step-caption">
+        <span>{steps[currentStep]?.label}</span>
+        <span>Adım {currentStep + 1} / {steps.length}</span>
+      </div>
 
+      {/* Main Workspace (Form + Sticky Live Summary Panel on Desktop) */}
+      <div className={`oyk-workspace${isWalkIn ? " is-single" : ""}`}>
+      <div className="oyk-workspace-main">
       {/* Step Content */}
       <div className="wizard-content">
         {steps[currentStep]?.id === "ucret" && (
@@ -1257,18 +1435,29 @@ export default function OgrenciKayitClient({
             }}
           />
         )}
-        {steps[currentStep]?.id === "kimlik" && (
-          <KimlikStep
-            data={data}
-            metadata={metadata}
-            errors={errors}
-            onChange={handleDataChange}
-            renewalState={renewalState}
-            conflictNonce={kimlikConflictNonce}
-            onRenewalDecision={handleRenewalDecision}
-            onUseExistingStudent={handleUseExistingStudent}
-            registrationLocked={isWalkIn}
-          />
+        {steps[currentStep]?.id === "ogrenci_adres" && (
+          <div className="oyk-combined-step">
+            <KimlikStep
+              data={data}
+              metadata={metadata}
+              errors={errors}
+              onChange={handleDataChange}
+              renewalState={renewalState}
+              conflictNonce={kimlikConflictNonce}
+              onRenewalDecision={handleRenewalDecision}
+              onUseExistingStudent={handleUseExistingStudent}
+              registrationLocked={isWalkIn}
+            />
+            <div className="oyk-step-divider" />
+            <AdresStep
+              data={data}
+              metadata={metadata}
+              districts={districts}
+              errors={errors}
+              onChange={handleDataChange}
+              onCityChange={fetchDistricts}
+            />
+          </div>
         )}
         {steps[currentStep]?.id === "kurumsal" && (
           <KurumsalStep
@@ -1279,48 +1468,43 @@ export default function OgrenciKayitClient({
             onStudentNumberRefresh={fetchStudentNumber}
           />
         )}
-        {steps[currentStep]?.id === "adres" && (
-          <AdresStep
-            data={data}
-            metadata={metadata}
-            districts={districts}
-            errors={errors}
-            onChange={handleDataChange}
-            onCityChange={fetchDistricts}
-          />
-        )}
         {steps[currentStep]?.id === "veli" && (
           <VeliStep
             data={data}
             metadata={metadata}
+            districts={districts}
             errors={errors}
             onChange={handleDataChange}
             renewalState={renewalState}
           />
         )}
         {steps[currentStep]?.id === "paket" && (
-          <PaketStep
-            data={data}
-            errors={errors}
-            onChange={handleDataChange}
-            packages={packages}
-            ekHizmetler={ekHizmetler}
-            denemePaketleri={denemePaketleri}
-            yayinPaketleri={yayinPaketleri}
-            loadingPackages={loadingPackages}
-            packageLoadError={packageLoadError}
-          />
-        )}
-        {steps[currentStep]?.id === "ozet" && (
-          <OzetStep
-            data={data}
-            metadata={metadata}
-            districts={districts}
-            packages={packages}
-            ekHizmetler={ekHizmetler}
-            denemePaketleri={denemePaketleri}
-            yayinPaketleri={yayinPaketleri}
-          />
+          <div className="oyk-combined-step">
+            <PaketStep
+              data={data}
+              errors={errors}
+              onChange={handleDataChange}
+              packages={packages}
+              ekHizmetler={ekHizmetler}
+              denemePaketleri={denemePaketleri}
+              yayinPaketleri={yayinPaketleri}
+              loadingPackages={loadingPackages}
+              packageLoadError={packageLoadError}
+            />
+            <div className="oyk-inline-summary-wrap">
+              <LiveSummaryPanel
+                data={data}
+                metadata={metadata}
+                districts={districts}
+                packages={packages}
+                ekHizmetler={ekHizmetler}
+                denemePaketleri={denemePaketleri}
+                yayinPaketleri={yayinPaketleri}
+                variant="inline"
+                onJumpToStep={(idx) => setCurrentStep(idx)}
+              />
+            </div>
+          </div>
         )}
 
         {/* Submit Error */}
@@ -1336,130 +1520,100 @@ export default function OgrenciKayitClient({
         )}
       </div>
 
-      {/* ═══ Başarılı Kayıt Modal ═══ */}
+      {/* ═══ Başarılı Kayıt Modal (Modern Aura Soft Glass) ═══ */}
       {showSuccessModal && registeredStudent && (
-        <div style={{
-          position: "fixed", inset: 0, zIndex: 9999,
-          display: "flex", alignItems: "flex-start", justifyContent: "center",
-          background: "rgba(0,0,0,0.5)", backdropFilter: "blur(4px)",
-          overflowY: "auto", padding: "24px 16px",
-        }}>
-          <div style={{
-            background: "#fff", borderRadius: 20, padding: 0, width: 460, maxWidth: "100%",
-            boxShadow: "0 25px 50px rgba(0,0,0,0.25)", overflow: "hidden",
-            animation: "modalSlideIn 0.3s ease-out", margin: "auto",
-          }}>
-            {/* Header — Başarı */}
-            <div style={{
-              background: "linear-gradient(135deg, #059669 0%, #10b981 100%)",
-              padding: "32px 24px 24px", textAlign: "center", position: "relative",
-            }}>
-              <div style={{
-                width: 64, height: 64, borderRadius: "50%", background: "rgba(255,255,255,0.2)",
-                display: "flex", alignItems: "center", justifyContent: "center",
-                margin: "0 auto 12px", backdropFilter: "blur(10px)",
-              }}>
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+        <div className="oyk-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="oyk-success-title">
+          <div className="oyk-modal-card">
+            {/* Header — Subtle Ambient Glow */}
+            <div className="oyk-modal-header">
+              <div className="oyk-modal-check" aria-hidden="true">
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round">
                   <polyline points="20 6 9 17 4 12" />
                 </svg>
               </div>
-              <h2 style={{ margin: 0, color: "#fff", fontSize: 20, fontWeight: 700 }}>
-                {isWalkIn ? (registeredStudent.exam_id ? "Sınava eklendi" : "Öğrenci eklendi") : "Kayıt Başarılı!"}
+              <h2 id="oyk-success-title">
+                {isWalkIn ? (registeredStudent.exam_id ? "Sınava Eklendi" : "Öğrenci Eklendi") : "Kayıt Tamamlandı"}
               </h2>
-              <p style={{ margin: "6px 0 0", color: "rgba(255,255,255,0.85)", fontSize: 14 }}>
+              <p>
                 {isWalkIn
                   ? registeredStudent.exam_id
                     ? registeredStudent.message || "Öğrenci seçilen sınava eklendi."
                     : "Öğrenci deneme listesine eklendi. Denemeyi listedeki Kayıt düğmesinden seçin."
-                  : "Öğrenci başarıyla sisteme kaydedildi"}
+                  : "Öğrenci sisteme başarıyla kaydedildi."}
               </p>
             </div>
 
-            {/* Öğrenci Bilgisi */}
-            <div style={{ padding: "20px 24px 12px" }}>
-              <div style={{
-                display: "flex", alignItems: "center", gap: 12,
-                padding: 14, borderRadius: 12, background: "#f0fdf4", border: "1px solid #bbf7d0",
-              }}>
-                <div style={{
-                  width: 44, height: 44, borderRadius: "50%", background: "#059669",
-                  display: "flex", alignItems: "center", justifyContent: "center",
-                  color: "#fff", fontWeight: 700, fontSize: 16,
-                }}>
-                  {(registeredStudent.ad || registeredStudent.tam_ad || "Ö").charAt(0).toUpperCase()}
+            {/* Öğrenci Kimlik Kartı */}
+            <div className="oyk-modal-body">
+              <div className="oyk-modal-student">
+                <div className="oyk-modal-avatar">
+                  {(() => {
+                    const ad = String(registeredStudent.ad || "").trim();
+                    const soyad = String(registeredStudent.soyad || "").trim();
+                    const two = `${ad.charAt(0)}${soyad.charAt(0)}`.toLocaleUpperCase("tr-TR");
+                    return two || (registeredStudent.tam_ad || "Ö").charAt(0).toLocaleUpperCase("tr-TR");
+                  })()}
                 </div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 700, fontSize: 15, color: "#1f2937" }}>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div className="oyk-modal-student-name">
                     {registeredStudent.tam_ad || `${registeredStudent.ad || ""} ${registeredStudent.soyad || ""}`}
                   </div>
-                  {registeredStudent.ogrenci_no && (
-                    <div style={{ fontSize: 13, color: "#6b7280", marginTop: 2 }}>No: {registeredStudent.ogrenci_no}</div>
-                  )}
-                  {(registeredStudent.sinif || registeredStudent.sinav_adi) && (
-                    <div style={{ fontSize: 13, color: "#374151", marginTop: 4 }}>
-                      {[registeredStudent.sinif, registeredStudent.sinav_adi].filter(Boolean).join(" · ")}
-                    </div>
-                  )}
-                  {registeredStudent.telefon && (
-                    <div style={{ fontSize: 13, color: "#6b7280", marginTop: 2 }}>{registeredStudent.telefon}</div>
-                  )}
+                  <div className="oyk-modal-pills">
+                    {registeredStudent.ogrenci_no && (
+                      <span className="oyk-modal-pill">No: {registeredStudent.ogrenci_no}</span>
+                    )}
+                    {registeredStudent.sinif && (
+                      <span className="oyk-modal-pill">{registeredStudent.sinif}</span>
+                    )}
+                    {registeredStudent.sinav_adi && (
+                      <span className="oyk-modal-pill">{registeredStudent.sinav_adi}</span>
+                    )}
+                    {registeredStudent.telefon && (
+                      <span className="oyk-modal-pill">{formatPhone(registeredStudent.telefon)}</span>
+                    )}
+                  </div>
                 </div>
               </div>
               {isWalkIn && registeredStudent.seat_detail && registeredStudent.seat_status !== "assigned" && (
-                <div style={{
-                  marginTop: 10, fontSize: 13, color: "#92400e", background: "#fffbeb",
-                  border: "1px solid #fde68a", borderRadius: 10, padding: "10px 12px",
-                }}>
+                <div className="oyk-banner is-warn" style={{ marginTop: 10 }}>
                   {registeredStudent.seat_detail}
                 </div>
               )}
             </div>
 
             {/* Aksiyon Butonları */}
-            <div style={{ padding: "8px 24px 24px", display: "flex", flexDirection: "column", gap: 10 }}>
+            <div className="oyk-modal-actions">
               {isWalkIn && registeredStudent.exam_id && (
                 <>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: "#6b7280" }}>Sınav giriş belgesi hazır</div>
+                  <div className="oyk-modal-section-label">Sınav giriş belgesi hazır</div>
                   <button
                     type="button"
+                    className="oyk-modal-action is-primary"
                     onClick={handleBelgeDownload}
                     disabled={belgeBusy !== null}
-                    style={{
-                      display: "flex", alignItems: "center", gap: 12, width: "100%",
-                      padding: "14px 18px", borderRadius: 12, border: "none",
-                      background: "linear-gradient(135deg, #0262a7 0%, #0380d4 100%)",
-                      color: "#fff", cursor: belgeBusy ? "wait" : "pointer", textAlign: "left",
-                    }}
                   >
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: 14 }}>
+                      <div className="oyk-modal-action-title">
                         {belgeBusy === "download" ? "İndiriliyor…" : "Giriş belgesini indir"}
                       </div>
-                      <div style={{ fontSize: 12, opacity: 0.8, marginTop: 2 }}>PDF olarak kaydet</div>
+                      <div className="oyk-modal-action-sub">PDF olarak kaydet</div>
                     </div>
                   </button>
                   <button
                     type="button"
+                    className="oyk-modal-action"
                     onClick={handleBelgePrint}
                     disabled={belgeBusy !== null}
-                    style={{
-                      display: "flex", alignItems: "center", gap: 12, width: "100%",
-                      padding: "14px 18px", borderRadius: 12,
-                      border: "1px solid #e5e7eb", background: "#fff",
-                      color: "#374151", cursor: belgeBusy ? "wait" : "pointer", textAlign: "left",
-                    }}
                   >
                     <div>
-                      <div style={{ fontWeight: 600, fontSize: 14 }}>
+                      <div className="oyk-modal-action-title">
                         {belgeBusy === "print" ? "Hazırlanıyor…" : "Yazdır"}
                       </div>
-                      <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Belgeyi yazıcıya gönder</div>
+                      <div className="oyk-modal-action-sub">Belgeyi yazıcıya gönder</div>
                     </div>
                   </button>
-                  <div style={{
-                    display: "flex", gap: 16, padding: "4px 2px", fontSize: 14, color: "#374151",
-                  }}>
-                    <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                  <div className="oyk-modal-checks">
+                    <label>
                       <input
                         type="checkbox"
                         checked={belgeOgrenci}
@@ -1467,7 +1621,7 @@ export default function OgrenciKayitClient({
                       />
                       Öğrenci
                     </label>
-                    <label style={{ display: "flex", alignItems: "center", gap: 8, cursor: "pointer" }}>
+                    <label>
                       <input
                         type="checkbox"
                         checked={belgeVeli}
@@ -1478,34 +1632,26 @@ export default function OgrenciKayitClient({
                   </div>
                   <button
                     type="button"
+                    className="oyk-modal-action is-whatsapp"
                     onClick={handleBelgeWhatsapp}
                     disabled={belgeBusy !== null}
-                    style={{
-                      display: "flex", alignItems: "center", gap: 12, width: "100%",
-                      padding: "14px 18px", borderRadius: 12, border: "none",
-                      background: "#128C7E", color: "#fff",
-                      cursor: belgeBusy ? "wait" : "pointer", textAlign: "left",
-                    }}
                   >
                     <div>
-                      <div style={{ fontWeight: 700, fontSize: 14 }}>
+                      <div className="oyk-modal-action-title">
                         {belgeBusy === "whatsapp" ? "Gönderiliyor…" : "WhatsApp ile gönder"}
                       </div>
-                      <div style={{ fontSize: 12, opacity: 0.85, marginTop: 2 }}>
+                      <div className="oyk-modal-action-sub">
                         Seçilen alıcının sohbetine gider. Metin, Bildirim şablonlarındaki Sınav giriş belgesinden gelir.
                       </div>
                     </div>
                   </button>
-                  {belgeNote && (
-                    <div style={{ fontSize: 13, color: "#374151", background: "#f8fafc", borderRadius: 10, padding: "10px 12px" }}>
-                      {belgeNote}
-                    </div>
-                  )}
+                  {belgeNote && <div className="oyk-banner">{belgeNote}</div>}
                 </>
               )}
               {/* Sözleşme Oluştur — Ana buton */}
               <button
                 type="button"
+                className={`oyk-modal-action${isWalkIn ? "" : " is-primary"}`}
                 onClick={() => {
                   if (isWalkIn) {
                     markClean();
@@ -1538,23 +1684,8 @@ export default function OgrenciKayitClient({
                   markClean();
                   window.location.assign(sozlesmeOlusturHref(ogrenciId));
                 }}
-                style={{
-                  display: "flex", alignItems: "center", gap: 12, width: "100%",
-                  padding: "14px 18px", borderRadius: 12,
-                  border: isWalkIn ? "1px solid #e5e7eb" : "none",
-                  background: isWalkIn ? "#fff" : "linear-gradient(135deg, #0262a7 0%, #0380d4 100%)",
-                  color: isWalkIn ? "#374151" : "#fff",
-                  cursor: "pointer", textAlign: "left", transition: "transform 0.15s, box-shadow 0.15s",
-                  boxShadow: isWalkIn ? "none" : "0 4px 12px rgba(2,98,167,0.3)",
-                }}
-                onMouseOver={e => { e.currentTarget.style.transform = "translateY(-1px)"; e.currentTarget.style.boxShadow = "0 6px 20px rgba(2,98,167,0.4)"; }}
-                onMouseOut={e => { e.currentTarget.style.transform = ""; e.currentTarget.style.boxShadow = "0 4px 12px rgba(2,98,167,0.3)"; }}
               >
-                <div style={{
-                  width: 40, height: 40, borderRadius: 10,
-                  background: isWalkIn ? "#f3f4f6" : "rgba(255,255,255,0.15)",
-                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-                }}>
+                <div className="oyk-modal-action-icon">
                   <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
                     <polyline points="14 2 14 8 20 8" />
@@ -1563,106 +1694,74 @@ export default function OgrenciKayitClient({
                   </svg>
                 </div>
                 <div>
-                  <div style={{ fontWeight: 700, fontSize: 14 }}>
-                    {isWalkIn ? "Deneme öğrencilerine dön" : "Sözleşme Oluştur"}
+                  <div className="oyk-modal-action-title">
+                    {isWalkIn ? "Tek deneme kayda dön" : "Sözleşme Oluştur"}
                   </div>
-                  <div style={{ fontSize: 12, opacity: 0.8, marginTop: 2 }}>
+                  <div className="oyk-modal-action-sub">
                     {isWalkIn ? "Listeden deneme kaydı açın" : "Hemen ödeme planı ve sözleşme oluştur"}
                   </div>
                 </div>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" style={{ marginLeft: "auto" }}>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="oyk-modal-chevron">
                   <polyline points="9 18 15 12 9 6" />
                 </svg>
               </button>
 
-              {/* Öğrenci Detay */}
-              <a
-                href={(() => {
-                  const ogrenciId = registeredStudent.id ?? registeredStudent.ogrenci_id;
-                  return ogrenciId ? ogrenciHref(String(ogrenciId)) : "#";
-                })()}
-                onClick={(event) => {
-                  const ogrenciId = registeredStudent.id ?? registeredStudent.ogrenci_id;
-                  if (!ogrenciId) {
+              {/* İkincil Hızlı İşlemler — Yan Yana Modern Kartlar */}
+              <div className="oyk-modal-secondary-grid">
+                <a
+                  className="oyk-modal-tile"
+                  href={(() => {
+                    const ogrenciId = registeredStudent.id ?? registeredStudent.ogrenci_id;
+                    return ogrenciId ? ogrenciHref(String(ogrenciId)) : "#";
+                  })()}
+                  onClick={(event) => {
+                    const ogrenciId = registeredStudent.id ?? registeredStudent.ogrenci_id;
+                    if (!ogrenciId) {
+                      event.preventDefault();
+                      return;
+                    }
                     event.preventDefault();
-                    return;
-                  }
-                  event.preventDefault();
-                  markClean();
-                  window.location.assign(ogrenciHref(String(ogrenciId)));
-                }}
-                style={{
-                  display: "flex", alignItems: "center", gap: 12, width: "100%",
-                  padding: "14px 18px", borderRadius: 12,
-                  border: "1px solid #e5e7eb", background: "#fff",
-                  color: "#374151", cursor: "pointer", textAlign: "left", transition: "all 0.15s",
-                  textDecoration: "none",
-                }}
-                onMouseOver={e => { e.currentTarget.style.background = "#f9fafb"; e.currentTarget.style.borderColor = "#d1d5db"; }}
-                onMouseOut={e => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.borderColor = "#e5e7eb"; }}
-              >
-                <div style={{
-                  width: 40, height: 40, borderRadius: 10, background: "#f3f4f6",
-                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-                }}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6b7280" strokeWidth="2">
-                    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-                    <circle cx="12" cy="7" r="4" />
-                  </svg>
-                </div>
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>Öğrenci Detayına Git</div>
-                  <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Öğrenci bilgilerini görüntüle ve düzenle</div>
-                </div>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2" style={{ marginLeft: "auto" }}>
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
-              </a>
+                    markClean();
+                    window.location.assign(ogrenciHref(String(ogrenciId)));
+                  }}
+                >
+                  <span className="oyk-modal-tile-icon">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1">
+                      <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
+                      <circle cx="12" cy="7" r="4" />
+                    </svg>
+                  </span>
+                  <span>Öğrenci Detayı</span>
+                </a>
 
-              {/* Yeni Kayıt */}
-              <button
-                type="button"
-                onClick={() => {
-                  setShowSuccessModal(false);
-                  setRegisteredStudent(null);
-                  setData(initialData);
-                  setCurrentStep(0);
-                  setExamId("");
-                  setSessionId("");
-                  setDenemeUcreti("");
-                  setUcretTouched(false);
-                  setBelgeNote("");
-                  setErrors({});
-                  setRenewalState({ isRenewal: false });
-                  clearWizardStorage();
-                  markClean();
-                }}
-                style={{
-                  display: "flex", alignItems: "center", gap: 12, width: "100%",
-                  padding: "14px 18px", borderRadius: 12,
-                  border: "1px solid #e5e7eb", background: "#fff",
-                  color: "#374151", cursor: "pointer", textAlign: "left", transition: "all 0.15s",
-                }}
-                onMouseOver={e => { e.currentTarget.style.background = "#f9fafb"; e.currentTarget.style.borderColor = "#d1d5db"; }}
-                onMouseOut={e => { e.currentTarget.style.background = "#fff"; e.currentTarget.style.borderColor = "#e5e7eb"; }}
-              >
-                <div style={{
-                  width: 40, height: 40, borderRadius: 10, background: "#f3f4f6",
-                  display: "flex", alignItems: "center", justifyContent: "center", flexShrink: 0,
-                }}>
-                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#6b7280" strokeWidth="2">
-                    <line x1="12" y1="5" x2="12" y2="19" />
-                    <line x1="5" y1="12" x2="19" y2="12" />
-                  </svg>
-                </div>
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: 14 }}>Yeni Kayıt Oluştur</div>
-                  <div style={{ fontSize: 12, color: "#9ca3af", marginTop: 2 }}>Başka bir öğrenci daha kaydet</div>
-                </div>
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#9ca3af" strokeWidth="2" style={{ marginLeft: "auto" }}>
-                  <polyline points="9 18 15 12 9 6" />
-                </svg>
-              </button>
+                <button
+                  type="button"
+                  className="oyk-modal-tile"
+                  onClick={() => {
+                    setShowSuccessModal(false);
+                    setRegisteredStudent(null);
+                    setData(initialData);
+                    setCurrentStep(0);
+                    setExamId("");
+                    setSessionId("");
+                    setDenemeUcreti("");
+                    setUcretTouched(false);
+                    setBelgeNote("");
+                    setErrors({});
+                    setRenewalState({ isRenewal: false });
+                    clearSavedDraft();
+                    markClean();
+                  }}
+                >
+                  <span className="oyk-modal-tile-icon">
+                    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                      <line x1="12" y1="5" x2="12" y2="19" />
+                      <line x1="5" y1="12" x2="19" y2="12" />
+                    </svg>
+                  </span>
+                  <span>Yeni Kayıt</span>
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -1725,6 +1824,24 @@ export default function OgrenciKayitClient({
             )}
           </button>
         )}
+      </div>
+      </div>
+
+      {!isWalkIn && (
+        <div className="oyk-workspace-side">
+          <LiveSummaryPanel
+            data={data}
+            metadata={metadata}
+            districts={districts}
+            packages={packages}
+            ekHizmetler={ekHizmetler}
+            denemePaketleri={denemePaketleri}
+            yayinPaketleri={yayinPaketleri}
+            variant="sidebar"
+            onJumpToStep={(idx) => setCurrentStep(idx)}
+          />
+        </div>
+      )}
       </div>
     </div>
     </>

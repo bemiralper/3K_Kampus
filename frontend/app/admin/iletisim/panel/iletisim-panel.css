@@ -5,13 +5,99 @@
   --ip-soft: #f8fafc;
   --ip-card: #fff;
   --ip-blue: #0262a7;
-  --ip-teal: #0f766e;
-  --ip-amber: #b45309;
-  --ip-rose: #be123c;
-  --ip-violet: #6d28d9;
+  --ip-grid: #eef2f7;
   display: flex;
   flex-direction: column;
   gap: 18px;
+}
+
+html[data-admin-theme="dark"] .ipanel,
+html[data-coach-theme="dark"] .ipanel {
+  --ip-ink: #f1f5f9;
+  --ip-muted: #94a3b8;
+  --ip-line: #263248;
+  --ip-soft: #192338;
+  --ip-card: #131c2e;
+  --ip-blue: #38bdf8;
+  --ip-grid: #263248;
+}
+
+html[data-admin-theme="dark"] .ipanel-kpi-meta.up,
+html[data-coach-theme="dark"] .ipanel-kpi-meta.up { color: #6ee7b7; }
+html[data-admin-theme="dark"] .ipanel-kpi-meta.down,
+html[data-coach-theme="dark"] .ipanel-kpi-meta.down,
+html[data-admin-theme="dark"] .ipanel-kpi-meta.hot,
+html[data-coach-theme="dark"] .ipanel-kpi-meta.hot { color: #fda4af; }
+html[data-admin-theme="dark"] .ipanel-fail-item em,
+html[data-coach-theme="dark"] .ipanel-fail-item em { color: #cbd5e1; }
+html[data-admin-theme="dark"] .ipanel-skel,
+html[data-coach-theme="dark"] .ipanel-skel {
+  background: linear-gradient(90deg, #131c2e, #1e293b, #131c2e);
+  background-size: 200% 100%;
+}
+
+html[data-admin-theme="dark"] .ipanel-alert.danger,
+html[data-coach-theme="dark"] .ipanel-alert.danger {
+  background: rgba(244, 63, 94, 0.16); color: #fda4af; border-color: rgba(244, 63, 94, 0.35);
+}
+html[data-admin-theme="dark"] .ipanel-alert.warn,
+html[data-coach-theme="dark"] .ipanel-alert.warn {
+  background: rgba(245, 158, 11, 0.16); color: #fcd34d; border-color: rgba(245, 158, 11, 0.35);
+}
+html[data-admin-theme="dark"] .ipanel-alert.info,
+html[data-coach-theme="dark"] .ipanel-alert.info {
+  background: rgba(56, 189, 248, 0.16); color: #7dd3fc; border-color: rgba(56, 189, 248, 0.35);
+}
+
+html[data-admin-theme="dark"] .ipanel-legend,
+html[data-coach-theme="dark"] .ipanel-legend { color: #cbd5e1; }
+html[data-admin-theme="dark"] .ipanel-rank-name,
+html[data-coach-theme="dark"] .ipanel-rank-name { color: #f1f5f9; }
+html[data-admin-theme="dark"] .ipanel-rank-val,
+html[data-coach-theme="dark"] .ipanel-rank-val { color: #cbd5e1; }
+html[data-admin-theme="dark"] .ipanel-bar,
+html[data-coach-theme="dark"] .ipanel-bar { background: #1e293b; }
+html[data-admin-theme="dark"] .ipanel-fail-item,
+html[data-coach-theme="dark"] .ipanel-fail-item {
+  background: rgba(244, 63, 94, 0.12);
+  border-color: rgba(244, 63, 94, 0.3);
+}
+html[data-admin-theme="dark"] .ipanel-fail-item strong,
+html[data-coach-theme="dark"] .ipanel-fail-item strong { color: #fda4af; }
+html[data-admin-theme="dark"] .ipanel-fail-item span,
+html[data-coach-theme="dark"] .ipanel-fail-item span { color: #fecdd3; }
+html[data-admin-theme="dark"] .ipanel-account,
+html[data-coach-theme="dark"] .ipanel-account {
+  background: #192338;
+  border-color: #263248;
+}
+html[data-admin-theme="dark"] .ipanel-pill.on,
+html[data-coach-theme="dark"] .ipanel-pill.on {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+}
+html[data-admin-theme="dark"] .ipanel-pill.off,
+html[data-coach-theme="dark"] .ipanel-pill.off {
+  background: rgba(244, 63, 94, 0.18);
+  color: #fda4af;
+}
+html[data-admin-theme="dark"] .ipanel-shortcut,
+html[data-coach-theme="dark"] .ipanel-shortcut {
+  background: linear-gradient(180deg, #131c2e, #0f172a);
+  border-color: #263248;
+}
+html[data-admin-theme="dark"] .ipanel-shortcut:hover,
+html[data-coach-theme="dark"] .ipanel-shortcut:hover {
+  border-color: #38bdf8;
+}
+html[data-admin-theme="dark"] .ipanel-shortcut strong,
+html[data-coach-theme="dark"] .ipanel-shortcut strong { color: #f1f5f9; }
+html[data-admin-theme="dark"] .ipanel-shortcut span,
+html[data-coach-theme="dark"] .ipanel-shortcut span { color: #94a3b8; }
+html[data-admin-theme="dark"] .ipanel-skel,
+html[data-coach-theme="dark"] .ipanel-skel {
+  background: linear-gradient(90deg, #131c2e, #1e293b, #131c2e);
+  background-size: 200% 100%;
 }
 
 .ipanel-live {
@@ -21,6 +107,61 @@
   font-size: 12px;
   color: var(--ip-muted);
   font-weight: 600;
+}
+
+.ipanel-workers {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.ipanel-worker-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 650;
+  border: 1px solid var(--ip-line);
+  background: var(--ip-card);
+  color: var(--ip-ink);
+}
+.ipanel-worker-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 99px;
+  background: #94a3b8;
+  flex-shrink: 0;
+}
+.ipanel-worker-pill.is-ok .ipanel-worker-dot { background: #10b981; }
+.ipanel-worker-pill.is-stale .ipanel-worker-dot { background: #f59e0b; }
+.ipanel-worker-pill.is-error .ipanel-worker-dot { background: #e11d48; }
+.ipanel-worker-pill.is-stale {
+  border-color: #fde68a;
+  background: #fffbeb;
+  color: #92400e;
+}
+.ipanel-worker-pill.is-error {
+  border-color: #fecdd3;
+  background: #fff1f2;
+  color: #9f1239;
+}
+html[data-admin-theme="dark"] .ipanel-worker-pill.is-stale,
+html[data-coach-theme="dark"] .ipanel-worker-pill.is-stale {
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.32);
+  color: #fcd34d;
+}
+html[data-admin-theme="dark"] .ipanel-worker-pill.is-error,
+html[data-coach-theme="dark"] .ipanel-worker-pill.is-error {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.32);
+  color: #fda4af;
+}
+.ipanel-worker-age {
+  font-weight: 500;
+  color: var(--ip-muted);
 }
 
 .ipanel-dot {
@@ -156,6 +297,7 @@
   margin-bottom: 12px;
 }
 
+.ipanel-card-head h2,
 .ipanel-card-head h3 {
   margin: 0;
   font-size: 15px;
@@ -277,7 +419,7 @@
   display: block;
   margin-top: 4px;
   font-size: 11px;
-  color: #94a3b8;
+  color: #64748b;
   font-style: normal;
 }
 
@@ -355,4 +497,13 @@
 @media (max-width: 720px) {
   .ipanel-kpis { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ipanel-card { min-height: 0; }
+}
+
+@media (max-width: 420px) {
+  .ipanel-shortcuts { grid-template-columns: 1fr; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ipanel-dot,
+  .ipanel-skel { animation: none; }
 }

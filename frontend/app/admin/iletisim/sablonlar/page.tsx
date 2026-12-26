@@ -1,15 +1,15 @@
 import { Suspense } from "react";
-import SablonlarClient from "./SablonlarClient";
+import type { Metadata } from "next";
+import TemplatesHubClient from "@/components/communication/TemplatesHubClient";
 
-export const metadata = {
+export const metadata: Metadata = {
   title: "Şablonlar — 3K Kampüs",
 };
 
 export default function SablonlarPage() {
-  // useSearchParams kullanan istemci bileşeni; statik derlemede Suspense sınırı gerekir.
   return (
-    <Suspense fallback={<p style={{ color: "#667781", padding: "1rem" }}>Şablonlar yükleniyor…</p>}>
-      <SablonlarClient />
+    <Suspense fallback={<p className="comm-route-fallback">Şablonlar yükleniyor…</p>}>
+      <TemplatesHubClient />
     </Suspense>
   );
 }

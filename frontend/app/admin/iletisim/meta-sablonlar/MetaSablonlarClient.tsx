@@ -1,5 +1,6 @@
 "use client";
 
+import { createPortal } from "react-dom";
 import {
   FormEvent,
   useCallback,
@@ -8,7 +9,52 @@ import {
   useRef,
   useState,
 } from "react";
-import { CommunicationPageShell, NotificationEventPicker } from "@/components/communication";
+import {
+  AlertCircle,
+  ArrowLeft,
+  MoreVertical,
+  AlertTriangle,
+  CheckCircle2,
+  ChevronRight,
+  Copy,
+  CornerUpLeft,
+  FilePenLine,
+  LayoutTemplate,
+  Link2,
+  Lock,
+  MessageSquareText,
+  MousePointerClick,
+  Phone,
+  Plus,
+  RefreshCw,
+  Search,
+  Send,
+  Smartphone,
+  Sparkles,
+  Tag,
+  Trash2,
+  Wrench,
+  X,
+} from "lucide-react";
+import AuraSelect from "@/app/ogrenciler/[id]/components/AuraSelect";
+import {
+  CommConfirmDialog,
+  CommDialog,
+  NotificationEventPicker,
+  type CommConfirmState,
+} from "@/components/communication";
+import { suggestMetaTemplateName } from "@/components/communication/TemplateEditorPanel";
+import UnsavedChangesModal from "@/components/UnsavedChangesModal";
+import { useUnsavedChangesGuard } from "@/lib/hooks/useUnsavedChangesGuard";
+import {
+  dedupeUsageLabels,
+  formatTemplatePlainPreview,
+  humanizeTemplateTitle,
+  WrappableSlug,
+} from "@/components/communication/TemplatePreviewText";
+import TemplateInspectorPanel, {
+  extractTemplateVariables,
+} from "@/components/communication/TemplateInspectorPanel";
 import MessageComposer from "@/components/communication/MessageComposer";
 import TemplateVariablePanel from "@/components/communication/TemplateVariablePanel";
 import type { EventSlotSelection } from "@/components/communication/notification-event-utils";
@@ -26,6 +72,8 @@ import {
 } from "@/components/communication/composer-utils";
 import { useLivePreviewContext } from "@/components/communication/useLivePreviewContext";
 import "@/components/communication/communication.css";
+import { useHubActionsSlot } from "@/components/communication/useHubActionsSlot";
+import "@/components/communication/templates-studio.css";
 import {
   WhatsAppAccount,
   WhatsAppMetaTemplateItem,
@@ -74,7 +122,7 @@ const STATUS_TONE: Record<string, string> = {
 const STATUS_LABELS: Record<string, string> = {
   DRAFT: "Taslak",
   SUBMITTED: "Meta'ya Gönderildi",
-  PENDING: "İnceleniyor",
+  PENDING: "İncelemede",
   APPROVED: "Onaylandı",
   REJECTED: "Reddedildi",
   PAUSED: "Duraklatıldı",
@@ -93,13 +141,13 @@ const LANGUAGE_LABELS: Record<string, string> = {
   en_US: "English (US)",
 };
 
-/** Metrik kutularının filtre değerleri; İnceleniyor = PENDING + SUBMITTED. */
+/** Metrik kutularının filtre değerleri; İncelemede = PENDING + SUBMITTED. */
 const PENDING_ANY = "PENDING_ANY";
 
 const STATUS_SELECT_OPTIONS: [string, string][] = [
   ["", "Tüm durumlar"],
   ["APPROVED", "Onaylandı"],
-  [PENDING_ANY, "İnceleniyor"],
+  [PENDING_ANY, "İncelemede"],
   ["DRAFT", "Taslak"],
   ["REJECTED", "Reddedildi"],
   ["PAUSED", "Duraklatıldı"],
@@ -107,16 +155,16 @@ const STATUS_SELECT_OPTIONS: [string, string][] = [
 ];
 
 const HEADER_MEDIA_LABEL: Record<string, string> = {
-  IMAGE: "🖼 Görsel başlık",
-  VIDEO: "🎬 Video başlık",
-  DOCUMENT: "📄 Belge başlık",
+  IMAGE: "Görsel başlık",
+  VIDEO: "Video başlık",
+  DOCUMENT: "Belge başlık",
 };
 
 const VAR_TOKEN = /\{\{\s*\w+\s*\}\}/;
 const HEADER_FORMAT_CHARS = /[*_~`]/;
 /** Meta başlık: emoji / ifade simgesi (BMP dışı + yaygın semboller). */
 const HEADER_EMOJI =
-  /[\u{1F300}-\u{1FAFF}\u{2700}-\u{27BF}\u{2600}-\u{26FF}\u{1F1E0}-\u{1F1FF}]/u;
+  /[\u{1F300}-\u{1FAFF}\u{2700}-\u{27BF}\u{2600}-\u{26FF}\u{1F1E0}-\u{1F1FF}\u{FE00}-\u{FE0F}\u{200D}]/u;
 
 /** Değişkenler çıkınca geriye okunur sabit metin kalıyor mu? */
 const hasStaticText = (text: string): boolean =>
@@ -219,7 +267,13 @@ const emptyForm = () => ({
   example_values: {} as Record<string, string>,
 });
 
-const VIEW_STORAGE_KEY = "comm.metaTemplates.view";
+const PAGE_SIZE = 12;
+
+const CATEGORY_CARDS: { value: string; title: string; shortTitle: string; desc: string }[] = [
+  { value: "UTILITY", title: "Bilgilendirme (Utility)", shortTitle: "Bilgilendirme", desc: "Ders, yoklama, ödeme ve işlem bildirimleri" },
+  { value: "MARKETING", title: "Pazarlama", shortTitle: "Pazarlama", desc: "Duyuru, kampanya ve bilgilendirme mesajları" },
+  { value: "AUTHENTICATION", title: "Doğrulama (OTP)", shortTitle: "Doğrulama", desc: "Tek kullanımlık giriş ve onay kodları" },
+];
 
 const FOOTER_MAX = 60;
 /** Alt bilgi sabitlendiği için yalnızca kurum/şube gibi değişmeyen alanlar anlamlı. */
@@ -241,8 +295,8 @@ export default function MetaSablonlarClient() {
   const [categoryFilter, setCategoryFilter] = useState("");
   const [groupFilter, setGroupFilter] = useState("");
   const [languageFilter, setLanguageFilter] = useState("");
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [view, setView] = useState<"grid" | "rows">("grid");
+  const [inspectedId, setInspectedId] = useState<string>("");
+  const [page, setPage] = useState(1);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [eventCatalog, setEventCatalog] = useState<NotificationEventCatalog | null>(null);
   const [editing, setEditing] = useState<WhatsAppMetaTemplateItem | null>(null);
@@ -257,23 +311,41 @@ export default function MetaSablonlarClient() {
   const { setNode: setBodyNode, insert: insertIntoBody } = useTextareaInsert();
   const footerRef = useRef<HTMLInputElement | null>(null);
   const toolsRef = useRef<HTMLDivElement | null>(null);
+  const [confirmState, setConfirmState] = useState<CommConfirmState | null>(null);
+  const [cloneTarget, setCloneTarget] = useState<WhatsAppMetaTemplateItem | null>(null);
+  const [cloneName, setCloneName] = useState("");
+  const [cloneError, setCloneError] = useState<string | null>(null);
+  const [initialSnap, setInitialSnap] = useState<string>("");
+  const loadSeqRef = useRef(0);
+  const hubActionsSlot = useHubActionsSlot();
+
+  const currentSnap = useMemo(() => JSON.stringify(form), [form]);
+  const isStudioDirty = sheetOpen && Boolean(initialSnap) && currentSnap !== initialSnap;
+
+  const unsavedGuard = useUnsavedChangesGuard({
+    isDirty: isStudioDirty,
+    enabled: sheetOpen && !saving,
+    title: "Kaydedilmemiş değişiklikler",
+    message: "Bu şablonda kaydedilmemiş değişiklikler var. Çıkarsanız değişiklikler kaybolacak.",
+  });
+
+  const forceCloseSheet = useCallback(() => {
+    setSheetOpen(false);
+    setBindContext(null);
+    setInitialSnap("");
+    unsavedGuard.markClean();
+  }, [unsavedGuard]);
 
   const closeSheet = useCallback(() => {
     if (saving) return;
-    setSheetOpen(false);
-  }, [saving]);
+    if (isStudioDirty) {
+      unsavedGuard.requestNavigation(forceCloseSheet);
+      return;
+    }
+    forceCloseSheet();
+  }, [saving, isStudioDirty, unsavedGuard, forceCloseSheet]);
 
   useSheetChrome(sheetOpen, closeSheet);
-
-  useEffect(() => {
-    const stored = window.localStorage.getItem(VIEW_STORAGE_KEY);
-    if (stored === "rows" || stored === "grid") setView(stored);
-  }, []);
-
-  const changeView = (next: "grid" | "rows") => {
-    setView(next);
-    window.localStorage.setItem(VIEW_STORAGE_KEY, next);
-  };
 
   useEffect(() => {
     const timer = window.setTimeout(() => setDebouncedSearch(search.trim()), 280);
@@ -285,8 +357,19 @@ export default function MetaSablonlarClient() {
     const onDown = (e: MouseEvent) => {
       if (!toolsRef.current?.contains(e.target as Node)) setToolsOpen(false);
     };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        setToolsOpen(false);
+        toolsRef.current?.querySelector("button")?.focus();
+      }
+    };
     document.addEventListener("mousedown", onDown);
-    return () => document.removeEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
   }, [toolsOpen]);
 
   const loadAccounts = useCallback(async () => {
@@ -306,6 +389,7 @@ export default function MetaSablonlarClient() {
 
   // Durum filtresi istemcide uygulanır; metrik kutuları gerçek sayıları göstersin.
   const load = useCallback(async () => {
+    const seq = ++loadSeqRef.current;
     setLoading(true);
     setError(null);
     try {
@@ -316,14 +400,16 @@ export default function MetaSablonlarClient() {
         search: debouncedSearch || undefined,
         template_group: groupFilter || undefined,
       });
+      if (seq !== loadSeqRef.current) return;
       const next = res.templates || [];
       setTemplates(next);
       setSelectedIds((prev) => prev.filter((id) => next.some((t) => t.id === id)));
       setSharedWabaCount(res.shared_waba_account_count || 0);
     } catch (err) {
+      if (seq !== loadSeqRef.current) return;
       setError(err instanceof Error ? err.message : "Şablonlar yüklenemedi");
     } finally {
-      setLoading(false);
+      if (seq === loadSeqRef.current) setLoading(false);
     }
   }, [accountId, categoryFilter, groupFilter, languageFilter, debouncedSearch]);
 
@@ -417,6 +503,12 @@ export default function MetaSablonlarClient() {
         setBindContext({ eventKey, recipient, bind: shouldBind });
         setPane("edit");
         setSheetOpen(true);
+        const cleanParams = new URLSearchParams(window.location.search);
+        cleanParams.delete("event");
+        cleanParams.delete("recipient");
+        cleanParams.delete("bind");
+        const cleanQs = cleanParams.toString();
+        window.history.replaceState({}, "", cleanQs ? `${window.location.pathname}?${cleanQs}` : window.location.pathname);
         setMessage(
           shouldBind
             ? `${event.label} olayı için şablon taslağı hazır. Kaydedince bu olaya otomatik bağlanır.`
@@ -438,9 +530,12 @@ export default function MetaSablonlarClient() {
   );
 
   const openCreate = () => {
+    const next = emptyForm();
     setEditing(null);
     setBindContext(null);
-    setForm(emptyForm());
+    setForm(next);
+    setInitialSnap(JSON.stringify(next));
+    unsavedGuard.resetBypass();
     setPane("edit");
     setSheetOpen(true);
     setMessage(null);
@@ -448,8 +543,7 @@ export default function MetaSablonlarClient() {
   };
 
   const openEdit = (t: WhatsAppMetaTemplateItem) => {
-    setEditing(t);
-    setForm({
+    const next = {
       name: t.name,
       language: t.language || "tr",
       meta_category: t.meta_category || "UTILITY",
@@ -463,7 +557,12 @@ export default function MetaSablonlarClient() {
       template_group: t.template_group || "",
       campaign_audience: t.campaign_audience || "",
       example_values: { ...(t.example_values_json || {}) },
-    });
+    };
+    setEditing(t);
+    setBindContext(null);
+    setForm(next);
+    setInitialSnap(JSON.stringify(next));
+    unsavedGuard.resetBypass();
     setPane("edit");
     setSheetOpen(true);
     setMessage(null);
@@ -494,6 +593,7 @@ export default function MetaSablonlarClient() {
 
   const handleSave = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     if (!accountId) {
       setError("WhatsApp hesabı seçin.");
       return;
@@ -528,11 +628,13 @@ export default function MetaSablonlarClient() {
             }.`
             : "Şablon kaydedildi.",
         );
+        const nextForm = {
+          ...form,
+          usage_scope: (updated.usage_scope as MetaTemplateUsage) || form.usage_scope,
+        };
         setEditing(updated);
-        setForm((f) => ({
-          ...f,
-          usage_scope: (updated.usage_scope as MetaTemplateUsage) || f.usage_scope,
-        }));
+        setForm(nextForm);
+        setInitialSnap(JSON.stringify(nextForm));
       } else {
         const created = await createLocalMetaTemplate(payload());
         const appName = created.pairing?.app_template?.name;
@@ -565,6 +667,7 @@ export default function MetaSablonlarClient() {
             )) + bindNote,
         );
         setEditing(created);
+        setInitialSnap(JSON.stringify(form));
       }
       await load();
     } catch (err) {
@@ -583,14 +686,16 @@ export default function MetaSablonlarClient() {
     setError(null);
     try {
       const updated = await fn();
-      setEditing(updated);
-      setForm((prev) => ({
-        ...prev,
-        body_named: updated.body_named || prev.body_named,
+      const nextForm = {
+        ...form,
+        body_named: updated.body_named || form.body_named,
         footer_text: updated.footer_text || "",
-        header: (updated.header_json as MetaTemplateHeader) || prev.header,
+        header: (updated.header_json as MetaTemplateHeader) || form.header,
         buttons: (updated.buttons_json as MetaTemplateButton[]) || [],
-      }));
+      };
+      setEditing(updated);
+      setForm(nextForm);
+      setInitialSnap(JSON.stringify(nextForm));
       setMessage(label);
       await load();
     } catch (err) {
@@ -626,207 +731,217 @@ export default function MetaSablonlarClient() {
     }
   };
 
-  const handleImportAppTemplates = async () => {
+  const handleImportAppTemplates = () => {
     if (!accountId) {
       setError("WhatsApp hesabı seçin.");
       return;
     }
-    if (!confirm(
-      "Bu hesaptaki henüz uygulama karşılığı olmayan Meta şablonları uygulama şablonlarına aktarılsın mı?\n\n"
-      + "24s pencere açıkken uygulama, kapalıyken Meta şablonu kullanılır.",
-    )) return;
-    setSaving(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await importAppTemplatesFromMeta({ channel_config_id: accountId });
-      setMessage(
-        `${res.created_count} şablon uygulamaya aktarıldı`
-        + (res.skipped_count ? `, ${res.skipped_count} atlandı.` : ".")
-        + (res.info ? ` ${res.info}` : ""),
-      );
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Aktarım başarısız");
-    } finally {
-      setSaving(false);
-    }
+    setConfirmState({
+      title: "Mesaj şablonlarına aktar",
+      description:
+        "Bu hesaptaki henüz mesaj karşılığı olmayan Meta şablonları mesaj şablonlarına aktarılsın mı? "
+        + "24s pencere açıkken mesaj, kapalıyken Meta şablonu kullanılır.",
+      confirmLabel: "Aktar",
+      onConfirm: async () => {
+        setSaving(true);
+        setError(null);
+        setMessage(null);
+        try {
+          const res = await importAppTemplatesFromMeta({ channel_config_id: accountId });
+          setMessage(
+            `${res.created_count} şablon mesaj şablonlarına aktarıldı`
+            + (res.skipped_count ? `, ${res.skipped_count} atlandı.` : ".")
+            + (res.info ? ` ${res.info}` : ""),
+          );
+          await load();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Aktarım başarısız");
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
-  const handleSeedDuyuruTemplates = async () => {
+  const handleSeedDuyuruTemplates = () => {
     if (!accountId) {
       setError("WhatsApp hesabı seçin.");
       return;
     }
-    if (!confirm(
-      "Toplu mesaj taslakları oluşturulsun mu? (27 şablon)\n\n"
-      + "Aileler: duyuru · hatırlatma · bilgilendirme\n"
-      + "Her biri: metin / görsel / PDF × veli / öğrenci / personel\n\n"
-      + "Örn. hatirlatma_metin, bilgilendirme_gorsel_ogrenci, duyuru_pdf_personel …\n\n"
-      + "Mevcut aynı adlı şablonlar atlanır. Görsel/PDF için örnek medya yükleyip Meta onayına gönderin.",
-    )) return;
-    setSaving(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await seedDuyuruMetaTemplates({ channel_config_id: accountId });
-      const errText = (res.errors || []).length ? ` Hatalar: ${res.errors.join("; ")}` : "";
-      setMessage(
-        (res.info
-          || `${res.created_count} taslak, ${res.updated_count || 0} güncellendi, ${res.skipped_count} atlandı.`)
-        + (res.next_steps?.length ? ` → ${res.next_steps[0]}` : "")
-        + errText,
-      );
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Toplu mesaj taslakları oluşturulamadı");
-    } finally {
-      setSaving(false);
-    }
+    setConfirmState({
+      title: "Toplu mesaj taslakları oluştur (27 şablon)",
+      description:
+        "Duyuru, hatırlatma ve bilgilendirme aileleri (metin/görsel/PDF × veli/öğrenci/personel) oluşturulacak. "
+        + "Mevcut aynı adlı şablonlar atlanır. Görsel/PDF için örnek medya yükleyip Meta onayına gönderin.",
+      confirmLabel: "Taslakları oluştur",
+      onConfirm: async () => {
+        setSaving(true);
+        setError(null);
+        setMessage(null);
+        try {
+          const res = await seedDuyuruMetaTemplates({ channel_config_id: accountId });
+          const errText = (res.errors || []).length ? ` Hatalar: ${res.errors.join("; ")}` : "";
+          setMessage(
+            (res.info
+              || `${res.created_count} taslak, ${res.updated_count || 0} güncellendi, ${res.skipped_count} atlandı.`)
+            + (res.next_steps?.length ? ` → ${res.next_steps[0]}` : "")
+            + errText,
+          );
+          await load();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Toplu mesaj taslakları oluşturulamadı");
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
-  const handleSeedAcademicSchedule = async () => {
+  const handleSeedAcademicSchedule = () => {
     if (!accountId) {
       setError("WhatsApp hesabı seçin.");
       return;
     }
-    if (!confirm(
-      "Sınıf Programı ve Öğretmen Programı taslakları oluşturulsun mu?\n\n"
-      + "• Sınıf Programı — Veli (sinif_programi_veli, DOCUMENT)\n"
-      + "• Sınıf Programı — Öğrenci (sinif_programi_ogrenci, DOCUMENT)\n"
-      + "• Öğretmen Programı (ogretmen_programi_personel, DOCUMENT)\n\n"
-      + "LMS şablonları da oluşturulur ve Bildirim Şablonları’na bağlanır. "
-      + "Metinleri oradan değiştirebilirsiniz.",
-    )) return;
-    setSaving(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await seedAcademicScheduleTemplates({
-        channel_config_id: accountId,
-        bind: true,
-      });
-      const errText = (res.errors || []).length ? ` Hatalar: ${res.errors.join("; ")}` : "";
-      setMessage(
-        (res.info || "Ders programı taslakları hazır.")
-        + (res.next_steps?.length ? ` → ${res.next_steps[0]}` : "")
-        + errText,
-      );
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Ders programı taslakları oluşturulamadı");
-    } finally {
-      setSaving(false);
-    }
+    setConfirmState({
+      title: "Ders programı taslakları oluştur",
+      description:
+        "Sınıf Programı (veli/öğrenci) ve Öğretmen Programı (DOCUMENT) taslakları ile mesaj şablonları "
+        + "oluşturulup Otomatik Bildirimler’e bağlanacak.",
+      confirmLabel: "Taslakları oluştur",
+      onConfirm: async () => {
+        setSaving(true);
+        setError(null);
+        setMessage(null);
+        try {
+          const res = await seedAcademicScheduleTemplates({
+            channel_config_id: accountId,
+            bind: true,
+          });
+          const errText = (res.errors || []).length ? ` Hatalar: ${res.errors.join("; ")}` : "";
+          setMessage(
+            (res.info || "Ders programı taslakları hazır.")
+            + (res.next_steps?.length ? ` → ${res.next_steps[0]}` : "")
+            + errText,
+          );
+          await load();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Ders programı taslakları oluşturulamadı");
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
-  const handleSeedKayitSozlesme = async () => {
+  const handleSeedKayitSozlesme = () => {
     if (!accountId) {
       setError("WhatsApp hesabı seçin.");
       return;
     }
-    if (!confirm(
-      "Kayıt sözleşmesi Meta taslağı oluşturulsun mu?\n\n"
-      + "• ogrenci_kayit_sozlesme_personel (metin)\n\n"
-      + "LMS şablonu da oluşturulur ve Bildirim Şablonları’nda "
-      + "ogrenci.kayit_sozlesme olayına bağlanır. Meta’ya gönderip onaylatın.",
-    )) return;
-    setSaving(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await seedKayitSozlesmeTemplates({
-        channel_config_id: accountId,
-        bind: true,
-      });
-      const errText = (res.errors || []).length ? ` Hatalar: ${res.errors.join("; ")}` : "";
-      setMessage(
-        (res.info || "Kayıt sözleşmesi taslağı hazır.")
-        + (res.next_steps?.length ? ` → ${res.next_steps[0]}` : "")
-        + errText,
-      );
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Kayıt sözleşmesi taslağı oluşturulamadı");
-    } finally {
-      setSaving(false);
-    }
+    setConfirmState({
+      title: "Kayıt sözleşmesi taslağı oluştur",
+      description:
+        "ogrenci_kayit_sozlesme_personel Meta taslağı ve mesaj şablonu oluşturulup "
+        + "ogrenci.kayit_sozlesme olayına bağlanacak.",
+      confirmLabel: "Taslağı oluştur",
+      onConfirm: async () => {
+        setSaving(true);
+        setError(null);
+        setMessage(null);
+        try {
+          const res = await seedKayitSozlesmeTemplates({
+            channel_config_id: accountId,
+            bind: true,
+          });
+          const errText = (res.errors || []).length ? ` Hatalar: ${res.errors.join("; ")}` : "";
+          setMessage(
+            (res.info || "Kayıt sözleşmesi taslağı hazır.")
+            + (res.next_steps?.length ? ` → ${res.next_steps[0]}` : "")
+            + errText,
+          );
+          await load();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Kayıt sözleşmesi taslağı oluşturulamadı");
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
-  const handleSeedOzelDers = async () => {
+  const handleSeedOzelDers = () => {
     if (!accountId) {
       setError("WhatsApp hesabı seçin.");
       return;
     }
-    if (!confirm(
-      "Özel ders Meta taslakları oluşturulsun mu?\n\n"
-      + "• ozel_ders_ogretmen_gelmedi_veli\n"
-      + "• ozel_ders_ogrenci_gelmedi_veli\n"
-      + "• ozel_ders_ogrenci_gelmedi_telafi_veli\n"
-      + "• ozel_ders_iptal_veli\n"
-      + "• ozel_ders_telafi_veli\n"
-      + "• ozel_ders_islendi_veli\n\n"
-      + "LMS şablonları da oluşturulur ve Bildirim Şablonları’nda "
-      + "Özel Ders olaylarına bağlanır. Meta’ya gönderip onaylatın.",
-    )) return;
-    setSaving(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await seedOzelDersTemplates({
-        channel_config_id: accountId,
-        bind: true,
-      });
-      const errText = (res.errors || []).length ? ` Hatalar: ${res.errors.join("; ")}` : "";
-      setMessage(
-        (res.info || "Özel ders taslakları hazır.")
-        + (res.next_steps?.length ? ` → ${res.next_steps[0]}` : "")
-        + errText,
-      );
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Özel ders taslakları oluşturulamadı");
-    } finally {
-      setSaving(false);
-    }
+    setConfirmState({
+      title: "Özel ders taslakları oluştur",
+      description:
+        "6 özel ders Meta taslağı ve mesaj şablonları oluşturulup Otomatik Bildirimler’deki "
+        + "Özel Ders olaylarına bağlanacak.",
+      confirmLabel: "Taslakları oluştur",
+      onConfirm: async () => {
+        setSaving(true);
+        setError(null);
+        setMessage(null);
+        try {
+          const res = await seedOzelDersTemplates({
+            channel_config_id: accountId,
+            bind: true,
+          });
+          const errText = (res.errors || []).length ? ` Hatalar: ${res.errors.join("; ")}` : "";
+          setMessage(
+            (res.info || "Özel ders taslakları hazır.")
+            + (res.next_steps?.length ? ` → ${res.next_steps[0]}` : "")
+            + errText,
+          );
+          await load();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Özel ders taslakları oluşturulamadı");
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
-  const handleSeedPersonalChat = async () => {
+  const handleSeedPersonalChat = () => {
     if (!accountId) {
       setError("WhatsApp hesabı seçin.");
       return;
     }
-    if (!confirm(
-      "Sohbet açılış taslakları oluşturulsun mu?\n\n"
-      + "Hesap birimine göre PERSONAL şablonlar (veli + öğrenci):\n"
-      + "• Muhasebe / Koçluk / Yönetim + Genel\n"
-      + "• Hızlı yanıt: Uygunum · Daha sonra · Arayın\n\n"
-      + "Meta’ya gönderip onaylattıktan sonra detay sayfasındaki WhatsApp "
-      + "ikonundan kullanılır.",
-    )) return;
-    setSaving(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await seedPersonalChatTemplates({ channel_config_id: accountId });
-      const errText = (res.errors || []).length ? ` Hatalar: ${res.errors.join("; ")}` : "";
-      setMessage(
-        (res.info || "Sohbet taslakları hazır.")
-        + (res.next_steps?.length ? ` → ${res.next_steps[0]}` : "")
-        + errText,
-      );
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Sohbet taslakları oluşturulamadı");
-    } finally {
-      setSaving(false);
-    }
+    setConfirmState({
+      title: "Sohbet açılış taslakları oluştur",
+      description:
+        "Hesap birimine göre PERSONAL şablonlar (veli + öğrenci, hızlı yanıt butonlu) "
+        + "oluşturulacak. Meta onayından sonra Sohbetler’de kullanılır.",
+      confirmLabel: "Taslakları oluştur",
+      onConfirm: async () => {
+        setSaving(true);
+        setError(null);
+        setMessage(null);
+        try {
+          const res = await seedPersonalChatTemplates({ channel_config_id: accountId });
+          const errText = (res.errors || []).length ? ` Hatalar: ${res.errors.join("; ")}` : "";
+          setMessage(
+            (res.info || "Sohbet taslakları hazır.")
+            + (res.next_steps?.length ? ` → ${res.next_steps[0]}` : "")
+            + errText,
+          );
+          await load();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Sohbet taslakları oluşturulamadı");
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const handleCreateAppFromEditing = async () => {
     if (!editing) return;
     if (editing.app_template_id) {
-      setMessage(`Zaten bağlı: “${editing.app_template_name || "uygulama şablonu"}”.`);
+      setMessage(`Zaten bağlı: “${editing.app_template_name || "mesaj şablonu"}”.`);
       return;
     }
     setSaving(true);
@@ -836,7 +951,7 @@ export default function MetaSablonlarClient() {
       const res = await createAppTemplateFromMeta(editing.id);
       setMessage(
         res.info
-          || `Uygulama şablonu oluşturuldu: “${res.app_template?.name || ""}”.`,
+          || `Mesaj şablonu oluşturuldu: “${res.app_template?.name || ""}”.`,
       );
       if (res.meta_template) setEditing(res.meta_template);
       await load();
@@ -847,54 +962,76 @@ export default function MetaSablonlarClient() {
     }
   };
 
-  const handleClone = async () => {
-    if (!editing) return;
-    const newName = window.prompt("Yeni şablon adı (küçük harf_altçizgi):", `${editing.name}_v2`);
-    if (!newName) return;
+  const handleCloneTarget = (target: WhatsAppMetaTemplateItem | null) => {
+    if (!target) return;
+    setCloneTarget(target);
+    setCloneName(`${target.name}_v2`);
+    setCloneError(null);
+  };
+
+  const submitClone = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!cloneTarget) return;
+    const cleaned = suggestMetaTemplateName(cloneName);
+    if (!cleaned || !/^[a-z0-9_]+$/.test(cleaned)) {
+      setCloneError("Yalnızca küçük harf, rakam ve alt çizgi (_) kullanın.");
+      return;
+    }
     setSaving(true);
+    setCloneError(null);
     try {
-      const clone = await cloneLocalMetaTemplate(editing.id, newName);
+      const clone = await cloneLocalMetaTemplate(cloneTarget.id, cleaned);
+      setCloneTarget(null);
       setMessage("Kopya taslak oluşturuldu.");
       openEdit(clone);
       await load();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Kopyalama başarısız");
+      setCloneError(err instanceof Error ? err.message : "Kopyalama başarısız");
     } finally {
       setSaving(false);
     }
   };
 
-  const handleDelete = async () => {
+  const handleClone = () => handleCloneTarget(editing);
+
+  const handleDelete = () => {
     if (!editing) return;
     if (editing.is_system_active) {
       const used = (editing.system_usages || []).map((u) => u.label).filter(Boolean).join(", ");
       setError(
         used
-          ? `Bu şablon bildirimlerde kullanılıyor: ${used}. Önce Bildirim Şablonları’ndan bağlantıyı kaldırın.`
+          ? `Bu şablon bildirimlerde kullanılıyor: ${used}. Önce Otomatik Bildirimler’den bağlantıyı kaldırın.`
           : "Bu şablon bildirimlerde kullanılıyor. Önce bağlantıyı kaldırın.",
       );
       return;
     }
     const pairNote = editing.app_template_id
-      ? `\nBağlı uygulama şablonu (“${editing.app_template_name || "şablon"}”) de silinecek.`
+      ? ` Bağlı mesaj şablonu (“${editing.app_template_name || "şablon"}”) de silinecek.`
       : "";
-    if (!confirm(`"${editing.name}" silinsin mi?${pairNote}`)) return;
-    setSaving(true);
-    setError(null);
-    try {
-      await deleteLocalMetaTemplate(editing.id, editing.status !== "DRAFT");
-      setSheetOpen(false);
-      setEditing(null);
-      setMessage("Şablon silindi.");
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Silme başarısız");
-    } finally {
-      setSaving(false);
-    }
+    setConfirmState({
+      title: `“${editing.name}” silinsin mi?`,
+      description: `Bu işlem geri alınamaz.${pairNote}`,
+      confirmLabel: "Sil",
+      danger: true,
+      onConfirm: async () => {
+        setSaving(true);
+        setError(null);
+        try {
+          await deleteLocalMetaTemplate(editing.id, editing.status !== "DRAFT");
+          forceCloseSheet();
+          setEditing(null);
+          setMessage("Şablon silindi.");
+          await load();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Silme başarısız");
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
-  const handleBulkDelete = async () => {
+  const handleBulkDelete = () => {
     const selected = templates.filter((t) => selectedIds.includes(t.id));
     if (!selected.length) return;
     const blocked = selected.filter((t) => t.is_system_active);
@@ -912,41 +1049,48 @@ export default function MetaSablonlarClient() {
       return;
     }
     const pairCount = ready.filter((t) => t.app_template_id).length;
-    const confirmLines = [
+    const descParts = [
       `${ready.length} şablon silinecek.`,
-      pairCount ? `${pairCount} bağlı uygulama şablonu da silinecek.` : "",
+      pairCount ? `${pairCount} bağlı mesaj şablonu da silinecek.` : "",
       blocked.length
-        ? `\nBildirimde kullanılan ${blocked.length} şablon atlandı:\n${blockedLines.join("\n")}`
+        ? `Bildirimde kullanılan ${blocked.length} şablon atlanacak: ${blockedLines.join(" · ")}`
         : "",
     ].filter(Boolean);
-    if (!confirm(confirmLines.join("\n"))) return;
-    setSaving(true);
-    setError(null);
-    setMessage(null);
-    try {
-      const res = await bulkDeleteLocalMetaTemplates(
-        ready.map((t) => t.id),
-        ready.some((t) => t.status !== "DRAFT"),
-      );
-      const skipped = [
-        ...blocked.map((t) => t.name),
-        ...res.blocked.map((t) => t.name),
-      ];
-      const parts = [`${res.deleted_count} şablon silindi.`];
-      if (skipped.length) {
-        parts.push(`Bildirimde kullanılanlar silinmedi: ${skipped.join(", ")}.`);
-      }
-      setMessage(parts.join(" "));
-      if (res.blocked.length && !res.deleted_count) {
-        setError(res.blocked.map((t) => t.reason).join(" "));
-      }
-      setSelectedIds([]);
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Toplu silme başarısız");
-    } finally {
-      setSaving(false);
-    }
+    setConfirmState({
+      title: "Seçili şablonları sil",
+      description: descParts.join(" "),
+      confirmLabel: `${ready.length} şablonu sil`,
+      danger: true,
+      onConfirm: async () => {
+        setSaving(true);
+        setError(null);
+        setMessage(null);
+        try {
+          const res = await bulkDeleteLocalMetaTemplates(
+            ready.map((t) => t.id),
+            ready.some((t) => t.status !== "DRAFT"),
+          );
+          const skipped = [
+            ...blocked.map((t) => t.name),
+            ...res.blocked.map((t) => t.name),
+          ];
+          const parts = [`${res.deleted_count} şablon silindi.`];
+          if (skipped.length) {
+            parts.push(`Bildirimde kullanılanlar silinmedi: ${skipped.join(", ")}.`);
+          }
+          setMessage(parts.join(" "));
+          if (res.blocked.length && !res.deleted_count) {
+            setError(res.blocked.map((t) => t.reason).join(" "));
+          }
+          setSelectedIds([]);
+          await load();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Toplu silme başarısız");
+        } finally {
+          setSaving(false);
+        }
+      },
+    });
   };
 
   const insertVariable = (token: string) => {
@@ -960,8 +1104,12 @@ export default function MetaSablonlarClient() {
     const start = el?.selectionStart ?? current.length;
     const end = el?.selectionEnd ?? current.length;
     const { text, cursor } = insertAtCursor(current, start, end, token);
-    const next = text.slice(0, FOOTER_MAX);
-    const caret = Math.min(cursor, next.length);
+    if (text.length > FOOTER_MAX) {
+      setError(`Alt bilgi en fazla ${FOOTER_MAX} karakter olabilir; değişken eklenemedi.`);
+      return;
+    }
+    const next = text;
+    const caret = cursor;
     setForm((f) => ({ ...f, footer_text: next }));
     requestAnimationFrame(() => {
       el?.focus();
@@ -969,11 +1117,31 @@ export default function MetaSablonlarClient() {
     });
   };
 
+  const buttonCounts = useMemo(() => {
+    let qr = 0;
+    let url = 0;
+    let phone = 0;
+    for (const b of form.buttons) {
+      const t = (b.type || "").toUpperCase();
+      if (t === "QUICK_REPLY") qr += 1;
+      else if (t === "URL") url += 1;
+      else if (t === "PHONE_NUMBER" || t === "PHONE") phone += 1;
+    }
+    return { total: form.buttons.length, qr, url, phone };
+  }, [form.buttons]);
+
   const addButton = (type: MetaTemplateButton["type"]) => {
-    setForm((f) => ({
-      ...f,
-      buttons: [...f.buttons, { type, text: type === "QUICK_REPLY" ? "Yanıt" : "Buton" }],
-    }));
+    setForm((f) => {
+      if (f.buttons.length >= 10) return f;
+      const urlCount = f.buttons.filter((b) => (b.type || "").toUpperCase() === "URL").length;
+      const phoneCount = f.buttons.filter((b) => ["PHONE_NUMBER", "PHONE"].includes((b.type || "").toUpperCase())).length;
+      if (type === "URL" && urlCount >= 2) return f;
+      if ((type === "PHONE_NUMBER" || type === "PHONE") && phoneCount >= 1) return f;
+      return {
+        ...f,
+        buttons: [...f.buttons, { type, text: type === "QUICK_REPLY" ? "Yanıt" : "Buton" }],
+      };
+    });
   };
 
   const updateButton = (idx: number, patch: Partial<MetaTemplateButton>) => {
@@ -989,6 +1157,11 @@ export default function MetaSablonlarClient() {
 
   const onHeaderMedia = async (file: File | null) => {
     if (!file || !accountId) return;
+    const maxBytes = form.header.type === "IMAGE" ? 5 * 1024 * 1024 : form.header.type === "VIDEO" ? 16 * 1024 * 1024 : 100 * 1024 * 1024;
+    if (file.size === 0 || file.size > maxBytes) {
+      setError(file.size === 0 ? "Dosya boş olamaz." : `Dosya boyutu çok büyük (maks. ${Math.round(maxBytes / (1024 * 1024))} MB).`);
+      return;
+    }
     setSaving(true);
     try {
       const res = await uploadMetaTemplateExampleMedia(file, accountId);
@@ -1047,6 +1220,32 @@ export default function MetaSablonlarClient() {
   const selectedVisibleCount = selectedIds.filter((id) => visibleIds.includes(id)).length;
   const allVisibleSelected = visibleIds.length > 0 && selectedVisibleCount === visibleIds.length;
 
+  useEffect(() => {
+    setPage(1);
+  }, [accountId, categoryFilter, statusFilter, groupFilter, languageFilter, debouncedSearch]);
+
+  const totalPages = Math.max(1, Math.ceil(visibleTemplates.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedTemplates = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return visibleTemplates.slice(start, start + PAGE_SIZE);
+  }, [visibleTemplates, safePage]);
+
+  const inspectedTemplate = useMemo(() => {
+    if (!visibleTemplates.length) return null;
+    return (
+      visibleTemplates.find((t) => t.id === inspectedId)
+      || pagedTemplates[0]
+      || visibleTemplates[0]
+    );
+  }, [visibleTemplates, pagedTemplates, inspectedId]);
+
+  const langCount = useMemo(
+    () => new Set(templates.map((t) => t.language || "tr")).size,
+    [templates],
+  );
+  const approvalPct = counts.total > 0 ? Math.round((counts.approved / counts.total) * 100) : 0;
+
   const toggleSelected = (id: string) => {
     setSelectedIds((prev) => (prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]));
   };
@@ -1092,25 +1291,10 @@ export default function MetaSablonlarClient() {
     setSearch("");
   };
 
-  const metrics: {
-    key: string;
-    icon: string;
-    tone: string;
-    value: number;
-    label: string;
-    filter: string;
-  }[] = [
-    { key: "total", icon: "🗂", tone: "", value: counts.total, label: "Tüm şablonlar", filter: "" },
-    { key: "approved", icon: "✅", tone: "is-green", value: counts.approved, label: "Onaylı", filter: "APPROVED" },
-    { key: "pending", icon: "⏳", tone: "is-amber", value: counts.pending, label: "İnceleniyor", filter: PENDING_ANY },
-    { key: "rejected", icon: "⛔", tone: "is-rose", value: counts.rejected, label: "Reddedildi", filter: "REJECTED" },
-    { key: "draft", icon: "📝", tone: "is-violet", value: counts.draft, label: "Taslak", filter: "DRAFT" },
-  ];
-
   const tools: { key: string; title: string; desc: string; onClick: () => void }[] = [
     {
       key: "sync",
-      title: "⟳ Meta’dan güncelle",
+      title: "Meta’dan güncelle",
       desc: "Meta’daki şablonları çeker; silinenleri taslağa alır.",
       onClick: handleSync,
     },
@@ -1152,544 +1336,889 @@ export default function MetaSablonlarClient() {
     },
   ];
 
+  const accountSelectOptions = useMemo(
+    () => [
+      { value: "", label: "Hesap seçin" },
+      ...accounts.map((a) => ({ value: a.id, label: a.name || a.display_phone || a.id })),
+    ],
+    [accounts],
+  );
+  const statusSelectOptions = useMemo(
+    () => STATUS_SELECT_OPTIONS.map(([value, label]) => ({ value, label })),
+    [],
+  );
+  const categorySelectOptions = useMemo(
+    () => [
+      { value: "", label: "Tüm kategoriler" },
+      { value: "UTILITY", label: "Bilgilendirme" },
+      { value: "MARKETING", label: "Pazarlama" },
+      { value: "AUTHENTICATION", label: "Doğrulama" },
+    ],
+    [],
+  );
+  const groupSelectOptions = useMemo(
+    () => [
+      { value: "", label: "Tüm gruplar" },
+      ...templateGroups.map((group) => ({ value: group.key, label: group.label })),
+    ],
+    [templateGroups],
+  );
+  const languageSelectOptions = useMemo(
+    () => [
+      { value: "", label: "Tüm diller" },
+      { value: "tr", label: "Türkçe" },
+      { value: "en", label: "English" },
+      { value: "en_US", label: "English (US)" },
+    ],
+    [],
+  );
+  const formLangOptions = useMemo(
+    () => [
+      { value: "tr", label: "Türkçe (tr)" },
+      { value: "en", label: "English (en)" },
+      { value: "en_US", label: "English US (en_US)" },
+    ],
+    [],
+  );
+  const formCategoryOptions = useMemo(
+    () => [
+      { value: "UTILITY", label: "Bilgilendirme (Utility)" },
+      { value: "MARKETING", label: "Pazarlama (Marketing)" },
+      { value: "AUTHENTICATION", label: "Doğrulama (Authentication)" },
+    ],
+    [],
+  );
+  const formGroupOptions = useMemo(
+    () => [
+      { value: "", label: "Genel" },
+      ...templateGroups.map((group) => ({ value: group.key, label: group.label })),
+    ],
+    [templateGroups],
+  );
+  const formUsageOptions = useMemo(
+    () => (Object.keys(META_TEMPLATE_USAGE_LABELS) as MetaTemplateUsage[]).map((scope) => ({
+      value: scope,
+      label: META_TEMPLATE_USAGE_LABELS[scope],
+    })),
+    [],
+  );
+  const formCampaignAudienceOptions = useMemo(
+    () => [
+      { value: "veli", label: "Veli" },
+      { value: "ogrenci", label: "Öğrenci" },
+      { value: "personel", label: "Personel" },
+      { value: "genel", label: "Genel (tüm kitleler)" },
+    ],
+    [],
+  );
+  const formHeaderTypeOptions = useMemo(
+    () => [
+      { value: "NONE", label: "Yok" },
+      { value: "TEXT", label: "Metin" },
+      { value: "IMAGE", label: "Görsel" },
+      { value: "VIDEO", label: "Video" },
+      { value: "DOCUMENT", label: "Belge" },
+    ],
+    [],
+  );
+
   const now = new Date().toLocaleTimeString("tr-TR", { hour: "2-digit", minute: "2-digit" });
   const headerIssues = contentIssues.filter((i) => i.toLocaleLowerCase("tr").includes("başlık"));
 
-  return (
-    <CommunicationPageShell
-      title="Meta Şablonları"
-      subtitle="WhatsApp Business şablonlarını Meta Business Manager açmadan yönetin"
-      icon="🟢"
-      className="sbx sbx-page"
-      breadcrumbs={[
-        { label: "İletişim", href: "/admin/iletisim/toplu-gonder" },
-        { label: "Meta Şablonları" },
-      ]}
-      actions={
-        <div className="sbx-head-actions">
-          <select
-            className="sbx-select"
-            value={accountId}
-            onChange={(e) => setAccountId(e.target.value)}
-            aria-label="WhatsApp hesabı"
-          >
-            <option value="">Hesap seçin</option>
-            {accounts.map((a) => (
-              <option key={a.id} value={a.id}>
-                {a.name || a.display_phone || a.id}
-              </option>
-            ))}
-          </select>
-
-          <div className="sbx-menu" ref={toolsRef}>
-            <button
-              type="button"
-              className="sbx-btn"
-              onClick={() => setToolsOpen((v) => !v)}
-              disabled={!accountId || saving}
-              aria-expanded={toolsOpen}
-              aria-haspopup="menu"
-            >
-              Araçlar ▾
-            </button>
-            {toolsOpen && (
-              <div className="sbx-menu-panel" role="menu">
-                {tools.map((tool, idx) => (
-                  <div key={tool.key}>
-                    {idx === 2 && <div className="sbx-menu-sep" />}
-                    <button
-                      type="button"
-                      className="sbx-menu-item"
-                      role="menuitem"
-                      disabled={saving}
-                      onClick={() => {
-                        setToolsOpen(false);
-                        tool.onClick();
-                      }}
-                    >
-                      <strong>{tool.title}</strong>
-                      <span>{tool.desc}</span>
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
+  const topBarActions = (
+    <>
+      <div className="ts-account-box">
+        <AuraSelect
+          value={accountId}
+          options={accountSelectOptions}
+          ariaLabel="WhatsApp hesabı"
+          size="sm"
+          onChange={setAccountId}
+        />
+      </div>
+      <button
+        type="button"
+        className="ts-btn is-icon"
+        onClick={handleSync}
+        disabled={saving || !accountId}
+        title="Meta'dan şablonları güncelle"
+        aria-label="Meta ile senkronize et"
+      >
+        <RefreshCw size={14} strokeWidth={2} aria-hidden="true" />
+      </button>
+      <div className="ts-menu" ref={toolsRef}>
+        <button
+          type="button"
+          className="ts-btn is-icon"
+          onClick={() => setToolsOpen((v) => !v)}
+          disabled={!accountId || saving}
+          aria-expanded={toolsOpen}
+          aria-haspopup="menu"
+          aria-label="Kurulum ve hazır paketler"
+          title="Kurulum ve hazır paketler"
+        >
+          <MoreVertical size={16} strokeWidth={2} aria-hidden="true" />
+        </button>
+        {toolsOpen && (
+          <div className="ts-menu-panel" role="menu">
+            <div className="ts-menu-label">Kurulum &amp; Hazır Paketler</div>
+            {tools
+              .filter((t) => t.key !== "sync")
+              .map((tool, i) => (
+                <div key={tool.key}>
+                  {i === 1 && <div className="ts-menu-sep" />}
+                  <button
+                    type="button"
+                    className="ts-menu-item"
+                    role="menuitem"
+                    disabled={saving}
+                    onClick={() => {
+                      setToolsOpen(false);
+                      tool.onClick();
+                    }}
+                  >
+                    <strong>{tool.title}</strong>
+                    <span>{tool.desc}</span>
+                  </button>
+                </div>
+              ))}
           </div>
+        )}
+      </div>
+      <button
+        type="button"
+        className="ts-btn is-primary"
+        onClick={openCreate}
+        disabled={!accountId}
+      >
+        <Plus size={15} strokeWidth={2.4} aria-hidden="true" />
+        <span>Yeni şablon</span>
+      </button>
+    </>
+  );
 
-          <button
-            type="button"
-            className="sbx-btn is-primary"
-            onClick={openCreate}
-            disabled={!accountId}
-          >
-            + Yeni Şablon
-          </button>
+  return (
+    <div className="ts-body">
+      {hubActionsSlot ? createPortal(topBarActions, hubActionsSlot) : (
+        <div className="ts-topbar-actions" style={{ paddingBottom: 0 }}>
+          {topBarActions}
         </div>
-      }
-    >
+      )}
+
       {(error || message) && (
-        <div className="sbx-alerts">
+        <>
           {error && (
-            <div className="sbx-alert is-danger" role="alert">
-              <span aria-hidden="true">⛔</span>
+            <div className="ts-alert is-danger" role="alert">
+              <AlertCircle size={15} strokeWidth={2} aria-hidden="true" />
               <span>{error}</span>
-              <button type="button" className="sbx-alert-x" onClick={() => setError(null)} aria-label="Kapat">
-                ×
+              <button type="button" className="ts-alert-x" onClick={() => setError(null)} aria-label="Kapat">
+                <X size={15} />
               </button>
             </div>
           )}
           {message && (
-            <div className="sbx-alert is-success">
-              <span aria-hidden="true">✅</span>
+            <div className="ts-alert is-success" role="status">
+              <CheckCircle2 size={15} strokeWidth={2} aria-hidden="true" />
               <span>{message}</span>
-              <button type="button" className="sbx-alert-x" onClick={() => setMessage(null)} aria-label="Kapat">
-                ×
+              <button type="button" className="ts-alert-x" onClick={() => setMessage(null)} aria-label="Kapat">
+                <X size={15} />
               </button>
             </div>
           )}
-        </div>
+        </>
       )}
 
-      {accountId && sharedWabaCount > 1 && (
-        <div className="sbx-alerts">
-          <div className="sbx-alert is-info">
-            <span aria-hidden="true">🔗</span>
-            <span>
-              Bu hat ile aynı WABA’da {sharedWabaCount} hesap var. Şablonlar ortak listelenir
-              (ad+dil tekilleştirilir). Senkron tüm hesaplara yazılır.
-            </span>
-          </div>
-        </div>
-      )}
-
-      <div className="sbx-metrics">
-        {metrics.map((m) => (
+      {/* Single compact inline KPI / status filter strip (no duplicate chips!) */}
+      <div className="ts-kpi-strip">
+        <div className="ts-kpi-items" role="group" aria-label="Şablon durum özeti ve filtresi">
           <button
-            key={m.key}
             type="button"
-            className={`sbx-metric${statusFilter === m.filter ? " is-active" : ""}`}
-            onClick={() => setStatusFilter(m.filter)}
-            aria-pressed={statusFilter === m.filter}
+            className={`ts-kpi-item${statusFilter === "" ? " is-active" : ""}`}
+            aria-pressed={statusFilter === ""}
+            onClick={() => setStatusFilter("")}
           >
-            <span className={`sbx-metric-icon ${m.tone}`} aria-hidden="true">{m.icon}</span>
-            <span className="sbx-metric-text">
-              <span className="sbx-metric-value">{m.value}</span>
-              <span className="sbx-metric-label">{m.label}</span>
-            </span>
+            <strong>{counts.total.toLocaleString("tr-TR")}</strong>
+            <span>Toplam</span>
           </button>
-        ))}
+          <span className="ts-kpi-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className={`ts-kpi-item is-ok${statusFilter === "APPROVED" ? " is-active" : ""}`}
+            aria-pressed={statusFilter === "APPROVED"}
+            onClick={() => setStatusFilter("APPROVED")}
+          >
+            <strong>{counts.approved.toLocaleString("tr-TR")}</strong>
+            <span>Onaylı</span>
+            <span className="ts-kpi-pct">%{approvalPct}</span>
+          </button>
+          <span className="ts-kpi-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className={`ts-kpi-item is-warn${statusFilter === PENDING_ANY ? " is-active" : ""}`}
+            aria-pressed={statusFilter === PENDING_ANY}
+            onClick={() => setStatusFilter(PENDING_ANY)}
+          >
+            <strong>{counts.pending.toLocaleString("tr-TR")}</strong>
+            <span>İncelemede</span>
+          </button>
+          <span className="ts-kpi-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className={`ts-kpi-item is-danger${statusFilter === "REJECTED" ? " is-active" : ""}`}
+            aria-pressed={statusFilter === "REJECTED"}
+            onClick={() => setStatusFilter("REJECTED")}
+          >
+            <strong>{counts.rejected.toLocaleString("tr-TR")}</strong>
+            <span>Reddedilen</span>
+          </button>
+          <span className="ts-kpi-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className={`ts-kpi-item${statusFilter === "DRAFT" ? " is-active" : ""}`}
+            aria-pressed={statusFilter === "DRAFT"}
+            onClick={() => setStatusFilter("DRAFT")}
+          >
+            <strong>{counts.draft.toLocaleString("tr-TR")}</strong>
+            <span>Taslak</span>
+          </button>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          {accountId && sharedWabaCount > 1 && (
+            <span
+              className="ts-waba-badge"
+              title="Aynı WABA'daki hesaplarda şablonlar ortak listelenir; senkron tüm hesaplara yazılır."
+            >
+              <Link2 size={12} strokeWidth={2.2} aria-hidden="true" />
+              <span>Ortak WABA · {sharedWabaCount}</span>
+            </span>
+          )}
+          {counts.rejected > 0 && statusFilter !== "REJECTED" && (
+            <button
+              type="button"
+              className="ts-reject-pill"
+              onClick={() => setStatusFilter("REJECTED")}
+            >
+              <AlertCircle size={13} strokeWidth={2.2} aria-hidden="true" />
+              <span>{counts.rejected} reddedilen — İncele</span>
+            </button>
+          )}
+        </div>
       </div>
 
-      <div className="sbx-filterbar">
-        <div className="sbx-filterbar-top">
-          <label className="sbx-search">
-            <span className="sbx-search-icon" aria-hidden="true">🔍</span>
-            <input
-              type="search"
-              placeholder="Şablon adı veya metin ara…"
-              aria-label="Şablon ara"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
-          <button
-            type="button"
-            className="sbx-btn sbx-filter-toggle"
-            onClick={() => setFiltersOpen((v) => !v)}
-            aria-expanded={filtersOpen}
-          >
-            Filtreler
-            {activeFilters.length > 0 && (
-              <span className="sbx-filter-badge">{activeFilters.length}</span>
-            )}
-          </button>
-          <div className="sbx-view" role="group" aria-label="Görünüm">
-            <button
-              type="button"
-              className={view === "grid" ? "is-active" : ""}
-              onClick={() => changeView("grid")}
-            >
-              ▦ Kart
-            </button>
-            <button
-              type="button"
-              className={view === "rows" ? "is-active" : ""}
-              onClick={() => changeView("rows")}
-            >
-              ☰ Liste
-            </button>
-          </div>
-        </div>
-
-        <div className={`sbx-filter-grid${filtersOpen ? " is-open" : ""}`}>
-          <select
-            className="sbx-select"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-            aria-label="Durum filtresi"
-          >
-            {STATUS_SELECT_OPTIONS.map(([value, label]) => (
-              <option key={value || "all"} value={value}>{label}</option>
-            ))}
-          </select>
-          <select
-            className="sbx-select"
+      {/* Single clean search & filter bar */}
+      <div className="ts-filterbar">
+        <label className="ts-search">
+          <span className="ts-search-icon" aria-hidden="true">
+            <Search size={15} strokeWidth={2} />
+          </span>
+          <input
+            type="search"
+            placeholder="Şablon adı veya içerik ara…"
+            aria-label="Şablon ara"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </label>
+        <div className="ts-filter-select">
+          <AuraSelect
             value={categoryFilter}
-            onChange={(e) => setCategoryFilter(e.target.value)}
-            aria-label="Kategori filtresi"
-          >
-            <option value="">Tüm kategoriler</option>
-            <option value="UTILITY">Bilgilendirme</option>
-            <option value="MARKETING">Pazarlama</option>
-            <option value="AUTHENTICATION">Doğrulama</option>
-          </select>
-          <select
-            className="sbx-select"
-            value={groupFilter}
-            onChange={(e) => setGroupFilter(e.target.value)}
-            aria-label="Şablon grubu filtresi"
-          >
-            <option value="">Tüm gruplar</option>
-            {templateGroups.map((group) => (
-              <option key={group.key} value={group.key}>{group.label}</option>
-            ))}
-          </select>
-          <select
-            className="sbx-select"
-            value={languageFilter}
-            onChange={(e) => setLanguageFilter(e.target.value)}
-            aria-label="Dil filtresi"
-          >
-            <option value="">Tüm diller</option>
-            <option value="tr">Türkçe</option>
-            <option value="en">English</option>
-            <option value="en_US">English (US)</option>
-          </select>
+            options={categorySelectOptions}
+            ariaLabel="Kategori filtresi"
+            size="sm"
+            onChange={setCategoryFilter}
+          />
         </div>
-
-        {activeFilters.length > 0 && (
-          <div className="sbx-pills">
-            {activeFilters.map((f) => (
-              <span key={f.key} className="sbx-pill">
-                {f.label}
-                <button type="button" onClick={f.clear} aria-label={`${f.label} filtresini kaldır`}>
-                  ×
-                </button>
-              </span>
-            ))}
-            <button type="button" className="sbx-pill-clear" onClick={clearFilters}>
-              Tümünü temizle
-            </button>
-          </div>
+        <div className="ts-filter-select">
+          <AuraSelect
+            value={groupFilter}
+            options={groupSelectOptions}
+            ariaLabel="Grup filtresi"
+            size="sm"
+            onChange={setGroupFilter}
+          />
+        </div>
+        <div className="ts-filter-select">
+          <AuraSelect
+            value={languageFilter}
+            options={languageSelectOptions}
+            ariaLabel="Dil filtresi"
+            size="sm"
+            onChange={setLanguageFilter}
+          />
+        </div>
+        {(activeFilters.length > 0 || search) && (
+          <button type="button" className="ts-clear-link" onClick={clearFilters}>
+            Temizle
+          </button>
         )}
       </div>
 
+      {/* Contextual bulk bar — ONLY shown when >= 1 row selected */}
+      {selectedIds.length > 0 && (
+        <div className="ts-bulkbar" role="status">
+          <span>{selectedIds.length.toLocaleString("tr-TR")} şablon seçildi</span>
+          <div className="ts-bulkbar-actions">
+            <button type="button" className="ts-btn is-sm" onClick={() => setSelectedIds([])}>
+              Seçimi temizle
+            </button>
+            <button
+              type="button"
+              className="ts-btn is-sm is-danger"
+              disabled={saving}
+              onClick={() => void handleBulkDelete()}
+            >
+              <Trash2 size={13} strokeWidth={2} aria-hidden="true" />
+              <span>Seçilenleri sil</span>
+            </button>
+          </div>
+        </div>
+      )}
+
       {!accountId && !loading ? (
-        <div className="sbx-empty">
-          <span className="sbx-empty-icon" aria-hidden="true">📱</span>
+        <div className="ts-empty">
+          <span className="ts-empty-icon" aria-hidden="true">
+            <Smartphone size={22} strokeWidth={1.8} />
+          </span>
           <h3>WhatsApp hesabı seçin</h3>
-          <p>
-            Şablonlar hesap bazında yönetilir. Yukarıdan bir WhatsApp Business hesabı
-            seçtiğinizde şablonlar listelenir.
-          </p>
+          <p>Üst çubuktan bir WhatsApp Business hesabı seçtiğinizde şablonlar listelenir.</p>
         </div>
       ) : loading ? (
-        <div className="sbx-grid" aria-busy="true" aria-label="Yükleniyor">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="sbx-skeleton" />
+        <div className="ts-skeleton-rows" aria-busy="true" aria-label="Yükleniyor">
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className="ts-skel-row" />
           ))}
         </div>
       ) : !visibleTemplates.length ? (
-        <div className="sbx-empty">
-          <span className="sbx-empty-icon" aria-hidden="true">{activeFilters.length || search ? "🔍" : "✨"}</span>
+        <div className="ts-empty">
+          <span className="ts-empty-icon" aria-hidden="true">
+            {activeFilters.length || search ? <Search size={22} strokeWidth={1.8} /> : <Sparkles size={22} strokeWidth={1.8} />}
+          </span>
           <h3>{activeFilters.length || search ? "Sonuç bulunamadı" : "Henüz şablon yok"}</h3>
           <p>
             {activeFilters.length || search
-              ? "Filtreleri gevşetip yeniden deneyin ya da yeni bir şablon oluşturun."
-              : "Yeni bir şablon oluşturup Meta onayına gönderin ya da Meta hesabınızdaki mevcut şablonları tek tıkla içeri aktarın."}
+              ? "Filtreleri temizleyip yeniden deneyin ya da yeni bir şablon oluşturun."
+              : "Yeni şablon oluşturun veya Meta hesabınızdaki mevcut şablonları senkronize edin."}
           </p>
-          <div className="sbx-empty-actions">
+          <div className="ts-empty-actions">
             {(activeFilters.length || search) && (
-              <button type="button" className="sbx-btn" onClick={clearFilters}>
+              <button type="button" className="ts-btn" onClick={clearFilters}>
                 Filtreleri temizle
               </button>
             )}
-            <button type="button" className="sbx-btn" onClick={handleSync} disabled={saving || !accountId}>
-              Meta’dan içe aktar
+            <button type="button" className="ts-btn" onClick={handleSync} disabled={saving || !accountId}>
+              <RefreshCw size={14} strokeWidth={2} aria-hidden="true" />
+              <span>Senkronize et</span>
             </button>
-            <button type="button" className="sbx-btn is-primary" onClick={openCreate} disabled={!accountId}>
-              + Yeni şablon
+            <button type="button" className="ts-btn is-primary" onClick={openCreate} disabled={!accountId}>
+              <Plus size={14} strokeWidth={2.4} aria-hidden="true" />
+              <span>Yeni şablon</span>
             </button>
           </div>
         </div>
       ) : (
-        <>
-          <div className="sbx-resultbar">
-            <span>
-              {visibleTemplates.length} şablon
-              {visibleTemplates.length !== counts.total ? ` / ${counts.total}` : ""}
-              {selectedIds.length ? ` · ${selectedIds.length} seçili` : ""}
-            </span>
-            <div className="sbx-resultbar-actions">
-              <label className="sbx-check is-inline">
-                <input
-                  type="checkbox"
-                  checked={allVisibleSelected}
-                  onChange={toggleSelectAllVisible}
-                />
-                <span>Tümünü seç</span>
-              </label>
-              <button
-                type="button"
-                className="sbx-btn is-sm is-danger"
-                disabled={saving || !selectedIds.length}
-                onClick={() => void handleBulkDelete()}
-              >
-                Seçilenleri sil
-              </button>
-            </div>
-          </div>
-          <div className={`sbx-grid${view === "rows" ? " is-rows" : ""}`}>
-            {visibleTemplates.map((t) => {
-              const tone = STATUS_TONE[t.status] || "is-draft";
-              const picked = selectedIds.includes(t.id);
-              return (
-                <article key={t.id} className={`sbx-card ${tone}${picked ? " is-picked" : ""}`}>
-                  <label className="sbx-card-pick" onClick={(e) => e.stopPropagation()}>
-                    <input
-                      type="checkbox"
-                      checked={picked}
-                      title={t.is_system_active ? "Bildirimde kullanılıyor — silinemez" : "Seç"}
-                      onChange={() => toggleSelected(t.id)}
-                    />
-                  </label>
-                  <button
-                    type="button"
-                    className="sbx-card-open"
-                    onClick={() => openEdit(t)}
-                    aria-label={`${t.name} şablonunu aç`}
-                  >
-                    <div className="sbx-card-top">
-                      <div className="sbx-card-headline">
-                        <span className="sbx-card-title">{t.name}</span>
-                        <span className="sbx-card-meta">
-                          <span>{CATEGORY_LABELS[t.meta_category] || t.meta_category}</span>
-                          <span>· {LANGUAGE_LABELS[t.language] || t.language}</span>
-                          {t.template_group && t.template_group_label && (
-                            <span>· {t.template_group_label}</span>
-                          )}
-                          {t.usage_scope && t.usage_scope !== "ALL" && (
-                            <span>
-                              ·{" "}
-                              {t.usage_scope_label
-                                || META_TEMPLATE_USAGE_LABELS[t.usage_scope as MetaTemplateUsage]}
-                            </span>
-                          )}
-                          {t.usage_scope === "CAMPAIGN" && t.campaign_audience_label && (
-                            <span>· {t.campaign_audience_label}</span>
-                          )}
-                        </span>
-                      </div>
-                      <div className="sbx-badges">
-                        {t.is_system_active && (
-                          <span className="sbx-badge is-live">
-                            <span className="sbx-dot" aria-hidden="true" />
-                            Aktif
+        <div className="ts-workspace">
+          <div className="ts-master">
+            <div className="ts-table-wrap">
+              <table className="ts-table">
+                <thead>
+                  <tr>
+                    <th scope="col" className="ts-td-check">
+                      <input
+                        type="checkbox"
+                        checked={allVisibleSelected}
+                        onChange={toggleSelectAllVisible}
+                        aria-label="Görünen şablonların tümünü seç"
+                      />
+                    </th>
+                    <th scope="col">Şablon</th>
+                    <th scope="col">Durum</th>
+                    <th scope="col">Değ.</th>
+                    <th scope="col">Tarih</th>
+                    <th scope="col" className="is-right">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedTemplates.map((t) => {
+                    const tone = STATUS_TONE[t.status] || "is-draft";
+                    const picked = selectedIds.includes(t.id);
+                    const isSelected = inspectedTemplate?.id === t.id;
+                    const displayTitle = humanizeTemplateTitle(t.name, t.system_usages);
+                    const varCount = extractTemplateVariables(
+                      `${(t.header_json as MetaTemplateHeader)?.text || ""}\n${t.body_named || ""}\n${t.footer_text || ""}`,
+                    ).length;
+                    const dateText = t.approved_at
+                      ? new Date(t.approved_at).toLocaleDateString("tr-TR", {
+                          day: "2-digit",
+                          month: "short",
+                        })
+                      : t.updated_at
+                        ? new Date(t.updated_at).toLocaleDateString("tr-TR", {
+                            day: "2-digit",
+                            month: "short",
+                          })
+                        : "—";
+                    return (
+                      <tr
+                        key={t.id}
+                        tabIndex={0}
+                        aria-selected={isSelected}
+                        className={isSelected ? "is-selected" : ""}
+                        onClick={() => setInspectedId(t.id)}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setInspectedId(t.id); } }}
+                      >
+                        <td className="ts-td-check" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            checked={picked}
+                            title={t.is_system_active ? "Bildirimde kullanılıyor — silinemez" : "Seç"}
+                            aria-label={`${t.name} seç`}
+                            onChange={() => toggleSelected(t.id)}
+                          />
+                        </td>
+                        <td>
+                          <div className="ts-title-cell">
+                            <span className="ts-row-title">{displayTitle}</span>
+                            {t.status === "REJECTED" && t.rejected_reason ? (
+                              <span className="ts-row-sub is-danger" title={t.rejected_reason}>
+                                {t.rejected_reason}
+                              </span>
+                            ) : (
+                              <span className="ts-row-sub is-mono" title={t.name}>
+                                {t.name} · {CATEGORY_LABELS[t.meta_category] || t.meta_category} · {t.language}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`ts-badge ${tone}`}>
+                            <span className="ts-badge-dot" aria-hidden="true" />
+                            {t.status_label || STATUS_LABELS[t.status] || t.status}
                           </span>
-                        )}
-                        <span className={`sbx-badge ${tone}`}>
-                          <span className="sbx-dot" aria-hidden="true" />
-                          {t.status_label || STATUS_LABELS[t.status] || t.status}
+                        </td>
+                        <td>
+                          <span className="ts-var-chip" title={`${varCount} değişken`}>
+                            {varCount}
+                          </span>
+                        </td>
+                        <td>
+                          <span className="ts-num">{dateText}</span>
+                        </td>
+                        <td className="is-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="ts-row-acts">
+                            {t.status === "REJECTED" && (
+                              <button
+                                type="button"
+                                className="ts-icon-act is-primary"
+                                title="Kopyala ve düzelt"
+                                aria-label={`${t.name} kopyala`}
+                                onClick={() => void handleCloneTarget(t)}
+                              >
+                                <Copy size={15} strokeWidth={2} />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="ts-icon-act"
+                              title="Stüdyoda aç"
+                              aria-label={`${t.name} düzenle`}
+                              onClick={() => openEdit(t)}
+                            >
+                              <FilePenLine size={15} strokeWidth={2} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            {/* Mobile touch cards (<768px) */}
+            <div className="ts-mobile-cards">
+              {pagedTemplates.map((t) => {
+                const tone = STATUS_TONE[t.status] || "is-draft";
+                const picked = selectedIds.includes(t.id);
+                const displayTitle = humanizeTemplateTitle(t.name, t.system_usages);
+                const varCount = extractTemplateVariables(
+                  `${(t.header_json as MetaTemplateHeader)?.text || ""}\n${t.body_named || ""}\n${t.footer_text || ""}`,
+                ).length;
+                return (
+                  <article
+                    key={t.id}
+                    className={`ts-mcard${t.status === "REJECTED" ? " is-rejected" : ""}${picked ? " is-picked" : ""}`}
+                  >
+                    <div className="ts-mcard-head">
+                      <div className="ts-mcard-title-wrap">
+                        <span className="ts-mcard-title">{displayTitle}</span>
+                        <span className="ts-mcard-slug">
+                          {CATEGORY_LABELS[t.meta_category] || t.meta_category} · {t.language} · {varCount} değişken
                         </span>
                       </div>
-                    </div>
-
-                    <p className="sbx-card-snippet">{t.body_named || ""}</p>
-
-                    {t.is_system_active && t.system_usages?.length ? (
-                      <p className="sbx-card-usage">
-                        <span aria-hidden="true">⚡</span>
-                        {t.system_usages.map((u) => u.label).join(" · ")}
-                      </p>
-                    ) : null}
-
-                    {t.status === "REJECTED" && t.rejected_reason ? (
-                      <p className="sbx-card-usage is-danger">
-                        <span aria-hidden="true">⛔</span>
-                        {t.rejected_reason}
-                      </p>
-                    ) : null}
-
-                    <div className="sbx-card-foot">
-                      <span>📈 {t.usage_count ?? 0} gönderim</span>
-                      {t.app_template_id && <span>🔗 Uygulama eşi var</span>}
-                      <span>
-                        {t.approved_at
-                          ? `Onay: ${new Date(t.approved_at).toLocaleDateString("tr-TR")}`
-                          : t.updated_at
-                            ? new Date(t.updated_at).toLocaleDateString("tr-TR")
-                            : "—"}
+                      <span className={`ts-badge ${tone}`}>
+                        <span className="ts-badge-dot" aria-hidden="true" />
+                        {t.status_label || STATUS_LABELS[t.status] || t.status}
                       </span>
                     </div>
-                  </button>
+                    {t.status === "REJECTED" && t.rejected_reason ? (
+                      <p className="ts-mcard-error">{t.rejected_reason}</p>
+                    ) : (
+                      <div className="ts-mcard-body">
+                        <p className="ts-mcard-body-text">
+                          {formatTemplatePlainPreview(t.body_named || "") || "İçerik önizlemesi yok"}
+                        </p>
+                      </div>
+                    )}
+                    <div className="ts-mcard-foot">
+                      <label className="ts-check">
+                        <input
+                          type="checkbox"
+                          checked={picked}
+                          onChange={() => toggleSelected(t.id)}
+                          aria-label={`${t.name} seç`}
+                        />
+                        <span className="ts-num">Seç</span>
+                      </label>
+                      <button
+                        type="button"
+                        className="ts-mcard-cta"
+                        onClick={() => openEdit(t)}
+                      >
+                        <span>{t.status === "REJECTED" ? "Düzelt" : "Aç"}</span>
+                        <ChevronRight size={15} strokeWidth={2.2} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
 
-                  <div className="sbx-card-actions">
-                    <button type="button" className="sbx-btn is-sm" onClick={() => openEdit(t)}>
-                      {t.status === "APPROVED" ? "Görüntüle" : "Düzenle"}
-                    </button>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
-        </>
-      )}
-
-      {sheetOpen && (
-        <>
-          <div className="sbx-scrim" role="presentation" onClick={closeSheet} />
-          <aside
-            className="sbx-sheet"
-            data-pane={pane}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="meta-sablon-title"
-          >
-            <form className="sbx-sheet-form" onSubmit={handleSave}>
-              <header className="sbx-sheet-head">
-                <div className="sbx-sheet-head-text">
-                  <span className="sbx-sheet-eyebrow">Meta şablonu</span>
-                  <h2 id="meta-sablon-title">{editing ? editing.name : "Yeni Meta Şablonu"}</h2>
-                  <p>
-                    {editing
-                      ? `${CATEGORY_LABELS[editing.meta_category] || editing.meta_category} · ${editing.language}`
-                      : "Meta onayına gönderilecek WhatsApp şablonu oluşturun."}
-                  </p>
-                </div>
-                <div className="sbx-sheet-head-side">
-                  {editing && (
-                    <span className={`sbx-badge ${STATUS_TONE[editing.status] || "is-draft"}`}>
-                      <span className="sbx-dot" aria-hidden="true" />
-                      {STATUS_LABELS[editing.status] || editing.status}
-                    </span>
-                  )}
+            {visibleTemplates.length > PAGE_SIZE && (
+              <div className="ts-pagination">
+                <span className="ts-page-info">
+                  {visibleTemplates.length.toLocaleString("tr-TR")} şablondan{" "}
+                  {((safePage - 1) * PAGE_SIZE + 1).toLocaleString("tr-TR")}–
+                  {Math.min(safePage * PAGE_SIZE, visibleTemplates.length).toLocaleString("tr-TR")}
+                </span>
+                <div className="ts-page-btns">
                   <button
                     type="button"
-                    className="sbx-iconbtn"
-                    onClick={closeSheet}
-                    aria-label="Kapat"
+                    className="ts-page-btn"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
                   >
-                    ×
+                    Önceki
+                  </button>
+                  {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                    .filter((n) => n === 1 || n === totalPages || Math.abs(n - safePage) <= 1)
+                    .map((n, i, arr) => (
+                      <span key={n} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        {i > 0 && arr[i - 1] < n - 1 && (
+                          <span className="ts-page-info" style={{ padding: "0 2px" }}>…</span>
+                        )}
+                        <button
+                          type="button"
+                          aria-current={n === safePage ? "page" : undefined}
+                          className={`ts-page-btn${n === safePage ? " is-active" : ""}`}
+                          onClick={() => setPage(n)}
+                        >
+                          {n}
+                        </button>
+                      </span>
+                    ))}
+                  <button
+                    type="button"
+                    className="ts-page-btn"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Sonraki
                   </button>
                 </div>
-              </header>
+              </div>
+            )}
+          </div>
 
-              <div className="sbx-sheet-tabs" role="tablist">
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={pane === "edit"}
-                  className={pane === "edit" ? "is-active" : ""}
-                  onClick={() => setPane("edit")}
-                >
-                  Düzenle
+          {inspectedTemplate && (
+            <TemplateInspectorPanel
+              kicker="Canlı Önizleme"
+              title={inspectedTemplate.name}
+              subtitle={`${CATEGORY_LABELS[inspectedTemplate.meta_category] || inspectedTemplate.meta_category} · ${LANGUAGE_LABELS[inspectedTemplate.language] || inspectedTemplate.language}`}
+              statusLabel={inspectedTemplate.status_label || STATUS_LABELS[inspectedTemplate.status] || inspectedTemplate.status}
+              statusTone={
+                (STATUS_TONE[inspectedTemplate.status] || "is-draft") as
+                  | "is-approved"
+                  | "is-pending"
+                  | "is-rejected"
+                  | "is-draft"
+                  | "is-disabled"
+              }
+              headerType={(inspectedTemplate.header_json as MetaTemplateHeader)?.type}
+              headerText={(inspectedTemplate.header_json as MetaTemplateHeader)?.text}
+              bodyText={inspectedTemplate.body_named || ""}
+              footerText={inspectedTemplate.footer_text || ""}
+              buttons={(inspectedTemplate.buttons_json as MetaTemplateButton[]) || []}
+              previewContext={livePreviewContext}
+              rejectReason={inspectedTemplate.status === "REJECTED" ? inspectedTemplate.rejected_reason || "" : ""}
+              rejectDetail={inspectedTemplate.status === "REJECTED" ? inspectedTemplate.rejected_detail || "" : ""}
+              usageLabel={
+                inspectedTemplate.is_system_active && inspectedTemplate.system_usages?.length
+                  ? dedupeUsageLabels(inspectedTemplate.system_usages).join(" · ")
+                  : ""
+              }
+              stats={[
+                { label: "Gönderim", value: (inspectedTemplate.usage_count ?? 0).toLocaleString("tr-TR") },
+                { label: "Uygulama Eşi", value: inspectedTemplate.app_template_id ? "Bağlı" : "Yok" },
+                {
+                  label: "Güncelleme",
+                  value: inspectedTemplate.updated_at
+                    ? new Date(inspectedTemplate.updated_at).toLocaleDateString("tr-TR", {
+                        day: "2-digit",
+                        month: "short",
+                      })
+                    : "—",
+                },
+              ]}
+              actions={
+                <>
+                  <button
+                    type="button"
+                    className="ts-btn is-primary"
+                    onClick={() => openEdit(inspectedTemplate)}
+                  >
+                    <FilePenLine size={14} strokeWidth={2} aria-hidden="true" />
+                    <span>{inspectedTemplate.status === "APPROVED" ? "Stüdyoda aç" : "Düzenle"}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ts-btn"
+                    disabled={saving}
+                    onClick={() => void handleCloneTarget(inspectedTemplate)}
+                  >
+                    <Copy size={14} strokeWidth={2} aria-hidden="true" />
+                    <span>Kopyala</span>
+                  </button>
+                </>
+              }
+            />
+          )}
+        </div>
+      )}
+
+      {/* FULL-SCREEN 2-COLUMN TEMPLATE STUDIO */}
+      {sheetOpen && (
+        <div
+          className="ts-studio"
+          data-pane={pane}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="meta-studio-title"
+        >
+          <form className="ts-studio-form" onSubmit={handleSave}>
+            <header className="ts-studio-head">
+              <div className="ts-studio-head-left">
+                <button type="button" className="ts-studio-back" onClick={closeSheet} disabled={saving}>
+                  <ArrowLeft size={15} strokeWidth={2} aria-hidden="true" />
+                  <span>Listeye dön</span>
                 </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={pane === "preview"}
-                  className={pane === "preview" ? "is-active" : ""}
-                  onClick={() => setPane("preview")}
-                >
-                  Önizleme
-                </button>
+                <div className="ts-studio-title-wrap">
+                  <div className="ts-studio-title-row">
+                    <h2 id="meta-studio-title" className="ts-studio-title">
+                      {editing ? humanizeTemplateTitle(editing.name, editing.system_usages) : "Yeni Meta Şablonu"}
+                    </h2>
+                    {editing && (
+                      <span className={`ts-badge ${STATUS_TONE[editing.status] || "is-draft"}`}>
+                        <span className="ts-badge-dot" aria-hidden="true" />
+                        {STATUS_LABELS[editing.status] || editing.status}
+                      </span>
+                    )}
+                  </div>
+                  {editing && (
+                    <span className="ts-studio-sub">
+                      {editing.name} · {CATEGORY_LABELS[editing.meta_category] || editing.meta_category} · {LANGUAGE_LABELS[editing.language] || editing.language}
+                    </span>
+                  )}
+                </div>
               </div>
 
-              <div className="sbx-sheet-body">
-                <div className="sbx-sheet-main">
+              <div className="ts-studio-head-actions">
+                {editing ? (
+                  <>
+                    <button type="submit" className={locked ? "ts-btn is-primary" : "ts-btn"} disabled={saving}>
+                      {saving ? "Kaydediliyor…" : locked ? "Yerel alanları kaydet" : "Taslağı kaydet"}
+                    </button>
+                    {(editing.status === "DRAFT" || editing.status === "REJECTED") && (
+                      <button
+                        type="button"
+                        className="ts-btn is-primary"
+                        disabled={saving || contentIssues.length > 0}
+                        title={contentIssues.length > 0 ? contentIssues.join(" ") : undefined}
+                        onClick={() => {
+                          void (async () => {
+                            if (!locked) {
+                              setSaving(true);
+                              setError(null);
+                              try {
+                                const saved = await updateLocalMetaTemplate(editing.id, payload());
+                                setEditing(saved);
+                                const submitted = saved.status === "REJECTED"
+                                  ? await resubmitLocalMetaTemplate(saved.id)
+                                  : await submitLocalMetaTemplate(saved.id);
+                                setEditing(submitted);
+                                setMessage("Değişiklikler kaydedildi ve Meta onayına gönderildi.");
+                                await load();
+                              } catch (err) {
+                                setError(err instanceof Error ? err.message : "Gönderim başarısız");
+                              } finally {
+                                setSaving(false);
+                              }
+                            } else {
+                              await runAction(
+                                "Meta'ya gönderildi",
+                                () => (editing.status === "REJECTED"
+                                  ? resubmitLocalMetaTemplate(editing.id)
+                                  : submitLocalMetaTemplate(editing.id)),
+                              );
+                            }
+                          })();
+                        }}
+                      >
+                        <Send size={14} strokeWidth={2} aria-hidden="true" />
+                        <span>{editing.status === "REJECTED" ? "Yeniden onaya gönder" : "Meta onayına gönder"}</span>
+                      </button>
+                    )}
+                  </>
+                ) : (
+                  <button type="submit" className="ts-btn is-primary" disabled={saving}>
+                    {saving ? "Kaydediliyor…" : "Taslağı oluştur"}
+                  </button>
+                )}
+              </div>
+            </header>
+
+            <div className="ts-studio-tabs" role="tablist">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={pane === "edit"}
+                className={pane === "edit" ? "is-active" : ""}
+                onClick={() => setPane("edit")}
+              >
+                Düzenle
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={pane === "preview"}
+                className={pane === "preview" ? "is-active" : ""}
+                onClick={() => setPane("preview")}
+              >
+                Önizleme
+              </button>
+            </div>
+
+            <div className="ts-studio-scroll">
+              <div className="ts-studio-grid">
+                <div className="ts-studio-main">
                   {editing?.status === "REJECTED" && (
-                    <div className="sbx-note is-danger">
-                      <span aria-hidden="true">⛔</span>
+                    <div className="ts-note is-danger" role="alert">
+                      <AlertCircle size={15} strokeWidth={2} aria-hidden="true" />
                       <div>
-                        <strong>Meta bu şablonu reddetti: {editing.rejected_reason || "—"}</strong>
-                        {editing.rejected_detail && <p>{editing.rejected_detail}</p>}
-                        {editing.last_submitted_at && (
-                          <p>
-                            Son gönderim:{" "}
-                            {new Date(editing.last_submitted_at).toLocaleString("tr-TR")}
-                          </p>
-                        )}
-                        <p>Gerekli düzeltmeleri yapıp aşağıdan yeniden onaya gönderebilirsiniz.</p>
+                        <strong>Meta reddetti: {editing.rejected_reason || "—"}</strong>
+                        {editing.rejected_detail && <p style={{ margin: "3px 0 0" }}>{editing.rejected_detail}</p>}
                       </div>
                     </div>
                   )}
 
                   {locked && (
-                    <div className="sbx-note is-warn">
-                      <span aria-hidden="true">🔒</span>
-                      <div>
-                        <strong>
-                          İçerik kilitli ({STATUS_LABELS[editing!.status] || editing!.status})
-                        </strong>
-                        <p>
-                          Meta gövdesi ve başlığı değiştirilemez. <strong>Kullanım alanı</strong> ve{" "}
-                          <strong>şablon grubu</strong> yerelde kalır; kaydedebilirsiniz. İçerik
-                          değişikliği için “Kopyala” ile yeni sürüm oluşturun.
-                        </p>
-                      </div>
+                    <div className="ts-note is-warn">
+                      <Lock size={14} strokeWidth={2} aria-hidden="true" />
+                      <span>
+                        Onaylı / incelemedeki şablon içeriği kilitlidir. Değiştirmek için{" "}
+                        <strong>Kopyala</strong> ile yeni sürüm oluşturun.
+                      </span>
                     </div>
                   )}
 
-                  <section className="sbx-block">
-                    <div className="sbx-block-head">
-                      <span aria-hidden="true">🏷</span> Kimlik
+                  {(error || message) && (
+                    <>
+                      {error && <div className="ts-note is-danger" role="alert">{error}</div>}
+                      {message && <div className="ts-note is-ok" role="status">{message}</div>}
+                    </>
+                  )}
+
+                  <section className="ts-card">
+                    <div className="ts-card-head">
+                      <span className="ts-card-head-left">
+                        <Tag size={14} strokeWidth={2} aria-hidden="true" />
+                        1. Temel Bilgiler ve Kategori
+                      </span>
                     </div>
-                    <div className="sbx-block-body">
-                      <div className="sbx-field">
-                        <label className="sbx-label" htmlFor="meta-name">Şablon adı</label>
-                        <input
-                          id="meta-name"
-                          className="sbx-input"
-                          value={form.name}
-                          disabled={!!editing || locked}
-                          onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-                          placeholder="hosgeldin_mesaji"
-                          required
-                        />
-                        <p className="sbx-hint">
-                          Yalnızca küçük harf ve alt çizgi. Oluşturduktan sonra değiştirilemez.
-                        </p>
+                    <div className="ts-card-body">
+                      <div className="ts-row-2">
+                        <div className="ts-field">
+                          <label className="ts-label" htmlFor="meta-name">Şablon adı</label>
+                          <input
+                            id="meta-name"
+                            className="ts-input is-mono"
+                            maxLength={512}
+                            value={form.name}
+                            disabled={!!editing || locked}
+                            onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+                            onBlur={() => {
+                              if (!editing && !locked && form.name) {
+                                const slug = suggestMetaTemplateName(form.name);
+                                if (slug && slug !== form.name) {
+                                  setForm((f) => ({ ...f, name: slug }));
+                                }
+                              }
+                            }}
+                            placeholder="hosgeldin_mesaji"
+                            required
+                          />
+                          {!editing && !locked && form.name && suggestMetaTemplateName(form.name) !== form.name && (
+                            <span className="ts-hint" style={{ marginTop: 4 }}>
+                              Meta adı önerisi: <code>{suggestMetaTemplateName(form.name)}</code> (odak dışına çıkınca otomatik dönüşür)
+                            </span>
+                          )}
+                        </div>
+                        <div className="ts-field">
+                          <span className="ts-label">Dil</span>
+                          <AuraSelect
+                            id="meta-lang"
+                            value={form.language}
+                            options={formLangOptions}
+                            disabled={locked}
+                            ariaLabel="Dil"
+                            size="sm"
+                            onChange={(val) => setForm((f) => ({ ...f, language: val }))}
+                          />
+                        </div>
                       </div>
 
-                      <div className="sbx-row">
-                        <div className="sbx-field">
-                          <label className="sbx-label" htmlFor="meta-lang">Dil</label>
-                          <select
-                            id="meta-lang"
-                            className="sbx-select"
-                            value={form.language}
-                            disabled={locked}
-                            onChange={(e) => setForm((f) => ({ ...f, language: e.target.value }))}
-                          >
-                            <option value="tr">Türkçe (tr)</option>
-                            <option value="en">English (en)</option>
-                            <option value="en_US">English US (en_US)</option>
-                          </select>
+                      <div className="ts-field">
+                        <span className="ts-label" id="meta-cat-lbl">Meta şablon kategorisi</span>
+                        <div className="ts-cat-grid" role="radiogroup" aria-labelledby="meta-cat-lbl">
+                          {CATEGORY_CARDS.map((card) => (
+                            <button
+                              key={card.value}
+                              type="button"
+                              role="radio"
+                              aria-checked={form.meta_category === card.value}
+                              disabled={locked}
+                              className={`ts-cat-card${form.meta_category === card.value ? " is-active" : ""}`}
+                              onClick={() => setForm((f) => ({ ...f, meta_category: card.value }))}
+                            >
+                              <strong className="ts-tab-full">{card.title}</strong>
+                              <strong className="ts-tab-short">{card.shortTitle}</strong>
+                              <span>{card.desc}</span>
+                            </button>
+                          ))}
                         </div>
-                        <div className="sbx-field">
-                          <label className="sbx-label" htmlFor="meta-cat">Meta kategorisi</label>
-                          <select
-                            id="meta-cat"
-                            className="sbx-select"
-                            value={form.meta_category}
-                            disabled={locked}
-                            onChange={(e) => setForm((f) => ({ ...f, meta_category: e.target.value }))}
-                          >
-                            <option value="UTILITY">Bilgilendirme (Utility)</option>
-                            <option value="MARKETING">Pazarlama (Marketing)</option>
-                            <option value="AUTHENTICATION">Doğrulama (Authentication)</option>
-                          </select>
-                        </div>
+                        <p className="ts-hint ts-cat-active-desc">
+                          {CATEGORY_CARDS.find((c) => c.value === form.meta_category)?.desc}
+                        </p>
                       </div>
 
                       {!editing && (
@@ -1701,32 +2230,28 @@ export default function MetaSablonlarClient() {
                         />
                       )}
 
-                      <div className="sbx-row">
-                        <div className="sbx-field">
-                          <label className="sbx-label" htmlFor="meta-group">Şablon grubu</label>
-                          <select
+                      <div className="ts-row-2">
+                        <div className="ts-field">
+                          <span className="ts-label">Şablon grubu</span>
+                          <AuraSelect
                             id="meta-group"
-                            className="sbx-select"
                             value={form.template_group || ""}
-                            onChange={(e) => setForm((f) => ({ ...f, template_group: e.target.value }))}
-                          >
-                            <option value="">Genel</option>
-                            {templateGroups.map((group) => (
-                              <option key={group.key} value={group.key}>{group.label}</option>
-                            ))}
-                          </select>
-                          <p className="sbx-hint">
-                            Bildirim sayfasındaki grup. Meta’ya gönderilmez; olay seçilince otomatik dolar.
-                          </p>
+                            options={formGroupOptions}
+                            ariaLabel="Şablon grubu"
+                            size="sm"
+                            onChange={(val) => setForm((f) => ({ ...f, template_group: val }))}
+                          />
                         </div>
-                        <div className="sbx-field">
-                          <label className="sbx-label" htmlFor="meta-usage">Kullanım alanı</label>
-                          <select
+                        <div className="ts-field">
+                          <span className="ts-label">Kullanım alanı</span>
+                          <AuraSelect
                             id="meta-usage"
-                            className="sbx-select"
                             value={form.usage_scope}
-                            onChange={(e) => setForm((f) => {
-                              const usage_scope = e.target.value as MetaTemplateUsage;
+                            options={formUsageOptions}
+                            ariaLabel="Kullanım alanı"
+                            size="sm"
+                            onChange={(val) => setForm((f) => {
+                              const usage_scope = val as MetaTemplateUsage;
                               return {
                                 ...f,
                                 usage_scope,
@@ -1735,45 +2260,27 @@ export default function MetaSablonlarClient() {
                                   : f.campaign_audience,
                               };
                             })}
-                          >
-                            {(Object.keys(META_TEMPLATE_USAGE_LABELS) as MetaTemplateUsage[]).map(
-                              (scope) => (
-                                <option key={scope} value={scope}>
-                                  {META_TEMPLATE_USAGE_LABELS[scope]}
-                                </option>
-                              ),
-                            )}
-                          </select>
-                          <p className="sbx-hint">
-                            Şablonun hangi ekranda seçilebileceğini belirler. Onaydan sonra da değişir.
-                          </p>
+                          />
                         </div>
                       </div>
 
                       {form.usage_scope === "CAMPAIGN" && (
-                        <div className="sbx-field">
-                          <label className="sbx-label" htmlFor="meta-camp-aud">Toplu gönderim kitlesi</label>
-                          <select
+                        <div className="ts-field">
+                          <span className="ts-label">Toplu gönderim kitlesi</span>
+                          <AuraSelect
                             id="meta-camp-aud"
-                            className="sbx-select"
                             value={form.campaign_audience || "genel"}
-                            onChange={(e) => setForm((f) => ({ ...f, campaign_audience: e.target.value }))}
-                          >
-                            <option value="veli">Veli</option>
-                            <option value="ogrenci">Öğrenci</option>
-                            <option value="personel">Personel</option>
-                            <option value="genel">Genel (tüm kitleler)</option>
-                          </select>
-                          <p className="sbx-hint">
-                            Veli / öğrenci / personel yalnızca o kitlede görünür.
-                            Genel; veli, öğrenci, personel ve karma seçimlerin hepsinde kullanılır.
-                          </p>
+                            options={formCampaignAudienceOptions}
+                            ariaLabel="Toplu gönderim kitlesi"
+                            size="sm"
+                            onChange={(val) => setForm((f) => ({ ...f, campaign_audience: val }))}
+                          />
                         </div>
                       )}
 
                       {!editing && (
                         <>
-                          <label className="sbx-check">
+                          <label className="ts-check">
                             <input
                               type="checkbox"
                               checked={!!form.also_create_app_template}
@@ -1782,35 +2289,23 @@ export default function MetaSablonlarClient() {
                                 also_create_app_template: e.target.checked,
                               }))}
                             />
-                            <span>
-                              Aynı metinle uygulama şablonu da oluştur
-                              <small>
-                                24 saatlik pencere açıkken uygulama, kapalıyken Meta şablonu
-                                kullanılır. Metinler eşleştirilir.
-                              </small>
-                            </span>
+                            <span>Aynı metinle uygulama şablonu da oluştur</span>
                           </label>
-
                           {form.also_create_app_template && (
-                            <div className="sbx-field">
-                              <label className="sbx-label" htmlFor="meta-app-name">
-                                Uygulama şablon adı
-                              </label>
+                            <div className="ts-field">
+                              <label className="ts-label" htmlFor="meta-app-name">Uygulama şablon adı</label>
                               <input
                                 id="meta-app-name"
-                                className="sbx-input"
+                                className="ts-input"
+                                maxLength={200}
                                 value={form.app_template_name}
-                                onChange={(e) => setForm((f) => ({
-                                  ...f,
-                                  app_template_name: e.target.value,
-                                }))}
-                                placeholder="Boş bırakılırsa Meta adından üretilir"
+                                onChange={(e) => setForm((f) => ({ ...f, app_template_name: e.target.value }))}
+                                placeholder="Otomatik üretilir"
                               />
                             </div>
                           )}
-
                           {bindContext && (
-                            <label className="sbx-check">
+                            <label className="ts-check">
                               <input
                                 type="checkbox"
                                 checked={!!bindContext.bind}
@@ -1819,8 +2314,7 @@ export default function MetaSablonlarClient() {
                                 ))}
                               />
                               <span>
-                                Kaydedince bildirim olayına bağla
-                                <small>{bindContext.eventKey}</small>
+                                Kaydedince olaya bağla <small>{bindContext.eventKey}</small>
                               </span>
                             </label>
                           )}
@@ -1829,36 +2323,31 @@ export default function MetaSablonlarClient() {
                     </div>
                   </section>
 
-                  <section className="sbx-block">
-                    <div className="sbx-block-head">
-                      <span aria-hidden="true">✍️</span> Mesaj içeriği
+                  <section className="ts-card">
+                    <div className="ts-card-head">
+                      <span className="ts-card-head-left">
+                        <MessageSquareText size={14} strokeWidth={2} aria-hidden="true" />
+                        2. Mesaj İçeriği ve Değişkenler
+                      </span>
+                      <span className="ts-num">{(form.body_named || "").length} / 1024</span>
                     </div>
-                    <div className="sbx-block-body">
+                    <div className="ts-card-body">
                       <MessageComposer
                         id="meta-body"
                         value={createComposerState(form.body_named)}
-                        onChange={(state: ComposerState) =>
-                          setForm((f) => ({ ...f, body_named: state.text }))
-                        }
+                        onChange={(state: ComposerState) => setForm((f) => ({ ...f, body_named: state.text }))}
                         showPreview={false}
+                        maxLength={1024}
                         disabled={locked}
                         placeholder="Merhaba {{veli_ad}}, {{ogrenci_ad}} için bilgilendirme…"
                         onTextareaMount={setBodyNode}
                       />
-                      <p className="sbx-hint">
-                        Anlamlı değişkenler kullanın; Meta’nın numaralı parametreleri arka planda
-                        otomatik oluşturulur.
-                      </p>
                       {contentIssues.length > 0 && (
-                        <div className="sbx-note is-warn">
-                          <span aria-hidden="true">⚠️</span>
+                        <div className="ts-note is-warn">
+                          <AlertTriangle size={14} strokeWidth={2} aria-hidden="true" />
                           <div>
-                            <strong>Meta bu şablonu reddeder</strong>
-                            <ul>
-                              {contentIssues.map((issue) => (
-                                <li key={issue}>{issue}</li>
-                              ))}
-                            </ul>
+                            <strong>Meta red riski</strong>
+                            <ul>{contentIssues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
                           </div>
                         </div>
                       )}
@@ -1869,28 +2358,24 @@ export default function MetaSablonlarClient() {
                         />
                       )}
                       {exampleVars.length > 0 && (
-                        <div className="sbx-field" style={{ marginTop: 16 }}>
-                          <span className="sbx-label">Meta onay örneği</span>
-                          <p className="sbx-hint">
-                            Yalnızca Meta incelemesine gider. Toplu gönderimde buradaki metin kullanılmaz.
-                          </p>
+                        <div className="ts-field">
+                          <span className="ts-label">Meta onay örneği</span>
                           {exampleVars.map((key) => (
-                            <label key={key} className="sbx-field" style={{ marginTop: 8 }}>
-                              <span className="sbx-label">
-                                {TEMPLATE_VARIABLES.find((item) => item.key === key)?.label || key}
-                                {" "}
+                            <label key={key} className="ts-field" style={{ marginTop: 6 }}>
+                              <span className="ts-label">
+                                {TEMPLATE_VARIABLES.find((item) => item.key === key)?.label || key}{" "}
                                 <code>{`{{${key}}}`}</code>
                               </span>
                               <textarea
-                                className="sbx-input"
-                                rows={3}
+                                className="ts-textarea"
+                                rows={2}
                                 disabled={locked}
                                 value={form.example_values[key] || ""}
                                 onChange={(e) => setForm((f) => ({
                                   ...f,
                                   example_values: { ...f.example_values, [key]: e.target.value },
                                 }))}
-                                placeholder="Meta onayına gidecek örnek cümle"
+                                placeholder="Örnek değer"
                               />
                             </label>
                           ))}
@@ -1899,127 +2384,98 @@ export default function MetaSablonlarClient() {
                     </div>
                   </section>
 
-                  <section className="sbx-block">
-                    <div className="sbx-block-head">
-                      <span aria-hidden="true">🧩</span> Başlık &amp; alt bilgi
+                  <section className="ts-card">
+                    <div className="ts-card-head">
+                      <span className="ts-card-head-left">
+                        <LayoutTemplate size={14} strokeWidth={2} aria-hidden="true" />
+                        3. Başlık ve Alt Bilgi
+                      </span>
                     </div>
-                    <div className="sbx-block-body">
-                      <div className="sbx-row">
-                        <div className="sbx-field">
-                          <label className="sbx-label" htmlFor="meta-header-type">Başlık türü</label>
-                          <select
+                    <div className="ts-card-body">
+                      <div className="ts-row-2">
+                        <div className="ts-field">
+                          <span className="ts-label">Başlık türü</span>
+                          <AuraSelect
                             id="meta-header-type"
-                            className="sbx-select"
                             value={form.header.type || "NONE"}
+                            options={formHeaderTypeOptions}
                             disabled={locked}
-                            onChange={(e) => setForm((f) => ({
-                              ...f,
-                              header: { ...f.header, type: e.target.value },
-                            }))}
-                          >
-                            <option value="NONE">Yok</option>
-                            <option value="TEXT">Metin</option>
-                            <option value="IMAGE">Görsel</option>
-                            <option value="VIDEO">Video</option>
-                            <option value="DOCUMENT">Belge</option>
-                          </select>
+                            ariaLabel="Başlık türü"
+                            size="sm"
+                            onChange={(val) => setForm((f) => ({ ...f, header: { ...f.header, type: val } }))}
+                          />
                         </div>
                         {form.header.type === "TEXT" && (
-                          <div className="sbx-field">
-                            <label className="sbx-label" htmlFor="meta-header-text">Başlık metni</label>
+                          <div className="ts-field">
+                            <label className="ts-label" htmlFor="meta-header-text">Başlık metni</label>
                             <input
                               id="meta-header-text"
-                              className="sbx-input"
+                              className="ts-input"
+                              maxLength={60}
                               value={form.header.text || ""}
                               disabled={locked}
-                              onChange={(e) => setForm((f) => ({
-                                ...f,
-                                header: { ...f.header, text: e.target.value },
-                              }))}
+                              onChange={(e) => setForm((f) => ({ ...f, header: { ...f.header, text: e.target.value } }))}
                             />
-                            <p className="sbx-hint">
-                              Yeni satır, emoji, yıldız (*) ve biçimlendirme (* _ ~ `) kullanılamaz.
-                            </p>
                           </div>
                         )}
                       </div>
 
                       {headerIssues.length > 0 && (
-                        <div className="sbx-note is-warn">
-                          <span aria-hidden="true">⚠️</span>
-                          <div>
-                            <strong>Başlık Meta kurallarına uymuyor</strong>
-                            <ul>
-                              {headerIssues.map((issue) => (
-                                <li key={issue}>{issue}</li>
-                              ))}
-                            </ul>
-                          </div>
+                        <div className="ts-note is-warn">
+                          <AlertTriangle size={14} strokeWidth={2} aria-hidden="true" />
+                          <ul>{headerIssues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
                         </div>
                       )}
 
                       {["IMAGE", "VIDEO", "DOCUMENT"].includes(form.header.type || "") && !locked && (
-                        <div className="sbx-field">
-                          <span className="sbx-label">Örnek medya (Meta onayı için zorunlu)</span>
+                        <div className="ts-field">
+                          <span className="ts-label">Örnek medya</span>
                           <input
                             type="file"
-                            className="sbx-input"
-                            accept={
-                              form.header.type === "IMAGE" ? "image/*"
-                                : form.header.type === "VIDEO" ? "video/*"
-                                  : ".pdf,application/pdf"
-                            }
-                            onChange={(e) => onHeaderMedia(e.target.files?.[0] || null)}
+                            className="ts-input"
+                            accept={form.header.type === "IMAGE" ? "image/*" : form.header.type === "VIDEO" ? "video/*" : ".pdf,application/pdf"}
+                            disabled={saving}
+                            onChange={(e) => { const f = e.target.files?.[0] || null; e.target.value = ""; void onHeaderMedia(f); }}
                           />
                           {form.header.example_handle && (
-                            <p className="sbx-hint">✅ Örnek medya yüklendi.</p>
+                            <span className="ts-badge is-approved">
+                              <CheckCircle2 size={12} strokeWidth={2} aria-hidden="true" />
+                              Yüklendi
+                            </span>
                           )}
                         </div>
                       )}
 
-                      <div className="sbx-field">
-                        <label className="sbx-label" htmlFor="meta-footer">
-                          Alt bilgi (isteğe bağlı)
+                      <div className="ts-field">
+                        <label className="ts-label" htmlFor="meta-footer">
+                          Alt bilgi ({form.footer_text.length}/{FOOTER_MAX})
                         </label>
                         <input
                           id="meta-footer"
                           ref={footerRef}
-                          className="sbx-input"
+                          className="ts-input"
                           maxLength={FOOTER_MAX}
                           value={form.footer_text}
                           disabled={locked}
                           placeholder="Örn. 3K Kampüs — {{sube}}"
                           onChange={(e) => setForm((f) => ({ ...f, footer_text: e.target.value }))}
                         />
-                        <p className="sbx-hint">
-                          {form.footer_text.length}/{FOOTER_MAX} karakter
-                        </p>
                         {!locked && (
                           <>
-                            <p className="sbx-hint">
-                              Değişken de kullanabilirsiniz. Meta alt bilgide parametre kabul
-                              etmediği için değeri onaya giderken sabitlenir; gönderimde
-                              kişiye göre değişmez.
-                            </p>
                             <TemplateVariablePanel
                               onInsert={insertFooterVariable}
                               allowedKeys={FOOTER_VARIABLE_KEYS}
                             />
                             {footerVars.map((key) => (
-                              <label key={key} className="sbx-field" style={{ marginTop: 8 }}>
-                                <span className="sbx-label">
-                                  <code>{`{{${key}}}`}</code> yerine yazılacak sabit metin
-                                </span>
+                              <label key={key} className="ts-field" style={{ marginTop: 6 }}>
+                                <span className="ts-label"><code>{`{{${key}}}`}</code> sabit metni</span>
                                 <input
-                                  className="sbx-input"
+                                  className="ts-input"
                                   value={form.example_values[key] || ""}
                                   onChange={(e) => setForm((f) => ({
                                     ...f,
                                     example_values: { ...f.example_values, [key]: e.target.value },
                                   }))}
-                                  placeholder={
-                                    TEMPLATE_VARIABLES.find((item) => item.key === key)?.label || key
-                                  }
                                 />
                               </label>
                             ))}
@@ -2029,48 +2485,41 @@ export default function MetaSablonlarClient() {
                     </div>
                   </section>
 
-                  <section className="sbx-block">
-                    <div className="sbx-block-head">
-                      <span aria-hidden="true">🔘</span> Butonlar
+                  <section className="ts-card">
+                    <div className="ts-card-head">
+                      <span className="ts-card-head-left">
+                        <MousePointerClick size={14} strokeWidth={2} aria-hidden="true" />
+                        4. Etkileşimli Butonlar
+                      </span>
                     </div>
-                    <div className="sbx-block-body">
+                    <div className="ts-card-body">
                       {!locked && (
-                        <div className="sbx-btnbar">
-                          <button type="button" className="sbx-btn is-sm" onClick={() => addButton("QUICK_REPLY")}>
-                            + Hızlı yanıt
-                          </button>
-                          <button type="button" className="sbx-btn is-sm" onClick={() => addButton("URL")}>
-                            + Bağlantı
-                          </button>
-                          <button type="button" className="sbx-btn is-sm" onClick={() => addButton("PHONE_NUMBER")}>
-                            + Telefon
-                          </button>
+                        <div className="ts-btnbar">
+                          <button type="button" className="ts-btn is-sm" disabled={buttonCounts.total >= 10 || buttonCounts.qr >= 10} onClick={() => addButton("QUICK_REPLY")}>+ Hızlı yanıt</button>
+                          <button type="button" className="ts-btn is-sm" disabled={buttonCounts.total >= 10 || buttonCounts.url >= 2} onClick={() => addButton("URL")}>+ Bağlantı</button>
+                          <button type="button" className="ts-btn is-sm" disabled={buttonCounts.total >= 10 || buttonCounts.phone >= 1} onClick={() => addButton("PHONE_NUMBER")}>+ Telefon</button>
                         </div>
                       )}
-
                       {form.buttons.length === 0 ? (
-                        <p className="sbx-hint">Henüz buton yok. En fazla 3 buton ekleyebilirsiniz.</p>
+                        <p className="ts-hint">Buton yok (maks. 10: en fazla 2 bağlantı, 1 telefon)</p>
                       ) : (
                         <div>
                           {form.buttons.map((btn, idx) => (
-                            <div key={idx} className="sbx-btnrow">
-                              <span className="sbx-btnrow-type">
-                                {btn.type === "QUICK_REPLY"
-                                  ? "Hızlı yanıt"
-                                  : btn.type === "URL"
-                                    ? "Bağlantı"
-                                    : "Telefon"}
+                            <div key={idx} className="ts-btnrow">
+                              <span className="ts-btnrow-type">
+                                {btn.type === "QUICK_REPLY" ? "Hızlı yanıt" : btn.type === "URL" ? "Bağlantı" : "Telefon"}
                               </span>
                               <input
-                                className="sbx-input"
+                                className="ts-input"
                                 value={btn.text || ""}
                                 disabled={locked}
+                                maxLength={25}
                                 placeholder="Buton metni"
                                 onChange={(e) => updateButton(idx, { text: e.target.value })}
                               />
                               {btn.type === "URL" && (
                                 <input
-                                  className="sbx-input"
+                                  className="ts-input"
                                   value={btn.url || ""}
                                   disabled={locked}
                                   placeholder="https://site.com/{{odeme_link}}"
@@ -2079,7 +2528,7 @@ export default function MetaSablonlarClient() {
                               )}
                               {(btn.type === "PHONE_NUMBER" || btn.type === "PHONE") && (
                                 <input
-                                  className="sbx-input"
+                                  className="ts-input"
                                   value={btn.phone_number || btn.phone || ""}
                                   disabled={locked}
                                   placeholder="+90555…"
@@ -2087,11 +2536,7 @@ export default function MetaSablonlarClient() {
                                 />
                               )}
                               {!locked && (
-                                <button
-                                  type="button"
-                                  className="sbx-btn is-sm is-danger"
-                                  onClick={() => removeButton(idx)}
-                                >
+                                <button type="button" className="ts-btn is-sm is-danger" onClick={() => removeButton(idx)}>
                                   Kaldır
                                 </button>
                               )}
@@ -2103,87 +2548,79 @@ export default function MetaSablonlarClient() {
                   </section>
 
                   {editing && (
-                    <section className="sbx-block">
-                      <div className="sbx-block-head">
-                        <span aria-hidden="true">🛠</span> Şablon işlemleri
+                    <section className="ts-card">
+                      <div className="ts-card-head">
+                        <span className="ts-card-head-left">
+                          <Wrench size={14} strokeWidth={2} aria-hidden="true" />
+                          İşlemler
+                        </span>
                       </div>
-                      <div className="sbx-block-body">
-                        <div className="sbx-btnbar">
-                          <button type="button" className="sbx-btn is-sm" disabled={saving} onClick={handleClone}>
-                            Kopyala
+                      <div className="ts-card-body">
+                        <div className="ts-btnbar">
+                          <button type="button" className="ts-btn is-sm" disabled={saving} onClick={handleClone}>
+                            <Copy size={13} strokeWidth={2} aria-hidden="true" />
+                            <span>Kopyala</span>
                           </button>
                           {editing.status !== "DRAFT" && (
                             <button
                               type="button"
-                              className="sbx-btn is-sm"
+                              className="ts-btn is-sm"
                               disabled={saving}
-                              onClick={() => runAction(
-                                "Durum güncellendi",
-                                () => refreshLocalMetaTemplateStatus(editing.id),
-                              )}
+                              onClick={() => runAction("Durum güncellendi", () => refreshLocalMetaTemplateStatus(editing.id))}
                             >
-                              ⟳ Meta durumunu sorgula
+                              <RefreshCw size={13} strokeWidth={2} aria-hidden="true" />
+                              <span>Durum sorgula</span>
                             </button>
                           )}
                           {!editing.app_template_id && (
                             <button
                               type="button"
-                              className="sbx-btn is-sm"
+                              className="ts-btn is-sm"
                               disabled={saving || !(editing.body_named || "").trim()}
                               onClick={handleCreateAppFromEditing}
                             >
-                              Uygulamaya aktar
+                              <Link2 size={13} strokeWidth={2} aria-hidden="true" />
+                              <span>Uygulamaya aktar</span>
                             </button>
                           )}
                           <button
                             type="button"
-                            className="sbx-btn is-sm is-danger"
+                            className="ts-btn is-sm is-danger"
                             disabled={saving || !!editing.is_system_active}
-                            title={
-                              editing.is_system_active
-                                ? "Bildirimde kullanılıyor, silinemez"
-                                : "Şablonu sil"
-                            }
+                            title={editing.is_system_active ? "Bildirimde kullanılıyor, silinemez" : "Şablonu sil"}
                             onClick={handleDelete}
                           >
-                            Sil
+                            <Trash2 size={13} strokeWidth={2} aria-hidden="true" />
+                            <span>Sil</span>
                           </button>
                         </div>
-                        <p className="sbx-hint">
-                          {editing.is_system_active
-                            ? `Bildirimde kullanılıyor${
-                              editing.system_usages?.length
-                                ? `: ${editing.system_usages.map((u) => u.label).join(", ")}`
-                                : ""
-                            }. Önce Bildirim Şablonları’ndan bağlantıyı kaldırın.`
-                            : editing.app_template_id
-                              ? `Uygulama şablonu bağlı: ${editing.app_template_name || "—"}. Silinince o da silinir; düzenleme otomatik yansır.`
-                              : "Uygulama şablonu henüz bağlı değil; 24 saatlik pencere açıkken serbest mesaj gönderebilmek için aktarın."}
-                        </p>
+                        {editing.is_system_active && editing.system_usages?.length ? (
+                          <p className="ts-hint">Aktif: {dedupeUsageLabels(editing.system_usages).join(" · ")}</p>
+                        ) : editing.app_template_id ? (
+                          <p className="ts-hint">Bağlı uygulama şablonu: {editing.app_template_name || "—"}</p>
+                        ) : null}
                       </div>
                     </section>
                   )}
                 </div>
 
-                <aside className="sbx-sheet-side">
-                  <div className="sbx-preview">
-                    <div className="sbx-preview-head">
-                      <span>WhatsApp önizleme</span>
-                      <span>{(form.body_named || "").length} karakter</span>
+                <aside className="ts-studio-side">
+                  <div className="ts-card">
+                    <div className="ts-card-head">
+                      <span>Canlı WhatsApp Önizleme</span>
+                      <span className="ts-num">{(form.body_named || "").length} kr</span>
                     </div>
-                    <div className="sbx-preview-canvas">
-                      <div className="sbx-bubble">
+                    <div className="ts-preview-canvas">
+                      <div className="ts-preview-bubble">
                         {form.header.type === "TEXT" && form.header.text && (
-                          <p className="sbx-bubble-header">
-                            {resolvePreviewVariables(form.header.text, livePreviewContext)}
-                          </p>
+                          <p className="ts-b-head">{resolvePreviewVariables(form.header.text, livePreviewContext)}</p>
                         )}
                         {["IMAGE", "VIDEO", "DOCUMENT"].includes(form.header.type || "") && (
-                          <div className="sbx-bubble-media">
+                          <div className="st-wa-media">
                             {HEADER_MEDIA_LABEL[form.header.type || ""] || "Medya"}
                           </div>
                         )}
-                        <p className="sbx-bubble-text">
+                        <p>
                           {hasVisibleWhatsAppText(previewText)
                             ? previewSegments.map((seg, i) =>
                                 seg.type === "bold" ? (
@@ -2203,109 +2640,137 @@ export default function MetaSablonlarClient() {
                             : "Mesajınız burada görünecek…"}
                         </p>
                         {form.footer_text && (
-                          <p className="sbx-bubble-footer">
-                            {resolvePreviewVariables(form.footer_text, livePreviewContext)}
-                          </p>
+                          <p className="ts-b-foot">{resolvePreviewVariables(form.footer_text, livePreviewContext)}</p>
                         )}
-                        <div className="sbx-bubble-meta">
-                          <span>{now}</span>
-                          <span aria-hidden="true">✓✓</span>
+                        <div style={{ display: "flex", justifyContent: "flex-end", fontSize: 11, opacity: 0.7 }}>
+                          {now} ✓✓
                         </div>
+                        {form.buttons.length > 0 && (
+                          <div style={{ borderTop: "1px solid var(--ts-wa-border)", marginTop: 6, paddingTop: 6, display: "flex", flexDirection: "column", gap: 6 }}>
+                            {form.buttons.map((b, i) => (
+                              <div key={i} style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 6, color: "var(--ts-primary-ink)", fontSize: 12.5, fontWeight: 600 }}>
+                                {b.type === "URL" ? <Link2 size={13} /> : b.type === "PHONE_NUMBER" || b.type === "PHONE" ? <Phone size={13} /> : <CornerUpLeft size={13} />}
+                                <span>{b.text || "Buton"}</span>
+                              </div>
+                            ))}
+                          </div>
+                        )}
                       </div>
-                      {form.buttons.length > 0 && (
-                        <div className="sbx-bubble-buttons">
-                          {form.buttons.map((b, i) => (
-                            <div key={i} className="sbx-bubble-button">
-                              {b.type === "URL"
-                                ? "🔗 "
-                                : b.type === "PHONE_NUMBER" || b.type === "PHONE"
-                                  ? "📞 "
-                                  : "↩ "}
-                              {b.text || "Buton"}
-                            </div>
-                          ))}
-                        </div>
-                      )}
                     </div>
                   </div>
 
-                  <div className="sbx-preview">
-                    <div className="sbx-preview-head">
-                      <span>Kullanılan değişkenler</span>
-                      <span>{usedVariables.length}</span>
+                  <div className="ts-card">
+                    <div className="ts-card-head">
+                      <span>Meta Onay Kalite Kontrolü</span>
+                      {(() => {
+                        const nameOk = /^[a-z0-9_]+$/.test(form.name || "");
+                        const mediaOk =
+                          exampleVars.every((k) => (form.example_values[k] || "").trim())
+                          && (!["IMAGE", "VIDEO", "DOCUMENT"].includes(form.header.type || "") || Boolean(form.header.example_handle) || locked);
+                        const warnCount =
+                          (nameOk ? 0 : 1) + contentIssues.length + (mediaOk ? 0 : 1);
+                        return (
+                          <span className="ts-num">
+                            {warnCount === 0 ? "Hazır" : `${warnCount} eksik`}
+                          </span>
+                        );
+                      })()}
                     </div>
-                    {usedVariables.length ? (
-                      <div className="sbx-varlist">
+                    <ul className="ts-checklist">
+                      <li className={/^[a-z0-9_]+$/.test(form.name || "") ? "is-ok" : "is-warn"}>
+                        {/^[a-z0-9_]+$/.test(form.name || "") ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+                        <span>Şablon adı küçük harf ve alt çizgi formatında</span>
+                      </li>
+                      <li className={contentIssues.length === 0 ? "is-ok" : "is-warn"}>
+                        {contentIssues.length === 0 ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+                        <span>{contentIssues.length === 0 ? "Değişken yerleşimi Meta kurallarına uygun" : "İçerikte düzeltilmesi gereken Meta riski var"}</span>
+                      </li>
+                      <li className={(exampleVars.every((k) => (form.example_values[k] || "").trim()) && (!["IMAGE","VIDEO","DOCUMENT"].includes(form.header.type || "") || Boolean(form.header.example_handle) || locked)) ? "is-ok" : "is-warn"}>
+                        {(exampleVars.every((k) => (form.example_values[k] || "").trim()) && (!["IMAGE","VIDEO","DOCUMENT"].includes(form.header.type || "") || Boolean(form.header.example_handle) || locked)) ? <CheckCircle2 size={14} /> : <AlertCircle size={14} />}
+                        <span>Örnek değerler ve medya hazır</span>
+                      </li>
+                    </ul>
+                  </div>
+
+                  {usedVariables.length > 0 && (
+                    <div className="ts-card">
+                      <div className="ts-card-head">
+                        <span>Kullanılan Değişkenler</span>
+                        <span className="ts-num">{usedVariables.length}</span>
+                      </div>
+                      <div className="ts-varlist">
                         {usedVariables.map((v) => (
-                          <span key={v} className="sbx-varpill">{v}</span>
+                          <span key={v} className="ts-varpill">{`{{${v}}}`}</span>
                         ))}
                       </div>
-                    ) : (
-                      <p className="sbx-hint">
-                        Değişken eklemek için “Mesaj içeriği” altındaki listeden tıklayın.
-                      </p>
-                    )}
-                  </div>
-
-                  <div className="sbx-note is-info">
-                    <span aria-hidden="true">🔒</span>
-                    <div>
-                      <strong>Meta parametreleri otomatik</strong>
-                      <p>
-                        Numaralı parametreler kaydederken arka planda üretilir; gönderimde öğrenci,
-                        veli ve finans kayıtlarından otomatik doldurulur.
-                      </p>
                     </div>
-                  </div>
+                  )}
                 </aside>
               </div>
+            </div>
 
-              <footer className="sbx-sheet-foot">
-                <button type="button" className="sbx-btn" onClick={closeSheet} disabled={saving}>
-                  Kapat
-                </button>
-                <span className="sbx-foot-spacer" />
-                {editing ? (
-                  <>
-                    <button
-                      type="submit"
-                      className={locked ? "sbx-btn is-primary" : "sbx-btn"}
-                      disabled={saving}
-                      title={
-                        locked
-                          ? "Yalnızca kullanım alanı ve şablon grubu kaydedilir; Meta içeriği değişmez"
-                          : undefined
-                      }
-                    >
-                      {saving ? "Kaydediliyor…" : locked ? "Yerel alanları kaydet" : "Kaydet"}
-                    </button>
-                    {(editing.status === "DRAFT" || editing.status === "REJECTED") && (
-                      <button
-                        type="button"
-                        className="sbx-btn is-primary"
-                        disabled={saving || contentIssues.length > 0}
-                        title={contentIssues.length > 0 ? contentIssues.join(" ") : undefined}
-                        onClick={() => runAction(
-                          "Meta'ya gönderildi",
-                          () => (editing.status === "REJECTED"
-                            ? resubmitLocalMetaTemplate(editing.id)
-                            : submitLocalMetaTemplate(editing.id)),
-                        )}
-                      >
-                        {editing.status === "REJECTED" ? "Yeniden onaya gönder" : "Meta’ya gönder"}
-                      </button>
-                    )}
-                  </>
-                ) : (
-                  <button type="submit" className="sbx-btn is-primary" disabled={saving}>
-                    {saving ? "Kaydediliyor…" : "Taslağı oluştur"}
-                  </button>
-                )}
-              </footer>
-            </form>
-          </aside>
-        </>
+            <footer className="ts-studio-mfoot">
+              <button type="button" className="ts-btn" onClick={closeSheet} disabled={saving}>Kapat</button>
+              <button type="submit" className="ts-btn is-primary" disabled={saving}>
+                {saving ? "Kaydediliyor…" : editing ? "Kaydet" : "Oluştur"}
+              </button>
+            </footer>
+          </form>
+        </div>
       )}
-    </CommunicationPageShell>
+      <CommConfirmDialog
+        state={confirmState}
+        busy={saving}
+        onClose={() => setConfirmState(null)}
+      />
+
+      <CommDialog
+        open={Boolean(cloneTarget)}
+        title="Şablonu Kopyala"
+        description={cloneTarget ? `“${cloneTarget.name}” şablonundan yeni taslak oluşturulur.` : undefined}
+        disableDismiss={saving}
+        onClose={() => { if (!saving) setCloneTarget(null); }}
+        width={440}
+        footer={
+          <>
+            <button type="button" className="comm-btn-secondary" onClick={() => setCloneTarget(null)} disabled={saving}>
+              Vazgeç
+            </button>
+            <button
+              type="submit"
+              form="meta-clone-form"
+              className="comm-btn-primary"
+              disabled={saving || !suggestMetaTemplateName(cloneName)}
+            >
+              {saving ? "Kopyalanıyor…" : "Kopya oluştur"}
+            </button>
+          </>
+        }
+      >
+        <form id="meta-clone-form" onSubmit={submitClone} style={{ display: "grid", gap: 10 }}>
+          <label className="ts-label" htmlFor="meta-clone-name">Yeni şablon adı</label>
+          <input
+            id="meta-clone-name"
+            className="ts-input"
+            value={cloneName}
+            maxLength={512}
+            placeholder="ornek_sablon_v2"
+            onChange={(e) => {
+              setCloneName(e.target.value);
+              setCloneError(null);
+            }}
+            autoFocus
+          />
+          <p className="ts-hint" style={{ margin: 0 }}>
+            Kaydedilecek ad: <code>{suggestMetaTemplateName(cloneName) || "—"}</code>
+          </p>
+          {cloneError && (
+            <p style={{ margin: 0, color: "#b91c1c", fontSize: 12.5, fontWeight: 600 }}>{cloneError}</p>
+          )}
+        </form>
+      </CommDialog>
+
+      <UnsavedChangesModal {...unsavedGuard.leaveDialogProps} />
+    </div>
   );
 }

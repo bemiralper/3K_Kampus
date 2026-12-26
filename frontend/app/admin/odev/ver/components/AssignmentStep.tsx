@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useMemo, useCallback, useEffect } from 'react';
+import { ArrowRight, BookOpen, ClipboardList, FileText, Inbox, PenLine, PlayCircle, Search, ShoppingBag, Target, Trash2, X } from 'lucide-react';
 import type {
   StudentResource, BookDetails, Unit, Topic, Content, SelectedContent,
   ResourcesByLesson, CartLessonGroup, ContentTaskHistory, ScopeCompletionMap,
@@ -80,6 +81,7 @@ interface AssignmentStepProps {
   isSelected: (id: number) => boolean;
   topicK3?: TopicK3Map;
   onTopicK3Change?: (bookId: number, topicId: number, mode: K3Mode | null, targetMinutes: number | null) => void;
+  onNextStep?: () => void;
 }
 
 export default function AssignmentStep({
@@ -91,7 +93,7 @@ export default function AssignmentStep({
   onToggleContent, onSelectAllUnit, onSelectAllTopic,
   onSelectIncompleteUnit, onSelectIncompleteTopic,
   onRemoveContent, onRemoveContents, onClearCart, onNoteChange, isSelected,
-  topicK3 = {}, onTopicK3Change,
+  topicK3 = {}, onTopicK3Change, onNextStep,
 }: AssignmentStepProps) {
   const [openLessons, setOpenLessons] = useState<Record<number, boolean>>({});
   const [openTypes, setOpenTypes] = useState<Record<string, boolean>>({});
@@ -101,6 +103,7 @@ export default function AssignmentStep({
   const [openCartTopics, setOpenCartTopics] = useState<Record<string, boolean>>({});
   const [noteExpanded, setNoteExpanded] = useState<Record<number, boolean>>({});
   const [historyFilter, setHistoryFilter] = useState<HistoryFilter>('all');
+  const [resourceSearch, setResourceSearch] = useState('');
 
   useEffect(() => {
     if (initialOpenLessonId == null || initialOpenLessonId <= 0) return;
@@ -139,8 +142,13 @@ export default function AssignmentStep({
 
   /* ─── Group resources: Ders → Kaynak Türü → Kitap ─── */
   const groupedResources: ResourcesByLesson[] = useMemo(() => {
+    const q = resourceSearch.trim().toLowerCase();
     const map = new Map<number, ResourcesByLesson>();
     resources.filter((r) => !isRoutineQuotaResource(r)).forEach(r => {
+      if (q) {
+        const hay = `${r.lesson_name || ''} ${r.resource_name || ''} ${r.publisher || ''}`.toLowerCase();
+        if (!hay.includes(q)) return;
+      }
       if (!map.has(r.lesson)) {
         map.set(r.lesson, { lessonId: r.lesson, lessonName: r.lesson_name, types: [] });
       }
@@ -158,7 +166,7 @@ export default function AssignmentStep({
       });
     });
     return Array.from(map.values());
-  }, [resources]);
+  }, [resources, resourceSearch]);
 
   const lessonsWithRegularHomework = useMemo(() => {
     const ids = new Set<number>();
@@ -238,11 +246,11 @@ export default function AssignmentStep({
     set(prev => ({ ...prev, [id]: !prev[id] }));
 
   const getContentIcon = (type: string) => {
-    if (type === 'TEST_SET') return '📝';
-    if (type === 'PAGE_RANGE') return '📄';
-    if (type === 'VIDEO') return '🎬';
-    if (type === 'QUOTA') return '🎯';
-    return '📖';
+    if (type === 'TEST_SET') return <FileText size={14} strokeWidth={2} style={{ color: 'var(--primary)', flexShrink: 0 }} aria-hidden />;
+    if (type === 'PAGE_RANGE') return <FileText size={14} strokeWidth={2} style={{ color: 'var(--text-muted)', flexShrink: 0 }} aria-hidden />;
+    if (type === 'VIDEO') return <PlayCircle size={14} strokeWidth={2} style={{ color: 'var(--primary)', flexShrink: 0 }} aria-hidden />;
+    if (type === 'QUOTA') return <Target size={14} strokeWidth={2} style={{ color: 'var(--primary)', flexShrink: 0 }} aria-hidden />;
+    return <BookOpen size={14} strokeWidth={2} style={{ color: 'var(--primary)', flexShrink: 0 }} aria-hidden />;
   };
 
   const quotaMark = (item: SelectedContent) => {
@@ -279,8 +287,8 @@ export default function AssignmentStep({
 
   return (
     <div>
-      {/* Step Header */}
-      <div className="step-header">
+      {/* Step Header (hidden in coach mode to save vertical space) */}
+      <div className="step-header ov-step2-header">
         <div className="step-icon green">
           <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
             <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
@@ -312,9 +320,34 @@ export default function AssignmentStep({
             borderBottom: '1px solid var(--border-color)',
             background: 'var(--body-bg)',
           }}>
-            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-color)' }}>📚 Kaynaklar</div>
-            <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-              {resources.length} kaynak
+            <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-color)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <BookOpen size={14} strokeWidth={2.2} style={{ color: 'var(--primary)' }} aria-hidden />
+                <span>Kaynaklar</span>
+              </span>
+              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--text-muted)' }}>
+                {resources.length}
+              </span>
+            </div>
+            <div className="ov-res-search-wrap">
+              <Search size={12} strokeWidth={2.2} className="ov-res-search-icon" aria-hidden />
+              <input
+                type="text"
+                className="ov-res-search-input"
+                placeholder="Ders veya kitap ara..."
+                value={resourceSearch}
+                onChange={(e) => setResourceSearch(e.target.value)}
+              />
+              {resourceSearch && (
+                <button
+                  type="button"
+                  className="ov-res-search-clear"
+                  aria-label="Aramayı temizle"
+                  onClick={() => setResourceSearch('')}
+                >
+                  <X size={11} strokeWidth={2.4} />
+                </button>
+              )}
             </div>
           </div>
           <div style={{ flex: 1, overflowY: 'auto', padding: '8px 0' }}>
@@ -440,8 +473,9 @@ export default function AssignmentStep({
           }}>
             <div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-color)' }}>
-                  {bookDetails ? `📖 ${bookDetails.name || bookDetails.ad}` : '📖 Testler'}
+                <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-color)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <BookOpen size={14} strokeWidth={2.2} style={{ color: 'var(--primary)', flexShrink: 0 }} aria-hidden />
+                  <span>{bookDetails ? (bookDetails.name || bookDetails.ad) : 'Testler'}</span>
                 </div>
                 {bookDetails && (
                   <ScopePct progress={bookProgress[bookDetails.id]} titlePrefix="Kitap bitirme" wholeBook />
@@ -449,17 +483,17 @@ export default function AssignmentStep({
               </div>
               {bookDetails && (
                 <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
-                  {bookDetails.total_units || bookDetails.units?.length || 0} ünite · {bookDetails.total_topics || 0} konu
-                  {' · '}Eksikleri ünite veya konudan ekleyin
+                  {bookDetails.total_units || bookDetails.units?.length || 0} ünite · {bookDetails.total_topics || (bookDetails.units || []).reduce((sum, u) => sum + (u.topics?.length || 0), 0)} konu
+                  {' · '}Kısmi ve çözülmeyenleri ünite veya konudan ekleyin
                 </div>
               )}
             </div>
             {bookDetails && (
               <div style={{ display: 'flex', gap: 4, marginTop: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                 {filterChip('all', 'Hepsi')}
-                {filterChip('partial', 'Eksik')}
-                {filterChip('not_done', 'Yapılmadı')}
-                {filterChip('never', 'Verilmemiş')}
+                {filterChip('partial', 'Kısmi')}
+                {filterChip('not_done', 'Çözülmedi')}
+                {filterChip('never', 'Yeni')}
                 {historyFilter !== 'all' && filterMatchCount != null && (
                   <span style={{ fontSize: 10, color: 'var(--text-muted)', marginLeft: 4 }}>
                     {filterMatchCount} sonuç
@@ -471,7 +505,9 @@ export default function AssignmentStep({
           <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
             {!selectedResource ? (
               <div className="empty-state" style={{ padding: '48px 20px' }}>
-                <div style={{ fontSize: 48, marginBottom: 12 }}>📚</div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 48, borderRadius: 14, background: 'rgba(148,163,184,0.14)', color: 'var(--text-muted)', marginBottom: 10 }}>
+                  <BookOpen size={22} strokeWidth={2} aria-hidden />
+                </div>
                 <h4 style={{ fontSize: 15, marginBottom: 4 }}>Kaynak Seçin</h4>
                 <p style={{ fontSize: 13 }}>Sol menüden bir kitap seçerek içerikleri görüntüleyin</p>
               </div>
@@ -482,7 +518,9 @@ export default function AssignmentStep({
               </div>
             ) : !bookDetails || !bookDetails.units?.length ? (
               <div className="empty-state" style={{ padding: '48px 20px' }}>
-                <div style={{ fontSize: 48, marginBottom: 12 }}>📭</div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 48, height: 48, borderRadius: 14, background: 'rgba(148,163,184,0.14)', color: 'var(--text-muted)', marginBottom: 10 }}>
+                  <Inbox size={22} strokeWidth={2} aria-hidden />
+                </div>
                 <h4 style={{ fontSize: 15, marginBottom: 4 }}>İçerik bulunamadı</h4>
                 <p style={{ fontSize: 13 }}>Bu kaynakta henüz içerik tanımlanmamış</p>
               </div>
@@ -781,9 +819,12 @@ export default function AssignmentStep({
                                     fontSize: 11, color: 'var(--primary)', fontWeight: 500,
                                   }}
                                 >
-                                  {noteExpanded[content.id]
-                                    ? '✏️ Notu gizle'
-                                    : (!isEmptyNoteHtml(contentNotes[content.id] || '') ? '✏️ Notu düzenle' : '✏️ Not ekle')}
+                                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                    <PenLine size={11} strokeWidth={2.2} aria-hidden />
+                                    {noteExpanded[content.id]
+                                      ? 'Notu gizle'
+                                      : (!isEmptyNoteHtml(contentNotes[content.id] || '') ? 'Notu düzenle' : 'Not ekle')}
+                                  </span>
                                 </button>
                                 {!noteExpanded[content.id] && !isEmptyNoteHtml(contentNotes[content.id] || '') && (
                                   <div style={{ fontSize: 11, color: 'var(--primary)', marginTop: 4 }}>
@@ -827,8 +868,9 @@ export default function AssignmentStep({
             alignItems: 'center',
           }}>
             <div>
-              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-color)' }}>
-                🛒 Sepet
+              <div style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-color)', display: 'flex', alignItems: 'center', gap: 6 }}>
+                <ShoppingBag size={14} strokeWidth={2.2} style={{ color: 'var(--primary)' }} aria-hidden />
+                <span>Sepet</span>
               </div>
               <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
                 {cart.length} test seçildi
@@ -854,7 +896,9 @@ export default function AssignmentStep({
           <div style={{ flex: 1, overflowY: 'auto', padding: 8 }}>
             {cart.length === 0 ? (
               <div className="empty-state" style={{ padding: '40px 16px' }}>
-                <div style={{ fontSize: 40, marginBottom: 8 }}>📋</div>
+                <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: 44, height: 44, borderRadius: 13, background: 'rgba(148,163,184,0.14)', color: 'var(--text-muted)', marginBottom: 8 }}>
+                  <ClipboardList size={20} strokeWidth={2} aria-hidden />
+                </div>
                 <h4 style={{ fontSize: 14, marginBottom: 4 }}>Sepet Boş</h4>
                 <p style={{ fontSize: 12 }}>İçerikleri seçerek sepete ekleyin</p>
               </div>
@@ -906,10 +950,12 @@ export default function AssignmentStep({
                     </button>
                     <button
                       type="button"
+                      className="ov-cart-trash"
+                      title="Bu dersteki tüm seçimleri kaldır"
+                      aria-label="Dersi sepetten çıkar"
                       onClick={() => onRemoveContents(lesson.topics.flatMap((t) => t.items.map((i) => i.content.id)))}
-                      style={clearBtnStyle}
                     >
-                      Temizle
+                      <Trash2 size={13} strokeWidth={2.1} aria-hidden />
                     </button>
                   </div>
 
@@ -922,69 +968,63 @@ export default function AssignmentStep({
                         const topicQuestions = topic.items.reduce((s, i) => s + (i.content.questionCount || 0), 0);
                         return (
                         <div key={topic.topicId} style={{ marginBottom: 4 }}>
-                          <div style={{
-                            display: 'flex', alignItems: 'center', gap: 6,
-                            padding: '6px 4px 4px',
-                            borderBottom: '1px solid var(--border-color)',
-                          }}>
+                          <div className="ov-cart-topic-row">
                             <button
                               type="button"
+                              className="ov-cart-topic-toggle"
                               onClick={() => setOpenCartTopics((p) => ({ ...p, [topicKey]: !p[topicKey] }))}
-                              style={{
-                                flex: 1, display: 'flex', alignItems: 'center', gap: 6,
-                                border: 'none', background: 'transparent', cursor: 'pointer',
-                                textAlign: 'left', padding: 0,
-                              }}
                             >
                               <span style={{
                                 fontSize: 8, color: 'var(--text-muted)',
                                 transform: topicOpen ? 'rotate(90deg)' : 'rotate(0)',
                                 transition: 'transform 0.2s',
+                                flexShrink: 0,
                               }}>▶</span>
-                              <span style={{
-                                fontSize: 11, fontWeight: 600,
+                              <span className="ov-cart-topic-name" style={{
                                 color: hasQuota ? (topic.items[0]?.content.quotaKind === 'PROBLEM' ? '#b45309' : '#0369a1') : 'var(--text-color)',
                               }}>
-                                {hasQuota ? quotaMark(topic.items[0].content)?.icon : ''} {topic.topicName}
+                                {topic.topicName}
                               </span>
+                            </button>
+                            <div className="ov-cart-topic-meta">
                               {topicQuestions > 0 && (
-                                <span style={{ fontSize: 10, fontWeight: 600, color: 'var(--text-muted)', marginLeft: 4 }}>
-                                  {topicQuestions} soru
-                                </span>
+                                <span className="ov-cart-topic-q">{topicQuestions} soru</span>
                               )}
-                            </button>
-                            {onTopicK3Change && topic.items[0] && (
-                              <K3ModePicker
-                                value={
-                                  topicK3[k3TopicKey(topic.items[0].content.bookId, topic.topicId)]?.mode
-                                  || topic.items[0].content.k3Mode
-                                  || null
-                                }
-                                targetMinutes={
-                                  topicK3[k3TopicKey(topic.items[0].content.bookId, topic.topicId)]?.targetMinutes
-                                  ?? topic.items[0].content.k3TargetMinutes
-                                }
-                                onChange={(mode, minutes) => onTopicK3Change(
-                                  topic.items[0].content.bookId,
-                                  topic.topicId,
-                                  mode,
-                                  minutes,
-                                )}
-                              />
-                            )}
-                            {!onTopicK3Change && (
-                              <K3ModeBadge
-                                mode={topic.items[0]?.content.k3Mode}
-                                targetMinutes={topic.items[0]?.content.k3TargetMinutes}
-                              />
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => onRemoveContents(topic.items.map((i) => i.content.id))}
-                              style={clearBtnStyle}
-                            >
-                              Temizle
-                            </button>
+                              {onTopicK3Change && topic.items[0] && (
+                                <K3ModePicker
+                                  value={
+                                    topicK3[k3TopicKey(topic.items[0].content.bookId, topic.topicId)]?.mode
+                                    || topic.items[0].content.k3Mode
+                                    || null
+                                  }
+                                  targetMinutes={
+                                    topicK3[k3TopicKey(topic.items[0].content.bookId, topic.topicId)]?.targetMinutes
+                                    ?? topic.items[0].content.k3TargetMinutes
+                                  }
+                                  onChange={(mode, minutes) => onTopicK3Change(
+                                    topic.items[0].content.bookId,
+                                    topic.topicId,
+                                    mode,
+                                    minutes,
+                                  )}
+                                />
+                              )}
+                              {!onTopicK3Change && (
+                                <K3ModeBadge
+                                  mode={topic.items[0]?.content.k3Mode}
+                                  targetMinutes={topic.items[0]?.content.k3TargetMinutes}
+                                />
+                              )}
+                              <button
+                                type="button"
+                                className="ov-cart-trash"
+                                title="Bu konudaki seçimleri kaldır"
+                                aria-label="Konuyu sepetten çıkar"
+                                onClick={() => onRemoveContents(topic.items.map((i) => i.content.id))}
+                              >
+                                <Trash2 size={12} strokeWidth={2.1} aria-hidden />
+                              </button>
+                            </div>
                           </div>
                           {topicOpen && topic.items.map(({ content: item, note }) => {
                             const hist = taskHistory[item.contentId];
@@ -1064,34 +1104,48 @@ export default function AssignmentStep({
 
           {/* Cart Summary Footer */}
           {cart.length > 0 && (
-            <div style={{
-              padding: '12px 16px',
+            <div className="ov-cart-footer" style={{
+              padding: '12px 14px 14px',
               borderTop: '1px solid var(--border-color)',
               background: 'var(--body-bg)',
               display: 'flex',
-              justifyContent: 'space-around',
+              flexDirection: 'column',
+              gap: 10,
+              flexShrink: 0,
             }}>
-              <div style={{ textAlign: 'center' }}>
-                <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary)' }}>{cart.length}</div>
-                <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Test</div>
+              <div style={{ display: 'flex', justifyContent: 'space-around', alignItems: 'center' }}>
+                <div style={{ textAlign: 'center', lineHeight: 1.25 }}>
+                  <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary)' }}>{cart.length}</div>
+                  <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>Test</div>
+                </div>
+                {cartCompletionCount > 0 && (
+                  <div style={{ textAlign: 'center', lineHeight: 1.25 }}>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: '#2563eb' }}>{cartCompletionCount}</div>
+                    <div style={{ fontSize: 10.5, color: '#2563eb', marginTop: 2 }}>Tekrar</div>
+                  </div>
+                )}
+                {totalQuestions > 0 && (
+                  <div style={{ textAlign: 'center', lineHeight: 1.25 }}>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--success)' }}>{totalQuestions}</div>
+                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>Soru</div>
+                  </div>
+                )}
+                {totalPages > 0 && (
+                  <div style={{ textAlign: 'center', lineHeight: 1.25 }}>
+                    <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--primary)' }}>{totalPages}</div>
+                    <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: 2 }}>Sayfa</div>
+                  </div>
+                )}
               </div>
-              {cartCompletionCount > 0 && (
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: 16, fontWeight: 700, color: '#2563eb' }}>{cartCompletionCount}</div>
-                  <div style={{ fontSize: 10, color: '#2563eb' }}>Tekrar</div>
-                </div>
-              )}
-              {totalQuestions > 0 && (
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: 16, fontWeight: 700, color: 'var(--success)' }}>{totalQuestions}</div>
-                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Soru</div>
-                </div>
-              )}
-              {totalPages > 0 && (
-                <div style={{ textAlign: 'center' }}>
-                  <div style={{ fontSize: 16, fontWeight: 700, color: '#7c3aed' }}>{totalPages}</div>
-                  <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>Sayfa</div>
-                </div>
+              {onNextStep && (
+                <button
+                  type="button"
+                  className="ov-cart-next-btn"
+                  onClick={onNextStep}
+                >
+                  <span>Önizlemeye Geç</span>
+                  <ArrowRight size={14} strokeWidth={2.3} aria-hidden />
+                </button>
               )}
             </div>
           )}

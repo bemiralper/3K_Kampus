@@ -1,8 +1,28 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { CommunicationPageShell } from "@/components/communication";
+import {
+  AlertCircle,
+  FolderCog,
+  CheckCircle2,
+  ChevronRight,
+  FilePenLine,
+  Plus,
+  Search,
+  Sparkles,
+  Trash2,
+  X,
+} from "lucide-react";
+import AuraSelect from "@/app/ogrenciler/[id]/components/AuraSelect";
+import { CommConfirmDialog, type CommConfirmState } from "@/components/communication";
+import UnsavedChangesModal from "@/components/UnsavedChangesModal";
+import { useUnsavedChangesGuard } from "@/lib/hooks/useUnsavedChangesGuard";
+import { dedupeUsageLabels, formatTemplatePlainPreview } from "@/components/communication/TemplatePreviewText";
+import TemplateInspectorPanel, {
+  extractTemplateVariables,
+} from "@/components/communication/TemplateInspectorPanel";
 import TemplateEditorPanel, {
   composerToTemplateForm,
   templateFormToComposer,
@@ -10,7 +30,10 @@ import TemplateEditorPanel, {
 } from "@/components/communication/TemplateEditorPanel";
 import { catalogTemplateGroups } from "@/components/communication/notification-event-utils";
 import { useSheetChrome } from "@/components/communication/useSheetChrome";
+import { useLivePreviewContext } from "@/components/communication/useLivePreviewContext";
 import "@/components/communication/communication.css";
+import { useHubActionsSlot } from "@/components/communication/useHubActionsSlot";
+import "@/components/communication/templates-studio.css";
 import { ComposerState, createComposerState } from "@/components/communication/composer-utils";
 import { trIncludes } from "@/lib/text-format";
 import {
@@ -53,7 +76,7 @@ const EMPTY_FORM: TemplateEditorForm = {
   bind_on_save: false,
 };
 
-const VIEW_STORAGE_KEY = "comm.appTemplates.view";
+const PAGE_SIZE = 12;
 
 const USAGE_OPTIONS: [string, string][] = [
   ["", "Tüm şablonlar"],
@@ -121,29 +144,50 @@ export default function SablonlarClient({
   const [groupFilter, setGroupFilter] = useState("");
   const [audienceFilter, setAudienceFilter] = useState("");
   const [usageFilter, setUsageFilter] = useState("");
-  const [filtersOpen, setFiltersOpen] = useState(false);
-  const [view, setView] = useState<"grid" | "rows">("grid");
+  const [inspectedId, setInspectedId] = useState<string>("");
+  const [page, setPage] = useState(1);
   const [eventCatalog, setEventCatalog] = useState<NotificationEventCatalog | null>(null);
+  const livePreviewContext = useLivePreviewContext();
+  const hubActionsSlot = useHubActionsSlot();
 
   const labels = useMemo(() => categoryLabelMap(categories), [categories]);
   const templateGroups = useMemo(() => catalogTemplateGroups(eventCatalog), [eventCatalog]);
 
-  const closeSheet = useCallback(() => {
+  const [initialSnap, setInitialSnap] = useState<string>("");
+
+  const currentSnap = useMemo(
+    () => JSON.stringify({ form, body: composerState.text || "" }),
+    [form, composerState.text],
+  );
+  const isStudioDirty = sheetOpen && Boolean(initialSnap) && currentSnap !== initialSnap;
+
+  const unsavedGuard = useUnsavedChangesGuard({
+    isDirty: isStudioDirty,
+    enabled: sheetOpen && !saving,
+    title: "Kaydedilmemiş değişiklikler",
+    message: "Bu mesaj şablonunda kaydedilmemiş değişiklikler var. Çıkarsanız değişiklikler kaybolacak.",
+  });
+
+  const forceCloseSheet = useCallback(() => {
     setSheetOpen(false);
     setEditing(null);
-  }, []);
+    setInitialSnap("");
+    unsavedGuard.markClean();
+  }, [unsavedGuard]);
+
+  const closeSheet = useCallback(() => {
+    if (saving) return;
+    if (isStudioDirty) {
+      unsavedGuard.requestNavigation(forceCloseSheet);
+      return;
+    }
+    forceCloseSheet();
+  }, [saving, isStudioDirty, unsavedGuard, forceCloseSheet]);
 
   useSheetChrome(sheetOpen, closeSheet);
-
-  useEffect(() => {
-    const stored = window.localStorage.getItem(VIEW_STORAGE_KEY);
-    if (stored === "rows" || stored === "grid") setView(stored);
-  }, []);
-
-  const changeView = (next: "grid" | "rows") => {
-    setView(next);
-    window.localStorage.setItem(VIEW_STORAGE_KEY, next);
-  };
+  useSheetChrome(showCategoryForm, () => {
+    if (!categorySaving) setShowCategoryForm(false);
+  });
 
   const loadCategories = useCallback(async () => {
     const res = await fetchTemplateCategories(false, portal !== "muhasebe");
@@ -151,17 +195,26 @@ export default function SablonlarClient({
     return res.categories;
   }, [portal]);
 
+  const reqSeqRef = useRef(0);
+  const [confirmState, setConfirmState] = useState<CommConfirmState | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+
   const load = useCallback(async () => {
+    const seq = ++reqSeqRef.current;
     setLoading(true);
     setError(null);
     try {
-      await loadCategories();
-      const res = await fetchTemplates(categoryFilter || undefined);
+      const [, res] = await Promise.all([
+        loadCategories(),
+        fetchTemplates(categoryFilter || undefined),
+      ]);
+      if (seq !== reqSeqRef.current) return;
       setTemplates(res.templates);
     } catch (err) {
+      if (seq !== reqSeqRef.current) return;
       setError(err instanceof Error ? err.message : "Şablonlar yüklenemedi");
     } finally {
-      setLoading(false);
+      if (seq === reqSeqRef.current) setLoading(false);
     }
   }, [categoryFilter, loadCategories]);
 
@@ -188,8 +241,11 @@ export default function SablonlarClient({
 
   const selectCategory = (slug: string) => {
     setCategoryFilter(slug);
-    const qs = slug ? `?category=${encodeURIComponent(slug)}` : "";
-    router.replace(`${pathname}${qs}`, { scroll: false });
+    const sp = new URLSearchParams(searchParams.toString());
+    if (slug) sp.set("category", slug);
+    else sp.delete("category");
+    const qs = sp.toString();
+    router.replace(`${pathname}${qs ? `?${qs}` : ""}`, { scroll: false });
   };
 
   const resetForm = (category?: string) => {
@@ -202,16 +258,24 @@ export default function SablonlarClient({
   };
 
   const openCreate = () => {
+    const nextForm: TemplateEditorForm = {
+      ...EMPTY_FORM,
+      category: categoryFilter || "ozel",
+      audience_scope: defaultAudience,
+    };
+    const nextComposer = createComposerState("");
     setEditing(null);
-    resetForm();
+    setForm(nextForm);
+    setComposerState(nextComposer);
+    setInitialSnap(JSON.stringify({ form: nextForm, body: nextComposer.text || "" }));
+    unsavedGuard.resetBypass();
     setSuccessMsg(null);
     setPane("edit");
     setSheetOpen(true);
   };
 
   const openEdit = (t: MessageTemplateItem) => {
-    setEditing(t);
-    setForm({
+    const nextForm: TemplateEditorForm = {
       name: t.name,
       body: t.body,
       ...headerFieldsFromTemplate(t),
@@ -220,8 +284,13 @@ export default function SablonlarClient({
       odev_pdf_role: t.odev_pdf_role || "",
       meta_template_id: t.meta_template || "",
       template_group: t.template_group || "",
-    });
-    setComposerState(templateFormToComposer(t.body));
+    };
+    const nextComposer = templateFormToComposer(t.body);
+    setEditing(t);
+    setForm(nextForm);
+    setComposerState(nextComposer);
+    setInitialSnap(JSON.stringify({ form: nextForm, body: nextComposer.text || "" }));
+    unsavedGuard.resetBypass();
     setSuccessMsg(null);
     setPane("edit");
     setSheetOpen(true);
@@ -229,6 +298,7 @@ export default function SablonlarClient({
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
+    if (saving) return;
     setSaving(true);
     setError(null);
     setSuccessMsg(null);
@@ -296,7 +366,7 @@ export default function SablonlarClient({
             )) + bindNote,
         );
       }
-      closeSheet();
+      forceCloseSheet();
       resetForm();
       await load();
     } catch (err) {
@@ -306,39 +376,51 @@ export default function SablonlarClient({
     }
   };
 
-  const handleDelete = async (target?: MessageTemplateItem) => {
+  const handleDelete = (target?: MessageTemplateItem) => {
     const tpl = target || editing;
     if (!tpl) return;
     const usageHint = tpl.is_system_active && tpl.system_usages?.length
-      ? `\n\nBu şablon şu anda kullanılıyor:\n${tpl.system_usages.map((u) => `• ${u.label}`).join("\n")}\n\nSilinirse otomatik olarak başka bir şablon atanır.`
+      ? ` Bu şablon ${dedupeUsageLabels(tpl.system_usages).join(", ")} bildiriminde kullanılıyor.`
       : "";
-    if (!confirm(`"${tpl.name}" şablonunu silmek istediğinize emin misiniz?${usageHint}`)) return;
-    setError(null);
-    setSuccessMsg(null);
-    try {
-      const res = await deleteTemplate(tpl.id);
-      if (res.warning) {
-        setSuccessMsg(res.warning);
-      }
-      if (editing?.id === tpl.id) {
-        closeSheet();
-        resetForm();
-      }
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Silme başarısız");
-    }
+    setConfirmState({
+      title: "Şablonu sil",
+      description: `“${tpl.name}” şablonu kalıcı olarak silinecek.${usageHint}`,
+      confirmLabel: "Sil",
+      danger: true,
+      onConfirm: async () => {
+        setDeletingId(tpl.id);
+        setError(null);
+        setSuccessMsg(null);
+        try {
+          const res = await deleteTemplate(tpl.id);
+          if (res.warning) {
+            setSuccessMsg(res.warning);
+          }
+          if (editing?.id === tpl.id) {
+            forceCloseSheet();
+            resetForm();
+          }
+          notifyCommunicationTemplateUsageChanged();
+          await load();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Silme başarısız");
+        } finally {
+          setDeletingId(null);
+        }
+      },
+    });
   };
 
   const handleAddCategory = async (e: FormEvent) => {
     e.preventDefault();
+    if (categorySaving) return;
     if (!newCategoryLabel.trim()) return;
     setCategorySaving(true);
     setError(null);
     try {
       const created = await createTemplateCategory(newCategoryLabel.trim(), newCategoryAudience);
       setNewCategoryLabel("");
-      setNewCategoryAudience("admin");
+      setNewCategoryAudience(defaultAudience);
       setShowCategoryForm(false);
       await loadCategories();
       selectCategory(created.slug);
@@ -349,16 +431,26 @@ export default function SablonlarClient({
     }
   };
 
-  const handleDeleteCategory = async (cat: TemplateCategoryItem) => {
-    if (!confirm(`"${cat.label}" kategorisini kaldırmak istediğinize emin misiniz?`)) return;
-    setError(null);
-    try {
-      await deleteTemplateCategory(cat.id);
-      if (categoryFilter === cat.slug) selectCategory("");
-      await load();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Kategori silinemedi");
-    }
+  const handleDeleteCategory = (cat: TemplateCategoryItem) => {
+    setConfirmState({
+      title: "Kategoriyi kaldır",
+      description: `“${cat.label}” kategorisi kaldırılacak.`,
+      confirmLabel: "Kaldır",
+      danger: true,
+      onConfirm: async () => {
+        setDeletingId(cat.id);
+        setError(null);
+        try {
+          await deleteTemplateCategory(cat.id);
+          if (categoryFilter === cat.slug) selectCategory("");
+          await load();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : "Kategori silinemedi");
+        } finally {
+          setDeletingId(null);
+        }
+      },
+    });
   };
 
   const totals = templates.reduce(
@@ -415,399 +507,607 @@ export default function SablonlarClient({
     setSearch("");
   };
 
-  const metrics = [
-    { key: "count", icon: "📋", tone: "", value: templates.length, label: "Şablon" },
-    { key: "sent", icon: "📤", tone: "is-blue", value: totals.sent, label: "Gönderildi" },
-    { key: "read", icon: "👁", tone: "is-green", value: totals.read, label: "Okundu" },
-    { key: "failed", icon: "⚠", tone: "is-rose", value: totals.failed, label: "Başarısız" },
-    { key: "cats", icon: "🗂", tone: "is-violet", value: activeCategories.length, label: "Kategori" },
-  ];
+  useEffect(() => {
+    setPage(1);
+  }, [categoryFilter, search, groupFilter, audienceFilter, usageFilter]);
 
-  return (
-    <CommunicationPageShell
-      title="Şablonlar"
-      subtitle="Hazır yanıtları kategori ve gruplara göre yönetin"
-      icon="📋"
-      className="sbx sbx-page"
-      breadcrumbs={
-        portal === "muhasebe"
-          ? [
-              { label: "WhatsApp", href: "/muhasebe/iletisim/sohbetler" },
-              { label: "Şablonlar" },
-            ]
-          : [
-              { label: "İletişim", href: "/admin/iletisim/toplu-gonder" },
-              { label: "Şablonlar" },
-            ]
-      }
-      actions={
-        <div className="sbx-head-actions">
-          <button type="button" className="sbx-btn is-primary" onClick={openCreate}>
-            + Yeni Şablon
-          </button>
+  const totalPages = Math.max(1, Math.ceil(visibleTemplates.length / PAGE_SIZE));
+  const safePage = Math.min(page, totalPages);
+  const pagedTemplates = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return visibleTemplates.slice(start, start + PAGE_SIZE);
+  }, [visibleTemplates, safePage]);
+
+  const inspectedTemplate = useMemo(() => {
+    if (!visibleTemplates.length) return null;
+    return (
+      visibleTemplates.find((t) => t.id === inspectedId)
+      || pagedTemplates[0]
+      || visibleTemplates[0]
+    );
+  }, [visibleTemplates, pagedTemplates, inspectedId]);
+
+  const activeCount = useMemo(
+    () => templates.filter((t) => t.is_system_active).length,
+    [templates],
+  );
+  const metaLinkedCount = useMemo(
+    () => templates.filter((t) => Boolean(t.meta_template_name)).length,
+    [templates],
+  );
+  const activePct = templates.length > 0 ? Math.round((activeCount / templates.length) * 100) : 0;
+
+  const categorySelectOptions = useMemo(
+    () => [
+      { value: "", label: `Tüm kategoriler (${totalTemplateCount})` },
+      ...activeCategories.map((c) => ({
+        value: c.slug,
+        label: `${c.label} (${c.template_count ?? 0})`,
+      })),
+    ],
+    [activeCategories, totalTemplateCount],
+  );
+
+  const topBarActions = (
+    <>
+      <button
+        type="button"
+        className="ts-btn"
+        onClick={() => setShowCategoryForm(true)}
+        title="Kategorileri yönet"
+      >
+        <FolderCog size={15} strokeWidth={2} aria-hidden="true" />
+        <span>Kategoriler</span>
+      </button>
+      <button type="button" className="ts-btn is-primary" onClick={openCreate}>
+        <Plus size={15} strokeWidth={2.4} aria-hidden="true" />
+        <span>Yeni şablon</span>
+      </button>
+    </>
+  );
+
+  const inner = (
+    <div className="ts-body">
+      {hubActionsSlot ? createPortal(topBarActions, hubActionsSlot) : (
+        <div className="ts-topbar-actions" style={{ paddingBottom: 0 }}>
+          {topBarActions}
         </div>
-      }
-    >
+      )}
+
       {(error || successMsg) && (
-        <div className="sbx-alerts">
+        <>
           {error && (
-            <div className="sbx-alert is-danger" role="alert">
-              <span aria-hidden="true">⛔</span>
+            <div className="ts-alert is-danger" role="alert">
+              <AlertCircle size={15} strokeWidth={2} aria-hidden="true" />
               <span>{error}</span>
-              <button type="button" className="sbx-alert-x" onClick={() => setError(null)} aria-label="Kapat">
-                ×
+              <button type="button" className="ts-alert-x" onClick={() => setError(null)} aria-label="Kapat">
+                <X size={15} />
               </button>
             </div>
           )}
           {successMsg && (
-            <div className="sbx-alert is-success">
-              <span aria-hidden="true">✅</span>
+            <div className="ts-alert is-success" role="status">
+              <CheckCircle2 size={15} strokeWidth={2} aria-hidden="true" />
               <span>{successMsg}</span>
-              <button
-                type="button"
-                className="sbx-alert-x"
-                onClick={() => setSuccessMsg(null)}
-                aria-label="Kapat"
-              >
-                ×
+              <button type="button" className="ts-alert-x" onClick={() => setSuccessMsg(null)} aria-label="Kapat">
+                <X size={15} />
               </button>
             </div>
           )}
-        </div>
+        </>
       )}
 
-      <div className="sbx-metrics">
-        {metrics.map((m) => (
-          <div key={m.key} className="sbx-metric is-static">
-            <span className={`sbx-metric-icon ${m.tone}`} aria-hidden="true">{m.icon}</span>
-            <span className="sbx-metric-text">
-              <span className="sbx-metric-value">{m.value.toLocaleString("tr-TR")}</span>
-              <span className="sbx-metric-label">{m.label}</span>
-            </span>
-          </div>
-        ))}
-      </div>
-
-      <div className="sbx-chiprow" role="tablist" aria-label="Şablon kategorileri">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={categoryFilter === ""}
-          className={`sbx-chip${categoryFilter === "" ? " is-active" : ""}`}
-          onClick={() => selectCategory("")}
-        >
-          Tümü
-          <span className="sbx-chip-count">{totalTemplateCount}</span>
-        </button>
-        {activeCategories.map((cat) => (
+      {/* Single compact inline KPI & filter strip */}
+      <div className="ts-kpi-strip">
+        <div className="ts-kpi-items" role="group" aria-label="Mesaj şablonları özeti ve filtresi">
           <button
-            key={cat.id}
             type="button"
-            role="tab"
-            aria-selected={categoryFilter === cat.slug}
-            className={`sbx-chip${categoryFilter === cat.slug ? " is-active" : ""}`}
-            onClick={() => selectCategory(cat.slug)}
-            title={TEMPLATE_AUDIENCE_LABELS[cat.audience_scope] || cat.audience_scope}
+            className={`ts-kpi-item${usageFilter === "" ? " is-active" : ""}`}
+            aria-pressed={usageFilter === ""}
+            onClick={() => setUsageFilter("")}
           >
-            {cat.label}
-            <span className="sbx-chip-count">{cat.template_count ?? 0}</span>
-            {(cat.template_count ?? 0) === 0 && (
-              <span
-                role="button"
-                tabIndex={0}
-                className="sbx-chip-x"
-                aria-label={`${cat.label} kategorisini kaldır`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  handleDeleteCategory(cat);
-                }}
-              >
-                ×
-              </span>
-            )}
+            <strong>{templates.length.toLocaleString("tr-TR")}</strong>
+            <span>Toplam</span>
           </button>
-        ))}
-        <button
-          type="button"
-          className="sbx-chip is-add"
-          onClick={() => setShowCategoryForm((v) => !v)}
-        >
-          + Kategori
-        </button>
+          <span className="ts-kpi-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className={`ts-kpi-item is-ok${usageFilter === "system" ? " is-active" : ""}`}
+            aria-pressed={usageFilter === "system"}
+            onClick={() => setUsageFilter("system")}
+          >
+            <strong>{activeCount.toLocaleString("tr-TR")}</strong>
+            <span>Aktif</span>
+            <span className="ts-kpi-pct">%{activePct}</span>
+          </button>
+          <span className="ts-kpi-sep" aria-hidden="true" />
+          <button
+            type="button"
+            className={`ts-kpi-item${usageFilter === "free" ? " is-active" : ""}`}
+            aria-pressed={usageFilter === "free"}
+            onClick={() => setUsageFilter("free")}
+          >
+            <strong>{Math.max(0, templates.length - activeCount).toLocaleString("tr-TR")}</strong>
+            <span>Serbest</span>
+          </button>
+          <span className="ts-kpi-sep" aria-hidden="true" />
+          <span className="ts-kpi-item" style={{ cursor: "default" }}>
+            <strong>{metaLinkedCount.toLocaleString("tr-TR")}</strong>
+            <span>Meta eşli</span>
+          </span>
+          <span className="ts-kpi-sep" aria-hidden="true" />
+          <span className="ts-kpi-item" style={{ cursor: "default" }}>
+            <strong>{totals.sent.toLocaleString("tr-TR")}</strong>
+            <span>Gönderim</span>
+          </span>
+          {totals.failed > 0 && (
+            <>
+              <span className="ts-kpi-sep" aria-hidden="true" />
+              <span className="ts-kpi-item is-danger" style={{ cursor: "default" }}>
+                <strong>{totals.failed.toLocaleString("tr-TR")}</strong>
+                <span>Başarısız</span>
+              </span>
+            </>
+          )}
+        </div>
       </div>
 
-      {showCategoryForm && (
-        <form className="sbx-inline-form" onSubmit={handleAddCategory}>
+      {/* Single clean search & filter bar */}
+      <div className="ts-filterbar">
+        <label className="ts-search">
+          <span className="ts-search-icon" aria-hidden="true">
+            <Search size={15} strokeWidth={2} />
+          </span>
           <input
-            type="text"
-            className="sbx-input"
-            placeholder="Yeni kategori adı"
-            value={newCategoryLabel}
-            onChange={(e) => setNewCategoryLabel(e.target.value)}
-            aria-label="Yeni kategori adı"
-            autoFocus
+            type="search"
+            placeholder="Şablon adı veya metin ara…"
+            aria-label="Şablon ara"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
           />
-          <select
-            className="sbx-select"
-            value={newCategoryAudience}
-            onChange={(e) => setNewCategoryAudience(e.target.value)}
-            aria-label="Hedef birim"
-          >
-            {audienceOptions.map(([k, v]) => (
-              <option key={k} value={k}>{v}</option>
-            ))}
-          </select>
-          <button type="submit" className="sbx-btn is-primary" disabled={categorySaving}>
-            {categorySaving ? "Ekleniyor…" : "Ekle"}
-          </button>
-          <button type="button" className="sbx-btn" onClick={() => setShowCategoryForm(false)}>
-            İptal
-          </button>
-        </form>
-      )}
-
-      <div className="sbx-filterbar">
-        <div className="sbx-filterbar-top">
-          <label className="sbx-search">
-            <span className="sbx-search-icon" aria-hidden="true">🔍</span>
-            <input
-              type="search"
-              placeholder="Şablon veya metin ara…"
-              aria-label="Şablon ara"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-          </label>
+        </label>
+        <div className="ts-filter-select" style={{ flex: "0 1 200px" }}>
+          <AuraSelect
+            value={categoryFilter}
+            options={categorySelectOptions}
+            ariaLabel="Kategori filtresi"
+            size="sm"
+            onChange={selectCategory}
+          />
+        </div>
+        <div className="ts-filter-select">
+          <AuraSelect
+            value={groupFilter}
+            options={[
+              { value: "", label: "Tüm gruplar" },
+              ...templateGroups.map((group) => ({ value: group.key, label: group.label })),
+            ]}
+            ariaLabel="Grup filtresi"
+            size="sm"
+            onChange={setGroupFilter}
+          />
+        </div>
+        <div className="ts-filter-select">
+          <AuraSelect
+            value={audienceFilter}
+            options={[
+              { value: "", label: "Tüm kitleler" },
+              ...audienceOptions.map(([k, v]) => ({ value: k, label: v })),
+            ]}
+            ariaLabel="Hedef kitle filtresi"
+            size="sm"
+            onChange={setAudienceFilter}
+          />
+        </div>
+        {(activeFilters.length > 0 || categoryFilter || search) && (
           <button
             type="button"
-            className="sbx-btn sbx-filter-toggle"
-            onClick={() => setFiltersOpen((v) => !v)}
-            aria-expanded={filtersOpen}
+            className="ts-clear-link"
+            onClick={() => {
+              clearFilters();
+              if (categoryFilter) selectCategory("");
+            }}
           >
-            Filtreler
-            {activeFilters.length > 0 && (
-              <span className="sbx-filter-badge">{activeFilters.length}</span>
-            )}
+            Temizle
           </button>
-          <div className="sbx-view" role="group" aria-label="Görünüm">
-            <button
-              type="button"
-              className={view === "grid" ? "is-active" : ""}
-              onClick={() => changeView("grid")}
-            >
-              ▦ Kart
-            </button>
-            <button
-              type="button"
-              className={view === "rows" ? "is-active" : ""}
-              onClick={() => changeView("rows")}
-            >
-              ☰ Liste
-            </button>
-          </div>
-        </div>
-
-        <div className={`sbx-filter-grid${filtersOpen ? " is-open" : ""}`}>
-          <select
-            className="sbx-select"
-            value={groupFilter}
-            onChange={(e) => setGroupFilter(e.target.value)}
-            aria-label="Şablon grubu filtresi"
-          >
-            <option value="">Tüm gruplar</option>
-            {templateGroups.map((group) => (
-              <option key={group.key} value={group.key}>{group.label}</option>
-            ))}
-          </select>
-          <select
-            className="sbx-select"
-            value={audienceFilter}
-            onChange={(e) => setAudienceFilter(e.target.value)}
-            aria-label="Hedef kitle filtresi"
-          >
-            <option value="">Tüm hedef kitleler</option>
-            {audienceOptions.map(([k, v]) => (
-              <option key={k} value={k}>{v}</option>
-            ))}
-          </select>
-          <select
-            className="sbx-select"
-            value={usageFilter}
-            onChange={(e) => setUsageFilter(e.target.value)}
-            aria-label="Kullanım filtresi"
-          >
-            {USAGE_OPTIONS.map(([value, label]) => (
-              <option key={value || "all"} value={value}>{label}</option>
-            ))}
-          </select>
-        </div>
-
-        {activeFilters.length > 0 && (
-          <div className="sbx-pills">
-            {activeFilters.map((f) => (
-              <span key={f.key} className="sbx-pill">
-                {f.label}
-                <button type="button" onClick={f.clear} aria-label={`${f.label} filtresini kaldır`}>
-                  ×
-                </button>
-              </span>
-            ))}
-            <button type="button" className="sbx-pill-clear" onClick={clearFilters}>
-              Tümünü temizle
-            </button>
-          </div>
         )}
       </div>
 
       {loading ? (
-        <div className="sbx-grid" aria-busy="true" aria-label="Yükleniyor">
-          {[0, 1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="sbx-skeleton" />
+        <div className="ts-skeleton-rows" aria-busy="true" aria-label="Yükleniyor">
+          {[0, 1, 2, 3, 4, 5, 6].map((i) => (
+            <div key={i} className="ts-skel-row" />
           ))}
         </div>
       ) : visibleTemplates.length === 0 ? (
-        <div className="sbx-empty">
-          <span className="sbx-empty-icon" aria-hidden="true">
-            {search || activeFilters.length ? "🔍" : "✨"}
+        <div className="ts-empty">
+          <span className="ts-empty-icon" aria-hidden="true">
+            {search || activeFilters.length || categoryFilter ? <Search size={22} /> : <Sparkles size={22} />}
           </span>
-          <h3>{search || activeFilters.length ? "Sonuç bulunamadı" : "Henüz şablon yok"}</h3>
+          <h3>{search || activeFilters.length || categoryFilter ? "Sonuç bulunamadı" : "Henüz şablon yok"}</h3>
           <p>
-            {search || activeFilters.length
-              ? "Arama veya filtrelerle eşleşen şablon yok. Farklı bir kelime deneyin ya da filtreleri temizleyin."
-              : "Sık kullandığınız mesajları şablona dönüştürün; tek tıkla gönderin, değişkenler otomatik dolsun."}
+            {search || activeFilters.length || categoryFilter
+              ? "Arama veya filtrelerle eşleşen şablon yok."
+              : "Sık kullandığınız mesajları şablona dönüştürün; tek tıkla gönderin."}
           </p>
-          <div className="sbx-empty-actions">
-            {(search || activeFilters.length > 0) && (
-              <button type="button" className="sbx-btn" onClick={clearFilters}>
+          <div className="ts-empty-actions">
+            {(search || activeFilters.length > 0 || categoryFilter) && (
+              <button
+                type="button"
+                className="ts-btn"
+                onClick={() => {
+                  clearFilters();
+                  if (categoryFilter) selectCategory("");
+                }}
+              >
                 Filtreleri temizle
               </button>
             )}
-            <button type="button" className="sbx-btn is-primary" onClick={openCreate}>
-              + Yeni şablon
+            <button type="button" className="ts-btn is-primary" onClick={openCreate}>
+              <Plus size={14} strokeWidth={2.4} aria-hidden="true" />
+              <span>Yeni şablon</span>
             </button>
           </div>
         </div>
       ) : (
-        <>
-          <div className="sbx-resultbar">
-            <span>
-              {visibleTemplates.length} şablon
-              {visibleTemplates.length !== templates.length ? ` / ${templates.length}` : ""}
-            </span>
-          </div>
-          <div className={`sbx-grid${view === "rows" ? " is-rows" : ""}`}>
-            {visibleTemplates.map((t) => (
-              <article key={t.id} className={`sbx-card${t.is_system_active ? " is-live" : ""}`}>
-                <button
-                  type="button"
-                  className="sbx-card-open"
-                  onClick={() => openEdit(t)}
-                  aria-label={`${t.name} şablonunu düzenle`}
-                >
-                  <div className="sbx-card-top">
-                    <div className="sbx-card-headline">
-                      <span className="sbx-card-title">{t.name}</span>
-                      <span className="sbx-card-meta">
-                        <span>{t.category_label || labels[t.category] || t.category}</span>
-                        <span>· {TEMPLATE_AUDIENCE_LABELS[t.audience_scope || "genel"]}</span>
-                        {t.template_group && t.template_group_label && (
-                          <span>· {t.template_group_label}</span>
-                        )}
-                      </span>
-                    </div>
-                    <div className="sbx-badges">
-                      {t.is_system_active && (
-                        <span className="sbx-badge is-live">
-                          <span className="sbx-dot" aria-hidden="true" />
-                          Aktif
-                        </span>
-                      )}
-                      {t.meta_template_name && (
-                        <span className="sbx-badge is-group">Meta eşi</span>
-                      )}
-                    </div>
-                  </div>
-
-                  <p className="sbx-card-snippet">{t.body}</p>
-
-                  {t.is_system_active && t.system_usages?.length ? (
-                    <p className="sbx-card-usage">
-                      <span aria-hidden="true">⚡</span>
-                      <span>
-                        {t.system_usages.map((u, idx) => (
-                          <span key={`${u.module}-${u.role}-${idx}`}>
-                            {idx > 0 ? " · " : ""}
-                            {u.event_key && portal !== "muhasebe" ? (
-                              <a
-                                href={`/admin/iletisim/bildirim-sablonlari?event=${encodeURIComponent(u.event_key)}`}
-                                onClick={(e) => e.stopPropagation()}
-                              >
-                                {u.label}
-                              </a>
-                            ) : (
-                              u.label
-                            )}
+        <div className="ts-workspace">
+          <div className="ts-master">
+            <div className="ts-table-wrap">
+              <table className="ts-table">
+                <thead>
+                  <tr>
+                    <th scope="col">Şablon</th>
+                    <th scope="col">Durum</th>
+                    <th scope="col">Değ.</th>
+                    <th scope="col">Gönderim</th>
+                    <th scope="col" className="is-right">İşlem</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {pagedTemplates.map((t) => {
+                    const isSelected = inspectedTemplate?.id === t.id;
+                    const varCount = extractTemplateVariables(
+                      `${t.header_json?.text || ""}\n${t.body}\n${t.footer_text || ""}`,
+                    ).length;
+                    const uniqueUsages = dedupeUsageLabels(t.system_usages);
+                    return (
+                      <tr
+                        key={t.id}
+                        tabIndex={0}
+                        aria-selected={isSelected}
+                        className={isSelected ? "is-selected" : ""}
+                        onClick={() => setInspectedId(t.id)}
+                        onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setInspectedId(t.id); } }}
+                      >
+                        <td>
+                          <div className="ts-title-cell">
+                            <span className="ts-row-title">{t.name}</span>
+                            <span className="ts-row-sub">
+                              {t.category_label || labels[t.category] || t.category} ·{" "}
+                              {TEMPLATE_AUDIENCE_LABELS[t.audience_scope || "genel"]}
+                              {uniqueUsages.length > 0 ? ` · ${uniqueUsages[0]}` : ""}
+                            </span>
+                          </div>
+                        </td>
+                        <td>
+                          {t.is_system_active ? (
+                            <span className="ts-badge is-approved">
+                              <span className="ts-badge-dot" aria-hidden="true" />
+                              Aktif
+                            </span>
+                          ) : (
+                            <span className="ts-badge is-draft">
+                              <span className="ts-badge-dot" aria-hidden="true" />
+                              Hazır
+                            </span>
+                          )}
+                        </td>
+                        <td>
+                          <span className="ts-var-chip" title={`${varCount} değişken`}>
+                            {varCount}
                           </span>
-                        ))}
+                        </td>
+                        <td>
+                          <span className="ts-num" title={`${t.stats_sent} gönderildi / ${t.stats_read} okundu`}>
+                            {t.stats_sent.toLocaleString("tr-TR")} / {t.stats_read.toLocaleString("tr-TR")}
+                          </span>
+                        </td>
+                        <td className="is-right" onClick={(e) => e.stopPropagation()}>
+                          <div className="ts-row-acts">
+                            <button
+                              type="button"
+                              className="ts-icon-act"
+                              title="Stüdyoda düzenle"
+                              aria-label={`${t.name} düzenle`}
+                              onClick={() => openEdit(t)}
+                            >
+                              <FilePenLine size={15} strokeWidth={2} />
+                            </button>
+                            <button
+                              type="button"
+                              className="ts-icon-act is-danger"
+                              disabled={deletingId === t.id}
+                              title="Sil"
+                              aria-label={`${t.name} sil`}
+                              onClick={() => handleDelete(t)}
+                            >
+                              <Trash2 size={15} strokeWidth={2} />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+
+            <div className="ts-mobile-cards">
+              {pagedTemplates.map((t) => {
+                const varCount = extractTemplateVariables(
+                  `${t.header_json?.text || ""}\n${t.body}\n${t.footer_text || ""}`,
+                ).length;
+                return (
+                  <article key={t.id} className="ts-mcard">
+                    <div className="ts-mcard-head">
+                      <div className="ts-mcard-title-wrap">
+                        <span className="ts-mcard-title">{t.name}</span>
+                        <span className="ts-mcard-slug">
+                          {t.category_label || labels[t.category] || t.category} · {varCount} değ.
+                        </span>
+                      </div>
+                      <span className={`ts-badge ${t.is_system_active ? "is-approved" : "is-draft"}`}>
+                        <span className="ts-badge-dot" aria-hidden="true" />
+                        {t.is_system_active ? "Aktif" : "Hazır"}
                       </span>
-                    </p>
-                  ) : null}
+                    </div>
+                    <div className="ts-mcard-body">
+                      <p className="ts-mcard-body-text">
+                        {formatTemplatePlainPreview(t.body) || "İçerik önizlemesi yok"}
+                      </p>
+                    </div>
+                    <div className="ts-mcard-foot">
+                      <span className="ts-num">
+                        {t.stats_sent.toLocaleString("tr-TR")} gönd. · {t.stats_read.toLocaleString("tr-TR")} ok.
+                      </span>
+                      <div style={{ display: "inline-flex", gap: 6, alignItems: "center" }}>
+                        <button
+                          type="button"
+                          className="ts-icon-act is-danger"
+                          disabled={deletingId === t.id}
+                          aria-label={`${t.name} sil`}
+                          onClick={() => handleDelete(t)}
+                        >
+                          <Trash2 size={14} strokeWidth={2} />
+                        </button>
+                        <button type="button" className="ts-mcard-cta" onClick={() => openEdit(t)}>
+                          <span>Düzenle</span>
+                          <ChevronRight size={15} strokeWidth={2.2} aria-hidden="true" />
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
 
-                  <div className="sbx-card-foot">
-                    <span>📤 {t.stats_sent.toLocaleString("tr-TR")} gönderim</span>
-                    <span>👁 {t.stats_read.toLocaleString("tr-TR")} okundu</span>
-                    {t.stats_failed > 0 && <span>⚠ {t.stats_failed} hata</span>}
-                  </div>
-                </button>
+            {visibleTemplates.length > PAGE_SIZE && (
+              <div className="ts-pagination">
+                <span className="ts-page-info">
+                  {visibleTemplates.length.toLocaleString("tr-TR")} şablondan{" "}
+                  {((safePage - 1) * PAGE_SIZE + 1).toLocaleString("tr-TR")}–
+                  {Math.min(safePage * PAGE_SIZE, visibleTemplates.length).toLocaleString("tr-TR")}
+                </span>
+                <div className="ts-page-btns">
+                  <button
+                    type="button"
+                    className="ts-page-btn"
+                    disabled={safePage <= 1}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    Önceki
+                  </button>
+                  {Array.from({ length: totalPages }, (_, idx) => idx + 1)
+                    .filter((n) => n === 1 || n === totalPages || Math.abs(n - safePage) <= 1)
+                    .map((n, i, arr) => (
+                      <span key={n} style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
+                        {i > 0 && arr[i - 1] < n - 1 && (
+                          <span className="ts-page-info" style={{ padding: "0 2px" }}>…</span>
+                        )}
+                        <button
+                          type="button"
+                          aria-current={n === safePage ? "page" : undefined}
+                          className={`ts-page-btn${n === safePage ? " is-active" : ""}`}
+                          onClick={() => setPage(n)}
+                        >
+                          {n}
+                        </button>
+                      </span>
+                    ))}
+                  <button
+                    type="button"
+                    className="ts-page-btn"
+                    disabled={safePage >= totalPages}
+                    onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
+                  >
+                    Sonraki
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
-                <div className="sbx-card-actions">
-                  <button type="button" className="sbx-btn is-sm" onClick={() => openEdit(t)}>
-                    Düzenle
+          {inspectedTemplate && (
+            <TemplateInspectorPanel
+              kicker="Canlı Önizleme"
+              title={inspectedTemplate.name}
+              subtitle={`${inspectedTemplate.category_label || labels[inspectedTemplate.category] || inspectedTemplate.category} · ${TEMPLATE_AUDIENCE_LABELS[inspectedTemplate.audience_scope || "genel"]}`}
+              statusLabel={inspectedTemplate.is_system_active ? "Aktif" : "Hazır"}
+              statusTone={inspectedTemplate.is_system_active ? "is-approved" : "is-draft"}
+              headerType={inspectedTemplate.header_json?.type}
+              headerText={inspectedTemplate.header_json?.text}
+              bodyText={inspectedTemplate.body || ""}
+              footerText={inspectedTemplate.footer_text || ""}
+              previewContext={livePreviewContext}
+              usageLabel={
+                inspectedTemplate.is_system_active && inspectedTemplate.system_usages?.length
+                  ? dedupeUsageLabels(inspectedTemplate.system_usages).join(" · ")
+                  : ""
+              }
+              usageHref={
+                portal !== "muhasebe" && inspectedTemplate.system_usages?.find((u) => u.event_key)?.event_key
+                  ? `/admin/iletisim/sablonlar?tab=auto&event=${encodeURIComponent(
+                      inspectedTemplate.system_usages.find((u) => u.event_key)!.event_key!,
+                    )}`
+                  : undefined
+              }
+              stats={[
+                { label: "Gönderildi", value: inspectedTemplate.stats_sent.toLocaleString("tr-TR") },
+                { label: "Okundu", value: inspectedTemplate.stats_read.toLocaleString("tr-TR") },
+                { label: "Başarısız", value: inspectedTemplate.stats_failed.toLocaleString("tr-TR") },
+              ]}
+              actions={
+                <>
+                  <button
+                    type="button"
+                    className="ts-btn is-primary"
+                    onClick={() => openEdit(inspectedTemplate)}
+                  >
+                    <FilePenLine size={14} strokeWidth={2} aria-hidden="true" />
+                    <span>Düzenle</span>
                   </button>
                   <button
                     type="button"
-                    className="sbx-btn is-sm is-danger"
-                    aria-label={`${t.name} sil`}
-                    onClick={() => handleDelete(t)}
+                    className="ts-btn is-danger"
+                    disabled={deletingId === inspectedTemplate.id}
+                    onClick={() => handleDelete(inspectedTemplate)}
                   >
-                    Sil
+                    <Trash2 size={14} strokeWidth={2} aria-hidden="true" />
+                    <span>Sil</span>
                   </button>
-                </div>
-              </article>
-            ))}
-          </div>
-        </>
+                </>
+              }
+            />
+          )}
+        </div>
       )}
 
-      {sheetOpen && (
-        <>
-          <div className="sbx-scrim" onClick={closeSheet} role="presentation" />
-          <aside
-            className="sbx-sheet"
-            data-pane={pane}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="sablon-drawer-title"
-          >
-            <TemplateEditorPanel
-              editing={editing}
-              form={form}
-              categories={categories}
-              saving={saving}
-              audienceOptions={audienceOptions}
-              onChange={setForm}
-              composerState={composerState}
-              onComposerChange={setComposerState}
-              onSubmit={handleSubmit}
-              onCancel={closeSheet}
-              onDelete={editing ? () => handleDelete(editing) : undefined}
-              eventCatalog={eventCatalog}
-              pane={pane}
-              onPaneChange={setPane}
-            />
-          </aside>
-        </>
+      {/* Focused Category Manager Modal */}
+      {showCategoryForm && (
+        <div
+          className="ts-modal-backdrop"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Kategorileri yönet"
+          onClick={() => setShowCategoryForm(false)}
+        >
+          <div className="ts-modal" onClick={(e) => e.stopPropagation()}>
+            <div className="ts-modal-head">
+              <h3>Kategoriler ({activeCategories.length})</h3>
+              <button
+                type="button"
+                className="ts-icon-act"
+                aria-label="Kapat"
+                onClick={() => setShowCategoryForm(false)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+            <div className="ts-modal-body">
+              <form
+                onSubmit={handleAddCategory}
+                style={{ display: "flex", flexDirection: "column", gap: 10 }}
+              >
+                <div className="ts-row-2">
+                  <input
+                    type="text"
+                    className="ts-input"
+                    placeholder="Yeni kategori adı"
+                    maxLength={64}
+                    value={newCategoryLabel}
+                    onChange={(e) => setNewCategoryLabel(e.target.value)}
+                    aria-label="Yeni kategori adı"
+                    autoFocus
+                  />
+                  <AuraSelect
+                    value={newCategoryAudience}
+                    options={audienceOptions.map(([k, v]) => ({ value: k, label: v }))}
+                    ariaLabel="Hedef birim"
+                    size="sm"
+                    onChange={setNewCategoryAudience}
+                  />
+                </div>
+                <button type="submit" className="ts-btn is-primary" disabled={categorySaving}>
+                  <Plus size={14} strokeWidth={2.4} aria-hidden="true" />
+                  <span>{categorySaving ? "Ekleniyor…" : "Kategori ekle"}</span>
+                </button>
+              </form>
+
+              <div className="ts-cat-list">
+                {activeCategories.map((cat) => (
+                  <div key={cat.id} className="ts-cat-item">
+                    <div>
+                      <strong>{cat.label}</strong>
+                      <span className="ts-cat-item-meta">
+                        {cat.template_count ?? 0} şablon · {TEMPLATE_AUDIENCE_LABELS[cat.audience_scope] || cat.audience_scope}
+                      </span>
+                    </div>
+                    {(cat.template_count ?? 0) === 0 && (
+                      <button
+                        type="button"
+                        className="ts-icon-act is-danger"
+                        disabled={deletingId === cat.id}
+                        aria-label={`${cat.label} kategorisini sil`}
+                        onClick={() => handleDeleteCategory(cat)}
+                      >
+                        <Trash2 size={14} strokeWidth={2} />
+                      </button>
+                    )}
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
       )}
-    </CommunicationPageShell>
+
+      <CommConfirmDialog
+        state={confirmState}
+        busy={Boolean(deletingId)}
+        onClose={() => setConfirmState(null)}
+      />
+
+      <UnsavedChangesModal {...unsavedGuard.leaveDialogProps} />
+
+      {/* Full-Screen 2-Column Studio for Mesaj Şablonları */}
+      {sheetOpen && (
+        <div
+          className="ts-studio"
+          data-pane={pane}
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="sablon-drawer-title"
+        >
+          <TemplateEditorPanel
+            editing={editing}
+            form={form}
+            categories={categories}
+            saving={saving}
+            audienceOptions={audienceOptions}
+            onChange={setForm}
+            composerState={composerState}
+            onComposerChange={setComposerState}
+            onSubmit={handleSubmit}
+            onCancel={closeSheet}
+            onDelete={editing ? () => handleDelete(editing) : undefined}
+            eventCatalog={eventCatalog}
+            pane={pane}
+            onPaneChange={setPane}
+          />
+        </div>
+      )}
+    </div>
   );
+
+  return hubActionsSlot ? inner : <div className="ts-shell">{inner}</div>;
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import * as Sentry from "@sentry/nextjs";
+import { useEffect } from "react";
 import { isChunkLoadError, reloadAfterChunkError } from "@/lib/chunk-load-error";
 
 export default function Error({
@@ -15,6 +17,12 @@ export default function Error({
     (error.message?.includes("null is not an object") &&
       error.message?.includes("evaluating"));
   const isChunkError = isChunkLoadError(error.message || "");
+
+  useEffect(() => {
+    if (!isChunkError) {
+      Sentry.captureException(error);
+    }
+  }, [error, isChunkError]);
 
   const onRetry = () => {
     if (isChunkError) {

@@ -303,6 +303,7 @@ export function applyKurumTheme(branding?: Partial<KurumBranding> | null): Kurum
   const root = document.documentElement;
   root.style.setProperty('--primary', b.tema_rengi);
   root.style.setProperty('--sidebar-accent', b.tema_rengi);
+  root.style.setProperty('--aura-primary', b.tema_rengi);
   root.style.setProperty('--brand-login-bg', b.login_arkaplan_rengi);
   root.style.setProperty('--brand-login-bg-2', b.login_arkaplan_rengi_2);
   root.style.setProperty('--brand-theme', b.tema_rengi);
