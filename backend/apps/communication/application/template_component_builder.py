@@ -3,9 +3,21 @@ LMS şablon değişkenlerini Meta WhatsApp template components formatına çevir
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from apps.communication.application.variable_resolver import VARIABLE_PATTERN
+
+_MULTI_SPACE_RE = re.compile(r' {4,}')
+
+
+def _sanitize_meta_param(value: Any) -> str:
+    if value is None:
+        return '-'
+    text = str(value).replace('\r', ' ').replace('\n', ' ').replace('\t', ' ').strip()
+    text = _MULTI_SPACE_RE.sub('   ', text)
+    return text or '-'
+
 
 def extract_variable_names(body_template: str) -> list[str]:
     """Şablondaki {{degisken}} adlarını sırayla döndür."""
@@ -13,12 +25,10 @@ def extract_variable_names(body_template: str) -> list[str]:
 
 
 def build_body_parameters(body_template: str, context: dict[str, Any]) -> list[dict[str, str]]:
-    """Meta body component parameters listesi."""
+    """Meta body component parameters listesi (satır sonu/tab/boş değer sanitize edilmiş)."""
     params: list[dict[str, str]] = []
     for key in extract_variable_names(body_template):
-        value = context.get(key)
-        text = '' if value is None else str(value)
-        params.append({'type': 'text', 'text': text})
+        params.append({'type': 'text', 'text': _sanitize_meta_param(context.get(key))})
     return params
 
 

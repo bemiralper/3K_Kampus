@@ -35,7 +35,9 @@ interface Props {
   disabled?: boolean;
   disabledReason?: string;
   quickReplies: QuickReply[];
-  onSend: (text: string, file?: File) => void;
+  /** Tüm sohbet alanına sürüklenip bırakılan dosya (otomatik gönderilmez). */
+  droppedFile?: { file: File; seq: number } | null;
+  onSend: (text: string, file?: File) => Promise<boolean | void> | boolean | void;
   onCancelReply: () => void;
   onOpenTemplates: () => void;
   onUseQuickReply: (reply: QuickReply) => void;
@@ -167,6 +169,7 @@ export function ChatComposer({
   disabled,
   disabledReason,
   quickReplies,
+  droppedFile,
   onSend,
   onCancelReply,
   onOpenTemplates,
@@ -186,6 +189,7 @@ export function ChatComposer({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const emojiTriggerRef = useRef<HTMLButtonElement>(null);
   const quickPanelRef = useRef<HTMLDivElement>(null);
+  const sendingRef = useRef(false);
 
   const sessionClosed = session?.is_open === false && session?.state !== "NA";
   const secondsLeft = useSecondsLeft(session);
@@ -257,13 +261,31 @@ export function ChatComposer({
     setFile(candidate);
   };
 
-  const submit = () => {
-    if (!canSend) return;
-    onSend(text.trim(), file ?? undefined);
-    setText("");
-    setFile(null);
-    setFileError(null);
-    if (fileInputRef.current) fileInputRef.current.value = "";
+  useEffect(() => {
+    if (droppedFile?.file && !disabled && !sessionClosed) {
+      acceptFile(droppedFile.file);
+      textareaRef.current?.focus();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [droppedFile?.seq]);
+
+  const submit = async () => {
+    if (!canSend || sendingRef.current) return;
+    const trimmed = text.trim();
+    const pendingFile = file ?? undefined;
+    sendingRef.current = true;
+    try {
+      const ok = await onSend(trimmed, pendingFile);
+      if (ok === false) return;
+      setText("");
+      setFile(null);
+      setFileError(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+    } catch {
+      // Gönderim başarısızsa kullanıcının yazdığı metin ve ek korunur.
+    } finally {
+      sendingRef.current = false;
+    }
   };
 
   const previewUrl = useMemo(
@@ -283,8 +305,14 @@ export function ChatComposer({
   if (sessionClosed) {
     return (
       <div className="chat-composer chat-composer--window">
-        <WindowBadge state="closed" secondsLeft={secondsLeft} />
-        <button type="button" className="chat-btn chat-btn--primary" onClick={onOpenTemplates}>
+        <div className="chat-window-info">
+          <WindowBadge state="closed" secondsLeft={secondsLeft} />
+          <div className="chat-window-copy">
+            <strong>24 saat penceresi kapalı</strong>
+            <span>Devam etmek için onaylı şablon gönderin</span>
+          </div>
+        </div>
+        <button type="button" className="chat-btn chat-btn--primary chat-template-cta" onClick={onOpenTemplates}>
           <IconTemplate size={16} />
           Onaylı şablon seç
         </button>
@@ -465,7 +493,7 @@ export function ChatComposer({
           placeholder="Mesaj yazın"
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey) {
+            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
               submit();
             }

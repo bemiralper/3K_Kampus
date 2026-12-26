@@ -248,7 +248,7 @@ export function parseWhatsAppText(input: string): WhatsAppSegment[] {
 
   const segments: WhatsAppSegment[] = [];
   const regex =
-    /(\{\{[^}]+\}\})|(\*[^*\n]+\*)|(_[^_\n]+_)|(~[^~\n]+~)|(```[^`\n]+```)|(`[^`\n]+`)/g;
+    /(\{\{[^}]+\}\})|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(_[^_\n]+_)|(~[^~\n]+~)|(```[^`\n]+```)|(`[^`\n]+`)/g;
   let lastIndex = 0;
   let match: RegExpExecArray | null;
 
@@ -263,6 +263,8 @@ export function parseWhatsAppText(input: string): WhatsAppSegment[] {
       segments.push({ type: "mono", content: raw.slice(3, -3) });
     } else if (raw.startsWith("`")) {
       segments.push({ type: "code", content: raw.slice(1, -1) });
+    } else if (raw.startsWith("**")) {
+      segments.push({ type: "bold", content: raw.slice(2, -2) });
     } else if (raw.startsWith("*")) {
       segments.push({ type: "bold", content: raw.slice(1, -1) });
     } else if (raw.startsWith("_")) {

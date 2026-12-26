@@ -5,7 +5,7 @@ import logging
 from datetime import datetime, time
 from typing import Any
 
-from django.db import DatabaseError
+from django.db import OperationalError, ProgrammingError
 from django.utils import timezone
 
 from apps.communication.application.notification_events import get_event
@@ -90,7 +90,7 @@ def get_schedule(kurum_id: int, event_key: str, sube_id: int | None = None) -> d
         row = _find(kurum_id, event_key, sube_id)
         if row is None and sube_id:
             row = _find(kurum_id, event_key, None)
-    except DatabaseError:
+    except (OperationalError, ProgrammingError):
         logger.exception('Bildirim zamanlama tablosu okunamadı')
         row = None
     return serialize_schedule(row, event_key=event_key)
@@ -112,9 +112,15 @@ def upsert_schedule(
         raise NotificationScheduleError(f'Tanımsız bildirim olayı: {event_key}')
 
     parsed = _parse_send_time(send_time)
-    kinds = (
-        None if report_kinds is None else normalize_report_kinds(report_kinds)
-    )
+    if report_kinds is None or str(report_kinds).strip() == '':
+        kinds = None
+    else:
+        raw_kind = str(report_kinds).strip().lower()
+        if raw_kind not in REPORT_KINDS:
+            raise NotificationScheduleError(
+                'Geçersiz rapor türü. "ozet", "detay" veya "ikisi" seçin.',
+            )
+        kinds = raw_kind
     row = _find(kurum_id, event_key, sube_id)
     if row is None:
         row = NotificationAutoSchedule(

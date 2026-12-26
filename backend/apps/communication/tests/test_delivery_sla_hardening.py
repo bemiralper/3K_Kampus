@@ -166,7 +166,7 @@ class DeliveryOutcomeTest(TestCase):
 
     @override_settings(CELERY_BROKER_URL='memory://')
     def test_queued_send_with_celery_reports_queued_not_failed(self):
-        with patch('apps.communication.tasks.process_outbound_queue_task.delay') as delay:
+        with patch('apps.communication.tasks.process_outbound_queue_task.apply_async') as apply_async:
             result = CommunicationService().send(
                 self.kurum.id,
                 recipients=RecipientQuery(phone='05551110005'),
@@ -176,4 +176,6 @@ class DeliveryOutcomeTest(TestCase):
             )
         self.assertTrue(result.success, result.errors)
         self.assertTrue(result.provider_response.get('queued'))
-        delay.assert_called()
+        apply_async.assert_called()
+        _, kwargs = apply_async.call_args
+        self.assertIs(kwargs.get('retry'), False)

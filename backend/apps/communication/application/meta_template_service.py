@@ -292,7 +292,8 @@ class MetaTemplateService:
         if approved_only:
             qs = qs.filter(status=MetaTemplateStatus.APPROVED)
         if search:
-            qs = qs.filter(name__icontains=search.strip())
+            q = search.strip()
+            qs = qs.filter(Q(name__icontains=q) | Q(body_named__icontains=q))
         if template_group:
             qs = qs.filter(template_group=template_group.strip())
 
@@ -498,6 +499,21 @@ class MetaTemplateService:
         if example_values_json is not None:
             template.example_values_json = clean_example_values(example_values_json)
 
+        dup_exists = (
+            WhatsAppMetaTemplate.objects
+            .filter(
+                channel_config_id=template.channel_config_id,
+                name=template.name,
+                language=template.language,
+            )
+            .exclude(pk=template.pk)
+            .exists()
+        )
+        if dup_exists:
+            raise MetaTemplateServiceError(
+                'Bu hesapta aynı ad ve dilde başka bir şablon zaten var.',
+            )
+
         components, vmap = build_meta_components(
             body_named=template.body_named,
             header_json=template.header_json or {},
@@ -513,6 +529,14 @@ class MetaTemplateService:
 
     @classmethod
     def submit(cls, template: WhatsAppMetaTemplate) -> WhatsAppMetaTemplate:
+        if template.status in (
+            MetaTemplateStatus.APPROVED,
+            MetaTemplateStatus.PENDING,
+            MetaTemplateStatus.SUBMITTED,
+        ):
+            raise MetaTemplateServiceError(
+                'Onaylı veya incelemedeki şablon tekrar gönderilemez. Kopyalayarak yeni sürüm oluşturun.',
+            )
         content_errors = validate_template_content(
             body_named=template.body_named,
             header_json=template.header_json or {},
@@ -671,6 +695,8 @@ class MetaTemplateService:
         template.delete()
         return {'id': template_id, 'name': name, 'paired_app_deleted': paired}
 
+    MAX_BULK_DELETE = 50
+
     @classmethod
     def bulk_delete(
         cls,
@@ -678,17 +704,31 @@ class MetaTemplateService:
         ids: list,
         *,
         delete_on_meta: bool = False,
+        sube_id: int | None = None,
+        user=None,
     ) -> dict:
+        import uuid as _uuid
+
+        unique_ids = list(dict.fromkeys(str(raw or '').strip() for raw in ids if str(raw or '').strip()))
+        if len(unique_ids) > cls.MAX_BULK_DELETE:
+            raise MetaTemplateServiceError(
+                f'Tek seferde en fazla {cls.MAX_BULK_DELETE} şablon silinebilir.',
+            )
+
         deleted: list[dict] = []
         blocked: list[dict] = []
         missing: list[str] = []
-        seen: set[str] = set()
-        for raw in ids:
-            key = str(raw or '').strip()
-            if not key or key in seen:
+        for key in unique_ids:
+            try:
+                _uuid.UUID(key)
+            except (ValueError, TypeError):
+                missing.append(key)
                 continue
-            seen.add(key)
-            tpl = cls.get(kurum_id, key)
+            tpl = (
+                cls.get_scoped(kurum_id, key, sube_id=sube_id, user=user)
+                if (sube_id is not None or user is not None)
+                else cls.get(kurum_id, key)
+            )
             if not tpl:
                 missing.append(key)
                 continue
@@ -829,7 +869,6 @@ class MetaTemplateService:
         cls._ensure_named_body(template)
 
     @classmethod
-    @transaction.atomic
     def sync_account(
         cls,
         account: CommunicationChannelConfig,
@@ -837,9 +876,7 @@ class MetaTemplateService:
         """
         Meta WABA şablonlarını çeker; aynı WABA’daki tüm yerel hesaplara yazar.
 
-        Böylece ikinci numaraya ayrıca sync gerekmez ve listede eksik kalmaz.
-        Yerel alanlar (usage_scope, template_group, variable_map, named body)
-        kardeş kayıttan kopyalanır.
+        HTTP çağrısı DB transaction dışında yapılır; bağlantı/kilit uzun tutulmaz.
         """
         client = WhatsAppCloudClient(channel_config=account)
         result = client.list_message_templates(account.kurum_id)
@@ -851,6 +888,15 @@ class MetaTemplateService:
                 'accounts_synced': 0,
                 'templates': [],
             }
+        with transaction.atomic():
+            return cls._persist_synced_templates(account, result)
+
+    @classmethod
+    def _persist_synced_templates(
+        cls,
+        account: CommunicationChannelConfig,
+        result: dict[str, Any],
+    ) -> dict[str, Any]:
 
         sibling_ids = cls.shared_account_ids(account.kurum_id, account.id) or [account.id]
         siblings = list(
@@ -993,18 +1039,21 @@ class MetaTemplateService:
                     ])
 
         # Meta boş liste + yerel onaylı şablon = olası API/glitch; toplu taslağa alma.
+        # Sayfa sınırına takılan (truncated) yanıtta da eksik kalanları taslağa alma.
+        truncated = bool(result.get('truncated'))
         has_local_approved = WhatsAppMetaTemplate.objects.filter(
             channel_config_id__in=sibling_ids,
             status=MetaTemplateStatus.APPROVED,
         ).exists()
         reverted = 0
-        if payloads or not has_local_approved:
+        if not truncated and (payloads or not has_local_approved):
             reverted = cls._revert_missing_meta_templates(sibling_ids, seen_keys)
 
         return {
             'success': True,
             'upserted': upserted,
             'reverted': reverted,
+            'truncated': truncated,
             'accounts_synced': len(siblings),
             'shared_waba_account_ids': [str(s.id) for s in siblings],
             'templates': list(
@@ -1051,11 +1100,6 @@ class MetaTemplateService:
         updated = 0
         for tpl in qs:
             mapped = map_meta_status(meta_status)
-            # Webhook event alanları bazen APPROVED/REJECTED string
-            if meta_status.upper() in MetaTemplateStatus.values:
-                mapped = meta_status.upper()
-            elif meta_status.upper() in ('APPROVED', 'REJECTED', 'PENDING', 'PAUSED', 'DISABLED'):
-                mapped = meta_status.upper()
             tpl.status = mapped
             if reason:
                 tpl.rejected_reason = str(reason)[:255]
@@ -1063,6 +1107,12 @@ class MetaTemplateService:
             if mapped == MetaTemplateStatus.APPROVED:
                 tpl.approved_at = timezone.now()
                 tpl.rejected_reason = ''
+                tpl.rejected_detail = ''
+            else:
+                if mapped == MetaTemplateStatus.PENDING:
+                    tpl.rejected_reason = ''
+                    tpl.rejected_detail = ''
+                tpl.approved_at = None
             tpl.save(update_fields=[
                 'status', 'rejected_reason', 'rejected_detail', 'approved_at', 'updated_at',
             ])
@@ -1099,7 +1149,7 @@ class MetaTemplateService:
                 found = qs.filter(channel_config_id__in=shared).select_related('channel_config').first()
                 if found:
                     return found
-            return qs.select_related('channel_config').first()
+            return None
         return qs.select_related('channel_config').first()
 
     @staticmethod

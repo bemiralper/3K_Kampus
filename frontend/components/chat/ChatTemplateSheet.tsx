@@ -22,7 +22,7 @@ interface Props {
   contactType?: string | null;
   replyToId?: string | null;
   onClose: () => void;
-  onSent: () => void;
+  onSent: (conversationId?: string) => void;
 }
 
 const CATEGORY_LABELS: Record<string, string> = {
@@ -171,11 +171,12 @@ export function ChatTemplateSheet({ open, conversationId, contactType, replyToId
 
   const submit = async () => {
     if (!conversationId || !selected || missing.length) return;
+    const targetConvId = conversationId;
     setSending(true);
     setSendError(null);
     try {
-      await sendConversationTemplate(conversationId, selected.id, values, replyToId);
-      onSent();
+      await sendConversationTemplate(targetConvId, selected.id, values, replyToId);
+      onSent(targetConvId);
       onClose();
     } catch (err) {
       setSendError(err instanceof Error ? err.message : "Şablon gönderilemedi.");

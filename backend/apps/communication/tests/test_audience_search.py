@@ -21,7 +21,7 @@ User = get_user_model()
 URL = '/api/communication/campaigns/audience/search/'
 
 
-def _assign_perms(user, *codes):
+def _assign_perms(user, *codes, kurum=None):
     role, _ = Role.objects.get_or_create(
         code='comm_audience_search_test',
         defaults={'name': 'Comm Audience Search Test', 'level': 100, 'is_system_role': True},
@@ -32,7 +32,7 @@ def _assign_perms(user, *codes):
             defaults={'name': code, 'module': 'communication', 'permission_type': 'write'},
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-    UserRole.objects.update_or_create(user=user, defaults={'role': role})
+    UserRole.objects.update_or_create(user=user, defaults={'role': role, 'kurum': kurum})
 
 
 class AudienceSearchGroupingTest(TestCase):
@@ -52,7 +52,7 @@ class AudienceSearchGroupingTest(TestCase):
             aktif_mi=True,
         )
         self.user = User.objects.create_user(username='kitleci', password='test')
-        _assign_perms(self.user, 'communication.read', 'communication.bulk')
+        _assign_perms(self.user, 'communication.read', 'communication.bulk', kurum=self.kurum)
         self.client.force_authenticate(user=self.user)
         self.headers = {'HTTP_X_SUBE_ID': str(self.sube.id)}
 

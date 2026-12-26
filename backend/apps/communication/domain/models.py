@@ -99,6 +99,19 @@ class CommunicationChannelConfig(models.Model):
         indexes = [
             models.Index(fields=['kurum', 'channel', 'is_active'], name='comm_cfg_kurum_ch_act_idx'),
             models.Index(fields=['phone_number_id'], name='comm_cfg_phone_number_idx'),
+            models.Index(fields=['webhook_verify_token'], name='comm_cfg_verify_tok_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=['kurum', 'channel'],
+                condition=models.Q(is_default=True),
+                name='comm_cfg_kurum_ch_default_uniq',
+            ),
+            models.UniqueConstraint(
+                fields=['phone_number_id'],
+                condition=models.Q(is_active=True) & ~models.Q(phone_number_id=''),
+                name='comm_cfg_active_phone_uniq',
+            ),
         ]
 
     def __str__(self):
@@ -513,6 +526,9 @@ class ConversationRoutingRule(models.Model):
         verbose_name = 'Yönlendirme Kuralı'
         verbose_name_plural = 'Yönlendirme Kuralları'
         ordering = ['priority', 'name']
+        indexes = [
+            models.Index(fields=['kurum', 'is_active', 'priority'], name='comm_rrule_kurum_act_prio_idx'),
+        ]
 
 
 class MessageTemplateCategory(models.Model):
@@ -644,6 +660,14 @@ class MessageTemplate(models.Model):
         ordering = ['-updated_at']
         indexes = [
             models.Index(fields=['kurum', 'sube'], name='comm_tpl_kurum_sube_idx'),
+            models.Index(
+                fields=['kurum', 'sube', 'is_active', 'category'],
+                name='comm_tpl_k_s_act_cat_idx',
+            ),
+            models.Index(
+                fields=['kurum', 'sube', 'audience_scope', 'is_active'],
+                name='comm_tpl_k_s_aud_act_idx',
+            ),
         ]
 
     def __str__(self):
@@ -759,6 +783,7 @@ class WhatsAppMetaTemplate(models.Model):
         indexes = [
             models.Index(fields=['kurum', 'status'], name='comm_meta_tpl_kurum_status_idx'),
             models.Index(fields=['channel_config', 'status'], name='comm_meta_tpl_acct_status_idx'),
+            models.Index(fields=['kurum', 'name', 'language'], name='comm_meta_tpl_k_n_l_idx'),
         ]
 
     def __str__(self):
@@ -1026,6 +1051,9 @@ class OutboundCampaign(models.Model):
             models.Index(fields=['kurum', 'sube'], name='comm_camp_kurum_sube_idx'),
             models.Index(fields=['kurum', '-created_at'], name='comm_camp_kurum_created_idx'),
             models.Index(fields=['kurum', 'status'], name='comm_camp_kurum_status_idx'),
+            # Zamanlanmış kampanya taraması ve arşiv komutu
+            models.Index(fields=['status', 'scheduled_at'], name='comm_camp_status_sched_idx'),
+            models.Index(fields=['status', 'updated_at', 'deliveries_archived_at'], name='comm_camp_arch_idx'),
         ]
         constraints = [
             models.UniqueConstraint(
@@ -1144,6 +1172,11 @@ class Message(models.Model):
             ),
             # Kampanya sayaçları ve teslimat listesi (status filtreli sayımlar)
             models.Index(fields=['campaign', 'status'], name='comm_msg_camp_status_idx'),
+            # Kampanya yanıt (replied) alt sorgusu
+            models.Index(fields=['conversation', 'direction', 'created_at'], name='comm_msg_conv_dir_cr_idx'),
+            # Özet & SLA günlük/trend/hata sorguları
+            models.Index(fields=['direction', 'created_at'], name='comm_msg_dir_created_idx'),
+            models.Index(fields=['status', 'created_at'], name='comm_msg_status_created_idx'),
         ]
         constraints = [
             # Aynı Meta mesaj kimliği iki kez yazılamaz — webhook tekrarı /
@@ -1303,6 +1336,9 @@ class OutboundQueueItem(models.Model):
             models.Index(fields=['next_attempt_at', 'locked_at']),
             # Kuyruk izleme sayfası: kurum bazlı liste ve sayımlar
             models.Index(fields=['kurum', '-created_at'], name='comm_queue_kurum_created_idx'),
+            # Worker çekimi ve kampanya iptal/temizlik taraması
+            models.Index(fields=['priority', 'next_attempt_at', 'locked_at'], name='comm_queue_prio_next_lck_idx'),
+            models.Index(fields=['campaign', 'locked_at'], name='comm_queue_camp_lck_idx'),
         ]
 
     def __str__(self):
@@ -1771,6 +1807,11 @@ class GoogleContactsAccount(models.Model):
             models.UniqueConstraint(
                 fields=['kurum', 'email'],
                 name='comm_gcontact_acct_email_uniq',
+            ),
+            models.UniqueConstraint(
+                fields=['kurum'],
+                condition=models.Q(is_default=True, is_active=True),
+                name='comm_gcontact_acct_default_uniq',
             ),
         ]
         indexes = [

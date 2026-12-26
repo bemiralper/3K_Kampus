@@ -36,14 +36,13 @@ class TemplateService:
             qs = qs.filter(is_active=True)
         if category:
             qs = qs.filter(category=category)
+        if user:
+            scopes = visible_audience_scopes_for_user(user)
+            if not scopes:
+                return qs.none()
+            qs = qs.filter(audience_scope__in=scopes)
         if audience_scope:
             qs = qs.filter(audience_scope=audience_scope)
-        elif user:
-            scopes = visible_audience_scopes_for_user(user)
-            if scopes:
-                qs = qs.filter(audience_scope__in=scopes)
-            else:
-                qs = qs.none()
         return qs.select_related('created_by', 'meta_template').order_by('-updated_at')
 
     def get_template(self, kurum_id: int, template_id, *, sube_id: int | None = None) -> MessageTemplate | None:
@@ -147,8 +146,13 @@ class TemplateService:
         user,
         **fields,
     ) -> MessageTemplate:
+        assert_can_write_template(user, template.audience_scope)
         new_scope = fields.get('audience_scope', template.audience_scope)
         assert_can_write_template(user, new_scope)
+        if 'name' in fields and not (fields['name'] or '').strip():
+            raise ValidationError('Şablon adı zorunludur.')
+        if 'name' in fields:
+            fields['name'] = fields['name'].strip()
         if 'category' in fields and fields['category']:
             TemplateCategoryService().validate_category_slug(
                 template.kurum_id,
@@ -185,13 +189,14 @@ class TemplateService:
             if key == 'template_group':
                 value = (value or '').strip()[:64]
             setattr(template, key, value)
-        template.save()
-        if {'body', 'header_json', 'footer_text', 'template_group'} & set(fields):
-            from apps.communication.application.template_pairing_service import (
-                TemplatePairingService,
-            )
-            TemplatePairingService.sync_meta_from_app(template)
-            template.refresh_from_db()
+        with transaction.atomic():
+            template.save()
+            if {'body', 'header_json', 'footer_text', 'template_group'} & set(fields):
+                from apps.communication.application.template_pairing_service import (
+                    TemplatePairingService,
+                )
+                TemplatePairingService.sync_meta_from_app(template)
+                template.refresh_from_db()
         return template
 
     def delete(self, template: MessageTemplate, *, user) -> dict:
@@ -203,44 +208,53 @@ class TemplateService:
         return deactivate_template_with_reassignment(template)
 
     @transaction.atomic
-    def increment_usage(self, template: MessageTemplate) -> None:
+    def increment_usage(self, template: MessageTemplate) -> int:
+        from django.db.models import F
+
         MessageTemplate.objects.filter(pk=template.pk).update(
-            usage_count=template.usage_count + 1,
+            usage_count=F('usage_count') + 1,
         )
+        template.refresh_from_db(fields=['usage_count'])
+        return template.usage_count
 
     @classmethod
     def update_stats_on_message_status(cls, message: Message, new_status: str) -> None:
-        """Webhook READ/FAILED olaylarında şablon istatistiklerini güncelle."""
+        """Webhook READ/FAILED olaylarında şablon istatistiklerini atomik güncelle."""
         if not message.campaign_id:
             return
         from apps.communication.domain.models import OutboundCampaign
+        from django.db.models import F
 
-        campaign = OutboundCampaign.objects.filter(id=message.campaign_id).select_related('template').first()
+        campaign = OutboundCampaign.objects.filter(id=message.campaign_id).only('id', 'template_id').first()
         if not campaign or not campaign.template_id:
             return
 
-        template = campaign.template
-        update_fields = ['updated_at']
-
-        if new_status == MessageStatus.READ:
-            template.stats_read += 1
-            update_fields.append('stats_read')
-            if message.sent_at and message.read_at:
-                delta = int((message.read_at - message.sent_at).total_seconds())
-                if template.stats_read <= 1:
-                    template.avg_read_seconds = max(delta, 0)
-                else:
-                    template.avg_read_seconds = int(
-                        (template.avg_read_seconds * (template.stats_read - 1) + delta) / template.stats_read
+        now = timezone.now()
+        with transaction.atomic():
+            template = (
+                MessageTemplate.objects.select_for_update()
+                .filter(pk=campaign.template_id)
+                .first()
+            )
+            if not template:
+                return
+            if new_status == MessageStatus.READ:
+                new_read = template.stats_read + 1
+                updates = {'stats_read': F('stats_read') + 1, 'updated_at': now}
+                if message.sent_at and message.read_at:
+                    delta = max(int((message.read_at - message.sent_at).total_seconds()), 0)
+                    avg = delta if new_read <= 1 else int(
+                        (template.avg_read_seconds * (new_read - 1) + delta) / new_read
                     )
-                update_fields.append('avg_read_seconds')
-        elif new_status == MessageStatus.FAILED:
-            template.stats_failed += 1
-            update_fields.append('stats_failed')
-        elif new_status in (MessageStatus.SENT, MessageStatus.DELIVERED, MessageStatus.READ):
-            if new_status == MessageStatus.SENT:
-                template.stats_sent += 1
-                update_fields.append('stats_sent')
-
-        template.updated_at = timezone.now()
-        template.save(update_fields=update_fields)
+                    updates['avg_read_seconds'] = avg
+                MessageTemplate.objects.filter(pk=template.pk).update(**updates)
+            elif new_status == MessageStatus.FAILED:
+                MessageTemplate.objects.filter(pk=template.pk).update(
+                    stats_failed=F('stats_failed') + 1,
+                    updated_at=now,
+                )
+            elif new_status == MessageStatus.SENT:
+                MessageTemplate.objects.filter(pk=template.pk).update(
+                    stats_sent=F('stats_sent') + 1,
+                    updated_at=now,
+                )

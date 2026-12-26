@@ -16,7 +16,7 @@ class ProviderTransportTests(SimpleTestCase):
     def test_read_timeout_is_uncertain_but_connect_failure_is_retryable(self, client):
         transport = client.return_value.__enter__.return_value
         channel = WhatsAppCloudClient()
-        config = {'phone_number_id': 'test-phone-id', 'access_token': 'synthetic-token'}
+        config = {'phone_number_id': '1234567890', 'access_token': 'synthetic-token'}
         for error, uncertain in ((httpx.ReadTimeout('mock'), True), (httpx.ConnectError('mock'), False)):
             transport.post.side_effect = error
             with self.assertLogs('apps.communication.infrastructure.channels.whatsapp_cloud', level='ERROR') as logs:

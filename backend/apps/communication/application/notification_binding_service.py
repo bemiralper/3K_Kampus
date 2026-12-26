@@ -56,48 +56,64 @@ def _usage_label(event_key: str, recipient_type: str) -> str:
     return f'{event_key} ({role})'
 
 
-def list_message_template_binding_usages(template: MessageTemplate) -> list[dict]:
-    """LMS şablonunun Bildirim Şablonları eşlemelerinde kullanımı."""
+def bulk_list_message_template_binding_usages(template_ids: list) -> dict[str, list[dict]]:
+    """Birden fazla LMS şablonunun bildirim kullanımlarını tek sorguda döndür."""
+    ids = [tid for tid in template_ids if tid]
+    result: dict[str, list[dict]] = {str(tid): [] for tid in ids}
+    if not ids:
+        return result
     rows = (
         NotificationTemplateBinding.objects.filter(
-            message_template_id=template.id,
+            message_template_id__in=ids,
             is_active=True,
         )
         .exclude(send_mode=NotificationSendMode.DISABLED)
         .order_by('event_key', 'recipient_type')
     )
-    return [
-        {
+    for row in rows:
+        result.setdefault(str(row.message_template_id), []).append({
             'module': 'communication',
             'role': f'{row.event_key}:{row.recipient_type}',
             'label': _usage_label(row.event_key, row.recipient_type),
             'is_active': True,
             'event_key': row.event_key,
-        }
-        for row in rows
-    ]
+        })
+    return result
+
+
+def list_message_template_binding_usages(template: MessageTemplate) -> list[dict]:
+    """LMS şablonunun Bildirim Şablonları eşlemelerinde kullanımı."""
+    return bulk_list_message_template_binding_usages([template.id]).get(str(template.id), [])
+
+
+def bulk_list_meta_template_binding_usages(template_ids: list) -> dict[str, list[dict]]:
+    """Birden fazla Meta şablonunun bildirim kullanımlarını tek sorguda döndür."""
+    ids = [tid for tid in template_ids if tid]
+    result: dict[str, list[dict]] = {str(tid): [] for tid in ids}
+    if not ids:
+        return result
+    rows = (
+        NotificationTemplateBinding.objects.filter(
+            meta_template_id__in=ids,
+            is_active=True,
+        )
+        .exclude(send_mode=NotificationSendMode.DISABLED)
+        .order_by('event_key', 'recipient_type')
+    )
+    for row in rows:
+        result.setdefault(str(row.meta_template_id), []).append({
+            'module': 'communication',
+            'role': f'{row.event_key}:{row.recipient_type}',
+            'label': _usage_label(row.event_key, row.recipient_type),
+            'is_active': True,
+            'event_key': row.event_key,
+        })
+    return result
 
 
 def list_meta_template_binding_usages(template: WhatsAppMetaTemplate) -> list[dict]:
     """Meta şablonunun Bildirim Şablonları eşlemelerinde kullanımı."""
-    rows = (
-        NotificationTemplateBinding.objects.filter(
-            meta_template_id=template.id,
-            is_active=True,
-        )
-        .exclude(send_mode=NotificationSendMode.DISABLED)
-        .order_by('event_key', 'recipient_type')
-    )
-    return [
-        {
-            'module': 'communication',
-            'role': f'{row.event_key}:{row.recipient_type}',
-            'label': _usage_label(row.event_key, row.recipient_type),
-            'is_active': True,
-            'event_key': row.event_key,
-        }
-        for row in rows
-    ]
+    return bulk_list_meta_template_binding_usages([template.id]).get(str(template.id), [])
 
 
 def _binding_payload(binding) -> dict | None:
@@ -128,13 +144,28 @@ def list_event_catalog(
     channel: str = Channel.WHATSAPP,
 ) -> dict:
     """Katalog + seçili kapsamdaki eşlemeler + çözümleme gerekçesi."""
-    scoped = NotificationTemplateBinding.objects.filter(
-        kurum_id=kurum_id,
-        channel=channel,
-        sube_id=sube_id,
-        channel_config_id=channel_config_id,
-    ).select_related('meta_template', 'message_template')
-    by_slot = {(b.event_key, b.recipient_type): b for b in scoped}
+    all_kurum_bindings = list(
+        NotificationTemplateBinding.objects.filter(
+            kurum_id=kurum_id,
+            channel=channel,
+        ).select_related(
+            'meta_template',
+            'meta_template__channel_config',
+            'message_template',
+            'message_template__meta_template',
+        )
+    )
+    norm_acct = str(channel_config_id) if channel_config_id else None
+    by_slot = {
+        (b.event_key, b.recipient_type): b
+        for b in all_kurum_bindings
+        if b.sube_id == sube_id
+        and (str(b.channel_config_id) if b.channel_config_id else None) == norm_acct
+    }
+    prefetched_active: dict[tuple[str, str], list] = {}
+    for b in all_kurum_bindings:
+        if b.is_active:
+            prefetched_active.setdefault((b.event_key, b.recipient_type), []).append(b)
 
     events = []
     for event in NOTIFICATION_EVENTS:
@@ -145,6 +176,7 @@ def list_event_catalog(
             resolved = resolve_binding(
                 kurum_id, event.key, recipient_type,
                 sube_id=sube_id, channel_config_id=channel_config_id, channel=channel,
+                prefetched_bindings=prefetched_active,
             )
             slots.append({
                 'recipient_type': recipient_type,

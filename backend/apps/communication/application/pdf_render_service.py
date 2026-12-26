@@ -63,6 +63,26 @@ class PdfRenderService:
             bottomMargin=2 * cm,
         )
         styles = getSampleStyleSheet()
+        font_name = 'Helvetica'
+        try:
+            import os
+            from reportlab.pdfbase import pdfmetrics
+            from reportlab.pdfbase.ttfonts import TTFont
+            for candidate in (
+                '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+                '/usr/share/fonts/TTF/DejaVuSans.ttf',
+                '/Library/Fonts/Arial Unicode.ttf',
+            ):
+                if os.path.exists(candidate):
+                    if 'DejaVuUnicode' not in pdfmetrics.getRegisteredFontNames():
+                        pdfmetrics.registerFont(TTFont('DejaVuUnicode', candidate))
+                    font_name = 'DejaVuUnicode'
+                    break
+        except Exception:
+            logger.debug('Unicode PDF font registration skipped', exc_info=True)
+        for style_key in ('Heading1', 'Normal'):
+            if style_key in styles:
+                styles[style_key].fontName = font_name
         title_style = ParagraphStyle(
             'Title',
             parent=styles['Heading1'],

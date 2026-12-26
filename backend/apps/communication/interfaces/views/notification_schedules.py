@@ -1,5 +1,5 @@
 """Olay bazlı otomatik gönderim saati API."""
-from django.db import DatabaseError
+from django.db import OperationalError, ProgrammingError
 from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -17,6 +17,19 @@ from shared.utils import int_or_none as _int_or_none
 from apps.communication.permissions import CommunicationConfigPermission, CommunicationModulePermission
 
 
+def _parse_bool(value, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    raw = str(value).strip().lower()
+    if raw in ('1', 'true', 'yes', 'on'):
+        return True
+    if raw in ('0', 'false', 'no', 'off', ''):
+        return False
+    return default
+
+
 def _scope(request, source):
     """(kurum_id, scope_sube_id, error_response) — kurum + aktif şube + hedef şube kapısı."""
     kurum_id, _active, err = resolve_kurum_and_sube(request)
@@ -30,10 +43,8 @@ def _scope(request, source):
 
 
 class NotificationScheduleView(APIView):
-    def get_permissions(self):
-        if self.request.method == 'GET':
-            return [CommunicationModulePermission()]
-        return [CommunicationConfigPermission()]
+    # finans.gun_sonu zamanlaması kurum yapılandırmasıdır; yalnız config/manage erişir.
+    permission_classes = [CommunicationConfigPermission]
 
     def get(self, request):
         kurum_id, sube_id, err = _scope(request, request.query_params)
@@ -46,7 +57,7 @@ class NotificationScheduleView(APIView):
             return Response(get_schedule(kurum_id, event_key, sube_id=sube_id))
         except NotificationScheduleError as exc:
             return Response({'error': exc.message}, status=status.HTTP_400_BAD_REQUEST)
-        except DatabaseError:
+        except (OperationalError, ProgrammingError):
             return Response({
                 'event_key': event_key,
                 'is_enabled': False,
@@ -67,7 +78,7 @@ class NotificationScheduleView(APIView):
             return Response(upsert_schedule(
                 kurum_id,
                 event_key,
-                is_enabled=bool(data.get('is_enabled')),
+                is_enabled=_parse_bool(data.get('is_enabled'), False),
                 send_time=data.get('send_time'),
                 report_kinds=data.get('report_kinds'),
                 sube_id=sube_id,
@@ -75,7 +86,7 @@ class NotificationScheduleView(APIView):
             ))
         except NotificationScheduleError as exc:
             return Response({'error': exc.message}, status=status.HTTP_400_BAD_REQUEST)
-        except DatabaseError:
+        except (OperationalError, ProgrammingError):
             return Response(
                 {'error': 'Otomatik saat kaydı için veritabanı güncellemesi gerekli.'},
                 status=status.HTTP_400_BAD_REQUEST,

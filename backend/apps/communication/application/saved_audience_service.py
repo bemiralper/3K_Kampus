@@ -49,6 +49,7 @@ def list_saved_audiences(
     *,
     context_sube_id: int | None = None,
     context_egitim_yili_id: int | None = None,
+    include_counts: bool = True,
 ) -> list[dict[str, Any]]:
     if not user or not user.is_authenticated:
         raise PermissionDenied('Oturum gerekli.')
@@ -56,6 +57,9 @@ def list_saved_audiences(
         kurum_id=kurum_id,
         created_by=user,
     )
+    if context_sube_id is not None:
+        from django.db.models import Q
+        items = items.filter(Q(sube_id=context_sube_id) | Q(sube_id__isnull=True))
     return [
         serialize_saved_audience(
             item,
@@ -63,9 +67,14 @@ def list_saved_audiences(
             user=user,
             context_sube_id=context_sube_id,
             context_egitim_yili_id=context_egitim_yili_id,
+            include_counts=include_counts,
         )
         for item in items
     ]
+
+
+def get_saved_audience(kurum_id: int, user, audience_id) -> SavedAudience:
+    return _owned(kurum_id, user, audience_id)
 
 
 def create_saved_audience(
@@ -135,9 +144,12 @@ def delete_saved_audience(kurum_id: int, user, audience_id) -> None:
 def _owned(kurum_id: int, user, audience_id) -> SavedAudience:
     if not user or not user.is_authenticated:
         raise PermissionDenied('Oturum gerekli.')
-    item = SavedAudience.objects.filter(
-        id=audience_id, kurum_id=kurum_id, created_by=user,
-    ).first()
+    try:
+        item = SavedAudience.objects.filter(
+            id=audience_id, kurum_id=kurum_id, created_by=user,
+        ).first()
+    except (ValueError, ValidationError):
+        item = None
     if not item:
-        raise PermissionDenied('Kayıtlı kitle bulunamadı.')
+        raise SavedAudience.DoesNotExist('Kayıtlı kitle bulunamadı.')
     return item

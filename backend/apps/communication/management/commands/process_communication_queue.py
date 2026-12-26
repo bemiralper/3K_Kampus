@@ -88,6 +88,13 @@ class Command(BaseCommand):
                 f'Kalan: {result.get("pending_left", 0)}'
             )
         )
+        from apps.communication.application.worker_heartbeat import record_worker_heartbeat
+        record_worker_heartbeat('queue', summary={
+            'processed': int(result.get('processed') or 0),
+            'sent': int(result.get('sent') or 0),
+            'failed': int(result.get('failed') or 0),
+            'pending_left': int(result.get('pending_left') or 0),
+        })
         self._resume_schedule_notify()
 
     def _publish_due(self, *, dry_run: bool) -> None:

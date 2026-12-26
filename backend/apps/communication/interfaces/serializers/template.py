@@ -47,16 +47,26 @@ class MessageTemplateSerializer(serializers.ModelSerializer):
         return ''
 
     def get_system_usages(self, obj) -> list[dict]:
-        from apps.coaching.assignment_manual.assignment_template_roles import (
-            list_template_system_usages,
-        )
-        from apps.communication.application.notification_binding_service import (
-            list_message_template_binding_usages,
-        )
-        return [
-            *list_template_system_usages(obj),
-            *list_message_template_binding_usages(obj),
-        ]
+        key = str(getattr(obj, 'pk', '') or '')
+        batch = self.context.get('app_usages_map')
+        if batch is not None and key in batch:
+            return batch[key]
+        cache = getattr(self, '_usages_cache', None)
+        if cache is None:
+            cache = {}
+            self._usages_cache = cache
+        if key not in cache:
+            from apps.coaching.assignment_manual.assignment_template_roles import (
+                list_template_system_usages,
+            )
+            from apps.communication.application.notification_binding_service import (
+                list_message_template_binding_usages,
+            )
+            cache[key] = [
+                *list_template_system_usages(obj),
+                *list_message_template_binding_usages(obj),
+            ]
+        return cache[key]
 
     def get_is_system_active(self, obj) -> bool:
         return bool(self.get_system_usages(obj))

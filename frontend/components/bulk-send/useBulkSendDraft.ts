@@ -11,6 +11,7 @@ import {
   AudienceFilter,
   AudiencePersonType,
   AudienceQueryPreview,
+  CampaignAttachmentItem,
   WhatsAppAccount,
   WhatsAppMetaTemplateItem,
   fetchAccessibleWhatsAppAccounts,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/communication-api";
 
 export type BulkSendMode = "admin" | "coach" | "muhasebe";
+export type DraftScheduleMode = "now" | "later";
 
 interface PersistedDraft {
   query: AudienceFilter;
@@ -27,6 +29,9 @@ interface PersistedDraft {
   templateLanguage: string;
   variableValues: Record<string, string>;
   accountId: string;
+  attachments?: CampaignAttachmentItem[];
+  scheduleMode?: DraftScheduleMode;
+  scheduledAt?: string;
   savedAt: string;
 }
 
@@ -34,7 +39,16 @@ const PREVIEW_DEBOUNCE_MS = 260;
 const DRAFT_DEBOUNCE_MS = 500;
 
 function draftKey(mode: BulkSendMode) {
-  return `bs-draft:${mode}`;
+  if (typeof window === "undefined") return `bs-draft:${mode}`;
+  const kurum =
+    window.localStorage.getItem("active_kurum_id") ||
+    window.sessionStorage.getItem("active_kurum_id") ||
+    "0";
+  const sube =
+    window.localStorage.getItem("active_sube_id") ||
+    window.sessionStorage.getItem("active_sube_id") ||
+    "0";
+  return `bs-draft:${kurum}:${sube}:${mode}`;
 }
 
 function readDraft(mode: BulkSendMode): PersistedDraft | null {
@@ -72,7 +86,13 @@ export function useBulkSendDraft(mode: BulkSendMode) {
   const [selectedTemplate, setSelectedTemplate] = useState<WhatsAppMetaTemplateItem | null>(null);
   const [variableValues, setVariableValues] = useState<Record<string, string>>(initial?.variableValues ?? {});
   const [accountId, setAccountId] = useState(initial?.accountId ?? "");
+  const [attachments, setAttachments] = useState<CampaignAttachmentItem[]>(initial?.attachments ?? []);
+  const [scheduleMode, setScheduleMode] = useState<DraftScheduleMode>(initial?.scheduleMode ?? "now");
+  const [scheduledAt, setScheduledAt] = useState(initial?.scheduledAt ?? "");
   const [restoredFromDraft, setRestoredFromDraft] = useState(!!initial);
+  const [pickedLabels, setPickedLabels] = useState<Record<string, string>>({});
+  const templateNameRef = useRef(templateName);
+  useEffect(() => { templateNameRef.current = templateName; }, [templateName]);
 
   const [catalog, setCatalog] = useState<AudienceCatalog | null>(null);
   const [accounts, setAccounts] = useState<WhatsAppAccount[]>([]);
@@ -96,7 +116,7 @@ export function useBulkSendDraft(mode: BulkSendMode) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [personTypesKey]);
 
-  // Hesaplar: bir kez
+  // Hesaplar: bir kez — portala göre doğru departman hattını varsayılan seç ve eski hesabı doğrula
   useEffect(() => {
     let cancelled = false;
     fetchAccessibleWhatsAppAccounts()
@@ -104,18 +124,28 @@ export function useBulkSendDraft(mode: BulkSendMode) {
         if (cancelled) return;
         const list = res.accounts || [];
         setAccounts(list);
-        setAccountId((prev) => prev || res.default_account_id || list[0]?.id || "");
+        const preferredDept = mode === "muhasebe" ? "ACCOUNTING" : mode === "coach" ? "COACHING" : null;
+        const deptMatch = preferredDept
+          ? list.find((a) => String(a.department || "").toUpperCase() === preferredDept)
+          : undefined;
+        setAccountId((prev) => {
+          if (prev && list.some((a) => a.id === prev)) return prev;
+          if (deptMatch) return deptMatch.id;
+          return res.default_account_id || list[0]?.id || "";
+        });
       })
       .catch(() => { if (!cancelled) setAccounts([]); });
     return () => { cancelled = true; };
-  }, []);
+  }, [mode]);
 
   // Canlı önizleme (debounce, yarış koruması)
   const previewSeq = useRef(0);
   useEffect(() => {
     if (!personTypes.length && !hasIncluded(query)) {
+      previewSeq.current += 1;
       setPreview(null);
       setPreviewError(null);
+      setPreviewLoading(false);
       return;
     }
     const seq = ++previewSeq.current;
@@ -139,22 +169,39 @@ export function useBulkSendDraft(mode: BulkSendMode) {
     return () => window.clearTimeout(id);
   }, [query, personTypes.length]);
 
-  // Taslak kalıcılığı
+  // Taslak kalıcılığı — debounce + pagehide/unmount flush
+  const latestPayloadRef = useRef<PersistedDraft | null>(null);
+  latestPayloadRef.current = {
+    query,
+    title,
+    templateName,
+    templateLanguage,
+    variableValues,
+    accountId,
+    attachments,
+    scheduleMode,
+    scheduledAt,
+    savedAt: new Date().toISOString(),
+  };
+
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const id = window.setTimeout(() => {
-      const payload: PersistedDraft = {
-        query, title, templateName, templateLanguage, variableValues, accountId,
-        savedAt: new Date().toISOString(),
-      };
+    const writeNow = () => {
+      if (!latestPayloadRef.current) return;
       try {
-        window.sessionStorage.setItem(draftKey(mode), JSON.stringify(payload));
+        window.sessionStorage.setItem(draftKey(mode), JSON.stringify(latestPayloadRef.current));
       } catch {
         /* depolama dolu / kapalı — sessizce geç */
       }
-    }, DRAFT_DEBOUNCE_MS);
-    return () => window.clearTimeout(id);
-  }, [mode, query, title, templateName, templateLanguage, variableValues, accountId]);
+    };
+    const id = window.setTimeout(writeNow, DRAFT_DEBOUNCE_MS);
+    window.addEventListener("pagehide", writeNow);
+    return () => {
+      window.clearTimeout(id);
+      window.removeEventListener("pagehide", writeNow);
+      writeNow();
+    };
+  }, [mode, query, title, templateName, templateLanguage, variableValues, accountId, attachments, scheduleMode, scheduledAt]);
 
   const reset = useCallback(() => {
     setQuery(emptyAudienceQuery(isCoach ? ["ogrenci"] : []));
@@ -163,13 +210,21 @@ export function useBulkSendDraft(mode: BulkSendMode) {
     setTemplateLanguage("tr");
     setSelectedTemplate(null);
     setVariableValues({});
+    setAttachments([]);
+    setScheduleMode("now");
+    setScheduledAt("");
+    setPickedLabels({});
     setRestoredFromDraft(false);
+    latestPayloadRef.current = null;
     if (typeof window !== "undefined") window.sessionStorage.removeItem(draftKey(mode));
   }, [isCoach, mode]);
 
   const onTemplateChange = useCallback(
     (name: string, language: string, tpl: WhatsAppMetaTemplateItem | null) => {
+      const changed = templateNameRef.current !== name;
+      templateNameRef.current = name;
       setTemplateName(name);
+      if (changed) setVariableValues({});
       setTemplateLanguage(language || "tr");
       setSelectedTemplate(tpl);
     },
@@ -178,10 +233,15 @@ export function useBulkSendDraft(mode: BulkSendMode) {
 
   return {
     isCoach,
+    mode,
     query, setQuery, personTypes,
+    pickedLabels, setPickedLabels,
     title, setTitle,
     templateName, templateLanguage, selectedTemplate, onTemplateChange,
     variableValues, setVariableValues,
+    attachments, setAttachments,
+    scheduleMode, setScheduleMode,
+    scheduledAt, setScheduledAt,
     accountId, setAccountId, accounts,
     catalog,
     preview, previewLoading, previewError,

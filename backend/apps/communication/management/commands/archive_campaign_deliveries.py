@@ -128,9 +128,23 @@ class Command(BaseCommand):
     def _snapshot(campaign) -> list[dict]:
         from apps.communication.interfaces.views.campaigns import _campaign_deliveries
 
-        rows = _campaign_deliveries(campaign, limit=1_000_000, include_skipped=True)
-        # Arşivde kuyruk notları anlamsız; sadeleştir
-        for r in rows:
-            r.pop('queue_note', None)
-            r.pop('next_attempt_at', None)
+        chunk = 500
+        offset = 0
+        rows: list[dict] = []
+        while True:
+            batch = _campaign_deliveries(
+                campaign,
+                limit=chunk,
+                offset=offset,
+                include_skipped=(offset == 0),
+            )
+            if not batch:
+                break
+            for r in batch:
+                r.pop('queue_note', None)
+                r.pop('next_attempt_at', None)
+            rows.extend(batch)
+            if len(batch) < chunk:
+                break
+            offset += chunk
         return rows

@@ -9,6 +9,7 @@ payload Celery varsa arka planda işlenir (B-03).
 """
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 
@@ -26,37 +27,77 @@ logger = logging.getLogger(__name__)
 def _verify_webhook_token(token: str) -> bool:
     if not token:
         return False
-    if settings.WHATSAPP_VERIFY_TOKEN and token == settings.WHATSAPP_VERIFY_TOKEN:
+    expected = settings.WHATSAPP_VERIFY_TOKEN or ''
+    if expected and hmac.compare_digest(token, expected):
         return True
     return ChannelConfigRepository.verify_token_exists(token)
 
 
 def _payload_phone_number_ids(payload: dict) -> list[str]:
     ids: list[str] = []
-    for entry in payload.get('entry', []) or []:
-        for change in entry.get('changes', []) or []:
-            pn = ((change.get('value') or {}).get('metadata') or {}).get('phone_number_id')
-            if pn and pn not in ids:
+    entries = payload.get('entry')
+    if not isinstance(entries, list):
+        return ids
+    for entry in entries:
+        if not isinstance(entry, dict):
+            continue
+        changes = entry.get('changes')
+        if not isinstance(changes, list):
+            continue
+        for change in changes:
+            if not isinstance(change, dict):
+                continue
+            value = change.get('value')
+            if not isinstance(value, dict):
+                continue
+            metadata = value.get('metadata')
+            if not isinstance(metadata, dict):
+                continue
+            pn = metadata.get('phone_number_id')
+            if pn and str(pn) not in ids:
                 ids.append(str(pn))
     return ids
 
 
-def _candidate_secrets(payload: dict) -> list[str]:
-    """Hat bazlı app secret'lar (varsa) + global secret."""
+def _candidate_secrets(payload: dict) -> tuple[list[str], str | None]:
+    """
+    Her `phone_number_id` için tekil app secret çözer.
+
+    - Hattın kendi `app_secret_encrypted` değeri varsa SADECE o kullanılır (global
+      secret eklenmez; aksi halde tek hesaplı webhook'larda `len(secrets) == 2` ile
+      yanlış 403 "Ambiguous multi-account webhook batch" hatası oluşuyordu).
+    - Hattın şifreli secret'ı çözülemiyorsa fail-closed hata döner; global secret'a
+      sessizce düşülmez.
+    - `phone_number_id` yoksa veya hatta özel secret tanımlı değilse global
+      `WHATSAPP_APP_SECRET` kullanılır.
+    """
     from apps.communication.application.token_crypto import decrypt_access_token
 
     secrets: list[str] = []
-    if getattr(settings, 'COMMUNICATION_WEBHOOK_ACCOUNT_SECRET', True):
-        for pn in _payload_phone_number_ids(payload):
+    phone_ids = _payload_phone_number_ids(payload)
+    use_account_secret = getattr(settings, 'COMMUNICATION_WEBHOOK_ACCOUNT_SECRET', True)
+    global_secret = settings.WHATSAPP_APP_SECRET or ''
+
+    if use_account_secret and phone_ids:
+        for pn in phone_ids:
             cfg = ChannelConfigRepository.get_by_phone_number_id(pn)
-            if cfg is None or not cfg.app_secret_encrypted:
-                continue
-            secret = decrypt_access_token(cfg.app_secret_encrypted)
-            if secret and secret not in secrets:
-                secrets.append(secret)
-    if settings.WHATSAPP_APP_SECRET and settings.WHATSAPP_APP_SECRET not in secrets:
-        secrets.append(settings.WHATSAPP_APP_SECRET)
-    return secrets
+            if cfg is not None and cfg.app_secret_encrypted:
+                secret = decrypt_access_token(cfg.app_secret_encrypted)
+                if not secret:
+                    logger.error(
+                        'webhook: hesap app_secret çözülemedi phone_number_id=%s cfg_id=%s',
+                        pn, cfg.id,
+                    )
+                    return [], 'Account webhook secret could not be decrypted'
+                if secret not in secrets:
+                    secrets.append(secret)
+            elif global_secret and global_secret not in secrets:
+                secrets.append(global_secret)
+        return secrets, None
+
+    if global_secret:
+        secrets.append(global_secret)
+    return secrets, None
 
 
 def _signature_valid(processor: InboundProcessor, body: bytes, signature: str, secrets: list[str]) -> bool:
@@ -83,7 +124,10 @@ def whatsapp_webhook_view(request):
             return HttpResponse(challenge, content_type='text/plain')
         return HttpResponse('Forbidden', status=403)
 
-    raw_body = request.body.decode('utf-8') if request.body else '{}'
+    try:
+        raw_body = request.body.decode('utf-8') if request.body else '{}'
+    except UnicodeDecodeError:
+        return JsonResponse({'error': 'Invalid encoding'}, status=400)
     try:
         payload = json.loads(raw_body) if raw_body else {}
     except json.JSONDecodeError:
@@ -92,13 +136,22 @@ def whatsapp_webhook_view(request):
         return JsonResponse({'error': 'Invalid payload'}, status=400)
 
     signature = request.headers.get('X-Hub-Signature-256', '')
-    secrets = _candidate_secrets(payload)
+    secrets, secret_err = _candidate_secrets(payload)
+
+    if secret_err:
+        return JsonResponse({'error': secret_err}, status=403)
 
     if not secrets:
         if _webhook_secret_required():
             logger.error('webhook: app secret tanımlı değil, istek reddedildi')
             return JsonResponse({'error': 'Webhook secret not configured'}, status=403)
         signature_valid = True
+    elif len(secrets) > 1:
+        logger.warning(
+            'webhook: çoklu app secret içeren batch payload reddedildi phone_number_ids=%s',
+            _payload_phone_number_ids(payload),
+        )
+        return JsonResponse({'error': 'Ambiguous multi-account webhook batch'}, status=403)
     else:
         signature_valid = _signature_valid(processor, request.body, signature, secrets)
 

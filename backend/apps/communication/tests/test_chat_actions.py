@@ -28,7 +28,7 @@ User = get_user_model()
 BASE = '/api/communication'
 
 
-def _grant(user, code='chat_actions_test'):
+def _grant(user, code='chat_actions_test', kurum=None):
     role, _ = Role.objects.get_or_create(
         code=code,
         defaults={'name': code, 'level': 100, 'is_system_role': True},
@@ -43,7 +43,7 @@ def _grant(user, code='chat_actions_test'):
             },
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-    UserRole.objects.update_or_create(user=user, defaults={'role': role})
+    UserRole.objects.update_or_create(user=user, defaults={'role': role, 'kurum': kurum})
 
 
 class ChatActionsAPITest(TestCase):
@@ -86,9 +86,9 @@ class ChatActionsAPITest(TestCase):
         )
 
         self.user = User.objects.create_user(username='chatuser', password='test')
-        _grant(self.user)
+        _grant(self.user, kurum=self.kurum)
         self.other_user = User.objects.create_user(username='chatuser2', password='test')
-        _grant(self.other_user, code='chat_actions_test_2')
+        _grant(self.other_user, code='chat_actions_test_2', kurum=self.kurum)
 
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
@@ -349,7 +349,7 @@ class ChatContextAPITest(TestCase):
             ogrenci=self.student,
         )
         self.user = User.objects.create_user(username='ctxuser', password='test')
-        _grant(self.user, code='chat_ctx_test')
+        _grant(self.user, code='chat_ctx_test', kurum=self.kurum)
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
         self.client.defaults['HTTP_X_SUBE_ID'] = str(self.sube.id)

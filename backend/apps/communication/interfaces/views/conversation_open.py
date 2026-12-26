@@ -212,10 +212,17 @@ class ConversationOpenView(CommunicationAPIView):
         conversation = _find_thread(open_dept)
 
         if conversation:
+            from apps.communication.application.coach_scope import user_can_access_conversation
+
             if not is_personel_thread:
                 gate = assert_conversation_sube_access(request, kurum_id, conversation)
                 if gate:
                     return gate
+            if not user_can_access_conversation(request.user, conversation):
+                return Response(
+                    {'error': 'Bu sohbete erişim yetkiniz yok.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
             conversation = sync_conversation_linked_phone(conversation)
             # Listeden kaldırılmış thread yeniden açılıyorsa görünür olsun (K-08)

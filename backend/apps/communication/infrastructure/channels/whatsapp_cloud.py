@@ -7,6 +7,7 @@ import hashlib
 import logging
 import mimetypes
 import os
+import re
 from typing import Any
 
 import httpx
@@ -20,10 +21,19 @@ from apps.communication.infrastructure.repository import ChannelConfigRepository
 
 logger = logging.getLogger(__name__)
 
-GRAPH_API_BASE = 'https://graph.facebook.com/v21.0'
+from django.conf import settings as _django_settings
+
+_GRAPH_API_VERSION = (getattr(_django_settings, 'WHATSAPP_GRAPH_API_VERSION', '') or 'v22.0').strip()
+GRAPH_API_BASE = f'https://graph.facebook.com/{_GRAPH_API_VERSION}'
 REQUEST_TIMEOUT = 30.0
 UPLOAD_TIMEOUT = 120.0
+MAX_MEDIA_DOWNLOAD_BYTES = 100 * 1024 * 1024
 APP_ID_CACHE_TTL = 60 * 60 * 24
+_DIGITS_ID_RE = re.compile(r'^\d+$')
+
+
+def _is_valid_graph_id(value: str) -> bool:
+    return bool(_DIGITS_ID_RE.match((value or '').strip()))
 
 
 def phone_digits(value: str) -> str:
@@ -159,6 +169,16 @@ class WhatsAppCloudClient(BaseChannelClient):
         }
 
     @staticmethod
+    def _safe_json(response) -> dict[str, Any]:
+        if not getattr(response, 'content', None):
+            return {}
+        try:
+            parsed = response.json()
+            return parsed if isinstance(parsed, dict) else {'data': parsed}
+        except ValueError:
+            return {}
+
+    @staticmethod
     def _format_api_error(data: dict[str, Any], fallback: str) -> str:
         error = data.get('error', {})
         code = error.get('code')
@@ -221,6 +241,12 @@ class WhatsAppCloudClient(BaseChannelClient):
                 'messages': [{'id': f'stub_{kurum_id}_{to}'}],
             }
 
+        if not _is_valid_graph_id(phone_number_id):
+            return {
+                'success': False,
+                'error': 'Geçersiz Phone Number ID formatı (yalnızca rakam olmalı).',
+            }
+
         url = f'{GRAPH_API_BASE}/{phone_number_id}/messages'
         headers = {
             'Authorization': f'Bearer {access_token}',
@@ -230,7 +256,7 @@ class WhatsAppCloudClient(BaseChannelClient):
         try:
             with httpx.Client(timeout=REQUEST_TIMEOUT) as client:
                 response = client.post(url, json=payload, headers=headers)
-                data = response.json()
+                data = self._safe_json(response)
                 if response.is_success:
                     return {'success': True, **data}
                 error_msg = self._format_api_error(data, response.text)
@@ -455,6 +481,10 @@ class WhatsAppCloudClient(BaseChannelClient):
             logger.info('WhatsApp stub upload — phone/token missing')
             return f'stub_media_{phone_number_id or "missing"}'
 
+        if not _is_valid_graph_id(phone_number_id):
+            self.last_media_error = 'Geçersiz Phone Number ID formatı (yalnızca rakam olmalı).'
+            return None
+
         url = f'{GRAPH_API_BASE}/{phone_number_id}/media'
         headers = {'Authorization': f'Bearer {access_token}'}
         guessed = mime_type or mimetypes.guess_type(file_path)[0] or 'application/octet-stream'
@@ -471,15 +501,15 @@ class WhatsAppCloudClient(BaseChannelClient):
                     data={'messaging_product': 'whatsapp', 'type': guessed},
                     files={'file': (upload_name, fh, guessed)},
                 )
-                data = response.json()
+                data = self._safe_json(response)
                 if response.is_success:
                     return data.get('id') or None
                 error_msg = self._format_api_error(data, response.text)
                 self.last_media_error = error_msg
                 logger.warning('WhatsApp media upload failed: %s', error_msg)
                 return None
-        except (OSError, httpx.HTTPError) as exc:
-            self.last_media_error = str(exc)
+        except (OSError, httpx.HTTPError):
+            self.last_media_error = 'Medya Meta sunucusuna yüklenemedi.'
             logger.exception('WhatsApp media upload error')
             return None
 
@@ -488,7 +518,7 @@ class WhatsAppCloudClient(BaseChannelClient):
         config = self._resolve_config(kurum_id)
         waba_id = (config.get('waba_id') or '').strip()
         access_token = config.get('access_token') or ''
-        if not waba_id or not access_token:
+        if not waba_id or not access_token or not _is_valid_graph_id(waba_id):
             return []
         url = f'{GRAPH_API_BASE}/{waba_id}/phone_numbers'
         headers = {'Authorization': f'Bearer {access_token}'}
@@ -499,7 +529,7 @@ class WhatsAppCloudClient(BaseChannelClient):
                     headers=headers,
                     params={'fields': 'id,display_phone_number,verified_name'},
                 )
-                data = response.json()
+                data = self._safe_json(response)
                 if response.is_success:
                     return list(data.get('data') or [])
         except httpx.HTTPError:
@@ -568,7 +598,7 @@ class WhatsAppCloudClient(BaseChannelClient):
                     f'{GRAPH_API_BASE}/debug_token',
                     params={'input_token': access_token, 'access_token': access_token},
                 )
-                data = response.json()
+                data = self._safe_json(response)
                 if response.is_success:
                     app_id = str(data.get('data', {}).get('app_id') or '')
                 else:
@@ -619,22 +649,25 @@ class WhatsAppCloudClient(BaseChannelClient):
             file_length = os.path.getsize(file_path)
             with open(file_path, 'rb') as fh:
                 payload = fh.read()
-        except OSError as exc:
+        except OSError:
             logger.exception('Template media read error kurum=%s', kurum_id)
-            return {'success': False, 'error': str(exc)}
+            return {'success': False, 'error': 'Medya dosyası okunamadı.'}
+
+        if not _is_valid_graph_id(app_id):
+            return {'success': False, 'error': 'Geçersiz Meta App ID formatı (yalnızca rakam olmalı).'}
 
         try:
             with httpx.Client(timeout=UPLOAD_TIMEOUT) as client:
                 session_response = client.post(
                     f'{GRAPH_API_BASE}/{app_id}/uploads',
+                    headers={'Authorization': f'Bearer {access_token}'},
                     params={
                         'file_name': name,
                         'file_length': file_length,
                         'file_type': guessed,
-                        'access_token': access_token,
                     },
                 )
-                session_data = session_response.json()
+                session_data = self._safe_json(session_response)
                 if not session_response.is_success:
                     return {
                         'success': False,
@@ -653,7 +686,7 @@ class WhatsAppCloudClient(BaseChannelClient):
                     },
                     content=payload,
                 )
-                upload_data = upload_response.json()
+                upload_data = self._safe_json(upload_response)
                 if not upload_response.is_success:
                     return {
                         'success': False,
@@ -663,15 +696,15 @@ class WhatsAppCloudClient(BaseChannelClient):
                 if not handle:
                     return {'success': False, 'error': 'Meta upload handle döndürmedi.'}
                 return {'success': True, 'handle': handle}
-        except httpx.HTTPError as exc:
-            logger.exception('Template media upload error kurum=%s', kurum_id)
-            return {'success': False, 'error': str(exc)}
+        except httpx.HTTPError:
+            logger.error('Template media upload HTTP error kurum=%s', kurum_id)
+            return {'success': False, 'error': 'Medya Meta sunucusuna yüklenemedi.'}
 
     def get_media_download_url(self, kurum_id: int, media_id: str) -> str | None:
         """Graph GET /{media_id} — geçici download URL."""
         config = self._resolve_config(kurum_id)
         access_token = config['access_token']
-        if not access_token or not media_id:
+        if not access_token or not media_id or not _is_valid_graph_id(media_id):
             return None
 
         url = f'{GRAPH_API_BASE}/{media_id}'
@@ -679,7 +712,7 @@ class WhatsAppCloudClient(BaseChannelClient):
         try:
             with httpx.Client(timeout=REQUEST_TIMEOUT) as client:
                 response = client.get(url, headers=headers)
-                data = response.json()
+                data = self._safe_json(response)
                 if response.is_success:
                     return data.get('url')
                 logger.warning(
@@ -693,21 +726,41 @@ class WhatsAppCloudClient(BaseChannelClient):
         return None
 
     def download_media(self, kurum_id: int, media_id: str) -> tuple[bytes, str] | None:
-        """Medya bytes ve mime_type döndür."""
+        """Medya bytes ve mime_type döndür (boyut sınırlı, güvenli yönlendirme)."""
+        from urllib.parse import urlparse
+
         download_url = self.get_media_download_url(kurum_id, media_id)
         if not download_url:
+            return None
+        parsed = urlparse(download_url)
+        host = (parsed.hostname or '').lower()
+        if parsed.scheme != 'https' or not (
+            host.endswith('.fbsbx.com')
+            or host.endswith('.facebook.com')
+            or host.endswith('.whatsapp.net')
+            or host.endswith('.fbcdn.net')
+        ):
+            logger.warning('WhatsApp media download blocked untrusted host=%s kurum=%s', host, kurum_id)
             return None
 
         config = self._resolve_config(kurum_id)
         headers = {'Authorization': f'Bearer {config["access_token"]}'}
         try:
-            with httpx.Client(timeout=REQUEST_TIMEOUT, follow_redirects=True) as client:
-                response = client.get(download_url, headers=headers)
-                if response.is_success:
-                    mime = response.headers.get('content-type', 'application/octet-stream')
-                    return response.content, mime.split(';')[0].strip()
+            with httpx.Client(timeout=REQUEST_TIMEOUT, follow_redirects=False) as client:
+                with client.stream('GET', download_url, headers=headers) as response:
+                    if response.is_success:
+                        chunks: list[bytes] = []
+                        total = 0
+                        for chunk in response.iter_bytes():
+                            total += len(chunk)
+                            if total > MAX_MEDIA_DOWNLOAD_BYTES:
+                                logger.warning('WhatsApp media exceeds 100MB cap kurum=%s media=%s', kurum_id, media_id)
+                                return None
+                            chunks.append(chunk)
+                        mime = response.headers.get('content-type', 'application/octet-stream')
+                        return b''.join(chunks), mime.split(';')[0].strip()
         except httpx.HTTPError:
-            logger.exception('WhatsApp media download error kurum=%s', kurum_id)
+            logger.error('WhatsApp media download HTTP error kurum=%s media=%s', kurum_id, media_id)
         return None
 
     def list_message_templates(self, kurum_id: int, *, limit: int = 100) -> dict[str, Any]:
@@ -722,6 +775,12 @@ class WhatsAppCloudClient(BaseChannelClient):
                 'error': 'WABA ID veya access token eksik.',
                 'templates': [],
             }
+        if not _is_valid_graph_id(waba_id):
+            return {
+                'success': False,
+                'error': 'Geçersiz WABA ID formatı (yalnızca rakam olmalı).',
+                'templates': [],
+            }
 
         url = f'{GRAPH_API_BASE}/{waba_id}/message_templates'
         headers = {'Authorization': f'Bearer {access_token}'}
@@ -734,12 +793,13 @@ class WhatsAppCloudClient(BaseChannelClient):
         }
 
         templates: list[dict[str, Any]] = []
+        truncated = False
         try:
             with httpx.Client(timeout=REQUEST_TIMEOUT) as client:
                 next_url = url
                 for _page in range(20):
                     response = client.get(next_url, headers=headers, params=params)
-                    data = response.json()
+                    data = self._safe_json(response)
                     if not response.is_success:
                         return {
                             'success': False,
@@ -750,10 +810,24 @@ class WhatsAppCloudClient(BaseChannelClient):
                     next_url = ((data.get('paging') or {}).get('next') or '').strip()
                     if not next_url:
                         break
+                    from urllib.parse import urlparse
+                    np = urlparse(next_url)
+                    if np.scheme != 'https' or (np.hostname or '').lower() != 'graph.facebook.com':
+                        logger.warning('Blocked untrusted paging.next host=%s', np.hostname)
+                        truncated = True
+                        break
                     params = None
-                return {'success': True, 'templates': templates}
-        except httpx.HTTPError as exc:
-            return {'success': False, 'error': str(exc), 'templates': templates}
+                else:
+                    if next_url:
+                        truncated = True
+                return {'success': True, 'templates': templates, 'truncated': truncated}
+        except httpx.HTTPError:
+            logger.exception('Meta list_message_templates HTTP error kurum=%s', kurum_id)
+            return {
+                'success': False,
+                'error': 'Meta şablon listesi alınamadı (bağlantı hatası).',
+                'templates': templates,
+            }
 
     def create_message_template(
         self,
@@ -779,6 +853,9 @@ class WhatsAppCloudClient(BaseChannelClient):
                 'category': category,
             }
 
+        if not _is_valid_graph_id(waba_id):
+            return {'success': False, 'error': 'Geçersiz WABA ID formatı (yalnızca rakam olmalı).'}
+
         url = f'{GRAPH_API_BASE}/{waba_id}/message_templates'
         headers = {
             'Authorization': f'Bearer {access_token}',
@@ -794,7 +871,7 @@ class WhatsAppCloudClient(BaseChannelClient):
         try:
             with httpx.Client(timeout=REQUEST_TIMEOUT) as client:
                 response = client.post(url, json=payload, headers=headers)
-                data = response.json()
+                data = self._safe_json(response)
                 if response.is_success:
                     return {'success': True, **data}
                 return {
@@ -803,8 +880,9 @@ class WhatsAppCloudClient(BaseChannelClient):
                     'status_code': response.status_code,
                     'raw': data,
                 }
-        except httpx.HTTPError as exc:
-            return {'success': False, 'error': str(exc)}
+        except httpx.HTTPError:
+            logger.exception('Meta create_message_template HTTP error kurum=%s', kurum_id)
+            return {'success': False, 'error': 'Meta şablon gönderimi başarısız (bağlantı hatası).'}
 
     def delete_message_template(self, kurum_id: int, *, name: str, hsm_id: str = '') -> dict[str, Any]:
         """Graph DELETE /{waba_id}/message_templates"""
@@ -815,6 +893,9 @@ class WhatsAppCloudClient(BaseChannelClient):
         if not waba_id or not access_token:
             return {'success': True, 'stub': True}
 
+        if not _is_valid_graph_id(waba_id):
+            return {'success': False, 'error': 'Geçersiz WABA ID formatı (yalnızca rakam olmalı).'}
+
         url = f'{GRAPH_API_BASE}/{waba_id}/message_templates'
         headers = {'Authorization': f'Bearer {access_token}'}
         params: dict[str, str] = {'name': name}
@@ -823,15 +904,16 @@ class WhatsAppCloudClient(BaseChannelClient):
         try:
             with httpx.Client(timeout=REQUEST_TIMEOUT) as client:
                 response = client.delete(url, headers=headers, params=params)
-                data = response.json() if response.content else {}
+                data = self._safe_json(response)
                 if response.is_success:
                     return {'success': True, **data}
                 return {
                     'success': False,
                     'error': self._format_api_error(data, response.text),
                 }
-        except httpx.HTTPError as exc:
-            return {'success': False, 'error': str(exc)}
+        except httpx.HTTPError:
+            logger.exception('Meta delete_message_template HTTP error kurum=%s', kurum_id)
+            return {'success': False, 'error': 'Meta şablon silme başarısız (bağlantı hatası).'}
 
     def get_message_template(
         self,
@@ -868,12 +950,20 @@ class WhatsAppCloudClient(BaseChannelClient):
                 'message': 'WHATSAPP_* env veya kurum config eksik.',
             }
 
+        if not _is_valid_graph_id(phone_number_id):
+            return {
+                'success': False,
+                'configured': True,
+                'error': 'Geçersiz Phone Number ID formatı (yalnızca rakam olmalı).',
+                'message': 'Geçersiz Phone Number ID formatı (yalnızca rakam olmalı).',
+            }
+
         url = f'{GRAPH_API_BASE}/{phone_number_id}'
         headers = {'Authorization': f'Bearer {access_token}'}
         try:
             with httpx.Client(timeout=REQUEST_TIMEOUT) as client:
                 response = client.get(url, headers=headers, params={'fields': 'id,display_phone_number'})
-                data = response.json()
+                data = self._safe_json(response)
                 if response.is_success:
                     app_id = ''
                     if self.channel_config is not None:
@@ -904,10 +994,11 @@ class WhatsAppCloudClient(BaseChannelClient):
                     'error': error_msg,
                     'message': f'Meta API hatası: {error_msg}',
                 }
-        except httpx.HTTPError as exc:
+        except httpx.HTTPError:
+            logger.exception('Meta test_connection HTTP error kurum=%s', kurum_id)
             return {
                 'success': False,
                 'configured': True,
-                'error': str(exc),
-                'message': f'Bağlantı hatası: {exc}',
+                'error': 'Meta API bağlantısı kurulamadı.',
+                'message': 'Bağlantı hatası: Meta API erişilemiyor.',
             }

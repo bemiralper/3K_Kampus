@@ -1,0 +1,840 @@
+/*
+ * 3K Kampüs — Unified Templates Hub Dark Mode & Modern Polish
+ * Covers: Tab 3 (Otomatik Bildirimler .nbx), Tab 4 (Doğum Günü .bday)
+ * Cohesive with Templates Studio (#0262a7 Light / #38bdf8 Dark)
+ */
+
+/* ═══════════════════════════════════════════════════════════════════
+   1. Complete .nbx Dark Mode (Otomatik Bildirimler)
+   ═══════════════════════════════════════════════════════════════════ */
+html[data-admin-theme="dark"] .nbx,
+html[data-coach-theme="dark"] .nbx {
+  --nbx-ink: #f1f5f9;
+  --nbx-ink-soft: #cbd5e1;
+  --nbx-muted: #94a3b8;
+  --nbx-line: rgba(148, 163, 184, 0.2);
+  --nbx-line-soft: rgba(148, 163, 184, 0.12);
+  --nbx-canvas: #0f172a;
+  --nbx-surface: #131c2e;
+  --nbx-accent: #38bdf8;
+  --nbx-accent-ink: #7dd3fc;
+  --nbx-accent-soft: rgba(56, 189, 248, 0.14);
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-toolbar,
+html[data-coach-theme="dark"] .nbx .nbx-toolbar,
+html[data-admin-theme="dark"] .nbx .nbx-kpi,
+html[data-coach-theme="dark"] .nbx .nbx-kpi,
+html[data-admin-theme="dark"] .nbx .nbx-stat,
+html[data-coach-theme="dark"] .nbx .nbx-stat,
+html[data-admin-theme="dark"] .nbx .nbx-rail,
+html[data-coach-theme="dark"] .nbx .nbx-rail,
+html[data-admin-theme="dark"] .nbx .nbx-detail-head,
+html[data-coach-theme="dark"] .nbx .nbx-detail-head,
+html[data-admin-theme="dark"] .nbx .nbx-vars,
+html[data-coach-theme="dark"] .nbx .nbx-vars,
+html[data-admin-theme="dark"] .nbx .nbx-slot,
+html[data-coach-theme="dark"] .nbx .nbx-slot,
+html[data-admin-theme="dark"] .nbx .nbx-menu-panel,
+html[data-coach-theme="dark"] .nbx .nbx-menu-panel,
+html[data-admin-theme="dark"] .nbx .nbx-btn,
+html[data-coach-theme="dark"] .nbx .nbx-btn,
+html[data-admin-theme="dark"] .nbx .nbx-chip,
+html[data-coach-theme="dark"] .nbx .nbx-chip,
+html[data-admin-theme="dark"] .nbx .nbx-seg button.is-active,
+html[data-coach-theme="dark"] .nbx .nbx-seg button.is-active,
+html[data-admin-theme="dark"] .nbx .nbx-seg-sm button.is-active,
+html[data-coach-theme="dark"] .nbx .nbx-seg-sm button.is-active {
+  background: #131c2e;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-stat-value,
+html[data-coach-theme="dark"] .nbx .nbx-stat-value,
+html[data-admin-theme="dark"] .nbx .nbx-stat-label,
+html[data-coach-theme="dark"] .nbx .nbx-stat-label,
+html[data-admin-theme="dark"] .nbx .nbx-scope-note,
+html[data-coach-theme="dark"] .nbx .nbx-scope-note {
+  color: #e2e8f0;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-stat-icon,
+html[data-coach-theme="dark"] .nbx .nbx-stat-icon {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-select,
+html[data-coach-theme="dark"] .nbx .nbx-select,
+html[data-admin-theme="dark"] .nbx .nbx-search input,
+html[data-coach-theme="dark"] .nbx .nbx-search input,
+html[data-admin-theme="dark"] .nbx .nbx-seg,
+html[data-coach-theme="dark"] .nbx .nbx-seg,
+html[data-admin-theme="dark"] .nbx .nbx-seg-sm,
+html[data-coach-theme="dark"] .nbx .nbx-seg-sm,
+html[data-admin-theme="dark"] .nbx .nbx-key,
+html[data-coach-theme="dark"] .nbx .nbx-key,
+html[data-admin-theme="dark"] .nbx .nbx-var,
+html[data-coach-theme="dark"] .nbx .nbx-var,
+html[data-admin-theme="dark"] .nbx .nbx-slot.is-inactive,
+html[data-coach-theme="dark"] .nbx .nbx-slot.is-inactive {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
+  color-scheme: dark;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-kpi-value,
+html[data-coach-theme="dark"] .nbx .nbx-kpi-value,
+html[data-admin-theme="dark"] .nbx .nbx-detail-title h2,
+html[data-coach-theme="dark"] .nbx .nbx-detail-title h2,
+html[data-admin-theme="dark"] .nbx .nbx-rail-item,
+html[data-coach-theme="dark"] .nbx .nbx-rail-item,
+html[data-admin-theme="dark"] .nbx .nbx-rail-name,
+html[data-coach-theme="dark"] .nbx .nbx-rail-name,
+html[data-admin-theme="dark"] .nbx .nbx-slot-role strong,
+html[data-coach-theme="dark"] .nbx .nbx-slot-role strong,
+html[data-admin-theme="dark"] .nbx .nbx-menu-item strong,
+html[data-coach-theme="dark"] .nbx .nbx-menu-item strong {
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-kpi-label,
+html[data-coach-theme="dark"] .nbx .nbx-kpi-label,
+html[data-admin-theme="dark"] .nbx .nbx-detail-desc,
+html[data-coach-theme="dark"] .nbx .nbx-detail-desc,
+html[data-admin-theme="dark"] .nbx .nbx-rail-meta,
+html[data-coach-theme="dark"] .nbx .nbx-rail-meta,
+html[data-admin-theme="dark"] .nbx .nbx-hint,
+html[data-coach-theme="dark"] .nbx .nbx-hint,
+html[data-admin-theme="dark"] .nbx .nbx-scope-hint,
+html[data-coach-theme="dark"] .nbx .nbx-scope-hint,
+html[data-admin-theme="dark"] .nbx .nbx-field-label,
+html[data-coach-theme="dark"] .nbx .nbx-field-label,
+html[data-admin-theme="dark"] .nbx .nbx-menu-item span,
+html[data-coach-theme="dark"] .nbx .nbx-menu-item span {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-rail-item:hover,
+html[data-coach-theme="dark"] .nbx .nbx-rail-item:hover,
+html[data-admin-theme="dark"] .nbx .nbx-menu-item:hover:not(:disabled),
+html[data-coach-theme="dark"] .nbx .nbx-menu-item:hover:not(:disabled) {
+  background: rgba(148, 163, 184, 0.1);
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-rail-item.is-active,
+html[data-coach-theme="dark"] .nbx .nbx-rail-item.is-active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: rgba(56, 189, 248, 0.34);
+  color: #e0f2fe;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-chip.is-active,
+html[data-coach-theme="dark"] .nbx .nbx-chip.is-active {
+  background: #0369a1;
+  border-color: #0ea5e9;
+  color: #ffffff;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-badge,
+html[data-coach-theme="dark"] .nbx .nbx-badge {
+  background: rgba(148, 163, 184, 0.14);
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+}
+html[data-admin-theme="dark"] .nbx .nbx-badge.is-ok,
+html[data-coach-theme="dark"] .nbx .nbx-badge.is-ok,
+html[data-admin-theme="dark"] .nbx .nbx-badge.is-success,
+html[data-coach-theme="dark"] .nbx .nbx-badge.is-success,
+html[data-admin-theme="dark"] .nbx .nbx-badge.is-custom,
+html[data-coach-theme="dark"] .nbx .nbx-badge.is-custom {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.3);
+  color: #6ee7b7;
+}
+html[data-admin-theme="dark"] .nbx .nbx-badge.is-warn,
+html[data-coach-theme="dark"] .nbx .nbx-badge.is-warn,
+html[data-admin-theme="dark"] .nbx .nbx-badge.is-pdf,
+html[data-coach-theme="dark"] .nbx .nbx-badge.is-pdf {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(245, 158, 11, 0.3);
+  color: #fcd34d;
+}
+html[data-admin-theme="dark"] .nbx .nbx-badge.is-danger,
+html[data-coach-theme="dark"] .nbx .nbx-badge.is-danger {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.32);
+  color: #fda4af;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-btn.is-danger,
+html[data-coach-theme="dark"] .nbx .nbx-btn.is-danger {
+  border-color: rgba(244, 63, 94, 0.35);
+  color: #fda4af;
+}
+
+/* Native <select> readable in Dark Mode everywhere inside .nbx */
+html[data-admin-theme="dark"] .nbx select option,
+html[data-coach-theme="dark"] .nbx select option {
+  background: #0f172a;
+  color: #f1f5f9;
+}
+
+/* Fix remaining .nbx Dark Mode selectors: rail labels, slot header, mini buttons, preview card */
+html[data-admin-theme="dark"] .nbx .nbx-rail-head,
+html[data-coach-theme="dark"] .nbx .nbx-rail-head,
+html[data-admin-theme="dark"] .nbx .nbx-rail-group-label,
+html[data-coach-theme="dark"] .nbx .nbx-rail-group-label {
+  color: #94a3b8;
+  border-color: rgba(148, 163, 184, 0.14);
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-rail-label,
+html[data-coach-theme="dark"] .nbx .nbx-rail-label,
+html[data-admin-theme="dark"] .nbx .nbx-slot-name,
+html[data-coach-theme="dark"] .nbx .nbx-slot-name {
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-rail-item.is-active .nbx-rail-label,
+html[data-coach-theme="dark"] .nbx .nbx-rail-item.is-active .nbx-rail-label {
+  color: #e0f2fe;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-slot-sub,
+html[data-coach-theme="dark"] .nbx .nbx-slot-sub {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-slot-avatar,
+html[data-coach-theme="dark"] .nbx .nbx-slot-avatar {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.28);
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-mini-btn,
+html[data-coach-theme="dark"] .nbx .nbx-mini-btn {
+  background: #1e293b;
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-mini-btn:hover:not(:disabled),
+html[data-coach-theme="dark"] .nbx .nbx-mini-btn:hover:not(:disabled) {
+  background: #334155;
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-mini-btn.is-danger,
+html[data-coach-theme="dark"] .nbx .nbx-mini-btn.is-danger {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.34);
+  color: #fda4af;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-mini-btn.is-danger:hover:not(:disabled),
+html[data-coach-theme="dark"] .nbx .nbx-mini-btn.is-danger:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.24);
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-preview,
+html[data-coach-theme="dark"] .nbx .nbx-preview {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-preview-head,
+html[data-coach-theme="dark"] .nbx .nbx-preview-head {
+  background: #131c2e;
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+  color: #cbd5e1;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-preview .comm-wa-preview,
+html[data-coach-theme="dark"] .nbx .nbx-preview .comm-wa-preview,
+html[data-admin-theme="dark"] .nbx .nbx-preview .comm-wa-phone-mock,
+html[data-coach-theme="dark"] .nbx .nbx-preview .comm-wa-phone-mock {
+  background: #0b141a;
+  background-image: none;
+}
+
+/* Staff recipients & Auto schedule panels (Dark Mode) */
+html[data-admin-theme="dark"] .nbx .nbx-staff,
+html[data-coach-theme="dark"] .nbx .nbx-staff {
+  border-color: rgba(148, 163, 184, 0.16);
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-staff-head strong,
+html[data-coach-theme="dark"] .nbx .nbx-staff-head strong,
+html[data-admin-theme="dark"] .nbx .nbx-staff-text strong,
+html[data-coach-theme="dark"] .nbx .nbx-staff-text strong {
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-staff-meta,
+html[data-coach-theme="dark"] .nbx .nbx-staff-meta {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-staff-row,
+html[data-coach-theme="dark"] .nbx .nbx-staff-row {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-staff-row.is-selected,
+html[data-coach-theme="dark"] .nbx .nbx-staff-row.is-selected {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.42);
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-staff-row.is-disabled,
+html[data-coach-theme="dark"] .nbx .nbx-staff-row.is-disabled {
+  background: rgba(15, 23, 42, 0.65);
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-field input[type="time"],
+html[data-coach-theme="dark"] .nbx .nbx-field input[type="time"] {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #f1f5f9;
+  color-scheme: dark;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-preview .comm-wa-preview-label,
+html[data-coach-theme="dark"] .nbx .nbx-preview .comm-wa-preview-label {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-copy,
+html[data-coach-theme="dark"] .nbx .nbx-copy {
+  background: #1e293b;
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #cbd5e1;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-copy:hover,
+html[data-coach-theme="dark"] .nbx .nbx-copy:hover {
+  background: #334155;
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-copy.is-copied,
+html[data-coach-theme="dark"] .nbx .nbx-copy.is-copied {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-seg,
+html[data-coach-theme="dark"] .nbx .nbx-seg {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-seg button,
+html[data-coach-theme="dark"] .nbx .nbx-seg button {
+  color: #cbd5e1;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-seg button:hover:not(:disabled),
+html[data-coach-theme="dark"] .nbx .nbx-seg button:hover:not(:disabled) {
+  color: #f1f5f9;
+  background: rgba(148, 163, 184, 0.12);
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-seg button.is-active,
+html[data-coach-theme="dark"] .nbx .nbx-seg button.is-active {
+  background: #0369a1;
+  color: #ffffff;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-preview .comm-wa-bubble,
+html[data-coach-theme="dark"] .nbx .nbx-preview .comm-wa-bubble {
+  background: #14362e;
+  color: #e9edef;
+}
+
+html[data-admin-theme="dark"] .nbx .nbx-preview .comm-wa-bubble strong,
+html[data-coach-theme="dark"] .nbx .nbx-preview .comm-wa-bubble strong,
+html[data-admin-theme="dark"] .nbx .nbx-preview .comm-wa-bubble p,
+html[data-coach-theme="dark"] .nbx .nbx-preview .comm-wa-bubble p,
+html[data-admin-theme="dark"] .nbx .nbx-preview .comm-wa-bubble span,
+html[data-coach-theme="dark"] .nbx .nbx-preview .comm-wa-bubble span {
+  color: #e9edef;
+}
+
+/* Ensure .nbx AuraSelect wrapper behaves cleanly */
+.nbx-aselect-wrap {
+  min-width: 150px;
+}
+
+/* Keep .nbx search input clean with Lucide icon */
+.nbx .nbx-search-icon {
+  display: grid;
+  place-items: center;
+}
+
+/* ═══════════════════════════════════════════════════════════════════
+   3. Modern Birthday Media Gallery (.bday-*)
+   ═══════════════════════════════════════════════════════════════════ */
+.bday-modern {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bday-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bday-info-strip {
+  padding: 10px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  background: #eaf3fb;
+  border: 1px solid #c8e0f6;
+  color: #0f3b66;
+}
+
+.bday-link {
+  color: #0262a7;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.bday-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 14px;
+}
+
+.bday-helper {
+  margin: 0;
+  font-size: 12.5px;
+  color: #475569;
+  line-height: 1.4;
+}
+
+.bday-dropzone {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 16px;
+  border-radius: 12px;
+  border: 1.5px dashed #cbd5e1;
+  background: #f8fafc;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease;
+}
+
+.bday-dropzone:hover,
+.bday-dropzone.is-dragover {
+  border-color: #0262a7;
+  background: #eaf3fb;
+}
+
+.bday-drop-icon {
+  display: grid;
+  place-items: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  background: #e8f2fa;
+  color: #0262a7;
+  flex-shrink: 0;
+}
+
+.bday-drop-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.bday-drop-text strong {
+  font-size: 13px;
+  color: #0f172a;
+}
+
+.bday-drop-text span {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+.bday-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+@media (max-width: 520px) {
+  .bday-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .bday-card {
+    padding: 8px;
+    border-radius: 12px;
+  }
+  .bday-btn {
+    min-height: 32px;
+    padding: 0 8px;
+    font-size: 12px;
+  }
+}
+
+.bday-zoom-cue {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.58);
+  color: #ffffff;
+  opacity: 0;
+  transition: opacity 140ms ease;
+}
+
+.bday-thumb:hover .bday-zoom-cue,
+.bday-thumb:focus-visible .bday-zoom-cue {
+  opacity: 1;
+}
+
+.bday-btn.is-activate {
+  border-color: #a7f3d0;
+  color: #047857;
+  background: #ecfdf5;
+}
+
+.bday-lightbox-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+html[data-admin-theme="dark"] .bday-helper,
+html[data-coach-theme="dark"] .bday-helper {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .bday-dropzone,
+html[data-coach-theme="dark"] .bday-dropzone {
+  background: #111827;
+  border-color: rgba(148, 163, 184, 0.28);
+}
+
+html[data-admin-theme="dark"] .bday-dropzone:hover,
+html[data-coach-theme="dark"] .bday-dropzone:hover,
+html[data-admin-theme="dark"] .bday-dropzone.is-dragover,
+html[data-coach-theme="dark"] .bday-dropzone.is-dragover {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+}
+
+html[data-admin-theme="dark"] .bday-drop-icon,
+html[data-coach-theme="dark"] .bday-drop-icon {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .bday-drop-text strong,
+html[data-coach-theme="dark"] .bday-drop-text strong {
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .bday-drop-text span,
+html[data-coach-theme="dark"] .bday-drop-text span {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .bday-btn.is-activate,
+html[data-coach-theme="dark"] .bday-btn.is-activate {
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.14);
+}
+
+.bday-card {
+  display: flex;
+  flex-direction: column;
+  padding: 10px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.bday-card:hover {
+  border-color: #93c5fd;
+  box-shadow: 0 10px 24px -18px rgba(15, 23, 42, 0.25);
+}
+
+.bday-card.is-passive {
+  opacity: 0.72;
+}
+
+.bday-thumb {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #f1f5f9;
+  cursor: zoom-in;
+  margin-bottom: 10px;
+}
+
+.bday-thumb:disabled {
+  cursor: default;
+}
+
+.bday-thumb img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.bday-status {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  backdrop-filter: blur(6px);
+}
+
+.bday-status.is-on {
+  background: #047857;
+  color: #ffffff;
+}
+
+.bday-status.is-off {
+  background: rgba(71, 85, 105, 0.9);
+  color: #ffffff;
+}
+
+.bday-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-bottom: 10px;
+  min-width: 0;
+}
+
+.bday-name {
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #0f172a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.bday-size {
+  font-size: 11.5px;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.bday-card-foot {
+  display: flex;
+  gap: 6px;
+  margin-top: auto;
+}
+
+.bday-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-height: 36px;
+  padding: 0 10px;
+  border-radius: 9px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.bday-btn:hover:not(:disabled) {
+  background: #f1f5f9;
+}
+
+.bday-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.bday-btn.is-danger {
+  flex: 0 0 auto;
+  border-color: #fecaca;
+  color: #b91c1c;
+  background: #fef2f2;
+}
+
+.bday-btn.is-danger:hover:not(:disabled) {
+  background: #fee2e2;
+}
+
+.bday-empty {
+  padding: 28px 18px;
+  border-radius: 14px;
+  text-align: center;
+  background: #ffffff;
+  border: 1px dashed #cbd5e1;
+  color: #475569;
+  font-size: 13.5px;
+}
+
+.bday-skel {
+  aspect-ratio: 0.85;
+  border-radius: 14px;
+  background: linear-gradient(90deg, #f1f5f9, #e2e8f0, #f1f5f9);
+  background-size: 200% 100%;
+  animation: ipanel-shimmer 1.2s linear infinite;
+}
+
+.bday-lightbox {
+  position: fixed;
+  inset: 0;
+  z-index: 1700;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(4px);
+}
+
+.bday-lightbox-inner {
+  max-width: min(720px, 100%);
+  max-height: 90vh;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #ffffff;
+  color: #0f172a;
+}
+
+.bday-lightbox-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13.5px;
+  font-weight: 650;
+}
+
+.bday-lightbox-head .bday-btn {
+  flex: 0 0 auto;
+  min-width: 36px;
+  padding: 0;
+}
+
+.bday-lightbox-inner img {
+  max-width: 100%;
+  max-height: calc(90vh - 80px);
+  object-fit: contain;
+  border-radius: 10px;
+}
+
+/* Dark mode for Doğum Günü */
+html[data-admin-theme="dark"] .bday-info-strip,
+html[data-coach-theme="dark"] .bday-info-strip {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.28);
+  color: #e0f2fe;
+}
+
+html[data-admin-theme="dark"] .bday-link,
+html[data-coach-theme="dark"] .bday-link {
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .bday-card,
+html[data-coach-theme="dark"] .bday-card,
+html[data-admin-theme="dark"] .bday-empty,
+html[data-coach-theme="dark"] .bday-empty,
+html[data-admin-theme="dark"] .bday-lightbox-inner,
+html[data-coach-theme="dark"] .bday-lightbox-inner {
+  background: #131c2e;
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .bday-thumb,
+html[data-coach-theme="dark"] .bday-thumb {
+  background: #0f172a;
+}
+
+html[data-admin-theme="dark"] .bday-name,
+html[data-coach-theme="dark"] .bday-name {
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .bday-size,
+html[data-coach-theme="dark"] .bday-size {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .bday-btn,
+html[data-coach-theme="dark"] .bday-btn {
+  background: #1e293b;
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .bday-btn:hover:not(:disabled),
+html[data-coach-theme="dark"] .bday-btn:hover:not(:disabled) {
+  background: #334155;
+}
+
+html[data-admin-theme="dark"] .bday-btn.is-danger,
+html[data-coach-theme="dark"] .bday-btn.is-danger {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.36);
+  color: #fda4af;
+}
+
+html[data-admin-theme="dark"] .bday-btn.is-danger:hover:not(:disabled),
+html[data-coach-theme="dark"] .bday-btn.is-danger:hover:not(:disabled) {
+  background: rgba(244, 63, 94, 0.26);
+}
+
+html[data-admin-theme="dark"] .bday-skel,
+html[data-coach-theme="dark"] .bday-skel {
+  background: linear-gradient(90deg, #131c2e, #1e293b, #131c2e);
+  background-size: 200% 100%;
+}

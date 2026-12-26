@@ -68,14 +68,13 @@ class TemplateCategoryService:
         qs = MessageTemplateCategory.objects.filter(kurum_id=kurum_id, sube_id=sube_id)
         if active_only:
             qs = qs.filter(is_active=True)
+        if user:
+            scopes = visible_audience_scopes_for_user(user)
+            if not scopes:
+                return qs.none()
+            qs = qs.filter(audience_scope__in=scopes)
         if audience_scope:
             qs = qs.filter(audience_scope=audience_scope)
-        elif user:
-            scopes = visible_audience_scopes_for_user(user)
-            if scopes:
-                qs = qs.filter(audience_scope__in=scopes)
-            else:
-                qs = qs.none()
         return qs.order_by('sort_order', 'label')
 
     def get_category(

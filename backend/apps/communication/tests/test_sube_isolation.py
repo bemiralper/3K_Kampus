@@ -17,7 +17,7 @@ from apps.sube.domain.models import Sube
 User = get_user_model()
 
 
-def _assign_communication_read(user):
+def _assign_communication_read(user, *, kurum=None):
     role, _ = Role.objects.get_or_create(
         code='comm_sube_test',
         defaults={'name': 'Comm Sube Test', 'level': 100, 'is_system_role': True},
@@ -28,10 +28,10 @@ def _assign_communication_read(user):
             defaults={'name': code, 'module': 'communication', 'permission_type': 'read'},
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-    UserRole.objects.update_or_create(user=user, defaults={'role': role})
+    UserRole.objects.update_or_create(user=user, defaults={'role': role, 'kurum': kurum})
 
 
-def _assign_communication_bulk(user):
+def _assign_communication_bulk(user, *, kurum=None):
     role, _ = Role.objects.get_or_create(
         code='comm_sube_bulk_test',
         defaults={'name': 'Comm Sube Bulk Test', 'level': 100, 'is_system_role': True},
@@ -42,7 +42,7 @@ def _assign_communication_bulk(user):
             defaults={'name': code, 'module': 'communication', 'permission_type': 'write'},
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-    UserRole.objects.update_or_create(user=user, defaults={'role': role})
+    UserRole.objects.update_or_create(user=user, defaults={'role': role, 'kurum': kurum})
 
 
 class CommunicationSubeIsolationAPITest(TestCase):
@@ -96,11 +96,16 @@ class CommunicationSubeIsolationAPITest(TestCase):
         )
 
         self.user = User.objects.create_user(username='commiso', password='test')
-        _assign_communication_read(self.user)
+        _assign_communication_read(self.user, kurum=self.kurum)
         self.client.force_authenticate(user=self.user)
 
         self.bulk_user = User.objects.create_user(username='commbulk', password='test')
-        _assign_communication_bulk(self.bulk_user)
+        _assign_communication_bulk(self.bulk_user, kurum=self.kurum)
+
+        self.campaign_a.created_by = self.bulk_user
+        self.campaign_a.save(update_fields=['created_by'])
+        self.campaign_b.created_by = self.bulk_user
+        self.campaign_b.save(update_fields=['created_by'])
 
     def test_conversations_list_requires_sube_context(self):
         res = self.client.get(
@@ -257,12 +262,18 @@ class CrossKurumAccessTest(TestCase):
     def test_other_kurum_config_forbidden(self):
         res = self._get('/api/communication/config/whatsapp/', self.kurum_b, self.sube_b)
         self.assertEqual(res.status_code, 403)
-        res = self.client.put(
-            '/api/communication/config/whatsapp/',
+        res = self.client.post(
+            '/api/communication/accounts/',
             {'kurum_id': self.kurum_b.id, 'phone_number_id': 'hijack'},
             format='json', HTTP_X_KURUM_ID=str(self.kurum_b.id), HTTP_X_SUBE_ID=str(self.sube_b.id),
         )
         self.assertEqual(res.status_code, 403)
+        res_legacy = self.client.put(
+            '/api/communication/config/whatsapp/',
+            {'kurum_id': self.kurum_a.id, 'phone_number_id': 'legacy'},
+            format='json', HTTP_X_KURUM_ID=str(self.kurum_a.id), HTTP_X_SUBE_ID=str(self.sube_a.id),
+        )
+        self.assertEqual(res_legacy.status_code, 405)
 
     def test_other_kurum_notification_binding_forbidden(self):
         res = self.client.put(

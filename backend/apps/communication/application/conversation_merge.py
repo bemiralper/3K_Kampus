@@ -13,11 +13,12 @@ from apps.communication.infrastructure.repository import conversation_phone_tail
 def conversation_thread_key(conv: Conversation) -> tuple:
     tail = conversation_phone_tail(conv.contact_phone)
     dept = conv.department or ''
+    cfg = str(conv.channel_config_id or '')
     if conv.veli_id:
-        return ('veli', conv.veli_id, tail, dept)
+        return ('veli', conv.veli_id, tail, dept, cfg)
     if conv.ogrenci_id and (conv.contact_type or '').upper() != 'PERSONEL':
-        return ('ogrenci', conv.ogrenci_id, tail, dept)
-    return ('phone', tail, dept)
+        return ('ogrenci', conv.ogrenci_id, tail, dept, cfg)
+    return ('phone', tail, dept, cfg)
 
 
 def merge_duplicate_conversations(kurum_id: int, *, dry_run: bool = False) -> dict:

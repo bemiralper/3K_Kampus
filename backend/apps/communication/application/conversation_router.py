@@ -5,6 +5,9 @@ Aktif ConversationRoutingRule eşleşirse department/status override edilir.
 """
 from __future__ import annotations
 
+import logging
+import re
+
 from django.conf import settings
 from django.utils import timezone
 
@@ -27,6 +30,90 @@ from apps.communication.domain.enums import (
     RecipientType,
 )
 from apps.communication.domain.models import Conversation
+
+logger = logging.getLogger(__name__)
+
+# Soru, talep veya sorun belirten kelimeler varsa mesaj asla "kapanış/onay" sayılmaz.
+_NON_ACK_KEYWORDS = (
+    'ama', 'fakat', 'ancak', 'neden', 'niye', 'niçin', 'nicin', 'ne zaman',
+    'kaçta', 'kacta', 'kaç', 'kac', 'nerede', 'gelmedi', 'yok', 'sorun', 'hata',
+    'eksik', 'yanlış', 'yanlis', 'değiş', 'degis', 'iptal', 'iade', 'borç', 'borc',
+    'taksit', 'ücret', 'ucret', 'ödeme', 'odeme', 'dekont', 'pdf', 'rapor', 'yardım',
+    'yardim', 'lütfen', 'lutfen', 'bakar mısınız', 'bakarmısınız', 'bakarmisiniz',
+    'dönüş', 'donus', 'rica', 'nasıl', 'nasil', 'kim', 'hangi', 'mi', 'mı', 'mu', 'mü',
+)
+
+# Tek başına veya kısa kombinasyon halinde kapanış/onay/teşekkür ifade eden kalıplar.
+_ACK_PHRASES = (
+    'teşekkür ederim', 'tesekkur ederim', 'teşekkürler', 'tesekkurler',
+    'çok teşekkür', 'cok tesekkur', 'teşekkür', 'tesekkur', 'tşk', 'tsk',
+    'sağ olun', 'sag olun', 'sağolun', 'sagolun', 'sağ ol', 'sag ol', 'sağol', 'sagol',
+    'çok sağ', 'cok sag', 'var olun', 'allah razı olsun', 'allah razi olsun',
+    'eyvallah', 'eyw', 'tamamdır', 'tamamdir', 'tamam', 'tmm', 'tm',
+    'ok', 'okay', 'okey', 'peki', 'olur', 'anlaşıldı', 'anlasildi',
+    'anladım', 'anladim', 'bilgim dahilinde', 'bilgi için', 'bilgi icin',
+    'bilgilendirme için', 'bilgilendirme icin', 'numarayı kaydettim', 'numarayi kaydettim',
+    'kaydettim', 'mesajınızı aldım', 'mesajinizi aldim', 'aldım', 'aldim',
+    'gördüm', 'gordum', 'kolay gelsin', 'iyi çalışmalar', 'iyi calismalar',
+    'iyi günler', 'iyi gunler', 'iyi akşamlar', 'iyi aksamlar', 'görüşmek üzere',
+    'gorusmek uzere', 'hoşça kalın', 'hoscakalin', 'selamlar', 'hayırlı günler',
+    'hayirli gunler', 'hayırlı akşamlar', 'hayirli aksamlar', 'çok iyi', 'cok iyi',
+    'süper', 'super', 'harika', 'eline sağlık', 'elinize sağlık', 'elinize saglik',
+    'emeğinize sağlık', 'emeginize saglik', 'ağzınıza sağlık', 'agziniza saglik',
+    'tabii', 'tabi',
+)
+
+_RE_NON_TEXT = re.compile(r'[\s\W_]+', re.UNICODE)
+_RE_STRIP_PUNCT = re.compile(r'[.!,:;()\[\]{}"\'`~*•\-–—]+')
+_RE_ALLOWED_EMOJI = re.compile(
+    r'^[\s\u200d\ufe0f\U0001f3fb-\U0001f3ff'
+    r'\U0001f44d\U0001f44c\U0001f44f\U0001f91d\U0001f64f\u2764\u2665'
+    r'\U0001f499\U0001f49a\U0001f49b\U0001f49c\U0001f5a4\U0001f90d'
+    r'\u2705\u2714\u2611\U0001f60a\U0001f642\u263a\U0001f601\U0001f603'
+    r'\U0001f60d\U0001f970\U0001f389\U0001f490\U0001f339\U0001f33a'
+    r'\U0001f4af\U0001f4aa\u2b50\U0001f31f]+$'
+)
+
+
+def is_closing_ack_message(text: str | None) -> bool:
+    """Kısa, soru işaretsiz teşekkür / onay / emoji mesajı mı?
+
+    True dönerse mesaj yine sohbete kaydedilir ve 24 saat penceresi yenilenir,
+    ancak SLA sayacı (`first_unanswered_at`) / kırmızı `NEEDS_SUPPORT` başlatılmaz.
+    """
+    raw = (text or '').strip()
+    if not raw or '?' in raw or '？' in raw:
+        return False
+    if len(raw) > 70:
+        return False
+    if _RE_ALLOWED_EMOJI.match(raw):
+        return True
+
+    lowered = raw.replace('İ', 'i').replace('I', 'ı').lower()
+    cleaned = ' '.join(_RE_STRIP_PUNCT.sub(' ', lowered).split())
+    if not cleaned:
+        return False
+    words = cleaned.split()
+    if len(words) > 7:
+        return False
+    for kw in _NON_ACK_KEYWORDS:
+        if kw in words or (' ' in kw and kw in cleaned):
+            return False
+    if _RE_NON_TEXT.sub('', cleaned) == '':
+        return False
+
+    remaining = cleaned
+    matched_any = False
+    for phrase in sorted(_ACK_PHRASES, key=len, reverse=True):
+        if phrase in remaining:
+            pattern = r'(?<!\w)' + re.escape(phrase) + r'(?!\w)'
+            new_rem, count = re.subn(pattern, ' ', remaining)
+            if count:
+                remaining = new_rem
+                matched_any = True
+    filler = {'çok', 'cok', 'tekrardan', 'tekrar', 'hocam', 'hanım', 'hanim', 'bey', 've', 'ya', 'da', 'de'}
+    leftover = [w for w in remaining.split() if w and w not in filler]
+    return matched_any and len(leftover) == 0
 
 
 def ticket_routing_enabled() -> bool:
@@ -149,7 +236,8 @@ class ConversationRouter:
 
         conversation.last_customer_message_at = now
         update_fields.append('last_customer_message_at')
-        if not conversation.first_unanswered_at:
+        closing_ack = is_closing_ack_message(preview)
+        if not closing_ack and not conversation.first_unanswered_at:
             conversation.first_unanswered_at = now
             update_fields.append('first_unanswered_at')
 
@@ -183,8 +271,13 @@ class ConversationRouter:
             conversation.department = dept
             update_fields.append('department')
 
-        # Status: kural aksiyonu veya varsayılan
-        if resolved and resolved.status:
+        # Status: kural aksiyonu veya varsayılan (kapanış/onay mesajı yeni NEEDS_SUPPORT açmaz)
+        if closing_ack and conversation.status != ConversationStatus.NEEDS_SUPPORT and not conversation.first_unanswered_at:
+            if conversation.status != ConversationStatus.REPLIED:
+                conversation.status = ConversationStatus.REPLIED
+                if 'status' not in update_fields:
+                    update_fields.append('status')
+        elif resolved and resolved.status:
             new_status = resolved.status
             if conversation.status != new_status:
                 conversation.status = new_status

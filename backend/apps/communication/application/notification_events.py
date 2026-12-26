@@ -335,7 +335,7 @@ NOTIFICATION_EVENTS: tuple[NotificationEvent, ...] = (
                 '*Değerli Velimiz,*\n'
                 'Öğrencimiz {{ogrenci_ad}}’ın {{tarih}} tarihinde gerçekleştirilen '
                 '{{sinif}} sınıfı derslerine katılım sağlamadığı ve yoklama durumunun '
-                '*“Gelmedi” *olarak sisteme kaydedildiği bilgilerinize sunarız.\n'
+                '*“Gelmedi”* olarak sisteme kaydedildiği bilgilerinize sunarız.\n'
                 'Öğrencimizin ders devamlılığını düzenli şekilde sürdürmesini önemle rica ederiz.'
             ),
             OGRENCI: (

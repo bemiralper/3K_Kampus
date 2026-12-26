@@ -97,20 +97,6 @@ export function CommunicationChatProvider({
             aria-modal="true"
             aria-label="WhatsApp mesajlaşma"
           >
-            <header className="chat-drawer-head">
-              <div className="chat-drawer-title">
-                <h2>{target.contactLabel || "WhatsApp"}</h2>
-                <span className="chat-drawer-phone">{target.phone}</span>
-              </div>
-              <button
-                type="button"
-                className="chat-icon-btn chat-drawer-close"
-                onClick={close}
-                aria-label="Kapat"
-              >
-                ×
-              </button>
-            </header>
             <div className="chat-drawer-body">
               <ChatWorkspace
                 // Hedef değişince iş alanı sıfırdan kurulur (eski sohbet durumu kalmasın).

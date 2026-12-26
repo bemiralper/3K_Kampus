@@ -108,7 +108,7 @@ class _Base(TestCase):
         return {
             'audience_type': 'query',
             'person_types': list(person_types),
-            'tree': {'groups': [{'op': 'and', 'conditions': [
+            'tree': {'groups': [{'join': 'and', 'filters': [
                 {'field': 'sinif_id', 'op': 'in', 'value': [self.sinif.id]},
             ]}]},
             'egitim_yili_id': self.yil.id,

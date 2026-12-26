@@ -11,7 +11,7 @@ from time import monotonic
 from django.conf import settings
 from django.core.cache import cache
 from django.db import close_old_connections, transaction
-from django.db.models import Prefetch, Q
+from django.db.models import Count, Prefetch, Q
 from django.utils import timezone
 
 from apps.communication.application.google_contacts.client import (
@@ -691,8 +691,70 @@ def _clear_drain(account_id) -> None:
     account.save(update_fields=['last_sync_stats', 'updated_at'])
 
 
+def drain_google_contacts_loop(*, kurum_id: int, account_id, retry_failed: bool = False) -> None:
+    """Celery worker veya arka plan thread tarafından yürütülen eşitleme döngüsü."""
+    claimed_id = account_id
+    try:
+        close_old_connections()
+        need_enqueue = True
+        idle = 0
+        while True:
+            _touch_drain(GoogleContactsAccount.objects.get(id=claimed_id), seconds=300)
+            if need_enqueue:
+                # Bekleyen kartlar, tüm listenin taranması bitmeden yazılsın.
+                stats = sync_batch(
+                    kurum_id=kurum_id,
+                    account_id=claimed_id,
+                    limit=12,
+                    enqueue=False,
+                    retry_failed=retry_failed,
+                    deadline_seconds=20,
+                )
+                if stats.get('retry_after_seconds'):
+                    time.sleep(int(stats['retry_after_seconds']))
+                    continue
+                need_enqueue = False
+                stats = sync_batch(
+                    kurum_id=kurum_id,
+                    account_id=claimed_id,
+                    limit=12,
+                    enqueue=True,
+                    retry_failed=retry_failed,
+                    deadline_seconds=20,
+                )
+            else:
+                stats = sync_batch(
+                    kurum_id=kurum_id,
+                    account_id=claimed_id,
+                    limit=12,
+                    enqueue=False,
+                    deadline_seconds=20,
+                )
+            if stats.get('retry_after_seconds'):
+                time.sleep(int(stats['retry_after_seconds']))
+                continue
+            if stats['remaining'] <= 0:
+                break
+            if stats['error'] and stats['processed'] == 0:
+                break
+            if stats['processed'] == 0:
+                idle += 1
+                if idle >= 2:
+                    break
+            else:
+                idle = 0
+            time.sleep(12)
+    except Exception:
+        logger.exception('Google kişiler arka plan eşitlemesi başarısız kurum=%s', kurum_id)
+    finally:
+        _clear_drain(claimed_id)
+        close_old_connections()
+
+
 def start_background_sync(*, kurum_id: int, account_id, retry_failed: bool = False) -> dict:
-    """Kuyruğu tarayıcıya bağlı kalmadan yazar. Google limiti için turlar arasında bekler."""
+    """Kuyruğu tarayıcıya bağlı kalmadan yazar. Celery varsa task, yoksa thread kullanır."""
+    from apps.communication.application.celery_dispatch import dispatch_drain_google_contacts
+
     with transaction.atomic():
         account = (
             GoogleContactsAccount.objects.select_for_update()
@@ -716,68 +778,7 @@ def start_background_sync(*, kurum_id: int, account_id, retry_failed: bool = Fal
         account.save(update_fields=['last_sync_stats', 'last_sync_error', 'updated_at'])
         claimed_id = account.id
 
-    def _run():
-        try:
-            close_old_connections()
-            need_enqueue = True
-            idle = 0
-            while True:
-                _touch_drain(GoogleContactsAccount.objects.get(id=claimed_id), seconds=300)
-                if need_enqueue:
-                    # Bekleyen kartlar, tüm listenin taranması bitmeden yazılsın.
-                    stats = sync_batch(
-                        kurum_id=kurum_id,
-                        account_id=claimed_id,
-                        limit=12,
-                        enqueue=False,
-                        retry_failed=retry_failed,
-                        deadline_seconds=20,
-                    )
-                    if stats.get('retry_after_seconds'):
-                        time.sleep(int(stats['retry_after_seconds']))
-                        continue
-                    need_enqueue = False
-                    stats = sync_batch(
-                        kurum_id=kurum_id,
-                        account_id=claimed_id,
-                        limit=12,
-                        enqueue=True,
-                        retry_failed=retry_failed,
-                        deadline_seconds=20,
-                    )
-                else:
-                    stats = sync_batch(
-                        kurum_id=kurum_id,
-                        account_id=claimed_id,
-                        limit=12,
-                        enqueue=False,
-                        deadline_seconds=20,
-                    )
-                if stats.get('retry_after_seconds'):
-                    time.sleep(int(stats['retry_after_seconds']))
-                    continue
-                if stats['remaining'] <= 0:
-                    break
-                if stats['error'] and stats['processed'] == 0:
-                    break
-                if stats['processed'] == 0:
-                    idle += 1
-                    if idle >= 2:
-                        break
-                else:
-                    idle = 0
-                time.sleep(12)
-        except Exception:
-            logger.exception('Google kişiler arka plan eşitlemesi başarısız kurum=%s', kurum_id)
-        finally:
-            _clear_drain(claimed_id)
-            close_old_connections()
-
-    threading.Thread(
-        target=_run,
-        daemon=True,
-        name=f'gcontacts-drain-{claimed_id}',
-    ).start()
+    dispatch_drain_google_contacts(kurum_id, claimed_id, retry_failed=retry_failed)
     return {
         'started': True,
         'already_running': False,
@@ -797,11 +798,15 @@ def _remaining_count(account_ids) -> int:
 
 
 def account_counts(account: GoogleContactsAccount) -> dict:
-    rows = GoogleContactMapping.objects.filter(account=account).values_list('status', flat=True)
+    grouped = (
+        GoogleContactMapping.objects.filter(account=account)
+        .values('status')
+        .annotate(c=Count('id'))
+    )
     counts = {'synced': 0, 'pending': 0, 'failed': 0, 'pending_delete': 0}
-    for status in rows:
-        if status in counts:
-            counts[status] += 1
+    for row in grouped:
+        if row['status'] in counts:
+            counts[row['status']] = row['c']
     counts['removing'] = GoogleContactRemoval.objects.filter(account=account).count()
     counts['photo_errors'] = GoogleContactMapping.objects.filter(
         account=account, last_error__startswith='Fotoğraf:',

@@ -7,6 +7,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { Quote, Smile } from "lucide-react";
 import {
   ComposerState,
   createComposerState,
@@ -145,6 +146,22 @@ export default function MessageComposer({
   };
 
   useEffect(() => {
+    if (!showVars) return;
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        e.stopImmediatePropagation();
+        setShowVars(false);
+        varsRef.current?.querySelector("button")?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [showVars]);
+
+  useEffect(() => {
+    if (!showVars) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (varsRef.current && !varsRef.current.contains(e.target as Node)) {
         setShowVars(false);
@@ -152,7 +169,7 @@ export default function MessageComposer({
     };
     document.addEventListener("mousedown", handleClickOutside);
     return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+  }, [showVars]);
 
   const charCount = state.text.length;
   const overLimit = charCount > maxLength;
@@ -255,7 +272,7 @@ export default function MessageComposer({
             disabled={disabled || loading}
             onClick={() => applyAction({ kind: "prefix", style: "quote" })}
           >
-            ❝
+            <Quote size={14} strokeWidth={2.1} aria-hidden="true" />
           </button>
           <button
             type="button"
@@ -287,6 +304,7 @@ export default function MessageComposer({
             type="button"
             className={`comm-toolbar-btn${showEmoji ? " active" : ""}`}
             aria-label="Emoji ekle"
+            aria-haspopup="dialog"
             aria-expanded={showEmoji}
             disabled={disabled || loading}
             onClick={() => {
@@ -294,7 +312,7 @@ export default function MessageComposer({
               setShowVars(false);
             }}
           >
-            😊
+            <Smile size={15} strokeWidth={2} aria-hidden="true" />
           </button>
 
           <EmojiPickerPortal
@@ -309,6 +327,7 @@ export default function MessageComposer({
               type="button"
               className="comm-toolbar-btn"
               aria-label="Şablon değişkenleri"
+              aria-haspopup="menu"
               aria-expanded={showVars}
               disabled={disabled || loading}
               onClick={() => {
@@ -334,7 +353,7 @@ export default function MessageComposer({
         </div>
 
         <div className="comm-compose-toolbar-group comm-compose-toolbar-group--end">
-          {!compact && (
+          {!compact && showPreview && (
             <>
               <select
                 className="comm-toolbar-btn"

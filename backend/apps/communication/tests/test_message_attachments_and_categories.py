@@ -17,7 +17,7 @@ from apps.sube.domain.models import Sube
 User = get_user_model()
 
 
-def _assign_role(user, role_code: str, perm_codes: list[str]):
+def _assign_role(user, role_code: str, perm_codes: list[str], kurum=None):
     role, _ = Role.objects.get_or_create(
         code=role_code,
         defaults={'name': role_code, 'level': 10, 'is_system_role': True},
@@ -28,7 +28,7 @@ def _assign_role(user, role_code: str, perm_codes: list[str]):
             defaults={'name': code, 'module': 'communication', 'permission_type': 'write'},
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-    UserRole.objects.update_or_create(user=user, defaults={'role': role})
+    UserRole.objects.update_or_create(user=user, defaults={'role': role, 'kurum': kurum})
 
 
 class MessageAttachmentSerializerTest(TestCase):
@@ -83,7 +83,7 @@ class TemplateCategoryServiceTest(TestCase):
         self.admin = User.objects.create_user(username='cat_admin', password='x')
         _assign_role(self.admin, 'cat_admin', [
             'communication.manage', 'communication.bulk', 'communication.read',
-        ])
+        ], kurum=self.kurum)
         self.client = APIClient()
         self.client.force_authenticate(user=self.admin)
         self.service = TemplateCategoryService()

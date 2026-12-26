@@ -20,7 +20,7 @@ from apps.sube.domain.models import Sube
 User = get_user_model()
 
 
-def _assign_bulk(user):
+def _assign_bulk(user, kurum=None):
     role, _ = Role.objects.get_or_create(
         code='att_bulk',
         defaults={'name': 'att_bulk', 'level': 10, 'is_system_role': True},
@@ -31,7 +31,7 @@ def _assign_bulk(user):
             defaults={'name': code, 'module': 'communication', 'permission_type': 'write'},
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-    UserRole.objects.update_or_create(user=user, defaults={'role': role})
+    UserRole.objects.update_or_create(user=user, defaults={'role': role, 'kurum': kurum})
 
 
 class AttachmentUploadTest(TestCase):
@@ -39,7 +39,7 @@ class AttachmentUploadTest(TestCase):
         self.kurum = Kurum.objects.create(ad='Att Kurum', kod='ATT')
         self.sube = Sube.objects.create(kurum=self.kurum, ad='M', kod='ATT')
         self.user = User.objects.create_user(username='att_admin', password='x')
-        _assign_bulk(self.user)
+        _assign_bulk(self.user, kurum=self.kurum)
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
         self.client.defaults['HTTP_X_SUBE_ID'] = str(self.sube.id)
@@ -79,7 +79,7 @@ class CampaignWithAttachmentsTest(TestCase):
         self.kurum = Kurum.objects.create(ad='Camp Att', kod='CATT')
         self.sube = Sube.objects.create(kurum=self.kurum, ad='M', kod='CATT')
         self.user = User.objects.create_user(username='camp_att', password='x')
-        _assign_bulk(self.user)
+        _assign_bulk(self.user, kurum=self.kurum)
         OgrenciVeli.objects.create(
             ogrenci=Ogrenci.objects.create(
                 kurum=self.kurum, sube=self.sube, ad='A', soyad='B', telefon='05321113344', aktif_mi=True,
@@ -120,7 +120,7 @@ class CostEstimatorTest(TestCase):
         kurum = Kurum.objects.create(ad='Cost', kod='COST')
         sube = Sube.objects.create(kurum=kurum, ad='M', kod='COST')
         user = User.objects.create_user(username='cost_user', password='x')
-        _assign_bulk(user)
+        _assign_bulk(user, kurum=kurum)
         OgrenciVeli.objects.create(
             ogrenci=Ogrenci.objects.create(
                 kurum=kurum, sube=sube, ad='A', soyad='B', telefon='05324445566', aktif_mi=True,

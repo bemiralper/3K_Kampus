@@ -56,7 +56,8 @@ def assert_channel_config_in_kurum(kurum_id: int, channel_config_id):
 
 def resolve_kurum_id(request) -> int | None:
     """Query/body → X-Kurum-ID header → session active_kurum_id."""
-    kurum_id = request.query_params.get('kurum_id') or request.data.get('kurum_id')
+    data_kurum_id = request.data.get('kurum_id') if hasattr(request.data, 'get') else None
+    kurum_id = request.query_params.get('kurum_id') or data_kurum_id
     if not kurum_id:
         kurum_id = request.headers.get('X-Kurum-ID')
     if kurum_id:

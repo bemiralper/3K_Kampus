@@ -530,12 +530,9 @@ class AudienceResolver:
     ) -> list[int]:
         if not ogrenci_ids:
             return []
-        try:
-            from apps.odeme_takip.domain.models import Sozlesme, Taksit
-            from apps.odeme_takip.domain.enums import SozlesmeDurum
-            from apps.odeme_takip.domain.overdue import overdue_base_q
-        except Exception:
-            return ogrenci_ids
+        from apps.odeme_takip.domain.models import Sozlesme, Taksit
+        from apps.odeme_takip.domain.enums import SozlesmeDurum
+        from apps.odeme_takip.domain.overdue import overdue_base_q
 
         soz = Sozlesme.objects.filter(
             kurum_id=kurum_id,
@@ -715,11 +712,12 @@ class AudienceResolver:
     @classmethod
     def _collect_veliler(cls, kurum_id: int, allowed_student_ids, *, sube_id=None) -> list[tuple]:
         from apps.ogrenci.domain.models import OgrenciVeli
+        from apps.ogrenci.services.kayit_turu import GUNU_BIRLIK_CODE
 
         qs = OgrenciVeli.objects.filter(
             ogrenci__kurum_id=kurum_id,
             ogrenci__aktif_mi=True,
-        ).exclude(telefon='').select_related('ogrenci')
+        ).exclude(ogrenci__kayit_turu=GUNU_BIRLIK_CODE).exclude(telefon='').select_related('ogrenci')
         # Şube bağlamı verildiyse kurum geneli yerine o şube (M-05)
         if sube_id:
             qs = qs.filter(ogrenci__sube_id=int(sube_id))
@@ -741,10 +739,11 @@ class AudienceResolver:
     @classmethod
     def _collect_ogrenciler(cls, kurum_id: int, allowed_student_ids, *, sube_id=None) -> list[tuple]:
         from apps.ogrenci.domain.models import Ogrenci
+        from apps.ogrenci.services.kayit_turu import GUNU_BIRLIK_CODE
 
         qs = Ogrenci.objects.filter(
             kurum_id=kurum_id, aktif_mi=True, whatsapp_uygun=True,
-        ).exclude(telefon='')
+        ).exclude(kayit_turu=GUNU_BIRLIK_CODE).exclude(telefon='')
         if sube_id:
             qs = qs.filter(sube_id=int(sube_id))
         if allowed_student_ids is not None:
@@ -843,6 +842,7 @@ class AudienceResolver:
     @classmethod
     def _collect_coach_parents(cls, kurum_id: int, coach_id: int) -> list[tuple]:
         from apps.ogrenci.domain.models import OgrenciVeli
+        from apps.ogrenci.services.kayit_turu import GUNU_BIRLIK_CODE
 
         student_ids = cls._student_ids_for_coach(coach_id)
         if not student_ids:
@@ -851,7 +851,7 @@ class AudienceResolver:
             ogrenci_id__in=student_ids,
             ogrenci__kurum_id=kurum_id,
             ogrenci__aktif_mi=True,
-        ).exclude(telefon='')
+        ).exclude(ogrenci__kayit_turu=GUNU_BIRLIK_CODE).exclude(telefon='')
         entries = []
         for veli in veli_qs:
             if ContactResolver.veli_allows_outbound(veli, OPT_IN_CATEGORY):
@@ -988,6 +988,25 @@ class AudienceResolver:
         return preview
 
 
+_ALLOWED_USER_SEND_OPTIONS = frozenset({
+    'template_context',
+    'quiet_hours_ack',
+    'notes',
+})
+
+
+def _sanitize_user_send_options(raw_options) -> dict:
+    """Kullanıcıdan gelen send_options içinden yalnızca güvenli alanları alır.
+
+    `channel_config_id`, `account_id`, `template_name`, `template_language`,
+    `template_components_json`, `session_fallback` gibi sistem alanları enjekte
+    edilerek hat/kurum yetkisi ve Meta şablon doğrulaması atlatılamaz.
+    """
+    if not isinstance(raw_options, dict):
+        return {}
+    return {k: v for k, v in raw_options.items() if k in _ALLOWED_USER_SEND_OPTIONS}
+
+
 class CampaignService:
     """Kampanya CRUD ve kuyruk üretimi."""
 
@@ -1081,6 +1100,19 @@ class CampaignService:
                 audience_filter = {**audience_filter, 'sube_id': sube_id}
             elif not audience_filter.get('sube_id'):
                 audience_filter = {**audience_filter, 'sube_id': sube_id}
+        if (
+            user
+            and user.is_authenticated
+            and not getattr(user, 'is_superuser', False)
+            and audience_filter.get('sube_id') not in (None, '')
+        ):
+            from shared.sube_access import get_allowed_subeler_for_user
+            try:
+                target_sube_id = int(audience_filter['sube_id'])
+            except (TypeError, ValueError):
+                raise ValidationError('Geçersiz şube seçimi.')
+            if not get_allowed_subeler_for_user(user, kurum_id=kurum_id).filter(id=target_sube_id).exists():
+                raise PermissionDenied('Bu şubedeki alıcılara gönderim yetkiniz yok.')
         if not body and not template_name and not template_id:
             raise ValidationError('Mesaj metni veya şablon adı zorunludur.')
 
@@ -1202,7 +1234,7 @@ class CampaignService:
             attachment_count=len(attachments),
         )
 
-        send_options = dict(send_options or {})
+        send_options = _sanitize_user_send_options(send_options)
         if scheduled_at:
             send_options = {**send_options, 'scheduled': True}
         # Manuel şablon değişkenleri (örn. {{mesaj}}) — gönderimde context'e eklenir
@@ -1478,9 +1510,14 @@ class CampaignService:
                 channel_config_id=locked.channel_config_id,
             )
             if meta_tpl is None:
-                blocked = WhatsAppMetaTemplate.objects.filter(
-                    kurum_id=locked.kurum_id, name=template_name,
-                ).exclude(status=MetaTemplateStatus.APPROVED).first()
+                blocked_qs = WhatsAppMetaTemplate.objects.filter(
+                    kurum_id=locked.kurum_id,
+                    name=template_name,
+                    language=template_language,
+                ).exclude(status=MetaTemplateStatus.APPROVED)
+                if locked.channel_config_id:
+                    blocked_qs = blocked_qs.filter(channel_config_id=locked.channel_config_id)
+                blocked = blocked_qs.first()
                 if blocked:
                     reason = (
                         f'Meta şablonu "{template_name}" artık onaylı değil (durum: {blocked.status}). '
@@ -1726,15 +1763,16 @@ class CampaignService:
     @transaction.atomic
     def retry_failed(self, campaign: OutboundCampaign, message_ids=None) -> dict:
         locked = OutboundCampaign.objects.select_for_update().get(pk=campaign.pk)
-        if locked.status == CampaignStatus.CANCELLED:
+        if locked.status == CampaignStatus.CANCELLED or locked.cancel_requested_at is not None:
             raise ValidationError('İptal edilmiş kampanya yeniden denenemez.')
 
         retried = OutboundQueueRepository.retry_failed_for_campaign(
             locked, message_ids=message_ids,
         )
         if retried:
-            locked.status = CampaignStatus.QUEUED
-            locked.save(update_fields=['status', 'updated_at'])
+            if locked.status in (CampaignStatus.PARTIAL, CampaignStatus.FAILED, CampaignStatus.COMPLETED):
+                locked.status = CampaignStatus.QUEUED
+                locked.save(update_fields=['status', 'updated_at'])
             from apps.communication.application.celery_dispatch import dispatch_process_outbound_queue
 
             transaction.on_commit(lambda: dispatch_process_outbound_queue(drain=True, background=True))
@@ -1858,7 +1896,8 @@ class CampaignStatsService:
             return
 
         from apps.communication.infrastructure.repository import OutboundQueueRepository
-        OutboundQueueRepository.release_stale_sending_for_campaign(campaign_id)
+        # Aktif olmayan veya uzun süredir SENDING kalan mesajları kurtarma işi
+        # GET yolundan çıkarıldı; process_scheduled_campaigns / worker yürütür.
 
         msgs = Message.objects.filter(campaign_id=campaign_id, direction=MessageDirection.OUTBOUND)
         agg = msgs.aggregate(
@@ -1890,23 +1929,6 @@ class CampaignStatsService:
         cache.delete(cls._dirty_key(campaign_id))
 
         cls._update_campaign_status(campaign, agg['pending'], agg['failed'], agg['cancelled'])
-        cls._update_template_stats(campaign_id)
-
-    @classmethod
-    def _update_template_stats(cls, campaign_id) -> None:
-        from apps.communication.domain.models import Message
-        from apps.communication.application.template_service import TemplateService
-
-        campaign = OutboundCampaign.objects.filter(id=campaign_id).select_related('template').first()
-        if not campaign or not campaign.template_id:
-            return
-
-        msgs = Message.objects.filter(
-            campaign_id=campaign_id,
-            direction=MessageDirection.OUTBOUND,
-        ).order_by('-updated_at')[:1]
-        for msg in msgs:
-            TemplateService.update_stats_on_message_status(msg, msg.status)
 
     @classmethod
     def _update_campaign_status(
@@ -1933,7 +1955,11 @@ class CampaignStatsService:
         if done == 0:
             return
 
-        new_status = CampaignStatus.PARTIAL if failed > 0 else CampaignStatus.COMPLETED
+        sent_ok = (campaign.sent_count or 0) > 0
+        if cancelled > 0 and not sent_ok and failed == 0:
+            new_status = CampaignStatus.CANCELLED
+        else:
+            new_status = CampaignStatus.PARTIAL if failed > 0 else CampaignStatus.COMPLETED
 
         if campaign.status != new_status:
             campaign.status = new_status

@@ -86,11 +86,13 @@ class ContactResolver:
             if not cls.INTL_E164_PATTERN.match(e164):
                 raise ValidationError(f'Geçersiz uluslararası numara: {phone}')
             return e164
-        if raw.startswith('00') and len(digits) >= 10 and not digits[2:].startswith('90'):
-            e164 = f'+{digits[2:]}'
-            if not cls.INTL_E164_PATTERN.match(e164):
-                raise ValidationError(f'Geçersiz uluslararası numara: {phone}')
-            return e164
+        if raw.startswith('00') and len(digits) >= 10:
+            if not digits[2:].startswith('90'):
+                e164 = f'+{digits[2:]}'
+                if not cls.INTL_E164_PATTERN.match(e164):
+                    raise ValidationError(f'Geçersiz uluslararası numara: {phone}')
+                return e164
+            digits = digits[2:]
 
         if digits.startswith('90') and len(digits) == 12:
             e164 = f'+{digits}'

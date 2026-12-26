@@ -1,26 +1,43 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
+
+let openSheetCount = 0;
+let savedBodyOverflow = "";
 
 /**
- * Tam ekran / yan panel çekmeceler için gövde kaydırma kilidi + Esc ile kapatma.
- * Telefonda arka planın kaymaması ve klavye erişilebilirliği için gerekli.
+ * Tam ekran / yan panel çekmeceler için referans sayaçlı gövde kaydırma kilidi,
+ * Escape ile kapatma ve odak geri yükleme.
  */
 export function useSheetChrome(open: boolean, onClose: () => void) {
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
   useEffect(() => {
     if (!open) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
     const { body } = document;
-    const previous = body.style.overflow;
-    body.style.overflow = "hidden";
+    if (openSheetCount === 0) {
+      savedBodyOverflow = body.style.overflow;
+      body.style.overflow = "hidden";
+    }
+    openSheetCount += 1;
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape" && !e.defaultPrevented) {
+        onCloseRef.current();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
-      body.style.overflow = previous;
       window.removeEventListener("keydown", onKeyDown);
+      openSheetCount = Math.max(0, openSheetCount - 1);
+      if (openSheetCount === 0) {
+        body.style.overflow = savedBodyOverflow;
+      }
+      prevFocus?.focus?.();
     };
-  }, [open, onClose]);
+  }, [open]);
 }
 
 export default useSheetChrome;

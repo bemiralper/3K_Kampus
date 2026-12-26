@@ -266,10 +266,24 @@ function onVisibility() {
   }
 }
 
+function onContextChanged() {
+  if (shared.refCount <= 0) return;
+  clearReconnectTimer();
+  stopFallback();
+  shared.es?.close();
+  shared.es = null;
+  shared.connected = false;
+  shared.reconnectCount = 0;
+  shared.slotLimited = false;
+  shared.lastStamp = null;
+  connectShared();
+}
+
 function bindLifecycle() {
   if (shared.lifecycleBound || typeof window === 'undefined') return;
   shared.lifecycleBound = true;
   window.addEventListener('online', reconnectIfIdle);
+  window.addEventListener('3k-context-changed', onContextChanged);
   document.addEventListener('visibilitychange', onVisibility);
 }
 
@@ -277,6 +291,7 @@ function unbindLifecycle() {
   if (!shared.lifecycleBound || typeof window === 'undefined') return;
   shared.lifecycleBound = false;
   window.removeEventListener('online', reconnectIfIdle);
+  window.removeEventListener('3k-context-changed', onContextChanged);
   document.removeEventListener('visibilitychange', onVisibility);
   if (shared.hiddenTimer) {
     clearTimeout(shared.hiddenTimer);
@@ -303,6 +318,7 @@ function releaseShared() {
     shared.connected = false;
     shared.reconnectCount = 0;
     shared.slotLimited = false;
+    shared.lastStamp = null;
     emitStatus();
   }
 }

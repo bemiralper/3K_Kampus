@@ -275,13 +275,9 @@ class AccountResolver:
             is_active=True,
         ).exclude(pk=cfg.pk).exclude(access_token_encrypted='')
         waba = (cfg.waba_id or '').strip()
-        candidates: list[CommunicationChannelConfig] = []
-        if waba:
-            candidates.extend(qs.filter(waba_id=waba).order_by('-is_default', 'name'))
-        seen = {item.pk for item in candidates}
-        candidates.extend(
-            item for item in qs.order_by('-is_default', 'name') if item.pk not in seen
-        )
+        if not waba:
+            return ''
+        candidates = qs.filter(waba_id=waba).order_by('-is_default', 'name')
         for sibling in candidates:
             token = decrypt_access_token(sibling.access_token_encrypted)
             if token:
@@ -290,15 +286,13 @@ class AccountResolver:
 
     @staticmethod
     def source_for_shared_meta(kurum_id: int, source_account_id=None) -> CommunicationChannelConfig | None:
-        """Aynı Meta'ya eklenen ikinci numara için kaynak hesap."""
+        """Aynı Meta'ya eklenen ikinci numara için kaynak hesap (verilen ID bulunamazsa sessiz fallback yok)."""
         if source_account_id:
-            found = CommunicationChannelConfig.objects.filter(
+            return CommunicationChannelConfig.objects.filter(
                 id=source_account_id,
                 kurum_id=kurum_id,
                 channel=Channel.WHATSAPP,
             ).first()
-            if found is not None:
-                return found
         from apps.communication.infrastructure.repository import ChannelConfigRepository
         return ChannelConfigRepository.get_whatsapp_config(kurum_id)
 
@@ -377,7 +371,6 @@ class AccountResolver:
 
         wanted_scope = scope_type or account.scope_type
         previous = set(account.allowed_subes.values_list('id', flat=True))
-        requested = [int(sid) for sid in (sube_ids or []) if sid]
 
         if wanted_scope == WhatsAppAccountScope.ALL_SUBES:
             account.scope_type = WhatsAppAccountScope.ALL_SUBES
@@ -390,6 +383,17 @@ class AccountResolver:
                 'scope_type': account.scope_type,
             }
 
+        # sube_ids=None (yalnızca scope_type gönderilmişse) mevcut izinli şubeleri silme
+        if sube_ids is None:
+            account.scope_type = WhatsAppAccountScope.SELECTED_SUBES
+            account.save(update_fields=['scope_type', 'updated_at'])
+            return {
+                'added_sube_ids': [],
+                'copied_bindings': 0,
+                'scope_type': account.scope_type,
+            }
+
+        requested = [int(sid) for sid in sube_ids if sid]
         valid = set(
             Sube.objects.filter(
                 kurum_id=account.kurum_id,
@@ -533,8 +537,8 @@ def _has_comm_manage(user) -> bool:
 
 
 def _role_allowed(cfg: CommunicationChannelConfig, role_id: int | None) -> bool:
-    # Hiç rol atanmamışsa (legacy) tüm rollere açık say
-    role_ids = list(cfg.allowed_roles.values_list('id', flat=True))
+    # Hiç rol atanmamışsa (legacy) tüm rollere açık say — prefetch önbelleğini kullan
+    role_ids = _cfg_role_ids(cfg)
     if not role_ids:
         return True
     if role_id is None:
@@ -583,6 +587,9 @@ def _sube_allowed(cfg: CommunicationChannelConfig, sube_id: int | None) -> bool:
         return True
     if sube_id is None:
         return False
+    cache = getattr(cfg, '_prefetched_objects_cache', None) or {}
+    if 'allowed_subes' in cache:
+        return any(s.id == sube_id for s in cfg.allowed_subes.all())
     return cfg.allowed_subes.filter(id=sube_id).exists()
 
 

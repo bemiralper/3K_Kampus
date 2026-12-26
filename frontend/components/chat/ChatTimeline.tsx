@@ -1,9 +1,16 @@
 "use client";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { SmilePlus } from "lucide-react";
 
 import FormattedWhatsAppText from "@/components/communication/FormattedWhatsAppText";
 import type { MessageAttachmentItem, MessageItem } from "@/lib/communication-api";
+
+import {
+  ImageLightboxModal,
+  PdfViewerModal,
+  usePdfPreview,
+} from "./MediaViewerModals";
 
 import {
   DELIVERY_LABELS,
@@ -520,7 +527,7 @@ function MessageRow({
           aria-label="Tepki ver"
           onClick={() => setReactionsOpen((v) => !v)}
         >
-          🙂
+          <SmilePlus size={15} />
         </button>
         {/* Mobilde balon başına yalnızca bu buton kalır; sağ tık menüsüyle aynı menüyü açar. */}
         <button
@@ -588,65 +595,26 @@ function DeliveryTick({ state }: { state: NonNullable<ReturnType<typeof delivery
 }
 
 function Attachment({ attachment }: { attachment: MessageAttachmentItem }) {
+  const [imgOpen, setImgOpen] = useState(false);
   if (isImageAttachment(attachment.mime_type) && attachment.file_url) {
     return (
-      <a
-        className="chat-attach-image"
-        href={attachment.file_url}
-        target="_blank"
-        rel="noreferrer"
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={attachment.file_url} alt={attachment.original_name || "Görsel"} />
-      </a>
+      <>
+        <button
+          type="button"
+          className="chat-attach-image cw-img-trigger"
+          onClick={() => setImgOpen(true)}
+          title="Görseli büyüt"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={attachment.file_url} alt={attachment.original_name || "Görsel"} />
+        </button>
+        {imgOpen ? (
+          <ImageLightboxModal attachment={attachment} onClose={() => setImgOpen(false)} />
+        ) : null}
+      </>
     );
   }
   return <FileCard attachment={attachment} />;
-}
-
-/**
- * PDF'i blob olarak indirip `blob:` adresinden gösterir.
- *
- * Backend medyayı `X-Frame-Options: DENY` ile sunuyor; dosya adresini doğrudan
- * iframe'e verirsek tarayıcı boş bir çerçeve çizer. Blob adresi ağ yanıtı
- * olmadığı için bu başlıktan etkilenmez.
- */
-function usePdfPreview(url: string | null | undefined) {
-  const [state, setState] = useState<{ url: string | null; error: boolean }>({
-    url: null,
-    error: false,
-  });
-
-  useEffect(() => {
-    if (!url) {
-      setState({ url: null, error: false });
-      return;
-    }
-    let objectUrl: string | null = null;
-    let cancelled = false;
-    setState({ url: null, error: false });
-
-    fetch(url, { credentials: "include" })
-      .then((res) => {
-        if (!res.ok) throw new Error("indirilemedi");
-        return res.blob();
-      })
-      .then((blob) => {
-        if (cancelled) return;
-        objectUrl = URL.createObjectURL(blob);
-        setState({ url: objectUrl, error: false });
-      })
-      .catch(() => {
-        if (!cancelled) setState({ url: null, error: true });
-      });
-
-    return () => {
-      cancelled = true;
-      if (objectUrl) URL.revokeObjectURL(objectUrl);
-    };
-  }, [url]);
-
-  return state;
 }
 
 function FileCard({ attachment }: { attachment: MessageAttachmentItem }) {
@@ -667,55 +635,80 @@ function FileCard({ attachment }: { attachment: MessageAttachmentItem }) {
     );
   }
 
+  const isPdf = isPdfAttachment(attachment.mime_type);
+
   return (
     <div className="chat-attach-block">
-      <a
-        className="chat-attach-file"
-        href={attachment.file_url}
-        target="_blank"
-        rel="noreferrer"
-        download={attachment.original_name || undefined}
-      >
-        <span className="chat-attach-icon">
-          <IconFile size={20} />
-        </span>
-        <span className="chat-attach-meta">
-          <span className="chat-attach-name">{attachment.original_name || "Dosya"}</span>
-          <span className="chat-attach-sub">
-            {isPdfAttachment(attachment.mime_type) ? "PDF" : attachment.mime_type || "Dosya"}
-            {attachment.file_size ? ` · ${humanFileSize(attachment.file_size)}` : ""}
-          </span>
-        </span>
-        <span className="chat-attach-download">
-          <IconDownload size={17} />
-        </span>
-      </a>
-      {canPreview ? (
-        <>
+      <div className="chat-attach-file">
+        {canPreview ? (
           <button
             type="button"
-            className="chat-link-btn chat-attach-preview-btn"
-            onClick={() => setPreviewOpen((v) => !v)}
+            className="chat-attach-file-link is-button"
+            onClick={() => setPreviewOpen(true)}
+            title="PDF belgesini önizle"
           >
-            {previewOpen ? "Önizlemeyi kapat" : "Önizle"}
+            <span className="chat-attach-icon is-pdf">
+              <IconFile size={19} />
+              <span className="chat-attach-ext">PDF</span>
+            </span>
+            <span className="chat-attach-meta">
+              <span className="chat-attach-name">{attachment.original_name || "Dosya"}</span>
+              <span className="chat-attach-sub">
+                PDF belgesi
+                {attachment.file_size ? ` · ${humanFileSize(attachment.file_size)}` : ""}
+              </span>
+            </span>
           </button>
-          {previewOpen ? (
-            <div className="chat-attach-pdf">
-              {preview.error ? (
-                <p className="chat-attach-pdf-state">
-                  Önizleme açılamadı. Dosyayı yeni sekmede açabilirsiniz.
-                </p>
-              ) : preview.url ? (
-                <iframe
-                  src={`${preview.url}#toolbar=0&view=FitH`}
-                  title={attachment.original_name || "PDF önizleme"}
-                />
-              ) : (
-                <p className="chat-attach-pdf-state">Önizleme hazırlanıyor…</p>
-              )}
-            </div>
+        ) : (
+          <a
+            className="chat-attach-file-link"
+            href={attachment.file_url}
+            target="_blank"
+            rel="noreferrer"
+            download={attachment.original_name || undefined}
+          >
+            <span className="chat-attach-icon">
+              <IconFile size={19} />
+            </span>
+            <span className="chat-attach-meta">
+              <span className="chat-attach-name">{attachment.original_name || "Dosya"}</span>
+              <span className="chat-attach-sub">
+                {attachment.mime_type || "Dosya"}
+                {attachment.file_size ? ` · ${humanFileSize(attachment.file_size)}` : ""}
+              </span>
+            </span>
+          </a>
+        )}
+        <div className="chat-attach-file-actions">
+          {canPreview ? (
+            <button
+              type="button"
+              className="chat-attach-preview-btn"
+              onClick={() => setPreviewOpen(true)}
+            >
+              Önizle
+            </button>
           ) : null}
-        </>
+          <a
+            className="chat-attach-download"
+            href={attachment.file_url}
+            target="_blank"
+            rel="noreferrer"
+            download={attachment.original_name || undefined}
+            title="İndir"
+            aria-label="İndir"
+          >
+            <IconDownload size={16} />
+          </a>
+        </div>
+      </div>
+      {canPreview && previewOpen ? (
+        <PdfViewerModal
+          attachment={attachment}
+          blobUrl={preview.url}
+          error={preview.error}
+          onClose={() => setPreviewOpen(false)}
+        />
       ) : null}
     </div>
   );

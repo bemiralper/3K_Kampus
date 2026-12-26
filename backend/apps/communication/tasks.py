@@ -51,3 +51,15 @@ def process_inbound_webhook_task(
         signature_valid=signature_valid,
         raw_body=raw_body,
     )
+
+
+@shared_task(name='communication.drain_google_contacts', ignore_result=True)
+def drain_google_contacts_task(kurum_id: int, account_id: str, retry_failed: bool = False) -> None:
+    """Google Kişiler arka plan eşitlemesini Celery worker'da yürüt."""
+    from apps.communication.application.google_contacts.sync import drain_google_contacts_loop
+
+    drain_google_contacts_loop(
+        kurum_id=kurum_id,
+        account_id=account_id,
+        retry_failed=retry_failed,
+    )

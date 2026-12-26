@@ -341,13 +341,39 @@ class AudienceQueryService:
             if PERSON_PERSONEL not in person_types:
                 return AudienceQueryResult(label=describe_query(query))
 
+        # Yetkisiz açık sube_id ağaç filtresiyle şube dışına çıkılmasını engelle (BE-P1-6)
+        tree = query['tree']
+        if (
+            user
+            and user.is_authenticated
+            and not getattr(user, 'is_superuser', False)
+            and _tree_has_field(tree, 'sube_id')
+        ):
+            from shared.sube_access import get_allowed_subeler_for_user
+            allowed_sube_ids = set(
+                get_allowed_subeler_for_user(user, kurum_id=kurum_id).values_list('id', flat=True)
+            )
+            clamped_groups = []
+            for grp in (tree.get('groups') or []):
+                new_filters = []
+                for flt in (grp.get('filters') or []):
+                    if flt.get('field') == 'sube_id':
+                        requested = _int_list(_values(flt))
+                        permitted = [sid for sid in requested if sid in allowed_sube_ids]
+                        # Boş liste _student_filter_q tarafından None dönülüp atlanmasın
+                        new_filters.append({**flt, 'value': permitted if permitted else [-1]})
+                    else:
+                        new_filters.append(flt)
+                clamped_groups.append({**grp, 'filters': new_filters})
+            tree = {**tree, 'groups': clamped_groups}
+
         student_ids: set[int] = set()
         personel_ids: set[int] = set()
         # Tür kartı seçilmeden yalnızca tek tek eklenen kişiler
         if person_types and person_types & {PERSON_OGRENCI, PERSON_VELI}:
             student_ids = cls._eval_student_tree(
                 kurum_id,
-                query['tree'],
+                tree,
                 allowed,
                 context_sube_id=context_sube_id,
                 context_egitim_yili_id=context_egitim_yili_id,
@@ -358,7 +384,7 @@ class AudienceQueryService:
             else:
                 personel_ids = cls._eval_staff_tree(
                     kurum_id,
-                    query['tree'],
+                    tree,
                     context_sube_id=context_sube_id,
                     context_egitim_yili_id=context_egitim_yili_id,
                 )
@@ -471,19 +497,27 @@ class AudienceQueryService:
 
         sets: list[set[int]] = []
         for group in groups:
-            filters = [f for f in (group.get('filters') or []) if f.get('field') in STUDENT_FIELDS]
-            if not filters and (group.get('filters') or []):
+            raw_filters = group.get('filters') or []
+            if not raw_filters:
+                continue
+            filters = [f for f in raw_filters if f.get('field') in STUDENT_FIELDS]
+            if not filters:
                 sets.append(set())
                 continue
             qs = base_qs()
             join = group.get('join') or 'and'
             if join == 'or' and filters:
                 q_obj = Q()
+                matched_any = False
                 for item in filters:
                     part = cls._student_filter_q(item, egitim_yili_id=implicit_year)
                     if part is not None:
                         q_obj |= part
-                qs = qs.filter(q_obj) if q_obj else qs
+                        matched_any = True
+                if not matched_any:
+                    sets.append(set(qs.values_list('ogrenci_id', flat=True)))
+                    continue
+                qs = qs.filter(q_obj)
             else:
                 for item in filters:
                     qs = cls._apply_student_filter(qs, item, egitim_yili_id=implicit_year)
@@ -519,14 +553,25 @@ class AudienceQueryService:
 
         sets: list[set[int]] = []
         for group in groups:
-            filters = [f for f in (group.get('filters') or []) if f.get('field') in STAFF_FIELDS]
-            if not filters and (group.get('filters') or []):
+            raw_filters = group.get('filters') or []
+            if not raw_filters:
+                continue
+            filters = [f for f in raw_filters if f.get('field') in STAFF_FIELDS]
+            if not filters:
                 sets.append(set())
                 continue
-            qs = base_qs()
-            for item in filters:
-                qs = cls._apply_staff_filter(qs, item, context_egitim_yili_id)
-            sets.append(set(qs.values_list('id', flat=True)))
+            join = group.get('join') or 'and'
+            if join == 'or':
+                or_ids: set[int] = set()
+                for item in filters:
+                    part_qs = cls._apply_staff_filter(base_qs(), item, context_egitim_yili_id)
+                    or_ids.update(part_qs.values_list('id', flat=True))
+                sets.append(or_ids)
+            else:
+                qs = base_qs()
+                for item in filters:
+                    qs = cls._apply_staff_filter(qs, item, context_egitim_yili_id)
+                sets.append(set(qs.values_list('id', flat=True)))
         return _combine_sets(sets, tree.get('join') or 'or')
 
     @classmethod
@@ -572,8 +617,8 @@ class AudienceQueryService:
             student_ids = CoachStudentAssignment.objects.filter(
                 coach_id__in=_int_list(values),
                 end_date__isnull=True,
-            ).values_list('student_id', flat=True)
-            return Q(ogrenci_id__in=list(student_ids))
+            ).values('student_id')
+            return Q(ogrenci_id__in=student_ids)
         if field_name == 'kocluk_durumu':
             assigned = list(CoachStudentAssignment.objects.filter(
                 end_date__isnull=True,
@@ -917,6 +962,9 @@ class AudienceQueryService:
                 if oid not in ids and oid != winner.ogrenci_id:
                     winner.linked_ogrenci_ids.append(oid)
                     ids.append(oid)
+            for pair in list(loser.student_links or []):
+                if pair[0] != winner.ogrenci_id and pair not in winner.student_links:
+                    winner.student_links.append(pair)
             if (
                 loser.person_type == PERSON_VELI
                 and loser.ogrenci_id
@@ -926,8 +974,8 @@ class AudienceQueryService:
                 if pair not in winner.student_links:
                     winner.student_links.append(pair)
             names: list[str] = []
-            for person in (winner, loser):
-                for name in person.student_names or []:
+            for p_entry in (winner, loser):
+                for name in p_entry.student_names or []:
                     if name and name not in names:
                         names.append(name)
             winner.student_names = names

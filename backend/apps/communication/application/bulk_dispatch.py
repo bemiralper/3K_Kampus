@@ -57,6 +57,10 @@ class SendGate:
                 if now >= ready:
                     self._next_global = now + self._gap
                     if phone and self._pair:
+                        if len(self._next_phone) > 4096:
+                            self._next_phone = {
+                                k: v for k, v in self._next_phone.items() if v > now
+                            }
                         self._next_phone[phone] = now + self._pair
                     return
                 delay = ready - now

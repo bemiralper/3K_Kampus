@@ -58,13 +58,13 @@ class MediaUploadTest(TestCase):
         finally:
             Path(tmp_path).unlink(missing_ok=True)
 
-    @override_settings(WHATSAPP_APP_ID='app123')
+    @override_settings(WHATSAPP_APP_ID='123456')
     @patch.object(WhatsAppCloudClient, '_resolve_config')
     def test_template_media_handle_uses_resumable_upload(self, mock_config):
         mock_config.return_value = {
             'phone_number_id': '123',
             'access_token': 'token',
-            'waba_id': 'waba',
+            'waba_id': '456',
             'verify_token': '',
         }
         client = WhatsAppCloudClient()
@@ -89,7 +89,7 @@ class MediaUploadTest(TestCase):
                 self.assertEqual(result['handle'], '4::aW1hZ2UvcG5n:ARZ')
 
                 session_call, upload_call = http.post.call_args_list
-                self.assertTrue(session_call.args[0].endswith('/app123/uploads'))
+                self.assertTrue(session_call.args[0].endswith('/123456/uploads'))
                 self.assertEqual(session_call.kwargs['params']['file_type'], 'image/png')
                 self.assertTrue(upload_call.args[0].endswith('/upload:SESSION'))
                 self.assertEqual(

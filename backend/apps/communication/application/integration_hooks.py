@@ -26,7 +26,7 @@ from apps.communication.application.notification_dispatcher import (
     NotificationRecipient,
     dispatch_event,
 )
-from apps.communication.domain.enums import MessageType
+from apps.communication.domain.enums import MessageStatus, MessageType
 from apps.communication.domain.models import Message
 
 logger = logging.getLogger(__name__)
@@ -81,7 +81,7 @@ def already_sent(
         source_module=source_module,
         source_ref_id=str(source_id),
         conversation__kurum_id=kurum_id,
-    )
+    ).exclude(status__in=[MessageStatus.FAILED, MessageStatus.CANCELLED])
     if veli_id:
         qs = qs.filter(conversation__veli_id=veli_id)
     if ogrenci_id:

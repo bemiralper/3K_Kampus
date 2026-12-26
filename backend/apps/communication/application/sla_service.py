@@ -19,7 +19,12 @@ logger = logging.getLogger(__name__)
 
 
 def sla_minutes() -> int:
-    return int(getattr(settings, 'COMMUNICATION_SLA_MINUTES', 30) or 30)
+    raw = getattr(settings, 'COMMUNICATION_SLA_MINUTES', 30)
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return 30
+    return max(1, value)
 
 
 def check_and_mark_needs_support(*, limit: int = 200) -> int:
@@ -64,24 +69,41 @@ def check_and_mark_needs_support(*, limit: int = 200) -> int:
         .order_by('first_unanswered_at')[:limit]
     )
 
+    from django.db import transaction
+
+    candidate_ids = list(qs.values_list('id', flat=True))
     updated = 0
-    for conv in qs:
-        old = conv.status
-        # Kendi koçu cevaplamadıysa (claimed başka biri olsa bile SLA ihlali)
-        # Plan: 30 dk cevap yok → Destek Gerekiyor; kendi koçta da kalır
-        conv.status = ConversationStatus.NEEDS_SUPPORT
-        conv.needs_support_at = timezone.now()
-        conv.save(update_fields=['status', 'needs_support_at', 'updated_at'])
-        log_status_change(conv, old, conv.status, extra={'sla_minutes': sla_minutes()})
-        log_conversation_event(
-            conv,
-            ConversationEventType.SLA_BREACH,
-            meta={
-                'first_unanswered_at': conv.first_unanswered_at.isoformat() if conv.first_unanswered_at else None,
-                'sla_minutes': sla_minutes(),
-            },
-        )
-        # Bildirim üretimi durum geçişini bozmamalı; hata yutulur ve loglanır.
+    for cid in candidate_ids:
+        with transaction.atomic():
+            conv = (
+                Conversation.objects.select_for_update(skip_locked=True)
+                .filter(id=cid, deleted_at__isnull=True, first_unanswered_at__isnull=False)
+                .exclude(
+                    status__in=(
+                        ConversationStatus.NEEDS_SUPPORT,
+                        ConversationStatus.ARCHIVED,
+                        ConversationStatus.CLOSED,
+                        ConversationStatus.REPLIED,
+                    )
+                )
+                .first()
+            )
+            if conv is None:
+                continue
+            old = conv.status
+            conv.status = ConversationStatus.NEEDS_SUPPORT
+            conv.needs_support_at = timezone.now()
+            conv.save(update_fields=['status', 'needs_support_at', 'updated_at'])
+            log_status_change(conv, old, conv.status, extra={'sla_minutes': sla_minutes()})
+            log_conversation_event(
+                conv,
+                ConversationEventType.SLA_BREACH,
+                meta={
+                    'first_unanswered_at': conv.first_unanswered_at.isoformat() if conv.first_unanswered_at else None,
+                    'sla_minutes': sla_minutes(),
+                },
+            )
+        # Bildirim üretimi transaction dışında ve durum geçişini bozmadan çalışır.
         try:
             notify_sla_breach(conv, sla_minutes=sla_minutes())
         except Exception:

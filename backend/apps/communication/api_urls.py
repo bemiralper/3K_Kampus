@@ -14,6 +14,7 @@ from apps.communication.interfaces.views.audience_query import (
 from apps.communication.interfaces.views.campaigns import (
     CampaignCancelView,
     CampaignConfirmView,
+    CampaignDeliveriesExportView,
     CampaignDetailView,
     CampaignListCreateView,
     CampaignPreviewView,
@@ -21,6 +22,7 @@ from apps.communication.interfaces.views.campaigns import (
     CampaignDeliveriesView,
     CampaignRetryFailedView,
 )
+from apps.communication.interfaces.views.outbound_messages import OutboundMessagesListView
 from apps.communication.interfaces.views.google_contacts import (
     GoogleContactsCallbackView,
     GoogleContactsConnectView,
@@ -36,9 +38,10 @@ from apps.communication.interfaces.views.accounts import (
     WhatsAppAccountSyncTemplatesView,
     WhatsAppAccountTestView,
 )
-from apps.communication.interfaces.views.config import WhatsAppConfigTestView, WhatsAppConfigView
+from apps.communication.interfaces.views.config import WhatsAppConfigView
 from apps.communication.interfaces.views.queue import (
     OutboundQueueArchiveView,
+    OutboundQueueBulkActionView,
     OutboundQueueCancelView,
     OutboundQueueListView,
     OutboundQueueRetryView,
@@ -47,6 +50,7 @@ from apps.communication.interfaces.views.conversation_open import ConversationOp
 from apps.communication.interfaces.views.meta_templates import WhatsAppMetaTemplatesView
 from apps.communication.interfaces.views.birthday_media import (
     BirthdayMediaDetailView,
+    BirthdayMediaFileView,
     BirthdayMediaListCreateView,
 )
 from apps.communication.interfaces.views.notification_bindings import (
@@ -94,6 +98,7 @@ from apps.communication.interfaces.views.chat_actions import (
     ConversationMuteView,
     ConversationPinView,
     ConversationReadAllView,
+    ConversationResolveView,
     ConversationUnreadView,
     MessageDeleteView,
     MessageForwardView,
@@ -131,7 +136,11 @@ from apps.communication.interfaces.views.recipients import (
 )
 from apps.communication.interfaces.views.announcements import AnnouncementSendView
 from apps.communication.interfaces.views.ai import AiSuggestReplyView
-from apps.communication.interfaces.views.attachments import AttachmentDetailView, AttachmentUploadView
+from apps.communication.interfaces.views.attachments import (
+    AttachmentDetailView,
+    AttachmentUploadView,
+    MessageAttachmentDownloadView,
+)
 from apps.communication.interfaces.views.events import CommunicationEventsStreamView
 from apps.communication.interfaces.views.payment_reminders import PaymentReminderSendView
 from apps.communication.interfaces.views.templates import (
@@ -167,7 +176,6 @@ urlpatterns = [
         name='google-contacts-callback',
     ),
     path('config/whatsapp/', WhatsAppConfigView.as_view(), name='whatsapp-config'),
-    path('config/whatsapp/test/', WhatsAppConfigTestView.as_view(), name='whatsapp-config-test'),
     path('config/whatsapp/templates/', WhatsAppMetaTemplatesView.as_view(), name='whatsapp-meta-templates'),
     path('meta-templates/', MetaTemplateListCreateView.as_view(), name='meta-template-list-create'),
     path(
@@ -286,6 +294,11 @@ urlpatterns = [
         BirthdayMediaDetailView.as_view(),
         name='birthday-media-detail',
     ),
+    path(
+        'birthday-media/<uuid:asset_id>/file/',
+        BirthdayMediaFileView.as_view(),
+        name='birthday-media-file',
+    ),
     path('accounts/', WhatsAppAccountListCreateView.as_view(), name='whatsapp-accounts'),
     path('accounts/accessible/', WhatsAppAccessibleAccountsView.as_view(), name='whatsapp-accounts-accessible'),
     path('accounts/<uuid:account_id>/', WhatsAppAccountDetailView.as_view(), name='whatsapp-account-detail'),
@@ -297,6 +310,7 @@ urlpatterns = [
     ),
     path('queue/', OutboundQueueListView.as_view(), name='outbound-queue'),
     path('queue/archive/', OutboundQueueArchiveView.as_view(), name='outbound-queue-archive'),
+    path('queue/bulk-action/', OutboundQueueBulkActionView.as_view(), name='outbound-queue-bulk-action'),
     path('queue/<uuid:item_id>/retry/', OutboundQueueRetryView.as_view(), name='outbound-queue-retry'),
     path('queue/<uuid:item_id>/cancel/', OutboundQueueCancelView.as_view(), name='outbound-queue-cancel'),
     path('conversations/open/', ConversationOpenView.as_view(), name='conversation-open'),
@@ -380,6 +394,11 @@ urlpatterns = [
         name='conversation-mute',
     ),
     path(
+        'conversations/<uuid:conversation_id>/resolve/',
+        ConversationResolveView.as_view(),
+        name='conversation-resolve',
+    ),
+    path(
         'conversations/<uuid:conversation_id>/unread/',
         ConversationUnreadView.as_view(),
         name='conversation-unread',
@@ -455,6 +474,16 @@ urlpatterns = [
         name='campaign-deliveries',
     ),
     path(
+        'campaigns/<uuid:campaign_id>/deliveries/export/',
+        CampaignDeliveriesExportView.as_view(),
+        name='campaign-deliveries-export',
+    ),
+    path(
+        'outbound-messages/',
+        OutboundMessagesListView.as_view(),
+        name='outbound-messages-list',
+    ),
+    path(
         'campaigns/<uuid:campaign_id>/process-queue/',
         CampaignProcessQueueView.as_view(),
         name='campaign-process-queue',
@@ -470,6 +499,11 @@ urlpatterns = [
         name='template-category-detail',
     ),
     path('attachments/upload/', AttachmentUploadView.as_view(), name='attachment-upload'),
+    path(
+        'attachments/message/<uuid:attachment_id>/download/',
+        MessageAttachmentDownloadView.as_view(),
+        name='message-attachment-download',
+    ),
     path('attachments/<uuid:attachment_id>/', AttachmentDetailView.as_view(), name='attachment-detail'),
     path('recipients/resolve/', RecipientResolveView.as_view(), name='recipient-resolve'),
     path('recipients/search/', RecipientSearchView.as_view(), name='recipient-search'),

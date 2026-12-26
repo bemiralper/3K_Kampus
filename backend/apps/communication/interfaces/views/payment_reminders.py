@@ -12,14 +12,13 @@ from shared.permissions import user_has_any_permission
 
 
 class PaymentReminderPermission(BasePermission):
-    """communication.write veya finans.manage."""
+    """Yalnızca communication.manage veya finans.manage."""
 
     def has_permission(self, request, view):
         if not request.user.is_authenticated:
             return False
         return user_has_any_permission(
             request.user,
-            'communication.write',
             'communication.manage',
             'finans.manage',
         )

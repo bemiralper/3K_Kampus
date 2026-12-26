@@ -12,6 +12,8 @@ from django.core.exceptions import ValidationError
 from apps.communication.domain.models import CampaignAttachment
 
 ALLOWED_EXTENSIONS = {'.pdf', '.png', '.jpg', '.jpeg', '.doc', '.docx'}
+IMAGE_EXTENSIONS = {'.png', '.jpg', '.jpeg'}
+META_MAX_IMAGE_BYTES = 5 * 1024 * 1024  # Meta Cloud API: 5 MB görsel sınırı
 MAX_BYTES = getattr(settings, 'COMMUNICATION_ATTACHMENT_MAX_BYTES', 16 * 1024 * 1024)
 
 
@@ -27,14 +29,16 @@ class AttachmentService:
         if not uploaded_file:
             raise ValidationError('Dosya zorunludur.')
 
-        size = uploaded_file.size or 0
-        if size > MAX_BYTES:
-            raise ValidationError(f'Dosya boyutu {MAX_BYTES // (1024 * 1024)} MB sınırını aşıyor.')
-
-        name = uploaded_file.name or 'attachment'
+        name = os.path.basename(uploaded_file.name or 'attachment')
         ext = os.path.splitext(name)[1].lower()
         if ext not in ALLOWED_EXTENSIONS:
             raise ValidationError('Desteklenmeyen dosya türü. PDF, PNG, JPG veya DOC kullanın.')
+
+        size = uploaded_file.size or 0
+        if ext in IMAGE_EXTENSIONS and size > META_MAX_IMAGE_BYTES:
+            raise ValidationError('Görsel boyutu Meta Cloud API sınırı olan 5 MB’ı aşıyor.')
+        if size > MAX_BYTES:
+            raise ValidationError(f'Dosya boyutu {MAX_BYTES // (1024 * 1024)} MB sınırını aşıyor.')
 
         mime = uploaded_file.content_type or mimetypes.guess_type(name)[0] or 'application/octet-stream'
 

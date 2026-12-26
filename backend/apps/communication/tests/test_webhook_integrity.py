@@ -177,7 +177,7 @@ class ModerationPermissionTest(TestCase):
                 code=code, defaults={'name': code, 'module': code.split('.')[0], 'permission_type': 'write'},
             )
             RolePermission.objects.get_or_create(role=role, permission=perm)
-        UserRole.objects.update_or_create(user=self.reader, defaults={'role': role})
+        UserRole.objects.update_or_create(user=self.reader, defaults={'role': role, 'kurum': self.kurum})
         self.client.force_authenticate(user=self.reader)
         self.hdr = {'HTTP_X_SUBE_ID': str(self.sube.id)}
 

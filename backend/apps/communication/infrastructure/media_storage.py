@@ -97,7 +97,7 @@ def ensure_public_upload(file_field, *, mime_type: str = '') -> str | None:
             fh,
             bucket,
             name,
-            ExtraArgs={'ContentType': content_type, 'ACL': 'public-read'},
+            ExtraArgs={'ContentType': content_type, 'ACL': 'private'},
         )
 
     return get_public_media_url(file_field)

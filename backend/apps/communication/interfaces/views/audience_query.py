@@ -9,10 +9,12 @@ from apps.communication.application.audience_query import AudienceQueryService, 
 from apps.communication.application.saved_audience_service import (
     create_saved_audience,
     delete_saved_audience,
+    get_saved_audience,
     list_saved_audiences,
     serialize_saved_audience,
     update_saved_audience,
 )
+from apps.communication.domain.models import SavedAudience
 from apps.communication.interfaces.views.campaigns import CampaignBulkView
 from apps.communication.interfaces.views._context import resolve_kurum_and_sube
 from shared.utils import int_or_none as _int_or_none
@@ -104,18 +106,42 @@ class AudienceRecipientsView(CampaignBulkView):
             context_sube_id=sube_id,
             context_egitim_yili_id=_egitim_yili_id(request),
         )
-        page = max(1, int(request.data.get('page') or request.query_params.get('page') or 1))
-        page_size = min(100, max(1, int(
-            request.data.get('page_size') or request.query_params.get('page_size') or 25
-        )))
+        try:
+            page = max(1, int(request.data.get('page') or request.query_params.get('page') or 1))
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            page_size = min(100, max(1, int(
+                request.data.get('page_size') or request.query_params.get('page_size') or 25
+            )))
+        except (TypeError, ValueError):
+            page_size = 25
         start = (page - 1) * page_size
-        rows = [p.to_row() for p in result.people]
+        all_rows = [p.to_row() for p in result.people]
+        deliverable_total = sum(1 for r in all_rows if r.get('deliverable'))
+        unsuitable_total = len(all_rows) - deliverable_total
+        mode = str(
+            request.data.get('deliverability')
+            or request.query_params.get('deliverability')
+            or 'all'
+        ).strip().lower()
+        if mode == 'deliverable':
+            filtered_rows = [r for r in all_rows if r.get('deliverable')]
+        elif mode == 'unsuitable':
+            filtered_rows = [r for r in all_rows if not r.get('deliverable')]
+        else:
+            mode = 'all'
+            filtered_rows = all_rows
         return Response({
             **result.to_preview_dict(),
-            'recipients': rows[start:start + page_size],
+            'recipients': filtered_rows[start:start + page_size],
             'page': page,
             'page_size': page_size,
-            'recipients_total': len(rows),
+            'recipients_total': len(filtered_rows),
+            'all_total': len(all_rows),
+            'deliverable_total': deliverable_total,
+            'unsuitable_total': unsuitable_total,
+            'deliverability': mode,
         })
 
 
@@ -307,11 +333,14 @@ class SavedAudienceListCreateView(CampaignBulkView):
         kurum_id, sube_id, err = resolve_kurum_and_sube(request)
         if err:
             return err
+        raw_counts = (request.query_params.get('include_counts') or '1').strip().lower()
+        include_counts = raw_counts not in ('0', 'false', 'no')
         items = list_saved_audiences(
             kurum_id,
             request.user,
             context_sube_id=sube_id,
             context_egitim_yili_id=_egitim_yili_id(request),
+            include_counts=include_counts,
         )
         return Response({'items': items, 'total': len(items)})
 
@@ -348,6 +377,27 @@ class SavedAudienceListCreateView(CampaignBulkView):
 
 
 class SavedAudienceDetailView(CampaignBulkView):
+    def get(self, request, audience_id):
+        kurum_id, sube_id, err = resolve_kurum_and_sube(request)
+        if err:
+            return err
+        try:
+            item = get_saved_audience(kurum_id, request.user, audience_id)
+        except SavedAudience.DoesNotExist as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
+        except PermissionDenied as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        raw_counts = (request.query_params.get('include_counts') or '1').strip().lower()
+        include_counts = raw_counts not in ('0', 'false', 'no')
+        return Response(serialize_saved_audience(
+            item,
+            kurum_id=kurum_id,
+            user=request.user,
+            context_sube_id=sube_id,
+            context_egitim_yili_id=_egitim_yili_id(request),
+            include_counts=include_counts,
+        ))
+
     def patch(self, request, audience_id):
         kurum_id, sube_id, err = resolve_kurum_and_sube(request)
         if err:
@@ -361,6 +411,8 @@ class SavedAudienceDetailView(CampaignBulkView):
                 query=request.data.get('query'),
                 description=request.data.get('description'),
             )
+        except SavedAudience.DoesNotExist as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except ValidationError as exc:
             return Response(
                 {'error': str(exc.message if hasattr(exc, 'message') else exc)},
@@ -382,6 +434,8 @@ class SavedAudienceDetailView(CampaignBulkView):
             return err
         try:
             delete_saved_audience(kurum_id, request.user, audience_id)
+        except SavedAudience.DoesNotExist as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_404_NOT_FOUND)
         except PermissionDenied as exc:
             return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
         return Response(status=status.HTTP_204_NO_CONTENT)

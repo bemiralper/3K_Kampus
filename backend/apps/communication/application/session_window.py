@@ -39,9 +39,18 @@ SESSION_EXPIRED_ERROR_CODES = frozenset({131047})
 
 # Tekrar denemenin sonucu değiştirmeyeceği Meta hataları
 PERMANENT_SEND_ERROR_CODES = frozenset({
+    100,     # Geçersiz parametre (Graph API)
+    130472,  # Meta deney grubu — yeniden deneme etkisiz
+    131026,  # Message undeliverable (numara/engel)
+    131042,  # İşletme ödeme/faturalama sorunu (Business eligibility payment issue)
     131047,  # 24 saat penceresi / re-engagement
+    131049,  # Ekosistem koruması / pazarlama limiti — hemen retry edilmemeli
+    131053,  # Medya boyut/MIME hatası
+    132000,  # Şablon parametre sayısı uyuşmuyor
     132001,  # Şablon adı bu dilde Meta'da yok
     132012,  # Şablon bileşen formatı uyuşmuyor
+    132015,  # Şablon duraklatıldı
+    132016,  # Şablon devre dışı / kısıtlı
     133010,  # Phone Number ID Cloud API'de kayıtlı değil
     190,     # Access token geçersiz / süresi dolmuş — hesap düzeltilmeden hiçbir deneme geçmez
 })
@@ -242,6 +251,8 @@ def window_for_recipient(
     )
     if channel_config_id:
         threads = threads.filter(channel_config_id=channel_config_id)
+    else:
+        threads = threads.filter(channel_config_id__isnull=True)
     conversation = (
         threads.order_by('-last_customer_message_at')
         .only('id', 'channel', 'last_customer_message_at')

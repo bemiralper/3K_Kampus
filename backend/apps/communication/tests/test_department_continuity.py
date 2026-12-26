@@ -35,7 +35,7 @@ BASE = '/api/communication'
 PHONE = '+905329998877'
 
 
-def _grant(user, code, perms):
+def _grant(user, code, perms, kurum=None):
     role, _ = Role.objects.get_or_create(
         code=code,
         defaults={'name': code, 'level': 100, 'is_system_role': True},
@@ -50,7 +50,7 @@ def _grant(user, code, perms):
             },
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-    UserRole.objects.update_or_create(user=user, defaults={'role': role})
+    UserRole.objects.update_or_create(user=user, defaults={'role': role, 'kurum': kurum})
     return role
 
 
@@ -207,7 +207,7 @@ class ConversationItemViewTest(TestCase):
             status=ConversationStatus.OPEN,
         )
         self.user = User.objects.create_user(username='item_user', password='x')
-        _grant(self.user, 'item_test', ['communication.read', 'communication.manage'])
+        _grant(self.user, 'item_test', ['communication.read', 'communication.manage'], kurum=self.kurum)
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
         self.client.defaults['HTTP_X_SUBE_ID'] = str(self.sube.id)
@@ -317,7 +317,7 @@ class WhatsAppNotifyRecipientsTest(TestCase):
         muhasebe = User.objects.create_user(username='ntf_muh', password='x')
         _grant(muhasebe, 'ntf_muh_role', [
             'communication.read', 'communication.write', 'finans.manage',
-        ])
+        ], kurum=self.kurum)
         conv = self._conv(CommunicationDepartment.ACCOUNTING)
         Message.objects.create(
             conversation=conv,
@@ -339,7 +339,7 @@ class WhatsAppNotifyRecipientsTest(TestCase):
         muhasebe = User.objects.create_user(username='acc_inbox', password='x')
         _grant(muhasebe, 'acc_inbox_role', [
             'communication.read', 'communication.write', 'finans.read', 'ogrenci.read',
-        ])
+        ], kurum=self.kurum)
         conv = Conversation.objects.create(
             kurum=self.kurum,
             sube=self.sube,
@@ -362,7 +362,7 @@ class WhatsAppNotifyRecipientsTest(TestCase):
         muhasebe = User.objects.create_user(username='acc_open', password='x')
         _grant(muhasebe, 'acc_open_role', [
             'communication.read', 'communication.write', 'finans.read',
-        ])
+        ], kurum=self.kurum)
         conv = Conversation.objects.create(
             kurum=self.kurum,
             sube=self.sube,
@@ -383,7 +383,7 @@ class WhatsAppNotifyRecipientsTest(TestCase):
         _grant(muhasebe, 'acc_url_role', [
             'communication.read', 'communication.write', 'communication.manage',
             'finans.manage',
-        ])
+        ], kurum=self.kurum)
         conv = Conversation.objects.create(
             kurum=self.kurum,
             sube=self.sube,

@@ -93,29 +93,41 @@ class WhatsAppAccountSerializer(serializers.ModelSerializer):
     def get_has_app_secret(self, obj) -> bool:
         return bool(obj.app_secret_encrypted)
 
+    def _prefetched_roles(self, obj):
+        cache = getattr(obj, '_prefetched_objects_cache', None) or {}
+        if 'allowed_roles' in cache:
+            return list(obj.allowed_roles.all())
+        return list(obj.allowed_roles.all())
+
+    def _prefetched_subes(self, obj):
+        cache = getattr(obj, '_prefetched_objects_cache', None) or {}
+        if 'allowed_subes' in cache:
+            return list(obj.allowed_subes.all())
+        return list(obj.allowed_subes.all())
+
     def get_role_ids(self, obj):
-        return list(obj.allowed_roles.values_list('id', flat=True))
+        return [r.id for r in self._prefetched_roles(obj)]
 
     def get_sube_ids(self, obj):
-        return list(obj.allowed_subes.values_list('id', flat=True))
+        return [s.id for s in self._prefetched_subes(obj)]
 
     def get_role_names(self, obj):
-        return list(obj.allowed_roles.values_list('name', flat=True))
+        return [r.name for r in self._prefetched_roles(obj)]
 
     def get_sube_names(self, obj):
-        return list(obj.allowed_subes.values_list('ad', flat=True))
+        return [s.ad for s in self._prefetched_subes(obj)]
 
 
 class WhatsAppAccountWriteSerializer(serializers.ModelSerializer):
     access_token = serializers.CharField(write_only=True, required=False, allow_blank=True)
     app_secret = serializers.CharField(write_only=True, required=False, allow_blank=True)
     role_ids = serializers.ListField(
-        child=serializers.IntegerField(),
+        child=serializers.IntegerField(min_value=1),
         required=False,
         allow_empty=True,
     )
     sube_ids = serializers.ListField(
-        child=serializers.IntegerField(),
+        child=serializers.IntegerField(min_value=1),
         required=False,
         allow_empty=True,
     )
@@ -133,6 +145,33 @@ class WhatsAppAccountWriteSerializer(serializers.ModelSerializer):
             'same_meta_account', 'source_account_id',
             'reuse_existing_number', 'copy_bindings',
         ]
+
+    def validate_phone_number_id(self, value: str) -> str:
+        import re
+
+        cleaned = (value or '').strip()
+        if cleaned and not re.fullmatch(r'[A-Za-z0-9_-]+', cleaned):
+            raise serializers.ValidationError('Phone Number ID boşluk veya + işareti içermemelidir.')
+        return cleaned
+
+    def validate_waba_id(self, value: str) -> str:
+        cleaned = (value or '').strip()
+        if cleaned and not cleaned.isdigit():
+            raise serializers.ValidationError('WABA ID yalnızca rakamlardan oluşmalıdır.')
+        return cleaned
+
+    def validate_app_id(self, value: str) -> str:
+        cleaned = (value or '').strip()
+        if cleaned and not cleaned.isdigit():
+            raise serializers.ValidationError('Meta App ID yalnızca rakamlardan oluşmalıdır.')
+        return cleaned
+
+    def validate_quota_json(self, value):
+        if value is None:
+            return {}
+        if not isinstance(value, dict):
+            raise serializers.ValidationError('Kota alanı bir nesne (JSON object) olmalıdır.')
+        return value
 
 
 class ConversationListSerializer(serializers.ModelSerializer):
@@ -364,7 +403,7 @@ class ConversationDetailSerializer(ConversationListSerializer):
         fields = ConversationListSerializer.Meta.fields + ['messages']
 
     def get_messages(self, obj):
-        msgs = obj.messages.all().prefetch_related('attachments').order_by('created_at')[:50]
+        msgs = obj.messages.filter(deleted_at__isnull=True).prefetch_related('attachments').order_by('created_at')[:50]
         return MessageSerializer(msgs, many=True).data
 
 
@@ -381,6 +420,8 @@ class MessageAttachmentSerializer(serializers.ModelSerializer):
         url = obj.file.url
         if url.startswith('http'):
             return url
+        if 'communication/attachments/' in (obj.file.name or '') or 'communication/attachments/' in url:
+            return f'/api/communication/attachments/message/{obj.id}/download/'
         if not url.startswith('/'):
             return f'/media/{url.lstrip("/")}'
         return url

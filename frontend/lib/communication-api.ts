@@ -2,6 +2,7 @@
 
 import { isSessionExpiredResponse, notifySessionExpired } from '@/lib/api';
 import { MAX_ATTACHMENT_BYTES, formatMegabytes } from '@/lib/attachment-policy';
+import { dedupeAsync } from '@/lib/dedupe-fetch';
 
 /** Doğum günü görseli sınırı — sunucudaki `birthday_media_service.MAX_BYTES` ile aynı. */
 const BIRTHDAY_MEDIA_MAX_BYTES = 5 * 1024 * 1024;
@@ -252,12 +253,12 @@ export interface ConversationListItem {
 export type ChatContactKind = 'ogrenci' | 'veli' | 'koc' | 'ogretmen' | 'diger';
 
 export const MESSAGE_STATUS_LABELS: Record<string, string> = {
-  PENDING: "bekliyor",
-  SENDING: "gönderiliyor",
-  SENT: "gönderildi",
-  DELIVERED: "iletildi",
-  READ: "okundu",
-  FAILED: "başarısız",
+  PENDING: "Bekliyor",
+  SENDING: "Gönderiliyor",
+  SENT: "Gönderildi",
+  DELIVERED: "İletildi",
+  READ: "Okundu",
+  FAILED: "Başarısız",
   CANCELLED: "İptal",
 };
 
@@ -480,6 +481,16 @@ export interface CommunicationDashboardAlert {
   href?: string;
 }
 
+export interface WorkerHealthItem {
+  key: string;
+  label: string;
+  last_run_at: string | null;
+  age_seconds: number | null;
+  status: 'ok' | 'stale' | 'error' | 'unknown' | string;
+  summary?: Record<string, number>;
+  error?: string;
+}
+
 export interface CommunicationDashboardData {
   active_conversations: number;
   waiting_conversations: number;
@@ -515,7 +526,7 @@ export interface CommunicationDashboardData {
   by_contact_type?: CommunicationDashboardCount[];
   by_source?: CommunicationDashboardCount[];
   today_delivery?: CommunicationDashboardCount[];
-  queue?: { pending: number; sending: number; failed: number };
+  queue?: { pending: number; sending: number; failed: number; failed_archive?: number };
   campaigns?: { active: number; today: number };
   accounts?: Array<{
     id: string;
@@ -532,10 +543,12 @@ export interface CommunicationDashboardData {
     source_module: string;
     source_label: string;
     contact_name: string;
+    contact_phone?: string;
     reason: string;
   }>;
   sla_aging?: CommunicationDashboardCount[];
   alerts?: CommunicationDashboardAlert[];
+  worker_health?: WorkerHealthItem[];
   unanswered_messages: number;
   generated_at: string;
   refresh_seconds?: number;
@@ -660,7 +673,10 @@ export async function fetchNotificationSummary(options?: {
   if (options?.department) search.set('department', options.department);
   if (options?.cards === false) search.set('cards', '0');
   const qs = search.toString();
-  return request<NotificationSummary>(`/notifications/summary/${qs ? `?${qs}` : ''}`);
+  const key = `comm_notif_summary:${qs}`;
+  return dedupeAsync(key, () =>
+    request<NotificationSummary>(`/notifications/summary/${qs ? `?${qs}` : ''}`),
+  );
 }
 
 export async function fetchConversationMessages(
@@ -709,12 +725,22 @@ export async function sendConversationMessage(
     const headers: Record<string, string> = { ...getContextHeaders() };
     if (csrf) headers['X-CSRFToken'] = csrf;
 
-    const response = await fetch(
-      communicationApiUrl(`/conversations/${conversationId}/messages/`),
-      { method: 'POST', credentials: 'include', headers, body: form },
-    );
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 60_000);
+    let response: Response;
+    try {
+      response = await fetch(
+        communicationApiUrl(`/conversations/${conversationId}/messages/`),
+        { method: 'POST', credentials: 'include', headers, body: form, signal: controller.signal },
+      );
+    } finally {
+      clearTimeout(timer);
+    }
     if (!response.ok) {
       const body = await response.json().catch(() => ({}));
+      if (response.status === 401 && typeof window !== 'undefined') {
+        window.dispatchEvent(new CustomEvent('3k-session-expired'));
+      }
       throw errorFromBody(body, response.status);
     }
     return response.json();
@@ -763,6 +789,16 @@ export async function archiveConversation(
   });
 }
 
+export async function resolveConversation(
+  conversationId: string,
+): Promise<ConversationListItem> {
+  const kurumId = readContextId(STORAGE_KEYS.activeKurum);
+  return request<ConversationListItem>(`/conversations/${conversationId}/resolve/`, {
+    method: 'POST',
+    body: JSON.stringify({ kurum_id: kurumId }),
+  });
+}
+
 // ─── WhatsApp Accounts (multi-account, Faz B) ───
 
 export type WhatsAppAccountScope = 'ALL_SUBES' | 'SELECTED_SUBES';
@@ -793,6 +829,10 @@ export interface WhatsAppAccount {
   kurum_id?: number;
   /** Son gönderim hatası (Meta/HTTP); `null` ise hesap sorunsuz. */
   send_error?: WhatsAppAccountSendError | null;
+  /** Aynı numara şubelere bağlandığında döner. */
+  reused?: boolean;
+  added_sube_ids?: number[];
+  copied_bindings?: number;
   created_at: string;
   updated_at: string;
 }
@@ -845,12 +885,6 @@ export async function fetchAccessibleWhatsAppAccounts(): Promise<{
   const kurumId = readContextId(STORAGE_KEYS.activeKurum);
   const qs = kurumId ? `?kurum_id=${kurumId}` : '';
   return request(`/accounts/accessible/${qs}`);
-}
-
-export async function fetchWhatsAppAccount(id: string): Promise<WhatsAppAccount> {
-  const kurumId = readContextId(STORAGE_KEYS.activeKurum);
-  const qs = kurumId ? `?kurum_id=${kurumId}` : '';
-  return request(`/accounts/${id}/${qs}`);
 }
 
 export async function createWhatsAppAccount(
@@ -1453,10 +1487,20 @@ export async function uploadMetaTemplateExampleMedia(
   file: File,
   channelConfigId: string,
 ): Promise<{ success: boolean; example_handle: string }> {
-  // Sunucuya boşuna yüklemeden önce boyut kontrolü.
-  if (file.size > MAX_ATTACHMENT_BYTES) {
+  // Backend Meta sınırları: görsel 5 MB, video 16 MB, PDF 100 MB.
+  const ext = (file.name.split('.').pop() || '').toLowerCase();
+  const maxBytes =
+    ext === 'pdf' || file.type === 'application/pdf'
+      ? 100 * 1024 * 1024
+      : ext === 'png' || ext === 'jpg' || ext === 'jpeg' || file.type.startsWith('image/')
+        ? 5 * 1024 * 1024
+        : 16 * 1024 * 1024;
+  if (file.size === 0) {
+    return Promise.reject(new Error('Dosya boş olamaz.'));
+  }
+  if (file.size > maxBytes) {
     return Promise.reject(
-      new Error(`Dosya boyutu ${formatMegabytes(MAX_ATTACHMENT_BYTES)} sınırını aşıyor.`),
+      new Error(`Dosya boyutu ${formatMegabytes(maxBytes)} sınırını aşıyor.`),
     );
   }
   const form = new FormData();
@@ -1484,6 +1528,10 @@ export interface OutboundQueueItem {
   id: string;
   message_id: string | null;
   conversation_id?: string | null;
+  ogrenci_id?: number | null;
+  veli_id?: number | null;
+  linked_ogrenci_id?: number | null;
+  contact_type?: string;
   status: string | null;
   attempt_count: number;
   max_attempts?: number;
@@ -1522,7 +1570,8 @@ export interface OutboundQueueResponse {
     failed_archive?: number;
     retrying?: number;
   };
-  error_groups?: Array<{ key: string; label: string; count: number }>;
+  error_groups?: Array<{ key: string; label: string; short_label?: string; count: number }>;
+  source_options?: Array<{ value: string; label: string; count: number }>;
   oldest_wait_minutes?: number | null;
   generated_at?: string;
   refresh_seconds?: number;
@@ -1532,6 +1581,7 @@ export async function fetchOutboundQueue(params?: {
   status?: string;
   campaign_id?: string;
   channel_config_id?: string;
+  source?: string;
   scope?: OutboundQueueScope;
   q?: string;
   error?: string;
@@ -1544,6 +1594,7 @@ export async function fetchOutboundQueue(params?: {
   if (params?.status) search.set('status', params.status);
   if (params?.campaign_id) search.set('campaign_id', params.campaign_id);
   if (params?.channel_config_id) search.set('channel_config_id', params.channel_config_id);
+  if (params?.source) search.set('source', params.source);
   if (params?.scope) search.set('scope', params.scope);
   if (params?.q) search.set('q', params.q);
   if (params?.error) search.set('error', params.error);
@@ -1551,6 +1602,16 @@ export async function fetchOutboundQueue(params?: {
   if (params?.page_size) search.set('page_size', String(params.page_size));
   const qs = search.toString();
   return request(`/queue/${qs ? `?${qs}` : ''}`);
+}
+
+export async function bulkQueueAction(
+  itemIds: string[],
+  action: 'retry' | 'cancel',
+): Promise<{ success: boolean; action: string; succeeded: number; skipped: number; errors: string[] }> {
+  return request('/queue/bulk-action/', {
+    method: 'POST',
+    body: JSON.stringify({ item_ids: itemIds, action }),
+  });
 }
 
 export async function archiveOldQueueFailures(days = 14): Promise<{ deleted: number; days: number }> {
@@ -1574,38 +1635,12 @@ export async function fetchWhatsAppConfig(): Promise<WhatsAppConfig> {
   return request<WhatsAppConfig>(`/config/whatsapp/${qs}`);
 }
 
-export async function saveWhatsAppConfig(data: Partial<WhatsAppConfig> & { access_token?: string }): Promise<WhatsAppConfig> {
-  const kurumId = readContextId(STORAGE_KEYS.activeKurum);
-  return request<WhatsAppConfig>('/config/whatsapp/', {
-    method: 'PUT',
-    body: JSON.stringify({ ...data, kurum_id: kurumId }),
-  });
-}
-
-export async function testWhatsAppConnection(): Promise<{ success: boolean; message?: string }> {
-  const kurumId = readContextId(STORAGE_KEYS.activeKurum);
-  return request('/config/whatsapp/test/', {
-    method: 'POST',
-    body: JSON.stringify({ kurum_id: kurumId }),
-  });
-}
-
 export interface MetaWhatsAppTemplate {
   name: string;
   status: string;
   language: string;
   category?: string;
   id?: string;
-}
-
-export async function fetchMetaWhatsAppTemplates(): Promise<{
-  success: boolean;
-  templates: MetaWhatsAppTemplate[];
-  error?: string;
-}> {
-  const kurumId = readContextId(STORAGE_KEYS.activeKurum);
-  const qs = kurumId ? `?kurum_id=${kurumId}` : '';
-  return request(`/config/whatsapp/templates/${qs}`);
 }
 
 export function inboxPortalDepartment(portal: InboxPortal): string | undefined {
@@ -1671,7 +1706,7 @@ export function communicationPortalPaths(portal: InboxPortal): CommunicationPort
       bulk: '/muhasebe/iletisim/toplu-gonder',
       history: '/muhasebe/iletisim/kampanyalar',
       campaign: (id: string) => `/muhasebe/iletisim/kampanyalar?campaign=${id}`,
-      queue: '/muhasebe/iletisim/kuyruk',
+      queue: '/muhasebe/iletisim/kampanyalar?view=queue',
     };
   }
   if (portal === 'coach') {
@@ -1689,15 +1724,15 @@ export function communicationPortalPaths(portal: InboxPortal): CommunicationPort
     };
   }
   return {
-    home: '/admin/iletisim/panel',
+    home: '/admin/iletisim/kampanyalar?view=overview',
     chats: '/admin/iletisim/sohbetler',
-    templates: '/admin/iletisim/sablonlar',
-    metaTemplates: '/admin/iletisim/meta-sablonlar',
-    notificationTemplates: '/admin/iletisim/bildirim-sablonlari',
+    templates: '/admin/iletisim/sablonlar?tab=app',
+    metaTemplates: '/admin/iletisim/sablonlar?tab=meta',
+    notificationTemplates: '/admin/iletisim/sablonlar?tab=auto',
     bulk: '/admin/iletisim/toplu-gonder',
     history: '/admin/iletisim/kampanyalar',
     campaign: (id: string) => `/admin/iletisim/kampanyalar?campaign=${id}`,
-    queue: '/admin/iletisim/kuyruk',
+    queue: '/admin/iletisim/kampanyalar?view=queue',
   };
 }
 
@@ -1897,11 +1932,17 @@ export interface AudienceRecipientRow {
   covered_students?: string;
 }
 
+export type AudienceDeliverabilityFilter = 'all' | 'deliverable' | 'unsuitable';
+
 export interface AudienceRecipientsPage extends AudienceQueryPreview {
   recipients: AudienceRecipientRow[];
   page: number;
   page_size: number;
   recipients_total: number;
+  all_total?: number;
+  deliverable_total?: number;
+  unsuitable_total?: number;
+  deliverability?: AudienceDeliverabilityFilter;
 }
 
 export interface SavedAudienceItem {
@@ -1930,7 +1971,7 @@ export async function previewAudienceQuery(query: AudienceFilter): Promise<Audie
 
 export async function fetchAudienceRecipients(
   query: AudienceFilter,
-  options?: { page?: number; pageSize?: number },
+  options?: { page?: number; pageSize?: number; deliverability?: AudienceDeliverabilityFilter },
 ): Promise<AudienceRecipientsPage> {
   return request('/campaigns/audience/recipients/', {
     method: 'POST',
@@ -1938,6 +1979,7 @@ export async function fetchAudienceRecipients(
       query,
       page: options?.page ?? 1,
       page_size: options?.pageSize ?? 25,
+      ...(options?.deliverability ? { deliverability: options.deliverability } : {}),
     }),
   });
 }
@@ -2096,6 +2138,11 @@ export interface CampaignAnalytics {
   reply_rate: number;
 }
 
+export interface StatusEventItem {
+  status: string;
+  occurred_at: string | null;
+}
+
 export interface CampaignDelivery {
   id: string;
   contact_name: string;
@@ -2107,11 +2154,15 @@ export interface CampaignDelivery {
   failed_reason: string;
   failed_reason_short?: string;
   sent_at: string | null;
+  delivered_at?: string | null;
+  read_at?: string | null;
   /** Kuyruktaki bir sonraki deneme (bekleyen alıcılar için) */
   next_attempt_at?: string | null;
   attempt_count?: number;
   /** "Kuyrukta, sırası bekleniyor" gibi bekleme açıklaması */
   queue_note?: string;
+  /** Webhook durum olayları (kronolojik) */
+  status_events?: StatusEventItem[];
 }
 
 export interface CampaignQueueStatus {
@@ -2289,6 +2340,28 @@ export interface CampaignListParams {
   created_by?: number | string;
   /** Başlıkta arama */
   q?: string;
+  /** Yalnızca zamanlanmış (scheduled_at dolu ve bekleyen) kampanyalar */
+  scheduled?: boolean;
+}
+
+export interface CampaignSummary {
+  total_campaigns: number;
+  total_recipients: number;
+  sent: number;
+  delivered: number;
+  read: number;
+  failed: number;
+  replied: number;
+  delivery_rate: number;
+  read_rate: number;
+  fail_rate: number;
+  issue_campaigns: number;
+  live_campaigns: number;
+}
+
+export interface CampaignCreatorOption {
+  id: number;
+  name: string;
 }
 
 export interface CampaignListResponse {
@@ -2297,6 +2370,8 @@ export interface CampaignListResponse {
   limit: number;
   offset: number;
   has_more: boolean;
+  summary?: CampaignSummary;
+  creators?: CampaignCreatorOption[];
 }
 
 export async function fetchCampaigns(params?: CampaignListParams): Promise<CampaignListResponse> {
@@ -2314,6 +2389,7 @@ export async function fetchCampaigns(params?: CampaignListParams): Promise<Campa
     search.set('created_by', String(params.created_by));
   }
   if (params?.q?.trim()) search.set('q', params.q.trim());
+  if (params?.scheduled) search.set('scheduled', '1');
   const qs = search.toString();
   const res = await request<Partial<CampaignListResponse>>(`/campaigns/${qs ? `?${qs}` : ''}`);
   const campaigns = res.campaigns || [];
@@ -2323,6 +2399,161 @@ export async function fetchCampaigns(params?: CampaignListParams): Promise<Campa
     limit: res.limit ?? params?.limit ?? campaigns.length,
     offset: res.offset ?? params?.offset ?? 0,
     has_more: res.has_more ?? false,
+    summary: res.summary,
+    creators: res.creators,
+  };
+}
+
+/** Filtrelenmiş kampanya alıcılarını CSV veya Excel olarak indirir. */
+export async function downloadCampaignDeliveriesExport(
+  campaignId: string,
+  params: { format: 'csv' | 'xlsx'; status?: string; q?: string },
+): Promise<void> {
+  const kurumId = readContextId(STORAGE_KEYS.activeKurum);
+  const search = new URLSearchParams();
+  search.set('file_format', params.format);
+  if (kurumId) search.set('kurum_id', kurumId);
+  if (params.status) search.set('status', params.status);
+  if (params.q?.trim()) search.set('q', params.q.trim());
+  const url = communicationApiUrl(`/campaigns/${campaignId}/deliveries/export/?${search.toString()}`);
+  const res = await fetch(url, {
+    method: 'GET',
+    credentials: 'include',
+    headers: getContextHeaders(),
+  });
+  if (!res.ok) {
+    let detail = 'Dışa aktarma başarısız.';
+    let body: unknown = null;
+    try {
+      body = await res.json();
+      if (body && typeof body === 'object' && 'error' in body && (body as { error?: unknown }).error) {
+        detail = String((body as { error?: unknown }).error);
+      }
+    } catch {
+      /* non-json */
+    }
+    if (isSessionExpiredResponse(res.status, body)) notifySessionExpired();
+    throw new Error(detail);
+  }
+  const blob = await res.blob();
+  const cd = res.headers.get('Content-Disposition') || '';
+  const match = cd.match(/filename="?([^";]+)"?/i);
+  const filename = match?.[1] || `alicilar.${params.format}`;
+  const objectUrl = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = objectUrl;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+}
+
+export interface OutboundMessageItem {
+  id: string;
+  conversation_id: string | null;
+  contact_name: string;
+  phone: string;
+  contact_type: string;
+  ogrenci_id: number | null;
+  student_name: string;
+  channel_config_id: string | null;
+  channel_config_name: string;
+  department: string;
+  source_module: string;
+  source_ref_id: string;
+  message_type: string;
+  body: string;
+  status: string;
+  failed_reason: string;
+  failed_reason_short: string;
+  sender_name: string;
+  provider_message_id: string;
+  created_at: string | null;
+  sent_at: string | null;
+  delivered_at: string | null;
+  read_at: string | null;
+  attempt_count: number;
+  next_attempt_at: string | null;
+  status_events: StatusEventItem[];
+}
+
+export interface OutboundMessagesSummary {
+  total: number;
+  sent: number;
+  delivered: number;
+  read: number;
+  failed: number;
+  pending: number;
+  delivery_rate: number;
+  read_rate: number;
+  fail_rate: number;
+}
+
+export interface OutboundModuleFacet {
+  key: string;
+  count: number;
+}
+
+export interface OutboundMessagesParams {
+  limit?: number;
+  offset?: number;
+  status?: string | string[];
+  source_module?: string;
+  channel_config_id?: string;
+  date_from?: string;
+  date_to?: string;
+  q?: string;
+}
+
+export interface OutboundMessagesResponse {
+  messages: OutboundMessageItem[];
+  total: number;
+  limit: number;
+  offset: number;
+  has_more: boolean;
+  summary: OutboundMessagesSummary;
+  source_modules: OutboundModuleFacet[];
+}
+
+export async function fetchOutboundMessages(
+  params?: OutboundMessagesParams,
+): Promise<OutboundMessagesResponse> {
+  const kurumId = readContextId(STORAGE_KEYS.activeKurum);
+  const search = new URLSearchParams();
+  if (kurumId) search.set('kurum_id', kurumId);
+  if (params?.limit != null) search.set('limit', String(Math.min(100, Math.max(1, params.limit))));
+  if (params?.offset) search.set('offset', String(params.offset));
+  const status = Array.isArray(params?.status) ? params.status.join(',') : params?.status;
+  if (status) search.set('status', status);
+  if (params?.source_module) search.set('source_module', params.source_module);
+  if (params?.channel_config_id) search.set('channel_config_id', params.channel_config_id);
+  if (params?.date_from) search.set('date_from', params.date_from);
+  if (params?.date_to) search.set('date_to', params.date_to);
+  if (params?.q?.trim()) search.set('q', params.q.trim());
+  const qs = search.toString();
+  const res = await request<Partial<OutboundMessagesResponse>>(
+    `/outbound-messages/${qs ? `?${qs}` : ''}`,
+  );
+  const messages = res.messages || [];
+  return {
+    messages,
+    total: res.total ?? messages.length,
+    limit: res.limit ?? params?.limit ?? messages.length,
+    offset: res.offset ?? params?.offset ?? 0,
+    has_more: res.has_more ?? false,
+    summary: res.summary ?? {
+      total: res.total ?? messages.length,
+      sent: 0,
+      delivered: 0,
+      read: 0,
+      failed: 0,
+      pending: 0,
+      delivery_rate: 0,
+      read_rate: 0,
+      fail_rate: 0,
+    },
+    source_modules: res.source_modules || [],
   };
 }
 

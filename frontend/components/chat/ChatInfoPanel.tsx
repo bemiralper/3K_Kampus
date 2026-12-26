@@ -1,9 +1,12 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Copy, Check, ExternalLink, FileText } from "lucide-react";
 
 import {
   ConversationTagItem,
+  MessageAttachmentItem,
+  MessageItem,
   createConversationNote,
   fetchConversationNotes,
   fetchTagCatalog,
@@ -12,7 +15,19 @@ import {
   type ConversationListItem,
 } from "@/lib/communication-api";
 
-import { conversationTitle } from "./chat-utils";
+import {
+  conversationTitle,
+  formatPhoneDisplay,
+  humanFileSize,
+  isImageAttachment,
+  isPdfAttachment,
+  lineAccentInfo,
+} from "./chat-utils";
+import {
+  ImageLightboxModal,
+  PdfViewerModal,
+  usePdfPreview,
+} from "./MediaViewerModals";
 import { Avatar } from "./ChatSidebar";
 import { IconClose, IconTransfer } from "./icons";
 
@@ -22,6 +37,8 @@ interface Props {
   conversation: ConversationListItem;
   context: ChatContextData | null;
   loading: boolean;
+  /** Yüklü mesajlardaki belge & görseller için (sıfır ekstra istek). */
+  messages?: MessageItem[];
   /** Öğrenci 360 gibi derin bağlantılar portala göre değişir. */
   studentHref?: (studentId: number) => string;
   onClose: () => void;
@@ -48,6 +65,7 @@ export function ChatInfoPanel({
   conversation,
   context,
   loading,
+  messages = [],
   studentHref,
   onClose,
   onTransfer,
@@ -66,6 +84,27 @@ export function ChatInfoPanel({
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const [tagBusy, setTagBusy] = useState(false);
   const [tagError, setTagError] = useState<string | null>(null);
+  const [copiedPhone, setCopiedPhone] = useState(false);
+  const [activePdf, setActivePdf] = useState<MessageAttachmentItem | null>(null);
+  const [activeImage, setActiveImage] = useState<MessageAttachmentItem | null>(null);
+  const pdfPreview = usePdfPreview(activePdf?.file_url ?? null);
+  const line = lineAccentInfo(conversation);
+
+  const { docs, media } = useMemo(() => {
+    const docList: MessageAttachmentItem[] = [];
+    const imgList: MessageAttachmentItem[] = [];
+    const seen = new Set<string>();
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const atts = messages[i]?.attachments || [];
+      for (const att of atts) {
+        if (!att.file_url || seen.has(att.id)) continue;
+        seen.add(att.id);
+        if (isImageAttachment(att.mime_type)) imgList.push(att);
+        else docList.push(att);
+      }
+    }
+    return { docs: docList, media: imgList };
+  }, [messages]);
 
   useEffect(() => {
     let cancelled = false;
@@ -152,9 +191,37 @@ export function ChatInfoPanel({
 
       <div className="chat-info-body">
         <div className="chat-info-identity">
-          <Avatar name={title} photo={conversation.profil_foto} size={64} />
+          <Avatar name={title} photo={conversation.profil_foto} size={58} />
           <p className="chat-info-name">{title}</p>
-          <p className="chat-info-phone">{conversation.contact_phone}</p>
+          <p className="chat-info-phone">{formatPhoneDisplay(conversation.contact_phone)}</p>
+          <span className={`cw-line-chip is-${line.key}`} style={{ marginTop: 4 }}>{line.label}</span>
+          <div className="cw-info-quick-bar">
+            {conversation.contact_phone ? (
+              <button
+                type="button"
+                className="cw-info-quick-btn"
+                onClick={() => {
+                  void navigator.clipboard?.writeText(conversation.contact_phone).then(() => {
+                    setCopiedPhone(true);
+                    window.setTimeout(() => setCopiedPhone(false), 1800);
+                  });
+                }}
+              >
+                {copiedPhone ? <Check size={12} /> : <Copy size={12} />}
+                {copiedPhone ? "Kopyalandı" : "Telefon"}
+              </button>
+            ) : null}
+            <button type="button" className="cw-info-quick-btn" onClick={onTransfer}>
+              <IconTransfer size={12} />
+              Ata
+            </button>
+            {student && studentHref ? (
+              <a className="cw-info-quick-btn" href={studentHref(student.id)}>
+                <ExternalLink size={12} />
+                Profil
+              </a>
+            ) : null}
+          </div>
         </div>
 
         {loading && !context ? (
@@ -211,11 +278,77 @@ export function ChatInfoPanel({
             }
           />
           <Field label="Yanıt penceresi" value={conversation.session?.label || "—"} />
-          <button type="button" className="chat-btn chat-btn--soft chat-info-action" onClick={onTransfer}>
+          <button
+            type="button"
+            className="chat-btn chat-btn--soft chat-info-action"
+            onClick={onTransfer}
+          >
             <IconTransfer size={16} />
             Başka personele ata
           </button>
         </Section>
+
+        {docs.length || media.length ? (
+          <Section title={`Belgeler & Medya (${docs.length + media.length})`}>
+            {docs.length ? (
+              <div className="cw-media-docs">
+                {docs.slice(0, 12).map((doc) => {
+                  const isPdf = isPdfAttachment(doc.mime_type);
+                  return isPdf ? (
+                    <button
+                      key={doc.id}
+                      type="button"
+                      className="cw-media-doc"
+                      onClick={() => setActivePdf(doc)}
+                      title={doc.original_name || "PDF belgesini aç"}
+                    >
+                      <span className="cw-media-doc-icon is-pdf" aria-hidden="true">
+                        <FileText size={14} />
+                      </span>
+                      <span className="cw-media-doc-meta">
+                        <strong>{doc.original_name || "Belge.pdf"}</strong>
+                        <small>{doc.file_size ? humanFileSize(doc.file_size) : "PDF"}</small>
+                      </span>
+                    </button>
+                  ) : (
+                    <a
+                      key={doc.id}
+                      className="cw-media-doc"
+                      href={doc.file_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      download={doc.original_name || undefined}
+                    >
+                      <span className="cw-media-doc-icon" aria-hidden="true">
+                        <FileText size={14} />
+                      </span>
+                      <span className="cw-media-doc-meta">
+                        <strong>{doc.original_name || "Dosya"}</strong>
+                        <small>{doc.file_size ? humanFileSize(doc.file_size) : "Dosya"}</small>
+                      </span>
+                    </a>
+                  );
+                })}
+              </div>
+            ) : null}
+            {media.length ? (
+              <div className="cw-media-grid">
+                {media.slice(0, 12).map((img) => (
+                  <button
+                    key={img.id}
+                    type="button"
+                    className="cw-media-thumb"
+                    onClick={() => setActiveImage(img)}
+                    title={img.original_name || "Görseli büyüt"}
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={img.file_url} alt={img.original_name || "Görsel"} />
+                  </button>
+                ))}
+              </div>
+            ) : null}
+          </Section>
+        ) : null}
 
         <Section title="Etiketler">
           {conversation.tags?.length ? (
@@ -287,11 +420,17 @@ export function ChatInfoPanel({
           )}
           <textarea
             className="chat-info-note-input"
-            rows={3}
+            rows={2}
             value={noteDraft}
-            placeholder="Kurum içi not (kişi görmez)"
+            placeholder="Kurum içi not (kişi görmez) — ⌘Enter"
             aria-label="Yeni not"
             onChange={(e) => setNoteDraft(e.target.value)}
+            onKeyDown={(e) => {
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                e.preventDefault();
+                void addNote();
+              }
+            }}
           />
           <button
             type="button"
@@ -304,6 +443,18 @@ export function ChatInfoPanel({
           {notesError ? <p className="chat-composer-error">{notesError}</p> : null}
         </Section>
       </div>
+
+      {activePdf ? (
+        <PdfViewerModal
+          attachment={activePdf}
+          blobUrl={pdfPreview.url}
+          error={pdfPreview.error}
+          onClose={() => setActivePdf(null)}
+        />
+      ) : null}
+      {activeImage ? (
+        <ImageLightboxModal attachment={activeImage} onClose={() => setActiveImage(null)} />
+      ) : null}
     </aside>
   );
 }

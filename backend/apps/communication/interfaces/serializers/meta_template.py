@@ -131,10 +131,20 @@ class WhatsAppMetaTemplateSerializer(serializers.ModelSerializer):
         return [vmap[key] for key in sorted(vmap, key=lambda k: int(k) if k.isdigit() else 0)]
 
     def get_system_usages(self, obj) -> list[dict]:
-        from apps.communication.application.notification_binding_service import (
-            list_meta_template_binding_usages,
-        )
-        return list_meta_template_binding_usages(obj)
+        key = str(getattr(obj, 'pk', '') or '')
+        batch = self.context.get('meta_usages_map')
+        if batch is not None and key in batch:
+            return batch[key]
+        cache = getattr(self, '_usages_cache', None)
+        if cache is None:
+            cache = {}
+            self._usages_cache = cache
+        if key not in cache:
+            from apps.communication.application.notification_binding_service import (
+                list_meta_template_binding_usages,
+            )
+            cache[key] = list_meta_template_binding_usages(obj)
+        return cache[key]
 
     def get_is_system_active(self, obj) -> bool:
         return bool(self.get_system_usages(obj))

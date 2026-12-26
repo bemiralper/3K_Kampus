@@ -32,6 +32,7 @@ SOURCE_LABELS = {
     'odeme': 'Ödeme',
     'finans': 'Finans',
     'yoklama': 'Yoklama',
+    'yoklama_bildirim': 'Yoklama Bildirimi',
     'kutuphane': 'Kütüphane',
     'gorusme': 'Görüşme',
     'sinav': 'Sınav',
@@ -42,6 +43,11 @@ SOURCE_LABELS = {
     'takvim': 'Takvim',
     'akademik': 'Akademik',
     'ozel_ders': 'Özel ders',
+    'campaign': 'Kampanya',
+    'manual': 'Manuel',
+    'sohbet': 'Sohbet',
+    'conversation_template': 'Hazır Şablon',
+    'forward': 'İletilen',
 }
 
 STATUS_LABELS = {choice.value: choice.label for choice in ConversationStatus}
@@ -120,7 +126,7 @@ def build_communication_dashboard(kurum_id: int, sube_id: int | None = None) -> 
         tz,
     )
 
-    conv_qs = Conversation.objects.filter(kurum_id=kurum_id)
+    conv_qs = Conversation.objects.filter(kurum_id=kurum_id, deleted_at__isnull=True)
     if sube_id is not None:
         from apps.communication.interfaces.sube_context import filter_conversations_by_sube
         conv_qs = filter_conversations_by_sube(conv_qs, sube_id)
@@ -131,33 +137,37 @@ def build_communication_dashboard(kurum_id: int, sube_id: int | None = None) -> 
             ConversationStatus.NEW,
             ConversationStatus.WAITING,
             ConversationStatus.NEEDS_SUPPORT,
-            ConversationStatus.AWAITING_REPLY,
         ))
         | Q(first_unanswered_at__isnull=False),
     )
-    sla_qs = conv_qs.filter(status=ConversationStatus.NEEDS_SUPPORT)
-    active_count = active.count()
+    sla_qs = active.filter(status=ConversationStatus.NEEDS_SUPPORT)
+    conv_agg = active.aggregate(
+        active_count=Count('id'),
+        unassigned_active=Count('id', filter=Q(assigned_coach__isnull=True)),
+        unanswered=Count('id', filter=Q(first_unanswered_at__isnull=False)),
+        sla_count=Count('id', filter=Q(status=ConversationStatus.NEEDS_SUPPORT)),
+    )
+    active_count = int(conv_agg['active_count'] or 0)
     waiting_count = waiting.count()
-    sla_count = sla_qs.count()
-    unassigned_active = active.filter(assigned_coach__isnull=True).count()
-    unanswered = active.filter(
-        first_unanswered_at__isnull=False,
-        unread_count_coach__gt=0,
-    ).count()
+    sla_count = int(conv_agg['sla_count'] or 0)
+    unassigned_active = int(conv_agg['unassigned_active'] or 0)
+    unanswered = int(conv_agg['unanswered'] or 0)
 
     by_coach_raw = list(
         active.filter(assigned_coach__isnull=False)
         .values('assigned_coach_id')
         .annotate(count=Count('id'))
-        .order_by('-count')[:12]
+        .order_by('-count', 'assigned_coach_id')[:12]
     )
+    reply_cutoff = now - timedelta(days=30)
     reply_stats = list(
         conv_qs.filter(
             assigned_coach__isnull=False,
             last_reply_at__isnull=False,
             last_customer_message_at__isnull=False,
-            last_reply_at__gte=F('last_customer_message_at'),
+            last_reply_at__gte=reply_cutoff,
         )
+        .filter(last_reply_at__gte=F('last_customer_message_at'))
         .annotate(
             reply_delay=ExpressionWrapper(
                 F('last_reply_at') - F('last_customer_message_at'),
@@ -166,7 +176,7 @@ def build_communication_dashboard(kurum_id: int, sube_id: int | None = None) -> 
         )
         .values('assigned_coach_id')
         .annotate(avg_delay=Avg('reply_delay'), n=Count('id'))
-        .order_by()[:12]
+        .order_by('avg_delay', 'assigned_coach_id')[:12]
     )
     coach_ids = {
         row['assigned_coach_id']
@@ -194,31 +204,50 @@ def build_communication_dashboard(kurum_id: int, sube_id: int | None = None) -> 
         })
     coach_reply.sort(key=lambda row: (row['avg_reply_seconds'] is None, row['avg_reply_seconds'] or 0))
 
-    msg_qs = Message.objects.filter(conversation__kurum_id=kurum_id)
+    msg_qs = Message.objects.filter(
+        conversation__kurum_id=kurum_id,
+        deleted_at__isnull=True,
+        conversation__deleted_at__isnull=True,
+    )
     if sube_id is not None:
         msg_qs = msg_qs.filter(
             Q(conversation__sube_id=sube_id)
-            | Q(conversation__ogrenci__sube_id=sube_id)
-            | Q(conversation__veli__ogrenci__sube_id=sube_id)
+            | (
+                Q(conversation__sube__isnull=True)
+                & (
+                    Q(conversation__ogrenci__sube_id=sube_id)
+                    | Q(conversation__veli__ogrenci__sube_id=sube_id)
+                    | (
+                        Q(conversation__ogrenci__isnull=True)
+                        & Q(conversation__veli__isnull=True)
+                    )
+                )
+            )
         )
 
     today_start = timezone.make_aware(datetime.combine(today, datetime.min.time()), tz)
     tomorrow_start = today_start + timedelta(days=1)
     yesterday_start = today_start - timedelta(days=1)
+    msg_agg = msg_qs.filter(created_at__gte=yesterday_start, created_at__lt=tomorrow_start).aggregate(
+        daily_in=Count('id', filter=Q(created_at__gte=today_start, direction=MessageDirection.INBOUND)),
+        daily_out=Count('id', filter=Q(created_at__gte=today_start, direction=MessageDirection.OUTBOUND)),
+        yesterday_in=Count('id', filter=Q(created_at__lt=today_start, direction=MessageDirection.INBOUND)),
+        yesterday_out=Count('id', filter=Q(created_at__lt=today_start, direction=MessageDirection.OUTBOUND)),
+        today_failed=Count('id', filter=Q(
+            created_at__gte=today_start,
+            direction=MessageDirection.OUTBOUND,
+            status=MessageStatus.FAILED,
+        )),
+    )
     today_msgs = msg_qs.filter(created_at__gte=today_start, created_at__lt=tomorrow_start)
-    yesterday_msgs = msg_qs.filter(created_at__gte=yesterday_start, created_at__lt=today_start)
-
-    daily_in = today_msgs.filter(direction=MessageDirection.INBOUND).count()
-    daily_out = today_msgs.filter(direction=MessageDirection.OUTBOUND).count()
-    yesterday_in = yesterday_msgs.filter(direction=MessageDirection.INBOUND).count()
-    yesterday_out = yesterday_msgs.filter(direction=MessageDirection.OUTBOUND).count()
-    today_failed = today_msgs.filter(
-        direction=MessageDirection.OUTBOUND,
-        status=MessageStatus.FAILED,
-    ).count()
+    daily_in = int(msg_agg['daily_in'] or 0)
+    daily_out = int(msg_agg['daily_out'] or 0)
+    yesterday_in = int(msg_agg['yesterday_in'] or 0)
+    yesterday_out = int(msg_agg['yesterday_out'] or 0)
+    today_failed = int(msg_agg['today_failed'] or 0)
 
     hours_raw = (
-        msg_qs.filter(created_at__gte=week_ago, direction=MessageDirection.INBOUND)
+        msg_qs.filter(created_at__gte=week_ago, created_at__lt=tomorrow_start, direction=MessageDirection.INBOUND)
         .annotate(hour=ExtractHour('created_at', tzinfo=tz))
         .values('hour')
         .annotate(count=Count('id'))
@@ -227,13 +256,18 @@ def build_communication_dashboard(kurum_id: int, sube_id: int | None = None) -> 
     busy_hours = [{'hour': hour, 'count': hour_map.get(hour, 0)} for hour in range(24)]
 
     trend_dir = (
-        msg_qs.filter(created_at__gte=trend_start)
+        msg_qs.filter(created_at__gte=trend_start, created_at__lt=tomorrow_start)
         .annotate(day=TruncDate('created_at', tzinfo=tz))
         .values('day', 'direction')
         .annotate(count=Count('id'))
     )
     trend_fail = (
-        msg_qs.filter(created_at__gte=trend_start, status=MessageStatus.FAILED)
+        msg_qs.filter(
+            created_at__gte=trend_start,
+            created_at__lt=tomorrow_start,
+            direction=MessageDirection.OUTBOUND,
+            status=MessageStatus.FAILED,
+        )
         .annotate(day=TruncDate('created_at', tzinfo=tz))
         .values('day')
         .annotate(count=Count('id'))
@@ -302,23 +336,51 @@ def build_communication_dashboard(kurum_id: int, sube_id: int | None = None) -> 
     queue_qs = OutboundQueueItem.objects.filter(kurum_id=kurum_id)
     if sube_id is not None:
         queue_qs = queue_qs.filter(
-            Q(message__conversation__sube_id=sube_id) | Q(campaign__sube_id=sube_id)
+            Q(message__conversation__sube_id=sube_id)
+            | (
+                Q(message__conversation__sube__isnull=True)
+                & (
+                    Q(message__conversation__ogrenci__sube_id=sube_id)
+                    | Q(message__conversation__veli__ogrenci__sube_id=sube_id)
+                    | Q(campaign__sube_id=sube_id)
+                )
+            )
         )
+    live_cutoff = now - timedelta(days=14)
+    queue_agg = queue_qs.aggregate(
+        pending=Count('id', filter=Q(message__status=MessageStatus.PENDING)),
+        sending=Count('id', filter=Q(message__status=MessageStatus.SENDING)),
+        failed_live=Count('id', filter=Q(message__status=MessageStatus.FAILED, created_at__gte=live_cutoff)),
+        failed_archive=Count('id', filter=Q(message__status=MessageStatus.FAILED, created_at__lt=live_cutoff)),
+    )
     queue = {
-        'pending': queue_qs.filter(message__status=MessageStatus.PENDING).count(),
-        'sending': queue_qs.filter(message__status=MessageStatus.SENDING).count(),
-        'failed': queue_qs.filter(message__status=MessageStatus.FAILED).count(),
+        'pending': int(queue_agg['pending'] or 0),
+        'sending': int(queue_agg['sending'] or 0),
+        'failed': int(queue_agg['failed_live'] or 0),
+        'failed_archive': int(queue_agg['failed_archive'] or 0),
     }
 
     campaign_qs = OutboundCampaign.objects.filter(kurum_id=kurum_id)
     if sube_id is not None:
         campaign_qs = campaign_qs.filter(Q(sube_id=sube_id) | Q(sube__isnull=True))
+    camp_agg = campaign_qs.aggregate(
+        active=Count('id', filter=Q(status__in=ACTIVE_CAMPAIGN)),
+        today=Count('id', filter=Q(created_at__gte=today_start, created_at__lt=tomorrow_start)),
+    )
     campaigns = {
-        'active': campaign_qs.filter(status__in=ACTIVE_CAMPAIGN).count(),
-        'today': campaign_qs.filter(created_at__gte=today_start, created_at__lt=tomorrow_start).count(),
+        'active': int(camp_agg['active'] or 0),
+        'today': int(camp_agg['today'] or 0),
     }
 
-    account_qs = CommunicationChannelConfig.objects.filter(kurum_id=kurum_id).order_by('-is_active', 'name')
+    account_qs = CommunicationChannelConfig.objects.filter(kurum_id=kurum_id)
+    if sube_id is not None:
+        from apps.communication.domain.enums import WhatsAppAccountScope
+        account_qs = account_qs.filter(
+            Q(scope_type=WhatsAppAccountScope.ALL_SUBES)
+            | Q(allowed_subes__id=sube_id)
+        ).distinct()
+    account_qs = account_qs.order_by('-is_active', 'name')
+    inactive_accounts = account_qs.filter(is_active=False).count()
     today_by_account = _count_map(
         today_msgs.filter(direction=MessageDirection.OUTBOUND)
         .values('conversation__channel_config_id')
@@ -339,7 +401,7 @@ def build_communication_dashboard(kurum_id: int, sube_id: int | None = None) -> 
 
     recent_failures = []
     fail_qs = (
-        msg_qs.filter(status=MessageStatus.FAILED)
+        msg_qs.filter(direction=MessageDirection.OUTBOUND, status=MessageStatus.FAILED)
         .select_related('conversation')
         .order_by('-created_at')[:8]
     )
@@ -350,28 +412,27 @@ def build_communication_dashboard(kurum_id: int, sube_id: int | None = None) -> 
             'at': msg.created_at.isoformat(),
             'source_module': msg.source_module or '',
             'source_label': SOURCE_LABELS.get(msg.source_module, msg.source_module or 'Manuel'),
-            'contact_name': (conv.contact_name if conv else '') or (conv.contact_phone if conv else ''),
+            'contact_name': (conv.contact_name if conv else '') or '',
+            'contact_phone': (conv.contact_phone if conv else '') or '',
             'reason': (
                 explain_delivery_failure(msg.failed_reason) or 'Gönderilemedi'
             )[:160],
         })
 
-    aging = {'0_15': 0, '15_30': 0, '30_60': 0, '60_plus': 0}
-    for unanswered_at in active.filter(first_unanswered_at__isnull=False).values_list('first_unanswered_at', flat=True):
-        minutes = max(0, int((now - unanswered_at).total_seconds() // 60))
-        if minutes < 15:
-            aging['0_15'] += 1
-        elif minutes < 30:
-            aging['15_30'] += 1
-        elif minutes < 60:
-            aging['30_60'] += 1
-        else:
-            aging['60_plus'] += 1
+    c15 = now - timedelta(minutes=15)
+    c30 = now - timedelta(minutes=30)
+    c60 = now - timedelta(minutes=60)
+    aging_agg = active.filter(first_unanswered_at__isnull=False).aggregate(
+        b0_15=Count('id', filter=Q(first_unanswered_at__gt=c15)),
+        b15_30=Count('id', filter=Q(first_unanswered_at__lte=c15, first_unanswered_at__gt=c30)),
+        b30_60=Count('id', filter=Q(first_unanswered_at__lte=c30, first_unanswered_at__gt=c60)),
+        b60_plus=Count('id', filter=Q(first_unanswered_at__lte=c60)),
+    )
     sla_aging = [
-        {'key': '0_15', 'label': '0–15 dk', 'count': aging['0_15']},
-        {'key': '15_30', 'label': '15–30 dk', 'count': aging['15_30']},
-        {'key': '30_60', 'label': '30–60 dk', 'count': aging['30_60']},
-        {'key': '60_plus', 'label': '60+ dk', 'count': aging['60_plus']},
+        {'key': '0_15', 'label': '0–15 dk', 'count': int(aging_agg['b0_15'] or 0)},
+        {'key': '15_30', 'label': '15–30 dk', 'count': int(aging_agg['b15_30'] or 0)},
+        {'key': '30_60', 'label': '30–60 dk', 'count': int(aging_agg['b30_60'] or 0)},
+        {'key': '60_plus', 'label': '60+ dk', 'count': int(aging_agg['b60_plus'] or 0)},
     ]
 
     alerts = []
@@ -401,16 +462,15 @@ def build_communication_dashboard(kurum_id: int, sube_id: int | None = None) -> 
             'key': 'failed',
             'tone': 'danger',
             'label': f'Bugün {today_failed} başarısız gönderim',
-            'href': '/admin/iletisim/kuyruk?status=FAILED',
+            'href': '/admin/iletisim/kampanyalar?view=queue&status=FAILED',
         })
     if queue['pending'] or queue['sending']:
         alerts.append({
             'key': 'queue',
             'tone': 'info',
             'label': f"Kuyrukta {queue['pending'] + queue['sending']} mesaj",
-            'href': '/admin/iletisim/kuyruk',
+            'href': '/admin/iletisim/kampanyalar?view=queue',
         })
-    inactive_accounts = sum(1 for acc in accounts if not acc['is_active'])
     if inactive_accounts:
         alerts.append({
             'key': 'account',
@@ -418,6 +478,8 @@ def build_communication_dashboard(kurum_id: int, sube_id: int | None = None) -> 
             'label': f'{inactive_accounts} pasif WhatsApp hattı',
             'href': '/admin/iletisim/whatsapp-hesaplari',
         })
+
+    from apps.communication.application.worker_heartbeat import read_worker_health
 
     return {
         'active_conversations': active_count,
@@ -444,6 +506,7 @@ def build_communication_dashboard(kurum_id: int, sube_id: int | None = None) -> 
         'recent_failures': recent_failures,
         'sla_aging': sla_aging,
         'alerts': alerts,
+        'worker_health': read_worker_health(),
         'unanswered_messages': unanswered,
         'generated_at': now.isoformat(),
         'refresh_seconds': 20,

@@ -38,13 +38,15 @@ class InboundProcessor:
     """Meta webhook payload parse ve idempotent işleme."""
 
     def verify_challenge(self, mode: str, token: str, challenge: str, expected_token: str) -> str | None:
-        if mode == 'subscribe' and token == expected_token:
+        import hmac
+
+        if mode == 'subscribe' and token and expected_token and hmac.compare_digest(token, expected_token):
             return challenge
         return None
 
     def verify_signature(self, payload: bytes, signature_header: str, app_secret: str) -> bool:
         if not app_secret:
-            return True
+            return False
         import hashlib
         import hmac
 
@@ -129,10 +131,11 @@ class InboundProcessor:
                     )
                     errors.append(str(exc))
 
+        http_log_status = 200 if not errors else (403 if not signature_valid else 500)
         CommunicationLogRepository.create_inbound(
             kurum_id=kurum_id_for_log,
             endpoint='/webhook/',
-            http_status=200 if not errors else 403,
+            http_status=http_log_status,
             request_body=self._masked_body(raw_body or json.dumps(payload)),
             response_body=json.dumps({'processed': processed}),
             error='; '.join(errors) if errors else '',
@@ -344,7 +347,7 @@ class InboundProcessor:
             if resolved.contact_type != conversation.contact_type and resolved.contact_type != 'RAW_PHONE':
                 conversation.contact_type = resolved.contact_type
                 updated = True
-            if channel_config and conversation.channel_config_id != channel_config.id:
+            if channel_config and not conversation.channel_config_id:
                 conversation.channel_config = channel_config
                 updated = True
             if updated:
@@ -364,6 +367,8 @@ class InboundProcessor:
             MessageReactionService.apply_inbound_reaction(
                 reaction.get('message_id', ''),
                 reaction.get('emoji', ''),
+                kurum_id=kurum_id,
+                channel_config_id=conversation.channel_config_id,
             )
             return
 
@@ -421,6 +426,46 @@ class InboundProcessor:
             logger.exception('whatsapp inbound notification failed')
 
         self._bump_campaign_reply_count(conversation)
+        self._handle_opt_out_keyword(conversation, message_type, body)
+
+    def _handle_opt_out_keyword(self, conversation, message_type, body: str) -> None:
+        """Açık STOP/İPTAL mesajlarında ilgili velinin duyuru iznini kapat ve olay kaydet."""
+        if message_type != MessageType.TEXT:
+            return
+        token = (body or '').strip().casefold().strip('!.?,;:')
+        if token not in {'stop', 'iptal', 'i̇ptal', 'durdur', 'cikis', 'çıkış', 'unsubscribe'}:
+            return
+        try:
+            from apps.communication.application.contact_resolver import ContactResolver
+            from apps.communication.domain.models import ConversationEvent
+            from apps.ogrenci.domain.models import OgrenciVeli
+
+            updated_veli = False
+            if conversation.veli_id:
+                veli = OgrenciVeli.objects.filter(
+                    id=conversation.veli_id,
+                    ogrenci__kurum_id=conversation.kurum_id,
+                ).first()
+                if veli is not None:
+                    cats = [
+                        c for c in ContactResolver.effective_veli_sms_categories(veli)
+                        if c != 'duyuru'
+                    ]
+                    veli.sms_bildirimleri = cats
+                    veli.sms_tercih_kayitli = True
+                    veli.save(update_fields=['sms_bildirimleri', 'sms_tercih_kayitli'])
+                    updated_veli = True
+            ConversationEvent.objects.create(
+                conversation=conversation,
+                event_type='OPT_OUT_REQUESTED',
+                meta={'keyword': token, 'duyuru_disabled': updated_veli},
+            )
+            logger.info(
+                'inbound opt-out processed conv=%s veli_updated=%s',
+                conversation.id, updated_veli,
+            )
+        except Exception:
+            logger.exception('inbound opt-out handling failed conv=%s', conversation.id)
 
     def _bump_campaign_reply_count(self, conversation) -> None:
         """Kampanya sonrası aynı konuşmadaki inbound yanıtları say."""
@@ -473,8 +518,36 @@ class InboundProcessor:
             )
             return
 
+        import os
+        import re
+
+        SAFE_INBOUND_EXTS = {
+            '.pdf', '.png', '.jpg', '.jpeg', '.webp', '.gif',
+            '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.csv',
+            '.mp3', '.ogg', '.opus', '.aac', '.m4a', '.amr', '.wav', '.mp4', '.3gp',
+        }
+        raw_name = os.path.basename(str(media_meta.get('filename') or '')).strip()
+        raw_name = re.sub(r'[^A-Za-z0-9._-]+', '_', raw_name)[:100]
+        stem, ext = os.path.splitext(raw_name)
+        ext_lower = ext.lower()
+        if ext_lower not in SAFE_INBOUND_EXTS:
+            mime_lower = (mime_type or media_meta.get('mime_type', '')).split(';')[0].strip().lower()
+            mime_ext = {
+                'application/pdf': '.pdf',
+                'image/jpeg': '.jpg',
+                'image/png': '.png',
+                'image/webp': '.webp',
+                'audio/ogg': '.ogg',
+                'audio/mpeg': '.mp3',
+                'audio/aac': '.aac',
+                'audio/amr': '.amr',
+                'video/mp4': '.mp4',
+            }.get(mime_lower, '.bin')
+            filename = f'{stem or media_id}{mime_ext}'
+        else:
+            filename = f'{stem or media_id}{ext_lower}'
+
         content, mime_type = downloaded
-        filename = media_meta.get('filename') or f'{media_id}.bin'
         attachment = MessageAttachment(
             message=message,
             provider_media_id=media_id,

@@ -23,7 +23,7 @@ from apps.sube.domain.models import Sube
 User = get_user_model()
 
 
-def _grant(user, *codes):
+def _grant(user, *codes, kurum=None):
     role, _ = Role.objects.get_or_create(
         code='comm_dash_test',
         defaults={'name': 'Comm Dash Test', 'level': 100, 'is_system_role': True},
@@ -34,7 +34,7 @@ def _grant(user, *codes):
             defaults={'name': code, 'module': 'communication', 'permission_type': 'read'},
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-    UserRole.objects.update_or_create(user=user, defaults={'role': role})
+    UserRole.objects.update_or_create(user=user, defaults={'role': role, 'kurum': kurum})
 
 
 class CommunicationDashboardServiceTest(TestCase):
@@ -100,7 +100,7 @@ class CommunicationDashboardAPITest(TestCase):
         self.kurum = Kurum.objects.create(ad='Dash API', kod='DASHA')
         self.sube = Sube.objects.create(kurum=self.kurum, ad='Merkez', kod='DASHA-M')
         self.user = User.objects.create_user(username='dashuser', password='x')
-        _grant(self.user, 'communication.read', 'communication.manage')
+        _grant(self.user, 'communication.read', 'communication.manage', kurum=self.kurum)
         self.client.force_authenticate(user=self.user)
 
     def test_requires_manage_and_returns_payload(self):

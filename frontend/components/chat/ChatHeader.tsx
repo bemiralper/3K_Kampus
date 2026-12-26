@@ -1,10 +1,19 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
+import { Maximize2, X } from "lucide-react";
 
 import type { ChatContextData, ConversationListItem } from "@/lib/communication-api";
 
-import { conversationSubtitle, conversationTitle, waitingLabel } from "./chat-utils";
+import {
+  CONTACT_KIND_LABELS,
+  conversationSubtitle,
+  conversationTitle,
+  formatPhoneDisplay,
+  lineAccentInfo,
+  waitingLabel,
+} from "./chat-utils";
 import { ChatMenu, ChatMenuItem, anchorFromEvent } from "./ChatMenu";
 import { Avatar } from "./ChatSidebar";
 import {
@@ -33,6 +42,22 @@ export interface HeaderActions {
   onDelete: () => void;
   onTransfer: () => void;
   onClaim: () => void;
+  onResolve?: () => void;
+}
+
+export interface DrawerAccountOption {
+  id: string;
+  label: string;
+}
+
+export interface DrawerHeaderChrome {
+  fullscreenHref?: string;
+  onClose: () => void;
+  accounts?: DrawerAccountOption[];
+  accountId?: string;
+  onAccountChange?: (id: string) => void;
+  opening?: boolean;
+  error?: string | null;
 }
 
 interface Props {
@@ -50,6 +75,7 @@ interface Props {
   onBack: () => void;
   actions: HeaderActions;
   searchRef?: React.RefObject<HTMLInputElement>;
+  drawerChrome?: DrawerHeaderChrome;
 }
 
 export function ChatHeader({
@@ -67,6 +93,7 @@ export function ChatHeader({
   onBack,
   actions,
   searchRef,
+  drawerChrome,
 }: Props) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const localSearchRef = useRef<HTMLInputElement>(null);
@@ -79,6 +106,12 @@ export function ChatHeader({
   const title = conversationTitle(conversation);
   const student = context?.ogrenci;
   const waiting = waitingLabel(conversation.sla?.waiting_seconds);
+  const line = lineAccentInfo(conversation);
+  const roleLabel =
+    conversation.contact_kind && conversation.contact_kind !== "diger"
+      ? CONTACT_KIND_LABELS[conversation.contact_kind]
+      : null;
+  const formattedPhone = formatPhoneDisplay(conversation.contact_phone);
 
   const facts: string[] = [];
   if (student?.ad_soyad && student.ad_soyad !== title) facts.push(student.ad_soyad);
@@ -87,17 +120,40 @@ export function ChatHeader({
   }
   if (student?.sube) facts.push(student.sube);
   if (student?.koc) facts.push(`Koç: ${student.koc}`);
-  if (!student) {
+  if (!student && !drawerChrome) {
     const subtitle = conversationSubtitle(conversation);
     if (subtitle) facts.push(subtitle);
   }
-  if (conversation.contact_phone) facts.push(conversation.contact_phone);
+  if (formattedPhone) facts.push(formattedPhone);
 
   const menuItems: ChatMenuItem[] = [
+    {
+      id: "search-in-thread",
+      label: "Bu sohbette ara",
+      icon: <IconSearch size={16} />,
+      onSelect: onToggleSearch,
+    },
+    {
+      id: "toggle-info",
+      label: infoOpen ? "Sohbet bilgilerini kapat" : "Sohbet bilgileri",
+      icon: <IconInfo size={16} />,
+      onSelect: onToggleInfo,
+    },
+    ...(actions.onResolve && (conversation.status === "NEEDS_SUPPORT" || conversation.awaiting_reply)
+      ? [
+          {
+            id: "resolve",
+            label: "Cevap gerekmiyor (Desteği kapat)",
+            icon: <IconCheck size={16} />,
+            onSelect: actions.onResolve,
+          },
+        ]
+      : []),
     {
       id: "unread",
       label: "Okunmadı olarak işaretle",
       icon: <IconCheck size={16} />,
+      separated: true,
       onSelect: actions.onMarkUnread,
     },
     {
@@ -188,6 +244,171 @@ export function ChatHeader({
     );
   }
 
+  if (drawerChrome) {
+    const hasStatusRow =
+      conversation.awaiting_reply ||
+      conversation.status === "NEEDS_SUPPORT" ||
+      !!conversation.claimed_by_name ||
+      conversation.can_claim;
+
+    return (
+      <header className="chat-header chat-header--drawer">
+        <div className="chat-dh-top">
+          <button type="button" className="chat-header-identity" onClick={onToggleInfo}>
+            <Avatar name={title} photo={conversation.profil_foto} size={42} />
+            <span className="chat-header-text">
+              <span className="chat-dh-title-line">
+                <span className="chat-header-name">{title}</span>
+                {roleLabel ? (
+                  <span className={`chat-role-pill is-${conversation.contact_kind}`}>
+                    {roleLabel}
+                  </span>
+                ) : null}
+              </span>
+              <span className="chat-header-facts">
+                {facts.length ? facts.join(" · ") : "WhatsApp sohbeti"}
+              </span>
+            </span>
+          </button>
+
+          <div className="chat-dh-window-actions">
+            {drawerChrome.fullscreenHref ? (
+              <Link
+                href={drawerChrome.fullscreenHref}
+                className="chat-dh-expand"
+                title="Tam ekran aç"
+                aria-label="Tam ekran aç"
+                onClick={drawerChrome.onClose}
+              >
+                <Maximize2 size={14} strokeWidth={2.2} aria-hidden="true" />
+                <span>Tam ekran</span>
+              </Link>
+            ) : null}
+            <button
+              type="button"
+              className="chat-dh-close"
+              onClick={drawerChrome.onClose}
+              title="Kapat (Esc)"
+              aria-label="Kapat"
+            >
+              <X size={18} strokeWidth={2.2} aria-hidden="true" />
+            </button>
+          </div>
+        </div>
+
+        <div className="chat-dh-sub">
+          <div className="chat-dh-statuses">
+            {hasStatusRow ? (
+              <>
+                {conversation.awaiting_reply ? (
+                  <span className="chat-status-pill is-warning">
+                    Cevap bekliyor{waiting ? ` · ${waiting}` : ""}
+                  </span>
+                ) : null}
+                {conversation.status === "NEEDS_SUPPORT" ? (
+                  <span className="chat-status-pill is-danger">Destek gerekiyor</span>
+                ) : null}
+                {conversation.claimed_by_name ? (
+                  <span className="chat-status-pill">Sorumlu: {conversation.claimed_by_name}</span>
+                ) : conversation.can_claim ? (
+                  <button type="button" className="chat-claim-btn" onClick={actions.onClaim}>
+                    Sohbeti üstlen
+                  </button>
+                ) : null}
+              </>
+            ) : (
+              <span className="chat-dh-hint">İletişim geçmişi</span>
+            )}
+          </div>
+
+          <div className="chat-header-actions chat-header-actions--drawer">
+            <button
+              type="button"
+              className="chat-icon-btn"
+              onClick={onToggleSearch}
+              title="Sohbette ara (Ctrl+F)"
+              aria-label="Sohbette ara"
+            >
+              <IconSearch size={16} />
+            </button>
+            <button
+              type="button"
+              className={`chat-icon-btn${conversation.is_pinned ? " is-active" : ""}`}
+              onClick={actions.onPin}
+              title={conversation.is_pinned ? "Sabitlemeyi kaldır" : "Sabitle"}
+              aria-label={conversation.is_pinned ? "Sabitlemeyi kaldır" : "Sabitle"}
+            >
+              <IconPin size={16} />
+            </button>
+            <button
+              type="button"
+              className={`chat-icon-btn${conversation.is_muted ? " is-active" : ""}`}
+              onClick={actions.onMute}
+              title={conversation.is_muted ? "Bildirimleri aç" : "Bildirimleri kapat"}
+              aria-label={conversation.is_muted ? "Bildirimleri aç" : "Bildirimleri kapat"}
+            >
+              {conversation.is_muted ? <IconBellOff size={16} /> : <IconBell size={16} />}
+            </button>
+            <button
+              type="button"
+              className="chat-icon-btn"
+              onClick={actions.onArchive}
+              title={conversation.status === "ARCHIVED" ? "Arşivden çıkar" : "Arşivle"}
+              aria-label={conversation.status === "ARCHIVED" ? "Arşivden çıkar" : "Arşivle"}
+            >
+              <IconArchive size={16} />
+            </button>
+            <button
+              type="button"
+              className={`chat-icon-btn${infoOpen ? " is-active" : ""}`}
+              onClick={onToggleInfo}
+              title="Sohbet bilgileri"
+              aria-label="Sohbet bilgileri"
+            >
+              <IconInfo size={16} />
+            </button>
+            <button
+              type="button"
+              className="chat-icon-btn"
+              onClick={(e) => setMenu(anchorFromEvent(e))}
+              title="Daha fazla"
+              aria-label="Daha fazla"
+            >
+              <IconMore size={16} />
+            </button>
+          </div>
+        </div>
+
+        {drawerChrome.accounts && drawerChrome.accounts.length > 1 && drawerChrome.onAccountChange ? (
+          <div className="chat-dh-account-row">
+            <span className="chat-dh-account-label">Hat:</span>
+            <select
+              className="chat-dh-account-select"
+              value={drawerChrome.accountId}
+              disabled={drawerChrome.opening}
+              onChange={(e) => drawerChrome.onAccountChange?.(e.target.value)}
+              aria-label="WhatsApp hesabı"
+            >
+              {drawerChrome.accounts.map((acc) => (
+                <option key={acc.id} value={acc.id}>
+                  {acc.label}
+                </option>
+              ))}
+            </select>
+          </div>
+        ) : null}
+
+        {drawerChrome.opening ? (
+          <p className="chat-drawer-status" role="status">Konuşma güncelleniyor…</p>
+        ) : drawerChrome.error ? (
+          <p className="chat-drawer-status is-error" role="alert">{drawerChrome.error}</p>
+        ) : null}
+
+        <ChatMenu items={menuItems} anchor={menu} onClose={() => setMenu(null)} />
+      </header>
+    );
+  }
+
   return (
     <header className="chat-header">
       <button
@@ -200,27 +421,42 @@ export function ChatHeader({
       </button>
 
       <button type="button" className="chat-header-identity" onClick={onToggleInfo}>
-        <Avatar name={title} photo={conversation.profil_foto} size={40} />
+        <Avatar name={title} photo={conversation.profil_foto} size={38} />
         <span className="chat-header-text">
-          <span className="chat-header-name">{title}</span>
-          <span className="chat-header-facts">{facts.join(" · ")}</span>
+          <span className="cw-header-title-row">
+            <span className="chat-header-name">{title}</span>
+            <span className={`cw-line-chip is-${line.key}`} title={line.label}>
+              {line.label}
+            </span>
+          </span>
+          <span className="chat-header-facts">{facts.join(" · ") || "WhatsApp sohbeti"}</span>
         </span>
       </button>
 
       <div className="chat-header-status">
-        {conversation.awaiting_reply ? (
+        {conversation.status === "NEEDS_SUPPORT" ? (
+          <span className="chat-status-pill is-danger">Destek</span>
+        ) : conversation.awaiting_reply ? (
           <span className="chat-status-pill is-warning">
-            Cevap bekliyor{waiting ? ` · ${waiting}` : ""}
+            Bekliyor{waiting ? ` · ${waiting}` : ""}
           </span>
         ) : null}
-        {conversation.status === "NEEDS_SUPPORT" ? (
-          <span className="chat-status-pill is-danger">Destek gerekiyor</span>
+        {actions.onResolve && (conversation.status === "NEEDS_SUPPORT" || conversation.awaiting_reply) ? (
+          <button
+            type="button"
+            className="chat-btn"
+            onClick={actions.onResolve}
+            title="Veliye mesaj atmadan desteği / bekleme rozetini kapat"
+          >
+            <IconCheck size={14} />
+            Kapat
+          </button>
         ) : null}
         {conversation.claimed_by_name ? (
-          <span className="chat-status-pill">Sorumlu: {conversation.claimed_by_name}</span>
+          <span className="chat-status-pill">{conversation.claimed_by_name}</span>
         ) : conversation.can_claim ? (
           <button type="button" className="chat-btn chat-btn--soft" onClick={actions.onClaim}>
-            Sohbeti üstlen
+            Üstlen
           </button>
         ) : null}
       </div>
@@ -228,48 +464,48 @@ export function ChatHeader({
       <div className="chat-header-actions">
         <button
           type="button"
-          className="chat-icon-btn"
+          className="chat-icon-btn cw-hide-xs"
           onClick={onToggleSearch}
           title="Sohbette ara (Ctrl+F)"
           aria-label="Sohbette ara"
         >
-          <IconSearch size={19} />
+          <IconSearch size={17} />
         </button>
         <button
           type="button"
-          className={`chat-icon-btn${conversation.is_pinned ? " is-active" : ""}`}
+          className={`chat-icon-btn cw-hide-mobile${conversation.is_pinned ? " is-active" : ""}`}
           onClick={actions.onPin}
           title={conversation.is_pinned ? "Sabitlemeyi kaldır" : "Sabitle"}
           aria-label={conversation.is_pinned ? "Sabitlemeyi kaldır" : "Sabitle"}
         >
-          <IconPin size={19} />
+          <IconPin size={17} />
         </button>
         <button
           type="button"
-          className={`chat-icon-btn${conversation.is_muted ? " is-active" : ""}`}
+          className={`chat-icon-btn cw-hide-mobile${conversation.is_muted ? " is-active" : ""}`}
           onClick={actions.onMute}
           title={conversation.is_muted ? "Bildirimleri aç" : "Bildirimleri kapat"}
           aria-label={conversation.is_muted ? "Bildirimleri aç" : "Bildirimleri kapat"}
         >
-          {conversation.is_muted ? <IconBellOff size={19} /> : <IconBell size={19} />}
+          {conversation.is_muted ? <IconBellOff size={17} /> : <IconBell size={17} />}
         </button>
         <button
           type="button"
-          className="chat-icon-btn"
+          className="chat-icon-btn cw-hide-mobile"
           onClick={actions.onArchive}
           title={conversation.status === "ARCHIVED" ? "Arşivden çıkar" : "Arşivle"}
           aria-label={conversation.status === "ARCHIVED" ? "Arşivden çıkar" : "Arşivle"}
         >
-          <IconArchive size={19} />
+          <IconArchive size={17} />
         </button>
         <button
           type="button"
-          className={`chat-icon-btn${infoOpen ? " is-active" : ""}`}
+          className={`chat-icon-btn cw-hide-xxs${infoOpen ? " is-active" : ""}`}
           onClick={onToggleInfo}
-          title="Sohbet bilgileri"
+          title="Sohbet bilgileri (I)"
           aria-label="Sohbet bilgileri"
         >
-          <IconInfo size={19} />
+          <IconInfo size={17} />
         </button>
         <button
           type="button"
@@ -278,7 +514,7 @@ export function ChatHeader({
           title="Daha fazla"
           aria-label="Daha fazla"
         >
-          <IconMore size={19} />
+          <IconMore size={17} />
         </button>
       </div>
 

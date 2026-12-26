@@ -29,7 +29,7 @@ from apps.sube.domain.models import Sube
 User = get_user_model()
 
 
-def _grant(user, *codes):
+def _grant(user, *codes, kurum=None):
     role, _ = Role.objects.get_or_create(
         code='comm_queue_test',
         defaults={'name': 'Comm Queue Test', 'level': 100, 'is_system_role': True},
@@ -40,7 +40,7 @@ def _grant(user, *codes):
             defaults={'name': code, 'module': 'communication', 'permission_type': 'write'},
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-    UserRole.objects.update_or_create(user=user, defaults={'role': role})
+    UserRole.objects.update_or_create(user=user, defaults={'role': role, 'kurum': kurum})
 
 
 class QueueMonitorServiceTest(TestCase):
@@ -222,7 +222,7 @@ class QueueMonitorAPITest(TestCase):
         self.kurum = Kurum.objects.create(ad='Queue API', kod='QAPI')
         self.sube = Sube.objects.create(kurum=self.kurum, ad='Merkez', kod='QAPI-M')
         self.user = User.objects.create_user(username='quser', password='x')
-        _grant(self.user, 'communication.read', 'communication.bulk', 'communication.manage')
+        _grant(self.user, 'communication.read', 'communication.bulk', 'communication.manage', kurum=self.kurum)
         self.client.force_authenticate(user=self.user)
 
     def test_list_returns_live_payload(self):

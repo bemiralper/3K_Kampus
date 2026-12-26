@@ -232,7 +232,7 @@ class SharedWabaTemplateTests(TestCase):
             )
             RolePermission.objects.get_or_create(role=role, permission=perm)
         user = User.objects.create_user(username='wa_meta_u', password='x')
-        UserRole.objects.create(user=user, role=role)
+        UserRole.objects.create(user=user, role=role, kurum=self.kurum)
 
         self._make_tpl(self.acc_b, name='api_shared')
 

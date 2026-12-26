@@ -179,6 +179,7 @@ export function useChatThread({ conversationId, onSent, onSessionClosed }: Optio
       if (!conversationId) return false;
       const trimmed = body.trim();
       if (!trimmed && !options.file) return false;
+      const targetConvId = conversationId;
 
       const tempId = `tmp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       setPending((prev) => [
@@ -193,36 +194,38 @@ export function useChatThread({ conversationId, onSent, onSessionClosed }: Optio
       ]);
       setSending(true);
       try {
-        const message = await sendConversationMessage(conversationId, trimmed, {
+        const message = await sendConversationMessage(targetConvId, trimmed, {
           attachmentFile: options.file,
           replyToMessageId: options.replyToId,
         });
-        if (conversationRef.current === conversationId) {
+        if (conversationRef.current === targetConvId) {
           setPending((prev) => prev.filter((p) => p.tempId !== tempId));
           if (message?.id) setMessages((prev) => mergeMessages(prev, [message]));
+          onSent?.();
         }
-        onSent?.();
         return true;
       } catch (err) {
-        if (err instanceof SessionWindowClosedError) {
-          setPending((prev) => prev.filter((p) => p.tempId !== tempId));
-          onSessionClosed?.(err.session);
-          return false;
+        if (conversationRef.current === targetConvId) {
+          if (err instanceof SessionWindowClosedError) {
+            setPending((prev) => prev.filter((p) => p.tempId !== tempId));
+            onSessionClosed?.(err.session);
+            return false;
+          }
+          setPending((prev) =>
+            prev.map((p) =>
+              p.tempId === tempId
+                ? {
+                    ...p,
+                    failed: true,
+                    error: err instanceof Error ? err.message : "Gönderilemedi.",
+                  }
+                : p,
+            ),
+          );
         }
-        setPending((prev) =>
-          prev.map((p) =>
-            p.tempId === tempId
-              ? {
-                  ...p,
-                  failed: true,
-                  error: err instanceof Error ? err.message : "Gönderilemedi.",
-                }
-              : p,
-          ),
-        );
         return false;
       } finally {
-        setSending(false);
+        if (conversationRef.current === targetConvId) setSending(false);
       }
     },
     [conversationId, onSent, onSessionClosed],
@@ -241,11 +244,12 @@ export function useChatThread({ conversationId, onSent, onSessionClosed }: Optio
   const retryFailed = useCallback(
     async (messageId: string) => {
       if (!conversationId) return;
-      const message = await retryFailedMessage(conversationId, messageId);
-      if (conversationRef.current === conversationId && message?.id) {
-        setMessages((prev) => mergeMessages(prev, [message]));
+      const targetConvId = conversationId;
+      const message = await retryFailedMessage(targetConvId, messageId);
+      if (conversationRef.current === targetConvId) {
+        if (message?.id) setMessages((prev) => mergeMessages(prev, [message]));
+        onSent?.();
       }
-      onSent?.();
     },
     [conversationId, onSent],
   );

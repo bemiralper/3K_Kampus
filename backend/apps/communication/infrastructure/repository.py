@@ -290,7 +290,12 @@ class ConversationRepository:
             qs = qs.filter(criteria)
         channel_config_id = filters.get('channel_config_id')
         if channel_config_id:
-            qs = qs.filter(channel_config_id=channel_config_id)
+            import uuid as _uuid
+            try:
+                _uuid.UUID(str(channel_config_id))
+                qs = qs.filter(channel_config_id=channel_config_id)
+            except (TypeError, ValueError):
+                return qs.none()
         department = filters.get('department')
         if department:
             qs = qs.filter(department=department)
@@ -1246,6 +1251,9 @@ class MessageStatusEventRepository:
                         )
                         locked.failed_reason = explain_from_webhook_errors(errors)
                         update_fields.append('failed_reason')
+                elif status in (MessageStatus.SENT, MessageStatus.DELIVERED, MessageStatus.READ) and locked.failed_reason:
+                    locked.failed_reason = ''
+                    update_fields.append('failed_reason')
             locked.save(update_fields=update_fields)
             # Canlı akış sohbet damgasını izler; tikler açık ekranda hemen güncellensin.
             Conversation.objects.filter(pk=locked.conversation_id).update(
@@ -1422,18 +1430,30 @@ class OutboundQueueRepository:
             msg.provider_message_id = provider_message_id
         try:
             with transaction.atomic():
-                msg.save(update_fields=fields)
+                # Eşzamanlı iptal edildiyse CANCELLED durumunu ezme; sağlayıcı kimliği varsa kaydet (P0-3)
+                current = item.message.__class__.objects.select_for_update().filter(pk=msg.pk).first()
+                if current and current.status == MessageStatus.CANCELLED:
+                    if provider_message_id:
+                        current.provider_message_id = provider_message_id
+                        current.sent_at = timezone.now()
+                        current.save(update_fields=['provider_message_id', 'sent_at', 'updated_at'])
+                else:
+                    msg.save(update_fields=fields)
+                OutboundQueueItem.objects.filter(pk=item.pk).delete()
         except IntegrityError:
-            # Sağlayıcı aynı kimliği ikinci kez döndürdü (stub / mock / anomali):
-            # mesaj yine gönderilmiş sayılır, kimlik boş kalır (comm_msg_provider_id_uniq).
-            msg.provider_message_id = ''
-            msg.save(update_fields=fields)
-        # Kayıt bu arada (iptal vb.) silinmiş olabilir — hata üretmesin
-        OutboundQueueItem.objects.filter(pk=item.pk).delete()
+            with transaction.atomic():
+                msg.provider_message_id = ''
+                msg.save(update_fields=fields)
+                OutboundQueueItem.objects.filter(pk=item.pk).delete()
 
     @staticmethod
     def defer_item(item: OutboundQueueItem, error: str, *, seconds: int = 60) -> None:
         """Hız sınırı: deneme sayılmadan kilidi bırak, kısa süre sonra tekrar dene (W-06)."""
+        msg = item.message
+        current_status = Message.objects.filter(pk=msg.pk).values_list('status', flat=True).first()
+        if current_status == MessageStatus.CANCELLED:
+            OutboundQueueItem.objects.filter(pk=item.pk).delete()
+            return
         item.last_error = error
         item.locked_at = None
         item.locked_by = ''
@@ -1447,10 +1467,10 @@ class OutboundQueueRepository:
             next_attempt_at=item.next_attempt_at,
             updated_at=timezone.now(),
         )
-        msg = item.message
-        if msg.status != MessageStatus.PENDING:
-            msg.status = MessageStatus.PENDING
-            msg.save(update_fields=['status', 'updated_at'])
+        if current_status != MessageStatus.PENDING:
+            Message.objects.filter(pk=msg.pk).exclude(status=MessageStatus.CANCELLED).update(
+                status=MessageStatus.PENDING, updated_at=timezone.now(),
+            )
 
     @staticmethod
     def mark_failed(item: OutboundQueueItem, error: str, *, permanent: bool = False) -> None:
@@ -1463,6 +1483,11 @@ class OutboundQueueRepository:
         backoff_minutes = [1, 5, 15, 60, 60]
         idx = min(item.attempt_count - 1, len(backoff_minutes) - 1)
         item.next_attempt_at = timezone.now() + timedelta(minutes=backoff_minutes[idx])
+        msg = item.message
+        current_status = Message.objects.filter(pk=msg.pk).values_list('status', flat=True).first()
+        if current_status == MessageStatus.CANCELLED:
+            OutboundQueueItem.objects.filter(pk=item.pk).delete()
+            return
         # Kayıt bu arada silinmişse (iptal) UPDATE 0 satır etkiler; hata üretmez (C-02)
         OutboundQueueItem.objects.filter(pk=item.pk).update(
             attempt_count=item.attempt_count,
@@ -1473,9 +1498,6 @@ class OutboundQueueRepository:
             next_attempt_at=item.next_attempt_at,
             updated_at=timezone.now(),
         )
-        msg = item.message
-        if msg.status == MessageStatus.CANCELLED:
-            return
         if item.attempt_count >= item.max_attempts:
             msg.status = MessageStatus.FAILED
             msg.failed_reason = error
@@ -1537,10 +1559,13 @@ class OutboundQueueRepository:
                     updated_at=timezone.now(),
                 )
             elif msg.conversation_id:
+                campaign_obj = OutboundCampaign.objects.filter(id=campaign_id).first()
+                restored_opts = _retry_send_options(msg, campaign_obj) if campaign_obj else {}
                 OutboundQueueRepository.enqueue(
                     msg.conversation.kurum_id,
                     msg,
-                    campaign=OutboundCampaign.objects.filter(id=campaign_id).first(),
+                    campaign=campaign_obj,
+                    send_options=restored_opts,
                 )
             msg.status = MessageStatus.PENDING
             msg.failed_reason = ''
@@ -1630,10 +1655,13 @@ class OutboundCampaignRepository:
         channel_config_id: str = '',
         created_by: str = '',
         q: str = '',
+        scheduled: bool = False,
     ):
         """Gönderim geçmişi filtreleri (H-09). Geçersiz değerler yok sayılır."""
         from datetime import date, datetime, time
 
+        if scheduled:
+            qs = qs.filter(scheduled_at__isnull=False, status__in=['DRAFT', 'CONFIRMED'])
         if status:
             statuses = [x.strip().upper() for x in status.split(',') if x.strip()]
             if statuses:
@@ -1651,7 +1679,12 @@ class OutboundCampaignRepository:
             except ValueError:
                 pass
         if channel_config_id:
-            qs = qs.filter(channel_config_id=channel_config_id)
+            import uuid as _uuid
+            try:
+                _uuid.UUID(str(channel_config_id))
+                qs = qs.filter(channel_config_id=channel_config_id)
+            except (TypeError, ValueError):
+                return qs.none()
         if created_by:
             try:
                 qs = qs.filter(created_by_id=int(created_by))
@@ -1714,7 +1747,10 @@ class OutboundQueueRepositoryExtensions:
         OutboundQueueItem.objects.filter(
             message_id__in=message_ids, locked_at__isnull=True,
         ).delete()
-        Message.objects.filter(id__in=message_ids).update(
+        Message.objects.filter(
+            id__in=message_ids,
+            status__in=[MessageStatus.PENDING, MessageStatus.SENDING],
+        ).update(
             status=MessageStatus.CANCELLED, updated_at=now,
         )
         return len(message_ids)
@@ -1758,12 +1794,15 @@ class OutboundQueueRepositoryExtensions:
             updated_at=now,
         )
         for item in OutboundQueueItem.objects.filter(message_id__in=reset_message_ids).select_related('message'):
-            opts = item.send_options if isinstance(item.send_options, dict) else {}
-            if opts.get('template_name') or opts.get('session_fallback'):
-                continue
-            restored = _retry_send_options(item.message, campaign)
-            if restored:
-                item.send_options = {**opts, **restored}
+            opts = dict(item.send_options) if isinstance(item.send_options, dict) else {}
+            changed = opts.pop('_rate_defer_count', None) is not None
+            if not (opts.get('template_name') or opts.get('session_fallback')):
+                restored = _retry_send_options(item.message, campaign)
+                if restored:
+                    opts = {**opts, **restored}
+                    changed = True
+            if changed:
+                item.send_options = opts
                 item.save(update_fields=['send_options', 'updated_at'])
         with_item = set(existing.values_list('message_id', flat=True))
         missing_ids = [mid for mid in failed_ids if mid not in with_item]

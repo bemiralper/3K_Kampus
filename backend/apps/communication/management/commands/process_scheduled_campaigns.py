@@ -42,9 +42,16 @@ class Command(BaseCommand):
         )
         qs = OutboundCampaign.objects.filter(
             status__in=[CampaignStatus.DRAFT, CampaignStatus.CONFIRMED],
-        ).filter(due_scheduled | stuck_immediate).order_by('scheduled_at', 'created_at')
+        ).filter(due_scheduled | stuck_immediate).filter(
+            Q(send_options_json__isnull=True)
+            | ~Q(send_options_json__contains={'draft_only': True})
+        ).order_by('scheduled_at', 'created_at')
 
-        count = qs.count()
+        campaigns = [
+            c for c in qs
+            if not (isinstance(c.send_options_json, dict) and c.send_options_json.get('draft_only'))
+        ]
+        count = len(campaigns)
         if count == 0:
             self.stdout.write('Zamanlanmış kampanya yok.')
             return
@@ -54,16 +61,13 @@ class Command(BaseCommand):
         service = CampaignService()
         processed = 0
 
-        for campaign in qs:
+        for campaign in campaigns:
             if dry_run:
                 self.stdout.write(f'  [dry-run] {campaign.id} — {campaign.title}')
                 continue
 
             try:
-                if campaign.status == CampaignStatus.DRAFT:
-                    service.confirm(campaign, sender_user_id=campaign.created_by_id)
-                elif campaign.status == CampaignStatus.CONFIRMED:
-                    # CONFIRMED ama henüz kuyruğa alınmamış — confirm tekrar çalıştır
+                if campaign.status in (CampaignStatus.DRAFT, CampaignStatus.CONFIRMED):
                     service.confirm(campaign, sender_user_id=campaign.created_by_id)
                 processed += 1
                 self.stdout.write(self.style.SUCCESS(f'  Onaylandı: {campaign.id}'))
@@ -71,4 +75,16 @@ class Command(BaseCommand):
                 self.stdout.write(self.style.ERROR(f'  Hata ({campaign.id}): {exc}'))
 
         if not dry_run:
+            # Uzun süredir SENDING kalan aktif kampanya mesajlarını arka planda kurtar
+            from apps.communication.infrastructure.repository import OutboundQueueRepository
+            active_ids = list(
+                OutboundCampaign.objects.filter(
+                    status__in=[CampaignStatus.QUEUED, CampaignStatus.PROCESSING],
+                ).values_list('id', flat=True)[:200]
+            )
+            released = 0
+            for cid in active_ids:
+                released += OutboundQueueRepository.release_stale_sending_for_campaign(cid)
+            if released:
+                self.stdout.write(f'{released} askıda kalmış gönderim kaydı kurtarıldı.')
             self.stdout.write(self.style.SUCCESS(f'{processed} kampanya işlendi.'))

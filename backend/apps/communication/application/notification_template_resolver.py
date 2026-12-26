@@ -126,8 +126,43 @@ def _binding_queryset(kurum_id: int, event_key: str, recipient_type: str, channe
     )
 
 
-def _find_binding(kurum_id, event_key, recipient_type, channel, *, sube_id, channel_config_id):
+def _find_binding(
+    kurum_id,
+    event_key,
+    recipient_type,
+    channel,
+    *,
+    sube_id,
+    channel_config_id,
+    prefetched_bindings: dict | None = None,
+):
     """Kapsam özgüllüğüne göre ilk eşleşen binding ve kaynağı."""
+    if prefetched_bindings is not None:
+        slot_rows = prefetched_bindings.get((event_key, recipient_type)) or []
+        candidates_mem: list[tuple[tuple, str]] = []
+        if sube_id and channel_config_id:
+            candidates_mem.append(((sube_id, str(channel_config_id)), SOURCE_BINDING_SUBE_ACCOUNT))
+        if sube_id:
+            candidates_mem.append(((sube_id, None), SOURCE_BINDING_SUBE))
+        if channel_config_id:
+            candidates_mem.append(((None, str(channel_config_id)), SOURCE_BINDING_ACCOUNT))
+        candidates_mem.append(((None, None), SOURCE_BINDING_KURUM))
+        fallback = None
+        for (c_sube, c_acct), source in candidates_mem:
+            matches = [
+                row for row in slot_rows
+                if row.sube_id == c_sube
+                and (str(row.channel_config_id) if row.channel_config_id else None) == c_acct
+            ]
+            if not matches:
+                continue
+            ready = [row for row in matches if _binding_is_ready(row)]
+            if ready:
+                return ready[0], source
+            if fallback is None:
+                fallback = (matches[0], source)
+        return fallback if fallback else (None, '')
+
     qs = _binding_queryset(kurum_id, event_key, recipient_type, channel)
     candidates: list[tuple[dict, str]] = []
     if sube_id and channel_config_id:
@@ -388,6 +423,7 @@ def resolve_binding(
     sube_id: int | None = None,
     channel_config_id: str | None = None,
     channel: str = Channel.WHATSAPP,
+    prefetched_bindings: dict | None = None,
 ) -> ResolvedTemplate:
     """Bir olay + alıcı rolü için kullanılacak şablonu belirle."""
     event = get_event(event_key)
@@ -408,6 +444,7 @@ def resolve_binding(
     binding, source = _find_binding(
         kurum_id, event_key, recipient_type, channel,
         sube_id=sube_id, channel_config_id=channel_config_id,
+        prefetched_bindings=prefetched_bindings,
     )
     if binding:
         resolved.binding_id = str(binding.id)

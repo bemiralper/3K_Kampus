@@ -7,7 +7,7 @@ from django.db import IntegrityError
 from rest_framework import status
 from rest_framework.response import Response
 
-from apps.communication.application.campaign_service import CampaignService
+from apps.communication.application.campaign_service import AudienceResolver, CampaignService
 from apps.communication.application.communication_service import CommunicationService
 from apps.communication.interfaces.serializers.campaign import (
     CampaignCreateSerializer,
@@ -17,7 +17,7 @@ from apps.communication.interfaces.serializers.campaign import (
 from apps.communication.interfaces.serializers.campaign import CampaignPreviewRequestSerializer
 from apps.communication.interfaces.sube_context import assert_record_sube_access
 from apps.communication.interfaces.views.base import CommunicationAPIView
-from apps.communication.interfaces.views._context import resolve_kurum_and_sube, resolve_kurum_id as _resolve_kurum_id
+from apps.communication.interfaces.views._context import resolve_kurum_and_sube
 from apps.communication.infrastructure.repository import OutboundCampaignRepository
 from apps.communication.permissions import (
     CommunicationBulkPermission,
@@ -69,7 +69,7 @@ def _campaign_deliveries(campaign, *, limit=500, offset=0, status_filter: str = 
     )
     from apps.communication.application.delivery_error import summarize_delivery_failure
 
-    from apps.communication.domain.models import OutboundQueueItem
+    from apps.communication.domain.models import MessageStatusEvent, OutboundQueueItem
 
     rows = []
     qs = _deliveries_qs(campaign, status_filter=status_filter, q=q)[offset:offset + limit]
@@ -80,6 +80,22 @@ def _campaign_deliveries(campaign, *, limit=500, offset=0, status_filter: str = 
             'message_id', 'next_attempt_at', 'attempt_count', 'max_attempts', 'last_error',
         )
     }
+    events_by_message: dict = {}
+    if msg_ids:
+        for ev in (
+            MessageStatusEvent.objects.filter(message_id__in=msg_ids)
+            .only('message_id', 'status', 'occurred_at', 'created_at')
+            .order_by('occurred_at', 'created_at')
+        ):
+            bucket = events_by_message.setdefault(ev.message_id, [])
+            ts = (
+                ev.occurred_at.isoformat()
+                if ev.occurred_at
+                else (ev.created_at.isoformat() if ev.created_at else None)
+            )
+            if bucket and bucket[-1]['status'] == ev.status and bucket[-1]['occurred_at'] == ts:
+                continue
+            bucket.append({'status': ev.status, 'occurred_at': ts})
     lookup_cache: dict = {}
     for msg in qs:
         conv = msg.conversation
@@ -115,6 +131,8 @@ def _campaign_deliveries(campaign, *, limit=500, offset=0, status_filter: str = 
             'failed_reason': full_reason,
             'failed_reason_short': short_reason if full_reason else '',
             'sent_at': msg.sent_at.isoformat() if msg.sent_at else None,
+            'delivered_at': msg.delivered_at.isoformat() if msg.delivered_at else None,
+            'read_at': msg.read_at.isoformat() if msg.read_at else None,
             'next_attempt_at': (
                 item.next_attempt_at.isoformat()
                 if item is not None and item.next_attempt_at
@@ -122,23 +140,26 @@ def _campaign_deliveries(campaign, *, limit=500, offset=0, status_filter: str = 
             ),
             'attempt_count': item.attempt_count if item is not None else 0,
             'queue_note': _queue_note(msg, item, raw_reason),
+            'status_events': events_by_message.get(msg.id, []),
         })
     opts = campaign.send_options_json if isinstance(getattr(campaign, 'send_options_json', None), dict) else {}
     seen_names = {(row['contact_name'], row['phone']) for row in rows}
+    seen_pairs = {(row.get('phone') or '', row.get('ogrenci_id')) for row in rows}
     if not include_skipped:
         return rows
     for index, skipped in enumerate(opts.get('skipped_recipients') or []):
         if not isinstance(skipped, dict):
             continue
-        name = (skipped.get('contact_name') or '').strip()
+        raw_name = (skipped.get('contact_name') or '').strip()
         phone = (skipped.get('phone') or '').strip()
         student = (skipped.get('student_name') or '').strip()
-        if student and student != name:
-            name = f'{name} · {student}' if name else student
-        key = (name, phone)
-        if key in seen_names:
+        ogrenci_id = skipped.get('ogrenci_id')
+        name = f'{raw_name} · {student}' if (student and student != raw_name and raw_name) else (student or raw_name)
+        if (raw_name, phone) in seen_names or (name, phone) in seen_names or (phone and ogrenci_id and (phone, ogrenci_id) in seen_pairs):
             continue
-        seen_names.add(key)
+        seen_names.add((name, phone))
+        if phone and ogrenci_id:
+            seen_pairs.add((phone, ogrenci_id))
         reason = (skipped.get('failed_reason') or '').strip()
         rows.append({
             'id': f'skip-{index}-{phone}-{name}'[:80],
@@ -202,25 +223,33 @@ class CampaignPreviewView(CampaignBulkView):
         if sube_id and not recipient_filter.get('sube_id'):
             recipient_filter = {**recipient_filter, 'sube_id': sube_id}
 
-        preview = CommunicationService().preview_campaign(
+        resolved = AudienceResolver.resolve(
             kurum_id,
             recipient_filter,
             user=request.user,
+            include_invalid=True,
+        )
+        preview = resolved.to_dict(include_recipients=False)
+        from apps.communication.application.cost_estimator import estimate_campaign_cost
+        preview['estimated_cost_usd'] = str(estimate_campaign_cost(
+            resolved.total_recipients,
             attachment_count=serializer.validated_data.get('attachment_count', 0),
             ai_used=serializer.validated_data.get('ai_used', False),
-        )
+        ))
         include_recipients = request.query_params.get('include_recipients') in ('1', 'true', 'yes')
         if include_recipients or request.data.get('include_recipients'):
-            resolved = CampaignService().resolve_recipients(
-                kurum_id, recipient_filter, user=request.user,
-            )
-            preview = {**preview, **resolved}
-            # sayfalama
-            page = int(request.data.get('page') or request.query_params.get('page') or 1)
-            page_size = min(100, max(1, int(request.data.get('page_size') or 25)))
-            recipients = preview.get('recipients') or []
+            # sayfalama (güvenli int + page >= 1) — tek resolve() sonucu yeniden kullanılır
+            try:
+                page = max(1, int(request.data.get('page') or request.query_params.get('page') or 1))
+            except (TypeError, ValueError):
+                page = 1
+            try:
+                page_size = min(100, max(1, int(request.data.get('page_size') or 25)))
+            except (TypeError, ValueError):
+                page_size = 25
+            all_rows = resolved.to_dict(include_recipients=True).get('recipients') or []
             start = (page - 1) * page_size
-            preview['recipients'] = recipients[start:start + page_size]
+            preview['recipients'] = all_rows[start:start + page_size]
             preview['page'] = page
             preview['page_size'] = page_size
             preview['recipients_total'] = len(recipients)
@@ -251,19 +280,90 @@ class CampaignListCreateView(CampaignBulkView):
         if err:
             return err
 
+        from django.db.models import Count, Q, Sum
         from apps.communication.application.campaign_service import CampaignStatsService
 
-        qs = OutboundCampaignRepository.list_by_kurum_and_sube(kurum_id, sube_id)
+        base_qs = OutboundCampaignRepository.list_by_kurum_and_sube(kurum_id, sube_id)
+        if not request.user.is_superuser:
+            from shared.permissions import user_has_any_permission
+            if not user_has_any_permission(request.user, 'communication.manage', 'sistem.admin'):
+                from apps.communication.application.account_resolver import AccountResolver
+                acc_ids = list(
+                    AccountResolver.accessible_account_ids(
+                        kurum_id=kurum_id, user=request.user, sube_id=sube_id,
+                    )
+                )
+                base_qs = base_qs.filter(
+                    Q(created_by_id=request.user.id)
+                    | Q(channel_config_id__in=acc_ids)
+                )
+
+        # Gönderen (created_by) listesi — filtre uygulanmadan önce kapsam içi benzersiz gönderenler
+        creator_rows = list(
+            base_qs.exclude(created_by_id__isnull=True)
+            .values('created_by_id', 'created_by__first_name', 'created_by__last_name', 'created_by__username')
+            .distinct()
+            .order_by('created_by__first_name', 'created_by__last_name', 'created_by__username')[:100]
+        )
+        creators = [
+            {
+                'id': row['created_by_id'],
+                'name': (
+                    f"{row['created_by__first_name'] or ''} {row['created_by__last_name'] or ''}".strip()
+                    or row['created_by__username']
+                ),
+            }
+            for row in creator_rows
+        ]
+
+        scheduled_param = (request.query_params.get('scheduled') or '').strip().lower() in ('1', 'true', 'yes')
         qs = OutboundCampaignRepository.apply_list_filters(
-            qs,
+            base_qs,
             status=request.query_params.get('status') or '',
             date_from=request.query_params.get('date_from') or '',
             date_to=request.query_params.get('date_to') or '',
             channel_config_id=request.query_params.get('channel_config_id') or '',
             created_by=request.query_params.get('created_by') or '',
             q=request.query_params.get('q') or '',
+            scheduled=scheduled_param,
         )
-        total = qs.count()
+        agg = qs.aggregate(
+            total=Count('id'),
+            recipients=Sum('total_recipients'),
+            sent=Sum('sent_count'),
+            delivered=Sum('delivered_count'),
+            read=Sum('read_count'),
+            failed=Sum('failed_count'),
+            replied=Sum('replied_count'),
+            issue_campaigns=Count(
+                'id',
+                filter=Q(failed_count__gt=0) | Q(status__in=['FAILED', 'PARTIAL']),
+            ),
+            live_campaigns=Count(
+                'id',
+                filter=Q(status__in=['CONFIRMED', 'QUEUED', 'PROCESSING']),
+            ),
+        )
+        total = agg['total'] or 0
+        sum_recipients = agg['recipients'] or 0
+        sum_sent = agg['sent'] or 0
+        sum_delivered = agg['delivered'] or 0
+        sum_read = agg['read'] or 0
+        sum_failed = agg['failed'] or 0
+        summary = {
+            'total_campaigns': total,
+            'total_recipients': sum_recipients,
+            'sent': sum_sent,
+            'delivered': sum_delivered,
+            'read': sum_read,
+            'failed': sum_failed,
+            'replied': agg['replied'] or 0,
+            'delivery_rate': round(100.0 * sum_delivered / sum_sent, 1) if sum_sent else 0.0,
+            'read_rate': round(100.0 * sum_read / sum_sent, 1) if sum_sent else 0.0,
+            'fail_rate': round(100.0 * sum_failed / sum_recipients, 1) if sum_recipients else 0.0,
+            'issue_campaigns': agg['issue_campaigns'] or 0,
+            'live_campaigns': agg['live_campaigns'] or 0,
+        }
         limit = _int_q(request, 'limit', self.MAX_LIMIT if not request.query_params.get('limit') else self.DEFAULT_LIMIT, 1, self.MAX_LIMIT)
         offset = _int_q(request, 'offset', 0, 0, 10_000_000)
         rows = list(qs.order_by('-created_at')[offset:offset + limit])
@@ -280,6 +380,8 @@ class CampaignListCreateView(CampaignBulkView):
             'limit': limit,
             'offset': offset,
             'has_more': offset + len(rows) < total,
+            'summary': summary,
+            'creators': creators,
         })
 
     def post(self, request):
@@ -298,6 +400,17 @@ class CampaignListCreateView(CampaignBulkView):
         if client_token:
             existing = OutboundCampaignRepository.get_by_client_token(kurum_id, client_token)
             if existing is not None:
+                if (
+                    existing.created_by_id != request.user.id
+                    and not user_can_manage_campaign(request.user, existing)
+                ):
+                    return Response(
+                        {'error': 'Bu istek anahtarı başka bir gönderime ait.'},
+                        status=status.HTTP_409_CONFLICT,
+                    )
+                gate = assert_record_sube_access(request, kurum_id, existing.sube_id)
+                if gate:
+                    return gate
                 # Aynı gönderim denemesinin tekrarı: mevcut kampanyayı döndür, yeni açma
                 data = CampaignDetailSerializer(existing).data
                 data['idempotent_replay'] = True
@@ -333,11 +446,26 @@ class CampaignListCreateView(CampaignBulkView):
             existing = OutboundCampaignRepository.get_by_client_token(kurum_id, client_token)
             if existing is None:
                 raise
+            if (
+                existing.created_by_id != request.user.id
+                and not user_can_manage_campaign(request.user, existing)
+            ):
+                return Response(
+                    {'error': 'Bu istek anahtarı başka bir gönderime ait.'},
+                    status=status.HTTP_409_CONFLICT,
+                )
+            gate = assert_record_sube_access(request, kurum_id, existing.sube_id)
+            if gate:
+                return gate
             data = CampaignDetailSerializer(existing).data
             data['idempotent_replay'] = True
             return Response(data, status=status.HTTP_200_OK)
 
         if serializer.validated_data.get('draft_only'):
+            opts = dict(campaign.send_options_json) if isinstance(campaign.send_options_json, dict) else {}
+            opts['draft_only'] = True
+            campaign.send_options_json = opts
+            campaign.save(update_fields=['send_options_json', 'updated_at'])
             return Response(CampaignDetailSerializer(campaign).data, status=status.HTTP_201_CREATED)
 
         if serializer.validated_data.get('scheduled_at'):
@@ -368,6 +496,16 @@ class CampaignDetailView(CampaignBulkView):
         gate = assert_record_sube_access(request, kurum_id, campaign.sube_id)
         if gate:
             return gate
+        if not user_can_manage_campaign(request.user, campaign):
+            from apps.communication.application.account_resolver import AccountResolver
+            acc_ids = {
+                str(aid)
+                for aid in AccountResolver.accessible_account_ids(
+                    kurum_id=kurum_id, user=request.user, sube_id=sube_id,
+                )
+            }
+            if not campaign.channel_config_id or str(campaign.channel_config_id) not in acc_ids:
+                return Response({'error': 'Bu kampanyaya erişim yetkiniz yok.'}, status=status.HTTP_403_FORBIDDEN)
 
         from apps.communication.application.campaign_service import CampaignStatsService
         from apps.communication.domain.enums import CampaignStatus
@@ -384,13 +522,6 @@ class CampaignDetailView(CampaignBulkView):
             CampaignStatus.QUEUED, CampaignStatus.PROCESSING, CampaignStatus.CONFIRMED,
         ) or young:
             CampaignStatsService.refresh_campaign_stats(campaign.id)
-            if campaign.status in (
-                CampaignStatus.QUEUED, CampaignStatus.PROCESSING, CampaignStatus.CONFIRMED,
-            ):
-                from apps.communication.application.celery_dispatch import (
-                    dispatch_process_outbound_queue,
-                )
-                dispatch_process_outbound_queue(drain=True, background=True)
         else:
             CampaignStatsService.refresh_if_dirty(campaign.id)
         campaign.refresh_from_db()
@@ -431,6 +562,16 @@ class CampaignDeliveriesView(CampaignBulkView):
         gate = assert_record_sube_access(request, kurum_id, campaign.sube_id)
         if gate:
             return gate
+        if not user_can_manage_campaign(request.user, campaign):
+            from apps.communication.application.account_resolver import AccountResolver
+            acc_ids = {
+                str(aid)
+                for aid in AccountResolver.accessible_account_ids(
+                    kurum_id=kurum_id, user=request.user, sube_id=sube_id,
+                )
+            }
+            if not campaign.channel_config_id or str(campaign.channel_config_id) not in acc_ids:
+                return Response({'error': 'Bu kampanyaya erişim yetkiniz yok.'}, status=status.HTTP_403_FORBIDDEN)
 
         limit = _int_q(request, 'limit', 50, 1, 200)
         offset = _int_q(request, 'offset', 0, 0, 10_000_000)
@@ -610,3 +751,154 @@ class CampaignCancelView(CampaignBulkView):
             return Response({'error': str(exc.message if hasattr(exc, 'message') else exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         return Response(CampaignDetailSerializer(campaign).data)
+
+
+def _safe_cell(value):
+    """CSV/Excel formül enjeksiyonunu önler."""
+    text = '' if value is None else str(value)
+    if text and text[0] in ('=', '+', '-', '@', '\t', '\r'):
+        return f"'{text}"
+    return text
+
+
+_EXPORT_ROLE_LABELS = {
+    'OGRENCI': 'Öğrenci',
+    'STUDENT': 'Öğrenci',
+    'VELI': 'Veli',
+    'PARENT': 'Veli',
+    'PERSONEL': 'Personel',
+    'STAFF': 'Personel',
+}
+
+_EXPORT_STATUS_LABELS = {
+    'PENDING': 'Bekliyor',
+    'QUEUED': 'Kuyrukta',
+    'SENDING': 'Gönderiliyor',
+    'SENT': 'Gönderildi',
+    'DELIVERED': 'İletildi',
+    'READ': 'Okundu',
+    'FAILED': 'Başarısız',
+    'CANCELLED': 'İptal',
+}
+
+
+class CampaignDeliveriesExportView(CampaignBulkView):
+    """Kampanya alıcı listesini filtreli CSV veya XLSX olarak dışa aktarır."""
+
+    MAX_EXPORT = 5000
+
+    def get(self, request, campaign_id):
+        kurum_id, sube_id, err = resolve_kurum_and_sube(request)
+        if err:
+            return err
+        campaign = OutboundCampaignRepository.get_by_id(kurum_id, campaign_id, sube_id=sube_id)
+        if not campaign:
+            return Response({'error': 'Kampanya bulunamadı.'}, status=status.HTTP_404_NOT_FOUND)
+        gate = assert_record_sube_access(request, kurum_id, campaign.sube_id)
+        if gate:
+            return gate
+        if not user_can_manage_campaign(request.user, campaign):
+            from apps.communication.application.account_resolver import AccountResolver
+            acc_ids = {
+                str(aid)
+                for aid in AccountResolver.accessible_account_ids(
+                    kurum_id=kurum_id, user=request.user, sube_id=sube_id,
+                )
+            }
+            if not campaign.channel_config_id or str(campaign.channel_config_id) not in acc_ids:
+                return Response({'error': 'Bu kampanyaya erişim yetkiniz yok.'}, status=status.HTTP_403_FORBIDDEN)
+
+        fmt = (
+            request.query_params.get('file_format')
+            or request.query_params.get('ext')
+            or 'csv'
+        ).strip().lower()
+        if fmt not in ('csv', 'xlsx'):
+            fmt = 'csv'
+        status_filter = (request.query_params.get('status') or '').strip()
+        q = (request.query_params.get('q') or '').strip()
+
+        archive = getattr(campaign, 'delivery_archive', None) if campaign.deliveries_archived_at else None
+        if archive is not None and not Message.objects.filter(campaign=campaign).exists():
+            rows = list(archive.rows or [])
+            if status_filter:
+                wanted = {x.strip().upper() for x in status_filter.split(',') if x.strip()}
+                rows = [r for r in rows if (r.get('status') or '').upper() in wanted]
+            if q:
+                ql = q.lower()
+                rows = [
+                    r for r in rows
+                    if ql in (r.get('contact_name') or '').lower() or ql in (r.get('phone') or '')
+                ]
+            rows = rows[:self.MAX_EXPORT]
+        else:
+            rows = _campaign_deliveries(
+                campaign,
+                limit=self.MAX_EXPORT,
+                offset=0,
+                status_filter=status_filter,
+                q=q,
+                include_skipped=(not status_filter and not q),
+            )
+
+        headers = [
+            'Öğrenci', 'Alıcı', 'Rol', 'Telefon', 'Durum',
+            'Gönderim Zamanı', 'İletildi', 'Okundu', 'Deneme', 'Hata Özeti', 'Hata Detayı',
+        ]
+        table = []
+        for r in rows:
+            st_key = (r.get('status') or '').upper()
+            role_key = (r.get('contact_type') or '').upper()
+            table.append([
+                _safe_cell(r.get('student_name') or ''),
+                _safe_cell(r.get('contact_name') or ''),
+                _safe_cell(_EXPORT_ROLE_LABELS.get(role_key, role_key or '—')),
+                _safe_cell(r.get('phone') or ''),
+                _safe_cell(_EXPORT_STATUS_LABELS.get(st_key, st_key)),
+                _safe_cell(r.get('sent_at') or ''),
+                _safe_cell(r.get('delivered_at') or ''),
+                _safe_cell(r.get('read_at') or ''),
+                r.get('attempt_count') or 0,
+                _safe_cell(r.get('failed_reason_short') or ''),
+                _safe_cell(r.get('failed_reason') or ''),
+            ])
+
+        import re as _re
+        slug = _re.sub(r'[^a-zA-Z0-9_-]+', '_', (campaign.title or 'gonderim')[:40]).strip('_') or 'gonderim'
+
+        from django.http import HttpResponse, StreamingHttpResponse
+        if fmt == 'xlsx':
+            import io
+            from openpyxl import Workbook
+            wb = Workbook(write_only=True)
+            ws = wb.create_sheet(title='Alıcılar')
+            ws.append(headers)
+            for row in table:
+                ws.append(row)
+            buf = io.BytesIO()
+            wb.save(buf)
+            resp = HttpResponse(
+                buf.getvalue(),
+                content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+            )
+            resp['Content-Disposition'] = f'attachment; filename="{slug}_alicilar.xlsx"'
+            return resp
+
+        import csv
+        import io
+
+        class _Echo:
+            def write(self, value):
+                return value
+
+        writer = csv.writer(_Echo())
+
+        def _csv_stream():
+            yield '\ufeff'
+            yield writer.writerow(headers)
+            for row in table:
+                yield writer.writerow(row)
+
+        resp = StreamingHttpResponse(_csv_stream(), content_type='text/csv; charset=utf-8')
+        resp['Content-Disposition'] = f'attachment; filename="{slug}_alicilar.csv"'
+        return resp

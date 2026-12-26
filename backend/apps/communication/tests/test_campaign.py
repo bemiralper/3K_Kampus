@@ -25,7 +25,7 @@ from apps.sube.domain.models import Sube
 User = get_user_model()
 
 
-def _assign_bulk_role(user, role_code: str = 'admin_bulk'):
+def _assign_bulk_role(user, role_code: str = 'admin_bulk', kurum=None):
     role, _ = Role.objects.get_or_create(
         code=role_code,
         defaults={'name': role_code, 'level': 10, 'is_system_role': True},
@@ -36,7 +36,7 @@ def _assign_bulk_role(user, role_code: str = 'admin_bulk'):
             defaults={'name': code, 'module': 'communication', 'permission_type': 'write'},
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-    UserRole.objects.update_or_create(user=user, defaults={'role': role})
+    UserRole.objects.update_or_create(user=user, defaults={'role': role, 'kurum': kurum})
 
 
 # Bu sınıf kitle çözümlemesi ve kuyruk davranışını sınar; şablon zorunluluğu
@@ -599,10 +599,10 @@ class CoachBulkScopeTest(TestCase):
                 defaults={'name': 'Koç', 'level': 100, 'is_system_role': True},
             )
             RolePermission.objects.get_or_create(role=role, permission=perm)
-        UserRole.objects.update_or_create(user=self.coach_user, defaults={'role': role})
+        UserRole.objects.update_or_create(user=self.coach_user, defaults={'role': role, 'kurum': self.kurum})
 
         self.admin_user = User.objects.create_user(username='admin_bulk', password='pass')
-        _assign_bulk_role(self.admin_user)
+        _assign_bulk_role(self.admin_user, kurum=self.kurum)
 
         self.client = APIClient()
 

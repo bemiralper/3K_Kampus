@@ -99,7 +99,7 @@ export default function AnchoredPopover({
     if (!open) return;
     const html = document.documentElement;
     const locked: HTMLElement[] = [html, document.body];
-    document.querySelectorAll(".app-main, .app-content, .coach-main, .coach-content").forEach((el) => {
+    document.querySelectorAll(".app-main, .app-content, .coach-main, .coach-content, .muhasebe-main, .muhasebe-content").forEach((el) => {
       locked.push(el as HTMLElement);
     });
     const previous = locked.map((el) => el.style.overflow);

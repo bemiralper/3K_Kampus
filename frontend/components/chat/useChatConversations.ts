@@ -22,6 +22,8 @@ export interface ChatFilters {
   kinds: ChatContactKind[];
   time: ChatTimeFilter;
   search: string;
+  /** Yalnızca portal genelinde departman kilitli değilken (Admin) kullanılır. */
+  department?: string;
 }
 
 export const DEFAULT_FILTERS: ChatFilters = {
@@ -29,6 +31,7 @@ export const DEFAULT_FILTERS: ChatFilters = {
   kinds: [],
   time: "all",
   search: "",
+  department: "",
 };
 
 export function filtersAreDefault(filters: ChatFilters): boolean {
@@ -36,6 +39,7 @@ export function filtersAreDefault(filters: ChatFilters): boolean {
     filters.quick === "all" &&
     filters.kinds.length === 0 &&
     filters.time === "all" &&
+    !filters.department &&
     !filters.search.trim()
   );
 }
@@ -80,6 +84,7 @@ export function useChatConversations({ accountId, department, initialQuick }: Op
     return () => clearTimeout(handle);
   }, [filters.search]);
 
+  const effectiveDepartment = department || filters.department || undefined;
   const query = useMemo(
     () => ({
       quick: filters.quick,
@@ -87,9 +92,9 @@ export function useChatConversations({ accountId, department, initialQuick }: Op
       time: filters.time,
       search: debouncedSearch,
       accountId,
-      department,
+      department: effectiveDepartment,
     }),
-    [filters.quick, filters.kinds, filters.time, debouncedSearch, accountId, department],
+    [filters.quick, filters.kinds, filters.time, debouncedSearch, accountId, effectiveDepartment],
   );
 
   const load = useCallback(
@@ -103,7 +108,13 @@ export function useChatConversations({ accountId, department, initialQuick }: Op
       try {
         const data = await fetchChatConversations({ ...query, limit });
         if (token !== requestRef.current) return;
-        setItems(sortConversations(data.conversations));
+        const seenIds = new Set<string>();
+        const unique = data.conversations.filter((c) => {
+          if (seenIds.has(c.id)) return false;
+          seenIds.add(c.id);
+          return true;
+        });
+        setItems(sortConversations(unique));
         setTotal(data.total);
         setNextCursor(data.next_cursor ?? null);
         setHasMore(!!data.next_cursor || !!data.has_more);
@@ -120,6 +131,7 @@ export function useChatConversations({ accountId, department, initialQuick }: Op
 
   const loadMore = useCallback(async () => {
     if (loadingMore || !hasMore) return;
+    const token = requestRef.current;
     setLoadingMore(true);
     try {
       // İmleç varsa onunla; eski sunucuya karşı `offset` yedeği korunur.
@@ -128,6 +140,7 @@ export function useChatConversations({ accountId, department, initialQuick }: Op
         limit: PAGE_SIZE,
         ...(nextCursor ? { cursor: nextCursor } : { offset: items.length }),
       });
+      if (token !== requestRef.current) return;
       setItems((prev) => {
         const seen = new Set(prev.map((c) => c.id));
         return sortConversations([
@@ -139,7 +152,7 @@ export function useChatConversations({ accountId, department, initialQuick }: Op
       setNextCursor(data.next_cursor ?? null);
       setHasMore(!!data.next_cursor || !!data.has_more);
     } catch {
-      setHasMore(false);
+      // Geçici hata — kullanıcının yeniden denemesini kalıcı engelleme
     } finally {
       setLoadingMore(false);
     }

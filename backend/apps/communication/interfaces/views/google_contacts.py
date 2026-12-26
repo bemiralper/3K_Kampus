@@ -1,6 +1,7 @@
 """Google Kişiler bağlantısı ve senkron API."""
 from __future__ import annotations
 
+import uuid
 from urllib.parse import quote
 
 from django.http import HttpResponseRedirect
@@ -10,8 +11,10 @@ from rest_framework.response import Response
 
 from apps.communication.application.google_contacts.oauth import (
     CALLBACK_PATH,
+    OAUTH_NONCE_COOKIE,
+    STATE_MAX_AGE,
     GoogleOAuthError,
-    build_authorization_url,
+    build_authorization_url_with_nonce,
     connect_account,
     credentials_for,
     load_state,
@@ -32,6 +35,31 @@ from apps.communication.domain.models import GoogleContactsAccount
 from apps.communication.interfaces.views._context import resolve_kurum_and_sube
 from apps.communication.interfaces.views.base import CommunicationAPIView
 from apps.communication.permissions import CommunicationConfigPermission
+
+
+def _parse_bool(value, *, default: bool = False) -> bool:
+    if value is None:
+        return default
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, str):
+        low = value.strip().lower()
+        if low in ('1', 'true', 'yes', 'evet'):
+            return True
+        if low in ('0', 'false', 'no', 'hayir', 'hayır', ''):
+            return False
+    if isinstance(value, int):
+        return value != 0
+    return default
+
+
+def _parse_uuid(value) -> str | None:
+    if not value:
+        return None
+    try:
+        return str(uuid.UUID(str(value)))
+    except (ValueError, TypeError, AttributeError):
+        return None
 
 
 def _account_payload(account: GoogleContactsAccount) -> dict:
@@ -122,14 +150,24 @@ class GoogleContactsConnectView(CommunicationAPIView):
             )
         origin = (request.data.get('origin') or '').strip()
         try:
-            authorization_url = build_authorization_url(
+            authorization_url, nonce = build_authorization_url_with_nonce(
                 kurum_id=kurum_id,
                 user_id=request.user.id,
                 origin=origin,
             )
         except GoogleOAuthError as exc:
             return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        return Response({'authorization_url': authorization_url})
+        response = Response({'authorization_url': authorization_url})
+        response.set_cookie(
+            OAUTH_NONCE_COOKIE,
+            nonce,
+            max_age=STATE_MAX_AGE,
+            path=CALLBACK_PATH,
+            httponly=True,
+            samesite='Lax',
+            secure=request.is_secure(),
+        )
+        return response
 
 
 class GoogleContactsSyncView(CommunicationAPIView):
@@ -139,11 +177,14 @@ class GoogleContactsSyncView(CommunicationAPIView):
         kurum_id, _sube_id, err = resolve_kurum_and_sube(request)
         if err:
             return err
-        account_id = request.data.get('account_id') or None
-        enqueue = bool(request.data.get('enqueue'))
-        enqueue_only = bool(request.data.get('enqueue_only'))
-        retry_failed = bool(request.data.get('retry_failed'))
-        if request.data.get('background'):
+        account_id_raw = request.data.get('account_id') or None
+        account_id = _parse_uuid(account_id_raw) if account_id_raw else None
+        if account_id_raw and not account_id:
+            return Response({'error': 'Geçersiz hesap kimliği.'}, status=status.HTTP_400_BAD_REQUEST)
+        enqueue = _parse_bool(request.data.get('enqueue'))
+        enqueue_only = _parse_bool(request.data.get('enqueue_only'))
+        retry_failed = _parse_bool(request.data.get('retry_failed'))
+        if _parse_bool(request.data.get('background')):
             if not account_id:
                 return Response({'error': 'Hesap seçin.'}, status=status.HTTP_400_BAD_REQUEST)
             result = start_background_sync(
@@ -189,7 +230,7 @@ class GoogleContactsDisconnectView(CommunicationAPIView):
             limit = 25
         result = disconnect_account(
             account,
-            purge=bool(request.data.get('purge')),
+            purge=_parse_bool(request.data.get('purge')),
             limit=limit,
         )
         result['account'] = _account_payload(account)
@@ -206,7 +247,12 @@ class GoogleContactsCallbackView(View):
         kurum_id = None
         user_id = None
         try:
-            payload = load_state(state) if state else {}
+            cookie_nonce = request.COOKIES.get(OAUTH_NONCE_COOKIE)
+            payload = (
+                load_state(state, consume=True, expected_nonce=cookie_nonce)
+                if state
+                else {}
+            )
             origin = payload.get('origin')
             redirect_uri = payload.get('redirect_uri') or ''
             kurum_id = payload.get('kurum_id')
@@ -238,7 +284,9 @@ class GoogleContactsCallbackView(View):
 def _redirect(origin: str | None, *, email: str = '', error: str = '') -> HttpResponseRedirect:
     base = safe_return_origin(origin)
     if error:
-        target = f'{base}/admin/iletisim/google-kisiler?google=error&message={quote(error[:180])}'
+        target = f'{base}/admin/iletisim/whatsapp-hesaplari?tab=google&google=error&message={quote(error[:180])}'
     else:
-        target = f'{base}/admin/iletisim/google-kisiler?google=connected&email={quote(email)}'
-    return HttpResponseRedirect(target)
+        target = f'{base}/admin/iletisim/whatsapp-hesaplari?tab=google&google=connected&email={quote(email)}'
+    response = HttpResponseRedirect(target)
+    response.delete_cookie(OAUTH_NONCE_COOKIE, path=CALLBACK_PATH, samesite='Lax')
+    return response

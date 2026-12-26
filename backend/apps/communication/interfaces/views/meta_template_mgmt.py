@@ -46,6 +46,66 @@ def _err(exc: MetaTemplateServiceError):
     return Response({'error': exc.message}, status=exc.status_code)
 
 
+def _parse_bool(value, default: bool = False) -> bool:
+    if isinstance(value, bool):
+        return value
+    if value is None:
+        return default
+    raw = str(value).strip().lower()
+    if raw in ('1', 'true', 'yes', 'on'):
+        return True
+    if raw in ('0', 'false', 'no', 'off', ''):
+        return False
+    return default
+
+
+def _assert_account_sube_access(request, kurum_id: int, sube_id, account_id):
+    """Hesap bu kuruma ait mi ve kullanıcı bu şube/rol ile erişebilir mi."""
+    import uuid as _uuid
+
+    from apps.communication.application.account_resolver import AccountResolver
+    from apps.communication.infrastructure.repository import ChannelConfigRepository
+
+    if not account_id:
+        return None, None
+    try:
+        _uuid.UUID(str(account_id))
+    except (ValueError, TypeError):
+        return None, Response({'error': 'channel_config_id geçersiz UUID.'}, status=status.HTTP_400_BAD_REQUEST)
+    account = ChannelConfigRepository.get_by_id(kurum_id, account_id)
+    if account is None:
+        return None, Response({'error': 'WhatsApp hesabı bulunamadı.'}, status=status.HTTP_404_NOT_FOUND)
+    if not AccountResolver.user_can_access_account(request.user, account, sube_id):
+        return None, Response(
+            {'error': 'Bu WhatsApp hesabına bu şube/rol ile erişim yetkiniz yok.'},
+            status=status.HTTP_403_FORBIDDEN,
+        )
+    return account, None
+
+
+def _validate_example_media_magic(upload, suffix: str) -> bool:
+    """Örnek medya dosyasının ilk baytlarının uzantıyla eşleştiğini doğrular."""
+    pos = None
+    try:
+        if hasattr(upload, 'tell'):
+            pos = upload.tell()
+        if hasattr(upload, 'seek'):
+            upload.seek(0)
+        head = upload.read(16) or b''
+    finally:
+        if hasattr(upload, 'seek'):
+            upload.seek(pos or 0)
+    if suffix == '.pdf':
+        return head.startswith(b'%PDF-')
+    if suffix == '.png':
+        return head.startswith(b'\x89PNG\r\n\x1a\n')
+    if suffix in ('.jpg', '.jpeg'):
+        return head.startswith(b'\xff\xd8\xff')
+    if suffix == '.mp4':
+        return len(head) >= 12 and head[4:8] == b'ftyp'
+    return False
+
+
 class MetaTemplateListCreateView(APIView):
     def get_permissions(self):
         if self.request.method == 'GET':
@@ -60,6 +120,13 @@ class MetaTemplateListCreateView(APIView):
             request.query_params.get('account_id')
             or request.query_params.get('channel_config_id')
         )
+        if account_id:
+            import uuid as _uuid
+
+            try:
+                _uuid.UUID(str(account_id))
+            except (ValueError, TypeError):
+                return Response({'error': 'account_id geçersiz UUID.'}, status=status.HTTP_400_BAD_REQUEST)
         include_shared = request.query_params.get('include_shared_waba', '1') not in (
             '0', 'false', 'False', 'no',
         )
@@ -81,13 +148,21 @@ class MetaTemplateListCreateView(APIView):
             dedupe=dedupe,
         )
         qs = MetaTemplateService.restrict_qs_to_sube(qs, kurum_id, _sube_id, user=request.user)
+        items = list(qs)
+        from apps.communication.application.notification_binding_service import (
+            bulk_list_meta_template_binding_usages,
+        )
+
+        usages_map = bulk_list_meta_template_binding_usages([tpl.id for tpl in items])
         shared_ids = (
             MetaTemplateService.shared_account_ids(kurum_id, account_id)
             if account_id else []
         )
         return Response({
-            'templates': WhatsAppMetaTemplateSerializer(qs, many=True).data,
-            'total': qs.count(),
+            'templates': WhatsAppMetaTemplateSerializer(
+                items, many=True, context={'meta_usages_map': usages_map},
+            ).data,
+            'total': len(items),
             'shared_waba_account_ids': [str(i) for i in shared_ids],
             'shared_waba_account_count': len(shared_ids),
         })
@@ -109,64 +184,62 @@ class MetaTemplateListCreateView(APIView):
                 {'error': 'channel_config_id zorunludur.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        try:
-            tpl = MetaTemplateService.create_draft(
-                kurum_id,
-                channel_config_id=account_id,
-                name=data.get('name') or '',
-                language=data.get('language') or 'tr',
-                meta_category=data.get('meta_category'),
-                body_named=data.get('body_named') or '',
-                header_json=data.get('header_json') or {},
-                footer_text=data.get('footer_text') or '',
-                buttons_json=data.get('buttons_json') or [],
-                usage_scope=data.get('usage_scope'),
-                template_group=data.get('template_group') or '',
-                campaign_audience=data.get('campaign_audience') or '',
-                campaign_family=data.get('campaign_family') or '',
-                example_values_json=data.get('example_values_json') or {},
-                user=request.user,
-            )
-        except MetaTemplateServiceError as exc:
-            return _err(exc)
+        _acct, acct_err = _assert_account_sube_access(request, kurum_id, _sube_id, account_id)
+        if acct_err:
+            return acct_err
+        from django.core.exceptions import ValidationError
+        from django.db import transaction
 
         pairing = None
-        if data.get('also_create_app_template'):
-            from django.core.exceptions import ValidationError
-
-            from apps.communication.application.template_pairing_service import (
-                PAIRING_INFO,
-                TemplatePairingService,
-            )
-            from apps.communication.interfaces.serializers.template import (
-                MessageTemplateSerializer,
-            )
-
-            try:
-                app_tpl = TemplatePairingService.create_app_from_meta(
-                    tpl,
-                    sube_id=_sube_id,
+        try:
+            with transaction.atomic():
+                tpl = MetaTemplateService.create_draft(
+                    kurum_id,
+                    channel_config_id=account_id,
+                    name=data.get('name') or '',
+                    language=data.get('language') or 'tr',
+                    meta_category=data.get('meta_category'),
+                    body_named=data.get('body_named') or '',
+                    header_json=data.get('header_json') or {},
+                    footer_text=data.get('footer_text') or '',
+                    buttons_json=data.get('buttons_json') or [],
+                    usage_scope=data.get('usage_scope'),
+                    template_group=data.get('template_group') or '',
+                    campaign_audience=data.get('campaign_audience') or '',
+                    campaign_family=data.get('campaign_family') or '',
+                    example_values_json=data.get('example_values_json') or {},
                     user=request.user,
-                    category=(data.get('app_template_category') or '').strip() or None,
-                    audience_scope=(
-                        data.get('app_template_audience_scope') or ''
-                    ).strip() or None,
-                    display_name=(data.get('app_template_name') or '').strip() or None,
                 )
-            except ValidationError as exc:
-                return Response(
-                    {
-                        'error': (
-                            f'Meta taslağı oluşturuldu ancak uygulama şablonu eklenemedi: {exc}'
-                        ),
-                        'template': WhatsAppMetaTemplateSerializer(tpl).data,
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            pairing = {
-                'app_template': MessageTemplateSerializer(app_tpl).data,
-                'info': PAIRING_INFO,
-            }
+                if data.get('also_create_app_template'):
+                    from apps.communication.application.template_pairing_service import (
+                        PAIRING_INFO,
+                        TemplatePairingService,
+                    )
+                    from apps.communication.interfaces.serializers.template import (
+                        MessageTemplateSerializer,
+                    )
+
+                    app_tpl = TemplatePairingService.create_app_from_meta(
+                        tpl,
+                        sube_id=_sube_id,
+                        user=request.user,
+                        category=(data.get('app_template_category') or '').strip() or None,
+                        audience_scope=(
+                            data.get('app_template_audience_scope') or ''
+                        ).strip() or None,
+                        display_name=(data.get('app_template_name') or '').strip() or None,
+                    )
+                    pairing = {
+                        'app_template': MessageTemplateSerializer(app_tpl).data,
+                        'info': PAIRING_INFO,
+                    }
+        except MetaTemplateServiceError as exc:
+            return _err(exc)
+        except ValidationError as exc:
+            return Response(
+                {'error': f'Şablon çifti oluşturulamadı (tüm işlemler geri alındı): {exc}'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         payload = WhatsAppMetaTemplateSerializer(tpl).data
         if pairing:
@@ -209,30 +282,8 @@ class MetaTemplateDetailView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
         data = ser.validated_data
-        # Kullanım alanı / şablon grubu Meta'ya gitmeyen yerel alanlar; onaylıda da değişebilir.
-        usage_touched = 'usage_scope' in request.data
-        if usage_touched:
-            try:
-                MetaTemplateService.set_usage_scope(tpl, data.get('usage_scope'))
-            except MetaTemplateServiceError as exc:
-                return _err(exc)
-            tpl.refresh_from_db()
-        if 'template_group' in request.data:
-            tpl = MetaTemplateService.set_template_group(tpl, data.get('template_group') or '')
-        if 'campaign_audience' in request.data or 'campaign_family' in request.data:
-            tpl = MetaTemplateService.set_campaign_tags(
-                tpl,
-                campaign_audience=(
-                    data.get('campaign_audience')
-                    if 'campaign_audience' in request.data
-                    else None
-                ),
-                campaign_family=(
-                    data.get('campaign_family')
-                    if 'campaign_family' in request.data
-                    else None
-                ),
-            )
+        from django.db import transaction
+
         editable = {
             key: data.get(key)
             for key in (
@@ -242,15 +293,32 @@ class MetaTemplateDetailView(APIView):
             )
             if key in request.data
         }
-        if not editable:
-            return Response(WhatsAppMetaTemplateSerializer(tpl).data)
+        usage_touched = 'usage_scope' in request.data
         try:
-            tpl = MetaTemplateService.update_draft(tpl, **editable)
+            with transaction.atomic():
+                if editable:
+                    tpl = MetaTemplateService.update_draft(tpl, **editable)
+                if usage_touched:
+                    MetaTemplateService.set_usage_scope(tpl, data.get('usage_scope'))
+                    tpl.refresh_from_db()
+                if 'template_group' in request.data:
+                    tpl = MetaTemplateService.set_template_group(tpl, data.get('template_group') or '')
+                if 'campaign_audience' in request.data or 'campaign_family' in request.data:
+                    tpl = MetaTemplateService.set_campaign_tags(
+                        tpl,
+                        campaign_audience=(
+                            data.get('campaign_audience')
+                            if 'campaign_audience' in request.data
+                            else None
+                        ),
+                        campaign_family=(
+                            data.get('campaign_family')
+                            if 'campaign_family' in request.data
+                            else None
+                        ),
+                    )
         except MetaTemplateServiceError as exc:
             return _err(exc)
-        # update_draft full save sonrası usage_scope zaten nesnede; emin olmak için
-        if usage_touched and data.get('usage_scope') and tpl.usage_scope != data.get('usage_scope'):
-            tpl = MetaTemplateService.set_usage_scope(tpl, data.get('usage_scope'))
         return Response(WhatsAppMetaTemplateSerializer(tpl).data)
 
     def delete(self, request, template_id):
@@ -353,7 +421,7 @@ class MetaTemplateBulkDeleteView(APIView):
     permission_classes = [CommunicationConfigPermission]
 
     def post(self, request):
-        kurum_id, _sube_id, err = resolve_kurum_and_sube(request)
+        kurum_id, sube_id, err = resolve_kurum_and_sube(request)
         if err:
             return err
         raw_ids = request.data.get('ids') or request.data.get('template_ids') or []
@@ -362,15 +430,17 @@ class MetaTemplateBulkDeleteView(APIView):
                 {'error': 'Silinecek şablon id listesi gerekli.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        delete_on_meta = bool(
-            request.data.get('delete_on_meta')
-            in (True, 1, '1', 'true', 'True')
-        )
-        result = MetaTemplateService.bulk_delete(
-            kurum_id,
-            raw_ids,
-            delete_on_meta=delete_on_meta,
-        )
+        delete_on_meta = _parse_bool(request.data.get('delete_on_meta'), False)
+        try:
+            result = MetaTemplateService.bulk_delete(
+                kurum_id,
+                raw_ids,
+                delete_on_meta=delete_on_meta,
+                sube_id=sube_id,
+                user=request.user,
+            )
+        except MetaTemplateServiceError as exc:
+            return _err(exc)
         return Response(result)
 
 
@@ -431,16 +501,28 @@ class MetaTemplateImportAppBulkView(APIView):
         kurum_id, sube_id, err = resolve_kurum_and_sube(request)
         if err:
             return err
+        acct_id = request.data.get('channel_config_id') or request.data.get('account_id')
+        if acct_id:
+            _acct, acct_err = _assert_account_sube_access(request, kurum_id, sube_id, acct_id)
+            if acct_err:
+                return acct_err
+        from django.core.exceptions import PermissionDenied
+
+        from apps.communication.application.template_audience import assert_can_write_template
+        from apps.communication.domain.enums import TemplateAudienceScope
+
+        target_scope = (request.data.get('audience_scope') or '').strip() or TemplateAudienceScope.GENEL
+        try:
+            assert_can_write_template(request.user, target_scope)
+        except PermissionDenied as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
         result = TemplatePairingService.import_unpaired_meta_templates(
             kurum_id,
             sube_id=sube_id,
             user=request.user,
-            channel_config_id=(
-                request.data.get('channel_config_id')
-                or request.data.get('account_id')
-            ),
+            channel_config_id=acct_id,
             category=(request.data.get('category') or '').strip() or None,
-            audience_scope=(request.data.get('audience_scope') or '').strip() or None,
+            audience_scope=target_scope,
         )
         return Response(result)
 
@@ -466,14 +548,40 @@ class MetaTemplateExampleMediaUploadView(APIView):
             return Response({'error': 'file zorunludur.'}, status=status.HTTP_400_BAD_REQUEST)
         account = None
         if account_id:
-            account = ChannelConfigRepository.get_by_id(kurum_id, account_id)
+            account, acct_err = _assert_account_sube_access(request, kurum_id, _sube_id, account_id)
+            if acct_err:
+                return acct_err
         if account is None:
             account = ChannelConfigRepository.get_whatsapp_config(kurum_id)
         if not account:
             return Response({'error': 'WhatsApp hesabı bulunamadı.'}, status=status.HTTP_404_NOT_FOUND)
 
-        mime = upload.content_type or 'application/octet-stream'
-        suffix = os.path.splitext(upload.name or '')[1] or ''
+        mime = (upload.content_type or 'application/octet-stream').split(';')[0].strip().lower()
+        suffix = os.path.splitext(upload.name or '')[1].lower()
+        allowed = {'.pdf', '.png', '.jpg', '.jpeg', '.mp4'}
+        if suffix not in allowed:
+            return Response(
+                {'error': 'Desteklenmeyen dosya türü. PDF, PNG, JPG veya MP4 kullanın.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        max_bytes = 5 * 1024 * 1024 if suffix in {'.png', '.jpg', '.jpeg'} else (
+            16 * 1024 * 1024 if suffix == '.mp4' else 100 * 1024 * 1024
+        )
+        if (upload.size or 0) <= 0:
+            return Response(
+                {'error': 'Boş dosya yüklenemez.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if (upload.size or 0) > max_bytes:
+            return Response(
+                {'error': f'Dosya boyutu Meta sınırı olan {max_bytes // (1024 * 1024)} MB değerini aşıyor.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not _validate_example_media_magic(upload, suffix):
+            return Response(
+                {'error': 'Dosya içeriği seçilen uzantıyla (PDF, PNG, JPG, MP4) uyuşmuyor.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
             for chunk in upload.chunks():
                 tmp.write(chunk)
@@ -522,7 +630,10 @@ class MetaTemplateSeedDuyuruView(APIView):
                 {'error': 'channel_config_id zorunludur.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        force = bool(request.data.get('force'))
+        force = _parse_bool(request.data.get('force'), False)
+        _acct, acct_err = _assert_account_sube_access(request, kurum_id, _sube_id, account_id)
+        if acct_err:
+            return acct_err
         try:
             result = CampaignDuyuruTemplateSeedService.seed(
                 kurum_id,
@@ -556,412 +667,122 @@ class MetaTemplateSeedDuyuruView(APIView):
         }, status=status_code)
 
 
-class MetaTemplateSeedKutuphaneYoklamaView(APIView):
+def _run_scoped_seed_view(
+    request,
+    seed_service_cls,
+    *,
+    missing_acct_error: str = 'channel_config_id zorunludur (Meta taslağı için).',
+):
+    """Şube + Meta + Mesaj şablonu oluşturan seed endpoint'leri için ortak yardımcı."""
+    from apps.communication.interfaces.views._context import assert_scope_sube_allowed
+
+    kurum_id, sube_id, err = resolve_kurum_and_sube(request)
+    if err:
+        return err
+    account_id = request.data.get('channel_config_id') or request.data.get('account_id')
+    if not account_id:
+        return Response({'error': missing_acct_error}, status=status.HTTP_400_BAD_REQUEST)
+    force = _parse_bool(request.data.get('force'), False)
+    bind = _parse_bool(request.data.get('bind', True), True)
+    scope_sube = request.data.get('sube_id', sube_id)
+    try:
+        scope_sube_id = int(scope_sube) if scope_sube not in (None, '', 'null') else None
+    except (TypeError, ValueError):
+        scope_sube_id = sube_id
+    gate = assert_scope_sube_allowed(request, kurum_id, scope_sube_id)
+    if gate:
+        return gate
+    _acct, acct_err = _assert_account_sube_access(request, kurum_id, scope_sube_id, account_id)
+    if acct_err:
+        return acct_err
+    try:
+        result = seed_service_cls.seed(
+            kurum_id,
+            sube_id=scope_sube_id,
+            channel_config_id=account_id,
+            user=request.user,
+            skip_existing=not force,
+            bind=bool(bind),
+        )
+    except ValueError as exc:
+        return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    except MetaTemplateServiceError as exc:
+        return _err(exc)
+
+    status_code = status.HTTP_400_BAD_REQUEST if result['errors'] else status.HTTP_200_OK
+    updated_app = result.get('updated_app') or []
+    updated_meta = result.get('updated_meta') or []
+    bound = result.get('bound') or []
+    return Response({
+        'created_app_count': len(result['created_app']),
+        'updated_app_count': len(updated_app),
+        'skipped_app_count': len(result['skipped_app']),
+        'created_meta_count': len(result['created_meta']),
+        'updated_meta_count': len(updated_meta),
+        'skipped_meta_count': len(result['skipped_meta']),
+        'bound_count': len(bound),
+        'created_app': result['created_app'],
+        'updated_app': updated_app,
+        'skipped_app': result['skipped_app'],
+        'created_meta': result['created_meta'],
+        'updated_meta': updated_meta,
+        'skipped_meta': result['skipped_meta'],
+        'bound': bound,
+        'errors': result['errors'],
+        'next_steps': result.get('next_steps') or [],
+        'event_keys': result.get('event_keys') or [],
+        'info': (
+            f"LMS +{len(result['created_app'])}/↻{len(updated_app)}, "
+            f"Meta +{len(result['created_meta'])}/↻{len(updated_meta)}, "
+            f"bağlandı {len(bound)}."
+        ),
+    }, status=status_code)
+
+
+class _BaseScopedSeedView(APIView):
+    permission_classes = [CommunicationConfigPermission]
+    seed_service = None
+    missing_acct_error = 'channel_config_id zorunludur (Meta taslağı için).'
+
+    def post(self, request):
+        return _run_scoped_seed_view(
+            request,
+            self.seed_service,
+            missing_acct_error=self.missing_acct_error,
+        )
+
+
+class MetaTemplateSeedKutuphaneYoklamaView(_BaseScopedSeedView):
     """Kütüphane yoklama (gelmedi/geç/çıkış) Meta + LMS taslaklarını oluşturur ve bağlar."""
-
-    permission_classes = [CommunicationConfigPermission]
-
-    def post(self, request):
-        kurum_id, sube_id, err = resolve_kurum_and_sube(request)
-        if err:
-            return err
-        account_id = (
-            request.data.get('channel_config_id')
-            or request.data.get('account_id')
-        )
-        if not account_id:
-            return Response(
-                {'error': 'channel_config_id zorunludur (Meta taslağı için).'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        force = bool(request.data.get('force'))
-        bind = request.data.get('bind', True)
-        scope_sube = request.data.get('sube_id', sube_id)
-        try:
-            scope_sube_id = int(scope_sube) if scope_sube not in (None, '', 'null') else None
-        except (TypeError, ValueError):
-            scope_sube_id = sube_id
-        try:
-            result = KutuphaneYoklamaTemplateSeedService.seed(
-                kurum_id,
-                sube_id=scope_sube_id,
-                channel_config_id=account_id,
-                user=request.user,
-                skip_existing=not force,
-                bind=bool(bind),
-            )
-        except ValueError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except MetaTemplateServiceError as exc:
-            return _err(exc)
-
-        status_code = (
-            status.HTTP_400_BAD_REQUEST if result['errors'] else status.HTTP_200_OK
-        )
-        return Response({
-            'created_app_count': len(result['created_app']),
-            'updated_app_count': len(result.get('updated_app') or []),
-            'skipped_app_count': len(result['skipped_app']),
-            'created_meta_count': len(result['created_meta']),
-            'updated_meta_count': len(result.get('updated_meta') or []),
-            'skipped_meta_count': len(result['skipped_meta']),
-            'bound_count': len(result.get('bound') or []),
-            'created_app': result['created_app'],
-            'updated_app': result.get('updated_app') or [],
-            'skipped_app': result['skipped_app'],
-            'created_meta': result['created_meta'],
-            'updated_meta': result.get('updated_meta') or [],
-            'skipped_meta': result['skipped_meta'],
-            'bound': result.get('bound') or [],
-            'errors': result['errors'],
-            'next_steps': result.get('next_steps') or [],
-            'event_keys': result.get('event_keys') or [],
-            'info': (
-                f"LMS +{len(result['created_app'])}/↻{len(result.get('updated_app') or [])}, "
-                f"Meta +{len(result['created_meta'])}/↻{len(result.get('updated_meta') or [])}, "
-                f"bağlandı {len(result.get('bound') or [])}."
-            ),
-        }, status=status_code)
+    seed_service = KutuphaneYoklamaTemplateSeedService
 
 
-class MetaTemplateSeedSinifYoklamaView(APIView):
+class MetaTemplateSeedSinifYoklamaView(_BaseScopedSeedView):
     """Sınıf yoklama (gelmedi/geç) Meta + LMS taslaklarını oluşturur ve bağlar."""
-
-    permission_classes = [CommunicationConfigPermission]
-
-    def post(self, request):
-        kurum_id, sube_id, err = resolve_kurum_and_sube(request)
-        if err:
-            return err
-        account_id = (
-            request.data.get('channel_config_id')
-            or request.data.get('account_id')
-        )
-        if not account_id:
-            return Response(
-                {'error': 'channel_config_id zorunludur (Meta taslağı için).'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        force = bool(request.data.get('force'))
-        bind = request.data.get('bind', True)
-        scope_sube = request.data.get('sube_id', sube_id)
-        try:
-            scope_sube_id = int(scope_sube) if scope_sube not in (None, '', 'null') else None
-        except (TypeError, ValueError):
-            scope_sube_id = sube_id
-        try:
-            result = SinifYoklamaTemplateSeedService.seed(
-                kurum_id,
-                sube_id=scope_sube_id,
-                channel_config_id=account_id,
-                user=request.user,
-                skip_existing=not force,
-                bind=bool(bind),
-            )
-        except ValueError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except MetaTemplateServiceError as exc:
-            return _err(exc)
-
-        status_code = (
-            status.HTTP_400_BAD_REQUEST if result['errors'] else status.HTTP_200_OK
-        )
-        return Response({
-            'created_app_count': len(result['created_app']),
-            'updated_app_count': len(result.get('updated_app') or []),
-            'skipped_app_count': len(result['skipped_app']),
-            'created_meta_count': len(result['created_meta']),
-            'updated_meta_count': len(result.get('updated_meta') or []),
-            'skipped_meta_count': len(result['skipped_meta']),
-            'bound_count': len(result.get('bound') or []),
-            'created_app': result['created_app'],
-            'updated_app': result.get('updated_app') or [],
-            'skipped_app': result['skipped_app'],
-            'created_meta': result['created_meta'],
-            'updated_meta': result.get('updated_meta') or [],
-            'skipped_meta': result['skipped_meta'],
-            'bound': result.get('bound') or [],
-            'errors': result['errors'],
-            'next_steps': result.get('next_steps') or [],
-            'event_keys': result.get('event_keys') or [],
-            'info': (
-                f"LMS +{len(result['created_app'])}/↻{len(result.get('updated_app') or [])}, "
-                f"Meta +{len(result['created_meta'])}/↻{len(result.get('updated_meta') or [])}, "
-                f"bağlandı {len(result.get('bound') or [])}."
-            ),
-        }, status=status_code)
+    seed_service = SinifYoklamaTemplateSeedService
 
 
-class MetaTemplateSeedOzelDersView(APIView):
+class MetaTemplateSeedOzelDersView(_BaseScopedSeedView):
     """Özel ders yoklama/telafi Meta + LMS taslaklarını oluşturur ve bağlar."""
-
-    permission_classes = [CommunicationConfigPermission]
-
-    def post(self, request):
-        kurum_id, sube_id, err = resolve_kurum_and_sube(request)
-        if err:
-            return err
-        account_id = (
-            request.data.get('channel_config_id')
-            or request.data.get('account_id')
-        )
-        if not account_id:
-            return Response(
-                {'error': 'channel_config_id zorunludur (Meta taslağı için).'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        force = bool(request.data.get('force'))
-        bind = request.data.get('bind', True)
-        scope_sube = request.data.get('sube_id', sube_id)
-        try:
-            scope_sube_id = int(scope_sube) if scope_sube not in (None, '', 'null') else None
-        except (TypeError, ValueError):
-            scope_sube_id = sube_id
-        try:
-            result = OzelDersTemplateSeedService.seed(
-                kurum_id,
-                sube_id=scope_sube_id,
-                channel_config_id=account_id,
-                user=request.user,
-                skip_existing=not force,
-                bind=bool(bind),
-            )
-        except ValueError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except MetaTemplateServiceError as exc:
-            return _err(exc)
-
-        status_code = (
-            status.HTTP_400_BAD_REQUEST if result['errors'] else status.HTTP_200_OK
-        )
-        return Response({
-            'created_app_count': len(result['created_app']),
-            'updated_app_count': len(result.get('updated_app') or []),
-            'skipped_app_count': len(result['skipped_app']),
-            'created_meta_count': len(result['created_meta']),
-            'updated_meta_count': len(result.get('updated_meta') or []),
-            'skipped_meta_count': len(result['skipped_meta']),
-            'bound_count': len(result.get('bound') or []),
-            'created_app': result['created_app'],
-            'updated_app': result.get('updated_app') or [],
-            'skipped_app': result['skipped_app'],
-            'created_meta': result['created_meta'],
-            'updated_meta': result.get('updated_meta') or [],
-            'skipped_meta': result['skipped_meta'],
-            'bound': result.get('bound') or [],
-            'errors': result['errors'],
-            'next_steps': result.get('next_steps') or [],
-            'event_keys': result.get('event_keys') or [],
-            'info': (
-                f"LMS +{len(result['created_app'])}/↻{len(result.get('updated_app') or [])}, "
-                f"Meta +{len(result['created_meta'])}/↻{len(result.get('updated_meta') or [])}, "
-                f"bağlandı {len(result.get('bound') or [])}."
-            ),
-        }, status=status_code)
+    seed_service = OzelDersTemplateSeedService
 
 
-class MetaTemplateSeedAcademicScheduleView(APIView):
+class MetaTemplateSeedAcademicScheduleView(_BaseScopedSeedView):
     """Sınıf Programı + Öğretmen Programı Meta + LMS taslaklarını oluşturur ve bağlar."""
-
-    permission_classes = [CommunicationConfigPermission]
-
-    def post(self, request):
-        kurum_id, sube_id, err = resolve_kurum_and_sube(request)
-        if err:
-            return err
-        account_id = (
-            request.data.get('channel_config_id')
-            or request.data.get('account_id')
-        )
-        if not account_id:
-            return Response(
-                {'error': 'channel_config_id zorunludur (DOCUMENT Meta taslağı için).'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        force = bool(request.data.get('force'))
-        bind = request.data.get('bind', True)
-        scope_sube = request.data.get('sube_id', sube_id)
-        try:
-            scope_sube_id = int(scope_sube) if scope_sube not in (None, '', 'null') else None
-        except (TypeError, ValueError):
-            scope_sube_id = sube_id
-        try:
-            result = AcademicScheduleTemplateSeedService.seed(
-                kurum_id,
-                sube_id=scope_sube_id,
-                channel_config_id=account_id,
-                user=request.user,
-                skip_existing=not force,
-                bind=bool(bind),
-            )
-        except ValueError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except MetaTemplateServiceError as exc:
-            return _err(exc)
-
-        status_code = (
-            status.HTTP_400_BAD_REQUEST if result['errors'] else status.HTTP_200_OK
-        )
-        return Response({
-            'created_app_count': len(result['created_app']),
-            'updated_app_count': len(result.get('updated_app') or []),
-            'skipped_app_count': len(result['skipped_app']),
-            'created_meta_count': len(result['created_meta']),
-            'updated_meta_count': len(result.get('updated_meta') or []),
-            'skipped_meta_count': len(result['skipped_meta']),
-            'bound_count': len(result.get('bound') or []),
-            'created_app': result['created_app'],
-            'updated_app': result.get('updated_app') or [],
-            'skipped_app': result['skipped_app'],
-            'created_meta': result['created_meta'],
-            'updated_meta': result.get('updated_meta') or [],
-            'skipped_meta': result['skipped_meta'],
-            'bound': result.get('bound') or [],
-            'errors': result['errors'],
-            'next_steps': result.get('next_steps') or [],
-            'event_keys': result.get('event_keys') or [],
-            'info': (
-                f"LMS +{len(result['created_app'])}/↻{len(result.get('updated_app') or [])}, "
-                f"Meta +{len(result['created_meta'])}/↻{len(result.get('updated_meta') or [])}, "
-                f"bağlandı {len(result.get('bound') or [])}."
-            ),
-        }, status=status_code)
+    seed_service = AcademicScheduleTemplateSeedService
+    missing_acct_error = 'channel_config_id zorunludur (DOCUMENT Meta taslağı için).'
 
 
-class MetaTemplateSeedSinavView(APIView):
+class MetaTemplateSeedSinavView(_BaseScopedSeedView):
     """Ölçme / sınav (veli + öğrenci) Meta + LMS taslaklarını oluşturur ve bağlar."""
-
-    permission_classes = [CommunicationConfigPermission]
-
-    def post(self, request):
-        kurum_id, sube_id, err = resolve_kurum_and_sube(request)
-        if err:
-            return err
-        account_id = (
-            request.data.get('channel_config_id')
-            or request.data.get('account_id')
-        )
-        if not account_id:
-            return Response(
-                {'error': 'channel_config_id zorunludur.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        force = bool(request.data.get('force'))
-        bind = request.data.get('bind', True)
-        scope_sube = request.data.get('sube_id', sube_id)
-        try:
-            scope_sube_id = int(scope_sube) if scope_sube not in (None, '', 'null') else None
-        except (TypeError, ValueError):
-            scope_sube_id = sube_id
-        try:
-            result = SinavTemplateSeedService.seed(
-                kurum_id,
-                sube_id=scope_sube_id,
-                channel_config_id=account_id,
-                user=request.user,
-                skip_existing=not force,
-                bind=bool(bind),
-            )
-        except ValueError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except MetaTemplateServiceError as exc:
-            return _err(exc)
-
-        status_code = (
-            status.HTTP_400_BAD_REQUEST if result['errors'] else status.HTTP_200_OK
-        )
-        return Response({
-            'created_app_count': len(result['created_app']),
-            'updated_app_count': len(result.get('updated_app') or []),
-            'skipped_app_count': len(result['skipped_app']),
-            'created_meta_count': len(result['created_meta']),
-            'updated_meta_count': len(result.get('updated_meta') or []),
-            'skipped_meta_count': len(result['skipped_meta']),
-            'bound_count': len(result.get('bound') or []),
-            'created_app': result['created_app'],
-            'updated_app': result.get('updated_app') or [],
-            'skipped_app': result['skipped_app'],
-            'created_meta': result['created_meta'],
-            'updated_meta': result.get('updated_meta') or [],
-            'skipped_meta': result['skipped_meta'],
-            'bound': result.get('bound') or [],
-            'errors': result['errors'],
-            'next_steps': result.get('next_steps') or [],
-            'event_keys': result.get('event_keys') or [],
-            'info': (
-                f"LMS +{len(result['created_app'])}/↻{len(result.get('updated_app') or [])}, "
-                f"Meta +{len(result['created_meta'])}/↻{len(result.get('updated_meta') or [])}, "
-                f"bağlandı {len(result.get('bound') or [])}."
-            ),
-        }, status=status_code)
+    seed_service = SinavTemplateSeedService
+    missing_acct_error = 'channel_config_id zorunludur.'
 
 
-class MetaTemplateSeedKayitSozlesmeView(APIView):
+class MetaTemplateSeedKayitSozlesmeView(_BaseScopedSeedView):
     """Yeni kayıt sözleşmesi (yönetici) Meta + LMS taslaklarını oluşturur ve bağlar."""
-
-    permission_classes = [CommunicationConfigPermission]
-
-    def post(self, request):
-        kurum_id, sube_id, err = resolve_kurum_and_sube(request)
-        if err:
-            return err
-        account_id = (
-            request.data.get('channel_config_id')
-            or request.data.get('account_id')
-        )
-        if not account_id:
-            return Response(
-                {'error': 'channel_config_id zorunludur.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-        force = bool(request.data.get('force'))
-        bind = request.data.get('bind', True)
-        scope_sube = request.data.get('sube_id', sube_id)
-        try:
-            scope_sube_id = int(scope_sube) if scope_sube not in (None, '', 'null') else None
-        except (TypeError, ValueError):
-            scope_sube_id = sube_id
-        try:
-            result = KayitSozlesmeTemplateSeedService.seed(
-                kurum_id,
-                sube_id=scope_sube_id,
-                channel_config_id=account_id,
-                user=request.user,
-                skip_existing=not force,
-                bind=bool(bind),
-            )
-        except ValueError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        except MetaTemplateServiceError as exc:
-            return _err(exc)
-
-        status_code = (
-            status.HTTP_400_BAD_REQUEST if result['errors'] else status.HTTP_200_OK
-        )
-        return Response({
-            'created_app_count': len(result['created_app']),
-            'updated_app_count': len(result.get('updated_app') or []),
-            'skipped_app_count': len(result['skipped_app']),
-            'created_meta_count': len(result['created_meta']),
-            'updated_meta_count': len(result.get('updated_meta') or []),
-            'skipped_meta_count': len(result['skipped_meta']),
-            'bound_count': len(result.get('bound') or []),
-            'created_app': result['created_app'],
-            'updated_app': result.get('updated_app') or [],
-            'skipped_app': result['skipped_app'],
-            'created_meta': result['created_meta'],
-            'updated_meta': result.get('updated_meta') or [],
-            'skipped_meta': result['skipped_meta'],
-            'bound': result.get('bound') or [],
-            'errors': result['errors'],
-            'next_steps': result.get('next_steps') or [],
-            'event_keys': result.get('event_keys') or [],
-            'info': (
-                f"LMS +{len(result['created_app'])}/↻{len(result.get('updated_app') or [])}, "
-                f"Meta +{len(result['created_meta'])}/↻{len(result.get('updated_meta') or [])}, "
-                f"bağlandı {len(result.get('bound') or [])}."
-            ),
-        }, status=status_code)
+    seed_service = KayitSozlesmeTemplateSeedService
+    missing_acct_error = 'channel_config_id zorunludur.'
 
 
 class MetaTemplateSeedPersonalChatView(APIView):
@@ -982,7 +803,10 @@ class MetaTemplateSeedPersonalChatView(APIView):
                 {'error': 'channel_config_id zorunludur.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        force = bool(request.data.get('force'))
+        force = _parse_bool(request.data.get('force'), False)
+        _acct, acct_err = _assert_account_sube_access(request, kurum_id, _sube_id, account_id)
+        if acct_err:
+            return acct_err
         try:
             result = PersonalChatTemplateSeedService.seed(
                 kurum_id,

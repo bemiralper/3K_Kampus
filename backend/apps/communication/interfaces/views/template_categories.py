@@ -39,14 +39,21 @@ class TemplateCategoryListCreateView(CommunicationAPIView):
             return err
 
         active_only = request.query_params.get('active_only', '').lower() in ('1', 'true', 'yes')
-        all_scopes = request.query_params.get('all_scopes', '').lower() in ('1', 'true', 'yes')
+        all_scopes_raw = request.query_params.get('all_scopes', '').lower() in ('1', 'true', 'yes')
+        from apps.coaching.services.coach_access import is_resource_admin
+        from apps.communication.permissions import user_has_any_permission
+
+        allow_all_scopes = all_scopes_raw and (
+            is_resource_admin(request.user)
+            or user_has_any_permission(request.user, 'communication.manage')
+        )
         service = TemplateCategoryService()
-        categories = service.list_categories(
+        categories = list(service.list_categories(
             kurum_id,
             sube_id=sube_id,
             active_only=active_only,
-            user=None if all_scopes else request.user,
-        )
+            user=None if allow_all_scopes else request.user,
+        ))
 
         from apps.communication.domain.models import MessageTemplate
         from django.db.models import Count
@@ -65,7 +72,7 @@ class TemplateCategoryListCreateView(CommunicationAPIView):
                 _serialize_category(c, template_count=counts.get(c.slug, 0))
                 for c in categories
             ],
-            'total': categories.count(),
+            'total': len(categories),
         })
 
     def post(self, request):
@@ -75,6 +82,14 @@ class TemplateCategoryListCreateView(CommunicationAPIView):
 
         label = request.data.get('label', '')
         audience_scope = request.data.get('audience_scope', 'genel')
+        from apps.communication.application.template_audience import assert_can_write_template
+        from django.core.exceptions import PermissionDenied
+
+        try:
+            assert_can_write_template(request.user, audience_scope)
+        except PermissionDenied as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
+
         sort_order = request.data.get('sort_order')
         try:
             sort_order_val = int(sort_order) if sort_order is not None else None
@@ -113,8 +128,17 @@ class TemplateCategoryDetailView(CommunicationAPIView):
         if gate:
             return gate
 
+        from apps.communication.application.template_audience import assert_can_write_template
+        from django.core.exceptions import PermissionDenied
+
         label = request.data.get('label')
         audience_scope = request.data.get('audience_scope')
+        try:
+            assert_can_write_template(request.user, category.audience_scope)
+            if audience_scope is not None:
+                assert_can_write_template(request.user, audience_scope)
+        except PermissionDenied as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
         sort_order = request.data.get('sort_order')
         is_active = request.data.get('is_active')
         try:
@@ -151,6 +175,14 @@ class TemplateCategoryDetailView(CommunicationAPIView):
         gate = assert_record_sube_access(request, kurum_id, category.sube_id)
         if gate:
             return gate
+
+        from apps.communication.application.template_audience import assert_can_write_template
+        from django.core.exceptions import PermissionDenied
+
+        try:
+            assert_can_write_template(request.user, category.audience_scope)
+        except PermissionDenied as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
 
         try:
             service.delete(category)

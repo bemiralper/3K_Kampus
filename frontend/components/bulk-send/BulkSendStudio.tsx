@@ -12,7 +12,7 @@ import CommunicationPageShell from "@/components/communication/CommunicationPage
 import WhatsAppPhonePreview from "@/components/communication/WhatsAppPhonePreview";
 import "@/components/communication/communication.css";
 import {
-  CampaignAttachmentItem,
+  AudienceRecipientRow,
   CampaignItem,
   SavedAudienceItem,
   accountLabel,
@@ -20,6 +20,7 @@ import {
   createCampaign,
   createSavedAudience,
   deleteSavedAudience,
+  fetchAudienceRecipients,
   fetchCampaign,
   fetchSavedAudiences,
   isCampaignActive,
@@ -29,13 +30,15 @@ import {
 import { CampaignSegmentBar, CampaignStatusBadge } from "./CampaignProgress";
 import StepAudience from "./StepAudience";
 import StepMessage from "./StepMessage";
-import StepReview, { type ScheduleMode } from "./StepReview";
+import StepReview from "./StepReview";
 import {
   PREVIEW_ANCHOR_ID,
   QUIET_HOURS_LABEL,
   campaignMessageReady,
   composePreview,
   isQuietHour,
+  metaCategoryLabel,
+  needsAttachment,
   scheduleError,
 } from "./message-helpers";
 import { type BulkSendMode, useBulkSendDraft } from "./useBulkSendDraft";
@@ -59,17 +62,18 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
   const { toast, show: showToast } = useCommToast();
 
   const [step, setStep] = useState<StepNo>(1);
-  const [attachments, setAttachments] = useState<CampaignAttachmentItem[]>([]);
+  const { attachments, setAttachments, scheduleMode, setScheduleMode, scheduledAt, setScheduledAt } = draft;
   const [saved, setSaved] = useState<SavedAudienceItem[]>([]);
   const [showRecipients, setShowRecipients] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [sent, setSent] = useState<CampaignItem | null>(null);
   const [replayed, setReplayed] = useState(false);
-  const [scheduleMode, setScheduleMode] = useState<ScheduleMode>("now");
-  const [scheduledAt, setScheduledAt] = useState("");
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [sampleRecipients, setSampleRecipients] = useState<AudienceRecipientRow[]>([]);
+  const [sampleIdx, setSampleIdx] = useState(0);
   const clientToken = useRef<string | null>(null);
+  const sendingRef = useRef(false);
   const railRef = useRef<HTMLElement>(null);
 
   const goToStep = (next: StepNo) => {
@@ -93,14 +97,24 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
   // Gönderim sonrası kampanya canlıyken kendini tazeler.
   useEffect(() => {
     if (!sent || !isCampaignActive(sent.status)) return;
+    let cancelled = false;
+    let inFlight = false;
     const id = window.setInterval(async () => {
+      if (inFlight || document.visibilityState !== "visible") return;
+      inFlight = true;
       try {
-        setSent(await fetchCampaign(sent.id));
+        const fresh = await fetchCampaign(sent.id);
+        if (!cancelled) setSent(fresh);
       } catch {
         /* geçici hata — sonraki turda tekrar */
+      } finally {
+        inFlight = false;
       }
     }, 4000);
-    return () => window.clearInterval(id);
+    return () => {
+      cancelled = true;
+      window.clearInterval(id);
+    };
   }, [sent]);
 
   const deliverable = draft.preview?.deliverable_count ?? 0;
@@ -112,6 +126,48 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
   const previewText = composePreview(draft.selectedTemplate, draft.variableValues);
   const summary = querySummary(draft.query, draft.catalog);
   const sendAt = scheduleMode === "later" && !scheduleProblem ? new Date(scheduledAt) : null;
+
+  // Örnek alıcı önizlemesi — Adım 2/3'te gerçek ilk 5 uygun alıcıyı getir
+  useEffect(() => {
+    if (step === 1 || deliverable <= 0) {
+      setSampleRecipients([]);
+      setSampleIdx(0);
+      return;
+    }
+    let cancelled = false;
+    fetchAudienceRecipients(draft.query, { page: 1, pageSize: 5, deliverability: "deliverable" })
+      .then((res) => {
+        if (cancelled) return;
+        const rows = res.recipients || [];
+        setSampleRecipients(rows);
+        setSampleIdx(0);
+      })
+      .catch(() => {
+        if (!cancelled) setSampleRecipients([]);
+      });
+    return () => { cancelled = true; };
+  }, [step, deliverable, draft.query]);
+
+  const activeSample = sampleRecipients[sampleIdx] ?? null;
+  const livePreviewContext = useMemo(() => {
+    const merged: Record<string, string> = {};
+    if (activeSample) {
+      if (activeSample.person_type === "veli") {
+        merged.veli_ad = activeSample.display_name;
+        merged.ogrenci_ad = activeSample.covered_students || "";
+      } else if (activeSample.person_type === "ogrenci") {
+        merged.ogrenci_ad = activeSample.display_name;
+      } else if (activeSample.person_type === "personel") {
+        merged.personel_ad = activeSample.display_name;
+      }
+      if (activeSample.class_or_role) merged.sinif = activeSample.class_or_role;
+      if (activeSample.sube_name) merged.sube = activeSample.sube_name;
+    }
+    Object.entries(draft.variableValues).forEach(([k, v]) => {
+      if ((v || "").trim()) merged[k] = v;
+    });
+    return merged;
+  }, [activeSample, draft.variableValues]);
   const sentScheduled = Boolean(
     sent?.scheduled_at
     && ["DRAFT", "CONFIRMED"].includes(sent.status)
@@ -145,15 +201,15 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
 
   const resetAll = () => {
     draft.reset();
-    setAttachments([]);
-    setScheduleMode("now");
-    setScheduledAt("");
+    setError(null);
+    clientToken.current = null;
     setStep(1);
   };
 
   const send = async () => {
     setConfirmOpen(false);
-    if (!canSend) return;
+    if (!canSend || sendingRef.current) return;
+    sendingRef.current = true;
     if (!clientToken.current) clientToken.current = newCampaignClientToken();
     setSubmitting(true);
     setError(null);
@@ -161,13 +217,14 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
       const templateContext = Object.fromEntries(
         Object.entries(draft.variableValues).filter(([, value]) => (value || "").trim()),
       );
+      const effectiveAttachments = needsAttachment(draft.selectedTemplate) ? attachments : [];
       const result = await createCampaign({
         title: draft.title.trim() || summary,
         body: draft.selectedTemplate?.body_named || undefined,
         template_name: draft.templateName,
         template_language: draft.templateLanguage,
         audience_filter: draft.query,
-        attachment_ids: attachments.map((item) => item.id),
+        attachment_ids: effectiveAttachments.map((item) => item.id),
         send_options: { template_context: templateContext },
         channel_config_id: draft.accountId || undefined,
         client_token: clientToken.current || undefined,
@@ -189,6 +246,7 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gönderim başlatılamadı");
     } finally {
+      sendingRef.current = false;
       setSubmitting(false);
     }
   };
@@ -202,18 +260,19 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
   return (
     <CommunicationPageShell
       title="Toplu Gönderim"
+      titleAs={mode === "admin" ? "h1" : "h2"}
       subtitle="Kitleyi kurun, mesajı hazırlayın, tek yerden gönderin"
       breadcrumbs={crumbs}
       maxWidth="full"
       actions={
-        <Link href={mode === "coach" ? "/coach/toplu-gonder" : paths.history} className="bss-btn">
+        <Link href={paths.history} className="bss-btn">
           Gönderim geçmişi
         </Link>
       }
     >
       <div className="bs bss">
         {draft.restoredFromDraft && (
-          <div className="bss-alert tone-info">
+          <div className="bss-alert tone-info" role="status">
             <span>Yarım kalan taslağınız geri yüklendi.</span>
             <span className="bss-alert-actions">
               <button type="button" className="bss-link" onClick={draft.dismissRestored}>Devam et</button>
@@ -221,7 +280,7 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
             </span>
           </div>
         )}
-        {error && <div className="bss-alert tone-bad">{error}</div>}
+        {error && <div className="bss-alert tone-bad" role="alert">{error}</div>}
 
         {sent && (
           <section className="bss-panel bss-sent" aria-live="polite">
@@ -285,24 +344,33 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
         </nav>
 
         <div className="bss-body">
-          <main className="bss-main">
+          <div className="bss-main">
             {step === 1 && (
               <StepAudience
                 draft={draft}
                 saved={saved}
-                onOpenRecipients={() => setShowRecipients(true)}
                 onSaveAudience={async (name) => {
-                  await createSavedAudience({
-                    name,
-                    query: draft.query,
-                    description: summary,
-                  });
-                  await loadSaved();
-                  showToast("Kitle kaydedildi.", "success");
+                  try {
+                    await createSavedAudience({
+                      name,
+                      query: draft.query,
+                      description: summary,
+                    });
+                    await loadSaved();
+                    showToast("Kitle kaydedildi.", "success");
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : "Kitle kaydedilemedi.", "error");
+                    throw err;
+                  }
                 }}
                 onDeleteSaved={async (id) => {
-                  await deleteSavedAudience(id);
-                  await loadSaved();
+                  try {
+                    await deleteSavedAudience(id);
+                    await loadSaved();
+                    showToast("Kitle silindi.", "success");
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : "Kitle silinemedi.", "error");
+                  }
                 }}
               />
             )}
@@ -324,7 +392,7 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
                 onOpenRecipients={() => setShowRecipients(true)}
               />
             )}
-          </main>
+          </div>
 
           <aside
             id={PREVIEW_ANCHOR_ID}
@@ -335,14 +403,55 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
               <AudienceInsight draft={draft} onOpenRecipients={() => setShowRecipients(true)} />
             ) : (
               <div className="bss-side-card">
-                <div className="bss-side-head">Önizleme</div>
+                <div className="bss-side-head-row">
+                  <div className="bss-side-head">Önizleme</div>
+                  <div className="bss-meta-badges is-tight">
+                    <span className="bss-meta-pill">
+                      {account ? accountLabel(account) : "Varsayılan hat"}
+                    </span>
+                    {draft.selectedTemplate?.meta_category && (
+                      <span className={`bss-cat-badge is-${String(draft.selectedTemplate.meta_category).toLowerCase()}`}>
+                        {metaCategoryLabel(draft.selectedTemplate.meta_category)}
+                      </span>
+                    )}
+                    {isQuietHour(sendAt ?? new Date()) && (
+                      <span className="bss-meta-pill is-warn">Sessiz saat</span>
+                    )}
+                  </div>
+                </div>
+                {sampleRecipients.length > 0 && activeSample && (
+                  <div className="bss-sample-switcher" aria-label="Örnek alıcı değiştir">
+                    <button
+                      type="button"
+                      disabled={sampleRecipients.length < 2}
+                      aria-label="Önceki örnek alıcı"
+                      onClick={() => setSampleIdx((i) => (i - 1 + sampleRecipients.length) % sampleRecipients.length)}
+                    >
+                      ‹
+                    </button>
+                    <span>
+                      <strong>{activeSample.display_name}</strong>
+                      <small>{sampleIdx + 1}/{sampleRecipients.length}</small>
+                    </span>
+                    <button
+                      type="button"
+                      disabled={sampleRecipients.length < 2}
+                      aria-label="Sonraki örnek alıcı"
+                      onClick={() => setSampleIdx((i) => (i + 1) % sampleRecipients.length)}
+                    >
+                      ›
+                    </button>
+                  </div>
+                )}
                 <WhatsAppPhonePreview
                   text={previewText || "Şablonu seçince mesaj burada görünür."}
                   attachments={attachments}
-                  previewContext={draft.variableValues}
+                  previewContext={livePreviewContext}
                 />
                 <p className="bss-side-note">
-                  Değişkenler örnek değerlerle gösterilir; her alıcıda kendi bilgisiyle dolar.
+                  {activeSample
+                    ? `Önizleme "${activeSample.display_name}" için oluşturuldu; her alıcıda kendi bilgisiyle dolar.`
+                    : "Değişkenler örnek değerlerle gösterilir; her alıcıda kendi bilgisiyle dolar."}
                 </p>
               </div>
             )}
@@ -392,7 +501,9 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
                 {submitting
                   ? "Gönderiliyor…"
                   : deliverable > 0
-                    ? `${deliverable.toLocaleString("tr-TR")} kişiye ${sendAt ? "zamanla" : "gönder"}`
+                    ? sendAt
+                      ? `${deliverable.toLocaleString("tr-TR")} kişi için zamanla`
+                      : `${deliverable.toLocaleString("tr-TR")} kişiye gönder`
                     : "Gönder"}
               </button>
             )}
@@ -413,11 +524,17 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
         open={confirmOpen}
         title={sendAt ? "Gönderimi zamanla" : "Gönderimi başlat"}
         description="Gönderim başladıktan sonra iletilen mesajlar geri alınamaz."
+        disableDismiss={submitting}
         onClose={() => setConfirmOpen(false)}
         width={460}
         footer={
           <>
-            <button type="button" className="comm-btn-secondary" onClick={() => setConfirmOpen(false)}>
+            <button
+              type="button"
+              className="comm-btn-secondary"
+              disabled={submitting}
+              onClick={() => setConfirmOpen(false)}
+            >
               Vazgeç
             </button>
             <button
@@ -426,7 +543,9 @@ export default function BulkSendStudio({ mode = "admin" }: Props) {
               disabled={!canSend}
               onClick={() => void send()}
             >
-              {`${deliverable.toLocaleString("tr-TR")} kişiye ${sendAt ? "zamanla" : "gönder"}`}
+              {sendAt
+                ? `${deliverable.toLocaleString("tr-TR")} kişi için zamanla`
+                : `${deliverable.toLocaleString("tr-TR")} kişiye gönder`}
             </button>
           </>
         }
@@ -509,6 +628,29 @@ function AudienceInsight({
             </p>
           )}
           <p className="bss-side-sub">{querySummary(query, catalog)}</p>
+
+          {(deliverable > 0 || unsuitable > 0) && (
+            <div className="bss-ratio" aria-label={`Ulaşılabilir ${deliverable}, atlanacak ${unsuitable}`}>
+              <div className="bss-ratio-bar">
+                <i
+                  className="is-ok"
+                  style={{ width: `${Math.round((deliverable / Math.max(1, deliverable + unsuitable)) * 100)}%` }}
+                />
+                {unsuitable > 0 && (
+                  <i
+                    className="is-warn"
+                    style={{ width: `${Math.round((unsuitable / Math.max(1, deliverable + unsuitable)) * 100)}%` }}
+                  />
+                )}
+              </div>
+              <div className="bss-ratio-legend">
+                <span>Ulaşılabilir <b>{deliverable.toLocaleString("tr-TR")}</b></span>
+                {unsuitable > 0 && (
+                  <span className="is-warn">Atlanacak <b>{unsuitable.toLocaleString("tr-TR")}</b></span>
+                )}
+              </div>
+            </div>
+          )}
 
           {rows.length > 0 && (
             <ul className="bss-breakdown">

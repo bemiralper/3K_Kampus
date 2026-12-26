@@ -26,7 +26,18 @@ _CODE_MAP: dict[int, str] = {
     131051: 'Bu mesaj türü WhatsApp tarafından desteklenmiyor.',
     131021: 'Alıcı numarası geçici bir WhatsApp kısıtlamasında; daha sonra deneyin.',
     131031: 'WhatsApp iş hesabı kilitli veya kısıtlı. Meta İşletme yöneticisini kontrol edin.',
+    131042: (
+        'WhatsApp işletme ödeme/faturalandırma sorunu. Meta Business Manager üzerinden ödeme yöntemini kontrol edin.'
+    ),
     131045: 'Bu numaraya çok sık mesaj gönderildiği için WhatsApp geçici olarak durdurdu.',
+    131049: (
+        'Meta ekosistem koruması nedeniyle pazarlama mesajı bu kullanıcıya teslim edilmedi. '
+        'Hemen tekrar göndermeyin; kullanıcı tercihlerine ve gönderim sıklığına dikkat edin.'
+    ),
+    131056: 'Bu alıcıya kısa sürede çok sık mesaj gönderildi (pair rate limit). Biraz bekleyin.',
+    130472: (
+        'Alıcı numarası Meta’nın deney grubunda olduğu için bu pazarlama mesajı teslim edilmedi.'
+    ),
     131053: 'Medya dosyası WhatsApp’e yüklenemedi. Dosyayı kontrol edip tekrar deneyin.',
     132000: 'Şablon değişkenleri Meta’daki sırayla eşleşmiyor. Şablon bağını kontrol edin.',
     132001: 'Bu şablon Meta’da bulunamadı veya silinmiş.',
@@ -42,7 +53,11 @@ _SHORT_MAP: dict[int, str] = {
     131051: 'Desteklenmiyor',
     131021: 'Geçici kısıtlama',
     131031: 'Hesap kilitli',
+    131042: 'Ödeme sorunu',
     131045: 'Çok sık gönderim',
+    131049: 'Pazarlama limiti',
+    131056: 'Alıcı sınırı',
+    130472: 'Meta deney grubu',
     131053: 'Medya yüklenemedi',
     132000: 'Şablon değişkeni',
     132001: 'Şablon yok',
@@ -63,6 +78,13 @@ _TITLE_MAP: dict[str, str] = {
     'rate limit hit': _CODE_MAP[130429],
     'spam rate limit hit': _CODE_MAP[130429],
     'business account has been locked': _CODE_MAP[131031],
+    'business eligibility payment issue': _CODE_MAP[131042],
+    'healthy ecosystem engagement': _CODE_MAP[131049],
+    'part of an experiment': _CODE_MAP[130472],
+    'pair rate limit': _CODE_MAP[131056],
+    'chosen to stop receiving marketing messages': (
+        'Alıcı kurumunuzdan pazarlama mesajı almayı durdurdu (Meta opt-out).'
+    ),
 }
 
 

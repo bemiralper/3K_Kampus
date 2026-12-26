@@ -229,7 +229,9 @@ class MessageRetryView(CommunicationAPIView):
         from apps.communication.application.queue_monitor_service import retry_failed_message
 
         try:
-            retry_failed_message(kurum_id, conversation, message)
+            retry_failed_message(kurum_id, conversation, message, user=request.user)
+        except PermissionError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
         except ValueError as exc:
             return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         from apps.communication.application.celery_dispatch import (
@@ -412,13 +414,22 @@ class StarredMessagesView(CommunicationAPIView):
     """GET — kullanıcının yıldızladığı mesajlar."""
 
     def get(self, request):
+        from apps.communication.application.coach_scope import filter_conversations_for_user
+        from apps.communication.domain.models import Conversation
+
         kurum_id, sube_id, err = resolve_kurum_and_sube(request)
         if err:
             return err
+        allowed_conv_ids = filter_conversations_for_user(
+            Conversation.objects.filter(kurum_id=kurum_id, deleted_at__isnull=True),
+            request.user,
+        )
+        if sube_id:
+            allowed_conv_ids = allowed_conv_ids.filter(sube_id=sube_id)
         msgs = (
             Message.objects.filter(
                 starred_by=request.user,
-                conversation__kurum_id=kurum_id,
+                conversation_id__in=allowed_conv_ids.values_list('id', flat=True),
                 deleted_at__isnull=True,
             )
             .select_related('conversation', 'sender_user')
@@ -438,3 +449,42 @@ class StarredMessagesView(CommunicationAPIView):
                 for m in msgs
             ],
         })
+
+
+class ConversationResolveView(CommunicationAPIView):
+    """POST — veliye mesaj yazmadan 'Cevap gerekmiyor / Desteği kapat' işlemi."""
+
+    def post(self, request, conversation_id):
+        from apps.communication.application.conversation_events import log_status_change
+        from apps.communication.domain.enums import ConversationStatus
+
+        kurum_id, _, conversation, err = _load(request, conversation_id)
+        if err:
+            return err
+
+        now = timezone.now()
+        old_status = conversation.status
+        conversation.first_unanswered_at = None
+        conversation.needs_support_at = None
+        update_fields = ['first_unanswered_at', 'needs_support_at', 'updated_at']
+        if conversation.status != ConversationStatus.ARCHIVED:
+            conversation.status = ConversationStatus.REPLIED
+            update_fields.append('status')
+        conversation.save(update_fields=update_fields)
+
+        if old_status != conversation.status:
+            log_status_change(conversation, old_status, conversation.status, actor=request.user)
+
+        try:
+            from apps.takvim.domain.models import AppNotification
+
+            AppNotification.objects.filter(
+                kurum_id=kurum_id,
+                url__icontains=str(conversation.id),
+                ekran_mesaji=True,
+                is_read=False,
+            ).update(ekran_gosterildi=True, is_read=True, read_at=now)
+        except Exception:
+            pass
+
+        return Response(_serialize(conversation, request))

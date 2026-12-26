@@ -1,7 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { MessageSquareText, UploadCloud } from "lucide-react";
 
 import { useCommunicationSSE } from "@/hooks/useCommunicationSSE";
 import { useAuth } from "@/lib/contexts/AuthContext";
@@ -29,12 +29,14 @@ import {
   muteConversation,
   pinConversation,
   pinMessage,
+  resolveConversation,
   searchMessagesInConversation,
   sendMessageReaction,
   starMessage,
 } from "@/lib/communication-api";
 
-import { conversationTitle, messagePreview, sortConversations } from "./chat-utils";
+import { conversationTitle, formatPhoneDisplay, messagePreview, sortConversations } from "./chat-utils";
+import { ChatCommandPalette } from "./ChatCommandPalette";
 import { ChatComposer, QuickReply } from "./ChatComposer";
 import { ChatConfirmDialog, ConfirmState } from "./ChatDialog";
 import {
@@ -48,12 +50,14 @@ import { ChatInfoPanel } from "./ChatInfoPanel";
 import { ChatSidebar } from "./ChatSidebar";
 import { ChatTemplateSheet } from "./ChatTemplateSheet";
 import { ChatTimeline } from "./ChatTimeline";
+import { ChatTriageRail } from "./ChatTriageRail";
 import { IconAlert, IconRefresh } from "./icons";
 import { useChatConversations } from "./useChatConversations";
 import { useChatThread } from "./useChatThread";
 import { OpenConversationTarget, useOpenConversation } from "./useOpenConversation";
 
 import "./chat.css";
+import "./chat-v2.css";
 
 /** Mobilde aynı anda tek ekran gösterilir. */
 type MobilePane = "list" | "thread" | "info";
@@ -107,6 +111,11 @@ export function ChatWorkspace({
     initialConversationId || isDrawer ? "thread" : "list",
   );
   const [infoOpen, setInfoOpen] = useState(false);
+  const infoTouchedRef = useRef(false);
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [threadDragging, setThreadDragging] = useState(false);
+  const threadDragDepthRef = useRef(0);
+  const [droppedFile, setDroppedFile] = useState<{ file: File; seq: number } | null>(null);
   const [context, setContext] = useState<ChatContextData | null>(null);
   const [contextLoading, setContextLoading] = useState(false);
   /** Bağlamı yüklenmiş sohbetin kimliği — panel kapanıp açılınca tekrar istenmesin. */
@@ -197,13 +206,16 @@ export function ChatWorkspace({
   }, [selectedId, listSelected, detached?.id]);
 
   // Açık sohbet, filtre dışında kalsa bile listede görünür ve seçili kalır.
-  const sidebarItems = useMemo(
-    () =>
-      selected && !listSelected
-        ? sortConversations([selected, ...list.items])
-        : list.items,
-    [selected, listSelected, list.items],
-  );
+  const sidebarItems = useMemo(() => {
+    const raw =
+      selected && !listSelected ? sortConversations([selected, ...list.items]) : list.items;
+    const seen = new Set<string>();
+    return raw.filter((c) => {
+      if (seen.has(c.id)) return false;
+      seen.add(c.id);
+      return true;
+    });
+  }, [selected, listSelected, list.items]);
 
   /** Satırı hem listede hem de listeden düşmüş açık sohbette günceller. */
   const applyConversation = useCallback(
@@ -214,9 +226,17 @@ export function ChatWorkspace({
     [list.patchConversation],
   );
 
+  const toastTimerRef = useRef<number | null>(null);
   const showToast = useCallback((message: string) => {
     setToast(message);
-    window.setTimeout(() => setToast((current) => (current === message ? null : current)), 3200);
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    toastTimerRef.current = window.setTimeout(
+      () => setToast((current) => (current === message ? null : current)),
+      3200,
+    );
+  }, []);
+  useEffect(() => () => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
   }, []);
 
   const thread = useChatThread({
@@ -592,6 +612,20 @@ export function ChatWorkspace({
     }
   }, [selected, applyConversation, showToast]);
 
+  const resolveSupport = useCallback(
+    async (conv: ConversationListItem) => {
+      try {
+        const updated = await resolveConversation(conv.id);
+        applyConversation(updated);
+        showToast("Destek / bekleme durumu kapatıldı.");
+        void list.reload({ silent: true });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : "İşlem tamamlanamadı.");
+      }
+    },
+    [applyConversation, list, showToast],
+  );
+
   const markAllRead = useCallback(() => {
     setConfirm({
       title: "Tümünü okundu yap",
@@ -672,7 +706,31 @@ export function ChatWorkspace({
   // ── Klavye kısayolları ──
   // Bir pencere/sayfa (şablon, yeni sohbet, atama, yıldızlılar, iletme, onay) açıkken
   // tek tuş kısayolları çalışmaz; aksi halde arkadaki ekranda istenmeyen işlem tetiklenir.
+  // Arka plan sekme başlığında sessiz okunmamış sayısı (mevcut bildirim sesine dokunmaz).
+  const baseTitleRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (isDrawer || typeof document === "undefined") return;
+    if (baseTitleRef.current === null) {
+      baseTitleRef.current = document.title.replace(/^\(\d+\)\s*/, "") || "Sohbetler | 3K Kampüs";
+    }
+    const base = baseTitleRef.current;
+    document.title = list.unreadConversations > 0 ? `(${list.unreadConversations}) ${base}` : base;
+    return () => {
+      if (baseTitleRef.current) document.title = baseTitleRef.current;
+    };
+  }, [isDrawer, list.unreadConversations]);
+
+  // Ultra-geniş masaüstünde (≥1580px) bir sohbet açıldığında sağ Context Rail otomatik görünür.
+  // 1440px ve altında orta mesaj alanı ferah kalsın diye kullanıcı `Bilgi` (I) ile açar.
+  useEffect(() => {
+    if (isDrawer || !selectedId || infoTouchedRef.current) return;
+    if (typeof window !== "undefined" && window.innerWidth >= 1580) {
+      setInfoOpen(true);
+    }
+  }, [isDrawer, selectedId]);
+
   const dialogOpen =
+    commandOpen ||
     templateOpen ||
     newChatOpen ||
     transferOpen ||
@@ -708,7 +766,7 @@ export function ChatWorkspace({
       }
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        listSearchRef.current?.focus();
+        setCommandOpen(true);
         return;
       }
       if (typing) return;
@@ -720,6 +778,12 @@ export function ChatWorkspace({
       if (e.key.toLowerCase() === "n") {
         e.preventDefault();
         setNewChatOpen(true);
+        return;
+      }
+      if (e.key.toLowerCase() === "i" && selected) {
+        e.preventDefault();
+        infoTouchedRef.current = true;
+        setInfoOpen((v) => !v);
         return;
       }
       if (e.key.toLowerCase() === "u" && selected) {
@@ -756,53 +820,35 @@ export function ChatWorkspace({
 
   const composerDisabled = !selected;
 
-  // Drawer: hesap seçimi + tam ekran bağlantısı (eski sohbet penceresiyle aynı).
-  const drawerBar = isDrawer ? (
-    <div className="chat-drawer-bar">
-      {opener.accounts.length > 1 ? (
-        <label className="chat-drawer-account">
-          <span>WhatsApp hesabı (birim)</span>
-          <select
-            value={opener.accountId}
-            disabled={opener.opening}
-            onChange={(e) => opener.setAccountId(e.target.value)}
-            aria-label="WhatsApp hesabı"
-          >
-            {opener.accounts.map((acc) => {
-              const dept = acc.department
-                ? DEPARTMENT_LABELS[String(acc.department)] || String(acc.department)
-                : "";
-              return (
-                <option key={acc.id} value={acc.id}>
-                  {accountLabel(acc)}
-                  {dept ? ` — ${dept}` : ""}
-                </option>
-              );
-            })}
-          </select>
-        </label>
-      ) : (
-        <span />
-      )}
-      {selected ? (
-        <Link
-          href={conversationInboxPath(selected.id, portal)}
-          className="chat-btn chat-btn--soft chat-drawer-fullscreen"
-          onClick={() => onRequestClose?.()}
-        >
-          Tam ekran
-        </Link>
-      ) : null}
-      {selected && opener.opening ? (
-        <p className="chat-drawer-status" role="status">
-          Konuşma açılıyor…
-        </p>
-      ) : selected && opener.error ? (
-        <p className="chat-drawer-status is-error" role="alert">
-          {opener.error}
-        </p>
-      ) : null}
-    </div>
+  const drawerAccountOptions = opener.accounts.map((acc) => {
+    const dept = acc.department
+      ? DEPARTMENT_LABELS[String(acc.department)] || String(acc.department)
+      : "";
+    return {
+      id: acc.id,
+      label: `${accountLabel(acc)}${dept ? ` — ${dept}` : ""}`,
+    };
+  });
+
+  // Yalnızca sohbet henüz yüklenmediyse / hata varsa minimal üst başlık gösterilir;
+  // sohbet açılınca tüm kontroller tek birleşik `ChatHeader` içine gömülür.
+  const drawerFallbackBar = isDrawer && !selected ? (
+    <header className="chat-drawer-head">
+      <div className="chat-drawer-title">
+        <h2>{initialOpen?.contactLabel || "WhatsApp"}</h2>
+        {initialOpen?.phone ? (
+          <span className="chat-drawer-phone">{formatPhoneDisplay(initialOpen.phone)}</span>
+        ) : null}
+      </div>
+      <button
+        type="button"
+        className="chat-dh-close"
+        onClick={() => onRequestClose?.()}
+        aria-label="Kapat"
+      >
+        ×
+      </button>
+    </header>
   ) : null;
 
   const drawerOpening = isDrawer && opener.opening;
@@ -822,9 +868,21 @@ export function ChatWorkspace({
         </div>
       ) : null}
 
-      {drawerBar}
+      {drawerFallbackBar}
 
       <div className="chat-panes">
+        {!isDrawer ? (
+          <ChatTriageRail
+            activeFilter={list.filters.quick}
+            unreadConversations={list.unreadConversations}
+            onFilterChange={(quick) => list.setFilters({ ...list.filters, quick })}
+            onNewChat={() => setNewChatOpen(true)}
+            onOpenCommand={() => setCommandOpen(true)}
+            onOpenStarred={() => setStarredOpen(true)}
+            onMarkAllRead={markAllRead}
+          />
+        ) : null}
+
         {!isDrawer ? (
           <ChatSidebar
             items={sidebarItems}
@@ -836,10 +894,12 @@ export function ChatWorkspace({
             total={list.total}
             unreadConversations={list.unreadConversations}
             filters={list.filters}
+            showDepartmentFilter={!department && !isDrawer}
             onFiltersChange={list.setFilters}
             onSelect={selectConversation}
             onLoadMore={list.loadMore}
             onNewChat={() => setNewChatOpen(true)}
+            onOpenCommand={() => setCommandOpen(true)}
             onMarkAllRead={markAllRead}
             onOpenStarred={() => setStarredOpen(true)}
             actions={{
@@ -848,15 +908,54 @@ export function ChatWorkspace({
               onArchive: toggleArchive,
               onToggleRead: toggleRead,
               onDelete: removeConversation,
+              onResolve: (c) => void resolveSupport(c),
             }}
             searchInputRef={listSearchRef}
           />
         ) : null}
 
-        <section className="chat-main" aria-label="Mesajlaşma">
+        <section
+          className={`chat-main${threadDragging ? " is-file-dragging" : ""}`}
+          aria-label="Mesajlaşma"
+          onDragEnter={(e) => {
+            if (!selected || selected.session?.is_open === false) return;
+            if (!e.dataTransfer?.types?.includes("Files")) return;
+            e.preventDefault();
+            threadDragDepthRef.current += 1;
+            setThreadDragging(true);
+          }}
+          onDragOver={(e) => {
+            if (!selected || selected.session?.is_open === false) return;
+            if (!e.dataTransfer?.types?.includes("Files")) return;
+            e.preventDefault();
+          }}
+          onDragLeave={() => {
+            if (threadDragDepthRef.current <= 0) return;
+            threadDragDepthRef.current -= 1;
+            if (threadDragDepthRef.current === 0) setThreadDragging(false);
+          }}
+          onDrop={(e) => {
+            if (!selected || selected.session?.is_open === false) return;
+            const file = e.dataTransfer?.files?.[0];
+            threadDragDepthRef.current = 0;
+            setThreadDragging(false);
+            if (!file) return;
+            e.preventDefault();
+            setDroppedFile((prev) => ({ file, seq: (prev?.seq ?? 0) + 1 }));
+          }}
+        >
+          {threadDragging ? (
+            <div className="cw-drop-overlay" aria-hidden="true">
+              <UploadCloud size={36} strokeWidth={1.75} />
+              <strong>Dosyayı eklemek için bırakın</strong>
+              <span>Gönderimden önce mesajınızı düzenleyip onaylayabilirsiniz</span>
+            </div>
+          ) : null}
           {!selected ? (
             <div className="chat-placeholder">
-              <div className="chat-placeholder-mark" aria-hidden="true" />
+              <div className="cw-placeholder-icon" aria-hidden="true">
+                <MessageSquareText size={28} strokeWidth={1.75} />
+              </div>
               {drawerError ? (
                 <>
                   <p className="chat-placeholder-title">Konuşma açılamadı</p>
@@ -875,8 +974,8 @@ export function ChatWorkspace({
                 <>
                   <p className="chat-placeholder-title">Sohbet seçilmedi</p>
                   <p className="chat-placeholder-text">
-                    Soldaki listeden bir sohbet seçin ya da yeni bir sohbet başlatın. Arama için{" "}
-                    <kbd>/</kbd>, yeni sohbet için <kbd>N</kbd> tuşunu kullanabilirsiniz.
+                    Listeden bir konuşma seçin ya da <kbd>⌘K</kbd> ile komut paletini açın.
+                    Hızlı arama <kbd>/</kbd>, yeni sohbet <kbd>N</kbd>.
                   </p>
                 </>
               )}
@@ -892,6 +991,7 @@ export function ChatWorkspace({
                 searchResultCount={searchHits.length}
                 searchCursor={searchCursor}
                 onToggleInfo={() => {
+                  infoTouchedRef.current = true;
                   setInfoOpen((v) => !v);
                   setMobilePane((pane) => (pane === "info" ? "thread" : "info"));
                 }}
@@ -917,11 +1017,26 @@ export function ChatWorkspace({
                   onDelete: () => removeConversation(selected),
                   onTransfer: () => setTransferOpen(true),
                   onClaim: claim,
+                  onResolve: () => void resolveSupport(selected),
                 }}
                 searchRef={threadSearchRef}
+                drawerChrome={
+                  isDrawer
+                    ? {
+                        fullscreenHref: conversationInboxPath(selected.id, portal),
+                        onClose: () => onRequestClose?.(),
+                        accounts: drawerAccountOptions,
+                        accountId: opener.accountId,
+                        onAccountChange: opener.setAccountId,
+                        opening: opener.opening,
+                        error: opener.error,
+                      }
+                    : undefined
+                }
               />
 
               <ChatTimeline
+                key={`timeline-${selected.id}`}
                 messages={thread.messages}
                 pinnedMessage={thread.pinnedMessage}
                 pending={thread.pending}
@@ -958,13 +1073,15 @@ export function ChatWorkspace({
               ) : null}
 
               <ChatComposer
+                key={`composer-${selected.id}`}
                 session={selected.session}
                 replyTo={replyTo}
                 sending={thread.sending}
                 disabled={composerDisabled}
                 quickReplies={quickReplies}
+                droppedFile={droppedFile}
                 onSend={(text, file) =>
-                  void thread.send(text, { file, replyToId: replyTo?.id })
+                  thread.send(text, { file, replyToId: replyTo?.id })
                 }
                 onCancelReply={() => setReplyTo(null)}
                 onOpenTemplates={() => setTemplateOpen(true)}
@@ -980,6 +1097,7 @@ export function ChatWorkspace({
             conversation={selected}
             context={context}
             loading={contextLoading}
+            messages={thread.messages}
             studentHref={studentHref}
             onClose={() => {
               setInfoOpen(false);
@@ -1008,18 +1126,18 @@ export function ChatWorkspace({
         }
         replyToId={replyTo?.id}
         onClose={() => setTemplateOpen(false)}
-        onSent={() => {
+        onSent={(sentConvId) => {
           showToast("Şablon gönderildi.");
-          if (selected) {
+          if (selected && (!sentConvId || sentConvId === selected.id)) {
             applyConversation({
               ...selected,
               awaiting_reply: false,
               status: selected.status === "ARCHIVED" ? "ARCHIVED" : "REPLIED",
               first_unanswered_at: null,
             });
+            setReplyTo(null);
+            void thread.refreshTail();
           }
-          setReplyTo(null);
-          void thread.refreshTail();
           void list.reload({ silent: true });
         }}
       />
@@ -1064,6 +1182,33 @@ export function ChatWorkspace({
       />
 
       <ChatConfirmDialog state={confirm} onClose={() => setConfirm(null)} />
+
+      {!isDrawer ? (
+        <ChatCommandPalette
+          open={commandOpen}
+          department={department || list.filters.department || undefined}
+          conversations={sidebarItems}
+          selected={selected}
+          onClose={() => setCommandOpen(false)}
+          onSelectConversation={selectConversation}
+          onFilterChange={(quick) => list.setFilters({ ...list.filters, quick })}
+          onNewChat={() => setNewChatOpen(true)}
+          onOpenStarred={() => setStarredOpen(true)}
+          onMarkAllRead={markAllRead}
+          onToggleInfo={() => {
+            infoTouchedRef.current = true;
+            setInfoOpen((v) => !v);
+          }}
+          onOpenTemplates={() => setTemplateOpen(true)}
+          onPin={(c) => void togglePin(c)}
+          onMute={(c) => void toggleMute(c)}
+          onArchive={(c) => toggleArchive(c)}
+          onToggleRead={(c) => void toggleRead(c)}
+          onTransfer={() => setTransferOpen(true)}
+          onClaim={() => void claim()}
+          onResolve={(c) => void resolveSupport(c)}
+        />
+      ) : null}
     </div>
   );
 }

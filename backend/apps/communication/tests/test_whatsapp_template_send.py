@@ -35,9 +35,10 @@ class TemplateComponentBuilderTest(TestCase):
         self.assertEqual(params[0]['text'], 'Ayşe Hanım')
         self.assertEqual(params[1]['text'], 'Ali Yılmaz')
 
-    def test_empty_optional_param_stays_empty(self):
+    def test_empty_optional_param_becomes_dash_for_meta(self):
+        # Meta Cloud API rejects empty string ("") template parameters (error 131008/132000).
         params = build_body_parameters('Not: {{ek_bilgi}}.', {'ek_bilgi': ''})
-        self.assertEqual(params[0]['text'], '')
+        self.assertEqual(params[0]['text'], '-')
 
     def test_build_template_components_body_only(self):
         components = build_template_components('{{veli_ad}}', {'veli_ad': 'Test'})

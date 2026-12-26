@@ -103,3 +103,34 @@ class MetaApiErrorHintTest(SimpleTestCase):
         )
         self.assertIn('Başlık metninde', formatted)
         self.assertIn('yıldız', formatted.lower())
+
+
+class MetaTemplateButtonLimitsTest(SimpleTestCase):
+    def test_allows_up_to_10_buttons_within_type_limits(self):
+        from apps.communication.application.meta_template_validation import validate_buttons
+
+        buttons = [
+            *[{'type': 'QUICK_REPLY', 'text': f'Yanıt {i}'} for i in range(7)],
+            {'type': 'URL', 'text': 'Site 1', 'url': 'https://example.com/1'},
+            {'type': 'URL', 'text': 'Site 2', 'url': 'https://example.com/2'},
+            {'type': 'PHONE_NUMBER', 'text': 'Ara', 'phone_number': '+905551112233'},
+        ]
+        self.assertEqual(validate_buttons(buttons), [])
+
+    def test_rejects_more_than_10_buttons_or_type_caps(self):
+        from apps.communication.application.meta_template_validation import validate_buttons
+
+        too_many = [{'type': 'QUICK_REPLY', 'text': f'Q{i}'} for i in range(11)]
+        self.assertTrue(any('10 buton' in e for e in validate_buttons(too_many)))
+
+        three_urls = [
+            {'type': 'URL', 'text': f'U{i}', 'url': f'https://example.com/{i}'}
+            for i in range(3)
+        ]
+        self.assertTrue(any('bağlantı' in e.lower() for e in validate_buttons(three_urls)))
+
+        two_phones = [
+            {'type': 'PHONE_NUMBER', 'text': 'Ara 1', 'phone_number': '+905551112233'},
+            {'type': 'PHONE_NUMBER', 'text': 'Ara 2', 'phone_number': '+905551112244'},
+        ]
+        self.assertTrue(any('telefon' in e.lower() for e in validate_buttons(two_phones)))

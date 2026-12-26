@@ -46,12 +46,18 @@ def role_codes_for_event(event_key: str | None = None) -> tuple[str, ...]:
     return tuple(dict.fromkeys(c for c in codes if c))
 
 
-def _yonetici_user_ids(kurum_id: int, event_key: str | None = None):
+def _yonetici_user_ids(
+    kurum_id: int,
+    event_key: str | None = None,
+    *,
+    role_codes: tuple[str, ...] | None = None,
+):
     from django.contrib.auth import get_user_model
 
     User = get_user_model()
+    codes = role_codes if role_codes is not None else role_codes_for_event(event_key)
     role_users = UserRole.objects.filter(
-        role__code__in=role_codes_for_event(event_key),
+        role__code__in=codes,
         role__silindi_mi=False,
     ).filter(
         Q(kurum_id=kurum_id) | Q(kurum__isnull=True),
@@ -60,33 +66,49 @@ def _yonetici_user_ids(kurum_id: int, event_key: str | None = None):
     return set(role_users) | set(super_users)
 
 
-def _yonetici_gorev_personel_ids(kurum_id: int, event_key: str | None = None):
+def _yonetici_gorev_personel_ids(
+    kurum_id: int,
+    event_key: str | None = None,
+    *,
+    role_codes: tuple[str, ...] | None = None,
+):
     from apps.personel.domain.models import PersonelGorevlendirme
 
+    codes = role_codes if role_codes is not None else role_codes_for_event(event_key)
     return set(
         PersonelGorevlendirme.objects.filter(
             kurum_id=kurum_id,
             aktif_mi=True,
-            rol__code__in=role_codes_for_event(event_key),
+            rol__code__in=codes,
             rol__silindi_mi=False,
         ).values_list('personel_id', flat=True)
     )
 
 
-def yonetici_personel_qs(kurum_id: int, event_key: str | None = None):
+def yonetici_personel_qs(
+    kurum_id: int,
+    event_key: str | None = None,
+    sube_id: int | None = None,
+    *,
+    role_codes: tuple[str, ...] | None = None,
+):
     """Kurum/şube/eğitim yöneticisi personelleri.
 
     Rol hem giriş hesabında (UserRole) hem yıllık görevlendirmede olabilir;
     WhatsApp telefonu Personel kaydından gelir, hesap şart değildir.
     Gün sonu olayında muhasebe ve adı/kodu yönetici olan roller de dahildir.
     """
-    return Personel.objects.filter(
+    codes = role_codes if role_codes is not None else role_codes_for_event(event_key)
+    qs = Personel.objects.filter(
         kurum_id=kurum_id,
         aktif_mi=True,
     ).filter(
-        Q(user_id__in=_yonetici_user_ids(kurum_id, event_key))
-        | Q(id__in=_yonetici_gorev_personel_ids(kurum_id, event_key)),
-    ).select_related('user', 'sube').distinct()
+        Q(user_id__in=_yonetici_user_ids(kurum_id, event_key, role_codes=codes))
+        | Q(id__in=_yonetici_gorev_personel_ids(kurum_id, event_key, role_codes=codes)),
+    )
+    if sube_id:
+        qs = qs.filter(Q(sube_id=sube_id) | Q(sube__isnull=True))
+    return qs.select_related('user', 'sube').distinct()
 
 
 def selected_personel_ids(kurum_id: int, event_key: str, sube_id: int | None = None) -> set[int]:
@@ -126,7 +148,7 @@ def list_staff_recipients(kurum_id: int, event_key: str, sube_id: int | None = N
         role_by_personel.setdefault(row['personel_id'], row['rol__code'])
 
     items = []
-    for personel in yonetici_personel_qs(kurum_id, event_key).order_by('ad', 'soyad'):
+    for personel in yonetici_personel_qs(kurum_id, event_key, sube_id=sube_id, role_codes=role_codes).order_by('ad', 'soyad'):
         phone = (personel.cep_telefon or personel.telefon or '').strip()
         role_code = (
             role_by_user.get(personel.user_id, '')
@@ -161,14 +183,16 @@ def replace_staff_recipients(
     if event is None:
         raise ValueError(f'Tanımsız bildirim olayı: {event_key}')
 
-    allowed = set(yonetici_personel_qs(kurum_id, event_key).values_list('id', flat=True))
+    allowed = set(yonetici_personel_qs(kurum_id, event_key, sube_id=sube_id).values_list('id', flat=True))
     chosen = []
+    seen_pids: set[int] = set()
     for raw in personel_ids or []:
         try:
             pid = int(raw)
         except (TypeError, ValueError):
             continue
-        if pid in allowed:
+        if pid in allowed and pid not in seen_pids:
+            seen_pids.add(pid)
             chosen.append(pid)
 
     scope = NotificationStaffRecipient.objects.filter(

@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import { Command, MessageSquarePlus, MoreHorizontal, SlidersHorizontal } from "lucide-react";
 
 import type {
   ChatContactKind,
@@ -15,34 +16,25 @@ import {
   conversationSubtitle,
   conversationTitle,
   initials,
+  lineAccentInfo,
   listTimestamp,
   splitHighlight,
+  stripPreviewMarkdown,
 } from "./chat-utils";
 import { ChatMenu, ChatMenuItem, anchorFromEvent } from "./ChatMenu";
+import { TRIAGE_ITEMS } from "./ChatTriageRail";
 import {
   IconArchive,
   IconBell,
   IconBellOff,
   IconCheck,
   IconClose,
-  IconFilter,
-  IconMore,
-  IconNewChat,
   IconPin,
   IconSearch,
   IconStar,
   IconTrash,
 } from "./icons";
 import type { ChatFilters } from "./useChatConversations";
-
-const QUICK_FILTERS: Array<{ id: ChatQuickFilter; label: string }> = [
-  { id: "all", label: "Tümü" },
-  { id: "unread", label: "Okunmamış" },
-  { id: "awaiting_reply", label: "Cevap bekleyen" },
-  { id: "pinned", label: "Sabitlenenler" },
-  { id: "read", label: "Okunmuş" },
-  { id: "archived", label: "Arşiv" },
-];
 
 const KIND_ORDER: ChatContactKind[] = ["ogrenci", "veli", "koc", "ogretmen", "diger"];
 
@@ -59,7 +51,14 @@ export interface ConversationRowActions {
   onArchive: (conv: ConversationListItem) => void;
   onToggleRead: (conv: ConversationListItem) => void;
   onDelete: (conv: ConversationListItem) => void;
+  onResolve?: (conv: ConversationListItem) => void;
 }
+
+const LINE_FILTER_OPTIONS: Array<{ id: string; label: string; dot?: string }> = [
+  { id: "", label: "Tümü" },
+  { id: "COACHING", label: "Koçluk", dot: "is-coaching" },
+  { id: "ACCOUNTING", label: "Muhasebe", dot: "is-accounting" },
+];
 
 interface Props {
   items: ConversationListItem[];
@@ -71,10 +70,12 @@ interface Props {
   total: number;
   unreadConversations: number;
   filters: ChatFilters;
+  showDepartmentFilter?: boolean;
   onFiltersChange: (next: ChatFilters) => void;
   onSelect: (conv: ConversationListItem) => void;
   onLoadMore: () => void;
   onNewChat: () => void;
+  onOpenCommand?: () => void;
   onMarkAllRead: () => void;
   onOpenStarred: () => void;
   actions: ConversationRowActions;
@@ -91,10 +92,12 @@ export function ChatSidebar({
   total,
   unreadConversations,
   filters,
+  showDepartmentFilter,
   onFiltersChange,
   onSelect,
   onLoadMore,
   onNewChat,
+  onOpenCommand,
   onMarkAllRead,
   onOpenStarred,
   actions,
@@ -143,7 +146,18 @@ export function ChatSidebar({
     const conv = menuFor?.conv;
     if (!conv) return [];
     const unread = (conv.unread_count_coach || 0) > 0;
+    const needsClose = conv.status === "NEEDS_SUPPORT" || conv.awaiting_reply;
     return [
+      ...(actions.onResolve && needsClose
+        ? [
+            {
+              id: "resolve",
+              label: "Cevap gerekmiyor (Desteği kapat)",
+              icon: <IconCheck size={16} />,
+              onSelect: () => actions.onResolve?.(conv),
+            },
+          ]
+        : []),
       {
         id: "pin",
         label: conv.is_pinned ? "Sabitlemeyi kaldır" : "Sabitle",
@@ -184,6 +198,9 @@ export function ChatSidebar({
     ];
   }, [menuFor, actions]);
 
+  const activeViewLabel =
+    TRIAGE_ITEMS.find((t) => t.id === filters.quick)?.label ?? "Tüm sohbetler";
+
   return (
     <aside className="chat-sidebar" aria-label="Sohbet listesi">
       <div className="chat-sidebar-top">
@@ -203,7 +220,7 @@ export function ChatSidebar({
             title="Yeni sohbet (N)"
             aria-label="Yeni sohbet"
           >
-            <IconNewChat size={19} />
+            <MessageSquarePlus size={18} strokeWidth={1.9} />
           </button>
           <button
             type="button"
@@ -212,13 +229,13 @@ export function ChatSidebar({
             title="Diğer işlemler"
             aria-label="Diğer işlemler"
           >
-            <IconMore size={19} />
+            <MoreHorizontal size={18} strokeWidth={1.9} />
           </button>
         </div>
       </div>
 
       <div className="chat-search">
-        <IconSearch size={17} className="chat-search-icon" />
+        <IconSearch size={15} className="chat-search-icon" />
         <input
           ref={searchInputRef}
           type="search"
@@ -234,14 +251,49 @@ export function ChatSidebar({
             onClick={() => onFiltersChange({ ...filters, search: "" })}
             aria-label="Aramayı temizle"
           >
-            <IconClose size={15} />
+            <IconClose size={14} />
+          </button>
+        ) : onOpenCommand ? (
+          <button
+            type="button"
+            className="cw-cmd-trigger"
+            onClick={onOpenCommand}
+            title="Komut paleti (Ctrl+K)"
+            aria-label="Komut paleti"
+          >
+            <Command size={10} />K
           </button>
         ) : null}
       </div>
 
+      {showDepartmentFilter ? (
+        <div className="cw-line-filter" role="tablist" aria-label="WhatsApp hattı filtresi">
+          {LINE_FILTER_OPTIONS.map((opt) => {
+            const active = (filters.department || "") === opt.id;
+            return (
+              <button
+                key={opt.id || "all"}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`cw-line-filter-btn${active ? " is-active" : ""}`}
+                onClick={() => onFiltersChange({ ...filters, department: opt.id })}
+              >
+                {opt.dot ? <span className={`cw-cmd-dot ${opt.dot}`} aria-hidden="true" /> : null}
+                <span>{opt.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      ) : null}
+
       <div className="chat-filter-row">
-        <div className="chat-chips" role="tablist" aria-label="Hızlı filtreler">
-          {QUICK_FILTERS.map((f) => (
+        <div className="cw-filter-summary">
+          <strong>{activeViewLabel}</strong>
+          <span>· {total}</span>
+        </div>
+        <div className="chat-chips cw-mobile-chips" role="tablist" aria-label="Hızlı filtreler">
+          {TRIAGE_ITEMS.map((f) => (
             <button
               key={f.id}
               type="button"
@@ -250,7 +302,7 @@ export function ChatSidebar({
               className={`chat-chip${filters.quick === f.id ? " is-active" : ""}`}
               onClick={() => onFiltersChange({ ...filters, quick: f.id })}
             >
-              {f.label}
+              {f.shortLabel}
             </button>
           ))}
         </div>
@@ -263,7 +315,7 @@ export function ChatSidebar({
             aria-label="Gelişmiş filtreler"
             aria-expanded={filterOpen}
           >
-            <IconFilter size={18} />
+            <SlidersHorizontal size={16} strokeWidth={1.9} />
             {activeExtraFilters ? (
               <span className="chat-icon-dot">{activeExtraFilters}</span>
             ) : null}
@@ -458,7 +510,9 @@ function ConversationRow({
   const title = conversationTitle(conv);
   const subtitle = conversationSubtitle(conv);
   const unread = conv.unread_count_coach || 0;
-  const preview = conv.last_message_preview || "";
+  const preview = stripPreviewMarkdown(conv.last_message_preview || "");
+  const line = lineAccentInfo(conv);
+  const subParts = [subtitle, conv.assigned_coach_name].filter(Boolean);
 
   return (
     <div
@@ -475,7 +529,12 @@ function ConversationRow({
         }
       }}
     >
-      <Avatar name={title} photo={conv.profil_foto} />
+      <span className="cw-avatar-wrap" title={line.label}>
+        <Avatar name={title} photo={conv.profil_foto} size={42} />
+        <span className={`cw-line-dot is-${line.key}`} aria-hidden="true">
+          {line.shortLabel}
+        </span>
+      </span>
       <div className="chat-row-main">
         <div className="chat-row-line">
           <span className="chat-row-name">
@@ -488,23 +547,21 @@ function ConversationRow({
             {preview ? <Highlight text={preview} query={query} /> : <em>Mesaj yok</em>}
           </span>
           <span className="chat-row-marks">
-            {conv.is_muted ? <IconBellOff size={14} className="chat-row-mark" /> : null}
-            {conv.is_pinned ? <IconPin size={14} className="chat-row-mark" /> : null}
+            {conv.is_muted ? <IconBellOff size={13} className="chat-row-mark" /> : null}
+            {conv.is_pinned ? <IconPin size={13} className="chat-row-mark" /> : null}
             {unread > 0 ? <span className="chat-unread-badge">{unread > 99 ? "99+" : unread}</span> : null}
           </span>
         </div>
-        <div className="chat-row-meta">
-          {subtitle ? <span className="chat-row-tag">{subtitle}</span> : null}
-          {conv.assigned_coach_name ? (
-            <span className="chat-row-tag">{conv.assigned_coach_name}</span>
-          ) : null}
-          {conv.awaiting_reply ? (
-            <span className="chat-row-tag is-warning">Cevap bekliyor</span>
-          ) : null}
-          {conv.status === "NEEDS_SUPPORT" ? (
-            <span className="chat-row-tag is-danger">Destek gerekiyor</span>
-          ) : null}
-        </div>
+        {subParts.length || conv.status === "NEEDS_SUPPORT" || conv.awaiting_reply ? (
+          <div className="chat-row-meta">
+            <span className="cw-row-sub">{subParts.join(" · ") || line.label}</span>
+            {conv.status === "NEEDS_SUPPORT" ? (
+              <span className="cw-row-pill is-danger">Destek</span>
+            ) : conv.awaiting_reply ? (
+              <span className="cw-row-pill is-warning">Bekliyor</span>
+            ) : null}
+          </div>
+        ) : null}
       </div>
       <button
         type="button"
@@ -512,7 +569,7 @@ function ConversationRow({
         onClick={onMenu}
         aria-label={`${title} sohbet işlemleri`}
       >
-        <IconMore size={17} />
+        <MoreHorizontal size={16} />
       </button>
     </div>
   );
@@ -527,7 +584,13 @@ export function Avatar({
   photo?: string | null;
   size?: number;
 }) {
-  if (photo) {
+  const [broken, setBroken] = useState(false);
+
+  useEffect(() => {
+    setBroken(false);
+  }, [photo]);
+
+  if (photo && !broken) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
@@ -535,6 +598,7 @@ export function Avatar({
         src={photo}
         alt=""
         style={{ width: size, height: size }}
+        onError={() => setBroken(true)}
       />
     );
   }

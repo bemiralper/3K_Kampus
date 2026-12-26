@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 
 import FilterBuilder from "@/app/admin/iletisim/toplu-gonder/FilterBuilder";
 import PersonPicker from "@/app/admin/iletisim/toplu-gonder/PersonPicker";
+import { CommConfirmDialog, type CommConfirmState } from "@/components/communication/CommDialog";
 import {
   applyQuickStart,
   hasAnyFilter,
@@ -27,7 +28,6 @@ interface Props {
   saved: SavedAudienceItem[];
   onSaveAudience: (name: string) => Promise<void>;
   onDeleteSaved: (id: string) => Promise<void>;
-  onOpenRecipients: () => void;
 }
 
 const FALLBACK_QUICK: AudienceQuickStart[] = [
@@ -51,13 +51,14 @@ export default function StepAudience({
   saved,
   onSaveAudience,
   onDeleteSaved,
-  onOpenRecipients,
 }: Props) {
-  const { query, setQuery, personTypes, catalog, isCoach, preview, previewLoading } = draft;
-  const [pickedLabels, setPickedLabels] = useState<Record<string, BulkRecipientHit>>({});
+  const { query, setQuery, personTypes, catalog, isCoach, preview, previewLoading, pickedLabels, setPickedLabels } = draft;
   const [saveName, setSaveName] = useState("");
   const [saveBusy, setSaveBusy] = useState(false);
   const [tilesExpanded, setTilesExpanded] = useState(false);
+  const [savedOpen, setSavedOpen] = useState(false);
+  const [confirm, setConfirm] = useState<CommConfirmState | null>(null);
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const liveCount = previewLoading ? null : preview?.deliverable_count ?? 0;
 
   const quickStarts = useMemo(() => {
@@ -89,7 +90,7 @@ export default function StepAudience({
     const labels = { ...pickedLabels };
     for (const hit of hits) {
       next = includePerson(next, hit.kind, hit.id);
-      labels[`${hit.kind}:${hit.id}`] = hit;
+      labels[`${hit.kind}:${hit.id}`] = hit.label;
     }
     setPickedLabels(labels);
     setQuery(next);
@@ -105,7 +106,64 @@ export default function StepAudience({
             <h3>Hazır kitle</h3>
             <p>Bir kalıpla başlayın, aşağıda daraltın.</p>
           </div>
+          {!isCoach && saved.length > 0 && (
+            <button
+              type="button"
+              className={`bss-saved-toggle${savedOpen ? " is-on" : ""}`}
+              aria-expanded={savedOpen}
+              onClick={() => setSavedOpen((v) => !v)}
+            >
+              Kayıtlı kitleler ({saved.length})
+            </button>
+          )}
         </header>
+        {!isCoach && saved.length > 0 && savedOpen && (
+          <div className="bss-saved">
+            <div className="bss-saved-list">
+              {saved.map((item) => (
+                <span key={item.id} className="bss-saved-chip">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery({ ...item.query, audience_type: "query" });
+                      setSavedOpen(false);
+                    }}
+                    title={item.description || item.name}
+                  >
+                    {item.name}
+                    {item.counts?.deliverable_count != null && (
+                      <em>{item.counts.deliverable_count.toLocaleString("tr-TR")}</em>
+                    )}
+                  </button>
+                  <button
+                    type="button"
+                    className="bss-saved-x"
+                    aria-label={`${item.name} kitlesini sil`}
+                    onClick={() =>
+                      setConfirm({
+                        title: "Kayıtlı kitleyi sil",
+                        description: `"${item.name}" kayıtlı kitlesi silinecek.`,
+                        confirmLabel: "Sil",
+                        danger: true,
+                        onConfirm: async () => {
+                          setDeleteBusy(true);
+                          try {
+                            await onDeleteSaved(item.id);
+                          } finally {
+                            setDeleteBusy(false);
+                            setConfirm(null);
+                          }
+                        },
+                      })
+                    }
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
         <div className={`bss-tiles${tilesExpanded ? " is-expanded" : ""}`} role="group" aria-label="Hazır kitleler">
           {quickStarts.map((item, index) => {
             const on = activeQuickKey === item.key;
@@ -132,38 +190,6 @@ export default function StepAudience({
           >
             {tilesExpanded ? "Daha az göster" : `Tüm hazır kitleler (${quickStarts.length})`}
           </button>
-        )}
-
-        {!isCoach && saved.length > 0 && (
-          <div className="bss-saved">
-            <span className="bss-saved-label">Kayıtlı kitleler</span>
-            <div className="bss-saved-list">
-              {saved.map((item) => (
-                <span key={item.id} className="bss-saved-chip">
-                  <button
-                    type="button"
-                    onClick={() => setQuery({ ...item.query, audience_type: "query" })}
-                    title={item.description || item.name}
-                  >
-                    {item.name}
-                    {item.counts?.deliverable_count != null && (
-                      <em>{item.counts.deliverable_count.toLocaleString("tr-TR")}</em>
-                    )}
-                  </button>
-                  <button
-                    type="button"
-                    className="bss-saved-x"
-                    aria-label={`${item.name} kitlesini sil`}
-                    onClick={() => {
-                      if (window.confirm(`"${item.name}" kayıtlı kitlesi silinsin mi?`)) void onDeleteSaved(item.id);
-                    }}
-                  >
-                    ×
-                  </button>
-                </span>
-              ))}
-            </div>
-          </div>
         )}
       </section>
 
@@ -243,14 +269,14 @@ export default function StepAudience({
             <div className="bss-chips" aria-label="Eklenen kişiler">
               {included.map((person) => {
                 const key = `${person.kind}:${person.id}`;
-                const hit = pickedLabels[key];
+                const label = pickedLabels[key] || `${personTypeLabel(person.kind)} #${person.id}`;
                 return (
                   <span key={key} className={`bss-chip is-${person.kind}`}>
-                    <b>{hit?.label || `${personTypeLabel(person.kind)} #${person.id}`}</b>
+                    <b>{label}</b>
                     <small>{personTypeLabel(person.kind)}</small>
                     <button
                       type="button"
-                      aria-label="Kaldır"
+                      aria-label={`${label} kişisini kaldır`}
                       onClick={() => setQuery(removeIncluded(query, person.kind, person.id))}
                     >
                       ×
@@ -264,16 +290,27 @@ export default function StepAudience({
       </section>
 
       <div className="bss-step-foot">
-        <button type="button" className="bss-btn" onClick={onOpenRecipients}>
-          Alıcı listesini aç
-        </button>
         {canSave && (
           <div className="bss-save">
             <input
               className="bss-input"
+              aria-label="Kayıtlı kitle adı"
               placeholder="Bu kitleyi kaydet (ör. 9. sınıf velileri)"
               value={saveName}
               onChange={(event) => setSaveName(event.target.value)}
+              onKeyDown={async (event) => {
+                if (event.key !== "Enter" || !saveName.trim() || saveBusy) return;
+                event.preventDefault();
+                setSaveBusy(true);
+                try {
+                  await onSaveAudience(saveName.trim());
+                  setSaveName("");
+                } catch {
+                  // toast üst bileşende gösterilir
+                } finally {
+                  setSaveBusy(false);
+                }
+              }}
             />
             <button
               type="button"
@@ -284,6 +321,8 @@ export default function StepAudience({
                 try {
                   await onSaveAudience(saveName.trim());
                   setSaveName("");
+                } catch {
+                  // Hata üst bileşen tarafından toast ile gösterilir; girilen isim korunur.
                 } finally {
                   setSaveBusy(false);
                 }
@@ -294,6 +333,8 @@ export default function StepAudience({
           </div>
         )}
       </div>
+
+      <CommConfirmDialog state={confirm} busy={deleteBusy} onClose={() => setConfirm(null)} />
     </div>
   );
 }

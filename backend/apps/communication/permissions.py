@@ -151,10 +151,9 @@ class TemplateWritePermission(BasePermission):
             return True
         if get_coach_profile(request.user) and user_has_any_permission(
             request.user,
-            'communication.read',
             'communication.write',
         ):
             return True
-        if user_has_any_permission(request.user, 'finans.read', 'finans.manage'):
+        if user_has_any_permission(request.user, 'finans.manage'):
             return True
         return False

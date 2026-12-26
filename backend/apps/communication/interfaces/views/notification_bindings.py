@@ -115,12 +115,17 @@ class NotificationBindingUpsertView(APIView):
         })
 
     def delete(self, request):
-        data = request.data or {}
-        kurum_id, sube_id, channel_config_id, channel, err = _resolve_scope(request, data)
+        body = request.data if isinstance(getattr(request, 'data', None), dict) else {}
+        merged = dict(body)
+        for key in ('event_key', 'recipient_type', 'sube_id', 'channel_config_id', 'account_id', 'channel'):
+            qp_val = request.query_params.get(key)
+            if qp_val not in (None, ''):
+                merged[key] = qp_val
+        kurum_id, sube_id, channel_config_id, channel, err = _resolve_scope(request, merged)
         if err:
             return err
-        event_key = (data.get('event_key') or '').strip()
-        recipient_type = (data.get('recipient_type') or '').strip().upper()
+        event_key = (merged.get('event_key') or '').strip()
+        recipient_type = (merged.get('recipient_type') or '').strip().upper()
         if not event_key or not recipient_type:
             return Response(
                 {'error': 'event_key ve recipient_type zorunludur.'},

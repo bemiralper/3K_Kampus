@@ -19,7 +19,7 @@ export function isQuietHour(at: Date): boolean {
   return hour >= QUIET_START_HOUR || hour < QUIET_END_HOUR;
 }
 
-export const QUIET_HOURS_LABEL = `${QUIET_START_HOUR}:00–0${QUIET_END_HOUR}:00`;
+export const QUIET_HOURS_LABEL = `${String(QUIET_START_HOUR).padStart(2, "0")}:00–${String(QUIET_END_HOUR).padStart(2, "0")}:00`;
 
 /** En erken zamanlama: şimdiden 5 dk sonrası (cron 1–5 dk aralıkla çalışır). */
 export const MIN_SCHEDULE_LEAD_MS = 5 * 60 * 1000;
@@ -62,7 +62,9 @@ export function attachmentMismatch(
   const mime = (attachments[0].mime_type || "").toLowerCase();
   if (htype === "IMAGE" && !mime.startsWith("image/")) return "Görsel şablon için resim ekleyin.";
   if (htype === "VIDEO" && !mime.startsWith("video/")) return "Video şablon için video ekleyin.";
-  if (htype === "DOCUMENT" && mime.startsWith("image/")) return "Belge şablonu için PDF ekleyin.";
+  if (htype === "DOCUMENT" && (mime.startsWith("image/") || mime.startsWith("video/"))) {
+    return "Belge şablonu için PDF / belge ekleyin.";
+  }
   return null;
 }
 
@@ -109,6 +111,14 @@ export function writeVariableValue(
   return updated;
 }
 
+export function metaCategoryLabel(category?: string | null): string {
+  const c = String(category || "").toUpperCase();
+  if (c === "UTILITY") return "Bilgilendirme";
+  if (c === "MARKETING") return "Pazarlama";
+  if (c === "AUTHENTICATION") return "Doğrulama";
+  return category || "";
+}
+
 export function templateStatusLabel(status?: string): string {
   const raw = String(status || "").toUpperCase();
   if (raw === "APPROVED") return "Onaylı";
@@ -116,6 +126,9 @@ export function templateStatusLabel(status?: string): string {
   if (raw === "SUBMITTED") return "Meta'da";
   if (raw === "DRAFT") return "Taslak";
   if (raw === "REJECTED") return "Reddedildi";
+  if (raw === "PAUSED") return "Duraklatıldı";
+  if (raw === "DISABLED") return "Devre dışı";
+  if (raw === "IN_APPEAL") return "İtirazda";
   return raw || "Yok";
 }
 

@@ -10,36 +10,42 @@ from apps.communication.application.meta_template_service import MetaTemplateSer
 from apps.communication.domain.enums import MetaTemplateStatus
 from apps.communication.infrastructure.channels.whatsapp_cloud import WhatsAppCloudClient
 from apps.communication.infrastructure.repository import ChannelConfigRepository
+from apps.communication.interfaces.views._context import resolve_kurum_and_sube
 from apps.communication.permissions import CommunicationModulePermission
-
-
-def _resolve_kurum_id(request) -> int | None:
-    kurum_id = request.query_params.get('kurum_id') or request.data.get('kurum_id')
-    if kurum_id:
-        try:
-            return int(kurum_id)
-        except (TypeError, ValueError):
-            return None
-    active = getattr(request, 'active_kurum_id', None)
-    return int(active) if active else None
 
 
 class WhatsAppMetaTemplatesView(APIView):
     permission_classes = [CommunicationModulePermission]
 
     def get(self, request):
-        kurum_id = _resolve_kurum_id(request)
+        kurum_id, _sube_id, error = resolve_kurum_and_sube(request)
+        if error:
+            return error
         if not kurum_id:
             return Response({'error': 'kurum_id zorunludur.'}, status=status.HTTP_400_BAD_REQUEST)
 
         account_id = request.query_params.get('account_id') or request.query_params.get('channel_config_id')
+        if account_id:
+            import uuid as _uuid
+
+            try:
+                _uuid.UUID(str(account_id))
+            except (ValueError, TypeError):
+                return Response({'error': 'account_id geçersiz UUID.'}, status=status.HTTP_400_BAD_REQUEST)
         approved_only = request.query_params.get('approved_only', '1') not in ('0', 'false', 'False')
+
+        channel_config = None
+        if account_id:
+            channel_config = ChannelConfigRepository.get_by_id(kurum_id, account_id)
+            if not channel_config:
+                return Response({'error': 'WhatsApp hesabı bulunamadı.'}, status=status.HTTP_404_NOT_FOUND)
 
         local_qs = MetaTemplateService.list_templates(
             kurum_id,
             channel_config_id=account_id,
             approved_only=approved_only,
         )
+        local_qs = MetaTemplateService.restrict_qs_to_sube(local_qs, kurum_id, _sube_id, user=request.user)
         local = list(local_qs[:500])
         if local:
             templates = [
@@ -61,9 +67,6 @@ class WhatsAppMetaTemplatesView(APIView):
             return Response({'success': True, 'templates': templates, 'source': 'local'})
 
         # Yerel boşsa canlı Meta (eski davranış)
-        channel_config = None
-        if account_id:
-            channel_config = ChannelConfigRepository.get_by_id(kurum_id, account_id)
         client = WhatsAppCloudClient(channel_config=channel_config)
         result = client.list_message_templates(kurum_id)
         templates = []

@@ -11,7 +11,10 @@ from django.core.exceptions import ValidationError
 
 from apps.communication.application.campaign_service import CampaignStatsService
 from apps.communication.application.contact_resolver import ContactResolver
-from apps.communication.application.delivery_error import UNCERTAIN_SEND_ERROR
+from apps.communication.application.delivery_error import (
+    UNCERTAIN_SEND_ERROR,
+    UNCERTAIN_SEND_ERROR_PREFIX,
+)
 from apps.communication.application.meta_template_mapper import build_send_body_parameters
 from apps.communication.application.meta_template_service import MetaTemplateService
 from apps.communication.application.session_window import (
@@ -131,10 +134,29 @@ def _build_recipient_context_from_message(message) -> dict:
 def _resolve_media_id(client, kurum_id: int, attachment) -> tuple[str | None, str | None]:
     """
     Meta media_id veya public link döndür.
-    provider_media_id varsa kullan; yoksa upload dene, sonra public URL fallback.
+    provider_media_id varsa kullan; yoksa kampanya bazlı cache'e bak,
+    yoksa upload dene ve cache'e yaz, sonra public URL fallback.
     """
     if attachment.provider_media_id:
         return attachment.provider_media_id, None
+
+    from django.core.cache import cache
+    import hashlib
+
+    file_name = getattr(getattr(attachment, 'file', None), 'name', '') or ''
+    msg_obj = getattr(attachment, 'message', None)
+    campaign_id = getattr(msg_obj, 'campaign_id', None)
+    conv_obj = getattr(msg_obj, 'conversation', None)
+    cfg_id = getattr(conv_obj, 'channel_config_id', None) or 'default'
+    cache_key = None
+    if file_name and campaign_id:
+        digest = hashlib.sha256(file_name.encode('utf-8')).hexdigest()[:16]
+        cache_key = f'comm:media_id:{kurum_id}:{cfg_id}:{campaign_id}:{digest}'
+        cached_id = cache.get(cache_key)
+        if cached_id:
+            attachment.provider_media_id = cached_id
+            attachment.save(update_fields=['provider_media_id'])
+            return cached_id, None
 
     path, is_temp = materialize_local_file(attachment.file)
     mime = attachment.mime_type or 'application/octet-stream'
@@ -151,6 +173,9 @@ def _resolve_media_id(client, kurum_id: int, attachment) -> tuple[str | None, st
         if media_id:
             attachment.provider_media_id = media_id
             attachment.save(update_fields=['provider_media_id'])
+            if cache_key:
+                # Meta medya kimlikleri ~30 gün geçerli; 24 gün önbellekle
+                cache.set(cache_key, media_id, timeout=24 * 24 * 3600)
             return media_id, None
     finally:
         if is_temp and path:
@@ -248,7 +273,9 @@ def _resolve_channel_config(item):
     cfg_id = opts.get('channel_config_id') or opts.get('account_id')
     if cfg_id:
         from apps.communication.domain.models import CommunicationChannelConfig
-        cfg = CommunicationChannelConfig.objects.filter(id=cfg_id).first()
+        cfg = CommunicationChannelConfig.objects.filter(
+            id=cfg_id, kurum_id=item.kurum_id,
+        ).first()
         if cfg is not None:
             return cfg
     if item.campaign_id and getattr(item, 'campaign', None):
@@ -414,7 +441,8 @@ def _closed_window_fallback(item, message, phone, opts) -> dict | None:
 
     if not enforcement_enabled():
         return None
-    line_id = getattr(conversation, 'channel_config_id', None)
+    resolved_cfg = _resolve_channel_config(item)
+    line_id = getattr(resolved_cfg, 'id', None) or getattr(conversation, 'channel_config_id', None)
     if window_for_recipient(
         item.kurum_id, phone=phone, channel=channel, channel_config_id=line_id,
     ).is_open:
@@ -579,14 +607,43 @@ def process_queue_item(item, client: BaseChannelClient | None = None) -> bool:
         phone = resolve_outbound_phone(conversation)
 
     if getattr(conversation, 'channel', None) == Channel.WHATSAPP and phone:
-        if not ContactResolver.whatsapp_number_allowed(item.kurum_id, phone):
-            OutboundQueueRepository.mark_failed(
-                item,
-                ContactResolver.FEATURE_PHONE_ERROR,
-                permanent=True,
-            )
-            _safe_refresh_campaign_stats(item.campaign_id)
-            return False
+        # Öğrencinin kendisi whatsapp_uygun=False ise engelle; ortak telefonu kullanan veliyi yanlışlıkla engelleme.
+        if getattr(conversation, 'veli_id', None) is None:
+            if not ContactResolver.whatsapp_number_allowed(item.kurum_id, phone):
+                OutboundQueueRepository.mark_failed(
+                    item,
+                    ContactResolver.FEATURE_PHONE_ERROR,
+                    permanent=True,
+                )
+                _safe_refresh_campaign_stats(item.campaign_id)
+                return False
+        # Gönderim anında aktiflik ve duyuru opt-out yeniden kontrolü (WA-11)
+        if message.campaign_id and getattr(conversation, 'veli_id', None):
+            from apps.ogrenci.domain.models import OgrenciVeli
+            veli = OgrenciVeli.objects.select_related('ogrenci').filter(
+                id=conversation.veli_id,
+                ogrenci__kurum_id=item.kurum_id,
+            ).first()
+            if veli and not ContactResolver.veli_allows_outbound(veli, 'duyuru'):
+                OutboundQueueRepository.mark_failed(
+                    item,
+                    'Alıcının duyuru iletişim izni kapatıldığı için gönderim iptal edildi.',
+                    permanent=True,
+                )
+                _safe_refresh_campaign_stats(item.campaign_id)
+                return False
+        if message.campaign_id and getattr(conversation, 'ogrenci_id', None):
+            from apps.ogrenci.domain.models import Ogrenci
+            if Ogrenci.objects.filter(
+                id=conversation.ogrenci_id, kurum_id=item.kurum_id, aktif_mi=False,
+            ).exists():
+                OutboundQueueRepository.mark_failed(
+                    item,
+                    'Öğrenci pasif duruma geçtiği için gönderim iptal edildi.',
+                    permanent=True,
+                )
+                _safe_refresh_campaign_stats(item.campaign_id)
+                return False
     debug_trace(
         'C',
         'outbound_processor.py:process_queue_item',
@@ -602,12 +659,22 @@ def process_queue_item(item, client: BaseChannelClient | None = None) -> bool:
     )
     try:
         filter_json = (item.campaign.recipient_filter_json or {}) if item.campaign_id else {}
-        template_name = opts.get('template_name') or filter_json.get('template_name', '')
-        template_language = (
-            opts.get('template_language')
-            or filter_json.get('template_language')
-            or 'tr'
-        )
+        # Kampanya kaynaklı gönderimlerde yetkili şablon tanımı `recipient_filter_json`'dadır;
+        # send_options içinden enjekte edilen şablon değerleri kampanyayı ezemez.
+        if item.campaign_id:
+            template_name = filter_json.get('template_name', '') or opts.get('template_name', '')
+            template_language = (
+                filter_json.get('template_language')
+                or opts.get('template_language')
+                or 'tr'
+            )
+        else:
+            template_name = opts.get('template_name') or filter_json.get('template_name', '')
+            template_language = (
+                opts.get('template_language')
+                or filter_json.get('template_language')
+                or 'tr'
+            )
         extra_components = list(filter_json.get('template_components_json') or [])
         if opts.get('template_components_json'):
             extra_components.extend(opts['template_components_json'])
@@ -666,10 +733,7 @@ def process_queue_item(item, client: BaseChannelClient | None = None) -> bool:
                         item.kurum_id, channel_config_id,
                     )
                     scoped = qs.filter(channel_config_id__in=shared or [channel_config_id])
-                    meta_tpl = (
-                        scoped.select_related('channel_config').first()
-                        or qs.select_related('channel_config').first()
-                    )
+                    meta_tpl = scoped.select_related('channel_config').first()
                 else:
                     meta_tpl = qs.select_related('channel_config').first()
             if meta_tpl is None:
@@ -677,11 +741,16 @@ def process_queue_item(item, client: BaseChannelClient | None = None) -> bool:
                 # ama yerel REJECTED/PAUSED kaydı varsa engelle
                 from apps.communication.domain.models import WhatsAppMetaTemplate
                 from apps.communication.domain.enums import MetaTemplateStatus
-                blocked = WhatsAppMetaTemplate.objects.filter(
+                blocked_qs = WhatsAppMetaTemplate.objects.filter(
                     kurum_id=item.kurum_id,
                     name=template_name,
                     language=template_language or 'tr',
-                ).exclude(status=MetaTemplateStatus.APPROVED).first()
+                ).exclude(status=MetaTemplateStatus.APPROVED)
+                if channel_config_id:
+                    from apps.communication.application.account_resolver import AccountResolver
+                    shared = AccountResolver.shared_waba_account_ids(item.kurum_id, channel_config_id)
+                    blocked_qs = blocked_qs.filter(channel_config_id__in=shared or [channel_config_id])
+                blocked = blocked_qs.first()
                 if blocked:
                     result = {
                         'success': False,
@@ -799,8 +868,25 @@ def process_queue_item(item, client: BaseChannelClient | None = None) -> bool:
             return False
 
         if is_rate_limit_error(result):
-            # Meta 130429: deneme sayılmaz, kısa süre sonra tekrar (W-06)
-            OutboundQueueRepository.defer_item(item, str(result.get('error', 'Rate limit')))
+            # Meta 130429/131056: sınırlı sayıda backoff ile ertele (sonsuz 60s döngüsü önlenir)
+            cur_opts = dict(item.send_options or {})
+            defer_count = int(cur_opts.get('_rate_defer_count') or 0) + 1
+            if defer_count > 10:
+                OutboundQueueRepository.mark_failed(
+                    item,
+                    str(result.get('error', 'Rate limit — maksimum erteleme aşıldı.')),
+                    permanent=True,
+                )
+                if item.campaign_id:
+                    _safe_refresh_campaign_stats(item.campaign_id)
+                return False
+            cur_opts['_rate_defer_count'] = defer_count
+            item.send_options = cur_opts
+            item.save(update_fields=['send_options', 'updated_at'])
+            backoff_sec = min(60 * (2 ** min(defer_count - 1, 5)), 1800)
+            OutboundQueueRepository.defer_item(
+                item, str(result.get('error', 'Rate limit')), seconds=backoff_sec,
+            )
             return False
 
         if is_account_error(result):
@@ -854,7 +940,15 @@ def _run_queue_item(item, *, own_connection: bool, use_gate: bool) -> bool:
     except Exception:
         logger.exception('Queue item crashed item=%s', item.id)
         try:
-            OutboundQueueRepository.mark_failed(item, 'İşleme hatası (bkz. sunucu logu)')
+            if item.provider_call_started_at:
+                OutboundQueueRepository.mark_failed(
+                    item,
+                    UNCERTAIN_SEND_ERROR_PREFIX
+                    + 'İşlem beklenmeyen bir hatayla kesildi. Çift teslim riski nedeniyle otomatik yeniden denenmedi.',
+                    permanent=True,
+                )
+            else:
+                OutboundQueueRepository.mark_failed(item, 'İşleme hatası (bkz. sunucu logu)')
         except Exception:
             logger.exception('mark_failed after crash failed item=%s', item.id)
         return False

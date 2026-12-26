@@ -1,13 +1,17 @@
 """Google OAuth: yetki bağlantısı, token değişimi ve yenileme."""
 from __future__ import annotations
 
+import hmac
+import ipaddress
 import logging
+import secrets
 from datetime import timedelta
 from urllib.parse import urlencode, urlparse
 
 import httpx
 from django.conf import settings
 from django.core import signing
+from django.core.cache import cache
 from django.utils import timezone
 
 from apps.communication.application.token_crypto import decrypt_access_token, encrypt_access_token
@@ -18,6 +22,7 @@ AUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth'
 TOKEN_URL = 'https://oauth2.googleapis.com/token'
 USERINFO_URL = 'https://www.googleapis.com/oauth2/v2/userinfo'
 CALLBACK_PATH = '/api/communication/google-contacts/oauth/callback/'
+OAUTH_NONCE_COOKIE = 'gcontacts_oauth_nonce'
 STATE_SALT = 'google-contacts-oauth'
 STATE_MAX_AGE = 900
 SCOPES = (
@@ -85,14 +90,19 @@ def save_app_credentials(*, kurum_id: int, client_id: str, client_secret: str = 
         raise GoogleOAuthError('İstemci kimliği gerekli.')
     secret = (client_secret or '').strip()
     row = GoogleContactsAppCredential.objects.filter(kurum_id=kurum_id).first()
-    if not secret and row and row.client_secret_encrypted:
+    client_changed = bool(row and row.client_id and row.client_id.strip() != client_id)
+    if not secret and row and row.client_secret_encrypted and not client_changed:
         secret = decrypt_access_token(row.client_secret_encrypted).strip()
-    if not secret:
+    if not secret and not client_changed:
         _current_id, current_secret, _source = credentials_for(kurum_id)
-        if current_secret and (not row or not row.client_secret_encrypted):
+        if current_secret and _current_id == client_id and (not row or not row.client_secret_encrypted):
             secret = current_secret
     if not secret:
-        raise GoogleOAuthError('İstemci sırrı gerekli.')
+        raise GoogleOAuthError(
+            'İstemci kimliği değiştiğinde yeni istemci sırrı gerekli.'
+            if client_changed
+            else 'İstemci sırrı gerekli.'
+        )
     if row is None:
         row = GoogleContactsAppCredential(kurum_id=kurum_id)
     row.client_id = client_id[:255]
@@ -127,8 +137,14 @@ def origin_allowed(origin: str) -> bool:
         return True
     if getattr(settings, 'DEBUG', False):
         host = urlparse(normalized).hostname or ''
-        if host in ('localhost', '127.0.0.1') or host.startswith('192.168.') or host.startswith('10.'):
+        if host == 'localhost':
             return True
+        try:
+            ip = ipaddress.ip_address(host)
+            if ip.is_loopback or ip.is_private:
+                return True
+        except ValueError:
+            pass
     return False
 
 
@@ -146,19 +162,22 @@ def safe_return_origin(origin: str | None) -> str:
     return frontend.rstrip('/')
 
 
-def build_authorization_url(*, kurum_id: int, user_id: int, origin: str) -> str:
+def build_authorization_url_with_nonce(*, kurum_id: int, user_id: int, origin: str) -> tuple[str, str]:
     client_id, _secret, _source = credentials_for(kurum_id)
     if not client_id or not oauth_configured(kurum_id):
         raise GoogleOAuthError('Google istemci bilgileri bu sayfadan henüz kaydedilmedi.')
     if not origin_allowed(origin):
         raise GoogleOAuthError('Bu adres için Google bağlantısına izin verilmiyor.')
     redirect_uri = callback_uri(origin)
+    nonce = secrets.token_urlsafe(24)
+    cache.set(_nonce_cache_key(nonce), {'kurum_id': int(kurum_id), 'user_id': int(user_id)}, timeout=STATE_MAX_AGE)
     state = signing.dumps(
         {
             'kurum_id': int(kurum_id),
             'user_id': int(user_id),
             'origin': normalize_origin(origin),
             'redirect_uri': redirect_uri,
+            'nonce': nonce,
         },
         salt=STATE_SALT,
     )
@@ -172,10 +191,28 @@ def build_authorization_url(*, kurum_id: int, user_id: int, origin: str) -> str:
         'include_granted_scopes': 'true',
         'state': state,
     })
-    return f'{AUTH_URL}?{query}'
+    return f'{AUTH_URL}?{query}', nonce
 
 
-def load_state(state: str) -> dict:
+def build_authorization_url(*, kurum_id: int, user_id: int, origin: str) -> str:
+    url, _nonce = build_authorization_url_with_nonce(
+        kurum_id=kurum_id,
+        user_id=user_id,
+        origin=origin,
+    )
+    return url
+
+
+def _nonce_cache_key(nonce: str) -> str:
+    return f'gcontacts:oauth_nonce:{nonce}'
+
+
+def load_state(
+    state: str,
+    *,
+    consume: bool = False,
+    expected_nonce: str | None = None,
+) -> dict:
     try:
         payload = signing.loads(state, salt=STATE_SALT, max_age=STATE_MAX_AGE)
     except signing.SignatureExpired as exc:
@@ -184,6 +221,22 @@ def load_state(state: str) -> dict:
         raise GoogleOAuthError('Bağlantı doğrulanamadı. Tekrar deneyin.') from exc
     if not isinstance(payload, dict) or not payload.get('kurum_id') or not payload.get('redirect_uri'):
         raise GoogleOAuthError('Bağlantı doğrulanamadı. Tekrar deneyin.')
+    if consume:
+        nonce = payload.get('nonce') or ''
+        if not nonce:
+            raise GoogleOAuthError('Bağlantı doğrulanamadı. Tekrar deneyin.')
+        # Tarayıcı HttpOnly çerezi mevcutsa (veya zorunlu geçildiyse) state nonce ile sabit zamanlı eşleşmeli.
+        if expected_nonce is not None and not (expected_nonce and hmac.compare_digest(expected_nonce, nonce)):
+            raise GoogleOAuthError('Bağlantı oturumu eşleşmiyor. Lütfen aynı tarayıcı sekmesinden tekrar deneyin.')
+        cached = cache.get(_nonce_cache_key(nonce))
+        if not cached:
+            raise GoogleOAuthError('Bu bağlantı isteği zaten kullanıldı veya süresi doldu.')
+        if (
+            int(cached.get('kurum_id') or 0) != int(payload.get('kurum_id') or 0)
+            or int(cached.get('user_id') or 0) != int(payload.get('user_id') or 0)
+        ):
+            raise GoogleOAuthError('Bağlantı doğrulanamadı. Tekrar deneyin.')
+        cache.delete(_nonce_cache_key(nonce))
     return payload
 
 

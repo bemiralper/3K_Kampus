@@ -192,7 +192,7 @@ class ConversationOpenVeliThreadTest(TestCase):
                 defaults={'name': code, 'module': 'communication', 'permission_type': 'read'},
             )
             RolePermission.objects.get_or_create(role=role, permission=perm)
-        UserRole.objects.update_or_create(user=self.user, defaults={'role': role})
+        UserRole.objects.update_or_create(user=self.user, defaults={'role': role, 'kurum': self.kurum})
 
         self.ogrenci = Ogrenci.objects.create(
             kurum=self.kurum,
@@ -293,8 +293,8 @@ class ConversationOpenCrossDepartmentTest(TestCase):
 
         self.user = User.objects.create_user(username='cross_muh', password='x')
         self.other = User.objects.create_user(username='cross_koc', password='x')
-        UserRole.objects.update_or_create(user=self.user, defaults={'role': role})
-        UserRole.objects.update_or_create(user=self.other, defaults={'role': role})
+        UserRole.objects.update_or_create(user=self.user, defaults={'role': role, 'kurum': self.kurum})
+        UserRole.objects.update_or_create(user=self.other, defaults={'role': role, 'kurum': self.kurum})
 
         self.ogrenci = Ogrenci.objects.create(
             kurum=self.kurum,
@@ -435,7 +435,7 @@ class ConversationOpenPersonelThreadTest(TestCase):
                 defaults={'name': code, 'module': 'communication', 'permission_type': 'read'},
             )
             RolePermission.objects.get_or_create(role=role, permission=perm)
-        UserRole.objects.update_or_create(user=self.user, defaults={'role': role})
+        UserRole.objects.update_or_create(user=self.user, defaults={'role': role, 'kurum': self.kurum})
 
         shared_phone = '0533 444 55 66'
         self.ogrenci = Ogrenci.objects.create(

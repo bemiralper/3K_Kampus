@@ -1,29 +1,26 @@
 """
-WhatsApp yapılandırma API (tek hesaplı eski yol).
+WhatsApp webhook tanı / salt okunur özet API.
 
-Kurum + aktif şube bağlamı `resolve_kurum_and_sube` ile doğrulanır; istemcinin
-verdiği kurum kimliği kullanıcının erişebildiği kurumlardan biri olmalıdır (K-02).
+Çoklu hesap yönetimi `/api/communication/accounts/` üzerindedir.
+Legacy `PUT /config/whatsapp/` ve `POST /config/whatsapp/test/` uç noktaları kaldırıldı.
 """
-from rest_framework import status
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from django.db.models import Max
 
-from apps.communication.application.communication_service import CommunicationService
 from apps.communication.domain.enums import Channel, WebhookProcessingStatus
 from apps.communication.domain.models import RawWebhookEvent
 from apps.communication.infrastructure.repository import ChannelConfigRepository
-from apps.communication.interfaces.serializers import (
-    WhatsAppConfigSerializer,
-    WhatsAppConfigWriteSerializer,
-)
+from apps.communication.interfaces.serializers import WhatsAppConfigSerializer
 from apps.communication.interfaces.views._context import resolve_kurum_and_sube
 from apps.communication.permissions import CommunicationConfigPermission
 
 
 def _webhook_diagnostics(kurum_id: int, phone_number_id: str = '') -> dict:
     qs = RawWebhookEvent.objects.filter(kurum_id=kurum_id)
+    if phone_number_id:
+        qs = qs.filter(phone_number_id=phone_number_id)
     agg = qs.aggregate(last_at=Max('created_at'))
     last_at = agg['last_at']
     failed_recent = qs.filter(processing_status=WebhookProcessingStatus.FAILED).order_by('-created_at').first()
@@ -63,47 +60,3 @@ class WhatsAppConfigView(APIView):
             })
 
         return Response(_serialize_whatsapp_config(config, kurum_id=kurum_id))
-
-    def put(self, request):
-        kurum_id, _sube_id, err = resolve_kurum_and_sube(request)
-        if err:
-            return err
-
-        existing = ChannelConfigRepository.get_whatsapp_config(kurum_id)
-        serializer = WhatsAppConfigWriteSerializer(
-            existing,
-            data=request.data,
-            partial=True,
-        )
-        if not serializer.is_valid():
-            return Response(
-                {'error': 'Geçersiz veri.', 'details': serializer.errors},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        if existing:
-            config = serializer.save()
-        else:
-            data = dict(serializer.validated_data)
-            token = data.pop('access_token', None)
-            if token:
-                from apps.communication.application.token_crypto import encrypt_access_token
-                data['access_token_encrypted'] = encrypt_access_token(token)
-            config = ChannelConfigRepository.upsert_whatsapp(
-                kurum_id,
-                {**data, 'channel': Channel.WHATSAPP},
-            )
-
-        return Response(_serialize_whatsapp_config(config, kurum_id=kurum_id))
-
-
-class WhatsAppConfigTestView(APIView):
-    permission_classes = [CommunicationConfigPermission]
-
-    def post(self, request):
-        kurum_id, _sube_id, err = resolve_kurum_and_sube(request)
-        if err:
-            return err
-
-        result = CommunicationService().test_whatsapp_connection(kurum_id)
-        return Response(result)

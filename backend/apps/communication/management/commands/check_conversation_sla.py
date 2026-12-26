@@ -17,4 +17,6 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         n = check_and_mark_needs_support(limit=options['limit'])
+        from apps.communication.application.worker_heartbeat import record_worker_heartbeat
+        record_worker_heartbeat('sla', summary={'marked': int(n or 0)})
         self.stdout.write(self.style.SUCCESS(f'SLA: {n} sohbet Destek Gerekiyor olarak işaretlendi.'))

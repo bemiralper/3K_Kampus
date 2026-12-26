@@ -95,6 +95,8 @@ def validate_body(
 
 
 def validate_header(header_json: dict[str, Any] | None) -> list[str]:
+    if header_json is not None and not isinstance(header_json, dict):
+        return ['Başlık verisi geçersiz.']
     header = header_json or {}
     htype = (header.get('type') or '').upper()
     if htype != 'TEXT':
@@ -149,22 +151,50 @@ def validate_footer(footer_text: str) -> list[str]:
     return errors
 
 
+MAX_TEMPLATE_BUTTONS = 10
+MAX_QUICK_REPLY_BUTTONS = 10
+MAX_URL_BUTTONS = 2
+MAX_PHONE_BUTTONS = 1
+
+
 def validate_buttons(buttons_json: list[dict[str, Any]] | None) -> list[str]:
+    if buttons_json is not None and not isinstance(buttons_json, list):
+        return ['Buton listesi geçersiz.']
     buttons = buttons_json or []
     errors: list[str] = []
-    if len(buttons) > 3:
-        errors.append('En fazla 3 buton eklenebilir.')
+    if len(buttons) > MAX_TEMPLATE_BUTTONS:
+        errors.append(f'En fazla {MAX_TEMPLATE_BUTTONS} buton eklenebilir (Meta kuralı).')
+    qr_count = 0
+    url_count = 0
+    phone_count = 0
     for btn in buttons:
+        if not isinstance(btn, dict):
+            errors.append('Buton verisi geçersiz.')
+            continue
         btype = (btn.get('type') or '').upper()
+        if btype == 'QUICK_REPLY':
+            qr_count += 1
+        elif btype == 'URL':
+            url_count += 1
+        elif btype in ('PHONE_NUMBER', 'PHONE'):
+            phone_count += 1
         text = (btn.get('text') or '').strip()
         if btype in ('QUICK_REPLY', 'URL', 'PHONE_NUMBER', 'PHONE') and not text:
             errors.append('Buton metni boş olamaz.')
+        if len(text) > 25:
+            errors.append('Buton metni en fazla 25 karakter olabilir.')
         if btype == 'URL' and not (btn.get('url') or '').strip():
             errors.append('Bağlantı butonu için URL girin.')
         if btype in ('PHONE_NUMBER', 'PHONE') and not (
             btn.get('phone_number') or btn.get('phone') or ''
         ).strip():
             errors.append('Telefon butonu için numara girin.')
+    if qr_count > MAX_QUICK_REPLY_BUTTONS:
+        errors.append(f'En fazla {MAX_QUICK_REPLY_BUTTONS} hızlı yanıt butonu eklenebilir.')
+    if url_count > MAX_URL_BUTTONS:
+        errors.append(f'En fazla {MAX_URL_BUTTONS} bağlantı (URL) butonu eklenebilir.')
+    if phone_count > MAX_PHONE_BUTTONS:
+        errors.append(f'En fazla {MAX_PHONE_BUTTONS} telefon butonu eklenebilir.')
     return errors
 
 

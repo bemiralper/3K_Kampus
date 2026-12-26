@@ -580,7 +580,7 @@ class InboundProcessorChallengeTest(TestCase):
 
     def test_verify_signature_without_secret(self):
         processor = InboundProcessor()
-        self.assertTrue(processor.verify_signature(b'{}', 'sha256=abc', ''))
+        self.assertFalse(processor.verify_signature(b'{}', 'sha256=abc', ''))
 
 
 class OutboundQueueRepositoryTest(TestCase):

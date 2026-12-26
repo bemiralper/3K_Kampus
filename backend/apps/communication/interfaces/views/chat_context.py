@@ -111,7 +111,7 @@ class ConversationContextView(CommunicationAPIView):
         )
 
         return {
-            'name': resolve_conversation_display_name(conversation, allow_live_lookup=True),
+            'name': resolve_conversation_display_name(conversation, allow_live_lookup=False),
             'phone': conversation.contact_phone,
             'type': conversation.contact_type,
         }

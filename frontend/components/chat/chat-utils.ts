@@ -14,15 +14,31 @@ export const CONTACT_KIND_LABELS: Record<ChatContactKind, string> = {
 
 /** Avatar arka planı — ada göre sabit, rastgele değil. */
 const AVATAR_TONES = [
+  "#0262a7",
   "#0f766e",
   "#1d4ed8",
-  "#7c3aed",
+  "#0891b2",
   "#b45309",
   "#be123c",
   "#0369a1",
   "#4d7c0f",
-  "#9333ea",
 ];
+
+export function formatPhoneDisplay(phone?: string | null): string {
+  if (!phone) return "";
+  const raw = phone.trim();
+  const digits = raw.replace(/\D/g, "");
+  if (digits.length === 12 && digits.startsWith("90")) {
+    return `+90 ${digits.slice(2, 5)} ${digits.slice(5, 8)} ${digits.slice(8, 10)} ${digits.slice(10, 12)}`;
+  }
+  if (digits.length === 11 && digits.startsWith("0")) {
+    return `+90 ${digits.slice(1, 4)} ${digits.slice(4, 7)} ${digits.slice(7, 9)} ${digits.slice(9, 11)}`;
+  }
+  if (digits.length === 10 && digits.startsWith("5")) {
+    return `+90 ${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 8)} ${digits.slice(8, 10)}`;
+  }
+  return raw;
+}
 
 export function avatarTone(seed: string): string {
   let hash = 0;
@@ -34,8 +50,8 @@ export function avatarTone(seed: string): string {
 
 export function initials(name: string): string {
   const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toUpperCase();
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  if (parts.length >= 2) return (parts[0][0] + parts[1][0]).toLocaleUpperCase("tr-TR");
+  if (parts.length === 1) return parts[0].slice(0, 2).toLocaleUpperCase("tr-TR");
   return "?";
 }
 
@@ -161,7 +177,8 @@ export type DeliveryState =
   | "sent"
   | "delivered"
   | "read"
-  | "failed";
+  | "failed"
+  | "cancelled";
 
 export function deliveryState(message: MessageItem): DeliveryState | null {
   if (message.direction !== "OUTBOUND") return null;
@@ -176,10 +193,11 @@ export function deliveryState(message: MessageItem): DeliveryState | null {
     case "READ":
       return "read";
     case "FAILED":
-    case "CANCELLED":
       return "failed";
+    case "CANCELLED":
+      return "cancelled";
     default:
-      return "sent";
+      return "sending";
   }
 }
 
@@ -189,6 +207,7 @@ export const DELIVERY_LABELS: Record<DeliveryState, string> = {
   delivered: "Teslim edildi",
   read: "Okundu",
   failed: "Gönderilemedi",
+  cancelled: "İptal edildi",
 };
 
 export function humanFileSize(bytes: number): string {
@@ -254,6 +273,44 @@ export function messagePreview(message: MessageItem): string {
       : attachment.original_name || "Dosya";
   }
   return "";
+}
+
+/**
+ * Yan liste önizlemesinde ham WhatsApp markdown işaretlerini temizler.
+ * Örneğin `*Sınav:* 13.12` -> `Sınav: 13.12`.
+ */
+export function stripPreviewMarkdown(text: string): string {
+  if (!text) return "";
+  return text
+    .replace(/\*([^*\n]+)\*/g, "$1")
+    .replace(/_([^_\n]+)_/g, "$1")
+    .replace(/~([^~\n]+)~/g, "$1")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** WhatsApp hattı / departman görsel etiketi (tek bakışta ayırt etme). */
+export function lineAccentInfo(conv: {
+  department?: string | null;
+  channel_config_name?: string | null;
+}): {
+  key: "coaching" | "accounting" | "management" | "default";
+  shortLabel: string;
+  label: string;
+} {
+  const dept = (conv.department || "").toUpperCase();
+  const cfgName = (conv.channel_config_name || "").trim();
+  if (dept === "ACCOUNTING" || /muhasebe/i.test(cfgName)) {
+    return { key: "accounting", shortLabel: "M", label: cfgName || "Muhasebe hattı" };
+  }
+  if (dept === "COACHING" || /ko[çc]luk/i.test(cfgName)) {
+    return { key: "coaching", shortLabel: "K", label: cfgName || "Koçluk hattı" };
+  }
+  if (dept === "MANAGEMENT" || dept === "REGISTRATION") {
+    return { key: "management", shortLabel: "Y", label: cfgName || "Yönetim hattı" };
+  }
+  return { key: "default", shortLabel: "W", label: cfgName || "WhatsApp" };
 }
 
 /**

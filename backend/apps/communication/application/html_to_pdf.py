@@ -112,27 +112,28 @@ def _render_html_playwright(
         raise RuntimeError('Playwright yüklü değil.') from exc
 
     pdf_bytes: bytes
-    with sync_playwright() as playwright:
-        browser = _launch_playwright_browser(playwright)
-        try:
-            page = browser.new_page(viewport={'width': 1280, 'height': 1800})
-            page.set_content(html, wait_until='networkidle', timeout=timeout_ms)
-            pdf_kwargs: dict = {
-                'format': 'A4',
-                'landscape': landscape,
-                'print_background': True,
-                'margin': {'top': '10mm', 'bottom': '16mm', 'left': '8mm', 'right': '8mm'},
-            }
-            if css_page_size:
-                pdf_kwargs['prefer_css_page_size'] = True
-                pdf_kwargs['margin'] = {'top': '0', 'bottom': '0', 'left': '0', 'right': '0'}
-            if footer_template:
-                pdf_kwargs['display_header_footer'] = True
-                pdf_kwargs['footer_template'] = footer_template
-                pdf_kwargs['header_template'] = '<div></div>'
-            pdf_bytes = page.pdf(**pdf_kwargs)
-        finally:
-            browser.close()
+    with _URL_RENDER_SLOTS:
+        with sync_playwright() as playwright:
+            browser = _launch_playwright_browser(playwright)
+            try:
+                page = browser.new_page(viewport={'width': 1280, 'height': 1800})
+                page.set_content(html, wait_until='load', timeout=timeout_ms)
+                pdf_kwargs: dict = {
+                    'format': 'A4',
+                    'landscape': landscape,
+                    'print_background': True,
+                    'margin': {'top': '10mm', 'bottom': '16mm', 'left': '8mm', 'right': '8mm'},
+                }
+                if css_page_size:
+                    pdf_kwargs['prefer_css_page_size'] = True
+                    pdf_kwargs['margin'] = {'top': '0', 'bottom': '0', 'left': '0', 'right': '0'}
+                if footer_template:
+                    pdf_kwargs['display_header_footer'] = True
+                    pdf_kwargs['footer_template'] = footer_template
+                    pdf_kwargs['header_template'] = '<div></div>'
+                pdf_bytes = page.pdf(**pdf_kwargs)
+            finally:
+                browser.close()
 
     _validate_pdf_bytes(pdf_bytes)
     return pdf_bytes

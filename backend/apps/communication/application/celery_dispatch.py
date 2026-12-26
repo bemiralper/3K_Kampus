@@ -89,8 +89,11 @@ def dispatch_process_outbound_queue(
         try:
             from apps.communication.tasks import process_outbound_queue_task
 
-            # drain bilgisi task'a taşınır; aksi halde kampanya kalanı cron'a kalırdı (B-05)
-            process_outbound_queue_task.delay(limit=limit, drain=drain, max_seconds=max_seconds)
+            # drain bilgisi task'a taşınır; retry=False Redis kapalıyken HTTP isteğini kilitlemez
+            process_outbound_queue_task.apply_async(
+                kwargs={'limit': limit, 'drain': drain, 'max_seconds': max_seconds},
+                retry=False,
+            )
             return True
         except Exception:
             logger.exception('Celery kuyruk dispatch başarısız — yerel işleniyor')
@@ -196,3 +199,27 @@ def _run_materialize_campaign(campaign_id: str, sender_user_id: int | None) -> N
         logger.warning('Kampanya materialize: kayıt yok id=%s', campaign_id)
         return
     CampaignService().materialize_queue(campaign, sender_user_id=sender_user_id)
+
+
+def dispatch_drain_google_contacts(kurum_id: int, account_id, *, retry_failed: bool = False) -> bool:
+    """Google Kişiler arka plan eşitlemesini Celery'ye devret; broker yoksa daemon thread kullan."""
+    if is_celery_enabled():
+        try:
+            from apps.communication.tasks import drain_google_contacts_task
+
+            drain_google_contacts_task.delay(int(kurum_id), str(account_id), bool(retry_failed))
+            return True
+        except Exception:
+            logger.exception('Celery google contacts dispatch başarısız — thread kullanılacak')
+
+    from apps.communication.application.google_contacts.sync import drain_google_contacts_loop
+
+    _run_in_thread(
+        lambda: drain_google_contacts_loop(
+            kurum_id=int(kurum_id),
+            account_id=account_id,
+            retry_failed=bool(retry_failed),
+        ),
+        name=f'gcontacts-drain-{account_id}',
+    )
+    return True

@@ -240,6 +240,35 @@ class ConversationTemplateSendView(CommunicationAPIView):
             return Response(
                 {'error': 'Şablon bulunamadı.'}, status=status.HTTP_404_NOT_FOUND,
             )
+        if template.usage_scope != MetaTemplateUsage.PERSONAL:
+            return Response(
+                {'error': 'Bu şablon sohbet ekranından gönderilemez.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        env = (getattr(settings, 'DJANGO_ENV', None) or '').lower()
+        allow_unapproved = bool(settings.DEBUG) or env in ('development', 'demo')
+        allowed_statuses = (
+            [MetaTemplateStatus.APPROVED, MetaTemplateStatus.PENDING, MetaTemplateStatus.DRAFT]
+            if allow_unapproved
+            else [MetaTemplateStatus.APPROVED]
+        )
+        if template.status not in allowed_statuses:
+            return Response(
+                {'error': 'Yalnızca onaylı şablonlar gönderilebilir.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        conv_dept = (getattr(conversation, 'department', None) or '').upper()
+        t_name = (template.name or '').lower()
+        if conv_dept == 'COACHING' and t_name.startswith('sohbet_muhasebe_'):
+            return Response(
+                {'error': 'Muhasebe şablonu koçluk sohbetinden gönderilemez.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        if conv_dept == 'ACCOUNTING' and t_name.startswith('sohbet_kocluk_'):
+            return Response(
+                {'error': 'Koçluk şablonu muhasebe sohbetinden gönderilemez.'},
+                status=status.HTTP_403_FORBIDDEN,
+            )
 
         variables = request.data.get('variables') or {}
         if not isinstance(variables, dict):

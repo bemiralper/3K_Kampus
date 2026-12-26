@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 
+import AuraSelect from "@/app/ogrenciler/[id]/components/AuraSelect";
 import {
   CAMPAIGN_AUDIENCE_LABELS,
   CAMPAIGN_MEDIA_OPTIONS,
@@ -27,6 +28,7 @@ import {
   attachmentMismatch,
   bodySnippet,
   isApprovedTemplate,
+  metaCategoryLabel,
   needsAttachment,
   templateStatusLabel,
   writeVariableValue,
@@ -50,14 +52,21 @@ export default function StepMessage({ draft, attachments, onAttachmentsChange }:
 
   const [rows, setRows] = useState<WhatsAppMetaTemplateItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState<string | null>(null);
   const [media, setMedia] = useState<CampaignMedia | "">("");
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
+    setFetchError(null);
     fetchLocalMetaTemplates({ account_id: accountId || undefined, usage: "CAMPAIGN", approved_only: false })
       .then((res) => { if (!cancelled) setRows(res.templates || []); })
-      .catch(() => { if (!cancelled) setRows([]); })
+      .catch((err) => {
+        if (!cancelled) {
+          setRows([]);
+          setFetchError(err instanceof Error ? err.message : "Şablonlar yüklenemedi.");
+        }
+      })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
   }, [accountId]);
@@ -83,9 +92,10 @@ export default function StepMessage({ draft, attachments, onAttachmentsChange }:
     [catalog, personTypes.join("|"), media],
   );
 
-  // Seçili şablon listeden düşerse ilk onaylıya geç.
+  // Seçili şablon listeden düşerse ilk onaylıya geç (yalnız yükleme tamamlandığında).
   const visibleSignature = visible.map((item) => item.tpl.id).join("|");
   useEffect(() => {
+    if (loading || fetchError) return;
     const current = visible.find((item) => item.tpl.name === templateName);
     if (current) {
       if (current.tpl.id !== selectedTemplate?.id) {
@@ -97,7 +107,7 @@ export default function StepMessage({ draft, attachments, onAttachmentsChange }:
     if (fallback) onTemplateChange(fallback.tpl.name, fallback.tpl.language || "tr", fallback.tpl);
     else if (templateName) onTemplateChange("", "tr", null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [visibleSignature]);
+  }, [visibleSignature, loading, fetchError]);
 
   const activeClassified = visible.find((item) => item.tpl.name === templateName)
     || catalog.find((item) => item.tpl.name === templateName);
@@ -123,21 +133,24 @@ export default function StepMessage({ draft, attachments, onAttachmentsChange }:
           </div>
         </header>
         <div className="bss-grid2">
-          <label className="bss-field">
+          <div className="bss-field">
             <span>WhatsApp hattı</span>
-            <select
-              className="bss-select"
+            <AuraSelect
               value={accountId}
-              onChange={(event) => setAccountId(event.target.value)}
-            >
-              {accounts.length === 0 && <option value="">Hesap yok</option>}
-              {accounts.map((acc) => (
-                <option key={acc.id} value={acc.id}>
-                  {accountLabel(acc)}{acc.send_error ? " — hata var" : ""}
-                </option>
-              ))}
-            </select>
-          </label>
+              options={
+                accounts.length > 0
+                  ? accounts.map((acc) => ({
+                      value: acc.id,
+                      label: `${accountLabel(acc)}${acc.send_error ? " — hata var" : ""}`,
+                    }))
+                  : [{ value: "", label: "Hat yok" }]
+              }
+              disabled={accounts.length === 0}
+              onChange={setAccountId}
+              placeholder="Hat seçin"
+              ariaLabel="WhatsApp hattı"
+            />
+          </div>
           <label className="bss-field">
             <span>Başlık <em>isteğe bağlı</em></span>
             <input
@@ -170,6 +183,7 @@ export default function StepMessage({ draft, attachments, onAttachmentsChange }:
               <button
                 type="button"
                 className={`bss-seg-btn${media === "" ? " is-on" : ""}`}
+                aria-pressed={media === ""}
                 onClick={() => setMedia("")}
               >
                 Tümü
@@ -179,6 +193,7 @@ export default function StepMessage({ draft, attachments, onAttachmentsChange }:
                   key={item.key}
                   type="button"
                   className={`bss-seg-btn${media === item.key ? " is-on" : ""}`}
+                  aria-pressed={media === item.key}
                   onClick={() => setMedia(item.key)}
                 >
                   {item.label}
@@ -193,15 +208,33 @@ export default function StepMessage({ draft, attachments, onAttachmentsChange }:
             <div className="bss-skeleton" />
             <div className="bss-skeleton" />
           </div>
+        ) : fetchError ? (
+          <p className="bss-alert tone-bad" role="alert">{fetchError}</p>
         ) : visible.length === 0 ? (
-          <p className="bss-hint">{emptyHint(neededAudience)}</p>
+          <p className="bss-hint">{emptyHint(neededAudience, draft.mode === "admin")}</p>
         ) : (
-          <div className="bss-tpl-list" role="radiogroup" aria-label="Şablon">
-            {visible.map((item) => (
+          <div
+            className="bss-tpl-list"
+            role="radiogroup"
+            aria-label="Şablon"
+            onKeyDown={(event) => {
+              if (event.key !== "ArrowDown" && event.key !== "ArrowUp" && event.key !== "ArrowRight" && event.key !== "ArrowLeft") {
+                return;
+              }
+              event.preventDefault();
+              if (!visible.length) return;
+              const idx = Math.max(0, visible.findIndex((x) => x.tpl.name === templateName));
+              const delta = event.key === "ArrowDown" || event.key === "ArrowRight" ? 1 : -1;
+              const nextItem = visible[(idx + delta + visible.length) % visible.length];
+              onTemplateChange(nextItem.tpl.name, nextItem.tpl.language || "tr", nextItem.tpl);
+            }}
+          >
+            {visible.map((item, idx) => (
               <TemplateRow
                 key={item.tpl.id}
                 item={item}
                 selected={templateName === item.tpl.name}
+                tabIndex={templateName === item.tpl.name || (!templateName && idx === 0) ? 0 : -1}
                 onSelect={() => onTemplateChange(item.tpl.name, item.tpl.language || "tr", item.tpl)}
               />
             ))}
@@ -233,53 +266,83 @@ export default function StepMessage({ draft, attachments, onAttachmentsChange }:
           )}
           {manualFields.map((field) => {
             const value = variableValues[field.key] || variableValues[field.canonical] || "";
-            return (
+            const charCount = value.length;
+            const charTone = charCount > 1024 ? "is-over" : charCount >= 820 ? "is-warn" : "";
+            const charPct = Math.min(100, (charCount / 1024) * 100);
+            return field.long ? (
+              <div key={field.key} className="bss-field">
+                <span>
+                  {field.label}
+                  {!value.trim() && <em className="is-need">gerekli</em>}
+                </span>
+                <RichVarInput
+                  value={value}
+                  onChange={(next) => setVariableValues(writeVariableValue(variableValues, field, next))}
+                  placeholder={`${field.label} metnini yazın`}
+                  ariaLabel={field.label}
+                />
+                <div className={`bss-char-meter ${charTone}`} aria-live="polite">
+                  <div className="bss-char-track" aria-hidden="true">
+                    <i style={{ width: `${charPct}%` }} />
+                  </div>
+                  <small>
+                    {charCount.toLocaleString("tr-TR")} / 1.024 karakter
+                    {charCount > 1024 ? " — Meta sınırı aşıldı" : charCount >= 820 ? " — sınıra yaklaşıyor" : ""}
+                  </small>
+                </div>
+              </div>
+            ) : (
               <label key={field.key} className="bss-field">
                 <span>
                   {field.label}
                   {!value.trim() && <em className="is-need">gerekli</em>}
                 </span>
-                {field.long ? (
-                  <RichVarInput
-                    value={value}
-                    onChange={(next) => setVariableValues(writeVariableValue(variableValues, field, next))}
-                    placeholder={`${field.label} metnini yazın`}
-                  />
-                ) : (
-                  <input
-                    className="bss-input"
-                    value={value}
-                    onChange={(event) => setVariableValues(writeVariableValue(variableValues, field, event.target.value))}
-                    placeholder={field.label}
-                  />
-                )}
+                <input
+                  className="bss-input"
+                  value={value}
+                  onChange={(event) => setVariableValues(writeVariableValue(variableValues, field, event.target.value))}
+                  placeholder={field.label}
+                />
               </label>
             );
           })}
-          {autoFields.map((field) => (
-            <label key={`ovr-${field.key}`} className="bss-field is-soft">
-              <span>{field.label} <em>elle doldurmak isterseniz</em></span>
-              <input
-                className="bss-input"
-                value={variableValues[field.key] || variableValues[field.canonical] || ""}
-                onChange={(event) => setVariableValues(writeVariableValue(variableValues, field, event.target.value))}
-                placeholder="Boş bırakılırsa alıcıya göre dolar"
-              />
-            </label>
-          ))}
+          {autoFields.length > 0 && (
+            <details className="bss-auto-details">
+              <summary>
+                Otomatik dolan alanlar ({autoFields.length}) — gelişmiş / elle değiştir
+              </summary>
+              <div className="bss-auto-details-body">
+                {autoFields.map((field) => (
+                  <label key={`ovr-${field.key}`} className="bss-field is-soft">
+                    <span>{field.label} <em>elle doldurmak isterseniz</em></span>
+                    <input
+                      className="bss-input"
+                      value={variableValues[field.key] || variableValues[field.canonical] || ""}
+                      onChange={(event) => setVariableValues(writeVariableValue(variableValues, field, event.target.value))}
+                      placeholder="Boş bırakılırsa alıcıya göre dolar"
+                    />
+                  </label>
+                ))}
+              </div>
+            </details>
+          )}
         </section>
       )}
 
-      {needsAttachment(active) && (
+      {(needsAttachment(active) || attachments.length > 0) && (
         <section className="bss-panel">
           <header className="bss-panel-head">
             <div>
               <h3>Ek</h3>
-              <p>Bu şablon medya bekliyor.</p>
+              <p>
+                {needsAttachment(active)
+                  ? "Bu şablon medya bekliyor."
+                  : "Seçili şablon metin tabanlıdır; ek dosyalar gönderilmez, isterseniz kaldırabilirsiniz."}
+              </p>
             </div>
           </header>
           <AttachmentDropZone attachments={attachments} onChange={onAttachmentsChange} />
-          {mismatch && <p className="bss-alert tone-warn">{mismatch}</p>}
+          {mismatch && <p className="bss-alert tone-warn" role="alert">{mismatch}</p>}
         </section>
       )}
     </div>
@@ -289,10 +352,12 @@ export default function StepMessage({ draft, attachments, onAttachmentsChange }:
 function TemplateRow({
   item,
   selected,
+  tabIndex,
   onSelect,
 }: {
   item: ClassifiedCampaignTemplate;
   selected: boolean;
+  tabIndex?: number;
   onSelect: () => void;
 }) {
   const approved = isApprovedTemplate(item.tpl);
@@ -301,12 +366,20 @@ function TemplateRow({
       type="button"
       role="radio"
       aria-checked={selected}
+      tabIndex={tabIndex}
       className={`bss-tpl${selected ? " is-on" : ""}${approved ? "" : " is-blocked"}`}
       onClick={onSelect}
     >
       <span className="bss-tpl-mark" aria-hidden="true" />
       <span className="bss-tpl-text">
-        <strong>{item.audienceLabel} — {item.mediaLabel}</strong>
+        <strong>
+          {item.audienceLabel} — {item.mediaLabel}
+          {item.tpl.meta_category && (
+            <span className={`bss-cat-badge is-${String(item.tpl.meta_category).toLowerCase()}`}>
+              {metaCategoryLabel(item.tpl.meta_category)}
+            </span>
+          )}
+        </strong>
         {item.tpl.body_named && <em>{bodySnippet(item.tpl.body_named)}</em>}
         <small>{item.tpl.name}</small>
       </span>
@@ -321,17 +394,22 @@ function RichVarInput({
   value,
   onChange,
   placeholder,
+  ariaLabel,
 }: {
   value: string;
   onChange: (value: string) => void;
   placeholder: string;
+  ariaLabel?: string;
 }) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const id = useId();
   return (
     <div className="bss-compose">
       <WhatsAppFormatBar value={value} onChange={onChange} textareaRef={ref} />
       <textarea
+        id={id}
         ref={ref}
+        aria-label={ariaLabel}
         className="bss-textarea"
         rows={6}
         value={value}
@@ -343,12 +421,15 @@ function RichVarInput({
   );
 }
 
-function emptyHint(needed: string): string {
+function emptyHint(needed: string, canManageTemplates: boolean): string {
+  const suffix = canManageTemplates
+    ? " Meta Şablonlar'da kullanım alanını \"Toplu duyuru\" yapabilirsiniz."
+    : " Şablon tanımlanması için yöneticinizle iletişime geçin.";
   if (needed === "genel") {
-    return "Karma kitle için Genel şablon yok. Meta Şablonlar'da kullanım alanı \"Toplu duyuru\", kitle \"Genel\" olan bir şablon ekleyin.";
+    return `Karma kitle için Genel şablon yok.${suffix}`;
   }
-  if (needed === "veli") return "Bu kitle için Veli veya Genel toplu duyuru şablonu yok.";
-  if (needed === "ogrenci") return "Bu kitle için Öğrenci veya Genel toplu duyuru şablonu yok.";
-  if (needed === "personel") return "Bu kitle için Personel veya Genel toplu duyuru şablonu yok.";
-  return "Toplu duyuru şablonu bulunamadı. Meta Şablonlar'da kullanım alanını \"Toplu duyuru\" yapın.";
+  if (needed === "veli") return `Bu kitle için Veli veya Genel toplu duyuru şablonu yok.${suffix}`;
+  if (needed === "ogrenci") return `Bu kitle için Öğrenci veya Genel toplu duyuru şablonu yok.${suffix}`;
+  if (needed === "personel") return `Bu kitle için Personel veya Genel toplu duyuru şablonu yok.${suffix}`;
+  return `Toplu duyuru şablonu bulunamadı.${suffix}`;
 }

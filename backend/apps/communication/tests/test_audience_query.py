@@ -28,7 +28,7 @@ from apps.sube.domain.models import Sube
 User = get_user_model()
 
 
-def _assign_bulk(user, code='admin_bulk'):
+def _assign_bulk(user, code='admin_bulk', kurum=None):
     role, _ = Role.objects.get_or_create(
         code=code,
         defaults={'name': code, 'level': 10, 'is_system_role': True},
@@ -39,7 +39,7 @@ def _assign_bulk(user, code='admin_bulk'):
             defaults={'name': perm_code, 'module': 'communication', 'permission_type': 'write'},
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-    UserRole.objects.update_or_create(user=user, defaults={'role': role})
+    UserRole.objects.update_or_create(user=user, defaults={'role': role, 'kurum': kurum})
 
 
 def _query(person_types, groups=None, **manual):
@@ -162,7 +162,7 @@ class AudienceQueryScenarioTest(TestCase):
         )
 
         self.admin = User.objects.create_user(username='kitle_admin', password='pass')
-        _assign_bulk(self.admin)
+        _assign_bulk(self.admin, kurum=self.kurum)
         self.ctx = {'context_sube_id': self.sube.id, 'context_egitim_yili_id': self.year.id}
 
     def _student(self, ad, soyad, telefon, sinif, kayit_turu='asil'):
@@ -517,10 +517,10 @@ class AudienceQueryScopeAndApiTest(TestCase):
             defaults={'name': 'communication.write', 'module': 'communication', 'permission_type': 'write'},
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-        UserRole.objects.update_or_create(user=self.coach_user, defaults={'role': role})
+        UserRole.objects.update_or_create(user=self.coach_user, defaults={'role': role, 'kurum': self.kurum})
 
         self.admin = User.objects.create_user(username='kitle_api_admin', password='pass')
-        _assign_bulk(self.admin)
+        _assign_bulk(self.admin, kurum=self.kurum)
         self.client = APIClient()
 
     def test_coach_cannot_see_other_students(self):

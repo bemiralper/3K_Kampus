@@ -35,21 +35,34 @@ class TemplateListCreateView(CommunicationAPIView):
         category = request.query_params.get('category')
         audience_scope = request.query_params.get('audience_scope')
         service = TemplateService()
-        templates = service.list_templates(
+        templates = list(service.list_templates(
             kurum_id,
             sube_id=sube_id,
             category=category or None,
             audience_scope=audience_scope or None,
             user=request.user,
+        ))
+        ids = [t.id for t in templates]
+        from apps.coaching.assignment_manual.assignment_template_roles import (
+            bulk_list_template_system_usages,
         )
+        from apps.communication.application.notification_binding_service import (
+            bulk_list_message_template_binding_usages,
+        )
+        sys_map = bulk_list_template_system_usages(kurum_id, ids)
+        bind_map = bulk_list_message_template_binding_usages(ids)
+        app_usages_map = {
+            str(tid): [*sys_map.get(str(tid), []), *bind_map.get(str(tid), [])]
+            for tid in ids
+        }
         label_map = TemplateCategoryService().get_label_map(kurum_id, sube_id=sube_id)
         return Response({
             'templates': MessageTemplateSerializer(
                 templates,
                 many=True,
-                context={'category_labels': label_map},
+                context={'category_labels': label_map, 'app_usages_map': app_usages_map},
             ).data,
-            'total': templates.count(),
+            'total': len(templates),
         })
 
     def post(self, request):
@@ -64,31 +77,7 @@ class TemplateListCreateView(CommunicationAPIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        service = TemplateService()
-        try:
-            data = dict(serializer.validated_data)
-            odev_role = (data.pop('odev_pdf_role', None) or '').strip() or None
-            data.pop('is_active', None)
-            also_meta = bool(data.pop('also_create_meta_template', False))
-            meta_channel_config_id = data.pop('meta_channel_config_id', None)
-            meta_template_name = (data.pop('meta_template_name', None) or '').strip() or None
-            meta_language = (data.pop('meta_language', None) or 'tr').strip() or 'tr'
-            meta_category = (data.pop('meta_category', None) or 'UTILITY').strip() or 'UTILITY'
-            template = service.create(
-                kurum_id,
-                sube_id=sube_id,
-                user=request.user,
-                **data,
-            )
-            if odev_role:
-                from apps.communication.application.template_system_usage import (
-                    activate_assignment_template_role,
-                )
-                activate_assignment_template_role(template, odev_role)
-        except PermissionDenied as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
-        except ValidationError as exc:
-            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        from django.db import transaction
 
         from apps.communication.application.template_pairing_service import (
             PAIRING_INFO,
@@ -98,58 +87,52 @@ class TemplateListCreateView(CommunicationAPIView):
             WhatsAppMetaTemplateSerializer,
         )
 
+        service = TemplateService()
         pairing = None
-        if also_meta:
-            if not meta_channel_config_id:
-                return Response(
-                    {
-                        'error': (
-                            'Meta şablonu oluşturmak için WhatsApp hesabı '
-                            '(meta_channel_config_id) seçilmelidir.'
-                        ),
-                        'template': MessageTemplateSerializer(
-                            template,
-                            context={
-                                'category_labels': TemplateCategoryService().get_label_map(
-                                    kurum_id, sube_id=sube_id,
-                                ),
-                            },
-                        ).data,
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            try:
-                meta = TemplatePairingService.create_meta_from_app(
-                    template,
-                    channel_config_id=meta_channel_config_id,
+        try:
+            with transaction.atomic():
+                data = dict(serializer.validated_data)
+                odev_role = (data.pop('odev_pdf_role', None) or '').strip() or None
+                data.pop('is_active', None)
+                also_meta = bool(data.pop('also_create_meta_template', False))
+                meta_channel_config_id = data.pop('meta_channel_config_id', None)
+                meta_template_name = (data.pop('meta_template_name', None) or '').strip() or None
+                meta_language = (data.pop('meta_language', None) or 'tr').strip() or 'tr'
+                meta_category = (data.pop('meta_category', None) or 'UTILITY').strip() or 'UTILITY'
+                template = service.create(
+                    kurum_id,
+                    sube_id=sube_id,
                     user=request.user,
-                    meta_name=meta_template_name,
-                    language=meta_language,
-                    meta_category=meta_category,
+                    **data,
                 )
-            except ValidationError as exc:
-                return Response(
-                    {
-                        'error': (
-                            f'Uygulama şablonu oluşturuldu ancak Meta taslağı '
-                            f'eklenemedi: {exc}'
-                        ),
-                        'template': MessageTemplateSerializer(
-                            template,
-                            context={
-                                'category_labels': TemplateCategoryService().get_label_map(
-                                    kurum_id, sube_id=sube_id,
-                                ),
-                            },
-                        ).data,
-                    },
-                    status=status.HTTP_400_BAD_REQUEST,
-                )
-            template.refresh_from_db()
-            pairing = {
-                'meta_template': WhatsAppMetaTemplateSerializer(meta).data,
-                'info': PAIRING_INFO,
-            }
+                if odev_role:
+                    from apps.communication.application.template_system_usage import (
+                        activate_assignment_template_role,
+                    )
+                    activate_assignment_template_role(template, odev_role)
+
+                if also_meta:
+                    if not meta_channel_config_id:
+                        raise ValidationError(
+                            'Meta şablonu oluşturmak için WhatsApp hesabı (meta_channel_config_id) seçilmelidir.',
+                        )
+                    meta = TemplatePairingService.create_meta_from_app(
+                        template,
+                        channel_config_id=meta_channel_config_id,
+                        user=request.user,
+                        meta_name=meta_template_name,
+                        language=meta_language,
+                        meta_category=meta_category,
+                    )
+                    template.refresh_from_db()
+                    pairing = {
+                        'meta_template': WhatsAppMetaTemplateSerializer(meta).data,
+                        'info': PAIRING_INFO,
+                    }
+        except PermissionDenied as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except ValidationError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         payload = MessageTemplateSerializer(
             template,
@@ -184,6 +167,10 @@ class TemplateDetailView(CommunicationAPIView):
         if gate:
             return gate
 
+        scopes = visible_audience_scopes_for_user(request.user)
+        if template.audience_scope not in scopes:
+            return Response({'error': 'Bu şablona erişim yetkiniz yok.'}, status=status.HTTP_403_FORBIDDEN)
+
         return Response(
             MessageTemplateSerializer(
                 template,
@@ -212,8 +199,17 @@ class TemplateDetailView(CommunicationAPIView):
             )
 
         try:
+            from apps.communication.application.meta_template_service import MetaTemplateServiceError
+            from apps.coaching.services.coach_access import is_resource_admin
+            from apps.communication.permissions import user_has_any_permission
+
             data = dict(serializer.validated_data)
             odev_role = (data.pop('odev_pdf_role', None) or '').strip() or None
+            if odev_role and not (
+                is_resource_admin(request.user)
+                or user_has_any_permission(request.user, 'communication.manage')
+            ):
+                raise PermissionDenied('Ödev bildirim rolünü değiştirmek için yönetim yetkisi gerekir.')
             template = TemplateService().update(template, user=request.user, **data)
             if odev_role:
                 from apps.communication.application.template_system_usage import (
@@ -222,6 +218,8 @@ class TemplateDetailView(CommunicationAPIView):
                 activate_assignment_template_role(template, odev_role)
         except PermissionDenied as exc:
             return Response({'error': str(exc)}, status=status.HTTP_403_FORBIDDEN)
+        except (ValidationError, MetaTemplateServiceError) as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         return Response(
             MessageTemplateSerializer(
@@ -278,8 +276,8 @@ class TemplateUseView(CommunicationAPIView):
         if template.audience_scope not in scopes:
             return Response({'error': 'Bu şablona erişim yetkiniz yok.'}, status=status.HTTP_403_FORBIDDEN)
 
-        TemplateService().increment_usage(template)
-        return Response({'ok': True, 'usage_count': template.usage_count + 1})
+        new_usage_count = TemplateService().increment_usage(template)
+        return Response({'ok': True, 'usage_count': new_usage_count})
 
 
 class TemplateStatsView(CommunicationAPIView):
@@ -297,6 +295,10 @@ class TemplateStatsView(CommunicationAPIView):
         gate = assert_record_sube_access(request, kurum_id, template.sube_id)
         if gate:
             return gate
+
+        scopes = visible_audience_scopes_for_user(request.user)
+        if template.audience_scope not in scopes:
+            return Response({'error': 'Bu şablona erişim yetkiniz yok.'}, status=status.HTTP_403_FORBIDDEN)
 
         return Response({
             'template_id': str(template.id),

@@ -46,8 +46,9 @@ def force_conversation_to_phone(conversation: Conversation, raw_phone: str) -> C
     if not e164 or conversation.contact_phone == e164:
         return conversation
 
-    update_fields = ['contact_phone', 'updated_at']
+    update_fields = ['contact_phone', 'last_customer_message_at', 'updated_at']
     conversation.contact_phone = e164
+    conversation.last_customer_message_at = None
 
     try:
         resolved = ContactResolver.resolve_contact(conversation.kurum_id, raw_phone)

@@ -28,7 +28,9 @@ class MessageReactionService:
 
         conversation = sync_conversation_linked_phone(message.conversation)
         phone = resolve_outbound_phone(conversation)
-        client = ChannelDispatcher().get_client(Channel.WHATSAPP)
+        client = ChannelDispatcher().get_client(
+            Channel.WHATSAPP, channel_config=conversation.channel_config,
+        )
         result = client.send_reaction(
             kurum_id,
             phone,
@@ -62,9 +64,19 @@ class MessageReactionService:
             )
 
     @staticmethod
-    def apply_inbound_reaction(target_provider_id: str, emoji: str) -> None:
+    def apply_inbound_reaction(
+        target_provider_id: str,
+        emoji: str,
+        *,
+        kurum_id: int | None = None,
+        channel_config_id=None,
+    ) -> None:
         target = MessageRepository.get_by_provider_id(target_provider_id)
         if not target:
+            return
+        if kurum_id is not None and target.conversation.kurum_id != kurum_id:
+            return
+        if channel_config_id is not None and target.conversation.channel_config_id != channel_config_id:
             return
         MessageReaction.objects.filter(message=target, reacted_by__isnull=True).delete()
         if emoji:

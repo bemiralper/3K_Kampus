@@ -98,10 +98,14 @@ class RecipientSearchView(CommunicationAPIView):
         include_personel = request.query_params.get('include_personel', '1') not in (
             '0', 'false', 'no',
         )
-        # Koç kapsamı: personel aramasını kapat
+        # Koç kapsamı: personel aramasını kapat ve yalnızca kendi öğrencilerini göster
         coach_profile = get_coach_profile(request.user)
+        coach_student_ids = None
         if coach_profile and not request.user.is_superuser:
+            from apps.communication.application.coach_scope import scoped_student_ids
+
             include_personel = False
+            coach_student_ids = set(scoped_student_ids(request.user))
 
         results: list[dict] = []
         seen: set[tuple[str, int]] = set()
@@ -167,6 +171,8 @@ class RecipientSearchView(CommunicationAPIView):
         ).distinct()
         if sube_id:
             ogr_qs = ogr_qs.filter(sube_id=sube_id)
+        if coach_student_ids is not None:
+            ogr_qs = ogr_qs.filter(id__in=coach_student_ids)
         matched_students = list(ogr_qs.order_by('ad', 'soyad')[:12])
         for o in matched_students:
             _add(_ogrenci_row(o, o.aktif_sinif_ad or ''))
@@ -180,6 +186,8 @@ class RecipientSearchView(CommunicationAPIView):
         )
         if sube_id:
             veli_qs = veli_qs.filter(ogrenci__sube_id=sube_id)
+        if coach_student_ids is not None:
+            veli_qs = veli_qs.filter(ogrenci_id__in=coach_student_ids)
         matched_veliler = list(veli_qs.select_related('ogrenci').order_by('ad', 'soyad')[:12])
         for v in matched_veliler:
             _add(_veli_row(v))
