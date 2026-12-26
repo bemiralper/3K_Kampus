@@ -66,9 +66,8 @@ def user_linked_kurum_ids(user) -> set[int]:
 def user_can_access_kurum(user, kurum_id) -> bool:
     """İstenen kurum kullanıcının bağlı olduğu kurumlardan biri mi.
 
-    Kurum bağı olan hesap yalnız kendi kurumlarına erişir. Hiç kurum bağı
-    olmayan hesap (Personel yok, rol kurumu boş) sistemde "global rol"
-    sayılır ve mevcut davranış korunur.
+    Fail-closed: süper kullanıcı dışındaki hesaplar yalnız bağlı oldukları
+    kurumlara erişebilir; kurum bağı olmayan hesaplara erişim verilmez.
     """
     if not user or not getattr(user, 'is_authenticated', False):
         return False
@@ -80,7 +79,7 @@ def user_can_access_kurum(user, kurum_id) -> bool:
         return False
     linked = user_linked_kurum_ids(user)
     if not linked:
-        return True
+        return False
     return kurum_id in linked
 
 

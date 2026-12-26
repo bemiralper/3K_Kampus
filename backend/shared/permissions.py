@@ -288,31 +288,52 @@ require_ogrenci_api = api_permission_required(
 )
 
 
+def _user_can_manage_student_photo(user) -> bool:
+    """
+    Aynı kurum/şubedeki tüm çalışanlar (admin, muhasebe, koç, öğretmen, personel)
+    öğrenci profil fotoğrafını görüntüleyip değiştirebilir.
+    Öğrenci ve veli hesapları ile anonim istekler hariç tutulur.
+    """
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser or user.is_staff:
+        return True
+    try:
+        role_code = (user.user_role.role.code or '').lower()
+        if role_code in ('ogrenci', 'veli', 'student', 'parent'):
+            return False
+    except Exception:
+        role_code = ''
+    if _user_is_active_coach(user):
+        return True
+    if hasattr(user, 'personel'):
+        return True
+    return user_has_any_permission(
+        user,
+        'ogrenci.read',
+        'ogrenci.write',
+        'ogrenci.manage',
+        'finans.read',
+        'finans.write',
+        'finans.manage',
+        'personel.read',
+        'personel.write',
+        'personel.manage',
+    ) or bool(role_code)
+
+
 def require_ogrenci_foto_api(view_func):
     """
-    Öğrenci profil fotoğrafı — yazma için ogrenci.write/manage veya aktif koç.
-
-    Koçlar sıklıkla öğretmen rolündedir (yalnızca ogrenci.read); fotoğraf
-    yükleme atandıkları öğrencilerle sınırlı kalır (view içinde kapsam).
+    Öğrenci profil fotoğrafı — aynı kurum/şubedeki tüm yetkili çalışanlar
+    (admin, muhasebe, koç, öğretmen, personel) fotoğraf görüntüleyebilir,
+    yükleyebilir, değiştirebilir ve silebilir. Kurum/şube izolasyonu view
+    içindeki _ogrenci_sube_gate ile korunur.
     """
 
     @wraps(view_func)
     @require_api_login
     def wrapper(request, *args, **kwargs):
-        if request.method in ('GET', 'HEAD', 'OPTIONS'):
-            allowed = user_has_any_permission(
-                request.user,
-                'ogrenci.read',
-                'ogrenci.write',
-                'ogrenci.manage',
-            ) or _user_is_active_coach(request.user)
-        else:
-            allowed = user_has_any_permission(
-                request.user,
-                'ogrenci.write',
-                'ogrenci.manage',
-            ) or _user_is_active_coach(request.user)
-        if not allowed:
+        if not _user_can_manage_student_photo(request.user):
             return _permission_denied_json()
         return view_func(request, *args, **kwargs)
 

@@ -26,10 +26,12 @@ def resolve_mandatory_sube(request, kurum_id, *, allow_body_param=True):
         return None, {'error': SUBE_REQUIRED_MSG, 'status': 400}
 
     user = getattr(request, 'user', None)
-    if user and getattr(user, 'is_authenticated', False):
-        allowed = get_allowed_subeler_for_user(user, kurum_id=int(kurum_id))
-        if not allowed.filter(id=sube_id).exists():
-            return None, {'error': SUBE_FORBIDDEN_MSG, 'status': 403}
+    if not user or not getattr(user, 'is_authenticated', False):
+        return None, {'error': 'Oturum açmanız gerekiyor.', 'status': 401}
+
+    allowed = get_allowed_subeler_for_user(user, kurum_id=int(kurum_id))
+    if not allowed.filter(id=sube_id).exists():
+        return None, {'error': SUBE_FORBIDDEN_MSG, 'status': 403}
 
     return sube_id, None
 
