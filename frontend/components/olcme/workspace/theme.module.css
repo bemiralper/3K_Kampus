@@ -3,6 +3,7 @@
    Tüm portallarda (Koç / Admin / Muhasebe) fallback token'larıyla birebir çalışır.
    ═══════════════════════════════════════════════════════════════════════════ */
 
+.wsTokens,
 .ws {
   /* Kurum rengi (3K Kampüs #0262a7) — coach-aura mor override'ından bağımsız */
   --ws-primary: #0262a7;
@@ -31,7 +32,9 @@
   --ws-radius: 18px;
   --ws-radius-sm: 12px;
   --ws-btn-radius: 11px;
+}
 
+.ws {
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -53,8 +56,13 @@
 }
 
 /* ── Koyu Tema Token Geçişi ─────────────────────────────────────────────── */
+:global([data-coach-theme="dark"]) .wsTokens,
+:global([data-admin-theme="dark"]) .wsTokens,
+:global([data-theme="dark"]) .wsTokens,
 :global([data-coach-theme="dark"]) .ws,
-:global([data-theme="dark"]) .ws {
+:global([data-admin-theme="dark"]) .ws,
+:global([data-theme="dark"]) .ws,
+:global([data-admin-theme="dark"]) .ws {
   --ws-primary: #0284c7;
   --ws-primary-dark: #0369a1;
   --ws-primary-soft: rgba(56, 189, 248, 0.16);
@@ -281,7 +289,9 @@
 .status3 { background: var(--ws-good-soft); border-color: rgba(22, 163, 106, 0.28); color: var(--ws-good-text); }
 
 :global([data-coach-theme="dark"]) .status1,
-:global([data-theme="dark"]) .status1 {
+:global([data-admin-theme="dark"]) .status1,
+:global([data-theme="dark"]) .status1,
+:global([data-admin-theme="dark"]) .status1 {
   color: #7dd3fc;
   border-color: rgba(56, 189, 248, 0.35);
 }
@@ -341,7 +351,9 @@
 }
 
 :global([data-coach-theme="dark"]) .menuItem:hover:not(:disabled),
-:global([data-theme="dark"]) .menuItem:hover:not(:disabled) {
+:global([data-admin-theme="dark"]) .menuItem:hover:not(:disabled),
+:global([data-theme="dark"]) .menuItem:hover:not(:disabled),
+:global([data-admin-theme="dark"]) .menuItem:hover:not(:disabled) {
   color: #7dd3fc;
 }
 
@@ -352,7 +364,9 @@
 }
 
 :global([data-coach-theme="dark"]) .menuItemActive,
-:global([data-theme="dark"]) .menuItemActive {
+:global([data-admin-theme="dark"]) .menuItemActive,
+:global([data-theme="dark"]) .menuItemActive,
+:global([data-admin-theme="dark"]) .menuItemActive {
   color: #7dd3fc;
 }
 
@@ -386,7 +400,9 @@
 }
 
 :global([data-coach-theme="dark"]) .momentum,
-:global([data-theme="dark"]) .momentum {
+:global([data-admin-theme="dark"]) .momentum,
+:global([data-theme="dark"]) .momentum,
+:global([data-admin-theme="dark"]) .momentum {
   background:
     radial-gradient(ellipse 60% 100% at 0% 0%, rgba(56, 189, 248, 0.12), transparent 65%),
     var(--ws-card);
@@ -478,7 +494,9 @@
 }
 
 :global([data-coach-theme="dark"]) .momEyebrow,
-:global([data-theme="dark"]) .momEyebrow {
+:global([data-admin-theme="dark"]) .momEyebrow,
+:global([data-theme="dark"]) .momEyebrow,
+:global([data-admin-theme="dark"]) .momEyebrow {
   color: #7dd3fc;
 }
 
@@ -493,7 +511,9 @@
 }
 
 :global([data-coach-theme="dark"]) .momPill,
-:global([data-theme="dark"]) .momPill {
+:global([data-admin-theme="dark"]) .momPill,
+:global([data-theme="dark"]) .momPill,
+:global([data-admin-theme="dark"]) .momPill {
   color: #7dd3fc;
 }
 
@@ -547,9 +567,12 @@
 }
 
 :global([data-coach-theme="dark"]) .infoBtn:hover,
+:global([data-admin-theme="dark"]) .infoBtn:hover,
 :global([data-coach-theme="dark"]) .infoBtn[aria-expanded="true"],
+:global([data-admin-theme="dark"]) .infoBtn[aria-expanded="true"],
 :global([data-theme="dark"]) .infoBtn:hover,
-:global([data-theme="dark"]) .infoBtn[aria-expanded="true"] {
+:global([data-theme="dark"]) .infoBtn[aria-expanded="true"],
+:global([data-admin-theme="dark"]) .infoBtn[aria-expanded="true"] {
   color: #7dd3fc;
   border-color: rgba(56, 189, 248, 0.35);
 }
@@ -712,7 +735,9 @@
 }
 
 :global([data-coach-theme="dark"]) .stepActive,
-:global([data-theme="dark"]) .stepActive {
+:global([data-admin-theme="dark"]) .stepActive,
+:global([data-theme="dark"]) .stepActive,
+:global([data-admin-theme="dark"]) .stepActive {
   border-color: rgba(56, 189, 248, 0.34);
   color: #7dd3fc;
 }
@@ -758,7 +783,7 @@
 }
 
 .stepTitle {
-  font-size: 12.5px;
+  font-size: 12px;
   font-weight: 600;
   line-height: 1.25;
   white-space: nowrap;
@@ -867,7 +892,9 @@
 }
 
 :global([data-coach-theme="dark"]) .cardIcon,
-:global([data-theme="dark"]) .cardIcon {
+:global([data-admin-theme="dark"]) .cardIcon,
+:global([data-theme="dark"]) .cardIcon,
+:global([data-admin-theme="dark"]) .cardIcon {
   color: #7dd3fc;
 }
 
@@ -961,9 +988,12 @@
 }
 
 :global([data-coach-theme="dark"]) .input,
+:global([data-admin-theme="dark"]) .input,
 :global([data-theme="dark"]) .input,
 :global([data-coach-theme="dark"]) .textarea,
-:global([data-theme="dark"]) .textarea {
+:global([data-admin-theme="dark"]) .textarea,
+:global([data-theme="dark"]) .textarea,
+:global([data-admin-theme="dark"]) .textarea {
   background: var(--ws-subtle);
 }
 
@@ -1020,7 +1050,9 @@
 }
 
 :global([data-coach-theme="dark"]) .ctrlBtn,
-:global([data-theme="dark"]) .ctrlBtn {
+:global([data-admin-theme="dark"]) .ctrlBtn,
+:global([data-theme="dark"]) .ctrlBtn,
+:global([data-admin-theme="dark"]) .ctrlBtn {
   background: var(--ws-subtle);
 }
 
@@ -1094,7 +1126,9 @@
 }
 
 :global([data-coach-theme="dark"]) .segBtnActive,
-:global([data-theme="dark"]) .segBtnActive {
+:global([data-admin-theme="dark"]) .segBtnActive,
+:global([data-theme="dark"]) .segBtnActive,
+:global([data-admin-theme="dark"]) .segBtnActive {
   color: #7dd3fc;
 }
 
@@ -1171,7 +1205,9 @@
 }
 
 :global([data-coach-theme="dark"]) .datePop,
-:global([data-theme="dark"]) .datePop {
+:global([data-admin-theme="dark"]) .datePop,
+:global([data-theme="dark"]) .datePop,
+:global([data-admin-theme="dark"]) .datePop {
   border-color: var(--ws-border, #334155);
   background: var(--ws-card, #131c2e);
 }
@@ -1268,7 +1304,9 @@
 }
 
 :global([data-coach-theme="dark"]) .avatar,
-:global([data-theme="dark"]) .avatar {
+:global([data-admin-theme="dark"]) .avatar,
+:global([data-theme="dark"]) .avatar,
+:global([data-admin-theme="dark"]) .avatar {
   background: var(--ws-primary-soft, rgba(56, 189, 248, 0.2));
   color: var(--ws-primary, #7dd3fc);
 }
@@ -1304,7 +1342,9 @@
 }
 
 :global([data-coach-theme="dark"]) .advToggle,
-:global([data-theme="dark"]) .advToggle {
+:global([data-admin-theme="dark"]) .advToggle,
+:global([data-theme="dark"]) .advToggle,
+:global([data-admin-theme="dark"]) .advToggle {
   color: #7dd3fc;
 }
 
@@ -1360,7 +1400,9 @@
 }
 
 :global([data-coach-theme="dark"]) .chipBlue,
-:global([data-theme="dark"]) .chipBlue {
+:global([data-admin-theme="dark"]) .chipBlue,
+:global([data-theme="dark"]) .chipBlue,
+:global([data-admin-theme="dark"]) .chipBlue {
   color: #7dd3fc;
 }
 
@@ -1703,7 +1745,9 @@
   }
 
   :global([data-coach-theme="dark"]) .stepMobileTitle,
-  :global([data-theme="dark"]) .stepMobileTitle {
+  :global([data-admin-theme="dark"]) .stepMobileTitle,
+  :global([data-theme="dark"]) .stepMobileTitle,
+  :global([data-admin-theme="dark"]) .stepMobileTitle {
     color: #7dd3fc;
   }
 

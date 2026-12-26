@@ -95,8 +95,8 @@ export default function StudentPortalChatPanel({
         marginTop: 20,
         padding: 18,
         borderRadius: 16,
-        border: '1px solid rgba(15, 23, 42, 0.1)',
-        background: '#ffffff',
+        border: '1px solid var(--coach-border)',
+        background: 'var(--coach-card)',
       }}
     >
       <div
@@ -165,8 +165,8 @@ export default function StudentPortalChatPanel({
                       maxWidth: '78%',
                       padding: '9px 13px',
                       borderRadius: 14,
-                      background: isCoach ? '#4f46e5' : '#f1f5f9',
-                      color: isCoach ? '#fff' : '#0f172a',
+                      background: isCoach ? 'var(--coach-primary)' : 'var(--coach-surface-hover)',
+                      color: isCoach ? '#fff' : 'var(--coach-text)',
                       fontSize: 13.5,
                     }}
                   >

@@ -225,15 +225,10 @@ def _meeting_today_map(student_ids):
 
 
 def _veli_contact_map(student_ids):
-    """Öğrenci başına varsayılan veli telefonu ve id."""
-    from apps.ogrenci.application.veli_contact import default_veli_contact
+    """Öğrenci başına varsayılan veli adı, telefonu ve id (tek toplu sorgu)."""
+    from apps.ogrenci.application.veli_contact import default_veli_contacts_map
 
-    result = {}
-    for sid in student_ids:
-        contact = default_veli_contact(sid)
-        if contact:
-            result[sid] = contact
-    return result
+    return default_veli_contacts_map(student_ids)
 
 
 def _profil_foto_map(student_ids):
@@ -242,6 +237,36 @@ def _profil_foto_map(student_ids):
         if ogrenci.profil_foto:
             result[ogrenci.id] = ogrenci.profil_foto.url
     return result
+
+
+def _kutuphane_map(student_ids):
+    """Öğrencilerin aktif kütüphane masa atamaları (tek sorgu)."""
+    if not student_ids:
+        return {}
+    try:
+        from apps.kutuphane.domain.models import AssignmentStatus, SeatAssignment
+
+        qs = (
+            SeatAssignment.objects.filter(
+                ogrenci_id__in=student_ids,
+                durum=AssignmentStatus.ACTIVE,
+            )
+            .select_related('library', 'seat')
+            .order_by('created_at')
+        )
+        result = {}
+        for sa in qs:
+            lib_name = (sa.library.ad or '').strip() if sa.library_id and sa.library else ''
+            masa_no = (sa.seat.masa_no or '').strip() if sa.seat_id and sa.seat else ''
+            if lib_name and masa_no:
+                result[sa.ogrenci_id] = f"{lib_name} · Masa {masa_no}"
+            elif lib_name:
+                result[sa.ogrenci_id] = lib_name
+            elif masa_no:
+                result[sa.ogrenci_id] = f"Kütüphane · Masa {masa_no}"
+        return result
+    except Exception:
+        return {}
 
 
 def build_coach_student_list(user, request, sube_id=None):
@@ -256,6 +281,7 @@ def build_coach_student_list(user, request, sube_id=None):
 
     student_ids = [s['id'] for s in students]
     kayit_map = _active_kayit_map(student_ids, request)
+    kutuphane_map = _kutuphane_map(student_ids)
     last_meeting = _last_meeting_map(student_ids)
     overdue = _overdue_homework_map(student_ids)
     risks = _risk_map(student_ids)
@@ -275,6 +301,7 @@ def build_coach_student_list(user, request, sube_id=None):
             'ad': s['ad'],
             'soyad': s['soyad'],
             'sinif': kayit.sinif.ad if kayit and kayit.sinif else None,
+            'kutuphane': kutuphane_map.get(sid),
             'okul_no': kayit.okul_no if kayit else '',
             'risk_label': risk.get('risk_label'),
             'risk_score': risk.get('risk_score'),
@@ -285,6 +312,7 @@ def build_coach_student_list(user, request, sube_id=None):
             'dogum_tarihi': s['dogum_tarihi'].isoformat() if s.get('dogum_tarihi') else None,
             'veli_telefon': (veli_contacts.get(sid) or {}).get('telefon'),
             'veli_id': (veli_contacts.get(sid) or {}).get('id'),
+            'veli_ad': (veli_contacts.get(sid) or {}).get('ad') or None,
             'profil_foto': photos.get(sid),
             'meeting_today_count': meetings_today.get(sid, 0),
             'needs_meeting': needs_meeting.get(sid, False),

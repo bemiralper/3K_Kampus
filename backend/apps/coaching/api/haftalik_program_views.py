@@ -1,4 +1,6 @@
 """Koç haftalık programı — JSON ve PDF."""
+from datetime import date
+
 from django.http import HttpResponse
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import IsAuthenticated
@@ -13,6 +15,7 @@ from apps.coaching.services.coach_access import (
     is_resource_admin,
 )
 from apps.coaching.services.haftalik_program import (
+    build_gunluk_program_html,
     build_haftalik_program_html,
     collect_week,
     empty_week,
@@ -121,10 +124,19 @@ class HaftalikProgramPdfView(APIView):
         ctx, err = mandatory_coaching_context(request)
         if err:
             return err
-        try:
-            week_start = parse_week_start(request.query_params.get('week'))
-        except ValueError as exc:
-            return Response({'success': False, 'error': str(exc)}, status=400)
+        raw_date = request.query_params.get('date')
+        day_iso = None
+        if raw_date:
+            try:
+                day_iso = date.fromisoformat(str(raw_date)[:10]).isoformat()
+                week_start = parse_week_start(day_iso)
+            except ValueError:
+                return Response({'success': False, 'error': 'Geçersiz tarih.'}, status=400)
+        else:
+            try:
+                week_start = parse_week_start(request.query_params.get('week'))
+            except ValueError as exc:
+                return Response({'success': False, 'error': str(exc)}, status=400)
 
         coach, _can_pick, resolve_err = _resolve_coach(request, ctx['kurum_id'])
         if resolve_err:
@@ -138,18 +150,24 @@ class HaftalikProgramPdfView(APIView):
             kurum_id=ctx['kurum_id'],
             sube_id=ctx['sube_id'],
         )
-        html_doc = build_haftalik_program_html(payload)
+        if day_iso:
+            html_doc = build_gunluk_program_html(payload, day_iso)
+            landscape = False
+        else:
+            html_doc = build_haftalik_program_html(payload)
+            landscape = True
+
         from apps.communication.application.html_to_pdf import render_html_to_pdf
 
         try:
-            pdf = render_html_to_pdf(html_doc, landscape=True)
+            pdf = render_html_to_pdf(html_doc, landscape=landscape)
         except Exception:
             return Response(
                 {'success': False, 'error': 'PDF oluşturulamadı.'},
                 status=503,
             )
 
-        filename = pdf_filename(payload)
+        filename = pdf_filename(payload, day_iso=day_iso)
         response = HttpResponse(pdf, content_type='application/pdf')
         response['Content-Disposition'] = f'attachment; filename="{filename}"'
         return response

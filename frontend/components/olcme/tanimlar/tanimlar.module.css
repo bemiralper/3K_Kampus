@@ -1,0 +1,655 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   Ölçme Tanımlar — Dashboard Aura Soft Glass Ortak Tasarım Sistemi
+   (admin-dashboard.css tokenları ile birebir uyumlu · Light & Dark · 260→2560px)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.page,
+.modalBackdrop {
+  --tm-primary: var(--aura-primary, #0262a7);
+  --tm-primary-hover: #014f88;
+  --tm-primary-soft: rgba(2, 98, 167, 0.1);
+  --tm-primary-ring: rgba(2, 98, 167, 0.2);
+  --tm-card-bg: var(--aura-glass-bg, rgba(255, 255, 255, 0.88));
+  --tm-card-solid: #ffffff;
+  --tm-card-border: var(--aura-glass-border, rgba(15, 35, 68, 0.08));
+  --tm-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 18px 38px -22px rgba(15, 35, 68, 0.18),
+    0 6px 14px -10px rgba(2, 98, 167, 0.1);
+  --tm-tile-bg: rgba(255, 255, 255, 0.92);
+  --tm-subtle: #f8fafc;
+  --tm-hover: #f1f5f9;
+  --tm-border: #e2e8f0;
+  --tm-border-strong: #cbd5e1;
+  --tm-text: var(--aura-text, #0f172a);
+  --tm-muted: var(--aura-muted, #5b6b82);
+  --tm-good: #0f766e;
+  --tm-good-bg: #e2f6ec;
+  --tm-good-border: rgba(15, 118, 110, 0.25);
+  --tm-warn: #b45309;
+  --tm-warn-bg: #fff4dc;
+  --tm-warn-border: #fde68a;
+  --tm-bad: #be123c;
+  --tm-bad-solid: #dc2626;
+  --tm-bad-bg: #fff1f2;
+  --tm-bad-border: #fecdd3;
+  --tm-ctrl-h: 38px;
+  color-scheme: light;
+}
+
+:global([data-admin-theme="dark"]) .page,
+:global([data-coach-theme="dark"]) .page,
+:global([data-theme="dark"]) .page,
+:global([data-admin-theme="dark"]) .modalBackdrop,
+:global([data-coach-theme="dark"]) .modalBackdrop,
+:global([data-theme="dark"]) .modalBackdrop {
+  --tm-primary: #38bdf8;
+  --tm-primary-hover: #0ea5e9;
+  --tm-primary-soft: rgba(56, 189, 248, 0.16);
+  --tm-primary-ring: rgba(56, 189, 248, 0.24);
+  --tm-card-bg: rgba(19, 26, 42, 0.86);
+  --tm-card-solid: #131c2e;
+  --tm-card-border: rgba(255, 255, 255, 0.09);
+  --tm-card-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 20px 44px -20px rgba(0, 0, 0, 0.6);
+  --tm-tile-bg: rgba(30, 41, 62, 0.78);
+  --tm-subtle: #0f172a;
+  --tm-hover: #1e293b;
+  --tm-border: #273549;
+  --tm-border-strong: #334155;
+  --tm-text: #f1f5f9;
+  --tm-muted: #94a3b8;
+  --tm-good: #86efac;
+  --tm-good-bg: rgba(34, 197, 94, 0.16);
+  --tm-good-border: rgba(34, 197, 94, 0.34);
+  --tm-warn: #fde68a;
+  --tm-warn-bg: rgba(217, 119, 6, 0.2);
+  --tm-warn-border: rgba(251, 191, 36, 0.34);
+  --tm-bad: #fda4af;
+  --tm-bad-solid: #e11d48;
+  --tm-bad-bg: rgba(244, 63, 94, 0.16);
+  --tm-bad-border: rgba(244, 63, 94, 0.36);
+  color-scheme: dark;
+}
+
+.page {
+  width: 100%;
+  max-width: 1480px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  color: var(--tm-text);
+  padding-bottom: 24px;
+}
+
+/* ── Aura Soft Glass Hero Card ──────────────────────────────────────────── */
+.hero {
+  background: var(--tm-card-bg);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--tm-card-border);
+  border-radius: 20px;
+  box-shadow: var(--tm-card-shadow);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.heroTop {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px 18px;
+  padding: 18px 20px 16px;
+}
+
+.heroMain {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 240px;
+}
+
+.heroIcon {
+  width: 44px;
+  height: 44px;
+  border-radius: 14px;
+  background: var(--tm-primary-soft);
+  color: var(--tm-primary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.heroTitle {
+  margin: 0;
+  font-size: clamp(1rem, 0.9rem + 0.45vw, 1.22rem);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.24;
+  color: var(--tm-text);
+  text-wrap: balance;
+}
+
+.heroSub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.38;
+  color: var(--tm-muted);
+  max-width: 60ch;
+}
+
+.heroActions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/* ── Hero Metric Strip (Dashboard Bento Hairline) ───────────────────────── */
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  background: var(--tm-subtle);
+  border-top: 1px solid var(--tm-border);
+}
+
+.metric {
+  padding: 12px 18px;
+  min-width: 0;
+}
+
+.metric + .metric {
+  border-left: 1px solid var(--tm-border);
+}
+
+.metricValue {
+  display: block;
+  font-size: clamp(1rem, 0.92rem + 0.35vw, 1.15rem);
+  font-weight: 800;
+  line-height: 1.2;
+  color: var(--tm-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.metricLabel {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--tm-muted);
+  overflow-wrap: break-word;
+}
+
+/* ── Glass Card ─────────────────────────────────────────────────────────── */
+.card {
+  background: var(--tm-card-bg);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--tm-card-border);
+  border-radius: 18px;
+  box-shadow: var(--tm-card-shadow);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.cardHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--tm-border);
+}
+
+.cardTitle {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+  color: var(--tm-text);
+}
+
+.cardSub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  line-height: 1.38;
+  color: var(--tm-muted);
+}
+
+.cardBody {
+  padding: 16px 20px 18px;
+  min-width: 0;
+}
+
+/* ── Pills & Badges ─────────────────────────────────────────────────────── */
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 700;
+  background: var(--tm-primary-soft);
+  color: var(--tm-primary);
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.pillWarn {
+  background: var(--tm-warn-bg);
+  color: var(--tm-warn);
+  border: 1px solid var(--tm-warn-border);
+}
+
+.pillGood {
+  background: var(--tm-good-bg);
+  color: var(--tm-good);
+  border: 1px solid var(--tm-good-border);
+}
+
+/* ── Banners ────────────────────────────────────────────────────────────── */
+.bannerError,
+.bannerWarn,
+.bannerInfo,
+.bannerGood {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.45;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.bannerError {
+  background: var(--tm-bad-bg);
+  border: 1px solid var(--tm-bad-border);
+  color: var(--tm-bad);
+}
+
+.bannerWarn {
+  background: var(--tm-warn-bg);
+  border: 1px solid var(--tm-warn-border);
+  color: var(--tm-warn);
+}
+
+.bannerInfo {
+  background: var(--tm-primary-soft);
+  border: 1px solid var(--tm-border);
+  color: var(--tm-text);
+}
+
+.bannerGood {
+  background: var(--tm-good-bg);
+  border: 1px solid var(--tm-good-border);
+  color: var(--tm-good);
+}
+
+.bannerError svg,
+.bannerWarn svg,
+.bannerInfo svg,
+.bannerGood svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+/* ── Buttons ────────────────────────────────────────────────────────────── */
+.btnPrimary,
+.btnGhost,
+.btnDanger,
+.btnDangerSolid,
+.btnLink {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--tm-ctrl-h);
+  min-height: var(--tm-ctrl-h);
+  padding: 0 13px;
+  border-radius: 11px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  max-width: 100%;
+  box-sizing: border-box;
+  transition: background 140ms ease, border-color 140ms ease, opacity 140ms ease;
+}
+
+.btnPrimary {
+  border: 0;
+  background: #0262a7;
+  color: #fff;
+}
+
+.btnPrimary:hover:not(:disabled) {
+  background: #014f88;
+}
+
+:global([data-admin-theme="dark"]) .btnPrimary,
+:global([data-coach-theme="dark"]) .btnPrimary {
+  background: #0284c7;
+}
+
+:global([data-admin-theme="dark"]) .btnPrimary:hover:not(:disabled),
+:global([data-coach-theme="dark"]) .btnPrimary:hover:not(:disabled) {
+  background: #0369a1;
+}
+
+.btnGhost {
+  border: 1px solid var(--tm-border);
+  background: var(--tm-tile-bg);
+  color: var(--tm-text);
+}
+
+.btnGhost:hover:not(:disabled) {
+  background: var(--tm-hover);
+  border-color: var(--tm-border-strong);
+}
+
+.btnDanger {
+  border: 1px solid var(--tm-bad-border);
+  background: var(--tm-bad-bg);
+  color: var(--tm-bad);
+}
+
+.btnDanger:hover:not(:disabled) {
+  filter: brightness(0.96);
+}
+
+.btnDangerSolid {
+  border: 0;
+  background: var(--tm-bad-solid);
+  color: #fff;
+}
+
+.btnLink {
+  border: 0;
+  background: transparent;
+  color: var(--tm-primary);
+  padding: 0 10px;
+  height: var(--tm-ctrl-h);
+  min-height: var(--tm-ctrl-h);
+}
+
+.btnLink:hover:not(:disabled) {
+  background: var(--tm-primary-soft);
+}
+
+.btnPrimary:disabled,
+.btnGhost:disabled,
+.btnDanger:disabled,
+.btnDangerSolid:disabled,
+.btnLink:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* ── Inputs & Search ────────────────────────────────────────────────────── */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+}
+
+.field > span,
+.field > label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--tm-muted);
+}
+
+.input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--tm-border-strong);
+  border-radius: 11px;
+  height: var(--tm-ctrl-h);
+  padding: 0 11px;
+  background: var(--tm-subtle);
+  color: var(--tm-text);
+  font: inherit;
+  font-size: 12.5px;
+  outline: none;
+  min-width: 0;
+}
+
+.input:focus {
+  border-color: var(--tm-primary);
+  box-shadow: 0 0 0 3px var(--tm-primary-ring);
+}
+
+.searchWrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
+.searchIcon {
+  position: absolute;
+  left: 11px;
+  color: var(--tm-muted);
+  pointer-events: none;
+  flex-shrink: 0;
+}
+
+.searchInput {
+  width: 100%;
+  height: 38px;
+  padding: 0 34px 0 34px;
+  border: 1px solid var(--tm-border);
+  border-radius: 11px;
+  background: var(--tm-subtle);
+  color: var(--tm-text);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+
+.searchInput:focus {
+  border-color: var(--tm-primary);
+  box-shadow: 0 0 0 3px var(--tm-primary-ring);
+}
+
+.searchClear {
+  position: absolute;
+  right: 6px;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--tm-muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.searchClear:hover {
+  background: var(--tm-hover);
+  color: var(--tm-text);
+}
+
+/* ── Toast ──────────────────────────────────────────────────────────────── */
+.toast {
+  position: fixed;
+  top: 20px;
+  right: 20px;
+  z-index: 10000;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: min(400px, calc(100vw - 24px));
+  padding: 11px 16px;
+  border-radius: 12px;
+  font-size: 13px;
+  font-weight: 700;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.24);
+}
+
+.toastOk {
+  background: #0f766e;
+  color: #fff;
+}
+
+.toastErr {
+  background: #dc2626;
+  color: #fff;
+}
+
+/* ── States ─────────────────────────────────────────────────────────────── */
+.stateBox {
+  padding: 22px 16px;
+  text-align: center;
+  color: var(--tm-muted);
+  font-size: 13.5px;
+}
+
+.stateBox strong {
+  display: block;
+  margin-bottom: 4px;
+  color: var(--tm-text);
+  font-size: 15px;
+}
+
+/* ── Accessible Modal ───────────────────────────────────────────────────── */
+.modalBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 9500;
+  background: rgba(15, 23, 42, 0.54);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 14px;
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
+
+.modalCard {
+  width: min(440px, 100%);
+  max-height: calc(100dvh - 28px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: var(--tm-card-solid);
+  color: var(--tm-text);
+  border: 1px solid var(--tm-border);
+  border-radius: 20px;
+  padding: 20px 22px;
+  box-shadow: 0 24px 68px rgba(15, 23, 42, 0.36);
+}
+
+.modalHead {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.modalIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: var(--tm-primary-soft);
+  color: var(--tm-primary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.modalIconDanger {
+  background: var(--tm-bad-bg);
+  color: var(--tm-bad);
+}
+
+.modalTitle {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 800;
+  color: var(--tm-text);
+}
+
+.modalDesc {
+  margin: 5px 0 0;
+  font-size: 13px;
+  line-height: 1.45;
+  color: var(--tm-muted);
+}
+
+.modalFoot {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 18px;
+}
+
+/* ── Duyarlılık (260px → 2560px) ────────────────────────────────────────── */
+@media (max-width: 720px) {
+  .cardHead,
+  .cardBody {
+    padding-inline: 14px;
+  }
+
+  .toast {
+    left: 12px;
+    right: 12px;
+    top: 12px;
+    max-width: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .heroTop {
+    padding: 12px 12px 10px;
+  }
+
+  .heroIcon {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+  }
+
+  .cardHead,
+  .cardBody {
+    padding: 12px;
+  }
+
+  .metrics {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .metric {
+    padding: 8px 12px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+
+  .metric + .metric {
+    border-left: 0;
+    border-top: 1px solid var(--tm-border);
+  }
+
+  .metricValue {
+    font-size: 14.5px;
+  }
+
+  .metricLabel {
+    margin-top: 0;
+    font-size: 11px;
+  }
+}

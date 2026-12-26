@@ -880,7 +880,9 @@
 /* ── Koyu Tema ─────────────────────────────────────────────────────────── */
 
 :global([data-coach-theme="dark"]) .wrap,
-:global([data-theme="dark"]) .wrap {
+:global([data-admin-theme="dark"]) .wrap,
+:global([data-theme="dark"]) .wrap,
+:global([data-admin-theme="dark"]) .wrap {
   --st-ink: #f1f5f9;
   --st-mute: #94a3b8;
   --st-line: #273549;
@@ -903,27 +905,36 @@
 }
 
 :global([data-coach-theme="dark"]) .primaryBtn,
+:global([data-admin-theme="dark"]) .primaryBtn,
 :global([data-theme="dark"]) .primaryBtn,
 :global([data-coach-theme="dark"]) .swapBtnActive,
-:global([data-theme="dark"]) .swapBtnActive {
+:global([data-admin-theme="dark"]) .swapBtnActive,
+:global([data-theme="dark"]) .swapBtnActive,
+:global([data-admin-theme="dark"]) .swapBtnActive {
   background: #0284c7;
   border-color: #0284c7;
 }
 
 :global([data-coach-theme="dark"]) .segBtnOn,
-:global([data-theme="dark"]) .segBtnOn {
+:global([data-admin-theme="dark"]) .segBtnOn,
+:global([data-theme="dark"]) .segBtnOn,
+:global([data-admin-theme="dark"]) .segBtnOn {
   background: #1e293b;
   color: #7dd3fc;
 }
 
 :global([data-coach-theme="dark"]) .badgeWeekend,
-:global([data-theme="dark"]) .badgeWeekend {
+:global([data-admin-theme="dark"]) .badgeWeekend,
+:global([data-theme="dark"]) .badgeWeekend,
+:global([data-admin-theme="dark"]) .badgeWeekend {
   background: rgba(129, 140, 248, 0.18);
   border-color: rgba(129, 140, 248, 0.36);
   color: #c7d2fe;
 }
 
 :global([data-coach-theme="dark"]) .miniBarFillGood,
-:global([data-theme="dark"]) .miniBarFillGood {
+:global([data-admin-theme="dark"]) .miniBarFillGood,
+:global([data-theme="dark"]) .miniBarFillGood,
+:global([data-admin-theme="dark"]) .miniBarFillGood {
   background: #22c55e;
 }

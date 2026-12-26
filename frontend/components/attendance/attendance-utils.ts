@@ -55,7 +55,9 @@ export function classState(row: CoachPeriodClassroom): CoachAttendanceState {
 }
 
 function levelLabel(seviye: string) {
-  return /sınıf/i.test(seviye) ? seviye : `${seviye}. Sınıf`;
+  const cleaned = seviye.replace(/\./g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^mezun$/i.test(cleaned)) return 'Mezun';
+  return /sınıf/i.test(cleaned) ? cleaned : `${cleaned}. Sınıf`;
 }
 
 const STATE_RANK: Record<CoachAttendanceState, number> = { pending: 0, partial: 1, done: 2, no_lesson: 3 };

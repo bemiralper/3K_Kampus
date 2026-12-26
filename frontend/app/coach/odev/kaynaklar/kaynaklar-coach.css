@@ -1,0 +1,2396 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   /coach/odev/kaynaklar — Spatial Glass Bento + Kurum Mavisi (#0262a7 / #38bdf8)
+   Light & Dark mode compatible. Scoped to .coach-shell / .coach-kaynak-page.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.coach-shell .coach-content:has(.coach-kaynak-page) {
+  max-width: none !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 18px 28px 32px !important;
+}
+
+.coach-kaynak-page .kk-page {
+  padding: 0 !important;
+  max-width: none !important;
+}
+
+/* Compact Spatial Glass Hero (fixes top clipping & replaces purple gradient) */
+.coach-kaynak-page .kk-hero {
+  position: relative;
+  overflow: hidden;
+  padding: 18px 22px !important;
+  margin-bottom: 14px !important;
+  border-radius: 18px !important;
+  background: var(--coach-card, rgba(255, 255, 255, 0.92)) !important;
+  border: 1px solid var(--coach-border, rgba(15, 23, 42, 0.08)) !important;
+  box-shadow: 0 10px 28px -18px rgba(15, 23, 42, 0.24) !important;
+  backdrop-filter: blur(16px);
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-hero {
+  background: rgba(15, 23, 42, 0.8) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  box-shadow: 0 14px 36px -22px rgba(2, 6, 23, 0.72) !important;
+}
+
+.coach-kaynak-page .kk-hero-deco {
+  display: none !important;
+}
+
+.coach-kaynak-page .kk-hero-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.coach-kaynak-page .kk-hero h1 {
+  margin: 0 !important;
+  font-size: 19px !important;
+  font-weight: 700 !important;
+  color: var(--coach-text, #0f172a) !important;
+  line-height: 1.2 !important;
+}
+
+.coach-kaynak-page .kk-hero p {
+  margin: 3px 0 0 !important;
+  font-size: 12.5px !important;
+  color: var(--coach-muted, #64748b) !important;
+}
+
+.coach-kaynak-page .kk-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.coach-kaynak-page .kk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 10px !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease;
+}
+
+.coach-kaynak-page .kk-btn-ghost {
+  background: rgba(248, 250, 252, 0.9) !important;
+  color: var(--coach-text, #1e293b) !important;
+  border: 1px solid var(--coach-border, rgba(15, 23, 42, 0.12)) !important;
+}
+
+.coach-kaynak-page .kk-btn-ghost:hover {
+  border-color: #0262a7 !important;
+  color: #0262a7 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-btn-ghost {
+  background: rgba(30, 41, 59, 0.72) !important;
+  color: #e2e8f0 !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-btn-ghost:hover {
+  border-color: #38bdf8 !important;
+  color: #7dd3fc !important;
+}
+
+.coach-kaynak-page .kk-btn-primary {
+  background: #0262a7 !important;
+  color: #ffffff !important;
+  border: 1px solid rgba(2, 98, 167, 0.28) !important;
+  box-shadow: 0 4px 12px rgba(2, 98, 167, 0.24) !important;
+}
+
+.coach-kaynak-page .kk-btn-primary:hover {
+  background: #03538e !important;
+  transform: translateY(-1px);
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-btn-primary {
+  background: #38bdf8 !important;
+  color: #0c192c !important;
+  border-color: rgba(125, 211, 252, 0.4) !important;
+  box-shadow: 0 4px 14px rgba(56, 189, 248, 0.26) !important;
+}
+
+.coach-kaynak-page .kk-btn-clear {
+  background: rgba(225, 29, 72, 0.09) !important;
+  color: #e11d48 !important;
+  border: 1px solid rgba(225, 29, 72, 0.24) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-btn-clear {
+  color: #fda4af !important;
+  background: rgba(244, 63, 94, 0.16) !important;
+}
+
+/* Inline KPI Stat Pills */
+.coach-kaynak-page .kk-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px !important;
+}
+
+.coach-kaynak-page .kk-stat {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 6px 12px !important;
+  border-radius: 10px !important;
+  background: rgba(2, 98, 167, 0.07) !important;
+  border: 1px solid rgba(2, 98, 167, 0.15) !important;
+  color: var(--coach-text, #0f172a) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-stat {
+  background: rgba(56, 189, 248, 0.1) !important;
+  border-color: rgba(56, 189, 248, 0.22) !important;
+}
+
+.coach-kaynak-page .kk-stat strong {
+  font-size: 14.5px !important;
+  font-weight: 800 !important;
+  color: #0262a7 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-stat strong {
+  color: #7dd3fc !important;
+}
+
+.coach-kaynak-page .kk-stat span {
+  font-size: 11.5px !important;
+  font-weight: 600 !important;
+  color: var(--coach-muted, #64748b) !important;
+}
+
+/* Balanced Filter Bar */
+.coach-kaynak-page .kk-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 14px !important;
+  margin-bottom: 14px !important;
+  border-radius: 16px !important;
+  background: var(--coach-card, rgba(255, 255, 255, 0.9)) !important;
+  border: 1px solid var(--coach-border, rgba(15, 23, 42, 0.08)) !important;
+  backdrop-filter: blur(14px);
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-filters {
+  background: rgba(15, 23, 42, 0.74) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+.coach-kaynak-page .kk-input:not(textarea),
+.coach-kaynak-page .kk-select {
+  height: 36px !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--coach-border, rgba(15, 23, 42, 0.12)) !important;
+  background: rgba(248, 250, 252, 0.9) !important;
+  color: var(--coach-text, #0f172a) !important;
+  font-size: 12.5px !important;
+  outline: none;
+}
+
+.coach-kaynak-page textarea.kk-input {
+  height: auto !important;
+  min-height: 96px !important;
+  padding: 10px 12px !important;
+  line-height: 1.5 !important;
+  border-radius: 10px !important;
+  border: 1px solid var(--coach-border, rgba(15, 23, 42, 0.12)) !important;
+  background: rgba(248, 250, 252, 0.9) !important;
+  color: var(--coach-text, #0f172a) !important;
+  font-size: 13px !important;
+  outline: none;
+}
+
+.coach-kaynak-page .kk-search {
+  flex: 1 1 220px !important;
+  min-width: 180px !important;
+}
+
+.coach-kaynak-page .kk-select {
+  flex: 0 1 148px !important;
+}
+
+.coach-kaynak-page .kk-select-slot {
+  flex: 0 1 156px;
+  min-width: 138px;
+}
+
+@media (max-width: 767px) {
+  .coach-kaynak-page .kk-select-slot {
+    flex: 1 1 140px;
+  }
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-input,
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-select {
+  background: rgba(30, 41, 59, 0.76) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  color: #f1f5f9 !important;
+}
+
+.coach-kaynak-page .kk-input:focus,
+.coach-kaynak-page .kk-select:focus {
+  border-color: #0262a7 !important;
+  box-shadow: 0 0 0 3px rgba(2, 98, 167, 0.14) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-input:focus,
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-select:focus {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18) !important;
+}
+
+/* Book List Panel & Cards */
+.coach-kaynak-page .kk-panel {
+  border-radius: 18px !important;
+  background: var(--coach-card, rgba(255, 255, 255, 0.92)) !important;
+  border: 1px solid var(--coach-border, rgba(15, 23, 42, 0.08)) !important;
+  box-shadow: 0 10px 28px -20px rgba(15, 23, 42, 0.22) !important;
+  overflow: hidden;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-panel {
+  background: rgba(15, 23, 42, 0.76) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+.coach-kaynak-page .kk-panel-header {
+  border-bottom: 1px solid var(--coach-border, rgba(15, 23, 42, 0.08)) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-panel-header {
+  background: rgba(15, 23, 42, 0.6) !important;
+  border-bottom-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+.coach-kaynak-page .kk-panel-header h3 {
+  color: var(--coach-text, #0f172a) !important;
+  font-size: 14px !important;
+  font-weight: 700 !important;
+}
+
+.coach-kaynak-page .kk-book-item {
+  background: transparent !important;
+  border-bottom: 1px solid var(--coach-border, rgba(15, 23, 42, 0.06)) !important;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.coach-kaynak-page .kk-book-item:hover {
+  background: rgba(2, 98, 167, 0.04) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-book-item {
+  background: transparent !important;
+  border-bottom-color: rgba(148, 163, 184, 0.12) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-book-item:nth-child(even),
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-book-item:nth-child(odd) {
+  background: transparent !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-book-item:hover {
+  background: rgba(56, 189, 248, 0.08) !important;
+}
+
+/* Modern inline meta row (replaces noisy 5-pill soup) */
+.coach-kaynak-page .kk-book-stats {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin-top: 6px;
+}
+
+.kk-meta-text {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+.kk-meta-sep {
+  font-size: 11px;
+  color: #cbd5e1;
+}
+
+.kk-meta-strong {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: #0262a7;
+}
+
+html[data-coach-theme="dark"] .kk-meta-text {
+  color: #94a3b8;
+}
+
+html[data-coach-theme="dark"] .kk-meta-sep {
+  color: #475569;
+}
+
+html[data-coach-theme="dark"] .kk-meta-strong {
+  color: #7dd3fc;
+}
+
+/* Modernize right-side Book Type & İçerik Tamam badges (subtle glass pills) */
+.coach-kaynak-page .kk-book-item .badge {
+  padding: 3px 9px !important;
+  border-radius: 999px !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.02em !important;
+  text-transform: capitalize !important;
+  background: rgba(148, 163, 184, 0.12) !important;
+  color: #475569 !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  box-shadow: none !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-book-item .badge {
+  background: rgba(148, 163, 184, 0.14) !important;
+  color: #cbd5e1 !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+}
+
+/* İçerik Tamam badge subtle emerald glass */
+.coach-kaynak-page .kk-book-item span[title*="tamam"],
+.coach-kaynak-page .kk-book-item .book-complete-badge {
+  background: rgba(16, 185, 129, 0.1) !important;
+  color: #059669 !important;
+  border: 1px solid rgba(16, 185, 129, 0.24) !important;
+  border-radius: 999px !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  padding: 3px 9px !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-book-item span[title*="tamam"],
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-book-item .book-complete-badge {
+  background: rgba(16, 185, 129, 0.15) !important;
+  color: #6ee7b7 !important;
+  border-color: rgba(16, 185, 129, 0.3) !important;
+}
+
+.coach-kaynak-page .kk-book-title {
+  color: var(--coach-text, #0f172a) !important;
+  font-weight: 600 !important;
+}
+
+.coach-kaynak-page .kk-book-meta {
+  color: var(--coach-muted, #64748b) !important;
+}
+
+.coach-kaynak-page .kk-book-stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+
+.kk-stat-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(148, 163, 184, 0.13);
+  color: #475569;
+}
+
+.kk-stat-pill.is-primary {
+  background: rgba(2, 98, 167, 0.1);
+  color: #0262a7;
+}
+
+.kk-stat-pill.is-warn {
+  background: rgba(245, 158, 11, 0.14);
+  color: #b45309;
+}
+
+html[data-coach-theme="dark"] .kk-stat-pill {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+
+html[data-coach-theme="dark"] .kk-stat-pill.is-primary {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+html[data-coach-theme="dark"] .kk-stat-pill.is-warn {
+  background: rgba(245, 158, 11, 0.18);
+  color: #fcd34d;
+}
+
+/* Pagination */
+.kk-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 10px;
+  border-top: 1px solid var(--coach-border, rgba(15, 23, 42, 0.08));
+}
+
+html[data-coach-theme="dark"] .kk-pager {
+  border-top-color: rgba(148, 163, 184, 0.14);
+}
+
+.kk-pager-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 8px;
+  border: 1px solid var(--coach-border, rgba(15, 23, 42, 0.12));
+  background: rgba(248, 250, 252, 0.9);
+  color: #334155;
+  cursor: pointer;
+}
+
+.kk-pager-btn:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+html[data-coach-theme="dark"] .kk-pager-btn {
+  background: rgba(30, 41, 59, 0.78);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+
+.kk-pager-meta {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--coach-muted, #64748b);
+}
+
+@media (max-width: 767px) {
+  .coach-shell .coach-content:has(.coach-kaynak-page) {
+    padding: 12px 12px 24px !important;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   All Kaynaklar Modals & Drawer — ⌘K Spatial Glass (Light + Dark)
+   Covers: Export, Bulk Excel Import, BookTypeModal, ResourceDrawer (Yeni Kitap)
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+.kk-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(6px);
+}
+
+.kk-modal-card {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  padding: 22px 24px;
+  z-index: 1001;
+  max-height: 88vh;
+  overflow-y: auto;
+  box-shadow: 0 28px 72px -18px rgba(15, 23, 42, 0.34);
+}
+
+html[data-coach-theme="dark"] .kk-modal-card {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #f1f5f9;
+  box-shadow: 0 28px 80px rgba(2, 6, 23, 0.8);
+}
+
+.kk-modal-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.kk-modal-head-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.kk-modal-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: rgba(2, 98, 167, 0.1);
+  border: 1px solid rgba(2, 98, 167, 0.2);
+  color: #0262a7;
+  flex-shrink: 0;
+}
+
+html[data-coach-theme="dark"] .kk-modal-icon {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.28);
+  color: #38bdf8;
+}
+
+.kk-modal-head h3 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .kk-modal-head h3 {
+  color: #f1f5f9;
+}
+
+.kk-modal-head p,
+.kk-modal-desc {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+.kk-modal-desc {
+  margin: 0 0 14px;
+}
+
+html[data-coach-theme="dark"] .kk-modal-head p,
+html[data-coach-theme="dark"] .kk-modal-desc {
+  color: #94a3b8;
+}
+
+.kk-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.kk-modal-close:hover {
+  background: rgba(148, 163, 184, 0.16);
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .kk-modal-close:hover {
+  color: #f1f5f9;
+}
+
+.kk-modal-label {
+  margin: 14px 0 8px;
+  font-size: 12px;
+  font-weight: 700;
+  color: #475569;
+}
+
+html[data-coach-theme="dark"] .kk-modal-label {
+  color: #cbd5e1;
+}
+
+.kk-format-card {
+  flex: 1;
+  min-width: 110px;
+  padding: 11px 13px;
+  border-radius: 11px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+  color: #0f172a;
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.14s ease;
+}
+
+.kk-format-card.is-active {
+  border-color: #0262a7;
+  background: rgba(2, 98, 167, 0.08);
+  box-shadow: 0 0 0 1px rgba(2, 98, 167, 0.2);
+}
+
+html[data-coach-theme="dark"] .kk-format-card {
+  background: rgba(30, 41, 59, 0.72);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #f1f5f9;
+}
+
+html[data-coach-theme="dark"] .kk-format-card.is-active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.14);
+}
+
+.kk-format-title {
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.kk-format-desc {
+  font-size: 11.5px;
+  color: #64748b;
+  margin-top: 2px;
+}
+
+html[data-coach-theme="dark"] .kk-format-desc {
+  color: #94a3b8;
+}
+
+.kk-link-btn {
+  font-size: 12px;
+  font-weight: 600;
+  border: none;
+  background: none;
+  color: #0262a7;
+  cursor: pointer;
+}
+
+html[data-coach-theme="dark"] .kk-link-btn {
+  color: #7dd3fc;
+}
+
+.kk-link-btn.is-muted {
+  color: #64748b;
+}
+
+.kk-col-chip {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.kk-col-chip.is-active {
+  background: #0262a7;
+  border-color: #0262a7;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+html[data-coach-theme="dark"] .kk-col-chip {
+  background: rgba(30, 41, 59, 0.72);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+html[data-coach-theme="dark"] .kk-col-chip.is-active {
+  background: #38bdf8;
+  border-color: #38bdf8;
+  color: #0c192c;
+}
+
+.kk-dropzone {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 20px 16px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  border: 1.5px dashed rgba(148, 163, 184, 0.45);
+  background: rgba(248, 250, 252, 0.8);
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.kk-dropzone.has-file {
+  border-color: #0262a7;
+  color: #0262a7;
+  background: rgba(2, 98, 167, 0.06);
+}
+
+html[data-coach-theme="dark"] .kk-dropzone {
+  background: rgba(30, 41, 59, 0.55);
+  border-color: rgba(148, 163, 184, 0.3);
+  color: #cbd5e1;
+}
+
+html[data-coach-theme="dark"] .kk-dropzone.has-file {
+  border-color: #38bdf8;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.kk-result-box {
+  margin-bottom: 12px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: rgba(148, 163, 184, 0.1);
+  color: #0f172a;
+  font-size: 13px;
+}
+
+html[data-coach-theme="dark"] .kk-result-box {
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
+}
+
+.kk-modal-error {
+  margin-top: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(225, 29, 72, 0.1);
+  color: #e11d48;
+  font-size: 12.5px;
+}
+
+html[data-coach-theme="dark"] .kk-modal-error {
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.16);
+}
+
+.kk-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 20px;
+  padding-top: 14px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+html[data-coach-theme="dark"] .kk-modal-foot {
+  border-top-color: rgba(148, 163, 184, 0.16);
+}
+
+/* ─── Kaynak Drawer (.kk-drawer) — Light + Dark + tall <select> fix ─── */
+.coach-kaynak-page .kk-drawer {
+  border-radius: 18px 0 0 18px !important;
+  box-shadow: -20px 0 50px -16px rgba(15, 23, 42, 0.28) !important;
+}
+
+@media (max-width: 767px) {
+  .coach-kaynak-page .kk-drawer {
+    border-radius: 0 !important;
+  }
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer {
+  background: #0f172a !important;
+  border-left: 1px solid rgba(148, 163, 184, 0.18) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer-header,
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer-footer {
+  background: #0f172a !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer-header h3,
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer label {
+  color: #e2e8f0 !important;
+}
+
+.coach-kaynak-page .kk-drawer select,
+.coach-kaynak-page .kk-drawer select.kk-select {
+  height: 40px !important;
+  min-height: 40px !important;
+  max-height: 40px !important;
+  line-height: 40px !important;
+  padding: 0 32px 0 12px !important;
+  box-sizing: border-box !important;
+  flex: 0 0 40px !important;
+  width: 100% !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer input,
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer select,
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer textarea {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #f1f5f9 !important;
+}
+
+/* ─── Catch-all Dark Mode Fix for BookTypeModal (Modals.tsx) ─── */
+html[data-coach-theme="dark"] .coach-kaynak-page > div[style*="background: white"],
+html[data-coach-theme="dark"] .coach-kaynak-page > div[style*="background:white"] {
+  background: #0f172a !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page > div[style*="background: white"] h3,
+html[data-coach-theme="dark"] .coach-kaynak-page > div[style*="background: white"] h4,
+html[data-coach-theme="dark"] .coach-kaynak-page > div[style*="background: white"] div {
+  color: #e2e8f0;
+}
+
+/* ─── BookTypeModal (.kk-type-*) ─── */
+.kk-type-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  background: #f8fafc;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.kk-type-row.is-active {
+  border-color: #0262a7;
+  background: rgba(2, 98, 167, 0.06);
+}
+
+html[data-coach-theme="dark"] .kk-type-row {
+  background: rgba(30, 41, 59, 0.65);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+html[data-coach-theme="dark"] .kk-type-row.is-active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.kk-type-icon-box {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  background: rgba(2, 98, 167, 0.1);
+  color: #0262a7;
+  flex-shrink: 0;
+}
+
+html[data-coach-theme="dark"] .kk-type-icon-box {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
+.kk-type-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .kk-type-name {
+  color: #f1f5f9;
+}
+
+.kk-type-code {
+  font-size: 11px;
+  color: #64748b;
+}
+
+html[data-coach-theme="dark"] .kk-type-code {
+  color: #94a3b8;
+}
+
+.kk-type-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 8px;
+  background: #ffffff;
+  color: #475569;
+  cursor: pointer;
+}
+
+.kk-type-btn.is-danger {
+  color: #e11d48;
+  background: rgba(225, 29, 72, 0.08);
+  border-color: rgba(225, 29, 72, 0.22);
+}
+
+html[data-coach-theme="dark"] .kk-type-btn {
+  background: rgba(15, 23, 42, 0.8);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+html[data-coach-theme="dark"] .kk-type-btn.is-danger {
+  color: #fda4af;
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.28);
+}
+
+.kk-type-form {
+  background: #f8fafc;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 13px;
+  padding: 16px;
+}
+
+html[data-coach-theme="dark"] .kk-type-form {
+  background: rgba(30, 41, 59, 0.5);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+/* ─── ResourceDrawer Polish (Close, Chips, YearStepper, BookCover, Publisher, Buttons) ─── */
+.kk-drawer-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.kk-drawer-close:hover {
+  background: rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .kk-drawer-close {
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #94a3b8;
+}
+
+html[data-coach-theme="dark"] .kk-drawer-close:hover {
+  background: rgba(148, 163, 184, 0.14);
+  color: #f1f5f9;
+}
+
+/* Sınıf Seviyesi chips */
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-chip {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  color: #cbd5e1 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-chip:hover {
+  border-color: rgba(56, 189, 248, 0.45) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-chip.is-selected {
+  background: #38bdf8 !important;
+  border-color: #38bdf8 !important;
+  color: #0c192c !important;
+  font-weight: 700 !important;
+}
+
+/* YearStepper */
+.coach-kaynak-page .kk-drawer .kk-year-stepper {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 40px;
+  border-radius: 10px;
+  overflow: hidden;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: #ffffff;
+}
+
+.coach-kaynak-page .kk-drawer .kk-year-stepper button {
+  width: 40px;
+  height: 100%;
+  border: 0;
+  background: transparent;
+  color: #0262a7;
+  font-size: 18px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.coach-kaynak-page .kk-drawer .kk-year-stepper span {
+  flex: 1;
+  text-align: center;
+  font-size: 14px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-year-stepper {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-year-stepper button {
+  color: #38bdf8 !important;
+  background: transparent !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-year-stepper button:hover {
+  background: rgba(56, 189, 248, 0.12) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-year-stepper span {
+  color: #f1f5f9 !important;
+}
+
+/* BookCover empty placeholder */
+.coach-kaynak-page .book-cover--empty {
+  background: rgba(2, 98, 167, 0.08);
+  color: #0262a7;
+  border: 1px solid rgba(2, 98, 167, 0.16);
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .book-cover--empty {
+  background: rgba(30, 41, 59, 0.85) !important;
+  color: #38bdf8 !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+}
+
+/* Zorluk Seviyesi box */
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-difficulty-box {
+  background: rgba(245, 158, 11, 0.08) !important;
+  border: 1px solid rgba(245, 158, 11, 0.26) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-difficulty-box .kk-label,
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-difficulty-box .kk-hint {
+  color: #fcd34d !important;
+}
+
+/* Drawer buttons */
+.coach-kaynak-page .kk-drawer .kk-btn-primary {
+  background: #0262a7 !important;
+  border: 1px solid #0262a7 !important;
+  color: #ffffff !important;
+  font-weight: 600 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-btn-primary {
+  background: #38bdf8 !important;
+  border-color: #38bdf8 !important;
+  color: #0c192c !important;
+}
+
+.coach-kaynak-page .kk-drawer .kk-btn-secondary {
+  background: #f8fafc !important;
+  border: 1px solid rgba(15, 23, 42, 0.14) !important;
+  color: #334155 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-btn-secondary {
+  background: rgba(30, 41, 59, 0.82) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  color: #e2e8f0 !important;
+}
+
+.coach-kaynak-page .kk-drawer .kk-btn-danger-soft {
+  background: rgba(225, 29, 72, 0.08) !important;
+  border: 1px solid rgba(225, 29, 72, 0.24) !important;
+  color: #be123c !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-btn-danger-soft {
+  background: rgba(244, 63, 94, 0.14) !important;
+  border-color: rgba(244, 63, 94, 0.28) !important;
+  color: #fda4af !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-drawer .kk-hint {
+  color: #94a3b8 !important;
+}
+
+/* ─── PublisherPicker (.kk-pub-*) ─── */
+.kk-pub-wrap {
+  position: relative;
+}
+
+.kk-pub-trigger {
+  display: flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 40px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.kk-pub-trigger.is-open {
+  border-color: #0262a7 !important;
+}
+
+html[data-coach-theme="dark"] .kk-pub-trigger {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .kk-pub-trigger.is-open {
+  border-color: #38bdf8 !important;
+}
+
+.kk-pub-placeholder {
+  color: #94a3b8;
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kk-pub-val {
+  color: inherit;
+  font-size: 13.5px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.kk-pub-chevron {
+  flex-shrink: 0;
+  color: #94a3b8;
+}
+
+.kk-pub-clear {
+  margin-top: 4px;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  color: #64748b;
+  font-size: 11.5px;
+  text-align: left;
+}
+
+.kk-pub-clear:hover {
+  color: #0262a7;
+}
+
+html[data-coach-theme="dark"] .kk-pub-clear:hover {
+  color: #38bdf8;
+}
+
+.kk-pub-dropdown {
+  position: absolute;
+  z-index: 60;
+  left: 0;
+  right: 0;
+  top: 100%;
+  margin-top: 6px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  border-radius: 12px;
+  box-shadow: 0 18px 40px rgba(15, 23, 42, 0.16);
+  max-height: 290px;
+  overflow: auto;
+  padding: 8px;
+}
+
+html[data-coach-theme="dark"] .kk-pub-dropdown {
+  background: #0f172a !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.52) !important;
+}
+
+.kk-pub-dropdown .kk-input {
+  width: 100% !important;
+  box-sizing: border-box !important;
+}
+
+.kk-pub-list {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.kk-pub-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #0f172a;
+  cursor: pointer;
+  transition: background 0.12s ease;
+}
+
+.kk-pub-item:hover {
+  background: rgba(15, 23, 42, 0.05);
+}
+
+.kk-pub-item.is-active {
+  border-color: rgba(2, 98, 167, 0.35);
+  background: rgba(2, 98, 167, 0.08);
+}
+
+html[data-coach-theme="dark"] .kk-pub-item {
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .kk-pub-item:hover {
+  background: rgba(148, 163, 184, 0.12) !important;
+}
+
+html[data-coach-theme="dark"] .kk-pub-item.is-active {
+  border-color: rgba(56, 189, 248, 0.4) !important;
+  background: rgba(56, 189, 248, 0.14) !important;
+}
+
+.kk-pub-item-main {
+  min-width: 0;
+}
+
+.kk-pub-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.kk-pub-sub {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+html[data-coach-theme="dark"] .kk-pub-sub {
+  color: #94a3b8;
+}
+
+.kk-pub-check {
+  flex-shrink: 0;
+  color: #0262a7;
+}
+
+html[data-coach-theme="dark"] .kk-pub-check {
+  color: #38bdf8;
+}
+
+.kk-pub-empty {
+  padding: 10px 8px;
+  color: #64748b;
+  font-size: 12.5px;
+  text-align: center;
+}
+
+html[data-coach-theme="dark"] .kk-pub-empty {
+  color: #94a3b8;
+}
+
+.kk-pub-add-btn {
+  margin-top: 8px;
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px dashed rgba(2, 98, 167, 0.4);
+  background: rgba(2, 98, 167, 0.05);
+  color: #0262a7;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+html[data-coach-theme="dark"] .kk-pub-add-btn {
+  border-color: rgba(56, 189, 248, 0.4) !important;
+  background: rgba(56, 189, 248, 0.08) !important;
+  color: #7dd3fc !important;
+}
+
+.kk-pub-quick {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+html[data-coach-theme="dark"] .kk-pub-quick {
+  border-top-color: rgba(148, 163, 184, 0.16);
+}
+
+.kk-pub-error {
+  color: #e11d48;
+  font-size: 12px;
+}
+
+html[data-coach-theme="dark"] .kk-pub-error {
+  color: #fda4af;
+}
+
+/* ─── Kitap Detay / Yapı Sayfası (.kk-st-*) ─── */
+.coach-kaynak-page .kk-page-structure {
+  max-width: none;
+  padding: 0;
+  background: transparent;
+}
+
+.coach-kaynak-page .kk-st {
+  background: rgba(255, 255, 255, 0.92);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 16px;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.04);
+  overflow: hidden;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st {
+  background: rgba(15, 23, 42, 0.78) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28) !important;
+  color: #f1f5f9 !important;
+}
+
+.coach-kaynak-page .kk-st-head {
+  padding: 18px 20px 16px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+  background: transparent;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-head {
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+}
+
+.coach-kaynak-page .kk-st-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+  padding: 4px 10px 4px 6px;
+  border-radius: 8px;
+  border: 0;
+  background: transparent;
+  color: #64748b;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.coach-kaynak-page .kk-st-back:hover {
+  background: rgba(2, 98, 167, 0.08);
+  color: #0262a7;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-back {
+  color: #94a3b8;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-back:hover {
+  background: rgba(56, 189, 248, 0.12);
+  color: #7dd3fc;
+}
+
+.coach-kaynak-page .kk-st-head-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.coach-kaynak-page .kk-st-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-title {
+  color: #f8fafc !important;
+}
+
+.coach-kaynak-page .kk-st-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 10px;
+  margin-top: 8px;
+}
+
+.coach-kaynak-page .kk-st-meta-dot-line {
+  font-size: 13px;
+  color: #475569;
+  font-weight: 500;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-meta-dot-line {
+  color: #94a3b8;
+}
+
+.coach-kaynak-page .kk-st-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.coach-kaynak-page .kk-st-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #ffffff;
+  color: #334155;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+  white-space: nowrap;
+}
+
+.coach-kaynak-page .kk-st-btn:hover {
+  background: #f8fafc;
+  border-color: rgba(15, 23, 42, 0.22);
+}
+
+.coach-kaynak-page .kk-st-btn--sm {
+  height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 8px;
+}
+
+.coach-kaynak-page .kk-st-btn--primary {
+  background: #0262a7 !important;
+  border-color: #0262a7 !important;
+  color: #ffffff !important;
+}
+
+.coach-kaynak-page .kk-st-btn--primary:hover {
+  background: #02528d !important;
+}
+
+.coach-kaynak-page .kk-st-btn--danger {
+  background: rgba(225, 29, 72, 0.08) !important;
+  border-color: rgba(225, 29, 72, 0.22) !important;
+  color: #be123c !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-btn {
+  background: rgba(30, 41, 59, 0.72);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-btn:hover {
+  background: rgba(51, 65, 85, 0.8);
+  border-color: rgba(148, 163, 184, 0.34);
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-btn--primary {
+  background: #38bdf8 !important;
+  border-color: #38bdf8 !important;
+  color: #0c192c !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-btn--danger,
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-btn--danger svg {
+  background: rgba(244, 63, 94, 0.16) !important;
+  border-color: rgba(244, 63, 94, 0.36) !important;
+  color: #fecdd3 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-btn--danger:hover {
+  background: rgba(244, 63, 94, 0.24) !important;
+  color: #ffe4e6 !important;
+}
+
+/* Dark mode header pills inside .kk-st-meta */
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-meta .badge-danger {
+  background: rgba(244, 63, 94, 0.18) !important;
+  color: #fda4af !important;
+  border: 1px solid rgba(244, 63, 94, 0.32) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-meta .badge-success {
+  background: rgba(16, 185, 129, 0.18) !important;
+  color: #6ee7b7 !important;
+  border: 1px solid rgba(16, 185, 129, 0.32) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-meta .badge-info {
+  background: rgba(56, 189, 248, 0.16) !important;
+  color: #7dd3fc !important;
+  border: 1px solid rgba(56, 189, 248, 0.3) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-meta .badge-warning {
+  background: rgba(245, 158, 11, 0.18) !important;
+  color: #fcd34d !important;
+  border: 1px solid rgba(245, 158, 11, 0.32) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-meta .badge-primary {
+  background: rgba(56, 189, 248, 0.2) !important;
+  color: #bae6fd !important;
+  border: 1px solid rgba(56, 189, 248, 0.36) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-meta .badge-secondary {
+  background: rgba(148, 163, 184, 0.16) !important;
+  color: #cbd5e1 !important;
+  border: 1px solid rgba(148, 163, 184, 0.28) !important;
+}
+
+/* Toolbar & search */
+.coach-kaynak-page .kk-st-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 20px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+  background: rgba(248, 250, 252, 0.65);
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-toolbar {
+  background: rgba(15, 23, 42, 0.45) !important;
+  border-bottom-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+.coach-kaynak-page .kk-st-search-wrap {
+  position: relative;
+  flex: 1 1 240px;
+  max-width: 380px;
+  min-width: 200px;
+}
+
+.coach-kaynak-page .kk-st-search-icon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.coach-kaynak-page .kk-st-search {
+  width: 100%;
+  height: 34px;
+  padding: 0 12px 0 32px !important;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  outline: none;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-search {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  color: #f1f5f9 !important;
+}
+
+.coach-kaynak-page .kk-st-tools {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.coach-kaynak-page .kk-st-split {
+  width: 1px;
+  height: 18px;
+  background: rgba(15, 23, 42, 0.12);
+  margin: 0 4px;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-split {
+  background: rgba(148, 163, 184, 0.22);
+}
+
+/* Selection / clipboard bar */
+.coach-kaynak-page .kk-st-select {
+  padding: 10px 20px;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-select {
+  background: rgba(56, 189, 248, 0.08) !important;
+  border-bottom: 1px solid rgba(56, 189, 248, 0.2) !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-select .kk-st-btn--teal {
+  background: rgba(56, 189, 248, 0.14) !important;
+  border-color: rgba(56, 189, 248, 0.36) !important;
+  color: #7dd3fc !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-content span[style*="dashed"] {
+  border-bottom-color: rgba(148, 163, 184, 0.32) !important;
+}
+
+/* Tree container */
+.coach-kaynak-page .kk-st-tree {
+  padding: 16px 20px;
+  background: transparent;
+}
+
+.coach-kaynak-page .kk-st-units {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.coach-kaynak-page .kk-st-unit {
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  border-radius: 12px;
+  background: #ffffff;
+  overflow: hidden;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-unit {
+  background: rgba(30, 41, 59, 0.45) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+.coach-kaynak-page .kk-st-unit-h {
+  padding: 11px 14px;
+  background: rgba(248, 250, 252, 0.9);
+  border-bottom: 1px solid transparent;
+}
+
+.coach-kaynak-page .kk-st-unit.is-open > .kk-st-unit-h {
+  border-bottom-color: rgba(15, 23, 42, 0.07);
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-unit-h {
+  background: rgba(30, 41, 59, 0.72) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-unit.is-open > .kk-st-unit-h {
+  border-bottom-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+.coach-kaynak-page .kk-st-name {
+  font-weight: 700;
+  font-size: 14px;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-name {
+  color: #f8fafc !important;
+}
+
+.coach-kaynak-page .kk-st-caret {
+  color: #94a3b8;
+  transition: transform 0.14s ease;
+  flex-shrink: 0;
+}
+
+.coach-kaynak-page .kk-st-caret.is-open {
+  transform: rotate(90deg);
+  color: #0262a7;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-caret.is-open {
+  color: #38bdf8;
+}
+
+.coach-kaynak-page .kk-st-topics {
+  padding: 10px 14px 14px;
+  background: transparent;
+}
+
+.coach-kaynak-page .kk-st-subbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+  padding: 0 2px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #64748b;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-subbar {
+  background: rgba(15, 23, 42, 0.55) !important;
+  border-top-color: rgba(148, 163, 184, 0.14) !important;
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-subbar span {
+  color: #94a3b8 !important;
+}
+
+.coach-kaynak-page .kk-st-topic {
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 10px;
+  background: rgba(248, 250, 252, 0.55);
+  overflow: hidden;
+  margin-bottom: 8px;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-topic {
+  background: rgba(15, 23, 42, 0.55) !important;
+  border-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+.coach-kaynak-page .kk-st-topic-h {
+  padding: 9px 12px;
+  background: transparent;
+  font-weight: 600;
+  font-size: 13.5px;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-topic-h,
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-topic.is-open > .kk-st-topic-h {
+  background: rgba(30, 41, 59, 0.65) !important;
+  color: #f1f5f9 !important;
+}
+
+.coach-kaynak-page .kk-st-contents {
+  padding: 8px 12px 10px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  background: rgba(255, 255, 255, 0.7);
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-contents {
+  border-top-color: rgba(148, 163, 184, 0.12) !important;
+  background: rgba(15, 23, 42, 0.42) !important;
+}
+
+.coach-kaynak-page .kk-st-content {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #0f172a;
+  font-size: 13px;
+  transition: background 0.12s ease, border-color 0.12s ease;
+}
+
+.coach-kaynak-page .kk-st-content:hover {
+  background: rgba(2, 98, 167, 0.04);
+  border-color: rgba(2, 98, 167, 0.12);
+}
+
+.coach-kaynak-page .kk-st-content.is-selected {
+  background: rgba(2, 98, 167, 0.08);
+  border-color: rgba(2, 98, 167, 0.3);
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-content {
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-content:hover {
+  background: rgba(148, 163, 184, 0.08) !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-content.is-selected {
+  background: rgba(56, 189, 248, 0.12) !important;
+  border-color: rgba(56, 189, 248, 0.36) !important;
+}
+
+/* Fix dark checkbox appearance */
+.coach-kaynak-page .kk-st-content input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: #0262a7;
+  cursor: pointer;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-content input[type="checkbox"] {
+  accent-color: #38bdf8;
+  color-scheme: dark;
+}
+
+.coach-kaynak-page .kk-st-ctype-icon {
+  color: #0262a7;
+  flex-shrink: 0;
+  opacity: 0.85;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-ctype-icon {
+  color: #38bdf8;
+}
+
+.coach-kaynak-page .kk-st-type {
+  font-size: 11px;
+  color: #64748b;
+  font-weight: 500;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-type {
+  color: #94a3b8;
+}
+
+.coach-kaynak-page .kk-st-count {
+  font-size: 12px;
+  color: #64748b;
+  font-weight: 500;
+  margin-right: 4px;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-count {
+  color: #94a3b8;
+}
+
+/* Icon action buttons */
+.coach-kaynak-page .kk-st-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+  transition: all 0.12s ease;
+}
+
+.coach-kaynak-page .kk-st-icon:hover {
+  background: rgba(15, 23, 42, 0.06);
+  color: #0f172a;
+}
+
+.coach-kaynak-page .kk-st-icon--danger:hover {
+  background: rgba(225, 29, 72, 0.1);
+  color: #e11d48;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-icon {
+  color: #94a3b8;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-icon:hover {
+  background: rgba(148, 163, 184, 0.14);
+  color: #f1f5f9;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-icon--danger:hover {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fda4af;
+}
+
+/* Summary bar */
+.coach-kaynak-page .kk-st-summary {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 11px 20px;
+  border-top: 1px solid rgba(15, 23, 42, 0.07);
+  background: rgba(248, 250, 252, 0.6);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #475569;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-summary {
+  border-top-color: rgba(148, 163, 184, 0.14) !important;
+  background: rgba(15, 23, 42, 0.5) !important;
+  color: #94a3b8 !important;
+}
+
+/* Empty & none states */
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-empty,
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-none {
+  color: #94a3b8 !important;
+}
+
+/* Kullanan öğrenciler drawer */
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-drawer {
+  background: #0f172a !important;
+  border-left: 1px solid rgba(148, 163, 184, 0.2) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-drawer-h,
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-drawer-f {
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-person {
+  color: #e2e8f0 !important;
+  border-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+html[data-coach-theme="dark"] .coach-kaynak-page .kk-st-person:hover {
+  background: rgba(56, 189, 248, 0.1) !important;
+}
+
+/* ─── Shared Modal Inner Helpers (.kk-m-*) — ALL 8 Structure Modals ─── */
+.kk-modal-card .kk-input,
+.kk-modal-card .kk-select {
+  box-sizing: border-box;
+  border-radius: 9px;
+}
+
+.kk-modal-card .kk-select {
+  height: 38px;
+  min-height: 38px;
+  max-height: 38px;
+  line-height: 38px;
+  padding: 0 32px 0 12px;
+}
+
+html[data-coach-theme="dark"] .kk-modal-card .kk-input,
+html[data-coach-theme="dark"] .kk-modal-card .kk-select,
+html[data-coach-theme="dark"] .kk-modal-card textarea {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border: 1px solid rgba(148, 163, 184, 0.24) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .kk-modal-card .kk-btn-ghost {
+  background: rgba(30, 41, 59, 0.72) !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .kk-modal-card .kk-btn-primary {
+  background: #38bdf8 !important;
+  border-color: #38bdf8 !important;
+  color: #0c192c !important;
+  font-weight: 700 !important;
+}
+
+.kk-modal-card .kk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+}
+
+.kk-m-label {
+  display: block;
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+html[data-coach-theme="dark"] .kk-m-label {
+  color: #cbd5e1;
+}
+
+.kk-m-muted {
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+html[data-coach-theme="dark"] .kk-m-muted {
+  color: #94a3b8;
+}
+
+.kk-m-info {
+  margin-bottom: 16px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: rgba(2, 98, 167, 0.06);
+  border: 1px solid rgba(2, 98, 167, 0.14);
+  font-size: 13px;
+  color: #334155;
+  line-height: 1.45;
+}
+
+.kk-m-info-sub {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #64748b;
+}
+
+html[data-coach-theme="dark"] .kk-m-info {
+  background: rgba(56, 189, 248, 0.1) !important;
+  border-color: rgba(56, 189, 248, 0.24) !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .kk-m-info strong {
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .kk-m-info-sub {
+  color: #94a3b8 !important;
+}
+
+.kk-m-error {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(225, 29, 72, 0.08);
+  border: 1px solid rgba(225, 29, 72, 0.22);
+  color: #be123c;
+  font-size: 12.5px;
+}
+
+html[data-coach-theme="dark"] .kk-m-error {
+  background: rgba(244, 63, 94, 0.14);
+  border-color: rgba(244, 63, 94, 0.28);
+  color: #fda4af;
+}
+
+.kk-m-success {
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(16, 185, 129, 0.1);
+  border: 1px solid rgba(16, 185, 129, 0.24);
+  color: #047857;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+html[data-coach-theme="dark"] .kk-m-success {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(16, 185, 129, 0.3);
+  color: #6ee7b7;
+}
+
+.kk-m-grid3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.kk-m-defaults {
+  display: grid;
+  grid-template-columns: 1fr 1fr auto;
+  gap: 10px;
+  align-items: end;
+  margin-bottom: 16px;
+}
+
+.kk-m-radio-row {
+  display: flex;
+  gap: 8px;
+}
+
+.kk-m-mode-btn {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 9px 12px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+  color: #475569;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.14s ease;
+}
+
+.kk-m-mode-btn.is-active {
+  background: rgba(2, 98, 167, 0.09);
+  border-color: #0262a7;
+  color: #0262a7;
+}
+
+html[data-coach-theme="dark"] .kk-m-mode-btn {
+  background: rgba(30, 41, 59, 0.65);
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #cbd5e1;
+}
+
+html[data-coach-theme="dark"] .kk-m-mode-btn.is-active {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: #38bdf8;
+  color: #7dd3fc;
+}
+
+.kk-m-table-wrap {
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 10px;
+  overflow: hidden;
+  transition: opacity 0.15s ease;
+}
+
+html[data-coach-theme="dark"] .kk-m-table-wrap {
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+.kk-m-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+.kk-m-table thead tr {
+  background: #f8fafc;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.kk-m-table th {
+  padding: 9px 10px;
+  text-align: left;
+  font-size: 12px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+.kk-m-table tbody tr {
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+.kk-m-table tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.kk-m-table td {
+  padding: 7px 10px;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .kk-m-table thead tr {
+  background: rgba(30, 41, 59, 0.85) !important;
+  border-bottom-color: rgba(148, 163, 184, 0.18) !important;
+}
+
+html[data-coach-theme="dark"] .kk-m-table th {
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .kk-m-table tbody tr {
+  border-bottom-color: rgba(148, 163, 184, 0.12) !important;
+}
+
+html[data-coach-theme="dark"] .kk-m-table td {
+  color: #e2e8f0 !important;
+}
+
+.kk-m-idx {
+  font-size: 12.5px;
+  color: #64748b;
+  font-weight: 600;
+}
+
+html[data-coach-theme="dark"] .kk-m-idx {
+  color: #94a3b8 !important;
+}
+
+.kk-m-empty {
+  padding: 16px !important;
+  text-align: center;
+  color: #94a3b8 !important;
+  font-size: 12.5px;
+}
+
+.kk-m-cell-input {
+  width: 100%;
+  height: 34px !important;
+  min-height: 34px !important;
+  padding: 0 10px !important;
+  font-size: 13px !important;
+}
+
+.kk-m-row-del {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 7px;
+  border: 0;
+  background: transparent;
+  color: #e11d48;
+  cursor: pointer;
+}
+
+.kk-m-row-del:hover {
+  background: rgba(225, 29, 72, 0.1);
+}
+
+html[data-coach-theme="dark"] .kk-m-row-del {
+  color: #fda4af;
+}
+
+.kk-m-add-row {
+  width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 10px;
+  border-radius: 9px;
+  border: 1.5px dashed rgba(148, 163, 184, 0.45);
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  margin-bottom: 4px;
+}
+
+.kk-m-add-row:hover {
+  border-color: #0262a7;
+  color: #0262a7;
+  background: rgba(2, 98, 167, 0.04);
+}
+
+html[data-coach-theme="dark"] .kk-m-add-row {
+  color: #cbd5e1;
+  border-color: rgba(148, 163, 184, 0.3);
+}
+
+html[data-coach-theme="dark"] .kk-m-add-row:hover {
+  border-color: #38bdf8;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.08);
+}
+
+.kk-m-code {
+  padding: 12px 14px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: #f8fafc;
+  border: 1px solid rgba(15, 23, 42, 0.09);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  line-height: 1.75;
+  color: #0f172a;
+}
+
+.kk-m-code-l2 {
+  padding-left: 20px;
+  color: #0262a7;
+}
+
+.kk-m-code-l3 {
+  padding-left: 40px;
+  color: #0369a1;
+}
+
+.kk-m-code-note {
+  margin-top: 6px;
+  font-family: inherit;
+  font-size: 11.5px;
+  color: #64748b;
+}
+
+html[data-coach-theme="dark"] .kk-m-code {
+  background: rgba(30, 41, 59, 0.72);
+  border-color: rgba(148, 163, 184, 0.18);
+  color: #f1f5f9;
+}
+
+html[data-coach-theme="dark"] .kk-m-code-l2 {
+  color: #7dd3fc;
+}
+
+html[data-coach-theme="dark"] .kk-m-code-l3 {
+  color: #38bdf8;
+}
+
+html[data-coach-theme="dark"] .kk-m-code-note {
+  color: #94a3b8;
+}
+
+.kk-m-tip {
+  margin-bottom: 12px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.24);
+  font-size: 12px;
+  color: #92400e;
+}
+
+html[data-coach-theme="dark"] .kk-m-tip {
+  background: rgba(245, 158, 11, 0.12);
+  border-color: rgba(245, 158, 11, 0.26);
+  color: #fcd34d;
+}
+
+.kk-m-textarea {
+  width: 100%;
+  min-height: 180px;
+  padding: 12px 14px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 13px;
+  line-height: 1.6;
+  resize: vertical;
+}
+
+.kk-m-inline-code {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(15, 23, 42, 0.08);
+  font-size: 12px;
+}
+
+html[data-coach-theme="dark"] .kk-m-inline-code {
+  background: rgba(148, 163, 184, 0.18);
+  color: #f8fafc;
+}
+
+.kk-m-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: #334155;
+  cursor: pointer;
+}
+
+html[data-coach-theme="dark"] .kk-m-check {
+  color: #e2e8f0;
+}
+
+.kk-m-preview {
+  margin-bottom: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(2, 98, 167, 0.06);
+  border: 1px solid rgba(2, 98, 167, 0.16);
+  font-size: 12px;
+  color: #0c4a6e;
+  max-height: 150px;
+  overflow-y: auto;
+}
+
+.kk-m-preview-title {
+  font-weight: 700;
+  margin-bottom: 5px;
+}
+
+.kk-m-preview-item {
+  padding: 2px 0;
+}
+
+html[data-coach-theme="dark"] .kk-m-preview {
+  background: rgba(56, 189, 248, 0.1);
+  border-color: rgba(56, 189, 248, 0.24);
+  color: #bae6fd;
+}

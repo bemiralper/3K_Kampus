@@ -799,5 +799,38 @@ class AttendanceCoachDigest(models.Model):
         return f'{self.coach_id} · {self.source_key}'
 
 
+class AssignmentControlLockSetting(models.Model):
+    """Kurum bazlı ödev kontrol kilit toleransı (gün sayısı)."""
+
+    kurum = models.OneToOneField(
+        'kurum.Kurum',
+        on_delete=models.CASCADE,
+        related_name='assignment_control_lock_setting',
+        verbose_name='Kurum',
+    )
+    grace_days = models.PositiveSmallIntegerField(
+        'Kilit tolerans süresi (gün)',
+        default=0,
+        help_text='0: kontrol günü biter bitmez kilitlenir; 1-14: belirtilen gün kadar tolerans.',
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='updated_assignment_lock_settings',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'coaching_assignment_control_lock_setting'
+        verbose_name = 'Ödev Kontrol Kilit Ayarı'
+        verbose_name_plural = 'Ödev Kontrol Kilit Ayarları'
+
+    def __str__(self):
+        return f'Ödev kilit toleransı · kurum {self.kurum_id} ({self.grace_days} gün)'
+
+
 # Predictive modelleri
 from apps.coaching.predictive.models import StudentFeatureSnapshot, PredictiveCache  # noqa

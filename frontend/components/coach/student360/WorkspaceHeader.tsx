@@ -1,39 +1,32 @@
 'use client';
 
-/**
- * Öğrenci Çalışma Merkezi — üst başlık bandı.
- *
- * Tam genişlik, yapışkan; kimlik + kritik sinyaller + masaüstü hızlı
- * aksiyonlar tek bantta. Mobilde aksiyonlar alttaki QuickActionBar'a düşer.
- */
-
+import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { CoachStudentProfileData, type Student360ActionId } from '@/lib/coach-api';
 import {
-  COACH_RISK_LABELS,
-  coachRiskCssClass,
-  normalizeCoachRiskLevel,
-} from '@/lib/coach-constants';
-import CoachStudentAvatar from '@/components/coach/students/CoachStudentAvatar';
-import Student360Icon from '@/components/coach/Student360Icon';
-import { resolveCoachStudentGradeLevel } from '@/lib/coach-student-display';
+  AlertTriangle,
+  ArrowLeft,
+  BookOpen,
+  CalendarPlus,
+  MoreHorizontal,
+  PanelRight,
+  PanelRightClose,
+  Pin,
+  PinOff,
+  RefreshCw,
+} from 'lucide-react';
+import type { CoachStudentProfileData, Student360ActionId } from '@/lib/coach-api';
+import { COACH_RISK_LABELS, normalizeCoachRiskLevel } from '@/lib/coach-constants';
 
 interface WorkspaceHeaderProps {
   profile: CoachStudentProfileData;
   backHref?: string;
   pinned?: boolean;
   onTogglePin?: () => void;
-  onShowInfo?: () => void;
   onRefresh?: () => void;
   refreshing?: boolean;
+  railOpen?: boolean;
+  onToggleRail?: () => void;
   onAction?: (action: Student360ActionId) => void;
-}
-
-function daysSince(d?: string | null): number | null {
-  if (!d) return null;
-  const then = new Date(d);
-  if (Number.isNaN(then.getTime())) return null;
-  return Math.floor((Date.now() - then.getTime()) / 86_400_000);
 }
 
 export default function WorkspaceHeader({
@@ -41,135 +34,154 @@ export default function WorkspaceHeader({
   backHref = '/coach/ogrenciler',
   pinned = false,
   onTogglePin,
-  onShowInfo,
   onRefresh,
   refreshing = false,
+  railOpen = true,
+  onToggleRail,
   onAction,
 }: WorkspaceHeaderProps) {
-  const { student, risk, quick_stats: qs } = profile;
-  const sinifLabel =
-    typeof student.sinif === 'string' ? student.sinif : student.sinif?.ad ?? null;
-  const seviyeLabel = resolveCoachStudentGradeLevel(student);
+  const { student, risk } = profile;
   const riskLevel = normalizeCoachRiskLevel(risk?.level ?? risk?.label);
-  const overdue =
-    Number(qs?.overdue_homework_count ?? qs?.overdue_homework ?? 0) || 0;
-  const meetingDays = daysSince(
-    profile.last_meeting?.date || qs?.last_meeting_date || null
-  );
+  const [menuOpen, setMenuOpen] = useState(false);
+  const menuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onDocClick = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [menuOpen]);
 
   return (
-    <header className="s360w-header">
-      <div className="s360w-header-inner">
-        <Link href={backHref} className="s360w-back" aria-label="Öğrenci listesine dön">
-          <Student360Icon name="arrow" size={17} />
+    <header className="s360r-header">
+      <div className="s360r-header-left">
+        <Link href={backHref} className="s360r-back" aria-label="Öğrenci listesine dön">
+          <ArrowLeft size={15} />
           <span>Öğrencilerim</span>
         </Link>
-
-        <div className="s360w-identity">
-          <CoachStudentAvatar
-            ad={student.ad}
-            soyad={student.soyad}
-            profilFoto={student.profil_foto}
-            size="md"
-            highRisk={riskLevel === 'high'}
-            enableLightbox
-            altName={student.full_name}
-          />
-          <div className="s360w-identity-copy">
-            <div className="s360w-identity-name">
-              <h1 title={student.full_name}>{student.full_name}</h1>
-              {riskLevel && (
-                <span className={`coach-risk-badge ${coachRiskCssClass(riskLevel)}`}>
-                  Risk: {COACH_RISK_LABELS[riskLevel]}
-                </span>
-              )}
-              {overdue > 0 && (
-                <span className="s360w-signal-badge is-danger">
-                  {overdue} geciken ödev
-                </span>
-              )}
-            </div>
-            <div className="s360w-identity-meta">
-              {(seviyeLabel || sinifLabel) && (
-                <span>{[seviyeLabel, sinifLabel].filter(Boolean).join(' · ')}</span>
-              )}
-              {student.alan?.ad && <span>{student.alan.ad}</span>}
-              {student.okul_no && <span>#{student.okul_no}</span>}
-              {profile.coach_context?.coach_name && (
-                <span className="s360w-meta-coach">
-                  Koç: {profile.coach_context.coach_name}
-                </span>
-              )}
-              <span className={meetingDays != null && meetingDays >= 14 ? 's360w-meta-warn' : undefined}>
-                {meetingDays == null
-                  ? 'Henüz görüşme yok'
-                  : meetingDays === 0
-                    ? 'Bugün görüşüldü'
-                    : `Son görüşme ${meetingDays} gün önce`}
-              </span>
-            </div>
-          </div>
+        <span className="s360r-header-sep" aria-hidden>
+          /
+        </span>
+        <div className="s360r-header-title-group">
+          <h1 className="s360r-header-name" title={student.full_name}>
+            {student.full_name}
+          </h1>
+          {riskLevel && (
+            <span className={`s360r-header-risk is-${riskLevel}`}>
+              {riskLevel === 'high' && <AlertTriangle size={12} />}
+              Risk: {COACH_RISK_LABELS[riskLevel]}
+            </span>
+          )}
         </div>
+      </div>
 
+      <div className="s360r-header-actions">
         {onAction && (
-          <div className="s360w-header-actions" aria-label="Yeni kayıt">
+          <>
             <button
               type="button"
-              className="s360w-action is-primary"
+              className="s360r-btn is-primary"
               onClick={() => onAction('gorusme-ekle')}
             >
-              <Student360Icon name="meeting" size={16} />
+              <CalendarPlus size={15} />
               <span>Görüşme</span>
             </button>
-            <button type="button" className="s360w-action" onClick={() => onAction('odev-ver')}>
-              <Student360Icon name="homework" size={16} />
-              <span>Ödev ver</span>
-            </button>
             <button
               type="button"
-              className="s360w-action is-danger"
-              onClick={() => onAction('risk')}
+              className="s360r-btn"
+              onClick={() => onAction('odev-ver')}
             >
-              <Student360Icon name="risk" size={16} />
-              <span>Risk</span>
+              <BookOpen size={15} />
+              <span>Ödev Ver</span>
             </button>
-          </div>
+          </>
         )}
 
-        <div className="s360w-header-utils">
-          {onTogglePin && (
-            <button
-              type="button"
-              className={`student360-icon-btn${pinned ? ' is-active' : ''}`}
-              onClick={onTogglePin}
-              aria-pressed={pinned}
-              title={pinned ? 'Sabitlemeyi kaldır' : 'Sabitle'}
-            >
-              <Student360Icon name="pin" size={17} />
-            </button>
-          )}
-          {onShowInfo && (
-            <button
-              type="button"
-              className="student360-icon-btn"
-              onClick={onShowInfo}
-              aria-label="Öğrenci kimlik bilgileri"
-              title="Öğrenci kimlik bilgileri"
-            >
-              <Student360Icon name="info" size={18} />
-            </button>
-          )}
-          {onRefresh && (
-            <button
-              type="button"
-              className={`student360-icon-btn${refreshing ? ' is-spinning' : ''}`}
-              onClick={onRefresh}
-              disabled={refreshing}
-              aria-label="Yenile"
-              title="Yenile"
-            >
-              <Student360Icon name="refresh" size={18} />
-            </button>
+        {onToggleRail && (
+          <button
+            type="button"
+            className={`s360r-btn is-icon${railOpen ? ' is-panel-on' : ''}`}
+            aria-label={railOpen ? 'Bağlam panelini gizle' : 'Bağlam panelini göster'}
+            aria-pressed={railOpen}
+            title={railOpen ? 'Öğrenci panelini gizle' : 'Öğrenci panelini göster'}
+            onClick={onToggleRail}
+          >
+            {railOpen ? <PanelRightClose size={16} /> : <PanelRight size={16} />}
+          </button>
+        )}
+
+        <div className="s360r-more-wrap" ref={menuRef}>
+          <button
+            type="button"
+            className="s360r-btn is-icon"
+            aria-label="Diğer işlemler"
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            <MoreHorizontal size={17} />
+          </button>
+
+          {menuOpen && (
+            <div className="s360r-more-menu" role="menu">
+              {onTogglePin && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="s360r-more-item"
+                  onClick={() => {
+                    onTogglePin();
+                    setMenuOpen(false);
+                  }}
+                >
+                  {pinned ? <PinOff size={15} /> : <Pin size={15} />}
+                  <span>{pinned ? 'Sabitlemeyi kaldır' : 'Öğrenciyi sabitle'}</span>
+                </button>
+              )}
+              {onRefresh && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="s360r-more-item"
+                  disabled={refreshing}
+                  onClick={() => {
+                    onRefresh();
+                    setMenuOpen(false);
+                  }}
+                >
+                  <RefreshCw size={15} />
+                  <span>Verileri yenile</span>
+                </button>
+              )}
+              {onAction && (
+                <>
+                  <div className="s360r-more-divider" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="s360r-more-item is-danger"
+                    onClick={() => {
+                      setMenuOpen(false);
+                      onAction('risk');
+                    }}
+                  >
+                    <AlertTriangle size={15} />
+                    <span>Risk bildir</span>
+                  </button>
+                </>
+              )}
+            </div>
           )}
         </div>
       </div>
@@ -179,21 +191,15 @@ export default function WorkspaceHeader({
 
 export function WorkspaceHeaderSkeleton() {
   return (
-    <header className="s360w-header">
-      <div className="s360w-header-inner">
-        <div className="coach-skeleton" style={{ width: 110, height: 34, borderRadius: 10 }} />
-        <div className="s360w-identity">
-          <div className="coach-skeleton coach-skeleton-avatar" style={{ width: 52, height: 52 }} />
-          <div style={{ flex: 1, minWidth: 160 }}>
-            <div className="coach-skeleton coach-skeleton-line w60" />
-            <div className="coach-skeleton coach-skeleton-line w40" style={{ marginTop: 8 }} />
-          </div>
-        </div>
-        <div className="s360w-header-actions">
-          {[1, 2, 3].map((i) => (
-            <div key={i} className="coach-skeleton" style={{ width: 96, height: 38, borderRadius: 10 }} />
-          ))}
-        </div>
+    <header className="s360r-header">
+      <div className="s360r-header-left">
+        <div className="coach-skeleton" style={{ width: 112, height: 32, borderRadius: 10 }} />
+        <div className="coach-skeleton" style={{ width: 180, height: 22, borderRadius: 8 }} />
+      </div>
+      <div className="s360r-header-actions">
+        <div className="coach-skeleton" style={{ width: 100, height: 36, borderRadius: 10 }} />
+        <div className="coach-skeleton" style={{ width: 100, height: 36, borderRadius: 10 }} />
+        <div className="coach-skeleton" style={{ width: 36, height: 36, borderRadius: 10 }} />
       </div>
     </header>
   );

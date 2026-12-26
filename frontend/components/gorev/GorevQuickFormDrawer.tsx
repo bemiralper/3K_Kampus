@@ -10,6 +10,7 @@ import {
   type GorevOncelik,
 } from '@/lib/gorev-api';
 import { PERSONAL_GOREV_TIP_KODLARI } from '@/lib/gorev-actions';
+import PortalSelect from '@/components/ui/PortalSelect';
 
 type Props = {
   open: boolean;
@@ -110,19 +111,26 @@ export default function GorevQuickFormDrawer({ open, defaultDate, onClose, onCre
           <div className="gorev-form-row">
             <label className="gorev-field">
               <span>Tip</span>
-              <select value={gorevTipiId} onChange={e => setGorevTipiId(e.target.value)}>
-                {tipler.map(t => (
-                  <option key={t.id} value={t.id}>{t.ikon} {t.ad}</option>
-                ))}
-              </select>
+              <PortalSelect
+                fullWidth
+                ariaLabel="Görev tipi"
+                value={gorevTipiId}
+                onChange={(val) => setGorevTipiId(val)}
+                options={tipler.map((t) => ({ value: String(t.id), label: `${t.ikon} ${t.ad}` }))}
+              />
             </label>
             <label className="gorev-field">
               <span>Öncelik</span>
-              <select value={oncelik} onChange={e => setOncelik(e.target.value as GorevOncelik)}>
-                {(Object.keys(ONCELIK_LABELS) as GorevOncelik[]).map(k => (
-                  <option key={k} value={k}>{ONCELIK_LABELS[k]}</option>
-                ))}
-              </select>
+              <PortalSelect
+                fullWidth
+                ariaLabel="Öncelik"
+                value={oncelik}
+                onChange={(val) => setOncelik(val as GorevOncelik)}
+                options={(Object.keys(ONCELIK_LABELS) as GorevOncelik[]).map((k) => ({
+                  value: k,
+                  label: ONCELIK_LABELS[k],
+                }))}
+              />
             </label>
           </div>
 

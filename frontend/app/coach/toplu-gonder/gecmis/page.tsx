@@ -10,7 +10,7 @@ export const metadata = {
 
 export default function Page() {
   return (
-    <Suspense fallback={<p style={{ color: "#667781", padding: "1rem" }}>Gönderim geçmişi yükleniyor…</p>}>
+    <Suspense fallback={<p className="comm-route-fallback">Gönderim geçmişi yükleniyor…</p>}>
       <CampaignExplorer mode="coach" />
     </Suspense>
   );

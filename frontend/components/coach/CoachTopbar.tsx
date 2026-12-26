@@ -1,8 +1,10 @@
 "use client";
 
+import Link from "next/link";
+import { BarChart3, ChevronRight, Menu, Moon, Search, Sun } from "lucide-react";
 import type { User } from "@/lib/contexts/AuthContext";
+import type { CoachTheme } from "@/hooks/useCoachTheme";
 import NotificationBell from "@/components/notification/NotificationBell";
-import GorevNotificationButton from "@/components/gorev/GorevNotificationButton";
 import ContextSelector from "@/components/layout/ContextSelector";
 import AdminPortalReturn from "@/components/profile/AdminPortalReturn";
 import UserAccountDropdown from "@/components/profile/UserAccountDropdown";
@@ -14,15 +16,10 @@ type CoachTopbarProps = {
   sidebarOpen: boolean;
   onToggleSidebar: () => void;
   onLogout: () => void;
+  theme: CoachTheme;
+  onToggleTheme: () => void;
+  onOpenCommandPalette: () => void;
 };
-
-const StatsIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-    <line x1="18" y1="20" x2="18" y2="10" />
-    <line x1="12" y1="20" x2="12" y2="4" />
-    <line x1="6" y1="20" x2="6" y2="14" />
-  </svg>
-);
 
 export default function CoachTopbar({
   title,
@@ -30,6 +27,9 @@ export default function CoachTopbar({
   sidebarOpen,
   onToggleSidebar,
   onLogout,
+  theme,
+  onToggleTheme,
+  onOpenCommandPalette,
 }: CoachTopbarProps) {
   return (
     <header className="coach-topbar">
@@ -41,24 +41,67 @@ export default function CoachTopbar({
           aria-label={sidebarOpen ? "Menüyü kapat" : "Menüyü aç"}
           aria-expanded={sidebarOpen}
         >
-          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-            <path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h16" />
-          </svg>
+          <Menu size={19} strokeWidth={2} aria-hidden />
         </button>
-        <div className="coach-topbar-title-wrap">
-          <span className="coach-topbar-portal">Koç paneli</span>
+
+        <nav className="coach-topbar-breadcrumb" aria-label="Sayfa konumu">
+          <Link href="/coach/dashboard" className="coach-topbar-crumb-root">
+            Koçluk
+          </Link>
+          <ChevronRight size={14} className="coach-topbar-crumb-sep" aria-hidden />
           <h1 className="coach-topbar-title">{title}</h1>
-        </div>
+        </nav>
       </div>
 
+      {/* Konsept 1: Ortada belirgin ⌘K Komut Paleti tetikleyicisi */}
+      <button
+        type="button"
+        className="coach-cmd-trigger"
+        onClick={onOpenCommandPalette}
+        aria-label="Hızlı arama ve komut paletini aç"
+      >
+        <Search size={15} strokeWidth={2} aria-hidden />
+        <span className="coach-cmd-trigger-text">Öğrenci veya işlem ara…</span>
+        <kbd className="coach-cmd-kbd">⌘K</kbd>
+      </button>
+
+      {/* Sağ kapsül */}
       <div className="coach-topbar-trailing">
+        <button
+          type="button"
+          className="coach-cmd-trigger-mobile"
+          onClick={onOpenCommandPalette}
+          aria-label="Ara"
+          title="Hızlı arama (⌘K)"
+        >
+          <Search size={17} strokeWidth={2} aria-hidden />
+        </button>
+
         <span className="coach-topbar-admin-return">
           <AdminPortalReturn variant="compact" />
         </span>
-        <span className="coach-topbar-context"><ContextSelector /></span>
-        <span className="coach-topbar-notifications"><NotificationBell /></span>
-        <span className="coach-topbar-notifications"><GorevNotificationButton /></span>
-        <span className="coach-topbar-account"><UserAccountDropdown
+
+        <span className="coach-topbar-context">
+          <ContextSelector />
+        </span>
+
+        <div className="coach-topbar-tools">
+          <button
+            type="button"
+            className="coach-theme-toggle"
+            onClick={onToggleTheme}
+            aria-label={theme === "dark" ? "Açık moda geç" : "Karanlık moda geç"}
+            title={theme === "dark" ? "Açık mod" : "Karanlık mod"}
+          >
+            {theme === "dark" ? <Sun size={17} strokeWidth={2} /> : <Moon size={17} strokeWidth={2} />}
+          </button>
+          <span className="coach-topbar-notifications">
+            <NotificationBell />
+          </span>
+        </div>
+
+        <span className="coach-topbar-account">
+          <UserAccountDropdown
             user={user}
             profileHref="/coach/profil"
             onLogout={onLogout}
@@ -69,10 +112,11 @@ export default function CoachTopbar({
                 href: "/coach/profil/istatistikler",
                 label: "İstatistiklerim",
                 description: "Performans ve görüşme özeti",
-                icon: <StatsIcon />,
+                icon: <BarChart3 size={17} strokeWidth={2} aria-hidden />,
               },
             ]}
-          /></span>
+          />
+        </span>
       </div>
     </header>
   );

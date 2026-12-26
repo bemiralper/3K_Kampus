@@ -68,10 +68,15 @@ class AssignmentControlLockTest(TestCase):
         self.assignment.save(update_fields=['due_date', 'updated_at'])
         self.assertFalse(is_assignment_control_locked(self.assignment))
 
-    def test_not_locked_without_evaluation(self):
+    def test_locked_even_without_evaluation_when_due_passed(self):
         self.task.completion_status = 'PENDING'
         self.task.evaluated_at = None
         self.task.save()
+        self.assertTrue(is_assignment_control_locked(self.assignment))
+
+    def test_draft_not_locked_even_if_past_due(self):
+        self.assignment.status = ManualAssignment.Status.DRAFT
+        self.assignment.save(update_fields=['status', 'updated_at'])
         self.assertFalse(is_assignment_control_locked(self.assignment))
 
     def test_destroy_blocked_when_locked(self):
@@ -277,3 +282,112 @@ class AssignmentControlLockTest(TestCase):
         stats = self.client.get(f'{ASSIGNMENTS_URL}stats/')
         self.assertEqual(stats.status_code, 200)
         self.assertEqual(stats.json()['data']['opened_for_coach'], 1)
+
+    def test_coach_request_unlock_and_admin_open_clears_request(self):
+        self.client.force_authenticate(user=self.coach)
+        res = self.client.post(
+            f'{ASSIGNMENTS_URL}{self.assignment.id}/request_unlock/',
+            {'reason': 'Öğrenci raporluydu'},
+            format='json',
+        )
+        self.assertEqual(res.status_code, 200, res.content)
+        data = res.json()['data']
+        self.assertIsNotNone(data['unlock_requested_at'])
+        self.assertEqual(data['unlock_request_reason'], 'Öğrenci raporluydu')
+        self.assertFalse(data['can_request_unlock'])
+
+        # Admin stats & filter see unlock request
+        self.client.force_authenticate(user=self.admin)
+        stats = self.client.get(f'{ASSIGNMENTS_URL}stats/')
+        self.assertEqual(stats.status_code, 200)
+        self.assertEqual(stats.json()['data']['unlock_requested'], 1)
+
+        filtered = self.client.get(f'{ASSIGNMENTS_URL}?unlock_requested=1')
+        self.assertEqual(filtered.status_code, 200)
+        self.assertEqual(len(filtered.json()['data']), 1)
+
+        # Opening for coach clears the request
+        open_res = self.client.post(
+            f'{ASSIGNMENTS_URL}{self.assignment.id}/open_for_coach/',
+            {},
+            format='json',
+        )
+        self.assertEqual(open_res.status_code, 200, open_res.content)
+        self.assertIsNone(open_res.json()['data']['unlock_requested_at'])
+        self.assertEqual(open_res.json()['data']['unlock_request_reason'], '')
+
+    def test_grace_days_setting_and_lock_behavior(self):
+        # Default is 0 → due 2 days ago is locked
+        self.assertTrue(is_assignment_control_locked(self.assignment))
+
+        # Coach cannot change lock settings
+        self.client.force_authenticate(user=self.coach)
+        denied = self.client.patch(
+            f'{ASSIGNMENTS_URL}lock_settings/',
+            {'grace_days': 3},
+            format='json',
+        )
+        self.assertEqual(denied.status_code, 403)
+
+        # Admin sets grace_days = 2 → due 2 days ago is now within grace period
+        self.client.force_authenticate(user=self.admin)
+        updated = self.client.patch(
+            f'{ASSIGNMENTS_URL}lock_settings/',
+            {'grace_days': 2},
+            format='json',
+        )
+        self.assertEqual(updated.status_code, 200, updated.content)
+        self.assertEqual(updated.json()['data']['grace_days'], 2)
+        self.assertFalse(is_assignment_control_locked(self.assignment))
+
+    def test_bulk_open_and_bulk_set_control_date(self):
+        second = ManualAssignment.objects.create(
+            coach=self.coach,
+            student=self.student,
+            title='Kilit Test 2',
+            status=ManualAssignment.Status.ASSIGNED,
+            due_date=timezone.now() - timedelta(days=3),
+            unlock_requested_at=timezone.now(),
+            unlock_requested_by=self.coach,
+            unlock_request_reason='Unutuldu',
+        )
+
+        # Coach is forbidden
+        self.client.force_authenticate(user=self.coach)
+        self.assertEqual(
+            self.client.post(
+                f'{ASSIGNMENTS_URL}bulk_open_for_coach/',
+                {'ids': [self.assignment.id, second.id]},
+                format='json',
+            ).status_code,
+            403,
+        )
+
+        # Admin bulk opens
+        self.client.force_authenticate(user=self.admin)
+        open_res = self.client.post(
+            f'{ASSIGNMENTS_URL}bulk_open_for_coach/',
+            {'ids': [self.assignment.id, second.id]},
+            format='json',
+        )
+        self.assertEqual(open_res.status_code, 200, open_res.content)
+        self.assertEqual(open_res.json()['data']['updated_count'], 2)
+        second.refresh_from_db()
+        self.assertTrue(second.control_opened_for_coach)
+        self.assertIsNone(second.unlock_requested_at)
+
+        # Admin bulk sets new control date
+        new_due = (timezone.now() + timedelta(days=4)).strftime('%Y-%m-%dT23:59:00')
+        date_res = self.client.post(
+            f'{ASSIGNMENTS_URL}bulk_set_control_date/',
+            {'ids': [self.assignment.id, second.id], 'new_due_date': new_due, 'reason': 'Toplu tarih'},
+            format='json',
+        )
+        self.assertEqual(date_res.status_code, 200, date_res.content)
+        self.assertEqual(date_res.json()['data']['updated_count'], 2)
+        self.assignment.refresh_from_db()
+        second.refresh_from_db()
+        self.assertFalse(self.assignment.control_opened_for_coach)
+        self.assertFalse(second.control_opened_for_coach)
+        self.assertFalse(is_assignment_control_locked(self.assignment))
+        self.assertFalse(is_assignment_control_locked(second))

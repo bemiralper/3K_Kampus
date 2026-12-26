@@ -86,8 +86,8 @@ export default function PhoneContactLinks({
         type="button"
         onClick={handleWhatsAppClick}
         className="coach-whatsapp-btn"
-        aria-label="Uygulama içi mesaj"
-        title="Mesajlar"
+        aria-label="WhatsApp sohbeti aç"
+        title="WhatsApp"
         disabled={opening}
         style={{ border: "none", cursor: opening ? "wait" : "pointer" }}
       >

@@ -256,6 +256,27 @@ class ManualAssignment(models.Model):
         related_name='manual_assignments_opened_for_coach',
         verbose_name='Koça açan kullanıcı',
     )
+
+    # Koçun yöneticiye gönderdiği kilit açma talebi
+    unlock_requested_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        db_index=True,
+        verbose_name='Kilit açma talebi tarihi',
+    )
+    unlock_requested_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='manual_assignments_unlock_requested',
+        verbose_name='Kilit açma talebi gönderen',
+    )
+    unlock_request_reason = models.TextField(
+        blank=True,
+        default='',
+        verbose_name='Kilit açma talebi açıklaması',
+    )
     
     # Geç Teslim Bilgileri
     late_submission_note = models.TextField(

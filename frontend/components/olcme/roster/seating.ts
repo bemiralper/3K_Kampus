@@ -94,10 +94,6 @@ function shuffleWith<T>(items: T[], rand: () => number): T[] {
   return arr;
 }
 
-function shuffle<T>(items: T[]): T[] {
-  return shuffleWith(items, Math.random);
-}
-
 function orderStudentsWith(students: PreviewStudent[], mode: SeatingMode, rand: () => number): PreviewStudent[] {
   if (mode === 'sequential') {
     return [...students].sort((a, b) =>
@@ -122,10 +118,6 @@ function orderStudentsWith(students: PreviewStudent[], mode: SeatingMode, rand: 
     return ordered;
   }
   return shuffleWith(students, rand);
-}
-
-function orderStudents(students: PreviewStudent[], mode: SeatingMode): PreviewStudent[] {
-  return orderStudentsWith(students, mode, Math.random);
 }
 
 export type PlannedRoom = {
@@ -268,71 +260,6 @@ export function buildSeatingPlan(
   });
 
   return { seated, rooms: plannedRooms, unplaced };
-}
-
-function placeStudents(
-  students: PreviewStudent[],
-  rooms: { room: ExamRoomItem; roomIndex: number }[],
-  sessionIndex: number | undefined,
-  fallbackMode: SeatingMode,
-): SeatedStudent[] {
-  const queue = [...students].sort((a, b) =>
-    `${a.soyad} ${a.ad}`.localeCompare(`${b.soyad} ${b.ad}`, 'tr'),
-  );
-  const out: SeatedStudent[] = [];
-  let cursor = 0;
-  for (const { room, roomIndex } of rooms) {
-    const seats = seatNumbers(room);
-    const chunk = queue.slice(cursor, cursor + seats.length);
-    cursor += chunk.length;
-    const ordered = orderStudents(chunk, room.seating_mode || fallbackMode);
-    ordered.forEach((st, i) => {
-      out.push({
-        ...st,
-        room_name: room.name,
-        room_index: roomIndex,
-        seat_no: seats[i],
-        session_index: sessionIndex,
-      });
-    });
-  }
-  return out;
-}
-
-export function previewSeating(
-  students: PreviewStudent[],
-  rooms: ExamRoomItem[],
-  mode: SeatingMode,
-  sessions?: { schedule_preference?: string }[],
-): SeatedStudent[] {
-  const usable = rooms
-    .map((room, roomIndex) => ({ room, roomIndex }))
-    .filter(x => x.room.name.trim() && x.room.capacity > 0);
-  if (!students.length || !usable.length) return [];
-
-  if (!sessions || sessions.length < 2) {
-    return placeStudents(students, usable, undefined, mode);
-  }
-
-  const out: SeatedStudent[] = [];
-  sessions.forEach((sess, si) => {
-    const pref = sess.schedule_preference || 'FARKETMEZ';
-    const cohort = students.filter(st => {
-      const group = st.schedule_group || 'HAFTA_ICI';
-      return pref === 'FARKETMEZ' || group === pref;
-    });
-    const sessionRooms = usable.filter(x => x.room.session_index == null || x.room.session_index === si);
-    out.push(...placeStudents(cohort, sessionRooms, si, mode));
-  });
-  return out;
-}
-
-export function groupSeated(rows: SeatedStudent[]) {
-  const map = new Map<string, SeatedStudent[]>();
-  for (const r of rows) {
-    map.set(r.room_name, [...(map.get(r.room_name) || []), r]);
-  }
-  return [...map.entries()];
 }
 
 export type SessionClock = {

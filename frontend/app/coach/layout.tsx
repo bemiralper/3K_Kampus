@@ -1,19 +1,22 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useAuth } from "@/lib/contexts/AuthContext";
 import { canStayOnCoachPortal, getDefaultHomePath, toPortalInboxPath } from "@/lib/auth-routes";
 import { KurumProvider } from "@/lib/contexts/KurumContext";
 import CoachSidebar, { CoachBottomNav } from "@/components/coach/CoachSidebar";
 import CoachTopbar from "@/components/coach/CoachTopbar";
+import CoachCommandPalette from "@/components/coach/CoachCommandPalette";
 import { CommunicationChatProvider } from "@/components/communication/CommunicationChatProvider";
 import { useCoachSidebarCollapse } from "@/hooks/useCoachSidebarCollapse";
+import { useCoachTheme } from "@/hooks/useCoachTheme";
 import GorevEkranMesajiOverlay from "@/components/gorev/GorevEkranMesajiOverlay";
 import { ActiveKurumBranding } from "@/components/branding/KurumLogo";
 import "./coach.css";
 import "./coach-theme.css";
+import "./coach-aura.css";
 
 const PAGE_TITLES: Record<string, string> = {
   "/coach/dashboard": "Bugün",
@@ -28,13 +31,14 @@ const PAGE_TITLES: Record<string, string> = {
   "/coach/odev/paketler": "Ödev Paketleri",
   "/coach/odev/kaynaklar": "Eğitim Kaynakları",
   "/coach/odev/kaynak-havuzu": "Kitap Atamaları",
-  "/coach/yoklama": "Yoklama",
-  "/coach/yoklama-takibi": "Devamsızlık Takibi",
+  "/coach/yoklama": "Günlük Yoklama",
+  "/coach/yoklama-takibi": "Devam Analizi",
   "/coach/olcme-degerlendirme": "Sınav Listesi",
   "/coach/olcme-degerlendirme/yeni": "Yeni Sınav Oluştur",
-  "/coach/olcme-degerlendirme/oturum-gruplari": "Oturum grupları",
-  "/coach/olcme-degerlendirme/salonlar": "Sınav salonları",
+  "/coach/olcme-degerlendirme/oturum-gruplari": "Oturum Grupları",
+  "/coach/olcme-degerlendirme/salonlar": "Sınav Salonları",
   "/coach/kutuphane": "Kütüphane",
+  "/coach/etut-merkezi": "Etüt Merkezi",
   "/coach/haftalik-program": "Haftalık Program",
   "/coach/gorusmeler": "Görüşmeler",
   "/coach/gorevler": "Görevler",
@@ -47,7 +51,7 @@ const PAGE_TITLES: Record<string, string> = {
 
 function resolvePageTitle(pathname: string): string {
   if (/^\/coach\/gorevler\/[^/]+/.test(pathname)) return "Görev";
-  if (pathname.startsWith("/coach/ogrenciler/")) return "Öğrenci Profili";
+  if (pathname.startsWith("/coach/ogrenciler/")) return "Öğrenci";
   if (pathname.startsWith("/coach/odev/kontrol/") && pathname.endsWith("/rapor")) return "Ödev Sonuç Raporu";
   if (pathname.startsWith("/coach/odev/kontrol/")) return "Ödev Detayı";
   if (pathname.startsWith("/coach/odev/kaynak-havuzu/")) return "Kitap Atamaları · Öğrenci";
@@ -80,8 +84,32 @@ export default function CoachLayout({ children }: { children: ReactNode }) {
     toggle: toggleSidebar,
     closeMobileDrawer,
   } = useCoachSidebarCollapse();
+  const { theme, toggleTheme } = useCoachTheme();
+  const [commandOpen, setCommandOpen] = useState(false);
 
   const pageTitle = useMemo(() => resolvePageTitle(pathname), [pathname]);
+
+  // Global klavye kısayolları: ⌘K / Ctrl+K (komut paleti) ve [ (sidebar aç/kapat)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+        return;
+      }
+      if (e.key === "[" && isDesktop && !commandOpen) {
+        const target = e.target as HTMLElement | null;
+        const tag = target?.tagName?.toLowerCase();
+        if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+          return;
+        }
+        e.preventDefault();
+        toggleSidebar();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [isDesktop, commandOpen, toggleSidebar]);
 
   useEffect(() => {
     if (!mobileDrawerOpen) return;
@@ -123,7 +151,7 @@ export default function CoachLayout({ children }: { children: ReactNode }) {
   return (
     <KurumProvider>
       <CommunicationChatProvider>
-      <div className={`coach-shell coach-shell--${layoutMode}${shellClass}`}>
+      <div className={`coach-shell coach-shell--${layoutMode}${shellClass}`} data-coach-theme={theme}>
         {!isDesktop && mobileDrawerOpen && (
           <button
             type="button"
@@ -150,12 +178,21 @@ export default function CoachLayout({ children }: { children: ReactNode }) {
             sidebarOpen={isSidebarWide}
             onToggleSidebar={toggleSidebar}
             onLogout={handleLogout}
+            theme={theme}
+            onToggleTheme={toggleTheme}
+            onOpenCommandPalette={() => setCommandOpen(true)}
           />
           <main className="coach-content">{children}</main>
         </div>
 
         <CoachBottomNav onMenuClick={toggleSidebar} menuOpen={mobileDrawerOpen} />
       </div>
+      <CoachCommandPalette
+        open={commandOpen}
+        onClose={() => setCommandOpen(false)}
+        theme={theme}
+        onToggleTheme={toggleTheme}
+      />
       <ActiveKurumBranding />
       <GorevEkranMesajiOverlay />
       </CommunicationChatProvider>

@@ -193,10 +193,10 @@
 
 .comment {
   margin: 0 12px 10px;
-  padding: 12px 14px 12px 16px;
+  padding: 12px 14px;
   background: #eaf2fa;
-  border-left: 4px solid #0262a7;
-  border-radius: 4px 12px 12px 4px;
+  border: 1px solid rgba(2, 98, 167, 0.22);
+  border-radius: 12px;
 }
 
 .commentTitle {
@@ -312,9 +312,9 @@
 
 .focus {
   margin: 0 12px 12px;
-  border: 1px solid #dce5ef;
-  border-left: 4px solid #b45309;
-  border-radius: 4px 10px 10px 4px;
+  border: 1px solid rgba(180, 83, 9, 0.28);
+  border-radius: 10px;
+  background: #fffbeb;
   overflow: hidden;
 }
 
@@ -352,23 +352,32 @@
 
 /* ── Koyu Tema Desteği (Tam Eşitlik) ─────────────────────────────────────── */
 :global([data-coach-theme="dark"]) .card,
+:global([data-admin-theme="dark"]) .card,
 :global([data-theme="dark"]) .card,
 :global([data-coach-theme="dark"]) .areaCard,
-:global([data-theme="dark"]) .areaCard {
+:global([data-admin-theme="dark"]) .areaCard,
+:global([data-theme="dark"]) .areaCard,
+:global([data-admin-theme="dark"]) .areaCard {
   background: #131c2e;
   border-color: #273549;
 }
 
 :global([data-coach-theme="dark"]) .cardTitle,
+:global([data-admin-theme="dark"]) .cardTitle,
 :global([data-theme="dark"]) .cardTitle,
 :global([data-coach-theme="dark"]) .pairName,
+:global([data-admin-theme="dark"]) .pairName,
 :global([data-theme="dark"]) .pairName,
 :global([data-coach-theme="dark"]) .pairPct,
-:global([data-theme="dark"]) .pairPct {
+:global([data-admin-theme="dark"]) .pairPct,
+:global([data-theme="dark"]) .pairPct,
+:global([data-admin-theme="dark"]) .pairPct {
   color: #f1f5f9;
 }
 
 :global([data-coach-theme="dark"]) .seriesLegend,
-:global([data-theme="dark"]) .seriesLegend {
+:global([data-admin-theme="dark"]) .seriesLegend,
+:global([data-theme="dark"]) .seriesLegend,
+:global([data-admin-theme="dark"]) .seriesLegend {
   color: #94a3b8;
 }

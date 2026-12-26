@@ -34,12 +34,15 @@ export default function GorevDetailDrawer({ atama, onClose, onUpdated }: Props) 
 
     setSaving(true);
     try {
-      if (actionId === 'complete') {
-        await updateAtama(atama.id, { durum: 'TAMAMLANDI' as GorevDurum, notlar });
-      } else if (actionId === 'not_complete') {
-        await updateAtama(atama.id, { durum: 'TAMAMLANMADI' as GorevDurum, notlar });
-      } else if (actionId === 'meeting_planned') {
-        await updateAtama(atama.id, { gorusuldu: true, notlar });
+      const res =
+        actionId === 'complete'
+          ? await updateAtama(atama.id, { durum: 'TAMAMLANDI' as GorevDurum, notlar })
+          : actionId === 'not_complete'
+            ? await updateAtama(atama.id, { durum: 'TAMAMLANMADI' as GorevDurum, notlar })
+            : await updateAtama(atama.id, { gorusuldu: true, notlar });
+      if (!res.success) {
+        alert(res.error || 'İşlem kaydedilemedi.');
+        return;
       }
       onUpdated?.();
       onClose();

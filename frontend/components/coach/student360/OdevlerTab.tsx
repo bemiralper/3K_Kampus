@@ -3,13 +3,18 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
-  fetchStudentAssignments,
-  assignAssignment,
-} from '@/lib/resources-api';
+  AlertTriangle,
+  BookOpen,
+  Calendar,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Send,
+} from 'lucide-react';
+import { fetchStudentAssignments, assignAssignment } from '@/lib/resources-api';
 import {
-  getStatusColor,
-  isOverdue,
   isDueToday,
+  isOverdue,
   NON_SUBMISSION_LABELS,
 } from '@/components/odev/statusTokens';
 
@@ -24,27 +29,18 @@ interface StudentAssignmentItem {
   description?: string;
   status: string;
   status_display?: string;
-  risk_status?: string;
-  risk_status_display?: string;
-  priority?: string;
-  priority_display?: string;
-  assigned_date?: string | null;
   due_date?: string | null;
   completion_percent?: number;
-  lesson_count?: number;
   task_count?: number;
   pending_task_count?: number;
   evaluated_task_count?: number;
-  postpone_count?: number;
   non_submission_reason?: string;
   non_submission_reason_display?: string;
   is_overdue?: boolean;
   is_due_today?: boolean;
-  is_control_locked?: boolean;
-  can_override_control_lock?: boolean;
-  coach_name?: string | null;
-  created_at?: string;
 }
+
+type HwFilter = 'all' | 'active' | 'overdue' | 'completed';
 
 interface OdevlerTabProps {
   studentId: number;
@@ -53,11 +49,11 @@ interface OdevlerTabProps {
 const INITIAL_VISIBLE = 8;
 const LOAD_MORE_STEP = 8;
 
-function progressColor(pct: number, overdue: boolean) {
-  if (overdue) return '#dc2626';
-  if (pct >= 100) return '#16a34a';
-  if (pct >= 50) return '#0262a7';
-  return '#d97706';
+function toneOf(status: string, overdue: boolean) {
+  if (status === 'COMPLETED') return { accent: 'var(--coach-good)', pill: 'is-good', label: 'Tamamlandı' };
+  if (overdue) return { accent: 'var(--coach-bad)', pill: 'is-bad', label: 'Gecikti' };
+  if (status === 'DRAFT') return { accent: 'var(--coach-muted)', pill: 'is-muted', label: 'Taslak' };
+  return { accent: 'var(--coach-primary)', pill: 'is-blue', label: 'Aktif' };
 }
 
 export default function OdevlerTab({ studentId }: OdevlerTabProps) {
@@ -66,6 +62,7 @@ export default function OdevlerTab({ studentId }: OdevlerTabProps) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const [filter, setFilter] = useState<HwFilter>('all');
   const [visibleCount, setVisibleCount] = useState(INITIAL_VISIBLE);
   const [assigningId, setAssigningId] = useState<number | null>(null);
 
@@ -102,21 +99,31 @@ export default function OdevlerTab({ studentId }: OdevlerTabProps) {
     const total = assignments.length;
     const completed = assignments.filter((a) => a.status === 'COMPLETED').length;
     const overdue = assignments.filter(
-      (a) => (a.is_overdue || isOverdue(a.due_date ?? null, a.status)) && a.status !== 'COMPLETED',
+      (a) => (a.is_overdue || isOverdue(a.due_date ?? null, a.status)) && a.status !== 'COMPLETED'
     ).length;
-    const pending = assignments.filter(
-      (a) => a.status === 'ASSIGNED' || a.status === 'IN_PROGRESS' || a.status === 'OVERDUE',
+    const active = assignments.filter(
+      (a) => a.status === 'ASSIGNED' || a.status === 'IN_PROGRESS' || a.status === 'OVERDUE'
     ).length;
-    return { total, completed, overdue, pending };
+    return { total, completed, overdue, active };
   }, [assignments]);
 
+  const filtered = useMemo(() => {
+    return assignments.filter((a) => {
+      const ov = (a.is_overdue || isOverdue(a.due_date ?? null, a.status)) && a.status !== 'COMPLETED';
+      if (filter === 'completed') return a.status === 'COMPLETED';
+      if (filter === 'overdue') return ov;
+      if (filter === 'active') {
+        return a.status === 'ASSIGNED' || a.status === 'IN_PROGRESS' || a.status === 'OVERDUE';
+      }
+      return true;
+    });
+  }, [assignments, filter]);
+
   const visibleAssignments = useMemo(
-    () => assignments.slice(0, visibleCount),
-    [assignments, visibleCount],
+    () => filtered.slice(0, visibleCount),
+    [filtered, visibleCount]
   );
-  const hiddenCount = assignments.length - visibleAssignments.length;
-  const canLoadMore = hiddenCount > 0;
-  const canCollapse = visibleCount > INITIAL_VISIBLE;
+  const hiddenCount = filtered.length - visibleAssignments.length;
 
   const handleAssignDraft = async (e: React.MouseEvent, id: number) => {
     e.stopPropagation();
@@ -125,30 +132,28 @@ export default function OdevlerTab({ studentId }: OdevlerTabProps) {
     try {
       const result = await assignAssignment(id);
       if (result.success) {
-        flash('✅ Ödev öğrenciye atandı');
+        flash('Ödev öğrenciye atandı.');
         load();
       } else {
-        flash('❌ ' + (result.error || 'Atama başarısız'));
+        flash(result.error || 'Atama başarısız.');
       }
     } catch {
-      flash('❌ Atama başarısız');
+      flash('Atama başarısız.');
+    } finally {
+      setAssigningId(null);
     }
-    setAssigningId(null);
   };
 
   if (loading) {
     return (
-      <div className="student360-panel odev360-panel">
-        <div className="odev360-summary odev360-summary-skeleton">
+      <div className="s360i-panel">
+        <div className="s360i-stats-row">
           {[1, 2, 3, 4].map((i) => (
-            <div key={i} className="coach-skeleton" style={{ height: 52, borderRadius: 10 }} />
+            <div key={i} className="coach-skeleton" style={{ height: 48, borderRadius: 12 }} />
           ))}
         </div>
         {[1, 2, 3].map((i) => (
-          <div key={i} className="odev360-card odev360-card-skeleton">
-            <div className="coach-skeleton coach-skeleton-line w60" />
-            <div className="coach-skeleton coach-skeleton-line w40" style={{ marginTop: 10 }} />
-          </div>
+          <div key={i} className="coach-skeleton" style={{ height: 84, borderRadius: 14 }} />
         ))}
       </div>
     );
@@ -156,112 +161,117 @@ export default function OdevlerTab({ studentId }: OdevlerTabProps) {
 
   if (error) {
     return (
-      <div className="student360-panel">
-        <div className="coach-empty-state">
-          <div className="coach-empty-icon">⚠️</div>
-          <h4>{error}</h4>
-          <button type="button" className="coach-link-btn" onClick={load}>
-            Tekrar dene
-          </button>
-        </div>
+      <div className="s360i-empty">
+        <span className="s360i-empty-icon">
+          <AlertTriangle size={22} />
+        </span>
+        <h4>{error}</h4>
+        <button type="button" className="s360i-inline-btn" onClick={load}>
+          Tekrar dene
+        </button>
       </div>
     );
   }
 
   if (assignments.length === 0) {
     return (
-      <div className="student360-panel">
-        <div className="coach-empty-state">
-          <div className="coach-empty-icon">📝</div>
-          <h4>Atanmış ödev yok</h4>
-          <p>Bu öğrenciye henüz ödev verilmemiş.</p>
-        </div>
+      <div className="s360i-empty">
+        <span className="s360i-empty-icon">
+          <BookOpen size={22} />
+        </span>
+        <h4>Atanmış ödev yok</h4>
+        <p>Bu öğrenciye henüz ödev verilmemiş. Sağ üstteki Ödev Ver butonundan başlayabilirsiniz.</p>
       </div>
     );
   }
 
   return (
-    <div className="student360-panel odev360-panel">
-      {toast && <div className="odev360-toast">{toast}</div>}
+    <div className="s360i-panel">
+      {toast && <div className="s360i-toast">{toast}</div>}
 
-      <div className="odev360-summary">
-        <div className="odev360-stat-pill">
-          <span className="odev360-stat-value">{stats.total}</span>
-          <span className="odev360-stat-label">Toplam</span>
-        </div>
-        <div className="odev360-stat-pill is-green">
-          <span className="odev360-stat-value">{stats.completed}</span>
-          <span className="odev360-stat-label">Tamamlandı</span>
-        </div>
-        <div className="odev360-stat-pill is-blue">
-          <span className="odev360-stat-value">{stats.pending}</span>
-          <span className="odev360-stat-label">Aktif</span>
-        </div>
-        <div className="odev360-stat-pill is-red">
-          <span className="odev360-stat-value">{stats.overdue}</span>
-          <span className="odev360-stat-label">Geciken</span>
-        </div>
+      <div className="s360i-stats-row" role="tablist" aria-label="Ödev filtresi">
+        <button
+          type="button"
+          className={`s360i-stat-btn${filter === 'all' ? ' is-active' : ''}`}
+          onClick={() => setFilter('all')}
+        >
+          <span>Tümü</span>
+          <strong>{stats.total}</strong>
+        </button>
+        <button
+          type="button"
+          className={`s360i-stat-btn is-info${filter === 'active' ? ' is-active' : ''}`}
+          onClick={() => setFilter('active')}
+        >
+          <span>Aktif</span>
+          <strong>{stats.active}</strong>
+        </button>
+        <button
+          type="button"
+          className={`s360i-stat-btn is-danger${filter === 'overdue' ? ' is-active' : ''}`}
+          onClick={() => setFilter('overdue')}
+        >
+          <span>Geciken</span>
+          <strong>{stats.overdue}</strong>
+        </button>
+        <button
+          type="button"
+          className={`s360i-stat-btn is-good${filter === 'completed' ? ' is-active' : ''}`}
+          onClick={() => setFilter('completed')}
+        >
+          <span>Tamam</span>
+          <strong>{stats.completed}</strong>
+        </button>
       </div>
 
-      {assignments.length > INITIAL_VISIBLE && (
-        <p className="odev360-list-hint">
-          {visibleAssignments.length} / {assignments.length} ödev gösteriliyor
-        </p>
-      )}
+      {visibleAssignments.length === 0 ? (
+        <div className="s360i-empty">
+          <span className="s360i-empty-icon">
+            <CheckCircle2 size={22} />
+          </span>
+          <h4>Bu filtrede ödev yok</h4>
+        </div>
+      ) : (
+        <div className="s360i-hw-list">
+          {visibleAssignments.map((a) => {
+            const overdue = (a.is_overdue ?? isOverdue(a.due_date ?? null, a.status)) && a.status !== 'COMPLETED';
+            const dueToday = (a.is_due_today ?? isDueToday(a.due_date ?? null, a.status)) && a.status !== 'COMPLETED';
+            const isDraft = a.status === 'DRAFT';
+            const tone = toneOf(a.status, overdue);
+            const pct = Math.min(100, Math.max(0, a.completion_percent ?? 0));
+            const taskCount = a.task_count ?? 0;
+            const evaluated = a.evaluated_task_count ?? 0;
+            const pendingTasks = a.pending_task_count ?? 0;
+            const nonSubmissionLabel =
+              a.non_submission_reason_display ||
+              (a.non_submission_reason ? NON_SUBMISSION_LABELS[a.non_submission_reason] : null);
+            const badgeText = dueToday && !overdue ? 'Bugün' : a.status_display || tone.label;
 
-      <div className="odev360-list">
-        {visibleAssignments.map((a) => {
-          const overdue = a.is_overdue ?? isOverdue(a.due_date ?? null, a.status);
-          const dueToday = a.is_due_today ?? isDueToday(a.due_date ?? null, a.status);
-          const isDraft = a.status === 'DRAFT';
-          const statusStyle = getStatusColor(overdue && a.status !== 'COMPLETED' ? 'OVERDUE' : a.status);
-          const pct = Math.min(100, Math.max(0, a.completion_percent ?? 0));
-          const taskCount = a.task_count ?? 0;
-          const evaluated = a.evaluated_task_count ?? 0;
-          const pendingTasks = a.pending_task_count ?? 0;
-          const barColor = progressColor(pct, overdue && a.status !== 'COMPLETED');
-
-          const nonSubmissionLabel =
-            a.non_submission_reason_display ||
-            (a.non_submission_reason ? NON_SUBMISSION_LABELS[a.non_submission_reason] : null);
-
-          const statusLabel =
-            overdue && a.status !== 'COMPLETED'
-              ? 'Gecikti'
-              : dueToday && a.status !== 'COMPLETED'
-                ? 'Bugün teslim'
-                : a.status_display || a.status;
-
-          return (
-            <article
-              key={a.id}
-              className="odev360-card odev360-card-compact"
-              style={{ '--odev-accent': statusStyle.text } as React.CSSProperties}
-              onClick={() => router.push(`/coach/odev/kontrol/${a.id}`)}
-              role="button"
-              tabIndex={0}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter') router.push(`/coach/odev/kontrol/${a.id}`);
-              }}
-            >
-              <div className="odev360-card-accent" style={{ background: statusStyle.text }} />
-              <div className="odev360-card-body">
-                <div className="odev360-compact-row">
-                  <div className="odev360-compact-main">
-                    <h3 className="odev360-card-title">{a.title}</h3>
-                    <div className="odev360-compact-meta">
-                      <span
-                        style={{
-                          color: overdue ? '#dc2626' : dueToday ? '#d97706' : undefined,
-                          fontWeight: overdue || dueToday ? 600 : 500,
-                        }}
-                      >
+            return (
+              <article
+                key={a.id}
+                className="s360i-hw-card"
+                style={{ '--hw-accent': tone.accent } as React.CSSProperties}
+                role="button"
+                tabIndex={0}
+                onClick={() => router.push(`/coach/odev/kontrol/${a.id}`)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') router.push(`/coach/odev/kontrol/${a.id}`);
+                }}
+              >
+                <div className="s360i-hw-top">
+                  <div className="s360i-hw-main">
+                    <h3 className="s360i-hw-title">{a.title}</h3>
+                    <div className="s360i-hw-meta">
+                      <span className={overdue ? 'is-danger' : dueToday ? 'is-warn' : undefined}>
+                        <Calendar size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
                         {fmtDateShort(a.due_date)}
                         {dueToday && !overdue ? ' · bugün' : ''}
                         {overdue ? ' · gecikti' : ''}
                       </span>
                       {taskCount > 0 && (
                         <span>
+                          <Clock size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
                           {evaluated}/{taskCount} görev
                         </span>
                       )}
@@ -269,57 +279,54 @@ export default function OdevlerTab({ studentId }: OdevlerTabProps) {
                       {nonSubmissionLabel && <span className="is-danger">{nonSubmissionLabel}</span>}
                     </div>
                   </div>
-                  <div className="odev360-compact-aside">
-                    <span
-                      className="odev360-badge"
-                      style={{ background: statusStyle.bg, color: statusStyle.text }}
-                    >
-                      {statusLabel}
+
+                  <div className="s360i-hw-aside">
+                    <span className={`s360i-pill ${dueToday && !overdue ? 'is-warn' : tone.pill}`}>
+                      {overdue ? 'Gecikti' : badgeText}
                     </span>
-                    <span className="odev360-compact-pct" style={{ color: barColor }}>
+                    <span className="s360i-hw-pct" style={{ color: tone.accent }}>
                       %{pct}
                     </span>
                     {isDraft ? (
                       <button
                         type="button"
-                        className="odev360-btn-assign"
+                        className="s360i-inline-btn is-primary"
                         disabled={assigningId === a.id}
                         onClick={(e) => handleAssignDraft(e, a.id)}
                       >
+                        <Send size={12} />
                         {assigningId === a.id ? '…' : 'Ata'}
                       </button>
                     ) : (
-                      <span className="odev360-link">Aç</span>
+                      <ChevronRight size={16} style={{ color: 'var(--coach-muted)' }} />
                     )}
                   </div>
                 </div>
-                <div className="odev360-progress-bar odev360-compact-bar">
-                  <div className="odev360-progress-fill" style={{ width: `${pct}%`, background: barColor }} />
-                </div>
-              </div>
-            </article>
-          );
-        })}
-      </div>
 
-      {(canLoadMore || canCollapse) && (
-        <div className="odev360-load-more-wrap">
-          {canLoadMore && (
+                <div className="s360i-bar-track">
+                  <div className="s360i-bar-fill" style={{ width: `${pct}%`, background: tone.accent }} />
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
+
+      {(hiddenCount > 0 || visibleCount > INITIAL_VISIBLE) && (
+        <div className="s360i-load-more">
+          {hiddenCount > 0 && (
             <button
               type="button"
-              className="odev360-load-more-btn"
-              onClick={() => setVisibleCount((n) => Math.min(n + LOAD_MORE_STEP, assignments.length))}
+              className="s360i-inline-btn"
+              onClick={() => setVisibleCount((n) => Math.min(n + LOAD_MORE_STEP, filtered.length))}
             >
-              Daha fazla göster
-              <span className="odev360-load-more-sub">
-                +{Math.min(LOAD_MORE_STEP, hiddenCount)} ödev · {hiddenCount} kaldı
-              </span>
+              Daha fazla göster (+{Math.min(LOAD_MORE_STEP, hiddenCount)})
             </button>
           )}
-          {canCollapse && (
+          {visibleCount > INITIAL_VISIBLE && (
             <button
               type="button"
-              className="odev360-collapse-btn"
+              className="s360i-inline-btn"
               onClick={() => setVisibleCount(INITIAL_VISIBLE)}
             >
               Daha az göster

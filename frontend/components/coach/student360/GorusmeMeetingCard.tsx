@@ -1,13 +1,21 @@
 'use client';
 
 import type { KeyboardEvent } from 'react';
+import {
+  Calendar,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  MessageSquare,
+  Phone,
+  Users,
+  Video,
+} from 'lucide-react';
 import type { GorusmeKaydiListItem } from '@/app/admin/coaching/meetings/types';
 import {
   fmtGorusmeDate,
   fmtGorusmeTime,
-  gorusmeDurumBadgeClass,
   gorusmeDurumLabel,
-  gorusmeYontemMeta,
 } from './gorusme-meeting-utils';
 
 interface GorusmeMeetingCardProps {
@@ -18,23 +26,29 @@ interface GorusmeMeetingCardProps {
   onClick?: () => void;
 }
 
+function statusPillClass(durum: string) {
+  if (durum === 'tamamlandi') return 'is-good';
+  if (durum === 'planlandi') return 'is-blue';
+  if (durum === 'iptal') return 'is-bad';
+  if (durum === 'ertelendi') return 'is-warn';
+  return 'is-muted';
+}
+
+function methodMeta(yontem: string) {
+  if (yontem === 'telefon') return { cls: 'is-telefon', Icon: Phone };
+  if (yontem === 'online') return { cls: 'is-online', Icon: Video };
+  if (yontem === 'yuz_yuze') return { cls: '', Icon: Users };
+  return { cls: '', Icon: MessageSquare };
+}
+
 export default function GorusmeMeetingCard({
   meeting,
   variant,
   clickable = false,
-  showHint = false,
   onClick,
 }: GorusmeMeetingCardProps) {
-  const yontem = gorusmeYontemMeta(meeting.yontem);
+  const { cls, Icon } = methodMeta(meeting.yontem);
   const timeStr = fmtGorusmeTime(meeting.gorusme_saati);
-
-  const classNames = [
-    'coach-gorusme-card',
-    yontem.stripeClass,
-    clickable ? 'coach-list-card-clickable' : '',
-  ]
-    .filter(Boolean)
-    .join(' ');
 
   const handleKeyDown = (e: KeyboardEvent) => {
     if (!clickable || !onClick) return;
@@ -46,52 +60,51 @@ export default function GorusmeMeetingCard({
 
   return (
     <article
-      className={classNames}
+      className={`s360i-meet-card${cls ? ` ${cls}` : ''}`}
       role={clickable ? 'button' : undefined}
       tabIndex={clickable ? 0 : undefined}
       onClick={clickable ? onClick : undefined}
       onKeyDown={clickable ? handleKeyDown : undefined}
     >
-      <div className="coach-gorusme-card-header">
-        <span className={`coach-gorusme-yontem-chip ${yontem.chipClass}`}>
-          <span className="coach-gorusme-yontem-icon">{yontem.icon}</span>
+      <div className="s360i-meet-top">
+        <span className="s360i-pill is-blue">
+          <Icon size={12} />
           {meeting.yontem_display}
         </span>
-        <span className={`coach-badge ${gorusmeDurumBadgeClass(meeting.durum)}`}>
+        <span className={`s360i-pill ${statusPillClass(meeting.durum)}`}>
           {gorusmeDurumLabel(meeting.durum, meeting.durum_display)}
         </span>
       </div>
 
-      <h3 className="coach-gorusme-card-title">{meeting.konu}</h3>
+      <h3 className="s360i-meet-title">{meeting.konu}</h3>
 
-      <div className="coach-gorusme-card-meta">
-        <span>{fmtGorusmeDate(meeting.gorusme_tarihi)}</span>
-        {timeStr && <span> · {timeStr}</span>}
-        {variant === 'full' && (
-          <>
-            <span> · {meeting.gorusme_turu_display}</span>
-          </>
+      <div className="s360i-meet-meta">
+        <span>
+          <Calendar size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+          {fmtGorusmeDate(meeting.gorusme_tarihi)}
+        </span>
+        {timeStr && (
+          <span>
+            <Clock size={12} style={{ verticalAlign: '-2px', marginRight: 4 }} />
+            {timeStr}
+          </span>
         )}
+        {variant === 'full' && <span>{meeting.gorusme_turu_display}</span>}
       </div>
 
-      {variant === 'full' && (
-        <>
-          <div className="coach-gorusme-card-sub">
-            {meeting.yontem_display} · {meeting.koc_adi}
-          </div>
-          {meeting.aksiyon_sayisi > 0 && (
-            <div className="coach-gorusme-card-sub">
-              {meeting.tamamlanan_aksiyon}/{meeting.aksiyon_sayisi} aksiyon tamamlandı
-            </div>
+      <div className="s360i-meet-foot">
+        <span>
+          {meeting.koc_adi}
+          {variant === 'full' && meeting.aksiyon_sayisi > 0 && (
+            <>
+              {' · '}
+              <CheckCircle2 size={12} style={{ verticalAlign: '-2px', marginRight: 3 }} />
+              {meeting.tamamlanan_aksiyon}/{meeting.aksiyon_sayisi} aksiyon
+            </>
           )}
-        </>
-      )}
-
-      {showHint && (
-        <div className="coach-list-card-hint">
-          {variant === 'veli' ? 'Detay için dokunun →' : 'Detay ve durum için dokunun →'}
-        </div>
-      )}
+        </span>
+        <ChevronRight size={15} />
+      </div>
     </article>
   );
 }

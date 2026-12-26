@@ -1,7 +1,10 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { FileUp } from 'lucide-react';
 import { daireSablonApi, yaziciProfiliApi } from './api';
+import { TanimConfirmModal, TanimPromptModal } from '../tanimlar/TanimlarModal';
+import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
 import { clamp, mmToScreen, mmToStage, roundMm, screenToMm } from './geometry';
 import {
   ORNEK_DEGERLER,
@@ -116,6 +119,8 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
   const [spaceDown, setSpaceDown] = useState(false);
   const [panning, setPanning] = useState(false);
   const [copyArmed, setCopyArmed] = useState(false);
+  const [profilePromptOpen, setProfilePromptOpen] = useState(false);
+  const [pendingPageNo, setPendingPageNo] = useState<number | null>(null);
   const [resolvedLayout, setResolvedLayout] = useState<DaireLayout | null>(null);
   const [layoutError, setLayoutError] = useState('');
   const savedSnapshot = useRef(JSON.stringify(hazirlaBelge(sablon.belge)));
@@ -797,9 +802,11 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
     onToast('Kalibrasyon taramaya göre ayarlandı. Kaydedince sonraki çıktılara uygulanır.');
   };
 
-  const profiliKaydet = async () => {
-    const ad = window.prompt('Yazıcı profili adı');
-    if (!ad?.trim()) return;
+  const profiliKaydet = () => {
+    setProfilePromptOpen(true);
+  };
+
+  const confirmSaveProfile = async (ad: string) => {
     setBusy(true);
     try {
       const profile = await yaziciProfiliApi.create({
@@ -813,6 +820,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
       });
       const saved = await daireSablonApi.update(sablon.id, { yazici_profili_id: profile.id });
       onChange(saved);
+      setProfilePromptOpen(false);
       onToast(`“${profile.ad}” yazıcı profili kaydedildi ve şablona bağlandı.`);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Yazıcı profili kaydedilemedi.');
@@ -897,17 +905,25 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
     onToast('Algılanan diziler eklendi. Kaydetmeden kalıcı olmaz.');
   };
 
-  const changePage = async (no: number) => {
-    if (no === sablon.sayfa_no) return;
-    if (belge.alanlar.length && !window.confirm('Sayfa değişince mevcut alanlar bu sayfanın ölçüsüne göre durur. Devam edilsin mi?')) return;
+  const applyPageChange = async (no: number) => {
     setBusy(true);
     try {
       onChange(await daireSablonApi.update(sablon.id, { sayfa_no: no }));
+      setPendingPageNo(null);
     } catch (err) {
       onError(err instanceof Error ? err.message : 'Sayfa seçilemedi.');
     } finally {
       setBusy(false);
     }
+  };
+
+  const changePage = (no: number) => {
+    if (no === sablon.sayfa_no) return;
+    if (belge.alanlar.length) {
+      setPendingPageNo(no);
+      return;
+    }
+    void applyPageChange(no);
   };
 
   const zoomBy = (factor: number) => {
@@ -1003,12 +1019,12 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
         <button
           type="button"
           className={s.primary}
-          style={{ background: '#0262a7', color: '#fff', fontWeight: 600, padding: '6px 14px' }}
           onClick={() => fmtRef.current?.click()}
           disabled={busy}
           title="FMT dosyası yükleyerek tüm alanları ve ızgarayı otomatik kurun"
         >
-          📄 FMT Oku
+          <FileUp size={13} aria-hidden="true" />
+          FMT Oku
         </button>
         <input
           ref={fmtRef}
@@ -1036,14 +1052,19 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
         <button type="button" className={s.primary} onClick={save} disabled={busy}>Kaydet</button>
         <span className={s.note}>{pageW.toFixed(2)} × {pageH.toFixed(2)} mm</span>
         {sablon.sayfa_sayisi > 1 && (
-          <label className={s.pagePick}>
-            Sayfa
-            <select value={sablon.sayfa_no} onChange={event => changePage(Number(event.target.value))}>
-              {Array.from({ length: sablon.sayfa_sayisi }, (_, index) => (
-                <option key={index + 1} value={index + 1}>{index + 1}</option>
-              ))}
-            </select>
-          </label>
+          <div className={s.pagePick} style={{ minWidth: 74 }}>
+            <span>Sayfa</span>
+            <AuraSelect
+              size="sm"
+              value={String(sablon.sayfa_no)}
+              ariaLabel="Sayfa seçimi"
+              options={Array.from({ length: sablon.sayfa_sayisi }, (_, index) => ({
+                value: String(index + 1),
+                label: String(index + 1),
+              }))}
+              onChange={val => changePage(Number(val))}
+            />
+          </div>
         )}
       </div>
       {dirty && <p className={s.note}>Kaydedilmemiş değişiklikler var.</p>}
@@ -1053,18 +1074,24 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
         <div className={s.banner}>
           <span>{detected.length} daire göründü{detectedGrids.length ? `, ${detectedGrids.length} ayrı dizi önerildi` : ''}. Her dizinin görevini seçin; algılanan geometri değiştirilmez.</span>
           {detectedGrids.map((grid, index) => (
-            <label key={`${grid.x_mm}-${grid.y_mm}`} className={s.pagePick}>
-              {index + 1}. dizi ({grid.satir}×{grid.sutun})
-              <select value={detectedTypes[index] || 'daire_dizisi'} onChange={event => setDetectedTypes(current => ({ ...current, [index]: event.target.value as DaireTur }))}>
-                <option value="tc_kimlik">T.C.</option>
-                <option value="daire_dizisi">Ad soyad</option>
-                <option value="ogrenci_numarasi">Öğrenci no</option>
-                <option value="sinav_numarasi">Sınav no</option>
-                <option value="kitapcik_turu">Kitapçık</option>
-                <option value="cevap_bloku">Cevap bloğu</option>
-                <option value="tek_secim">Tek seçim</option>
-                <option value="coklu_secim">Çoklu seçim</option>
-              </select>
+            <div key={`${grid.x_mm}-${grid.y_mm}`} className={s.pagePick} style={{ minWidth: 150 }}>
+              <span>{index + 1}. dizi ({grid.satir}×{grid.sutun})</span>
+              <AuraSelect
+                size="sm"
+                value={detectedTypes[index] || 'daire_dizisi'}
+                ariaLabel={`${index + 1}. dizi görevi`}
+                options={[
+                  { value: 'tc_kimlik', label: 'T.C.' },
+                  { value: 'daire_dizisi', label: 'Ad soyad' },
+                  { value: 'ogrenci_numarasi', label: 'Öğrenci no' },
+                  { value: 'sinav_numarasi', label: 'Sınav no' },
+                  { value: 'kitapcik_turu', label: 'Kitapçık' },
+                  { value: 'cevap_bloku', label: 'Cevap bloğu' },
+                  { value: 'tek_secim', label: 'Tek seçim' },
+                  { value: 'coklu_secim', label: 'Çoklu seçim' },
+                ]}
+                onChange={val => setDetectedTypes(current => ({ ...current, [index]: val as DaireTur }))}
+              />
               {(detectedTypes[index] || 'daire_dizisi') === 'cevap_bloku' && (
                 <input
                   type="number"
@@ -1078,7 +1105,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
                   }))}
                 />
               )}
-            </label>
+            </div>
           ))}
           <button type="button" className={s.toolBtn} onClick={acceptDetection}>Dizileri ekle</button>
           <button type="button" className={s.toolBtn} onClick={() => { setDetected([]); setDetectedGrids([]); }}>Reddet</button>
@@ -1372,6 +1399,28 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
           <span className={s.hidden}>{hist}</span>
         </aside>
       </div>
+
+      <TanimPromptModal
+        open={profilePromptOpen}
+        title="Yazıcı profili kaydet"
+        label="Profil adı"
+        placeholder="Örn. Ofis Lazer A4"
+        confirmLabel="Kaydet"
+        loading={busy}
+        onSubmit={name => void confirmSaveProfile(name)}
+        onCancel={() => { if (!busy) setProfilePromptOpen(false); }}
+      />
+
+      <TanimConfirmModal
+        open={pendingPageNo !== null}
+        title="Sayfayı değiştir"
+        description="Mevcut alanlar bu sayfanın ölçüsüne göre durur. Devam edilsin mi?"
+        confirmLabel="Devam et"
+        danger={false}
+        loading={busy}
+        onConfirm={() => { if (pendingPageNo !== null) void applyPageChange(pendingPageNo); }}
+        onCancel={() => { if (!busy) setPendingPageNo(null); }}
+      />
     </div>
   );
 }
@@ -1488,21 +1537,29 @@ function AlanFormu({ alan, onPatch, onTur, onDelete, onDuplicate, onFocus, onBlu
         Alan adı
         <input value={alan.ad} onFocus={onFocus} onBlur={onBlur} onChange={event => onPatch({ ad: event.target.value })} />
       </label>
-      <label>
-        Alan türü
-        <select value={alan.tur} onChange={event => onTur(event.target.value as DaireTur)}>
-          {TUR_ETIKETLERI.map(item => <option key={item.id} value={item.id}>{item.label}</option>)}
-        </select>
-      </label>
-      <label>
-        Veri kaynağı
-        <select value={alan.veri_kaynagi} onChange={event => onPatch({ veri_kaynagi: event.target.value })}>
-          <option value="">Sabit değer</option>
-          {VERI_KAYNAKLARI.map(item => (
-            <option key={item.kod} value={item.kod}>{item.etiket}</option>
-          ))}
-        </select>
-      </label>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+        <span>Alan türü</span>
+        <AuraSelect
+          size="sm"
+          value={alan.tur}
+          ariaLabel="Alan türü"
+          options={TUR_ETIKETLERI.map(item => ({ value: item.id, label: item.label }))}
+          onChange={val => onTur(val as DaireTur)}
+        />
+      </div>
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+        <span>Veri kaynağı</span>
+        <AuraSelect
+          size="sm"
+          value={alan.veri_kaynagi}
+          ariaLabel="Veri kaynağı"
+          options={[
+            { value: '', label: 'Sabit değer' },
+            ...VERI_KAYNAKLARI.map(item => ({ value: item.kod, label: item.etiket })),
+          ]}
+          onChange={val => onPatch({ veri_kaynagi: val })}
+        />
+      </div>
       <p className={s.kaynak}>
         {alan.veri_kaynagi
           ? VERI_KAYNAKLARI.find(item => item.kod === alan.veri_kaynagi)?.kaynak
@@ -1527,29 +1584,50 @@ function AlanFormu({ alan, onPatch, onTur, onDelete, onDuplicate, onFocus, onBlu
             <Num label="Yatay aralık (mm)" value={alan.aralik_x_mm} step="0.1" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ aralik_x_mm: roundMm(value) })} />
             <Num label="Dikey aralık (mm)" value={alan.aralik_y_mm} step="0.1" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ aralik_y_mm: roundMm(value) })} />
           </div>
-          <label>
-            Kodlama yönü
-            <select value={alan.kodlama_yonu} onChange={event => onPatch({ kodlama_yonu: event.target.value as DaireAlan['kodlama_yonu'] })}>
-              <option value="satir_karakter">Satırlar karakter, sütunlar seçenek</option>
-              <option value="sutun_karakter">Sütunlar karakter, satırlar seçenek</option>
-            </select>
-          </label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+            <span>Kodlama yönü</span>
+            <AuraSelect
+              size="sm"
+              value={alan.kodlama_yonu}
+              ariaLabel="Kodlama yönü"
+              options={[
+                { value: 'satir_karakter', label: 'Satırlar karakter, sütunlar seçenek' },
+                { value: 'sutun_karakter', label: 'Sütunlar karakter, satırlar seçenek' },
+              ]}
+              onChange={val => onPatch({ kodlama_yonu: val as DaireAlan['kodlama_yonu'] })}
+            />
+          </div>
           {izler.length > 0 && (
-            <label>
-              Satır zaman izi
-              <select value={alan.iz_id || ''} onChange={event => onPatch({ iz_id: event.target.value })}>
-                <option value="">Eski/varsayılan iz</option>
-                {izler.map((iz, index) => <option key={iz.id || index} value={iz.id || ''}>{iz.kenar === 'sag' ? 'Sağ' : 'Sol'} iz {index + 1}</option>)}
-              </select>
-            </label>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+              <span>Satır zaman izi</span>
+              <AuraSelect
+                size="sm"
+                value={alan.iz_id || ''}
+                ariaLabel="Satır zaman izi"
+                options={[
+                  { value: '', label: 'Eski/varsayılan iz' },
+                  ...izler.map((iz, index) => ({
+                    value: iz.id || '',
+                    label: `${iz.kenar === 'sag' ? 'Sağ' : 'Sol'} iz ${index + 1}`,
+                  })),
+                ]}
+                onChange={val => onPatch({ iz_id: val })}
+              />
+            </div>
           )}
-          <label>
-            Sayı hizası
-            <select value={alan.kod_hizasi} onChange={event => onPatch({ kod_hizasi: event.target.value as 'sol' | 'sag' })}>
-              <option value="sol">Sola</option>
-              <option value="sag">Sağa</option>
-            </select>
-          </label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+            <span>Sayı hizası</span>
+            <AuraSelect
+              size="sm"
+              value={alan.kod_hizasi}
+              ariaLabel="Sayı hizası"
+              options={[
+                { value: 'sol', label: 'Sola' },
+                { value: 'sag', label: 'Sağa' },
+              ]}
+              onChange={val => onPatch({ kod_hizasi: val as 'sol' | 'sag' })}
+            />
+          </div>
           <label>
             Seçenek etiketleri
             <input
@@ -1618,30 +1696,34 @@ function AlanFormu({ alan, onPatch, onTur, onDelete, onDuplicate, onFocus, onBlu
           </p>
           {alan.metin_kutusu?.aktif && (
             <>
-              <label>
-                Kutu yönü
-                <select
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+                <span>Kutu yönü</span>
+                <AuraSelect
+                  size="sm"
                   value={alan.metin_kutusu.yon}
-                  onChange={event => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, yon: event.target.value as KutuYonu } })}
-                >
-                  <option value="ust">Üst</option>
-                  <option value="alt">Alt</option>
-                  <option value="sol">Sol</option>
-                  <option value="sag">Sağ</option>
-                </select>
-              </label>
-              <label>
-                Kutu veri kaynağı
-                <select
+                  ariaLabel="Kutu yönü"
+                  options={[
+                    { value: 'ust', label: 'Üst' },
+                    { value: 'alt', label: 'Alt' },
+                    { value: 'sol', label: 'Sol' },
+                    { value: 'sag', label: 'Sağ' },
+                  ]}
+                  onChange={val => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, yon: val as KutuYonu } })}
+                />
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+                <span>Kutu veri kaynağı</span>
+                <AuraSelect
+                  size="sm"
                   value={alan.metin_kutusu.veri_kaynagi}
-                  onChange={event => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, veri_kaynagi: event.target.value } })}
-                >
-                  <option value="">Sabit değer</option>
-                  {VERI_KAYNAKLARI.map(item => (
-                    <option key={item.kod} value={item.kod}>{item.etiket}</option>
-                  ))}
-                </select>
-              </label>
+                  ariaLabel="Kutu veri kaynağı"
+                  options={[
+                    { value: '', label: 'Sabit değer' },
+                    ...VERI_KAYNAKLARI.map(item => ({ value: item.kod, label: item.etiket })),
+                  ]}
+                  onChange={val => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, veri_kaynagi: val } })}
+                />
+              </div>
               {!alan.metin_kutusu.veri_kaynagi && (
                 <label>
                   Kutu sabit değeri
@@ -1671,17 +1753,20 @@ function AlanFormu({ alan, onPatch, onTur, onDelete, onDuplicate, onFocus, onBlu
                   onChange={value => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, bosluk_mm: roundMm(clamp(value, 0, 30)) } })}
                 />
                 <Num label="Punto" value={alan.metin_kutusu.punto} step="0.5" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, punto: roundMm(value) } })} />
-                <label>
-                  Hizalama
-                  <select
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+                  <span>Hizalama</span>
+                  <AuraSelect
+                    size="sm"
                     value={alan.metin_kutusu.hizalama}
-                    onChange={event => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, hizalama: event.target.value as MetinKutusu['hizalama'] } })}
-                  >
-                    <option value="sol">Sol</option>
-                    <option value="orta">Orta</option>
-                    <option value="sag">Sağ</option>
-                  </select>
-                </label>
+                    ariaLabel="Kutu hizalama"
+                    options={[
+                      { value: 'sol', label: 'Sol' },
+                      { value: 'orta', label: 'Orta' },
+                      { value: 'sag', label: 'Sağ' },
+                    ]}
+                    onChange={val => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, hizalama: val as MetinKutusu['hizalama'] } })}
+                  />
+                </div>
               </div>
               <p className={s.note}>Kutular birbirine değer. Daire boşluğu, şerit ile dairelerin arasını açar. Sıfırken daireye yapışıktır.</p>
             </>
@@ -1694,14 +1779,20 @@ function AlanFormu({ alan, onPatch, onTur, onDelete, onDuplicate, onFocus, onBlu
           <Num label="Genişlik (mm)" value={alan.genislik_mm} step="0.5" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ genislik_mm: roundMm(value) })} />
           <Num label="Yükseklik (mm)" value={alan.yukseklik_mm} step="0.5" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ yukseklik_mm: roundMm(value) })} />
           <Num label="Karakter aralığı" value={alan.karakter_araligi} step="0.1" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ karakter_araligi: roundMm(value) })} />
-          <label>
-            Hizalama
-            <select value={alan.hizalama} onChange={event => onPatch({ hizalama: event.target.value as DaireAlan['hizalama'] })}>
-              <option value="sol">Sol</option>
-              <option value="orta">Orta</option>
-              <option value="sag">Sağ</option>
-            </select>
-          </label>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
+            <span>Hizalama</span>
+            <AuraSelect
+              size="sm"
+              value={alan.hizalama}
+              ariaLabel="Metin hizalama"
+              options={[
+                { value: 'sol', label: 'Sol' },
+                { value: 'orta', label: 'Orta' },
+                { value: 'sag', label: 'Sağ' },
+              ]}
+              onChange={val => onPatch({ hizalama: val as DaireAlan['hizalama'] })}
+            />
+          </div>
         </div>
       )}
       {uyarilar.map(uyari => <p key={uyari} className={s.warn}>{uyari}</p>)}

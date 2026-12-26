@@ -1,5 +1,6 @@
 'use client';
 
+import { AlertTriangle, CalendarPlus, MessageSquare, Phone } from 'lucide-react';
 import WhatsAppChatButton from '@/components/communication/WhatsAppChatButton';
 
 interface CoachStudentQuickActionsProps {
@@ -11,6 +12,7 @@ interface CoachStudentQuickActionsProps {
   ogrenciAd?: string;
   onGorusme: () => void;
   onRisk: () => void;
+  onCall?: () => void;
   compact?: boolean;
 }
 
@@ -23,6 +25,7 @@ export default function CoachStudentQuickActions({
   ogrenciAd,
   onGorusme,
   onRisk,
+  onCall,
   compact = false,
 }: CoachStudentQuickActionsProps) {
   const veliTel = veliTelefon?.replace(/\s/g, '') || '';
@@ -36,18 +39,39 @@ export default function CoachStudentQuickActions({
       onKeyDown={(e) => e.stopPropagation()}
     >
       {telHref ? (
-        <a
-          href={telHref}
-          className="coach-student-action-btn"
-          title={veliTel ? 'Veli ara' : 'Öğrenci ara'}
-          onClick={(e) => e.stopPropagation()}
-        >
-          📞
-          {!compact && <span>{veliTel ? 'Veli' : 'Ara'}</span>}
-        </a>
+        onCall ? (
+          <button
+            type="button"
+            className="coach-student-action-btn"
+            title={veliTel ? 'Veli / öğrenci ara' : 'İletişime geç'}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onCall();
+            }}
+          >
+            <Phone size={14} strokeWidth={2} aria-hidden />
+            {!compact && <span>{veliTel ? 'Veli Ara' : 'Ara'}</span>}
+          </button>
+        ) : (
+          <a
+            href={telHref}
+            className="coach-student-action-btn"
+            title={veliTel ? 'Veli ara' : 'Öğrenci ara'}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <Phone size={14} strokeWidth={2} aria-hidden />
+            {!compact && <span>{veliTel ? 'Veli Ara' : 'Ara'}</span>}
+          </a>
+        )
       ) : (
-        <button type="button" className="coach-student-action-btn is-disabled" disabled title="Telefon yok">
-          📞
+        <button
+          type="button"
+          className="coach-student-action-btn is-disabled"
+          disabled
+          title="Telefon yok"
+        >
+          <Phone size={14} strokeWidth={2} aria-hidden />
           {!compact && <span>Ara</span>}
         </button>
       )}
@@ -59,7 +83,7 @@ export default function CoachStudentQuickActions({
           contactLabel={ogrenciAd || 'Öğrenci'}
           className="coach-student-action-btn coach-student-action-btn--whatsapp coach-student-action-btn--wa-ogrenci"
           title="Öğrenciye WhatsApp"
-          size={13}
+          size={14}
           variant={compact ? 'icon' : 'pill'}
           label="Öğrenci"
         />
@@ -73,7 +97,7 @@ export default function CoachStudentQuickActions({
           contactLabel={ogrenciAd ? `${ogrenciAd} velisi` : 'Veli'}
           className="coach-student-action-btn coach-student-action-btn--whatsapp coach-student-action-btn--wa-veli"
           title="Veliye WhatsApp"
-          size={13}
+          size={14}
           variant={compact ? 'icon' : 'pill'}
           label="Veli"
         />
@@ -86,7 +110,7 @@ export default function CoachStudentQuickActions({
           disabled
           title="Telefon yok — öğrenci kartından kontrol edin"
         >
-          💬
+          <MessageSquare size={14} strokeWidth={2} aria-hidden />
           {!compact && <span>Mesaj</span>}
         </button>
       ) : null}
@@ -101,7 +125,7 @@ export default function CoachStudentQuickActions({
         }}
         title="Görüşme ekle"
       >
-        🗓️
+        <CalendarPlus size={14} strokeWidth={2} aria-hidden />
         {!compact && <span>Görüşme</span>}
       </button>
       <button
@@ -114,7 +138,7 @@ export default function CoachStudentQuickActions({
         }}
         title="Risk bildir"
       >
-        ⚠️
+        <AlertTriangle size={14} strokeWidth={2} aria-hidden />
         {!compact && <span>Risk</span>}
       </button>
     </div>

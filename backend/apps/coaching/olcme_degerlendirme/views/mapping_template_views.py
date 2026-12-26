@@ -33,7 +33,7 @@ def _visible_templates(request):
 
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def list_mapping_templates(request):
     """
     GET /exams/mapping-templates/?exam_type=YKS_TYT
@@ -50,7 +50,7 @@ def list_mapping_templates(request):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def create_mapping_template(request):
     """
     POST /exams/mapping-templates/
@@ -68,7 +68,7 @@ def create_mapping_template(request):
 
 @api_view(['DELETE'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def delete_mapping_template(request, template_pk):
     """
     DELETE /exams/mapping-templates/{template_pk}/

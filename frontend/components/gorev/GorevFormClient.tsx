@@ -10,6 +10,7 @@ import {
 import PersonelUserPicker, { type SelectedPersonel } from '@/components/gorev/PersonelUserPicker';
 import GorevRichTextEditor, { type GorevEditorHandle } from '@/components/gorev/editor/GorevRichTextEditor';
 import '@/components/gorev/editor/gorev-editor.css';
+import PortalSelect from '@/components/ui/PortalSelect';
 
 const ROLLER = [
   { code: 'koc', label: 'Koçlar' },
@@ -222,20 +223,27 @@ export default function GorevFormClient({ gorevId }: Props) {
         ) : (
           <label className="gorev-field">
             <span>Görev tipi</span>
-            <select value={gorevTipiId} onChange={e => setGorevTipiId(e.target.value)}>
-              {gorevTipler.map(t => (
-                <option key={t.id} value={t.id}>{t.ikon} {t.ad}</option>
-              ))}
-            </select>
+            <PortalSelect
+              fullWidth
+              ariaLabel="Görev tipi"
+              value={gorevTipiId}
+              onChange={(val) => setGorevTipiId(val)}
+              options={gorevTipler.map((t) => ({ value: String(t.id), label: `${t.ikon} ${t.ad}` }))}
+            />
           </label>
         )}
         <label className="gorev-field">
           <span>Öncelik</span>
-          <select value={oncelik} onChange={e => setOncelik(e.target.value as GorevOncelik)}>
-            {(Object.keys(ONCELIK_LABELS) as GorevOncelik[]).map(k => (
-              <option key={k} value={k}>{ONCELIK_LABELS[k]}</option>
-            ))}
-          </select>
+          <PortalSelect
+            fullWidth
+            ariaLabel="Öncelik"
+            value={oncelik}
+            onChange={(val) => setOncelik(val as GorevOncelik)}
+            options={(Object.keys(ONCELIK_LABELS) as GorevOncelik[]).map((k) => ({
+              value: k,
+              label: ONCELIK_LABELS[k],
+            }))}
+          />
         </label>
       </div>
 
@@ -280,11 +288,13 @@ export default function GorevFormClient({ gorevId }: Props) {
           </div>
 
           {hedefTipi === 'ROL' && (
-            <select value={hedefRol} onChange={e => setHedefRol(e.target.value)} className="gorev-select-block">
-              {ROLLER.map(r => (
-                <option key={r.code} value={r.code}>{r.label}</option>
-              ))}
-            </select>
+            <PortalSelect
+              fullWidth
+              ariaLabel="Hedef rol"
+              value={hedefRol}
+              onChange={(val) => setHedefRol(val)}
+              options={ROLLER.map((r) => ({ value: r.code, label: r.label }))}
+            />
           )}
 
           {hedefTipi === 'KULLANICI' && (

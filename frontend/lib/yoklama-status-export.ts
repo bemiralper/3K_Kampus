@@ -1,24 +1,39 @@
 import { downloadBlob, downloadJsPdf } from "@/lib/download-file";
 import { getContextHeaders } from "@/lib/api";
-import type { CoachDayRosterRow, CoachDayRosterStatus, ClassPeriodCode } from "@/lib/academic-api";
+import type { CoachDayRosterRow, CoachDayRosterSource, CoachDayRosterStatus, ClassPeriodCode } from "@/lib/academic-api";
 
 export type YoklamaExportFormat = "pdf" | "xlsx" | "csv";
+export type YoklamaExportSource = "all" | CoachDayRosterSource;
 
-const HEADER = ["Sınıf", "Periyot", "Öğrenci", "Durum", "Saat", "Not"];
+const HEADER = ["Kaynak", "Sınıf / Salon", "Periyot", "Öğrenci", "Durum", "Saat", "Çıkış", "Not"];
 
 function toMatrix(rows: CoachDayRosterRow[]) {
   return rows.map((r) => [
+    r.source_label || (r.source === "LIBRARY" ? "Kütüphane" : "Sınıf"),
     r.classroom_ad,
     r.period_label,
-    r.student_name,
+    r.student_name.replace(/\s+/g, " ").trim(),
     r.status_display,
     r.late_time || "",
+    r.exit_time || "",
     r.note || "",
   ]);
 }
 
 function fileStamp(date: string) {
   return date.replaceAll("-", "");
+}
+
+function sourceTitle(source?: YoklamaExportSource) {
+  if (source === "CLASS") return "Sınıf yoklaması";
+  if (source === "LIBRARY") return "Kütüphane yoklaması";
+  return "Günlük yoklama";
+}
+
+function sourceFilePrefix(source?: YoklamaExportSource) {
+  if (source === "CLASS") return "sinif_yoklama";
+  if (source === "LIBRARY") return "kutuphane_yoklama";
+  return "gunluk_yoklama";
 }
 
 export async function exportYoklamaStatusList(opts: {
@@ -29,9 +44,11 @@ export async function exportYoklamaStatusList(opts: {
   format: YoklamaExportFormat;
   statuses?: CoachDayRosterStatus[];
   classroomIds?: number[];
+  libraryIds?: string[];
   period?: "all" | ClassPeriodCode;
+  source?: YoklamaExportSource;
 }) {
-  const { rows, date, dateLabel, filterSummary, format } = opts;
+  const { rows, date, dateLabel, filterSummary, format, source } = opts;
   const stamp = fileStamp(date);
   const body = toMatrix(rows);
 
@@ -41,12 +58,20 @@ export async function exportYoklamaStatusList(opts: {
       format,
       statuses: opts.statuses,
       classroomIds: opts.classroomIds,
+      libraryIds: opts.libraryIds,
       period: opts.period,
+      source,
     });
     return;
   }
 
-  await exportYoklamaPdf({ rows: body, dateLabel, filterSummary, fileName: `sinif_yoklama_${stamp}.pdf` });
+  await exportYoklamaPdf({
+    rows: body,
+    title: sourceTitle(source),
+    dateLabel,
+    filterSummary,
+    fileName: `${sourceFilePrefix(source)}_${stamp}.pdf`,
+  });
 }
 
 async function downloadStyledRosterFile(opts: {
@@ -54,12 +79,16 @@ async function downloadStyledRosterFile(opts: {
   format: "xlsx" | "csv";
   statuses?: string[];
   classroomIds?: number[];
+  libraryIds?: string[];
   period?: string;
+  source?: YoklamaExportSource;
 }) {
   const q = new URLSearchParams({ date: opts.date, file_format: opts.format });
   if (opts.statuses?.length) q.set("statuses", opts.statuses.join(","));
   if (opts.classroomIds?.length) q.set("classroom_ids", opts.classroomIds.join(","));
+  if (opts.libraryIds?.length) q.set("library_ids", opts.libraryIds.join(","));
   if (opts.period && opts.period !== "all") q.set("period", opts.period);
+  if (opts.source && opts.source !== "all") q.set("source", opts.source);
   const res = await fetch(`/api/academic/class-period-attendance/coach-day-roster/export/?${q}`, {
     credentials: "include",
     headers: getContextHeaders(),
@@ -71,7 +100,7 @@ async function downloadStyledRosterFile(opts: {
   const blob = await res.blob();
   const cd = res.headers.get("Content-Disposition") || "";
   const match = cd.match(/filename="?([^"]+)"?/i);
-  downloadBlob(blob, match?.[1] || `sinif_yoklama_${fileStamp(opts.date)}.${opts.format}`);
+  downloadBlob(blob, match?.[1] || `${sourceFilePrefix(opts.source)}_${fileStamp(opts.date)}.${opts.format}`);
 }
 
 async function loadRoboto() {
@@ -92,11 +121,13 @@ const STATUS_RGB: Record<string, [number, number, number]> = {
   Var: [4, 120, 87],
   Geç: [180, 83, 9],
   Yok: [185, 28, 28],
-  İzinli: [29, 78, 216],
+  İzinli: [109, 40, 217],
+  "Masada Değil": [126, 34, 206],
 };
 
 async function exportYoklamaPdf(opts: {
   rows: string[][];
+  title: string;
   dateLabel: string;
   filterSummary?: string;
   fileName: string;
@@ -120,7 +151,7 @@ async function exportYoklamaPdf(opts: {
   doc.setFont("Roboto", "bold");
   doc.setFontSize(15);
   doc.setTextColor(255, 255, 255);
-  doc.text("Sınıf yoklaması", 12, 12);
+  doc.text(opts.title, 12, 12);
   doc.setFont("Roboto", "normal");
   doc.setFontSize(9);
   doc.setTextColor(214, 228, 242);
@@ -144,8 +175,8 @@ async function exportYoklamaPdf(opts: {
     theme: "grid",
     styles: {
       font: "Roboto",
-      fontSize: 9,
-      cellPadding: 2.2,
+      fontSize: 8.5,
+      cellPadding: 2.1,
       textColor: [15, 23, 42],
       lineColor: [226, 232, 240],
       lineWidth: 0.2,
@@ -161,15 +192,17 @@ async function exportYoklamaPdf(opts: {
     },
     alternateRowStyles: { fillColor: [248, 250, 252] },
     columnStyles: {
-      0: { cellWidth: 28 },
-      1: { cellWidth: 28 },
-      2: { cellWidth: 48 },
-      3: { cellWidth: 22, halign: "center", fontStyle: "bold" },
-      4: { cellWidth: 16, halign: "center" },
+      0: { cellWidth: 19, halign: "center" },
+      1: { cellWidth: 25 },
+      2: { cellWidth: 16 },
+      3: { cellWidth: 38 },
+      4: { cellWidth: 20, halign: "center", fontStyle: "bold" },
+      5: { cellWidth: 13, halign: "center" },
+      6: { cellWidth: 13, halign: "center" },
     },
     margin: { left: 10, right: 10, top: 34, bottom: 14 },
     didParseCell: (data) => {
-      if (data.section !== "body" || data.column.index !== 3) return;
+      if (data.section !== "body" || data.column.index !== 4) return;
       const color = STATUS_RGB[String(data.cell.raw || "")];
       if (color) data.cell.styles.textColor = color;
     },
@@ -182,7 +215,7 @@ async function exportYoklamaPdf(opts: {
     doc.setFont("Roboto", "normal");
     doc.setFontSize(7.5);
     doc.setTextColor(100, 116, 139);
-    doc.text("Sınıf yoklaması", 10, ph - 6);
+    doc.text(opts.title, 10, ph - 6);
     doc.text(`Sayfa ${i} / ${pages}`, pw - 10, ph - 6, { align: "right" });
   }
 

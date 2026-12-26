@@ -42,7 +42,9 @@
 }
 
 :global([data-coach-theme="dark"]) .dialog,
-:global([data-theme="dark"]) .dialog {
+:global([data-admin-theme="dark"]) .dialog,
+:global([data-theme="dark"]) .dialog,
+:global([data-admin-theme="dark"]) .dialog {
   --ws-primary: #0284c7;
   --ws-primary-dark: #0369a1;
   --ws-primary-soft: rgba(56, 189, 248, 0.16);
@@ -91,7 +93,9 @@
 }
 
 :global([data-coach-theme="dark"]) .iconTile,
-:global([data-theme="dark"]) .iconTile {
+:global([data-admin-theme="dark"]) .iconTile,
+:global([data-theme="dark"]) .iconTile,
+:global([data-admin-theme="dark"]) .iconTile {
   color: #7dd3fc;
 }
 
@@ -169,7 +173,9 @@
 }
 
 :global([data-coach-theme="dark"]) .tipIcon,
-:global([data-theme="dark"]) .tipIcon {
+:global([data-admin-theme="dark"]) .tipIcon,
+:global([data-theme="dark"]) .tipIcon,
+:global([data-admin-theme="dark"]) .tipIcon {
   color: #7dd3fc;
 }
 
@@ -240,7 +246,9 @@
 }
 
 :global([data-coach-theme="dark"]) .emptyLink,
-:global([data-theme="dark"]) .emptyLink {
+:global([data-admin-theme="dark"]) .emptyLink,
+:global([data-theme="dark"]) .emptyLink,
+:global([data-admin-theme="dark"]) .emptyLink {
   color: #7dd3fc;
 }
 

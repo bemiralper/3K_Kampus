@@ -25,7 +25,8 @@ class CurriculumCatalogTest(TestCase):
         self.kurum = Kurum.objects.create(ad='Kat Kurum', kod='KATK')
         self.sube = Sube.objects.create(kurum=self.kurum, ad='Merkez', kod='KATK-M')
         self.yil = EgitimYili.objects.create(baslangic_yil=2025, bitis_yil=2026, aktif_mi=True)
-        self.user = User.objects.create_user(username='katuser', password='test')
+        self.user = User.objects.create_superuser(username='katadmin', password='test', email='kat@test.local')
+        self.plain_user = User.objects.create_user(username='katuser', password='test')
         self.client = APIClient()
         self.client.force_authenticate(user=self.user)
         self.headers = {
@@ -145,3 +146,14 @@ class CurriculumCatalogTest(TestCase):
         res = self.client.get(f'{BASE}/catalog/export/?codes=TURKCE', **self.headers)
         payload = json.loads(res.content.decode())
         self.assertEqual([s['code'] for s in payload['subjects']], ['TURKCE'])
+
+    def test_unprivileged_user_blocked_from_import(self):
+        client = APIClient()
+        client.force_authenticate(user=self.plain_user)
+        upload = SimpleUploadedFile('katalog.json', b'{}', content_type='application/json')
+        res = client.post(
+            f'{BASE}/catalog/import/',
+            {'file': upload, 'mode': 'replace'},
+            **self.headers,
+        )
+        self.assertEqual(res.status_code, 403)

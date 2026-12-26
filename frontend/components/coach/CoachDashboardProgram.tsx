@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
+import PortalSelect from "@/components/ui/PortalSelect";
 import {
   downloadHaftalikProgramPdf,
   fetchHaftalikProgram,
@@ -80,16 +81,14 @@ export default function CoachDashboardProgram() {
         </div>
         <div className="coach-dash-program-actions">
           {program?.can_pick_coach && program.coaches.length > 0 ? (
-            <select
-              className="coach-dash-coach"
-              aria-label="Koç"
-              value={program.coach_id ?? ""}
-              onChange={(event) => setCoachId(Number(event.target.value) || null)}
-            >
-              {program.coaches.map((coach) => (
-                <option key={coach.id} value={coach.id}>{coach.name}</option>
-              ))}
-            </select>
+            <PortalSelect
+              size="sm"
+              align="right"
+              ariaLabel="Koç"
+              value={String(program.coach_id ?? "")}
+              onChange={(val) => setCoachId(Number(val) || null)}
+              options={program.coaches.map((coach) => ({ value: String(coach.id), label: coach.name }))}
+            />
           ) : null}
           <button type="button" className="coach-dash-pdf" onClick={() => void download()} disabled={!program?.coach_id || downloading}>
             {downloading ? "Hazırlanıyor…" : "PDF"}

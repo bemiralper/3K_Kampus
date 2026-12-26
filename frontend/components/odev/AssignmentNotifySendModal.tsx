@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState, useRef } from "react";
 import Link from "next/link";
+import { Download, MessageCircle, Send, X } from "lucide-react";
 import { newOperationKey } from "@/lib/operation-key";
 import {
   downloadAssignmentServerPdf,
@@ -235,103 +236,76 @@ export default function AssignmentNotifySendModal({
 
   return (
     <div
-      className="odev-notify-overlay"
+      className="odev-notify-overlay wa-modal-backdrop"
       onClick={(e) => { if (e.target === e.currentTarget && !sending) onClose(); }}
       style={{
         position: "fixed", inset: 0, zIndex: 3000,
-        background: "rgba(15,23,42,0.55)", display: "flex",
-        alignItems: "center", justifyContent: "center", padding: 16,
+        display: "flex", alignItems: "center", justifyContent: "center", padding: 16,
       }}
     >
-      <div
-        style={{
-          background: "#fff", borderRadius: 14, width: "100%", maxWidth: 640,
-          maxHeight: "88vh", display: "flex", flexDirection: "column",
-          boxShadow: "0 24px 80px rgba(0,0,0,0.25)",
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div style={{ padding: "16px 20px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", gap: 12 }}>
-          <div>
-            <h3 style={{ margin: 0, fontSize: 16, fontWeight: 700, color: "#0f172a" }}>
-              WhatsApp — {TYPE_LABELS[notifyType]}
-            </h3>
-            <p style={{ margin: "4px 0 0", fontSize: 12, color: "#64748b" }}>
-              {studentName || previewTitle} · {sendable.length} alıcı seçili · sunucuda PDF oluşturulacak
-            </p>
+      <div className="wa-modal-card" onClick={(e) => e.stopPropagation()}>
+        <div className="wa-modal-head">
+          <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+            <span className="wa-modal-icon" aria-hidden>
+              <MessageCircle size={18} strokeWidth={2.2} />
+            </span>
+            <div style={{ minWidth: 0 }}>
+              <h3 className="wa-modal-title">
+                WhatsApp — {TYPE_LABELS[notifyType]}
+              </h3>
+              <p className="wa-modal-sub">
+                {studentName || previewTitle} · {sendable.length} alıcı seçili · sunucuda PDF oluşturulacak
+              </p>
+            </div>
           </div>
-          <button type="button" onClick={onClose} disabled={sending} style={{ border: "none", background: "transparent", fontSize: 20, cursor: "pointer", color: "#64748b" }}>×</button>
+          <button type="button" className="wa-modal-close" onClick={onClose} disabled={sending} aria-label="Kapat">
+            <X size={16} strokeWidth={2.2} />
+          </button>
         </div>
 
         {!loading && sendMode === "meta_template" && (
-          <div style={{
-            margin: "12px 20px 0", padding: "10px 12px", borderRadius: 10,
-            background: "#ecfdf5", border: "1px solid #a7f3d0", fontSize: 12, color: "#065f46", lineHeight: 1.45,
-          }}>
-            Meta Document şablonu ile gönderilecek — veli/öğrenci WhatsApp’ta metin ve PDF’yi aynı mesajda görür.
-            {(metaTplVeli || metaTplOgrenci) && (
-              <div style={{ marginTop: 4, opacity: 0.9 }}>
-                {metaTplVeli ? `Veli: ${metaTplVeli}` : null}
-                {metaTplVeli && metaTplOgrenci ? " · " : null}
-                {metaTplOgrenci ? `Öğrenci: ${metaTplOgrenci}` : null}
-              </div>
-            )}
+          <div className="wa-modal-banner">
+            Veli ve öğrenci WhatsApp’ta ödev metnini ve PDF planını aynı mesajda görür.
           </div>
         )}
 
         {loading ? (
-          <div style={{ padding: 40, textAlign: "center", color: "#64748b" }}>Alıcılar yükleniyor…</div>
+          <div className="wa-modal-loading">Alıcılar yükleniyor…</div>
         ) : successMsg ? (
-          <div style={{ padding: 24 }}>
-            <div style={{ color: "#059669", fontSize: 14, fontWeight: 600, marginBottom: 8 }}>{successMsg}</div>
-            <p style={{ margin: "0 0 16px", fontSize: 12, color: "#64748b" }}>
+          <div className="wa-modal-state">
+            <div className="wa-modal-success">{successMsg}</div>
+            <p className="wa-modal-sub" style={{ marginBottom: 16 }}>
               Aynı PDF’i istediğiniz zaman ödev detayından veya buradan yeniden indirebilirsiniz.
             </p>
-            {pdfError && (
-              <div style={{ color: "#dc2626", fontSize: 12, marginBottom: 10 }}>{pdfError}</div>
-            )}
+            {pdfError && <div className="wa-modal-error" style={{ marginBottom: 10 }}>{pdfError}</div>}
             <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
               {assignHomeworkHref && notifyType === "report" && (
-                <Link
-                  href={assignHomeworkHref}
-                  style={{
-                    padding: "8px 14px", borderRadius: 8, border: "none",
-                    background: "#4f46e5", color: "#fff", cursor: "pointer", fontWeight: 700,
-                    textDecoration: "none", display: "inline-flex", alignItems: "center",
-                  }}
-                >
+                <Link href={assignHomeworkHref} className="wa-btn-primary">
                   Yeni ödev ver
                 </Link>
               )}
-              <button
-                type="button"
-                onClick={handleDownloadPdf}
-                disabled={pdfBusy}
-                style={{
-                  padding: "8px 14px", borderRadius: 8, border: "1px solid #93c5fd",
-                  background: "#eff6ff", color: "#1d4ed8", cursor: pdfBusy ? "wait" : "pointer", fontWeight: 600,
-                }}
-              >
+              <button type="button" className="wa-btn-secondary" onClick={handleDownloadPdf} disabled={pdfBusy}>
+                <Download size={14} strokeWidth={2.2} />
                 {pdfBusy ? "PDF hazırlanıyor…" : "PDF indir"}
               </button>
-              <button type="button" onClick={onClose} style={{ padding: "8px 14px", borderRadius: 8, border: "none", background: "#059669", color: "#fff", cursor: "pointer" }}>
+              <button type="button" className="wa-btn-success" onClick={onClose}>
                 Kapat
               </button>
             </div>
           </div>
         ) : error ? (
-          <div style={{ padding: 24 }}>
-            <div style={{ color: "#dc2626", fontSize: 13, marginBottom: 12 }}>{error}</div>
+          <div className="wa-modal-state">
+            <div className="wa-modal-error" style={{ marginBottom: 12 }}>{error}</div>
             <button
               type="button"
+              className="wa-btn-secondary"
               onClick={() => { setError(""); setPreviewAttempt((n) => n + 1); }}
-              style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid #e2e8f0", background: "#fff", cursor: "pointer" }}
             >
               Yeniden yükle
             </button>
           </div>
         ) : (
-          <div style={{ overflowY: "auto", padding: "12px 16px", flex: 1 }}>
+          <div className="wa-modal-body">
             {recipients.map((r) => {
               const key = recipientKey(r);
               const blocked = Boolean(r.skip_reason);
@@ -341,11 +315,8 @@ export default function AssignmentNotifySendModal({
               return (
                 <div
                   key={key}
-                  style={{
-                    display: "grid", gridTemplateColumns: "28px 1fr", gap: 10,
-                    padding: "10px 8px", borderBottom: "1px solid #f1f5f9",
-                    opacity: blocked ? 0.55 : 1,
-                  }}
+                  className="wa-recipient-row"
+                  style={{ opacity: blocked ? 0.55 : 1 }}
                 >
                   <label style={{ display: "flex", alignItems: "flex-start", paddingTop: 2 }}>
                     {!blocked && (
@@ -353,26 +324,27 @@ export default function AssignmentNotifySendModal({
                     )}
                   </label>
                   <div>
-                    <div style={{ fontSize: 13, fontWeight: 600, color: "#0f172a" }}>
+                    <div className="wa-recipient-name">
                       {typeLabel}: {r.display_name || "—"}
                       {r.telefon ? ` · ${r.telefon}` : ""}
                     </div>
                     {r.skip_reason && (
-                      <div style={{ fontSize: 11, color: "#b45309", marginTop: 2 }}>{r.skip_reason}</div>
+                      <div className="wa-recipient-warn">{r.skip_reason}</div>
                     )}
                     {historyLabel && (
-                      <div style={{ fontSize: 11, color: "#0369a1", marginTop: 2, fontWeight: 500 }}>
-                        📤 {historyLabel}
+                      <div className="wa-recipient-history">
+                        <Send size={11} strokeWidth={2.2} aria-hidden />
+                        <span>{historyLabel}</span>
                       </div>
                     )}
                     {r.send_history?.some((history) => history.status === "UNKNOWN") && (
-                      <div role="alert" style={{ fontSize: 12, color: "#b45309", marginTop: 6 }}>
+                      <div role="alert" className="wa-recipient-warn" style={{ marginTop: 6 }}>
                         Önceki gönderimin sonucu belirsiz. Yeniden gönderim çift mesaja yol açabilir.
                         İletişim geçmişini doğruladıktan sonra alıcıyı elle seçebilirsiniz.
                       </div>
                     )}
                     {(r.send_history?.length ?? 0) > 0 && (
-                      <details style={{ fontSize: 10, color: "#64748b", marginTop: 4 }}>
+                      <details className="wa-recipient-details">
                         <summary style={{ cursor: "pointer" }}>Gönderim geçmişi</summary>
                         <ul style={{ margin: "4px 0 0", paddingLeft: 16 }}>
                           {r.send_history!.map((h, i) => (
@@ -381,38 +353,30 @@ export default function AssignmentNotifySendModal({
                         </ul>
                       </details>
                     )}
-                    <div style={{
-                      fontSize: 11, color: "#64748b", marginTop: 6, whiteSpace: "pre-wrap",
-                      maxHeight: 60, overflow: "hidden", lineHeight: 1.4,
-                    }}>
-                      {r.body}
-                    </div>
+                    <div className="wa-recipient-preview">{r.body}</div>
                   </div>
                 </div>
               );
             })}
             {recipients.length === 0 && (
-              <div style={{ padding: 32, textAlign: "center", color: "#64748b" }}>Gönderilecek alıcı bulunamadı.</div>
+              <div className="wa-modal-loading">Gönderilecek alıcı bulunamadı.</div>
             )}
           </div>
         )}
 
         {!successMsg && !error && (
-          <div style={{ padding: "12px 16px", borderTop: "1px solid #e2e8f0", display: "flex", justifyContent: "flex-end", gap: 8 }}>
-            <button type="button" onClick={onClose} disabled={sending} style={{ padding: "8px 14px", borderRadius: 8, border: "1px solid #e2e8f0", background: "#fff", cursor: "pointer" }}>
+          <div className="wa-modal-foot">
+            <button type="button" className="wa-btn-secondary" onClick={onClose} disabled={sending}>
               Vazgeç
             </button>
             <button
               type="button"
+              className="wa-btn-success"
               onClick={handleSend}
               disabled={sending || loading || sendable.length === 0 || Boolean(successMsg)}
-              style={{
-                padding: "8px 16px", borderRadius: 8, border: "none",
-                background: sendable.length ? "#059669" : "#94a3b8",
-                color: "#fff", fontWeight: 600, cursor: sendable.length ? "pointer" : "not-allowed",
-              }}
             >
-              {sendButtonLabel}
+              <Send size={14} strokeWidth={2.2} />
+              <span>{sendButtonLabel}</span>
             </button>
           </div>
         )}

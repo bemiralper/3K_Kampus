@@ -3,6 +3,7 @@
 import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ArrowLeft, Download } from 'lucide-react';
 import {
   deleteGorev,
   downloadGorevPdf,
@@ -101,23 +102,31 @@ export default function GorevRecordPage({ gorevId, listHref, mode }: Props) {
   const handleDelete = async () => {
     if (!confirm(`"${g.baslik}" görevini silmek istediğinize emin misiniz?`)) return;
     setDeleting(true);
+    setError('');
     const res = await deleteGorev(g.id);
     setDeleting(false);
     if (res.success) router.push(listHref);
+    else setError(res.error || 'Görev silinemedi.');
   };
 
   const handleAction = async (actionId: GorevActionId) => {
     if (!mine || actionId === 'open_related') return;
     setSaving(true);
+    setError('');
     try {
-      if (actionId === 'complete') {
-        await updateAtama(mine.id, { durum: 'TAMAMLANDI' as GorevDurum, notlar });
-      } else if (actionId === 'not_complete') {
-        await updateAtama(mine.id, { durum: 'TAMAMLANMADI' as GorevDurum, notlar });
-      } else if (actionId === 'meeting_planned') {
-        await updateAtama(mine.id, { gorusuldu: true, notlar });
+      const res =
+        actionId === 'complete'
+          ? await updateAtama(mine.id, { durum: 'TAMAMLANDI' as GorevDurum, notlar })
+          : actionId === 'not_complete'
+            ? await updateAtama(mine.id, { durum: 'TAMAMLANMADI' as GorevDurum, notlar })
+            : await updateAtama(mine.id, { gorusuldu: true, notlar });
+      if (!res.success) {
+        setError(res.error || 'İşlem kaydedilemedi. Tekrar deneyin.');
+        return;
       }
       router.push(listHref);
+    } catch {
+      setError('İşlem kaydedilemedi. Bağlantıyı kontrol edin.');
     } finally {
       setSaving(false);
     }
@@ -200,14 +209,17 @@ export default function GorevRecordPage({ gorevId, listHref, mode }: Props) {
   return (
     <div className={`gorev-record-page gorev-record--${mode}`}>
       <div className="gorev-record-toolbar">
-        <Link href={listHref} className="gorev-record-back">← Görevler</Link>
+        <Link href={listHref} className="gorev-record-back">
+          <ArrowLeft size={14} /> Görevler
+        </Link>
         <div className="gorev-record-toolbar-actions">
           <button type="button" className="gorev-btn gorev-btn-ghost" disabled={pdfBusy} onClick={() => void downloadPdf()}>
-            {pdfBusy ? 'Hazırlanıyor…' : 'PDF indir'}
+            <Download size={14} /> {pdfBusy ? 'Hazırlanıyor…' : 'PDF indir'}
           </button>
           <div className="gorev-record-actions">{actionButtons}</div>
         </div>
       </div>
+      {error ? <p className="gorev-record-pdf-error">{error}</p> : null}
       {pdfError ? <p className="gorev-record-pdf-error">{pdfError}</p> : null}
       <article className="gorev-record-card">
         <header className="gorev-record-head">
@@ -215,7 +227,7 @@ export default function GorevRecordPage({ gorevId, listHref, mode }: Props) {
             <span className={`gorev-kind ${bilgi ? 'gorev-kind--info' : 'gorev-kind--task'}`}>
               {bilgi ? 'Bilgilendirme' : 'Görev'}
             </span>
-            {tip && !bilgi ? <span className="gorev-drawer-tip">{tip.ikon} {tip.ad}</span> : null}
+            {tip && !bilgi ? <span className="gorev-drawer-tip">{tip.ad}</span> : null}
             {statusLabel ? <span className="gorev-badge gorev-badge-durum">{statusLabel}</span> : null}
             {mine?.gecikti_mi && mode === 'assignee' ? <span className="gorev-record-late">Gecikmiş</span> : null}
           </div>

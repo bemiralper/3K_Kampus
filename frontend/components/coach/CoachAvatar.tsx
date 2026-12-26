@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useState } from "react";
 import { resolveMediaUrl } from "@/lib/resolve-media-url";
 
 type CoachAvatarProps = {
@@ -24,9 +25,15 @@ export default function CoachAvatar({
 }: CoachAvatarProps) {
   const px = SIZE_MAP[size];
   const resolved = resolveMediaUrl(src);
-  const initial = name.trim().charAt(0).toUpperCase() || "?";
+  const [failed, setFailed] = useState(false);
 
-  if (resolved) {
+  useEffect(() => {
+    setFailed(false);
+  }, [resolved]);
+
+  const initial = name.trim().charAt(0).toLocaleUpperCase("tr") || "?";
+
+  if (resolved && !failed) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
@@ -37,6 +44,7 @@ export default function CoachAvatar({
         className={`coach-avatar-img coach-avatar-${size}${className ? ` ${className}` : ""}`}
         loading="lazy"
         decoding="async"
+        onError={() => setFailed(true)}
       />
     );
   }

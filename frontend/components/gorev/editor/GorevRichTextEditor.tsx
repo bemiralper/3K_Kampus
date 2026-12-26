@@ -19,6 +19,7 @@ import {
 } from 'lucide-react';
 import { importGorevImageFromUrl, uploadGorevDosya, type GorevDosya } from '@/lib/gorev-api';
 import { createGorevExtensions } from './extensions';
+import PortalSelect from '@/components/ui/PortalSelect';
 import {
   extractDosyaIds, featureCounts, formatHtml, htmlWarnings, normalizeDosyaSrc, normalizeHref,
   normalizeOutgoing, sanitizeGorevHtml, toEditorHtml, unknownTags,
@@ -685,14 +686,40 @@ const GorevRichTextEditor = forwardRef<GorevEditorHandle, { value: string; onRea
                   <ToolButton title="Biçimi temizle" onClick={() => editor.chain().focus().unsetAllMarks().clearNodes().run()}><RemoveFormatting size={16} /></ToolButton>
                 </div>
                 <div className="rte-group rte-selects">
-                  <select aria-label="Yazı tipi" value={editor.getAttributes('textStyle').fontFamily || ''} onChange={event => event.target.value ? editor.chain().focus().setFontFamily(event.target.value).run() : editor.chain().focus().unsetFontFamily().run()}>
-                    <option value="">Yazı tipi</option>
-                    {FONTS.map(font => <option key={font} value={font}>{font}</option>)}
-                  </select>
-                  <select aria-label="Punto" value={editor.getAttributes('textStyle').fontSize || ''} onChange={event => event.target.value ? editor.chain().focus().setFontSize(event.target.value).run() : editor.chain().focus().unsetFontSize().run()}>
-                    <option value="">Punto</option>
-                    {SIZES.map(size => <option key={size} value={size}>{size.replace('px', '')}</option>)}
-                  </select>
+                  <PortalSelect
+                    size="sm"
+                    searchable={false}
+                    ariaLabel="Yazı tipi"
+                    placeholder="Yazı tipi"
+                    style={{ minWidth: 108 }}
+                    value={editor.getAttributes('textStyle').fontFamily || ''}
+                    onChange={(val) =>
+                      val
+                        ? editor.chain().focus().setFontFamily(val).run()
+                        : editor.chain().focus().unsetFontFamily().run()
+                    }
+                    options={[
+                      { value: '', label: 'Yazı tipi' },
+                      ...FONTS.map((font) => ({ value: font, label: font })),
+                    ]}
+                  />
+                  <PortalSelect
+                    size="sm"
+                    searchable={false}
+                    ariaLabel="Punto"
+                    placeholder="Punto"
+                    style={{ minWidth: 78 }}
+                    value={editor.getAttributes('textStyle').fontSize || ''}
+                    onChange={(val) =>
+                      val
+                        ? editor.chain().focus().setFontSize(val).run()
+                        : editor.chain().focus().unsetFontSize().run()
+                    }
+                    options={[
+                      { value: '', label: 'Punto' },
+                      ...SIZES.map((size) => ({ value: size, label: size.replace('px', '') })),
+                    ]}
+                  />
                   <label className="rte-color" title="Metin rengi">
                     <Baseline size={16} />
                     <input aria-label="Metin rengi" type="color" onChange={event => editor.chain().focus().setColor(event.target.value).run()} />
@@ -709,10 +736,21 @@ const GorevRichTextEditor = forwardRef<GorevEditorHandle, { value: string; onRea
                   <ToolButton title="İki yana yasla" active={editor.isActive({ textAlign: 'justify' })} onClick={() => editor.chain().focus().setTextAlign('justify').run()}><AlignJustify size={16} /></ToolButton>
                   <ToolButton title="Girintiyi artır" onClick={() => editor.chain().focus().increaseIndent().run()}><IndentIncrease size={16} /></ToolButton>
                   <ToolButton title="Girintiyi azalt" onClick={() => editor.chain().focus().decreaseIndent().run()}><IndentDecrease size={16} /></ToolButton>
-                  <select aria-label="Satır aralığı" value="" onChange={event => { if (event.target.value) editor.chain().focus().setLineHeight(event.target.value).run(); }}>
-                    <option value="">Aralık</option>
-                    {LINE_HEIGHTS.map(item => <option key={item} value={item}>{item}</option>)}
-                  </select>
+                  <PortalSelect
+                    size="sm"
+                    searchable={false}
+                    ariaLabel="Satır aralığı"
+                    placeholder="Aralık"
+                    style={{ minWidth: 82 }}
+                    value=""
+                    onChange={(val) => {
+                      if (val) editor.chain().focus().setLineHeight(val).run();
+                    }}
+                    options={[
+                      { value: '', label: 'Aralık' },
+                      ...LINE_HEIGHTS.map((item) => ({ value: item, label: item })),
+                    ]}
+                  />
                 </div>
                 <div className="rte-group">
                   <ToolButton title="Üst simge" active={editor.isActive('superscript')} onClick={() => editor.chain().focus().toggleSuperscript().run()}><Superscript size={16} /></ToolButton>

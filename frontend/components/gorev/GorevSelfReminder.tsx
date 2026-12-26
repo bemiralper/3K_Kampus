@@ -52,7 +52,7 @@ export default function GorevSelfReminder({ atama }: Props) {
     setSavedAt(res.data.kisisel_hatirlatma_at || '');
     setSent(Boolean(res.data.kisisel_hatirlatma_gonderildi));
     setValue(toLocalInput(res.data.kisisel_hatirlatma_at));
-    setNotice(next ? 'Kaydedildi. Bu saatte görevler ikonuna düşer.' : 'Hatırlatma kaldırıldı.');
+    setNotice(next ? 'Kaydedildi. Seçilen tarih ve saatte görev bildirimi gönderilir.' : 'Hatırlatma kaldırıldı.');
   };
 
   return (

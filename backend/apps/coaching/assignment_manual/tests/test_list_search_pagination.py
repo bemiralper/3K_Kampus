@@ -141,3 +141,83 @@ class AssignmentListSearchPaginationTest(TestCase):
         rows = self.client.get(ASSIGNMENTS_URL, {'sort': 'progress', 'direction': 'asc'}).json()['data']
         expected = list(ManualAssignment.objects.order_by('completion_percent', 'id').values_list('id', flat=True))
         self.assertEqual([row['id'] for row in rows], expected)
+
+    def test_search_filters_by_student_full_name_and_multi_token(self):
+        full_name_res = self.client.get(ASSIGNMENTS_URL, {'q': 'Ayşe Yılmaz'})
+        self.assertEqual(full_name_res.status_code, 200)
+        self.assertEqual(len(full_name_res.data['data']), 3)
+        self.assertTrue(all(a['student_name'] == 'Ayşe Yılmaz' for a in full_name_res.data['data']))
+
+        combo_res = self.client.get(ASSIGNMENTS_URL, {'q': 'Ayşe 2'})
+        self.assertEqual(combo_res.status_code, 200)
+        self.assertEqual(len(combo_res.data['data']), 1)
+        self.assertEqual(combo_res.data['data'][0]['title'], 'Ayşe Ödev 2')
+
+    def test_due_range_tomorrow_and_next_7_days_and_stats(self):
+        now = timezone.localtime()
+        tomorrow_dt = (now + timezone.timedelta(days=1)).replace(hour=18, minute=0, second=0, microsecond=0)
+        in_10_days_dt = (now + timezone.timedelta(days=10)).replace(hour=18, minute=0, second=0, microsecond=0)
+
+        ManualAssignment.objects.create(
+            coach=self.coach,
+            student=self.ayse,
+            title='Yarın Kontrol',
+            due_date=tomorrow_dt,
+            status=ManualAssignment.Status.ASSIGNED,
+            is_active=True,
+        )
+        ManualAssignment.objects.create(
+            coach=self.coach,
+            student=self.ayse,
+            title='On Gün Sonra',
+            due_date=in_10_days_dt,
+            status=ManualAssignment.Status.ASSIGNED,
+            is_active=True,
+        )
+
+        tomorrow_res = self.client.get(ASSIGNMENTS_URL, {'due_range': 'tomorrow'})
+        self.assertEqual(tomorrow_res.status_code, 200)
+        self.assertEqual({a['title'] for a in tomorrow_res.data['data']}, {'Yarın Kontrol'})
+
+        week_res = self.client.get(ASSIGNMENTS_URL, {'due_range': 'next_7_days'})
+        self.assertEqual(week_res.status_code, 200)
+        week_titles = {a['title'] for a in week_res.data['data']}
+        self.assertIn('Yarın Kontrol', week_titles)
+        self.assertIn('Ayşe Ödev 0', week_titles)
+        self.assertNotIn('On Gün Sonra', week_titles)
+        self.assertNotIn('Mehmet Ödevi', week_titles)  # COMPLETED hariç
+        self.assertNotIn('Taslak Ödev', week_titles)   # DRAFT hariç
+
+        stats_res = self.client.get(STATS_URL)
+        self.assertEqual(stats_res.status_code, 200)
+        self.assertEqual(stats_res.data['data']['due_tomorrow'], 1)
+        self.assertEqual(stats_res.data['data']['due_next_7_days'], 4)
+
+    def test_student_prepared_count_returned_in_list(self):
+        from apps.coaching.assignment_manual.models import AssignmentLesson, AssignmentTask
+        from apps.student_portal.models import StudentPortalAccount
+
+        student_user = User.objects.create_user(username='ogr_ayse_prep', password='x')
+        assignment = ManualAssignment.objects.filter(student=self.ayse).first()
+        lesson = AssignmentLesson.objects.create(assignment=assignment, order=0)
+        t1 = AssignmentTask.objects.create(
+            lesson_block=lesson, task_type=AssignmentTask.TaskType.SOLVE_TEST, title='T1', order=0,
+        )
+        t2 = AssignmentTask.objects.create(
+            lesson_block=lesson, task_type=AssignmentTask.TaskType.SOLVE_TEST, title='T2', order=1,
+        )
+        StudentPortalAccount.objects.create(
+            user=student_user,
+            ogrenci=self.ayse,
+            kurum=self.kurum,
+            is_enabled=True,
+            preferences={'prepared_task_ids': [t1.id]},
+        )
+
+        res = self.client.get(ASSIGNMENTS_URL, {'q': 'Ayşe Yılmaz'})
+        self.assertEqual(res.status_code, 200)
+        row = next(r for r in res.data['data'] if r['id'] == assignment.id)
+        self.assertEqual(row['lesson_count'], 1)
+        self.assertEqual(row['task_count'], 2)
+        self.assertEqual(row['student_prepared_count'], 1)
+        self.assertNotEqual(t1.id, t2.id)

@@ -68,15 +68,16 @@ export function isDueToday(dueDate: string | null, status: string): boolean {
 export function statusBadgeClass(status: string): string {
   switch (status) {
     case "COMPLETED":
-      return "green";
+      return "is-success";
     case "OVERDUE":
-      return "red";
+      return "is-danger";
     case "IN_PROGRESS":
+      return "is-warning";
     case "ASSIGNED":
-      return "blue";
+      return "is-info";
     case "DRAFT":
-      return "gray";
+    case "CANCELLED":
     default:
-      return "gray";
+      return "is-neutral";
   }
 }

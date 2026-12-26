@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { BookOpen, ChevronRight, Search } from 'lucide-react';
+import { BookOpen, Check, ChevronRight, Search } from 'lucide-react';
 import { fetchLibraries, type Library } from '@/lib/kutuphane-api';
 import styles from './Yoklama.module.css';
 
@@ -18,7 +18,12 @@ export default function LibraryAttendancePanel({ date, onOpen }: { date: string;
     fetchLibraries({ attendanceDate: date }).then((response) => {
       if (!current) return;
       if (response.success && Array.isArray(response.data)) {
-        setLibraries(response.data.filter((room) => room.durum === 'ACTIVE'));
+        const rank = (room: Library) => (/^kütüphane/i.test(room.ad.trim()) ? 0 : 1);
+        setLibraries(
+          response.data
+            .filter((room) => room.durum === 'ACTIVE')
+            .sort((a, b) => rank(a) - rank(b) || a.ad.localeCompare(b.ad, 'tr', { numeric: true })),
+        );
       } else {
         setError(true);
       }
@@ -28,10 +33,9 @@ export default function LibraryAttendancePanel({ date, onOpen }: { date: string;
 
   const q = search.trim().toLocaleLowerCase('tr');
   const rows = libraries?.filter((room) => `${room.ad} ${room.kod}`.toLocaleLowerCase('tr').includes(q));
-  const counts = libraries?.every((room) => room.attendance_summary) ? libraries.reduce((total, room) => ({
-    open: total.open + (room.attendance_summary?.open ?? 0),
-    closed: total.closed + (room.attendance_summary?.closed ?? 0),
-  }), { open: 0, closed: 0 }) : null;
+  const totalSessions = libraries?.every((room) => room.attendance_summary)
+    ? libraries.reduce((total, room) => total + (room.attendance_summary?.open ?? 0) + (room.attendance_summary?.closed ?? 0), 0)
+    : null;
 
   return (
     <section className={`${styles.panel} ${styles.stack}`} aria-label="Kütüphane salonları">
@@ -41,7 +45,7 @@ export default function LibraryAttendancePanel({ date, onOpen }: { date: string;
           {libraries && (
             <p className={styles.sub}>
               {libraries.length} aktif salon
-              {counts && <> · <span>{counts.open} açık oturum</span> · <span>{counts.closed} kapatılmış oturum</span></>}
+              {totalSessions !== null && <> · <span>{totalSessions} oturum</span></>}
             </p>
           )}
         </div>
@@ -64,22 +68,31 @@ export default function LibraryAttendancePanel({ date, onOpen }: { date: string;
         <div className={styles.cards}>
           {rows.map((room) => {
             const summary = room.attendance_summary;
-            const open = summary?.open ?? 0;
-            const closed = summary?.closed ?? 0;
+            const total = (summary?.open ?? 0) + (summary?.closed ?? 0);
+            const periodLabels = summary?.period_labels ?? [];
             return (
-              <button key={room.id} type="button" className={styles.card} data-state={open ? 'partial' : closed ? 'done' : 'no_lesson'}
+              <button key={room.id} type="button" className={styles.card} data-state={total ? 'done' : 'no_lesson'}
                 onClick={() => onOpen(room)} aria-label={`${room.ad} kütüphane yoklamasını aç`}>
                 <div className={styles.cardHead}>
-                  <div><strong>{room.ad}</strong><small>{room.kod}</small></div>
-                  <BookOpen size={18} aria-hidden />
+                  <span className={styles.cardIcon} data-state={total ? 'done' : 'no_lesson'} aria-hidden>
+                    <BookOpen size={16} />
+                  </span>
+                  <div className={styles.cardMeta}><strong>{room.ad}</strong><small>{room.kod}</small></div>
+                  {total > 0 && <span className={styles.stateTag} data-state="done">Alındı</span>}
+                  <ChevronRight size={16} aria-hidden />
                 </div>
                 <div className={styles.periodPills}>
                   {!summary && <span className={styles.stateTag}>Oturum bilgisi alınamadı</span>}
-                  {summary && !open && !closed && <span className={styles.stateTag}>Açılmış oturum yok</span>}
-                  {open > 0 && <span className={styles.periodPill}>{open} açık</span>}
-                  {closed > 0 && <span className={styles.periodPill} data-taken="true">{closed} kapatıldı</span>}
+                  {summary && !total && <span className={styles.stateTag}>Oturum açılmadı</span>}
+                  {periodLabels.map((label) => (
+                    <span key={label} className={styles.periodPill} data-taken="true">
+                      <Check size={12} aria-hidden /> {label}
+                    </span>
+                  ))}
+                  {summary && total > 0 && periodLabels.length === 0 && (
+                    <span className={styles.periodPill} data-taken="true">{total} oturum</span>
+                  )}
                 </div>
-                <span className={styles.cardLink} aria-hidden>Yoklamayı aç <ChevronRight size={16} /></span>
               </button>
             );
           })}

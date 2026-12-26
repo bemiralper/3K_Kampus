@@ -2,6 +2,20 @@
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import Link from 'next/link';
+import {
+  AlertTriangle,
+  BookOpen,
+  Check,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  FilePlus2,
+  Package,
+  RotateCcw,
+  User,
+  Users,
+  X,
+} from 'lucide-react';
 import { studentExamApi } from '@/components/olcme/api';
 import { newOperationKey, payloadDigest } from '@/lib/operation-key';
 import { useSearchParams } from 'next/navigation';
@@ -268,10 +282,16 @@ function applyK3ToItem(item: SelectedContent, map: TopicK3Map): SelectedContent 
 
 /* ─── Step Definitions ─── */
 const STEPS = [
-  { id: 1, label: 'Öğrenci Seçimi', icon: '👤' },
-  { id: 2, label: 'Ödev İçeriği', icon: '📚' },
-  { id: 3, label: 'Önizleme & Gönder', icon: '📋' },
+  { id: 1, label: 'Öğrenci Seçimi' },
+  { id: 2, label: 'Ödev İçeriği' },
+  { id: 3, label: 'Önizleme & Gönder' },
 ];
+
+function renderStepIcon(id: number) {
+  if (id === 1) return <User size={15} strokeWidth={2.2} aria-hidden />;
+  if (id === 2) return <BookOpen size={15} strokeWidth={2.2} aria-hidden />;
+  return <ClipboardCheck size={15} strokeWidth={2.2} aria-hidden />;
+}
 
 export default function OdevVerWizard({ variant = 'admin' }: OdevVerWizardProps) {
   const { user } = useAuth();
@@ -1472,10 +1492,10 @@ export default function OdevVerWizard({ variant = 'admin' }: OdevVerWizardProps)
         const fingerprint = JSON.stringify([body, localStorage.getItem('3k_active_kurum'), localStorage.getItem('3k_active_sube'), localStorage.getItem('3k_active_egitim_yili')]);
         const digest = await payloadDigest(fingerprint);
         const storageKey = `odev-create:${digest}`;
-        const stored = sessionStorage.getItem(storageKey);
+        const stored = localStorage.getItem(storageKey);
         const previous = stored ? JSON.parse(stored) as { key: string; fingerprint: string } : null;
         const key = previous?.fingerprint === fingerprint ? previous.key : newOperationKey();
-        sessionStorage.setItem(storageKey, JSON.stringify({ key, fingerprint }));
+        localStorage.setItem(storageKey, JSON.stringify({ key, fingerprint }));
         storageKeys.push(storageKey);
         createItems.push({ key, payload: body });
       }
@@ -1543,7 +1563,7 @@ export default function OdevVerWizard({ variant = 'admin' }: OdevVerWizardProps)
       }
 
       if (failCount === 0) {
-        storageKeys.forEach((key) => sessionStorage.removeItem(key));
+        storageKeys.forEach((key) => localStorage.removeItem(key));
         if (quotaUpdatesFailed) {
           for (const student of targetStudents) clearOdevVerDraft(student.id);
           resetAll();
@@ -1712,14 +1732,51 @@ export default function OdevVerWizard({ variant = 'admin' }: OdevVerWizardProps)
       )}
       {/* Toast */}
       {toast && (
-        <div style={{
-          position: 'fixed', top: 20, left: '50%', transform: 'translateX(-50%)',
-          background: '#172b4c', color: '#fff', padding: '10px 24px',
-          borderRadius: 100, fontSize: 13, fontWeight: 600,
-          zIndex: 9999, boxShadow: '0 8px 32px rgba(0,0,0,.25)',
-          animation: 'fadeIn 0.3s ease',
-        }}>
-          {toast}
+        <div
+          role="status"
+          style={{
+            position: 'fixed',
+            bottom: 24,
+            left: '50%',
+            transform: 'translateX(-50%)',
+            maxWidth: 'min(520px, calc(100vw - 32px))',
+            display: 'flex',
+            alignItems: 'flex-start',
+            gap: 10,
+            background: '#0f172a',
+            color: '#f8fafc',
+            padding: '12px 14px',
+            borderRadius: 14,
+            border: '1px solid rgba(148, 163, 184, 0.24)',
+            fontSize: 12.5,
+            fontWeight: 500,
+            lineHeight: 1.45,
+            zIndex: 9999,
+            boxShadow: '0 18px 48px rgba(2, 6, 23, 0.42)',
+            animation: 'fadeIn 0.2s ease',
+          }}
+        >
+          <span style={{ flex: 1, minWidth: 0 }}>{toast}</span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Bildirimi kapat"
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              width: 22,
+              height: 22,
+              border: 'none',
+              borderRadius: 6,
+              background: 'rgba(148, 163, 184, 0.16)',
+              color: '#cbd5e1',
+              cursor: 'pointer',
+              flexShrink: 0,
+            }}
+          >
+            <X size={13} strokeWidth={2.2} />
+          </button>
         </div>
       )}
 
@@ -1727,7 +1784,82 @@ export default function OdevVerWizard({ variant = 'admin' }: OdevVerWizardProps)
         <b>Sınav önerisinden çalışma planı</b>
         {examStudySource ? <><p>{examStudySource.subject} · {examStudySource.topic}</p><p>{examStudySource.name}</p><small>{examStudySource.reason} Öğrencinin mevcut kaynağından uygun içeriği seçin; kazanım ve kitap konusu otomatik eşlenmez.</small></> : <p>{examStudyError || 'Öneri doğrulanıyor…'}</p>}
       </section>}
-      {/* Hero Header */}
+      {/* Unified Single-Row Top Bar (coach) vs legacy Hero (admin) */}
+      {isCoach ? (
+        <div className="ov-topbar-wrap">
+          <div className="ov-unified-bar">
+            <div className="ov-ub-left">
+              {returnHref && (
+                <button
+                  type="button"
+                  className="ov-coach-back-btn"
+                  onClick={goBackToKontrol}
+                  title={fromDraft ? 'Taslağa dön' : 'Geri dön'}
+                  aria-label={fromDraft ? 'Taslağa dön' : 'Geri dön'}
+                >
+                  <ChevronLeft size={16} strokeWidth={2.2} />
+                </button>
+              )}
+              <h1 className="ov-ub-title">{editingAssignmentId ? 'Taslak Düzenle' : 'Ödev Oluştur'}</h1>
+            </div>
+
+            <nav className="ov-ub-steps" aria-label="Ödev oluşturma adımları">
+              {(studentLocked ? STEPS.filter((s) => s.id !== 1) : STEPS).map((step, idx, arr) => {
+                const isActive = currentStep === step.id;
+                const isCompleted = currentStep > step.id;
+                const canGo = canGoToStep(step.id);
+                const displayNum = studentLocked ? idx + 1 : step.id;
+                return (
+                  <React.Fragment key={step.id}>
+                    <button
+                      type="button"
+                      className={`ov-ub-step${isActive ? ' is-active' : isCompleted ? ' is-done' : ''}`}
+                      onClick={() => canGo && goToStep(step.id)}
+                      disabled={!canGo}
+                    >
+                      <span className="ov-ub-num">
+                        {isCompleted ? <Check size={11} strokeWidth={3} aria-hidden /> : displayNum}
+                      </span>
+                      <span className="ov-ub-label">{step.label}</span>
+                    </button>
+                    {idx < arr.length - 1 && (
+                      <ChevronRight size={13} strokeWidth={2.2} className="ov-ub-sep" aria-hidden />
+                    )}
+                  </React.Fragment>
+                );
+              })}
+            </nav>
+
+            <div className="ov-ub-right">
+              {(selectedStudent || selectedStudents.length > 0) && (
+                <div className="ov-coach-selection-pill">
+                  {multiSelect && selectedStudents.length > 1 ? (
+                    <><Users size={12} strokeWidth={2.2} /> <span>{selectedStudents.length} öğrenci</span></>
+                  ) : (
+                    <><User size={12} strokeWidth={2.2} /> <span>{selectedStudent?.ad} {selectedStudent?.soyad}</span></>
+                  )}
+                  {cart.length > 0 && (
+                    <span className="ov-coach-cart-pill">
+                      {cart.length} · {totalQ} soru
+                    </span>
+                  )}
+                </div>
+              )}
+              {!editingAssignmentId && (selectedStudent || selectedStudents.length > 0 || cart.length > 0) && (
+                <button
+                  type="button"
+                  className="ov-coach-reset-btn"
+                  onClick={() => resetAll()}
+                  title="Seçimleri sıfırla"
+                >
+                  <RotateCcw size={13} strokeWidth={2.2} />
+                  <span>Sıfırla</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      ) : (
       <div className="hero-header" style={{ marginBottom: 24 }}>
         <div className="hero-content">
           <div className="hero-icon">
@@ -1741,23 +1873,11 @@ export default function OdevVerWizard({ variant = 'admin' }: OdevVerWizardProps)
           <div className="hero-text">
             <h1>{editingAssignmentId ? 'Taslak Düzenle' : 'Ödev Oluştur'}</h1>
             <div className="hero-breadcrumb">
-              {isCoach ? (
-                <>
-                  <Link href="/coach/dashboard">Koç</Link>
-                  <span>/</span>
-                  <Link href="/coach/odev/kontrol">Ödev</Link>
-                  <span>/</span>
-                  <span>{editingAssignmentId ? 'Taslak Düzenle' : 'Ödev Oluştur'}</span>
-                </>
-              ) : (
-                <>
-                  <a href="/dashboard">Ana Sayfa</a>
-                  <span>/</span>
-                  <span>Koçluk</span>
-                  <span>/</span>
-                  <span>{editingAssignmentId ? 'Taslak Düzenle' : 'Ödev Oluştur'}</span>
-                </>
-              )}
+              <a href="/dashboard">Ana Sayfa</a>
+              <span>/</span>
+              <span>Koçluk</span>
+              <span>/</span>
+              <span>{editingAssignmentId ? 'Taslak Düzenle' : 'Ödev Oluştur'}</span>
             </div>
           </div>
         </div>
@@ -1818,8 +1938,10 @@ export default function OdevVerWizard({ variant = 'admin' }: OdevVerWizardProps)
           )}
         </div>
       </div>
+      )}
 
-      {/* Step Navigation */}
+      {/* Step Navigation (admin only — coach uses unified bar above) */}
+      {!isCoach && (
       <div className="wizard-steps-nav" style={{ marginBottom: 24 }}>
         {(studentLocked ? STEPS.filter((s) => s.id !== 1) : STEPS).map((step, idx, arr) => {
           const isActive = currentStep === step.id;
@@ -1834,26 +1956,23 @@ export default function OdevVerWizard({ variant = 'admin' }: OdevVerWizardProps)
                 style={{ cursor: canGo ? 'pointer' : 'not-allowed' }}
               >
                 <div className="step-indicator">
-                  {isCompleted ? '✓' : displayNum}
+                  {isCompleted ? <Check size={13} strokeWidth={2.8} aria-hidden /> : displayNum}
                 </div>
                 <div className="step-info">
-                  <span style={{ fontSize: 16, marginRight: 4 }}>{step.icon}</span>
+                  <span className="step-icon-svg">{renderStepIcon(step.id)}</span>
                   <span className="step-label">{step.label}</span>
                 </div>
               </div>
               {idx < arr.length - 1 && (
-                <div style={{
-                  display: 'flex', alignItems: 'center', padding: '0 4px',
-                  color: isCompleted ? 'var(--success)' : 'var(--border-color)',
-                  fontSize: 14,
-                }}>
-                  →
+                <div className={`wizard-step-arrow${isCompleted ? ' is-done' : ''}`} aria-hidden>
+                  <ChevronRight size={15} strokeWidth={2.2} />
                 </div>
               )}
             </React.Fragment>
           );
         })}
       </div>
+      )}
 
       {/* Step Content */}
       <div className="wizard-content" style={{ minHeight: 280 }}>
@@ -1920,61 +2039,20 @@ export default function OdevVerWizard({ variant = 'admin' }: OdevVerWizardProps)
           </div>
         )}
         {visiblePendingControls.length > 0 && (
-          <div
-            role="status"
-            style={{
-              marginBottom: 16,
-              padding: '14px 16px',
-              borderRadius: 12,
-              border: '1.5px solid #fbbf24',
-              background: 'linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)',
-            }}
-          >
-            <div style={{ fontSize: 14, fontWeight: 700, color: '#92400e', marginBottom: 6 }}>
-              Kontrolü tamamlanmamış ödev var
-            </div>
-            <p style={{ margin: '0 0 10px', fontSize: 13, color: '#78350f', lineHeight: 1.45 }}>
-              Yeni ödev vermeden önce aşağıdaki ödev(ler)in kontrolünü tamamlamanız önerilir.
-            </p>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              {visiblePendingControls.map((pc) => (
-                <div
-                  key={pc.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 12,
-                    flexWrap: 'wrap',
-                    padding: '8px 10px',
-                    borderRadius: 8,
-                    background: '#fff',
-                    border: '1px solid #fde68a',
-                  }}
-                >
-                  <div style={{ fontSize: 13, color: '#78350f' }}>
-                    <strong>{pc.studentName}</strong>
-                    {' · '}
-                    {pc.title}
-                  </div>
-                  <Link
-                    href={`${kontrolBase}/${pc.id}`}
-                    style={{
-                      padding: '7px 12px',
-                      borderRadius: 8,
-                      background: '#d97706',
-                      color: '#fff',
-                      fontSize: 12,
-                      fontWeight: 700,
-                      textDecoration: 'none',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    Ödev kontrolüne git
-                  </Link>
-                </div>
-              ))}
-            </div>
+          <div className="ov-pending-strip" role="status">
+            {visiblePendingControls.map((pc) => (
+              <div key={pc.id} className="ov-pending-row">
+                <span className="ov-pending-dot-icon" aria-hidden>
+                  <AlertTriangle size={14} strokeWidth={2.3} />
+                </span>
+                <span className="ov-pending-msg">
+                  <strong>{pc.studentName}</strong> · {pc.title} kontrol edilmedi
+                </span>
+                <Link href={`${kontrolBase}/${pc.id}`} className="ov-pending-link">
+                  Kontrole git →
+                </Link>
+              </div>
+            ))}
           </div>
         )}
         {resourceGaps.length > 0 && (
@@ -2061,6 +2139,7 @@ export default function OdevVerWizard({ variant = 'admin' }: OdevVerWizardProps)
               isSelected={isContentSelected}
               topicK3={topicK3}
               onTopicK3Change={handleTopicK3Change}
+              onNextStep={() => goToStep(3)}
             />
           )}
 
@@ -2090,12 +2169,15 @@ export default function OdevVerWizard({ variant = 'admin' }: OdevVerWizardProps)
               getPhotoUrl={getPhotoUrl}
               topicK3={topicK3}
               editingDraft={!!editingAssignmentId}
+              openAssignments={visiblePendingControls}
             />
           )}
         </div>
       </div>
 
       {/* Footer Navigation */}
+      {/* Footer Navigation (hidden on Step 2 & 3 in coach mode — unified top bar handles navigation) */}
+      {!(isCoach && (currentStep === 2 || currentStep === 3)) && (
       <div className="wizard-footer">
         <div className="wizard-step-counter">
           Adım {studentLocked ? currentStep - 1 : currentStep} / {studentLocked ? 2 : STEPS.length}
@@ -2127,6 +2209,7 @@ export default function OdevVerWizard({ variant = 'admin' }: OdevVerWizardProps)
           )}
         </div>
       </div>
+      )}
 
       {/* Print Preview */}
       {showPrint && selectedStudent && (

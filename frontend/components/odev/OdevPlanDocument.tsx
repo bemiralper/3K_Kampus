@@ -1,9 +1,10 @@
 "use client";
 
 import { forwardRef } from "react";
+import { BookOpen, FolderOpen, Pin } from "lucide-react";
 import type { ContentTaskHistory, PlanContentItemView, PlanLessonGroup } from "./odevPlanTypes";
-import { bookQuotaKind, countPlanBooks, displayTestLabel, quotaBookIcon, quotaKindLabel, splitColumnMajor, unitIsQuotaOnly } from "./odevPlanTypes";
-import { MetaCol, assignmentTypeLabel } from "./odevPdfMeta";
+import { bookQuotaKind, countPlanBooks, displayTestLabel, quotaKindLabel, splitColumnMajor, unitIsQuotaOnly } from "./odevPlanTypes";
+import { assignmentTypeLabel } from "./odevPdfMeta";
 import { isAutoCompletionNote } from "./odevCompletionHelpers";
 import NoteHtml from "./NoteHtml";
 
@@ -80,7 +81,7 @@ function TestRow({
         )}
         {item.quotaKind && (
           <div style={{ fontSize: 9, fontWeight: 700, color: item.quotaKind === 'PROBLEM' ? '#b45309' : '#0369a1', marginTop: 2 }}>
-            {quotaBookIcon(item.quotaKind)} {quotaKindLabel(item.quotaKind)}
+            {quotaKindLabel(item.quotaKind)}
           </div>
         )}
         {item.contentType && item.contentType !== "SOLVE_TEST" && item.contentType !== "TEST_SET" && item.contentType !== "QUOTA" && (
@@ -156,15 +157,16 @@ const OdevPlanDocument = forwardRef<HTMLDivElement, OdevPlanDocumentProps>(funct
       ref={ref}
       id="odev-plan-print-area"
       style={{
-        padding: "14px 10px",
-        fontFamily: "'Poppins', sans-serif",
-        color: "#172b4c",
-        lineHeight: 1.4,
+        padding: "18px 20px",
+        fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif",
+        color: "#0f172a",
+        lineHeight: 1.42,
         maxWidth: 860,
         margin: "0 auto",
         background: "#fff",
       }}
     >
+      <style>{`@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');`}</style>
       <div style={{
         position: "relative", overflow: "hidden",
         background: "linear-gradient(135deg, #003d6b 0%, #0061a6 40%, #0085e0 100%)",
@@ -249,70 +251,53 @@ const OdevPlanDocument = forwardRef<HTMLDivElement, OdevPlanDocumentProps>(funct
         </div>
       </div>
 
-      <div style={{ display: "flex", gap: 4, marginBottom: 10, flexWrap: "wrap" }}>
-        <MetaCol
-          label="Ders"
-          value={String(cartGroups.length)}
-          minWidth={48}
-          valueColor="#4338ca"
-          borderColor="#c7d2fe"
-          background="#eef2ff"
-        />
-        <MetaCol
-          label="Kitap"
-          value={String(bookCount)}
-          minWidth={48}
-          valueColor="#1d4ed8"
-          borderColor="#bfdbfe"
-          background="#eff6ff"
-        />
-        <MetaCol
-          label="Görev"
-          value={String(itemCount)}
-          minWidth={48}
-          valueColor="#059669"
-          borderColor="#a7f3d0"
-          background="#ecfdf5"
-        />
-        {totalQuestions > 0 && (
-          <MetaCol
-            label="Soru"
-            value={String(totalQuestions)}
-            minWidth={48}
-            valueColor="#ea580c"
-            borderColor="#fed7aa"
-            background="#fff7ed"
-          />
-        )}
-        {totalPages > 0 && (
-          <MetaCol
-            label="Sayfa"
-            value={String(totalPages)}
-            minWidth={48}
-            valueColor="#be185d"
-            borderColor="#fbcfe8"
-            background="#fdf2f8"
-          />
-        )}
-        {completionCount > 0 && (
-          <MetaCol
-            label="Eksik"
-            value={String(completionCount)}
-            minWidth={48}
-            valueColor="#1d4ed8"
-            borderColor="#bfdbfe"
-            background="#eff6ff"
-          />
-        )}
+      <div style={{
+        display: "grid",
+        gridTemplateColumns: `repeat(${[true, true, true, totalQuestions > 0, totalPages > 0, completionCount > 0].filter(Boolean).length}, minmax(0, 1fr))`,
+        gap: 0,
+        marginBottom: 12,
+        borderRadius: 10,
+        border: "1px solid #e2e8f0",
+        background: "#f8fafc",
+        overflow: "hidden",
+      }}>
+        {[
+          { label: "DERS", value: String(cartGroups.length), color: "#0262a7" },
+          { label: "KİTAP", value: String(bookCount), color: "#0f172a" },
+          { label: "GÖREV", value: String(itemCount), color: "#0f172a" },
+          ...(totalQuestions > 0 ? [{ label: "SORU", value: String(totalQuestions), color: "#0262a7" }] : []),
+          ...(totalPages > 0 ? [{ label: "SAYFA", value: String(totalPages), color: "#0f172a" }] : []),
+          ...(completionCount > 0 ? [{ label: "EKSİK", value: String(completionCount), color: "#b45309" }] : []),
+        ].map((stat, i) => (
+          <div
+            key={stat.label}
+            style={{
+              padding: "9px 10px",
+              textAlign: "center",
+              borderLeft: i === 0 ? "none" : "1px solid #e2e8f0",
+            }}
+          >
+            <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: "0.06em", color: "#64748b" }}>
+              {stat.label}
+            </div>
+            <div style={{ fontSize: 16, fontWeight: 800, color: stat.color, marginTop: 1 }}>
+              {stat.value}
+            </div>
+          </div>
+        ))}
       </div>
 
       {notes && (
         <div style={{
-          padding: "8px 12px", marginBottom: 10,
+          padding: "9px 12px", marginBottom: 12,
           background: "#fffbeb", border: "1px solid #fde68a",
-          borderRadius: 6, fontSize: 11, color: "#92400e", lineHeight: 1.5,
+          borderLeft: "3px solid #f59e0b",
+          borderRadius: 8, fontSize: 11, color: "#78350f", lineHeight: 1.5,
         }}>
-          <strong>📌 Koç Notu:</strong>
+          <strong style={{ display: "inline-flex", alignItems: "center", gap: 5, color: "#92400e" }}>
+            <Pin size={12} strokeWidth={2.2} />
+            Koç Notu
+          </strong>
           <div style={{ marginTop: 4 }}><NoteHtml html={notes} /></div>
         </div>
       )}
@@ -354,30 +339,37 @@ const OdevPlanDocument = forwardRef<HTMLDivElement, OdevPlanDocumentProps>(funct
                 return (
                   <div key={book.bookId}>
                     <div style={{
-                      padding: "6px 14px", background: "#e8f0fe",
-                      fontSize: 11, fontWeight: 600, color: "#1a56db",
-                      borderBottom: "1px solid #d4dff7",
-                      display: "flex", alignItems: "flex-start", gap: 6,
+                      padding: "7px 14px", background: "#f1f5f9",
+                      fontSize: 11.5, fontWeight: 700, color: "#0f172a",
+                      borderBottom: "1px solid #e2e8f0",
+                      display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8,
                       wordBreak: "break-word", overflowWrap: "anywhere",
                       lineHeight: 1.35,
                     }}>
-                      <span>{quotaBookIcon(bookQuotaKind(book))} {book.bookName}</span>
-                      <span style={{ fontSize: 9, fontWeight: 400, color: "#6b7280", flexShrink: 0 }}>
-                        ({bookTaskCount} görev
-                        {book.totalQuestions > 0 ? ` · ${book.totalQuestions} soru` : ""})
+                      <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                        <BookOpen size={13} strokeWidth={2.2} style={{ color: "#0262a7", flexShrink: 0 }} />
+                        <span>{book.bookName}</span>
+                      </span>
+                      <span style={{ fontSize: 10, fontWeight: 600, color: "#64748b", flexShrink: 0 }}>
+                        {bookTaskCount} görev
+                        {book.totalQuestions > 0 ? ` · ${book.totalQuestions} soru` : ""}
                       </span>
                     </div>
-                    {book.units.map((unit) => (
+                    {[...book.units]
+                      .sort((a, b) => (a.unitName || "").localeCompare(b.unitName || "", "tr", { numeric: true }))
+                      .map((unit) => (
                       <div key={`${book.bookId}-${unit.unitId}`}>
                         {!unitIsQuotaOnly(unit) && (
                         <div style={{
-                          padding: "6px 14px", background: "#f0f4f8",
-                          fontSize: 11, fontWeight: 600, color: "#0061a6",
-                          borderBottom: "1px solid #e4e9f2",
+                          padding: "5px 14px", background: "#f8fafc",
+                          fontSize: 10.5, fontWeight: 600, color: "#475569",
+                          borderBottom: "1px solid #e2e8f0",
+                          display: "flex", alignItems: "center", gap: 5,
                           wordBreak: "break-word", overflowWrap: "anywhere",
                           lineHeight: 1.35,
                         }}>
-                          📂 {unit.unitName}
+                          <FolderOpen size={11.5} strokeWidth={2} style={{ color: "#64748b", flexShrink: 0 }} />
+                          <span>{unit.unitName}</span>
                         </div>
                         )}
                         {unit.topics.map((topic) => {

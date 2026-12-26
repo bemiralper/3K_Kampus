@@ -317,8 +317,19 @@ def optik_daire_detail(request, sablon_pk):
     if request.method == 'GET':
         return Response(_sablon_dict(sablon, with_belge=True))
     if request.method == 'DELETE':
-        sablon.kaynak.delete(save=False)
-        sablon.delete()
+        from django.db.models import ProtectedError
+        storage = sablon.kaynak.storage if sablon.kaynak else None
+        kaynak_name = sablon.kaynak.name if sablon.kaynak else ''
+        try:
+            with transaction.atomic():
+                sablon.delete()
+                if storage and kaynak_name:
+                    transaction.on_commit(lambda: storage.delete(kaynak_name))
+        except ProtectedError:
+            return Response(
+                {'error': 'Bu şablona bağlı okuma oturumu olduğu için silinemez.'},
+                status=409,
+            )
         return Response(status=204)
 
     old_source_name = None
@@ -400,15 +411,16 @@ def optik_daire_belge(request, sablon_pk):
         )
     except ValueError as exc:
         return Response({'error': str(exc)}, status=400)
-    sablon.belge = belge
-    if (
-        sablon.yazici_profili
-        and sablon.yazici_profili.aktif
-        and isinstance(belge.get('kalibrasyon'), dict)
-    ):
-        sablon.yazici_profili.kalibrasyon.update(belge['kalibrasyon'])
-        sablon.yazici_profili.save(update_fields=['kalibrasyon', 'updated_at'])
-    sablon.save(update_fields=['belge', 'updated_at'])
+    with transaction.atomic():
+        sablon.belge = belge
+        if (
+            sablon.yazici_profili
+            and sablon.yazici_profili.aktif
+            and isinstance(belge.get('kalibrasyon'), dict)
+        ):
+            sablon.yazici_profili.kalibrasyon.update(belge['kalibrasyon'])
+            sablon.yazici_profili.save(update_fields=['kalibrasyon', 'updated_at'])
+        sablon.save(update_fields=['belge', 'updated_at'])
     data = _sablon_dict(sablon, with_belge=True)
     data['uyarilar'] = uyarilar
     return Response(data)
@@ -536,6 +548,7 @@ def optik_daire_sayfa(request, sablon_pk):
     except ValueError as exc:
         return Response({'error': str(exc)}, status=400)
     response = HttpResponse(info['png'], content_type='image/png')
+    response['Cache-Control'] = 'private, max-age=300'
     response['X-Sayfa-Genislik-Mm'] = str(info['genislik_mm'])
     response['X-Sayfa-Yukseklik-Mm'] = str(info['yukseklik_mm'])
     response['X-Sayfa-Sayisi'] = str(info['sayfa_sayisi'])

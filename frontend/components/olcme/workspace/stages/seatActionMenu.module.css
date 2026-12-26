@@ -31,7 +31,9 @@
 }
 
 :global([data-coach-theme="dark"]) .menu,
-:global([data-theme="dark"]) .menu {
+:global([data-admin-theme="dark"]) .menu,
+:global([data-theme="dark"]) .menu,
+:global([data-admin-theme="dark"]) .menu {
   --ws-primary: #38bdf8;
   --ws-primary-soft: rgba(56, 189, 248, 0.16);
   --ws-border: #273549;

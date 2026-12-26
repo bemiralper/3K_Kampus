@@ -1,14 +1,32 @@
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { useState, useEffect, useCallback, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import {
+  ArrowUpDown,
+  CalendarClock,
+  Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Filter,
+  Plus,
+  RotateCcw,
+  Search,
+  X,
+} from "lucide-react";
+import CoachActionSheet from "@/components/coach/CoachActionSheet";
 import {
   fetchAssignments,
   fetchAssignmentsStats,
   assignAssignment,
   openAssignmentForCoach,
   setAssignmentControlDate,
+  bulkOpenAssignmentsForCoach,
+  bulkSetAssignmentsControlDate,
+  getAssignmentControlLockSettings,
+  updateAssignmentControlLockSettings,
   type AssignmentListStats,
 } from "@/lib/resources-api";
 import { useOdevKontrolPaths } from "@/components/odev/OdevKontrolPaths";
@@ -24,6 +42,9 @@ interface Assignment {
   id: number;
   student: number;
   student_name: string;
+  student_photo_url?: string | null;
+  student_classroom_label?: string | null;
+  student_prepared_count?: number;
   coach: number | null;
   coach_name: string | null;
   title: string;
@@ -53,29 +74,237 @@ interface Assignment {
   can_open_for_coach?: boolean;
   /** Koç bu ödeve yeni kontrol tarihi verebilir mi (koça açılmış olmalı). */
   can_set_control_date?: boolean;
+  /** Koç yöneticiye kilit açma talebi gönderdiyse dolu. */
+  unlock_requested_at?: string | null;
+  unlock_request_reason?: string;
+  unlock_requested_by_name?: string | null;
+  can_request_unlock?: boolean;
   created_at: string;
 }
 
 type FilterStatus = "all" | "DRAFT" | "ASSIGNED" | "IN_PROGRESS" | "COMPLETED" | "OVERDUE";
 type FilterRisk = "all" | "ON_TRACK" | "AT_RISK" | "DELAYED" | "PENDING_START" | "CRITICAL";
+type DueRange = "none" | "today" | "tomorrow" | "next_7_days";
+type SortField = "created" | "due_date" | "progress" | "student";
+type SortDir = "asc" | "desc";
 
 const VALID_STATUS_FILTERS = new Set<string>([
   "all", "DRAFT", "ASSIGNED", "IN_PROGRESS", "COMPLETED", "OVERDUE",
 ]);
+const VALID_RISK_FILTERS = new Set<string>([
+  "all", "ON_TRACK", "AT_RISK", "DELAYED", "PENDING_START", "CRITICAL",
+]);
+const VALID_DUE_RANGES = new Set<string>(["today", "tomorrow", "next_7_days"]);
+const VALID_SORT_FIELDS = new Set<string>(["created", "due_date", "progress", "student"]);
 
 const STATUS_CHIP_LABELS: { filter: FilterStatus; label: string }[] = [
-  { filter: "all", label: "Toplam" },
-  { filter: "DRAFT", label: "Taslak" },
+  { filter: "all", label: "Tümü" },
   { filter: "ASSIGNED", label: "Atanmış" },
   { filter: "IN_PROGRESS", label: "Devam" },
   { filter: "COMPLETED", label: "Tamam" },
-  { filter: "OVERDUE", label: "Geciken" },
+  { filter: "DRAFT", label: "Taslak" },
 ];
 
+type OkSelectOption = { value: string; label: string };
+
+const LOCK_GRACE_OPTIONS: OkSelectOption[] = [
+  { value: "0", label: "0 gün (Anında)" },
+  { value: "1", label: "1 gün" },
+  { value: "2", label: "2 gün" },
+  { value: "3", label: "3 gün" },
+  { value: "7", label: "7 gün" },
+];
+
+const RISK_OPTIONS: OkSelectOption[] = [
+  { value: "all", label: "Tüm riskler" },
+  { value: "ON_TRACK", label: "Yolunda" },
+  { value: "AT_RISK", label: "Riskli" },
+  { value: "DELAYED", label: "Gecikmiş" },
+  { value: "CRITICAL", label: "Kritik" },
+  { value: "PENDING_START", label: "Başlamadı" },
+];
+
+const SORT_OPTIONS: OkSelectOption[] = [
+  { value: "created-desc", label: "En yeni" },
+  { value: "created-asc", label: "En eski" },
+  { value: "due_date-asc", label: "Kontrol yakın" },
+  { value: "due_date-desc", label: "Kontrol uzak" },
+  { value: "progress-desc", label: "İlerleme (yüksek)" },
+  { value: "student-asc", label: "Öğrenci A–Z" },
+];
+
+function OkSelect({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+  disabled = false,
+  icon,
+  compact = false,
+  alignRight = false,
+}: {
+  value: string;
+  options: OkSelectOption[];
+  onChange: (nextValue: string) => void;
+  ariaLabel: string;
+  disabled?: boolean;
+  icon?: "sort" | "filter";
+  compact?: boolean;
+  alignRight?: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const [activeIdx, setActiveIdx] = useState(-1);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  const selectedIndex = Math.max(
+    0,
+    options.findIndex((opt) => opt.value === value),
+  );
+  const selectedLabel = options[selectedIndex]?.label ?? options[0]?.label ?? "";
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("mousedown", onOutside);
+    document.addEventListener("keydown", onEsc);
+    return () => {
+      document.removeEventListener("mousedown", onOutside);
+      document.removeEventListener("keydown", onEsc);
+    };
+  }, [open]);
+
+  const openMenu = () => {
+    if (disabled) return;
+    setActiveIdx(selectedIndex);
+    setOpen(true);
+  };
+
+  const commit = (idx: number) => {
+    const opt = options[idx];
+    if (!opt) return;
+    onChange(opt.value);
+    setOpen(false);
+  };
+
+  const handleKeyDown = (e: ReactKeyboardEvent<HTMLButtonElement>) => {
+    if (disabled) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (!open) {
+        openMenu();
+      } else {
+        setActiveIdx((i) => (i + 1) % options.length);
+      }
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (!open) {
+        openMenu();
+      } else {
+        setActiveIdx((i) => (i - 1 + options.length) % options.length);
+      }
+    } else if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (!open) {
+        openMenu();
+      } else if (activeIdx >= 0) {
+        commit(activeIdx);
+      }
+    } else if (e.key === "Tab" && open) {
+      setOpen(false);
+    }
+  };
+
+  return (
+    <div
+      ref={rootRef}
+      className={`ok-select-custom${open ? " is-open" : ""}${compact ? " is-compact" : ""}${alignRight ? " is-align-right" : ""}`}
+    >
+      <button
+        type="button"
+        role="combobox"
+        aria-label={ariaLabel}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        disabled={disabled}
+        className="ok-select-trigger"
+        onClick={() => (open ? setOpen(false) : openMenu())}
+        onKeyDown={handleKeyDown}
+      >
+        {icon === "sort" && <ArrowUpDown className="ok-select-lead-icon" size={14} strokeWidth={2.1} aria-hidden="true" />}
+        {icon === "filter" && <Filter className="ok-select-lead-icon" size={14} strokeWidth={2.1} aria-hidden="true" />}
+        <span className="ok-select-value">{selectedLabel}</span>
+        <ChevronDown className="ok-select-chevron" size={15} strokeWidth={2.1} aria-hidden="true" />
+      </button>
+      {open && (
+        <ul className="ok-select-menu" role="listbox" aria-label={ariaLabel}>
+          {options.map((opt, idx) => {
+            const isSelected = opt.value === value;
+            const isHighlighted = idx === activeIdx;
+            return (
+              <li key={opt.value} role="option" aria-selected={isSelected}>
+                <button
+                  type="button"
+                  className={`ok-select-opt${isSelected ? " is-selected" : ""}${isHighlighted ? " is-highlighted" : ""}`}
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  onClick={() => commit(idx)}
+                >
+                  <span>{opt.label}</span>
+                  {isSelected && <Check size={14} strokeWidth={2.5} aria-hidden="true" />}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function localDateIso(d: Date = new Date()): string {
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${y}-${m}-${day}`;
+}
+
+function parseCalendarDate(iso: string | null): Date | null {
+  if (!iso) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(iso);
+  if (match) {
+    return new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  }
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return null;
+  return new Date(d.getFullYear(), d.getMonth(), d.getDate());
+}
+
 const formatDate = (date: string | null) => {
-  if (!date) return "—";
-  return new Date(date).toLocaleDateString("tr-TR", { day: "numeric", month: "short" });
+  const d = parseCalendarDate(date);
+  if (!d) return "—";
+  return d.toLocaleDateString("tr-TR", { day: "numeric", month: "short" });
 };
+
+function studentInitials(name: string): string {
+  const parts = (name || "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "Ö";
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+function resolveMediaUrl(url: string | null | undefined): string | null {
+  if (!url) return null;
+  if (url.startsWith("http://") || url.startsWith("https://") || url.startsWith("/")) {
+    return url;
+  }
+  return `/${url}`;
+}
 
 function assignmentIsOverdue(a: Assignment): boolean {
   return a.is_overdue ?? isOverdue(a.due_date, a.status);
@@ -89,19 +318,18 @@ function assignmentTitle(a: Assignment): string {
   return stripCompletionTitleSuffix(a.title) || "İsimsiz ödev";
 }
 
-/** Kontrol günü = due_date’in takvim günü (gün sonu). Bugüne göre kalan/geçen gün. */
+/** Kontrol günü = due_date’in takvim günü. Bugüne göre kalan/geçen gün (saat dilimi kaymasız). */
 function daysUntilControlDay(dueDate: string | null): number | null {
-  if (!dueDate) return null;
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-  const due = new Date(dueDate);
-  due.setHours(0, 0, 0, 0);
+  const due = parseCalendarDate(dueDate);
+  if (!due) return null;
+  const now = new Date();
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   return Math.round((due.getTime() - today.getTime()) / 86_400_000);
 }
 
 function formatControlCountdown(days: number): string {
   if (days === 0) return "bugün";
-  if (days === 1) return "1 gün";
+  if (days === 1) return "yarın";
   if (days > 1) return `${days} gün`;
   if (days === -1) return "1g geçti";
   return `${Math.abs(days)}g geçti`;
@@ -147,45 +375,138 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
   const searchParams = useSearchParams();
   const isCoach = variant === "coach";
 
-  const initialStatus = searchParams.get("status");
-  const hasStatusInUrl = Boolean(initialStatus && VALID_STATUS_FILTERS.has(initialStatus));
+  const initialStatusRaw = searchParams.get("status");
+  const hasStatusInUrl = Boolean(initialStatusRaw && VALID_STATUS_FILTERS.has(initialStatusRaw));
   const initialFilter: FilterStatus = hasStatusInUrl
-    ? (initialStatus as FilterStatus)
+    ? (initialStatusRaw as FilterStatus)
     : "all";
-  // Koç varsayılanı: kontrol günü bugün. URL'de status varsa (dashboard kısayolu) onu koru.
-  const initialDueToday =
-    searchParams.get("due_today") === "1"
-    || searchParams.get("due_today") === "true"
-    || (isCoach && !hasStatusInUrl && searchParams.get("due_today") !== "0");
+
+  const initialRiskRaw = searchParams.get("risk");
+  const initialRisk: FilterRisk =
+    initialRiskRaw && VALID_RISK_FILTERS.has(initialRiskRaw)
+      ? (initialRiskRaw as FilterRisk)
+      : "all";
+
+  const initialOpened =
+    searchParams.get("opened") === "1" || searchParams.get("opened_for_coach") === "1";
+
+  const initialUnlockRequested = searchParams.get("unlock_requested") === "1";
+
+  const rawDueRange = (searchParams.get("due_range") || "").toLowerCase();
+  const rawDueToday = searchParams.get("due_today");
+  let initialDueRange: DueRange = "none";
+  if (VALID_DUE_RANGES.has(rawDueRange)) {
+    initialDueRange = rawDueRange as DueRange;
+  } else if (rawDueToday === "1" || rawDueToday === "true") {
+    initialDueRange = "today";
+  } else if (
+    isCoach
+    && !hasStatusInUrl
+    && !initialOpened
+    && !initialUnlockRequested
+    && rawDueToday !== "0"
+    && rawDueRange !== "none"
+    && !searchParams.get("q")
+  ) {
+    // Koç varsayılanı: kontrol günü bugün (URL'de başka filtre yoksa)
+    initialDueRange = "today";
+  }
+
+  const initialQ = (searchParams.get("q") || "").trim();
+  const rawSort = searchParams.get("sort") || "";
+  const initialSortBy: SortField = VALID_SORT_FIELDS.has(rawSort)
+    ? (rawSort as SortField)
+    : "created";
+  const initialSortOrder: SortDir = searchParams.get("dir") === "asc" ? "asc" : "desc";
+  const rawPage = Number(searchParams.get("page") || "1");
+  const initialPage = Number.isFinite(rawPage) && rawPage >= 1 ? Math.floor(rawPage) : 1;
 
   const PAGE_SIZE = isCoach ? 20 : 50;
 
   const [assignments, setAssignments] = useState<Assignment[]>([]);
   const [stats, setStats] = useState<AssignmentListStats | null>(null);
   const [loading, setLoading] = useState(true);
-  const [page, setPage] = useState(1);
+  const [page, setPage] = useState(initialPage);
   const [totalCount, setTotalCount] = useState(0);
   const [filterStatus, setFilterStatus] = useState<FilterStatus>(initialFilter);
-  const [filterRisk, setFilterRisk] = useState<FilterRisk>("all");
-  const [filterDueToday, setFilterDueToday] = useState(initialDueToday);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [debouncedSearch, setDebouncedSearch] = useState("");
-  const [sortBy, setSortBy] = useState<"created" | "due_date" | "progress" | "student">("created");
-  const [sortOrder, setSortOrder] = useState<"asc" | "desc">("desc");
-  const [filterOpenedForCoach, setFilterOpenedForCoach] = useState(false);
-  const [toast, setToast] = useState<string | null>(null);
+  const [filterRisk, setFilterRisk] = useState<FilterRisk>(initialRisk);
+  const [filterDueRange, setFilterDueRange] = useState<DueRange>(initialDueRange);
+  const [searchQuery, setSearchQuery] = useState(initialQ);
+  const [debouncedSearch, setDebouncedSearch] = useState(initialQ);
+  const [sortBy, setSortBy] = useState<SortField>(initialSortBy);
+  const [sortOrder, setSortOrder] = useState<SortDir>(initialSortOrder);
+  const [filterOpenedForCoach, setFilterOpenedForCoach] = useState(initialOpened);
+  const [filterUnlockRequested, setFilterUnlockRequested] = useState(initialUnlockRequested);
+  const [selectedIds, setSelectedIds] = useState<number[]>([]);
+  const [bulkOpening, setBulkOpening] = useState(false);
+  const [showBulkDateModal, setShowBulkDateModal] = useState(false);
+  const [bulkDate, setBulkDate] = useState("");
+  const [bulkDateReason, setBulkDateReason] = useState("");
+  const [savingBulkDate, setSavingBulkDate] = useState(false);
+  const [lockGraceDays, setLockGraceDays] = useState<number>(0);
+  const [canEditLockSettings, setCanEditLockSettings] = useState(false);
+  const [savingLockGrace, setSavingLockGrace] = useState(false);
+  const [toast, setToast] = useState<{ msg: string; type: "info" | "success" | "error" } | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [assigningId, setAssigningId] = useState<number | null>(null);
   const [openingId, setOpeningId] = useState<number | null>(null);
   // Koç yeni kontrol tarihi verirken açılan modal; null ise kapalı.
   const [controlDateTarget, setControlDateTarget] = useState<Assignment | null>(null);
   const [controlDate, setControlDate] = useState("");
   const [savingControlDate, setSavingControlDate] = useState(false);
-  const flash = (msg: string) => { setToast(msg); setTimeout(() => setToast(null), 3000); };
+
+  const flash = useCallback((msg: string, type: "info" | "success" | "error" = "success") => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast({ msg, type });
+    toastTimerRef.current = setTimeout(() => setToast(null), 3200);
+  }, []);
 
   useEffect(() => {
-    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 350);
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const t = setTimeout(() => setDebouncedSearch(searchQuery.trim()), 320);
     return () => clearTimeout(t);
   }, [searchQuery]);
+
+  // Filtre ve sayfa durumunu URL ile eşitle — detaydan Geri dönünce konum korunur.
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams();
+    if (filterDueRange !== "none") {
+      params.set("due_range", filterDueRange);
+    } else if (isCoach) {
+      params.set("due_range", "none");
+    }
+    if (filterStatus !== "all") params.set("status", filterStatus);
+    if (!isCoach && filterRisk !== "all") params.set("risk", filterRisk);
+    if (filterOpenedForCoach) params.set("opened", "1");
+    if (filterUnlockRequested) params.set("unlock_requested", "1");
+    if (debouncedSearch) params.set("q", debouncedSearch);
+    if (sortBy !== "created") params.set("sort", sortBy);
+    if (sortOrder !== "desc") params.set("dir", sortOrder);
+    if (page > 1) params.set("page", String(page));
+
+    const qs = params.toString();
+    const nextUrl = qs ? `${window.location.pathname}?${qs}` : window.location.pathname;
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.replaceState(null, "", nextUrl);
+    }
+  }, [
+    filterDueRange,
+    filterStatus,
+    filterRisk,
+    filterOpenedForCoach,
+    filterUnlockRequested,
+    debouncedSearch,
+    sortBy,
+    sortOrder,
+    page,
+    isCoach,
+  ]);
 
   const loadStats = useCallback(async () => {
     try {
@@ -197,6 +518,7 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
   }, []);
 
   const requestSeq = useRef(0);
+  const initialMountRef = useRef(true);
 
   const loadAssignments = useCallback(async (targetPage: number) => {
     const seq = ++requestSeq.current;
@@ -205,8 +527,9 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
       const result = await fetchAssignments({
         status: filterStatus !== "all" ? filterStatus : undefined,
         risk_status: filterRisk !== "all" ? filterRisk : undefined,
-        due_today: filterDueToday || undefined,
+        due_range: filterDueRange !== "none" ? filterDueRange : undefined,
         opened_for_coach: filterOpenedForCoach || undefined,
+        unlock_requested: filterUnlockRequested || undefined,
         q: debouncedSearch || undefined,
         page: targetPage,
         page_size: PAGE_SIZE,
@@ -218,23 +541,118 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
         const data = result.data || [];
         const list = (Array.isArray(data) ? data : []) as unknown as Assignment[];
         setAssignments(list);
+        setSelectedIds([]);
         setTotalCount(typeof result.count === "number" ? result.count : list.length);
         setPage(targetPage);
       } else {
-        flash(result.error || "Ödevler yüklenemedi");
+        flash(result.error || "Ödevler yüklenemedi", "error");
       }
     } catch (error) {
       console.error("Ödevler yüklenemedi:", error);
-      flash("Ödevler yüklenemedi");
+      flash("Ödevler yüklenemedi", "error");
     }
     if (seq === requestSeq.current) setLoading(false);
-  }, [filterStatus, filterRisk, filterDueToday, filterOpenedForCoach, debouncedSearch, PAGE_SIZE, sortBy, sortOrder]);
+  }, [
+    filterStatus,
+    filterRisk,
+    filterDueRange,
+    filterOpenedForCoach,
+    filterUnlockRequested,
+    debouncedSearch,
+    PAGE_SIZE,
+    sortBy,
+    sortOrder,
+  ]);
 
   useEffect(() => {
+    if (initialMountRef.current) {
+      initialMountRef.current = false;
+      loadAssignments(initialPage);
+      return;
+    }
     loadAssignments(1);
-  }, [loadAssignments]);
+  }, [loadAssignments, initialPage]);
 
-  useEffect(() => { loadStats(); }, [loadStats]);
+  useEffect(() => {
+    loadStats();
+  }, [loadStats]);
+
+  useEffect(() => {
+    if (isCoach) return;
+    getAssignmentControlLockSettings()
+      .then((res) => {
+        if (res.success && res.data) {
+          setLockGraceDays(res.data.grace_days ?? 0);
+          setCanEditLockSettings(!!res.data.can_edit);
+        }
+      })
+      .catch(() => {});
+  }, [isCoach]);
+
+  const handleChangeLockGraceDays = async (nextDays: number) => {
+    if (savingLockGrace) return;
+    setSavingLockGrace(true);
+    try {
+      const res = await updateAssignmentControlLockSettings(nextDays);
+      if (res.success && res.data) {
+        setLockGraceDays(res.data.grace_days);
+        flash(`Kilit toleransı ${res.data.grace_days} gün olarak kaydedildi`);
+        refreshAll();
+      } else {
+        flash(res.error || "Tolerans ayarı kaydedilemedi", "error");
+      }
+    } catch {
+      flash("Bağlantı hatası", "error");
+    }
+    setSavingLockGrace(false);
+  };
+
+  const toggleSelectAssignment = (id: number) => {
+    setSelectedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
+  };
+
+  const handleBulkOpenForCoach = async () => {
+    if (!selectedIds.length || bulkOpening) return;
+    setBulkOpening(true);
+    try {
+      const res = await bulkOpenAssignmentsForCoach(selectedIds);
+      if (res.success) {
+        flash(res.message || `${res.data?.updated_count ?? 0} ödev koça açıldı`);
+        setSelectedIds([]);
+        refreshAll();
+      } else {
+        flash(res.error || "Toplu açma başarısız", "error");
+      }
+    } catch {
+      flash("Bağlantı hatası", "error");
+    }
+    setBulkOpening(false);
+  };
+
+  const handleBulkSetControlDate = async () => {
+    if (!selectedIds.length || !bulkDate || savingBulkDate) return;
+    setSavingBulkDate(true);
+    try {
+      const res = await bulkSetAssignmentsControlDate({
+        ids: selectedIds,
+        new_due_date: `${bulkDate}T23:59:00`,
+        reason: bulkDateReason.trim(),
+      });
+      if (res.success) {
+        flash(res.message || `${res.data?.updated_count ?? 0} ödevin kontrol tarihi güncellendi`);
+        setShowBulkDateModal(false);
+        setBulkDate("");
+        setBulkDateReason("");
+        setSelectedIds([]);
+        refreshAll();
+      } else {
+        flash(res.error || "Toplu tarih güncelleme başarısız", "error");
+      }
+    } catch {
+      flash("Bağlantı hatası", "error");
+    }
+    setSavingBulkDate(false);
+  };
 
   const refreshAll = useCallback(() => {
     loadAssignments(page);
@@ -254,9 +672,15 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
     setAssigningId(id);
     try {
       const result = await assignAssignment(id);
-      if (result.success) { flash("Ödev atandı"); refreshAll(); }
-      else flash(result.error || "Atama başarısız");
-    } catch { flash("Atama başarısız"); }
+      if (result.success) {
+        flash("Ödev atandı");
+        refreshAll();
+      } else {
+        flash(result.error || "Atama başarısız", "error");
+      }
+    } catch {
+      flash("Atama başarısız", "error");
+    }
     setAssigningId(null);
   };
 
@@ -267,15 +691,21 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
     setOpeningId(id);
     try {
       const result = await openAssignmentForCoach(id);
-      if (result.success) { flash("Ödev koça açıldı"); refreshAll(); }
-      else flash(result.error || "Koça açma başarısız");
-    } catch { flash("Koça açma başarısız"); }
+      if (result.success) {
+        flash("Ödev koça açıldı");
+        refreshAll();
+      } else {
+        flash(result.error || "Koça açma başarısız", "error");
+      }
+    } catch {
+      flash("Koça açma başarısız", "error");
+    }
     setOpeningId(null);
   };
 
   const openControlDateModal = (e: React.MouseEvent, a: Assignment) => {
     e.stopPropagation();
-    setControlDate(new Date().toISOString().split("T")[0]);
+    setControlDate(localDateIso());
     setControlDateTarget(a);
   };
 
@@ -292,9 +722,11 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
         setControlDateTarget(null);
         refreshAll();
       } else {
-        flash(result.error || "Kontrol tarihi kaydedilemedi");
+        flash(result.error || "Kontrol tarihi kaydedilemedi", "error");
       }
-    } catch { flash("Kontrol tarihi kaydedilemedi"); }
+    } catch {
+      flash("Kontrol tarihi kaydedilemedi", "error");
+    }
     setSavingControlDate(false);
   };
 
@@ -302,34 +734,70 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
 
   const sortedAssignments = assignments;
 
-  const dueTodayStat = stats?.due_today ?? assignments.filter((a) => assignmentIsDueToday(a)).length;
-  const openedForCoachStat =
-    stats?.opened_for_coach ?? assignments.filter((a) => a.control_opened_for_coach).length;
+  const dueTodayStat = stats?.due_today ?? 0;
+  const dueTomorrowStat = stats?.due_tomorrow ?? 0;
+  const dueNext7Stat = stats?.due_next_7_days ?? 0;
+  const overdueStat = stats?.overdue ?? 0;
+  const openedForCoachStat = stats?.opened_for_coach ?? 0;
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE) || 1);
 
   const selectStatusFilter = (next: FilterStatus) => {
     setFilterStatus(next);
     setFilterRisk("all");
-    setFilterDueToday(false);
+    setFilterDueRange("none");
     setFilterOpenedForCoach(false);
+    setFilterUnlockRequested(false);
   };
 
-  const selectDueTodayFilter = () => {
-    setFilterDueToday(true);
+  const selectDueRangeFilter = (range: DueRange) => {
+    setFilterDueRange(range);
     setFilterStatus("all");
     setFilterRisk("all");
     setFilterOpenedForCoach(false);
+    setFilterUnlockRequested(false);
   };
 
   const selectOpenedForCoachFilter = () => {
     setFilterOpenedForCoach(true);
     setFilterStatus("all");
     setFilterRisk("all");
-    setFilterDueToday(false);
+    setFilterDueRange("none");
+    setFilterUnlockRequested(false);
   };
+
+  const selectUnlockRequestedFilter = () => {
+    setFilterUnlockRequested((prev) => !prev);
+    setFilterStatus("all");
+    setFilterRisk("all");
+    setFilterDueRange("none");
+    setFilterOpenedForCoach(false);
+  };
+
+  const resetAllFilters = () => {
+    setFilterStatus("all");
+    setFilterRisk("all");
+    setFilterDueRange("none");
+    setFilterOpenedForCoach(false);
+    setFilterUnlockRequested(false);
+    setSearchQuery("");
+    setDebouncedSearch("");
+  };
+
+  const hasActiveFilter =
+    filterStatus !== "all"
+    || filterRisk !== "all"
+    || filterDueRange !== "none"
+    || filterOpenedForCoach
+    || filterUnlockRequested
+    || Boolean(searchQuery.trim());
+
   const rangeStart = totalCount === 0 ? 0 : (page - 1) * PAGE_SIZE + 1;
   const rangeEnd = Math.min(page * PAGE_SIZE, totalCount);
   const pageItems = buildPageItems(page, totalPages);
+
+  // Yalnızca Bugün görünümünde tüm satırları sarı boyama — temiz beyaz/koyu kartlar korunsun;
+  // Tümü / 7 Gün görünümünde ise bugünkü satırlara ince vurgu uygula.
+  const highlightDueTodayRows = filterDueRange !== "today";
 
   const renderRowMeta = (a: Assignment) => {
     const overdue = assignmentIsOverdue(a);
@@ -340,11 +808,26 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
     return { overdue, dueToday, nonSubmissionLabel, isDraft: a.status === "DRAFT" };
   };
 
-  const renderPager = () => {
+  const renderHeaderSubtitle = () => {
+    if (filterDueRange === "today") return "Bugün kontrol günü olan ödevler";
+    if (filterDueRange === "tomorrow") return "Yarın kontrol günü olan ödevler";
+    if (filterDueRange === "next_7_days") return "Önümüzdeki 7 gün içinde kontrol edilecek ödevler";
+    if (filterOpenedForCoach) return "Yönetici tarafından koç kontrolüne açılan ödevler";
+    if (filterUnlockRequested) return "Kilit açma talebi gönderilmiş ödevler";
+    if (filterStatus === "OVERDUE") return "Kontrol tarihi geçmiş, aksiyon bekleyen ödevler";
+    if (filterStatus === "COMPLETED") return "Kontrolü tamamlanmış ödev geçmişi";
+    return isCoach
+      ? "Öğrencilerinizin tüm ödevlerini arayın, filtreleyin ve kontrol edin"
+      : "Atanan ödevleri filtreleyin, kontrol edin ve takip edin";
+  };
+
+  const renderPager = (position: "top" | "bottom") => {
     if (totalCount <= PAGE_SIZE) {
+      // Tek sayfada yalnızca üstte hafif bir sayaç göster; altta tekrarlama.
+      if (position === "bottom") return null;
       return (
-        <div className="ok-pager">
-          <span className="ok-pager-meta">{totalCount} ödev</span>
+        <div className="ok-pager ok-pager-compact">
+          <span className="ok-pager-meta">{totalCount} ödev listeleniyor</span>
         </div>
       );
     }
@@ -360,7 +843,8 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
             disabled={page <= 1 || loading}
             onClick={() => goToPage(page - 1)}
           >
-            Önceki
+            <ChevronLeft size={14} strokeWidth={2.2} aria-hidden="true" />
+            <span>Önceki</span>
           </button>
           {pageItems.map((item, idx) =>
             item === "ellipsis" ? (
@@ -371,6 +855,7 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
                 type="button"
                 className={`ok-pager-btn${page === item ? " is-active" : ""}`}
                 disabled={loading}
+                aria-current={page === item ? "page" : undefined}
                 onClick={() => goToPage(item)}
               >
                 {item}
@@ -383,7 +868,8 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
             disabled={page >= totalPages || loading}
             onClick={() => goToPage(page + 1)}
           >
-            Sonraki
+            <span>Sonraki</span>
+            <ChevronRight size={14} strokeWidth={2.2} aria-hidden="true" />
           </button>
         </div>
       </div>
@@ -407,32 +893,65 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
     );
   };
 
+  const renderPreparedHint = (a: Assignment) => {
+    const prepared = a.student_prepared_count ?? 0;
+    const pending = a.pending_task_count ?? 0;
+    if (prepared > 0 && a.status !== "COMPLETED") {
+      return (
+        <div className="ok-prepared-pill" title="Öğrencinin kendi portalında hazır/yaptım olarak işaretlediği test sayısı">
+          ✓ Öğrenci {prepared}/{a.task_count} hazır
+        </div>
+      );
+    }
+    if (pending > 0) {
+      return <div className="ok-table-sub">{pending} bekliyor</div>;
+    }
+    return null;
+  };
+
   const renderAssignmentRow = (a: Assignment) => {
     const { overdue, dueToday, nonSubmissionLabel, isDraft } = renderRowMeta(a);
+    const photoUrl = resolveMediaUrl(a.student_photo_url);
     return (
       <article
         key={a.id}
-        className={`ok-list-row${dueToday ? " is-due-today" : ""}`}
+        className={`ok-list-row${dueToday && highlightDueTodayRows ? " is-due-today" : ""}`}
         onClick={() => goDetail(a.id)}
         role="button"
         tabIndex={0}
         onKeyDown={(e) => { if (e.key === "Enter") goDetail(a.id); }}
       >
         <div className="ok-list-row-header">
-          <div className="ok-list-row-heading">
-            <h3 className="ok-list-row-title">{assignmentTitle(a)}</h3>
-            <div className="ok-list-row-sub">{a.student_name}</div>
+          <div className="ok-student-cell">
+            <span className="ok-student-avatar" aria-hidden="true">
+              {photoUrl ? (
+                <img src={photoUrl} alt="" />
+              ) : (
+                studentInitials(a.student_name)
+              )}
+            </span>
+            <div className="ok-list-row-heading">
+              <h3 className="ok-list-row-title">{a.student_name}</h3>
+              <div className="ok-list-row-sub">
+                {assignmentTitle(a)}
+                {a.student_classroom_label ? ` · ${a.student_classroom_label}` : ""}
+              </div>
+            </div>
           </div>
           <span className={`ok-badge ${statusBadgeClass(a.status)}`}>{a.status_display}</span>
         </div>
         <div className="ok-list-row-meta">
           {renderControlDay(a, overdue, dueToday)}
-          <span>{a.task_count} görev · %{a.completion_percent}</span>
+          <span>
+            {a.lesson_count > 0 ? `${a.lesson_count} ders · ` : ""}
+            {a.task_count} görev · %{a.completion_percent}
+          </span>
         </div>
         <div className="ok-progress">
           <div className="ok-progress-fill" style={{ width: `${a.completion_percent}%` }} />
         </div>
         <div className="ok-list-row-footer">
+          {renderPreparedHint(a)}
           {(a.postpone_count ?? 0) > 0 && (
             <span className="ok-badge is-warning">{a.postpone_count}x ertelendi</span>
           )}
@@ -481,68 +1000,130 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
 
   return (
     <div className={`ok-root${isCoach ? " ok-coach" : ""}`}>
-      {toast && <div className="ok-toast">{toast}</div>}
-
-      <header className="ok-page-header">
-        <div className="ok-page-header-text">
-          <h1>Ödev Kontrol</h1>
-          <p>
-            {isCoach
-              ? (filterDueToday
-                ? "Bugün kontrol günü olan ödevler"
-                : "Öğrencilerinizin ödevlerini kontrol edin")
-              : "Atanan ödevleri filtreleyin, kontrol edin ve takip edin"}
-            {" · Tüm eğitim yıllarındaki ödev geçmişi"}
-          </p>
+      {toast && (
+        <div
+          className={`ok-toast${toast.type === "error" ? " is-error" : toast.type === "success" ? " is-success" : ""}`}
+          role={toast.type === "error" ? "alert" : "status"}
+        >
+          {toast.msg}
         </div>
-        {!isCoach && (
+      )}
+
+      {!isCoach && (
+        <header className="ok-page-header">
+          <div className="ok-page-header-text">
+            <h1>Ödev Kontrol</h1>
+            <p>{renderHeaderSubtitle()}</p>
+          </div>
           <div className="ok-header-actions">
             <Link href="/admin/odev/kontrol/silinen" className="ok-btn-secondary">
               Silinen Ödevler
             </Link>
             {paths.newAssignment && (
               <Link href={paths.newAssignment} className="ok-btn-primary">
-                Yeni Ödev Ver
+                + Yeni Ödev Ver
               </Link>
             )}
           </div>
-        )}
-      </header>
+        </header>
+      )}
 
       {stats && (
-        <div className="ok-filter-chips">
+        <div className="ok-filter-chips" role="group" aria-label="Ödev filtreleri">
           <button
             type="button"
-            className={`ok-filter-chip is-warning${filterDueToday ? " is-active" : ""}`}
-            onClick={selectDueTodayFilter}
+            className={`ok-filter-chip is-today-chip${filterDueRange === "today" ? " is-active" : ""}${dueTodayStat === 0 ? " is-zero" : ""}`}
+            aria-pressed={filterDueRange === "today"}
+            onClick={() => selectDueRangeFilter("today")}
           >
-            Kontrol günü<strong>{dueTodayStat}</strong>
+            <span>Bugün</span>
+            <strong className="ok-chip-count">{dueTodayStat}</strong>
+          </button>
+          {(!isCoach || dueTomorrowStat > 0 || filterDueRange === "tomorrow") && (
+            <button
+              type="button"
+              className={`ok-filter-chip${filterDueRange === "tomorrow" ? " is-active" : ""}${dueTomorrowStat === 0 ? " is-zero" : ""}`}
+              aria-pressed={filterDueRange === "tomorrow"}
+              onClick={() => selectDueRangeFilter("tomorrow")}
+            >
+              <span>Yarın</span>
+              <strong className="ok-chip-count">{dueTomorrowStat}</strong>
+            </button>
+          )}
+          <button
+            type="button"
+            className={`ok-filter-chip${filterDueRange === "next_7_days" ? " is-active" : ""}${dueNext7Stat === 0 ? " is-zero" : ""}`}
+            aria-pressed={filterDueRange === "next_7_days"}
+            onClick={() => selectDueRangeFilter("next_7_days")}
+          >
+            <span>7 Gün</span>
+            <strong className="ok-chip-count">{dueNext7Stat}</strong>
+          </button>
+          <button
+            type="button"
+            className={`ok-filter-chip is-danger-chip${!filterOpenedForCoach && !filterUnlockRequested && filterDueRange === "none" && filterStatus === "OVERDUE" ? " is-active" : ""}${overdueStat === 0 ? " is-zero" : ""}`}
+            aria-pressed={!filterOpenedForCoach && !filterUnlockRequested && filterDueRange === "none" && filterStatus === "OVERDUE"}
+            onClick={() => selectStatusFilter("OVERDUE")}
+          >
+            <span>Geciken</span>
+            <strong className="ok-chip-count">{overdueStat}</strong>
           </button>
           {openedForCoachStat > 0 && (
             <button
               type="button"
-              className={`ok-filter-chip is-info${filterOpenedForCoach ? " is-active" : ""}`}
+              className={`ok-filter-chip is-info-chip${filterOpenedForCoach ? " is-active" : ""}`}
+              aria-pressed={filterOpenedForCoach}
               onClick={selectOpenedForCoachFilter}
             >
-              Koça açık<strong>{openedForCoachStat}</strong>
+              <span>Koça açık</span>
+              <strong className="ok-chip-count">{openedForCoachStat}</strong>
             </button>
           )}
-          {STATUS_CHIP_LABELS.map((chip) => {
+          {(stats.unlock_requested ?? 0) > 0 && (
+            <button
+              type="button"
+              className={`ok-filter-chip is-warning-chip${filterUnlockRequested ? " is-active" : ""}`}
+              aria-pressed={filterUnlockRequested}
+              onClick={selectUnlockRequestedFilter}
+            >
+              <span>Açma Talebi</span>
+              <strong className="ok-chip-count">{stats.unlock_requested ?? 0}</strong>
+            </button>
+          )}
+
+          <span className="ok-chip-divider" aria-hidden="true" />
+
+          {STATUS_CHIP_LABELS.filter((chip) => {
+            if (!isCoach || chip.filter === "all" || chip.filter === "COMPLETED") return true;
+            if (filterStatus === chip.filter) return true;
+            const val =
+              chip.filter === "DRAFT" ? stats.draft
+              : chip.filter === "ASSIGNED" ? stats.assigned
+              : stats.in_progress;
+            return val > 0;
+          }).map((chip) => {
             const value =
               chip.filter === "all" ? stats.total
               : chip.filter === "DRAFT" ? stats.draft
               : chip.filter === "ASSIGNED" ? stats.assigned
               : chip.filter === "IN_PROGRESS" ? stats.in_progress
-              : chip.filter === "COMPLETED" ? stats.completed
-              : stats.overdue;
+              : stats.completed;
+            const isActive =
+              filterDueRange === "none"
+              && !filterOpenedForCoach
+              && !filterUnlockRequested
+              && filterStatus === chip.filter;
+            const toneClass = chip.filter === "COMPLETED" ? " is-success-chip" : "";
             return (
               <button
                 key={chip.filter}
                 type="button"
-                className={`ok-filter-chip${!filterDueToday && !filterOpenedForCoach && filterStatus === chip.filter ? " is-active" : ""}`}
+                className={`ok-filter-chip${toneClass}${isActive ? " is-active" : ""}${value === 0 && chip.filter !== "all" ? " is-zero" : ""}`}
+                aria-pressed={isActive}
                 onClick={() => selectStatusFilter(chip.filter)}
               >
-                {chip.label}<strong>{value}</strong>
+                <span>{chip.label}</span>
+                <strong className="ok-chip-count">{value}</strong>
               </button>
             );
           })}
@@ -550,255 +1131,497 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
       )}
 
       <div className="ok-toolbar">
-        <input
-          type="text"
-          className="ok-input"
-          placeholder="Öğrenci veya ödev ara..."
-          value={searchQuery}
-          onChange={(e) => setSearchQuery(e.target.value)}
-        />
-        <select
-          className="ok-select"
-          value={filterDueToday ? "due_today" : filterOpenedForCoach ? "opened_for_coach" : filterStatus}
-          onChange={(e) => {
-            const v = e.target.value;
-            if (v === "due_today") selectDueTodayFilter();
-            else if (v === "opened_for_coach") selectOpenedForCoachFilter();
-            else selectStatusFilter(v as FilterStatus);
-          }}
-        >
-          <option value="due_today">Kontrol günü (bugün)</option>
-          <option value="opened_for_coach">Koça açık</option>
-          <option value="all">Tüm durumlar</option>
-          <option value="DRAFT">Taslak</option>
-          <option value="ASSIGNED">Atanmış</option>
-          <option value="IN_PROGRESS">Devam eden</option>
-          <option value="COMPLETED">Tamamlanan</option>
-          <option value="OVERDUE">Geciken</option>
-        </select>
-        {!isCoach && (
-          <select
-            className="ok-select"
-            value={filterRisk}
-            onChange={(e) => setFilterRisk(e.target.value as FilterRisk)}
+        {!isCoach && canEditLockSettings && (
+          <div
+            className="ok-lock-grace-wrap"
+            title="Kontrol günü bittikten sonra kilitlenmeden önce tanınan tolerans süresi"
           >
-            <option value="all">Tüm risk</option>
-            <option value="ON_TRACK">Yolunda</option>
-            <option value="AT_RISK">Riskli</option>
-            <option value="DELAYED">Gecikmiş</option>
-            <option value="CRITICAL">Kritik</option>
-            <option value="PENDING_START">Başlamadı</option>
-          </select>
+            <span className="ok-lock-grace-label">Kilit toleransı:</span>
+            <OkSelect
+              ariaLabel="Kilit toleransı"
+              value={String(lockGraceDays)}
+              options={LOCK_GRACE_OPTIONS}
+              disabled={savingLockGrace}
+              compact
+              onChange={(val) => handleChangeLockGraceDays(Number(val))}
+            />
+          </div>
         )}
-        <select
-          className="ok-select"
+        <div className="ok-search-wrap">
+          <Search className="ok-search-icon" size={15} strokeWidth={2.1} aria-hidden="true" />
+          <input
+            type="text"
+            className="ok-input"
+            placeholder="Öğrenci adı soyadı veya ödev ara..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+          />
+          {searchQuery && (
+            <button
+              type="button"
+              className="ok-search-clear"
+              aria-label="Aramayı temizle"
+              onClick={() => {
+                setSearchQuery("");
+                setDebouncedSearch("");
+              }}
+            >
+              <X size={13} strokeWidth={2.4} aria-hidden="true" />
+            </button>
+          )}
+        </div>
+        {!isCoach && (
+          <OkSelect
+            ariaLabel="Risk filtresi"
+            value={filterRisk}
+            options={RISK_OPTIONS}
+            icon="filter"
+            onChange={(val) => setFilterRisk(val as FilterRisk)}
+          />
+        )}
+        <OkSelect
+          ariaLabel="Sıralama"
           value={`${sortBy}-${sortOrder}`}
-          onChange={(e) => {
-            const [s, o] = e.target.value.split("-");
-            setSortBy(s as typeof sortBy);
-            setSortOrder(o as typeof sortOrder);
+          options={SORT_OPTIONS}
+          icon="sort"
+          alignRight
+          onChange={(val) => {
+            const [s, o] = val.split("-");
+            setSortBy(s as SortField);
+            setSortOrder(o as SortDir);
           }}
-        >
-          <option value="created-desc">En yeni</option>
-          <option value="created-asc">En eski</option>
-          <option value="due_date-asc">Kontrol yakın</option>
-          <option value="due_date-desc">Kontrol uzak</option>
-          <option value="progress-desc">İlerleme ↓</option>
-          <option value="student-asc">Öğrenci A-Z</option>
-        </select>
-        {(filterStatus !== "all" || filterRisk !== "all" || filterDueToday || searchQuery) && (
+        />
+        {hasActiveFilter && (
           <button
             type="button"
             className="ok-btn-clear"
-            onClick={() => {
-              setFilterStatus("all");
-              setFilterRisk("all");
-              setFilterDueToday(false);
-              setSearchQuery("");
-              setDebouncedSearch("");
-            }}
+            onClick={resetAllFilters}
           >
-            Temizle
+            <RotateCcw size={13} strokeWidth={2.2} aria-hidden="true" />
+            <span>Temizle</span>
           </button>
+        )}
+        {isCoach && paths.newAssignment && (
+          <Link href={paths.newAssignment} className="ok-btn-primary">
+            <Plus size={15} strokeWidth={2.4} aria-hidden="true" />
+            <span>Yeni Ödev Ver</span>
+          </Link>
         )}
       </div>
 
       {loading ? (
-        <div className="ok-loading">Yükleniyor...</div>
+        <div className="ok-skeleton-list" role="status" aria-label="Ödevler yükleniyor">
+          {Array.from({ length: 6 }).map((_, idx) => (
+            <div key={idx} className="ok-skeleton-row">
+              <span className="ok-skeleton-circle" />
+              <span className="ok-skeleton-line is-lg" />
+              <span className="ok-skeleton-line is-md" />
+              <span className="ok-skeleton-line is-sm" />
+              <span className="ok-skeleton-pill" />
+            </div>
+          ))}
+        </div>
       ) : sortedAssignments.length === 0 ? (
         <div className="ok-empty">
           <h3>
-            {filterDueToday ? "Bugün kontrol günü olan ödev yok" : "Ödev bulunamadı"}
+            {filterDueRange === "today"
+              ? "Bugün kontrol günü olan ödev yok"
+              : filterDueRange === "tomorrow"
+                ? "Yarın kontrol günü olan ödev yok"
+                : filterDueRange === "next_7_days"
+                  ? "Önümüzdeki 7 günde kontrol günü olan ödev yok"
+                  : "Ödev bulunamadı"}
           </h3>
           <p>
-            {filterDueToday
-              ? "Başka durumları görmek için “Toplam” veya “Temizle”ye basabilirsiniz."
-              : searchQuery || filterStatus !== "all" || filterRisk !== "all"
-                ? "Filtrelere uygun kayıt yok."
-                : "Henüz ödev yok."}
+            {filterDueRange !== "none" && overdueStat > 0
+              ? `Bu tarihte bekleyen kayıt yok; kontrol bekleyen ${overdueStat} gecikmiş ödev bulunuyor.`
+              : filterDueRange !== "none"
+                ? "Diğer ödevleri görmek için “Tümü” sekmesine geçebilirsiniz."
+                : hasActiveFilter
+                  ? "Seçili filtrelere veya aramaya uygun kayıt bulunamadı."
+                  : "Henüz atanmış ödev yok."}
           </p>
-          {filterDueToday && (
-            <button
-              type="button"
-              className="ok-btn-secondary"
-              style={{ marginTop: 12 }}
-              onClick={() => selectStatusFilter("all")}
-            >
-              Tüm ödevleri göster
-            </button>
-          )}
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "center", gap: 8, flexWrap: "wrap", marginTop: 14 }}>
+            {filterDueRange !== "none" && overdueStat > 0 && (
+              <button
+                type="button"
+                className="ok-btn-primary"
+                onClick={() => selectStatusFilter("OVERDUE")}
+              >
+                Gecikenleri Gör ({overdueStat})
+              </button>
+            )}
+            {hasActiveFilter && (
+              <button
+                type="button"
+                className="ok-btn-secondary"
+                onClick={resetAllFilters}
+              >
+                Tüm ödevleri göster
+              </button>
+            )}
+          </div>
         </div>
       ) : (
         <>
-          {renderPager()}
+          {renderPager("top")}
 
           <div className="ok-list-mobile">
             {sortedAssignments.map((a) => renderAssignmentRow(a))}
           </div>
 
+          {!isCoach && selectedIds.length > 0 && (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 10,
+                flexWrap: "wrap",
+                padding: "10px 14px",
+                marginBottom: 10,
+                borderRadius: 12,
+                background: "rgba(2, 98, 167, 0.08)",
+                border: "1px solid rgba(2, 98, 167, 0.22)",
+              }}
+            >
+              <strong style={{ fontSize: 13, color: "#0262a7" }}>
+                {selectedIds.length} ödev seçildi
+              </strong>
+              <button
+                type="button"
+                className="ok-btn-secondary ok-row-btn"
+                disabled={bulkOpening}
+                onClick={handleBulkOpenForCoach}
+              >
+                {bulkOpening ? "Açılıyor…" : "Seçilenleri Koça Aç"}
+              </button>
+              <button
+                type="button"
+                className="ok-btn-primary ok-row-btn"
+                onClick={() => {
+                  const d = new Date();
+                  d.setDate(d.getDate() + 1);
+                  setBulkDate(localDateIso(d));
+                  setBulkDateReason("");
+                  setShowBulkDateModal(true);
+                }}
+              >
+                Yeni Tarih Ver
+              </button>
+              <button
+                type="button"
+                className="ok-btn-secondary ok-row-btn"
+                style={{ marginLeft: "auto" }}
+                onClick={() => setSelectedIds([])}
+              >
+                Temizle
+              </button>
+            </div>
+          )}
+
           <div className="ok-list-desktop-wrap">
             <table className="ok-table-list ok-list-desktop">
-            <thead>
-              <tr>
-                <th>Öğrenci</th>
-                <th>Ödev</th>
-                <th>Kontrol</th>
-                <th>Durum</th>
-                <th>İlerleme</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {sortedAssignments.map((a) => {
-                const { overdue, dueToday, nonSubmissionLabel, isDraft } = renderRowMeta(a);
-                return (
-                  <tr
-                    key={a.id}
-                    className={dueToday ? "is-due-today" : undefined}
-                    onClick={() => goDetail(a.id)}
-                  >
-                    <td>
-                      <div className="ok-table-title">{a.student_name}</div>
-                      {!isCoach && a.coach_name && (
-                        <div className="ok-table-sub">{a.coach_name}</div>
+              <thead>
+                <tr>
+                  {!isCoach && (
+                    <th style={{ width: 34 }}>
+                      <input
+                        type="checkbox"
+                        aria-label="Tüm kilitli ödevleri seç"
+                        checked={
+                          sortedAssignments.some((x) => x.is_control_locked || x.can_open_for_coach) &&
+                          sortedAssignments
+                            .filter((x) => x.is_control_locked || x.can_open_for_coach)
+                            .every((x) => selectedIds.includes(x.id))
+                        }
+                        onChange={(e) => {
+                          if (e.target.checked) {
+                            setSelectedIds(
+                              sortedAssignments
+                                .filter((x) => x.is_control_locked || x.can_open_for_coach)
+                                .map((x) => x.id)
+                            );
+                          } else {
+                            setSelectedIds([]);
+                          }
+                        }}
+                      />
+                    </th>
+                  )}
+                  <th>Öğrenci</th>
+                  <th>Ödev</th>
+                  <th>Kontrol</th>
+                  <th>Durum</th>
+                  <th>İlerleme</th>
+                  <th aria-label="İşlem"></th>
+                </tr>
+              </thead>
+              <tbody>
+                {sortedAssignments.map((a) => {
+                  const { overdue, dueToday, nonSubmissionLabel, isDraft } = renderRowMeta(a);
+                  const photoUrl = resolveMediaUrl(a.student_photo_url);
+                  return (
+                    <tr
+                      key={a.id}
+                      className={dueToday && highlightDueTodayRows ? "is-due-today" : undefined}
+                      onClick={() => goDetail(a.id)}
+                    >
+                      {!isCoach && (
+                        <td onClick={(e) => e.stopPropagation()} style={{ width: 34 }}>
+                          {(a.is_control_locked || a.can_open_for_coach) && (
+                            <input
+                              type="checkbox"
+                              aria-label={`${a.student_name} seç`}
+                              checked={selectedIds.includes(a.id)}
+                              onChange={() => toggleSelectAssignment(a.id)}
+                            />
+                          )}
+                        </td>
                       )}
-                    </td>
-                    <td>
-                      <div className="ok-table-title">{assignmentTitle(a)}</div>
-                      <div className="ok-table-sub">{a.task_count} görev</div>
-                    </td>
-                    <td>
-                      {renderControlDay(a, overdue, dueToday)}
-                      {(a.postpone_count ?? 0) > 0 && (
-                        <div className="ok-table-sub">{a.postpone_count}x ertelendi</div>
-                      )}
-                    </td>
-                    <td>
-                      <span className={`ok-badge ${statusBadgeClass(a.status)}`}>{a.status_display}</span>
-                      {nonSubmissionLabel && (
-                        <div style={{ marginTop: 4 }}>
-                          <span className="ok-badge is-danger">{nonSubmissionLabel}</span>
+                      <td>
+                        <div className="ok-student-cell">
+                          <span className="ok-student-avatar" aria-hidden="true">
+                            {photoUrl ? (
+                              <img src={photoUrl} alt="" />
+                            ) : (
+                              studentInitials(a.student_name)
+                            )}
+                          </span>
+                          <div className="ok-student-cell-text">
+                            <div className="ok-table-title">{a.student_name}</div>
+                            {(a.student_classroom_label || (!isCoach && a.coach_name)) && (
+                              <div className="ok-table-sub">
+                                {[a.student_classroom_label, !isCoach ? a.coach_name : null]
+                                  .filter(Boolean)
+                                  .join(" · ")}
+                              </div>
+                            )}
+                          </div>
                         </div>
-                      )}
-                      {a.control_opened_for_coach && (
-                        <div style={{ marginTop: 4 }}>
-                          <span className="ok-badge is-info">Koça açık</span>
+                      </td>
+                      <td>
+                        <div className="ok-table-title">{assignmentTitle(a)}</div>
+                        <div className="ok-table-sub">
+                          {a.lesson_count > 0 ? `${a.lesson_count} ders · ` : ""}
+                          {a.task_count} görev
                         </div>
-                      )}
-                    </td>
-                    <td>
-                      <div className="ok-table-progress">
-                        <div className="ok-progress" style={{ flex: 1, margin: 0 }}>
-                          <div className="ok-progress-fill" style={{ width: `${a.completion_percent}%` }} />
+                      </td>
+                      <td>
+                        {renderControlDay(a, overdue, dueToday)}
+                        {(a.postpone_count ?? 0) > 0 && (
+                          <div className="ok-table-sub">{a.postpone_count}x ertelendi</div>
+                        )}
+                      </td>
+                      <td>
+                        <div className="ok-badge-stack">
+                          <span className={`ok-badge ${statusBadgeClass(a.status)}`}>{a.status_display}</span>
+                          {nonSubmissionLabel && (
+                            <span className="ok-badge is-danger">{nonSubmissionLabel}</span>
+                          )}
+                          {a.control_opened_for_coach && (
+                            <span className="ok-badge is-info">Koça açık</span>
+                          )}
+                          {a.unlock_requested_at && !a.control_opened_for_coach && (
+                            <span className="ok-badge is-warning" title={a.unlock_request_reason || "Koç açma talebi gönderdi"}>
+                              Açma Talebi
+                            </span>
+                          )}
                         </div>
-                        <span>%{a.completion_percent}</span>
-                      </div>
-                      {(a.pending_task_count ?? 0) > 0 && (
-                        <div className="ok-table-sub">{a.pending_task_count} bekliyor</div>
-                      )}
-                    </td>
-                    <td onClick={(e) => e.stopPropagation()}>
-                      {a.can_open_for_coach ? (
-                        <button
-                          type="button"
-                          className="ok-btn-secondary"
-                          style={{ padding: "6px 12px", fontSize: 12 }}
-                          disabled={openingId === a.id}
-                          onClick={(e) => handleOpenForCoach(e, a.id)}
-                        >
-                          {openingId === a.id ? "Açılıyor…" : "Koça aç"}
-                        </button>
-                      ) : a.can_set_control_date ? (
-                        <button
-                          type="button"
-                          className="ok-btn-primary"
-                          style={{ padding: "6px 12px", fontSize: 12 }}
-                          onClick={(e) => openControlDateModal(e, a)}
-                        >
-                          Kontrol tarihi ayarla
-                        </button>
-                      ) : isDraft ? (
-                        <button
-                          type="button"
-                          className="ok-btn-primary"
-                          style={{ padding: "6px 12px", fontSize: 12 }}
-                          disabled={assigningId === a.id}
-                          onClick={(e) => handleAssignDraft(e, a.id)}
-                        >
-                          {assigningId === a.id ? "Atanıyor…" : "Ata"}
-                        </button>
-                      ) : (
-                        <span className="ok-table-sub">Kontrol →</span>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
+                      </td>
+                      <td>
+                        <div className="ok-table-progress">
+                          <div className="ok-progress" style={{ flex: 1, margin: 0 }}>
+                            <div
+                              className={`ok-progress-fill${a.completion_percent >= 100 ? " is-complete" : ""}`}
+                              style={{ width: `${a.completion_percent}%` }}
+                            />
+                          </div>
+                          <span>%{a.completion_percent}</span>
+                        </div>
+                        {renderPreparedHint(a)}
+                      </td>
+                      <td className="ok-action-cell" onClick={(e) => e.stopPropagation()}>
+                        {a.can_open_for_coach ? (
+                          <button
+                            type="button"
+                            className="ok-btn-secondary ok-row-btn"
+                            disabled={openingId === a.id}
+                            onClick={(e) => handleOpenForCoach(e, a.id)}
+                          >
+                            {openingId === a.id ? "Açılıyor…" : "Koça aç"}
+                          </button>
+                        ) : a.can_set_control_date ? (
+                          <button
+                            type="button"
+                            className="ok-btn-primary ok-row-btn"
+                            onClick={(e) => openControlDateModal(e, a)}
+                          >
+                            Tarih ayarla
+                          </button>
+                        ) : isDraft ? (
+                          <button
+                            type="button"
+                            className="ok-btn-primary ok-row-btn"
+                            disabled={assigningId === a.id}
+                            onClick={(e) => handleAssignDraft(e, a.id)}
+                          >
+                            {assigningId === a.id ? "Atanıyor…" : "Ata"}
+                          </button>
+                        ) : (
+                          <Link href={paths.detail(a.id)} className="ok-row-action-link">
+                            <span>Kontrol</span>
+                            <ChevronRight size={14} strokeWidth={2.3} aria-hidden="true" />
+                          </Link>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
             </table>
           </div>
 
-          {renderPager()}
+          {renderPager("bottom")}
         </>
       )}
 
       {controlDateTarget && (
+        isCoach ? (
+          <CoachActionSheet
+            title="Yeni kontrol tarihi"
+            subtitle={`${controlDateTarget.student_name} — ${assignmentTitle(controlDateTarget)}`}
+            icon={<CalendarClock size={18} strokeWidth={2.1} />}
+            onClose={() => !savingControlDate && setControlDateTarget(null)}
+            footer={
+              <>
+                <button
+                  type="button"
+                  className="cam-btn-ghost"
+                  disabled={savingControlDate}
+                  onClick={() => setControlDateTarget(null)}
+                >
+                  İptal
+                </button>
+                <button
+                  type="button"
+                  className="cam-btn-primary"
+                  disabled={!controlDate || savingControlDate}
+                  onClick={handleSetControlDate}
+                >
+                  {savingControlDate ? "Kaydediliyor…" : "Kaydet"}
+                </button>
+              </>
+            }
+          >
+            <div className="cam-stack">
+              <div className="cam-note">
+                <CalendarClock size={14} />
+                <span>Seçtiğiniz günde kontrol tekrar yapılabilir; erteleme hakkınız tüketilmez.</span>
+              </div>
+              <div className="cam-field">
+                <label htmlFor="ok-ctrl-date-input" className="cam-label">Kontrol günü *</label>
+                <input
+                  id="ok-ctrl-date-input"
+                  type="date"
+                  className="cam-input"
+                  value={controlDate}
+                  min={localDateIso()}
+                  autoFocus
+                  onChange={(e) => setControlDate(e.target.value)}
+                />
+              </div>
+            </div>
+          </CoachActionSheet>
+        ) : (
+          <>
+            <div
+              className="ok-modal-backdrop"
+              onClick={() => !savingControlDate && setControlDateTarget(null)}
+            />
+            <div className="ok-modal ok-control-date-modal" role="dialog" aria-modal="true" aria-label="Yeni kontrol tarihi">
+              <h2 className="ok-control-date-title">Yeni kontrol tarihi</h2>
+              <p className="ok-control-date-desc">
+                <strong>{controlDateTarget.student_name}</strong> — {assignmentTitle(controlDateTarget)}
+                <br />
+                Seçtiğiniz günde kontrol tekrar yapılabilir; erteleme hakkınız tüketilmez.
+              </p>
+              <label htmlFor="ok-ctrl-date-admin" className="ok-control-date-label">Kontrol günü *</label>
+              <input
+                id="ok-ctrl-date-admin"
+                type="date"
+                className="ok-input ok-control-date-input"
+                value={controlDate}
+                min={localDateIso()}
+                onChange={(e) => setControlDate(e.target.value)}
+              />
+              <div className="ok-control-date-actions">
+                <button
+                  type="button"
+                  className="ok-btn-secondary"
+                  disabled={savingControlDate}
+                  onClick={() => setControlDateTarget(null)}
+                >
+                  İptal
+                </button>
+                <button
+                  type="button"
+                  className="ok-btn-primary"
+                  disabled={!controlDate || savingControlDate}
+                  onClick={handleSetControlDate}
+                >
+                  {savingControlDate ? "Kaydediliyor…" : "Kaydet"}
+                </button>
+              </div>
+            </div>
+          </>
+        )
+      )}
+
+      {showBulkDateModal && (
         <>
           <div
-            onClick={() => !savingControlDate && setControlDateTarget(null)}
-            style={{ position: "fixed", inset: 0, background: "rgba(0,0,0,0.4)", backdropFilter: "blur(4px)", zIndex: 1000 }}
+            className="ok-modal-backdrop"
+            onClick={() => !savingBulkDate && setShowBulkDateModal(false)}
           />
-          <div style={{ position: "fixed", top: "50%", left: "50%", transform: "translate(-50%, -50%)", background: "white", borderRadius: 20, padding: 24, zIndex: 1001, width: "min(420px, calc(100vw - 32px))", boxShadow: "0 24px 80px rgba(0,0,0,0.2)" }}>
-            <h2 style={{ margin: "0 0 8px", fontSize: 20, fontWeight: 800, color: "#1e293b" }}>Yeni kontrol tarihi</h2>
-            <p style={{ margin: "0 0 20px", fontSize: 13, color: "#64748b" }}>
-              <strong>{controlDateTarget.student_name}</strong> — {assignmentTitle(controlDateTarget)}
-              <br />
-              Seçtiğiniz günde kontrol tekrar yapılabilir; erteleme hakkınız tüketilmez.
+          <div className="ok-modal ok-control-date-modal" role="dialog" aria-modal="true" aria-label="Toplu yeni kontrol tarihi">
+            <h2 className="ok-control-date-title">Toplu yeni kontrol tarihi</h2>
+            <p className="ok-control-date-desc">
+              Seçili <strong>{selectedIds.length}</strong> kilitli ödevin kontrol günü güncellenecek ve bekleyen açma talepleri kapatılacaktır.
             </p>
-            <label style={{ display: "block", fontSize: 13, fontWeight: 600, marginBottom: 6, color: "#334155" }}>Kontrol günü *</label>
+            <label htmlFor="ok-bulk-date-input" className="ok-control-date-label">Yeni kontrol günü *</label>
             <input
+              id="ok-bulk-date-input"
               type="date"
-              value={controlDate}
-              min={new Date().toISOString().split("T")[0]}
-              onChange={(e) => setControlDate(e.target.value)}
-              style={{ width: "100%", padding: "11px 14px", border: "1.5px solid #e2e8f0", borderRadius: 10, fontSize: 14, outline: "none", marginBottom: 24 }}
+              className="ok-input ok-control-date-input"
+              value={bulkDate}
+              min={localDateIso()}
+              onChange={(e) => setBulkDate(e.target.value)}
             />
-            <div style={{ display: "flex", justifyContent: "flex-end", gap: 12 }}>
+            <label htmlFor="ok-bulk-date-reason" className="ok-control-date-label" style={{ marginTop: 10 }}>Açıklama (isteğe bağlı)</label>
+            <input
+              id="ok-bulk-date-reason"
+              type="text"
+              className="ok-input ok-control-date-input"
+              placeholder="Örn: Haftalık toplu erteleme..."
+              value={bulkDateReason}
+              onChange={(e) => setBulkDateReason(e.target.value)}
+            />
+            <div className="ok-control-date-actions">
               <button
                 type="button"
                 className="ok-btn-secondary"
-                disabled={savingControlDate}
-                onClick={() => setControlDateTarget(null)}
+                disabled={savingBulkDate}
+                onClick={() => setShowBulkDateModal(false)}
               >
                 İptal
               </button>
               <button
                 type="button"
                 className="ok-btn-primary"
-                disabled={!controlDate || savingControlDate}
-                onClick={handleSetControlDate}
+                disabled={!bulkDate || savingBulkDate}
+                onClick={handleBulkSetControlDate}
               >
-                {savingControlDate ? "Kaydediliyor…" : "Kaydet"}
+                {savingBulkDate ? "Kaydediliyor…" : "Tarihleri Güncelle"}
               </button>
             </div>
           </div>

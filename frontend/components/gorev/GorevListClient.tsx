@@ -3,14 +3,25 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import PortalSelect from '@/components/ui/PortalSelect';
 import {
-  fetchAtamalar, updateAtama, fetchGorevDashboardOzet, fetchGorevFilterOptions, deleteGorevler,
+  Calendar,
+  CalendarDays,
+  ClipboardList,
+  ClockAlert,
+  Inbox,
+  Info,
+  ListTodo,
+  Plus,
+  Search,
+} from 'lucide-react';
+import {
+  fetchAtamalar, fetchGorevDashboardOzet, fetchGorevFilterOptions, deleteGorevler,
   ONCELIK_LABELS, isBilgilendirme, formatGorevTarih,
   type GorevAtama, type GorevOncelik, type GorevFilterAssignee,
 } from '@/lib/gorev-api';
-import YoklamaFollowupPanel from './YoklamaFollowupPanel';
 
-type Tab = 'bugun' | 'geciken' | 'tumu' | 'yoklama';
+type Tab = 'bugun' | 'geciken' | 'tumu';
 
 type Props = {
   basePath?: string;
@@ -83,10 +94,10 @@ function assigneeSummary(rows: GorevAtama[], bilgi = false): string {
 const DURUM_FILTER_OPTIONS: { value: string; label: string }[] = [
   { value: '', label: 'Tüm durumlar' },
   { value: 'BEKLIYOR', label: 'Bekliyor' },
-  { value: 'BASLADI', label: 'Devam ediyor' },
+  { value: 'BASLADI', label: 'Başladı' },
   { value: 'DEVAM_EDIYOR', label: 'Devam ediyor' },
-  { value: 'TAMAMLANDI', label: 'Yapıldı' },
-  { value: 'TAMAMLANMADI', label: 'Yapılmadı' },
+  { value: 'TAMAMLANDI', label: 'Tamamlandı' },
+  { value: 'TAMAMLANMADI', label: 'Tamamlanamadı' },
   { value: 'IPTAL', label: 'İptal' },
 ];
 
@@ -109,17 +120,13 @@ export default function GorevListClient({
   const [tab, setTab] = useState<Tab>(() => {
     if (typeof window === 'undefined') return adminView ? 'tumu' : 'bugun';
     const requested = new URLSearchParams(window.location.search).get('tab');
-    if (requested === 'yoklama') return 'yoklama';
     if (requested === 'tumu' || requested === 'geciken' || requested === 'bugun') return requested;
     return adminView ? 'tumu' : 'bugun';
-  });
-  const [yoklamaDate, setYoklamaDate] = useState(() => {
-    if (typeof window === 'undefined') return '';
-    return new URLSearchParams(window.location.search).get('date') || '';
   });
   const [atamalar, setAtamalar] = useState<GorevAtama[]>([]);
   const [ozet, setOzet] = useState<{ bugun: number; geciken: number; bekleyen: number; tamamlanan?: number } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState('');
 
   const [search, setSearch] = useState('');
   const [searchDebounced, setSearchDebounced] = useState('');
@@ -145,19 +152,10 @@ export default function GorevListClient({
 
   const selectTab = (next: Tab) => {
     setTab(next);
-    if (adminView || typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
-    if (next === 'yoklama') url.searchParams.set('tab', 'yoklama');
-    else url.searchParams.delete('tab');
-    window.history.replaceState({}, '', url);
-  };
-
-  const handleYoklamaDate = (next: string) => {
-    setYoklamaDate(next);
     if (typeof window === 'undefined') return;
     const url = new URL(window.location.href);
-    url.searchParams.set('tab', 'yoklama');
-    if (next) url.searchParams.set('date', next);
+    url.searchParams.set('tab', next);
+    url.searchParams.delete('date');
     window.history.replaceState({}, '', url);
   };
 
@@ -175,6 +173,7 @@ export default function GorevListClient({
 
   const load = useCallback(async () => {
     setLoading(true);
+    setLoadError('');
     const params: Record<string, string> = {};
     if (tab === 'geciken') params.geciken = 'true';
     if (tab === 'bugun') {
@@ -182,19 +181,29 @@ export default function GorevListClient({
       params.bitis = todayEnd.toISOString();
       params.bugun = 'true';
     }
+    if (searchDebounced) params.search = searchDebounced;
+    if (durumFilter) params.durum = durumFilter;
+    if (oncelikFilter) params.oncelik = oncelikFilter;
     if (adminView) {
       params.tum = 'true';
-      if (searchDebounced) params.search = searchDebounced;
       if (coachFilter) params.user_id = coachFilter;
-      if (durumFilter) params.durum = durumFilter;
-      if (oncelikFilter) params.oncelik = oncelikFilter;
     }
-    const [listRes, ozetRes] = await Promise.all([
-      fetchAtamalar(params),
-      fetchGorevDashboardOzet(),
-    ]);
-    if (listRes.success && listRes.data) setAtamalar(listRes.data);
-    if (ozetRes.success && ozetRes.data) setOzet(ozetRes.data);
+    try {
+      const [listRes, ozetRes] = await Promise.all([
+        fetchAtamalar(params),
+        fetchGorevDashboardOzet(),
+      ]);
+      if (listRes.success && listRes.data) {
+        setAtamalar(listRes.data);
+      } else {
+        setAtamalar([]);
+        setLoadError(listRes.error || 'Görevler yüklenemedi. Tekrar deneyin.');
+      }
+      if (ozetRes.success && ozetRes.data) setOzet(ozetRes.data);
+    } catch {
+      setAtamalar([]);
+      setLoadError('Görevler yüklenemedi. Bağlantıyı kontrol edin.');
+    }
     setSelected(new Set());
     setLoading(false);
   }, [tab, adminView, searchDebounced, coachFilter, durumFilter, oncelikFilter, todayStart, todayEnd]);
@@ -263,7 +272,6 @@ export default function GorevListClient({
 
   const openTask = (atama: GorevAtama) => {
     if (!atama.gorev?.id) return;
-    if (!adminView && !atama.ilk_acilma_at) void updateAtama(atama.id, {});
     router.push(`${basePath}/${atama.gorev.id}`);
   };
 
@@ -271,7 +279,7 @@ export default function GorevListClient({
     <div className="gorev-toolbar-actions">
       {showCreateLink && (
         <Link href={createHref} className="gorev-btn gorev-btn-primary">
-          + Yeni Görev
+          <Plus size={14} /> Yeni Görev
         </Link>
       )}
       {showCreateLink && (
@@ -280,7 +288,7 @@ export default function GorevListClient({
         </Link>
       )}
       <Link href={takvimHref || `${basePath}/takvim`} className="gorev-btn gorev-btn-ghost">
-        Takvim
+        <Calendar size={14} /> Takvim
       </Link>
     </div>
   );
@@ -296,112 +304,107 @@ export default function GorevListClient({
           {headerActions}
         </header>
       )}
-      {ozet && (
-        <div className={`gorev-stats${adminView ? ' gorev-stats--admin' : ''}`}>
-          <div className="gorev-stat gorev-stat--primary">
-            <span className="gorev-stat-icon">📅</span>
-            <span className="gorev-stat-value">{ozet.bugun}</span>
-            <span className="gorev-stat-label">Bugün</span>
-          </div>
-          <div className="gorev-stat gorev-stat-danger">
-            <span className="gorev-stat-icon">⏰</span>
-            <span className="gorev-stat-value">{ozet.geciken}</span>
-            <span className="gorev-stat-label">Geciken</span>
-          </div>
-          <div className="gorev-stat">
-            <span className="gorev-stat-icon">📋</span>
-            <span className="gorev-stat-value">{ozet.bekleyen}</span>
-            <span className="gorev-stat-label">Bekleyen</span>
-          </div>
-          {adminView && ozet.tamamlanan != null && (
-            <div className="gorev-stat gorev-stat--success">
-              <span className="gorev-stat-icon">✅</span>
-              <span className="gorev-stat-value">{ozet.tamamlanan}</span>
-              <span className="gorev-stat-label">Tamamlanan</span>
-            </div>
-          )}
+      <div className="gorev-unified-bar">
+        <div className="gorev-seg-tabs" role="tablist" aria-label="Görev görünümü">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'bugun'}
+            className={`gorev-seg-tab${tab === 'bugun' ? ' is-active' : ''}`}
+            onClick={() => selectTab('bugun')}
+          >
+            <CalendarDays size={14} aria-hidden />
+            <span>Bugün</span>
+            {ozet && <span className="gorev-seg-count">{ozet.bugun}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'geciken'}
+            className={`gorev-seg-tab is-danger${tab === 'geciken' ? ' is-active' : ''}`}
+            onClick={() => selectTab('geciken')}
+          >
+            <ClockAlert size={14} aria-hidden />
+            <span>Geciken</span>
+            {ozet && <span className="gorev-seg-count">{ozet.geciken}</span>}
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'tumu'}
+            className={`gorev-seg-tab${tab === 'tumu' ? ' is-active' : ''}`}
+            onClick={() => selectTab('tumu')}
+          >
+            <ListTodo size={14} aria-hidden />
+            <span>Tümü</span>
+            {ozet && <span className="gorev-seg-count">{ozet.bekleyen}</span>}
+          </button>
         </div>
-      )}
 
-      <div className="gorev-toolbar">
-        <div className="gorev-tabs">
-          {(adminView ? (['bugun', 'geciken', 'tumu'] as Tab[]) : (['bugun', 'geciken', 'yoklama', 'tumu'] as Tab[])).map(t => (
-            <button
-              key={t}
-              type="button"
-              className={`gorev-tab${tab === t ? ' active' : ''}`}
-              onClick={() => selectTab(t)}
-            >
-              {t === 'bugun' ? 'Bugün' : t === 'geciken' ? 'Geciken' : t === 'yoklama' ? 'Yoklama' : 'Tümü'}
+        <div className="gorev-unified-controls">
+          <span className="gorev-search-wrap gorev-unified-search">
+            <Search size={14} className="gorev-search-icon" aria-hidden />
+            <input
+              type="search"
+              placeholder="Görev ara…"
+              aria-label="Görev ara"
+              value={search}
+              onChange={e => setSearch(e.target.value)}
+            />
+          </span>
+          {adminView && (
+            <PortalSelect
+              size="sm"
+              ariaLabel="Koç veya atanan"
+              value={coachFilter}
+              onChange={(val) => setCoachFilter(val)}
+              placeholder="Tüm kişiler"
+              options={[
+                { value: '', label: 'Tüm kişiler' },
+                ...assignees.map((a) => ({ value: String(a.user_id), label: a.ad })),
+              ]}
+            />
+          )}
+          <PortalSelect
+            size="sm"
+            ariaLabel="Durum filtresi"
+            value={durumFilter}
+            onChange={(val) => setDurumFilter(val)}
+            options={DURUM_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+          />
+          <PortalSelect
+            size="sm"
+            ariaLabel="Öncelik filtresi"
+            value={oncelikFilter}
+            onChange={(val) => setOncelikFilter(val)}
+            options={ONCELIK_FILTER_OPTIONS.map((o) => ({ value: o.value, label: o.label }))}
+          />
+          {hasActiveFilters && (
+            <button type="button" className="gorev-btn gorev-btn-ghost gorev-unified-clear" onClick={clearFilters}>
+              Temizle
             </button>
-          ))}
+          )}
+          {adminView ? null : headerActions}
         </div>
-        {adminView ? null : headerActions}
       </div>
 
-      {adminView && (
-        <div className="gorev-admin-filters">
-          <div className="gorev-admin-filters-row">
-            <label className="gorev-filter-field gorev-filter-field--search">
-              <span className="gorev-filter-label">Görev ara</span>
-              <input
-                type="search"
-                placeholder="Başlık veya açıklama…"
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-              />
-            </label>
-            <label className="gorev-filter-field">
-              <span className="gorev-filter-label">Koç / Atanan</span>
-              <select value={coachFilter} onChange={e => setCoachFilter(e.target.value)}>
-                <option value="">Tümü</option>
-                {assignees.map(a => (
-                  <option key={a.user_id} value={String(a.user_id)}>{a.ad}</option>
-                ))}
-              </select>
-            </label>
-            <label className="gorev-filter-field">
-              <span className="gorev-filter-label">Durum</span>
-              <select value={durumFilter} onChange={e => setDurumFilter(e.target.value)}>
-                {DURUM_FILTER_OPTIONS.map(o => (
-                  <option key={o.value || 'all'} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-            </label>
-            <label className="gorev-filter-field">
-              <span className="gorev-filter-label">Öncelik</span>
-              <select value={oncelikFilter} onChange={e => setOncelikFilter(e.target.value)}>
-                {ONCELIK_FILTER_OPTIONS.map(o => (
-                  <option key={o.value || 'all'} value={o.value}>{o.label}</option>
-                ))}
-              </select>
-            </label>
-            {hasActiveFilters && (
-              <button type="button" className="gorev-btn gorev-btn-ghost gorev-filter-clear" onClick={clearFilters}>
-                Filtreleri temizle
-              </button>
-            )}
-          </div>
-          <p className="gorev-admin-result-count">
-            {loading ? 'Yükleniyor…' : `${listedCount} görev listeleniyor`}
-          </p>
-        </div>
-      )}
-
-      {!adminView && tab === 'yoklama' ? (
-        <YoklamaFollowupPanel
-          initialDate={yoklamaDate}
-          onDateChange={handleYoklamaDate}
-        />
-      ) : loading ? (
+      {loading ? (
         <div className="gorev-skeleton-list">
           {[1, 2, 3, 4].map(i => (
             <div key={i} className="gorev-skeleton-row" />
           ))}
         </div>
+      ) : loadError ? (
+        <div className="gorev-empty-state gorev-empty-state--error">
+          <span className="gorev-empty-icon" aria-hidden><ClockAlert size={26} /></span>
+          <p>{loadError}</p>
+          <button type="button" className="gorev-btn gorev-btn-ghost" onClick={() => void load()}>
+            Tekrar dene
+          </button>
+        </div>
       ) : filtered.length === 0 ? (
         <div className="gorev-empty-state">
-          <span className="gorev-empty-icon">📭</span>
+          <span className="gorev-empty-icon" aria-hidden><Inbox size={26} /></span>
           <p>Görev bulunamadı.</p>
           {hasActiveFilters && (
             <button type="button" className="gorev-btn gorev-btn-ghost" onClick={clearFilters}>
@@ -455,7 +458,9 @@ export default function GorevListClient({
                     className="gorev-admin-card-accent"
                     style={{ background: g.renk || tip?.renk || '#3b82f6' }}
                   />
-                  <div className="gorev-admin-card-icon">{tip?.ikon || '📋'}</div>
+                  <div className="gorev-admin-card-icon" aria-hidden>
+                    {bilgi ? <Info size={17} /> : <ClipboardList size={17} />}
+                  </div>
                   <div className="gorev-admin-card-body">
                     <strong className="gorev-admin-card-title">{g.baslik}</strong>
                     <span className="gorev-admin-card-meta">
@@ -493,8 +498,8 @@ export default function GorevListClient({
                   className={`gorev-card gorev-card--coach${atama.gecikti_mi ? ' gorev-card-late' : ''}`}
                   onClick={() => openTask(atama)}
                 >
-                  <span className="gorev-card-icon" style={{ background: g.renk || tip?.renk }}>
-                    {tip?.ikon || '📋'}
+                  <span className="gorev-card-icon" style={{ background: g.renk || tip?.renk }} aria-hidden>
+                    {bilgi ? <Info size={17} /> : <ClipboardList size={17} />}
                   </span>
                   <div className="gorev-card-body">
                     <div className="gorev-card-title-row">

@@ -29,6 +29,7 @@ import {
   X,
 } from 'lucide-react';
 import { studentExamApi } from '@/components/olcme/api';
+import PortalSelect from '@/components/ui/PortalSelect';
 import type {
   DevelopmentOutcome,
   DevelopmentResponse,
@@ -506,20 +507,24 @@ export default function ExamAnalyticsWorkspace({
           ))}
         </div>
         <div className={s.tools}>
-          <select
-            aria-label="Sınav kapsamı"
+          <PortalSelect
+            size="sm"
+            align="right"
+            ariaLabel="Sınav kapsamı"
             value={windowPick}
-            onChange={event => handleWindowChange(event.target.value)}
-          >
-            <option value="1">Son sınav</option>
-            <option value="3">Son 3 sınav</option>
-            <option value="5">Son 5 sınav</option>
-            <option value="10">Son 10 sınav</option>
-            <option value="all">Tüm sınavlar</option>
-            <option value="custom">
-              Seçili sınavlar{customIds.length > 0 ? ` (${selected.length})` : ''}
-            </option>
-          </select>
+            onChange={handleWindowChange}
+            options={[
+              { value: '1', label: 'Son sınav' },
+              { value: '3', label: 'Son 3 sınav' },
+              { value: '5', label: 'Son 5 sınav' },
+              { value: '10', label: 'Son 10 sınav' },
+              { value: 'all', label: 'Tüm sınavlar' },
+              {
+                value: 'custom',
+                label: `Seçili sınavlar${customIds.length > 0 ? ` (${selected.length})` : ''}`,
+              },
+            ]}
+          />
           <button
             type="button"
             className={`${s.toolButton} ${hasActiveFilter || filtersOpen ? s.toolActive : ''}`}
@@ -603,20 +608,18 @@ export default function ExamAnalyticsWorkspace({
           {view === 'growth' && (
             <label>
               Durum
-              <select
-                aria-label="Kayıp durumu"
+              <PortalSelect
+                size="sm"
+                ariaLabel="Kayıp durumu"
                 value={stateFilter}
-                onChange={event => setStateFilter(event.target.value)}
-              >
-                <option value="all">Tüm kayıplar</option>
-                {Object.entries(lossStateLabels)
-                  .filter(([key]) => key !== 'no_loss')
-                  .map(([value, label]) => (
-                    <option key={value} value={value}>
-                      {label}
-                    </option>
-                  ))}
-              </select>
+                onChange={setStateFilter}
+                options={[
+                  { value: 'all', label: 'Tüm kayıplar' },
+                  ...Object.entries(lossStateLabels)
+                    .filter(([key]) => key !== 'no_loss')
+                    .map(([value, label]) => ({ value, label })),
+                ]}
+              />
             </label>
           )}
           {(from || to) && (
@@ -1111,17 +1114,19 @@ export default function ExamAnalyticsWorkspace({
                         onChange={event => setQuery(event.target.value)}
                       />
                     </label>
-                    <select
-                      aria-label="Konu sıralaması"
-                      className={s.inlineSelect}
+                    <PortalSelect
+                      size="sm"
+                      align="right"
+                      ariaLabel="Konu sıralaması"
                       value={sort}
-                      onChange={event => setSort(event.target.value as TopicSort)}
-                    >
-                      <option value="loss">En çok hata yapılan</option>
-                      <option value="priority">Öncelik sırası</option>
-                      <option value="rate">Hata oranı yüksek</option>
-                      <option value="decline">Son sınavlarda artan</option>
-                    </select>
+                      onChange={val => setSort(val as TopicSort)}
+                      options={[
+                        { value: 'loss', label: 'En çok hata yapılan' },
+                        { value: 'priority', label: 'Öncelik sırası' },
+                        { value: 'rate', label: 'Hata oranı yüksek' },
+                        { value: 'decline', label: 'Son sınavlarda artan' },
+                      ]}
+                    />
                   </div>
                 </div>
 

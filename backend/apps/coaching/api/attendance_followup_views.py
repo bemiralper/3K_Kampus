@@ -3,6 +3,7 @@ from datetime import date, datetime, timedelta
 from urllib.parse import quote
 
 from django.db import transaction
+from django.utils import timezone
 from django.http import HttpResponse
 from rest_framework import status
 from rest_framework.authentication import SessionAuthentication
@@ -28,18 +29,13 @@ from apps.coaching.services.coach_access import scoped_student_ids, user_can_acc
 from apps.ogrenci.domain.models import Ogrenci
 
 
-class CsrfExemptSessionAuthentication(SessionAuthentication):
-    def enforce_csrf(self, request):
-        return
-
-
 def _parse_date(raw: str | None) -> date:
     if not raw:
-        return date.today()
+        return timezone.localdate()
     try:
         return datetime.strptime(raw[:10], '%Y-%m-%d').date()
     except ValueError:
-        return date.today()
+        return timezone.localdate()
 
 
 def _parse_optional_date(raw: str | None) -> date | None:
@@ -123,7 +119,7 @@ def _scoped_students(request, ctx, on_date, scope=None):
 class AttendanceFollowupView(APIView):
     """GET /api/coaching/attendance-followup/?date=YYYY-MM-DD"""
 
-    authentication_classes = [CsrfExemptSessionAuthentication]
+    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -171,10 +167,98 @@ class AttendanceFollowupView(APIView):
         return Response({'success': True, 'data': payload})
 
 
+class AttendanceFollowupAnalyticsView(APIView):
+    """GET /api/coaching/attendance-followup/analytics/
+
+    Parametreler:
+      start_date, end_date, date, range (today|7d|30d|term|custom),
+      source (all|class|library), class_id, library_id, coach_id.
+    """
+
+    authentication_classes = [SessionAuthentication]
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from apps.coaching.services.attendance_analytics import build_attendance_analytics
+        from apps.term.domain.models import Term
+
+        ctx, err = mandatory_coaching_context(request)
+        if err:
+            return err
+        on_date = _parse_date(request.query_params.get('date'))
+        preset = (request.query_params.get('range') or '30d').strip()
+        start = _parse_optional_date(request.query_params.get('start_date'))
+        end = _parse_optional_date(request.query_params.get('end_date')) or on_date
+
+        term_qs = Term.objects.filter(kurum_id=ctx['kurum_id'], is_active=True)
+        if ctx.get('sube_id'):
+            term_qs = term_qs.filter(sube_id=ctx['sube_id'])
+        if ctx.get('egitim_yili_id'):
+            term_qs = term_qs.filter(egitim_yili_id=ctx['egitim_yili_id'])
+        active_term = term_qs.order_by('-start_date', '-id').first()
+
+        if preset in {'term', 'all'}:
+            scope = resolve_followup_scope(
+                kurum_id=ctx['kurum_id'],
+                sube_id=ctx['sube_id'],
+                on_date=on_date,
+                egitim_yili_id=ctx.get('egitim_yili_id'),
+                term=active_term,
+                start_date=None,
+                end_date=None,
+                all_time=False,
+            )
+        else:
+            if preset == 'today':
+                start, end = on_date, on_date
+            elif preset in {'7d', 'week'} and not start:
+                start = end - timedelta(days=6)
+            elif preset in {'30d', 'month'} and not start:
+                start = end - timedelta(days=29)
+            scope = resolve_followup_scope(
+                kurum_id=ctx['kurum_id'],
+                sube_id=ctx['sube_id'],
+                on_date=end,
+                egitim_yili_id=ctx.get('egitim_yili_id'),
+                term=active_term,
+                start_date=start,
+                end_date=end,
+                all_time=False,
+            )
+        raw_class = request.query_params.get('class_id')
+        raw_coach = request.query_params.get('coach_id')
+        class_id = int(raw_class) if raw_class and raw_class.isdigit() else None
+        coach_id = int(raw_coach) if raw_coach and raw_coach.isdigit() else None
+        library_id = (request.query_params.get('library_id') or '').strip() or None
+        source = (request.query_params.get('source') or 'all').strip().lower()
+
+        students = _scoped_students(request, ctx, scope.end, scope=scope)
+        payload = build_attendance_analytics(
+            students,
+            scope=scope,
+            source=source,
+            class_id=class_id,
+            library_id=library_id,
+            coach_id=coach_id,
+        )
+        payload['active_term'] = (
+            {
+                'id': active_term.id,
+                'name': active_term.name,
+                'code': active_term.code,
+                'start_date': active_term.start_date.isoformat(),
+                'end_date': active_term.end_date.isoformat(),
+            }
+            if active_term
+            else None
+        )
+        return Response({'success': True, 'data': payload})
+
+
 class AttendanceFollowupAnalysisView(APIView):
     """GET /api/coaching/attendance-followup/analysis/?date=YYYY-MM-DD"""
 
-    authentication_classes = [CsrfExemptSessionAuthentication]
+    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
@@ -220,9 +304,11 @@ def _attendance_calendar_pdf(payload: dict):
 
         pdf_bytes = render_attendance_calendar_pdf(payload, start, end)
         filename = attendance_calendar_filename(payload.get('student_name') or '')
-    except Exception as exc:
+    except Exception:
+        import logging
+        logging.getLogger('coaching.attendance_followup').exception('attendance_calendar_pdf failed')
         return Response(
-            {'success': False, 'error': f'PDF oluşturulamadı: {exc}'},
+            {'success': False, 'error': 'PDF oluşturulamadı. Lütfen tekrar deneyin.'},
             status=status.HTTP_400_BAD_REQUEST,
         )
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
@@ -237,7 +323,7 @@ def _attendance_calendar_pdf(payload: dict):
 class AttendanceFollowupStudentView(APIView):
     """GET /api/coaching/attendance-followup/students/<id>/?date=YYYY-MM-DD"""
 
-    authentication_classes = [CsrfExemptSessionAuthentication]
+    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get(self, request, student_id):
@@ -260,7 +346,7 @@ class AttendanceFollowupStudentView(APIView):
 class AttendanceCalendarNotifyPreviewView(APIView):
     """GET .../students/<id>/notify-preview/?start_date=&end_date="""
 
-    authentication_classes = [CsrfExemptSessionAuthentication]
+    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def get(self, request, student_id):
@@ -292,7 +378,7 @@ class AttendanceCalendarNotifyPreviewView(APIView):
 class AttendanceCalendarNotifySendView(APIView):
     """POST .../students/<id>/notify-send/"""
 
-    authentication_classes = [CsrfExemptSessionAuthentication]
+    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def post(self, request, student_id):
@@ -342,7 +428,7 @@ class AttendanceParentReportView(APIView):
     Yalnız aralıkta devamsızlığı, geç kalması veya çıkışı olan öğrencilere gider; aynı aralık iki kez gitmez.
     """
 
-    authentication_classes = [CsrfExemptSessionAuthentication]
+    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
@@ -355,7 +441,7 @@ class AttendanceParentReportView(APIView):
             return date_err
         if end < start:
             return _bad('Bitiş tarihi başlangıçtan önce olamaz.')
-        if end > date.today():
+        if end > timezone.localdate():
             return _bad('Aralık bugünden sonra bitemez.')
         if (end.year - start.year) * 12 + end.month - start.month + 1 > PARENT_REPORT_MAX_MONTHS:
             return _bad(f'En fazla {PARENT_REPORT_MAX_MONTHS} aylık rapor gönderilebilir.')
@@ -413,7 +499,7 @@ def _bad(message):
 class AttendanceThresholdView(APIView):
     """GET/PUT /api/coaching/attendance-thresholds/"""
 
-    authentication_classes = [CsrfExemptSessionAuthentication]
+    authentication_classes = [SessionAuthentication]
     permission_classes = [IsAuthenticated]
 
     INT_FIELDS = (

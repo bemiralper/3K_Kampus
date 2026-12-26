@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { BellRing } from 'lucide-react';
 import {
   areRemindersSnoozed,
   markReminderNotifiedThisSession,
@@ -68,7 +69,7 @@ export default function CoachReminderBanner({
   return (
     <section className="coach-reminder-banner" aria-live="polite">
       <div className="coach-reminder-icon" aria-hidden>
-        🔔
+        <BellRing size={16} strokeWidth={2} />
       </div>
       <div className="coach-reminder-body">
         <strong>Takip hatırlatması</strong>

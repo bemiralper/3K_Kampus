@@ -1,33 +1,51 @@
 'use client';
 
 import React, { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { useRouter } from 'next/navigation';
+import PortalSelect from '@/components/ui/PortalSelect';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
 import interactionPlugin from '@fullcalendar/interaction';
 import listPlugin from '@fullcalendar/list';
+import trLocale from '@fullcalendar/core/locales/tr';
 import type { EventClickArg, DateSelectArg, EventDropArg } from '@fullcalendar/core';
-import type { EventResizeDoneArg } from '@fullcalendar/interaction';
-
-import '@/app/admin/takvim/takvim.css';
+import type { DateClickArg, EventResizeDoneArg } from '@fullcalendar/interaction';
+import {
+  Calendar as CalendarIcon,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Plus,
+  RotateCcw,
+  Search,
+} from 'lucide-react';
 
 import {
-  fetchEventsCompact, fetchEventDetail, createEvent, updateEvent, deleteEvent,
-  moveEvent, resizeEvent, fetchEventTypes, ensureResmiTatiller,
-  EVENT_CATEGORY_LABELS, EVENT_STATUS_LABELS,
-  type FCEvent, type CalendarEvent, type EventType, type EventFilters,
+  fetchEventsCompact,
+  fetchEventDetail,
+  createEvent,
+  updateEvent,
+  deleteEvent,
+  moveEvent,
+  resizeEvent,
+  fetchEventTypes,
+  ensureResmiTatiller,
+  EVENT_CATEGORY_LABELS,
+  EVENT_STATUS_LABELS,
+  type FCEvent,
+  type CalendarEvent,
+  type EventType,
+  type EventFilters,
 } from '@/lib/takvim-api';
 import { fetchGorevTakvim } from '@/lib/gorev-api';
 import { fetchCoachStudents } from '@/lib/coach-api';
 import { fetchAssignments } from '@/lib/resources-api';
 import { shortEventLabel } from '@/lib/calendar-event-label';
 
-import MiniCalendar from '@/app/admin/takvim/genel/components/MiniCalendar';
-import CalendarFilterPanel from '@/app/admin/takvim/genel/components/CalendarFilterPanel';
-import CalendarContextBar from '@/app/admin/takvim/genel/components/CalendarContextBar';
-import EventTooltip from '@/app/admin/takvim/genel/components/EventTooltip';
-import EventDetailPopup from '@/app/admin/takvim/genel/components/EventDetailPopup';
-import EventFormDrawer from '@/app/admin/takvim/genel/components/EventFormDrawer';
+import CoachEventDetailModal from '@/components/coach/takvim/CoachEventDetailModal';
+import CoachEventFormModal from '@/components/coach/takvim/CoachEventFormModal';
+import './coach-takvim.css';
 
 type ViewType = 'dayGridMonth' | 'timeGridWeek' | 'timeGridDay' | 'listWeek';
 
@@ -35,18 +53,27 @@ const VIEW_LABELS: { key: ViewType; label: string }[] = [
   { key: 'dayGridMonth', label: 'Ay' },
   { key: 'timeGridWeek', label: 'Hafta' },
   { key: 'timeGridDay', label: 'Gün' },
-  { key: 'listWeek', label: 'Liste' },
+  { key: 'listWeek', label: 'Ajanda' },
 ];
 
-/** Koç için anlamlı türler */
 const COACH_CATEGORIES = new Set([
   'ODEV', 'GORUSME', 'CALISMA', 'DENEME', 'GOREV', 'TATIL', 'ETUT', 'DERS',
 ]);
 
 const COACH_TAKVIM_PREFS_KEY = '3k_coach_takvim_prefs';
 
+const CATEGORY_COLORS: Record<string, string> = {
+  ODEV: '#f97316',
+  GORUSME: '#0262a7',
+  CALISMA: '#0ea5e9',
+  DENEME: '#ef4444',
+  GOREV: '#16a34a',
+  TATIL: '#8b5cf6',
+  ETUT: '#14b8a6',
+  DERS: '#6366f1',
+};
+
 type CoachTakvimPrefs = {
-  /** null = henüz kaydedilmemiş → ilk açılışta tüm türler */
   typeIds: string[] | null;
   durum?: string;
   ogrenci_id?: number;
@@ -74,28 +101,19 @@ function writeCoachTakvimPrefs(prefs: CoachTakvimPrefs) {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(COACH_TAKVIM_PREFS_KEY, JSON.stringify(prefs));
-  } catch { /* */ }
+  } catch { /* ignore */ }
 }
 
 function gorevMatchesDurum(rawDurum: string | undefined, durum?: string): boolean {
   if (!durum) return true;
   const g = String(rawDurum || '').toUpperCase();
-  if (durum === 'SCHEDULED') {
-    return ['BEKLIYOR', 'BASLADI', 'SCHEDULED'].includes(g);
-  }
-  if (durum === 'IN_PROGRESS') {
-    return ['DEVAM_EDIYOR', 'IN_PROGRESS', 'BASLADI'].includes(g);
-  }
-  if (durum === 'COMPLETED') {
-    return ['TAMAMLANDI', 'COMPLETED'].includes(g);
-  }
-  if (durum === 'CANCELLED') {
-    return ['IPTAL', 'CANCELLED', 'TAMAMLANMADI'].includes(g);
-  }
+  if (durum === 'SCHEDULED') return ['BEKLIYOR', 'BASLADI', 'SCHEDULED'].includes(g);
+  if (durum === 'IN_PROGRESS') return ['DEVAM_EDIYOR', 'IN_PROGRESS', 'BASLADI'].includes(g);
+  if (durum === 'COMPLETED') return ['TAMAMLANDI', 'COMPLETED'].includes(g);
+  if (durum === 'CANCELLED') return ['IPTAL', 'CANCELLED', 'TAMAMLANMADI'].includes(g);
   return true;
 }
 
-/** Ödev assignment status → takvim durum filtresi */
 function odevMatchesDurum(assignmentStatus: string | undefined, durum?: string): boolean {
   if (!durum) return true;
   const s = String(assignmentStatus || '').toUpperCase();
@@ -111,21 +129,60 @@ function odevCalendarDurum(assignmentStatus: string | undefined): string {
   if (s === 'IN_PROGRESS') return 'IN_PROGRESS';
   if (s === 'COMPLETED') return 'COMPLETED';
   if (s === 'CANCELLED') return 'CANCELLED';
-  return 'SCHEDULED'; // ASSIGNED / OVERDUE
+  return 'SCHEDULED';
 }
 
-function toDayKey(iso?: string | null): string {
-  if (!iso) return '';
-  // Yerel gün — UTC slice kaymasını önle
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+function localDayKey(d: Date): string {
   const y = d.getFullYear();
   const m = String(d.getMonth() + 1).padStart(2, '0');
   const day = String(d.getDate()).padStart(2, '0');
   return `${y}-${m}-${day}`;
 }
 
+function toDayKey(iso?: string | null): string {
+  if (!iso) return '';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(iso)) return iso;
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return iso.slice(0, 10);
+  return localDayKey(d);
+}
+
+/**
+ * Bir etkinliğin seçili günü (YYYY-MM-DD) kapsayıp kapsamadığını döndürür.
+ * FullCalendar tüm gün (allDay) etkinliklerinde `end` tarihini exclusive tutar;
+ * ör. 21–25 Ara arası bir etkinlik için `end` = 2026-12-26 gelir.
+ */
+function eventCoversDay(ev: FCEvent, dayKey: string): boolean {
+  const startKey = toDayKey(ev.start);
+  if (!startKey) return false;
+  const endKey = toDayKey(ev.end);
+  if (!endKey || endKey <= startKey) return startKey === dayKey;
+  if (ev.allDay) return startKey <= dayKey && dayKey < endKey;
+  return startKey <= dayKey && dayKey <= endKey;
+}
+
+function formatDayHeading(iso: string): { title: string; subtitle: string } {
+  const [y, m, d] = iso.split('-').map(Number);
+  if (!y || !m || !d) return { title: iso, subtitle: '' };
+  const date = new Date(y, m - 1, d);
+  const today = localDayKey(new Date());
+  return {
+    title: date.toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' }),
+    subtitle: `${date.toLocaleDateString('tr-TR', { weekday: 'long' })}${iso === today ? ' · Bugün' : ''}`,
+  };
+}
+
+function formatEventTime(ev: FCEvent): string {
+  if (ev.allDay) return 'Tüm gün';
+  if (!ev.start) return '';
+  const start = new Date(ev.start).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  if (!ev.end) return start;
+  const end = new Date(ev.end).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' });
+  return `${start} – ${end}`;
+}
+
 export default function CoachTakvimClient() {
+  const router = useRouter();
   const calRef = useRef<FullCalendar>(null);
   const typesHydratedRef = useRef(false);
 
@@ -144,19 +201,9 @@ export default function CoachTakvimClient() {
     };
   });
   const [activeFilters, setActiveFilters] = useState<Set<string>>(new Set());
-  const [sidebarOpen, setSidebarOpen] = useState(true);
-  const [mobileSidebar, setMobileSidebar] = useState(false);
-
-  const [selectedDonemId, setSelectedDonemId] = useState<number | null>(() => {
-    if (typeof window === 'undefined') return null;
-    const stored = localStorage.getItem('3k_active_donem');
-    return stored ? parseInt(stored, 10) : null;
-  });
-
   const [currentView, setCurrentView] = useState<ViewType>('dayGridMonth');
   const [calTitle, setCalTitle] = useState('');
-  const [miniDate, setMiniDate] = useState(new Date());
-  const [selectedMiniDate, setSelectedMiniDate] = useState<Date | null>(null);
+  const [selectedDay, setSelectedDay] = useState<string>(() => localDayKey(new Date()));
 
   const [selectedEvent, setSelectedEvent] = useState<CalendarEvent | null>(null);
   const [showDetail, setShowDetail] = useState(false);
@@ -164,28 +211,18 @@ export default function CoachTakvimClient() {
   const [formMode, setFormMode] = useState<'create' | 'edit'>('create');
   const [formDefaults, setFormDefaults] = useState<Partial<CalendarEvent>>({});
 
-  const [tooltip, setTooltip] = useState<{
-    title: string; ikon: string; color: string; time: string;
-    salon?: string; kategori?: string; durum?: string;
-  } | null>(null);
-  const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
-
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const showToast = (type: 'success' | 'error', msg: string) => {
     setToast({ type, msg });
-    setTimeout(() => setToast(null), 3000);
+    setTimeout(() => setToast(null), 2800);
   };
 
   const loadEvents = useCallback(async (start?: string, end?: string) => {
     setLoading(true);
     try {
-      const f: EventFilters = {
-        ...filters,
-        coach_scope: true,
-      };
+      const f: EventFilters = { ...filters, coach_scope: true };
       if (start) f.baslangic = start;
       if (end) f.bitis = end;
-      if (selectedDonemId) f.donem_id = selectedDonemId;
 
       const gorevParams: Record<string, string> = {};
       if (start) gorevParams.baslangic = start;
@@ -218,43 +255,39 @@ export default function CoachTakvimClient() {
       const studentId = filters.ogrenci_id;
       const odevTypeId = eventTypes.find(t => t.kategori === 'ODEV')?.id;
 
-      // Ödev senkronlarını düş — başlık/kontrol günü için assignment listesi kaynak olsun
       const merged: FCEvent[] = takvimData.filter(
         e => e.extendedProps?.kaynak_modul !== 'odev' && e.extendedProps?.kategori !== 'ODEV',
       );
+
       for (const g of gorevData) {
         if (syncedAtamaIds.has(String(g.id))) continue;
-        if (studentId) continue; // görevlerde öğrenci yok — öğrenci filtresinde gizle
+        if (studentId) continue;
         if (searchQ && !(g.title || '').toLowerCase().includes(searchQ)) continue;
         if (!gorevMatchesDurum(g.extendedProps?.durum as string | undefined, filters.durum)) continue;
-
         merged.push({
           ...g,
+          color: g.color || CATEGORY_COLORS.GOREV,
           extendedProps: {
             ...g.extendedProps,
             kaynak: 'gorev',
             kaynak_modul: 'gorev',
             atama_id: g.id,
-            ikon: (g.extendedProps?.ikon as string) || '✅',
             kategori: 'GOREV',
           },
         });
       }
 
-      // Ödev kontrol günleri — başlık: "{Öğrenci} · Ödev kontrol"
       for (const a of odevList) {
         if (!a?.id || !a.due_date) continue;
-        if (['DRAFT', 'CANCELLED', 'COMPLETED'].includes(String(a.status || '').toUpperCase())) {
-          continue;
-        }
+        if (['DRAFT', 'CANCELLED', 'COMPLETED'].includes(String(a.status || '').toUpperCase())) continue;
         if (studentId && a.student !== studentId) continue;
         if (!odevMatchesDurum(a.status, filters.durum)) continue;
         const studentName = (a.student_name || '').trim() || 'Öğrenci';
         const title = `${studentName} · Ödev kontrol`;
         if (
-          searchQ
-          && !title.toLowerCase().includes(searchQ)
-          && !studentName.toLowerCase().includes(searchQ)
+          searchQ &&
+          !title.toLowerCase().includes(searchQ) &&
+          !studentName.toLowerCase().includes(searchQ)
         ) {
           continue;
         }
@@ -263,11 +296,11 @@ export default function CoachTakvimClient() {
 
         merged.push({
           id: `odev-virt-${a.id}`,
-          title, // ikon ayrı (extendedProps.ikon) — başlığa emoji koyma
+          title,
           start: day,
           end: day,
           allDay: true,
-          color: '#F97316',
+          color: CATEGORY_COLORS.ODEV,
           extendedProps: {
             kaynak: 'odev',
             kaynak_modul: 'odev',
@@ -276,15 +309,15 @@ export default function CoachTakvimClient() {
             ogrenci_ids: a.student ? [a.student] : [],
             event_type_id: odevTypeId,
             kategori: 'ODEV',
-            ikon: '📋',
             durum: odevCalendarDurum(a.status),
           },
         });
       }
+
       setEvents(merged);
-    } catch { /* */ }
+    } catch { /* ignore */ }
     setLoading(false);
-  }, [filters, selectedDonemId, eventTypes]);
+  }, [filters, eventTypes]);
 
   const loadEventTypes = useCallback(async () => {
     const res = await fetchEventTypes();
@@ -297,19 +330,14 @@ export default function CoachTakvimClient() {
       const prefs = readCoachTakvimPrefs();
       const availableIds = coachTypes.map(t => t.id);
       if (prefs.typeIds === null) {
-        // İlk ziyaret: tüm türler açık + kaydet
-        const all = new Set(availableIds);
-        setActiveFilters(all);
-        writeCoachTakvimPrefs({
-          ...prefs,
-          typeIds: availableIds,
-        });
+        // İlk açılışta sakin görünüm: Çalışma Programı (çok günlük toplu şeritler) varsayılan kapalı
+        const defaultIds = coachTypes
+          .filter(t => t.kategori !== 'CALISMA')
+          .map(t => t.id);
+        setActiveFilters(new Set(defaultIds.length > 0 ? defaultIds : availableIds));
       } else {
-        // Kayıtlı seçim — kullanıcı tikini kaldırmışsa aynen kalsın
-        const restored = new Set(
-          prefs.typeIds.filter(id => availableIds.includes(id)),
-        );
-        setActiveFilters(restored);
+        const restored = prefs.typeIds.filter(id => availableIds.includes(id));
+        setActiveFilters(restored.length > 0 ? new Set(restored) : new Set(availableIds));
       }
     }
   }, []);
@@ -326,7 +354,6 @@ export default function CoachTakvimClient() {
     }
   }, []);
 
-  // Tür / durum / öğrenci / arama seçimini kalıcı varsayılan yap
   useEffect(() => {
     if (!typesHydratedRef.current) return;
     writeCoachTakvimPrefs({
@@ -338,8 +365,8 @@ export default function CoachTakvimClient() {
   }, [activeFilters, filters.durum, filters.ogrenci_id, filters.search]);
 
   useEffect(() => {
-    loadEventTypes();
-    loadStudents();
+    void loadEventTypes();
+    void loadStudents();
   }, [loadEventTypes, loadStudents]);
 
   useEffect(() => {
@@ -350,12 +377,9 @@ export default function CoachTakvimClient() {
         if (cancelled || !res.success || !res.data || res.data.skipped) return;
         const api = calRef.current?.getApi();
         if (api) {
-          await loadEvents(
-            api.view.activeStart.toISOString(),
-            api.view.activeEnd.toISOString(),
-          );
+          await loadEvents(api.view.activeStart.toISOString(), api.view.activeEnd.toISOString());
         }
-      } catch { /* */ }
+      } catch { /* ignore */ }
     })();
     return () => { cancelled = true; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -364,12 +388,11 @@ export default function CoachTakvimClient() {
   useEffect(() => {
     const api = calRef.current?.getApi();
     if (api) {
-      loadEvents(api.view.activeStart.toISOString(), api.view.activeEnd.toISOString());
+      void loadEvents(api.view.activeStart.toISOString(), api.view.activeEnd.toISOString());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [filters, selectedDonemId]);
+  }, [filters]);
 
-  /** Tür sayaçları: mevcut bağlam + durum/öğrenci/arama sonuçlarına göre canlı */
   const eventTypesWithCounts = useMemo(() => {
     const counts = new Map<string, number>();
     const gorevTypeId = eventTypes.find(t => t.kategori === 'GOREV')?.id;
@@ -388,7 +411,8 @@ export default function CoachTakvimClient() {
     }
     return eventTypes.map(t => ({
       ...t,
-      etkinlik_sayisi: counts.get(t.id) || 0,
+      color: t.renk || CATEGORY_COLORS[t.kategori] || '#0262a7',
+      count: counts.get(t.id) || 0,
     }));
   }, [events, eventTypes]);
 
@@ -403,55 +427,110 @@ export default function CoachTakvimClient() {
         if (!gorevType) return true;
         return activeFilters.has(gorevType.id);
       }
-
       if (ep.kaynak === 'odev' || ep.kaynak_modul === 'odev' || kat === 'ODEV') {
         const odevType = eventTypes.find(t => t.kategori === 'ODEV');
         if (!odevType) return true;
         return activeFilters.has(odevType.id);
       }
-
-      if (!typeId || activeFilters.size === 0) return true;
+      if (!typeId) return true;
       return activeFilters.has(typeId);
     }),
     [events, activeFilters, eventTypes],
   );
 
-  const eventDates = useMemo(() => {
-    const set = new Set<string>();
-    filteredEvents.forEach(e => {
-      if (e.start) set.add(e.start.slice(0, 10));
+  const hiddenCount = Math.max(0, events.length - filteredEvents.length);
+  const allTypesSelected =
+    eventTypes.length > 0 && eventTypes.every(t => activeFilters.has(t.id));
+
+  const selectedDayEvents = useMemo(() => {
+    return filteredEvents
+      .filter(e => eventCoversDay(e, selectedDay))
+      .sort((a, b) => {
+        if (Boolean(a.allDay) !== Boolean(b.allDay)) return a.allDay ? 1 : -1;
+        return (a.start || '').localeCompare(b.start || '');
+      });
+  }, [filteredEvents, selectedDay]);
+
+  const groupedDayEvents = useMemo(() => {
+    const map = new Map<string, { key: string; label: string; color: string; items: FCEvent[] }>();
+    for (const ev of selectedDayEvents) {
+      const ep = ev.extendedProps || {};
+      const kat = (ep.kategori as string) || 'DIGER';
+      const label = (EVENT_CATEGORY_LABELS as Record<string, string>)[kat] || 'Etkinlik';
+      const color = ev.color || CATEGORY_COLORS[kat] || '#0262a7';
+      const existing = map.get(kat);
+      if (existing) existing.items.push(ev);
+      else map.set(kat, { key: kat, label, color, items: [ev] });
+    }
+    return Array.from(map.values());
+  }, [selectedDayEvents]);
+
+  // Mobil genişlikte ilk açılışta otomatik Ajanda (listWeek) görünümü
+  useEffect(() => {
+    if (typeof window === 'undefined' || window.innerWidth >= 768) return;
+    setCurrentView('listWeek');
+    calRef.current?.getApi().changeView('listWeek');
+  }, []);
+
+  const selectedHeading = useMemo(() => formatDayHeading(selectedDay), [selectedDay]);
+
+  const toggleType = (id: string) => {
+    setActiveFilters(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
     });
-    return set;
-  }, [filteredEvents]);
+  };
 
-  const handleDatesSet = useCallback((arg: { startStr: string; endStr: string; view: { title: string } }) => {
-    setCalTitle(arg.view.title);
-    loadEvents(arg.startStr, arg.endStr);
-  }, [loadEvents]);
+  const showAllTypes = () => {
+    setActiveFilters(new Set(eventTypes.map(t => t.id)));
+  };
 
-  const handleEventClick = useCallback(async (arg: EventClickArg) => {
-    setTooltip(null);
-    const ep = arg.event.extendedProps || {};
+  const openItem = useCallback(async (ev: FCEvent) => {
+    const ep = ev.extendedProps || {};
     if (ep.kaynak === 'gorev' || ep.kaynak_modul === 'gorev') {
-      window.location.href = '/coach/gorevler';
+      router.push('/coach/gorevler');
       return;
     }
     if (ep.kaynak === 'odev' || ep.kaynak_modul === 'odev') {
       const aid = ep.assignment_id || ep.kaynak_id;
-      if (aid) {
-        window.location.href = `/coach/odev/kontrol/${aid}`;
-        return;
-      }
-      window.location.href = '/coach/odev/kontrol';
+      router.push(aid ? `/coach/odev/kontrol/${aid}` : '/coach/odev/kontrol');
       return;
     }
     try {
-      const res = await fetchEventDetail(arg.event.id);
-      if (res.success && res.data) { setSelectedEvent(res.data); setShowDetail(true); }
-    } catch { /* */ }
+      const res = await fetchEventDetail(String(ev.id));
+      if (res.success && res.data) {
+        setSelectedEvent(res.data);
+        setShowDetail(true);
+      }
+    } catch { /* ignore */ }
+  }, [router]);
+
+  const handleEventClick = useCallback(async (arg: EventClickArg) => {
+    const ep = arg.event.extendedProps || {};
+    await openItem({
+      id: arg.event.id,
+      title: arg.event.title,
+      start: arg.event.startStr,
+      end: arg.event.endStr,
+      allDay: arg.event.allDay,
+      color: arg.event.backgroundColor || '',
+      extendedProps: ep,
+    });
+  }, [openItem]);
+
+  const handleDateClick = useCallback((arg: DateClickArg) => {
+    setSelectedDay(arg.dateStr.slice(0, 10));
   }, []);
 
   const handleDateSelect = useCallback((arg: DateSelectArg) => {
+    setSelectedDay(arg.startStr.slice(0, 10));
+    const diffMs = arg.end.getTime() - arg.start.getTime();
+    const isSingleClick = arg.allDay
+      ? diffMs <= 24 * 60 * 60 * 1000
+      : diffMs <= 30 * 60 * 1000;
+    if (isSingleClick) return;
     setFormMode('create');
     setFormDefaults({ baslangic: arg.startStr, bitis: arg.endStr, tum_gun: arg.allDay });
     setShowForm(true);
@@ -460,9 +539,9 @@ export default function CoachTakvimClient() {
   const handleEventDrop = useCallback(async (arg: EventDropArg) => {
     const ep = arg.event.extendedProps || {};
     if (
-      ep.kaynak === 'gorev' || ep.kaynak_modul === 'gorev'
-      || ep.kaynak === 'odev' || ep.kaynak_modul === 'odev'
-      || String(arg.event.id || '').startsWith('odev-virt-')
+      ep.kaynak === 'gorev' || ep.kaynak_modul === 'gorev' ||
+      ep.kaynak === 'odev' || ep.kaynak_modul === 'odev' ||
+      String(arg.event.id || '').startsWith('odev-virt-')
     ) {
       arg.revert();
       return;
@@ -477,9 +556,9 @@ export default function CoachTakvimClient() {
   const handleEventResize = useCallback(async (arg: EventResizeDoneArg) => {
     const ep = arg.event.extendedProps || {};
     if (
-      ep.kaynak === 'gorev' || ep.kaynak_modul === 'gorev'
-      || ep.kaynak === 'odev' || ep.kaynak_modul === 'odev'
-      || String(arg.event.id || '').startsWith('odev-virt-')
+      ep.kaynak === 'gorev' || ep.kaynak_modul === 'gorev' ||
+      ep.kaynak === 'odev' || ep.kaynak_modul === 'odev' ||
+      String(arg.event.id || '').startsWith('odev-virt-')
     ) {
       arg.revert();
       return;
@@ -491,252 +570,325 @@ export default function CoachTakvimClient() {
     } catch { arg.revert(); }
   }, []);
 
-  const handleEventMouseEnter = useCallback((arg: {
-    event: {
-      title: string; startStr: string; endStr: string;
-      backgroundColor: string; extendedProps: Record<string, unknown>;
-    };
-    jsEvent: MouseEvent;
-  }) => {
-    const ep = arg.event.extendedProps;
-    const start = arg.event.startStr
-      ? new Date(arg.event.startStr).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
-      : '';
-    const end = arg.event.endStr
-      ? new Date(arg.event.endStr).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
-      : '';
-    const katKey = (ep.kategori as string) || '';
-    setTooltip({
-      title: arg.event.title,
-      ikon: (ep.ikon as string) || '📅',
-      color: arg.event.backgroundColor || '#6366f1',
-      time: end ? `${start} – ${end}` : start,
-      salon: (ep.salon_adi as string) || undefined,
-      kategori: (EVENT_CATEGORY_LABELS as Record<string, string>)[katKey] || katKey || undefined,
-      durum: (EVENT_STATUS_LABELS as Record<string, { label: string }>)[ep.durum as string]?.label || undefined,
-    });
-    setTooltipPos({ x: arg.jsEvent.clientX, y: arg.jsEvent.clientY });
-  }, []);
-
-  const handleEventMouseLeave = useCallback(() => { setTooltip(null); }, []);
-
-  const handleCreateEvent = useCallback(() => {
-    setFormMode('create'); setFormDefaults({}); setShowForm(true);
-  }, []);
+  const handleCreateForDay = (dayIso?: string) => {
+    setFormMode('create');
+    setFormDefaults(
+      dayIso ? { baslangic: dayIso, bitis: dayIso, tum_gun: true } : {},
+    );
+    setShowForm(true);
+  };
 
   const handleEditEvent = useCallback((evt?: CalendarEvent) => {
     const ev = evt || selectedEvent;
-    if (ev) { setFormMode('edit'); setFormDefaults(ev); setShowDetail(false); setShowForm(true); }
+    if (ev) {
+      setFormMode('edit');
+      setFormDefaults(ev);
+      setShowDetail(false);
+      setShowForm(true);
+    }
   }, [selectedEvent]);
 
   const handleDeleteEvent = useCallback(async (eventId?: string) => {
     const id = eventId || selectedEvent?.id;
     if (!id) return;
-    if (!confirm('Bu etkinliği silmek istediğinize emin misiniz?')) return;
     try {
       const res = await deleteEvent(id);
       if (res.success) {
         showToast('success', 'Etkinlik silindi');
         setShowDetail(false);
         setSelectedEvent(null);
-        loadEvents();
+        const api = calRef.current?.getApi();
+        void loadEvents(api?.view.activeStart.toISOString(), api?.view.activeEnd.toISOString());
       } else showToast('error', res.error || 'Silinemedi');
-    } catch { showToast('error', 'Hata'); }
+    } catch { showToast('error', 'Hata oluştu'); }
   }, [selectedEvent, loadEvents]);
 
   const handleFormSave = useCallback(async (data: Partial<CalendarEvent>) => {
     try {
-      if (formMode === 'edit' && selectedEvent) {
-        const res = await updateEvent(selectedEvent.id, data);
-        if (res.success) { showToast('success', 'Güncellendi'); setShowForm(false); loadEvents(); return; }
-        showToast('error', res.error || 'Güncellenemedi');
+      const res = formMode === 'edit' && selectedEvent
+        ? await updateEvent(selectedEvent.id, data)
+        : await createEvent(data);
+      if (res.success) {
+        showToast('success', formMode === 'edit' ? 'Etkinlik güncellendi' : 'Etkinlik oluşturuldu');
+        setShowForm(false);
+        const api = calRef.current?.getApi();
+        void loadEvents(api?.view.activeStart.toISOString(), api?.view.activeEnd.toISOString());
       } else {
-        const res = await createEvent(data);
-        if (res.success) { showToast('success', 'Oluşturuldu'); setShowForm(false); loadEvents(); return; }
-        showToast('error', res.error || 'Oluşturulamadı');
+        showToast('error', res.error || 'Kaydedilemedi');
       }
-    } catch { showToast('error', 'Hata'); }
+    } catch { showToast('error', 'Hata oluştu'); }
   }, [formMode, selectedEvent, loadEvents]);
 
-  const handleFilterToggle = useCallback((typeId: string) => {
-    setActiveFilters(prev => {
-      const next = new Set(prev);
-      if (next.has(typeId)) next.delete(typeId); else next.add(typeId);
-      return next;
-    });
-  }, []);
-
-  const handleFilterChange = useCallback((next: EventFilters) => {
-    setFilters({ ...next, coach_scope: true });
-  }, []);
-
-  const calApi = () => calRef.current?.getApi();
-  const goToday = () => { calApi()?.today(); setMiniDate(new Date()); };
-  const goPrev = () => calApi()?.prev();
-  const goNext = () => calApi()?.next();
-  const changeView = (v: ViewType) => { calApi()?.changeView(v); setCurrentView(v); };
-  const goToDate = (d: Date) => { calApi()?.gotoDate(d); setSelectedMiniDate(d); };
+  const changeView = (view: ViewType) => {
+    setCurrentView(view);
+    calRef.current?.getApi().changeView(view);
+  };
 
   return (
-    <div className="tkv-root coach-takvim-root">
-      {mobileSidebar && <div className="tkv-mobile-overlay" onClick={() => setMobileSidebar(false)} />}
+    <div className="ctk-root">
+      {/* ─── 1. Üst Komut Çubuğu ─── */}
+      <header className="ctk-topbar">
+        <div className="ctk-nav-group">
+          <button
+            type="button"
+            className="ctk-icon-btn"
+            aria-label="Önceki"
+            onClick={() => calRef.current?.getApi().prev()}
+          >
+            <ChevronLeft size={16} strokeWidth={2.1} />
+          </button>
+          <h2 className="ctk-title">{calTitle || 'Takvim'}</h2>
+          <button
+            type="button"
+            className="ctk-icon-btn"
+            aria-label="Sonraki"
+            onClick={() => calRef.current?.getApi().next()}
+          >
+            <ChevronRight size={16} strokeWidth={2.1} />
+          </button>
+          <button
+            type="button"
+            className="ctk-btn"
+            onClick={() => {
+              calRef.current?.getApi().today();
+              setSelectedDay(localDayKey(new Date()));
+            }}
+          >
+            Bugün
+          </button>
+        </div>
 
-      <aside className={`tkv-sidebar ${sidebarOpen ? '' : 'collapsed'} ${mobileSidebar ? 'mobile-open' : ''}`}>
-        <div className="tkv-sidebar-section">
-          <MiniCalendar
-            currentDate={miniDate}
-            selectedDate={selectedMiniDate}
-            onDateClick={goToDate}
-            onMonthChange={setMiniDate}
-            eventDates={eventDates}
+        <div className="ctk-controls-right">
+          <div className="ctk-seg" role="group" aria-label="Takvim görünümü">
+            {VIEW_LABELS.map(v => (
+              <button
+                key={v.key}
+                type="button"
+                className={`ctk-seg-btn${currentView === v.key ? ' is-active' : ''}`}
+                onClick={() => changeView(v.key)}
+              >
+                {v.label}
+              </button>
+            ))}
+          </div>
+
+          <button
+            type="button"
+            className="ctk-btn ctk-btn-primary"
+            onClick={() => handleCreateForDay(selectedDay)}
+          >
+            <Plus size={15} strokeWidth={2.2} />
+            <span>Etkinlik</span>
+          </button>
+        </div>
+      </header>
+
+      {/* ─── 2. Renkli Tür Hapları + Arama / Öğrenci Filtresi ─── */}
+      <div className="ctk-filter-row">
+        <div className="ctk-type-pills" role="group" aria-label="Etkinlik türleri">
+          <button
+            type="button"
+            className={`ctk-type-pill ctk-type-pill--all${allTypesSelected ? ' is-active' : ''}`}
+            onClick={showAllTypes}
+          >
+            <RotateCcw size={12} />
+            <span>Tümü</span>
+            <span className="ctk-pill-cnt">{events.length}</span>
+          </button>
+          {eventTypesWithCounts.map(t => {
+            const active = activeFilters.has(t.id);
+            const isEmpty = t.count === 0;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className={`ctk-type-pill${active ? ' is-active' : ''}${isEmpty ? ' is-zero' : ''}`}
+                style={{ '--pill-color': t.color } as React.CSSProperties}
+                onClick={() => toggleType(t.id)}
+              >
+                <span className="ctk-dot" style={{ background: t.color }} aria-hidden />
+                <span>{t.ad}</span>
+                {t.count > 0 && <span className="ctk-pill-cnt">{t.count}</span>}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="ctk-filter-inputs">
+          <div className="ctk-search-wrap">
+            <span className="ctk-search-icon" aria-hidden>
+              <Search size={14} />
+            </span>
+            <input
+              type="search"
+              className="ctk-search"
+              placeholder="Etkinlik ara…"
+              value={filters.search || ''}
+              onChange={e => setFilters(prev => ({ ...prev, search: e.target.value || undefined }))}
+            />
+          </div>
+          <PortalSelect
+            ariaLabel="Öğrenci filtresi"
+            align="right"
+            value={String(filters.ogrenci_id || '')}
+            onChange={(val) =>
+              setFilters(prev => ({
+                ...prev,
+                ogrenci_id: val ? Number(val) : undefined,
+              }))
+            }
+            options={[
+              { value: '', label: 'Tüm öğrencilerim' },
+              ...students.map(s => ({ value: String(s.id), label: s.ad })),
+            ]}
           />
         </div>
+      </div>
 
-        <CalendarFilterPanel
-          variant="coach"
-          eventTypes={eventTypesWithCounts}
-          activeFilters={activeFilters}
-          onToggle={handleFilterToggle}
-          filters={filters}
-          onFilterChange={handleFilterChange}
-          students={students}
-        />
-      </aside>
-
-      <div className="tkv-main">
-        <CalendarContextBar
-          selectedDonemId={selectedDonemId}
-          onDonemChange={setSelectedDonemId}
-        />
-
-        <div className="tkv-topbar">
-          <div className="tkv-topbar-left">
-            <button
-              type="button"
-              className="tkv-btn-icon"
-              onClick={() => {
-                if (window.innerWidth < 1280) setMobileSidebar(!mobileSidebar);
-                else setSidebarOpen(!sidebarOpen);
-              }}
-            >
-              {sidebarOpen ? '◀' : '▶'}
-            </button>
-            <button type="button" className="tkv-btn" onClick={goToday}>Bugün</button>
-            <button type="button" className="tkv-btn-icon" onClick={goPrev}>‹</button>
-            <button type="button" className="tkv-btn-icon" onClick={goNext}>›</button>
-            <span style={{ fontSize: 16, fontWeight: 600, color: '#111827', marginLeft: 4 }}>
-              {calTitle}
-              {loading ? <span style={{ marginLeft: 8, fontSize: 12, color: '#9ca3af' }}>…</span> : null}
-            </span>
-          </div>
-
-          <div className="tkv-topbar-right">
-            <div className="tkv-view-group">
-              {VIEW_LABELS.map(v => (
-                <button
-                  key={v.key}
-                  type="button"
-                  className={`tkv-view-btn ${currentView === v.key ? 'active' : ''}`}
-                  onClick={() => changeView(v.key)}
-                >
-                  {v.label}
-                </button>
-              ))}
-            </div>
-            <button type="button" className="tkv-btn tkv-btn-primary" onClick={handleCreateEvent}>
-              <span style={{ fontSize: 16 }}>+</span>
-              <span className="hide-mobile">Etkinlik Ekle</span>
-            </button>
-          </div>
+      {/* ─── Filtre Nedeniyle Gizli Kayıt Uyarısı ─── */}
+      {hiddenCount > 0 && filteredEvents.length === 0 && (
+        <div className="ctk-hidden-banner" role="status">
+          <span>{hiddenCount} etkinlik seçili tür filtresi nedeniyle gizli.</span>
+          <button type="button" onClick={showAllTypes}>Tümünü göster</button>
         </div>
+      )}
 
-        <div className="tkv-calendar-wrap">
+      {/* ─── 3. Ana Takvim + Sağ Günlük Ajanda ─── */}
+      <div className="ctk-workspace">
+        <div className="ctk-cal-card">
+          {loading && <div className="ctk-loading-bar" aria-hidden />}
           <FullCalendar
             ref={calRef}
             plugins={[dayGridPlugin, timeGridPlugin, interactionPlugin, listPlugin]}
             initialView="dayGridMonth"
-            locale="tr"
+            locale={trLocale}
+            firstDay={1}
+            allDayText="Tüm gün"
+            noEventsText="Bu aralıkta etkinlik yok"
             headerToolbar={false}
             events={filteredEvents}
             editable
             selectable
             selectMirror
-            dayMaxEvents={3}
-            moreLinkClick="popover"
-            moreLinkText={(n) => `+${n} daha`}
-            weekends
-            firstDay={1}
-            slotMinTime="07:00:00"
-            slotMaxTime="22:00:00"
-            slotDuration="00:30:00"
-            allDayText="Tüm gün"
-            noEventsText="Etkinlik yok"
-            height="100%"
-            datesSet={handleDatesSet}
-            eventClick={handleEventClick}
-            select={handleDateSelect}
-            eventDrop={handleEventDrop}
-            eventResize={handleEventResize}
-            eventMouseEnter={handleEventMouseEnter}
-            eventMouseLeave={handleEventMouseLeave}
-            eventContent={(arg) => {
-              const ep = arg.event.extendedProps;
-              const isTime = arg.view.type.includes('timeGrid');
-              const isList = arg.view.type.startsWith('list');
-              const startTime = arg.event.start
-                ? arg.event.start.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })
-                : '';
-              const displayTitle = isList
-                ? arg.event.title
-                : shortEventLabel(arg.event.title, isTime ? 36 : 22);
-
+            dayMaxEvents={2}
+            moreLinkText={n => `+${n} daha`}
+            height="auto"
+            dayCellClassNames={arg =>
+              localDayKey(arg.date) === selectedDay ? ['ctk-selected-day'] : []
+            }
+            eventContent={arg => {
+              const dotColor = arg.event.backgroundColor || '#0262a7';
+              const safeTitle = shortEventLabel(arg.event.title);
               return (
-                <div
-                  className="tkv-event-card"
-                  style={{ color: arg.event.backgroundColor || '#6366f1' }}
-                >
-                  <span className="ev-icon">{ep.ikon || '📅'}</span>
-                  <span className="ev-title">{displayTitle}</span>
-                  {!isTime && !isList && startTime && <span className="ev-time">{startTime}</span>}
-                  {isTime && ep.salon_adi && <span className="ev-meta">📍 {ep.salon_adi as string}</span>}
-                </div>
+                <span className="ctk-ev-chip" title={arg.event.title}>
+                  <i className="ctk-ev-dot" style={{ background: dotColor }} aria-hidden />
+                  <span className="ctk-ev-txt">{safeTitle}</span>
+                </span>
               );
             }}
+            datesSet={arg => {
+              setCalTitle(arg.view.title);
+              void loadEvents(arg.startStr, arg.endStr);
+            }}
+            dateClick={handleDateClick}
+            select={handleDateSelect}
+            eventClick={handleEventClick}
+            eventDrop={handleEventDrop}
+            eventResize={handleEventResize}
           />
         </div>
+
+        {/* Sağ: Seçili Günün Canlı Ajandası */}
+        <aside className="ctk-agenda" aria-label="Seçili günün ajandası">
+          <div className="ctk-agenda-head">
+            <div>
+              <h3>{selectedHeading.title}</h3>
+              <p>
+                {selectedHeading.subtitle} · {selectedDayEvents.length} kayıt
+              </p>
+            </div>
+            <button
+              type="button"
+              className="ctk-agenda-add"
+              onClick={() => handleCreateForDay(selectedDay)}
+              title={`${selectedHeading.title} için etkinlik ekle`}
+              aria-label="Bu güne etkinlik ekle"
+            >
+              <Plus size={14} strokeWidth={2.4} />
+            </button>
+          </div>
+
+          {selectedDayEvents.length === 0 ? (
+            <div className="ctk-agenda-empty">
+              <CalendarIcon size={26} strokeWidth={1.6} aria-hidden />
+              <span>Bu günde kayıtlı etkinlik yok.</span>
+            </div>
+          ) : (
+            <div className="ctk-agenda-groups">
+              {groupedDayEvents.map(group => (
+                <div key={group.key} className="ctk-agenda-group">
+                  <div className="ctk-agenda-group-head">
+                    <span className="ctk-agenda-group-label">
+                      <i className="ctk-dot" style={{ background: group.color, opacity: 1 }} aria-hidden />
+                      {group.label}
+                    </span>
+                    <span className="ctk-pill-cnt">{group.items.length}</span>
+                  </div>
+                  <div className="ctk-agenda-list">
+                    {group.items.map(ev => {
+                      const ep = ev.extendedProps || {};
+                      const durumLabel =
+                        (EVENT_STATUS_LABELS as Record<string, { label: string }>)[ep.durum as string]
+                          ?.label || '';
+                      return (
+                        <button
+                          key={String(ev.id)}
+                          type="button"
+                          className="ctk-agenda-item"
+                          onClick={() => void openItem(ev)}
+                        >
+                          <span className="ctk-agenda-bar" style={{ background: group.color }} aria-hidden />
+                          <div className="ctk-agenda-copy">
+                            <strong>{ev.title}</strong>
+                            <span>
+                              <Clock size={11} />
+                              {formatEventTime(ev)}
+                              {durumLabel ? ` · ${durumLabel}` : ''}
+                            </span>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+        </aside>
       </div>
 
-      <EventTooltip data={tooltip} x={tooltipPos.x} y={tooltipPos.y} />
-
       {showDetail && selectedEvent && (
-        <EventDetailPopup
+        <CoachEventDetailModal
           event={selectedEvent}
           onClose={() => { setShowDetail(false); setSelectedEvent(null); }}
-          onEdit={handleEditEvent}
-          onDelete={handleDeleteEvent}
+          onEdit={() => handleEditEvent(selectedEvent)}
+          onDelete={() => handleDeleteEvent(selectedEvent.id)}
         />
       )}
 
       {showForm && (
-        <EventFormDrawer
+        <CoachEventFormModal
           mode={formMode}
-          defaults={formDefaults}
           eventTypes={eventTypes}
-          onSave={handleFormSave}
+          defaults={formDefaults}
           onClose={() => setShowForm(false)}
+          onSave={handleFormSave}
         />
       )}
 
       {toast && (
-        <div style={{
-          position: 'fixed', bottom: 24, right: 24, zIndex: 99999,
-          padding: '12px 24px', borderRadius: 12,
-          background: toast.type === 'success' ? '#059669' : '#DC2626',
-          color: '#fff', fontWeight: 600, fontSize: 13,
-          boxShadow: '0 8px 24px rgba(0,0,0,0.15)',
-          display: 'flex', alignItems: 'center', gap: 8,
-        }}>
-          {toast.type === 'success' ? '✅' : '❌'} {toast.msg}
+        <div className={`ctk-toast is-${toast.type}`} role="status">
+          {toast.msg}
         </div>
       )}
     </div>

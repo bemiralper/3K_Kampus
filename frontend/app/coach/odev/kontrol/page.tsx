@@ -3,6 +3,7 @@
 import { Suspense } from "react";
 import { OdevKontrolPathsProvider, COACH_ODEV_PATHS } from "@/components/odev/OdevKontrolPaths";
 import OdevKontrolListClient from "@/components/odev/OdevKontrolListClient";
+import "./odev-kontrol-coach.css";
 
 function CoachOdevKontrolPageInner() {
   return (

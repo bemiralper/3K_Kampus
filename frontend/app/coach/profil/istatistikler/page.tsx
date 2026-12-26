@@ -1,79 +1,96 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  BookOpen,
+  Calendar,
+  CheckCircle2,
+  ChevronRight,
+  Clock,
+  Inbox,
+  ListChecks,
+  MessageSquare,
+  Sparkles,
+  UserCheck,
+  Users,
+  XCircle,
+} from "lucide-react";
 import CoachProfilNav from "@/components/coach/CoachProfilNav";
 import { fetchCoachMeStats, type CoachSelfStats } from "@/lib/coach-profile-api";
-
-function Icon({ d }: { d: string }) {
-  return (
-    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-      <path d={d} />
-    </svg>
-  );
-}
-
-const GLYPH: Record<string, string> = {
-  users: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M16 3.13a4 4 0 0 1 0 7.75M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
-  gauge: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2",
-  seat: "M4 20h16M6 20V10a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v10M9 8V6a3 3 0 0 1 6 0v2",
-  alert: "M12 9v4M12 17h.01M10.3 4.3 2.8 18a2 2 0 0 0 1.7 3h14.9a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z",
-  book: "M4 19.5A2.5 2.5 0 0 1 6.5 17H20M4 19.5A2.5 2.5 0 0 0 6.5 22H20V2H6.5A2.5 2.5 0 0 0 4 4.5z",
-  check: "M20 6 9 17l-5-5",
-  clock: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2",
-  calendar: "M8 2v4M16 2v4M3 10h18M5 4h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2z",
-  user: "M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2M12 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8z",
-  inbox: "M22 12h-6l-2 3h-4l-2-3H2M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z",
-};
+import "./istatistikler.css";
 
 type Tone = "blue" | "green" | "amber" | "rose" | "slate";
 
-function Metric({
+function RingCard({
+  pct,
+  label,
+  sub,
+  tone,
+}: {
+  pct: number;
+  label: string;
+  sub: string;
+  tone: "blue" | "green" | "amber";
+}) {
+  const safe = Math.max(0, Math.min(100, Math.round(pct)));
+  const r = 26;
+  const c = 2 * Math.PI * r;
+  const offset = c - (safe / 100) * c;
+  return (
+    <div className="cstats-ring-card">
+      <div className="cstats-ring-box" aria-hidden>
+        <svg viewBox="0 0 66 66" className="cstats-ring-svg">
+          <circle cx="33" cy="33" r={r} className="cstats-ring-track" />
+          <circle
+            cx="33"
+            cy="33"
+            r={r}
+            className={`cstats-ring-fill is-${tone}`}
+            strokeDasharray={c}
+            strokeDashoffset={offset}
+          />
+        </svg>
+        <span className="cstats-ring-val">%{safe}</span>
+      </div>
+      <div className="cstats-ring-meta">
+        <span>{label}</span>
+        <small>{sub}</small>
+      </div>
+    </div>
+  );
+}
+
+function Tile({
   value,
   label,
   href,
   tone,
-  glyph,
+  icon,
 }: {
   value: number;
   label: string;
   href?: string;
   tone: Tone;
-  glyph: string;
+  icon: ReactNode;
 }) {
-  const body = (
+  const content = (
     <>
-      <span className={`cprof-metric-icon is-${tone}`}>
-        <Icon d={GLYPH[glyph] || GLYPH.users} />
+      <span className={`cstats-tile-icon is-${tone}`}>{icon}</span>
+      <span className="cstats-tile-body">
+        <span>{label}</span>
+        <strong>{value}</strong>
       </span>
-      <span className="cprof-metric-label">{label}</span>
-      <strong className="cprof-metric-value">{value}</strong>
-      {href ? <span className="cprof-metric-go" aria-hidden="true">›</span> : null}
+      {href && <ChevronRight size={15} className="cstats-tile-arrow" aria-hidden />}
     </>
   );
-  if (!href) return <div className={`cprof-metric is-${tone}`}>{body}</div>;
+  if (!href) return <div className="cstats-tile">{content}</div>;
   return (
-    <Link href={href} className={`cprof-metric is-${tone} is-link`}>
-      {body}
+    <Link href={href} className="cstats-tile is-link">
+      {content}
     </Link>
-  );
-}
-
-function Split({ label, value }: { label: string; value: number }) {
-  return (
-    <div className="cprof-split-item">
-      <span>{label}</span>
-      <strong>{value}</strong>
-    </div>
-  );
-}
-
-function Panel({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <section className="cprof-panel">
-      <h3>{title}</h3>
-      {children}
-    </section>
   );
 }
 
@@ -83,30 +100,89 @@ export default function CoachIstatistiklerPage() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchCoachMeStats().then((res) => {
-      if (res.success && res.data) {
-        setStats(res.data);
-      } else {
-        setError(res.error || "İstatistikler yüklenemedi");
-      }
-      setLoading(false);
-    });
+    fetchCoachMeStats()
+      .then((res) => {
+        if (res.success && res.data) {
+          setStats(res.data);
+        } else {
+          setError(res.error || "İstatistikler yüklenemedi.");
+        }
+      })
+      .catch(() => setError("İstatistikler yüklenemedi."))
+      .finally(() => setLoading(false));
   }, []);
+
+  const derived = useMemo(() => {
+    if (!stats) return null;
+    const { ogrenciler, odevler, gorusmeler, gorevler } = stats;
+    const capPct =
+      ogrenciler.kapasite > 0 ? (ogrenciler.aktif_ogrenci / ogrenciler.kapasite) * 100 : 0;
+    const hwTotal = Math.max(
+      1,
+      odevler.tamamlanan + odevler.devam_eden + odevler.geciken,
+    );
+    const hwDonePct = odevler.verilen.toplam > 0
+      ? (odevler.tamamlanan / odevler.verilen.toplam) * 100
+      : 0;
+    const hwBarDone = (odevler.tamamlanan / hwTotal) * 100;
+    const hwBarProg = (odevler.devam_eden / hwTotal) * 100;
+    const hwBarOver = (odevler.geciken / hwTotal) * 100;
+
+    const taskDenom = gorevler.tamamlanan + gorevler.bekleyen + gorevler.geciken + gorevler.tamamlanamayan;
+    const taskPct = taskDenom > 0 ? (gorevler.tamamlanan / taskDenom) * 100 : 0;
+
+    const totalMeetings = gorusmeler.ogrenci.toplam + gorusmeler.veli.toplam;
+    const weekMeetings = gorusmeler.ogrenci.bu_hafta + gorusmeler.veli.bu_hafta;
+
+    let headline = "Güçlü bir takip temposu yakaladın.";
+    let detail = "Aşağıda öğrenci kapasitesi, ödev tamamlama, görüşme ve görev performansının anlık özeti yer alıyor.";
+    if (hwDonePct >= 85 && odevler.geciken <= 2) {
+      headline = `Ödev tamamlama oranın %${Math.round(hwDonePct)} — harika gidiyorsun!`;
+      detail =
+        ogrenciler.odev_takibi > 0
+          ? `Toplam ${odevler.tamamlanan} ödev tamamlandı. Şimdi ${ogrenciler.odev_takibi} takip bekleyen öğrenciye odaklanmak fark yaratır.`
+          : `Toplam ${odevler.tamamlanan} ödev tamamlandı ve geciken işler kontrol altında.`;
+    } else if (odevler.geciken > 0) {
+      headline = `Öncelikli odak: ${odevler.geciken} geciken ödev kontrolü`;
+      detail = `Toplam ${odevler.tamamlanan} ödev tamamlandı (%${Math.round(hwDonePct)}). Gecikenleri kapattığında oranın hızla yükselecek.`;
+    }
+
+    return {
+      capPct,
+      hwDonePct,
+      hwBarDone,
+      hwBarProg,
+      hwBarOver,
+      taskPct,
+      totalMeetings,
+      weekMeetings,
+      headline,
+      detail,
+    };
+  }, [stats]);
 
   if (loading) {
     return (
-      <div className="coach-profil-page">
+      <div className="cstats-page">
         <CoachProfilNav />
-        <p className="coach-muted-text">Yükleniyor...</p>
+        <div className="cstats-skeleton" style={{ height: 120 }} />
+        <div className="cstats-grid">
+          <div className="cstats-skeleton" style={{ height: 220 }} />
+          <div className="cstats-skeleton" style={{ height: 220 }} />
+          <div className="cstats-skeleton" style={{ height: 220 }} />
+          <div className="cstats-skeleton" style={{ height: 220 }} />
+        </div>
       </div>
     );
   }
 
-  if (!stats) {
+  if (!stats || !derived) {
     return (
-      <div className="coach-profil-page">
+      <div className="cstats-page">
         <CoachProfilNav />
-        <p className="coach-error-text">{error || "Veri bulunamadı."}</p>
+        <div className="cstats-error" role="alert">
+          <span>{error || "Veri bulunamadı."}</span>
+        </div>
       </div>
     );
   }
@@ -114,57 +190,292 @@ export default function CoachIstatistiklerPage() {
   const { ogrenciler, odevler, gorusmeler, gorevler } = stats;
 
   return (
-    <div className="coach-profil-page">
+    <div className="cstats-page">
       <CoachProfilNav />
 
-      <Panel title="Öğrencilerim">
-        <div className="cprof-metrics">
-          <Metric value={ogrenciler.aktif_ogrenci} label="Aktif öğrenci" tone="blue" glyph="users" />
-          <Metric value={ogrenciler.kapasite} label="Kapasite" tone="slate" glyph="gauge" />
-          <Metric value={ogrenciler.bos_kapasite} label="Boş kapasite" tone="green" glyph="seat" />
-          <Metric value={ogrenciler.riskli_ogrenci} label="Riskli öğrenci" tone="rose" glyph="alert" href="/coach/ogrenciler?filter=risk" />
-          <Metric value={ogrenciler.odev_takibi} label="Ödev takibi" tone="amber" glyph="book" href="/coach/ogrenciler?filter=needs_meeting" />
+      {/* ─── Üst Hero: 3 Performans Halkası ─── */}
+      <section className="cstats-hero" aria-label="Genel performans özeti">
+        <div className="cstats-hero-copy">
+          <span className="cstats-eyebrow">
+            <Sparkles size={14} strokeWidth={2.2} aria-hidden />
+            <span>Koçluk Performans Özeti</span>
+          </span>
+          <h2>{derived.headline}</h2>
+          <p>{derived.detail}</p>
         </div>
-      </Panel>
 
-      <Panel title="Ödevlerim">
-        <div className="cprof-metrics">
-          <Metric value={odevler.verilen.toplam} label="Verilen toplam" tone="blue" glyph="book" />
-          <Metric value={odevler.tamamlanan} label="Tamamlanan" tone="green" glyph="check" />
-          <Metric value={odevler.devam_eden} label="Devam eden" tone="slate" glyph="clock" />
-          <Metric value={odevler.geciken} label="Geciken" tone="rose" glyph="alert" href="/coach/odev/kontrol?status=OVERDUE" />
-          <Metric value={odevler.bekleyen_kontrol} label="Bugün kontrol" tone="amber" glyph="calendar" href="/coach/odev/kontrol?due_today=1" />
+        <div className="cstats-rings">
+          <RingCard
+            pct={derived.hwDonePct}
+            label="Ödev Başarısı"
+            sub={`${odevler.tamamlanan}/${odevler.verilen.toplam}`}
+            tone="green"
+          />
+          <RingCard
+            pct={derived.capPct}
+            label="Kapasite Doluluğu"
+            sub={`${ogrenciler.aktif_ogrenci}/${ogrenciler.kapasite}`}
+            tone="blue"
+          />
+          <RingCard
+            pct={derived.taskPct}
+            label="Görev Başarısı"
+            sub={`${gorevler.tamamlanan} tamamlandı`}
+            tone="amber"
+          />
         </div>
-        <div className="cprof-split">
-          <Split label="Bu hafta verilen" value={odevler.verilen.bu_hafta} />
-          <Split label="Bu ay verilen" value={odevler.verilen.bu_ay} />
-        </div>
-      </Panel>
+      </section>
 
-      <Panel title="Görüşmelerim">
-        <div className="cprof-metrics">
-          <Metric value={gorusmeler.ogrenci.toplam} label="Öğrenci (toplam)" tone="blue" glyph="user" />
-          <Metric value={gorusmeler.veli.toplam} label="Veli (toplam)" tone="slate" glyph="users" />
-          <Metric value={gorusmeler.tamamlanan_toplam} label="Tamamlanan" tone="green" glyph="check" />
-          <Metric value={gorusmeler.bugun_planli} label="Bugün planlı" tone="amber" glyph="calendar" href="/coach/gorusmeler" />
-        </div>
-        <div className="cprof-split">
-          <Split label="Öğrenci — bu hafta" value={gorusmeler.ogrenci.bu_hafta} />
-          <Split label="Öğrenci — bu ay" value={gorusmeler.ogrenci.bu_ay} />
-          <Split label="Veli — bu hafta" value={gorusmeler.veli.bu_hafta} />
-          <Split label="Veli — bu ay" value={gorusmeler.veli.bu_ay} />
-        </div>
-      </Panel>
+      {/* ─── 2×2 Bento Paneller ─── */}
+      <div className="cstats-grid">
+        {/* 1. Öğrencilerim */}
+        <section className="cstats-panel">
+          <div className="cstats-panel-head">
+            <h3 className="cstats-panel-title">
+              <Users size={17} strokeWidth={2} aria-hidden />
+              <span>Öğrencilerim</span>
+            </h3>
+            <Link href="/coach/ogrenciler" className="cstats-link">
+              <span>Listeyi Aç</span>
+              <ArrowUpRight size={14} aria-hidden />
+            </Link>
+          </div>
 
-      <Panel title="Görevlerim">
-        <div className="cprof-metrics">
-          <Metric value={gorevler.bekleyen} label="Bekleyen" tone="blue" glyph="inbox" href="/coach/gorevler" />
-          <Metric value={gorevler.bugun} label="Bugün" tone="amber" glyph="calendar" href="/coach/gorevler" />
-          <Metric value={gorevler.geciken} label="Geciken" tone="rose" glyph="alert" href="/coach/gorevler?tab=geciken" />
-          <Metric value={gorevler.tamamlanan} label="Tamamlanan" tone="green" glyph="check" />
-          <Metric value={gorevler.tamamlanamayan} label="Tamamlanamayan" tone="slate" glyph="alert" />
-        </div>
-      </Panel>
+          <div className="cstats-stack-wrap">
+            <div className="cstats-stack-bar" aria-label="Kapasite doluluğu">
+              <div
+                className="cstats-stack-seg is-blue"
+                style={{ width: `${Math.min(100, derived.capPct)}%` }}
+              />
+            </div>
+            <div className="cstats-legend">
+              <span>
+                <i className="is-blue" /> {ogrenciler.aktif_ogrenci} aktif / {ogrenciler.kapasite} kapasite
+              </span>
+              <span>
+                <i className="is-green" /> {ogrenciler.bos_kapasite} boş yer
+              </span>
+            </div>
+          </div>
+
+          <div className="cstats-tiles">
+            <Tile
+              value={ogrenciler.aktif_ogrenci}
+              label="Aktif öğrenci"
+              tone="blue"
+              icon={<Users size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={ogrenciler.bos_kapasite}
+              label="Boş kapasite"
+              tone="green"
+              icon={<UserCheck size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={ogrenciler.riskli_ogrenci}
+              label="Riskli öğrenci"
+              tone="rose"
+              href="/coach/ogrenciler?filter=risk"
+              icon={<AlertTriangle size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={ogrenciler.odev_takibi}
+              label="Ödev takibi"
+              tone="amber"
+              href="/coach/ogrenciler?filter=needs_meeting"
+              icon={<BookOpen size={17} strokeWidth={2} />}
+            />
+          </div>
+        </section>
+
+        {/* 2. Ödevlerim */}
+        <section className="cstats-panel">
+          <div className="cstats-panel-head">
+            <h3 className="cstats-panel-title">
+              <BookOpen size={17} strokeWidth={2} aria-hidden />
+              <span>Ödevlerim</span>
+            </h3>
+            <Link href="/coach/odev/kontrol" className="cstats-link">
+              <span>Ödev Kontrol</span>
+              <ArrowUpRight size={14} aria-hidden />
+            </Link>
+          </div>
+
+          <div className="cstats-stack-wrap">
+            <div className="cstats-stack-bar" aria-label="Ödev dağılımı">
+              <div className="cstats-stack-seg is-green" style={{ width: `${derived.hwBarDone}%` }} />
+              <div className="cstats-stack-seg is-blue" style={{ width: `${derived.hwBarProg}%` }} />
+              <div className="cstats-stack-seg is-rose" style={{ width: `${derived.hwBarOver}%` }} />
+            </div>
+            <div className="cstats-legend">
+              <span><i className="is-green" /> Tamamlanan ({odevler.tamamlanan})</span>
+              <span><i className="is-blue" /> Devam ({odevler.devam_eden})</span>
+              <span><i className="is-rose" /> Geciken ({odevler.geciken})</span>
+            </div>
+          </div>
+
+          <div className="cstats-tiles">
+            <Tile
+              value={odevler.verilen.toplam}
+              label="Verilen toplam"
+              tone="blue"
+              icon={<BookOpen size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={odevler.tamamlanan}
+              label="Tamamlanan"
+              tone="green"
+              icon={<CheckCircle2 size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={odevler.geciken}
+              label="Geciken"
+              tone="rose"
+              href="/coach/odev/kontrol?status=OVERDUE"
+              icon={<AlertTriangle size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={odevler.bekleyen_kontrol}
+              label="Bugün kontrol"
+              tone="amber"
+              href="/coach/odev/kontrol?due_today=1"
+              icon={<Calendar size={17} strokeWidth={2} />}
+            />
+          </div>
+
+          <div className="cstats-splits">
+            <div className="cstats-split">
+              <span>Bu hafta verilen</span>
+              <strong>{odevler.verilen.bu_hafta}</strong>
+            </div>
+            <div className="cstats-split">
+              <span>Bu ay verilen</span>
+              <strong>{odevler.verilen.bu_ay}</strong>
+            </div>
+          </div>
+        </section>
+
+        {/* 3. Görüşmelerim */}
+        <section className="cstats-panel">
+          <div className="cstats-panel-head">
+            <h3 className="cstats-panel-title">
+              <MessageSquare size={17} strokeWidth={2} aria-hidden />
+              <span>Görüşmelerim</span>
+            </h3>
+            <Link href="/coach/gorusmeler" className="cstats-link">
+              <span>Görüşmelere Git</span>
+              <ArrowUpRight size={14} aria-hidden />
+            </Link>
+          </div>
+
+          <div className="cstats-tiles">
+            <Tile
+              value={gorusmeler.ogrenci.toplam}
+              label="Öğrenci toplam"
+              tone="blue"
+              icon={<Users size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={gorusmeler.veli.toplam}
+              label="Veli toplam"
+              tone="slate"
+              icon={<MessageSquare size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={gorusmeler.tamamlanan_toplam}
+              label="Tamamlanan"
+              tone="green"
+              icon={<CheckCircle2 size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={gorusmeler.bugun_planli}
+              label="Bugün planlı"
+              tone="amber"
+              href="/coach/gorusmeler"
+              icon={<Calendar size={17} strokeWidth={2} />}
+            />
+          </div>
+
+          <div className="cstats-splits">
+            <div className="cstats-split">
+              <span>Öğrenci · bu hafta</span>
+              <strong>{gorusmeler.ogrenci.bu_hafta}</strong>
+            </div>
+            <div className="cstats-split">
+              <span>Öğrenci · bu ay</span>
+              <strong>{gorusmeler.ogrenci.bu_ay}</strong>
+            </div>
+            <div className="cstats-split">
+              <span>Veli · bu hafta</span>
+              <strong>{gorusmeler.veli.bu_hafta}</strong>
+            </div>
+            <div className="cstats-split">
+              <span>Veli · bu ay</span>
+              <strong>{gorusmeler.veli.bu_ay}</strong>
+            </div>
+          </div>
+
+          {derived.totalMeetings === 0 && (
+            <div className="cstats-cta-note">
+              <span>Henüz kayıtlı görüşme yok. İlk görüşmeni planlayarak takip ivmeni başlat!</span>
+              <Link href="/coach/gorusmeler" className="cstats-link">
+                <span>Görüşme Planla</span>
+                <ArrowUpRight size={14} aria-hidden />
+              </Link>
+            </div>
+          )}
+        </section>
+
+        {/* 4. Görevlerim */}
+        <section className="cstats-panel">
+          <div className="cstats-panel-head">
+            <h3 className="cstats-panel-title">
+              <ListChecks size={17} strokeWidth={2} aria-hidden />
+              <span>Görevlerim</span>
+            </h3>
+            <Link href="/coach/gorevler" className="cstats-link">
+              <span>Görevleri Aç</span>
+              <ArrowUpRight size={14} aria-hidden />
+            </Link>
+          </div>
+
+          <div className="cstats-tiles">
+            <Tile
+              value={gorevler.bekleyen}
+              label="Bekleyen"
+              tone="blue"
+              href="/coach/gorevler"
+              icon={<Inbox size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={gorevler.bugun}
+              label="Bugün"
+              tone="amber"
+              href="/coach/gorevler"
+              icon={<Clock size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={gorevler.geciken}
+              label="Geciken"
+              tone="rose"
+              href="/coach/gorevler?tab=geciken"
+              icon={<AlertTriangle size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={gorevler.tamamlanan}
+              label="Tamamlanan"
+              tone="green"
+              icon={<CheckCircle2 size={17} strokeWidth={2} />}
+            />
+            <Tile
+              value={gorevler.tamamlanamayan}
+              label="Tamamlanamayan"
+              tone="slate"
+              icon={<XCircle size={17} strokeWidth={2} />}
+            />
+          </div>
+        </section>
+      </div>
     </div>
   );
 }

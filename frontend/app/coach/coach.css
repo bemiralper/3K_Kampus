@@ -4465,13 +4465,13 @@
 
 .coach-student-action-btn.coach-student-action-btn--wa-veli {
   background: #eef2ff;
-  border-color: #a5b4fc;
+  border-color: #7dd3fc;
   color: #3730a3;
 }
 
 .coach-student-action-btn.coach-student-action-btn--wa-veli:hover:not(.is-disabled) {
   background: #e0e7ff;
-  border-color: #818cf8;
+  border-color: #38bdf8;
 }
 
 .coach-student-actions.is-compact .coach-student-action-btn--wa-ogrenci::after,
@@ -7059,7 +7059,7 @@
   }
 }
 
-@media (max-width: 1279px) {
+@media (max-width: 1180px) {
   .coach-shell .ok-detail-layout {
     flex-direction: column;
     gap: 16px;

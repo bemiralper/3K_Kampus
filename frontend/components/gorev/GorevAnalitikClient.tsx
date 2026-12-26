@@ -8,6 +8,7 @@ import {
   type GorevAnalitik,
 } from '@/lib/gorev-api';
 import '@/components/gorev/gorev.css';
+import PortalSelect from '@/components/ui/PortalSelect';
 
 const ROLLER = [
   { code: '', label: 'Tüm Roller' },
@@ -89,11 +90,14 @@ export default function GorevAnalitikClient() {
         </label>
         <label className="gorev-field" style={{ margin: 0 }}>
           <span>Rol</span>
-          <select value={rol} onChange={e => setRol(e.target.value)}>
-            {ROLLER.map(r => (
-              <option key={r.code} value={r.code}>{r.label}</option>
-            ))}
-          </select>
+          <PortalSelect
+            size="sm"
+            ariaLabel="Rol"
+            style={{ minWidth: 160 }}
+            value={rol}
+            onChange={(val) => setRol(val)}
+            options={ROLLER.map((r) => ({ value: r.code, label: r.label }))}
+          />
         </label>
         <button type="button" className="gorev-btn gorev-btn-primary" onClick={load}>
           Uygula

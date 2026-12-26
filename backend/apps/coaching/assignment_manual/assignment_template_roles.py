@@ -203,15 +203,23 @@ def _fallback_template_by_notify(
 
 def list_template_system_usages(template: MessageTemplate) -> list[dict]:
     """Şablonun hangi otomasyonlarda aktif olduğunu döndür."""
-    usages: list[dict] = []
-    kurum_id = template.kurum_id
+    return bulk_list_template_system_usages(template.kurum_id, [template.id]).get(str(template.id), [])
+
+
+def bulk_list_template_system_usages(kurum_id: int, template_ids: list) -> dict[str, list[dict]]:
+    """Birden fazla şablonun ödev/yoklama kullanımlarını tek seferde döndür (2 sorgu)."""
+    id_strs = {str(tid) for tid in template_ids if tid}
+    result: dict[str, list[dict]] = {tid: [] for tid in id_strs}
+    if not id_strs:
+        return result
 
     config = AssignmentNotificationConfig.objects.filter(kurum_id=kurum_id).first()
     if config:
         for role, field in ROLE_CONFIG_FIELDS.items():
-            active_tpl = getattr(config, field, None)
-            if active_tpl and active_tpl.id == template.id:
-                usages.append({
+            active_id = getattr(config, f'{field}_id', None)
+            key = str(active_id) if active_id else ''
+            if key in result:
+                result[key].append({
                     'module': 'assignment_manual',
                     'role': role,
                     'label': ROLE_LABELS[role],
@@ -228,16 +236,17 @@ def list_template_system_usages(template: MessageTemplate) -> list[dict]:
             'exit_template': 'Yoklama — Çıkış bildirimi',
         }
         for field, label in attendance_map.items():
-            active_tpl = getattr(att, field, None)
-            if active_tpl and active_tpl.id == template.id:
-                usages.append({
+            active_id = getattr(att, f'{field}_id', None)
+            key = str(active_id) if active_id else ''
+            if key in result:
+                result[key].append({
                     'module': 'kutuphane',
                     'role': field,
                     'label': label,
                     'is_active': True,
                 })
 
-    return usages
+    return result
 
 
 def find_replacement_template(

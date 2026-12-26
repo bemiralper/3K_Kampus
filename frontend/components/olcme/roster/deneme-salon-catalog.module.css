@@ -231,45 +231,60 @@
 
 /* ── Koyu Tema ─────────────────────────────────────────────────────────── */
 :global([data-coach-theme="dark"]) .newCard,
-:global([data-theme="dark"]) .newCard {
+:global([data-admin-theme="dark"]) .newCard,
+:global([data-theme="dark"]) .newCard,
+:global([data-admin-theme="dark"]) .newCard {
   border-color: rgba(56, 189, 248, 0.35);
 }
 
 :global([data-coach-theme="dark"]) .passiveToggle,
-:global([data-theme="dark"]) .passiveToggle {
+:global([data-admin-theme="dark"]) .passiveToggle,
+:global([data-theme="dark"]) .passiveToggle,
+:global([data-admin-theme="dark"]) .passiveToggle {
   color: #7dd3fc;
 }
 
 :global([data-coach-theme="dark"]) .input:focus,
-:global([data-theme="dark"]) .input:focus {
+:global([data-admin-theme="dark"]) .input:focus,
+:global([data-theme="dark"]) .input:focus,
+:global([data-admin-theme="dark"]) .input:focus {
   border-color: #38bdf8;
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16);
 }
 
 :global([data-coach-theme="dark"]) .btnPrimary,
-:global([data-theme="dark"]) .btnPrimary {
+:global([data-admin-theme="dark"]) .btnPrimary,
+:global([data-theme="dark"]) .btnPrimary,
+:global([data-admin-theme="dark"]) .btnPrimary {
   border-color: #0284c7;
   background: #0284c7;
   color: #ffffff;
 }
 
 :global([data-coach-theme="dark"]) .btnSoft,
-:global([data-theme="dark"]) .btnSoft {
+:global([data-admin-theme="dark"]) .btnSoft,
+:global([data-theme="dark"]) .btnSoft,
+:global([data-admin-theme="dark"]) .btnSoft {
   background: rgba(56, 189, 248, 0.16);
   border-color: rgba(56, 189, 248, 0.3);
   color: #7dd3fc;
 }
 
 :global([data-coach-theme="dark"]) .btnIcon:hover:not(:disabled),
+:global([data-admin-theme="dark"]) .btnIcon:hover:not(:disabled),
 :global([data-theme="dark"]) .btnIcon:hover:not(:disabled),
 :global([data-coach-theme="dark"]) .confirmBar,
-:global([data-theme="dark"]) .confirmBar {
+:global([data-admin-theme="dark"]) .confirmBar,
+:global([data-theme="dark"]) .confirmBar,
+:global([data-admin-theme="dark"]) .confirmBar {
   border-color: rgba(244, 63, 94, 0.38);
   background: rgba(244, 63, 94, 0.16);
   color: #fca5a5;
 }
 
 :global([data-coach-theme="dark"]) .confirmNo,
-:global([data-theme="dark"]) .confirmNo {
+:global([data-admin-theme="dark"]) .confirmNo,
+:global([data-theme="dark"]) .confirmNo,
+:global([data-admin-theme="dark"]) .confirmNo {
   color: #fca5a5;
 }

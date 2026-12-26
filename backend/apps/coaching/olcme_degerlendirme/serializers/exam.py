@@ -252,6 +252,7 @@ class ExamDetailSerializer(serializers.ModelSerializer):
             'linked_tyt_exam', 'linked_tyt_exam_name',
             'section_count', 'total_questions', 'session_count',
             'answer_count', 'matched_count', 'unmatched_count',
+            'answer_key_item_count', 'answer_key_outcome_count',
             'sections', 'exam_sessions',
             'participant_count', 'sinif_seviyesi_ids', 'deneme_paketi_ids',
             'rooms',
@@ -262,6 +263,8 @@ class ExamDetailSerializer(serializers.ModelSerializer):
     answer_count = serializers.SerializerMethodField()
     matched_count = serializers.SerializerMethodField()
     unmatched_count = serializers.SerializerMethodField()
+    answer_key_item_count = serializers.SerializerMethodField()
+    answer_key_outcome_count = serializers.SerializerMethodField()
     sinif_seviyesi_ids = serializers.SerializerMethodField()
     deneme_paketi_ids = serializers.SerializerMethodField()
     rooms = serializers.SerializerMethodField()
@@ -273,6 +276,26 @@ class ExamDetailSerializer(serializers.ModelSerializer):
 
     def get_linked_tyt_exam_name(self, obj):
         return obj.linked_tyt_exam.name if obj.linked_tyt_exam else None
+
+    def _primary_key_counts(self, obj):
+        cached = getattr(obj, '_cached_pk_counts', None)
+        if cached is not None:
+            return cached
+        from ..models import AnswerKey
+        pk = AnswerKey.primary_for(obj)
+        if not pk:
+            cached = (0, 0)
+        else:
+            qs = pk.items.all()
+            cached = (qs.count(), qs.filter(outcome_id__isnull=False).count())
+        obj._cached_pk_counts = cached
+        return cached
+
+    def get_answer_key_item_count(self, obj):
+        return self._primary_key_counts(obj)[0]
+
+    def get_answer_key_outcome_count(self, obj):
+        return self._primary_key_counts(obj)[1]
 
     def get_participant_count(self, obj):
         return obj.participants.count()

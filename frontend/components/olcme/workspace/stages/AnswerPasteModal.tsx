@@ -13,6 +13,7 @@ export default function AnswerPasteModal({
   scope,
   sections,
   order,
+  currentAnswers,
   questionNumbersBySection,
   onScopeChange,
   onApply,
@@ -23,6 +24,7 @@ export default function AnswerPasteModal({
   scope: number | 'all';
   sections: ExamSection[];
   order: number[];
+  currentAnswers?: Map<number, AnswerChoice>;
   questionNumbersBySection: (secId: number) => number[];
   onScopeChange: (next: number | 'all') => void;
   onApply: (qToAns: Map<number, AnswerChoice>, label: string) => void;
@@ -62,6 +64,35 @@ export default function AnswerPasteModal({
   const readCount = parsed.filter(Boolean).length;
   const extraCount = Math.max(0, parsed.length - targetQuestions.length);
 
+  /* Canlı Önizleme: Bölüm bazlı değişen / yeni / eksik cevap özeti */
+  const previewGroups = useMemo(() => {
+    if (!draft.trim()) return [];
+    const targetSet = new Set(targetQuestions);
+    const parsedByQ = new Map<number, string>();
+    targetQuestions.forEach((q, i) => {
+      if (parsed[i]) parsedByQ.set(q, parsed[i]);
+    });
+    const scopedSecs = scope === 'all' ? sections : sections.filter(s => s.id === scope);
+    return scopedSecs.map(sec => {
+      const items: { q: number; next: string; prev: string; kind: 'same' | 'new' | 'changed' | 'missing' }[] = [];
+      for (let q = sec.question_start; q <= sec.question_end; q += 1) {
+        if (!targetSet.has(q)) continue;
+        const next = parsedByQ.get(q) || '';
+        const prev = currentAnswers?.get(q) || '';
+        const kind = !next ? 'missing' : !prev ? 'new' : prev === next ? 'same' : 'changed';
+        items.push({ q, next, prev, kind });
+      }
+      const changed = items.filter(i => i.kind === 'changed').length;
+      const missing = items.filter(i => i.kind === 'missing').length;
+      return { sec, items, changed, missing };
+    }).filter(g => g.items.length > 0);
+  }, [draft, parsed, targetQuestions, sections, scope, currentAnswers]);
+
+  const changedTotal = useMemo(
+    () => previewGroups.reduce((sum, g) => sum + g.changed, 0),
+    [previewGroups],
+  );
+
   const handleApply = () => {
     if (!readCount) {
       onError('Tanınan cevap yok. A–E, İPTAL veya BOŞ yazın.');
@@ -84,7 +115,7 @@ export default function AnswerPasteModal({
       className={a.modalBackdrop}
       onClick={e => { if (e.target === e.currentTarget) onClose(); }}
     >
-      <div className={a.modal} role="dialog" aria-modal="true" aria-label="Toplu cevap yapıştır">
+      <div className={a.modal} style={{ width: 'min(640px, calc(100vw - 24px))' }} role="dialog" aria-modal="true" aria-label="Toplu cevap yapıştır">
         <div className={a.modalHead}>
           <div className={a.modalHeadTitle}>
             <strong>{bookletLabel} Kitapçığı · Toplu Cevap Yapıştır</strong>
@@ -116,24 +147,78 @@ export default function AnswerPasteModal({
 
           <textarea
             className={a.pasteArea}
-            style={{ minHeight: 190 }}
+            style={{ minHeight: 136 }}
             value={draft}
             onChange={e => setDraft(e.target.value)}
             placeholder={'ABCDEABCDE...\nveya\n1-A\n2-C'}
             autoFocus
           />
 
-          <span
-            className={
-              readCount === targetQuestions.length && targetQuestions.length > 0 && extraCount === 0
-                ? a.pasteCountOk
-                : a.pasteCountWarn
-            }
-          >
-            {draft.trim()
-              ? `${readCount} cevap okundu / ${targetQuestions.length} soru${extraCount ? ` · ${extraCount} fazla` : ''}`
-              : `${targetQuestions.length} soru bekleniyor · İptal için İPTAL veya X`}
-          </span>
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+            <span
+              className={
+                readCount === targetQuestions.length && targetQuestions.length > 0 && extraCount === 0
+                  ? a.pasteCountOk
+                  : a.pasteCountWarn
+              }
+            >
+              {draft.trim()
+                ? `${readCount} cevap okundu / ${targetQuestions.length} soru${changedTotal ? ` · ${changedTotal} değişiklik` : ''}${extraCount ? ` · ${extraCount} fazla` : ''}`
+                : `${targetQuestions.length} soru bekleniyor · İptal için İPTAL veya X`}
+            </span>
+          </div>
+
+          {previewGroups.length > 0 && (
+            <div className={a.previewWrap} aria-label="Yapıştırma önizlemesi">
+              <div className={a.previewLegend}>
+                <span><i className={`${a.pvDot} ${a.pvDotNew}`} /> Yeni</span>
+                <span><i className={`${a.pvDot} ${a.pvDotChanged}`} /> Değişecek</span>
+                <span><i className={`${a.pvDot} ${a.pvDotMissing}`} /> Eksik</span>
+              </div>
+              {previewGroups.map(({ sec, items, changed, missing }) => (
+                <div key={sec.id} className={a.previewSec}>
+                  <div className={a.previewSecHead}>
+                    <strong>{sec.name} ({sec.question_start}–{sec.question_end})</strong>
+                    <span>
+                      {changed > 0 && <b className={a.pvTextWarn}>{changed} değişir</b>}
+                      {changed > 0 && missing > 0 && ' · '}
+                      {missing > 0 && <b className={a.pvTextBad}>{missing} eksik</b>}
+                      {changed === 0 && missing === 0 && <b className={a.pvTextOk}>Tam</b>}
+                    </span>
+                  </div>
+                  <div className={a.previewChips}>
+                    {items.map(it => {
+                      const label = it.next === 'INVALID' ? 'İ' : it.next === 'EMPTY' ? 'B' : (it.next || '?');
+                      const prevLabel = it.prev === 'INVALID' ? 'İ' : it.prev === 'EMPTY' ? 'B' : it.prev;
+                      const cls = it.kind === 'changed'
+                        ? a.pvChipChanged
+                        : it.kind === 'new'
+                          ? a.pvChipNew
+                          : it.kind === 'missing'
+                            ? a.pvChipMissing
+                            : '';
+                      return (
+                        <span
+                          key={it.q}
+                          className={`${a.pvChip} ${cls}`}
+                          title={
+                            it.kind === 'changed'
+                              ? `Soru ${it.q}: ${prevLabel} → ${label}`
+                              : it.kind === 'missing'
+                                ? `Soru ${it.q}: cevap bulunamadı`
+                                : `Soru ${it.q}: ${label}`
+                          }
+                        >
+                          <small>{it.q}</small>
+                          <b>{label}</b>
+                        </span>
+                      );
+                    })}
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
 
         <div className={a.modalFoot}>
@@ -141,7 +226,7 @@ export default function AnswerPasteModal({
             Vazgeç
           </button>
           <button type="button" className={`${w.btnPrimary} ${w.btnSm}`} disabled={!draft.trim()} onClick={handleApply}>
-            Uygula
+            {changedTotal > 0 ? `Uygula (${changedTotal} değişiklik)` : 'Uygula'}
           </button>
         </div>
       </div>

@@ -11,7 +11,7 @@ from .views.roster_views import (
     exam_participants_missing,
     exam_participants_bulk_attendance,
     exam_participants_swap,
-    exam_rooms, exam_seating, exam_roster_export, deneme_salonlari, deneme_salon_detail,
+    exam_rooms, exam_seating, exam_roster_export, deneme_salonlari, deneme_salonlari_ozet, deneme_salon_detail,
     exam_hatirlatma_preview, exam_hatirlatma_send,
 )
 from .views.publish_views import (
@@ -129,6 +129,7 @@ urlpatterns = [
     path('exams/preview-participants/', preview_participants, name='exam-preview-participants'),
     path('exams/students/search/', search_candidate_students, name='exam-candidate-student-search'),
     path('deneme-salonlari/', deneme_salonlari, name='deneme-salonlari'),
+    path('deneme-salonlari/ozet/', deneme_salonlari_ozet, name='deneme-salonlari-ozet'),
     path('deneme-salonlari/<int:salon_id>/', deneme_salon_detail, name='deneme-salon-detail'),
     path('exams/rematch-all/', rematch_all_exams, name='result-rematch-all'),
     path('exams/mapping-templates/', list_mapping_templates, name='mapping-template-list'),

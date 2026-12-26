@@ -251,6 +251,8 @@ export interface ExamDetail extends ExamListItem {
   deneme_hizmeti: number | null;
   deneme_paketi: number | null;
   participant_count?: number;
+  answer_key_item_count?: number;
+  answer_key_outcome_count?: number;
   sinif_seviyesi_ids?: number[];
   deneme_paketi_ids?: number[];
   rooms?: ExamRoomItem[];
@@ -265,6 +267,8 @@ export interface DenemeSalon {
   capacity: number;
   /** Bu salon seçilince sınav salonuna kopyalanan pasif sıra numaraları. */
   inactive_seats?: number[];
+  /** Sınavlarda bu adla kaç kez kullanıldığı. */
+  exam_usage_count?: number;
 }
 
 export interface ExamRoomItem {

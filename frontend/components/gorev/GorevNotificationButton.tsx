@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { ListTodo } from 'lucide-react';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   fetchNotificationBadge,
@@ -152,11 +153,7 @@ export default function GorevNotificationButton({ pollInterval = 8000 }: { pollI
           });
         }}
       >
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-          <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
-          <rect x="9" y="3" width="6" height="4" rx="1" />
-          <path d="M9 12h6M9 16h6" />
-        </svg>
+        <ListTodo size={18} strokeWidth={1.9} aria-hidden />
         {count > 0 && (
           <span className="gorev-bell-badge">{count > 9 ? '9+' : count}</span>
         )}

@@ -54,7 +54,9 @@
 }
 
 :global([data-coach-theme="dark"]) .iconBox,
-:global([data-theme="dark"]) .iconBox {
+:global([data-admin-theme="dark"]) .iconBox,
+:global([data-theme="dark"]) .iconBox,
+:global([data-admin-theme="dark"]) .iconBox {
   color: #7dd3fc;
 }
 
@@ -142,7 +144,9 @@
 }
 
 :global([data-coach-theme="dark"]) .bandPillOn,
-:global([data-theme="dark"]) .bandPillOn {
+:global([data-admin-theme="dark"]) .bandPillOn,
+:global([data-theme="dark"]) .bandPillOn,
+:global([data-admin-theme="dark"]) .bandPillOn {
   border-color: rgba(56, 189, 248, 0.36);
   color: #7dd3fc;
 }
@@ -196,7 +200,9 @@
 }
 
 :global([data-coach-theme="dark"]) .badgeMain,
-:global([data-theme="dark"]) .badgeMain {
+:global([data-admin-theme="dark"]) .badgeMain,
+:global([data-theme="dark"]) .badgeMain,
+:global([data-admin-theme="dark"]) .badgeMain {
   color: #7dd3fc;
 }
 
@@ -313,7 +319,9 @@
 }
 
 :global([data-coach-theme="dark"]) .subjectPill,
-:global([data-theme="dark"]) .subjectPill {
+:global([data-admin-theme="dark"]) .subjectPill,
+:global([data-theme="dark"]) .subjectPill,
+:global([data-admin-theme="dark"]) .subjectPill {
   border-color: rgba(56, 189, 248, 0.34);
   color: #7dd3fc;
 }
@@ -385,7 +393,9 @@
 }
 
 :global([data-coach-theme="dark"]) .subjectOpt:hover,
-:global([data-theme="dark"]) .subjectOpt:hover {
+:global([data-admin-theme="dark"]) .subjectOpt:hover,
+:global([data-theme="dark"]) .subjectOpt:hover,
+:global([data-admin-theme="dark"]) .subjectOpt:hover {
   color: #7dd3fc;
 }
 
@@ -396,7 +406,9 @@
 }
 
 :global([data-coach-theme="dark"]) .subjectOptOn,
-:global([data-theme="dark"]) .subjectOptOn {
+:global([data-admin-theme="dark"]) .subjectOptOn,
+:global([data-theme="dark"]) .subjectOptOn,
+:global([data-admin-theme="dark"]) .subjectOptOn {
   color: #7dd3fc;
 }
 
@@ -469,7 +481,9 @@
 }
 
 :global([data-coach-theme="dark"]) .addTrigger,
-:global([data-theme="dark"]) .addTrigger {
+:global([data-admin-theme="dark"]) .addTrigger,
+:global([data-theme="dark"]) .addTrigger,
+:global([data-admin-theme="dark"]) .addTrigger {
   color: #7dd3fc;
 }
 

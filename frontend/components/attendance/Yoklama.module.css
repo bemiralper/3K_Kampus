@@ -1932,34 +1932,3 @@ span.ckBigAvatar { cursor: default; }
   .libRowActions { width: 100%; }
   .libRowActions > button { flex: 1 1 auto; justify-content: center; }
 }
-
-
-/* Legacy AttendanceCenter / ClassAttendanceEditor rules preserved during olcme-only deploy */
-.hero {
-  display: grid;
-  gap: 14px;
-  padding: clamp(16px, 2.4vw, 24px);
-  border: 1px solid var(--y-line);
-  border-radius: 18px;
-  background: linear-gradient(135deg, #f1f7fd 0%, #fbfdff 60%, #fff 100%);
-  min-width: 0;
-}
-.heroTop { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; min-width: 0; }
-.heroTitle { min-width: 0; }
-.heroTitle h1 { margin: 0; font-size: clamp(1.45rem, 3vw, 2rem); line-height: 1.15; font-weight: 750; letter-spacing: -.02em; }
-.heroTitle p { margin: 4px 0 0; color: var(--y-mute); font-size: .9rem; overflow-wrap: anywhere; }
-.heroActions { display: flex; flex-wrap: wrap; gap: 8px; }
-.edMeters { display: flex; gap: 6px; flex: 0 0 auto; }
-.meter { display: grid; justify-items: center; min-width: 48px; padding: 5px 8px; border-radius: 10px; background: var(--y-soft); }
-.meter b { font-size: 1.05rem; font-variant-numeric: tabular-nums; line-height: 1.1; }
-.meter span { font-size: .68rem; color: var(--y-mute); font-weight: 600; }
-.meter[data-tone="PRESENT"] b { color: var(--y-green); }
-.meter[data-tone="LATE"] b { color: var(--y-amber); }
-.meter[data-tone="ABSENT"] b { color: var(--y-red); }
-.meter[data-tone="EXCUSED"] b { color: var(--y-violet); }
-.hint { font-size: .78rem; color: var(--y-mute); }
-  .edMeters .meter { min-width: 42px; padding: 4px 6px; }
-  .hint { display: none; }
-  .edMeters { display: none; }
-  .heroActions { width: 100%; }
-  .heroActions > * { flex: 1 1 auto; }

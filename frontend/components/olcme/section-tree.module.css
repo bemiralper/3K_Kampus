@@ -253,89 +253,122 @@
 /* ── Koyu Tema ─────────────────────────────────────────────────────────── */
 
 :global([data-coach-theme="dark"]) .block,
+:global([data-admin-theme="dark"]) .block,
 :global([data-theme="dark"]) .block,
 :global([data-coach-theme="dark"]) .rowSub,
-:global([data-theme="dark"]) .rowSub {
+:global([data-admin-theme="dark"]) .rowSub,
+:global([data-theme="dark"]) .rowSub,
+:global([data-admin-theme="dark"]) .rowSub {
   background: #131c2b;
   border-color: #273549;
 }
 
 :global([data-coach-theme="dark"]) .rowMain,
+:global([data-admin-theme="dark"]) .rowMain,
 :global([data-theme="dark"]) .rowMain,
 :global([data-coach-theme="dark"]) .rowForm,
-:global([data-theme="dark"]) .rowForm {
+:global([data-admin-theme="dark"]) .rowForm,
+:global([data-theme="dark"]) .rowForm,
+:global([data-admin-theme="dark"]) .rowForm {
   background: #0f172a;
   border-color: #273549;
 }
 
 :global([data-coach-theme="dark"]) .nameText,
-:global([data-theme="dark"]) .nameText {
+:global([data-admin-theme="dark"]) .nameText,
+:global([data-theme="dark"]) .nameText,
+:global([data-admin-theme="dark"]) .nameText {
   color: #f1f5f9;
 }
 
 :global([data-coach-theme="dark"]) .range,
+:global([data-admin-theme="dark"]) .range,
 :global([data-theme="dark"]) .range,
 :global([data-coach-theme="dark"]) .countLabel,
+:global([data-admin-theme="dark"]) .countLabel,
 :global([data-theme="dark"]) .countLabel,
 :global([data-coach-theme="dark"]) .field label,
-:global([data-theme="dark"]) .field label {
+:global([data-admin-theme="dark"]) .field label,
+:global([data-theme="dark"]) .field label,
+:global([data-admin-theme="dark"]) .field label {
   color: #94a3b8;
 }
 
 :global([data-coach-theme="dark"]) .badgeMain,
+:global([data-admin-theme="dark"]) .badgeMain,
 :global([data-theme="dark"]) .badgeMain,
 :global([data-coach-theme="dark"]) .bandBtnOn,
-:global([data-theme="dark"]) .bandBtnOn {
+:global([data-admin-theme="dark"]) .bandBtnOn,
+:global([data-theme="dark"]) .bandBtnOn,
+:global([data-admin-theme="dark"]) .bandBtnOn {
   background: rgba(56, 189, 248, 0.16);
   border-color: rgba(56, 189, 248, 0.36);
   color: #7dd3fc;
 }
 
 :global([data-coach-theme="dark"]) .badgeSub,
-:global([data-theme="dark"]) .badgeSub {
+:global([data-admin-theme="dark"]) .badgeSub,
+:global([data-theme="dark"]) .badgeSub,
+:global([data-admin-theme="dark"]) .badgeSub {
   background: #1e293b;
   color: #94a3b8;
 }
 
 :global([data-coach-theme="dark"]) .bandBtn,
+:global([data-admin-theme="dark"]) .bandBtn,
 :global([data-theme="dark"]) .bandBtn,
 :global([data-coach-theme="dark"]) .subjectSelect,
+:global([data-admin-theme="dark"]) .subjectSelect,
 :global([data-theme="dark"]) .subjectSelect,
 :global([data-coach-theme="dark"]) .nameInput,
+:global([data-admin-theme="dark"]) .nameInput,
 :global([data-theme="dark"]) .nameInput,
 :global([data-coach-theme="dark"]) .countInput,
+:global([data-admin-theme="dark"]) .countInput,
 :global([data-theme="dark"]) .countInput,
 :global([data-coach-theme="dark"]) .iconBtn,
-:global([data-theme="dark"]) .iconBtn {
+:global([data-admin-theme="dark"]) .iconBtn,
+:global([data-theme="dark"]) .iconBtn,
+:global([data-admin-theme="dark"]) .iconBtn {
   background: #0f172a;
   border-color: #334155;
   color: #f1f5f9;
 }
 
 :global([data-coach-theme="dark"]) .iconBtnDanger,
-:global([data-theme="dark"]) .iconBtnDanger {
+:global([data-admin-theme="dark"]) .iconBtnDanger,
+:global([data-theme="dark"]) .iconBtnDanger,
+:global([data-admin-theme="dark"]) .iconBtnDanger {
   border-color: rgba(244, 63, 94, 0.36);
   color: #fda4af;
 }
 
 :global([data-coach-theme="dark"]) .disclosureToggle:hover,
-:global([data-theme="dark"]) .disclosureToggle:hover {
+:global([data-admin-theme="dark"]) .disclosureToggle:hover,
+:global([data-theme="dark"]) .disclosureToggle:hover,
+:global([data-admin-theme="dark"]) .disclosureToggle:hover {
   background: #1a2638;
 }
 
 :global([data-coach-theme="dark"]) .rowForm :global(.btn-secondary),
+:global([data-admin-theme="dark"]) .rowForm :global(.btn-secondary),
 :global([data-theme="dark"]) .rowForm :global(.btn-secondary),
 :global([data-coach-theme="dark"]) .addBar :global(.btn-secondary),
-:global([data-theme="dark"]) .addBar :global(.btn-secondary) {
+:global([data-admin-theme="dark"]) .addBar :global(.btn-secondary),
+:global([data-theme="dark"]) .addBar :global(.btn-secondary),
+:global([data-admin-theme="dark"]) .addBar :global(.btn-secondary) {
   background: #1e293b;
   border-color: #334155;
   color: #e2e8f0;
 }
 
 :global([data-coach-theme="dark"]) .rowForm :global(.btn-secondary):hover,
+:global([data-admin-theme="dark"]) .rowForm :global(.btn-secondary):hover,
 :global([data-theme="dark"]) .rowForm :global(.btn-secondary):hover,
 :global([data-coach-theme="dark"]) .addBar :global(.btn-secondary):hover,
-:global([data-theme="dark"]) .addBar :global(.btn-secondary):hover {
+:global([data-admin-theme="dark"]) .addBar :global(.btn-secondary):hover,
+:global([data-theme="dark"]) .addBar :global(.btn-secondary):hover,
+:global([data-admin-theme="dark"]) .addBar :global(.btn-secondary):hover {
   background: #273549;
   border-color: #475569;
 }
@@ -454,40 +487,54 @@
 }
 
 :global([data-coach-theme="dark"]) .previewCard,
-:global([data-theme="dark"]) .previewCard {
+:global([data-admin-theme="dark"]) .previewCard,
+:global([data-theme="dark"]) .previewCard,
+:global([data-admin-theme="dark"]) .previewCard {
   background: #0f172a;
   border-color: #273549;
 }
 
 :global([data-coach-theme="dark"]) .previewTitle,
+:global([data-admin-theme="dark"]) .previewTitle,
 :global([data-theme="dark"]) .previewTitle,
 :global([data-coach-theme="dark"]) .previewSubChip b,
-:global([data-theme="dark"]) .previewSubChip b {
+:global([data-admin-theme="dark"]) .previewSubChip b,
+:global([data-theme="dark"]) .previewSubChip b,
+:global([data-admin-theme="dark"]) .previewSubChip b {
   color: #f1f5f9;
 }
 
 :global([data-coach-theme="dark"]) .previewSummary,
+:global([data-admin-theme="dark"]) .previewSummary,
 :global([data-theme="dark"]) .previewSummary,
 :global([data-coach-theme="dark"]) .previewRange,
-:global([data-theme="dark"]) .previewRange {
+:global([data-admin-theme="dark"]) .previewRange,
+:global([data-theme="dark"]) .previewRange,
+:global([data-admin-theme="dark"]) .previewRange {
   color: #94a3b8;
 }
 
 :global([data-coach-theme="dark"]) .previewCount,
-:global([data-theme="dark"]) .previewCount {
+:global([data-admin-theme="dark"]) .previewCount,
+:global([data-theme="dark"]) .previewCount,
+:global([data-admin-theme="dark"]) .previewCount {
   background: rgba(56, 189, 248, 0.16);
   color: #7dd3fc;
 }
 
 :global([data-coach-theme="dark"]) .previewSubChip,
-:global([data-theme="dark"]) .previewSubChip {
+:global([data-admin-theme="dark"]) .previewSubChip,
+:global([data-theme="dark"]) .previewSubChip,
+:global([data-admin-theme="dark"]) .previewSubChip {
   background: #131c2b;
   border-color: #273549;
   color: #cbd5e1;
 }
 
 :global([data-coach-theme="dark"]) .disclosure,
-:global([data-theme="dark"]) .disclosure {
+:global([data-admin-theme="dark"]) .disclosure,
+:global([data-theme="dark"]) .disclosure,
+:global([data-admin-theme="dark"]) .disclosure {
   background: rgba(19, 28, 43, 0.94);
   border-color: #273549;
   color: #f1f5f9;
@@ -495,34 +542,46 @@
 }
 
 :global([data-coach-theme="dark"]) .disclosureToggle,
-:global([data-theme="dark"]) .disclosureToggle {
+:global([data-admin-theme="dark"]) .disclosureToggle,
+:global([data-theme="dark"]) .disclosureToggle,
+:global([data-admin-theme="dark"]) .disclosureToggle {
   background: transparent;
   border-bottom-color: #1e293b;
   color: #f1f5f9;
 }
 
 :global([data-coach-theme="dark"]) .disclosureToggle:hover,
-:global([data-theme="dark"]) .disclosureToggle:hover {
+:global([data-admin-theme="dark"]) .disclosureToggle:hover,
+:global([data-theme="dark"]) .disclosureToggle:hover,
+:global([data-admin-theme="dark"]) .disclosureToggle:hover {
   background: #182336;
 }
 
 :global([data-coach-theme="dark"]) .disclosureToggle h3,
-:global([data-theme="dark"]) .disclosureToggle h3 {
+:global([data-admin-theme="dark"]) .disclosureToggle h3,
+:global([data-theme="dark"]) .disclosureToggle h3,
+:global([data-admin-theme="dark"]) .disclosureToggle h3 {
   color: #f1f5f9;
 }
 
 :global([data-coach-theme="dark"]) .disclosureToggle h3 svg,
-:global([data-theme="dark"]) .disclosureToggle h3 svg {
+:global([data-admin-theme="dark"]) .disclosureToggle h3 svg,
+:global([data-theme="dark"]) .disclosureToggle h3 svg,
+:global([data-admin-theme="dark"]) .disclosureToggle h3 svg {
   color: #38bdf8;
 }
 
 :global([data-coach-theme="dark"]) .disclosureChevron,
-:global([data-theme="dark"]) .disclosureChevron {
+:global([data-admin-theme="dark"]) .disclosureChevron,
+:global([data-theme="dark"]) .disclosureChevron,
+:global([data-admin-theme="dark"]) .disclosureChevron {
   color: #94a3b8;
 }
 
 :global([data-coach-theme="dark"]) .tree,
-:global([data-theme="dark"]) .tree {
+:global([data-admin-theme="dark"]) .tree,
+:global([data-theme="dark"]) .tree,
+:global([data-admin-theme="dark"]) .tree {
   background: transparent;
 }
 

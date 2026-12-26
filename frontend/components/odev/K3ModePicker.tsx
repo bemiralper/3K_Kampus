@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
+import { Check, ChevronDown, X } from 'lucide-react';
 import { K3_MODES, K3_MODE_META, type K3Mode } from '@/lib/k3-mode';
 
 interface K3ModePickerProps {
@@ -20,6 +22,7 @@ export default function K3ModePicker({
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
   const [menuPos, setMenuPos] = useState({ top: 0, left: 0 });
 
   useEffect(() => {
@@ -27,16 +30,28 @@ export default function K3ModePicker({
     const place = () => {
       const rect = triggerRef.current?.getBoundingClientRect();
       if (!rect) return;
-      const width = 128;
+      const width = 176;
+      const estHeight = 236;
+      const spaceBelow = window.innerHeight - rect.bottom;
+      const top =
+        spaceBelow < estHeight && rect.top > estHeight
+          ? Math.max(8, rect.top - estHeight - 6)
+          : Math.min(window.innerHeight - estHeight - 8, rect.bottom + 6);
       setMenuPos({
-        top: rect.bottom + 4,
+        top,
         left: Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8)),
       });
     };
     place();
-    const closeOnScroll = () => setOpen(false);
+    const closeOnScroll = (e: Event) => {
+      if (menuRef.current?.contains(e.target as Node)) return;
+      setOpen(false);
+    };
     const closeOnClick = (e: Event) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      const target = e.target as Node;
+      if (!rootRef.current?.contains(target) && !menuRef.current?.contains(target)) {
+        setOpen(false);
+      }
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setOpen(false);
@@ -84,81 +99,76 @@ export default function K3ModePicker({
         }}
       >
         <span>{meta?.label || '3K Modu'}</span>
-        <span style={{ fontSize: 8, opacity: 0.5, transform: open ? 'rotate(180deg)' : 'none' }}>▾</span>
+        <ChevronDown
+          size={11}
+          strokeWidth={2.4}
+          style={{
+            opacity: 0.65,
+            transition: 'transform 0.16s ease',
+            transform: open ? 'rotate(180deg)' : 'none',
+          }}
+        />
       </button>
-      {open && (
+      {open && typeof document !== 'undefined' && createPortal(
         <div
+          ref={menuRef}
           role="listbox"
           aria-label="3K Modu"
+          className="k3-mode-menu"
           style={{
             position: 'fixed',
             top: menuPos.top,
             left: menuPos.left,
-            width: 128,
-            zIndex: 80,
-            padding: 4,
-            borderRadius: 8,
-            border: '1px solid #e2e8f0',
-            background: '#fff',
-            boxShadow: '0 8px 20px rgba(15, 23, 42, 0.12)',
+            width: 176,
+            zIndex: 9999,
           }}
         >
-          <button
-            type="button"
-            role="option"
-            aria-selected={!value}
-            onClick={() => {
-              onChange(null, null);
-              setOpen(false);
-            }}
-            style={{
-              display: 'block',
-              width: '100%',
-              textAlign: 'left',
-              padding: '5px 8px',
-              border: 'none',
-              borderRadius: 5,
-              background: !value ? '#f8fafc' : 'transparent',
-              color: '#64748b',
-              fontSize: 10,
-              fontWeight: 600,
-              cursor: 'pointer',
-            }}
-          >
-            Seçilmedi
-          </button>
-          {K3_MODES.map((m) => {
-            const active = value === m.code;
-            return (
-              <button
-                key={m.code}
-                type="button"
-                role="option"
-                aria-selected={active}
-                onClick={() => {
-                  onChange(m.code, m.code === 'HIZLAN' ? (targetMinutes ?? null) : null);
-                  setOpen(false);
-                }}
-                style={{
-                  display: 'block',
-                  width: '100%',
-                  textAlign: 'left',
-                  padding: '5px 8px',
-                  border: 'none',
-                  borderRadius: 5,
-                  background: active ? m.bg : 'transparent',
-                  color: m.color,
-                  fontSize: 10,
-                  fontWeight: 700,
-                  letterSpacing: 0.15,
-                  cursor: 'pointer',
-                }}
-              >
-                {m.label}
-              </button>
-            );
-          })}
-        </div>
+          <div className="k3-mode-menu-head">3K Çalışma Modu</div>
+          <div className="k3-mode-menu-list">
+            {K3_MODES.map((m) => {
+              const active = value === m.code;
+              return (
+                <button
+                  key={m.code}
+                  type="button"
+                  role="option"
+                  aria-selected={active}
+                  className={`k3-mode-opt${active ? ' is-active' : ''}`}
+                  onClick={() => {
+                    onChange(m.code, m.code === 'HIZLAN' ? (targetMinutes ?? null) : null);
+                    setOpen(false);
+                  }}
+                >
+                  <span
+                    className="k3-mode-dot"
+                    style={{ background: m.color, boxShadow: `0 0 0 3px ${m.bg}` }}
+                    aria-hidden
+                  />
+                  <span className="k3-mode-label" style={{ color: active ? m.color : undefined }}>
+                    {m.label}
+                  </span>
+                  {active && <Check size={13} strokeWidth={2.6} style={{ color: m.color, marginLeft: 'auto' }} aria-hidden />}
+                </button>
+              );
+            })}
+          </div>
+          {value && (
+            <button
+              type="button"
+              role="option"
+              aria-selected={false}
+              className="k3-mode-opt is-clear"
+              onClick={() => {
+                onChange(null, null);
+                setOpen(false);
+              }}
+            >
+              <X size={12} strokeWidth={2.2} aria-hidden />
+              <span>Seçimi temizle</span>
+            </button>
+          )}
+        </div>,
+        document.body
       )}
       {value === 'HIZLAN' && (
         <input

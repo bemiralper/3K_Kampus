@@ -1,0 +1,1513 @@
+/* ═══════════════════════════════════════════════════════════════════════
+ * Ödev Sonuç Raporu — Sıfırdan Spatial Glass Bento Tasarımı
+ * Kurum rengi (#0262a7) + sade nötr cam yüzeyler · Light & Dark · Full-Width
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+.crp-root {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  min-width: 0;
+  color: var(--coach-text, #0f1b2d);
+  font-family: var(--coach-font, "Poppins", system-ui, sans-serif);
+}
+
+/* ─── Toast ─── */
+.crp-toast {
+  position: fixed;
+  top: 20px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 1500;
+  padding: 10px 20px;
+  border-radius: 999px;
+  background: #1e293b;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  box-shadow: 0 14px 36px rgba(15, 23, 42, 0.28);
+}
+
+/* ─── 1. Üst Komut Çubuğu ─── */
+.crp-topbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  border-radius: 18px;
+}
+
+html:not([data-coach-theme="dark"]) .crp-topbar {
+  background: rgba(255, 255, 255, 0.78);
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 12px 30px -20px rgba(15, 27, 45, 0.2);
+}
+
+html[data-coach-theme="dark"] .crp-topbar {
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(20px) saturate(155%);
+  -webkit-backdrop-filter: blur(20px) saturate(155%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow: 0 14px 32px -20px rgba(0, 0, 0, 0.55);
+}
+
+.crp-topbar-left {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.crp-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  border: 1px solid var(--coach-border, #e2e8f0);
+  background: var(--coach-card, #ffffff);
+  color: var(--coach-text, #0f1b2d);
+  text-decoration: none;
+  flex-shrink: 0;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
+}
+
+.crp-back-btn:hover {
+  transform: translateX(-2px);
+  border-color: #0262a7;
+  color: #0262a7;
+}
+
+.crp-topbar-title h1 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--coach-text, #0f1b2d);
+}
+
+.crp-topbar-title span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--coach-muted, #64748b);
+}
+
+.crp-topbar-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.crp-seg {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid var(--coach-border, #e2e8f0);
+  background: var(--coach-surface-subtle, #f1f5f9);
+}
+
+.crp-seg button {
+  height: 28px;
+  padding: 0 11px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--coach-muted, #64748b);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.crp-seg button.is-active {
+  background: var(--coach-card, #ffffff);
+  color: var(--coach-text, #0f1b2d);
+  box-shadow: 0 1px 4px rgba(15, 27, 45, 0.1);
+}
+
+.crp-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 13px;
+  border-radius: 10px;
+  border: 1px solid var(--coach-border, #e2e8f0);
+  background: var(--coach-card, #ffffff);
+  color: var(--coach-text, #0f1b2d);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.crp-btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  border-color: var(--coach-border-strong, #cbd5e1);
+  box-shadow: 0 8px 18px -12px rgba(15, 27, 45, 0.22);
+}
+
+.crp-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.crp-btn.is-primary {
+  border-color: #0262a7;
+  background: #0262a7;
+  color: #ffffff;
+  box-shadow: 0 8px 18px -10px rgba(2, 98, 167, 0.55);
+}
+
+.crp-btn.is-primary:hover:not(:disabled) {
+  background: #035491;
+  border-color: #035491;
+}
+
+.crp-btn.is-wa {
+  border-color: rgba(16, 185, 129, 0.3);
+  background: rgba(16, 185, 129, 0.1);
+  color: #047857;
+}
+
+html[data-coach-theme="dark"] .crp-btn.is-wa {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.15);
+  border-color: rgba(52, 211, 153, 0.32);
+}
+
+.crp-btn.is-wa:hover:not(:disabled) {
+  border-color: rgba(16, 185, 129, 0.5);
+  background: rgba(16, 185, 129, 0.18);
+}
+
+/* ─── 2. Kurumsal 2 Satırlı Mavi Header (İndirilen PDF ile birebir) ─── */
+.crp-pdf-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px 20px;
+  border-radius: 18px;
+  background:
+    radial-gradient(360px 140px at 94% -10%, rgba(125, 211, 252, 0.2), transparent 68%),
+    linear-gradient(135deg, #0262a7 0%, #0d4b8c 55%, #1e3a8a 100%);
+  color: #ffffff;
+  box-shadow: 0 16px 34px -20px rgba(2, 98, 167, 0.55);
+}
+
+.crp-pdf-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.crp-pdf-brand {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.crp-pdf-logo {
+  width: 40px;
+  height: 40px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.crp-pdf-brand-name {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  line-height: 1.15;
+  color: #ffffff;
+}
+
+.crp-pdf-badge {
+  display: inline-block;
+  margin-top: 3px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #e0f2fe;
+}
+
+.crp-pdf-title {
+  text-align: right;
+  min-width: 0;
+}
+
+.crp-pdf-title h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.2;
+}
+
+.crp-pdf-title span {
+  display: block;
+  margin-top: 2px;
+  font-size: 11px;
+  color: rgba(224, 242, 254, 0.8);
+}
+
+.crp-pdf-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+}
+
+.crp-pdf-student {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+}
+
+.crp-pdf-avatar {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1.5px solid rgba(255, 255, 255, 0.55);
+  flex-shrink: 0;
+}
+
+.crp-pdf-avatar-fb {
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(255, 255, 255, 0.22);
+  border: 1.5px solid rgba(255, 255, 255, 0.45);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.crp-pdf-student-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.crp-pdf-student-meta strong {
+  font-size: 14px;
+  font-weight: 700;
+  color: #ffffff;
+  line-height: 1.2;
+}
+
+.crp-pdf-student-meta span {
+  font-size: 11px;
+  color: rgba(224, 242, 254, 0.85);
+}
+
+.crp-pdf-cols {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.crp-pdf-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  line-height: 1.25;
+}
+
+.crp-pdf-col small {
+  font-size: 9.5px;
+  font-weight: 500;
+  color: rgba(224, 242, 254, 0.78);
+}
+
+.crp-pdf-col strong {
+  font-size: 12px;
+  font-weight: 700;
+  color: #ffffff;
+  white-space: nowrap;
+}
+
+.crp-pdf-col strong.is-due {
+  color: #fbbf24;
+}
+
+.crp-pdf-col.is-score strong {
+  font-size: 14px;
+  color: #ffffff;
+}
+
+.crp-pdf-sep {
+  width: 1px;
+  height: 24px;
+  background: rgba(255, 255, 255, 0.28);
+}
+
+@media (max-width: 720px) {
+  .crp-pdf-title {
+    text-align: left;
+  }
+  .crp-pdf-cols {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+
+@media print {
+  .crp-pdf-hero {
+    border-radius: 12px !important;
+    padding: 12px 15px !important;
+    box-shadow: none !important;
+    break-inside: avoid !important;
+  }
+  .crp-pdf-title {
+    text-align: right !important;
+  }
+}
+
+/* ─── 2. Kurum Mavisi Hero Kart (#0262a7) ─── */
+.crp-hero,
+html:not([data-coach-theme="dark"]) .crp-hero,
+html[data-coach-theme="dark"] .crp-hero {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 20px;
+  padding: 20px 24px;
+  border-radius: 22px;
+  overflow: hidden;
+  background:
+    radial-gradient(460px 180px at 88% -10%, rgba(125, 211, 252, 0.24), transparent 68%),
+    radial-gradient(360px 160px at 8% 110%, rgba(56, 189, 248, 0.16), transparent 68%),
+    linear-gradient(135deg, #0262a7 0%, #034a7d 100%) !important;
+  border: 1px solid rgba(255, 255, 255, 0.16) !important;
+  color: #ffffff !important;
+  box-shadow: 0 18px 40px -22px rgba(2, 98, 167, 0.58) !important;
+}
+
+.crp-hero .crp-hero-logo {
+  width: 54px;
+  height: 54px;
+  border-radius: 14px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  box-shadow: none;
+  padding: 6px;
+}
+
+.crp-hero .crp-hero-logo img {
+  mix-blend-mode: normal !important;
+}
+
+.crp-hero .crp-hero-divider {
+  background: rgba(255, 255, 255, 0.24);
+}
+
+.crp-hero .crp-avatar {
+  border-color: rgba(255, 255, 255, 0.55);
+}
+
+.crp-hero .crp-avatar-fallback {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(255, 255, 255, 0.32);
+  color: #ffffff;
+}
+
+.crp-hero .crp-hero-eyebrow {
+  color: rgba(224, 242, 254, 0.9) !important;
+}
+
+.crp-hero .crp-hero-copy h2 {
+  color: #ffffff !important;
+}
+
+.crp-hero .crp-hero-meta {
+  color: rgba(224, 242, 254, 0.88) !important;
+}
+
+.crp-hero .crp-hero-meta strong {
+  color: #ffffff !important;
+}
+
+.crp-hero .crp-date-pill {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.24);
+  color: #ffffff !important;
+}
+
+.crp-hero .crp-hero-score {
+  background: rgba(255, 255, 255, 0.14) !important;
+  border: 1px solid rgba(255, 255, 255, 0.24) !important;
+  backdrop-filter: blur(8px);
+}
+
+.crp-hero .crp-ring-val {
+  color: #ffffff !important;
+}
+
+.crp-hero .crp-score-label strong {
+  color: #ffffff !important;
+}
+
+.crp-hero .crp-score-label strong svg {
+  color: #bae6fd !important;
+}
+
+.crp-hero .crp-score-label span {
+  color: rgba(224, 242, 254, 0.86) !important;
+}
+
+.crp-hero-id {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.crp-hero-logo {
+  width: 52px;
+  height: 52px;
+  border-radius: 14px;
+  background: var(--coach-card, #ffffff);
+  border: 1px solid var(--coach-border, #e2e8f0);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 5px;
+  flex-shrink: 0;
+  box-shadow: 0 4px 12px -8px rgba(15, 27, 45, 0.2);
+}
+
+.crp-hero-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+
+html:not([data-coach-theme="dark"]) .crp-hero-logo img {
+  mix-blend-mode: multiply;
+}
+
+.crp-hero-divider {
+  width: 1px;
+  height: 36px;
+  background: var(--coach-border, #e2e8f0);
+  flex-shrink: 0;
+}
+
+.crp-avatar {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  object-fit: cover;
+  flex-shrink: 0;
+  border: 2px solid var(--coach-card, #ffffff);
+  box-shadow: 0 8px 20px -10px rgba(15, 27, 45, 0.3);
+}
+
+.crp-avatar-fallback {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 98, 167, 0.14);
+  color: #0262a7;
+  font-size: 17px;
+  font-weight: 700;
+  border: 1px solid rgba(2, 98, 167, 0.22);
+}
+
+html[data-coach-theme="dark"] .crp-avatar-fallback {
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+.crp-hero-copy {
+  min-width: 0;
+}
+
+.crp-hero-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #0262a7;
+}
+
+html[data-coach-theme="dark"] .crp-hero-eyebrow {
+  color: #7dd3fc;
+}
+
+.crp-hero-copy h2 {
+  margin: 2px 0 4px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--coach-text, #0f1b2d);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.crp-hero-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 12px;
+  font-size: 12.5px;
+  color: var(--coach-muted, #64748b);
+}
+
+.crp-hero-meta strong {
+  color: var(--coach-text, #0f1b2d);
+  font-weight: 600;
+}
+
+.crp-date-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--coach-surface-subtle, #f1f5f9);
+  border: 1px solid var(--coach-border, #e2e8f0);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--coach-text, #0f1b2d);
+}
+
+/* Sağ Başarı Halkası */
+.crp-hero-score {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 16px;
+  border-radius: 16px;
+  background: var(--coach-surface-subtle, #f8fafc);
+  border: 1px solid var(--coach-border, #e2e8f0);
+}
+
+html[data-coach-theme="dark"] .crp-hero-score {
+  background: rgba(30, 41, 59, 0.65);
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+.crp-ring {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  flex-shrink: 0;
+}
+
+.crp-ring svg {
+  transform: rotate(-90deg);
+}
+
+.crp-ring-val {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 14px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--coach-text, #0f1b2d);
+}
+
+.crp-score-label {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.crp-score-label strong {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.crp-score-label span {
+  font-size: 11.5px;
+  color: var(--coach-muted, #64748b);
+}
+
+/* ─── 3. 4'lü KPI Bento Şeridi ─── */
+.crp-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.crp-kpi {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 15px 16px;
+  border-radius: 18px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+html:not([data-coach-theme="dark"]) .crp-kpi {
+  background: rgba(255, 255, 255, 0.8);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  box-shadow: 0 10px 26px -18px rgba(15, 27, 45, 0.2);
+}
+
+html[data-coach-theme="dark"] .crp-kpi {
+  background: rgba(15, 23, 42, 0.7);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.crp-kpi:hover {
+  transform: translateY(-2px);
+  border-color: rgba(2, 98, 167, 0.34);
+  box-shadow: 0 14px 28px -16px rgba(15, 27, 45, 0.24);
+}
+
+.crp-kpi-label {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--coach-muted, #64748b);
+}
+
+.crp-kpi-value {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  line-height: 1.05;
+  font-variant-numeric: tabular-nums;
+  color: var(--coach-text, #0f1b2d);
+}
+
+.crp-kpi-value small {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--coach-muted, #94a3b8);
+}
+
+.crp-bar {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--coach-surface-subtle, #e2e8f0);
+  overflow: hidden;
+}
+
+.crp-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: #0262a7;
+  transition: width 0.5s ease;
+}
+
+.crp-kpi-sub {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--coach-muted, #64748b);
+}
+
+/* Dağılım mini çipleri */
+.crp-dist-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.crp-dist-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 5px 8px;
+  border-radius: 9px;
+  background: var(--coach-surface-subtle, #f1f5f9);
+  font-size: 11.5px;
+  color: var(--coach-muted, #64748b);
+}
+
+.crp-dist-chip strong {
+  font-size: 12.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--coach-text, #0f1b2d);
+}
+
+/* ─── 4. Uyarı Şeritleri & Koç Notu ─── */
+.crp-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  padding: 12px 16px;
+  border-radius: 15px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  border: 1px solid var(--coach-border, #e2e8f0);
+  background: var(--coach-card, #ffffff);
+  color: var(--coach-text, #0f1b2d);
+}
+
+.crp-alert.is-note {
+  border-left: 3.5px solid #0262a7;
+}
+
+.crp-alert.is-warn {
+  background: rgba(245, 158, 11, 0.08);
+  border-color: rgba(245, 158, 11, 0.28);
+}
+
+.crp-alert.is-danger {
+  background: rgba(229, 72, 77, 0.08);
+  border-color: rgba(229, 72, 77, 0.28);
+}
+
+.crp-alert strong {
+  display: block;
+  font-weight: 700;
+  margin-bottom: 2px;
+}
+
+/* ─── 5. Ders Bazlı Analiz Kartları ─── */
+.crp-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 4px 2px 0;
+}
+
+.crp-section-head h3 {
+  margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--coach-text, #0f1b2d);
+}
+
+.crp-section-head span {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--coach-muted, #64748b);
+}
+
+.crp-lesson-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.crp-lesson {
+  border-radius: 18px;
+  overflow: hidden;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+html:not([data-coach-theme="dark"]) .crp-lesson {
+  background: rgba(255, 255, 255, 0.84);
+  border: 1px solid rgba(255, 255, 255, 0.95);
+  box-shadow: 0 10px 26px -20px rgba(15, 27, 45, 0.22);
+}
+
+html[data-coach-theme="dark"] .crp-lesson {
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+.crp-lesson-trigger {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 18px;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.crp-lesson-trigger:hover {
+  background: rgba(2, 98, 167, 0.04);
+}
+
+.crp-lesson-lead {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.crp-lesson-idx {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 9px;
+  background: rgba(2, 98, 167, 0.1);
+  color: #0262a7;
+  font-size: 12px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+html[data-coach-theme="dark"] .crp-lesson-idx {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.crp-lesson-title {
+  min-width: 0;
+}
+
+.crp-lesson-title strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 700;
+  color: var(--coach-text, #0f1b2d);
+}
+
+.crp-lesson-title span {
+  font-size: 11.5px;
+  color: var(--coach-muted, #64748b);
+}
+
+.crp-lesson-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.crp-lesson-bar-wrap {
+  width: 110px;
+}
+
+.crp-lesson-pct {
+  min-width: 40px;
+  text-align: right;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  color: var(--coach-text, #0f1b2d);
+}
+
+.crp-lesson-chev {
+  color: var(--coach-muted, #64748b);
+  transition: transform 0.18s ease;
+}
+
+.crp-lesson.is-open .crp-lesson-chev {
+  transform: rotate(180deg);
+}
+
+.crp-lesson-body {
+  padding: 0 18px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 1px solid var(--coach-border-subtle, #eef2f6);
+}
+
+.crp-book {
+  padding-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.crp-book-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--coach-text, #0f1b2d);
+}
+
+.crp-book-head span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.crp-book-head small {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--coach-muted, #64748b);
+}
+
+.crp-task-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--coach-border-subtle, #eef2f6);
+  background: var(--coach-surface-subtle, #f8fafc);
+}
+
+html[data-coach-theme="dark"] .crp-task-row {
+  background: rgba(30, 41, 59, 0.55);
+  border-color: rgba(255, 255, 255, 0.06);
+}
+
+.crp-task-info {
+  min-width: 0;
+  flex: 1;
+}
+
+.crp-task-info strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--coach-text, #0f1b2d);
+}
+
+.crp-task-info span {
+  display: block;
+  font-size: 11.5px;
+  color: var(--coach-muted, #64748b);
+}
+
+.crp-task-note {
+  margin-top: 4px;
+  font-size: 11.5px;
+  color: var(--coach-text, #334155);
+  padding-left: 8px;
+  border-left: 2px solid #0262a7;
+}
+
+/* Nabız durum hapları */
+.crp-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  border: 1px solid var(--coach-border, #e2e8f0);
+  background: var(--coach-card, #ffffff);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.crp-pill::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+.crp-pill.is-done::before { background: #10b981; }
+.crp-pill.is-partial::before { background: #f59e0b; }
+.crp-pill.is-not-done::before { background: #e11d48; }
+
+.crp-pill.is-done { color: #047857; border-color: rgba(16, 185, 129, 0.28); }
+.crp-pill.is-partial { color: #b45309; border-color: rgba(245, 158, 11, 0.32); }
+.crp-pill.is-not-done { color: #be123c; border-color: rgba(225, 29, 72, 0.28); }
+
+html[data-coach-theme="dark"] .crp-pill.is-done { color: #6ee7b7; }
+html[data-coach-theme="dark"] .crp-pill.is-partial { color: #fcd34d; }
+html[data-coach-theme="dark"] .crp-pill.is-not-done { color: #fda4af; }
+
+/* Yükleniyor & Boş */
+.crp-state {
+  padding: 56px 20px;
+  border-radius: 20px;
+  text-align: center;
+  color: var(--coach-muted, #64748b);
+  background: var(--coach-card, #ffffff);
+  border: 1px solid var(--coach-border, #e2e8f0);
+}
+
+/* ─── Responsive (Tablet & Telefon) ─── */
+@media (max-width: 1120px) {
+  .crp-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 767px) {
+  .crp-hero {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 16px;
+  }
+
+  .crp-hero-copy h2 {
+    white-space: normal;
+  }
+
+  .crp-hero-score {
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .crp-kpi-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .crp-lesson-bar-wrap {
+    display: none;
+  }
+
+  .crp-task-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * MODERN YAZDIRILABİLİR A4 RAPOR (?print=1 & @media print)
+ * Temiz İsviçre / Apple rapor estetiği · Vektör keskinlik · Beyaz kağıt
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+.crp-root.is-print {
+  max-width: 980px;
+  margin: 20px auto;
+  padding: 28px 32px;
+  border-radius: 20px;
+  background: #ffffff !important;
+  color: #0f172a !important;
+  border: 1px solid #e2e8f0;
+  box-shadow: 0 24px 60px -24px rgba(15, 23, 42, 0.22);
+}
+
+.crp-root.is-print.is-landscape {
+  max-width: 1180px;
+}
+
+.crp-root.is-print .crp-print-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-bottom: 18px;
+  margin-bottom: 18px;
+  border-bottom: 1px solid #e2e8f0;
+}
+
+.crp-root.is-print .crp-hero {
+  background:
+    radial-gradient(420px 140px at 0% 0%, rgba(2, 98, 167, 0.08), transparent 70%),
+    #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border-radius: 16px;
+}
+
+.crp-root.is-print .crp-hero-copy h2,
+.crp-root.is-print .crp-kpi-value,
+.crp-root.is-print .crp-ring-val,
+.crp-root.is-print .crp-lesson-title strong,
+.crp-root.is-print .crp-lesson-pct,
+.crp-root.is-print .crp-task-info strong,
+.crp-root.is-print .crp-book-head,
+.crp-root.is-print .crp-section-head h3,
+.crp-root.is-print .crp-dist-chip strong {
+  color: #0f172a !important;
+}
+
+.crp-root.is-print .crp-hero-score,
+.crp-root.is-print .crp-kpi,
+.crp-root.is-print .crp-lesson {
+  background: #ffffff !important;
+  border: 1px solid #e2e8f0 !important;
+  box-shadow: none !important;
+  break-inside: avoid;
+}
+
+.crp-root.is-print .crp-task-row {
+  background: #f8fafc !important;
+  border: 1px solid #e2e8f0 !important;
+  break-inside: avoid;
+}
+
+.crp-root.is-print .crp-lesson-chev {
+  display: none;
+}
+
+.crp-print-footer {
+  margin-top: 20px;
+  padding-top: 12px;
+  border-top: 1px solid #e2e8f0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  color: #64748b;
+}
+
+.crp-print-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.crp-print-brand img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+@media print {
+  /* margin: 0 tarayıcının otomatik URL ve 1/4 üst/alt bilgisini gizler */
+  @page {
+    margin: 0;
+  }
+
+  * {
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .coach-sidebar,
+  .coach-topbar,
+  .coach-nav-bottom,
+  .crp-topbar,
+  .crp-print-bar,
+  .crp-toast,
+  .crp-lesson-chev {
+    display: none !important;
+  }
+
+  body,
+  .coach-shell,
+  .coach-main,
+  .coach-content {
+    background: #ffffff !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    max-width: none !important;
+    width: 100% !important;
+    box-shadow: none !important;
+  }
+
+  .crp-root,
+  .crp-root.is-print {
+    margin: 0 !important;
+    padding: 10mm 11mm !important;
+    gap: 8px !important;
+    max-width: none !important;
+    width: 100% !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    box-sizing: border-box !important;
+  }
+
+  /* Baskıda hero kurum mavisi kalsın, beyaz yazılar keskin çıksın */
+  .crp-hero,
+  .crp-root.is-print .crp-hero {
+    display: grid !important;
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    gap: 12px !important;
+    padding: 11px 15px !important;
+    border-radius: 12px !important;
+    background: linear-gradient(135deg, #0262a7 0%, #034a7d 100%) !important;
+    color: #ffffff !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+
+  .crp-root .crp-hero-copy h2,
+  .crp-root .crp-hero-meta strong,
+  .crp-root .crp-ring-val,
+  .crp-root .crp-score-label strong {
+    color: #ffffff !important;
+  }
+
+  .crp-root.is-print .crp-hero-logo,
+  .crp-root.is-print .crp-avatar,
+  .crp-root.is-print .crp-avatar-fallback {
+    width: 40px !important;
+    height: 40px !important;
+  }
+
+  .crp-root.is-print .crp-hero-copy h2 {
+    font-size: 14px !important;
+    white-space: normal !important;
+    margin: 1px 0 2px !important;
+  }
+
+  .crp-root.is-print .crp-hero-eyebrow {
+    font-size: 9px !important;
+  }
+
+  .crp-root.is-print .crp-hero-meta,
+  .crp-root.is-print .crp-date-pill {
+    font-size: 9.5px !important;
+  }
+
+  .crp-root.is-print .crp-hero-score {
+    padding: 6px 10px !important;
+    gap: 8px !important;
+  }
+
+  .crp-root.is-print .crp-ring,
+  .crp-root.is-print .crp-ring svg {
+    width: 44px !important;
+    height: 44px !important;
+  }
+
+  .crp-root.is-print .crp-ring-val {
+    font-size: 11px !important;
+  }
+
+  /* 4'lü KPI — sıkı tek satır, sıfır çakışma */
+  .crp-kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+    gap: 7px !important;
+    break-inside: avoid;
+  }
+
+  .crp-root.is-print .crp-kpi {
+    padding: 8px 10px !important;
+    gap: 4px !important;
+    border-radius: 10px !important;
+  }
+
+  .crp-root.is-print .crp-kpi-label {
+    font-size: 8.5px !important;
+  }
+
+  .crp-root.is-print .crp-kpi-value {
+    font-size: 17px !important;
+  }
+
+  .crp-root.is-print .crp-kpi-value small {
+    font-size: 10.5px !important;
+  }
+
+  .crp-root.is-print .crp-kpi-sub {
+    font-size: 8.5px !important;
+  }
+
+  .crp-root.is-print .crp-dist-row {
+    gap: 3px !important;
+  }
+
+  .crp-root.is-print .crp-dist-chip {
+    padding: 2px 5px !important;
+    font-size: 8px !important;
+    gap: 4px !important;
+    white-space: nowrap;
+  }
+
+  .crp-root.is-print .crp-dist-chip strong {
+    font-size: 9.5px !important;
+  }
+
+  .crp-root.is-print .crp-alert {
+    padding: 7px 10px !important;
+    font-size: 9.5px !important;
+    border-radius: 9px !important;
+    break-inside: avoid;
+  }
+
+  .crp-root.is-print .crp-section-head {
+    padding-top: 2px !important;
+    break-after: avoid;
+  }
+
+  .crp-root.is-print .crp-section-head h3 {
+    font-size: 11.5px !important;
+  }
+
+  .crp-root.is-print .crp-section-head span {
+    font-size: 9px !important;
+  }
+
+  /* Ders kartlarını sayfa kırılımında bölünebilir yap — 7 sayfa yerine ~2 dolu sayfa! */
+  .crp-root.is-print .crp-lesson-list {
+    gap: 7px !important;
+  }
+
+  .crp-root.is-print .crp-lesson {
+    border-radius: 10px !important;
+    break-inside: auto !important;
+    page-break-inside: auto !important;
+  }
+
+  .crp-root.is-print .crp-lesson-trigger {
+    padding: 7px 11px !important;
+    background: #f8fafc !important;
+    break-after: avoid;
+  }
+
+  .crp-root.is-print .crp-lesson-idx {
+    width: 20px !important;
+    height: 20px !important;
+    font-size: 9.5px !important;
+    border-radius: 6px !important;
+  }
+
+  .crp-root.is-print .crp-lesson-title strong {
+    font-size: 11px !important;
+  }
+
+  .crp-root.is-print .crp-lesson-title span {
+    font-size: 9px !important;
+  }
+
+  .crp-root.is-print .crp-lesson-pct {
+    font-size: 10.5px !important;
+  }
+
+  .crp-root.is-print .crp-lesson-body {
+    padding: 4px 10px 8px !important;
+    gap: 5px !important;
+  }
+
+  .crp-root.is-print .crp-book {
+    padding-top: 5px !important;
+    gap: 3px !important;
+  }
+
+  .crp-root.is-print .crp-book-head {
+    font-size: 9.5px !important;
+    break-after: avoid;
+  }
+
+  /* Görev satırları 2 kolon sıkı ızgara */
+  .crp-root.is-print .crp-task-row {
+    padding: 4px 8px !important;
+    border-radius: 6px !important;
+    break-inside: avoid !important;
+  }
+
+  .crp-root.is-print .crp-task-info strong {
+    font-size: 9.5px !important;
+  }
+
+  .crp-root.is-print .crp-task-info span,
+  .crp-root.is-print .crp-task-note {
+    font-size: 8.5px !important;
+  }
+
+  .crp-root.is-print .crp-pill {
+    height: 18px !important;
+    padding: 0 6px !important;
+    font-size: 8.5px !important;
+  }
+
+  .crp-print-footer {
+    margin-top: 10px !important;
+    padding-top: 6px !important;
+    font-size: 8.5px !important;
+  }
+}
+
+/* ─── Birleşik Gerçek PDF Önizleyici (Önizleme = İndirilen = Yazdırılan) ─── */
+.crp-pdf-viewer-root {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  height: calc(100vh - var(--coach-header-h, 64px) - 36px);
+  min-height: 620px;
+}
+
+.crp-pdf-frame-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  border-radius: 18px;
+  overflow: hidden;
+  border: 1px solid var(--coach-border, #e2e8f0);
+  background: #ffffff;
+  box-shadow: 0 14px 36px -22px rgba(15, 27, 45, 0.24);
+  display: flex;
+}
+
+html[data-coach-theme="dark"] .crp-pdf-frame-wrap {
+  background: #0f172a;
+  border-color: rgba(255, 255, 255, 0.1);
+}
+
+.crp-pdf-iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  background: #ffffff;
+}
+
+.crp-pdf-state {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--coach-muted, #64748b);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+
+.crp-pdf-state.is-error {
+  color: #be123c;
+}
+
+.crp-spin {
+  animation: crpSpin 0.9s linear infinite;
+}
+
+@keyframes crpSpin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+
+@media (max-width: 767px) {
+  .crp-pdf-viewer-root {
+    height: calc(100vh - var(--coach-header-h, 58px) - 96px);
+    min-height: 480px;
+  }
+}

@@ -1,34 +1,38 @@
 'use client';
 
-/**
- * Öğrenci Çalışma Merkezi — Genel Bakış.
- * Tek BFF isteği. Öncelikler + durum şeridi + iki bağlam kolonu.
- */
-
 import { useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
 import {
+  AlertCircle,
+  BarChart3,
+  BookOpen,
+  Calendar,
+  CalendarCheck,
+  CheckCircle2,
+  Clock,
+  MessageCircle,
+} from 'lucide-react';
+import type {
   CoachStudentProfileData,
-  type CoachAttendanceEvent,
-  type Student360ActionId,
-  type Student360TabId,
+  Student360ActionId,
+  Student360TabId,
 } from '@/lib/coach-api';
-import {
-  COACH_RISK_LABELS,
-  coachRiskCssClass,
-  normalizeCoachRiskLevel,
-} from '@/lib/coach-constants';
-import Student360Icon, {
-  type Student360IconName,
-} from '@/components/coach/Student360Icon';
-import PhoneContactLinks from '@/components/coach/PhoneContactLinks';
 
 type PanelId = Exclude<Student360TabId, 'genel'>;
+type FeedKind = 'all' | 'meeting' | 'exam' | 'attendance';
 
 interface WorkspaceOverviewProps {
   profile: CoachStudentProfileData;
   onNavigateTab?: (tab: PanelId) => void;
   onAction?: (action: Student360ActionId) => void;
+}
+
+interface TimelineEntry {
+  id: string;
+  kind: Exclude<FeedKind, 'all'>;
+  title: string;
+  subtitle: string;
+  date?: string | null;
+  sortKey: number;
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -43,471 +47,293 @@ function daysSince(d?: string | null): number | null {
   return Math.floor((Date.now() - then.getTime()) / 86_400_000);
 }
 
-function fmtDate(d?: string | null, opts?: Intl.DateTimeFormatOptions) {
+function fmtDate(d?: string | null) {
   if (!d) return '—';
   const date = new Date(d);
   if (Number.isNaN(date.getTime())) return '—';
-  return date.toLocaleDateString('tr-TR', opts ?? { day: 'numeric', month: 'short' });
+  return date.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
 }
 
-type Priority = {
-  id: string;
-  icon: Student360IconName;
-  tone: 'danger' | 'warn' | 'info' | 'ok';
-  title: string;
-  cta: string;
-  onClick: () => void;
-};
-
-function buildPriorities(
-  profile: CoachStudentProfileData,
-  onNavigateTab?: (tab: PanelId) => void,
-  onAction?: (action: Student360ActionId) => void
-): Priority[] {
-  const qs = profile.quick_stats || {};
-  const ov = asRecord(profile.overview);
-  const overdue = Number(qs.overdue_homework_count ?? qs.overdue_homework ?? 0) || 0;
-  const pending =
-    Number(qs.pending_manual_assignments ?? ov?.pending_manual_assignments ?? qs.open_assignments ?? 0) || 0;
-  const meetingDays = daysSince(profile.last_meeting?.date || qs.last_meeting_date || null);
-  const riskLevel = normalizeCoachRiskLevel(profile.risk?.level ?? profile.risk?.label);
-  const program = asRecord(ov?.current_week_program);
-  const programPct = qs.program_completion_percent ?? qs.program_completion ?? program?.completion_percent;
-
-  const items: Priority[] = [];
-
-  if (overdue > 0) {
-    items.push({
-      id: 'overdue',
-      icon: 'homework',
-      tone: 'danger',
-      title: `${overdue} geciken ödev`,
-      cta: 'Ödevler',
-      onClick: () => onNavigateTab?.('odevler'),
-    });
-  }
-
-  if (riskLevel === 'high' || riskLevel === 'medium') {
-    items.push({
-      id: 'risk',
-      icon: 'risk',
-      tone: riskLevel === 'high' ? 'danger' : 'warn',
-      title: `Risk: ${COACH_RISK_LABELS[riskLevel]}`,
-      cta: 'Bildir',
-      onClick: () => onAction?.('risk'),
-    });
-  }
-
-  if (meetingDays != null && meetingDays >= 14) {
-    items.push({
-      id: 'stale-meeting',
-      icon: 'meeting',
-      tone: 'warn',
-      title: `${meetingDays} gündür görüşme yok`,
-      cta: 'Ekle',
-      onClick: () => onAction?.('gorusme-ekle'),
-    });
-  }
-
-  if (overdue === 0 && pending > 0) {
-    items.push({
-      id: 'pending',
-      icon: 'homework',
-      tone: 'info',
-      title: `${pending} açık ödev`,
-      cta: 'Ödevler',
-      onClick: () => onNavigateTab?.('odevler'),
-    });
-  }
-
-  if (!program && programPct == null) {
-    items.push({
-      id: 'no-program',
-      icon: 'calendar',
-      tone: 'info',
-      title: 'Bu hafta program yok',
-      cta: 'Oluştur',
-      onClick: () => onAction?.('program'),
-    });
-  }
-
-  if (items.length === 0) {
-    items.push({
-      id: 'ok',
-      icon: 'check',
-      tone: 'ok',
-      title: 'Acil takip yok',
-      cta: 'Ödev ver',
-      onClick: () => onAction?.('odev-ver'),
-    });
-  }
-
-  return items;
+function toTimestamp(d?: string | null): number {
+  if (!d) return 0;
+  const t = new Date(d).getTime();
+  return Number.isNaN(t) ? 0 : t;
 }
-
-const KIND_LABEL: Record<string, string> = {
-  late: 'Geç geldi',
-  absent: 'Gelmedi',
-  exit: 'Çıkış',
-};
 
 export default function WorkspaceOverview({
   profile,
   onNavigateTab,
   onAction,
 }: WorkspaceOverviewProps) {
-  const { student } = profile;
-  const [attendanceOpen, setAttendanceOpen] = useState(false);
-  const [attendanceKind, setAttendanceKind] = useState<'all' | 'late' | 'absent' | 'exit'>('all');
+  const [feedFilter, setFeedFilter] = useState<FeedKind>('all');
+
   const qs = profile.quick_stats || {};
   const ov = asRecord(profile.overview);
   const exam = asRecord(ov?.exam_summary) || {};
   const program = asRecord(ov?.current_week_program);
-  const hedef = asRecord(ov?.hedef);
-  const hedefText = (hedef?.text as string | undefined) || profile.coach_context?.hedef || null;
-  const riskLevel = normalizeCoachRiskLevel(profile.risk?.level ?? profile.risk?.label);
-  const priorities = buildPriorities(profile, onNavigateTab, onAction);
 
   const overdue = Number(qs.overdue_homework_count ?? qs.overdue_homework ?? 0) || 0;
   const pending =
-    Number(qs.pending_manual_assignments ?? ov?.pending_manual_assignments ?? 0) || 0;
+    Number(qs.pending_manual_assignments ?? ov?.pending_manual_assignments ?? qs.open_assignments ?? 0) || 0;
   const lastNet = qs.last_exam_net ?? (exam.last_exam_net as number | undefined);
   const lastExamName = (exam.last_exam_name as string | undefined) || null;
+  const lastExamDate = (exam.last_exam_date as string | undefined) || null;
   const programPct =
-    qs.program_completion_percent ?? qs.program_completion ?? (program?.completion_percent as number | undefined);
+    qs.program_completion_percent ??
+    qs.program_completion ??
+    (program?.completion_percent as number | undefined);
   const meetingDays = daysSince(profile.last_meeting?.date || qs.last_meeting_date || null);
+  const totalMeetings = Number(qs.total_meetings ?? 0) || 0;
 
-  const recentMeetings = Array.isArray(ov?.recent_meetings)
-    ? (ov!.recent_meetings as Array<{
-        id?: number;
-        tarih?: string;
-        gorusme_tarihi?: string;
-        konu?: string;
-      }>)
-    : [];
+  const signals = useMemo(() => {
+    const list: Array<{
+      id: string;
+      tone: 'danger' | 'warn' | 'info' | 'ok';
+      label: string;
+      cta: string;
+      Icon: typeof AlertCircle;
+      onClick: () => void;
+    }> = [];
 
-  const veliAd = student.veli_adi || student.veli?.ad || student.veli_ad_soyad || null;
-  const veliTuru =
-    student.veli?.veli_turu_display ??
-    student.veliler?.find((v) => v.varsayilan)?.veli_turu_display ??
-    student.veliler?.[0]?.veli_turu_display ??
-    null;
-  const veliTelefon = student.veli_telefon || student.veli?.telefon || null;
+    if (overdue > 0) {
+      list.push({
+        id: 'overdue',
+        tone: 'danger',
+        label: `${overdue} geciken ödev`,
+        cta: 'İncele →',
+        Icon: AlertCircle,
+        onClick: () => onNavigateTab?.('odevler'),
+      });
+    } else if (pending > 0) {
+      list.push({
+        id: 'pending',
+        tone: 'info',
+        label: `${pending} açık ödev`,
+        cta: 'Ödevler →',
+        Icon: BookOpen,
+        onClick: () => onNavigateTab?.('odevler'),
+      });
+    }
 
-  const attendance = profile.attendance;
-  const attEvents = useMemo(() => {
-    const rows = attendance?.events ?? [];
-    if (attendanceKind === 'all') return rows;
-    return rows.filter((row) => row.kind === attendanceKind);
-  }, [attendance?.events, attendanceKind]);
-  const todayLabel = new Intl.DateTimeFormat('tr-TR', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-  }).format(new Date());
+    if (meetingDays != null && meetingDays >= 14) {
+      list.push({
+        id: 'stale-meeting',
+        tone: 'warn',
+        label: `${meetingDays} gündür görüşme yok`,
+        cta: 'Görüşme ekle →',
+        Icon: MessageCircle,
+        onClick: () => onAction?.('gorusme-ekle'),
+      });
+    }
+
+    if (!program && programPct == null) {
+      list.push({
+        id: 'no-program',
+        tone: 'info',
+        label: 'Bu hafta program yok',
+        cta: 'Oluştur →',
+        Icon: Calendar,
+        onClick: () => onAction?.('program'),
+      });
+    }
+
+    if (list.length === 0) {
+      list.push({
+        id: 'ok',
+        tone: 'ok',
+        label: 'Acil aksiyon yok, süreç yolunda',
+        cta: 'Ödev ver →',
+        Icon: CheckCircle2,
+        onClick: () => onAction?.('odev-ver'),
+      });
+    }
+
+    return list;
+  }, [overdue, pending, meetingDays, program, programPct, onNavigateTab, onAction]);
+
+  const timeline = useMemo<TimelineEntry[]>(() => {
+    const entries: TimelineEntry[] = [];
+
+    const recentMeetings = Array.isArray(ov?.recent_meetings)
+      ? (ov!.recent_meetings as Array<{
+          id?: number;
+          tarih?: string;
+          gorusme_tarihi?: string;
+          konu?: string;
+        }>)
+      : [];
+
+    recentMeetings.slice(0, 6).forEach((m, idx) => {
+      const d = m.gorusme_tarihi || m.tarih;
+      entries.push({
+        id: `meeting-${m.id ?? idx}`,
+        kind: 'meeting',
+        title: m.konu || 'Koçluk görüşmesi',
+        subtitle: 'Görüşme kaydı',
+        date: d,
+        sortKey: toTimestamp(d),
+      });
+    });
+
+    if (entries.length === 0 && profile.last_meeting?.date) {
+      entries.push({
+        id: 'meeting-last',
+        kind: 'meeting',
+        title: profile.last_meeting.konu || 'Koçluk görüşmesi',
+        subtitle: 'Son görüşme',
+        date: profile.last_meeting.date,
+        sortKey: toTimestamp(profile.last_meeting.date),
+      });
+    }
+
+    if (lastExamName || lastNet != null) {
+      entries.push({
+        id: 'exam-last',
+        kind: 'exam',
+        title: lastExamName || 'Son deneme sınavı',
+        subtitle: lastNet != null ? `Net: ${Number(lastNet).toFixed(1)}` : 'Sınav kaydı',
+        date: lastExamDate,
+        sortKey: toTimestamp(lastExamDate),
+      });
+    }
+
+    (profile.attendance?.events ?? []).slice(0, 8).forEach((row, idx) => {
+      entries.push({
+        id: `att-${row.date}-${row.kind}-${idx}`,
+        kind: 'attendance',
+        title: `${row.kind_label} · ${row.source_label}`,
+        subtitle: [row.period, row.time, row.note?.trim()].filter(Boolean).join(' · ') || 'Yoklama kaydı',
+        date: row.date,
+        sortKey: toTimestamp(row.date),
+      });
+    });
+
+    entries.sort((a, b) => b.sortKey - a.sortKey);
+    return entries;
+  }, [ov, profile.last_meeting, profile.attendance?.events, lastExamName, lastNet, lastExamDate]);
+
+  const filteredTimeline = useMemo(() => {
+    if (feedFilter === 'all') return timeline.slice(0, 10);
+    return timeline.filter((e) => e.kind === feedFilter).slice(0, 10);
+  }, [timeline, feedFilter]);
 
   return (
-    <div className="s360w-overview">
-      <section className="s360w-today" aria-label="Bugünkü öncelikler">
-        <div className="s360w-section-head">
-          <div>
-            <span className="s360-eyebrow">{todayLabel}</span>
-            <h2>Bugün ne yapmalıyım?</h2>
-          </div>
-        </div>
-        <div className="s360w-priority-row">
-          {priorities.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              className={`s360w-priority is-${p.tone}`}
-              onClick={p.onClick}
-            >
-              <span className="s360w-priority-icon">
-                <Student360Icon name={p.icon} size={16} />
-              </span>
-              <strong>{p.title}</strong>
-              <span className="s360w-priority-cta">{p.cta} →</span>
-            </button>
-          ))}
-        </div>
-      </section>
+    <div className="s360r-overview">
+      <div className="s360r-signal-strip" aria-label="Öncelikli sinyaller">
+        {signals.map(({ id, tone, label, cta, Icon, onClick }) => (
+          <button key={id} type="button" className={`s360r-signal is-${tone}`} onClick={onClick}>
+            <Icon size={15} />
+            <span>{label}</span>
+            <span className="s360r-signal-cta">{cta}</span>
+          </button>
+        ))}
+      </div>
 
-      <section className="s360w-metrics" aria-label="Öğrenci durum özeti">
+      <div className="s360r-metrics" aria-label="Özet göstergeler">
         <button
           type="button"
-          className={`s360w-metric${overdue > 0 ? ' is-alert' : ''}`}
+          className={`s360r-metric${overdue > 0 ? ' is-alert' : ''}`}
           onClick={() => onNavigateTab?.('odevler')}
         >
           <strong>{overdue}</strong>
-          <span>Geciken</span>
+          <span>Geciken Ödev</span>
+          <small>{pending > 0 ? `${pending} açık ödev` : 'Açık ödev yok'}</small>
         </button>
-        <button type="button" className="s360w-metric" onClick={() => onNavigateTab?.('odevler')}>
-          <strong>{pending}</strong>
-          <span>Açık ödev</span>
-        </button>
-        <button type="button" className="s360w-metric" onClick={() => onNavigateTab?.('sinavlar')}>
+
+        <button type="button" className="s360r-metric" onClick={() => onNavigateTab?.('sinavlar')}>
           <strong>{lastNet != null ? Number(lastNet).toFixed(1) : '—'}</strong>
-          <span>Son net</span>
-          {lastExamName && <small className="s360w-metric-ellipsis">{lastExamName}</small>}
+          <span>Son Net</span>
+          <small>{lastExamName || 'Sınav kaydı yok'}</small>
         </button>
-        <button type="button" className="s360w-metric" onClick={() => onNavigateTab?.('program')}>
+
+        <button type="button" className="s360r-metric" onClick={() => onNavigateTab?.('program')}>
           <strong>{programPct != null ? `%${Math.round(Number(programPct))}` : '—'}</strong>
-          <span>Program</span>
+          <span>Haftalık Program</span>
+          <small>{program ? 'Aktif plan' : 'Plan oluşturulmadı'}</small>
         </button>
-        <button type="button" className="s360w-metric" onClick={() => onNavigateTab?.('gorusmeler')}>
-          <strong>{qs.total_meetings ?? 0}</strong>
+
+        <button type="button" className="s360r-metric" onClick={() => onNavigateTab?.('gorusmeler')}>
+          <strong>{totalMeetings}</strong>
           <span>Görüşme</span>
           <small>
-            {meetingDays == null ? 'Yok' : meetingDays === 0 ? 'Bugün' : `${meetingDays} gün`}
+            {meetingDays == null ? 'Henüz yok' : meetingDays === 0 ? 'Bugün' : `${meetingDays} gün önce`}
           </small>
         </button>
-      </section>
-
-      <section className="s360-surface-card s360w-att-card">
-        <button type="button" className="s360w-att-hit" onClick={() => setAttendanceOpen(true)}>
-          <div className="s360w-section-head">
-            <div>
-              <span className="s360-eyebrow">Yoklama</span>
-              <h3 className="coach-section-title">Devamsızlık</h3>
-            </div>
-            <span className="s360w-priority-cta">Detay →</span>
-          </div>
-          <div className="s360w-att-stats">
-            <div data-tone="late">
-              <b>{attendance?.late ?? 0}</b>
-              <span>Geç</span>
-            </div>
-            <div data-tone="absent">
-              <b>{attendance?.absent ?? 0}</b>
-              <span>Yok</span>
-            </div>
-            <div data-tone="exit">
-              <b>{attendance?.exit ?? 0}</b>
-              <span>Çıkış</span>
-            </div>
-          </div>
-        </button>
-      </section>
-
-      <div className="s360w-columns">
-        <div className="s360w-col-main">
-          <section className="s360-surface-card">
-            <div className="s360w-section-head">
-              <div>
-                <span className="s360-eyebrow">Görüşme</span>
-                <h3 className="coach-section-title">Son konuşulan</h3>
-              </div>
-              <button type="button" className="coach-link-btn" onClick={() => onNavigateTab?.('gorusmeler')}>
-                Tümü
-              </button>
-            </div>
-            {profile.last_meeting?.date ? (
-              <div className="s360w-last-meeting">
-                <span className="s360w-last-meeting-date">{fmtDate(profile.last_meeting.date)}</span>
-                <p>{profile.last_meeting.konu || 'Konu girilmemiş'}</p>
-              </div>
-            ) : (
-              <div className="s360w-empty-inline">
-                <p>Henüz görüşme kaydı yok.</p>
-                <button type="button" className="coach-link-btn" onClick={() => onAction?.('gorusme-ekle')}>
-                  İlk görüşmeyi ekle
-                </button>
-              </div>
-            )}
-            {recentMeetings.length > 1 && (
-              <ul className="s360-timeline s360w-timeline">
-                {recentMeetings.slice(1, 4).map((m, idx) => {
-                  const d = m.gorusme_tarihi || m.tarih;
-                  return (
-                    <li key={m.id ?? idx}>
-                      <span className="s360-timeline-marker">
-                        <Student360Icon name="meeting" size={14} />
-                      </span>
-                      <span className="s360-timeline-date">{fmtDate(d)}</span>
-                      <span className="s360-timeline-text">{m.konu || 'Görüşme'}</span>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          {program && (
-            <section className="s360-surface-card">
-              <div className="s360w-section-head">
-                <div>
-                  <span className="s360-eyebrow">Bu hafta</span>
-                  <h3 className="coach-section-title">Çalışma programı</h3>
-                </div>
-                <button type="button" className="coach-link-btn" onClick={() => onNavigateTab?.('program')}>
-                  Düzenle
-                </button>
-              </div>
-              <div className="s360w-program">
-                <div className="s360w-program-meta">
-                  <span>
-                    {fmtDate(program.week_start as string)} – {fmtDate(program.week_end as string)}
-                  </span>
-                  {program.total_block_count != null && (
-                    <span>{String(program.total_block_count)} blok</span>
-                  )}
-                </div>
-                {programPct != null && (
-                  <div className="s360w-program-progress">
-                    <div className="s360w-program-bar">
-                      <div
-                        className="s360w-program-fill"
-                        style={{ width: `${Math.min(100, Math.max(0, Number(programPct)))}%` }}
-                      />
-                    </div>
-                    <strong>%{Math.round(Number(programPct))}</strong>
-                  </div>
-                )}
-              </div>
-            </section>
-          )}
-        </div>
-
-        <aside className="s360w-col-side">
-          {hedefText && (
-            <section className="s360-surface-card s360w-hedef">
-              <span className="s360-target-icon">
-                <Student360Icon name="target" />
-              </span>
-              <div>
-                <span className="s360-eyebrow">Hedef</span>
-                <p>{hedefText}</p>
-              </div>
-            </section>
-          )}
-
-          {riskLevel && profile.risk?.reasons && profile.risk.reasons.length > 0 && (
-            <section className="s360-surface-card s360w-risk">
-              <div className="s360w-risk-head">
-                <Student360Icon name="risk" size={18} />
-                <div>
-                  <span className="s360-eyebrow">Risk</span>
-                  <span className={`coach-risk-badge ${coachRiskCssClass(riskLevel)}`}>
-                    {COACH_RISK_LABELS[riskLevel]}
-                  </span>
-                </div>
-              </div>
-              <ul>
-                {profile.risk.reasons.slice(0, 3).map((reason, i) => (
-                  <li key={i}>{reason}</li>
-                ))}
-              </ul>
-            </section>
-          )}
-
-          <section className="s360-surface-card s360w-veli">
-            <div className="s360w-section-head">
-              <div>
-                <span className="s360-eyebrow">Veli</span>
-                <h3 className="coach-section-title">{veliAd || 'Kayıt yok'}</h3>
-              </div>
-              <button type="button" className="coach-link-btn" onClick={() => onNavigateTab?.('veli')}>
-                Detay
-              </button>
-            </div>
-            {veliTuru && <p className="s360w-veli-turu">{veliTuru}</p>}
-            {veliTelefon ? (
-              <PhoneContactLinks
-                phone={veliTelefon}
-                ogrenciId={student.id}
-                veliId={
-                  student.veli?.id ??
-                  student.veliler?.find((v) => v.varsayilan)?.id ??
-                  student.veliler?.[0]?.id ??
-                  undefined
-                }
-                contactLabel={veliAd ? `${veliAd} (veli)` : 'Veli'}
-              />
-            ) : (
-              <p className="s360w-muted">Telefon kayıtlı değil.</p>
-            )}
-          </section>
-        </aside>
       </div>
 
-      {attendanceOpen &&
-        typeof document !== 'undefined' &&
-        createPortal(
-          <div className="coach-drawer-overlay" onClick={() => setAttendanceOpen(false)}>
-            <div
-              className="coach-drawer coach-drawer-wide"
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="s360w-att-title"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <header className="coach-drawer-header">
-                <div>
-                  <span className="s360-eyebrow">Kütüphane ve sınıf</span>
-                  <h2 className="coach-drawer-title" id="s360w-att-title">
-                    Devamsızlık
-                  </h2>
-                </div>
-                <button
-                  type="button"
-                  className="coach-drawer-close"
-                  onClick={() => setAttendanceOpen(false)}
-                  aria-label="Kapat"
-                >
-                  ×
-                </button>
-              </header>
-              <div className="s360w-att-stats is-filter">
-                {(['all', 'late', 'absent', 'exit'] as const).map((kind) => (
-                  <button
-                    key={kind}
-                    type="button"
-                    data-tone={kind === 'all' ? undefined : kind}
-                    className={attendanceKind === kind ? 'is-on' : undefined}
-                    onClick={() => setAttendanceKind(kind)}
-                  >
-                    <b>
-                      {kind === 'all'
-                        ? (attendance?.events.length ?? 0)
-                        : kind === 'late'
-                          ? attendance?.late ?? 0
-                          : kind === 'absent'
-                            ? attendance?.absent ?? 0
-                            : attendance?.exit ?? 0}
-                    </b>
-                    <span>{kind === 'all' ? 'Tümü' : KIND_LABEL[kind]}</span>
-                  </button>
-                ))}
-              </div>
-              {attEvents.length === 0 ? (
-                <p className="s360w-empty-inline">Bu seçimde kayıt yok.</p>
-              ) : (
-                <ul className="s360-timeline s360w-att-list">
-                  {attEvents.map((row: CoachAttendanceEvent, idx) => (
-                    <li key={`${row.date}-${row.kind}-${idx}`}>
-                      <span className="s360-timeline-marker" data-tone={row.kind}>
-                        <Student360Icon name={row.source === 'kutuphane' ? 'library' : 'academic'} size={14} />
-                      </span>
-                      <span className="s360-timeline-date">
-                        {fmtDate(row.date)}
-                        {row.period ? ` · ${row.period}` : ''}
-                      </span>
-                      <span className="s360-timeline-text">
-                        {row.kind_label}
-                        {' · '}
-                        {row.source_label}
-                        {row.time ? ` · ${row.time}` : ''}
-                        {row.note?.trim() ? ` — ${row.note.trim()}` : ''}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
+      {program && programPct != null && (
+        <section className="s360r-card">
+          <div className="s360r-program-bar-wrap">
+            <div className="s360r-program-bar-top">
+              <span>
+                Bu haftaki çalışma programı ({fmtDate(program.week_start as string)} –{' '}
+                {fmtDate(program.week_end as string)})
+              </span>
+              <strong>%{Math.round(Number(programPct))}</strong>
             </div>
-          </div>,
-          document.body
+            <div className="s360r-program-track">
+              <div
+                className="s360r-program-fill"
+                style={{ width: `${Math.min(100, Math.max(0, Number(programPct)))}%` }}
+              />
+            </div>
+          </div>
+        </section>
+      )}
+
+      <section className="s360r-card" aria-label="Birleşik aktivite akışı">
+        <div className="s360r-feed-head">
+          <h2 className="s360r-feed-title">Son Hareketler</h2>
+          <div className="s360r-feed-filters" role="tablist" aria-label="Akış filtresi">
+            {(
+              [
+                ['all', 'Tümü'],
+                ['meeting', 'Görüşme'],
+                ['exam', 'Sınav'],
+                ['attendance', 'Yoklama'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={feedFilter === id}
+                className={`s360r-filter-pill${feedFilter === id ? ' is-active' : ''}`}
+                onClick={() => setFeedFilter(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {filteredTimeline.length === 0 ? (
+          <div className="s360r-feed-empty">Bu kategoride henüz hareket kaydı bulunmuyor.</div>
+        ) : (
+          <ul className="s360r-timeline">
+            {filteredTimeline.map((entry) => (
+              <li className="s360r-timeline-item" key={entry.id}>
+                <span className={`s360r-timeline-icon is-${entry.kind}`}>
+                  {entry.kind === 'meeting' ? (
+                    <MessageCircle size={14} />
+                  ) : entry.kind === 'exam' ? (
+                    <BarChart3 size={14} />
+                  ) : entry.kind === 'attendance' ? (
+                    <Clock size={14} />
+                  ) : (
+                    <CalendarCheck size={14} />
+                  )}
+                </span>
+                <div className="s360r-timeline-body">
+                  <strong>{entry.title}</strong>
+                  <span>{entry.subtitle}</span>
+                </div>
+                <span className="s360r-timeline-date">{fmtDate(entry.date)}</span>
+              </li>
+            ))}
+          </ul>
         )}
+      </section>
     </div>
   );
 }

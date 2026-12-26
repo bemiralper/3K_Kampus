@@ -422,6 +422,414 @@
   font-size: 14px;
 }
 
+/* ───────────── Ödev Kontrol Liste Modernizasyonu (Ortak) ───────────── */
+.ok-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.ok-chip-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  margin-left: 0 !important;
+  background: rgba(148, 163, 184, 0.16);
+  color: inherit;
+}
+
+.ok-filter-chip.is-active .ok-chip-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: inherit;
+}
+
+.ok-filter-chip.is-zero:not(.is-active) {
+  opacity: 0.56;
+}
+
+.ok-filter-chip.is-danger-chip {
+  border-color: #fecaca;
+  color: #b91c1c;
+}
+
+.ok-filter-chip.is-danger-chip .ok-chip-count {
+  background: rgba(220, 38, 38, 0.12);
+  color: #dc2626;
+}
+
+.ok-filter-chip.is-danger-chip.is-active {
+  background: #dc2626;
+  border-color: #dc2626;
+  color: #fff;
+}
+
+.ok-filter-chip.is-danger-chip.is-active .ok-chip-count {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.ok-chip-divider {
+  width: 1px;
+  height: 22px;
+  background: #e2e8f0;
+  align-self: center;
+  flex-shrink: 0;
+  margin: 0 2px;
+}
+
+.ok-search-wrap {
+  position: relative;
+  flex: 1 1 240px;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.ok-search-icon {
+  position: absolute;
+  left: 12px;
+  color: #64748b;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.ok-search-wrap .ok-input {
+  width: 100%;
+  padding-left: 36px;
+  padding-right: 34px;
+}
+
+.ok-search-clear {
+  position: absolute;
+  right: 8px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.2);
+  color: #64748b;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ok-search-clear:hover {
+  background: rgba(148, 163, 184, 0.35);
+  color: #1e293b;
+}
+
+.ok-lock-grace-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+
+.ok-lock-grace-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #475569;
+}
+
+/* Özel dropdown (Admin + Koç ortak) */
+@keyframes okMenuIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ok-select-custom {
+  position: relative;
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.ok-select-custom.is-open {
+  z-index: 40;
+}
+
+.ok-select-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 38px;
+  min-width: 148px;
+  padding: 0 11px 0 12px;
+  border: 1px solid #e2e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #0f172a;
+  font-size: 13px;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
+}
+
+.ok-select-custom.is-compact .ok-select-trigger {
+  height: 34px;
+  min-width: 124px;
+  font-size: 12px;
+}
+
+.ok-select-trigger:hover:not(:disabled) {
+  border-color: #cbd5e1;
+  background: #f8fafc;
+}
+
+.ok-select-trigger:focus-visible,
+.ok-select-custom.is-open .ok-select-trigger {
+  outline: none;
+  border-color: #0262a7;
+  box-shadow: 0 0 0 3px rgba(2, 98, 167, 0.12);
+}
+
+.ok-select-trigger:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.ok-select-lead-icon {
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.ok-select-custom.is-open .ok-select-lead-icon {
+  color: #0262a7;
+}
+
+.ok-select-value {
+  flex: 1 1 auto;
+  text-align: left;
+}
+
+.ok-select-chevron {
+  color: #64748b;
+  flex-shrink: 0;
+  margin-left: 2px;
+  transition: transform 0.16s ease, color 0.15s ease;
+}
+
+.ok-select-custom.is-open .ok-select-chevron {
+  transform: rotate(180deg);
+  color: #0262a7;
+}
+
+.ok-select-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  min-width: 100%;
+  width: max-content;
+  max-width: 260px;
+  margin: 0;
+  padding: 5px;
+  list-style: none;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 14px 34px -10px rgba(15, 23, 42, 0.18), 0 2px 6px rgba(15, 23, 42, 0.05);
+  z-index: 60;
+  animation: okMenuIn 0.13s ease-out;
+}
+
+.ok-select-custom.is-align-right .ok-select-menu {
+  left: auto;
+  right: 0;
+}
+
+.ok-select-opt {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 500;
+  font-family: inherit;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.ok-select-opt:hover,
+.ok-select-opt.is-highlighted {
+  background: #f1f5f9;
+  color: #0f172a;
+}
+
+.ok-select-opt.is-selected {
+  background: rgba(2, 98, 167, 0.08);
+  color: #0262a7;
+  font-weight: 600;
+}
+
+.ok-select-opt.is-selected:hover,
+.ok-select-opt.is-selected.is-highlighted {
+  background: rgba(2, 98, 167, 0.13);
+  color: #0262a7;
+}
+
+.ok-pager-compact {
+  margin: 2px 0 10px;
+}
+
+.ok-student-cell {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.ok-student-cell-text {
+  min-width: 0;
+}
+
+.ok-student-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  flex-shrink: 0;
+  overflow: hidden;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(31, 60, 136, 0.1);
+  color: #1f3c88;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+
+.ok-student-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.ok-prepared-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+  white-space: nowrap;
+}
+
+.ok-action-cell {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.ok-row-action-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 1px solid #e2e8f0;
+  background: #f8fafc;
+  color: #1f3c88;
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: background 0.14s, border-color 0.14s, color 0.14s;
+}
+
+.ok-row-action-link:hover {
+  background: #1f3c88;
+  border-color: #1f3c88;
+  color: #fff;
+}
+
+.ok-row-btn {
+  padding: 6px 12px !important;
+  font-size: 12px !important;
+}
+
+.ok-modal-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 23, 42, 0.48);
+  backdrop-filter: blur(4px);
+  z-index: 1000;
+}
+
+.ok-control-date-modal {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background: #fff;
+  color: #1e293b;
+  border: 1px solid #e2e8f0;
+  border-radius: 20px;
+  padding: 24px;
+  z-index: 1001;
+  width: min(420px, calc(100vw - 32px));
+  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.22);
+}
+
+.ok-control-date-title {
+  margin: 0 0 8px;
+  font-size: 19px;
+  font-weight: 800;
+  color: inherit;
+}
+
+.ok-control-date-desc {
+  margin: 0 0 18px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+.ok-control-date-label {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 6px;
+  color: inherit;
+}
+
+.ok-control-date-input {
+  width: 100%;
+  margin-bottom: 20px;
+}
+
+.ok-control-date-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 .ok-table-sub {
   color: #64748b;
   font-size: 12px;
@@ -1288,6 +1696,17 @@
 }
 
 @media print {
+  /* Son sayfa altında mavi-gri zemin kalmasın — saf beyaz A4 */
+  html,
+  body,
+  .ok-report-overlay,
+  .ok-report-shell,
+  #rapor-print-area {
+    background: #ffffff !important;
+    background-color: #ffffff !important;
+    background-image: none !important;
+  }
+
   /*
    * Büyük bloklarda page-break-inside:avoid KULLANMA.
    * Chromium sığmayan avoid bloğu komple sonraki sayfaya atar →
@@ -1382,8 +1801,9 @@
 
 .ok-control-lock-banner {
   display: flex;
-  align-items: flex-start;
-  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
   padding: 14px 18px;
   margin-bottom: 14px;
   border-radius: 12px;
@@ -1391,7 +1811,7 @@
   background: linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%);
   color: #991b1b;
   font-size: 14px;
-  line-height: 1.4;
+  line-height: 1.45;
 }
 
 .ok-control-lock-banner.is-unlockable {

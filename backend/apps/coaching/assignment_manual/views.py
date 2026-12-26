@@ -88,7 +88,10 @@ from .lock_utils import (
     apply_new_control_date,
     assignment_control_date_passed,
     can_override_assignment_control_lock,
+    can_request_assignment_unlock,
     can_set_new_control_date,
+    clear_unlock_request,
+    get_control_lock_grace_days,
     is_assignment_control_locked,
 )
 from shared.context import get_secili_kurum_id
@@ -293,20 +296,110 @@ class ManualAssignmentViewSet(viewsets.ModelViewSet):
             'operation_ledger_enabled': getattr(settings, 'ASSIGNMENT_OPERATION_LEDGER_ENABLED', False),
         }})
     
+    def _build_list_enrichment_context(self, assignments) -> dict:
+        """
+        Sayfadaki ödevler için (en fazla 20-50 satır) tek seferde:
+        1) Öğrenci aktif sınıf / alan etiketi (`student_classroom_map`)
+        2) Öğrencinin portalda 'Hazır' işaretlediği görev sayısı (`student_prepared_map`)
+        """
+        items = list(assignments)
+        if not items:
+            return {'student_classroom_map': {}, 'student_prepared_map': {}}
+
+        student_ids = {a.student_id for a in items if a.student_id}
+        assignment_ids = [a.id for a in items]
+
+        student_classroom_map: dict[int, str] = {}
+        if student_ids:
+            from apps.ogrenci.domain.models import OgrenciKayit
+
+            kayitlar = (
+                OgrenciKayit.objects.filter(ogrenci_id__in=student_ids, aktif_mi=True)
+                .select_related('sinif', 'sinif_seviyesi', 'alan', 'egitim_yili')
+                .order_by('-egitim_yili__aktif_mi', '-egitim_yili__baslangic_yil', '-id')
+            )
+            for k in kayitlar:
+                if k.ogrenci_id in student_classroom_map:
+                    continue
+                parts = []
+                if k.sinif and getattr(k.sinif, 'ad', None):
+                    parts.append(k.sinif.ad)
+                elif k.sinif_seviyesi and getattr(k.sinif_seviyesi, 'ad', None):
+                    parts.append(k.sinif_seviyesi.ad)
+                if k.alan and getattr(k.alan, 'ad', None):
+                    alan_ad = k.alan.ad
+                    if not parts or alan_ad.lower() not in parts[0].lower():
+                        parts.append(alan_ad)
+                if parts:
+                    student_classroom_map[k.ogrenci_id] = ' · '.join(parts)
+
+        student_prepared_map: dict[int, int] = {}
+        if student_ids and assignment_ids:
+            try:
+                from apps.student_portal.models import StudentPortalAccount
+
+                prepared_by_student: dict[int, set[int]] = {}
+                for ogrenci_id, prefs in StudentPortalAccount.objects.filter(
+                    ogrenci_id__in=student_ids,
+                    is_enabled=True,
+                ).values_list('ogrenci_id', 'preferences'):
+                    if isinstance(prefs, dict):
+                        raw_ids = prefs.get('prepared_task_ids')
+                        if isinstance(raw_ids, list) and raw_ids:
+                            prepared_by_student[ogrenci_id] = {
+                                int(x) for x in raw_ids if isinstance(x, int) or (isinstance(x, str) and x.isdigit())
+                            }
+
+                if prepared_by_student:
+                    student_by_assignment = {a.id: a.student_id for a in items}
+                    for aid, tid in AssignmentTask.objects.filter(
+                        lesson_block__assignment_id__in=assignment_ids,
+                    ).values_list('lesson_block__assignment_id', 'id'):
+                        sid = student_by_assignment.get(aid)
+                        if sid and tid in prepared_by_student.get(sid, ()):
+                            student_prepared_map[aid] = student_prepared_map.get(aid, 0) + 1
+            except Exception:
+                pass
+
+        return {
+            'student_classroom_map': student_classroom_map,
+            'student_prepared_map': student_prepared_map,
+        }
+
     def get_queryset(self):
         queryset = ManualAssignment.objects.select_related(
-            'coach', 'student', 'control_opened_by'
-        ).prefetch_related(
-            Prefetch(
-                'lessons',
-                queryset=AssignmentLesson.objects.select_related(
-                    'lesson', 'resource_book', 'resource_book__ders',
-                ).prefetch_related(ASSIGNMENT_TASKS_PREFETCH)
-            )
+            'coach', 'student', 'control_opened_by', 'unlock_requested_by'
         ).filter(is_active=True)
 
-        if self.action in ('notify_preview', 'notify_send', 'notify_job', 'plan_pdf', 'report_pdf', 'render_report_pdf'):
-            queryset = queryset.prefetch_related(None).select_related('student__kurum')
+        if self.action == 'list':
+            # Liste ekranı yalnızca sayıları kullanır; binlerce görev nesnesini belleğe
+            # prefetch etmek yerine SQL Count ile hesapla.
+            queryset = queryset.annotate(
+                _lesson_count=Count('lessons', distinct=True),
+                _task_count=Count('lessons__tasks', distinct=True),
+                _pending_task_count=Count(
+                    'lessons__tasks',
+                    filter=Q(lessons__tasks__completion_status=AssignmentTask.CompletionStatus.PENDING),
+                    distinct=True,
+                ),
+                _evaluated_task_count=Count(
+                    'lessons__tasks',
+                    filter=~Q(lessons__tasks__completion_status=AssignmentTask.CompletionStatus.PENDING),
+                    distinct=True,
+                ),
+            )
+        elif self.action in ('notify_preview', 'notify_send', 'notify_job', 'plan_pdf', 'report_pdf', 'render_report_pdf'):
+            queryset = queryset.select_related('student__kurum')
+        else:
+            queryset = queryset.prefetch_related(
+                Prefetch(
+                    'lessons',
+                    queryset=AssignmentLesson.objects.select_related(
+                        'lesson', 'resource_book', 'resource_book__ders',
+                    ).prefetch_related(ASSIGNMENT_TASKS_PREFETCH)
+                )
+            )
+
         if self.action in ('list', 'student_assignments', 'coach_assignments', 'kontrol_badge'):
             queryset = with_effective_status(queryset)
         queryset = filter_manual_assignments(queryset, self.request.user)
@@ -338,7 +431,11 @@ class ManualAssignmentViewSet(viewsets.ModelViewSet):
             queryset = queryset.filter(risk_status=risk_status)
 
         due_today = (self.request.query_params.get('due_today') or '').lower()
+        due_range = (self.request.query_params.get('due_range') or '').strip().lower()
         if due_today in ('1', 'true', 'yes'):
+            due_range = 'today'
+        if due_range in ('today', 'tomorrow', 'next_7_days'):
+            from datetime import timedelta
             from django.db.models.functions import TruncDate
             from django.utils import timezone as dj_tz
             today = dj_tz.localdate()
@@ -351,12 +448,21 @@ class ManualAssignmentViewSet(viewsets.ModelViewSet):
                     ManualAssignment.Status.DRAFT,
                 ))
                 .annotate(due_day=TruncDate('due_date', tzinfo=tz))
-                .filter(due_day=today)
             )
+            if due_range == 'today':
+                queryset = queryset.filter(due_day=today)
+            elif due_range == 'tomorrow':
+                queryset = queryset.filter(due_day=today + timedelta(days=1))
+            elif due_range == 'next_7_days':
+                queryset = queryset.filter(due_day__gte=today, due_day__lte=today + timedelta(days=6))
 
         opened_for_coach = (self.request.query_params.get('opened_for_coach') or '').lower()
         if opened_for_coach in ('1', 'true', 'yes'):
             queryset = queryset.filter(control_opened_for_coach=True)
+
+        unlock_requested = (self.request.query_params.get('unlock_requested') or '').lower()
+        if unlock_requested in ('1', 'true', 'yes'):
+            queryset = queryset.filter(unlock_requested_at__isnull=False)
 
         # Takvim birleşimi: kontrol günü aralığı (YYYY-MM-DD)
         due_from = (self.request.query_params.get('due_from') or '').strip()
@@ -385,13 +491,20 @@ class ManualAssignmentViewSet(viewsets.ModelViewSet):
 
         search_q = (self.request.query_params.get('q') or '').strip()
         if search_q:
-            queryset = queryset.filter(
-                Q(student__ad__icontains=search_q)
-                | Q(student__soyad__icontains=search_q)
-                | Q(title__icontains=search_q)
-                | Q(coach__first_name__icontains=search_q)
-                | Q(coach__last_name__icontains=search_q)
+            from django.db.models import Value
+            from django.db.models.functions import Concat
+
+            queryset = queryset.annotate(
+                _student_full_name=Concat('student__ad', Value(' '), 'student__soyad'),
+                _coach_full_name=Concat('coach__first_name', Value(' '), 'coach__last_name'),
             )
+            tokens = [tok for tok in search_q.split() if tok]
+            for tok in tokens:
+                queryset = queryset.filter(
+                    Q(_student_full_name__icontains=tok)
+                    | Q(title__icontains=tok)
+                    | Q(_coach_full_name__icontains=tok)
+                )
 
         sort = self.request.query_params.get('sort', 'created')
         direction = '' if self.request.query_params.get('direction') == 'asc' else '-'
@@ -426,7 +539,9 @@ class ManualAssignmentViewSet(viewsets.ModelViewSet):
         # (dashboard/rapor gibi tüm veriyi bekleyen çağrılar bozulmasın).
         if request.query_params.get('page') or request.query_params.get('page_size'):
             page = self.paginate_queryset(queryset)
-            serializer = self.get_serializer(page, many=True)
+            context = self.get_serializer_context()
+            context.update(self._build_list_enrichment_context(page))
+            serializer = self.get_serializer(page, many=True, context=context)
             paginated = self.paginator.get_paginated_response(serializer.data)
             return Response({
                 'success': True,
@@ -436,7 +551,10 @@ class ManualAssignmentViewSet(viewsets.ModelViewSet):
                 'previous': paginated.data.get('previous'),
             })
 
-        serializer = self.get_serializer(queryset, many=True)
+        items = list(queryset)
+        context = self.get_serializer_context()
+        context.update(self._build_list_enrichment_context(items))
+        serializer = self.get_serializer(items, many=True, context=context)
         return Response({'success': True, 'data': serializer.data})
     
     def create(self, request, *args, **kwargs):
@@ -692,6 +810,7 @@ class ManualAssignmentViewSet(viewsets.ModelViewSet):
 
 
 
+        from datetime import timedelta
         from django.db.models.functions import TruncDate
         from django.utils import timezone as dj_tz
 
@@ -700,8 +819,10 @@ class ManualAssignmentViewSet(viewsets.ModelViewSet):
         queryset = filter_queryset_by_student_sube(queryset, ctx['sube_id'])
 
         today = dj_tz.localdate()
+        tomorrow = today + timedelta(days=1)
+        next_7_end = today + timedelta(days=6)
         tz = dj_tz.get_current_timezone()
-        due_today = (
+        active_due_qs = (
             queryset.exclude(due_date__isnull=True)
             .exclude(status__in=(
                 ManualAssignment.Status.COMPLETED,
@@ -709,8 +830,11 @@ class ManualAssignmentViewSet(viewsets.ModelViewSet):
                 ManualAssignment.Status.DRAFT,
             ))
             .annotate(due_day=TruncDate('due_date', tzinfo=tz))
-            .filter(due_day=today)
-            .count()
+        )
+        due_counts = active_due_qs.aggregate(
+            due_today=Count('id', filter=Q(due_day=today)),
+            due_tomorrow=Count('id', filter=Q(due_day=tomorrow)),
+            due_next_7_days=Count('id', filter=Q(due_day__gte=today, due_day__lte=next_7_end)),
         )
         counts = queryset.aggregate(
             total=Count('id'),
@@ -720,8 +844,11 @@ class ManualAssignmentViewSet(viewsets.ModelViewSet):
             )},
             at_risk=Count('id', filter=Q(risk_status=ManualAssignment.RiskStatus.AT_RISK)),
             opened_for_coach=Count('id', filter=Q(control_opened_for_coach=True)),
+            unlock_requested=Count('id', filter=Q(unlock_requested_at__isnull=False)),
         )
-        counts['due_today'] = due_today
+        counts['due_today'] = due_counts['due_today']
+        counts['due_tomorrow'] = due_counts['due_tomorrow']
+        counts['due_next_7_days'] = due_counts['due_next_7_days']
         return Response({'success': True, 'data': counts})
 
     @action(detail=False, methods=['get'])
@@ -1407,10 +1534,14 @@ class ManualAssignmentViewSet(viewsets.ModelViewSet):
         assignment.control_opened_for_coach = True
         assignment.control_opened_at = timezone.now()
         assignment.control_opened_by = request.user
+        clear_unlock_request(assignment)
         assignment.save(update_fields=[
             'control_opened_for_coach',
             'control_opened_at',
             'control_opened_by',
+            'unlock_requested_at',
+            'unlock_requested_by',
+            'unlock_request_reason',
             'updated_at',
         ])
 
@@ -1420,6 +1551,270 @@ class ManualAssignmentViewSet(viewsets.ModelViewSet):
                 assignment, context={'request': request},
             ).data,
             'message': 'Ödev koça açıldı. Koç yeni kontrol tarihi belirleyebilir.',
+        })
+
+    @action(detail=True, methods=['post'])
+    @transaction.atomic
+    def request_unlock(self, request, pk=None):
+        """
+        Koç, kontrol günü geçmiş (kilitli) ödev için yöneticiye kilit açma talebi gönderir.
+
+        POST /api/coaching/manual-assignments/assignments/{id}/request_unlock/
+        Body: {"reason": "..."} (opsiyonel)
+        """
+        assignment = self.get_object()
+        if can_override_assignment_control_lock(request.user):
+            return Response({
+                'success': False,
+                'error': 'Yöneticiler talep göndermeden kilidi doğrudan açabilir.',
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if assignment.control_opened_for_coach:
+            return Response({
+                'success': True,
+                'data': ManualAssignmentDetailSerializer(
+                    assignment, context={'request': request},
+                ).data,
+                'message': 'Bu ödev zaten koça açılmış. Yeni kontrol tarihi belirleyebilirsiniz.',
+            })
+
+        if assignment.unlock_requested_at:
+            return Response({
+                'success': True,
+                'data': ManualAssignmentDetailSerializer(
+                    assignment, context={'request': request},
+                ).data,
+                'message': 'Açma talebi zaten yöneticiye iletildi.',
+            })
+
+        if not is_assignment_control_locked(assignment):
+            return Response({
+                'success': False,
+                'error': 'Kilitli olmayan ödev için açma talebi gönderilemez.',
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        reason = (request.data.get('reason') or '').strip()[:500]
+        assignment.unlock_requested_at = timezone.now()
+        assignment.unlock_requested_by = request.user
+        assignment.unlock_request_reason = reason
+        assignment.save(update_fields=[
+            'unlock_requested_at',
+            'unlock_requested_by',
+            'unlock_request_reason',
+            'updated_at',
+        ])
+
+        return Response({
+            'success': True,
+            'data': ManualAssignmentDetailSerializer(
+                assignment, context={'request': request},
+            ).data,
+            'message': 'Açma talebi yöneticiye gönderildi.',
+        })
+
+    @action(detail=False, methods=['post'])
+    @transaction.atomic
+    def bulk_open_for_coach(self, request):
+        """
+        Yönetici birden fazla gecikmiş/kilitli ödevi tek seferde koça açar.
+
+        POST /api/coaching/manual-assignments/assignments/bulk_open_for_coach/
+        Body: {"ids": [1, 2, 3]}
+        """
+        if not can_override_assignment_control_lock(request.user):
+            return Response({
+                'success': False,
+                'error': 'Toplu kilit açma işlemini yalnızca yönetici yapabilir.',
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        ctx, err = mandatory_coaching_context(request)
+        if err:
+            return err
+
+        raw_ids = request.data.get('ids') or []
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return Response({
+                'success': False,
+                'error': 'En az bir ödev seçilmelidir.',
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        qs = filter_manual_assignments(
+            ManualAssignment.objects.select_related('student').filter(is_active=True, id__in=raw_ids),
+            request.user,
+        )
+        qs = filter_queryset_by_student_sube(qs, ctx['sube_id'])
+
+        updated_ids = []
+        skipped_count = 0
+        now = timezone.now()
+        grace = get_control_lock_grace_days(ctx.get('kurum_id'))
+        for assignment in qs:
+            if assignment.control_opened_for_coach or not assignment_control_date_passed(assignment, grace_days=grace):
+                skipped_count += 1
+                continue
+            assignment.control_opened_for_coach = True
+            assignment.control_opened_at = now
+            assignment.control_opened_by = request.user
+            clear_unlock_request(assignment)
+            assignment.save(update_fields=[
+                'control_opened_for_coach',
+                'control_opened_at',
+                'control_opened_by',
+                'unlock_requested_at',
+                'unlock_requested_by',
+                'unlock_request_reason',
+                'updated_at',
+            ])
+            updated_ids.append(assignment.id)
+
+        return Response({
+            'success': True,
+            'data': {
+                'updated_count': len(updated_ids),
+                'skipped_count': skipped_count,
+                'updated_ids': updated_ids,
+            },
+            'message': f'{len(updated_ids)} ödev koça açıldı.',
+        })
+
+    @action(detail=False, methods=['post'])
+    @transaction.atomic
+    def bulk_set_control_date(self, request):
+        """
+        Yönetici birden fazla gecikmiş/kilitli ödeve tek seferde yeni kontrol tarihi verir.
+
+        POST /api/coaching/manual-assignments/assignments/bulk_set_control_date/
+        Body: {"ids": [1, 2, 3], "new_due_date": "2026-12-25T23:59:00", "reason": "..."}
+        """
+        if not can_override_assignment_control_lock(request.user):
+            return Response({
+                'success': False,
+                'error': 'Toplu kontrol tarihi verme işlemini yalnızca yönetici yapabilir.',
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        ctx, err = mandatory_coaching_context(request)
+        if err:
+            return err
+
+        raw_ids = request.data.get('ids') or []
+        new_due_date = request.data.get('new_due_date')
+        reason = (request.data.get('reason') or '').strip()
+        if not isinstance(raw_ids, list) or not raw_ids:
+            return Response({
+                'success': False,
+                'error': 'En az bir ödev seçilmelidir.',
+            }, status=status.HTTP_400_BAD_REQUEST)
+        if not new_due_date:
+            return Response({
+                'success': False,
+                'error': 'Yeni kontrol tarihi gerekli.',
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        parsed_date, parse_error = _parse_assignment_due_datetime(new_due_date)
+        if parse_error:
+            return Response({
+                'success': False,
+                'error': parse_error,
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if timezone.localtime(parsed_date).date() < timezone.localdate():
+            return Response({
+                'success': False,
+                'error': 'Yeni kontrol günü bugünden önce olamaz.',
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        qs = filter_manual_assignments(
+            ManualAssignment.objects.select_related('student').filter(is_active=True, id__in=raw_ids),
+            request.user,
+        )
+        qs = filter_queryset_by_student_sube(qs, ctx['sube_id'])
+
+        updated_ids = []
+        skipped_count = 0
+        grace = get_control_lock_grace_days(ctx.get('kurum_id'))
+        for assignment in qs:
+            if not (assignment.control_opened_for_coach or assignment_control_date_passed(assignment, grace_days=grace)):
+                skipped_count += 1
+                continue
+            apply_new_control_date(assignment, parsed_date, reason)
+            assignment.save()
+            self._sync_to_calendar(assignment, request.user.id)
+            updated_ids.append(assignment.id)
+
+        return Response({
+            'success': True,
+            'data': {
+                'updated_count': len(updated_ids),
+                'skipped_count': skipped_count,
+                'updated_ids': updated_ids,
+            },
+            'message': f'{len(updated_ids)} ödevin kontrol tarihi güncellendi.',
+        })
+
+    @action(detail=False, methods=['get', 'post', 'patch'])
+    def lock_settings(self, request):
+        """
+        Kurum bazlı ödev kontrol kilit tolerans süresi (gün).
+        GET /api/coaching/manual-assignments/assignments/lock_settings/
+        PATCH /api/coaching/manual-assignments/assignments/lock_settings/
+        Body: {"grace_days": 0 | 1 | 2 | ... (0-14)}
+        """
+        from apps.coaching.models import AssignmentControlLockSetting
+
+        ctx, err = mandatory_coaching_context(request)
+        if err:
+            return err
+        kurum_id = ctx.get('kurum_id')
+        if not kurum_id:
+            return Response({
+                'success': False,
+                'error': 'Kurum bağlamı gerekli.',
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if request.method == 'GET':
+            return Response({
+                'success': True,
+                'data': {
+                    'grace_days': get_control_lock_grace_days(kurum_id),
+                    'can_edit': can_override_assignment_control_lock(request.user),
+                },
+            })
+
+        if not can_override_assignment_control_lock(request.user):
+            return Response({
+                'success': False,
+                'error': 'Kilit tolerans ayarını yalnızca yönetici değiştirebilir.',
+            }, status=status.HTTP_403_FORBIDDEN)
+
+        raw_days = request.data.get('grace_days')
+        try:
+            grace_days = int(raw_days)
+        except (TypeError, ValueError):
+            return Response({
+                'success': False,
+                'error': 'Tolerans süresi 0 ile 14 arasında tam sayı olmalıdır.',
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        if grace_days < 0 or grace_days > 14:
+            return Response({
+                'success': False,
+                'error': 'Tolerans süresi 0 ile 14 arasında olmalıdır.',
+            }, status=status.HTTP_400_BAD_REQUEST)
+
+        setting, _ = AssignmentControlLockSetting.objects.update_or_create(
+            kurum_id=kurum_id,
+            defaults={
+                'grace_days': grace_days,
+                'updated_by': request.user,
+            },
+        )
+        return Response({
+            'success': True,
+            'data': {
+                'grace_days': setting.grace_days,
+                'can_edit': True,
+            },
+            'message': f'Kilit tolerans süresi {setting.grace_days} gün olarak kaydedildi.',
         })
 
     @action(detail=True, methods=['post'])

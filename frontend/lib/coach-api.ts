@@ -22,6 +22,7 @@ export interface CoachPortalStudent {
   soyad: string;
   tam_ad: string;
   sinif: string | null;
+  kutuphane?: string | null;
   okul_no?: string | null;
   /** intelligence RiskEngine ile aynı: low | medium | high */
   risk_seviyesi: RiskSeviyesi | null;
@@ -33,6 +34,7 @@ export interface CoachPortalStudent {
   whatsapp_uygun?: boolean;
   veli_telefon?: string | null;
   veli_id?: number | null;
+  veli_ad?: string | null;
   profil_foto?: string | null;
   meeting_today_count?: number;
   /** 7g+ yeni ödev yok ve kontrol günü 2g+ geçmiş (takip hatırlatması) */
@@ -45,6 +47,7 @@ interface CoachStudentListRaw {
   ad: string;
   soyad: string;
   sinif: string | null;
+  kutuphane?: string | null;
   okul_no?: string | null;
   risk_label?: string | null;
   risk_score?: number | null;
@@ -54,6 +57,7 @@ interface CoachStudentListRaw {
   whatsapp_uygun?: boolean;
   veli_telefon?: string | null;
   veli_id?: number | null;
+  veli_ad?: string | null;
   profil_foto?: string | null;
   meeting_today_count?: number;
   needs_meeting?: boolean;
@@ -69,6 +73,7 @@ function mapPortalStudent(raw: CoachStudentListRaw): CoachPortalStudent {
     soyad: raw.soyad,
     tam_ad: tamAd,
     sinif: raw.sinif ?? null,
+    kutuphane: raw.kutuphane ?? null,
     okul_no: raw.okul_no ?? null,
     risk_seviyesi: normalizeCoachRiskLevel(raw.risk_label),
     risk_score: raw.risk_score ?? null,
@@ -78,6 +83,7 @@ function mapPortalStudent(raw: CoachStudentListRaw): CoachPortalStudent {
     whatsapp_uygun: raw.whatsapp_uygun !== false,
     veli_telefon: raw.veli_telefon ?? null,
     veli_id: raw.veli_id ?? null,
+    veli_ad: raw.veli_ad ?? null,
     profil_foto: raw.profil_foto ?? null,
     meeting_today_count: raw.meeting_today_count ?? 0,
     needs_meeting: raw.needs_meeting ?? false,

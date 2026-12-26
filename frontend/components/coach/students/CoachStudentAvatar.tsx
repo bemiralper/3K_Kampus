@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { resolveCoachPhotoUrl } from '@/lib/coach-media';
 import CoachPhotoLightbox from '@/components/coach/CoachPhotoLightbox';
 
@@ -15,7 +15,7 @@ interface CoachStudentAvatarProps {
 }
 
 function initials(ad: string, soyad: string): string {
-  return `${ad.trim()[0] ?? ''}${soyad.trim()[0] ?? ''}`.toUpperCase() || '?';
+  return `${ad.trim()[0] ?? ''}${soyad.trim()[0] ?? ''}`.toLocaleUpperCase('tr') || '?';
 }
 
 export default function CoachStudentAvatar({
@@ -28,23 +28,30 @@ export default function CoachStudentAvatar({
   altName,
 }: CoachStudentAvatarProps) {
   const [showLightbox, setShowLightbox] = useState(false);
+  const [imgFailed, setImgFailed] = useState(false);
   const photo = resolveCoachPhotoUrl(profilFoto);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [photo]);
+
+  const canShowImg = Boolean(photo) && !imgFailed;
   const displayName = altName || `${ad} ${soyad}`.trim();
   const className = [
     'coach-student-avatar',
     size === 'sm' ? 'is-sm' : '',
     size === 'lg' ? 'is-lg' : '',
     highRisk ? 'is-high-risk' : '',
-    enableLightbox && photo ? 'is-clickable' : '',
+    enableLightbox && canShowImg ? 'is-clickable' : '',
   ]
     .filter(Boolean)
     .join(' ');
 
   const openLightbox = () => {
-    if (enableLightbox && photo) setShowLightbox(true);
+    if (enableLightbox && canShowImg) setShowLightbox(true);
   };
 
-  const avatarNode = photo ? (
+  const avatarNode = canShowImg ? (
     enableLightbox ? (
       <button
         type="button"
@@ -53,10 +60,20 @@ export default function CoachStudentAvatar({
         title="Fotoğrafı büyüt"
         aria-label={`${displayName} — fotoğrafı büyüt`}
       >
-        <img src={photo} alt="" className="coach-student-avatar-img" />
+        <img
+          src={photo!}
+          alt=""
+          className="coach-student-avatar-img"
+          onError={() => setImgFailed(true)}
+        />
       </button>
     ) : (
-      <img src={photo} alt="" className={`${className} coach-student-avatar-img`} />
+      <img
+        src={photo!}
+        alt=""
+        className={`${className} coach-student-avatar-img`}
+        onError={() => setImgFailed(true)}
+      />
     )
   ) : (
     <div className={className}>{initials(ad, soyad)}</div>
@@ -65,9 +82,9 @@ export default function CoachStudentAvatar({
   return (
     <>
       {avatarNode}
-      {showLightbox && photo && (
+      {showLightbox && canShowImg && (
         <CoachPhotoLightbox
-          photoUrl={photo}
+          photoUrl={photo!}
           alt={displayName}
           onClose={() => setShowLightbox(false)}
         />

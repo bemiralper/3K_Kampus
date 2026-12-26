@@ -3089,3 +3089,546 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * DARK MODE OVERRIDES — html[data-coach-theme="dark"]
+ * Sınavlar sekmesinin TÜM alt görünümleri (Genel Bakış, Sınavlarım,
+ * Derin Analiz, Çalışma Önerileri) için eksiksiz karanlık mod katmanı.
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+:global(html[data-coach-theme="dark"]) .shell,
+:global(html[data-coach-theme="dark"]) .root {
+  color: var(--coach-text, #e8edf5);
+}
+
+/* Başlık & metinler */
+:global(html[data-coach-theme="dark"]) .pageHeader h2,
+:global(html[data-coach-theme="dark"]) .analysisHead h2,
+:global(html[data-coach-theme="dark"]) .analysisHead h3,
+:global(html[data-coach-theme="dark"]) .sectionHead h3,
+:global(html[data-coach-theme="dark"]) .sectionHead h4,
+:global(html[data-coach-theme="dark"]) .courseTitle,
+:global(html[data-coach-theme="dark"]) .examCardTitle,
+:global(html[data-coach-theme="dark"]) .heroValue,
+:global(html[data-coach-theme="dark"]) .recTitle,
+:global(html[data-coach-theme="dark"]) .topicName,
+:global(html[data-coach-theme="dark"]) .railTitle,
+:global(html[data-coach-theme="dark"]) .sideCardHead h3,
+:global(html[data-coach-theme="dark"]) .sideCardHead strong,
+:global(html[data-coach-theme="dark"]) .planSectionHead h3,
+:global(html[data-coach-theme="dark"]) .plannedTitleBtn,
+:global(html[data-coach-theme="dark"]) .decisionHead,
+:global(html[data-coach-theme="dark"]) .topicDetailHead,
+:global(html[data-coach-theme="dark"]) .compareSectionBlock h4 {
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .pageHeader p,
+:global(html[data-coach-theme="dark"]) .heroMeta,
+:global(html[data-coach-theme="dark"]) .examDateText,
+:global(html[data-coach-theme="dark"]) .examRankMeta,
+:global(html[data-coach-theme="dark"]) .recWhy,
+:global(html[data-coach-theme="dark"]) .recTopicLabel,
+:global(html[data-coach-theme="dark"]) .shortNote,
+:global(html[data-coach-theme="dark"]) .drawerHint,
+:global(html[data-coach-theme="dark"]) .sideEmpty,
+:global(html[data-coach-theme="dark"]) .listLabels,
+:global(html[data-coach-theme="dark"]) .trendFoot,
+:global(html[data-coach-theme="dark"]) .boardFoot,
+:global(html[data-coach-theme="dark"]) .lossLegendRow,
+:global(html[data-coach-theme="dark"]) .lossStats,
+:global(html[data-coach-theme="dark"]) .plannedMeta,
+:global(html[data-coach-theme="dark"]) .inlineStats,
+:global(html[data-coach-theme="dark"]) .evidence,
+:global(html[data-coach-theme="dark"]) .reportContext,
+:global(html[data-coach-theme="dark"]) .detailCrumb,
+:global(html[data-coach-theme="dark"]) .courseAvg,
+:global(html[data-coach-theme="dark"]) .rankIndex,
+:global(html[data-coach-theme="dark"]) .expandChevron,
+:global(html[data-coach-theme="dark"]) .mutedActionLink,
+:global(html[data-coach-theme="dark"]) .chartOptions,
+:global(html[data-coach-theme="dark"]) .topicSubRow,
+:global(html[data-coach-theme="dark"]) .followupTop,
+:global(html[data-coach-theme="dark"]) .followupCompare,
+:global(html[data-coach-theme="dark"]) .metricBox {
+  color: var(--coach-muted, #94a3b8);
+}
+
+:global(html[data-coach-theme="dark"]) .pageEyebrow,
+:global(html[data-coach-theme="dark"]) .eyebrow {
+  color: #818cf8;
+}
+
+/* Ana yüzey kartları (beyaz → --coach-card) */
+:global(html[data-coach-theme="dark"]) .viewTabs,
+:global(html[data-coach-theme="dark"]) .typeTabs,
+:global(html[data-coach-theme="dark"]) .toolbar,
+:global(html[data-coach-theme="dark"]) .tools,
+:global(html[data-coach-theme="dark"]) .filterPanel,
+:global(html[data-coach-theme="dark"]) .yearPick,
+:global(html[data-coach-theme="dark"]) .refreshBtn,
+:global(html[data-coach-theme="dark"]) .actionGhost,
+:global(html[data-coach-theme="dark"]) .backButton,
+:global(html[data-coach-theme="dark"]) .courseCard,
+:global(html[data-coach-theme="dark"]) .courseRail,
+:global(html[data-coach-theme="dark"]) .decisionCard,
+:global(html[data-coach-theme="dark"]) .dialogInner,
+:global(html[data-coach-theme="dark"]) .empty,
+:global(html[data-coach-theme="dark"]) .examCard,
+:global(html[data-coach-theme="dark"]) .examCardHead,
+:global(html[data-coach-theme="dark"]) .examCardFoot,
+:global(html[data-coach-theme="dark"]) .examDialogStats,
+:global(html[data-coach-theme="dark"]) .examStrip,
+:global(html[data-coach-theme="dark"]) .followupRow,
+:global(html[data-coach-theme="dark"]) .historyTable,
+:global(html[data-coach-theme="dark"]) .mineSummary,
+:global(html[data-coach-theme="dark"]) .periodPanel,
+:global(html[data-coach-theme="dark"]) .planDrawer,
+:global(html[data-coach-theme="dark"]) .planEmptyBox,
+:global(html[data-coach-theme="dark"]) .planSummary,
+:global(html[data-coach-theme="dark"]) .plannedCard,
+:global(html[data-coach-theme="dark"]) .recCard,
+:global(html[data-coach-theme="dark"]) .secTableWrap,
+:global(html[data-coach-theme="dark"]) .showMore,
+:global(html[data-coach-theme="dark"]) .sideCard,
+:global(html[data-coach-theme="dark"]) .sideCardHead,
+:global(html[data-coach-theme="dark"]) .trendPanel,
+:global(html[data-coach-theme="dark"]) .compare,
+:global(html[data-coach-theme="dark"]) .comparePick,
+:global(html[data-coach-theme="dark"]) .customPickerList,
+:global(html[data-coach-theme="dark"]) .contextNumbers,
+:global(html[data-coach-theme="dark"]) .coachDiagnosis,
+:global(html[data-coach-theme="dark"]) .deferredRow,
+:global(html[data-coach-theme="dark"]) .noteEditor,
+:global(html[data-coach-theme="dark"]) .savedNoteBox,
+:global(html[data-coach-theme="dark"]) .outcome,
+:global(html[data-coach-theme="dark"]) .outcomeToggle,
+:global(html[data-coach-theme="dark"]) .topicDetail,
+:global(html[data-coach-theme="dark"]) .topicRow,
+:global(html[data-coach-theme="dark"]) .periodColumns,
+:global(html[data-coach-theme="dark"]) .deepLink,
+:global(html[data-coach-theme="dark"]) .metricSwitch,
+:global(html[data-coach-theme="dark"]) .stateChips,
+:global(html[data-coach-theme="dark"]) .questionChips,
+:global(html[data-coach-theme="dark"]) .customBanner,
+:global(html[data-coach-theme="dark"]) .secParentRow {
+  background: var(--coach-card, #111827);
+  border-color: var(--coach-border, #263144);
+  color: var(--coach-text, #e8edf5);
+}
+
+/* İkinci seviye yumuşak yüzeyler */
+:global(html[data-coach-theme="dark"]) .examCardFoot,
+:global(html[data-coach-theme="dark"]) .topicDetail,
+:global(html[data-coach-theme="dark"]) .savedNoteBox,
+:global(html[data-coach-theme="dark"]) .noteEditor,
+:global(html[data-coach-theme="dark"]) .secParentRow,
+:global(html[data-coach-theme="dark"]) .deferredRow,
+:global(html[data-coach-theme="dark"]) .outcome,
+:global(html[data-coach-theme="dark"]) .lossBar {
+  background: var(--coach-surface-subtle, #0f172a);
+}
+
+/* İçerideki input / select / button */
+:global(html[data-coach-theme="dark"]) .yearPick select,
+:global(html[data-coach-theme="dark"]) .mineSearch,
+:global(html[data-coach-theme="dark"]) .mineSort,
+:global(html[data-coach-theme="dark"]) .search,
+:global(html[data-coach-theme="dark"]) .search input,
+:global(html[data-coach-theme="dark"]) .filterPanel select,
+:global(html[data-coach-theme="dark"]) .filterPanel input,
+:global(html[data-coach-theme="dark"]) .noteEditor textarea,
+:global(html[data-coach-theme="dark"]) .tools select,
+:global(html[data-coach-theme="dark"]) .toolbar select,
+:global(html[data-coach-theme="dark"]) .toolbar input {
+  background: var(--coach-surface-subtle, #0f172a);
+  border-color: var(--coach-border, #263144);
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .viewTabs button,
+:global(html[data-coach-theme="dark"]) .typeTabs button,
+:global(html[data-coach-theme="dark"]) .metricSwitch button,
+:global(html[data-coach-theme="dark"]) .stateChips button,
+:global(html[data-coach-theme="dark"]) .questionChips button,
+:global(html[data-coach-theme="dark"]) .tools button,
+:global(html[data-coach-theme="dark"]) .toolbar button {
+  color: var(--coach-muted, #94a3b8);
+}
+
+:global(html[data-coach-theme="dark"]) .viewTabs button:hover,
+:global(html[data-coach-theme="dark"]) .typeTabs button:hover,
+:global(html[data-coach-theme="dark"]) .refreshBtn:hover:not(:disabled),
+:global(html[data-coach-theme="dark"]) .actionGhost:hover,
+:global(html[data-coach-theme="dark"]) .backButton:hover,
+:global(html[data-coach-theme="dark"]) .topicRow:hover,
+:global(html[data-coach-theme="dark"]) .showMore:hover {
+  background: var(--coach-surface-hover, #1e293b);
+  color: var(--coach-text, #e8edf5);
+}
+
+/* Aktif sekmeler / rozetler */
+:global(html[data-coach-theme="dark"]) .toolActive,
+:global(html[data-coach-theme="dark"]) .plannedToggleActive,
+:global(html[data-coach-theme="dark"]) .viewTabs button[aria-selected="true"],
+:global(html[data-coach-theme="dark"]) .viewTabs button[aria-pressed="true"] {
+  background: rgba(99, 102, 241, 0.2);
+  border-color: #6366f1;
+  color: #c7d2fe;
+}
+
+:global(html[data-coach-theme="dark"]) .clearSubjectChip,
+:global(html[data-coach-theme="dark"]) .dominancePill,
+:global(html[data-coach-theme="dark"]) .kindPill,
+:global(html[data-coach-theme="dark"]) .typePill,
+:global(html[data-coach-theme="dark"]) .statusTag,
+:global(html[data-coach-theme="dark"]) .topicStatePill,
+:global(html[data-coach-theme="dark"]) .plannedBadge,
+:global(html[data-coach-theme="dark"]) .outcomeState,
+:global(html[data-coach-theme="dark"]) .outcomePlannedTag,
+:global(html[data-coach-theme="dark"]) .recMethod {
+  background: var(--coach-surface-hover, #1e293b);
+  border-color: var(--coach-border, #263144);
+  color: var(--coach-text, #e8edf5);
+}
+
+/* Durum bantları (yeşil / kırmızı / vurgu) */
+:global(html[data-coach-theme="dark"]) .statusBanner,
+:global(html[data-coach-theme="dark"]) .positive,
+:global(html[data-coach-theme="dark"]) .gainBadge {
+  background: rgba(16, 185, 129, 0.14);
+  border-color: rgba(16, 185, 129, 0.35);
+  color: #6ee7b7;
+}
+
+:global(html[data-coach-theme="dark"]) .error,
+:global(html[data-coach-theme="dark"]) .negative,
+:global(html[data-coach-theme="dark"]) .recUrgentPill {
+  background: rgba(239, 68, 68, 0.15);
+  border-color: rgba(239, 68, 68, 0.35);
+  color: #fca5a5;
+}
+
+:global(html[data-coach-theme="dark"]) .recCard strong,
+:global(html[data-coach-theme="dark"]) .recCard h3,
+:global(html[data-coach-theme="dark"]) .recCard h4,
+:global(html[data-coach-theme="dark"]) .planSummary strong,
+:global(html[data-coach-theme="dark"]) .planDrawer h3,
+:global(html[data-coach-theme="dark"]) .sideCard h3,
+:global(html[data-coach-theme="dark"]) .courseNetRow,
+:global(html[data-coach-theme="dark"]) .secTable th,
+:global(html[data-coach-theme="dark"]) .secTable td,
+:global(html[data-coach-theme="dark"]) .historyTable th,
+:global(html[data-coach-theme="dark"]) .historyTable td,
+:global(html[data-coach-theme="dark"]) .examDialogStats strong {
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .secTable th,
+:global(html[data-coach-theme="dark"]) .historyTable th {
+  background: var(--coach-surface-subtle, #0f172a);
+  border-color: var(--coach-border, #263144);
+}
+
+:global(html[data-coach-theme="dark"]) .secTable td,
+:global(html[data-coach-theme="dark"]) .historyTable td {
+  border-color: var(--coach-border-subtle, #1e293b);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * DARK MODE — EXACT COMPOUND SELECTOR PATCH
+ * Tüm alt görünümlerde (> div, [aria-pressed='true'], button, panel)
+ * kalan beyaz yüzeyleri ve görünmez koyu yazıları tamamen kapatır.
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+:global(html[data-coach-theme="dark"]) .planSummary > div,
+:global(html[data-coach-theme="dark"]) .mineSummary > div,
+:global(html[data-coach-theme="dark"]) .trendPanel,
+:global(html[data-coach-theme="dark"]) .subjectPanel,
+:global(html[data-coach-theme="dark"]) .lossPreview,
+:global(html[data-coach-theme="dark"]) .analysisBoard,
+:global(html[data-coach-theme="dark"]) .chartOptions,
+:global(html[data-coach-theme="dark"]) .toolButton,
+:global(html[data-coach-theme="dark"]) .iconButton,
+:global(html[data-coach-theme="dark"]) .inlineSelect,
+:global(html[data-coach-theme="dark"]) .secondaryButton,
+:global(html[data-coach-theme="dark"]) .examStrip button,
+:global(html[data-coach-theme="dark"]) .customPickerList label,
+:global(html[data-coach-theme="dark"]) .periodColumns > div,
+:global(html[data-coach-theme="dark"]) .contextNumbers span,
+:global(html[data-coach-theme="dark"]) .loading,
+:global(html[data-coach-theme="dark"]) .secParentRow th,
+:global(html[data-coach-theme="dark"]) .secParentRow td,
+:global(html[data-coach-theme="dark"]) .historyTable thead th {
+  background: var(--coach-card, #111827);
+  border-color: var(--coach-border, #263144);
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .criteriaStrip {
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.32);
+  color: #6ee7b7;
+}
+
+:global(html[data-coach-theme="dark"]) .viewTabs button[aria-pressed='true'],
+:global(html[data-coach-theme="dark"]) .metricSwitch button[aria-pressed='true'] {
+  background: var(--coach-surface-elevated, #1e293b);
+  color: #a5b4fc;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+}
+
+:global(html[data-coach-theme="dark"]) .typeTabs button,
+:global(html[data-coach-theme="dark"]) .stateChips button {
+  background: var(--coach-surface-subtle, #0f172a);
+  border-color: var(--coach-border, #263144);
+  color: var(--coach-muted, #94a3b8);
+}
+
+:global(html[data-coach-theme="dark"]) .typeTabs button[aria-pressed='true'],
+:global(html[data-coach-theme="dark"]) .stateChips button[aria-pressed='true'] {
+  background: #4f46e5;
+  border-color: #4f46e5;
+  color: #ffffff;
+}
+
+:global(html[data-coach-theme="dark"]) .toolButton:hover,
+:global(html[data-coach-theme="dark"]) .iconButton:hover,
+:global(html[data-coach-theme="dark"]) .inlineSelect:hover,
+:global(html[data-coach-theme="dark"]) .secondaryButton:hover,
+:global(html[data-coach-theme="dark"]) .examStrip button:hover,
+:global(html[data-coach-theme="dark"]) .examCardHead:hover,
+:global(html[data-coach-theme="dark"]) .courseCard:hover,
+:global(html[data-coach-theme="dark"]) .courseRail button:hover,
+:global(html[data-coach-theme="dark"]) .outcomeToggle:hover,
+:global(html[data-coach-theme="dark"]) .typeTabs button:hover:not([aria-pressed='true']),
+:global(html[data-coach-theme="dark"]) .stateChips button:hover:not([aria-pressed='true']) {
+  background: var(--coach-surface-hover, #1e293b);
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .toolActive {
+  background: rgba(99, 102, 241, 0.22) !important;
+  border-color: #6366f1 !important;
+  color: #c7d2fe !important;
+}
+
+:global(html[data-coach-theme="dark"]) .customPickOn {
+  background: rgba(139, 92, 246, 0.2) !important;
+  border-color: #8b5cf6 !important;
+}
+
+:global(html[data-coach-theme="dark"]) .courseCard[aria-pressed='true'],
+:global(html[data-coach-theme="dark"]) .courseRail button[aria-pressed='true'],
+:global(html[data-coach-theme="dark"]) .topicRow[aria-pressed='true'] {
+  background: rgba(99, 102, 241, 0.18);
+  border-color: #6366f1;
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .courseRail button {
+  color: var(--coach-muted, #94a3b8);
+}
+
+:global(html[data-coach-theme="dark"]) .courseRail button b {
+  background: var(--coach-surface-hover, #1e293b);
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .courseNetRow strong,
+:global(html[data-coach-theme="dark"]) .courseNetRow span,
+:global(html[data-coach-theme="dark"]) .courseCard strong,
+:global(html[data-coach-theme="dark"]) .courseCard b,
+:global(html[data-coach-theme="dark"]) .examCard strong,
+:global(html[data-coach-theme="dark"]) .examCard b,
+:global(html[data-coach-theme="dark"]) .examCard h3,
+:global(html[data-coach-theme="dark"]) .examCardTitle,
+:global(html[data-coach-theme="dark"]) .examRankMeta,
+:global(html[data-coach-theme="dark"]) .examRankMeta strong,
+:global(html[data-coach-theme="dark"]) .mineSummary strong,
+:global(html[data-coach-theme="dark"]) .mineSummary b,
+:global(html[data-coach-theme="dark"]) .planSummary strong,
+:global(html[data-coach-theme="dark"]) .planSummary b,
+:global(html[data-coach-theme="dark"]) .decisionCard strong,
+:global(html[data-coach-theme="dark"]) .decisionCard h3,
+:global(html[data-coach-theme="dark"]) .decisionCard h4,
+:global(html[data-coach-theme="dark"]) .decisionCard button,
+:global(html[data-coach-theme="dark"]) .sideCardHead,
+:global(html[data-coach-theme="dark"]) .sideCardHead span,
+:global(html[data-coach-theme="dark"]) .sideCardHead b,
+:global(html[data-coach-theme="dark"]) .topicRow strong,
+:global(html[data-coach-theme="dark"]) .topicDetail h3,
+:global(html[data-coach-theme="dark"]) .topicDetail h4,
+:global(html[data-coach-theme="dark"]) .topicDetail strong,
+:global(html[data-coach-theme="dark"]) .analysisBoard h3,
+:global(html[data-coach-theme="dark"]) .analysisBoard h4,
+:global(html[data-coach-theme="dark"]) .lossPreview h3,
+:global(html[data-coach-theme="dark"]) .lossPreview strong,
+:global(html[data-coach-theme="dark"]) .trendPanel h3,
+:global(html[data-coach-theme="dark"]) .trendPanel strong,
+:global(html[data-coach-theme="dark"]) .subjectPanel h3 {
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .statusTag[data-tone='up'],
+:global(html[data-coach-theme="dark"]) .topicStatePill[data-state='improving_loss'] {
+  background: rgba(16, 185, 129, 0.16);
+  color: #6ee7b7;
+}
+
+:global(html[data-coach-theme="dark"]) .statusTag[data-tone='down'],
+:global(html[data-coach-theme="dark"]) .dominancePill[data-kind='wrong'],
+:global(html[data-coach-theme="dark"]) .topicStatePill[data-state='recurring'],
+:global(html[data-coach-theme="dark"]) .outcomeState[data-state='recurring'],
+:global(html[data-coach-theme="dark"]) .questionChips em {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fda4af;
+}
+
+:global(html[data-coach-theme="dark"]) .statusTag[data-tone='warn'],
+:global(html[data-coach-theme="dark"]) .dominancePill[data-kind='empty'],
+:global(html[data-coach-theme="dark"]) .topicStatePill[data-state='new_drop'],
+:global(html[data-coach-theme="dark"]) .outcomeState[data-state='new_drop'],
+:global(html[data-coach-theme="dark"]) .questionChips em[data-result='B'] {
+  background: rgba(245, 158, 11, 0.16);
+  color: #fcd34d;
+}
+
+:global(html[data-coach-theme="dark"]) .mineSearch input,
+:global(html[data-coach-theme="dark"]) .mineSort select,
+:global(html[data-coach-theme="dark"]) .comparePick select,
+:global(html[data-coach-theme="dark"]) .compare button {
+  background: var(--coach-surface-subtle, #0f172a);
+  border-color: var(--coach-border, #263144);
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .shell .compare,
+:global(html[data-coach-theme="dark"]) .shell .mineSearch,
+:global(html[data-coach-theme="dark"]) .shell .mineSort {
+  background: var(--coach-card, #111827);
+  border-color: var(--coach-border, #263144);
+  color: var(--coach-text, #e8edf5);
+}
+
+/* ═══ Final Surgical Dark-Mode Micro-Fixes ═══ */
+:global(html[data-coach-theme="dark"]) .heroMeta b,
+:global(html[data-coach-theme="dark"]) .trendFoot b,
+:global(html[data-coach-theme="dark"]) .decisionCard b,
+:global(html[data-coach-theme="dark"]) .decisionCard p,
+:global(html[data-coach-theme="dark"]) .topicRow,
+:global(html[data-coach-theme="dark"]) .topicRow b,
+:global(html[data-coach-theme="dark"]) .topicRow strong,
+:global(html[data-coach-theme="dark"]) .topicRow span,
+:global(html[data-coach-theme="dark"]) .topicRow h4,
+:global(html[data-coach-theme="dark"]) .topicDetailHead h3,
+:global(html[data-coach-theme="dark"]) .topicDetailHead h4,
+:global(html[data-coach-theme="dark"]) .outcomeToggle,
+:global(html[data-coach-theme="dark"]) .outcomeToggle strong,
+:global(html[data-coach-theme="dark"]) .outcomeToggle span,
+:global(html[data-coach-theme="dark"]) .outcomeGroup,
+:global(html[data-coach-theme="dark"]) .outcomeGroup strong,
+:global(html[data-coach-theme="dark"]) .sideCardHead h4 {
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .sideCardHead span {
+  background: rgba(99, 102, 241, 0.22);
+  color: #c7d2fe;
+}
+
+:global(html[data-coach-theme="dark"]) .trendPanel svg rect[fill="#fff"],
+:global(html[data-coach-theme="dark"]) .trendPanel svg rect[fill="#ffffff"],
+:global(html[data-coach-theme="dark"]) .trendPanel svg rect[fill="#f8fafc"],
+:global(html[data-coach-theme="dark"]) .trendPanel > div {
+  background: transparent;
+  fill: transparent;
+}
+
+/* ═══ Outcome Row Names & Compare Drawer Overflow/Contrast Fix ═══ */
+:global(html[data-coach-theme="dark"]) .outcomeToggle b,
+:global(html[data-coach-theme="dark"]) .outcomeToggle > span,
+:global(html[data-coach-theme="dark"]) .outcomeToggle > span > b,
+:global(html[data-coach-theme="dark"]) .dialogInner header,
+:global(html[data-coach-theme="dark"]) .dialogInner header h2,
+:global(html[data-coach-theme="dark"]) .dialogInner header h3,
+:global(html[data-coach-theme="dark"]) .dialogInner header button,
+:global(html[data-coach-theme="dark"]) .compare summary,
+:global(html[data-coach-theme="dark"]) .comparePick label,
+:global(html[data-coach-theme="dark"]) .compare th,
+:global(html[data-coach-theme="dark"]) .compare td {
+  color: var(--coach-text, #e8edf5);
+}
+
+.dialogInner {
+  max-width: min(640px, 100vw);
+  overflow-x: hidden;
+  box-sizing: border-box;
+}
+
+.compare {
+  min-width: 0;
+  overflow: hidden;
+  padding: 16px;
+  border-radius: 14px;
+}
+
+.compare summary {
+  font-size: 13.5px;
+  font-weight: 700;
+  margin-bottom: 12px;
+  cursor: pointer;
+}
+
+.comparePick {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  min-width: 0;
+  margin: 12px 0;
+}
+
+.comparePick label {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.comparePick select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 10px;
+}
+
+.comparePick button {
+  width: 100%;
+  min-width: 0;
+  height: 36px;
+  border-radius: 10px;
+  font-weight: 600;
+}
+
+.compare table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+}
+
+.compare th,
+.compare td {
+  padding: 9px 8px;
+  word-wrap: break-word;
+}
+
+@media (max-width: 560px) {
+  .comparePick {
+    grid-template-columns: 1fr;
+  }
+}

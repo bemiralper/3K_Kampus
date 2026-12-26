@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { AlertTriangle, Award, Ban, BarChart3, BookOpen, CalendarClock, ChevronLeft, FileText, FolderOpen, MessageSquare, ThumbsUp, XCircle } from "lucide-react";
 import { useVectorPrint } from "@/lib/useVectorPrint";
 import { downloadAssignmentServerPdf, fetchAssignmentReport } from "@/lib/resources-api";
 import AssignmentNotifySendModal, { formatNotifySentToast } from "@/components/odev/AssignmentNotifySendModal";
@@ -193,19 +194,28 @@ const formatDate = (d: string | null) => {
   return new Date(d).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric" });
 };
 
-const getGrade = (pct: number): { label: string; color: string; bg: string; emoji: string } => {
-  if (pct >= 90) return { label: "Mükemmel", color: "#16a34a", bg: "#f0fdf4", emoji: "🌟" };
-  if (pct >= 75) return { label: "İyi", color: "#2563eb", bg: "#eff6ff", emoji: "👍" };
-  if (pct >= 60) return { label: "Orta", color: "#d97706", bg: "#fffbeb", emoji: "📊" };
-  if (pct >= 40) return { label: "Geliştirilmeli", color: "#ea580c", bg: "#fff7ed", emoji: "⚠️" };
-  return { label: "Yetersiz", color: "#dc2626", bg: "#fef2f2", emoji: "❌" };
+const getGrade = (pct: number): { label: string; color: string; bg: string; kind: "excellent" | "good" | "mid" | "warn" | "low" } => {
+  if (pct >= 90) return { label: "Mükemmel", color: "#059669", bg: "rgba(16, 185, 129, 0.12)", kind: "excellent" };
+  if (pct >= 75) return { label: "İyi", color: "#0262a7", bg: "rgba(2, 98, 167, 0.12)", kind: "good" };
+  if (pct >= 60) return { label: "Orta", color: "#b45309", bg: "rgba(245, 158, 11, 0.12)", kind: "mid" };
+  if (pct >= 40) return { label: "Geliştirilmeli", color: "#c2410c", bg: "rgba(234, 88, 12, 0.12)", kind: "warn" };
+  return { label: "Yetersiz", color: "#be123c", bg: "rgba(225, 29, 72, 0.1)", kind: "low" };
 };
+
+function GradeIcon({ kind, color }: { kind: "excellent" | "good" | "mid" | "warn" | "low"; color: string }) {
+  const props = { size: 22, strokeWidth: 2, style: { color } };
+  if (kind === "excellent") return <Award {...props} />;
+  if (kind === "good") return <ThumbsUp {...props} />;
+  if (kind === "mid") return <BarChart3 {...props} />;
+  if (kind === "warn") return <AlertTriangle {...props} />;
+  return <XCircle {...props} />;
+}
 
 const getCompletionBadge = (cs: string) => {
   switch (cs) {
-    case "DONE": return { bg: "#dcfce7", text: "#16a34a", label: "Yaptı" };
-    case "NOT_DONE": return { bg: "#fee2e2", text: "#dc2626", label: "Yapmadı" };
-    case "PARTIAL": return { bg: "#fef3c7", text: "#d97706", label: "Eksik" };
+    case "DONE": return { bg: "rgba(16, 185, 129, 0.12)", text: "#047857", label: "Tamam" };
+    case "NOT_DONE": return { bg: "rgba(225, 29, 72, 0.1)", text: "#be123c", label: "Çözülmedi" };
+    case "PARTIAL": return { bg: "rgba(245, 158, 11, 0.12)", text: "#b45309", label: "Kısmi" };
     default: return { bg: "#f1f5f9", text: "#94a3b8", label: "Beklemede" };
   }
 };
@@ -290,7 +300,8 @@ function ReportTaskRow({ task, topicName }: { task: AssignmentTask; topicName: s
             fontSize: 9, color: "#6d28d9", fontStyle: "italic", marginTop: 2, lineHeight: 1.2,
             wordBreak: "break-word",
           }}>
-            💬 {task.coach_evaluation_note}
+            <MessageSquare size={10} strokeWidth={2} style={{ display: "inline", verticalAlign: "-1px", marginRight: 4, opacity: 0.7 }} aria-hidden />
+            {task.coach_evaluation_note}
           </div>
         )}
         {task.student_feedback && (
@@ -321,36 +332,62 @@ function ReportTaskRow({ task, topicName }: { task: AssignmentTask; topicName: s
 function BookCumulativeBlock({ bookCum }: { bookCum: BookCumulative }) {
   if (!bookCum || bookCum.cumulative_total_questions <= 0) return null;
   const kindLabel = quotaKindLabel(bookCum.quota_kind) || "Kitap";
+  const pct = Math.round((bookCum.cumulative_completed_questions / bookCum.cumulative_total_questions) * 100);
   return (
     <div style={{
-      margin: "8px 10px 8px",
-      padding: "8px 12px",
-      background: bookCum.quota_kind === "PROBLEM"
-        ? "linear-gradient(135deg, #fff7ed 0%, #ffedd5 100%)"
-        : "linear-gradient(135deg, #e0f2fe 0%, #f0f9ff 100%)",
-      borderRadius: 8,
-      border: bookCum.quota_kind === "PROBLEM" ? "1px solid #fdba74" : "1px solid #7dd3fc",
+      margin: "6px 10px 8px",
+      padding: "7px 12px",
+      background: "#f8fafc",
+      borderRadius: 9,
+      border: "1px solid #e2e8f0",
+      borderLeft: "3px solid #0262a7",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+      flexWrap: "wrap",
     }}>
-      <div style={{
-        fontSize: 11, fontWeight: 700,
-        color: bookCum.quota_kind === "PROBLEM" ? "#b45309" : "#0369a1",
-        marginBottom: 6,
-      }}>
-        {quotaBookIcon(bookCum.quota_kind)} {kindLabel} kitabı — bugüne kadar
-        {bookCum.cumulative_assignment_count > 1 && (
-          <span style={{ fontSize: 11, fontWeight: 500, opacity: 0.75, marginLeft: 6 }}>
-            ({bookCum.cumulative_assignment_count} ödev)
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", minWidth: 0 }}>
+        <span style={{
+          fontSize: 10.5, fontWeight: 700, color: "#0262a7",
+          display: "inline-flex", alignItems: "center", gap: 5, whiteSpace: "nowrap",
+        }}>
+          <BookOpen size={11} strokeWidth={2.2} aria-hidden />
+          {kindLabel} Toplamı
+          {bookCum.cumulative_assignment_count > 1 && (
+            <span style={{ fontWeight: 500, color: "#64748b" }}>
+              ({bookCum.cumulative_assignment_count} ödev)
+            </span>
+          )}
+        </span>
+        <span style={{ width: 1, height: 14, background: "#cbd5e1" }} />
+        <span style={{ fontSize: 11, color: "#334155", whiteSpace: "nowrap" }}>
+          <strong style={{ color: "#0f172a", fontWeight: 700 }}>
+            {bookCum.cumulative_completed_questions}/{bookCum.cumulative_total_questions}
+          </strong>{" "}soru
+          <span style={{ color: "#64748b", fontSize: 10, marginLeft: 5 }}>
+            (bu ödev: {bookCum.current_completed_questions}/{bookCum.current_total_questions})
           </span>
-        )}
-      </div>
-      <div style={{ fontSize: 16, fontWeight: 800, color: "#1e293b" }}>
-        {bookCum.cumulative_completed_questions}
-        <span style={{ fontSize: 12, fontWeight: 500, color: "#94a3b8" }}>
-          {" "}/ {bookCum.cumulative_total_questions} soru
         </span>
       </div>
-      <div style={{ fontSize: 10, color: "#64748b", marginTop: 2 }}>
-        Bu ödevde: {bookCum.current_completed_questions}/{bookCum.current_total_questions} soru
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        <div style={{ width: 64, height: 5, borderRadius: 999, background: "#e2e8f0", overflow: "hidden" }}>
+          <div style={{
+            height: "100%",
+            width: `${Math.max(0, Math.min(100, pct))}%`,
+            background: pct >= 75 ? "#10b981" : "#0262a7",
+            borderRadius: 999,
+          }} />
+        </div>
+        <span style={{
+          fontSize: 11,
+          fontWeight: 800,
+          color: pct >= 75 ? "#059669" : "#0262a7",
+          minWidth: 28,
+          textAlign: "right",
+        }}>
+          %{pct}
+        </span>
       </div>
     </div>
   );
@@ -362,76 +399,73 @@ function TopicCumulativeBlock({ topicCum }: { topicCum: TopicCumulative }) {
   }
   return (
     <div style={{
-      margin: "8px 10px 4px",
-      padding: "8px 12px",
-      background: "linear-gradient(135deg, #ede9fe 0%, #faf5ff 100%)",
-      borderRadius: 8,
-      border: "1px solid #ddd6fe",
+      margin: "6px 10px 4px",
+      padding: "7px 12px",
+      background: "#f8fafc",
+      borderRadius: 9,
+      border: "1px solid #e2e8f0",
+      borderLeft: "3px solid #0262a7",
+      display: "flex",
+      alignItems: "center",
+      justifyContent: "space-between",
+      gap: 12,
+      flexWrap: "wrap",
     }}>
-      <div style={{
-        fontSize: 11, fontWeight: 700, color: "#7c3aed", marginBottom: 6,
-        display: "flex", alignItems: "center", gap: 4,
-      }}>
-        📊 Bu Konudan Bugüne Kadar Toplam
-        {topicCum.cumulative_assignment_count > 1 && (
-          <span style={{ fontSize: 12, fontWeight: 500, color: "#a78bfa" }}>
-            ({topicCum.cumulative_assignment_count} ödevden)
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", minWidth: 0 }}>
+        <span style={{
+          fontSize: 10.5, fontWeight: 700, color: "#0262a7",
+          display: "inline-flex", alignItems: "center", gap: 5,
+          whiteSpace: "nowrap",
+        }}>
+          <BarChart3 size={11} strokeWidth={2.2} aria-hidden />
+          Konu Toplamı
+          {topicCum.cumulative_assignment_count > 1 && (
+            <span style={{ fontWeight: 500, color: "#64748b" }}>
+              ({topicCum.cumulative_assignment_count} ödev)
+            </span>
+          )}
+        </span>
+        <span style={{ width: 1, height: 14, background: "#cbd5e1" }} />
+        {topicCum.cumulative_total_questions > 0 && (
+          <span style={{ fontSize: 11, color: "#334155", whiteSpace: "nowrap" }}>
+            <strong style={{ color: "#0f172a", fontWeight: 700 }}>
+              {topicCum.cumulative_completed_questions}/{topicCum.cumulative_total_questions}
+            </strong>{" "}soru
+            <span style={{ color: "#64748b", fontSize: 10, marginLeft: 5 }}>
+              (bu ödev: {topicCum.current_completed_questions}/{topicCum.current_total_questions})
+            </span>
+          </span>
+        )}
+        {topicCum.cumulative_total_pages > 0 && (
+          <span style={{ fontSize: 11, color: "#334155", whiteSpace: "nowrap" }}>
+            <strong style={{ color: "#0f172a", fontWeight: 700 }}>
+              {topicCum.cumulative_completed_pages}/{topicCum.cumulative_total_pages}
+            </strong>{" "}sayfa
+            <span style={{ color: "#64748b", fontSize: 10, marginLeft: 5 }}>
+              (bu ödev: {topicCum.current_completed_pages}/{topicCum.current_total_pages})
+            </span>
           </span>
         )}
       </div>
-      <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>
-        {topicCum.cumulative_total_questions > 0 && (
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <div style={{
-              width: 28, height: 28, borderRadius: 6, background: "#10b981",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              color: "white", fontSize: 11, fontWeight: 700,
-            }}>
-              📝
-            </div>
-            <div>
-              <div style={{ fontSize: 16, fontWeight: 800, color: "#1e293b" }}>
-                {topicCum.cumulative_completed_questions}
-                <span style={{ fontSize: 12, fontWeight: 500, color: "#94a3b8" }}>
-                  {" "}/ {topicCum.cumulative_total_questions} soru
-                </span>
-              </div>
-              <div style={{ fontSize: 10, color: "#64748b" }}>
-                Bu ödevde: {topicCum.current_completed_questions}/{topicCum.current_total_questions} soru
-              </div>
-            </div>
-          </div>
-        )}
-        {topicCum.cumulative_total_pages > 0 && (
-          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
-            <div style={{
-              width: 28, height: 28, borderRadius: 6, background: "#8b5cf6",
-              display: "flex", alignItems: "center", justifyContent: "center",
-              color: "white", fontSize: 11, fontWeight: 700,
-            }}>
-              📄
-            </div>
-            <div>
-              <div style={{ fontSize: 16, fontWeight: 800, color: "#1e293b" }}>
-                {topicCum.cumulative_completed_pages}
-                <span style={{ fontSize: 12, fontWeight: 500, color: "#94a3b8" }}>
-                  {" "}/ {topicCum.cumulative_total_pages} sayfa
-                </span>
-              </div>
-              <div style={{ fontSize: 10, color: "#64748b" }}>
-                Bu ödevde: {topicCum.current_completed_pages}/{topicCum.current_total_pages} sayfa
-              </div>
-            </div>
-          </div>
-        )}
-        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center" }}>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+        <div style={{ width: 64, height: 5, borderRadius: 999, background: "#e2e8f0", overflow: "hidden" }}>
           <div style={{
-            padding: "4px 12px", background: "#7c3aed", borderRadius: 16,
-            color: "white", fontSize: 11, fontWeight: 700,
-          }}>
-            %{topicCum.cumulative_completion_percent} tamamlandı
-          </div>
+            height: "100%",
+            width: `${Math.max(0, Math.min(100, topicCum.cumulative_completion_percent))}%`,
+            background: topicCum.cumulative_completion_percent >= 75 ? "#10b981" : "#0262a7",
+            borderRadius: 999,
+          }} />
         </div>
+        <span style={{
+          fontSize: 11,
+          fontWeight: 800,
+          color: topicCum.cumulative_completion_percent >= 75 ? "#059669" : "#0262a7",
+          minWidth: 28,
+          textAlign: "right",
+        }}>
+          %{topicCum.cumulative_completion_percent}
+        </span>
       </div>
     </div>
   );
@@ -481,6 +515,7 @@ export default function OdevKontrolReportClient({
   const [error, setError] = useState<string | null>(null);
   const [showSendModal, setShowSendModal] = useState(false);
   const [sendToast, setSendToast] = useState<string | null>(null);
+  const [avatarFailed, setAvatarFailed] = useState(false);
 
   const fetchReport = useCallback(async () => {
     setLoading(true);
@@ -652,7 +687,10 @@ export default function OdevKontrolReportClient({
         {/* TOOLBAR */}
         <div className="ok-report-toolbar">
           <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
-            <Link href={paths.detail(assignmentId)} className="ok-btn-secondary">← Geri</Link>
+            <Link href={paths.detail(assignmentId)} className="ok-btn-secondary">
+              <ChevronLeft size={15} strokeWidth={2.2} aria-hidden />
+              <span>Geri</span>
+            </Link>
             <h3 style={{ fontSize: 15, fontWeight: 600, margin: 0, color: "#1e293b" }}>
               Detaylı Sonuç Raporu
             </h3>
@@ -680,8 +718,7 @@ export default function OdevKontrolReportClient({
             <button
               type="button"
               onClick={() => setShowSendModal(true)}
-              className="ok-btn-secondary"
-              style={{ background: "#ecfdf5", borderColor: "#6ee7b7", color: "#047857" }}
+              className="ok-btn-secondary ok-rapor-wa"
               title="Veli ve öğrenciye ödev kontrol raporu PDF'ini WhatsApp ile gönder"
             >
               WhatsApp Gönder (PDF)
@@ -694,11 +731,13 @@ export default function OdevKontrolReportClient({
         {/* A4 CONTENT */}
         <div ref={printRef} id="rapor-print-area" style={{
           padding: orientation === "landscape" ? "12px 14px" : "14px 10px",
-          fontFamily: "'Poppins', sans-serif",
-          color: "#172b4c", lineHeight: 1.4,
+          fontFamily: "'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif",
+          color: "#0f172a", lineHeight: 1.42,
+          letterSpacing: "-0.01em",
           maxWidth: orientation === "landscape" ? 1100 : 860,
           margin: "0 auto",
         }}>
+          <style>{`@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');`}</style>
         {/* HEADER — plan PDF ile aynı kompakt dil */}
         <div className="ok-report-header">
           <div style={{ position: "absolute", top: -24, right: -24, width: 80, height: 80, borderRadius: "50%", background: "rgba(255,255,255,0.08)" }} />
@@ -741,12 +780,13 @@ export default function OdevKontrolReportClient({
             background: "rgba(255,255,255,0.12)", borderRadius: 8,
             padding: "7px 12px",
           }}>
-            {report.student_info?.profil_foto ? (
+            {report.student_info?.profil_foto && !avatarFailed ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={report.student_info.profil_foto}
                 alt={report.student_name}
                 crossOrigin="anonymous"
+                onError={() => setAvatarFailed(true)}
                 style={{
                   width: 34, height: 34, borderRadius: "50%", objectFit: "cover",
                   border: "1.5px solid rgba(255,255,255,0.5)", flexShrink: 0,
@@ -782,7 +822,7 @@ export default function OdevKontrolReportClient({
               {report.coach_name && (
                 <>
                   <div style={{ width: 1, background: "rgba(255,255,255,0.3)" }} />
-                  <div style={{ textAlign: "center", maxWidth: 90 }}>
+                  <div style={{ textAlign: "center", maxWidth: 160 }}>
                     <div style={{ fontSize: 8, opacity: 0.7, lineHeight: 1.2 }}>Koç</div>
                     <div style={{ fontWeight: 600, lineHeight: 1.2, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{report.coach_name}</div>
                   </div>
@@ -792,69 +832,43 @@ export default function OdevKontrolReportClient({
           </div>
         </div>
 
-        {/* Özet sütun kutuları — plan PDF ile aynı dil */}
-        <div style={{ display: "flex", gap: 4, marginBottom: 10, flexWrap: "wrap" }}>
-          <MetaCol
-            label="Görev"
-            value={`${summary.done_tasks}/${summary.total_tasks}`}
-            minWidth={56}
-            valueColor="#4338ca"
-            borderColor="#c7d2fe"
-            background="#eef2ff"
-          />
-          {hasQuestions && (
-            <MetaCol
-              label="Soru"
-              value={`${summary.completed_questions}/${summary.total_questions}`}
-              minWidth={56}
-              valueColor="#ea580c"
-              borderColor="#fed7aa"
-              background="#fff7ed"
-            />
-          )}
-          {hasPages && (
-            <MetaCol
-              label="Sayfa"
-              value={`${summary.completed_pages}/${summary.total_pages}`}
-              minWidth={56}
-              valueColor="#be185d"
-              borderColor="#fbcfe8"
-              background="#fdf2f8"
-            />
-          )}
-          <MetaCol
-            label="Başarı"
-            value={`%${summary.overall_completion_percent}`}
-            minWidth={56}
-            valueColor={grade.color}
-            borderColor="#e2e8f0"
-            background="#fff"
-          />
-          <MetaCol
-            label="Yaptı"
-            value={String(summary.done_tasks)}
-            minWidth={48}
-            valueColor="#16a34a"
-            borderColor="#bbf7d0"
-            background="#f0fdf4"
-          />
-          <MetaCol
-            label="Eksik"
-            value={String(summary.partial_tasks)}
-            minWidth={48}
-            valueColor="#d97706"
-            borderColor="#fde68a"
-            background="#fffbeb"
-          />
-          <MetaCol
-            label="Yapmadı"
-            value={String(summary.not_done_tasks)}
-            minWidth={48}
-            valueColor="#dc2626"
-            borderColor="#fecaca"
-            background="#fef2f2"
-          />
-        </div>
+        {/* Tekrar eden MetaCol şeridi kaldırıldı — yerine pedagojik Öncelikli Tekrar bandı */}
+        {(() => {
+          const weakTopics = Array.from(
+            new Set(
+              (report.lessons || [])
+                .flatMap((l) =>
+                  (l.tasks || [])
+                    .filter((t) => t.completion_status === "NOT_DONE" || t.completion_status === "PARTIAL")
+                    .map((t) => (t.content_topic_name || l.topic_name || l.lesson_name || "").trim())
+                    .filter(Boolean),
+                ),
+            ),
+          ).slice(0, 4);
+          if (weakTopics.length === 0) return null;
+          return (
+            <div
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 8,
+                flexWrap: "wrap",
+                padding: "8px 12px",
+                marginBottom: 12,
+                borderRadius: 10,
+                background: "#f8fafc",
+                border: "1px solid #e2e8f0",
+                borderLeft: "3.5px solid #b45309",
+                fontSize: 11.5,
+                color: "#334155",
+              }}
+            >
+              <AlertTriangle size={13} strokeWidth={2.2} style={{ color: "#b45309", flexShrink: 0 }} aria-hidden />
+              <strong style={{ color: "#0f172a", fontWeight: 700 }}>Öncelikli Tekrar:</strong>
+              <span>{weakTopics.join(" · ")}</span>
+            </div>
+          );
+        })()}
 
         {/* ====== GEÇ TESLİM / ERTELEME UYARI KUTUSU ====== */}
         {(report.is_late_submission || report.postpone_count > 0) && (
@@ -863,8 +877,8 @@ export default function OdevKontrolReportClient({
             {report.is_late_submission && (
               <div style={{ padding: "14px 20px", background: "linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)", borderBottom: report.postpone_count > 0 ? "1px solid #fecaca" : "none" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <span style={{ fontSize: 16 }}>⚠️</span>
-                  <span style={{ fontSize: 14, fontWeight: 700, color: "#dc2626" }}>
+                  <AlertTriangle size={15} strokeWidth={2.2} style={{ color: "#dc2626", flexShrink: 0 }} aria-hidden />
+                  <span style={{ fontSize: 13, fontWeight: 700, color: "#be123c" }}>
                     Geç Teslim — {report.late_days} gün gecikme
                   </span>
                 </div>
@@ -874,7 +888,7 @@ export default function OdevKontrolReportClient({
                 </div>
                 {report.late_submission_note && (
                   <div style={{ marginTop: 8, padding: "10px 14px", background: "rgba(255,255,255,0.7)", borderRadius: 8, border: "1px solid #fecaca", fontSize: 12, color: "#7f1d1d" }}>
-                    📝 <strong>Geç Teslim Notu:</strong> {report.late_submission_note}
+                    <strong>Geç Teslim Notu:</strong> {report.late_submission_note}
                   </div>
                 )}
               </div>
@@ -883,8 +897,8 @@ export default function OdevKontrolReportClient({
             {report.postpone_count > 0 && (
               <div style={{ padding: "14px 20px", background: "linear-gradient(135deg, #fffbeb 0%, #fef3c7 100%)" }}>
                 <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 6 }}>
-                  <span style={{ fontSize: 16 }}>📅</span>
-                  <span style={{ fontSize: 14, fontWeight: 700, color: "#b45309" }}>
+                  <CalendarClock size={15} strokeWidth={2.2} style={{ color: "#b45309", flexShrink: 0 }} aria-hidden />
+                  <span style={{ fontSize: 13, fontWeight: 700, color: "#b45309" }}>
                     {report.postpone_count} Kez Ertelendi
                   </span>
                 </div>
@@ -896,7 +910,7 @@ export default function OdevKontrolReportClient({
                 </div>
                 {report.postpone_reason && (
                   <div style={{ marginTop: 8, padding: "10px 14px", background: "rgba(255,255,255,0.7)", borderRadius: 8, border: "1px solid #fde68a", fontSize: 12, color: "#78350f" }}>
-                    📝 <strong>Erteleme Sebebi:</strong> {report.postpone_reason}
+                    <strong>Erteleme Sebebi:</strong> {report.postpone_reason}
                   </div>
                 )}
               </div>
@@ -909,15 +923,15 @@ export default function OdevKontrolReportClient({
           <div className="page-break-avoid" style={{ borderRadius: 12, overflow: "hidden", marginBottom: 16, border: "2px solid #dc2626", boxShadow: "0 2px 8px rgba(220,38,38,0.12)" }}>
             <div style={{ padding: "16px 20px", background: "linear-gradient(135deg, #fef2f2 0%, #fee2e2 100%)" }}>
               <div style={{ display: "flex", alignItems: "center", gap: 10, marginBottom: 8 }}>
-                <span style={{ fontSize: 20 }}>🚫</span>
-                <span style={{ fontSize: 16, fontWeight: 800, color: "#dc2626" }}>ÖDEV GETİRİLMEDİ</span>
+                <Ban size={16} strokeWidth={2.2} style={{ color: "#be123c", flexShrink: 0 }} aria-hidden />
+                <span style={{ fontSize: 14, fontWeight: 800, color: "#be123c" }}>ÖDEV GETİRİLMEDİ</span>
               </div>
               <div style={{ fontSize: 13, fontWeight: 600, color: "#991b1b", marginBottom: 4 }}>
                 Sebep: {report.non_submission_reason === "NOT_BROUGHT" ? "Öğrenci ödevi getirmedi" : report.non_submission_reason === "NOT_DONE" ? "Öğrenci ödevi yapmamış" : report.non_submission_reason === "CONTROL_NOT_POSSIBLE" ? "Ödev kontrolü yapılamadı" : "Diğer"}
               </div>
               {report.non_submission_note && (
                 <div style={{ marginTop: 8, padding: "10px 14px", background: "rgba(255,255,255,0.7)", borderRadius: 8, border: "1px solid #fecaca", fontSize: 12, color: "#7f1d1d" }}>
-                  📝 <strong>Not:</strong> {report.non_submission_note}
+                  <strong>Not:</strong> {report.non_submission_note}
                 </div>
               )}
             </div>
@@ -926,135 +940,236 @@ export default function OdevKontrolReportClient({
 
         {report.description && (
           <div style={{
-            padding: "8px 12px", marginBottom: 12,
-            background: "#fffbeb", border: "1px solid #fde68a",
-            borderRadius: 8, fontSize: 11, color: "#92400e", lineHeight: 1.5,
+            padding: "10px 14px", marginBottom: 12,
+            background: "#f8fafc", border: "1px solid #e2e8f0", borderLeft: "3.5px solid #0262a7",
+            borderRadius: 10, fontSize: 12, color: "#334155", lineHeight: 1.5,
           }}>
-            <strong>📌 Koç Notu:</strong>
-            <div style={{ marginTop: 4 }}><NoteHtml html={report.description} /></div>
+            <div style={{ display: "inline-flex", alignItems: "center", gap: 6, fontWeight: 700, color: "#0262a7", marginBottom: 3 }}>
+              <FileText size={13} strokeWidth={2.2} aria-hidden />
+              <span>Koç Notu</span>
+            </div>
+            <div><NoteHtml html={report.description} /></div>
           </div>
         )}
 
-        {/* ====== BOLUM 2: DEGERLENDIRME + GÖREV DURUMLARI ====== */}
-        <div className="ok-report-eval-panel">
-          {/* Sol: Değerlendirme + İlerleme barı */}
-          <div style={{ padding: "16px 20px", display: "flex", alignItems: "center", gap: 14, borderRight: "1px solid #e2e8f0" }}>
-            <div style={{ fontSize: 40 }}>{grade.emoji}</div>
-            <div style={{ flex: 1 }}>
-              <div style={{ display: "flex", alignItems: "baseline", gap: 8 }}>
-                <span style={{ fontSize: 20, fontWeight: 800, color: grade.color }}>{grade.label}</span>
-                <span style={{ fontSize: 15, color: "#64748b" }}>·</span>
-                <span style={{ fontSize: 26, fontWeight: 800, color: grade.color }}>%{summary.overall_completion_percent}</span>
-              </div>
-              <div style={{ height: 10, background: "#e2e8f0", borderRadius: 5, marginTop: 8, overflow: "hidden" }}>
-                <div style={{ height: "100%", width: `${summary.overall_completion_percent}%`, background: `linear-gradient(90deg, ${grade.color}, ${grade.color}cc)`, borderRadius: 5, transition: "width 0.8s" }} />
-              </div>
-              <div style={{ fontSize: 12, color: "#94a3b8", marginTop: 5 }}>
-                {summary.done_tasks} yaptı · {summary.partial_tasks} eksik · {summary.not_done_tasks} yapmadı
-                {summary.pending_tasks > 0 ? ` · ${summary.pending_tasks} bekliyor` : ""}
-              </div>
-            </div>
-          </div>
-          {/* Sağ: Görev dağılımı - kompakt kutular */}
-          <div style={{ display: "flex", alignItems: "stretch", gap: 0, padding: "0" }}>
-            {[
-              { value: summary.done_tasks, label: "Yaptı", color: "#16a34a", bg: "#f0fdf4" },
-              { value: summary.partial_tasks, label: "Eksik", color: "#d97706", bg: "#fffbeb" },
-              { value: summary.not_done_tasks, label: "Yapmadı", color: "#dc2626", bg: "#fef2f2" },
-              { value: summary.pending_tasks, label: "Bekliyor", color: "#94a3b8", bg: "#f8fafc" },
-            ].map((s, i) => (
-              <div key={s.label} style={{ textAlign: "center", padding: "16px 16px", borderLeft: i > 0 ? "1px solid #f1f5f9" : "none", background: s.value > 0 ? s.bg : "transparent", minWidth: 72 }}>
-                <div style={{ fontSize: 24, fontWeight: 800, color: s.value > 0 ? s.color : "#d1d5db" }}>{s.value}</div>
-                <div style={{ fontSize: 11, color: s.value > 0 ? s.color : "#94a3b8", fontWeight: 600, marginTop: 3, whiteSpace: "nowrap" }}>{s.label}</div>
-              </div>
-            ))}
-          </div>
-        </div>
+        {/* ====== TEK SATIR EXECUTIVE SUMMARY BANDI ====== */}
+        {(() => {
+          const totalT = Math.max(1, summary.total_tasks || 0);
+          const donePct = (summary.done_tasks / totalT) * 100;
+          const partialPct = (summary.partial_tasks / totalT) * 100;
+          const notDonePct = (summary.not_done_tasks / totalT) * 100;
+          const pendingPct = (summary.pending_tasks / totalT) * 100;
+          const ringR = 24;
+          const ringC = 2 * Math.PI * ringR;
+          const ringOffset = ringC - (ringC * Math.max(0, Math.min(100, summary.overall_completion_percent))) / 100;
 
-        {/* ====== BOLUM 3: OZET KARTLARI ====== */}
-        <div className="ok-report-stat-grid" style={{ gridTemplateColumns: `repeat(${2 + (hasQuestions ? 1 : 0) + (hasPages ? 1 : 0)}, 1fr)` }}>
-          <div className="ok-report-stat-card">
-            <div style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6, fontWeight: 600, letterSpacing: 0.5 }}>GÖREV</div>
-            <div style={{ fontSize: 28, fontWeight: 800, color: "#1e293b" }}>{summary.done_tasks}<span style={{ fontSize: 14, color: "#94a3b8" }}>/{summary.total_tasks}</span></div>
-            <div style={{ height: 5, background: "#e2e8f0", borderRadius: 3, marginTop: 8, overflow: "hidden" }}>
-              <div style={{ height: "100%", width: `${summary.task_completion_percent}%`, background: "#0262a7", borderRadius: 3, transition: "width 1s" }} />
-            </div>
-            <div style={{ fontSize: 11, color: "#0262a7", marginTop: 4, fontWeight: 600 }}>
-              %{summary.task_completion_percent} değerlendirme ort.
-            </div>
-            {summary.partial_tasks > 0 && (
-              <div style={{ fontSize: 10, color: "#b45309", marginTop: 2 }}>
-                {summary.partial_tasks} eksik görev
+          return (
+            <div
+              className="page-break-avoid"
+              style={{
+                display: "flex",
+                alignItems: "center",
+                gap: 18,
+                flexWrap: "wrap",
+                padding: "14px 18px",
+                marginBottom: 14,
+                borderRadius: 14,
+                background: "#ffffff",
+                border: "1px solid #e2e8f0",
+                boxShadow: "0 2px 10px -6px rgba(15, 23, 42, 0.08)",
+              }}
+            >
+              {/* Sol: SVG Yüzde Halkası + Değerlendirme */}
+              <div style={{ display: "flex", alignItems: "center", gap: 12, flexShrink: 0 }}>
+                <div style={{ position: "relative", width: 58, height: 58, flexShrink: 0 }}>
+                  <svg width="58" height="58" viewBox="0 0 58 58" style={{ transform: "rotate(-90deg)" }} aria-hidden>
+                    <circle cx="29" cy="29" r={ringR} fill="none" stroke="#e2e8f0" strokeWidth="5.5" />
+                    <circle
+                      cx="29"
+                      cy="29"
+                      r={ringR}
+                      fill="none"
+                      stroke={grade.color}
+                      strokeWidth="5.5"
+                      strokeLinecap="round"
+                      strokeDasharray={ringC}
+                      strokeDashoffset={ringOffset}
+                    />
+                  </svg>
+                  <div
+                    style={{
+                      position: "absolute",
+                      inset: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 13.5,
+                      fontWeight: 800,
+                      color: "#0f172a",
+                    }}
+                  >
+                    %{summary.overall_completion_percent}
+                  </div>
+                </div>
+                <div style={{ display: "flex", flexDirection: "column", gap: 2 }}>
+                  <span style={{ fontSize: 15, fontWeight: 800, color: grade.color, lineHeight: 1.15 }}>
+                    {grade.label}
+                  </span>
+                  <span style={{ fontSize: 10.5, fontWeight: 500, color: "#64748b" }}>
+                    Genel başarı
+                  </span>
+                </div>
               </div>
-            )}
-          </div>
 
-          {hasQuestions && (
-            <div className="ok-report-stat-card">
-              <div style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6, fontWeight: 600, letterSpacing: 0.5 }}>SORU</div>
-              <div style={{ fontSize: 28, fontWeight: 800, color: "#10b981" }}>{summary.completed_questions}<span style={{ fontSize: 14, color: "#94a3b8" }}>/{summary.total_questions}</span></div>
-              <div style={{ height: 5, background: "#e2e8f0", borderRadius: 3, marginTop: 8, overflow: "hidden" }}>
-                <div style={{ height: "100%", width: `${summary.question_completion_percent}%`, background: "#10b981", borderRadius: 3, transition: "width 1s" }} />
+              <div style={{ width: 1, height: 42, background: "#e2e8f0", flexShrink: 0 }} />
+
+              {/* Orta: Yığın Çubuk + Kısa Net Lejant */}
+              <div style={{ flex: "1 1 220px", minWidth: 180, display: "flex", flexDirection: "column", gap: 8 }}>
+                <div
+                  style={{
+                    display: "flex",
+                    height: 8,
+                    borderRadius: 999,
+                    overflow: "hidden",
+                    background: "#f1f5f9",
+                  }}
+                >
+                  {donePct > 0 && <div style={{ width: `${donePct}%`, background: "#10b981" }} />}
+                  {partialPct > 0 && <div style={{ width: `${partialPct}%`, background: "#f59e0b" }} />}
+                  {notDonePct > 0 && <div style={{ width: `${notDonePct}%`, background: "#e11d48" }} />}
+                  {pendingPct > 0 && <div style={{ width: `${pendingPct}%`, background: "#cbd5e1" }} />}
+                </div>
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: 12,
+                    flexWrap: "wrap",
+                    fontSize: 11,
+                    fontWeight: 600,
+                    color: "#334155",
+                  }}
+                >
+                  <span><span style={{ color: "#10b981", marginRight: 4 }}>●</span>{summary.done_tasks} Tamam</span>
+                  <span><span style={{ color: "#f59e0b", marginRight: 4 }}>●</span>{summary.partial_tasks} Kısmi</span>
+                  <span><span style={{ color: "#e11d48", marginRight: 4 }}>●</span>{summary.not_done_tasks} Çözülmedi</span>
+                  <span><span style={{ color: "#94a3b8", marginRight: 4 }}>●</span>{summary.pending_tasks} Sırada</span>
+                </div>
               </div>
-              <div style={{ fontSize: 11, color: "#10b981", marginTop: 4, fontWeight: 600 }}>%{summary.question_completion_percent} çözüldü</div>
-            </div>
-          )}
 
-          {hasPages && (
-            <div className="ok-report-stat-card">
-              <div style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6, fontWeight: 600, letterSpacing: 0.5 }}>SAYFA</div>
-              <div style={{ fontSize: 28, fontWeight: 800, color: "#8b5cf6" }}>{summary.completed_pages}<span style={{ fontSize: 14, color: "#94a3b8" }}>/{summary.total_pages}</span></div>
-              <div style={{ height: 5, background: "#e2e8f0", borderRadius: 3, marginTop: 8, overflow: "hidden" }}>
-                <div style={{ height: "100%", width: `${summary.page_completion_percent}%`, background: "#8b5cf6", borderRadius: 3, transition: "width 1s" }} />
+              <div style={{ width: 1, height: 42, background: "#e2e8f0", flexShrink: 0 }} />
+
+              {/* Sağ: Net Rakamlar (Görev / Soru / Sayfa) */}
+              <div style={{ display: "flex", alignItems: "center", gap: 18, flexShrink: 0 }}>
+                <div style={{ textAlign: "right" }}>
+                  <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.6, color: "#64748b", textTransform: "uppercase" }}>Görev</div>
+                  <div style={{ fontSize: 18, fontWeight: 800, color: "#0f172a", lineHeight: 1.15 }}>
+                    {summary.done_tasks}<span style={{ fontSize: 12, fontWeight: 600, color: "#94a3b8" }}>/{summary.total_tasks}</span>
+                  </div>
+                </div>
+                {hasQuestions && (
+                  <div style={{ textAlign: "right" }}>
+                    <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.6, color: "#64748b", textTransform: "uppercase" }}>Soru</div>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: "#0262a7", lineHeight: 1.15 }}>
+                      {summary.completed_questions}<span style={{ fontSize: 12, fontWeight: 600, color: "#94a3b8" }}>/{summary.total_questions}</span>
+                    </div>
+                  </div>
+                )}
+                {hasPages && (
+                  <div style={{ textAlign: "right" }}>
+                    <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.6, color: "#64748b", textTransform: "uppercase" }}>Sayfa</div>
+                    <div style={{ fontSize: 18, fontWeight: 800, color: "#0f172a", lineHeight: 1.15 }}>
+                      {summary.completed_pages}<span style={{ fontSize: 12, fontWeight: 600, color: "#94a3b8" }}>/{summary.total_pages}</span>
+                    </div>
+                  </div>
+                )}
               </div>
-              <div style={{ fontSize: 11, color: "#8b5cf6", marginTop: 4, fontWeight: 600 }}>%{summary.page_completion_percent} okundu</div>
             </div>
-          )}
-
-          <div className="ok-report-stat-card">
-            <div style={{ fontSize: 11, color: "#94a3b8", marginBottom: 6, fontWeight: 600, letterSpacing: 0.5 }}>BAŞARI</div>
-            <div style={{ fontSize: 28, fontWeight: 800, color: grade.color }}>%{summary.overall_completion_percent}</div>
-            <div style={{ height: 5, background: "#e2e8f0", borderRadius: 3, marginTop: 8, overflow: "hidden" }}>
-              <div style={{ height: "100%", width: `${summary.overall_completion_percent}%`, background: grade.color, borderRadius: 3, transition: "width 1s" }} />
-            </div>
-            <div style={{ fontSize: 11, color: grade.color, marginTop: 4, fontWeight: 600 }}>{grade.label}</div>
-          </div>
-        </div>
+          );
+        })()}
 
         {/* ====== BOLUM 4: DERS BAZLI ANALIZ + KUMULATIF ====== */}
         <div className="ok-report-card" style={{ marginBottom: 16, boxShadow: "0 1px 4px rgba(0,0,0,0.05)" }}>
           <div style={{ padding: "14px 20px", borderBottom: "1px solid #e2e8f0", display: "flex", justifyContent: "space-between", alignItems: "center", background: "linear-gradient(90deg, #f8fafc, #fff)" }}>
             <div>
-              <h2 className="ok-report-section-title">📚 Ders Bazlı Analiz</h2>
+              <h2 className="ok-report-section-title">Ders Bazlı Analiz</h2>
               <div className="ok-report-section-sub">{groupedLessonStats.length} ders · görev ve konu detayları</div>
             </div>
           </div>
           <div style={{ padding: 0 }}>
             {groupedLessonStats.map((group, gIdx) => (
               <div key={group.subjectName} className="ok-report-subject" style={{ borderBottom: gIdx < groupedLessonStats.length - 1 ? "2px solid #e2e8f0" : "none" }}>
-                {/* Ders Başlığı — Grup Header (plan PDF ile uyumlu) */}
+                {/* Ders Başlığı — Göz Alıcı Kurumsal Mavi Header (Ara şerit kaldırıldı) */}
                 <div style={{
-                  padding: "10px 16px",
+                  padding: "12px 16px",
                   display: "flex",
                   justifyContent: "space-between",
                   alignItems: "center",
-                  background: "#0061a6",
+                  background: "linear-gradient(135deg, #0262a7 0%, #0d4b8c 100%)",
                   color: "#fff",
-                  gap: 8,
+                  gap: 12,
                 }}>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{
-                      fontSize: 14, fontWeight: 700, lineHeight: 1.3,
-                      wordBreak: "break-word", overflowWrap: "anywhere",
+                  <div style={{ display: "flex", alignItems: "center", gap: 11, minWidth: 0 }}>
+                    <span style={{
+                      width: 28,
+                      height: 28,
+                      borderRadius: 9,
+                      background: "rgba(255,255,255,0.18)",
+                      border: "1px solid rgba(255,255,255,0.24)",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 12,
+                      fontWeight: 800,
+                      flexShrink: 0,
                     }}>
-                      {gIdx + 1}. {group.subjectName}
-                    </div>
-                    <div style={{ fontSize: 10, opacity: 0.85, marginTop: 2 }}>
-                      {group.items.length} kaynak · {group.totalTasks} görev
-                      {group.totalQ > 0 ? ` · ${group.completedQ}/${group.totalQ} soru` : ""}
+                      {gIdx + 1}
+                    </span>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{
+                        fontSize: 14.5, fontWeight: 700, lineHeight: 1.25,
+                        wordBreak: "break-word", overflowWrap: "anywhere",
+                      }}>
+                        {group.subjectName}
+                      </div>
+                      <div style={{ fontSize: 10.5, opacity: 0.86, marginTop: 2 }}>
+                        {group.items.length} kaynak · {group.totalTasks} görev
+                      </div>
                     </div>
                   </div>
-                  <div style={{ display: "flex", alignItems: "center", gap: 8, flexShrink: 0 }}>
+                  <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+                    <div style={{
+                      display: "flex",
+                      alignItems: "center",
+                      gap: 12,
+                      padding: "5px 11px",
+                      borderRadius: 10,
+                      background: "rgba(255,255,255,0.12)",
+                      border: "1px solid rgba(255,255,255,0.18)",
+                    }}>
+                      <div style={{ textAlign: "right", lineHeight: 1.15 }}>
+                        <div style={{ fontSize: 8.5, opacity: 0.78, textTransform: "uppercase", letterSpacing: 0.4 }}>Görev</div>
+                        <div style={{ fontSize: 11.5, fontWeight: 700 }}>{group.doneTasks}/{group.totalTasks}</div>
+                      </div>
+                      {group.totalQ > 0 && (
+                        <>
+                          <span style={{ width: 1, height: 22, background: "rgba(255,255,255,0.25)" }} />
+                          <div style={{ textAlign: "right", lineHeight: 1.15 }}>
+                            <div style={{ fontSize: 8.5, opacity: 0.78, textTransform: "uppercase", letterSpacing: 0.4 }}>Soru</div>
+                            <div style={{ fontSize: 11.5, fontWeight: 700 }}>{group.completedQ}/{group.totalQ}</div>
+                          </div>
+                        </>
+                      )}
+                      {group.totalP > 0 && (
+                        <>
+                          <span style={{ width: 1, height: 22, background: "rgba(255,255,255,0.25)" }} />
+                          <div style={{ textAlign: "right", lineHeight: 1.15 }}>
+                            <div style={{ fontSize: 8.5, opacity: 0.78, textTransform: "uppercase", letterSpacing: 0.4 }}>Sayfa</div>
+                            <div style={{ fontSize: 11.5, fontWeight: 700 }}>{group.completedP}/{group.totalP}</div>
+                          </div>
+                        </>
+                      )}
+                    </div>
                     <CircularProgress
                       value={group.avgPct}
                       size={40}
@@ -1062,41 +1177,6 @@ export default function OdevKontrolReportClient({
                       color={group.avgPct >= 75 ? "#86efac" : group.avgPct >= 50 ? "#fcd34d" : "#fca5a5"}
                     />
                   </div>
-                </div>
-
-                {/* Ders Genel Istatistik Barlari */}
-                <div style={{ padding: "0 20px 8px", display: "flex", gap: 12 }}>
-                  <div style={{ flex: 1 }}>
-                    <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#64748b", marginBottom: 2 }}>
-                      <span>Görev değerlendirme</span>
-                      <span>%{group.avgPct}</span>
-                    </div>
-                    <div style={{ height: 6, background: "#e2e8f0", borderRadius: 3, overflow: "hidden" }}>
-                      <div style={{ height: "100%", width: `${group.avgPct}%`, background: "#0262a7", borderRadius: 3 }} />
-                    </div>
-                  </div>
-                  {group.totalQ > 0 && (
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#64748b", marginBottom: 2 }}>
-                        <span>Sorular: {group.completedQ}/{group.totalQ}</span>
-                        <span>{Math.round(group.completedQ / group.totalQ * 100)}%</span>
-                      </div>
-                      <div style={{ height: 6, background: "#e2e8f0", borderRadius: 3, overflow: "hidden" }}>
-                        <div style={{ height: "100%", width: `${group.completedQ / group.totalQ * 100}%`, background: "#10b981", borderRadius: 3 }} />
-                      </div>
-                    </div>
-                  )}
-                  {group.totalP > 0 && (
-                    <div style={{ flex: 1 }}>
-                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 11, color: "#64748b", marginBottom: 2 }}>
-                        <span>Sayfalar: {group.completedP}/{group.totalP}</span>
-                        <span>{Math.round(group.completedP / group.totalP * 100)}%</span>
-                      </div>
-                      <div style={{ height: 6, background: "#e2e8f0", borderRadius: 3, overflow: "hidden" }}>
-                        <div style={{ height: "100%", width: `${group.completedP / group.totalP * 100}%`, background: "#8b5cf6", borderRadius: 3 }} />
-                      </div>
-                    </div>
-                  )}
                 </div>
 
                 {/* Alt Kaynaklar: Kitap → Ünite → Konu → Test (plan PDF ile aynı) */}
@@ -1193,34 +1273,49 @@ export default function OdevKontrolReportClient({
                     }
                   }
 
-                  return books.map((book, bookIdx) => (
+                  return books.map((book) => (
                     <div
                       key={`${book.bookId}-${book.bookName}`}
                       style={{
-                        borderBottom: bookIdx < books.length - 1 ? "1px solid #e4e9f2" : "none",
+                        margin: "10px 10px 10px",
+                        border: "1px solid #cbd5e1",
+                        borderRadius: 10,
+                        overflow: "hidden",
+                        background: "#ffffff",
                       }}
                     >
                       <div style={{
-                        padding: "6px 14px",
-                        background: "#e8f0fe",
-                        fontSize: 11,
-                        fontWeight: 600,
-                        color: "#1a56db",
-                        borderBottom: "1px solid #d4dff7",
+                        padding: "8px 13px",
+                        background: "#f1f5f9",
+                        fontSize: 12,
+                        fontWeight: 700,
+                        color: "#0f172a",
+                        borderBottom: "1px solid #e2e8f0",
                         display: "flex",
                         justifyContent: "space-between",
-                        alignItems: "flex-start",
-                        gap: 8,
+                        alignItems: "center",
+                        gap: 10,
                         wordBreak: "break-word",
                         overflowWrap: "anywhere",
-                        lineHeight: 1.35,
+                        lineHeight: 1.3,
                       }}>
-                        <span>{quotaBookIcon(book.units.flatMap((u) => u.topics.flatMap((t) => t.tasks.map((task) => task.quota_kind)))[0])} {book.bookName}
-                          <span style={{ fontSize: 9, fontWeight: 400, color: "#6b7280", marginLeft: 6 }}>
+                        <span style={{ display: "inline-flex", alignItems: "center", gap: 7, minWidth: 0 }}>
+                          <BookOpen size={13} strokeWidth={2.2} style={{ color: "#0262a7", flexShrink: 0 }} aria-hidden />
+                          <span>{book.bookName}</span>
+                          <span style={{ fontSize: 10, fontWeight: 500, color: "#64748b" }}>
                             ({book.totalTasks} görev)
                           </span>
                         </span>
-                        <span style={{ fontSize: 12, fontWeight: 700, color: pctColor(book.avgPct), flexShrink: 0 }}>
+                        <span style={{
+                          padding: "2px 8px",
+                          borderRadius: 999,
+                          fontSize: 11,
+                          fontWeight: 700,
+                          color: pctColor(book.avgPct),
+                          background: "#ffffff",
+                          border: "1px solid #e2e8f0",
+                          flexShrink: 0,
+                        }}>
                           %{book.avgPct}
                         </span>
                       </div>
@@ -1231,17 +1326,23 @@ export default function OdevKontrolReportClient({
                         <div key={`${book.bookId}-${unit.unitId}`}>
                           {!quotaOnly && (
                           <div style={{
-                            padding: "6px 14px",
-                            background: "#f0f4f8",
-                            fontSize: 11,
-                            fontWeight: 600,
-                            color: "#0061a6",
-                            borderBottom: "1px solid #e4e9f2",
+                            padding: "5px 13px",
+                            background: "#ffffff",
+                            fontSize: 10,
+                            fontWeight: 700,
+                            letterSpacing: "0.04em",
+                            textTransform: "uppercase",
+                            color: "#475569",
+                            borderBottom: "1px solid #eef2f6",
                             wordBreak: "break-word",
                             overflowWrap: "anywhere",
                             lineHeight: 1.35,
+                            display: "flex",
+                            alignItems: "center",
+                            gap: 5,
                           }}>
-                            📂 {unit.unitName}
+                            <FolderOpen size={11} strokeWidth={2} style={{ color: "#64748b", flexShrink: 0 }} aria-hidden />
+                            <span>{unit.unitName}</span>
                           </div>
                           )}
 
@@ -1334,7 +1435,7 @@ export default function OdevKontrolReportClient({
           </div>
         </div>
 
-        {/* ====== ÖDEV PERFORMANS ÖZETİ ====== */}
+        {/* ====== ÖDEV PERFORMANS ÖZETİ (Modern Executive Card) ====== */}
         {overall && overall.total_assignments > 0 && (() => {
           const odevPct = overall.assignment_success_percent || 0;
           const gorevPct = overall.total_tasks_all > 0
@@ -1342,99 +1443,160 @@ export default function OdevKontrolReportClient({
             : 0;
           const soruPct = overall.question_completion_percent_all || 0;
           const performans = overall.overall_completion_percent || 0;
-          const statusCards = [
-            { value: overall.full_assignments || 0, label: "Tam", color: "#16a34a", bg: "#f0fdf4", icon: "✅" },
-            { value: overall.partial_assignments || 0, label: "Eksik", color: "#d97706", bg: "#fffbeb", icon: "⚠️" },
-            { value: overall.not_brought_assignments || 0, label: "Getirmedi", color: "#dc2626", bg: "#fef2f2", icon: "🚫" },
-            { value: overall.not_done_assignments || 0, label: "Yapmadı", color: "#b91c1c", bg: "#fef2f2", icon: "❌" },
+          const fullC = overall.full_assignments || 0;
+          const partialC = overall.partial_assignments || 0;
+          const notBroughtC = overall.not_brought_assignments || 0;
+          const notDoneC = overall.not_done_assignments || 0;
+          const distTotal = Math.max(1, fullC + partialC + notBroughtC + notDoneC);
+
+          const pR = 25;
+          const pC = 2 * Math.PI * pR;
+          const pOffset = pC - (pC * Math.max(0, Math.min(100, performans))) / 100;
+
+          const bars = [
+            { label: "Ödev Tamamlama", detail: `${fullC}/${overall.total_assignments} ödev`, pct: odevPct, color: "#059669" },
+            { label: "Görev Tamamlama", detail: `${overall.done_tasks_all}/${overall.total_tasks_all} görev`, pct: gorevPct, color: "#0262a7" },
+            ...(overall.total_questions_all > 0
+              ? [{ label: "Soru Tamamlama", detail: `${overall.completed_questions_all.toLocaleString("tr-TR")}/${overall.total_questions_all.toLocaleString("tr-TR")} soru`, pct: soruPct, color: "#0d9488" }]
+              : []),
           ];
-          const rateRows = [
-            { label: "Ödev Tamamlama", hint: "Tam ödev / tüm ödevler", pct: odevPct, color: "#16a34a" },
-            { label: "Görev Tamamlama", hint: "Yaptı / tüm görevler", pct: gorevPct, color: "#0262a7" },
-            { label: "Soru Tamamlama", hint: "Çözülen / toplam soru", pct: soruPct, color: "#ea580c", showBar: true },
-          ];
+
           return (
-          <div className="ok-report-perf">
-            <div className="ok-report-perf-header">
-              <div>
-                <h2 className="ok-report-perf-title">Ödev Performans Özeti</h2>
-                <p className="ok-report-perf-sub">
-                  {overall.total_assignments} ödev · koçluk sürecindeki birikimli özet
-                </p>
-              </div>
-              <div className="ok-report-perf-score" title="Tüm görevlerin ağırlıklı ortalaması (eksik ve yapmadı dahil)">
-                <div className="ok-report-perf-score-label">Performans Puanı</div>
-                <div className="ok-report-perf-score-value">
-                  <span className="ok-report-perf-score-num">{performans}</span>
-                  <span className="ok-report-perf-score-den">/ 100</span>
-                </div>
-                <div className="ok-report-perf-score-hint">Görev ağırlıklı ortalama</div>
-              </div>
-            </div>
-
-            <div className="ok-report-perf-status">
-              {statusCards.map((c) => (
-                <div
-                  key={c.label}
-                  className="ok-report-perf-status-card"
-                  style={{ background: c.bg, borderColor: `${c.color}40`, opacity: c.value > 0 ? 1 : 0.5 }}
-                >
-                  <span className="ok-report-perf-status-icon">{c.icon}</span>
-                  <span className="ok-report-perf-status-value" style={{ color: c.color }}>{c.value}</span>
-                  <span className="ok-report-perf-status-label" style={{ color: c.color }}>{c.label}</span>
-                </div>
-              ))}
-            </div>
-
-            <div className="ok-report-perf-rates">
-              {rateRows.map((r) => (
-                <div key={r.label} className="ok-report-perf-rate-row">
-                  <div className="ok-report-perf-rate-text">
-                    <span className="ok-report-perf-rate-label">{r.label}</span>
-                    <span className="ok-report-perf-rate-hint">{r.hint}</span>
+            <div
+              className="page-break-avoid"
+              style={{
+                marginTop: 14,
+                marginBottom: 12,
+                padding: "16px 20px",
+                borderRadius: 14,
+                background: "#ffffff",
+                border: "1px solid #e2e8f0",
+                boxShadow: "0 2px 10px -6px rgba(15, 23, 42, 0.08)",
+              }}
+            >
+              {/* Üst Satır: Başlık + İnce SVG Puan Halkası */}
+              <div style={{
+                display: "flex",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 16,
+                paddingBottom: 12,
+                marginBottom: 14,
+                borderBottom: "1px solid #eef2f6",
+              }}>
+                <div>
+                  <div style={{ fontSize: 15, fontWeight: 700, color: "#0f172a", lineHeight: 1.2 }}>
+                    Ödev Performans Özeti
                   </div>
-                  <div className="ok-report-perf-rate-right">
-                    <span className="ok-report-perf-rate-pct" style={{ color: r.color }}>%{r.pct}</span>
-                    {r.showBar && (
-                      <div className="ok-report-perf-mini-bar">
-                        <div className="ok-report-perf-mini-fill" style={{ width: `${r.pct}%`, background: r.color }} />
-                      </div>
-                    )}
+                  <div style={{ fontSize: 11, color: "#64748b", marginTop: 2 }}>
+                    {overall.total_assignments} ödev · koçluk sürecindeki birikimli değerlendirme
                   </div>
                 </div>
-              ))}
-            </div>
 
-            <div className="ok-report-perf-details">
-              <div className="ok-report-perf-detail">
-                <span className="ok-report-perf-detail-label">Toplam görev</span>
-                <div className="ok-report-perf-chips">
-                  <span className="ok-report-perf-chip is-done" title="Yaptı">🟢 {overall.done_tasks_all}</span>
-                  <span className="ok-report-perf-chip is-partial" title="Eksik">🟡 {overall.partial_tasks_all}</span>
-                  <span className="ok-report-perf-chip is-notdone" title="Yapmadı">🔴 {overall.not_done_tasks_all}</span>
-                </div>
-              </div>
-              {overall.total_questions_all > 0 && (
-                <div className="ok-report-perf-detail">
-                  <span className="ok-report-perf-detail-label">Toplam soru</span>
-                  <div className="ok-report-perf-qwrap">
-                    <span className="ok-report-perf-qnums">
-                      {overall.completed_questions_all}/{overall.total_questions_all}
-                      <span className="ok-report-perf-qpct"> (%{soruPct})</span>
-                    </span>
-                    <div className="ok-report-perf-qbar">
-                      <div className="ok-report-perf-qfill" style={{ width: `${soruPct}%` }} />
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexShrink: 0 }}>
+                  <div style={{ textAlign: "right" }}>
+                    <div style={{ fontSize: 9.5, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase", color: "#64748b" }}>
+                      Performans
+                    </div>
+                    <div style={{ fontSize: 11, color: "#0262a7", fontWeight: 600 }}>
+                      {performans} / 100
+                    </div>
+                  </div>
+                  <div style={{ position: "relative", width: 58, height: 58 }}>
+                    <svg width="58" height="58" viewBox="0 0 58 58" style={{ transform: "rotate(-90deg)" }} aria-hidden>
+                      <circle cx="29" cy="29" r={pR} fill="none" stroke="#e2e8f0" strokeWidth="5.5" />
+                      <circle
+                        cx="29"
+                        cy="29"
+                        r={pR}
+                        fill="none"
+                        stroke="#0262a7"
+                        strokeWidth="5.5"
+                        strokeLinecap="round"
+                        strokeDasharray={pC}
+                        strokeDashoffset={pOffset}
+                      />
+                    </svg>
+                    <div style={{
+                      position: "absolute",
+                      inset: 0,
+                      display: "flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      fontSize: 14,
+                      fontWeight: 800,
+                      color: "#0f172a",
+                    }}>
+                      {performans}
                     </div>
                   </div>
                 </div>
-              )}
+              </div>
+
+              {/* 2 Kolonlu Sade Bento Gövde */}
+              <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.35fr)", gap: 22, alignItems: "start" }}>
+                {/* Sol: Ödev & Görev Dağılımı */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                  <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase", color: "#64748b" }}>
+                    Ödev Dağılımı
+                  </div>
+                  <div style={{ display: "flex", height: 9, borderRadius: 999, overflow: "hidden", background: "#f1f5f9" }}>
+                    {fullC > 0 && <div style={{ width: `${(fullC / distTotal) * 100}%`, background: "#10b981" }} />}
+                    {partialC > 0 && <div style={{ width: `${(partialC / distTotal) * 100}%`, background: "#f59e0b" }} />}
+                    {notBroughtC > 0 && <div style={{ width: `${(notBroughtC / distTotal) * 100}%`, background: "#f43f5e" }} />}
+                    {notDoneC > 0 && <div style={{ width: `${(notDoneC / distTotal) * 100}%`, background: "#be123c" }} />}
+                  </div>
+                  <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: "6px 10px", fontSize: 11.5, color: "#334155" }}>
+                    <span><span style={{ color: "#10b981", marginRight: 5 }}>●</span><strong>{fullC}</strong> Tam</span>
+                    <span><span style={{ color: "#f59e0b", marginRight: 5 }}>●</span><strong>{partialC}</strong> Kısmi</span>
+                    <span><span style={{ color: "#f43f5e", marginRight: 5 }}>●</span><strong>{notBroughtC}</strong> Getirmedi</span>
+                    <span><span style={{ color: "#be123c", marginRight: 5 }}>●</span><strong>{notDoneC}</strong> Çözülmedi</span>
+                  </div>
+                  <div style={{
+                    marginTop: 4,
+                    paddingTop: 8,
+                    borderTop: "1px solid #eef2f6",
+                    fontSize: 10.5,
+                    color: "#64748b",
+                    display: "flex",
+                    gap: 10,
+                    flexWrap: "wrap",
+                  }}>
+                    <span><strong style={{ color: "#059669" }}>{overall.done_tasks_all}</strong> tamam</span>
+                    <span><strong style={{ color: "#b45309" }}>{overall.partial_tasks_all}</strong> kısmi</span>
+                    <span><strong style={{ color: "#be123c" }}>{overall.not_done_tasks_all}</strong> çözülmedi</span>
+                  </div>
+                </div>
+
+                {/* Sağ: Hizalı 3 Tamamlama Oranı Çubuğu */}
+                <div style={{ display: "flex", flexDirection: "column", gap: 11 }}>
+                  <div style={{ fontSize: 10, fontWeight: 700, letterSpacing: 0.6, textTransform: "uppercase", color: "#64748b" }}>
+                    Tamamlama Oranları
+                  </div>
+                  {bars.map((b) => (
+                    <div key={b.label} style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                      <div style={{ display: "flex", justifyContent: "space-between", alignItems: "baseline", gap: 8 }}>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: "#0f172a" }}>
+                          {b.label}
+                          <span style={{ fontSize: 10.5, fontWeight: 500, color: "#64748b", marginLeft: 6 }}>
+                            {b.detail}
+                          </span>
+                        </span>
+                        <span style={{ fontSize: 12, fontWeight: 800, color: b.color }}>%{b.pct}</span>
+                      </div>
+                      <div style={{ height: 6, borderRadius: 999, background: "#f1f5f9", overflow: "hidden" }}>
+                        <div style={{ height: "100%", width: `${Math.max(0, Math.min(100, b.pct))}%`, background: b.color, borderRadius: 999 }} />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </div>
             </div>
-          </div>
           );
         })()}
 
         {/* ═══ BOTTOM NOTICE + FOOTER ═══ */}
-        <div className="ok-report-footer-block page-break-avoid">
+        <div className="ok-report-footer-block page-break-avoid" style={{ marginTop: 10, paddingBottom: 14 }}>
           <div style={{
             padding: "6px 12px", marginBottom: 8,
             background: "#f0f7ff", borderRadius: 6, border: "1px solid #dbeafe",

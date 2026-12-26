@@ -78,9 +78,9 @@ class AssignmentNotificationService:
         )
 
     def _mask_phone(self, phone: str) -> str:
-        p = (phone or '').strip()
-        if len(p) > 6:
-            return p[:4] + '***' + p[-2:]
+        digits = ''.join(ch for ch in (phone or '') if ch.isdigit())
+        if len(digits) > 6:
+            return digits[:4] + '***' + digits[-2:]
         return '***'
 
     def _format_due(self, assignment: ManualAssignment) -> str:
@@ -90,10 +90,10 @@ class AssignmentNotificationService:
 
     def _task_status_label(self, status: str) -> str:
         return {
-            'DONE': 'Yaptı',
-            'NOT_DONE': 'Yapmadı',
-            'PARTIAL': 'Eksik',
-            'PENDING': 'Beklemede',
+            'DONE': 'Tamam',
+            'NOT_DONE': 'Çözülmedi',
+            'PARTIAL': 'Kısmi',
+            'PENDING': 'Sırada',
         }.get(status or 'PENDING', status or '-')
 
     def _build_plan_text(self, assignment: ManualAssignment, *, for_veli: bool) -> str:

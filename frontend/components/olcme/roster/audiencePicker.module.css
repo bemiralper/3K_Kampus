@@ -663,7 +663,9 @@
 /* ── Koyu Tema ─────────────────────────────────────────────────────────── */
 
 :global([data-coach-theme="dark"]) .wrap,
-:global([data-theme="dark"]) .wrap {
+:global([data-admin-theme="dark"]) .wrap,
+:global([data-theme="dark"]) .wrap,
+:global([data-admin-theme="dark"]) .wrap {
   --ap-ink: #f1f5f9;
   --ap-mute: #94a3b8;
   --ap-line: #273549;
@@ -682,25 +684,33 @@
 }
 
 :global([data-coach-theme="dark"]) .tileCheck,
-:global([data-theme="dark"]) .tileCheck {
+:global([data-admin-theme="dark"]) .tileCheck,
+:global([data-theme="dark"]) .tileCheck,
+:global([data-admin-theme="dark"]) .tileCheck {
   border-color: #475569;
   background: #0f172a;
 }
 
 :global([data-coach-theme="dark"]) .tileOn .tileCheck,
-:global([data-theme="dark"]) .tileOn .tileCheck {
+:global([data-admin-theme="dark"]) .tileOn .tileCheck,
+:global([data-theme="dark"]) .tileOn .tileCheck,
+:global([data-admin-theme="dark"]) .tileOn .tileCheck {
   border-color: #0284c7;
   background: #0284c7;
 }
 
 :global([data-coach-theme="dark"]) .tileOn .countBadge,
-:global([data-theme="dark"]) .tileOn .countBadge {
+:global([data-admin-theme="dark"]) .tileOn .countBadge,
+:global([data-theme="dark"]) .tileOn .countBadge,
+:global([data-admin-theme="dark"]) .tileOn .countBadge {
   background: rgba(56, 189, 248, 0.22);
   color: #7dd3fc;
 }
 
 :global([data-coach-theme="dark"]) .segBtnOn,
-:global([data-theme="dark"]) .segBtnOn {
+:global([data-admin-theme="dark"]) .segBtnOn,
+:global([data-theme="dark"]) .segBtnOn,
+:global([data-admin-theme="dark"]) .segBtnOn {
   background: #1e293b;
   color: #7dd3fc;
 }

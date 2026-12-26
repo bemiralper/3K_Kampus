@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import PortalSelect from '@/components/ui/PortalSelect';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import {
   Activity,
@@ -352,17 +353,18 @@ export function ExamCompare({
         ].map(item => (
           <label key={item.label}>
             {item.label}
-            <select
-              aria-label={item.label}
-              value={item.exam?.exam_id || ''}
-              onChange={event => item.set(Number(event.target.value))}
-            >
-              {exams.map(exam => (
-                <option key={exam.exam_id} value={exam.exam_id} disabled={exam.exam_id === item.other?.exam_id}>
-                  {exam.exam_name}
-                </option>
-              ))}
-            </select>
+            <PortalSelect
+              size="sm"
+              fullWidth
+              ariaLabel={item.label}
+              value={String(item.exam?.exam_id || '')}
+              onChange={val => item.set(Number(val))}
+              options={exams.map(exam => ({
+                value: String(exam.exam_id),
+                label: exam.exam_name,
+                disabled: exam.exam_id === item.other?.exam_id,
+              }))}
+            />
           </label>
         ))}
       </div>
@@ -735,12 +737,19 @@ export function ExamListPanel({
         </label>
         <label className={s.mineSort}>
           <span>Sıralama</span>
-          <select aria-label="Sınav sıralaması" value={sort} onChange={e => setSort(e.target.value as MineSort)}>
-            <option value="date-desc">Tarih · yeni önce</option>
-            <option value="date-asc">Tarih · eski önce</option>
-            <option value="net-desc">Net · yüksek önce</option>
-            <option value="net-asc">Net · düşük önce</option>
-          </select>
+          <PortalSelect
+            size="sm"
+            align="right"
+            ariaLabel="Sınav sıralaması"
+            value={sort}
+            onChange={val => setSort(val as MineSort)}
+            options={[
+              { value: 'date-desc', label: 'Tarih · yeni önce' },
+              { value: 'date-asc', label: 'Tarih · eski önce' },
+              { value: 'net-desc', label: 'Net · yüksek önce' },
+              { value: 'net-asc', label: 'Net · düşük önce' },
+            ]}
+          />
         </label>
       </div>
 

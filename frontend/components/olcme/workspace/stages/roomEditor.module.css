@@ -47,7 +47,9 @@
 }
 
 :global([data-coach-theme="dark"]) .sessionBadge,
-:global([data-theme="dark"]) .sessionBadge {
+:global([data-admin-theme="dark"]) .sessionBadge,
+:global([data-theme="dark"]) .sessionBadge,
+:global([data-admin-theme="dark"]) .sessionBadge {
   color: #7dd3fc;
 }
 
@@ -130,7 +132,9 @@
 }
 
 :global([data-coach-theme="dark"]) .tabBtnOn,
-:global([data-theme="dark"]) .tabBtnOn {
+:global([data-admin-theme="dark"]) .tabBtnOn,
+:global([data-theme="dark"]) .tabBtnOn,
+:global([data-admin-theme="dark"]) .tabBtnOn {
   background: #1e293b;
   color: #7dd3fc;
   box-shadow: none;
@@ -211,7 +215,9 @@
 }
 
 :global([data-coach-theme="dark"]) .metaPillBlue,
-:global([data-theme="dark"]) .metaPillBlue {
+:global([data-admin-theme="dark"]) .metaPillBlue,
+:global([data-theme="dark"]) .metaPillBlue,
+:global([data-admin-theme="dark"]) .metaPillBlue {
   color: #7dd3fc;
 }
 
@@ -243,7 +249,9 @@
 }
 
 :global([data-coach-theme="dark"]) .passiveToggle,
-:global([data-theme="dark"]) .passiveToggle {
+:global([data-admin-theme="dark"]) .passiveToggle,
+:global([data-theme="dark"]) .passiveToggle,
+:global([data-admin-theme="dark"]) .passiveToggle {
   color: #7dd3fc;
 }
 

@@ -1,8 +1,32 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import PortalSelect from "@/components/ui/PortalSelect";
+import {
+  AlertTriangle,
+  ArrowUpRight,
+  Calendar,
+  Check,
+  CheckSquare,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  ClipboardList,
+  Copy,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  LayoutGrid,
+  List,
+  MessageSquare,
+  Pin,
+  Plus,
+  Search,
+  Users,
+  X,
+} from "lucide-react";
 import { useAuth } from "@/lib/contexts/AuthContext";
 import {
   downloadCoachStudentsExport,
@@ -10,42 +34,42 @@ import {
   type CoachPortalStudent,
   type RiskSeviyesi,
 } from "@/lib/coach-api";
-import {
-  COACH_RISK_LABELS,
-  coachRiskCssClass,
-} from "@/lib/coach-constants";
+import { fetchAssignments, type ManualAssignment } from "@/lib/resources-api";
 import { downloadBlob } from "@/lib/download-file";
 import {
+  areRemindersSnoozed,
   getPinnedStudentIds,
   pruneCoachPrefsToStudentIds,
+  snoozeReminders,
   togglePinnedStudent,
-  type CoachRecentVisit,
 } from "@/lib/coach-students-prefs";
-import CoachReminderBanner from "@/components/coach/CoachReminderBanner";
 import BulkGorusmeDrawer from "@/components/coach/BulkGorusmeDrawer";
 import GorusmeEkleDrawer from "@/components/coach/GorusmeEkleDrawer";
 import RiskBildirDrawer from "@/components/coach/RiskBildirDrawer";
-import CoachFilterSheet from "@/components/coach/CoachFilterSheet";
 import CoachStudentAvatar from "@/components/coach/students/CoachStudentAvatar";
 import CoachStudentQuickActions from "@/components/coach/students/CoachStudentQuickActions";
+import StudentCallModal from "@/components/coach/students/StudentCallModal";
 import "./students-redesign.css";
 
-type FilterId = "all" | "risk" | "overdue" | "needs_meeting" | "today_meeting" | "pinned";
-type SortId = "name" | "risk" | "meeting" | "overdue";
+type FilterId = "all" | "pinned" | "today_meeting" | "risk" | "overdue" | "needs_meeting";
+type SortId = "priority" | "risk" | "overdue" | "meeting" | "name";
+type ViewMode = "list" | "gallery";
+type SignalTone = "is-urgent" | "is-followup" | "is-today" | "is-ok";
 
 type DrawerState =
+  | { type: "call"; student: CoachPortalStudent }
   | { type: "gorusme"; student: CoachPortalStudent }
   | { type: "risk"; student: CoachPortalStudent }
   | { type: "bulk"; students: CoachPortalStudent[] }
   | null;
 
-const FILTER_OPTIONS: { id: FilterId; label: string; icon: string }[] = [
-  { id: "all", label: "Tümü", icon: "👥" },
-  { id: "pinned", label: "Sabitlenen", icon: "📌" },
-  { id: "today_meeting", label: "Bugün görüşme", icon: "📅" },
-  { id: "risk", label: "Riskli", icon: "⚠️" },
-  { id: "overdue", label: "Geciken ödev", icon: "📋" },
-  { id: "needs_meeting", label: "Ödev takibi", icon: "📋" },
+const FILTER_OPTIONS: { id: FilterId; label: string; icon: ReactNode }[] = [
+  { id: "all", label: "Tümü", icon: <Users size={14} strokeWidth={2} /> },
+  { id: "pinned", label: "Sabitlenen", icon: <Pin size={14} strokeWidth={2} /> },
+  { id: "today_meeting", label: "Bugün", icon: <Calendar size={14} strokeWidth={2} /> },
+  { id: "overdue", label: "Geciken", icon: <ClipboardList size={14} strokeWidth={2} /> },
+  { id: "needs_meeting", label: "Takip", icon: <MessageSquare size={14} strokeWidth={2} /> },
+  { id: "risk", label: "Kritik Risk", icon: <AlertTriangle size={14} strokeWidth={2} /> },
 ];
 
 const VALID_FILTERS = new Set<FilterId>(FILTER_OPTIONS.map((f) => f.id));
@@ -56,57 +80,60 @@ function filterFromSearchParam(raw: string | null): FilterId {
 }
 
 const SORT_OPTIONS: { id: SortId; label: string }[] = [
-  { id: "name", label: "Ada göre (A→Z)" },
-  { id: "risk", label: "Risk (yüksek önce)" },
-  { id: "meeting", label: "En eski görüşme" },
+  { id: "priority", label: "Öncelik sırası" },
   { id: "overdue", label: "Geciken ödev" },
+  { id: "meeting", label: "En eski görüşme" },
+  { id: "risk", label: "Risk skoru" },
+  { id: "name", label: "Ada göre (A→Z)" },
 ];
 
 const RISK_ORDER: Record<RiskSeviyesi, number> = { high: 3, medium: 2, low: 1 };
 
-function formatDate(d: string | null | undefined): string {
-  if (!d) return "Henüz yok";
+function formatShortDate(d: string | null | undefined): string {
+  if (!d) return "Yok";
   return new Date(d).toLocaleDateString("tr-TR", {
     day: "2-digit",
     month: "short",
-    year: "numeric",
   });
+}
+
+function studentGroupLabel(s: CoachPortalStudent, fallback = "Sınıf yok"): string {
+  if (s.sinif && s.sinif.trim()) return s.sinif.trim();
+  if (s.kutuphane && s.kutuphane.trim()) return s.kutuphane.trim();
+  return fallback;
 }
 
 function daysSince(d: string | null | undefined): number | null {
   if (!d) return null;
-  const then = new Date(d);
-  const now = new Date();
-  return Math.floor((now.getTime() - then.getTime()) / (1000 * 60 * 60 * 24));
+  return Math.floor((Date.now() - new Date(d).getTime()) / (1000 * 60 * 60 * 24));
 }
 
-function RiskBadge({ level }: { level: RiskSeviyesi | null }) {
-  if (!level) {
-    return <span className={`coach-risk-badge ${coachRiskCssClass(null)}`}>Belirsiz</span>;
-  }
-  return (
-    <span className={`coach-risk-badge ${coachRiskCssClass(level)}`}>
-      {COACH_RISK_LABELS[level]}
-    </span>
-  );
+/** Modern aksiyon sinyali — klasik "yapıldı/gecikti/takip bekliyor" yerine sade nabız göstergesi */
+function getPrioritySignal(s: CoachPortalStudent): {
+  tone: SignalTone;
+  label: string;
+  weight: number;
+} {
+  const overdue = s.overdue_homework_count ?? 0;
+  const todayCount = s.meeting_today_count ?? 0;
+  if (overdue > 0) return { tone: "is-urgent", label: `${overdue} eksik`, weight: 4 };
+  if (todayCount > 0) return { tone: "is-today", label: `Bugün · ${todayCount}`, weight: 3 };
+  if (s.risk_seviyesi === "high") return { tone: "is-urgent", label: "Dikkat", weight: 2.5 };
+  if (s.needs_meeting) return { tone: "is-followup", label: "Planla", weight: 2 };
+  return { tone: "is-ok", label: "Akışta", weight: 1 };
 }
 
-function computeStats(students: CoachPortalStudent[]) {
-  const atRisk = students.filter(
-    (s) => s.risk_seviyesi === "high" || s.risk_seviyesi === "medium"
-  ).length;
-  const withOverdue = students.filter((s) => (s.overdue_homework_count ?? 0) > 0).length;
-  const totalOverdue = students.reduce((sum, s) => sum + (s.overdue_homework_count ?? 0), 0);
-  const needsMeeting = students.filter((s) => s.needs_meeting).length;
-  const todayMeeting = students.filter((s) => (s.meeting_today_count ?? 0) > 0).length;
-
-  return { total: students.length, atRisk, withOverdue, totalOverdue, needsMeeting, todayMeeting };
+function homeworkStatusPill(hw: ManualAssignment): { label: string; cls: SignalTone } {
+  if (hw.status === "COMPLETED") return { label: "Tamam", cls: "is-ok" };
+  if (hw.status === "OVERDUE") return { label: "Eksik", cls: "is-urgent" };
+  if (hw.status === "IN_PROGRESS") return { label: "Sürüyor", cls: "is-today" };
+  return { label: "Sırada", cls: "is-followup" };
 }
 
 function applyFilter(
   students: CoachPortalStudent[],
   filter: FilterId,
-  pinnedIds: number[]
+  pinnedIds: number[],
 ): CoachPortalStudent[] {
   switch (filter) {
     case "pinned":
@@ -114,7 +141,7 @@ function applyFilter(
     case "today_meeting":
       return students.filter((s) => (s.meeting_today_count ?? 0) > 0);
     case "risk":
-      return students.filter((s) => s.risk_seviyesi === "high" || s.risk_seviyesi === "medium");
+      return students.filter((s) => s.risk_seviyesi === "high");
     case "overdue":
       return students.filter((s) => (s.overdue_homework_count ?? 0) > 0);
     case "needs_meeting":
@@ -127,7 +154,7 @@ function applyFilter(
 function applySort(
   students: CoachPortalStudent[],
   sort: SortId,
-  pinnedIds: number[]
+  pinnedIds: number[],
 ): CoachPortalStudent[] {
   const copy = [...students];
   const pinRank = (id: number) => (pinnedIds.includes(id) ? 0 : 1);
@@ -137,10 +164,17 @@ function applySort(
     if (pinDiff !== 0) return pinDiff;
 
     switch (sort) {
+      case "priority": {
+        const pa = getPrioritySignal(a).weight;
+        const pb = getPrioritySignal(b).weight;
+        if (pb !== pa) return pb - pa;
+        return (b.overdue_homework_count ?? 0) - (a.overdue_homework_count ?? 0) || a.tam_ad.localeCompare(b.tam_ad, "tr");
+      }
       case "risk": {
         const ra = a.risk_seviyesi ? RISK_ORDER[a.risk_seviyesi] : 0;
         const rb = b.risk_seviyesi ? RISK_ORDER[b.risk_seviyesi] : 0;
-        return rb - ra || a.tam_ad.localeCompare(b.tam_ad, "tr");
+        if (rb !== ra) return rb - ra;
+        return (b.risk_score ?? 0) - (a.risk_score ?? 0) || a.tam_ad.localeCompare(b.tam_ad, "tr");
       }
       case "meeting": {
         const da = daysSince(a.son_gorusme_tarihi) ?? 9999;
@@ -160,149 +194,6 @@ function applySort(
   return copy;
 }
 
-function RecentChip({ visit }: { visit: CoachRecentVisit }) {
-  return (
-    <Link href={`/coach/ogrenciler/${visit.id}`} className="coach-recent-chip">
-      <CoachStudentAvatar ad={visit.tam_ad.split(" ")[0] ?? ""} soyad={visit.tam_ad.split(" ").slice(1).join(" ") ?? ""} profilFoto={visit.profil_foto} size="sm" />
-      <span className="coach-recent-chip-label">
-        {visit.tam_ad}
-        {visit.sinif ? <small>{visit.sinif}</small> : null}
-      </span>
-    </Link>
-  );
-}
-
-interface StudentCardProps {
-  student: CoachPortalStudent;
-  pinned: boolean;
-  selectMode: boolean;
-  selected: boolean;
-  onTogglePin: () => void;
-  onToggleSelect: () => void;
-  onGorusme: () => void;
-  onRisk: () => void;
-}
-
-function StudentCard({
-  student,
-  pinned,
-  selectMode,
-  selected,
-  onTogglePin,
-  onToggleSelect,
-  onGorusme,
-  onRisk,
-}: StudentCardProps) {
-  const overdue = student.overdue_homework_count ?? 0;
-  const meetingDays = daysSince(student.son_gorusme_tarihi);
-  const needsHomeworkFollowup = student.needs_meeting;
-  const todayCount = student.meeting_today_count ?? 0;
-
-  const body = (
-    <>
-      {selectMode && (
-        <input
-          type="checkbox"
-          className="coach-student-select"
-          checked={selected}
-          onChange={onToggleSelect}
-          onClick={(e) => e.stopPropagation()}
-          aria-label={`${student.tam_ad} seç`}
-        />
-      )}
-      <CoachStudentAvatar
-        ad={student.ad}
-        soyad={student.soyad}
-        profilFoto={student.profil_foto}
-        highRisk={student.risk_seviyesi === "high"}
-      />
-      <div className="coach-student-card-body">
-        <div className="coach-student-card-top">
-          <div>
-            <h3 className="coach-student-name">
-              {student.tam_ad}
-              {pinned && <span className="coach-pin-badge" title="Sabitlendi">📌</span>}
-            </h3>
-            <p className="coach-student-meta">
-              {student.sinif || "Sınıf yok"}
-              {student.okul_no ? ` · No: ${student.okul_no}` : ""}
-            </p>
-          </div>
-          <RiskBadge level={student.risk_seviyesi} />
-        </div>
-        <div className="coach-student-signals">
-          {todayCount > 0 && (
-            <span className="coach-signal is-today">
-              📅 Bugün {todayCount} görüşme
-            </span>
-          )}
-          <span className="coach-signal">
-            💬 {formatDate(student.son_gorusme_tarihi)}
-            {meetingDays !== null && meetingDays > 0 && (
-              <span className="coach-signal-sub"> · {meetingDays} gün önce</span>
-            )}
-          </span>
-          {needsHomeworkFollowup && (
-            <span className="coach-signal is-warn">📋 Ödev takibi gecikti</span>
-          )}
-          {overdue > 0 && (
-            <span className="coach-signal is-alert">📋 {overdue} geciken ödev</span>
-          )}
-        </div>
-        {!selectMode && (
-          <CoachStudentQuickActions
-            ogrenciTelefon={student.telefon}
-            ogrenciWhatsappUygun={student.whatsapp_uygun !== false}
-            veliTelefon={student.veli_telefon}
-            veliId={student.veli_id ?? undefined}
-            ogrenciId={student.id}
-            ogrenciAd={student.tam_ad}
-            onGorusme={onGorusme}
-            onRisk={onRisk}
-            compact
-          />
-        )}
-      </div>
-      {!selectMode && (
-        <button
-          type="button"
-          className={`coach-pin-btn${pinned ? " is-pinned" : ""}`}
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            onTogglePin();
-          }}
-          title={pinned ? "Sabitlemeyi kaldır" : "Sabitle"}
-          aria-label={pinned ? "Sabitlemeyi kaldır" : "Sabitle"}
-        >
-          📌
-        </button>
-      )}
-      {!selectMode && <span className="coach-student-chevron" aria-hidden>›</span>}
-    </>
-  );
-
-  if (selectMode) {
-    return (
-      <div
-        className={`coach-student-card is-selectable${selected ? " is-selected" : ""}`}
-        onClick={onToggleSelect}
-        onKeyDown={(e) => e.key === "Enter" && onToggleSelect()}
-        role="button"
-        tabIndex={0}
-      >
-        {body}
-      </div>
-    );
-  }
-
-  return (
-    <Link href={`/coach/ogrenciler/${student.student_id}`} className="coach-student-card">
-      {body}
-    </Link>
-  );
-}
-
 export default function CoachOgrencilerClient() {
   const { user } = useAuth();
   const userId = user?.id ?? 0;
@@ -316,33 +207,69 @@ export default function CoachOgrencilerClient() {
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<FilterId>(urlFilter);
-  const [sortBy, setSortBy] = useState<SortId>("name");
+  const [sortBy, setSortBy] = useState<SortId>("priority");
   const [sinifFilter, setSinifFilter] = useState<string>("all");
+  const [viewMode, setViewMode] = useState<ViewMode>("list");
   const [pinnedIds, setPinnedIds] = useState<number[]>([]);
-  const [recentVisits, setRecentVisits] = useState<CoachRecentVisit[]>([]);
+  const [focusedId, setFocusedId] = useState<number | null>(null);
+  const [reminderHidden, setReminderHidden] = useState(true);
+  const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
+
+  // Canlı ödev önbelleği (Inspector için)
+  const hwCacheRef = useRef<Map<number, ManualAssignment[]>>(new Map());
+  const [activeHws, setActiveHws] = useState<ManualAssignment[]>([]);
+  const [hwLoading, setHwLoading] = useState(false);
+
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<number[]>([]);
   const [drawer, setDrawer] = useState<DrawerState>(null);
-  const [filterSheetOpen, setFilterSheetOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
+  const [exportingFormat, setExportingFormat] = useState<"csv" | "xlsx" | null>(null);
+  const [exportError, setExportError] = useState<string | null>(null);
+
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const exportRef = useRef<HTMLDivElement | null>(null);
+  const rowRefs = useRef<Map<number, HTMLDivElement>>(new Map());
 
   useEffect(() => {
     setActiveFilter(urlFilter);
   }, [urlFilter]);
 
-  const selectFilter = useCallback((next: FilterId) => {
-    setActiveFilter(next);
-    const params = new URLSearchParams(searchParams.toString());
-    if (next === "all") params.delete("filter");
-    else params.set("filter", next);
-    const qs = params.toString();
-    router.replace(qs ? `/coach/ogrenciler?${qs}` : "/coach/ogrenciler", { scroll: false });
-  }, [router, searchParams]);
-
   useEffect(() => {
     if (!userId) return;
     setPinnedIds(getPinnedStudentIds(userId));
+    setReminderHidden(areRemindersSnoozed(userId));
   }, [userId]);
+
+  useEffect(() => {
+    if (!exportOpen) return;
+    const onOutside = (e: MouseEvent) => {
+      if (exportRef.current && !exportRef.current.contains(e.target as Node)) {
+        setExportOpen(false);
+      }
+    };
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setExportOpen(false);
+    };
+    window.addEventListener("mousedown", onOutside);
+    window.addEventListener("keydown", onEsc);
+    return () => {
+      window.removeEventListener("mousedown", onOutside);
+      window.removeEventListener("keydown", onEsc);
+    };
+  }, [exportOpen]);
+
+  const selectFilter = useCallback(
+    (next: FilterId) => {
+      setActiveFilter(next);
+      const params = new URLSearchParams(searchParams.toString());
+      if (next === "all") params.delete("filter");
+      else params.set("filter", next);
+      const qs = params.toString();
+      router.replace(qs ? `/coach/ogrenciler?${qs}` : "/coach/ogrenciler", { scroll: false });
+    },
+    [router, searchParams],
+  );
 
   const loadStudents = useCallback(async () => {
     setLoading(true);
@@ -353,13 +280,11 @@ export default function CoachOgrencilerClient() {
     });
     if (res.success && res.data) {
       setStudents(res.data);
-      // Arama sonuçlarıyla prune etme — yalnızca tam listede eski ziyaretleri temizle
       if (userId && !searchQuery) {
-        const { recent, pinned } = pruneCoachPrefsToStudentIds(
+        const { pinned } = pruneCoachPrefsToStudentIds(
           userId,
-          res.data.map((s) => s.id)
+          res.data.map((s) => s.student_id),
         );
-        setRecentVisits(recent);
         setPinnedIds(pinned);
       }
     } else {
@@ -370,18 +295,16 @@ export default function CoachOgrencilerClient() {
   }, [searchQuery, userId]);
 
   useEffect(() => {
-    loadStudents();
+    void loadStudents();
   }, [loadStudents]);
 
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
-    debounceRef.current = setTimeout(() => setSearchQuery(searchInput.trim()), 300);
+    debounceRef.current = setTimeout(() => setSearchQuery(searchInput.trim()), 280);
     return () => {
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
   }, [searchInput]);
-
-  const stats = useMemo(() => computeStats(students), [students]);
 
   const sinifOptions = useMemo(() => {
     const set = new Set<string>();
@@ -406,23 +329,116 @@ export default function CoachOgrencilerClient() {
       overdue: applyFilter(students, "overdue", pinnedIds).length,
       needs_meeting: applyFilter(students, "needs_meeting", pinnedIds).length,
     }),
-    [students, pinnedIds]
+    [students, pinnedIds],
   );
 
-  const selectedStudents = useMemo(
-    () => students.filter((s) => selectedIds.includes(s.student_id)),
-    [students, selectedIds]
-  );
+  const activeIndex = useMemo(() => {
+    if (displayedStudents.length === 0) return -1;
+    const idx = displayedStudents.findIndex((s) => s.student_id === focusedId);
+    return idx >= 0 ? idx : 0;
+  }, [displayedStudents, focusedId]);
 
-  const handleTogglePin = (studentId: number) => {
-    if (!userId) return;
-    setPinnedIds(togglePinnedStudent(userId, studentId));
-  };
+  const activeStudent = activeIndex >= 0 ? displayedStudents[activeIndex] : null;
+  const activeSignal = activeStudent ? getPrioritySignal(activeStudent) : null;
+
+  // Seçili öğrencinin son ödevlerini önbellekle yükle
+  useEffect(() => {
+    if (!activeStudent || viewMode !== "list") return;
+    const sid = activeStudent.student_id;
+    const cached = hwCacheRef.current.get(sid);
+    if (cached) {
+      setActiveHws(cached);
+      setHwLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setHwLoading(true);
+    setActiveHws([]);
+    fetchAssignments({
+      student_id: sid,
+      page: 1,
+      page_size: 4,
+      sort: "due_date",
+      direction: "desc",
+    })
+      .then((res) => {
+        if (cancelled) return;
+        const list = res.success && res.data ? res.data : [];
+        hwCacheRef.current.set(sid, list);
+        setActiveHws(list);
+      })
+      .catch(() => {
+        if (!cancelled) setActiveHws([]);
+      })
+      .finally(() => {
+        if (!cancelled) setHwLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeStudent, viewMode]);
+
+  const handleTogglePin = useCallback(
+    (studentId: number) => {
+      if (!userId) return;
+      setPinnedIds(togglePinnedStudent(userId, studentId));
+    },
+    [userId],
+  );
 
   const handleToggleSelect = (studentId: number) => {
     setSelectedIds((prev) =>
-      prev.includes(studentId) ? prev.filter((id) => id !== studentId) : [...prev, studentId]
+      prev.includes(studentId) ? prev.filter((id) => id !== studentId) : [...prev, studentId],
     );
+  };
+
+  // Klavye gezinmesi (↑/↓, J/K, Enter, P, G)
+  useEffect(() => {
+    if (viewMode !== "list" || selectMode || drawer) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const tag = target?.tagName?.toLowerCase();
+      if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
+        return;
+      }
+      if (!displayedStudents.length || !activeStudent) return;
+
+      const key = e.key.toLowerCase();
+      if (e.key === "ArrowDown" || key === "j") {
+        e.preventDefault();
+        const nextIdx = Math.min(displayedStudents.length - 1, activeIndex + 1);
+        const nextId = displayedStudents[nextIdx].student_id;
+        setFocusedId(nextId);
+        rowRefs.current.get(nextId)?.scrollIntoView({ block: "nearest" });
+      } else if (e.key === "ArrowUp" || key === "k") {
+        e.preventDefault();
+        const prevIdx = Math.max(0, activeIndex - 1);
+        const prevId = displayedStudents[prevIdx].student_id;
+        setFocusedId(prevId);
+        rowRefs.current.get(prevId)?.scrollIntoView({ block: "nearest" });
+      } else if (e.key === "Enter") {
+        e.preventDefault();
+        router.push(`/coach/ogrenciler/${activeStudent.student_id}`);
+      } else if (key === "p") {
+        e.preventDefault();
+        handleTogglePin(activeStudent.student_id);
+      } else if (key === "g") {
+        e.preventDefault();
+        setDrawer({ type: "gorusme", student: activeStudent });
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [viewMode, selectMode, drawer, displayedStudents, activeIndex, activeStudent, router, handleTogglePin]);
+
+  const selectedStudents = useMemo(
+    () => students.filter((s) => selectedIds.includes(s.student_id)),
+    [students, selectedIds],
+  );
+
+  const exitSelectMode = () => {
+    setSelectMode(false);
+    setSelectedIds([]);
   };
 
   const resetFilters = () => {
@@ -431,383 +447,724 @@ export default function CoachOgrencilerClient() {
     setSearchInput("");
   };
 
-  const exitSelectMode = () => {
-    setSelectMode(false);
-    setSelectedIds([]);
+  const handleSnoozeReminder = () => {
+    if (userId) snoozeReminders(userId, 24);
+    setReminderHidden(true);
   };
 
-  const [exportingFormat, setExportingFormat] = useState<"csv" | "xlsx" | null>(null);
-  const [exportError, setExportError] = useState<string | null>(null);
+  const copyPhone = async (phone: string) => {
+    try {
+      await navigator.clipboard.writeText(phone);
+      setCopiedPhone(phone);
+      window.setTimeout(() => setCopiedPhone(null), 1500);
+    } catch {
+      /* ignore */
+    }
+  };
 
   const handleExport = async (format: "csv" | "xlsx") => {
+    setExportOpen(false);
     if (displayedStudents.length === 0) return;
     setExportingFormat(format);
     setExportError(null);
     try {
       const blob = await downloadCoachStudentsExport(
         format,
-        displayedStudents.map((s) => s.id)
+        displayedStudents.map((s) => s.student_id),
       );
       downloadBlob(blob, `ogrencilerim.${format}`);
     } catch (e) {
-      setExportError(e instanceof Error ? e.message : "Dışa aktarma başarısız");
+      setExportError(e instanceof Error ? e.message : "Dışa aktarma başarısız.");
     } finally {
       setExportingFormat(null);
     }
   };
 
+  const showReminder =
+    !reminderHidden && (filterCounts.needs_meeting > 0 || filterCounts.overdue > 0);
+
   return (
-    <div className="coach-students-page">
-      <header className="coach-page-header coach-students-hero">
-        <div className="coach-page-header-text">
-          <p className="coach-students-kicker">Öğrenci çalışma alanı</p>
-          <h2>Öğrencilerim</h2>
-          <p>Atanmış öğrencilerinizi risk, ödev ve görüşme durumuna göre takip edin.</p>
-        </div>
-        {!loading && <div className="coach-students-hero-count"><strong>{stats.total}</strong><span>aktif öğrenci</span></div>}
-      </header>
+    <div className="scrm-root">
+      {/* ─── 1. Birleşik Komut & Filtre Alanı (Spatial Glass Dock) ─── */}
+      <div className="scrm-dock">
+        <div className="scrm-cmdbar">
+          <div className="scrm-cmd-left">
+            <div className="scrm-search-wrap">
+              <span className="scrm-search-icon" aria-hidden>
+                <Search size={15} strokeWidth={2} />
+              </span>
+              <input
+                type="search"
+                className="scrm-search"
+                placeholder="Ad, sınıf veya okul no ara…"
+                value={searchInput}
+                onChange={(e) => setSearchInput(e.target.value)}
+                aria-label="Öğrenci ara"
+              />
+            </div>
 
-      {userId > 0 && (
-        <CoachReminderBanner
-          userId={userId}
-          needsMeetingCount={stats.needsMeeting}
-          overdueStudentCount={stats.withOverdue}
-          onFilterNeedsMeeting={() => selectFilter("needs_meeting")}
-          onFilterOverdue={() => selectFilter("overdue")}
-        />
-      )}
-
-      {recentVisits.length > 0 && (
-        <section className="coach-recent-section" aria-label="Son ziyaret edilenler">
-          <h3 className="coach-section-title">Son ziyaret edilenler</h3>
-          <div className="coach-recent-scroll">
-            {recentVisits.map((v) => (
-              <RecentChip key={v.id} visit={v} />
-            ))}
+            {showReminder && (
+              <div className="scrm-reminder-pill" role="status">
+                <span className="scrm-reminder-dot" aria-hidden />
+                {filterCounts.needs_meeting > 0 && (
+                  <button
+                    type="button"
+                    className="scrm-reminder-link"
+                    onClick={() => selectFilter("needs_meeting")}
+                  >
+                    {filterCounts.needs_meeting} takip
+                  </button>
+                )}
+                {filterCounts.needs_meeting > 0 && filterCounts.overdue > 0 && (
+                  <span className="scrm-reminder-sep">·</span>
+                )}
+                {filterCounts.overdue > 0 && (
+                  <button
+                    type="button"
+                    className="scrm-reminder-link"
+                    onClick={() => selectFilter("overdue")}
+                  >
+                    {filterCounts.overdue} geciken
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className="scrm-reminder-close"
+                  title="24 saat ertele"
+                  aria-label="Hatırlatmayı 24 saat ertele"
+                  onClick={handleSnoozeReminder}
+                >
+                  <X size={13} />
+                </button>
+              </div>
+            )}
           </div>
-        </section>
-      )}
 
-      {!loading && !error && students.length > 0 && (
-        <section className="coach-students-stats" aria-label="Özet istatistikler">
-          <button
-            type="button"
-            className={`coach-stat-pill${activeFilter === "all" ? " is-active" : ""}`}
-            onClick={() => selectFilter("all")}
-          >
-            <span className="coach-stat-value">{stats.total}</span>
-            <span className="coach-stat-label">Toplam</span>
-          </button>
-          <button
-            type="button"
-            className={`coach-stat-pill is-warn${activeFilter === "risk" ? " is-active" : ""}`}
-            onClick={() => selectFilter("risk")}
-          >
-            <span className="coach-stat-value">{stats.atRisk}</span>
-            <span className="coach-stat-label">Riskli</span>
-          </button>
-          <button
-            type="button"
-            className={`coach-stat-pill is-alert${activeFilter === "overdue" ? " is-active" : ""}`}
-            onClick={() => selectFilter("overdue")}
-          >
-            <span className="coach-stat-value">{stats.totalOverdue}</span>
-            <span className="coach-stat-label">Geciken ödev</span>
-          </button>
-          <button
-            type="button"
-            className={`coach-stat-pill is-muted${activeFilter === "today_meeting" ? " is-active" : ""}`}
-            onClick={() => selectFilter("today_meeting")}
-          >
-            <span className="coach-stat-value">{stats.todayMeeting}</span>
-            <span className="coach-stat-label">Bugün görüşme</span>
-          </button>
-        </section>
-      )}
+          <div className="scrm-cmd-right">
+            <div className="scrm-view-seg" role="group" aria-label="Görünüm modu">
+              <button
+                type="button"
+                className={`scrm-view-btn${viewMode === "list" ? " is-active" : ""}`}
+                onClick={() => setViewMode("list")}
+                title="Liste + Önizleme"
+              >
+                <List size={14} />
+                <span>Liste</span>
+              </button>
+              <button
+                type="button"
+                className={`scrm-view-btn${viewMode === "gallery" ? " is-active" : ""}`}
+                onClick={() => setViewMode("gallery")}
+                title="Galeri Kartları"
+              >
+                <LayoutGrid size={14} />
+                <span>Galeri</span>
+              </button>
+            </div>
 
-      <section className="coach-students-toolbar">
-        <div className="coach-students-search-wrap">
-          <span className="coach-students-search-icon" aria-hidden>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="11" cy="11" r="8" />
-              <path d="M21 21l-4.35-4.35" />
-            </svg>
-          </span>
-          <input
-            type="search"
-            className="coach-students-search-input"
-            placeholder="Ad, sınıf veya okul no ara…"
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-            aria-label="Öğrenci ara"
-          />
-        </div>
+            <div className="scrm-export-wrap" ref={exportRef}>
+              <button
+                type="button"
+                className="scrm-btn"
+                onClick={() => setExportOpen((v) => !v)}
+                disabled={displayedStudents.length === 0 || exportingFormat !== null}
+              >
+                <Download size={14} strokeWidth={2} />
+                <span>{exportingFormat ? "…" : "Dışa Aktar"}</span>
+              </button>
+              {exportOpen && (
+                <div className="scrm-export-menu" role="menu">
+                  <button type="button" onClick={() => void handleExport("csv")}>
+                    <FileText size={14} /> CSV olarak indir
+                  </button>
+                  <button type="button" onClick={() => void handleExport("xlsx")}>
+                    <FileSpreadsheet size={14} /> Excel (.xlsx) indir
+                  </button>
+                </div>
+              )}
+            </div>
 
-        <div className="coach-students-toolbar-actions">
-          {sinifOptions.length > 1 && (
-            <select
-              className="coach-students-select"
-              value={sinifFilter}
-              onChange={(e) => setSinifFilter(e.target.value)}
-              aria-label="Sınıf filtresi"
-            >
-              <option value="all">Tüm sınıflar</option>
-              {sinifOptions.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          )}
-          <select
-            className="coach-students-select"
-            value={sortBy}
-            onChange={(e) => setSortBy(e.target.value as SortId)}
-            aria-label="Sıralama"
-          >
-            {SORT_OPTIONS.map((o) => (
-              <option key={o.id} value={o.id}>
-                {o.label}
-              </option>
-            ))}
-          </select>
-          <div className="coach-toolbar-export">
             <button
               type="button"
-              className="coach-link-btn"
-              onClick={() => handleExport("csv")}
-              disabled={displayedStudents.length === 0 || exportingFormat !== null}
+              className={`scrm-btn${selectMode ? " is-active" : ""}`}
+              onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
             >
-              {exportingFormat === "csv" ? "Hazırlanıyor…" : "CSV ↓"}
-            </button>
-            <button
-              type="button"
-              className="coach-link-btn"
-              onClick={() => handleExport("xlsx")}
-              disabled={displayedStudents.length === 0 || exportingFormat !== null}
-            >
-              {exportingFormat === "xlsx" ? "Hazırlanıyor…" : "Excel ↓"}
+              {selectMode ? <X size={14} /> : <CheckSquare size={14} />}
+              <span>{selectMode ? "Vazgeç" : "Toplu Seç"}</span>
             </button>
           </div>
-          <button
-            type="button"
-            className={`coach-link-btn${selectMode ? " is-active" : ""}`}
-            onClick={() => (selectMode ? exitSelectMode() : setSelectMode(true))}
-          >
-            {selectMode ? "İptal" : "Toplu seç"}
-          </button>
         </div>
-      </section>
 
-      {exportError && <div className="coach-error">{exportError}</div>}
-
-      <div className="coach-filters-mobile">
-        <button
-          type="button"
-          className="coach-filters-trigger"
-          onClick={() => setFilterSheetOpen(true)}
-        >
-          Filtreler
-          {activeFilter !== "all" && (
-            <span className="coach-filter-count">1</span>
-          )}
-        </button>
-        {activeFilter !== "all" && (
-          <button
-            type="button"
-            className="coach-filter-chip is-active"
-            onClick={() => selectFilter("all")}
-          >
-            {FILTER_OPTIONS.find((f) => f.id === activeFilter)?.label}
-            <span aria-hidden>×</span>
-          </button>
-        )}
-      </div>
-
-      <div className="coach-filters-inline coach-students-filters" role="tablist" aria-label="Hızlı filtreler">
-        {FILTER_OPTIONS.map((f) => (
-          <button
-            key={f.id}
-            type="button"
-            role="tab"
-            aria-selected={activeFilter === f.id}
-            className={`coach-filter-chip${activeFilter === f.id ? " is-active" : ""}`}
-            onClick={() => selectFilter(f.id)}
-          >
-            <span aria-hidden>{f.icon}</span>
-            {f.label}
-            <span className="coach-filter-count">{filterCounts[f.id]}</span>
-          </button>
-        ))}
-      </div>
-
-      {filterSheetOpen && (
-        <CoachFilterSheet
-          open
-          title="Filtreler"
-          onClose={() => setFilterSheetOpen(false)}
-        >
-          <div className="coach-filter-sheet-list" role="listbox" aria-label="Öğrenci filtreleri">
+        <div className="scrm-filter-bar">
+          <div className="scrm-tabs" role="tablist" aria-label="Hızlı filtreler">
             {FILTER_OPTIONS.map((f) => (
               <button
                 key={f.id}
                 type="button"
-                className={`coach-filter-chip${activeFilter === f.id ? " is-active" : ""}`}
-                onClick={() => {
-                  selectFilter(f.id);
-                  setFilterSheetOpen(false);
-                }}
+                role="tab"
+                aria-selected={activeFilter === f.id}
+                className={`scrm-tab${activeFilter === f.id ? " is-active" : ""}`}
+                onClick={() => selectFilter(f.id)}
               >
-                <span aria-hidden>{f.icon}</span>
-                {f.label}
-                <span className="coach-filter-count">{filterCounts[f.id]}</span>
+                {f.icon}
+                <span>{f.label}</span>
+                <span className="scrm-tab-cnt">{filterCounts[f.id]}</span>
               </button>
             ))}
           </div>
-        </CoachFilterSheet>
-      )}
 
-      <div className="coach-students-list-panel">
-        {loading && (
-          <div className="coach-students-skeleton">
-            {[1, 2, 3, 4].map((i) => (
-              <div key={i} className="coach-skeleton coach-student-skeleton-row" />
-            ))}
+          <div className="scrm-filter-selects">
+            {sinifOptions.length > 1 && (
+              <PortalSelect
+                value={sinifFilter}
+                ariaLabel="Sınıf filtresi"
+                onChange={setSinifFilter}
+                options={[
+                  { value: "all", label: "Tüm sınıflar" },
+                  ...sinifOptions.map((s) => ({ value: s, label: s })),
+                ]}
+              />
+            )}
+
+            <PortalSelect
+              value={sortBy}
+              ariaLabel="Sıralama"
+              align="right"
+              onChange={(val) => setSortBy(val as SortId)}
+              options={SORT_OPTIONS.map((o) => ({ value: o.id, label: o.label }))}
+            />
           </div>
-        )}
-
-        {!loading && error && (
-          <div className="coach-error">
-            {error}
-            <button type="button" className="coach-link-btn" onClick={loadStudents}>
-              Tekrar dene
-            </button>
-          </div>
-        )}
-
-        {!loading && !error && students.length === 0 && (
-          <div className="coach-empty-state">
-            <div className="coach-empty-icon">👥</div>
-            <h4>Henüz atanmış öğrenci yok</h4>
-            <p>Size atanmış aktif öğrenci bulunmuyor.</p>
-          </div>
-        )}
-
-        {!loading && !error && students.length > 0 && displayedStudents.length === 0 && (
-          <div className="coach-empty-state">
-            <div className="coach-empty-icon">🔍</div>
-            <h4>Eşleşen öğrenci yok</h4>
-            <p>Filtreleri temizleyerek tekrar deneyin.</p>
-            <button type="button" className="coach-link-btn" onClick={resetFilters}>
-              Filtreleri sıfırla
-            </button>
-          </div>
-        )}
-
-        {!loading && !error && displayedStudents.length > 0 && (
-          <>
-            <p className="coach-students-result-count">
-              {displayedStudents.length} öğrenci listeleniyor
-              {pinnedIds.length > 0 && " · Sabitlenenler üstte"}
-            </p>
-            <div className="coach-students-cards">
-              {displayedStudents.map((s) => (
-                <StudentCard
-                  key={s.id}
-                  student={s}
-                  pinned={pinnedIds.includes(s.student_id)}
-                  selectMode={selectMode}
-                  selected={selectedIds.includes(s.student_id)}
-                  onTogglePin={() => handleTogglePin(s.student_id)}
-                  onToggleSelect={() => handleToggleSelect(s.student_id)}
-                  onGorusme={() => setDrawer({ type: "gorusme", student: s })}
-                  onRisk={() => setDrawer({ type: "risk", student: s })}
-                />
-              ))}
-            </div>
-
-            <div className="coach-students-table-desktop">
-              <table className="coach-students-table">
-                <thead>
-                  <tr>
-                    <th>Öğrenci</th>
-                    <th>Sınıf</th>
-                    <th>Risk</th>
-                    <th>Son görüşme</th>
-                    <th>Bugün</th>
-                    <th>Geciken</th>
-                    <th>Hızlı</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {displayedStudents.map((s) => (
-                    <tr key={s.id}>
-                      <td>
-                        <Link href={`/coach/ogrenciler/${s.student_id}`} className="coach-student-table-link">
-                          <CoachStudentAvatar ad={s.ad} soyad={s.soyad} profilFoto={s.profil_foto} size="sm" />
-                          <span>
-                            <strong>
-                              {s.tam_ad}
-                              {pinnedIds.includes(s.student_id) ? " 📌" : ""}
-                            </strong>
-                            {s.okul_no && <small>No: {s.okul_no}</small>}
-                          </span>
-                        </Link>
-                      </td>
-                      <td>{s.sinif || "—"}</td>
-                      <td>
-                        <RiskBadge level={s.risk_seviyesi} />
-                      </td>
-                      <td>{formatDate(s.son_gorusme_tarihi)}</td>
-                      <td>{(s.meeting_today_count ?? 0) > 0 ? s.meeting_today_count : "—"}</td>
-                      <td>
-                        {(s.overdue_homework_count ?? 0) > 0 ? (
-                          <span className="coach-overdue-count">{s.overdue_homework_count}</span>
-                        ) : (
-                          "—"
-                        )}
-                      </td>
-                      <td>
-                        <CoachStudentQuickActions
-                          ogrenciTelefon={s.telefon}
-                          ogrenciWhatsappUygun={s.whatsapp_uygun !== false}
-                          veliTelefon={s.veli_telefon}
-                          veliId={s.veli_id ?? undefined}
-                          ogrenciId={s.id}
-                          ogrenciAd={s.tam_ad}
-                          onGorusme={() => setDrawer({ type: "gorusme", student: s })}
-                          onRisk={() => setDrawer({ type: "risk", student: s })}
-                          compact
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
+        </div>
       </div>
 
+      {exportError && (
+        <div className="scrm-empty" style={{ borderColor: "var(--coach-bad-border)" }}>
+          {exportError}
+        </div>
+      )}
+
+      {/* ─── 3. Görünüm İçeriği ─── */}
+      {loading ? (
+        <div className="scrm-workspace">
+          <div className="scrm-feed">
+            {[1, 2, 3, 4, 5, 6].map((i) => (
+              <div key={i} className="scrm-skeleton-row" />
+            ))}
+          </div>
+          <div className="scrm-inspector" style={{ height: 420 }}>
+            <div className="scrm-skeleton-row" style={{ height: "100%", borderRadius: 22 }} />
+          </div>
+        </div>
+      ) : error ? (
+        <div className="scrm-empty">
+          <AlertTriangle size={28} strokeWidth={1.7} />
+          <h4>Liste yüklenemedi</h4>
+          <p>{error}</p>
+          <button type="button" className="scrm-btn" onClick={() => void loadStudents()}>
+            Tekrar dene
+          </button>
+        </div>
+      ) : displayedStudents.length === 0 ? (
+        <div className="scrm-empty">
+          <Search size={28} strokeWidth={1.6} />
+          <h4>{students.length === 0 ? "Henüz atanmış öğrenci yok" : "Eşleşen öğrenci yok"}</h4>
+          <p>
+            {students.length === 0
+              ? "Size atanmış aktif öğrenci bulunmuyor."
+              : "Arama veya filtreleri temizleyerek tekrar deneyin."}
+          </p>
+          {students.length > 0 && (
+            <button type="button" className="scrm-btn" onClick={resetFilters}>
+              Filtreleri sıfırla
+            </button>
+          )}
+        </div>
+      ) : viewMode === "gallery" ? (
+        /* ─── GALERİ (Sıfırdan Tasarlanan Spatial Glass Bento Kartlar) ─── */
+        <div className="scrm-gallery">
+          {displayedStudents.map((s) => {
+            const sig = getPrioritySignal(s);
+            const pinned = pinnedIds.includes(s.student_id);
+            const isChecked = selectMode && selectedIds.includes(s.student_id);
+            const overdue = s.overdue_homework_count ?? 0;
+            const riskVal = s.risk_score ? Math.round(s.risk_score) : null;
+
+            return (
+              <article
+                key={s.student_id}
+                className={`scrm-gcard ${sig.tone}${isChecked ? " is-checked" : ""}`}
+                onClick={() => {
+                  if (selectMode) handleToggleSelect(s.student_id);
+                  else router.push(`/coach/ogrenciler/${s.student_id}`);
+                }}
+              >
+                <div className="scrm-gcard-glow" aria-hidden />
+
+                <header className="scrm-gcard-head">
+                  <div className="scrm-gcard-identity">
+                    {selectMode && (
+                      <input
+                        type="checkbox"
+                        className="scrm-check"
+                        checked={isChecked}
+                        onChange={() => handleToggleSelect(s.student_id)}
+                        onClick={(e) => e.stopPropagation()}
+                        aria-label={`${s.tam_ad} seç`}
+                      />
+                    )}
+                    <span className={`scrm-avatar-ring ${sig.tone}`}>
+                      <CoachStudentAvatar
+                        ad={s.ad}
+                        soyad={s.soyad}
+                        profilFoto={s.profil_foto}
+                        size="md"
+                      />
+                    </span>
+                    <div className="scrm-gcard-meta">
+                      <h3 className="scrm-gcard-name">{s.tam_ad}</h3>
+                      <p className="scrm-gcard-sub">
+                        {studentGroupLabel(s)}
+                        {s.okul_no ? ` · ${s.okul_no}` : ""}
+                      </p>
+                    </div>
+                  </div>
+
+                  {!selectMode && (
+                    <button
+                      type="button"
+                      className={`scrm-pin-btn scrm-gcard-pin${pinned ? " is-pinned" : ""}`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        handleTogglePin(s.student_id);
+                      }}
+                      title={pinned ? "Sabitlemeyi kaldır" : "Sabitle"}
+                      aria-label={pinned ? "Sabitlemeyi kaldır" : "Sabitle"}
+                    >
+                      <Pin size={14} strokeWidth={2} />
+                    </button>
+                  )}
+                </header>
+
+                <div className="scrm-gcard-stats">
+                  <div className={`scrm-gstat${overdue > 0 ? " is-alert" : ""}`}>
+                    <strong>{overdue}</strong>
+                    <span>Geciken</span>
+                  </div>
+                  <div className="scrm-gstat">
+                    <strong>{formatShortDate(s.son_gorusme_tarihi)}</strong>
+                    <span>Görüşme</span>
+                  </div>
+                  <div className="scrm-gstat">
+                    <strong>{riskVal !== null ? riskVal : "—"}</strong>
+                    <span>Risk</span>
+                  </div>
+                </div>
+
+                <footer className="scrm-gcard-foot">
+                  <span className={`scrm-pill ${sig.tone}`}>{sig.label}</span>
+                  <div className="scrm-gcard-actions">
+                    <button
+                      type="button"
+                      className="scrm-gact-btn"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setDrawer({ type: "gorusme", student: s });
+                      }}
+                      title="Görüşme ekle"
+                      aria-label={`${s.tam_ad} görüşme ekle`}
+                    >
+                      <MessageSquare size={13} strokeWidth={2} />
+                      <span>Görüşme</span>
+                    </button>
+                    <Link
+                      href={`/coach/ogrenciler/${s.student_id}`}
+                      className="scrm-gact-open"
+                      onClick={(e) => e.stopPropagation()}
+                      title="Öğrenci 360 aç"
+                      aria-label={`${s.tam_ad} profili aç`}
+                    >
+                      <ArrowUpRight size={14} strokeWidth={2.2} />
+                    </Link>
+                  </div>
+                </footer>
+              </article>
+            );
+          })}
+        </div>
+      ) : (
+        /* ─── LİSTE (Master-Detail + Klavye Gezinmesi + Canlı Inspector) ─── */
+        <div className="scrm-workspace">
+          <div className="scrm-feed-shell">
+            <div className="scrm-feed-head">
+              <span className="scrm-feed-title">Öğrenci Listesi</span>
+              <span className="scrm-feed-count">{displayedStudents.length} kayıt</span>
+            </div>
+            <div className="scrm-col-head" aria-hidden="true">
+              <span>Öğrenci</span>
+              <span className="scrm-col-date">Son Görüşme</span>
+              <span className="scrm-col-status">Durum</span>
+            </div>
+            <div className="scrm-feed" role="list" aria-label="Öğrenci listesi">
+              {displayedStudents.map((s) => {
+                const pinned = pinnedIds.includes(s.student_id);
+                const sig = getPrioritySignal(s);
+                const isFocused = !selectMode && activeStudent?.student_id === s.student_id;
+                const isChecked = selectMode && selectedIds.includes(s.student_id);
+                const meetingDays = daysSince(s.son_gorusme_tarihi);
+
+                return (
+                  <div
+                    key={s.student_id}
+                    ref={(el) => {
+                      if (el) rowRefs.current.set(s.student_id, el);
+                      else rowRefs.current.delete(s.student_id);
+                    }}
+                    role="listitem"
+                    aria-current={isFocused ? "true" : undefined}
+                    className={`scrm-row ${sig.tone}${isFocused ? " is-focused" : ""}${isChecked ? " is-checked" : ""}`}
+                    onClick={() => {
+                      if (selectMode) {
+                        handleToggleSelect(s.student_id);
+                      } else if (typeof window !== "undefined" && window.innerWidth < 1160) {
+                        router.push(`/coach/ogrenciler/${s.student_id}`);
+                      } else {
+                        setFocusedId(s.student_id);
+                      }
+                    }}
+                    onDoubleClick={() => {
+                      if (!selectMode) router.push(`/coach/ogrenciler/${s.student_id}`);
+                    }}
+                  >
+                    <div className="scrm-row-left">
+                      {selectMode && (
+                        <input
+                          type="checkbox"
+                          className="scrm-check"
+                          checked={isChecked}
+                          onChange={() => handleToggleSelect(s.student_id)}
+                          onClick={(e) => e.stopPropagation()}
+                          aria-label={`${s.tam_ad} seç`}
+                        />
+                      )}
+                      <span className={`scrm-avatar-ring ${sig.tone}`}>
+                        <CoachStudentAvatar
+                          ad={s.ad}
+                          soyad={s.soyad}
+                          profilFoto={s.profil_foto}
+                          size="sm"
+                        />
+                      </span>
+                    </div>
+
+                    <div className="scrm-row-main">
+                      <div className="scrm-row-title">
+                        <strong>{s.tam_ad}</strong>
+                        {pinned && <Pin size={12} color="var(--coach-primary)" aria-label="Sabitlendi" />}
+                      </div>
+                      <div className="scrm-row-sub">
+                        <span>{studentGroupLabel(s)}</span>
+                        {s.okul_no && <span>No: {s.okul_no}</span>}
+                      </div>
+                    </div>
+
+                    <div className="scrm-row-meta">
+                      <span className="scrm-row-date" title="Son görüşme">
+                        {formatShortDate(s.son_gorusme_tarihi)}
+                        {meetingDays !== null && meetingDays > 0 ? ` · ${meetingDays}g` : ""}
+                      </span>
+                    </div>
+
+                    <div className="scrm-row-badges">
+                      <span className={`scrm-pill ${sig.tone}`}>{sig.label}</span>
+                      {!selectMode && (
+                        <div className="scrm-row-actions">
+                          <button
+                            type="button"
+                            className="scrm-row-act-btn"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setDrawer({ type: "gorusme", student: s });
+                            }}
+                            title="Görüşme ekle"
+                            aria-label={`${s.tam_ad} görüşme ekle`}
+                          >
+                            <MessageSquare size={13} strokeWidth={2} />
+                          </button>
+                          <button
+                            type="button"
+                            className={`scrm-pin-btn${pinned ? " is-pinned" : ""}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleTogglePin(s.student_id);
+                            }}
+                            title={pinned ? "Sabitlemeyi kaldır" : "Sabitle"}
+                            aria-label={pinned ? "Sabitlemeyi kaldır" : "Sabitle"}
+                          >
+                            <Pin size={13} strokeWidth={2} />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div className="scrm-kbd-hint" aria-hidden>
+              <span><kbd>↑</kbd> <kbd>↓</kbd> gezin</span>
+              <span><kbd>↵</kbd> 360 aç</span>
+              <span><kbd>P</kbd> sabitle</span>
+              <span><kbd>G</kbd> görüşme</span>
+            </div>
+          </div>
+
+          {/* Sağ: Zengin Canlı İnceleme Paneli (Inspector) */}
+          {activeStudent && activeSignal && (
+            <aside className="scrm-inspector scrm-inspector--compact" aria-label="Seçili öğrenci önizlemesi">
+              <div className="scrm-insp-topbar">
+                <div className="scrm-insp-top-left">
+                  <span className={`scrm-pill ${activeSignal.tone}`}>{activeSignal.label}</span>
+                  <button
+                    type="button"
+                    className={`scrm-pin-btn${pinnedIds.includes(activeStudent.student_id) ? " is-pinned" : ""}`}
+                    onClick={() => handleTogglePin(activeStudent.student_id)}
+                    title={pinnedIds.includes(activeStudent.student_id) ? "Sabitlemeyi kaldır" : "Sabitle"}
+                  >
+                    <Pin size={14} strokeWidth={2} />
+                  </button>
+                </div>
+                <div className="scrm-insp-nav">
+                  <button
+                    type="button"
+                    disabled={activeIndex <= 0}
+                    onClick={() => setFocusedId(displayedStudents[activeIndex - 1].student_id)}
+                    aria-label="Önceki öğrenci"
+                  >
+                    <ChevronLeft size={13} />
+                  </button>
+                  <span>
+                    {activeIndex + 1}/{displayedStudents.length}
+                  </span>
+                  <button
+                    type="button"
+                    disabled={activeIndex >= displayedStudents.length - 1}
+                    onClick={() => setFocusedId(displayedStudents[activeIndex + 1].student_id)}
+                    aria-label="Sonraki öğrenci"
+                  >
+                    <ChevronRight size={13} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="scrm-insp-body">
+                <div className="scrm-insp-idrow">
+                  <div className="scrm-insp-avatar-sm">
+                    <CoachStudentAvatar
+                      ad={activeStudent.ad}
+                      soyad={activeStudent.soyad}
+                      profilFoto={activeStudent.profil_foto}
+                      size="md"
+                    />
+                  </div>
+                  <div className="scrm-insp-title">
+                    <h3>{activeStudent.tam_ad}</h3>
+                    <p>
+                      {studentGroupLabel(activeStudent, "Sınıf yok")}
+                      {activeStudent.okul_no ? ` · No: ${activeStudent.okul_no}` : ""}
+                    </p>
+                  </div>
+                </div>
+
+                <div className="scrm-insp-metrics">
+                  <div className="scrm-im">
+                    <strong>{formatShortDate(activeStudent.son_gorusme_tarihi)}</strong>
+                    <span>Son Görüşme</span>
+                  </div>
+                  <div className={`scrm-im${(activeStudent.overdue_homework_count ?? 0) > 0 ? " is-alert" : ""}`}>
+                    <strong>{activeStudent.overdue_homework_count ?? 0}</strong>
+                    <span>Geciken</span>
+                  </div>
+                  <div className={`scrm-im${activeStudent.risk_seviyesi === "high" ? " is-alert" : ""}`}>
+                    <strong>{activeStudent.risk_score ? Math.round(activeStudent.risk_score) : "—"}</strong>
+                    <span>Risk</span>
+                  </div>
+                </div>
+
+                <div className="scrm-insp-actions">
+                  <CoachStudentQuickActions
+                    ogrenciTelefon={activeStudent.telefon}
+                    ogrenciWhatsappUygun={activeStudent.whatsapp_uygun !== false}
+                    veliTelefon={activeStudent.veli_telefon}
+                    veliId={activeStudent.veli_id ?? undefined}
+                    ogrenciId={activeStudent.student_id}
+                    ogrenciAd={activeStudent.tam_ad}
+                    onCall={() => setDrawer({ type: "call", student: activeStudent })}
+                    onGorusme={() => setDrawer({ type: "gorusme", student: activeStudent })}
+                    onRisk={() => setDrawer({ type: "risk", student: activeStudent })}
+                  />
+                </div>
+
+                <div className="scrm-insp-cta-row">
+                  <Link href={`/coach/ogrenciler/${activeStudent.student_id}`} className="scrm-insp-cta">
+                    <span>Öğrenci 360 Aç</span>
+                    <ArrowUpRight size={14} strokeWidth={2.2} />
+                  </Link>
+                  {(() => {
+                    const pendingControlHw =
+                      activeHws.find((hw) => hw.status === "OVERDUE") ||
+                      activeHws.find((hw) => hw.status !== "COMPLETED");
+                    const hasPendingControl =
+                      Boolean(pendingControlHw) || (activeStudent.overdue_homework_count ?? 0) > 0;
+                    if (hasPendingControl) {
+                      return (
+                        <Link
+                          href={
+                            pendingControlHw
+                              ? `/coach/odev/kontrol/${pendingControlHw.id}`
+                              : "/coach/odev/kontrol"
+                          }
+                          className="scrm-insp-cta-sec is-control"
+                          title="Önce bekleyen ödevi kontrol et"
+                        >
+                          <ClipboardCheck size={14} strokeWidth={2.2} />
+                          <span>Ödev Kontrol</span>
+                        </Link>
+                      );
+                    }
+                    return (
+                      <Link
+                        href={`/coach/odev/ver?student=${activeStudent.student_id}&locked=1&return=${encodeURIComponent("/coach/ogrenciler")}`}
+                        className="scrm-insp-cta-sec"
+                      >
+                        <Plus size={14} strokeWidth={2.2} />
+                        <span>Ödev Ver</span>
+                      </Link>
+                    );
+                  })()}
+                </div>
+
+                {(activeStudent.telefon || activeStudent.veli_telefon) && (
+                  <div className="scrm-phones">
+                    {activeStudent.telefon && (
+                      <button
+                        type="button"
+                        className="scrm-phone-chip"
+                        onClick={() => void copyPhone(activeStudent.telefon!)}
+                        title="Numarayı kopyala"
+                      >
+                        <div className="scrm-phone-copy">
+                          <small>Öğrenci</small>
+                          <span>{activeStudent.telefon}</span>
+                        </div>
+                        {copiedPhone === activeStudent.telefon ? <Check size={12} color="var(--coach-good)" /> : <Copy size={12} />}
+                      </button>
+                    )}
+                    {activeStudent.veli_telefon && (
+                      <button
+                        type="button"
+                        className="scrm-phone-chip"
+                        onClick={() => void copyPhone(activeStudent.veli_telefon!)}
+                        title={activeStudent.veli_ad ? `${activeStudent.veli_ad} — numarayı kopyala` : "Numarayı kopyala"}
+                      >
+                        <div className="scrm-phone-copy">
+                          <small>{activeStudent.veli_ad ? `Veli · ${activeStudent.veli_ad}` : "Veli"}</small>
+                          <span>{activeStudent.veli_telefon}</span>
+                        </div>
+                        {copiedPhone === activeStudent.veli_telefon ? <Check size={12} color="var(--coach-good)" /> : <Copy size={12} />}
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Canlı Son Ödevler */}
+                <div className="scrm-hw-box">
+                  <div className="scrm-hw-head">
+                    <span>Son Ödevler</span>
+                    <Link href={`/coach/ogrenciler/${activeStudent.student_id}?tab=odevler`}>Tümü</Link>
+                  </div>
+                  {hwLoading ? (
+                    <div className="scrm-skeleton-row" style={{ height: 34, borderRadius: 9 }} />
+                  ) : activeHws.length === 0 ? (
+                    <span style={{ fontSize: 11.5, color: "var(--coach-muted)" }}>
+                      Kayıtlı ödev bulunamadı.
+                    </span>
+                  ) : (
+                    <div className="scrm-hw-list">
+                      {activeHws.slice(0, 3).map((hw) => {
+                        const st = homeworkStatusPill(hw);
+                        const pct =
+                          hw.total_tasks > 0
+                            ? Math.round((hw.completed_tasks / hw.total_tasks) * 100)
+                            : 0;
+                        return (
+                          <Link
+                            key={hw.id}
+                            href={`/coach/odev/kontrol/${hw.id}`}
+                            className="scrm-hw-item"
+                          >
+                            <div className="scrm-hw-top">
+                              <strong>{hw.title || "Ödev"}</strong>
+                              <span className={`scrm-pill ${st.cls}`}>{st.label}</span>
+                            </div>
+                            <div className="scrm-hw-bar" aria-hidden>
+                              <span style={{ width: `${pct}%` }} />
+                            </div>
+                          </Link>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </aside>
+          )}
+        </div>
+      )}
+
+      {/* ─── Yüzen Toplu İşlem Çubuğu ─── */}
       {selectMode && selectedIds.length > 0 && (
-        <div className="coach-bulk-bar">
+        <div className="scrm-bulk-bar" role="status">
           <span>{selectedIds.length} öğrenci seçildi</span>
           <button
             type="button"
-            className="coach-btn coach-btn-primary"
+            className="scrm-bulk-cta"
             onClick={() => setDrawer({ type: "bulk", students: selectedStudents })}
           >
-            Toplu görüşme planla
+            <Calendar size={14} />
+            <span>Toplu Görüşme</span>
+          </button>
+          <button
+            type="button"
+            className="scrm-pin-btn"
+            onClick={exitSelectMode}
+            aria-label="Seçimi temizle"
+          >
+            <X size={15} />
           </button>
         </div>
       )}
 
+      {drawer?.type === "call" && (
+        <StudentCallModal
+          studentId={drawer.student.student_id}
+          studentName={drawer.student.tam_ad}
+          studentPhone={drawer.student.telefon}
+          studentWhatsappOk={drawer.student.whatsapp_uygun !== false}
+          parentPhone={drawer.student.veli_telefon}
+          parentId={drawer.student.veli_id ?? undefined}
+          parentName={drawer.student.veli_ad}
+          onClose={() => setDrawer(null)}
+        />
+      )}
       {drawer?.type === "gorusme" && (
         <GorusmeEkleDrawer
           studentId={drawer.student.student_id}
           studentName={drawer.student.tam_ad}
           onClose={() => setDrawer(null)}
-          onSuccess={loadStudents}
+          onSuccess={() => {
+            hwCacheRef.current.clear();
+            void loadStudents();
+          }}
         />
       )}
       {drawer?.type === "risk" && (
@@ -815,7 +1172,10 @@ export default function CoachOgrencilerClient() {
           studentId={drawer.student.student_id}
           studentName={drawer.student.tam_ad}
           onClose={() => setDrawer(null)}
-          onSuccess={loadStudents}
+          onSuccess={() => {
+            hwCacheRef.current.clear();
+            void loadStudents();
+          }}
         />
       )}
       {drawer?.type === "bulk" && (
@@ -823,7 +1183,8 @@ export default function CoachOgrencilerClient() {
           students={drawer.students.map((s) => ({ id: s.student_id, tam_ad: s.tam_ad }))}
           onClose={() => setDrawer(null)}
           onSuccess={() => {
-            loadStudents();
+            hwCacheRef.current.clear();
+            void loadStudents();
             exitSelectMode();
           }}
         />

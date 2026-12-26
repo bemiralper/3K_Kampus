@@ -1,0 +1,706 @@
+/* ─── Görevler (/coach/gorevler & /coach/gorevler/[id]) — Spatial Glass + #0262a7 / #38bdf8 ─── */
+
+.coach-gorevler-page .gorev-page,
+.coach-gorevler-page .gorev-record-page {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  background: transparent;
+}
+
+/* Search input icon wrapper */
+.gorev-search-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.gorev-search-icon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.gorev-search-wrap input {
+  width: 100%;
+  padding-left: 34px !important;
+  box-sizing: border-box;
+}
+
+/* ─── Single-row Unified Bar (replaces stacked KPI + tabs + filters) ─── */
+.gorev-unified-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.94);
+  box-shadow: 0 2px 10px rgba(15, 23, 42, 0.03);
+}
+
+html[data-coach-theme="dark"] .gorev-unified-bar {
+  background: rgba(15, 23, 42, 0.74);
+  border-color: rgba(148, 163, 184, 0.16);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.24);
+}
+
+.gorev-seg-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 10px;
+  background: #f1f5f9;
+  border: 1px solid #e2e8f0;
+}
+
+html[data-coach-theme="dark"] .gorev-seg-tabs {
+  background: rgba(30, 41, 59, 0.7);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+.gorev-seg-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.14s ease;
+}
+
+.gorev-seg-tab:hover:not(.is-active) {
+  color: #0f172a;
+}
+
+.gorev-seg-tab.is-active {
+  background: #ffffff;
+  color: #0262a7;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.1);
+}
+
+.gorev-seg-tab.is-danger.is-active {
+  color: #e11d48;
+}
+
+html[data-coach-theme="dark"] .gorev-seg-tab {
+  color: #94a3b8;
+}
+
+html[data-coach-theme="dark"] .gorev-seg-tab:hover:not(.is-active) {
+  color: #f1f5f9;
+}
+
+html[data-coach-theme="dark"] .gorev-seg-tab.is-active {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+  box-shadow: none;
+}
+
+html[data-coach-theme="dark"] .gorev-seg-tab.is-danger.is-active {
+  background: rgba(244, 63, 94, 0.18);
+  color: #fda4af;
+}
+
+.gorev-seg-count {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 19px;
+  height: 19px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(15, 23, 42, 0.08);
+  color: #475569;
+}
+
+.gorev-seg-tab.is-active .gorev-seg-count {
+  background: rgba(2, 98, 167, 0.12);
+  color: #0262a7;
+}
+
+.gorev-seg-tab.is-danger.is-active .gorev-seg-count {
+  background: rgba(225, 29, 72, 0.14);
+  color: #e11d48;
+}
+
+html[data-coach-theme="dark"] .gorev-seg-count {
+  background: rgba(148, 163, 184, 0.18);
+  color: #cbd5e1;
+}
+
+html[data-coach-theme="dark"] .gorev-seg-tab.is-active .gorev-seg-count {
+  background: rgba(56, 189, 248, 0.24);
+  color: #bae6fd;
+}
+
+html[data-coach-theme="dark"] .gorev-seg-tab.is-danger.is-active .gorev-seg-count {
+  background: rgba(244, 63, 94, 0.26);
+  color: #fecdd3;
+}
+
+.gorev-unified-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 auto;
+  justify-content: flex-end;
+  flex-wrap: nowrap;
+  min-width: 0;
+}
+
+.gorev-unified-search {
+  flex: 1 1 150px;
+  max-width: 190px;
+  min-width: 120px;
+}
+
+.gorev-unified-search input {
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 13px;
+  outline: none;
+}
+
+.gorev-unified-select {
+  height: 36px;
+  line-height: 34px;
+  padding: 0 22px 0 9px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 12.5px;
+  font-weight: 500;
+  outline: none;
+  box-sizing: border-box;
+  flex-shrink: 0;
+}
+
+@media (max-width: 1024px) {
+  .gorev-unified-controls {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 720px) {
+  .gorev-unified-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 10px;
+  }
+
+  .gorev-seg-tabs {
+    width: 100%;
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .gorev-seg-tab {
+    justify-content: center;
+    padding: 0 6px;
+    font-size: 12.5px;
+  }
+
+  .gorev-unified-controls {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  .gorev-unified-search {
+    grid-column: 1 / -1;
+    max-width: none;
+    width: 100%;
+  }
+
+  .gorev-unified-select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .gorev-unified-controls .gorev-unified-clear {
+    grid-column: 1 / -1;
+    width: 100%;
+  }
+
+  .gorev-unified-controls .gorev-toolbar-actions {
+    grid-column: 1 / -1;
+    width: 100%;
+    display: flex;
+  }
+
+  .gorev-unified-controls .gorev-toolbar-actions .gorev-btn {
+    flex: 1;
+    width: 100%;
+  }
+}
+
+.gorev-unified-clear {
+  height: 36px;
+  padding: 0 11px;
+  font-size: 12.5px;
+}
+
+html[data-coach-theme="dark"] .gorev-unified-search input,
+html[data-coach-theme="dark"] .gorev-unified-select {
+  background: rgba(30, 41, 59, 0.78);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #f1f5f9;
+}
+
+html[data-coach-theme="dark"] .gorev-unified-search input::placeholder {
+  color: #64748b;
+}
+
+.gorev-unified-bar .gorev-btn-ghost {
+  height: 36px;
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+
+/* Clickable KPI cards */
+.coach-gorevler-page .gorev-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 680px) {
+  .coach-gorevler-page .gorev-stats {
+    grid-template-columns: 1fr;
+  }
+}
+
+.coach-gorevler-page button.gorev-stat {
+  width: 100%;
+  text-align: left;
+  cursor: pointer;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.94);
+  padding: 14px 16px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  transition: all 0.14s ease;
+}
+
+.coach-gorevler-page button.gorev-stat:hover {
+  border-color: rgba(2, 98, 167, 0.35);
+  transform: translateY(-1px);
+}
+
+.coach-gorevler-page button.gorev-stat.is-active {
+  border-color: #0262a7;
+  background: rgba(2, 98, 167, 0.06);
+  box-shadow: 0 0 0 1px rgba(2, 98, 167, 0.2);
+}
+
+.coach-gorevler-page .gorev-stat-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 98, 167, 0.1);
+  color: #0262a7;
+  flex-shrink: 0;
+}
+
+.coach-gorevler-page .gorev-stat-danger .gorev-stat-icon {
+  background: rgba(244, 63, 94, 0.12);
+  color: #e11d48;
+}
+
+.coach-gorevler-page .gorev-stat-value {
+  font-size: 22px;
+  font-weight: 750;
+  color: #0f172a;
+}
+
+.coach-gorevler-page .gorev-stat-label {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #64748b;
+}
+
+/* Tabs & buttons */
+.coach-gorevler-page .gorev-tab {
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #ffffff;
+  color: #334155;
+  font-weight: 600;
+  font-size: 13px;
+  height: 36px;
+  padding: 0 15px;
+}
+
+.coach-gorevler-page .gorev-tab.active {
+  background: #0262a7;
+  border-color: #0262a7;
+  color: #ffffff;
+}
+
+.coach-gorevler-page .gorev-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 9px;
+  font-weight: 600;
+  font-size: 13px;
+}
+
+.coach-gorevler-page .gorev-btn-primary {
+  background: #0262a7;
+  border-color: #0262a7;
+  color: #ffffff;
+}
+
+.coach-gorevler-page .gorev-btn-ghost {
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  color: #334155;
+}
+
+/* Filter bar */
+.coach-gorevler-page .gorev-admin-filters {
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.94);
+  padding: 12px 16px;
+  margin-bottom: 14px;
+}
+
+.coach-gorevler-page .gorev-filter-field input,
+.coach-gorevler-page .gorev-filter-field select {
+  height: 36px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+/* Cards & Empty/Error states */
+.coach-gorevler-page .gorev-card--coach {
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.96);
+  transition: all 0.14s ease;
+}
+
+.coach-gorevler-page .gorev-card--coach:hover {
+  border-color: rgba(2, 98, 167, 0.35);
+}
+
+.coach-gorevler-page .gorev-card-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  border-radius: 10px;
+}
+
+.coach-gorevler-page .gorev-empty-state {
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.94);
+  color: #64748b;
+}
+
+.coach-gorevler-page .gorev-empty-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 50px;
+  height: 50px;
+  border-radius: 14px;
+  background: rgba(2, 98, 167, 0.08);
+  color: #0262a7;
+  margin-bottom: 10px;
+}
+
+.coach-gorevler-page .gorev-empty-state--error .gorev-empty-icon {
+  background: rgba(244, 63, 94, 0.12);
+  color: #e11d48;
+}
+
+/* Detail page */
+.coach-gorevler-page .gorev-record-back {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.coach-gorevler-page .gorev-record-card {
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.96);
+}
+
+/* ══════════════ DARK MODE (html[data-coach-theme="dark"]) ══════════════ */
+html[data-coach-theme="dark"] .coach-gorevler-page button.gorev-stat {
+  background: rgba(15, 23, 42, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page button.gorev-stat:hover {
+  border-color: rgba(56, 189, 248, 0.42) !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page button.gorev-stat.is-active {
+  background: rgba(56, 189, 248, 0.14) !important;
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.26) !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-stat-icon {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-stat-danger .gorev-stat-icon {
+  background: rgba(244, 63, 94, 0.18);
+  color: #fb7185;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-stat-value {
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-stat-label {
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-tab {
+  background: rgba(30, 41, 59, 0.65) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+  color: #cbd5e1 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-tab:hover {
+  background: rgba(51, 65, 85, 0.78) !important;
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-tab.active {
+  background: #38bdf8 !important;
+  border-color: #38bdf8 !important;
+  color: #0c192c !important;
+  font-weight: 700 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-btn-primary {
+  background: #38bdf8 !important;
+  border-color: #38bdf8 !important;
+  color: #0c192c !important;
+  font-weight: 700 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-btn-ghost {
+  background: rgba(30, 41, 59, 0.68) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-btn-ghost:hover {
+  background: rgba(51, 65, 85, 0.8) !important;
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-admin-filters {
+  background: rgba(15, 23, 42, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-filter-label,
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-admin-result-count {
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-filter-field input,
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-filter-field select {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-card--coach {
+  background: rgba(15, 23, 42, 0.74) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-card--coach:hover {
+  background: rgba(30, 41, 59, 0.82) !important;
+  border-color: rgba(56, 189, 248, 0.4) !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-card-late {
+  border-left: 3px solid #fb7185 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-card-body strong {
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-card-meta {
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-kind--task {
+  background: rgba(56, 189, 248, 0.16) !important;
+  color: #7dd3fc !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-kind--info {
+  background: rgba(148, 163, 184, 0.18) !important;
+  color: #cbd5e1 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-badge-normal,
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-badge-dusuk {
+  background: rgba(148, 163, 184, 0.16) !important;
+  color: #cbd5e1 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-badge-yuksek {
+  background: rgba(245, 158, 11, 0.18) !important;
+  color: #fcd34d !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-badge-kritik {
+  background: rgba(244, 63, 94, 0.2) !important;
+  color: #fda4af !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-admin-durum--done {
+  background: rgba(16, 185, 129, 0.18) !important;
+  color: #6ee7b7 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-admin-durum--pending {
+  background: rgba(245, 158, 11, 0.18) !important;
+  color: #fcd34d !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-admin-durum--failed,
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-admin-durum--cancel {
+  background: rgba(244, 63, 94, 0.18) !important;
+  color: #fda4af !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-empty-state {
+  background: rgba(15, 23, 42, 0.72) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-empty-icon {
+  background: rgba(56, 189, 248, 0.14) !important;
+  color: #38bdf8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-empty-state--error .gorev-empty-icon {
+  background: rgba(244, 63, 94, 0.18) !important;
+  color: #fb7185 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-skeleton-row {
+  background: rgba(30, 41, 59, 0.65) !important;
+}
+
+/* Detail page Dark Mode */
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-back {
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-back:hover {
+  color: #7dd3fc !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-card {
+  background: rgba(15, 23, 42, 0.78) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-head {
+  border-bottom-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-head h1,
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-facts strong {
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-facts li {
+  background: rgba(30, 41, 59, 0.65) !important;
+  border: 1px solid rgba(148, 163, 184, 0.18) !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-facts span,
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-status,
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-note small,
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-remind small {
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-body,
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-body * {
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-remind,
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-note {
+  background: rgba(30, 41, 59, 0.55) !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-record-remind input,
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-textarea {
+  background: rgba(15, 23, 42, 0.85) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-textarea::placeholder {
+  color: #64748b !important;
+}
+
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-drawer-tip,
+html[data-coach-theme="dark"] .coach-gorevler-page .gorev-badge-durum {
+  background: rgba(30, 41, 59, 0.8) !important;
+  color: #cbd5e1 !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+}

@@ -104,6 +104,17 @@ class MatchingApiCollisionTest(TestCase):
             baslangic_yil=2025, bitis_yil=2026, aktif_mi=True,
         )
         self.user = User.objects.create_user(username='matchuser', password='test')
+        from apps.roller.models import Permission, Role, RolePermission, UserRole
+        role, _ = Role.objects.get_or_create(
+            code='match_test_role',
+            defaults={'name': 'Match Test', 'level': 100, 'is_system_role': True},
+        )
+        perm, _ = Permission.objects.get_or_create(
+            code='olcme.write',
+            defaults={'name': 'olcme.write', 'module': 'olcme', 'permission_type': 'write'},
+        )
+        RolePermission.objects.get_or_create(role=role, permission=perm)
+        UserRole.objects.update_or_create(user=self.user, defaults={'role': role, 'kurum': self.kurum})
         self.client.force_authenticate(user=self.user)
         self.client.defaults['HTTP_X_KURUM_ID'] = str(self.kurum.id)
         self.client.defaults['HTTP_X_SUBE_ID'] = str(self.sube.id)

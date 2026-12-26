@@ -9,7 +9,12 @@ import {
   Pencil,
   Users,
 } from 'lucide-react';
-import { BOOKLET_TYPES, EXAM_TYPES, SCHEDULE_PREFERENCES } from '../types';
+import {
+  BOOKLET_TYPES,
+  EXAM_TYPES,
+  SCHEDULE_PREFERENCES,
+  examSupportsOptionalPhilosophy,
+} from '../types';
 import type {
   ExamCreateForm,
   ExamRoomItem,
@@ -124,7 +129,9 @@ export default function StepSummaryPanel({
   const optionFlags = [
     form.per_section_penalty ? 'Bölüm bazlı ceza' : '',
     form.booklet_auto_detect ? 'Kitapçık otomatik tespit' : '',
-    form.include_optional_philosophy ? 'Felsefe (Seçmeli) dahil' : '',
+    examSupportsOptionalPhilosophy(form.exam_type) && form.include_optional_philosophy
+      ? 'Felsefe (Seçmeli) dahil'
+      : '',
   ].filter(Boolean);
 
   return (

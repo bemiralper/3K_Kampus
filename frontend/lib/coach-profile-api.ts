@@ -1,4 +1,4 @@
-import { apiGet, apiPatch, apiPost, type ApiResponse } from "@/lib/api";
+import { apiGet, apiPatch, apiPost, resolveApiUrl, type ApiResponse } from "@/lib/api";
 
 export type CoachMeProfile = {
   id: number;
@@ -83,8 +83,6 @@ export async function changePassword(
   return apiPost<{ message?: string }>("/auth/api/change-password/", payload);
 }
 
-const BACKEND_URL = process.env.NEXT_PUBLIC_BACKEND_URL || "http://localhost:8000";
-
 export async function uploadCoachPhoto(
   personelId: number,
   file: File,
@@ -92,22 +90,48 @@ export async function uploadCoachPhoto(
   const formData = new FormData();
   formData.append("fotograf", file);
 
-  const response = await fetch(`${BACKEND_URL}/personel/api/${personelId}/upload-foto/`, {
-    method: "POST",
-    body: formData,
-    credentials: "include",
-  });
-
-  return response.json();
+  try {
+    const response = await fetch(
+      resolveApiUrl(`/personel/api/${personelId}/upload-foto/`),
+      {
+        method: "POST",
+        body: formData,
+        credentials: "include",
+      },
+    );
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      return {
+        success: false,
+        error: (data && (data.error || data.message)) || "Fotoğraf yüklenemedi.",
+      };
+    }
+    return data ?? { success: true };
+  } catch {
+    return { success: false, error: "Sunucuya bağlanılamadı." };
+  }
 }
 
 export async function deleteCoachPhoto(
   personelId: number,
 ): Promise<{ success: boolean; error?: string }> {
-  const response = await fetch(`${BACKEND_URL}/personel/api/${personelId}/delete-foto/`, {
-    method: "DELETE",
-    credentials: "include",
-  });
-
-  return response.json();
+  try {
+    const response = await fetch(
+      resolveApiUrl(`/personel/api/${personelId}/delete-foto/`),
+      {
+        method: "DELETE",
+        credentials: "include",
+      },
+    );
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      return {
+        success: false,
+        error: (data && (data.error || data.message)) || "Fotoğraf silinemedi.",
+      };
+    }
+    return data ?? { success: true };
+  } catch {
+    return { success: false, error: "Sunucuya bağlanılamadı." };
+  }
 }

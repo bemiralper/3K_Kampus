@@ -52,33 +52,44 @@ def _same_coefficients(left: dict | None, right: dict) -> bool:
 
 
 def ensure_kurum_defaults(kurum_id: int) -> OlcmePuanAyar:
-    """Kurum ayarını ve 2024/2025/2026 setlerini oluşturur."""
+    """Kurum ayarını ve 2024/2025/2026 setlerini tek toplu sorguyla oluşturur."""
     ayar, _ = OlcmePuanAyar.objects.get_or_create(
         kurum_id=kurum_id,
         defaults={'default_puan_yili': DEFAULT_PUAN_YILI},
     )
+    existing = {
+        (row.year, row.kind): row
+        for row in OlcmeKatsayiSeti.objects.filter(
+            kurum_id=kurum_id,
+            year__in=MANAGED_PUAN_YILLARI,
+        )
+    }
     legacy_2026_tyt = dict(TYT_KATSAYILAR[2025])
+    to_create = []
     for year in MANAGED_PUAN_YILLARI:
         published = year != 2026
-        for kind, _table in KIND_FACTORY.items():
+        for kind in KIND_FACTORY:
             expected = factory_coefficients(year, kind)
-            row, created = OlcmeKatsayiSeti.objects.get_or_create(
-                kurum_id=kurum_id,
-                year=year,
-                kind=kind,
-                defaults={
-                    'coefficients': expected,
-                    'is_published': published,
-                },
-            )
-            if (
-                not created
-                and year == 2026
+            row = existing.get((year, kind))
+            if row is None:
+                to_create.append(
+                    OlcmeKatsayiSeti(
+                        kurum_id=kurum_id,
+                        year=year,
+                        kind=kind,
+                        coefficients=expected,
+                        is_published=published,
+                    )
+                )
+            elif (
+                year == 2026
                 and kind == OlcmeKatsayiSeti.Kind.TYT
                 and _same_coefficients(row.coefficients, legacy_2026_tyt)
             ):
                 row.coefficients = expected
                 row.save(update_fields=['coefficients', 'updated_at'])
+    if to_create:
+        OlcmeKatsayiSeti.objects.bulk_create(to_create, ignore_conflicts=True)
     return ayar
 
 
@@ -140,17 +151,15 @@ def resolve_coefficients(kurum_id: int | None, year: int, kind: str) -> dict:
     return factory_coefficients(year, kind)
 
 
-def serialize_year_sets(kurum_id: int, year: int) -> dict:
-    ensure_kurum_defaults(kurum_id)
-    rows = OlcmeKatsayiSeti.objects.filter(kurum_id=kurum_id, year=year)
-    by_kind = {r.kind: r for r in rows}
+def _format_year_sets(year: int, by_kind: dict) -> dict:
     sets = {}
     published = year != 2026
+    choices_map = dict(OlcmeKatsayiSeti.Kind.choices)
     for kind in KIND_FACTORY:
         row = by_kind.get(kind)
         sets[kind] = {
             'kind': kind,
-            'kind_display': dict(OlcmeKatsayiSeti.Kind.choices).get(kind, kind),
+            'kind_display': choices_map.get(kind, kind),
             'coefficients': (row.coefficients if row else factory_coefficients(year, kind)),
             'is_published': row.is_published if row else published,
         }
@@ -159,3 +168,22 @@ def serialize_year_sets(kurum_id: int, year: int) -> dict:
         'is_published': all(s['is_published'] for s in sets.values()) if year != 2026 else False,
         'sets': sets,
     }
+
+
+def serialize_all_year_sets(kurum_id: int) -> list[dict]:
+    """Tüm yönetilen yılları tek DB sorgusuyla döndürür."""
+    by_year: dict[int, dict] = {y: {} for y in MANAGED_PUAN_YILLARI}
+    for row in OlcmeKatsayiSeti.objects.filter(
+        kurum_id=kurum_id,
+        year__in=MANAGED_PUAN_YILLARI,
+    ):
+        by_year.setdefault(row.year, {})[row.kind] = row
+    return [_format_year_sets(y, by_year.get(y, {})) for y in MANAGED_PUAN_YILLARI]
+
+
+def serialize_year_sets(kurum_id: int, year: int, *, ensure: bool = True) -> dict:
+    if ensure:
+        ensure_kurum_defaults(kurum_id)
+    rows = OlcmeKatsayiSeti.objects.filter(kurum_id=kurum_id, year=year)
+    by_kind = {r.kind: r for r in rows}
+    return _format_year_sets(year, by_kind)

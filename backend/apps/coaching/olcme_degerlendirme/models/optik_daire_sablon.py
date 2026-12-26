@@ -9,7 +9,7 @@ from django.db import models
 def bos_daire_belge():
     return {
         'surum': 'daire-dizisi-v1',
-        'kalibrasyon': {'ofset_x_mm': 0, 'ofset_y_mm': 0, 'olcek': 1},
+        'kalibrasyon': {'ofset_x_mm': 0, 'ofset_y_mm': 0, 'olcek': 1, 'olcek_y': 1},
         'alanlar': [],
     }
 

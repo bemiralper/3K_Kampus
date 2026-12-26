@@ -2,11 +2,15 @@
 
 import { useCallback, useEffect } from 'react';
 import { createPortal } from 'react-dom';
+import { X } from 'lucide-react';
+import '@/components/coach/coach-action-modals.css';
 
 export interface CoachActionSheetProps {
   title: string;
   subtitle?: string;
   studentName?: string;
+  icon?: React.ReactNode;
+  tone?: 'brand' | 'danger' | 'warn';
   onClose: () => void;
   children: React.ReactNode;
   footer?: React.ReactNode;
@@ -17,6 +21,8 @@ export default function CoachActionSheet({
   title,
   subtitle,
   studentName,
+  icon,
+  tone = 'brand',
   onClose,
   children,
   footer,
@@ -44,13 +50,16 @@ export default function CoachActionSheet({
 
   if (typeof document === 'undefined') return null;
 
-  const sheetClass =
-    size === 'full'
-      ? 'coach-action-sheet coach-action-sheet-full'
-      : 'coach-action-sheet';
+  const sheetClass = [
+    'cam-sheet',
+    size === 'full' ? 'is-full' : '',
+    tone === 'danger' ? 'is-danger' : tone === 'warn' ? 'is-warn' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
 
   return createPortal(
-    <div className="coach-action-sheet-overlay" onClick={handleClose} role="presentation">
+    <div className="cam-overlay" onClick={handleClose} role="presentation">
       <div
         className={sheetClass}
         onClick={(e) => e.stopPropagation()}
@@ -58,36 +67,42 @@ export default function CoachActionSheet({
         aria-labelledby="coach-action-sheet-title"
         aria-modal="true"
       >
-        <div className="coach-drawer-handle" aria-hidden="true" />
+        {size !== 'full' && <div className="cam-handle" aria-hidden="true" />}
 
-        <div className={`coach-action-sheet-header${size === 'full' ? ' coach-action-sheet-header-full' : ''}`}>
-          <div className="coach-action-sheet-header-text">
-            <h2 id="coach-action-sheet-title" className="coach-action-sheet-title">
-              {title}
-            </h2>
-            {(subtitle || studentName) && (
-              <p className="coach-action-sheet-subtitle">
-                {[subtitle, studentName].filter(Boolean).join(' · ')}
-              </p>
-            )}
+        <div className="cam-head">
+          <div className="cam-head-left">
+            {icon ? <div className="cam-icon-tile" aria-hidden="true">{icon}</div> : null}
+            <div className="cam-head-text">
+              <div className="cam-title-row">
+                <h2 id="coach-action-sheet-title" className="cam-title">
+                  {title}
+                </h2>
+                {studentName && (
+                  <span className="cam-student-chip" title={studentName}>
+                    {studentName}
+                  </span>
+                )}
+              </div>
+              {subtitle && <p className="cam-subtitle">{subtitle}</p>}
+            </div>
           </div>
           <button
             type="button"
-            className="coach-drawer-close"
+            className="cam-close"
             onClick={handleClose}
             aria-label="Kapat"
           >
-            ×
+            <X size={16} strokeWidth={2.2} />
           </button>
         </div>
 
-        <div className={`coach-action-sheet-body${size === 'full' ? ' coach-action-sheet-body-full' : ''}`}>
+        <div className={`cam-body${size === 'full' ? ' is-full' : ''}`}>
           {children}
         </div>
 
-        {footer && <div className="coach-action-sheet-footer">{footer}</div>}
+        {footer && <div className="cam-footer">{footer}</div>}
       </div>
     </div>,
-    document.body
+    document.body,
   );
 }

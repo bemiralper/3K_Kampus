@@ -4,14 +4,46 @@ import Link from "next/link";
 import KurumLogo from "@/components/branding/KurumLogo";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type DragEvent } from "react";
+import { AnimatePresence, motion } from "framer-motion";
 import {
+  Armchair,
+  BarChart2,
+  BellRing,
+  BookMarked,
+  Boxes,
+  Cake,
+  CalendarCheck,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ClipboardCheck,
+  Clock,
+  DoorOpen,
+  Layers,
+  LayoutDashboard,
+  Library,
+  ListChecks,
+  Lock,
+  LogOut,
+  Menu,
+  MessageCircle,
+  PhoneCall,
+  Search,
+  Send,
+  ShieldCheck,
+  TrendingUp,
+  UserCheck,
+} from "lucide-react";
+import {
+  COACH_NAV_GROUPS,
   COACH_NAV_ITEMS,
   canSeeCoachNavEntry,
   isCoachNavActive,
   isCoachNavChildActive,
   type CoachNavBadgeKey,
-  type CoachNavItemDef,
   type CoachNavChildDef,
+  type CoachNavGroupKey,
+  type CoachNavItemDef,
 } from "@/components/coach/coachNavItems";
 import { useAuth } from "@/lib/contexts/AuthContext";
 import { useCoachMenuOrder } from "@/hooks/useCoachMenuOrder";
@@ -31,12 +63,38 @@ function formatBadge(count: number) {
   return count > 99 ? "99+" : String(count);
 }
 
+function getPopoverChildIcon(childId: string) {
+  const props = { size: 15, strokeWidth: 1.85, "aria-hidden": true as const };
+  switch (childId) {
+    case "odev-kontrol": return <ClipboardCheck {...props} />;
+    case "odev-paketleri": return <Boxes {...props} />;
+    case "kaynaklar": return <Library {...props} />;
+    case "kaynak-havuzu": return <BookMarked {...props} />;
+    case "yoklama": return <CalendarCheck {...props} />;
+    case "yoklama-takibi": return <TrendingUp {...props} />;
+    case "olcme-liste": return <ListChecks {...props} />;
+    case "olcme-oturum": return <Layers {...props} />;
+    case "olcme-salon": return <DoorOpen {...props} />;
+    case "mesajlar": return <MessageCircle {...props} />;
+    case "gorusmeler": return <PhoneCall {...props} />;
+    case "toplu-gonder": return <Send {...props} />;
+    case "bildirim-sablonlari": return <BellRing {...props} />;
+    case "dogum-gunleri": return <Cake {...props} />;
+    case "kutuphane-dashboard": return <LayoutDashboard {...props} />;
+    case "kutuphane-salonlar": return <Armchair {...props} />;
+    case "kutuphane-dolaplar": return <Lock {...props} />;
+    case "kutuphane-atamalar": return <UserCheck {...props} />;
+    case "kutuphane-ders-programi": return <Clock {...props} />;
+    case "kutuphane-izinler": return <ShieldCheck {...props} />;
+    case "kutuphane-analitik": return <BarChart2 {...props} />;
+    default: return <ChevronRight {...props} />;
+  }
+}
+
 function NavChevron({ expanded }: { expanded: boolean }) {
   return (
     <span className={`coach-nav-chevron${expanded ? " is-expanded" : ""}`} aria-hidden>
-      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" strokeWidth="2">
-        <path strokeLinecap="round" strokeLinejoin="round" d="M6 9l6 6 6-6" />
-      </svg>
+      <ChevronDown size={14} strokeWidth={2} />
     </span>
   );
 }
@@ -56,6 +114,7 @@ export default function CoachSidebar({
   const asideRef = useRef<HTMLElement | null>(null);
   const { homework: kontrolBadge, messages: mesajlarBadge } = useCoachNavBadges();
   const [dragId, setDragId] = useState<string | null>(null);
+  const [dragGroup, setDragGroup] = useState<CoachNavGroupKey | null>(null);
   const [dragOverId, setDragOverId] = useState<string | null>(null);
   const [dragPosition, setDragPosition] = useState<"before" | "after">("after");
   const [expandedMenus, setExpandedMenus] = useState<string[]>([]);
@@ -97,25 +156,33 @@ export default function CoachSidebar({
     setExpandedMenus((prev) => (prev.includes(id) ? [] : [id]));
   };
 
-  const badgeCounts: Record<CoachNavBadgeKey, number> = { homework: kontrolBadge, messages: mesajlarBadge };
+  const badgeCounts: Record<CoachNavBadgeKey, number> = {
+    homework: kontrolBadge,
+    messages: mesajlarBadge,
+  };
   const query = menuQuery.trim().toLocaleLowerCase("tr");
   const matches = (label: string) => label.toLocaleLowerCase("tr").includes(query);
 
-  const items = getOrderedItems().flatMap((item) => {
+  const visibleItems = getOrderedItems().flatMap((item) => {
     if (!canSeeCoachNavEntry(item, user)) return [];
     if (!item.children?.length) {
       return !query || matches(item.label) ? [item] : [];
     }
     const visible = item.children.filter((child) => canSeeCoachNavEntry(child, user));
-    const children = query && !matches(item.label) ? visible.filter((child) => matches(child.label)) : visible;
+    const children =
+      query && !matches(item.label) ? visible.filter((child) => matches(child.label)) : visible;
     if (!children.length) return [];
-    const badge = children.reduce((sum, child) => sum + (child.badgeKey ? badgeCounts[child.badgeKey] : 0), 0);
+    const badge = children.reduce(
+      (sum, child) => sum + (child.badgeKey ? badgeCounts[child.badgeKey] : 0),
+      0,
+    );
     return [{ ...item, children, badge }];
   });
 
-  const handleDragStart = (e: DragEvent, id: string) => {
+  const handleDragStart = (e: DragEvent, id: string, group: CoachNavGroupKey) => {
     if (!isOpen) return;
     setDragId(id);
+    setDragGroup(group);
     e.dataTransfer.effectAllowed = "move";
   };
 
@@ -124,11 +191,12 @@ export default function CoachSidebar({
       reorder(dragId, dragOverId, dragPosition);
     }
     setDragId(null);
+    setDragGroup(null);
     setDragOverId(null);
   };
 
-  const handleDragOver = (e: DragEvent, id: string) => {
-    if (!isOpen || !dragId || dragId === id) return;
+  const handleDragOver = (e: DragEvent, id: string, group: CoachNavGroupKey) => {
+    if (!isOpen || !dragId || dragId === id || (dragGroup && dragGroup !== group)) return;
     e.preventDefault();
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setDragPosition(e.clientY < rect.top + rect.height / 2 ? "before" : "after");
@@ -144,7 +212,10 @@ export default function CoachSidebar({
     const item = event.currentTarget;
     const rect = item.getBoundingClientRect();
     const asideRight = asideRef.current?.getBoundingClientRect().right ?? rect.right;
-    item.style.setProperty("--coach-tip-x", `${asideRight + 10}px`);
+    const gap = 8;
+    const bridge = Math.max(24, Math.ceil(asideRight - rect.right + gap + 12));
+    item.style.setProperty("--coach-tip-x", `${asideRight + gap}px`);
+    item.style.setProperty("--coach-tip-bridge", `${bridge}px`);
     item.style.setProperty("--coach-tip-y", `${rect.top + rect.height / 2}px`);
     item.style.setProperty("--coach-tip-top", `${rect.top}px`);
     item.style.setProperty("--coach-tip-bottom", `${window.innerHeight - rect.bottom}px`);
@@ -172,6 +243,7 @@ export default function CoachSidebar({
 
   const renderNavItem = (item: CoachNavItemDef & { badge?: number }) => {
     const hasChildren = !!item.children?.length;
+    const itemGroup: CoachNavGroupKey = item.group ?? "workspace";
     const active = isCoachNavActive(pathname, item);
     const badge = item.badge;
     const isExpanded = Boolean(query) || expandedMenus.includes(item.id);
@@ -183,9 +255,9 @@ export default function CoachSidebar({
           key={item.id}
           className={`coach-nav-item coach-nav-group${isExpanded ? " is-open" : ""}${isDragOver ? ` drag-over-${dragPosition}` : ""}${dragId === item.id ? " is-dragging" : ""}`}
           draggable={isDesktop && isOpen}
-          onDragStart={(e) => handleDragStart(e, item.id)}
+          onDragStart={(e) => handleDragStart(e, item.id, itemGroup)}
           onDragEnd={handleDragEnd}
-          onDragOver={(e) => handleDragOver(e, item.id)}
+          onDragOver={(e) => handleDragOver(e, item.id, itemGroup)}
           onMouseEnter={placeTooltip}
           onFocus={placeTooltip}
         >
@@ -196,7 +268,14 @@ export default function CoachSidebar({
             aria-expanded={isExpanded}
             aria-label={!isOpen ? item.label : undefined}
           >
-            {active && <span className="coach-nav-active-bar" aria-hidden />}
+            {active && (
+              <motion.span
+                layoutId="coach-nav-active-pill"
+                className="coach-nav-active-pill"
+                transition={{ type: "spring", stiffness: 460, damping: 36 }}
+                aria-hidden
+              />
+            )}
             <span className="coach-nav-icon">{item.icon}</span>
             {isOpen && (
               <>
@@ -208,33 +287,51 @@ export default function CoachSidebar({
               </>
             )}
           </button>
-          {isOpen && isExpanded && (
-            <ul className="coach-nav-submenu is-open">
-              {item.children!.map(renderSubmenuLink)}
-            </ul>
-          )}
+          <AnimatePresence initial={false}>
+            {isOpen && isExpanded && (
+              <motion.ul
+                className="coach-nav-submenu is-open"
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: "auto" }}
+                exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: 0.18, ease: "easeOut" }}
+                style={{ overflow: "hidden" }}
+              >
+                {item.children!.map(renderSubmenuLink)}
+              </motion.ul>
+            )}
+          </AnimatePresence>
           {!isOpen && (
             <>
               <span className="coach-nav-tooltip">{item.label}</span>
               <div className="coach-nav-submenu-tooltip">
-                <div className="coach-nav-submenu-tooltip-title">{item.label}</div>
-                {item.children!.map((child) => {
-                  const childActive = isCoachNavChildActive(pathname, child);
-                  return (
-                    <Link
-                      key={child.id}
-                      href={child.href}
-                      className={`coach-nav-sublink${childActive ? " is-active" : ""}`}
-                      aria-current={childActive ? "page" : undefined}
-                      onClick={closeMobileIfNeeded}
-                    >
-                      {child.label}
-                      {child.badgeKey && badgeCounts[child.badgeKey] > 0 && (
-                        <span className="coach-nav-badge">{formatBadge(badgeCounts[child.badgeKey])}</span>
-                      )}
-                    </Link>
-                  );
-                })}
+                <div className="coach-nav-submenu-tooltip-title">
+                  <span className="coach-popover-title-icon">{item.icon}</span>
+                  <span>{item.label}</span>
+                </div>
+                <div className="coach-popover-list">
+                  {item.children!.map((child) => {
+                    const childActive = isCoachNavChildActive(pathname, child);
+                    return (
+                      <Link
+                        key={child.id}
+                        href={child.href}
+                        className={`coach-nav-sublink${childActive ? " is-active" : ""}`}
+                        aria-current={childActive ? "page" : undefined}
+                        onClick={closeMobileIfNeeded}
+                      >
+                        <span className="coach-popover-icon">{getPopoverChildIcon(child.id)}</span>
+                        <span className="coach-popover-label">{child.label}</span>
+                        {child.badgeKey && badgeCounts[child.badgeKey] > 0 && (
+                          <span className="coach-nav-badge">
+                            {formatBadge(badgeCounts[child.badgeKey])}
+                          </span>
+                        )}
+                        <ChevronRight size={13} strokeWidth={2} className="coach-popover-arrow" aria-hidden />
+                      </Link>
+                    );
+                  })}
+                </div>
               </div>
             </>
           )}
@@ -247,9 +344,9 @@ export default function CoachSidebar({
         key={item.id}
         className={`coach-nav-item${isDragOver ? ` drag-over-${dragPosition}` : ""}${dragId === item.id ? " is-dragging" : ""}`}
         draggable={isDesktop && isOpen}
-        onDragStart={(e) => handleDragStart(e, item.id)}
+        onDragStart={(e) => handleDragStart(e, item.id, itemGroup)}
         onDragEnd={handleDragEnd}
-        onDragOver={(e) => handleDragOver(e, item.id)}
+        onDragOver={(e) => handleDragOver(e, item.id, itemGroup)}
         onMouseEnter={placeTooltip}
         onFocus={placeTooltip}
       >
@@ -260,7 +357,14 @@ export default function CoachSidebar({
           aria-label={!isOpen ? item.label : undefined}
           onClick={closeMobileIfNeeded}
         >
-          {active && <span className="coach-nav-active-bar" aria-hidden />}
+          {active && (
+            <motion.span
+              layoutId="coach-nav-active-pill"
+              className="coach-nav-active-pill"
+              transition={{ type: "spring", stiffness: 460, damping: 36 }}
+              aria-hidden
+            />
+          )}
           <span className="coach-nav-icon">{item.icon}</span>
           {isOpen && <span className="coach-nav-label">{item.label}</span>}
           {isOpen && badge != null && badge > 0 && (
@@ -272,6 +376,18 @@ export default function CoachSidebar({
     );
   };
 
+  // Konsept 1+3: Gruplu görünüm (sadece açıkken başlıklar görünür, dar rail'de sade ikon listesi)
+  const groupedSections: { key: CoachNavGroupKey; label: string; items: (CoachNavItemDef & { badge?: number })[] }[] =
+    COACH_NAV_GROUPS.map((group) => ({
+      key: group.key,
+      label: group.label,
+      items: visibleItems.filter((item) => (item.group ?? "workspace") === group.key),
+    })).filter((g) => g.items.length > 0);
+
+  const pendingTotal = kontrolBadge + mesajlarBadge;
+  const isAllClear = pendingTotal === 0;
+  const progressPct = isAllClear ? 100 : Math.max(12, Math.min(88, Math.round((1 / (1 + pendingTotal * 0.25)) * 100)));
+
   return (
     <aside
       ref={asideRef}
@@ -281,56 +397,121 @@ export default function CoachSidebar({
     >
       <div className="coach-sidebar-header">
         <div className="coach-logo-container">
-          <KurumLogo variant="app" width={120} height={36} showText={false} className="coach-logo-container" />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/img/3k-logo-transparent.png"
+            alt="3K Kampüs"
+            className="coach-logo-light"
+          />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/img/beyaz-logo.png"
+            alt="3K Kampüs"
+            className="coach-logo-dark"
+          />
         </div>
         <button
           type="button"
           className="coach-sidebar-toggle"
           onClick={onToggle}
           aria-label={isOpen ? "Menüyü daralt" : "Menüyü genişlet"}
+          title={isOpen ? "Daralt ([)" : "Genişlet ([)"}
         >
-          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-            {isOpen ? (
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 19l-7-7 7-7" />
-            ) : (
-              <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-            )}
-          </svg>
+          {isOpen ? <ChevronLeft size={16} strokeWidth={2.1} /> : <ChevronRight size={16} strokeWidth={2.1} />}
         </button>
       </div>
 
       <nav className="coach-nav-sidebar" aria-label="Koç menüsü">
         {!isDesktop && isOpen && (
           <div className="coach-menu-search">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><circle cx="11" cy="11" r="6" /><path d="m20 20-4.2-4.2" /></svg>
-            <input value={menuQuery} onChange={(event) => setMenuQuery(event.target.value)} placeholder="Menüde ara" aria-label="Menüde ara" />
+            <Search size={16} strokeWidth={2} aria-hidden />
+            <input
+              value={menuQuery}
+              onChange={(event) => setMenuQuery(event.target.value)}
+              placeholder="Menüde ara"
+              aria-label="Menüde ara"
+            />
           </div>
         )}
-        <ul className="coach-nav-list">{items.map(renderNavItem)}</ul>
+
+        {isOpen ? (
+          <div className="coach-nav-groups">
+            {groupedSections.map((group) => (
+              <div key={group.key} className="coach-nav-section">
+                <div className="coach-nav-section-title">{group.label}</div>
+                <ul className="coach-nav-list">{group.items.map(renderNavItem)}</ul>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <ul className="coach-nav-list">{visibleItems.map(renderNavItem)}</ul>
+        )}
       </nav>
 
-      <div className="coach-sidebar-footer">
-        {isDesktop && isOpen && (
-          <p className="coach-sidebar-hint">Menü sırasını sürükleyerek değiştirebilirsiniz.</p>
-        )}
-        <button type="button" className="coach-logout-btn" onClick={onLogout} title="Çıkış Yap" aria-label="Çıkış Yap">
-          {isOpen ? "Çıkış Yap" : (
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-              <path strokeLinecap="round" strokeLinejoin="round" d="M15 17l5-5-5-5M20 12H9M12 21H6a2 2 0 01-2-2V5a2 2 0 012-2h6" />
-            </svg>
-          )}
-        </button>
-      </div>
+      {/* Bugünkü Durum mini özet kartı (geniş masaüstü) */}
+      {isDesktop && isOpen && (
+        <div className="coach-sidebar-mini-wrap">
+          <div className={`coach-sidebar-mini-card${isAllClear ? " is-clear" : ""}`}>
+            <Link href="/coach/dashboard" className="coach-sidebar-mini-head">
+              <span>Bugünkü Durum</span>
+              <span className="coach-sidebar-mini-dot" aria-hidden />
+            </Link>
+            <div className="coach-sidebar-mini-stats">
+              <Link href="/coach/odev/kontrol" className="coach-sidebar-mini-link">
+                <b>{kontrolBadge}</b> ödev kontrol
+              </Link>
+              <span aria-hidden>·</span>
+              <Link href="/coach/sohbetler" className="coach-sidebar-mini-link">
+                <b>{mesajlarBadge}</b> sohbet
+              </Link>
+            </div>
+            <div className="coach-sidebar-mini-bar" aria-hidden>
+              <span style={{ width: `${progressPct}%` }} />
+            </div>
+            <div className="coach-sidebar-mini-note">
+              {isAllClear ? "Bekleyen iş yok" : `${pendingTotal} bekleyen aksiyon`}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Mobil / tablet çekmecede Çıkış Yap */}
+      {!isDesktop && (
+        <div className="coach-sidebar-footer">
+          <button
+            type="button"
+            className="coach-logout-btn"
+            onClick={onLogout}
+            title="Çıkış Yap"
+            aria-label="Çıkış Yap"
+          >
+            {isOpen ? (
+              <span style={{ display: "inline-flex", alignItems: "center", gap: 8 }}>
+                <LogOut size={16} strokeWidth={2} aria-hidden />
+                <span>Çıkış Yap</span>
+              </span>
+            ) : (
+              <LogOut size={18} strokeWidth={2} aria-hidden />
+            )}
+          </button>
+        </div>
+      )}
     </aside>
   );
 }
 
 const navIcon = (id: string) => COACH_NAV_ITEMS.find((item) => item.id === id)?.icon;
 
-const MOBILE_BOTTOM_ITEMS: { id: string; href: string; label: string; iconId: string; badgeKey?: CoachNavBadgeKey }[] = [
+const MOBILE_BOTTOM_ITEMS: {
+  id: string;
+  href: string;
+  label: string;
+  iconId: string;
+  badgeKey?: CoachNavBadgeKey;
+}[] = [
   { id: "dashboard", href: "/coach/dashboard", label: "Bugün", iconId: "dashboard" },
   { id: "ogrenciler", href: "/coach/ogrenciler", label: "Öğrenciler", iconId: "ogrenciler" },
-  { id: "odev-kontrol", href: "/coach/odev/kontrol", label: "Ödev", iconId: "gorevler", badgeKey: "homework" },
+  { id: "odev-kontrol", href: "/coach/odev/kontrol", label: "Ödev", iconId: "odevler", badgeKey: "homework" },
   { id: "mesajlar", href: "/coach/sohbetler", label: "Sohbet", iconId: "iletisim", badgeKey: "messages" },
 ];
 
@@ -372,9 +553,7 @@ export function CoachBottomNav({ onMenuClick, menuOpen }: CoachBottomNavProps) {
             aria-expanded={menuOpen}
           >
             <span className="coach-nav-icon">
-              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                <path strokeLinecap="round" d="M4 6h16M4 12h16M4 18h10" />
-              </svg>
+              <Menu size={20} strokeWidth={2} aria-hidden />
             </span>
             <span className="coach-nav-label">Menü</span>
           </button>

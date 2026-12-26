@@ -1,5 +1,6 @@
 import GorevListClient from '@/components/gorev/GorevListClient';
 import '@/components/gorev/gorev.css';
+import '@/components/gorev/gorev-coach.css';
 
 export default function CoachGorevlerPage() {
   return (

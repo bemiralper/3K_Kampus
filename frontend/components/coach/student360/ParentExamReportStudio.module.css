@@ -863,3 +863,70 @@
     min-height: 540px;
   }
 }
+
+/* ═══ Dark Mode Overrides ═══ */
+:global(html[data-coach-theme="dark"]) .studio {
+  background: var(--coach-card, #111827);
+  border-color: var(--coach-border, #263144);
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .header,
+:global(html[data-coach-theme="dark"]) .controls,
+:global(html[data-coach-theme="dark"]) .previewBar {
+  background: var(--coach-surface-subtle, #0f172a);
+  border-color: var(--coach-border, #263144);
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .title,
+:global(html[data-coach-theme="dark"]) .sectionLabel,
+:global(html[data-coach-theme="dark"]) .themeName,
+:global(html[data-coach-theme="dark"]) .toggleTitle,
+:global(html[data-coach-theme="dark"]) .recipientName,
+:global(html[data-coach-theme="dark"]) .examRowName,
+:global(html[data-coach-theme="dark"]) .examRowNet {
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .subtitle,
+:global(html[data-coach-theme="dark"]) .dateField,
+:global(html[data-coach-theme="dark"]) .toggleHint,
+:global(html[data-coach-theme="dark"]) .recipientSub,
+:global(html[data-coach-theme="dark"]) .linkBtnMuted,
+:global(html[data-coach-theme="dark"]) .previewLoading {
+  color: var(--coach-muted, #94a3b8);
+}
+
+:global(html[data-coach-theme="dark"]) .btnSecondary,
+:global(html[data-coach-theme="dark"]) .chip,
+:global(html[data-coach-theme="dark"]) .closeBtn,
+:global(html[data-coach-theme="dark"]) .examList,
+:global(html[data-coach-theme="dark"]) .examRow,
+:global(html[data-coach-theme="dark"]) .examPickerToggle,
+:global(html[data-coach-theme="dark"]) .recipientCard,
+:global(html[data-coach-theme="dark"]) .segmented,
+:global(html[data-coach-theme="dark"]) .themeCard,
+:global(html[data-coach-theme="dark"]) .toggleRow,
+:global(html[data-coach-theme="dark"]) .textInput,
+:global(html[data-coach-theme="dark"]) .textarea,
+:global(html[data-coach-theme="dark"]) .zoomBtn,
+:global(html[data-coach-theme="dark"]) .templateChip,
+:global(html[data-coach-theme="dark"]) .emptyRecipients {
+  background: var(--coach-card, #111827);
+  border-color: var(--coach-border, #263144);
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .chipActive,
+:global(html[data-coach-theme="dark"]) .segBtnActive,
+:global(html[data-coach-theme="dark"]) .zoomBtnActive,
+:global(html[data-coach-theme="dark"]) .recipientCardSelected {
+  background: var(--coach-primary-soft, rgba(59, 130, 246, 0.2));
+  border-color: var(--coach-primary, #3b82f6);
+  color: var(--coach-text, #e8edf5);
+}
+
+:global(html[data-coach-theme="dark"]) .paperFrame {
+  background: #0b1220;
+}

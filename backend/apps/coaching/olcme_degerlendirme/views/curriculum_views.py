@@ -31,6 +31,8 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
+from shared.permissions import OlcmeModulePermission
+
 from ..models.curriculum import Subject, Topic, Outcome, SubOutcome
 from ..models.exam import ExamSection
 from ..serializers.curriculum import (
@@ -223,7 +225,7 @@ def _renumber_all_codes(subject: Subject, prefix: str | None = None):
 
 @api_view(['GET', 'POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def subject_list(request):
     """
     GET  → Ders listesi (özet)
@@ -281,7 +283,7 @@ def subject_list(request):
 
 @api_view(['GET', 'PUT', 'DELETE'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def subject_detail(request, subject_pk):
     """
     GET    → Ders detayı (tüm konu/kazanım ağacı)
@@ -314,7 +316,7 @@ def subject_detail(request, subject_pk):
 
 @api_view(['GET', 'POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def topic_list(request, subject_pk):
     """
     GET  → Derse ait konu listesi
@@ -351,7 +353,7 @@ def topic_list(request, subject_pk):
 
 @api_view(['GET', 'PUT', 'DELETE'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def topic_detail(request, subject_pk, topic_pk):
     """
     GET    → Konu detayı (kazanımlar dahil)
@@ -386,7 +388,7 @@ def topic_detail(request, subject_pk, topic_pk):
 
 @api_view(['GET', 'POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def outcome_list(request, subject_pk, topic_pk):
     """
     GET  → Konuya ait kazanım listesi
@@ -428,7 +430,7 @@ def outcome_list(request, subject_pk, topic_pk):
 
 @api_view(['GET', 'PUT', 'DELETE'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def outcome_detail(request, subject_pk, topic_pk, outcome_pk):
     """
     GET    → Kazanım detayı (alt kazanımlar dahil)
@@ -467,7 +469,7 @@ def outcome_detail(request, subject_pk, topic_pk, outcome_pk):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def sub_outcome_create(request, subject_pk, topic_pk, outcome_pk):
     """Alt kazanım ekle."""
     outcome = get_object_or_404(
@@ -490,7 +492,7 @@ def sub_outcome_create(request, subject_pk, topic_pk, outcome_pk):
 
 @api_view(['PUT', 'DELETE'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def sub_outcome_detail(request, subject_pk, topic_pk, outcome_pk, sub_outcome_pk):
     """
     PUT    → Alt kazanım güncelle
@@ -528,7 +530,7 @@ def sub_outcome_detail(request, subject_pk, topic_pk, outcome_pk, sub_outcome_pk
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def bulk_import(request):
     """
     JSON formatında toplu müfredat içe aktarımı.
@@ -602,7 +604,7 @@ def bulk_import(request):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def bulk_text_import(request):
     """
     Metin formatında toplu müfredat içe aktarımı (kopyala-yapıştır).
@@ -676,7 +678,7 @@ def bulk_text_import(request):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def reorder_topics(request, subject_pk):
     """
     Konuları yeniden sırala ve tüm kodları otomatik yeniden numarala.
@@ -731,7 +733,7 @@ def reorder_topics(request, subject_pk):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def link_subject_to_section(request):
     """
     Dersi sınav bölümüne bağla.
@@ -760,7 +762,7 @@ def link_subject_to_section(request):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def unlink_subject_from_section(request):
     """
     Sınav bölümünden ders bağlantısını kaldır.
@@ -1968,7 +1970,7 @@ def _match_single_text(query: str, subject: Subject, program: str = ''):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def match_outcomes(request, subject_pk):
     """
     Toplu kazanım eşleştirme.
@@ -2050,7 +2052,7 @@ def match_outcomes(request, subject_pk):
 
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def catalog_export(request):
     """Tüm (veya seçili) kazanım kataloğunu ID'siz JSON olarak indirir."""
     from apps.coaching.olcme_degerlendirme.services.curriculum_catalog import (
@@ -2077,7 +2079,7 @@ def _excel_text(value) -> str:
 
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def curriculum_excel(request):
     """Seçilen programın kazanım ağacını Excel olarak indirir."""
     from io import BytesIO
@@ -2138,7 +2140,7 @@ def curriculum_excel(request):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def catalog_import(request):
     """Kazanım kataloğu JSON (veya Okulizyon Excel) yükler."""
     from apps.coaching.olcme_degerlendirme.services.curriculum_catalog import (
@@ -2158,44 +2160,47 @@ def catalog_import(request):
                 outcomes_header_map,
             )
             path = _xlsx_as_temp(upload)
-            from openpyxl import load_workbook
-            wb = load_workbook(path, read_only=True, data_only=True)
             try:
-                header = next(wb[wb.sheetnames[0]].iter_rows(values_only=True), None)
+                from openpyxl import load_workbook
+                wb = load_workbook(path, read_only=True, data_only=True)
+                try:
+                    header = next(wb[wb.sheetnames[0]].iter_rows(values_only=True), None)
+                finally:
+                    wb.close()
+                if outcomes_header_map(header):
+                    if dry_run:
+                        raise ValueError('Kazanım tablosu önizlemesi yok. Yükleme dosyayı doğrudan yazar.')
+                    program = _curriculum_program(
+                        request.data.get('program') if hasattr(request.data, 'get') else None
+                    ) or _curriculum_program(request.query_params.get('program'))
+                    raw_subjects = ''
+                    if hasattr(request.data, 'get'):
+                        raw_subjects = request.data.get('subjects') or ''
+                    raw_subjects = raw_subjects or request.query_params.get('subjects') or ''
+                    subject_codes = [code.strip() for code in str(raw_subjects).split(',') if code.strip()]
+                    stats = import_outcomes_workbook(
+                        path, program=program, subject_codes=subject_codes,
+                    )
+                    result = {
+                        'dry_run': False,
+                        'mode': mode,
+                        'source': 'outcomes-xlsx',
+                        'counts': stats,
+                        'imported': stats,
+                    }
+                else:
+                    upload.seek(0)
+                    result = _import_okulizyon_upload(upload, mode=mode, dry_run=dry_run)
             finally:
-                wb.close()
-            if outcomes_header_map(header):
-                if dry_run:
-                    raise ValueError('Kazanım tablosu önizlemesi yok. Yükleme dosyayı doğrudan yazar.')
-                program = _curriculum_program(
-                    request.data.get('program') if hasattr(request.data, 'get') else None
-                ) or _curriculum_program(request.query_params.get('program'))
-                raw_subjects = ''
-                if hasattr(request.data, 'get'):
-                    raw_subjects = request.data.get('subjects') or ''
-                raw_subjects = raw_subjects or request.query_params.get('subjects') or ''
-                subject_codes = [code.strip() for code in str(raw_subjects).split(',') if code.strip()]
-                stats = import_outcomes_workbook(
-                    path, program=program, subject_codes=subject_codes,
-                )
-                result = {
-                    'dry_run': False,
-                    'mode': mode,
-                    'source': 'outcomes-xlsx',
-                    'counts': stats,
-                    'imported': stats,
-                }
-            else:
-                upload.seek(0)
-                result = _import_okulizyon_upload(upload, mode=mode, dry_run=dry_run)
+                path.unlink(missing_ok=True)
         else:
             payload = _read_catalog_payload(request, upload)
             result = import_catalog(payload, mode=mode, dry_run=dry_run)
     except ValueError as exc:
         return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-    except Exception as exc:
+    except Exception:
         logger.exception('Curriculum catalog import error')
-        return Response({'error': f'Yükleme hatası: {exc}'}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'error': 'Dosya işlenemedi. Lütfen şablonu kontrol edip tekrar deneyin.'}, status=status.HTTP_400_BAD_REQUEST)
 
     imported = result.get('imported') or {}
     counts = result.get('counts') or {}
@@ -2262,9 +2267,17 @@ def _import_okulizyon_upload(upload, *, mode: str, dry_run: bool) -> dict:
         try:
             rows = parse_excel_rows(path())
         except Exception:
-            rows = parse_excel_rows(_xlsx_as_temp(upload))
+            tmp_path = _xlsx_as_temp(upload)
+            try:
+                rows = parse_excel_rows(tmp_path)
+            finally:
+                tmp_path.unlink(missing_ok=True)
     else:
-        rows = parse_excel_rows(_xlsx_as_temp(upload))
+        tmp_path = _xlsx_as_temp(upload)
+        try:
+            rows = parse_excel_rows(tmp_path)
+        finally:
+            tmp_path.unlink(missing_ok=True)
     counts = {
         'subjects': len({r.get('ders') for r in rows}),
         'topics': 0,

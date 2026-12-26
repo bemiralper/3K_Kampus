@@ -2,11 +2,9 @@
 
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import {
-  fetchStudentResources,
-  type StudentResource,
-} from '@/lib/kutuphane-api';
-import { kutuphaneHref, COACH_KUTUPHANE_BASE } from '@/lib/kutuphane-routes';
+import { Armchair, ArrowUpRight, Library, Lock } from 'lucide-react';
+import { fetchStudentResources, type StudentResource } from '@/lib/kutuphane-api';
+import { COACH_KUTUPHANE_BASE, kutuphaneHref } from '@/lib/kutuphane-routes';
 
 function fmtDate(d?: string | null) {
   if (!d) return '—';
@@ -31,9 +29,9 @@ export default function KutuphaneTab({ studentId, studentName }: KutuphaneTabPro
     setLoading(true);
     setUnavailable(false);
     try {
-      const res = await fetchStudentResources({ search: studentName || String(studentId) });
+      const res = await fetchStudentResources();
       if (res.success && res.data?.students) {
-        const match = res.data.students.find((s) => s.ogrenci_id === studentId) ?? null;
+        const match = res.data.students.find((s) => Number(s.ogrenci_id) === Number(studentId)) ?? null;
         setResource(match);
         if (!match) setUnavailable(true);
       } else {
@@ -52,34 +50,34 @@ export default function KutuphaneTab({ studentId, studentName }: KutuphaneTabPro
     load();
   }, [load]);
 
+  const izinlerHref = `${kutuphaneHref(COACH_KUTUPHANE_BASE, 'izinler')}?ogrenci_id=${studentId}${
+    studentName ? `&ad=${encodeURIComponent(studentName)}` : ''
+  }`;
+  const atamalarHref = `${kutuphaneHref(COACH_KUTUPHANE_BASE, 'atamalar')}?ogrenci=${studentId}`;
+
   if (loading) {
     return (
-      <div className="student360-panel">
-        <div className="coach-list-card">
-          <div className="coach-skeleton coach-skeleton-line w60" />
-          <div className="coach-skeleton coach-skeleton-line w80" style={{ marginTop: 8 }} />
-        </div>
+      <div className="s360i-lib-grid">
+        <div className="coach-skeleton" style={{ height: 100, borderRadius: 14 }} />
+        <div className="coach-skeleton" style={{ height: 100, borderRadius: 14 }} />
       </div>
     );
   }
 
   if (unavailable || !resource) {
     return (
-      <div className="student360-panel">
-        <div className="coach-empty-state">
-          <div className="coach-empty-icon">📚</div>
-          <h4>Kütüphane kaydı bulunamadı</h4>
-          <p>
-            Fiziksel kütüphane ataması (masa/dolap) henüz yok veya API bu öğrenci için
-            veri döndürmedi.
-          </p>
-          <Link
-            href={`${kutuphaneHref(COACH_KUTUPHANE_BASE, 'izinler')}?ogrenci_id=${studentId}${
-              studentName ? `&ad=${encodeURIComponent(studentName)}` : ''
-            }`}
-            className="coach-link-btn"
-            style={{ marginTop: 12 }}
-          >
+      <div className="s360i-empty">
+        <span className="s360i-empty-icon">
+          <Library size={22} />
+        </span>
+        <h4>Kütüphane kaydı bulunamadı</h4>
+        <p>Bu öğrenci için henüz masa veya dolap ataması yapılmamış.</p>
+        <div style={{ display: 'flex', gap: 8, marginTop: 6 }}>
+          <Link href={atamalarHref} className="s360i-inline-btn is-primary">
+            Atamaları aç
+            <ArrowUpRight size={13} />
+          </Link>
+          <Link href={izinlerHref} className="s360i-inline-btn">
             İzinler
           </Link>
         </div>
@@ -88,54 +86,57 @@ export default function KutuphaneTab({ studentId, studentName }: KutuphaneTabPro
   }
 
   return (
-    <div className="student360-panel">
-      <article className="coach-list-card">
-        <h3 className="coach-section-title">Masa ataması</h3>
-        {resource.masa ? (
-          <div style={{ fontSize: 14, color: '#475569' }}>
-            <p style={{ margin: '0 0 6px' }}>
-              <strong>{resource.masa.salon_adi}</strong> · Masa {resource.masa.masa_no}
-            </p>
-            <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>
-              Başlangıç: {fmtDate(resource.masa.baslangic_tarihi)} · {resource.masa.atama_tipi}
-            </p>
+    <div className="s360i-panel">
+      <div className="s360i-lib-grid">
+        <article className="s360i-lib-card">
+          <span className="s360i-lib-icon">
+            <Armchair size={18} />
+          </span>
+          <div>
+            <h4>Masa</h4>
+            {resource.masa ? (
+              <>
+                <strong>
+                  {resource.masa.salon_adi} · Masa {resource.masa.masa_no}
+                </strong>
+                <span>
+                  Başlangıç: {fmtDate(resource.masa.baslangic_tarihi)} · {resource.masa.atama_tipi}
+                </span>
+              </>
+            ) : (
+              <span>Masa ataması yok</span>
+            )}
           </div>
-        ) : (
-          <p style={{ margin: 0, color: '#64748b', fontSize: 14 }}>Masa ataması yok</p>
-        )}
-      </article>
+        </article>
 
-      <article className="coach-list-card">
-        <h3 className="coach-section-title">Dolap ataması</h3>
-        {resource.dolap ? (
-          <div style={{ fontSize: 14, color: '#475569' }}>
-            <p style={{ margin: '0 0 6px' }}>
-              Dolap <strong>{resource.dolap.dolap_no}</strong>
-            </p>
-            <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>
-              Başlangıç: {fmtDate(resource.dolap.baslangic_tarihi)}
-              {resource.dolap.anahtar_verildi ? ' · Anahtar verildi' : ''}
-            </p>
+        <article className="s360i-lib-card">
+          <span className="s360i-lib-icon">
+            <Lock size={18} />
+          </span>
+          <div>
+            <h4>Dolap</h4>
+            {resource.dolap ? (
+              <>
+                <strong>Dolap {resource.dolap.dolap_no}</strong>
+                <span>
+                  Başlangıç: {fmtDate(resource.dolap.baslangic_tarihi)}
+                  {resource.dolap.anahtar_verildi ? ' · Anahtar verildi' : ''}
+                </span>
+              </>
+            ) : (
+              <span>Dolap ataması yok</span>
+            )}
           </div>
-        ) : (
-          <p style={{ margin: 0, color: '#64748b', fontSize: 14 }}>Dolap ataması yok</p>
-        )}
-      </article>
+        </article>
+      </div>
 
-      <div className="coach-library-actions" style={{ marginTop: 4 }}>
-        <Link
-          href={`${kutuphaneHref(COACH_KUTUPHANE_BASE, 'atamalar')}?ogrenci=${studentId}`}
-          className="coach-link-btn"
-        >
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <Link href={atamalarHref} className="s360i-inline-btn is-primary">
           Atamaları yönet
+          <ArrowUpRight size={13} />
         </Link>
-        <Link
-          href={`${kutuphaneHref(COACH_KUTUPHANE_BASE, 'izinler')}?ogrenci_id=${studentId}${
-            studentName ? `&ad=${encodeURIComponent(studentName)}` : ''
-          }`}
-          className="coach-link-btn"
-        >
-          İzinler
+        <Link href={izinlerHref} className="s360i-inline-btn">
+          Kütüphane izinleri
         </Link>
       </div>
     </div>

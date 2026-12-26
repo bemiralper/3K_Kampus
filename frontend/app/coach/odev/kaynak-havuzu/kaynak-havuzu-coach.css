@@ -1,0 +1,1626 @@
+/* ─── Kitap Atamaları (/coach/odev/kaynak-havuzu) — Spatial Glass + Institutional Blue ─── */
+
+.coach-havuz-page .kh-page {
+  width: 100%;
+  max-width: none;
+  padding: 0;
+  background: transparent;
+}
+
+/* Header */
+.coach-havuz-page .kh-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.coach-havuz-page .kh-header-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.coach-havuz-page .kh-header-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 98, 167, 0.1);
+  color: #0262a7;
+  border: 1px solid rgba(2, 98, 167, 0.18);
+  flex-shrink: 0;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-header-icon {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+.coach-havuz-page .kh-title {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 750;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+}
+
+.coach-havuz-page .kh-subtitle {
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: #64748b;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-title {
+  color: #f8fafc;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-subtitle {
+  color: #94a3b8;
+}
+
+/* KPI Grid */
+.coach-havuz-page .kh-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+@media (max-width: 1200px) {
+  .coach-havuz-page .kh-kpi-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .coach-havuz-page .kh-kpi-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.coach-havuz-page .kh-kpi-card {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.92);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.03);
+  text-align: left;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.coach-havuz-page .kh-kpi-card.is-static {
+  cursor: default;
+}
+
+.coach-havuz-page .kh-kpi-card:hover:not(.is-static) {
+  border-color: rgba(2, 98, 167, 0.3);
+  transform: translateY(-1px);
+}
+
+.coach-havuz-page .kh-kpi-card.is-active {
+  background: rgba(2, 98, 167, 0.07);
+  border-color: #0262a7;
+  box-shadow: 0 0 0 1px rgba(2, 98, 167, 0.25);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-kpi-card {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.16);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.22);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-kpi-card:hover:not(.is-static) {
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-kpi-card.is-active {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.3);
+}
+
+.coach-havuz-page .kh-kpi-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.coach-havuz-page .kh-kpi-icon.is-brand { background: rgba(2, 98, 167, 0.1); color: #0262a7; }
+.coach-havuz-page .kh-kpi-icon.is-success { background: rgba(16, 185, 129, 0.12); color: #059669; }
+.coach-havuz-page .kh-kpi-icon.is-warning { background: rgba(245, 158, 11, 0.14); color: #d97706; }
+.coach-havuz-page .kh-kpi-icon.is-info { background: rgba(14, 165, 233, 0.12); color: #0284c7; }
+.coach-havuz-page .kh-kpi-icon.is-danger { background: rgba(244, 63, 94, 0.12); color: #e11d48; }
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-kpi-icon.is-brand { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-kpi-icon.is-success { background: rgba(16, 185, 129, 0.16); color: #34d399; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-kpi-icon.is-warning { background: rgba(245, 158, 11, 0.18); color: #fbbf24; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-kpi-icon.is-info { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-kpi-icon.is-danger { background: rgba(244, 63, 94, 0.18); color: #fb7185; }
+
+.coach-havuz-page .kh-kpi-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.coach-havuz-page .kh-kpi-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.coach-havuz-page .kh-kpi-value {
+  font-size: 22px;
+  font-weight: 750;
+  line-height: 1.2;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-kpi-label { color: #94a3b8; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-kpi-value { color: #f8fafc; }
+
+/* Toolbar */
+.coach-havuz-page .kh-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 16px;
+  margin-bottom: 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.92);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-toolbar {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+.coach-havuz-page .kh-search-wrap {
+  position: relative;
+  flex: 1 1 240px;
+  min-width: 190px;
+}
+
+.coach-havuz-page .kh-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.coach-havuz-page .kh-search-input {
+  width: 100%;
+  height: 38px;
+  padding: 0 12px 0 36px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 13.5px;
+  outline: none;
+  box-sizing: border-box;
+}
+
+.coach-havuz-page .kh-search-input.is-plain {
+  padding: 0 12px;
+}
+
+.coach-havuz-page .kh-search-input::placeholder {
+  color: #94a3b8;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-search-input {
+  background: rgba(30, 41, 59, 0.78);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #f1f5f9;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-search-input::placeholder {
+  color: #64748b;
+}
+
+.coach-havuz-page .kh-sort-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.coach-havuz-page .kh-sort-label,
+.coach-havuz-page .kh-count-text {
+  font-size: 12.5px;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-sort-label,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-count-text {
+  color: #94a3b8;
+}
+
+.coach-havuz-page .kh-select {
+  height: 38px;
+  line-height: 36px;
+  padding: 0 30px 0 12px !important;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+  color: #0f172a;
+  font-size: 13px;
+  outline: none;
+  box-sizing: border-box;
+  vertical-align: middle;
+}
+
+.coach-havuz-page .kh-select.is-full {
+  width: 100%;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-select {
+  background: rgba(30, 41, 59, 0.78);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #f1f5f9;
+}
+
+.coach-havuz-page .kh-sort-dir {
+  width: 38px;
+  height: 38px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+  color: #334155;
+  cursor: pointer;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-sort-dir {
+  background: rgba(30, 41, 59, 0.78);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #e2e8f0;
+}
+
+/* Bulk bar */
+.coach-havuz-page .kh-bulk-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 11px 16px;
+  margin-bottom: 14px;
+  border-radius: 12px;
+  background: rgba(2, 98, 167, 0.08);
+  border: 1px solid rgba(2, 98, 167, 0.24);
+}
+
+.coach-havuz-page .kh-bulk-count {
+  font-size: 13px;
+  font-weight: 700;
+  color: #0262a7;
+  margin-right: 4px;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-bulk-bar {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.3);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-bulk-count {
+  color: #7dd3fc;
+}
+
+/* Buttons */
+.coach-havuz-page .kh-btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 14px;
+  border-radius: 9px;
+  border: 1px solid #0262a7;
+  background: #0262a7;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.coach-havuz-page .kh-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-btn-primary {
+  background: #38bdf8;
+  border-color: #38bdf8;
+  color: #0c192c;
+  font-weight: 700;
+}
+
+.coach-havuz-page .kh-btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 13px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  background: transparent;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.coach-havuz-page .kh-btn-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-btn-ghost {
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #e2e8f0;
+}
+
+/* Card & Table */
+.coach-havuz-page .kh-card {
+  border-radius: 16px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: rgba(255, 255, 255, 0.94);
+  overflow: hidden;
+  box-shadow: 0 6px 20px rgba(15, 23, 42, 0.03);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-card {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.16);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+
+.coach-havuz-page .kh-table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 780px;
+}
+
+.coach-havuz-page .kh-table thead tr {
+  background: rgba(248, 250, 252, 0.9);
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.coach-havuz-page .kh-table th {
+  padding: 12px 14px;
+  font-size: 12px;
+  font-weight: 650;
+  color: #64748b;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.coach-havuz-page .kh-table th.is-left {
+  text-align: left;
+}
+
+.coach-havuz-page .kh-th-help {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.coach-havuz-page .kh-table tbody tr {
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+  transition: background 0.12s ease;
+}
+
+.coach-havuz-page .kh-table tbody tr:last-child {
+  border-bottom: 0;
+}
+
+.coach-havuz-page .kh-table tbody tr:hover {
+  background: rgba(2, 98, 167, 0.03);
+}
+
+.coach-havuz-page .kh-table tbody tr.is-selected {
+  background: rgba(2, 98, 167, 0.07);
+}
+
+.coach-havuz-page .kh-table td {
+  padding: 12px 14px;
+  vertical-align: middle;
+}
+
+.coach-havuz-page .kh-table td.is-center {
+  text-align: center;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-table thead tr {
+  background: rgba(30, 41, 59, 0.65);
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-table th {
+  color: #94a3b8;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-table tbody tr {
+  border-bottom-color: rgba(148, 163, 184, 0.1);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-table tbody tr:hover {
+  background: rgba(148, 163, 184, 0.06);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-table tbody tr.is-selected {
+  background: rgba(56, 189, 248, 0.11);
+}
+
+.coach-havuz-page .kh-table input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  accent-color: #0262a7;
+  cursor: pointer;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-table input[type="checkbox"] {
+  accent-color: #38bdf8;
+  color-scheme: dark;
+}
+
+/* Student cell */
+.coach-havuz-page .kh-student-cell {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+}
+
+.coach-havuz-page .kh-avatar {
+  border-radius: 50%;
+  background: rgba(2, 98, 167, 0.1);
+  color: #0262a7;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  font-size: 13px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.coach-havuz-page .kh-avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-avatar {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.coach-havuz-page .kh-student-name {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+.coach-havuz-page .kh-student-sub {
+  font-size: 11.5px;
+  color: #64748b;
+  margin-top: 1px;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-student-name { color: #f1f5f9; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-student-sub { color: #94a3b8; }
+
+/* Pills */
+.coach-havuz-page .kh-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 30px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.coach-havuz-page .kh-pill.is-brand { background: rgba(2, 98, 167, 0.1); color: #0262a7; }
+.coach-havuz-page .kh-pill.is-success { background: rgba(16, 185, 129, 0.12); color: #047857; }
+.coach-havuz-page .kh-pill.is-warning { background: rgba(245, 158, 11, 0.14); color: #b45309; }
+.coach-havuz-page .kh-pill.is-danger { background: rgba(244, 63, 94, 0.12); color: #be123c; }
+.coach-havuz-page .kh-pill.is-muted { background: rgba(148, 163, 184, 0.14); color: #64748b; }
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pill.is-brand { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pill.is-success { background: rgba(16, 185, 129, 0.16); color: #6ee7b7; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pill.is-warning { background: rgba(245, 158, 11, 0.16); color: #fcd34d; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pill.is-danger { background: rgba(244, 63, 94, 0.18); color: #fda4af; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pill.is-muted { background: rgba(148, 163, 184, 0.14); color: #94a3b8; }
+
+.coach-havuz-page .kh-dash {
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+/* Progress */
+.coach-havuz-page .kh-progress {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.coach-havuz-page .kh-progress-track {
+  width: 78px;
+  height: 7px;
+  border-radius: 999px;
+  background: rgba(148, 163, 184, 0.24);
+  overflow: hidden;
+}
+
+.coach-havuz-page .kh-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+}
+
+.coach-havuz-page .kh-progress-fill.is-done { background: #10b981; }
+.coach-havuz-page .kh-progress-fill.is-mid { background: #0262a7; }
+.coach-havuz-page .kh-progress-fill.is-low { background: #f59e0b; }
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-progress-fill.is-mid { background: #38bdf8; }
+
+.coach-havuz-page .kh-progress-val {
+  font-size: 12px;
+  font-weight: 600;
+  color: #334155;
+  min-width: 38px;
+  text-align: right;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-progress-val { color: #cbd5e1; }
+
+/* Risk badge */
+.coach-havuz-page .kh-risk {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 34px;
+  padding: 3px 9px;
+  border-radius: 7px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.coach-havuz-page .kh-risk.is-high { background: rgba(244, 63, 94, 0.14); color: #be123c; }
+.coach-havuz-page .kh-risk.is-med { background: rgba(249, 115, 22, 0.14); color: #c2410c; }
+.coach-havuz-page .kh-risk.is-low { background: rgba(245, 158, 11, 0.14); color: #b45309; }
+.coach-havuz-page .kh-risk.is-good { background: rgba(16, 185, 129, 0.14); color: #047857; }
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-risk.is-high { background: rgba(244, 63, 94, 0.2); color: #fda4af; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-risk.is-med { background: rgba(249, 115, 22, 0.2); color: #fdba74; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-risk.is-low { background: rgba(245, 158, 11, 0.18); color: #fcd34d; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-risk.is-good { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; }
+
+/* Detail link button */
+.coach-havuz-page .kh-detail-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 8px;
+  text-decoration: none;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: rgba(2, 98, 167, 0.09);
+  color: #0262a7;
+  border: 1px solid rgba(2, 98, 167, 0.2);
+  transition: all 0.14s ease;
+}
+
+.coach-havuz-page .kh-detail-btn:hover {
+  background: #0262a7;
+  color: #ffffff;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-detail-btn {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+  border-color: rgba(56, 189, 248, 0.28);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-detail-btn:hover {
+  background: #38bdf8;
+  color: #0c192c;
+}
+
+/* Empty & Pager */
+.coach-havuz-page .kh-empty {
+  padding: 52px 20px;
+  text-align: center;
+  color: #64748b;
+  font-size: 13.5px;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-empty { color: #94a3b8; }
+
+.coach-havuz-page .kh-pager {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 13px 16px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pager {
+  border-top-color: rgba(148, 163, 184, 0.12);
+}
+
+.coach-havuz-page .kh-pager-info {
+  font-size: 12.5px;
+  color: #64748b;
+  min-width: 96px;
+  text-align: center;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pager-info { color: #94a3b8; }
+
+/* Mobile cards dark mode */
+html[data-coach-theme="dark"] .coach-havuz-page .kh-mobile-card {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+/* Bulk Assign Modal */
+.coach-havuz-page .kh-modal-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 1001;
+  background: rgba(2, 6, 23, 0.56);
+  backdrop-filter: blur(4px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.coach-havuz-page .kh-modal {
+  width: 100%;
+  max-width: 580px;
+  max-height: 86vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  box-shadow: 0 24px 64px rgba(15, 23, 42, 0.22);
+  overflow: hidden;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-modal {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.22);
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+  color: #f1f5f9;
+}
+
+.coach-havuz-page .kh-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 20px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-modal-head {
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+}
+
+.coach-havuz-page .kh-modal-head-left {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.coach-havuz-page .kh-modal-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 98, 167, 0.1);
+  color: #0262a7;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-modal-icon {
+  background: rgba(56, 189, 248, 0.14);
+  color: #38bdf8;
+}
+
+.coach-havuz-page .kh-modal-head h3 {
+  margin: 0;
+  font-size: 16.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.coach-havuz-page .kh-modal-head p {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-modal-head h3 { color: #f8fafc; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-modal-head p { color: #94a3b8; }
+
+.coach-havuz-page .kh-modal-close {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: transparent;
+  color: #64748b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-modal-close {
+  border-color: rgba(148, 163, 184, 0.2);
+  color: #94a3b8;
+}
+
+.coach-havuz-page .kh-modal-body {
+  padding: 18px 20px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.coach-havuz-page .kh-modal-error {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border-radius: 9px;
+  background: rgba(244, 63, 94, 0.1);
+  border: 1px solid rgba(244, 63, 94, 0.24);
+  color: #be123c;
+  font-size: 12.5px;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-modal-error {
+  background: rgba(244, 63, 94, 0.16);
+  color: #fda4af;
+}
+
+.coach-havuz-page .kh-field {
+  margin-bottom: 14px;
+}
+
+.coach-havuz-page .kh-label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #475569;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-label { color: #cbd5e1; }
+
+.coach-havuz-page .kh-modal-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: #64748b;
+  font-size: 13px;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-modal-empty { color: #94a3b8; }
+
+.coach-havuz-page .kh-modal-note {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: #64748b;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-modal-note { color: #94a3b8; }
+
+.coach-havuz-page .kh-book-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 290px;
+  overflow-y: auto;
+  margin-bottom: 16px;
+}
+
+.coach-havuz-page .kh-book-pick-item {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #f8fafc;
+  cursor: pointer;
+}
+
+.coach-havuz-page .kh-book-pick-item.is-selected {
+  border-color: #0262a7;
+  background: rgba(2, 98, 167, 0.06);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-book-pick-item {
+  background: rgba(30, 41, 59, 0.55);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-book-pick-item.is-selected {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.12);
+}
+
+.coach-havuz-page .kh-book-pick-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.coach-havuz-page .kh-book-pick-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-book-pick-title { color: #f1f5f9; }
+
+.coach-havuz-page .kh-form-row {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.coach-havuz-page .kh-modal-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  padding: 14px 20px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-modal-foot {
+  border-top-color: rgba(148, 163, 184, 0.16);
+}
+
+/* ─── Öğrenci Kaynak Havuzu Detay (/coach/odev/kaynak-havuzu/[studentId]) ─── */
+.coach-havuz-page .kh-odev-btn {
+  background: #0262a7 !important;
+  color: #ffffff !important;
+  box-shadow: none !important;
+  padding: 10px 18px !important;
+  border-radius: 10px !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-odev-btn {
+  background: #38bdf8 !important;
+  color: #0c192c !important;
+  font-weight: 700 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-header-identity h1,
+html[data-coach-theme="dark"] .coach-havuz-page h2 {
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-page div[style*="background: white"],
+html[data-coach-theme="dark"] .coach-havuz-page .kh-page div[style*="background:white"],
+html[data-coach-theme="dark"] .coach-havuz-page .kh-page div[style*="background: #f8fafc"],
+html[data-coach-theme="dark"] .coach-havuz-page .kh-page div[style*="background:#f8fafc"] {
+  background: rgba(15, 23, 42, 0.72) !important;
+  border: 1px solid rgba(148, 163, 184, 0.16) !important;
+  color: #e2e8f0 !important;
+  box-shadow: none !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-page tr[style*="background: #f8fafc"],
+html[data-coach-theme="dark"] .coach-havuz-page .kh-page thead tr {
+  background: rgba(30, 41, 59, 0.68) !important;
+  border-color: rgba(148, 163, 184, 0.14) !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-page td,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-page th {
+  color: #e2e8f0 !important;
+  border-color: rgba(148, 163, 184, 0.12) !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-page th {
+  color: #94a3b8 !important;
+}
+
+/* Row icon buttons */
+html[data-coach-theme="dark"] .coach-havuz-page .kh-row-icon {
+  background: rgba(30, 41, 59, 0.75);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-row-icon.is-danger {
+  background: rgba(244, 63, 94, 0.16);
+  border-color: rgba(244, 63, 94, 0.32);
+  color: #fda4af;
+}
+
+/* Edit modal */
+html[data-coach-theme="dark"] .coach-havuz-page .kh-edit-card {
+  background: #0f172a !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-edit-card h3 {
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-edit-card select,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-edit-card input[type="date"] {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #f1f5f9 !important;
+}
+
+/* ─── AddStudentResourceModal (.kh-add-*) Dark Mode ─── */
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-dialog {
+  background: #0f172a !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-head,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-picked,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-foot {
+  background: #0f172a !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-head h3,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-picked-title,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-name {
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-close {
+  background: rgba(30, 41, 59, 0.75) !important;
+  color: #cbd5e1 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-filters input,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-filters select,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-date input {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-row {
+  background: rgba(30, 41, 59, 0.5) !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-row.is-on {
+  background: rgba(56, 189, 248, 0.14) !important;
+  border-color: #38bdf8 !important;
+  box-shadow: inset 0 0 0 1px #38bdf8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-check {
+  background: rgba(15, 23, 42, 0.7) !important;
+  border-color: rgba(148, 163, 184, 0.35) !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-row.is-on .kh-add-check {
+  background: #38bdf8 !important;
+  border-color: #38bdf8 !important;
+  color: #0c192c !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-diff {
+  background: rgba(148, 163, 184, 0.16) !important;
+  color: #cbd5e1 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-own {
+  background: rgba(30, 41, 59, 0.65) !important;
+  border-color: rgba(148, 163, 184, 0.18) !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-own button {
+  background: transparent !important;
+  border: 0 !important;
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-own button:hover:not(.is-on) {
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-own button.is-on {
+  background: rgba(56, 189, 248, 0.18) !important;
+  color: #7dd3fc !important;
+  box-shadow: none !important;
+}
+
+.coach-havuz-page .kh-add-cancel,
+.coach-havuz-page .kh-add-save {
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-cancel {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-save {
+  background: #38bdf8 !important;
+  color: #0c192c !important;
+  font-weight: 700 !important;
+}
+
+/* ─── PurchaseListModal (.kh-pl-*) Dark Mode ─── */
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-dialog {
+  background: #0f172a !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-head,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-foot {
+  background: #0f172a !important;
+  border-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-head-icon {
+  background: rgba(56, 189, 248, 0.14) !important;
+  color: #38bdf8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-head h3 { color: #f8fafc !important; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-head p,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-foot-note { color: #94a3b8 !important; }
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-close {
+  border-color: rgba(148, 163, 184, 0.22) !important;
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-settings {
+  border-bottom-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-settings-toggle {
+  background: rgba(30, 41, 59, 0.55) !important;
+  color: #cbd5e1 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-dialog input,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-dialog select {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-dialog button[style*="background: white"],
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-dialog button[style*="background:white"],
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-dialog button[style*="background: rgb(255, 255, 255)"] {
+  background: rgba(30, 41, 59, 0.65) !important;
+  border-color: rgba(148, 163, 184, 0.2) !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-cancel {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border-color: rgba(148, 163, 184, 0.24) !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-save {
+  background: #38bdf8 !important;
+  color: #0c192c !important;
+  font-weight: 700 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-save:disabled {
+  background: rgba(148, 163, 184, 0.25) !important;
+  color: #94a3b8 !important;
+}
+
+/* Force readable text on white-background overrides inside detail modal cards */
+html[data-coach-theme="dark"] .coach-havuz-page .book-cover--empty {
+  background: rgba(30, 41, 59, 0.85) !important;
+  color: #38bdf8 !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-add-dialog .badge-success {
+  background: rgba(16, 185, 129, 0.18) !important;
+  color: #6ee7b7 !important;
+}
+
+/* Final Dark Mode Polish for Detail Page & PurchaseListModal */
+html[data-coach-theme="dark"] .coach-havuz-page .kh-stat-num {
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-progress-lg-track,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-mini-track {
+  background: rgba(148, 163, 184, 0.22) !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-mini-fill {
+  background: #38bdf8;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-lesson-head {
+  background: rgba(30, 41, 59, 0.72) !important;
+  border-bottom-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-lesson-name {
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-lesson-count {
+  background: rgba(148, 163, 184, 0.18) !important;
+  color: #cbd5e1 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-lesson-pct {
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-lesson-add-btn {
+  background: #38bdf8 !important;
+  color: #0c192c !important;
+  font-weight: 700 !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-sidebar {
+  background: rgba(15, 23, 42, 0.92) !important;
+  border-right-color: rgba(148, 163, 184, 0.16) !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-lesson {
+  background: transparent !important;
+  border: 1px solid transparent !important;
+  color: #cbd5e1 !important;
+  border-radius: 8px;
+  padding: 8px 10px !important;
+  margin-bottom: 2px !important;
+  transition: all 0.12s ease;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-lesson:hover {
+  background: rgba(148, 163, 184, 0.1) !important;
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-pl-lesson.is-active {
+  background: rgba(56, 189, 248, 0.14) !important;
+  border-color: rgba(56, 189, 248, 0.35) !important;
+  color: #7dd3fc !important;
+  font-weight: 650 !important;
+}
+
+/* Modern PurchaseListModal inner layout */
+.kh-pl-settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.kh-pl-settings-hint {
+  font-size: 11.5px;
+  font-weight: 400;
+  color: #64748b;
+}
+
+.kh-pl-settings-chev {
+  margin-left: auto;
+  display: inline-flex;
+  color: #64748b;
+}
+
+.kh-pl-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.kh-pl-empty {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 36px 24px;
+  text-align: center;
+}
+
+.kh-pl-empty-icon {
+  width: 52px;
+  height: 52px;
+  border-radius: 16px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(2, 98, 167, 0.08);
+  color: #0262a7;
+  margin-bottom: 12px;
+}
+
+html[data-coach-theme="dark"] .kh-pl-empty-icon {
+  background: rgba(56, 189, 248, 0.12);
+  color: #38bdf8;
+}
+
+.kh-pl-empty-title {
+  font-size: 15px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .kh-pl-empty-title { color: #f1f5f9; }
+
+.kh-pl-empty-sub {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: #64748b;
+  max-width: 280px;
+}
+
+html[data-coach-theme="dark"] .kh-pl-empty-sub { color: #94a3b8; }
+
+.kh-pl-main-head {
+  padding: 12px 18px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.07);
+}
+
+html[data-coach-theme="dark"] .kh-pl-main-head {
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+}
+
+.kh-pl-main-title {
+  font-size: 14.5px;
+  font-weight: 700;
+  color: #0f172a;
+  margin-bottom: 8px;
+}
+
+html[data-coach-theme="dark"] .kh-pl-main-title { color: #f8fafc; }
+
+.kh-pl-search-wrap {
+  position: relative;
+}
+
+.kh-pl-search-icon {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: #94a3b8;
+  pointer-events: none;
+}
+
+.kh-pl-search-input {
+  width: 100%;
+  height: 36px;
+  padding: 0 12px 0 34px;
+  border-radius: 9px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
+  background: #f8fafc;
+  font-size: 13px;
+  box-sizing: border-box;
+}
+
+.kh-pl-book-scroll {
+  flex: 1;
+  overflow-y: auto;
+  padding: 10px 18px 14px;
+}
+
+.kh-pl-book-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.kh-pl-book {
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  border-radius: 11px;
+  padding: 10px 12px;
+  background: #ffffff;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.kh-pl-book.is-checked {
+  border-color: #0262a7;
+  background: rgba(2, 98, 167, 0.06);
+}
+
+.kh-pl-book.is-blocked {
+  opacity: 0.65;
+  background: #f8fafc;
+}
+
+html[data-coach-theme="dark"] .kh-pl-book {
+  background: rgba(30, 41, 59, 0.5);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+html[data-coach-theme="dark"] .kh-pl-book.is-checked {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: #38bdf8;
+}
+
+html[data-coach-theme="dark"] .kh-pl-book.is-blocked {
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.kh-pl-book-label {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  cursor: pointer;
+}
+
+.kh-pl-book-label input[type="checkbox"] {
+  margin-top: 4px;
+  accent-color: #0262a7;
+}
+
+html[data-coach-theme="dark"] .kh-pl-book-label input[type="checkbox"] {
+  accent-color: #38bdf8;
+  color-scheme: dark;
+}
+
+.kh-pl-book-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.kh-pl-book-top {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.kh-pl-book-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .kh-pl-book-title { color: #f1f5f9; }
+.kh-pl-book-title.is-muted { color: #64748b; }
+
+.kh-pl-diff {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.kh-pl-book-meta {
+  font-size: 11.5px;
+  color: #64748b;
+  margin-top: 3px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+
+html[data-coach-theme="dark"] .kh-pl-book-meta { color: #94a3b8; }
+
+.kh-pl-note-input {
+  width: 100%;
+  margin-top: 7px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  font-size: 12px;
+  box-sizing: border-box;
+}
+
+.kh-pl-section-label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #94a3b8;
+  margin: 10px 2px 2px;
+}
+
+.kh-pl-state,
+.kh-pl-hidden-note {
+  text-align: center;
+  padding: 28px 16px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.kh-pl-hidden-note { padding: 8px 0 0; font-size: 11.5px; }
+
+.kh-pl-error {
+  margin-bottom: 10px;
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: rgba(244, 63, 94, 0.12);
+  color: #be123c;
+  font-size: 12px;
+}
+
+html[data-coach-theme="dark"] .kh-pl-error { color: #fda4af; }
+
+.kh-pl-selected {
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  background: #f8fafc;
+}
+
+html[data-coach-theme="dark"] .kh-pl-selected {
+  border-top-color: rgba(148, 163, 184, 0.16);
+  background: rgba(15, 23, 42, 0.72);
+}
+
+.kh-pl-selected-toggle {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 22px;
+  background: transparent;
+  border: 0;
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0262a7;
+}
+
+html[data-coach-theme="dark"] .kh-pl-selected-toggle { color: #7dd3fc; }
+
+.kh-pl-chip-row {
+  padding: 0 22px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  max-height: 86px;
+  overflow-y: auto;
+}
+
+.kh-pl-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  background: #ffffff;
+  border: 1px solid rgba(2, 98, 167, 0.25);
+  border-radius: 999px;
+  padding: 4px 6px 4px 10px;
+  font-size: 11.5px;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .kh-pl-chip {
+  background: rgba(30, 41, 59, 0.85);
+  border-color: rgba(56, 189, 248, 0.35);
+  color: #e2e8f0;
+}
+
+.kh-pl-chip-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 240px;
+}
+
+.kh-pl-chip-x {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  border: 0;
+  background: rgba(244, 63, 94, 0.14);
+  color: #e11d48;
+  cursor: pointer;
+}
+
+html[data-coach-theme="dark"] .kh-pl-chip-x { color: #fda4af; }
+
+/* Unified Compact Hero Card — Dark Mode */
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-back {
+  color: #94a3b8;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-back:hover {
+  color: #7dd3fc;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-card {
+  background: rgba(15, 23, 42, 0.78);
+  border-color: rgba(148, 163, 184, 0.16);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.28);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-avatar {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-name {
+  color: #f8fafc;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-meta {
+  color: #94a3b8;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-stats {
+  border-top-color: rgba(148, 163, 184, 0.14);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-stat {
+  border-right-color: rgba(148, 163, 184, 0.16);
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-stat-val {
+  color: #f1f5f9;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-stat-val.is-success { color: #34d399; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-stat-val.is-warning { color: #fbbf24; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-stat-val.is-danger { color: #fb7185; }
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-stat-val.is-brand { color: #38bdf8; }
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-stat-lbl,
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-progress-meta {
+  color: #94a3b8;
+}
+
+html[data-coach-theme="dark"] .coach-havuz-page .kh-hero-progress-meta strong {
+  color: #f8fafc;
+}

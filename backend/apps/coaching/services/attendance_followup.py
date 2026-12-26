@@ -28,7 +28,7 @@ from apps.takvim.infrastructure.repository import AppNotificationRepository
 logger = logging.getLogger('coaching.attendance_followup')
 
 EVENT_SOURCE = 'auto_attendance'
-GOREVLER_YOKLAMA_URL = '/coach/gorevler?tab=yoklama'
+GOREVLER_YOKLAMA_URL = '/coach/yoklama-takibi'
 
 PRESENT_STATUSES = frozenset({'PRESENT', 'LATE', 'NOT_AT_DESK'})
 LATE_STATUSES = frozenset({'LATE'})
@@ -693,7 +693,7 @@ def _notify_coach_digest(
         'mesaj': message,
         'ikon': '📋',
         'renk': '#C2410C',
-        'url': f'{GOREVLER_YOKLAMA_URL}&date={session_date.isoformat()}',
+        'url': f'{GOREVLER_YOKLAMA_URL}?date={session_date.isoformat()}',
         'ekran_mesaji': False,
     })
     digest.session_date = session_date

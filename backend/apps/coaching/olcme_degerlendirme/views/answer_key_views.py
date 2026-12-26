@@ -183,6 +183,7 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
             .filter(exam_id=exam_id)
             .prefetch_related(
                 'items__section',
+                'items__section__exam',
                 'items__section__subject',
                 'items__outcome',
                 'items__outcome__topic',
@@ -538,6 +539,7 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
         answer_key = self.get_object()
         texts = request.data.get('texts', [])
         create_if_missing = bool(request.data.get('create_if_missing', False))
+        dry_run = bool(request.data.get('dry_run', False))
         if not isinstance(texts, list):
             return Response({'error': 'texts bir liste olmalıdır.'}, status=400)
 
@@ -553,6 +555,7 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
         created_count = 0
         matched_count = 0
         yks_matched = 0
+        unmatched_count = 0
         with transaction.atomic():
             for idx, item in enumerate(items):
                 text = str(texts[idx]).strip() if idx < len(texts) and texts[idx] else ''
@@ -579,10 +582,11 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
                 subject = item.section.subject if item.section else None
                 match = match_text_for_section(item.section, text) if item.section_id and subject else None
                 if match:
-                    item.outcome_id = match['outcome_id']
-                    item.sub_outcome_id = match.get('sub_outcome_id')
-                    item.imported_outcome_text = text
-                    item.save(update_fields=['outcome_id', 'sub_outcome_id', 'imported_outcome_text'])
+                    if not dry_run:
+                        item.outcome_id = match['outcome_id']
+                        item.sub_outcome_id = match.get('sub_outcome_id')
+                        item.imported_outcome_text = text
+                        item.save(update_fields=['outcome_id', 'sub_outcome_id', 'imported_outcome_text'])
                     catalog = match.get('catalog') or ''
                     row.update({
                         'outcome_id': match['outcome_id'],
@@ -611,9 +615,11 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
                     # yazılmamalı: bir kez yazılınca o ders tüm kurumlarda
                     # başka dersin kazanımlarını göstermeye başlıyor.
                     if section_text_is_foreign(item.section, text):
-                        item.imported_outcome_text = text
-                        item.save(update_fields=['imported_outcome_text'])
+                        if not dry_run:
+                            item.imported_outcome_text = text
+                            item.save(update_fields=['imported_outcome_text'])
                         row['foreign_subject'] = True
+                        unmatched_count += 1
                         results.append(row)
                         continue
 
@@ -621,16 +627,19 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
                         subject, text, program=_program_for_section(item.section),
                     )
                     if real_topic is None or topic_is_bulk_dump(real_topic):
-                        item.imported_outcome_text = text
-                        item.save(update_fields=['imported_outcome_text'])
+                        if not dry_run:
+                            item.imported_outcome_text = text
+                            item.save(update_fields=['imported_outcome_text'])
+                        unmatched_count += 1
                         results.append(row)
                         continue
                     title = topic_display_name(real_topic.name or '') or real_topic.name
                     if _is_heading_code(text):
-                        item.outcome_id = None
-                        item.sub_outcome_id = None
-                        item.imported_outcome_text = text
-                        item.save(update_fields=['outcome_id', 'sub_outcome_id', 'imported_outcome_text'])
+                        if not dry_run:
+                            item.outcome_id = None
+                            item.sub_outcome_id = None
+                            item.imported_outcome_text = text
+                            item.save(update_fields=['outcome_id', 'sub_outcome_id', 'imported_outcome_text'])
                         row.update({
                             'outcome_code': text.strip().rstrip('.'),
                             'outcome_text': title,
@@ -650,18 +659,33 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
                     )
                     if found is None:
                         next_order = (real_topic.outcomes.count() or 0) + 1
+                        new_code = code or f'{real_topic.code}.{next_order}'.strip('.')
+                        if dry_run:
+                            created_count += 1
+                            row.update({
+                                'created': True,
+                                'outcome_code': new_code,
+                                'outcome_text': text,
+                                'topic_name': title,
+                                'match_score': 100,
+                                'match_type': 'created',
+                            })
+                            matched_count += 1
+                            results.append(row)
+                            continue
                         found = Outcome.objects.create(
                             topic=real_topic,
-                            code=code or f'{real_topic.code}.{next_order}'.strip('.'),
+                            code=new_code,
                             text=text,
                             order=next_order,
                         )
                         created_count += 1
                         row['created'] = True
-                    item.outcome_id = found.id
-                    item.sub_outcome_id = None
-                    item.imported_outcome_text = text
-                    item.save(update_fields=['outcome_id', 'sub_outcome_id', 'imported_outcome_text'])
+                    if not dry_run:
+                        item.outcome_id = found.id
+                        item.sub_outcome_id = None
+                        item.imported_outcome_text = text
+                        item.save(update_fields=['outcome_id', 'sub_outcome_id', 'imported_outcome_text'])
                     row.update({
                         'outcome_id': found.id,
                         'sub_outcome_id': None,
@@ -673,16 +697,20 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
                     })
                     matched_count += 1
                 else:
-                    item.imported_outcome_text = text
-                    item.save(update_fields=['imported_outcome_text'])
+                    if not dry_run:
+                        item.imported_outcome_text = text
+                        item.save(update_fields=['imported_outcome_text'])
                     if subject and section_text_is_foreign(item.section, text):
                         row['foreign_subject'] = True
+                    unmatched_count += 1
                 results.append(row)
 
         return Response({
+            'dry_run': dry_run,
             'matched': matched_count,
             'created': created_count,
             'yks_matched': yks_matched,
+            'unmatched': unmatched_count,
             'foreign_subject': sum(1 for r in results if r.get('foreign_subject')),
             'total': len(items),
             'results': results,

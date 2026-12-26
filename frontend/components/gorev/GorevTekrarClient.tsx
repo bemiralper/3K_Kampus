@@ -8,6 +8,7 @@ import {
   type GorevTekrarSablonu, type GorevTipi, type TekrarTipi, type HedefTipi,
 } from '@/lib/gorev-api';
 import '@/components/gorev/gorev.css';
+import PortalSelect from '@/components/ui/PortalSelect';
 
 const ROLLER = [
   { code: 'koc', label: 'Koçlar' },
@@ -88,25 +89,38 @@ export default function GorevTekrarClient() {
           <div className="gorev-form-row">
             <label className="gorev-field">
               <span>Tekrar</span>
-              <select value={tekrarTipi} onChange={e => setTekrarTipi(e.target.value as TekrarTipi)}>
-                {(Object.keys(TEKRAR_LABELS) as TekrarTipi[]).map(k => (
-                  <option key={k} value={k}>{TEKRAR_LABELS[k]}</option>
-                ))}
-              </select>
+              <PortalSelect
+                fullWidth
+                ariaLabel="Tekrar"
+                value={tekrarTipi}
+                onChange={(val) => setTekrarTipi(val as TekrarTipi)}
+                options={(Object.keys(TEKRAR_LABELS) as TekrarTipi[]).map((k) => ({
+                  value: k,
+                  label: TEKRAR_LABELS[k],
+                }))}
+              />
             </label>
             <label className="gorev-field">
               <span>Hedef Rol</span>
-              <select value={hedefRol} onChange={e => setHedefRol(e.target.value)}>
-                {ROLLER.map(r => <option key={r.code} value={r.code}>{r.label}</option>)}
-              </select>
+              <PortalSelect
+                fullWidth
+                ariaLabel="Hedef Rol"
+                value={hedefRol}
+                onChange={(val) => setHedefRol(val)}
+                options={ROLLER.map((r) => ({ value: r.code, label: r.label }))}
+              />
             </label>
           </div>
           <div className="gorev-form-row">
             <label className="gorev-field">
               <span>Görev Tipi</span>
-              <select value={gorevTipiId} onChange={e => setGorevTipiId(e.target.value)}>
-                {tipler.map(t => <option key={t.id} value={t.id}>{t.ad}</option>)}
-              </select>
+              <PortalSelect
+                fullWidth
+                ariaLabel="Görev Tipi"
+                value={gorevTipiId}
+                onChange={(val) => setGorevTipiId(val)}
+                options={tipler.map((t) => ({ value: String(t.id), label: t.ad }))}
+              />
             </label>
             <label className="gorev-field">
               <span>İlk Üretim Tarihi</span>

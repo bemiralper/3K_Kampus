@@ -2,6 +2,7 @@
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.response import Response
 
+from rest_framework.permissions import IsAuthenticated
 from shared.permissions import OlcmeModulePermission
 
 from shared.context import get_secili_egitim_yili_id
@@ -36,13 +37,15 @@ def _valid_pref(raw) -> str | None:
 
 @api_view(['GET', 'PUT'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def oturum_ayarlari_seviyeler(request):
     ctx, err = _ctx_or_error(request)
     if err:
         return err
     sube_id = ctx['sube_id']
     ensure_seviye_defaults(sube_id)
+    seviyeler_list = catalog_seviyeler(sube_id)
+    catalog_ids = {s.id for s in seviyeler_list}
 
     if request.method == 'PUT':
         items = request.data.get('items') or request.data
@@ -56,10 +59,7 @@ def oturum_ayarlari_seviyeler(request):
             except (TypeError, ValueError):
                 continue
             pref = _valid_pref(raw.get('preference'))
-            if not pref:
-                continue
-            catalog_ids = {s.id for s in catalog_seviyeler(sube_id)}
-            if sev_id not in catalog_ids:
+            if not pref or sev_id not in catalog_ids:
                 continue
             OlcmeSeviyeOturumAyar.objects.update_or_create(
                 sube_id=sube_id, sinif_seviyesi_id=sev_id,
@@ -71,7 +71,7 @@ def oturum_ayarlari_seviyeler(request):
         for a in OlcmeSeviyeOturumAyar.objects.filter(sube_id=sube_id)
     }
     items = []
-    for sev in catalog_seviyeler(sube_id):
+    for sev in seviyeler_list:
         ayar = ayarlar.get(sev.id)
         items.append({
             'sinif_seviyesi_id': sev.id,
@@ -86,7 +86,7 @@ def oturum_ayarlari_seviyeler(request):
 
 @api_view(['GET', 'PATCH'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def oturum_ayarlari_ogrenciler(request):
     ctx, err = _ctx_or_error(request)
     if err:
@@ -109,6 +109,11 @@ def oturum_ayarlari_ogrenciler(request):
             ogrenci_id = int(request.data.get('ogrenci_id'))
         except (TypeError, ValueError):
             return Response({'error': 'Öğrenci seçin.'}, status=400)
+        valid_student_ids = {
+            k.ogrenci_id for k in _kayit_base(ctx['kurum_id'], sube_id, yil_id)
+        }
+        if ogrenci_id not in valid_student_ids:
+            return Response({'error': 'Öğrenci bu şubede bulunamadı.'}, status=404)
         raw = request.data.get('preference')
         if raw in (None, '', 'default'):
             OlcmeOgrenciOturumTercihi.objects.filter(

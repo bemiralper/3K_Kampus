@@ -2,6 +2,7 @@
 
 import { Suspense } from 'react';
 import OdevVerWizard from '@/components/odev/OdevVerWizard';
+import './odev-ver-coach.css';
 
 export default function CoachOdevVerPage() {
   return (

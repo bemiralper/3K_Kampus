@@ -919,6 +919,178 @@ export async function fetchAttendanceFollowupAnalysis(params?: string | Attendan
   return apiGet(`/api/coaching/attendance-followup/?${searchParams}`);
 }
 
+export type AttendanceAnalyticsSource = 'all' | 'class' | 'library';
+export type AttendanceAnalyticsPreset = 'today' | '7d' | '30d' | 'term' | 'all' | 'custom';
+
+export interface AttendanceAnalyticsCounter {
+  present: number;
+  late: number;
+  absent: number;
+  excused: number;
+  not_at_desk: number;
+  total: number;
+  rate: number | null;
+}
+
+export interface AttendanceAnalyticsDailyPoint extends AttendanceAnalyticsCounter {
+  date: string;
+  label: string;
+  weekday: string;
+}
+
+export interface AttendanceAnalyticsBreakdownRow {
+  id: number | string | null;
+  name: string;
+  students: number;
+  absent_days: number;
+  late_days: number;
+  alarm: number;
+  attention: number;
+  total_records: number;
+  present_records: number;
+  absent_records: number;
+  late_records: number;
+  rate: number | null;
+}
+
+export interface AttendanceAnalyticsHeatmapCell {
+  weekday: number;
+  weekday_label: string;
+  period: 'morning' | 'afternoon' | 'evening';
+  period_label: string;
+  total: number;
+  absent: number;
+  late: number;
+  excused: number;
+  not_at_desk: number;
+  absent_rate: number;
+}
+
+export interface AttendanceAnalyticsStudent {
+  student_id: number;
+  student_name: string;
+  photo_url: string | null;
+  sinif_id: number | null;
+  sinif_name: string;
+  library_id: string;
+  library_name: string;
+  library_seat: string;
+  coach_id: number | null;
+  coach_name: string;
+  school_days: number;
+  absent_days: number;
+  late_days: number;
+  exit_days: number;
+  excused_days: number;
+  partial_days: number;
+  not_at_desk_count: number;
+  consecutive_absent: number;
+  recent_7d_absent: number;
+  prev_7d_absent: number;
+  trend_delta: number;
+  attendance_rate: number | null;
+  class_rate: number | null;
+  library_rate: number | null;
+  class_only_gap_days?: number;
+  severity: 'alarm' | 'attention' | 'none';
+  reasons: string[];
+  threshold_label: string;
+  last_absent_date: string;
+  last_late_time: string;
+  absent_sources: string[];
+  last_14_days: Array<{ date: string; label: string; state: string }>;
+  last_notification: {
+    status: string;
+    status_label: string;
+    sent_at: string | null;
+  } | null;
+  needs_followup: boolean;
+}
+
+export interface AttendanceAnalyticsPayload {
+  start_date: string;
+  end_date: string;
+  prev_start_date: string;
+  prev_end_date: string;
+  span_days: number;
+  source: AttendanceAnalyticsSource;
+  active_term?: {
+    id: number;
+    name: string;
+    code: string;
+    start_date: string;
+    end_date: string;
+  } | null;
+  thresholds: {
+    absence_attention: number;
+    absence_alarm: number;
+    late_attention: number;
+    late_alarm: number;
+    consecutive_absent_alarm: number;
+    recommended_action_attention: string;
+    recommended_action_alarm: string;
+    updated_at: string | null;
+  };
+  filter_options: {
+    classes: Array<{ id: number; name: string }>;
+    libraries: Array<{ id: string; name: string }>;
+    coaches: Array<{ id: number; name: string }>;
+  };
+  kpis: {
+    total_students: number;
+    tracked_students: number;
+    attendance_rate: number | null;
+    prev_attendance_rate: number | null;
+    attendance_rate_delta: number | null;
+    total_absent_days: number;
+    prev_absent_days: number;
+    absent_days_delta: number;
+    alarm_count: number;
+    attention_count: number;
+    consecutive_alarm_count: number;
+    late_days: number;
+    exit_days: number;
+    excused_days: number;
+    not_at_desk_count: number;
+    followup_pending_count: number;
+  };
+  status_totals: AttendanceAnalyticsCounter;
+  source_compare: {
+    class: AttendanceAnalyticsCounter;
+    library: AttendanceAnalyticsCounter;
+  };
+  daily_series: AttendanceAnalyticsDailyPoint[];
+  breakdown: {
+    by_class: AttendanceAnalyticsBreakdownRow[];
+    by_library: AttendanceAnalyticsBreakdownRow[];
+    by_coach: AttendanceAnalyticsBreakdownRow[];
+  };
+  heatmap: AttendanceAnalyticsHeatmapCell[];
+  students: AttendanceAnalyticsStudent[];
+}
+
+export async function fetchAttendanceAnalytics(params: {
+  range?: AttendanceAnalyticsPreset;
+  start_date?: string;
+  end_date?: string;
+  date?: string;
+  source?: AttendanceAnalyticsSource;
+  class_id?: number | string;
+  library_id?: string;
+  coach_id?: number | string;
+}): Promise<ApiResponse<AttendanceAnalyticsPayload>> {
+  const sp = new URLSearchParams();
+  if (params.range) sp.set('range', params.range);
+  if (params.date) sp.set('date', params.date);
+  if (params.start_date) sp.set('start_date', params.start_date);
+  if (params.end_date) sp.set('end_date', params.end_date);
+  if (params.source && params.source !== 'all') sp.set('source', params.source);
+  if (params.class_id) sp.set('class_id', String(params.class_id));
+  if (params.library_id) sp.set('library_id', params.library_id);
+  if (params.coach_id) sp.set('coach_id', String(params.coach_id));
+  return apiGet(`/api/coaching/attendance-followup/analytics/?${sp}`);
+}
+
 export async function fetchAttendanceStudentHistory(
   studentId: number,
   params?: string | AttendanceRangeParams,
@@ -1240,11 +1412,18 @@ export interface HaftalikProgramItem {
   kind: 'odev' | 'gorusme';
   kind_label: string;
   time: string | null;
+  student_id?: number | null;
+  assignment_id?: number | null;
+  assignment_count?: number;
+  meeting_id?: number | null;
   student: string;
   title: string;
   detail: string;
   status: string;
   status_label: string;
+  control_state?: 'done' | 'postponed' | 'overdue' | 'pending';
+  is_postponed?: boolean;
+  postpone_count?: number;
 }
 
 export interface HaftalikProgramDay {
@@ -1281,9 +1460,11 @@ export async function fetchHaftalikProgram(params?: {
 export async function downloadHaftalikProgramPdf(params: {
   week: string;
   coachId?: number | null;
+  date?: string | null;
 }): Promise<void> {
   const search = new URLSearchParams({ week: params.week });
   if (params.coachId) search.set('coach_id', String(params.coachId));
+  if (params.date) search.set('date', params.date);
   const res = await fetch(
     resolveApiUrl(`/api/coaching/haftalik-program/pdf/?${search}`),
     { credentials: 'include', headers: getContextHeaders() },

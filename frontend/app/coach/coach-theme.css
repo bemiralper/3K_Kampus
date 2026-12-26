@@ -28,16 +28,30 @@ html:has(.coach-shell) {
   --coach-shadow-lg: 0 12px 32px rgba(15, 27, 45, 0.08);
   --coach-header-h: 64px;
   --coach-bottom-nav-h: 74px;
+  --coach-content-max: 1680px;
   --coach-font: "Poppins", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
 
   --coach-warm: #ff6b3d;
   --coach-warm-soft: #ffede6;
   --coach-good: #16a36a;
   --coach-good-soft: #e2f6ec;
+  --coach-good-text: #0f766e;
   --coach-warn: #d99100;
   --coach-warn-soft: #fff4dc;
+  --coach-warn-text: #b45309;
+  --coach-warn-border: #fde68a;
   --coach-bad: #e5484d;
   --coach-bad-soft: #fde8e8;
+  --coach-bad-text: #991b1b;
+  --coach-bad-border: #fecaca;
+  --coach-surface-subtle: #fafbfd;
+  --coach-surface-hover: #f1f5f9;
+  --coach-border-subtle: #eef2f6;
+  --coach-border-strong: #cbd5e1;
+  --coach-topbar-bg: rgba(245, 247, 251, 0.88);
+  --coach-skeleton-a: #f1f5f9;
+  --coach-skeleton-b: #e2e8f0;
+  --coach-today-bg: #f0f7ff;
 }
 
 .coach-shell .student360-page,
@@ -383,10 +397,40 @@ html:has(.coach-shell) {
 .coach-shell .coach-sidebar.is-collapsed .coach-nav-submenu-tooltip::before {
   content: "";
   position: absolute;
-  top: 0;
-  bottom: 0;
+  top: -12px;
+  bottom: -12px;
   right: 100%;
-  width: 12px;
+  width: var(--coach-tip-bridge, 32px);
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-group .coach-nav-tooltip {
+  display: none !important;
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-sidebar-header {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 8px 10px;
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-sidebar-toggle {
+  width: 32px;
+  height: 32px;
+  border: 1px solid var(--coach-border);
+  border-radius: 50%;
+  background: var(--coach-surface-subtle);
+  color: var(--coach-muted);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-sidebar-toggle:hover {
+  background: var(--coach-primary-soft);
+  border-color: var(--coach-primary-soft);
+  color: var(--coach-primary);
 }
 
 .coach-shell .coach-sidebar.is-collapsed .coach-sidebar-footer {
@@ -976,10 +1020,7 @@ html:has(.coach-shell) {
 
 .coach-shell .hero-header,
 .coach-shell .kk-hero,
-.coach-shell [class*="examList_header__"],
-.coach-shell [class*="examHeader_header__"],
-.coach-shell [class*="oturumGruplari_header__"],
-.coach-shell [class*="yeni_header__"] {
+.coach-shell [class*="oturumGruplari_header__"] {
   background: var(--coach-primary);
   border: 0;
   border-radius: 24px;
@@ -1169,4 +1210,2761 @@ html:has(.coach-shell) :is(.shadow-indigo-500\/25, .shadow-indigo-500\/30, .shad
 .coach-shell .coach-risk-badge,
 .coach-shell .coach-badge {
   font-weight: 600;
+}
+
+/* ───────────── Tema Anahtarı (Açık / Karanlık) ───────────── */
+
+.coach-shell .coach-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: 50%;
+  border: 1px solid var(--coach-border);
+  background: var(--coach-surface-elevated);
+  color: var(--coach-text);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.coach-shell .coach-theme-toggle:hover {
+  background: var(--coach-primary-soft);
+  border-color: var(--coach-primary-soft);
+  color: var(--coach-primary);
+}
+
+/* ───────────── Karanlık Mod Tokenları & Kabuk ───────────── */
+
+html[data-coach-theme="dark"]:has(.coach-shell),
+html[data-coach-theme="dark"] .coach-shell {
+  color-scheme: dark;
+  --coach-primary: #38bdf8;
+  --coach-primary-dark: #0ea5e9;
+  --coach-primary-light: #7dd3fc;
+  --coach-accent: #0ea5e9;
+  --coach-primary-soft: rgba(56, 189, 248, 0.15);
+  --coach-primary-gradient: #0284c7;
+  --coach-sidebar-bg: #0f172a;
+  --coach-sidebar-text: #e2e8f0;
+  --coach-sidebar-muted: #94a3b8;
+  --coach-surface: #0b1120;
+  --coach-surface-elevated: #131c2e;
+  --coach-card: #131c2e;
+  --coach-surface-subtle: #192338;
+  --coach-surface-hover: #1e293b;
+  --coach-border: #263248;
+  --coach-border-soft: #263248;
+  --coach-border-subtle: #1e293b;
+  --coach-border-strong: #3b4b66;
+  --coach-text: #e2e8f0;
+  --coach-muted: #94a3b8;
+  --coach-topbar-bg: rgba(11, 17, 32, 0.88);
+  --coach-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --coach-shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.5);
+
+  --coach-warm: #fb923c;
+  --coach-warm-soft: rgba(251, 146, 60, 0.16);
+  --coach-good: #34d399;
+  --coach-good-soft: rgba(52, 211, 153, 0.15);
+  --coach-good-text: #6ee7b7;
+  --coach-warn: #fbbf24;
+  --coach-warn-soft: rgba(251, 191, 36, 0.15);
+  --coach-warn-text: #fcd34d;
+  --coach-warn-border: rgba(251, 191, 36, 0.35);
+  --coach-bad: #f87171;
+  --coach-bad-soft: rgba(248, 113, 113, 0.16);
+  --coach-bad-text: #fca5a5;
+  --coach-bad-border: rgba(248, 113, 113, 0.35);
+  --coach-skeleton-a: #192338;
+  --coach-skeleton-b: #24324d;
+  --coach-today-bg: rgba(56, 189, 248, 0.1);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar {
+  background: var(--coach-topbar-bg);
+  border-bottom-color: var(--coach-border);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar-menu-btn,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar-trailing .ctx-compact-wrapper button,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar-trailing .ctx-compact-trigger,
+html[data-coach-theme="dark"] .coach-shell .coach-logout-btn,
+html[data-coach-theme="dark"] .coach-shell .coach-list-card,
+html[data-coach-theme="dark"] .coach-shell .coach-kpi-mini,
+html[data-coach-theme="dark"] .coach-shell .coach-home-card,
+html[data-coach-theme="dark"] .coach-shell .coach-profil-panel,
+html[data-coach-theme="dark"] .coach-shell .coach-btn-secondary,
+html[data-coach-theme="dark"] .coach-shell .coach-form-field :where(input, select, textarea),
+html[data-coach-theme="dark"] .coach-shell .coach-nav-bottom,
+html[data-coach-theme="dark"] .coach-shell .coach-sidebar.is-collapsed .coach-nav-group:hover .coach-nav-submenu-tooltip,
+html[data-coach-theme="dark"] .coach-shell .coach-sidebar.is-collapsed .coach-nav-group.is-open .coach-nav-submenu-tooltip {
+  background: var(--coach-card);
+  color: var(--coach-text);
+  border-color: var(--coach-border);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-content :where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]), select, textarea) {
+  background: var(--coach-surface-subtle);
+  color: var(--coach-text);
+  border-color: var(--coach-border);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-content :where(tbody tr:hover) {
+  background: var(--coach-surface-subtle);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-nav-tooltip {
+  background: #1e293b;
+  color: #f8fafc;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-btn-primary,
+html[data-coach-theme="dark"] .coach-shell .coach-btn-primary:hover {
+  background: #0284c7;
+  color: #fff;
+}
+
+html[data-coach-theme="dark"] .coach-drawer {
+  background: var(--coach-card);
+  color: var(--coach-text);
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Konsept 1 + 3 Karması: Yüzen Komut Kabuğu + Minimal Tuval
+   (Linear / Raycast + Apple / Arc)
+   ═══════════════════════════════════════════════════════════════ */
+
+/* ─── Masaüstü Yüzen Sidebar ─── */
+@media (min-width: 992px) {
+  .coach-shell .coach-sidebar {
+    margin: 12px 0 12px 12px;
+    height: calc(100vh - 24px);
+    max-height: calc(100vh - 24px);
+    top: 12px;
+    border: 1px solid var(--coach-border);
+    border-radius: 22px;
+    background: var(--coach-sidebar-bg);
+    box-shadow: 0 8px 30px rgba(15, 27, 45, 0.05);
+  }
+
+  html[data-coach-theme="dark"] .coach-shell .coach-sidebar {
+    background: rgba(15, 23, 42, 0.92);
+    backdrop-filter: blur(18px);
+    box-shadow: 0 12px 36px rgba(0, 0, 0, 0.42);
+  }
+}
+
+.coach-shell .coach-nav-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.coach-shell .coach-nav-section-title {
+  padding: 0 10px 5px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--coach-muted);
+  opacity: 0.8;
+}
+
+.coach-shell .coach-nav-sidebar .coach-nav-link {
+  position: relative;
+  z-index: 1;
+  background: transparent;
+  overflow: visible;
+}
+
+.coach-shell .coach-nav-sidebar .coach-nav-link.is-active {
+  background: transparent;
+  color: var(--coach-primary);
+}
+
+.coach-shell .coach-nav-active-pill {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: 12px;
+  background: var(--coach-primary-soft);
+  border: 1px solid rgba(2, 98, 167, 0.14);
+  box-shadow: 0 2px 8px rgba(2, 98, 167, 0.08);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-nav-active-pill {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.28);
+  box-shadow: 0 2px 12px rgba(56, 189, 248, 0.12);
+}
+
+/* ─── Konsept 3: Bugünkü Durum Mini Kartı ─── */
+.coach-shell .coach-sidebar-mini-wrap {
+  padding: 8px 12px 12px;
+}
+
+.coach-shell .coach-sidebar-mini-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 13px;
+  border-radius: 15px;
+  border: 1px solid var(--coach-border);
+  background: var(--coach-surface-subtle);
+  color: var(--coach-text);
+  text-decoration: none;
+  transition: border-color 0.15s ease, transform 0.15s ease, box-shadow 0.15s ease;
+}
+
+.coach-shell .coach-sidebar-mini-card:hover {
+  border-color: var(--coach-border-strong);
+  transform: translateY(-1px);
+  box-shadow: 0 6px 18px rgba(15, 27, 45, 0.06);
+}
+
+.coach-shell .coach-sidebar-mini-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--coach-text);
+}
+
+.coach-shell .coach-sidebar-mini-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--coach-good);
+  box-shadow: 0 0 0 3px var(--coach-good-soft);
+}
+
+.coach-shell .coach-sidebar-mini-stats {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--coach-muted);
+}
+
+.coach-shell .coach-sidebar-mini-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--coach-border);
+  overflow: hidden;
+  margin-top: 2px;
+}
+
+.coach-shell .coach-sidebar-mini-bar > span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, var(--coach-primary), var(--coach-primary-light));
+  transition: width 0.35s ease;
+}
+
+/* ─── Frosted Üst Bar + Akıllı Breadcrumb + ⌘K Kapsülü ─── */
+.coach-shell .coach-topbar {
+  gap: 14px;
+  padding: 10px 24px;
+  background: var(--coach-topbar-bg);
+  border-bottom: 1px solid var(--coach-border-subtle);
+}
+
+@media (min-width: 992px) {
+  .coach-shell .coach-topbar {
+    margin: 12px 16px 0;
+    padding: 10px 18px;
+    border-radius: 18px;
+    border: 1px solid var(--coach-border);
+    box-shadow: 0 4px 20px rgba(15, 27, 45, 0.04);
+  }
+}
+
+.coach-shell .coach-topbar-breadcrumb {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.coach-shell .coach-topbar-crumb-root {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--coach-muted);
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.coach-shell .coach-topbar-crumb-root:hover {
+  color: var(--coach-primary);
+}
+
+.coach-shell .coach-topbar-crumb-sep {
+  color: var(--coach-muted);
+  opacity: 0.6;
+  flex-shrink: 0;
+}
+
+.coach-shell .coach-topbar-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  color: var(--coach-text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.coach-shell .coach-cmd-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  flex: 0 1 310px;
+  min-width: 190px;
+  height: 38px;
+  padding: 0 10px 0 13px;
+  border-radius: 999px;
+  border: 1px solid var(--coach-border);
+  background: var(--coach-card);
+  color: var(--coach-muted);
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease, color 0.15s ease;
+}
+
+.coach-shell .coach-cmd-trigger:hover {
+  border-color: var(--coach-border-strong);
+  color: var(--coach-text);
+  box-shadow: 0 2px 10px rgba(15, 27, 45, 0.05);
+}
+
+.coach-shell .coach-cmd-trigger-text {
+  flex: 1;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.coach-shell .coach-cmd-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 22px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid var(--coach-border);
+  background: var(--coach-surface-subtle);
+  color: var(--coach-muted);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.coach-shell .coach-cmd-trigger-mobile {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  border: 1px solid var(--coach-border);
+  background: var(--coach-card);
+  color: var(--coach-text);
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.coach-shell .coach-topbar-tools {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--coach-border);
+  background: var(--coach-surface-subtle);
+}
+
+.coach-shell .coach-topbar-tools .coach-theme-toggle {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  background: transparent;
+}
+
+.coach-shell .coach-topbar-tools .coach-theme-toggle:hover {
+  background: var(--coach-primary-soft);
+}
+
+@media (max-width: 1380px) {
+  .coach-shell .coach-cmd-trigger {
+    flex: 1 1 150px;
+    max-width: 250px;
+    min-width: 0;
+  }
+
+  .coach-shell .coach-topbar .ctx-compact-btn {
+    max-width: 190px;
+  }
+
+  .coach-shell .coach-topbar .ctx-compact-text {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 1200px) {
+  .coach-shell .coach-topbar {
+    gap: 10px;
+  }
+
+  .coach-shell .coach-topbar-crumb-root,
+  .coach-shell .coach-topbar-crumb-sep,
+  .coach-shell .coach-cmd-trigger {
+    display: none;
+  }
+
+  .coach-shell .coach-cmd-trigger-mobile {
+    display: inline-flex;
+  }
+
+  .coach-shell .coach-topbar .uad-trigger-text,
+  .coach-shell .coach-topbar .uad-chevron {
+    display: none;
+  }
+
+  .coach-shell .coach-topbar .uad-trigger {
+    padding: 3px;
+    width: 38px;
+    height: 38px;
+    justify-content: center;
+  }
+
+  .coach-shell .coach-topbar .ctx-compact-btn {
+    max-width: 180px;
+  }
+}
+
+@media (max-width: 767px) {
+  .coach-shell .coach-topbar-crumb-root,
+  .coach-shell .coach-topbar-crumb-sep,
+  .coach-shell .coach-cmd-trigger {
+    display: none;
+  }
+
+  .coach-shell .coach-cmd-trigger-mobile {
+    display: inline-flex;
+  }
+
+  .coach-shell .coach-topbar-tools {
+    padding: 0;
+    border: 0;
+    background: transparent;
+  }
+
+  .coach-shell .coach-topbar .ctx-compact-text {
+    display: none;
+  }
+
+  .coach-shell .coach-topbar .ctx-compact-btn {
+    max-width: none;
+    width: 36px;
+    padding: 0;
+    justify-content: center;
+  }
+}
+
+/* ─── Mobil Yüzen Alt Hap (Floating Pill Dock) ─── */
+@media (max-width: 767px) {
+  .coach-shell .coach-nav-bottom {
+    left: 12px;
+    right: 12px;
+    bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+    padding: 6px 8px;
+    border: 1px solid var(--coach-border);
+    border-radius: 22px;
+    background: var(--coach-topbar-bg);
+    backdrop-filter: saturate(1.4) blur(16px);
+    -webkit-backdrop-filter: saturate(1.4) blur(16px);
+    box-shadow: 0 12px 32px rgba(15, 27, 45, 0.14);
+  }
+}
+
+/* ─── ⌘K Komut Paleti Modal ─── */
+.coach-cmd-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1400;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 12vh 16px 24px;
+  background: rgba(5, 10, 20, 0.45);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+}
+
+.coach-cmd-modal {
+  width: 100%;
+  max-width: 560px;
+  border-radius: 20px;
+  border: 1px solid var(--coach-border, #e3e8f0);
+  background: var(--coach-card, #ffffff);
+  color: var(--coach-text, #0f1b2d);
+  box-shadow: 0 24px 64px rgba(15, 27, 45, 0.24);
+  overflow: hidden;
+  font-family: var(--coach-font, "Poppins", system-ui, sans-serif);
+}
+
+.coach-cmd-input-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--coach-border, #e3e8f0);
+}
+
+.coach-cmd-search-icon {
+  color: var(--coach-muted, #6b7a90);
+  flex-shrink: 0;
+}
+
+.coach-cmd-input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--coach-text, #0f1b2d);
+  font-size: 15px;
+  font-weight: 500;
+}
+
+.coach-cmd-input::placeholder {
+  color: var(--coach-muted, #6b7a90);
+}
+
+.coach-cmd-esc {
+  padding: 3px 7px;
+  border-radius: 6px;
+  border: 1px solid var(--coach-border, #e3e8f0);
+  background: var(--coach-surface-subtle, #f5f7fb);
+  color: var(--coach-muted, #6b7a90);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.coach-cmd-body {
+  max-height: 52vh;
+  overflow-y: auto;
+  padding: 8px;
+}
+
+.coach-cmd-group + .coach-cmd-group {
+  margin-top: 8px;
+}
+
+.coach-cmd-group-title {
+  padding: 6px 10px 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--coach-muted, #6b7a90);
+}
+
+.coach-cmd-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 10px;
+  border: 0;
+  border-radius: 11px;
+  background: transparent;
+  color: var(--coach-text, #0f1b2d);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.1s ease;
+}
+
+.coach-cmd-item.is-active {
+  background: var(--coach-primary-soft, #e3f0fa);
+  color: var(--coach-primary, #0262a7);
+}
+
+.coach-cmd-item-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  color: var(--coach-muted, #6b7a90);
+  flex-shrink: 0;
+}
+
+.coach-cmd-item.is-active .coach-cmd-item-icon {
+  color: var(--coach-primary, #0262a7);
+}
+
+.coach-cmd-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.coach-cmd-item-hint {
+  font-size: 11.5px;
+  color: var(--coach-muted, #6b7a90);
+  white-space: nowrap;
+}
+
+.coach-cmd-item-arrow {
+  opacity: 0;
+  color: var(--coach-primary, #0262a7);
+  transition: opacity 0.12s ease;
+  flex-shrink: 0;
+}
+
+.coach-cmd-item.is-active .coach-cmd-item-arrow {
+  opacity: 1;
+}
+
+.coach-cmd-empty {
+  padding: 28px 16px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--coach-muted, #6b7a90);
+}
+
+.coach-cmd-footer {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 9px 16px;
+  border-top: 1px solid var(--coach-border, #e3e8f0);
+  background: var(--coach-surface-subtle, #fafbfd);
+  font-size: 11.5px;
+  color: var(--coach-muted, #6b7a90);
+}
+
+.coach-cmd-footer kbd {
+  padding: 1px 5px;
+  border-radius: 5px;
+  border: 1px solid var(--coach-border, #e3e8f0);
+  background: var(--coach-card, #fff);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 10.5px;
+}
+
+/* ─── Üst Bar Dış Sarmalayıcı Reset (coach.css'ten gelen beyaz kutuları kaldır) ─── */
+.coach-shell .coach-topbar .coach-topbar-context,
+.coach-shell .coach-topbar .coach-topbar-notifications,
+.coach-shell .coach-topbar .coach-topbar-account {
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  min-height: 0 !important;
+  border-radius: 0 !important;
+}
+
+.coach-shell .coach-topbar .ctx-compact-btn {
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--coach-border);
+  background: var(--coach-surface-subtle);
+  color: var(--coach-text);
+  box-shadow: none;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.coach-shell .coach-topbar .uad-trigger {
+  height: 38px;
+  min-height: 38px;
+  padding: 3px 10px 3px 4px;
+  border-radius: 999px;
+  border: 1px solid var(--coach-border);
+  background: var(--coach-surface-subtle);
+  color: var(--coach-text);
+  box-shadow: none;
+}
+
+.coach-shell .coach-topbar .notif-bell-btn,
+.coach-shell .coach-topbar .gorev-bell-btn,
+.coach-shell .coach-topbar .coach-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 50% !important;
+  background: transparent !important;
+  color: var(--coach-muted);
+  box-shadow: none !important;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.coach-shell .coach-topbar .notif-bell-btn:hover,
+.coach-shell .coach-topbar .gorev-bell-btn:hover,
+.coach-shell .coach-topbar .coach-theme-toggle:hover {
+  background: var(--coach-primary-soft) !important;
+  color: var(--coach-primary) !important;
+}
+
+.coach-shell .coach-topbar .notif-bell-count,
+.coach-shell .coach-topbar .gorev-bell-badge {
+  border: 2px solid var(--coach-surface-subtle);
+  box-shadow: none;
+  font-size: 9.5px;
+  font-weight: 700;
+  min-width: 16px;
+  height: 16px;
+  line-height: 12px;
+  top: -1px;
+  right: -2px;
+}
+
+/* ─── Koyu Mod Üst Bar İç Bileşenleri & Açılır Paneller ─── */
+
+/* ─── Theme-aware Sidebar Logo (both true transparent PNGs!) ─── */
+.coach-shell .coach-logo-light {
+  display: block;
+  max-height: 52px;
+  max-width: 168px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  background: transparent !important;
+  border-radius: 0 !important;
+}
+
+.coach-shell .coach-logo-dark {
+  display: none;
+  max-height: 52px;
+  max-width: 168px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  background: transparent !important;
+  border-radius: 0 !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-logo-light {
+  display: none !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-logo-dark {
+  display: block !important;
+}
+
+.coach-shell .coach-logo-container {
+  background: transparent !important;
+  box-shadow: none !important;
+  border: 0 !important;
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-logo-light,
+.coach-shell .coach-sidebar.is-collapsed .coach-logo-dark {
+  max-width: 42px;
+  max-height: 42px;
+}
+
+/* ─── Mobile Drawer Menüde Ara (fix split two-tone background & spacing) ─── */
+.coach-shell .coach-menu-search {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  height: 38px !important;
+  margin: 4px 12px 12px !important;
+  padding: 0 12px !important;
+  border-radius: 10px !important;
+  box-sizing: border-box !important;
+  overflow: hidden !important;
+}
+
+.coach-shell .coach-menu-search input {
+  flex: 1 1 auto !important;
+  width: 100% !important;
+  min-width: 0 !important;
+  height: 100% !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  font-size: 13px !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-menu-search {
+  background: rgba(30, 41, 59, 0.78) !important;
+  border: 1px solid rgba(148, 163, 184, 0.22) !important;
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-menu-search input {
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-menu-search input::placeholder {
+  color: #64748b !important;
+}
+
+/* ─── Topbar Breadcrumb Spacing (prevent Koçluk > G... truncation) ─── */
+@media (min-width: 992px) {
+  .coach-shell .coach-topbar-leading {
+    flex: 0 0 auto !important;
+    min-width: fit-content !important;
+  }
+
+  .coach-shell .coach-topbar-breadcrumb {
+    flex-shrink: 0 !important;
+  }
+
+  .coach-shell .coach-topbar-title {
+    overflow: visible !important;
+    text-overflow: clip !important;
+  }
+
+  .coach-shell .coach-topbar-trailing {
+    flex: 1 1 auto !important;
+    min-width: 0 !important;
+    justify-content: flex-end !important;
+  }
+}
+
+@media (max-width: 1340px) and (min-width: 992px) {
+  .coach-shell .coach-topbar .global-search-trigger,
+  .coach-shell .coach-topbar .coach-global-search-trigger {
+    max-width: 190px !important;
+    min-width: 120px !important;
+  }
+
+  .coach-shell .coach-topbar .ctx-compact-wrapper {
+    max-width: 185px !important;
+  }
+}
+
+/* Kurum / Şube / Yıl seçici (.ctx-compact-*) */
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .ctx-compact-wrapper {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  box-shadow: none;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .ctx-compact-btn {
+  background: var(--coach-surface-subtle) !important;
+  color: var(--coach-text) !important;
+  border: 1px solid var(--coach-border) !important;
+  border-radius: 999px;
+  box-shadow: none !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .ctx-compact-btn:hover {
+  background: var(--coach-surface-hover) !important;
+  border-color: var(--coach-border-strong) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .ctx-compact-text {
+  color: var(--coach-text) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .ctx-popover {
+  background: var(--coach-card) !important;
+  border-color: var(--coach-border) !important;
+  color: var(--coach-text) !important;
+  box-shadow: var(--coach-shadow-lg) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .ctx-popover-tabs,
+html[data-coach-theme="dark"] .coach-shell .ctx-popover-footer {
+  background: var(--coach-surface-subtle) !important;
+  border-color: var(--coach-border) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .ctx-tab {
+  color: var(--coach-muted) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .ctx-tab.active {
+  color: var(--coach-primary) !important;
+  background: var(--coach-primary-soft) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .ctx-item {
+  color: var(--coach-text) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .ctx-item:hover {
+  background: var(--coach-surface-hover) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .ctx-item.active {
+  background: var(--coach-primary-soft) !important;
+  color: var(--coach-primary) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .ctx-footer-label,
+html[data-coach-theme="dark"] .coach-shell .ctx-empty {
+  color: var(--coach-muted) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .ctx-footer-value {
+  color: var(--coach-text) !important;
+}
+
+/* Tema, Bildirim Zili & Görev Bildirim Butonları */
+html[data-coach-theme="dark"] .coach-shell .coach-topbar-tools {
+  background: var(--coach-surface-subtle);
+  border-color: var(--coach-border);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .notif-bell-btn,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .gorev-bell-btn,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .coach-theme-toggle {
+  background: transparent !important;
+  color: var(--coach-text) !important;
+  border: 0 !important;
+  border-radius: 50% !important;
+  width: 32px;
+  height: 32px;
+  box-shadow: none !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .notif-bell-btn:hover,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .gorev-bell-btn:hover,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .coach-theme-toggle:hover {
+  background: var(--coach-primary-soft) !important;
+  color: var(--coach-primary) !important;
+}
+
+/* Bildirim & Görev Açılır Panelleri */
+html[data-coach-theme="dark"] .coach-shell .notif-panel,
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-panel {
+  background: var(--coach-card) !important;
+  border: 1px solid var(--coach-border) !important;
+  color: var(--coach-text) !important;
+  box-shadow: var(--coach-shadow-lg) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-panel-head,
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-head,
+html[data-coach-theme="dark"] .coach-shell .notif-foot,
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-all {
+  background: var(--coach-surface-subtle) !important;
+  border-color: var(--coach-border) !important;
+  color: var(--coach-text) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-panel-title strong,
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-head strong,
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-title strong {
+  color: var(--coach-text) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-panel-badge {
+  background: var(--coach-primary-soft) !important;
+  color: var(--coach-primary) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-mark,
+html[data-coach-theme="dark"] .coach-shell .notif-kicker,
+html[data-coach-theme="dark"] .coach-shell .notif-foot,
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-all {
+  color: var(--coach-primary) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-sound-btn,
+html[data-coach-theme="dark"] .coach-shell .notif-volume span {
+  color: var(--coach-muted) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-mark:hover,
+html[data-coach-theme="dark"] .coach-shell .notif-sound-btn:hover,
+html[data-coach-theme="dark"] .coach-shell .notif-foot:hover,
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-all:hover {
+  background: var(--coach-surface-hover) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-volume {
+  background: var(--coach-surface-subtle) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-list {
+  border-top-color: var(--coach-border) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-row {
+  background: var(--coach-card) !important;
+  border-bottom-color: var(--coach-border-subtle) !important;
+  color: var(--coach-text) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-item {
+  background: transparent !important;
+  border-color: var(--coach-border-subtle) !important;
+  color: var(--coach-text) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-row:hover,
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-item:hover {
+  background: var(--coach-surface-hover) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-row.is-unread {
+  background: var(--coach-primary-soft) !important;
+  box-shadow: inset 3px 0 0 var(--coach-primary) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-row.is-unread:hover {
+  background: rgba(56, 189, 248, 0.22) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-row-title {
+  color: var(--coach-text) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .notif-row-msg,
+html[data-coach-theme="dark"] .coach-shell .notif-row-meta,
+html[data-coach-theme="dark"] .coach-shell .notif-empty,
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-empty,
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-time {
+  color: var(--coach-muted) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-x,
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-dismiss {
+  background: var(--coach-surface-subtle) !important;
+  color: var(--coach-text) !important;
+  border: 1px solid var(--coach-border) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-x:hover,
+html[data-coach-theme="dark"] .coach-shell .gorev-bell-dismiss:hover {
+  background: var(--coach-surface-hover) !important;
+}
+
+/* Kullanıcı Profil Dropdown (.uad-*) */
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .uad-trigger {
+  background: var(--coach-surface-subtle) !important;
+  border: 1px solid var(--coach-border) !important;
+  color: var(--coach-text) !important;
+  box-shadow: none !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .uad-trigger:hover,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .uad-trigger.is-open {
+  background: var(--coach-surface-hover) !important;
+  border-color: var(--coach-border-strong) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .uad-trigger-name {
+  color: var(--coach-text) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .uad-trigger-role,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .uad-chevron {
+  color: var(--coach-muted) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-panel {
+  background: var(--coach-card) !important;
+  border: 1px solid var(--coach-border) !important;
+  color: var(--coach-text) !important;
+  box-shadow: var(--coach-shadow-lg) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-panel-head {
+  background: var(--coach-surface-subtle) !important;
+  border-bottom: 1px solid var(--coach-border) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-panel-meta strong,
+html[data-coach-theme="dark"] .coach-shell .uad-menu-label {
+  color: var(--coach-text) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-panel-badge {
+  background: var(--coach-primary-soft) !important;
+  color: var(--coach-primary) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-panel-body {
+  background: var(--coach-card) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-panel-foot {
+  background: var(--coach-surface-subtle) !important;
+  border-top: 1px solid var(--coach-border) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-panel-email,
+html[data-coach-theme="dark"] .coach-shell .uad-menu-desc {
+  color: var(--coach-muted) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-menu-icon {
+  background: var(--coach-surface-subtle) !important;
+  color: var(--coach-text) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-menu-item-primary .uad-menu-icon {
+  background: var(--coach-primary-soft) !important;
+  color: var(--coach-primary) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-menu-item-portal {
+  color: var(--coach-primary) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-menu-item-portal svg {
+  color: var(--coach-primary) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-menu-item-danger .uad-menu-label {
+  color: var(--coach-bad) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-menu-item-danger .uad-menu-icon {
+  background: var(--coach-bad-soft) !important;
+  color: var(--coach-bad) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-menu-item {
+  color: var(--coach-text) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-menu-item:hover,
+html[data-coach-theme="dark"] .coach-shell .uad-menu-item-primary:hover {
+  background: var(--coach-surface-hover) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .uad-menu-item-danger:hover {
+  background: var(--coach-bad-soft) !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Modern Header Açılır Menüleri (Kurum · Bildirim · Görev · Profil)
+   Hem açık hem koyu mod — yalnızca .coach-shell kapsamında
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes coachPopoverIn {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.coach-shell .coach-topbar .ctx-popover,
+.coach-shell .coach-topbar .notif-panel,
+.coach-shell .coach-topbar .gorev-bell-panel,
+.coach-shell .coach-topbar .uad-panel {
+  border-radius: 18px !important;
+  border: 1px solid var(--coach-border) !important;
+  box-shadow: 0 18px 48px rgba(15, 27, 45, 0.14), 0 2px 8px rgba(15, 27, 45, 0.06) !important;
+  backdrop-filter: blur(18px) saturate(1.35);
+  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  transform-origin: top right;
+  animation: coachPopoverIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .ctx-popover,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .notif-panel,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .gorev-bell-panel,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .uad-panel {
+  background: rgba(19, 28, 46, 0.94) !important;
+  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.55), 0 0 0 1px rgba(255, 255, 255, 0.04) !important;
+}
+
+/* Kurum / Şube / Yıl sekmeleri & öğeleri */
+.coach-shell .coach-topbar .ctx-popover-tabs {
+  padding: 6px;
+  gap: 4px;
+  border-bottom: 1px solid var(--coach-border);
+}
+
+.coach-shell .coach-topbar .ctx-tab {
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.coach-shell .coach-topbar .ctx-list {
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.coach-shell .coach-topbar .ctx-item {
+  border-radius: 10px;
+  padding: 9px 11px;
+  font-size: 13px;
+  font-weight: 500;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+/* Bildirim & Görev satırları modern kart hissi */
+.coach-shell .coach-topbar .notif-panel-head,
+.coach-shell .coach-topbar .gorev-bell-head {
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--coach-border);
+}
+
+.coach-shell .coach-topbar .notif-list,
+.coach-shell .coach-topbar .gorev-bell-list {
+  padding: 6px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--coach-border-strong) transparent;
+}
+
+.coach-shell .coach-topbar .notif-list::-webkit-scrollbar,
+.coach-shell .coach-topbar .gorev-bell-list::-webkit-scrollbar {
+  width: 6px;
+}
+
+.coach-shell .coach-topbar .notif-list::-webkit-scrollbar-thumb,
+.coach-shell .coach-topbar .gorev-bell-list::-webkit-scrollbar-thumb {
+  background: var(--coach-border-strong);
+  border-radius: 999px;
+}
+
+.coach-shell .coach-topbar .notif-row {
+  border-radius: 12px;
+  border-bottom: 0;
+  margin-bottom: 2px;
+  padding: 10px 11px;
+  transition: background 0.14s ease;
+}
+
+.coach-shell .coach-topbar .notif-row-icon {
+  border-radius: 11px;
+}
+
+.coach-shell .coach-topbar .gorev-bell-item {
+  border-radius: 12px;
+  padding: 8px 9px;
+  margin-bottom: 2px;
+  transition: background 0.14s ease;
+}
+
+.coach-shell .coach-topbar .gorev-bell-dismiss {
+  border-radius: 8px;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.coach-shell .coach-topbar .notif-foot,
+.coach-shell .coach-topbar .gorev-bell-all {
+  text-align: center;
+  font-size: 12.5px;
+  font-weight: 600;
+  padding: 11px 14px;
+  transition: background 0.14s ease;
+}
+
+/* Profil açılır menüsü ince polish */
+.coach-shell .coach-topbar .uad-panel-head {
+  padding: 14px;
+  gap: 12px;
+}
+
+.coach-shell .coach-topbar .uad-panel-body,
+.coach-shell .coach-topbar .uad-panel-foot {
+  padding: 7px;
+}
+
+.coach-shell .coach-topbar .uad-menu-item {
+  align-items: center;
+  border-radius: 12px;
+  padding: 9px 10px;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.coach-shell .coach-topbar .uad-menu-item:active {
+  transform: scale(0.99);
+}
+
+.coach-shell .coach-topbar .uad-menu-icon {
+  border-radius: 10px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Modern Koçluk Modalları & Action Sheet (Portal: document.body)
+   Görüşme Ekle · Risk Bildir · Toplu Görüşme · Öğrenci Bilgi
+   Hem açık hem koyu mod — tamamen modern SaaS modal dili
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes coachModalIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.coach-action-sheet-overlay,
+.coach-drawer-overlay {
+  background: rgba(5, 10, 20, 0.55) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
+}
+
+.coach-action-sheet,
+.coach-drawer {
+  border-radius: 22px !important;
+  border: 1px solid var(--coach-border, #e3e8f0) !important;
+  background: var(--coach-card, #ffffff) !important;
+  color: var(--coach-text, #0f1b2d) !important;
+  box-shadow: 0 28px 72px rgba(15, 27, 45, 0.28) !important;
+  animation: coachModalIn 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+  font-family: var(--coach-font, "Poppins", system-ui, sans-serif);
+}
+
+.coach-action-sheet-header,
+.coach-drawer-header {
+  border-bottom: 1px solid var(--coach-border, #e3e8f0) !important;
+  background: var(--coach-surface-subtle, #fafbfd) !important;
+  padding: 16px 20px !important;
+}
+
+.coach-action-sheet-title,
+.coach-drawer-title {
+  font-size: 17px !important;
+  font-weight: 700 !important;
+  color: var(--coach-text, #0f1b2d) !important;
+  letter-spacing: -0.015em;
+}
+
+.coach-action-sheet-subtitle,
+.coach-drawer-subtitle {
+  font-size: 12.5px !important;
+  color: var(--coach-muted, #6b7a90) !important;
+}
+
+.coach-drawer-close {
+  width: 34px !important;
+  height: 34px !important;
+  border-radius: 50% !important;
+  border: 1px solid var(--coach-border, #e3e8f0) !important;
+  background: var(--coach-card, #ffffff) !important;
+  color: var(--coach-muted, #6b7a90) !important;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.coach-drawer-close:hover {
+  background: var(--coach-surface-hover, #f1f5f9) !important;
+  color: var(--coach-text, #0f1b2d) !important;
+}
+
+.coach-action-sheet-body {
+  padding: 18px 20px !important;
+  background: var(--coach-card, #ffffff) !important;
+  color: var(--coach-text, #0f1b2d) !important;
+}
+
+.coach-action-sheet-footer,
+.coach-drawer-actions {
+  border-top: 1px solid var(--coach-border, #e3e8f0) !important;
+  background: var(--coach-surface-subtle, #fafbfd) !important;
+  padding: 14px 20px !important;
+}
+
+/* Dark Mode: Modal içi tüm alanlar, etiketler, chip'ler ve butonlar */
+html[data-coach-theme="dark"] .coach-action-sheet,
+html[data-coach-theme="dark"] .coach-drawer {
+  --coach-card: #131c2e;
+  --coach-surface-subtle: #192338;
+  --coach-surface-hover: #222f4a;
+  --coach-border: #263248;
+  --coach-text: #e2e8f0;
+  --coach-muted: #94a3b8;
+  --coach-primary: #38bdf8;
+  --coach-primary-soft: rgba(56, 189, 248, 0.16);
+  --coach-bad: #f87171;
+  --coach-bad-soft: rgba(248, 113, 113, 0.16);
+  background: #131c2e !important;
+  border-color: #263248 !important;
+  color: #e2e8f0 !important;
+  box-shadow: 0 32px 80px rgba(0, 0, 0, 0.6) !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet-header,
+html[data-coach-theme="dark"] .coach-drawer-header,
+html[data-coach-theme="dark"] .coach-action-sheet-footer,
+html[data-coach-theme="dark"] .coach-drawer-actions {
+  background: #192338 !important;
+  border-color: #263248 !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet-body {
+  background: #131c2e !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet label,
+html[data-coach-theme="dark"] .coach-drawer label {
+  color: #cbd5e1 !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet :where(input:not([type="checkbox"], [type="radio"]), select, textarea),
+html[data-coach-theme="dark"] .coach-drawer :where(input:not([type="checkbox"], [type="radio"]), select, textarea) {
+  background: #0f172a !important;
+  color: #e2e8f0 !important;
+  border: 1px solid #2d3b55 !important;
+  border-radius: 12px !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet :where(input, select, textarea)::placeholder,
+html[data-coach-theme="dark"] .coach-drawer :where(input, select, textarea)::placeholder {
+  color: #64748b !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet :where(input, select, textarea):focus,
+html[data-coach-theme="dark"] .coach-drawer :where(input, select, textarea):focus {
+  border-color: #38bdf8 !important;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16) !important;
+  outline: none !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet .coach-btn-secondary,
+html[data-coach-theme="dark"] .coach-drawer .coach-btn-secondary {
+  background: #1e293b !important;
+  color: #e2e8f0 !important;
+  border: 1px solid #334155 !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet .coach-btn-secondary:hover,
+html[data-coach-theme="dark"] .coach-drawer .coach-btn-secondary:hover {
+  background: #2a3950 !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet .coach-btn-primary,
+html[data-coach-theme="dark"] .coach-drawer .coach-btn-primary {
+  background: #0284c7 !important;
+  color: #fff !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet .coach-btn-danger,
+html[data-coach-theme="dark"] .coach-drawer .coach-btn-danger {
+  background: #dc2626 !important;
+  color: #fff !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet .coach-drawer-close,
+html[data-coach-theme="dark"] .coach-drawer .coach-drawer-close {
+  background: #131c2e !important;
+  border-color: #2d3b55 !important;
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet .coach-drawer-close:hover,
+html[data-coach-theme="dark"] .coach-drawer .coach-drawer-close:hover {
+  background: #24324d !important;
+  color: #f8fafc !important;
+}
+
+/* Değerlendirme bölümü & butonları (GorusmeEkleDrawer içindeki kutu) */
+html[data-coach-theme="dark"] .coach-action-sheet [class*="eval"],
+html[data-coach-theme="dark"] .coach-action-sheet [class*="degerlendirme"],
+html[data-coach-theme="dark"] .coach-action-sheet [class*="rating"] {
+  background: #192338 !important;
+  border-color: #263248 !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet [class*="eval"] button,
+html[data-coach-theme="dark"] .coach-action-sheet [class*="degerlendirme"] button,
+html[data-coach-theme="dark"] .coach-action-sheet [class*="rating"] button {
+  background: #0f172a !important;
+  border-color: #2d3b55 !important;
+  color: #cbd5e1 !important;
+}
+
+html[data-coach-theme="dark"] .coach-action-sheet [class*="eval"] button[aria-pressed="true"],
+html[data-coach-theme="dark"] .coach-action-sheet [class*="eval"] button.is-active,
+html[data-coach-theme="dark"] .coach-action-sheet [class*="degerlendirme"] button.is-active {
+  background: #0284c7 !important;
+  border-color: #0284c7 !important;
+  color: #fff !important;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   Modern WhatsApp Sohbet Drawer & /coach/sohbetler
+   Açık & Karanlık mod — yalnızca koç portalı kapsamında
+   ═══════════════════════════════════════════════════════════════ */
+
+@keyframes coachChatSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.chat-drawer-overlay {
+  background: rgba(5, 10, 20, 0.5) !important;
+  backdrop-filter: blur(6px) !important;
+  -webkit-backdrop-filter: blur(6px) !important;
+}
+
+@media (min-width: 768px) {
+  .chat-drawer {
+    margin: 12px !important;
+    height: calc(100dvh - 24px) !important;
+    max-height: calc(100dvh - 24px) !important;
+    border-radius: 22px !important;
+    border: 1px solid var(--coach-border, #e3e8f0) !important;
+    overflow: hidden !important;
+    box-shadow: 0 28px 72px rgba(15, 27, 45, 0.28) !important;
+    animation: coachChatSlideIn 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+}
+
+.chat-drawer-head {
+  padding: 13px 16px !important;
+  border-bottom: 1px solid var(--coach-border, #e3e8f0) !important;
+}
+
+.chat-drawer-bar {
+  padding: 7px 14px !important;
+  border-bottom: 1px solid var(--coach-border, #e3e8f0) !important;
+}
+
+.chat-drawer-fullscreen {
+  border-radius: 999px !important;
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  padding: 5px 12px !important;
+}
+
+/* Dark Mode: Hem yüzen chat-drawer hem tam sayfa /coach/sohbetler */
+html[data-coach-theme="dark"] .chat-drawer {
+  background: #131c2e !important;
+  border-color: #263248 !important;
+  color: #e2e8f0 !important;
+  box-shadow: 0 32px 84px rgba(0, 0, 0, 0.62) !important;
+}
+
+html[data-coach-theme="dark"] .chat-drawer-head {
+  background: #192338 !important;
+  border-bottom-color: #263248 !important;
+}
+
+html[data-coach-theme="dark"] .chat-drawer-title h2 {
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .chat-drawer-phone {
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .chat-drawer-close {
+  background: #131c2e !important;
+  border: 1px solid #2d3b55 !important;
+  color: #94a3b8 !important;
+  border-radius: 50% !important;
+}
+
+html[data-coach-theme="dark"] .chat-drawer-close:hover {
+  background: #24324d !important;
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .chat-drawer-bar {
+  background: #151f33 !important;
+  border-bottom-color: #263248 !important;
+}
+
+html[data-coach-theme="dark"] .chat-drawer-fullscreen {
+  background: rgba(56, 189, 248, 0.14) !important;
+  border: 1px solid rgba(56, 189, 248, 0.3) !important;
+  color: #38bdf8 !important;
+}
+
+html[data-coach-theme="dark"] .chat-drawer-fullscreen:hover {
+  background: rgba(56, 189, 248, 0.24) !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace,
+html[data-coach-theme="dark"] .coach-shell .chat-workspace {
+  --chat-accent: #38bdf8;
+  --chat-accent-soft: rgba(56, 189, 248, 0.14);
+  --chat-accent-line: rgba(56, 189, 248, 0.3);
+  --chat-surface: #131c2e;
+  --chat-canvas: #0b1120;
+  --chat-line: #263248;
+  --chat-line-soft: #1e293b;
+  --chat-text: #e2e8f0;
+  --chat-text-soft: #94a3b8;
+  --chat-text-faint: #64748b;
+  --chat-warning: #fbbf24;
+  --chat-warning-soft: rgba(251, 191, 36, 0.14);
+  --chat-danger: #f87171;
+  --chat-danger-soft: rgba(248, 113, 113, 0.14);
+  --chat-bubble-in: #192338;
+  --chat-bubble-out: rgba(56, 189, 248, 0.14);
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-bubble {
+  border-color: #263248 !important;
+  box-shadow: none !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-bubble.is-out {
+  border-color: rgba(56, 189, 248, 0.28) !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-thread-head,
+html[data-coach-theme="dark"] .chat-workspace .chat-header,
+html[data-coach-theme="dark"] .chat-workspace .chat-composer,
+html[data-coach-theme="dark"] .chat-workspace .chat-sidebar,
+html[data-coach-theme="dark"] .chat-workspace .chat-info {
+  background: #131c2e !important;
+  border-color: #263248 !important;
+}
+
+/* Drawer içi ikinci başlıkta isim/numara tekrarını ve kesilmeyi kaldır */
+.chat-workspace--drawer .chat-header {
+  gap: 8px !important;
+  padding: 8px 12px !important;
+}
+
+.chat-workspace--drawer .chat-header-identity {
+  min-width: 0 !important;
+  flex: 1 1 auto !important;
+}
+
+.chat-workspace--drawer .chat-header-name {
+  display: none !important;
+}
+
+.chat-workspace--drawer .chat-header-facts {
+  font-size: 12px !important;
+  font-weight: 600 !important;
+  color: var(--chat-text-soft) !important;
+  white-space: nowrap !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+}
+
+.chat-workspace--drawer .chat-header-actions {
+  gap: 2px !important;
+  flex-shrink: 0 !important;
+}
+
+/* Koyu mod: Gönderen adı, alıntı, linkler, zaman damgası */
+html[data-coach-theme="dark"] .chat-workspace .chat-bubble-sender {
+  color: #7dd3fc !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-bubble-quote {
+  background: rgba(15, 23, 42, 0.55) !important;
+  border-left-color: #38bdf8 !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-bubble-quote-who {
+  color: #7dd3fc !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-bubble-quote-text,
+html[data-coach-theme="dark"] .chat-workspace .chat-bubble-time,
+html[data-coach-theme="dark"] .chat-workspace .chat-bubble-forward {
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-bubble-link,
+html[data-coach-theme="dark"] .chat-workspace .chat-bubble-text a,
+html[data-coach-theme="dark"] .chat-workspace .chat-attach-preview-btn {
+  color: #38bdf8 !important;
+}
+
+/* Koyu mod: PDF / Dosya Eki Kartı (okunmayan gri zemin düzeltildi) */
+html[data-coach-theme="dark"] .chat-workspace .chat-attach-file {
+  background: #0f172a !important;
+  border: 1px solid #2d3b55 !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-attach-file:hover {
+  background: #162238 !important;
+  border-color: #38bdf8 !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-attach-name {
+  color: #f1f5f9 !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-attach-sub,
+html[data-coach-theme="dark"] .chat-workspace .chat-attach-icon,
+html[data-coach-theme="dark"] .chat-workspace .chat-attach-download {
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-attach-pdf {
+  background: #0f172a !important;
+  border-color: #2d3b55 !important;
+}
+
+/* Koyu mod: Mesaj aksiyon barı */
+html[data-coach-theme="dark"] .chat-workspace .chat-msg-actions {
+  background: #192338 !important;
+  border-color: #2d3b55 !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-msg-action {
+  color: #cbd5e1 !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-msg-action:hover {
+  background: #24324d !important;
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-timeline,
+html[data-coach-theme="dark"] .chat-workspace .chat-messages {
+  background: #0b1120 !important;
+  background-image: none !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-date-chip,
+html[data-coach-theme="dark"] .chat-workspace .chat-day-sep span {
+  background: #192338 !important;
+  border: 1px solid #263248 !important;
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-icon-btn {
+  color: #94a3b8 !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-icon-btn:hover {
+  background: #1e293b !important;
+  color: #f8fafc !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-media-doc,
+html[data-coach-theme="dark"] .chat-workspace [class*="chat-doc"],
+html[data-coach-theme="dark"] .chat-workspace [class*="chat-file"] {
+  background: #0f172a !important;
+  border-color: #2d3b55 !important;
+  color: #e2e8f0 !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace :where(input, select, textarea) {
+  background: #0f172a !important;
+  color: #e2e8f0 !important;
+  border-color: #2d3b55 !important;
+}
+
+html[data-coach-theme="dark"] .chat-workspace .chat-btn-primary,
+html[data-coach-theme="dark"] .chat-workspace [class*="template-btn"] {
+  background: #0284c7 !important;
+  border-color: #0284c7 !important;
+  color: #fff !important;
+}
+
+/* ───────────── Dark Mode Global Skeleton & Topbar Hydration Fix ───────────── */
+html[data-coach-theme="dark"] .coach-shell .coach-skeleton {
+  background: linear-gradient(
+    90deg,
+    var(--coach-skeleton-a, #192338) 25%,
+    var(--coach-skeleton-b, #24324d) 50%,
+    var(--coach-skeleton-a, #192338) 75%
+  );
+  background-size: 200% 100%;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar-account,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar-account button {
+  background: var(--coach-surface-elevated, #151d2e);
+  color: var(--coach-text, #e8edf5);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * SPATIAL GLASS BENTO — Anasayfa (/coach/dashboard) + Sol Bar + Header
+ * Alt sayfaların yoğun tabloları düz/yüksek kontrastlı kalır.
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* Hafif soğuk mavi-gri ortam ışığı (3D eğim olmadan, ferah derinlik) */
+html:not([data-coach-theme="dark"]) .coach-shell:has(.ckp-grid),
+html:not([data-coach-theme="dark"]) .coach-shell:has(.scrm-root),
+html:not([data-coach-theme="dark"]) .coach-shell:has(.ok-root),
+html:not([data-coach-theme="dark"]) .coach-shell:has(.crp-root),
+html:not([data-coach-theme="dark"]) .coach-shell:has([data-yoklama-bento]) {
+  background:
+    radial-gradient(920px 540px at 86% -4%, rgba(56, 189, 248, 0.16), transparent 62%),
+    radial-gradient(760px 520px at 14% 12%, rgba(99, 102, 241, 0.12), transparent 62%),
+    radial-gradient(640px 440px at 78% 92%, rgba(16, 185, 129, 0.09), transparent 62%),
+    linear-gradient(180deg, #eef3fa 0%, #f5f7fc 100%);
+}
+
+html[data-coach-theme="dark"] .coach-shell:has(.ckp-grid),
+html[data-coach-theme="dark"] .coach-shell:has(.scrm-root),
+html[data-coach-theme="dark"] .coach-shell:has(.ok-root),
+html[data-coach-theme="dark"] .coach-shell:has(.crp-root),
+html[data-coach-theme="dark"] .coach-shell:has([data-yoklama-bento]) {
+  background:
+    radial-gradient(880px 520px at 88% -6%, rgba(56, 189, 248, 0.14), transparent 60%),
+    radial-gradient(720px 480px at 12% 14%, rgba(99, 102, 241, 0.13), transparent 60%),
+    var(--coach-surface);
+}
+
+/* Header ile birebir aynı tam genişlik — sağ/sol boşluk yok (PC/Tablet/Telefon) */
+.coach-shell .coach-content:has(.ckp-grid),
+.coach-shell .coach-content:has(.scrm-root),
+.coach-shell .coach-content:has(.ok-root),
+.coach-shell .coach-content:has(.crp-root),
+.coach-shell .coach-content:has([data-yoklama-bento]) {
+  max-width: none !important;
+  width: 100% !important;
+  margin: 0 !important;
+  padding: 18px 28px 32px !important;
+  box-sizing: border-box;
+}
+
+@media (max-width: 767px) {
+  .coach-shell .coach-content:has(.ckp-grid),
+  .coach-shell .coach-content:has(.scrm-root),
+  .coach-shell .coach-content:has(.ok-root),
+  .coach-shell .coach-content:has(.crp-root),
+  .coach-shell .coach-content:has([data-yoklama-bento]) {
+    padding: 12px 14px 28px !important;
+  }
+}
+
+/* Header: buzlu cam kapsül */
+html:not([data-coach-theme="dark"]) .coach-shell .coach-topbar {
+  background: rgba(255, 255, 255, 0.66);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 8px 28px -18px rgba(15, 27, 45, 0.22);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar {
+  background: rgba(15, 23, 42, 0.66);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+}
+
+/* Sol Sidebar: yüzen buzlu cam panel */
+html:not([data-coach-theme="dark"]) .coach-shell .coach-sidebar {
+  background: rgba(255, 255, 255, 0.68);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    0 16px 40px -22px rgba(15, 27, 45, 0.24),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-sidebar {
+  background: rgba(15, 23, 42, 0.68);
+  backdrop-filter: blur(22px) saturate(160%);
+  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  box-shadow:
+    0 18px 44px -22px rgba(0, 0, 0, 0.55),
+    inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+/* ═══════════════════════════════════════════════════════════════════════
+ * HEADER, AÇILIR MENÜLER (Floating Spatial Glass) & ŞEFFAF LOGO
+ * ═══════════════════════════════════════════════════════════════════════ */
+
+/* Logo: beyaz kare arka planı açık modda tamamen erit */
+html:not([data-coach-theme="dark"]) .coach-shell .coach-logo-container,
+html:not([data-coach-theme="dark"]) .coach-shell .coach-logo-container .logo-container {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+html:not([data-coach-theme="dark"]) .coach-shell .coach-logo-container img {
+  mix-blend-mode: multiply;
+  background: transparent !important;
+  border-radius: 0;
+}
+
+/* Header kapsül araçları: ince cam kenarlık + dengeli boşluk */
+.coach-shell .coach-topbar-tools {
+  border-radius: 999px;
+  padding: 4px;
+  gap: 2px;
+}
+
+.coach-shell .coach-topbar-account {
+  border-radius: 999px;
+}
+
+/* Tüm Header açılır menüleri — ⌘K Komut Paleti ile birebir aynı temiz dil */
+.coach-shell .coach-topbar .uad-panel,
+.coach-shell .coach-topbar .notif-panel,
+.coach-shell .coach-topbar .gorev-bell-panel,
+.coach-shell .coach-topbar .ctx-popover {
+  margin-top: 10px !important;
+  border-radius: 20px !important;
+  background: var(--coach-card, #ffffff) !important;
+  color: var(--coach-text, #0f1b2d) !important;
+  border: 1px solid var(--coach-border, #e3e8f0) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  box-shadow:
+    0 24px 64px rgba(15, 27, 45, 0.24),
+    0 4px 14px rgba(15, 27, 45, 0.08) !important;
+  overflow: hidden;
+  animation: coachGlassPop 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .uad-panel,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .notif-panel,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .gorev-bell-panel,
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .ctx-popover {
+  background: var(--coach-card, #111827) !important;
+  border: 1px solid rgba(255, 255, 255, 0.12) !important;
+  box-shadow:
+    0 24px 64px rgba(0, 0, 0, 0.72),
+    0 4px 14px rgba(0, 0, 0, 0.42) !important;
+}
+
+/* Menü açılınca arka planı ⌘K gibi yumuşakça puslandır */
+.coach-shell .coach-content,
+.coach-shell .coach-sidebar {
+  transition: filter 0.18s ease, opacity 0.18s ease;
+}
+
+.coach-shell:has(.uad-panel) .coach-content,
+.coach-shell:has(.ctx-popover) .coach-content,
+.coach-shell:has(.notif-panel) .coach-content,
+.coach-shell:has(.gorev-bell-panel) .coach-content,
+.coach-shell:has(.uad-panel) .coach-sidebar,
+.coach-shell:has(.ctx-popover) .coach-sidebar,
+.coach-shell:has(.notif-panel) .coach-sidebar,
+.coach-shell:has(.gorev-bell-panel) .coach-sidebar {
+  filter: blur(5px) saturate(92%);
+}
+
+/* ─── Kurum / Şube / Yıl Seçici (ctx-popover) — ⌘K uyumu ─── */
+.coach-shell .coach-topbar .ctx-popover {
+  width: 340px !important;
+}
+
+.coach-shell .coach-topbar .ctx-popover-tabs {
+  display: flex;
+  padding: 6px !important;
+  gap: 4px !important;
+  margin: 10px 10px 4px;
+  border-radius: 12px;
+  border: 1px solid var(--coach-border);
+  background: var(--coach-surface-subtle) !important;
+  border-bottom: 1px solid var(--coach-border) !important;
+}
+
+.coach-shell .coach-topbar .ctx-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 8px !important;
+  border-radius: 9px !important;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--coach-muted) !important;
+  font-size: 12.5px !important;
+  font-weight: 600 !important;
+  box-shadow: none !important;
+  transition: background 0.14s ease, color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.coach-shell .coach-topbar .ctx-tab:hover {
+  color: var(--coach-text) !important;
+  background: rgba(15, 27, 45, 0.04) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-topbar .ctx-tab:hover {
+  background: rgba(255, 255, 255, 0.06) !important;
+}
+
+.coach-shell .coach-topbar .ctx-tab.active {
+  color: var(--coach-primary) !important;
+  background: var(--coach-card) !important;
+  box-shadow: 0 2px 8px rgba(15, 27, 45, 0.08) !important;
+}
+
+.coach-shell .coach-topbar .ctx-tab-dot {
+  width: 5px;
+  height: 5px;
+  background: var(--coach-primary) !important;
+  opacity: 0.7;
+}
+
+.coach-shell .coach-topbar .ctx-popover-content {
+  padding: 4px 8px 8px;
+}
+
+.coach-shell .coach-topbar .ctx-list {
+  padding: 0 !important;
+  gap: 3px !important;
+}
+
+.coach-shell .coach-topbar .ctx-item {
+  padding: 10px 12px !important;
+  border-radius: 11px !important;
+  color: var(--coach-text) !important;
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  background: transparent !important;
+}
+
+.coach-shell .coach-topbar .ctx-item:hover {
+  background: var(--coach-surface-subtle) !important;
+}
+
+.coach-shell .coach-topbar .ctx-item.active {
+  background: var(--coach-primary-soft) !important;
+  color: var(--coach-primary) !important;
+  font-weight: 600 !important;
+}
+
+.coach-shell .coach-topbar .ctx-item-badge {
+  background: var(--coach-card) !important;
+  color: var(--coach-primary) !important;
+  border: 1px solid var(--coach-border) !important;
+  font-size: 10.5px !important;
+  font-weight: 600 !important;
+  padding: 2px 8px !important;
+}
+
+.coach-shell .coach-topbar .ctx-popover-footer {
+  padding: 10px 14px !important;
+  background: var(--coach-surface-subtle) !important;
+  border-top: 1px solid var(--coach-border) !important;
+  font-size: 11.5px !important;
+}
+
+.coach-shell .coach-topbar .ctx-footer-label {
+  color: var(--coach-muted) !important;
+}
+
+.coach-shell .coach-topbar .ctx-footer-value {
+  color: var(--coach-text) !important;
+  font-weight: 500;
+}
+
+.coach-shell .coach-topbar .ctx-empty {
+  color: var(--coach-muted) !important;
+}
+
+/* ─── Profil Menüsü (uad-panel) — ⌘K uyumu ─── */
+.coach-shell .coach-topbar .uad-panel {
+  width: min(300px, calc(100vw - 24px)) !important;
+}
+
+.coach-shell .coach-topbar .uad-panel-head {
+  padding: 14px 16px !important;
+  gap: 12px !important;
+  background: transparent !important;
+  border-bottom: 1px solid var(--coach-border) !important;
+  align-items: center;
+}
+
+.coach-shell .coach-topbar .uad-panel-meta strong {
+  font-size: 14.5px !important;
+  font-weight: 600 !important;
+  color: var(--coach-text) !important;
+}
+
+.coach-shell .coach-topbar .uad-panel-email {
+  font-size: 12px !important;
+  color: var(--coach-muted) !important;
+}
+
+.coach-shell .coach-topbar .uad-panel-badge {
+  background: var(--coach-surface-subtle) !important;
+  color: var(--coach-muted) !important;
+  border: 1px solid var(--coach-border) !important;
+  font-size: 10px !important;
+  font-weight: 600 !important;
+  letter-spacing: 0.04em !important;
+  padding: 2px 8px !important;
+}
+
+.coach-shell .coach-topbar .uad-panel-body {
+  padding: 8px !important;
+}
+
+.coach-shell .coach-topbar .uad-panel-foot {
+  padding: 8px !important;
+  background: var(--coach-surface-subtle) !important;
+  border-top: 1px solid var(--coach-border) !important;
+}
+
+.coach-shell .coach-topbar .uad-menu-item {
+  align-items: center !important;
+  gap: 11px !important;
+  padding: 9px 10px !important;
+  border-radius: 11px !important;
+  background: transparent !important;
+  transition: background 0.14s ease !important;
+}
+
+.coach-shell .coach-topbar .uad-menu-item:hover {
+  background: var(--coach-primary-soft) !important;
+}
+
+.coach-shell .coach-topbar .uad-menu-item-danger:hover {
+  background: rgba(220, 38, 38, 0.09) !important;
+}
+
+/* Hantal renkli kare kutular yerine ⌘K'daki gibi sade ikon */
+.coach-shell .coach-topbar .uad-menu-icon {
+  width: 24px !important;
+  height: 24px !important;
+  border-radius: 8px !important;
+  background: transparent !important;
+  color: var(--coach-muted) !important;
+  transition: color 0.14s ease;
+}
+
+.coach-shell .coach-topbar .uad-menu-item:hover .uad-menu-icon,
+.coach-shell .coach-topbar .uad-menu-item-primary:hover .uad-menu-icon {
+  background: transparent !important;
+  color: var(--coach-primary) !important;
+}
+
+.coach-shell .coach-topbar .uad-menu-item-danger .uad-menu-icon,
+.coach-shell .coach-topbar .uad-menu-item-danger:hover .uad-menu-icon {
+  background: transparent !important;
+  color: #dc2626 !important;
+}
+
+.coach-shell .coach-topbar .uad-menu-label {
+  font-size: 13.5px !important;
+  font-weight: 500 !important;
+  color: var(--coach-text) !important;
+}
+
+.coach-shell .coach-topbar .uad-menu-item:hover .uad-menu-label {
+  color: var(--coach-primary) !important;
+}
+
+.coach-shell .coach-topbar .uad-menu-item-danger .uad-menu-label,
+.coach-shell .coach-topbar .uad-menu-item-danger:hover .uad-menu-label {
+  color: #dc2626 !important;
+}
+
+.coach-shell .coach-topbar .uad-menu-desc {
+  font-size: 11.5px !important;
+  color: var(--coach-muted) !important;
+}
+
+/* Tetikleyici butonlarında sert mavi çerçeveyi yumuşat */
+.coach-shell .uad-trigger[aria-expanded="true"],
+.coach-shell .uad-trigger.is-open,
+.coach-shell .coach-topbar-account:focus-within {
+  box-shadow: 0 0 0 1px var(--coach-border) !important;
+  border-color: var(--coach-border) !important;
+  background: var(--coach-surface-subtle) !important;
+}
+
+.coach-shell .coach-topbar .ctx-compact-btn {
+  border-radius: 999px !important;
+  background: var(--coach-card) !important;
+  border-color: var(--coach-border) !important;
+  color: var(--coach-text) !important;
+}
+
+.coach-shell .coach-topbar .ctx-compact-btn:hover {
+  border-color: var(--coach-primary) !important;
+  background: var(--coach-surface-subtle) !important;
+}
+
+.coach-shell .coach-topbar .ctx-compact-btn svg {
+  color: var(--coach-muted) !important;
+}
+
+@keyframes coachGlassPop {
+  from {
+    opacity: 0;
+    transform: translateY(-6px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   Shared Modals — ⌘K Spatial Glass Style (Light + Dark)
+   Covers: UnsavedChangesModal, AssignmentNotifySendModal, PrintPreview
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* UnsavedChangesModal */
+.unsaved-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.46);
+  backdrop-filter: blur(6px);
+}
+
+.unsaved-card {
+  width: min(380px, 100%);
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 24px 64px -16px rgba(15, 23, 42, 0.28);
+  animation: coachGlassPop 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-coach-theme="dark"] .unsaved-card {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.22);
+  box-shadow: 0 28px 72px rgba(2, 6, 23, 0.72);
+}
+
+.unsaved-body {
+  display: flex;
+  gap: 13px;
+  align-items: flex-start;
+  padding: 20px 20px 18px;
+}
+
+.unsaved-icon {
+  flex-shrink: 0;
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.28);
+  color: #d97706;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+html[data-coach-theme="dark"] .unsaved-icon {
+  color: #fcd34d;
+  background: rgba(245, 158, 11, 0.16);
+}
+
+.unsaved-title {
+  margin: 0 0 4px;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+}
+
+html[data-coach-theme="dark"] .unsaved-title {
+  color: #f1f5f9;
+}
+
+.unsaved-desc {
+  margin: 0;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #64748b;
+}
+
+html[data-coach-theme="dark"] .unsaved-desc {
+  color: #94a3b8;
+}
+
+.unsaved-actions {
+  display: flex;
+  gap: 8px;
+  padding: 0 20px 20px;
+}
+
+.unsaved-btn-cancel,
+.unsaved-btn-confirm {
+  flex: 1;
+  height: 38px;
+  padding: 0 14px;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, transform 0.12s ease;
+}
+
+.unsaved-btn-cancel {
+  background: #f1f5f9;
+  color: #334155;
+  border-color: rgba(15, 23, 42, 0.06);
+}
+
+.unsaved-btn-cancel:hover {
+  background: #e2e8f0;
+}
+
+html[data-coach-theme="dark"] .unsaved-btn-cancel {
+  background: rgba(30, 41, 59, 0.8);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+html[data-coach-theme="dark"] .unsaved-btn-cancel:hover {
+  background: rgba(51, 65, 85, 0.9);
+}
+
+.unsaved-btn-confirm {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+.unsaved-btn-confirm:hover {
+  background: #b91c1c;
+}
+
+/* AssignmentNotifySendModal (WhatsApp) */
+.wa-modal-backdrop {
+  background: rgba(15, 23, 42, 0.5);
+  backdrop-filter: blur(6px);
+}
+
+.wa-modal-card {
+  width: 100%;
+  max-width: 640px;
+  max-height: 88vh;
+  display: flex;
+  flex-direction: column;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  border-radius: 18px;
+  box-shadow: 0 28px 72px -18px rgba(15, 23, 42, 0.34);
+  overflow: hidden;
+  animation: coachGlassPop 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+html[data-coach-theme="dark"] .wa-modal-card {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.22);
+  box-shadow: 0 28px 80px rgba(2, 6, 23, 0.78);
+}
+
+.wa-modal-head {
+  padding: 16px 20px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+html[data-coach-theme="dark"] .wa-modal-head {
+  border-bottom-color: rgba(148, 163, 184, 0.16);
+}
+
+.wa-modal-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 11px;
+  background: rgba(16, 185, 129, 0.12);
+  border: 1px solid rgba(16, 185, 129, 0.25);
+  color: #059669;
+  flex-shrink: 0;
+}
+
+html[data-coach-theme="dark"] .wa-modal-icon {
+  color: #6ee7b7;
+  background: rgba(16, 185, 129, 0.16);
+}
+
+.wa-modal-title {
+  margin: 0;
+  font-size: 15.5px;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .wa-modal-title {
+  color: #f1f5f9;
+}
+
+.wa-modal-sub {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #64748b;
+}
+
+html[data-coach-theme="dark"] .wa-modal-sub {
+  color: #94a3b8;
+}
+
+.wa-modal-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: #64748b;
+  cursor: pointer;
+}
+
+.wa-modal-close:hover {
+  background: rgba(148, 163, 184, 0.16);
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .wa-modal-close:hover {
+  color: #f1f5f9;
+}
+
+.wa-modal-banner {
+  margin: 12px 20px 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(16, 185, 129, 0.08);
+  border: 1px solid rgba(16, 185, 129, 0.24);
+  font-size: 12px;
+  color: #065f46;
+  line-height: 1.45;
+}
+
+html[data-coach-theme="dark"] .wa-modal-banner {
+  color: #a7f3d0;
+  background: rgba(16, 185, 129, 0.12);
+  border-color: rgba(16, 185, 129, 0.28);
+}
+
+.wa-modal-loading,
+.wa-modal-state {
+  padding: 28px 22px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.wa-modal-loading {
+  text-align: center;
+}
+
+html[data-coach-theme="dark"] .wa-modal-loading,
+html[data-coach-theme="dark"] .wa-modal-state {
+  color: #cbd5e1;
+}
+
+.wa-modal-success {
+  color: #059669;
+  font-size: 14px;
+  font-weight: 700;
+  margin-bottom: 6px;
+}
+
+html[data-coach-theme="dark"] .wa-modal-success {
+  color: #6ee7b7;
+}
+
+.wa-modal-error {
+  color: #dc2626;
+  font-size: 13px;
+}
+
+html[data-coach-theme="dark"] .wa-modal-error {
+  color: #fca5a5;
+}
+
+.wa-modal-body {
+  overflow-y: auto;
+  padding: 10px 18px;
+  flex: 1;
+}
+
+.wa-recipient-row {
+  display: grid;
+  grid-template-columns: 26px 1fr;
+  gap: 10px;
+  padding: 10px 6px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+}
+
+html[data-coach-theme="dark"] .wa-recipient-row {
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+}
+
+.wa-recipient-name {
+  font-size: 13px;
+  font-weight: 600;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .wa-recipient-name {
+  color: #f1f5f9;
+}
+
+.wa-recipient-warn {
+  font-size: 11.5px;
+  color: #b45309;
+  margin-top: 2px;
+}
+
+html[data-coach-theme="dark"] .wa-recipient-warn {
+  color: #fcd34d;
+}
+
+.wa-recipient-history {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #0262a7;
+  margin-top: 3px;
+}
+
+html[data-coach-theme="dark"] .wa-recipient-history {
+  color: #7dd3fc;
+}
+
+.wa-recipient-details {
+  font-size: 11px;
+  color: #64748b;
+  margin-top: 4px;
+}
+
+html[data-coach-theme="dark"] .wa-recipient-details {
+  color: #94a3b8;
+}
+
+.wa-recipient-preview {
+  font-size: 11.5px;
+  color: #64748b;
+  margin-top: 6px;
+  white-space: pre-wrap;
+  line-height: 1.48;
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(148, 163, 184, 0.08);
+}
+
+html[data-coach-theme="dark"] .wa-recipient-preview {
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.65);
+}
+
+.wa-modal-foot {
+  padding: 12px 20px;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+html[data-coach-theme="dark"] .wa-modal-foot {
+  border-top-color: rgba(148, 163, 184, 0.16);
+}
+
+.wa-btn-primary,
+.wa-btn-secondary,
+.wa-btn-success {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 15px;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  text-decoration: none;
+  border: 1px solid transparent;
+  transition: background 0.14s ease, transform 0.12s ease;
+}
+
+.wa-btn-primary {
+  background: #0262a7;
+  color: #ffffff;
+}
+
+html[data-coach-theme="dark"] .wa-btn-primary {
+  background: #38bdf8;
+  color: #0c192c;
+}
+
+.wa-btn-secondary {
+  background: #f8fafc;
+  color: #334155;
+  border-color: rgba(15, 23, 42, 0.12);
+}
+
+html[data-coach-theme="dark"] .wa-btn-secondary {
+  background: rgba(30, 41, 59, 0.8);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.22);
+}
+
+.wa-btn-success {
+  background: #059669;
+  color: #ffffff;
+}
+
+.wa-btn-success:hover:not(:disabled) {
+  background: #047857;
+}
+
+.wa-btn-success:disabled {
+  background: #94a3b8;
+  cursor: not-allowed;
+  opacity: 0.7;
+}
+
+/* PrintPreview toolbar & shell (printable A4 sheet stays white) */
+.pp-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: rgba(15, 23, 42, 0.58);
+  backdrop-filter: blur(6px);
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 20px;
+  overflow-y: auto;
+}
+
+.pp-shell {
+  background: #ffffff;
+  border-radius: 18px;
+  max-width: 860px;
+  width: 100%;
+  box-shadow: 0 28px 80px rgba(2, 6, 23, 0.42);
+  margin-bottom: 40px;
+  overflow: hidden;
+}
+
+.pp-toolbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 12px 20px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  position: sticky;
+  top: 0;
+  background: #ffffff;
+  z-index: 2;
+}
+
+html[data-coach-theme="dark"] .pp-toolbar {
+  background: #0f172a;
+  border-bottom-color: rgba(148, 163, 184, 0.18);
+}
+
+.pp-title {
+  font-size: 15px;
+  font-weight: 700;
+  margin: 0;
+  color: #0f172a;
+}
+
+html[data-coach-theme="dark"] .pp-title {
+  color: #f1f5f9;
+}
+
+.pp-btn-primary,
+.pp-btn-secondary,
+.pp-btn-wa,
+.pp-btn-close {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 34px;
+  padding: 0 14px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.pp-btn-primary {
+  background: #0262a7;
+  color: #ffffff;
+}
+
+html[data-coach-theme="dark"] .pp-btn-primary {
+  background: #38bdf8;
+  color: #0c192c;
+}
+
+.pp-btn-secondary {
+  background: #ffffff;
+  color: #0262a7;
+  border-color: rgba(2, 98, 167, 0.35);
+}
+
+html[data-coach-theme="dark"] .pp-btn-secondary {
+  background: rgba(30, 41, 59, 0.8);
+  color: #e2e8f0;
+  border-color: rgba(148, 163, 184, 0.24);
+}
+
+.pp-btn-wa {
+  background: rgba(16, 185, 129, 0.12);
+  color: #047857;
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+html[data-coach-theme="dark"] .pp-btn-wa {
+  background: rgba(16, 185, 129, 0.18);
+  color: #6ee7b7;
+  border-color: rgba(16, 185, 129, 0.35);
+}
+
+.pp-btn-close {
+  padding: 0 9px;
+  background: transparent;
+  color: #64748b;
+  border-color: rgba(148, 163, 184, 0.28);
+}
+
+html[data-coach-theme="dark"] .pp-btn-close {
+  color: #cbd5e1;
 }

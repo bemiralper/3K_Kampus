@@ -111,11 +111,16 @@ const ADIMLAR: Adim[] = [
 
 export default function OptikTanimlaYardim({ onClose }: { onClose: () => void }) {
   useEffect(() => {
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
   }, [onClose]);
 
   return (
@@ -131,11 +136,12 @@ export default function OptikTanimlaYardim({ onClose }: { onClose: () => void })
           <h2 id="optik-yardim-baslik">Optik form nasıl tanımlanır</h2>
           <button type="button" className={s.ghost} onClick={onClose}>Kapat</button>
         </div>
-        <p className={s.helpLead}>
-          Sıra şöyle: formu yükleyin, sol izi ölçün, daireleri formdaki halkalara oturtun,
-          kaydedin, gerçek formun üstüne test basın ve taramadan yazıcıyı ölçün.
-        </p>
-        <ol className={s.steps}>
+        <div className={s.helpBody}>
+          <p className={s.helpLead}>
+            Sıra şöyle: formu yükleyin, sol izi ölçün, daireleri formdaki halkalara oturtun,
+            kaydedin, gerçek formun üstüne test basın ve taramadan yazıcıyı ölçün.
+          </p>
+          <ol className={s.steps}>
           {ADIMLAR.map((adim, index) => (
             <li key={adim.baslik} className={s.step}>
               <span className={s.stepNo}>{index + 1}</span>
@@ -159,6 +165,7 @@ export default function OptikTanimlaYardim({ onClose }: { onClose: () => void })
             </li>
           ))}
         </ol>
+        </div>
       </div>
     </div>
   );

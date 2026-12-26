@@ -8,8 +8,8 @@ import s from './tanimlarTabs.module.css';
 const TANIMLAR_TABS = [
   { segment: 'kazanimlar', label: 'Konu & Kazanımlar' },
   { segment: 'ayarlar', label: 'Puan Katsayıları' },
-  { segment: 'oturum-gruplari', label: 'Oturum grupları' },
-  { segment: 'salonlar', label: 'Sınav salonları' },
+  { segment: 'oturum-gruplari', label: 'Oturum Grupları' },
+  { segment: 'salonlar', label: 'Sınav Salonları' },
   { segment: 'daire-dizisi', label: 'Optik Formlar' },
   { segment: 'optik-okuma', label: 'Optik Okuma' },
 ] as const;

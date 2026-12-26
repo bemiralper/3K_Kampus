@@ -150,6 +150,9 @@ class ManualAssignmentListSerializer(serializers.ModelSerializer):
     """Ödev Liste Serializer (hafif)"""
     coach_name = serializers.SerializerMethodField()
     student_name = serializers.SerializerMethodField()
+    student_photo_url = serializers.SerializerMethodField()
+    student_classroom_label = serializers.SerializerMethodField()
+    student_prepared_count = serializers.SerializerMethodField()
     status_display = serializers.CharField(source='get_status_display', read_only=True)
     risk_status_display = serializers.CharField(source='get_risk_status_display', read_only=True)
     priority_display = serializers.CharField(source='get_priority_display', read_only=True)
@@ -164,11 +167,14 @@ class ManualAssignmentListSerializer(serializers.ModelSerializer):
     can_override_control_lock = serializers.SerializerMethodField()
     can_open_for_coach = serializers.SerializerMethodField()
     can_set_control_date = serializers.SerializerMethodField()
+    can_request_unlock = serializers.SerializerMethodField()
+    unlock_requested_by_name = serializers.SerializerMethodField()
     
     class Meta:
         model = ManualAssignment
         fields = [
             'id', 'coach', 'coach_name', 'student', 'student_name',
+            'student_photo_url', 'student_classroom_label', 'student_prepared_count',
             'title', 'description', 'status', 'status_display',
             'risk_status', 'risk_status_display', 'priority', 'priority_display',
             'assigned_date', 'due_date', 'completion_percent',
@@ -176,7 +182,10 @@ class ManualAssignmentListSerializer(serializers.ModelSerializer):
             'postpone_count', 'non_submission_reason', 'non_submission_reason_display',
             'is_overdue', 'is_due_today', 'is_control_locked',
             'can_override_control_lock', 'control_opened_for_coach',
-            'can_open_for_coach', 'can_set_control_date', 'created_at'
+            'can_open_for_coach', 'can_set_control_date',
+            'unlock_requested_at', 'unlock_request_reason',
+            'unlock_requested_by_name', 'can_request_unlock',
+            'created_at'
         ]
     
     def get_coach_name(self, obj):
@@ -184,17 +193,44 @@ class ManualAssignmentListSerializer(serializers.ModelSerializer):
     
     def get_student_name(self, obj):
         return f"{obj.student.ad} {obj.student.soyad}" if obj.student else None
+
+    def get_student_photo_url(self, obj):
+        foto = getattr(obj.student, 'profil_foto', None) if obj.student else None
+        if not foto:
+            return None
+        try:
+            return foto.url
+        except Exception:
+            return None
+
+    def get_student_classroom_label(self, obj):
+        classroom_map = self.context.get('student_classroom_map')
+        if isinstance(classroom_map, dict) and obj.student_id in classroom_map:
+            return classroom_map[obj.student_id]
+        return None
+
+    def get_student_prepared_count(self, obj):
+        prepared_map = self.context.get('student_prepared_map')
+        if isinstance(prepared_map, dict):
+            return int(prepared_map.get(obj.id, 0))
+        return 0
     
     def get_lesson_count(self, obj):
-        # `obj.lessons` liste queryset'inde prefetch_related ile önceden yüklenir;
-        # `.count()` yerine `len(.all())` kullanmak prefetch cache'ini kullanır ve
-        # satır başına ek DB sorgusu (N+1) oluşmasını önler.
+        annotated = getattr(obj, '_lesson_count', None)
+        if annotated is not None:
+            return int(annotated)
         return len(obj.lessons.all())
 
     def get_task_count(self, obj):
+        annotated = getattr(obj, '_task_count', None)
+        if annotated is not None:
+            return int(annotated)
         return sum(len(lesson.tasks.all()) for lesson in obj.lessons.all())
 
     def get_pending_task_count(self, obj):
+        annotated = getattr(obj, '_pending_task_count', None)
+        if annotated is not None:
+            return int(annotated)
         return sum(
             1
             for lesson in obj.lessons.all()
@@ -203,6 +239,9 @@ class ManualAssignmentListSerializer(serializers.ModelSerializer):
         )
 
     def get_evaluated_task_count(self, obj):
+        annotated = getattr(obj, '_evaluated_task_count', None)
+        if annotated is not None:
+            return int(annotated)
         return sum(
             1
             for lesson in obj.lessons.all()
@@ -243,11 +282,27 @@ class ManualAssignmentListSerializer(serializers.ModelSerializer):
             return False
         return due == timezone.localdate()
 
+    def _lock_grace_days(self, obj):
+        cache = self.context.get('_lock_grace_days_map')
+        if not isinstance(cache, dict):
+            cache = getattr(self, '_local_lock_grace_days_map', None)
+            if cache is None:
+                cache = {}
+                self._local_lock_grace_days_map = cache
+        student = getattr(obj, 'student', None)
+        kurum_id = getattr(student, 'kurum_id', None) if student is not None else None
+        if kurum_id in cache:
+            return cache[kurum_id]
+        from .lock_utils import get_control_lock_grace_days
+        val = get_control_lock_grace_days(kurum_id)
+        cache[kurum_id] = val
+        return val
+
     def get_is_control_locked(self, obj):
         from .lock_utils import is_assignment_control_locked
-        # Liste queryset'i lessons/tasks'ı prefetch_related ile yükler —
-        # use_prefetch=True ile ek DB sorgusu yapılmadan hesaplanır.
-        return is_assignment_control_locked(obj, use_prefetch=True)
+        return is_assignment_control_locked(
+            obj, use_prefetch=True, grace_days=self._lock_grace_days(obj),
+        )
 
     def get_can_override_control_lock(self, obj):
         from .lock_utils import can_override_assignment_control_lock
@@ -257,12 +312,29 @@ class ManualAssignmentListSerializer(serializers.ModelSerializer):
     def get_can_open_for_coach(self, obj):
         from .lock_utils import can_open_assignment_for_coach
         request = self.context.get('request')
-        return can_open_assignment_for_coach(obj, getattr(request, 'user', None))
+        return can_open_assignment_for_coach(
+            obj, getattr(request, 'user', None), grace_days=self._lock_grace_days(obj),
+        )
 
     def get_can_set_control_date(self, obj):
         from .lock_utils import can_set_new_control_date
         request = self.context.get('request')
-        return can_set_new_control_date(obj, getattr(request, 'user', None))
+        return can_set_new_control_date(
+            obj, getattr(request, 'user', None), grace_days=self._lock_grace_days(obj),
+        )
+
+    def get_can_request_unlock(self, obj):
+        from .lock_utils import can_request_assignment_unlock
+        request = self.context.get('request')
+        return can_request_assignment_unlock(
+            obj, getattr(request, 'user', None), grace_days=self._lock_grace_days(obj),
+        )
+
+    def get_unlock_requested_by_name(self, obj):
+        requester = getattr(obj, 'unlock_requested_by', None)
+        if not requester:
+            return None
+        return requester.get_full_name() or requester.username
 
     def to_representation(self, instance):
         # Project only for serialization; never persist the read-time status.
@@ -316,6 +388,8 @@ class ManualAssignmentDetailSerializer(serializers.ModelSerializer):
     can_override_control_lock = serializers.SerializerMethodField()
     can_open_for_coach = serializers.SerializerMethodField()
     can_set_control_date = serializers.SerializerMethodField()
+    can_request_unlock = serializers.SerializerMethodField()
+    unlock_requested_by_name = serializers.SerializerMethodField()
     control_opened_by_name = serializers.SerializerMethodField()
     has_been_notified = serializers.SerializerMethodField()
     deletion_audit = serializers.SerializerMethodField()
@@ -337,6 +411,8 @@ class ManualAssignmentDetailSerializer(serializers.ModelSerializer):
             'report_summary', 'is_control_locked', 'can_override_control_lock',
             'control_opened_for_coach', 'control_opened_at', 'control_opened_by_name',
             'can_open_for_coach', 'can_set_control_date',
+            'unlock_requested_at', 'unlock_request_reason',
+            'unlock_requested_by_name', 'can_request_unlock',
             'has_been_notified', 'deletion_audit',
             'is_active', 'created_at', 'updated_at'
         ]
@@ -404,6 +480,17 @@ class ManualAssignmentDetailSerializer(serializers.ModelSerializer):
         from .lock_utils import can_set_new_control_date
         request = self.context.get('request')
         return can_set_new_control_date(obj, getattr(request, 'user', None))
+
+    def get_can_request_unlock(self, obj):
+        from .lock_utils import can_request_assignment_unlock
+        request = self.context.get('request')
+        return can_request_assignment_unlock(obj, getattr(request, 'user', None))
+
+    def get_unlock_requested_by_name(self, obj):
+        requester = getattr(obj, 'unlock_requested_by', None)
+        if not requester:
+            return None
+        return requester.get_full_name() or requester.username
 
     def get_control_opened_by_name(self, obj):
         opener = getattr(obj, 'control_opened_by', None)
@@ -607,12 +694,20 @@ class ManualAssignmentCreateSerializer(serializers.ModelSerializer):
                     continue
                 if cid in duplicate_ids:
                     title = (task.get('title') or '').strip()
-                    titles.append(f'{title} (#{cid})' if title else f'#{cid}')
-        label = ', '.join(dict.fromkeys(titles))
+                    if title:
+                        titles.append(title)
+        unique_titles = list(dict.fromkeys(titles))
+        if len(unique_titles) > 5:
+            shown = ', '.join(unique_titles[:5])
+            label = f'{shown} ve {len(unique_titles) - 5} içerik daha'
+        elif unique_titles:
+            label = ', '.join(unique_titles)
+        else:
+            label = f'{len(duplicate_ids)} içerik'
         raise serializers.ValidationError({
             'lessons': (
-                'Bu öğrenciye aşağıdaki içerik(ler) zaten atanmış ve henüz kontrol edilmemiş: '
-                f'{label}. Önce mevcut ödevi kontrol edin/silin, sonra tekrar atayın.'
+                f'Bu öğrenciye şu içerikler zaten atanmış ve kontrol edilmemiş: {label}. '
+                'Önce mevcut ödevi kontrol edin veya silin.'
             ),
         })
 

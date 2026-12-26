@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, CalendarDays, Check, ChevronLeft, ChevronRight, Search, Settings2, UsersRound } from 'lucide-react';
+import { ArrowLeft, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Layers, Search, Settings2, Users, UsersRound } from 'lucide-react';
 import {
   fetchCoachPeriodAttendanceContext,
   fetchCoachPeriodDayRoster,
@@ -12,7 +12,7 @@ import {
   type CoachPeriodClassroom,
 } from '@/lib/academic-api';
 import { fetchAttendanceFollowup } from '@/lib/coaching-api';
-import type { Library } from '@/lib/kutuphane-api';
+import { fetchLibraries, fetchLibrary, type Library } from '@/lib/kutuphane-api';
 import { KutuphanePathProvider } from '@/components/kutuphane/KutuphanePathProvider';
 import { ADMIN_KUTUPHANE_BASE, COACH_KUTUPHANE_BASE } from '@/lib/kutuphane-routes';
 import { useAuth } from '@/lib/contexts/AuthContext';
@@ -20,10 +20,11 @@ import { useKurum } from '@/lib/contexts/KurumContext';
 import ClassAttendanceEditor from './ClassAttendanceEditor';
 import DayStatusList from './DayStatusList';
 import LibraryAttendancePanel from './LibraryAttendancePanel';
+import YoklamaStudentDrawer from './YoklamaStudentDrawer';
 import { CLASS_STATE_LABEL, classState, formatLongDate, groupClassrooms, istanbulToday, shiftISO } from './attendance-utils';
 import styles from './Yoklama.module.css';
 
-const LibraryEditor = dynamic(() => import('@/components/kutuphane/SalonDetailPage').then((module) => module.YoklamaTab));
+const LibraryEditor = dynamic(() => import('@/components/kutuphane/yoklama/YoklamaTab'));
 
 type Tab = 'classes' | 'day' | 'library';
 type Filter = 'all' | 'pending' | 'done';
@@ -48,6 +49,28 @@ export default function AttendanceCenter({
   const [date, setDate] = useState(initialDate ?? istanbulToday);
   const [tab, setTab] = useState<Tab>('classes');
   const [filter, setFilter] = useState<Filter>('all');
+  const [urlHydrated, setUrlHydrated] = useState(false);
+
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const t = sp.get('tab');
+    const f = sp.get('filter');
+    if (t === 'classes' || t === 'day' || t === 'library') setTab(t);
+    if (f === 'all' || f === 'pending' || f === 'done') setFilter(f);
+    setUrlHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!urlHydrated) return;
+    const sp = new URLSearchParams(window.location.search);
+    sp.set('date', date);
+    if (tab === 'classes') sp.delete('tab');
+    else sp.set('tab', tab);
+    if (filter === 'all') sp.delete('filter');
+    else sp.set('filter', filter);
+    const qs = sp.toString();
+    window.history.replaceState(null, '', qs ? `${window.location.pathname}?${qs}` : window.location.pathname);
+  }, [date, filter, tab, urlHydrated]);
   const [query, setQuery] = useState('');
   const [ctx, setCtx] = useState<CoachPeriodAttendanceContext | null>(null);
   const [ctxError, setCtxError] = useState(false);
@@ -56,6 +79,7 @@ export default function AttendanceCenter({
   const [dayLoading, setDayLoading] = useState(false);
   const [followupPending, setFollowupPending] = useState<number | null>(null);
   const [editing, setEditing] = useState<Editing | null>(null);
+  const [drawerStudentId, setDrawerStudentId] = useState<number | null>(null);
   const [room, setRoom] = useState<Library | null>(null);
   const pendingOpen = useRef(initialClassroomId);
   const ctxSeq = useRef(0);
@@ -146,9 +170,15 @@ export default function AttendanceCenter({
     }));
   }, [classes, filter, query]);
 
+  const [actionError, setActionError] = useState('');
   const openClass = (row: CoachPeriodClassroom) => {
     const termId = row.term_id ?? ctx?.active_term_id;
-    if (termId) setEditing({ id: row.id, name: row.ad, termId });
+    if (!termId) {
+      setActionError(`${row.ad} sınıfı için aktif dönem bulunamadı.`);
+      return;
+    }
+    setActionError('');
+    setEditing({ id: row.id, name: row.ad, termId });
   };
 
   const onSaved = () => {
@@ -158,48 +188,83 @@ export default function AttendanceCenter({
 
   const closeRoom = () => {
     setRoom(null);
+    setDay(null);
   };
+
+  const openLibraryById = useCallback(async (libraryId: string) => {
+    setActionError('');
+    try {
+      const listRes = await fetchLibraries({ attendanceDate: date });
+      const found = listRes.success && Array.isArray(listRes.data)
+        ? listRes.data.find((item) => item.id === libraryId)
+        : undefined;
+      if (found) {
+        setRoom(found);
+        return;
+      }
+      const singleRes = await fetchLibrary(libraryId);
+      if (singleRes.success && singleRes.data) {
+        setRoom(singleRes.data);
+        return;
+      }
+      setActionError('Kütüphane salonu bulunamadı.');
+    } catch {
+      setActionError('Kütüphane salonu açılamadı.');
+    }
+  }, [date]);
 
   const dateLabel = formatLongDate(date);
   const visibleCount = groups.reduce((total, group) => total + group.items.length, 0);
 
   return (
-    <div className={styles.page}>
-      <header className={styles.hero}>
-        <div className={styles.heroTop}>
-          <div className={styles.heroTitle}>
-            <h1>Yoklama</h1>
-            <p>{[activeSube?.ad, ctx?.active_year?.yil_str].filter(Boolean).join(' · ') || 'Sınıf ve kütüphane yoklaması'}</p>
-          </div>
-          <div className={styles.heroActions}>
-            <Link className={styles.btn} href={`${followupPath}?date=${date}&range=today`}>
-              <UsersRound size={16} aria-hidden /> Devamsızlık takibi
-              {followupPending ? <span className={styles.badge} aria-label={`${followupPending} takip bekleyen`}>{followupPending}</span> : null}
-            </Link>
-            {canConfigure && (
-              <Link className={styles.btn} href="/admin/yoklama/otomasyon">
-                <Settings2 size={16} aria-hidden /> Raporlar ve veli mesajları
-              </Link>
+    <div className={styles.page} data-yoklama-bento="center">
+      <header className={styles.topHeader}>
+        <div className={styles.topHeading}>
+          <h1>Yoklama</h1>
+          <p>{[activeSube?.ad, ctx?.active_year?.yil_str, dateLabel].filter(Boolean).join(' · ') || 'Sınıf ve kütüphane yoklaması'}</p>
+        </div>
+        <div className={styles.topActions}>
+          <div className={styles.dateNav}>
+            <button type="button" className={styles.iconBtn} aria-label="Önceki gün"
+              onClick={() => setDate((value) => shiftISO(value, -1))}><ChevronLeft size={16} aria-hidden /></button>
+            <label className={styles.dateField}>
+              <CalendarDays size={15} aria-hidden />
+              <input type="date" aria-label="Yoklama tarihi" value={date}
+                onChange={(event) => { if (event.target.value) setDate(event.target.value); }} />
+            </label>
+            <button type="button" className={styles.iconBtn} aria-label="Sonraki gün"
+              onClick={() => setDate((value) => shiftISO(value, 1))}><ChevronRight size={16} aria-hidden /></button>
+            {date !== istanbulToday() && (
+              <button type="button" className={styles.btn}
+                onClick={() => setDate(istanbulToday())}>Bugün</button>
             )}
           </div>
-        </div>
-        <div className={styles.dateNav}>
-          <button type="button" className={styles.iconBtn} aria-label="Önceki gün" disabled={Boolean(room)}
-            onClick={() => setDate((value) => shiftISO(value, -1))}><ChevronLeft size={18} aria-hidden /></button>
-          <label className={styles.dateField}>
-            <CalendarDays size={17} aria-hidden />
-            <input type="date" aria-label="Yoklama tarihi" value={date} disabled={Boolean(room)}
-              onChange={(event) => { if (event.target.value) setDate(event.target.value); }} />
-          </label>
-          <button type="button" className={styles.iconBtn} aria-label="Sonraki gün" disabled={Boolean(room)}
-            onClick={() => setDate((value) => shiftISO(value, 1))}><ChevronRight size={18} aria-hidden /></button>
-          {date !== istanbulToday() && (
-            <button type="button" className={styles.btn} disabled={Boolean(room)}
-              onClick={() => setDate(istanbulToday())}>Bugün</button>
+          <Link className={`${styles.btn} ${styles.btnPrimary}`} href={`${followupPath}?date=${date}&mode=today`}>
+            <UsersRound size={15} aria-hidden /> Devam Analizi
+            {followupPending ? <span className={styles.badge} aria-label={`${followupPending} takip bekleyen`}>{followupPending}</span> : null}
+          </Link>
+          {canConfigure && (
+            <Link className={styles.btn} href="/admin/yoklama/otomasyon">
+              <Settings2 size={15} aria-hidden /> Otomasyon
+            </Link>
           )}
-          <span className={styles.dateLong}>{dateLabel}</span>
         </div>
       </header>
+
+      <div className={styles.tabsRow}>
+        <div className={styles.tabs} role="tablist" aria-label="Yoklama türü">
+          <button type="button" role="tab" className={styles.tab} aria-selected={!room && tab === 'classes'} onClick={() => { setRoom(null); setTab('classes'); }}>Sınıflar</button>
+          <button type="button" role="tab" className={styles.tab} aria-selected={!room && tab === 'day'} onClick={() => { setRoom(null); setTab('day'); }}>Günlük liste</button>
+          <button type="button" role="tab" className={styles.tab} aria-selected={Boolean(room) || tab === 'library'} onClick={() => { setRoom(null); setTab('library'); }}>Kütüphane</button>
+        </div>
+        {!room && tab === 'classes' && classes.length > 0 && (
+          <label className={styles.search}>
+            <Search size={15} aria-hidden />
+            <input type="search" placeholder="Sınıf ara" aria-label="Sınıf ara" value={query}
+              onChange={(event) => setQuery(event.target.value)} />
+          </label>
+        )}
+      </div>
 
       {room ? (
         <section className={`${styles.panel} ${styles.stack}`} aria-label={`${room.ad} kütüphane yoklaması`}>
@@ -210,17 +275,17 @@ export default function AttendanceCenter({
             <h2>{room.ad}</h2>
           </div>
           <KutuphanePathProvider basePath={portal === 'coach' ? COACH_KUTUPHANE_BASE : ADMIN_KUTUPHANE_BASE}>
-            <LibraryEditor key={room.id} initialDate={date} libraryId={room.id} libraryName={room.ad}
+            <LibraryEditor key={room.id} initialDate={date} controlledDate={date} onDateChange={setDate}
+              libraryId={room.id} libraryName={room.ad}
               librarySubeId={room.sube_id} librarySubeAdi={room.sube_adi} />
           </KutuphanePathProvider>
         </section>
       ) : (
         <>
-          <div className={styles.tabs} role="tablist" aria-label="Yoklama türü">
-            <button type="button" role="tab" className={styles.tab} aria-selected={tab === 'classes'} onClick={() => setTab('classes')}>Sınıflar</button>
-            <button type="button" role="tab" className={styles.tab} aria-selected={tab === 'day'} onClick={() => setTab('day')}>Günlük liste</button>
-            <button type="button" role="tab" className={styles.tab} aria-selected={tab === 'library'} onClick={() => setTab('library')}>Kütüphane</button>
-          </div>
+
+          {actionError && tab !== 'classes' ? (
+            <div role="alert" className={styles.alert}><span>{actionError}</span></div>
+          ) : null}
 
           {tab === 'library' && (
             <LibraryAttendancePanel key={contextKey} date={date} onOpen={setRoom} />
@@ -229,6 +294,8 @@ export default function AttendanceCenter({
           {tab === 'day' && (
             <DayStatusList data={day} loading={dayLoading} error={dayError} dateLabel={dateLabel}
               onRetry={() => void loadDay()}
+              onOpenStudent={(id) => setDrawerStudentId(id)}
+              onOpenLibrary={(id) => void openLibraryById(id)}
               onOpenClass={(id) => {
                 const row = classes.find((item) => item.id === id);
                 if (row) openClass(row);
@@ -251,28 +318,54 @@ export default function AttendanceCenter({
                 </div>
               ) : (
                 <>
-                  <div className={styles.progress}>
-                    <div className={styles.progressHead}>
-                      <span>Bugünkü periyotlar</span>
-                      <strong>{takenPeriods} / {periods.length} alındı</strong>
-                    </div>
-                    <div className={styles.bar} role="progressbar" aria-label="Alınan periyot oranı"
-                      aria-valuemin={0} aria-valuemax={periods.length || 1} aria-valuenow={takenPeriods}>
-                      <span style={{ width: `${periods.length ? (takenPeriods / periods.length) * 100 : 0}%` }} />
+                  {actionError ? (
+                    <div role="alert" className={styles.alert}><span>{actionError}</span></div>
+                  ) : null}
+                  <div className={styles.kpiGrid} role="group" aria-label="Yoklama özeti">
+                    <button type="button" className={styles.kpiCard} data-tone="primary"
+                      aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>
+                      <span className={styles.kpiBody}>
+                        <span className={styles.kpiLabel}>Toplam sınıf</span>
+                        <strong className={styles.kpiVal}>{classes.length}</strong>
+                        <span className={styles.kpiHint}>Aktif şube</span>
+                      </span>
+                      <span className={styles.kpiIcon} aria-hidden><Layers size={19} /></span>
+                    </button>
+                    <button type="button" className={styles.kpiCard} data-tone="warn"
+                      aria-pressed={filter === 'pending'} onClick={() => setFilter('pending')}>
+                      <span className={styles.kpiBody}>
+                        <span className={styles.kpiLabel}>Bekleyen</span>
+                        <strong className={styles.kpiVal}>{stateCounts.pending}</strong>
+                        <span className={styles.kpiHint}>{stateCounts.pending ? 'Bekliyor' : 'Bekleyen yok'}</span>
+                      </span>
+                      <span className={styles.kpiIcon} aria-hidden><Clock size={19} /></span>
+                    </button>
+                    <button type="button" className={styles.kpiCard} data-tone="good"
+                      aria-pressed={filter === 'done'} onClick={() => setFilter('done')}>
+                      <span className={styles.kpiBody}>
+                        <span className={styles.kpiLabel}>Alınan</span>
+                        <strong className={styles.kpiVal}>{stateCounts.done}</strong>
+                        <span className={styles.kpiHint}>Tamamlanan</span>
+                      </span>
+                      <span className={styles.kpiIcon} aria-hidden><CheckCircle2 size={19} /></span>
+                    </button>
+                    <div className={styles.kpiCard} data-tone={periods.length ? 'primary' : 'muted'}>
+                      <span className={styles.kpiBody}>
+                        <span className={styles.kpiLabel}>Bugünkü periyot</span>
+                        <strong className={styles.kpiVal}>{periods.length ? `${takenPeriods}/${periods.length}` : '0'}</strong>
+                        <span className={styles.kpiHint}>{periods.length ? 'Alınan oran' : 'Ders yok'}</span>
+                      </span>
+                      <span className={styles.kpiIcon} aria-hidden><CalendarDays size={19} /></span>
                     </div>
                   </div>
-                  <div className={styles.toolbar}>
-                    <div className={styles.chips} role="group" aria-label="Duruma göre süz">
-                      <button type="button" className={styles.chip} aria-pressed={filter === 'all'} onClick={() => setFilter('all')}>Tümü <b>{classes.length}</b></button>
-                      <button type="button" className={styles.chip} aria-pressed={filter === 'pending'} onClick={() => setFilter('pending')}>Bekleyen <b>{stateCounts.pending}</b></button>
-                      <button type="button" className={styles.chip} aria-pressed={filter === 'done'} onClick={() => setFilter('done')}>Alınan <b>{stateCounts.done}</b></button>
+                  {!periods.length && ctx.last_attendance_date ? (
+                    <div className={styles.infoBanner}>
+                      <span>Bugün planlı ders yok. Son alınan yoklama: <strong>{formatLongDate(ctx.last_attendance_date)}</strong></span>
+                      <button type="button" className={styles.btn} onClick={() => setDate(ctx.last_attendance_date!)}>
+                        Son yoklama gününe git
+                      </button>
                     </div>
-                    <label className={styles.search}>
-                      <Search size={16} aria-hidden />
-                      <input type="search" placeholder="Sınıf ara" aria-label="Sınıf ara" value={query}
-                        onChange={(event) => setQuery(event.target.value)} />
-                    </label>
-                  </div>
+                  ) : null}
                   {!visibleCount ? (
                     <div className={styles.state}>
                       <h3>{filter === 'pending' && !query ? 'Bekleyen yoklama kalmadı' : 'Bu filtrede sınıf yok'}</h3>
@@ -287,7 +380,8 @@ export default function AttendanceCenter({
                             <button key={row.id} type="button" className={styles.card} data-state={state}
                               onClick={() => openClass(row)} aria-label={`${row.ad} yoklamasını aç`}>
                               <div className={styles.cardHead}>
-                                <div><strong>{row.ad}</strong><small>{row.ogrenci_sayisi} öğrenci</small></div>
+                                <span className={styles.cardIcon} data-state={state} aria-hidden><Users size={16} /></span>
+                                <div className={styles.cardMeta}><strong>{row.ad}</strong><small>{row.ogrenci_sayisi} öğrenci</small></div>
                                 <span className={styles.stateTag} data-state={state}>{CLASS_STATE_LABEL[state]}</span>
                               </div>
                               {row.periods.length > 0 && (
@@ -323,6 +417,14 @@ export default function AttendanceCenter({
           date={date}
           onExit={() => setEditing(null)}
           onSaved={onSaved}
+        />
+      )}
+      {drawerStudentId && (
+        <YoklamaStudentDrawer
+          studentId={drawerStudentId}
+          date={date}
+          onClose={() => setDrawerStudentId(null)}
+          onChanged={onSaved}
         />
       )}
     </div>

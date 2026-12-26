@@ -56,8 +56,6 @@ import type {
   PuanAyarlari,
   PuanYilSeti,
   KatsayiKind,
-  OptikFormDetay,
-  OptikFormOzet,
   ExamPublishStatus,
   ExamPublishPreview,
   ExamPublishDispatch,
@@ -387,23 +385,42 @@ export const examApi = {
   denemeSalonlari: () =>
     request<DenemeSalon[]>('/api/coaching/olcme-degerlendirme/deneme-salonlari/'),
 
-  saveDenemeSalon: (name: string, capacity: number, inactiveSeats?: number[]) =>
+  denemeSalonlariOzet: () =>
+    request<{ missing_rooms: { name: string; usage_count: number; suggested_capacity: number }[] }>(
+      '/api/coaching/olcme-degerlendirme/deneme-salonlari/ozet/',
+    ),
+
+  saveDenemeSalon: (
+    name: string,
+    capacity: number,
+    inactiveSeats?: number[],
+    opts?: { noOverwrite?: boolean; strictInactive?: boolean },
+  ) =>
     request<DenemeSalon>('/api/coaching/olcme-degerlendirme/deneme-salonlari/', {
       method: 'POST',
       body: JSON.stringify({
         name,
         capacity,
         ...(inactiveSeats ? { inactive_seats: inactiveSeats } : {}),
+        ...(opts?.noOverwrite ? { no_overwrite: true } : {}),
+        ...(opts?.strictInactive ? { strict_inactive: true } : {}),
       }),
     }),
 
-  updateDenemeSalon: (id: number, name: string, capacity: number, inactiveSeats?: number[]) =>
+  updateDenemeSalon: (
+    id: number,
+    name: string,
+    capacity: number,
+    inactiveSeats?: number[],
+    opts?: { strictInactive?: boolean },
+  ) =>
     request<DenemeSalon>(`/api/coaching/olcme-degerlendirme/deneme-salonlari/${id}/`, {
       method: 'PATCH',
       body: JSON.stringify({
         name,
         capacity,
         ...(inactiveSeats ? { inactive_seats: inactiveSeats } : {}),
+        ...(opts?.strictInactive ? { strict_inactive: true } : {}),
       }),
     }),
 
@@ -690,13 +707,21 @@ export const answerKeyApi = {
       { method: 'PATCH', body: JSON.stringify({ items }) },
     ),
 
-  /** Tüm sınav için sırayla toplu kazanım ata */
-  bulkAssignOutcomes: (examId: number, akId: number, texts: string[], createIfMissing = true) =>
+  /** Tüm sınav için sırayla toplu kazanım ata (dryRun=true: kaydetmeden önizleme) */
+  bulkAssignOutcomes: (
+    examId: number,
+    akId: number,
+    texts: string[],
+    createIfMissing = true,
+    dryRun = false,
+  ) =>
     request<{
+      dry_run?: boolean;
       matched: number;
       created: number;
       /** Maarif kataloğunda yoktu; birebir YKS (2018) kazanımına bağlandı */
       yks_matched?: number;
+      unmatched?: number;
       /** Başka derse ait olduğu için yazılmayan satır sayısı */
       foreign_subject: number;
       total: number;
@@ -719,7 +744,7 @@ export const answerKeyApi = {
       }[];
     }>(
       `${BASE}/${examId}/answer-keys/${akId}/bulk-assign-outcomes/`,
-      { method: 'POST', body: JSON.stringify({ texts, create_if_missing: createIfMissing }) },
+      { method: 'POST', body: JSON.stringify({ texts, create_if_missing: createIfMissing, dry_run: dryRun }) },
     ),
 };
 
@@ -1745,68 +1770,4 @@ export const oturumAyarlariApi = {
       `${OTURUM_AYAR_BASE}/ogrenciler/`,
       { method: 'PATCH', body: JSON.stringify({ ogrenci_id: ogrenciId, preference }) },
     ),
-};
-
-const OPTIK_BASE = '/api/coaching/olcme-degerlendirme/optik-formlar';
-
-async function downloadOptik(url: string, init: RequestInit, fallback: string) {
-  const res = await fetch(url, {
-    ...init,
-    credentials: 'include',
-    headers: { ...getContextHeaders(), ...(init.headers || {}) },
-  });
-  if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
-    throw new Error((err as { error?: string })?.error || 'PDF indirilemedi.');
-  }
-  const blob = await res.blob();
-  const name = filenameFromDisposition(res.headers.get('content-disposition'), fallback);
-  await downloadPdfBlob(blob, name);
-}
-
-export const optikFormApi = {
-  list: () => request<OptikFormOzet[]>(`${OPTIK_BASE}/`),
-
-  detail: (id: number) => request<OptikFormDetay>(`${OPTIK_BASE}/${id}/`),
-
-  create: async (ad: string, pdf: File, preset: string) => {
-    const form = new FormData();
-    form.append('ad', ad);
-    form.append('pdf', pdf);
-    if (preset) form.append('preset', preset);
-    const res = await fetch(`${OPTIK_BASE}/`, {
-      method: 'POST',
-      credentials: 'include',
-      headers: await getMutatingHeaders(),
-      body: form,
-    });
-    if (!res.ok) {
-      const err = await res.json().catch(() => ({}));
-      throw new Error((err as { error?: string })?.error || 'Form kaydedilemedi.');
-    }
-    return res.json() as Promise<OptikFormDetay>;
-  },
-
-  update: (id: number, data: Partial<OptikFormDetay> & { preset?: string }) =>
-    request<OptikFormDetay>(`${OPTIK_BASE}/${id}/`, {
-      method: 'PATCH',
-      body: JSON.stringify(data),
-    }),
-
-  saveAlanlar: (id: number, alanlar: OptikFormDetay['alanlar']) =>
-    request<OptikFormDetay>(`${OPTIK_BASE}/${id}/alanlar/`, {
-      method: 'PUT',
-      body: JSON.stringify({ alanlar }),
-    }),
-
-  remove: (id: number) => request<void>(`${OPTIK_BASE}/${id}/`, { method: 'DELETE' }),
-
-  preview: (id: number) => downloadOptik(`${OPTIK_BASE}/${id}/onizleme/`, { method: 'POST' }, 'optik-onizleme.pdf'),
-
-  yazdir: (examId: number, formId: number, participantIds: number[]) =>
-    downloadOptik(`${BASE}/${examId}/optik-yazdir/`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ form_id: formId, participant_ids: participantIds }),
-    }, 'optik.pdf'),
 };

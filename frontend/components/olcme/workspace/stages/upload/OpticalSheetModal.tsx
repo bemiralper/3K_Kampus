@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Check,
   Copy,
@@ -82,7 +83,7 @@ export default function OpticalSheetModal({
     return Object.keys(draftAnswers).length + (bookletChanged ? 1 : 0);
   }, [sheet, draftAnswers, draftBooklet]);
 
-  if (!answerId) return null;
+  if (!answerId || typeof document === 'undefined') return null;
 
   const setBubble = (qNo: number, currentOriginal: string, val: string) => {
     const next = val === (draftAnswers[String(qNo)] ?? currentOriginal) ? '' : val;
@@ -127,9 +128,9 @@ export default function OpticalSheetModal({
 
   const titleName = sheet?.matched_student_name || sheet?.raw_student_name || 'Sanal Optik Form';
 
-  return (
+  return createPortal(
     <div
-      className={u.modalBackdrop}
+      className={`${w.wsTokens} ${u.modalBackdrop}`}
       role="dialog"
       aria-modal="true"
       aria-label="Sanal optik form"
@@ -335,6 +336,7 @@ export default function OpticalSheetModal({
           </div>
         </footer>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

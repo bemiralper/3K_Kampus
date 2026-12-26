@@ -1,0 +1,163 @@
+.wrap {
+  display: grid;
+  gap: 7px;
+}
+
+.label {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--coach-muted, #6b7a90);
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.stepper {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  height: 40px;
+  padding: 3px;
+  border-radius: 12px;
+  border: 1px solid var(--coach-border, #e3e8f0);
+  background: var(--coach-surface, #f5f7fb);
+  min-width: 0;
+}
+
+.stepBtn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 32px;
+  padding: 0 9px;
+  border: 0;
+  border-radius: 9px;
+  background: var(--coach-card, #ffffff);
+  color: var(--coach-text, #0f1b2d);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgba(15, 27, 45, 0.06);
+  transition: background .12s ease, color .12s ease;
+}
+
+.stepBtn:hover {
+  background: var(--coach-primary-soft, #e3f0fa);
+  color: var(--coach-primary, #0262a7);
+}
+
+.input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: none;
+  background: transparent;
+  color: var(--coach-text, #0f1b2d);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  letter-spacing: 0.03em;
+}
+
+.nowBtn {
+  flex: 0 0 auto;
+  height: 40px;
+  padding: 0 12px;
+  border-radius: 12px;
+  border: 1px solid var(--coach-border, #e3e8f0);
+  background: var(--coach-card, #ffffff);
+  color: var(--coach-primary, #0262a7);
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .12s ease, border-color .12s ease;
+}
+
+.nowBtn:hover {
+  background: var(--coach-primary-soft, #e3f0fa);
+  border-color: transparent;
+}
+
+.clearBtn {
+  flex: 0 0 auto;
+  display: inline-grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  border: 1px solid var(--coach-border, #e3e8f0);
+  background: var(--coach-card, #ffffff);
+  color: var(--coach-muted, #6b7a90);
+  cursor: pointer;
+}
+
+.clearBtn:hover {
+  background: var(--coach-bad-soft, #fde8e8);
+  color: var(--coach-bad, #e5484d);
+  border-color: transparent;
+}
+
+.presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preset {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--coach-border, #e3e8f0);
+  background: var(--coach-card, #ffffff);
+  color: var(--coach-muted, #6b7a90);
+  font: inherit;
+  font-size: 11.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  transition: all .12s ease;
+}
+
+.preset:hover {
+  border-color: var(--coach-border-strong, #cbd5e1);
+  color: var(--coach-text, #0f1b2d);
+}
+
+.preset[aria-pressed="true"] {
+  background: var(--coach-primary-soft, #e3f0fa);
+  border-color: var(--coach-primary, #0262a7);
+  color: var(--coach-primary, #0262a7);
+  font-weight: 700;
+}
+
+:global([data-coach-theme="dark"]) .label { color: #94a3b8; }
+:global([data-coach-theme="dark"]) .stepper { background: #0f172a; border-color: #273549; }
+:global([data-coach-theme="dark"]) .stepBtn { background: #1e293b; color: #f1f5f9; }
+:global([data-coach-theme="dark"]) .stepBtn:hover { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
+:global([data-coach-theme="dark"]) .input { color: #f1f5f9; background: transparent !important; border: 0 !important; box-shadow: none !important; }
+:global([data-coach-theme="dark"]) .nowBtn,
+:global([data-coach-theme="dark"]) .clearBtn,
+:global([data-coach-theme="dark"]) .preset {
+  background: #131c2b;
+  border-color: #273549;
+  color: #cbd5e1;
+}
+:global([data-coach-theme="dark"]) .nowBtn { color: #38bdf8; }
+:global([data-coach-theme="dark"]) .nowBtn:hover { background: rgba(56, 189, 248, 0.14); border-color: transparent; }
+:global([data-coach-theme="dark"]) .preset[aria-pressed="true"] {
+  background: rgba(56, 189, 248, 0.16);
+  border-color: #38bdf8;
+  color: #38bdf8;
+}

@@ -69,6 +69,10 @@ class Topic(models.Model):
         verbose_name = 'Konu'
         verbose_name_plural = 'Konular'
         ordering = ['subject', 'order']
+        indexes = [
+            models.Index(fields=['subject', 'program'], name='olcme_topic_subj_prog_idx'),
+            models.Index(fields=['subject', 'order'], name='olcme_topic_subj_ord_idx'),
+        ]
 
     def __str__(self):
         prefix = f'[{self.code}] ' if self.code else ''
@@ -91,6 +95,10 @@ class Outcome(models.Model):
         verbose_name = 'Kazanim'
         verbose_name_plural = 'Kazanimlar'
         ordering = ['topic', 'order']
+        indexes = [
+            models.Index(fields=['topic', 'is_active'], name='olcme_out_topic_act_idx'),
+            models.Index(fields=['code'], name='olcme_out_code_idx'),
+        ]
 
     def __str__(self):
         return f'[{self.code}] {self.text[:60]}' if self.code else self.text[:60]
@@ -112,6 +120,10 @@ class SubOutcome(models.Model):
         verbose_name = 'Alt Kazanim'
         verbose_name_plural = 'Alt Kazanimlar'
         ordering = ['outcome', 'order']
+        indexes = [
+            models.Index(fields=['outcome', 'is_active'], name='olcme_subout_out_act_idx'),
+            models.Index(fields=['code'], name='olcme_subout_code_idx'),
+        ]
 
     def __str__(self):
         return f'[{self.code}] {self.text[:60]}' if self.code else self.text[:60]

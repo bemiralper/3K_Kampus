@@ -106,12 +106,43 @@ class HaftalikProgramTest(TestCase):
         self.assertEqual(monday['items'][0]['kind'], 'gorusme')
         self.assertEqual(monday['items'][0]['time'], '10:30')
         self.assertEqual(monday['items'][0]['title'], 'Haftalık takip')
+        self.assertEqual(monday['items'][0]['student_id'], self.student.id)
+        self.assertIsNotNone(monday['items'][0]['meeting_id'])
         homework = monday['items'][1]
         self.assertEqual(homework['kind'], 'odev')
         self.assertEqual(homework['title'], '2 ödev kontrol')
+        self.assertEqual(homework['student_id'], self.student.id)
+        self.assertEqual(homework['assignment_count'], 2)
+        self.assertIsNone(homework['assignment_id'])
         self.assertEqual(homework['status_label'], 'Gecikti')
+        self.assertEqual(homework['control_state'], 'overdue')
+        self.assertFalse(homework['is_postponed'])
         self.assertIn('Paragraf seti', homework['detail'])
         self.assertEqual(data['counts'], {'odev': 1, 'gorusme': 1})
+
+    def test_postponed_status_is_exposed(self):
+        ManualAssignment.objects.filter(
+            coach=self.coach_user, student=self.student, title='Paragraf seti',
+        ).update(postpone_count=2)
+        self.client.force_authenticate(user=self.coach_user)
+        response = self.client.get(WEEK_URL, {'week': '2026-10-12'})
+        self.assertEqual(response.status_code, 200)
+        homework = response.json()['data']['days'][0]['items'][1]
+        self.assertEqual(homework['control_state'], 'postponed')
+        self.assertEqual(homework['status_label'], 'Ertelendi')
+        self.assertTrue(homework['is_postponed'])
+        self.assertEqual(homework['postpone_count'], 2)
+
+    @patch('apps.communication.application.html_to_pdf.render_html_to_pdf', return_value=b'%PDF-1.4 daily')
+    def test_daily_pdf_download(self, mock_render):
+        self.client.force_authenticate(user=self.coach_user)
+        response = self.client.get(PDF_URL, {'week': '2026-10-12', 'date': '2026-10-12'})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'application/pdf')
+        self.assertIn('Mehmet-Koc-2026-10-12-gunluk.pdf', response['Content-Disposition'])
+        self.assertTrue(response.content.startswith(b'%PDF'))
+        mock_render.assert_called_once()
+        self.assertFalse(mock_render.call_args.kwargs.get('landscape'))
 
     def test_admin_can_pick_coach(self):
         self.client.force_authenticate(user=self.admin)

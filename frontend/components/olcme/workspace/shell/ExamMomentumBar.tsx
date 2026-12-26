@@ -136,8 +136,22 @@ export default function ExamMomentumBar({
               <span className={w.mStatLabelFull}>Soru &amp; Anahtar</span>
               <span className={w.mStatLabelShort}>Soru</span>
             </span>
-            <span className={w.mStatVal}>{readiness.questions}</span>
-            <span className={w.mStatSub}>{readiness.sections} bölüm</span>
+            <span className={w.mStatVal}>
+              {readiness.questions}
+              {readiness.optionalQuestions > 0 && (
+                <small style={{ fontSize: 12, fontWeight: 600, color: 'var(--ws-muted)', marginLeft: 4 }}>
+                  +{readiness.optionalQuestions} seç.
+                </small>
+              )}
+            </span>
+            <span className={w.mStatSub}>
+              {readiness.sections} bölüm
+              {readiness.keyItemCount > 0 && (
+                <span className={w.mStatLabelFull}>
+                  {` · Kazanım %${Math.round((readiness.outcomeCount / readiness.keyItemCount) * 100)}`}
+                </span>
+              )}
+            </span>
           </button>
 
           <button type="button" className={w.mStat} onClick={() => onSelectStage('sonuc')}>

@@ -133,7 +133,7 @@ class AttendanceFollowupServiceTest(TestCase):
         self.assertEqual(notes.count(), 1)
         n = notes.first()
         self.assertIn('Ayşe', n.mesaj)
-        self.assertEqual(n.url, f'/coach/gorevler?tab=yoklama&date={self.day.isoformat()}')
+        self.assertEqual(n.url, f'/coach/yoklama-takibi?date={self.day.isoformat()}')
         self.assertEqual(
             CoachingEvent.objects.filter(student=self.student, event_source='auto_attendance').count(),
             0,

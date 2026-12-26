@@ -787,7 +787,7 @@ def _xlsx_response(exam, rows, filename: str, kind: str):
 
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_roster_export(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -801,7 +801,7 @@ def exam_roster_export(request, exam_pk):
 
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_participant_search(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -1048,7 +1048,7 @@ def _notify_event_or_error(raw):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
 def exam_hatirlatma_preview(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
@@ -1284,11 +1284,20 @@ def _record_sinav_notify_campaign(
 
     campaign = None
     if campaign_id:
+        import logging
         try:
             campaign = OutboundCampaign.objects.filter(
-                id=campaign_id, kurum_id=exam.kurum_id,
+                id=campaign_id,
+                kurum_id=exam.kurum_id,
+                sube_id=exam.sube_id,
+                recipient_filter_json__origin=event_key,
+                recipient_filter_json__exam_id=exam.id,
             ).first()
-        except Exception:
+        except Exception as exc:
+            logging.getLogger(__name__).warning(
+                'Sınav bildirim kampanyası eşlenemedi (campaign_id=%s, exam_id=%s): %s',
+                campaign_id, exam.id, exc,
+            )
             campaign = None
 
     if campaign is not None:
@@ -1335,13 +1344,44 @@ def _record_sinav_notify_campaign(
     return campaign.id
 
 
-def _salon_row(row) -> dict:
+def _salon_row(row, usage_count: int = 0) -> dict:
     return {
         'id': row.id,
         'name': row.name,
         'capacity': row.capacity,
         'inactive_seats': row.inactive_seats or [],
+        'exam_usage_count': usage_count,
     }
+
+
+def _salon_usage_map(sube_id: int) -> dict[str, int]:
+    from django.db.models import Count
+    from ..models.roster import ExamRoom
+
+    rows = (
+        ExamRoom.objects
+        .filter(exam__sube_id=sube_id)
+        .values('name')
+        .annotate(c=Count('id'))
+    )
+    out: dict[str, int] = {}
+    for r in rows:
+        key = (r['name'] or '').strip().casefold()
+        if key:
+            out[key] = out.get(key, 0) + int(r['c'] or 0)
+    return out
+
+
+def _validate_salon_capacity(raw, default: int | None = 30) -> tuple[int | None, str | None]:
+    if raw in (None, ''):
+        return (default, None) if default is not None else (None, 'Kapasite girin.')
+    try:
+        cap = int(raw)
+    except (TypeError, ValueError):
+        return None, 'Kapasite tam sayı olmalıdır.'
+    if cap < 1 or cap > 5000:
+        return None, 'Kapasite 1 ile 5000 arasında olmalıdır.'
+    return cap, None
 
 
 def _salon_inactive(data, current=None) -> list:
@@ -1351,28 +1391,77 @@ def _salon_inactive(data, current=None) -> list:
     return parse_inactive_seats(data.get('inactive_seats'))
 
 
+@api_view(['GET'])
+@authentication_classes([SessionAuthentication])
+@permission_classes([IsAuthenticated, OlcmeModulePermission])
+def deneme_salonlari_ozet(request):
+    """Şubenin sınavlarında kullanıldığı hâlde katalogda eksik olan salon adlarını döndürür."""
+    ctx, err = mandatory_olcme_context(request)
+    if err:
+        return err
+    from django.db.models import Count, Max
+    from ..models.roster import DenemeSalon, ExamRoom
+
+    catalog_keys = {
+        (n or '').strip().casefold()
+        for n in DenemeSalon.objects.filter(sube_id=ctx['sube_id']).values_list('name', flat=True)
+    }
+    used_rows = (
+        ExamRoom.objects
+        .filter(exam__sube_id=ctx['sube_id'])
+        .values('name')
+        .annotate(usage_count=Count('id'), max_capacity=Max('capacity'))
+        .order_by('-usage_count', 'name')
+    )
+    missing = []
+    seen = set()
+    for item in used_rows:
+        name = (item['name'] or '').strip()
+        key = name.casefold()
+        if not name or key in catalog_keys or key in seen:
+            continue
+        seen.add(key)
+        missing.append({
+            'name': name,
+            'usage_count': int(item['usage_count'] or 0),
+            'suggested_capacity': max(1, int(item['max_capacity'] or 30)),
+        })
+    return Response({'missing_rooms': missing})
+
+
 @api_view(['GET', 'POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def deneme_salonlari(request):
-    """Şubenin kayıtlı deneme salonları. POST aynı adı günceller."""
+    """Şubenin kayıtlı deneme salonları. no_overwrite=true ise çakışmada 409 döner."""
     ctx, err = mandatory_olcme_context(request)
     if err:
         return err
     from ..models.roster import DenemeSalon
 
     if request.method == 'GET':
-        rows = DenemeSalon.objects.filter(sube_id=ctx['sube_id'])
-        return Response([_salon_row(r) for r in rows])
+        rows = list(DenemeSalon.objects.filter(sube_id=ctx['sube_id']))
+        usage = _salon_usage_map(ctx['sube_id'])
+        return Response([_salon_row(r, usage.get((r.name or '').strip().casefold(), 0)) for r in rows])
 
     name = (request.data.get('name') or '').strip()
     if not name:
         return Response({'error': 'Salon adı yazın.'}, status=400)
-    try:
-        capacity = max(1, int(request.data.get('capacity') or 30))
-    except (TypeError, ValueError):
-        capacity = 30
+    capacity, cap_err = _validate_salon_capacity(request.data.get('capacity'), default=30)
+    if cap_err:
+        return Response({'error': cap_err}, status=400)
+
+    inactive = _salon_inactive(request.data, [])
+    if request.data.get('strict_inactive'):
+        over = [n for n in inactive if n > capacity]
+        if over:
+            return Response({'error': f'Pasif sıra kapasiteyi ({capacity}) aşamaz: {over[0]}.'}, status=400)
+        if len({n for n in inactive if 1 <= n <= capacity}) >= capacity:
+            return Response({'error': 'Tüm sıralar pasif yapılamaz; en az 1 kullanılabilir yer kalmalıdır.'}, status=400)
+
     existing = DenemeSalon.objects.filter(sube_id=ctx['sube_id'], name__iexact=name).first()
+    if existing and request.data.get('no_overwrite'):
+        return Response({'error': f'"{existing.name}" adlı salon zaten kayıtlı.'}, status=409)
     if existing:
         existing.name = name
         existing.capacity = capacity
@@ -1384,9 +1473,10 @@ def deneme_salonlari(request):
             sube_id=ctx['sube_id'],
             name=name,
             capacity=capacity,
-            inactive_seats=_salon_inactive(request.data, []),
+            inactive_seats=inactive,
         )
-    return Response(_salon_row(row))
+    usage = _salon_usage_map(ctx['sube_id'])
+    return Response(_salon_row(row, usage.get((row.name or '').strip().casefold(), 0)))
 
 
 @api_view(['PATCH', 'DELETE'])
@@ -1409,15 +1499,22 @@ def deneme_salon_detail(request, salon_id):
     name = (request.data.get('name') or '').strip()
     if not name:
         return Response({'error': 'Salon adı yazın.'}, status=400)
-    try:
-        capacity = max(1, int(request.data.get('capacity') or row.capacity))
-    except (TypeError, ValueError):
-        capacity = row.capacity
+    capacity, cap_err = _validate_salon_capacity(request.data.get('capacity'), default=row.capacity)
+    if cap_err:
+        return Response({'error': cap_err}, status=400)
+    inactive = _salon_inactive(request.data, row.inactive_seats)
+    if request.data.get('strict_inactive'):
+        over = [n for n in inactive if n > capacity]
+        if over:
+            return Response({'error': f'Pasif sıra kapasiteyi ({capacity}) aşamaz: {over[0]}.'}, status=400)
+        if len({n for n in inactive if 1 <= n <= capacity}) >= capacity:
+            return Response({'error': 'Tüm sıralar pasif yapılamaz; en az 1 kullanılabilir yer kalmalıdır.'}, status=400)
     taken = DenemeSalon.objects.filter(sube_id=ctx['sube_id'], name__iexact=name).exclude(pk=row.pk)
     if taken.exists():
         return Response({'error': 'Bu adla kayıtlı salon var.'}, status=400)
     row.name = name
     row.capacity = capacity
-    row.inactive_seats = _salon_inactive(request.data, row.inactive_seats)
+    row.inactive_seats = inactive
     row.save(update_fields=['name', 'capacity', 'inactive_seats'])
-    return Response(_salon_row(row))
+    usage = _salon_usage_map(ctx['sube_id'])
+    return Response(_salon_row(row, usage.get((row.name or '').strip().casefold(), 0)))

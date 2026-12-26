@@ -52,14 +52,23 @@ class AnswerKeyItemSerializer(serializers.ModelSerializer):
 
         text = (obj.imported_outcome_text or obj.display_outcome_code() or '').strip()
         subject = getattr(getattr(obj, 'section', None), 'subject', None)
-        if subject and not subject.topics.exists():
+        if not text or not subject:
+            return ''
+
+        has_topics_cache = getattr(self, '_has_topics_cache', None)
+        if has_topics_cache is None:
+            has_topics_cache = self._has_topics_cache = {}
+        subj_id = subject.id
+        if subj_id not in has_topics_cache:
+            has_topics_cache[subj_id] = subject.topics.exists()
+        if not has_topics_cache[subj_id]:
             from ..services.exam_templates import _resolve_curriculum_subject
             code = getattr(subject, 'code', '') or ''
             subject = _resolve_curriculum_subject(
                 code, getattr(subject, 'name', '') or '', 'YKS_TYT',
             )
-        if not text or not subject:
-            return ''
+            if not subject:
+                return ''
 
         exam = getattr(getattr(obj, 'section', None), 'exam', None)
         program = curriculum_program_for_exam_type(getattr(exam, 'exam_type', None))

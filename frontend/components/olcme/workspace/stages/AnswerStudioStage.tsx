@@ -8,9 +8,9 @@ import {
   useState,
   type KeyboardEvent,
 } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
-  ArrowLeftRight,
   BookOpen,
   CheckCircle2,
   ChevronDown,
@@ -147,11 +147,13 @@ export default function AnswerStudioStage({
   sub,
   onSubChange,
   onExamChange,
+  onDirtyChange,
 }: {
   exam: ExamDetail;
   sub: StudioSub;
   onSubChange: (next: StudioSub) => void;
   onExamChange: () => void;
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [answerKeys, setAnswerKeys] = useState<AnswerKey[]>([]);
   const [rows, setRows] = useState<GridRow[]>([]);
@@ -165,7 +167,11 @@ export default function AnswerStudioStage({
   const [onlyMissing, setOnlyMissing] = useState(false);
   const [bookletTab, setBookletTab] = useState<'A' | ExtraBooklet>('A');
   const [bMode, setBMode] = useState<BMode>('keys');
+  const [mappingAction, setMappingAction] = useState<{ kind: 'toggleAll' | 'paste' | 'clear'; seq: number } | null>(null);
+  const [mappingMeta, setMappingMeta] = useState({ mapped: 0, total: 0, allExpanded: false, hasGroups: true });
+  const bAutoPickedRef = useRef(false);
   const [expandedSecs, setExpandedSecs] = useState<Set<number>>(new Set());
+  const autoExpandedRef = useRef(false);
 
   /* Ek kitapçıklar (B/C/D): soru no -> şık haritası */
   const [extraMaps, setExtraMaps] = useState<Record<ExtraBooklet, Record<number, AnswerChoice>>>({
@@ -303,6 +309,17 @@ export default function AnswerStudioStage({
     void fetchAll();
   }, [fetchAll]);
 
+  /* Akıllı varsayılan akordeon: ilk eksik bölümü (hepsi doluysa ilk bölümü) otomatik aç */
+  useEffect(() => {
+    if (loading || autoExpandedRef.current || sections.length === 0 || rows.length === 0) return;
+    autoExpandedRef.current = true;
+    const firstMissing = sections.find(sec =>
+      rows.some(r => r.section_id === sec.id && !r.correct_answer),
+    );
+    const target = firstMissing ?? sections[0];
+    if (target) setExpandedSecs(new Set([target.id]));
+  }, [loading, sections, rows]);
+
   useEffect(() => {
     examApi.answerKeyPdfMeta(exam.id).then(setPdfMeta).catch(() => setPdfMeta(null));
   }, [exam.id]);
@@ -325,6 +342,14 @@ export default function AnswerStudioStage({
   const unsaved = dirty || bEdited || cEdited || dEdited;
 
   useEffect(() => {
+    onDirtyChange?.(unsaved);
+  }, [unsaved, onDirtyChange]);
+
+  useEffect(() => () => {
+    onDirtyChange?.(false);
+  }, [onDirtyChange]);
+
+  useEffect(() => {
     if (!unsaved) return;
     const warn = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
     window.addEventListener('beforeunload', warn);
@@ -338,6 +363,14 @@ export default function AnswerStudioStage({
   const totalQ = rows.length;
   const ansPct = totalQ ? Math.round((filledA / totalQ) * 100) : 0;
   const outPct = totalQ ? Math.round((outcomeCount / totalQ) * 100) : 0;
+
+  /* B sekmesi ilk açıldığında mevcut veriye göre doğru yöntemi otomatik seç */
+  useEffect(() => {
+    if (loading || bAutoPickedRef.current || !hasB) return;
+    bAutoPickedRef.current = true;
+    if (filledB === 0 && mappedBCount > 0) setBMode('mapping');
+    else setBMode('keys');
+  }, [loading, hasB, filledB, mappedBCount]);
 
   const bAudit = useMemo(() => {
     if (!hasB || filledB === 0) return null;
@@ -608,6 +641,52 @@ export default function AnswerStudioStage({
     }
   };
 
+  const handleBulkPickOutcome = async (rowIdxs: number[], outcome: OutcomeItem) => {
+    const targetSet = new Set(rowIdxs);
+    const targets = rows.filter((_, i) => targetSet.has(i));
+    if (!targets.length) return;
+    const prevRows = rows;
+    setRows(prev =>
+      prev.map((r, i) =>
+        targetSet.has(i)
+          ? {
+              ...r,
+              outcome_id: outcome.id,
+              sub_outcome_id: outcome.sub_outcome_id ?? null,
+              outcome_code: outcome.code ?? '',
+              outcome_text: outcome.text ?? '',
+              imported_outcome_text: '',
+            }
+          : r,
+      ),
+    );
+    const dbTargets = targets.filter(r => r.item_id != null);
+    if (primaryKey && dbTargets.length > 0) {
+      setSaving(true);
+      try {
+        await answerKeyApi.bulkUpdateItems(
+          exam.id,
+          primaryKey.id,
+          dbTargets.map(r => ({
+            item_id: r.item_id!,
+            outcome_id: outcome.id,
+            sub_outcome_id: outcome.sub_outcome_id ?? null,
+            imported_outcome_text: '',
+          })),
+        );
+        showToast('ok', `${targets.length} soruya aynı kazanım atandı.`);
+      } catch (err) {
+        setRows(prevRows);
+        showToast('err', err instanceof Error ? err.message : 'Toplu kazanım atanamadı.');
+      } finally {
+        setSaving(false);
+      }
+    } else {
+      setDirty(true);
+      showToast('ok', `${targets.length} soruya uygulandı (Kaydet ile kalıcı olur).`);
+    }
+  };
+
   const handleAcceptSuggestions = async (items: { item_id: number; outcome: OutcomeItem }[]) => {
     if (!primaryKey || !items.length) return;
     setSaving(true);
@@ -755,6 +834,18 @@ export default function AnswerStudioStage({
     return sub === 'kazanim' ? st.total - st.out : st.total - st.filled;
   }, [sectionFilter, sectionCounts, sub, bookletTab, totalQ, outcomeCount, filledA, extraMaps]);
 
+  const activePasteAnswers = useMemo(() => {
+    const m = new Map<number, AnswerChoice>();
+    if (bookletTab === 'A') {
+      rows.forEach(r => { if (r.correct_answer) m.set(r.question_number, r.correct_answer); });
+    } else {
+      Object.entries(extraMaps[bookletTab]).forEach(([q, ans]) => {
+        if (ans) m.set(Number(q), ans);
+      });
+    }
+    return m;
+  }, [bookletTab, rows, extraMaps]);
+
   if (loading) {
     return (
       <div className={w.stateCard}>
@@ -765,7 +856,7 @@ export default function AnswerStudioStage({
   }
 
   return (
-    <div className={a.wrap}>
+    <div className={`${a.wrap} ${unsaved ? a.wrapUnsaved : ''}`}>
       {toast && (
         <div
           className={`${w.toast} mobile-above-nav ${toast.kind === 'ok' ? a.toastOk : toast.kind === 'warn' ? a.toastWarn : ''}`}
@@ -825,16 +916,6 @@ export default function AnswerStudioStage({
         <div className={a.topActions}>
           {sub === 'anahtar' && (
             <>
-              {(bookletTab !== 'B' || bMode === 'keys') && (
-                <button
-                  type="button"
-                  className={`${w.btn} ${w.btnSm}`}
-                  onClick={() => setPasteScope(sectionFilter === 'all' ? 'all' : sectionFilter)}
-                >
-                  <ClipboardPaste size={13} />
-                  {hasB ? `${bookletTab} toplu yapıştır` : 'Toplu yapıştır'}
-                </button>
-              )}
               {confirmClearAll ? (
                 <div className={w.confirmBar}>
                   <button type="button" className={w.confirmYes} disabled={saving} onClick={() => void handleClearAll()}>
@@ -869,6 +950,9 @@ export default function AnswerStudioStage({
 
           {sub === 'kazanim' && (
             <>
+              <span className={a.saveModePill} title="Kazanım seçimi doğrudan veritabanına kaydedilir.">
+                Anında kaydedilir
+              </span>
               {confirmClearOut ? (
                 <div className={w.confirmBar}>
                   <button type="button" className={w.confirmYes} disabled={saving} onClick={() => void handleClearOutcomes()}>
@@ -899,10 +983,26 @@ export default function AnswerStudioStage({
         <div className={a.kpiCard}>
           <ProgressRing pct={ansPct} good={ansPct === 100 && totalQ > 0} />
           <div className={a.kpiMeta}>
-            <span className={a.kpiLabel}>Cevap Anahtarı (A)</span>
-            <span className={a.kpiVal}>{filledA}/{totalQ}</span>
+            <span className={a.kpiLabel}>Cevap Anahtarı ({hasB ? 'A / B' : 'A'})</span>
+            <span className={a.kpiVal}>
+              {filledA}/{totalQ}
+              {hasB && (
+                <small style={{
+                  fontSize: 12.5,
+                  fontWeight: 700,
+                  marginLeft: 8,
+                  color: filledB === totalQ && totalQ > 0 ? 'var(--ws-good-text)' : filledB > 0 ? 'var(--ws-warn-text)' : 'var(--ws-muted)',
+                }}>
+                  B: {filledB}/{totalQ}
+                </small>
+              )}
+            </span>
             <span className={a.kpiSub}>
-              {totalQ - filledA > 0 ? `${totalQ - filledA} soru boş` : 'Tümü girildi'}
+              {totalQ - filledA > 0
+                ? `${totalQ - filledA} soru boş`
+                : hasB && filledB < totalQ
+                  ? `B’de ${totalQ - filledB} soru boş`
+                  : 'Tümü girildi'}
             </span>
           </div>
         </div>
@@ -930,11 +1030,41 @@ export default function AnswerStudioStage({
         </div>
       </div>
 
-      {/* Tek Satır Araç Çubuğu (Cevap Girişi & Kazanım Eşleme) */}
+      {/* Tek Satır Araç Çubuğu — Tüm aksiyonlar tek yerde! */}
       {(sub === 'anahtar' || sub === 'kazanim') && (
         <div className={a.toolbar}>
           <div className={a.toolbarLeft}>
-            {!(sub === 'anahtar' && bookletTab === 'B' && bMode === 'mapping') && (
+            {sub === 'anahtar' && bookletTab === 'B' && bMode === 'mapping' ? (
+              <div className={`${a.filterGroup} ${a.filterGroupMapping}`}>
+                {mappingMeta.hasGroups && (
+                  <button
+                    type="button"
+                    className={`${a.chip} ${a.mapActionBtn}`}
+                    onClick={() => setMappingAction(prev => ({ kind: 'toggleAll', seq: (prev?.seq ?? 0) + 1 }))}
+                  >
+                    {mappingMeta.allExpanded ? <ChevronsDownUp size={13} /> : <ChevronsUpDown size={13} />}
+                    {mappingMeta.allExpanded ? 'Tümünü kapat' : 'Tümünü aç'}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`${w.btn} ${w.btnSm} ${a.mapActionBtn}`}
+                  onClick={() => setMappingAction(prev => ({ kind: 'paste', seq: (prev?.seq ?? 0) + 1 }))}
+                >
+                  <ClipboardPaste size={13} />
+                  Toplu yapıştır
+                </button>
+                <button
+                  type="button"
+                  className={`${w.btnDanger} ${w.btnSm} ${a.mapActionClear}`}
+                  disabled={mappingMeta.mapped === 0}
+                  onClick={() => setMappingAction(prev => ({ kind: 'clear', seq: (prev?.seq ?? 0) + 1 }))}
+                >
+                  <Trash2 size={13} />
+                  Eşlemeleri temizle
+                </button>
+              </div>
+            ) : (
               <>
                 <div className={a.toolbarSelect}>
                   <WsSelect
@@ -971,26 +1101,25 @@ export default function AnswerStudioStage({
                       {allExpanded ? 'Tümünü kapat' : 'Tümünü aç'}
                     </button>
                   )}
+                  {sub === 'anahtar' && (
+                    <button
+                      type="button"
+                      className={`${w.btn} ${w.btnSm}`}
+                      onClick={() => setPasteScope(sectionFilter === 'all' ? 'all' : sectionFilter)}
+                    >
+                      <ClipboardPaste size={13} />
+                      Toplu yapıştır
+                    </button>
+                  )}
                 </div>
-
-                {sub === 'anahtar' && (
-                  <span className={a.kbHint}>
-                    <kbd>A–E</kbd> şık · <kbd>X</kbd> iptal · <kbd>↑↓</kbd> geçiş
-                  </span>
-                )}
               </>
-            )}
-            {sub === 'anahtar' && bookletTab === 'B' && bMode === 'mapping' && (
-              <span className={w.hint} style={{ fontWeight: 500 }}>
-                Soru dönüşümleri ana test grubu (1–40 vb.) bazında gösterilir.
-              </span>
             )}
           </div>
 
           {sub === 'anahtar' && hasB && (
             <div className={a.toolbarRight}>
-              <span style={{ fontSize: 11.5, fontWeight: 600, color: 'var(--ws-muted)' }}>Kitapçık</span>
-              <div style={{ minWidth: hasCD ? 170 : 108 }}>
+              <span className={a.bookletLabel}>Kitapçık</span>
+              <div className={`${a.segBooklet} ${hasCD ? a.segBookletWide : ''}`}>
                 <WsSegmented
                   ariaLabel="Kitapçık"
                   value={bookletTab}
@@ -998,6 +1127,19 @@ export default function AnswerStudioStage({
                   onChange={v => setBookletTab(v as 'A' | ExtraBooklet)}
                 />
               </div>
+              {bookletTab === 'B' && (
+                <div className={a.segBMode}>
+                  <WsSegmented
+                    ariaLabel="B kitapçığı yöntemi"
+                    value={bMode}
+                    options={[
+                      { value: 'keys', label: 'Cevap' },
+                      { value: 'mapping', label: 'Dönüşüm' },
+                    ]}
+                    onChange={v => setBMode(v as BMode)}
+                  />
+                </div>
+              )}
             </div>
           )}
         </div>
@@ -1006,53 +1148,15 @@ export default function AnswerStudioStage({
       {/* ── GÖRÜNÜM 1: CEVAP GİRİŞİ ───────────────────────────────────────── */}
       {sub === 'anahtar' && (
         <>
-          {/* B Kitapçığı: Cevap Anahtarı ↔ Soru Dönüşümleri Geçiş Çubuğu */}
-          {bookletTab === 'B' && (
-            <div className={a.modeBar}>
-              <div className={a.modeMeta}>
-                <span className={a.modeTitle}>
-                  <ArrowLeftRight size={14} style={{ color: 'var(--ws-primary)' }} />
-                  B Kitapçığı Giriş Yöntemi
-                </span>
-                <span className={a.modeDesc}>
-                  {bMode === 'keys'
-                    ? 'B kitapçığının kendi cevap dizisini girin; soru eşlemesi şıklardan otomatik kurulur.'
-                    : 'Her A sorusunun B kitapçığındaki soru numarasını girerek dönüşüm tablosuyla eşleyin.'}
-                </span>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-                <div style={{ minWidth: 270 }}>
-                  <WsSegmented
-                    ariaLabel="B kitapçığı giriş yöntemi"
-                    value={bMode}
-                    options={[
-                      { value: 'keys', label: 'Cevap Anahtarı Gir' },
-                      { value: 'mapping', label: 'Soru Dönüşümleri' },
-                    ]}
-                    onChange={v => setBMode(v as BMode)}
-                  />
-                </div>
-                {bMode === 'keys' && (
-                  <button
-                    type="button"
-                    className={`${w.btnPrimary} ${w.btnSm}`}
-                    onClick={() => setPasteScope(sectionFilter === 'all' ? 'all' : sectionFilter)}
-                  >
-                    <ClipboardPaste size={13} />
-                    B cevaplarını yapıştır
-                  </button>
-                )}
-              </div>
-            </div>
-          )}
-
-          {/* B Kitapçığı: Soru Dönüşümleri */}
           {bookletTab === 'B' && bMode === 'mapping' ? (
             <BookletMappingPanel
               sections={exam.sections}
               rows={rows}
               hasExistingBKey={hasExistingBKey}
               saving={saving}
+              hideToolbar
+              actionSignal={mappingAction}
+              onMetaChange={setMappingMeta}
               onSetBQuestion={setBQuestionAt}
               onBulkSetBQuestions={bulkSetBQuestions}
               onClearAllMappings={clearAllMappings}
@@ -1200,6 +1304,7 @@ export default function AnswerStudioStage({
           onlyMissing={onlyMissing}
           saving={saving}
           onPickOutcome={handlePickOutcome}
+          onBulkPickOutcome={handleBulkPickOutcome}
           onAcceptSuggestions={handleAcceptSuggestions}
           onRepairLinks={handleRepairLinks}
           onRefresh={fetchAll}
@@ -1229,6 +1334,7 @@ export default function AnswerStudioStage({
           scope={pasteScope}
           sections={sections}
           order={order}
+          currentAnswers={activePasteAnswers}
           questionNumbersBySection={questionNumbersBySection}
           onScopeChange={setPasteScope}
           onApply={handleApplyPaste}
@@ -1237,15 +1343,23 @@ export default function AnswerStudioStage({
         />
       )}
 
-      {/* Yapışkan Kaydet Çubuğu */}
-      {unsaved && (
-        <div className={`${w.stickyBar} mobile-above-nav`}>
-          <span style={{ fontSize: 13, fontWeight: 600 }}>
-            Kaydedilmemiş değişiklikler var
-            {bEdited && bAudit && !bAudit.ok ? ' · B şık dağılımı uyuşmuyor' : ''}
+      {/* Her zaman görünür (Fixed) Kaydet Çubuğu */}
+      {unsaved && typeof document !== 'undefined' && createPortal(
+        <div
+          className={`${w.wsTokens} ${a.unsavedBar} mobile-above-nav`}
+          role="region"
+          aria-live="polite"
+          aria-label="Kaydedilmemiş değişiklikler"
+        >
+          <span className={a.unsavedInfo}>
+            <span className={a.unsavedDot} aria-hidden />
+            <span>
+              Kaydedilmemiş değişiklikler var
+              {bEdited && bAudit && !bAudit.ok ? ' · B şık dağılımı uyuşmuyor' : ''}
+            </span>
           </span>
-          <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className={`${w.btn} ${w.btnSm}`} disabled={saving} onClick={() => void fetchAll()}>
+          <div className={a.unsavedActions}>
+            <button type="button" className={a.unsavedGhostBtn} disabled={saving} onClick={() => void fetchAll()}>
               Geri al
             </button>
             <button
@@ -1258,7 +1372,8 @@ export default function AnswerStudioStage({
               {saving ? 'Kaydediliyor…' : 'Kaydet'}
             </button>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
     </div>
   );

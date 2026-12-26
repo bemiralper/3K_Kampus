@@ -49,7 +49,9 @@
 }
 
 :global([data-coach-theme="dark"]) .kpiIcon,
-:global([data-theme="dark"]) .kpiIcon {
+:global([data-admin-theme="dark"]) .kpiIcon,
+:global([data-theme="dark"]) .kpiIcon,
+:global([data-admin-theme="dark"]) .kpiIcon {
   background: rgba(56, 189, 248, 0.14);
   color: #7dd3fc;
 }
@@ -92,7 +94,9 @@
 }
 
 :global([data-coach-theme="dark"]) .kpiValBrand,
-:global([data-theme="dark"]) .kpiValBrand {
+:global([data-admin-theme="dark"]) .kpiValBrand,
+:global([data-theme="dark"]) .kpiValBrand,
+:global([data-admin-theme="dark"]) .kpiValBrand {
   color: #38bdf8;
 }
 
@@ -198,7 +202,9 @@
 }
 
 :global([data-coach-theme="dark"]) .ptCard span,
-:global([data-theme="dark"]) .ptCard span {
+:global([data-admin-theme="dark"]) .ptCard span,
+:global([data-theme="dark"]) .ptCard span,
+:global([data-admin-theme="dark"]) .ptCard span {
   color: #7dd3fc;
 }
 
@@ -261,7 +267,9 @@
 }
 
 :global([data-coach-theme="dark"]) .cardIconTile,
-:global([data-theme="dark"]) .cardIconTile {
+:global([data-admin-theme="dark"]) .cardIconTile,
+:global([data-theme="dark"]) .cardIconTile,
+:global([data-admin-theme="dark"]) .cardIconTile {
   background: rgba(56, 189, 248, 0.14);
   color: #7dd3fc;
 }
@@ -327,7 +335,9 @@
 }
 
 :global([data-coach-theme="dark"]) .tooltip,
-:global([data-theme="dark"]) .tooltip {
+:global([data-admin-theme="dark"]) .tooltip,
+:global([data-theme="dark"]) .tooltip,
+:global([data-admin-theme="dark"]) .tooltip {
   border-color: #273549;
   background: #0f172a;
   color: #f1f5f9;
@@ -335,14 +345,19 @@
 }
 
 :global([data-coach-theme="dark"]) .tooltipTitle,
+:global([data-admin-theme="dark"]) .tooltipTitle,
 :global([data-theme="dark"]) .tooltipTitle,
 :global([data-coach-theme="dark"]) .tooltipRow strong,
-:global([data-theme="dark"]) .tooltipRow strong {
+:global([data-admin-theme="dark"]) .tooltipRow strong,
+:global([data-theme="dark"]) .tooltipRow strong,
+:global([data-admin-theme="dark"]) .tooltipRow strong {
   color: #f8fafc;
 }
 
 :global([data-coach-theme="dark"]) .tooltipRow,
-:global([data-theme="dark"]) .tooltipRow {
+:global([data-admin-theme="dark"]) .tooltipRow,
+:global([data-theme="dark"]) .tooltipRow,
+:global([data-admin-theme="dark"]) .tooltipRow {
   color: #94a3b8;
 }
 
@@ -623,7 +638,9 @@
 }
 
 :global([data-coach-theme="dark"]) .dybEmpty,
-:global([data-theme="dark"]) .dybEmpty {
+:global([data-admin-theme="dark"]) .dybEmpty,
+:global([data-theme="dark"]) .dybEmpty,
+:global([data-admin-theme="dark"]) .dybEmpty {
   background: #334155;
 }
 
@@ -648,7 +665,9 @@
 }
 
 :global([data-coach-theme="dark"]) .mMid,
-:global([data-theme="dark"]) .mMid {
+:global([data-admin-theme="dark"]) .mMid,
+:global([data-theme="dark"]) .mMid,
+:global([data-admin-theme="dark"]) .mMid {
   background: rgba(56, 189, 248, 0.16);
   color: #7dd3fc;
 }
@@ -693,7 +712,9 @@
 }
 
 :global([data-coach-theme="dark"]) .warnLink,
-:global([data-theme="dark"]) .warnLink {
+:global([data-admin-theme="dark"]) .warnLink,
+:global([data-theme="dark"]) .warnLink,
+:global([data-admin-theme="dark"]) .warnLink {
   color: #7dd3fc;
 }
 

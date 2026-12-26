@@ -7,6 +7,7 @@ import { examApi } from '../../api';
 import { useOlcmePath } from '../../useOlcmePath';
 import type { ExamDetail, ExamStatusValue } from '../../types';
 import ExamPublishBanner from '../../ExamPublishBanner';
+import UnsavedChangesModal from '@/components/UnsavedChangesModal';
 import UploadStudioStage from '../stages/upload/UploadStudioStage';
 import AnalysisTab from '../../../../app/admin/olcme-degerlendirme/[examId]/AnalysisTab';
 import { useExamReadiness, type StageKey } from '../hooks/useExamReadiness';
@@ -243,6 +244,19 @@ function ExamWorkspaceReady({
   onDelete: () => void;
 }) {
   const readiness = useExamReadiness(exam);
+  const [studioDirty, setStudioDirty] = useState(false);
+  const [pendingAction, setPendingAction] = useState<(() => void) | null>(null);
+
+  const guardDirty = useCallback(
+    (action: () => void, bypass = false) => {
+      if (!bypass && stage === 'anahtar' && studioDirty) {
+        setPendingAction(() => action);
+        return;
+      }
+      action();
+    },
+    [stage, studioDirty],
+  );
 
   return (
     <div className={`section ${w.ws}`}>
@@ -250,8 +264,8 @@ function ExamWorkspaceReady({
         exam={exam}
         busy={busy}
         statusBusy={statusBusy}
-        onBack={onBack}
-        onSelectStage={target => onNavigate(target)}
+        onBack={() => guardDirty(onBack)}
+        onSelectStage={target => guardDirty(() => onNavigate(target), target === stage)}
         onStatusChange={onStatusChange}
         onToggleLock={onToggleLock}
         onCopy={onCopy}
@@ -261,7 +275,7 @@ function ExamWorkspaceReady({
       <ExamMomentumBar
         readiness={readiness}
         activeStage={stage}
-        onSelectStage={next => onNavigate(next)}
+        onSelectStage={next => guardDirty(() => onNavigate(next), next === stage)}
       />
 
       {actionError && (
@@ -298,6 +312,7 @@ function ExamWorkspaceReady({
           sub={keySub}
           onSubChange={next => onNavigate('anahtar', next)}
           onExamChange={() => { onRefresh(); }}
+          onDirtyChange={setStudioDirty}
         />
       )}
 
@@ -321,6 +336,20 @@ function ExamWorkspaceReady({
           <AnalysisTab exam={exam} onGoToStage={target => onNavigate(target)} />
         </div>
       )}
+      <UnsavedChangesModal
+        open={Boolean(pendingAction)}
+        title="Kaydedilmemiş Değişiklikler"
+        message="Cevap anahtarında kaydedilmemiş değişiklikleriniz var. Kaydetmeden ayrılmak istiyor musunuz?"
+        confirmLabel="Kaydetmeden Ayrıl"
+        cancelLabel="Burada Kal"
+        onCancel={() => setPendingAction(null)}
+        onConfirm={() => {
+          const fn = pendingAction;
+          setPendingAction(null);
+          setStudioDirty(false);
+          fn?.();
+        }}
+      />
     </div>
   );
 }

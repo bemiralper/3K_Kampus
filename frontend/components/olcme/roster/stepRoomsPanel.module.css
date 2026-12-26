@@ -809,7 +809,9 @@
 /* ── Koyu Tema ─────────────────────────────────────────────────────────── */
 
 :global([data-coach-theme="dark"]) .wrap,
-:global([data-theme="dark"]) .wrap {
+:global([data-admin-theme="dark"]) .wrap,
+:global([data-theme="dark"]) .wrap,
+:global([data-admin-theme="dark"]) .wrap {
   --rm-ink: #f1f5f9;
   --rm-mute: #94a3b8;
   --rm-line: #273549;
@@ -832,46 +834,62 @@
 }
 
 :global([data-coach-theme="dark"]) .btnPrimary,
-:global([data-theme="dark"]) .btnPrimary {
+:global([data-admin-theme="dark"]) .btnPrimary,
+:global([data-theme="dark"]) .btnPrimary,
+:global([data-admin-theme="dark"]) .btnPrimary {
   background: #0284c7;
   border-color: #0284c7;
 }
 
 :global([data-coach-theme="dark"]) .chipCheck,
-:global([data-theme="dark"]) .chipCheck {
+:global([data-admin-theme="dark"]) .chipCheck,
+:global([data-theme="dark"]) .chipCheck,
+:global([data-admin-theme="dark"]) .chipCheck {
   border-color: #475569;
   background: #0f172a;
 }
 
 :global([data-coach-theme="dark"]) .salonChipOn .chipCheck,
-:global([data-theme="dark"]) .salonChipOn .chipCheck {
+:global([data-admin-theme="dark"]) .salonChipOn .chipCheck,
+:global([data-theme="dark"]) .salonChipOn .chipCheck,
+:global([data-admin-theme="dark"]) .salonChipOn .chipCheck {
   border-color: #0284c7;
   background: #0284c7;
 }
 
 :global([data-coach-theme="dark"]) .chipBadge,
-:global([data-theme="dark"]) .chipBadge {
+:global([data-admin-theme="dark"]) .chipBadge,
+:global([data-theme="dark"]) .chipBadge,
+:global([data-admin-theme="dark"]) .chipBadge {
   background: rgba(148, 163, 184, 0.16);
   color: #cbd5e1;
 }
 
 :global([data-coach-theme="dark"]) .salonChipOn .chipBadge,
-:global([data-theme="dark"]) .salonChipOn .chipBadge {
+:global([data-admin-theme="dark"]) .salonChipOn .chipBadge,
+:global([data-theme="dark"]) .salonChipOn .chipBadge,
+:global([data-admin-theme="dark"]) .salonChipOn .chipBadge {
   background: rgba(56, 189, 248, 0.22);
   color: #7dd3fc;
 }
 
 :global([data-coach-theme="dark"]) .barFill,
-:global([data-theme="dark"]) .barFill {
+:global([data-admin-theme="dark"]) .barFill,
+:global([data-theme="dark"]) .barFill,
+:global([data-admin-theme="dark"]) .barFill {
   background: #38bdf8;
 }
 
 :global([data-coach-theme="dark"]) .barFillGood,
-:global([data-theme="dark"]) .barFillGood {
+:global([data-admin-theme="dark"]) .barFillGood,
+:global([data-theme="dark"]) .barFillGood,
+:global([data-admin-theme="dark"]) .barFillGood {
   background: #22c55e;
 }
 
 :global([data-coach-theme="dark"]) .barFillDanger,
-:global([data-theme="dark"]) .barFillDanger {
+:global([data-admin-theme="dark"]) .barFillDanger,
+:global([data-theme="dark"]) .barFillDanger,
+:global([data-admin-theme="dark"]) .barFillDanger {
   background: #f43f5e;
 }

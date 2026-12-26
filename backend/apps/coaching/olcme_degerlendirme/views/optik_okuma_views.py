@@ -163,13 +163,27 @@ def optik_okuma_oturumlar(request):
     return Response(_oturum_dict(oturum, pages=True), status=201)
 
 
-@api_view(['GET'])
+@api_view(['GET', 'DELETE'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_okuma_detay(request, oturum_pk):
     oturum, err = _oturum(request, oturum_pk)
     if err:
         return err
+    if request.method == 'DELETE':
+        from django.db import transaction
+        to_delete = []
+        for page in oturum.sayfalar.select_related('kaynak').all():
+            if page.image and page.image.name:
+                to_delete.append((page.image.storage, page.image.name))
+            if page.kaynak and page.kaynak.file and page.kaynak.file.name:
+                to_delete.append((page.kaynak.file.storage, page.kaynak.file.name))
+        with transaction.atomic():
+            oturum.delete()
+            if to_delete:
+                unique = list(dict.fromkeys(to_delete))
+                transaction.on_commit(lambda: [s.delete(name) for s, name in unique])
+        return Response(status=204)
     return Response(_oturum_dict(oturum, pages=True))
 
 
@@ -177,6 +191,7 @@ def optik_okuma_detay(request, oturum_pk):
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def optik_okuma_isle(request, oturum_pk):
+    from django.db import transaction
     oturum, err = _oturum(request, oturum_pk)
     if err:
         return err
@@ -184,9 +199,17 @@ def optik_okuma_isle(request, oturum_pk):
         batch = max(1, min(3, int(request.data.get('batch_size') or 1)))
     except (TypeError, ValueError):
         batch = 1
-    pages = list(oturum.sayfalar.filter(status=OptikOkumaSayfa.Status.PENDING).order_by('sequence')[:batch])
-    oturum.status = OptikOkumaOturumu.Status.PROCESSING
-    oturum.save(update_fields=['status', 'updated_at'])
+    with transaction.atomic():
+        locked = OptikOkumaOturumu.objects.select_for_update().get(pk=oturum.pk)
+        pages = list(
+            locked.sayfalar
+            .select_for_update(skip_locked=True)
+            .filter(status=OptikOkumaSayfa.Status.PENDING)
+            .order_by('sequence')[:batch]
+        )
+        locked.status = OptikOkumaOturumu.Status.PROCESSING
+        locked.save(update_fields=['status', 'updated_at'])
+        oturum = locked
     blank = _blank_png(oturum.sablon) if pages else None
     belge = oturum.sablon.belge or {}
     width = float(oturum.sablon.sayfa_genislik_mm)

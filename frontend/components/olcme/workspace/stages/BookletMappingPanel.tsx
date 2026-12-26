@@ -143,6 +143,9 @@ export default function BookletMappingPanel({
   rows,
   hasExistingBKey,
   saving,
+  hideToolbar = false,
+  actionSignal,
+  onMetaChange,
   onSetBQuestion,
   onBulkSetBQuestions,
   onClearAllMappings,
@@ -153,6 +156,9 @@ export default function BookletMappingPanel({
   rows: MappingRow[];
   hasExistingBKey: boolean;
   saving: boolean;
+  hideToolbar?: boolean;
+  actionSignal?: { kind: 'toggleAll' | 'paste' | 'clear'; seq: number } | null;
+  onMetaChange?: (meta: { mapped: number; total: number; allExpanded: boolean; hasGroups: boolean }) => void;
   onSetBQuestion: (idx: number, val: number | null) => void;
   onBulkSetBQuestions: (updates: { idx: number; val: number | null }[]) => void;
   onClearAllMappings: () => void;
@@ -165,6 +171,33 @@ export default function BookletMappingPanel({
   const [pasteRaw, setPasteRaw] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
 
+  const totalMapped = rows.filter(r => r.b_question_number != null).length;
+  const totalDuplicates = groups.reduce((acc, g) => acc + g.duplicates.size, 0);
+  const totalOutOfRange = groups.reduce((acc, g) => acc + g.outOfRange.size, 0);
+  const hasErrors = totalDuplicates > 0 || totalOutOfRange > 0;
+  const allExpanded = groups.length > 0 && groups.every(g => expanded.has(g.id));
+
+  useEffect(() => {
+    onMetaChange?.({
+      mapped: totalMapped,
+      total: rows.length,
+      allExpanded,
+      hasGroups: groups.length > 1,
+    });
+  }, [onMetaChange, totalMapped, rows.length, allExpanded, groups.length]);
+
+  useEffect(() => {
+    if (!actionSignal) return;
+    if (actionSignal.kind === 'toggleAll') {
+      setExpanded(prev => (groups.length > 0 && groups.every(g => prev.has(g.id)) ? new Set() : new Set(groups.map(g => g.id))));
+    } else if (actionSignal.kind === 'paste') {
+      setPasteTarget('all');
+      setPasteRaw('');
+    } else if (actionSignal.kind === 'clear') {
+      setConfirmClear(true);
+    }
+  }, [actionSignal]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     if (pasteTarget === null) return;
     const onKey = (e: KeyboardEvent) => {
@@ -173,11 +206,6 @@ export default function BookletMappingPanel({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [pasteTarget]);
-
-  const totalMapped = rows.filter(r => r.b_question_number != null).length;
-  const totalDuplicates = groups.reduce((acc, g) => acc + g.duplicates.size, 0);
-  const totalOutOfRange = groups.reduce((acc, g) => acc + g.outOfRange.size, 0);
-  const hasErrors = totalDuplicates > 0 || totalOutOfRange > 0;
 
   const toggleGroup = (gid: number) => {
     setExpanded(prev => {
@@ -188,7 +216,6 @@ export default function BookletMappingPanel({
     });
   };
 
-  const allExpanded = groups.length > 0 && groups.every(g => expanded.has(g.id));
   const toggleAll = () => {
     setExpanded(prev => (groups.length > 0 && groups.every(g => prev.has(g.id)) ? new Set() : new Set(groups.map(g => g.id))));
   };
@@ -262,7 +289,7 @@ export default function BookletMappingPanel({
             )}
           </span>
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
-            {groups.length > 1 && (
+            {!hideToolbar && groups.length > 1 && (
               <button
                 type="button"
                 className={`${w.btn} ${w.btnSm}`}
@@ -272,14 +299,16 @@ export default function BookletMappingPanel({
                 {allExpanded ? 'Tümünü kapat' : 'Tümünü aç'}
               </button>
             )}
-            <button
-              type="button"
-              className={`${w.btn} ${w.btnSm}`}
-              onClick={() => { setPasteTarget('all'); setPasteRaw(''); }}
-            >
-              <ClipboardPaste size={13} />
-              Toplu dönüşüm yapıştır
-            </button>
+            {!hideToolbar && (
+              <button
+                type="button"
+                className={`${w.btn} ${w.btnSm}`}
+                onClick={() => { setPasteTarget('all'); setPasteRaw(''); }}
+              >
+                <ClipboardPaste size={13} />
+                Toplu dönüşüm yapıştır
+              </button>
+            )}
             {confirmClear ? (
               <div className={w.confirmBar}>
                 <button
@@ -293,7 +322,7 @@ export default function BookletMappingPanel({
                   İptal
                 </button>
               </div>
-            ) : (
+            ) : !hideToolbar ? (
               <button
                 type="button"
                 className={`${w.btnDanger} ${w.btnSm}`}
@@ -303,7 +332,7 @@ export default function BookletMappingPanel({
                 <Trash2 size={13} />
                 Eşlemeleri temizle
               </button>
-            )}
+            ) : null}
           </div>
         </div>
         <p className={w.hint} style={{ margin: 0 }}>

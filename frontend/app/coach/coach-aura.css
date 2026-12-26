@@ -1,0 +1,989 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   3K Kampüs Koç Portalı — "Aura Soft Glass + Bento" Tasarım Denemesi
+   - İnci-lavanta yumuşak ambiyans tuvali + buzlu cam Bento kartlar
+   - Koyu antrasit (#3b4254) vurgu kapsülleri ve koyu "Acil Aksiyonlar" kartı
+   - Lavanta-safir dairesel ilerleme halkası ve yüksek okunurluklu tipografi
+   - Tamamen yalıtılmış tek dosya: layout.tsx içinden tek satırla açılıp kapatılır.
+   ═══════════════════════════════════════════════════════════════════════════ */
+
+/* ───────────── 1. Aura Açık Mod Tokenları (Pearl Clay Glass) ───────────── */
+html:has(.coach-shell) {
+  --aura-slate: #3b4254;
+  --aura-slate-deep: #2a3040;
+  --aura-slate-hover: #2f3545;
+  --aura-lavender: #0262a7;
+  --aura-lavender-soft: rgba(2, 98, 167, 0.1);
+  --aura-glass-bg: rgba(255, 255, 255, 0.86);
+  --aura-glass-strong: rgba(255, 255, 255, 0.94);
+  --aura-glass-border: rgba(255, 255, 255, 0.96);
+  --aura-ring-border: rgba(2, 98, 167, 0.12);
+  --aura-shadow-card:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -2px 6px rgba(2, 98, 167, 0.025),
+    0 20px 42px -20px rgba(15, 35, 68, 0.17),
+    0 8px 18px -10px rgba(2, 98, 167, 0.11),
+    0 1px 3px rgba(15, 23, 42, 0.05);
+  --aura-tile-bg: rgba(255, 255, 255, 0.92);
+  --aura-tile-border: rgba(255, 255, 255, 0.98);
+  --aura-tile-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 8px 18px -10px rgba(15, 35, 68, 0.13),
+    0 2px 5px rgba(2, 98, 167, 0.06);
+  --aura-shadow-float:
+    0 12px 28px -10px rgba(2, 98, 167, 0.4),
+    0 3px 8px rgba(2, 98, 167, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.28);
+
+  --coach-primary: #0262a7;
+  --coach-primary-dark: #014e87;
+  --coach-primary-light: #38bdf8;
+  --coach-accent: #0262a7;
+  --coach-primary-soft: rgba(2, 98, 167, 0.1);
+  --coach-sidebar-bg: rgba(255, 255, 255, 0.72);
+  --coach-sidebar-text: #0f172a;
+  --coach-sidebar-muted: #5b6b82;
+  --coach-surface: #f1f5fb;
+  --coach-surface-elevated: rgba(255, 255, 255, 0.86);
+  --coach-surface-subtle: rgba(241, 245, 251, 0.82);
+  --coach-surface-hover: rgba(226, 238, 250, 0.76);
+  --coach-card: rgba(255, 255, 255, 0.82);
+  --coach-border: rgba(100, 116, 139, 0.15);
+  --coach-border-soft: rgba(100, 116, 139, 0.12);
+  --coach-border-subtle: rgba(100, 116, 139, 0.09);
+  --coach-border-strong: rgba(2, 98, 167, 0.28);
+  --coach-text: #0f172a;
+  --coach-muted: #64748b;
+  --coach-radius: 22px;
+  --coach-radius-sm: 15px;
+  --coach-radius-lg: 26px;
+  --coach-shadow: var(--aura-shadow-card);
+  --coach-shadow-lg: 0 18px 42px -14px rgba(2, 98, 167, 0.16);
+  --coach-topbar-bg: rgba(241, 245, 251, 0.76);
+  --coach-today-bg: rgba(2, 98, 167, 0.08);
+}
+
+/* ───────────── 2. Aura Karanlık Mod Tokenları ───────────── */
+html[data-coach-theme="dark"]:has(.coach-shell),
+html[data-coach-theme="dark"] .coach-shell {
+  --aura-slate: #4c556e;
+  --aura-slate-deep: #1e2438;
+  --aura-slate-hover: #586280;
+  --aura-lavender: #7dd3fc;
+  --aura-lavender-soft: rgba(56, 189, 248, 0.16);
+  --aura-glass-bg: rgba(19, 26, 42, 0.8);
+  --aura-glass-strong: rgba(24, 33, 52, 0.92);
+  --aura-glass-border: rgba(255, 255, 255, 0.09);
+  --aura-ring-border: rgba(56, 189, 248, 0.16);
+  --aura-shadow-card:
+    inset 0 1px 0 rgba(255, 255, 255, 0.09),
+    0 22px 44px -18px rgba(0, 0, 0, 0.58),
+    0 6px 16px -8px rgba(0, 0, 0, 0.35);
+  --aura-tile-bg: rgba(30, 41, 62, 0.74);
+  --aura-tile-border: rgba(255, 255, 255, 0.08);
+  --aura-tile-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.07),
+    0 10px 22px -12px rgba(0, 0, 0, 0.5);
+  --aura-shadow-float: 0 12px 28px -10px rgba(0, 0, 0, 0.55);
+
+  --coach-primary: #38bdf8;
+  --coach-primary-dark: #0284c7;
+  --coach-primary-light: #7dd3fc;
+  --coach-primary-soft: rgba(56, 189, 248, 0.16);
+  --coach-sidebar-bg: rgba(15, 22, 36, 0.84);
+  --coach-surface: #0b1120;
+  --coach-surface-elevated: rgba(20, 29, 46, 0.9);
+  --coach-surface-subtle: rgba(26, 36, 56, 0.74);
+  --coach-surface-hover: rgba(34, 48, 74, 0.76);
+  --coach-card: rgba(19, 26, 42, 0.8);
+  --coach-border: rgba(148, 163, 184, 0.15);
+  --coach-border-soft: rgba(148, 163, 184, 0.13);
+  --coach-border-subtle: rgba(148, 163, 184, 0.09);
+  --coach-border-strong: rgba(56, 189, 248, 0.32);
+  --coach-topbar-bg: rgba(11, 17, 32, 0.78);
+}
+
+/* ───────────── 3. Serin İnci-Buz Mavisi Ambiyans Tuvali (Kartları Havada Tutur) ───────────── */
+.coach-shell {
+  background-color: #e9eff7;
+  background-image:
+    radial-gradient(ellipse 56% 44% at 6% 0%, rgba(2, 98, 167, 0.11), transparent 62%),
+    radial-gradient(ellipse 50% 46% at 95% 4%, rgba(56, 189, 248, 0.14), transparent 60%),
+    radial-gradient(ellipse 42% 38% at 50% 100%, rgba(99, 102, 241, 0.055), transparent 64%),
+    radial-gradient(ellipse 44% 40% at 86% 90%, rgba(14, 165, 233, 0.08), transparent 62%),
+    linear-gradient(155deg, #eaf0f8 0%, #e4ecf6 48%, #edf1f8 100%);
+  background-attachment: fixed;
+}
+
+html[data-coach-theme="dark"] .coach-shell {
+  background-color: #0b1120;
+  background-image:
+    radial-gradient(ellipse 58% 46% at 8% 0%, rgba(2, 98, 167, 0.20), transparent 60%),
+    radial-gradient(ellipse 50% 44% at 92% 6%, rgba(56, 189, 248, 0.12), transparent 58%),
+    linear-gradient(160deg, #0a101d 0%, #0e1628 55%, #0b1220 100%);
+}
+
+/* ───────────── 4. Üst Çubuk (Buzlu Cam + Hap Kapsüller) ───────────── */
+.coach-shell .coach-topbar {
+  background: var(--coach-topbar-bg);
+  backdrop-filter: saturate(1.5) blur(18px);
+  -webkit-backdrop-filter: saturate(1.5) blur(18px);
+  border-bottom: 1px solid var(--coach-border-subtle);
+}
+
+.coach-shell .coach-cmd-trigger {
+  border-radius: 999px !important;
+  background: var(--aura-glass-bg) !important;
+  border: 1px solid var(--aura-glass-border) !important;
+  box-shadow:
+    0 1px 2px rgba(45, 51, 74, 0.04),
+    0 6px 18px -8px rgba(2, 98, 167, 0.12),
+    inset 0 1px 0 rgba(255, 255, 255, 0.7) !important;
+}
+
+.coach-shell .coach-cmd-trigger:hover {
+  background: var(--aura-glass-strong) !important;
+  border-color: var(--coach-border-strong) !important;
+}
+
+.coach-shell .coach-topbar-trailing .ctx-compact-wrapper button,
+.coach-shell .coach-topbar-trailing .ctx-compact-trigger,
+.coach-shell .coach-topbar-account,
+.coach-shell .coach-topbar-account > button,
+.coach-shell .coach-theme-toggle {
+  border-radius: 999px;
+}
+
+/* ───────────── 5. Sol Menü (İnci Buzlu Cam + Koyu Antrasit Aktif Kapsül) ───────────── */
+.coach-shell .coach-sidebar {
+  background: var(--coach-sidebar-bg);
+  backdrop-filter: saturate(1.5) blur(20px);
+  -webkit-backdrop-filter: saturate(1.5) blur(20px);
+  border-right: 1px solid var(--coach-border);
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.55);
+}
+
+.coach-shell .coach-sidebar-header {
+  border-bottom: 1px solid var(--coach-border-subtle);
+  padding-bottom: 12px;
+  margin-bottom: 6px;
+}
+
+.coach-shell .coach-sidebar.is-open .coach-nav-groups {
+  padding-top: 4px;
+}
+
+.coach-shell .coach-sidebar-toggle:focus-visible {
+  outline: none;
+  border-color: var(--coach-primary);
+  box-shadow: 0 0 0 3px rgba(2, 98, 167, 0.2);
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-link {
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  margin: 0 auto;
+  justify-content: center;
+}
+
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-group:hover .coach-nav-submenu-tooltip,
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-group.is-open .coach-nav-submenu-tooltip,
+.coach-shell .coach-sidebar.is-collapsed .coach-nav-group:focus-within .coach-nav-submenu-tooltip {
+  min-width: 222px;
+  padding: 6px;
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: saturate(1.7) blur(22px);
+  -webkit-backdrop-filter: saturate(1.7) blur(22px);
+  border: 1px solid rgba(2, 98, 167, 0.14);
+  border-radius: 16px;
+  box-shadow:
+    0 4px 12px -4px rgba(15, 23, 42, 0.08),
+    0 20px 44px -14px rgba(2, 98, 167, 0.2),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-sidebar.is-collapsed .coach-nav-group:hover .coach-nav-submenu-tooltip,
+html[data-coach-theme="dark"] .coach-shell .coach-sidebar.is-collapsed .coach-nav-group.is-open .coach-nav-submenu-tooltip,
+html[data-coach-theme="dark"] .coach-shell .coach-sidebar.is-collapsed .coach-nav-group:focus-within .coach-nav-submenu-tooltip {
+  background: rgba(15, 23, 40, 0.94);
+  border-color: rgba(56, 189, 248, 0.22);
+  box-shadow:
+    0 20px 48px -12px rgba(0, 0, 0, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.coach-shell .coach-nav-submenu-tooltip-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--coach-border-subtle);
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  text-transform: none;
+  color: var(--coach-text);
+}
+
+.coach-shell .coach-popover-title-icon {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: var(--coach-primary-soft);
+  color: var(--coach-primary);
+  flex: none;
+}
+
+.coach-shell .coach-popover-title-icon svg {
+  width: 14px;
+  height: 14px;
+}
+
+.coach-shell .coach-popover-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.coach-shell .coach-nav-submenu-tooltip .coach-nav-sublink {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 7px 9px;
+  margin: 0;
+  border-radius: 10px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #334155;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.14s ease;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-nav-submenu-tooltip .coach-nav-sublink {
+  color: #cbd5e1;
+}
+
+.coach-shell .coach-popover-icon {
+  width: 18px;
+  height: 18px;
+  display: grid;
+  place-items: center;
+  color: #64748b;
+  flex: none;
+  transition: color 0.14s ease;
+}
+
+.coach-shell .coach-popover-label {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+}
+
+.coach-shell .coach-popover-arrow {
+  color: var(--coach-primary);
+  opacity: 0;
+  transform: translateX(-4px);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+  flex: none;
+}
+
+.coach-shell .coach-nav-submenu-tooltip .coach-nav-sublink:hover {
+  background: rgba(2, 98, 167, 0.07);
+  color: var(--coach-primary);
+  transform: translateX(2px);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-nav-submenu-tooltip .coach-nav-sublink:hover {
+  background: rgba(56, 189, 248, 0.12);
+  color: #7dd3fc;
+}
+
+.coach-shell .coach-nav-submenu-tooltip .coach-nav-sublink:hover .coach-popover-icon,
+.coach-shell .coach-nav-submenu-tooltip .coach-nav-sublink.is-active .coach-popover-icon {
+  color: var(--coach-primary);
+}
+
+.coach-shell .coach-nav-submenu-tooltip .coach-nav-sublink:hover .coach-popover-arrow {
+  opacity: 0.75;
+  transform: translateX(0);
+}
+
+.coach-shell .coach-nav-submenu-tooltip .coach-nav-sublink.is-active {
+  background: rgba(2, 98, 167, 0.11);
+  color: var(--coach-primary);
+  font-weight: 600;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-nav-submenu-tooltip .coach-nav-sublink.is-active {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+.coach-shell .coach-nav-submenu-tooltip .coach-nav-sublink.is-active::before {
+  display: none;
+}
+
+.coach-shell .coach-nav-submenu-tooltip .coach-nav-badge {
+  margin-left: auto;
+  background: var(--coach-primary);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-sidebar {
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.04);
+}
+
+.coach-shell .coach-nav-sidebar .coach-nav-link {
+  border-radius: 999px;
+  padding: 9px 14px;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease, transform 0.14s ease;
+}
+
+.coach-shell .coach-nav-sidebar .coach-nav-link:hover {
+  background: rgba(255, 255, 255, 0.65);
+  color: var(--coach-text);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-nav-sidebar .coach-nav-link:hover {
+  background: rgba(56, 189, 248, 0.12);
+}
+
+/* Kurum rengi aktif menü kapsülü (layoutId pill ile tek katman, çift çerçeve yok) */
+.coach-shell .coach-nav-sidebar .coach-nav-link.is-active {
+  background: transparent;
+  color: #ffffff;
+  font-weight: 600;
+}
+
+.coach-shell .coach-nav-active-pill {
+  border-radius: 999px;
+  border: none;
+  background: linear-gradient(135deg, #0262a7 0%, #014e87 100%);
+  box-shadow: var(--aura-shadow-float);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-nav-active-pill {
+  border: 1px solid rgba(125, 211, 252, 0.25);
+  background: linear-gradient(135deg, #0284c7 0%, #0262a7 100%);
+  box-shadow: 0 8px 22px -8px rgba(2, 132, 199, 0.55);
+}
+
+.coach-shell .coach-nav-sidebar .coach-nav-link.is-active .coach-nav-icon,
+.coach-shell .coach-nav-sidebar .coach-nav-link.is-active svg {
+  color: #ffffff;
+}
+
+.coach-shell .coach-nav-submenu {
+  margin: 4px 0 4px 21px;
+  padding-left: 10px;
+  border-left: 1.5px solid rgba(2, 98, 167, 0.16);
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-nav-submenu {
+  border-left-color: rgba(56, 189, 248, 0.22);
+}
+
+.coach-shell .coach-nav-sublink {
+  border-radius: 999px;
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.coach-shell .coach-nav-sublink.is-active {
+  background: var(--aura-lavender-soft);
+  color: var(--coach-primary);
+  font-weight: 600;
+}
+
+.coach-shell .coach-nav-sublink.is-active::before {
+  content: "";
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--coach-primary);
+  flex: none;
+}
+
+/* Sol alt "Bugünkü Durum" kartı — Kurum rengi & tıklanabilir mikro linkler */
+.coach-shell .coach-sidebar-mini-card {
+  border-radius: 18px;
+  background: var(--aura-glass-strong);
+  border: 1px solid var(--aura-glass-border);
+  box-shadow: var(--aura-shadow-card);
+  backdrop-filter: blur(12px);
+}
+
+.coach-shell .coach-sidebar-mini-head {
+  text-decoration: none;
+  color: var(--coach-text);
+}
+
+.coach-shell .coach-sidebar-mini-link {
+  color: var(--coach-muted);
+  text-decoration: none;
+  border-radius: 6px;
+  padding: 1px 4px;
+  margin: -1px -4px;
+  transition: color 0.15s ease, background 0.15s ease;
+}
+
+.coach-shell .coach-sidebar-mini-link b {
+  color: var(--coach-text);
+  font-weight: 700;
+}
+
+.coach-shell .coach-sidebar-mini-link:hover {
+  color: var(--coach-primary);
+  background: var(--coach-primary-soft);
+}
+
+.coach-shell .coach-sidebar-mini-card.is-clear .coach-sidebar-mini-bar > span {
+  background: linear-gradient(90deg, #10b981, #34d399);
+}
+
+.coach-shell .coach-sidebar-mini-note {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--coach-muted);
+}
+
+.coach-shell .coach-sidebar-mini-card.is-clear .coach-sidebar-mini-note {
+  color: #059669;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-sidebar-mini-card.is-clear .coach-sidebar-mini-note {
+  color: #34d399;
+}
+
+html[data-coach-theme="dark"] .coach-shell .coach-sidebar-mini-card {
+  background: rgba(31, 38, 62, 0.85);
+  border-color: var(--aura-glass-border);
+}
+
+/* ───────────── 6. Ortak Aura Glass Kartlar & Butonlar ───────────── */
+.coach-shell .ckp-panel,
+.coach-shell .ckp-kpi-card,
+.coach-shell .ckp-momentum,
+.coach-shell .ok-page-header,
+.coach-shell .ok-toolbar,
+.coach-shell .ok-filter-bar,
+.coach-shell .ok-list-desktop-wrap,
+.coach-shell .ok-list-row,
+.coach-shell .ok-empty,
+.coach-shell .coach-list-card,
+.coach-shell .coach-kpi-mini,
+.coach-shell .coach-home-card,
+.coach-shell .coach-profil-panel {
+  background: var(--aura-glass-bg);
+  border: 1px solid var(--aura-glass-border);
+  border-radius: 24px;
+  box-shadow: var(--aura-shadow-card);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+html[data-coach-theme="dark"] .coach-shell :is(
+  .ckp-panel,
+  .ckp-kpi-card,
+  .ckp-momentum,
+  .ok-page-header,
+  .ok-toolbar,
+  .ok-filter-bar,
+  .ok-list-desktop-wrap,
+  .ok-list-row,
+  .ok-empty,
+  .coach-list-card,
+  .coach-kpi-mini,
+  .coach-home-card,
+  .coach-profil-panel
+) {
+  border-color: var(--aura-glass-border);
+}
+
+/* Birincil aksiyon butonları — Aura koyu antrasit hap */
+.coach-shell .ckp-qa-btn,
+.coach-shell .ok-btn-primary,
+.coach-shell .ok-btn-secondary,
+.coach-shell .ok-btn-clear {
+  border-radius: 999px;
+}
+
+.coach-shell .ckp-qa-btn {
+  background: var(--aura-glass-strong);
+  border-color: var(--aura-glass-border);
+  box-shadow: 0 2px 8px -2px rgba(2, 98, 167, 0.1);
+}
+
+.coach-shell .ckp-qa-btn:hover {
+  background: #ffffff;
+  transform: translateY(-1px);
+}
+
+html[data-coach-theme="dark"] .coach-shell .ckp-qa-btn:hover {
+  background: rgba(45, 54, 86, 0.92);
+}
+
+.coach-shell .ckp-qa-btn.is-primary,
+.coach-shell .ok-btn-primary {
+  background: linear-gradient(135deg, #0262a7 0%, #014e87 100%);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: var(--aura-shadow-float);
+}
+
+.coach-shell .ckp-qa-btn.is-primary:hover,
+.coach-shell .ok-btn-primary:hover {
+  background: linear-gradient(135deg, #0369b3 0%, #014e87 100%);
+  border-color: transparent;
+  color: #ffffff;
+  transform: translateY(-1px);
+  filter: brightness(1.04);
+}
+
+html[data-coach-theme="dark"] .coach-shell .ckp-qa-btn.is-primary,
+html[data-coach-theme="dark"] .coach-shell .ok-btn-primary {
+  background: linear-gradient(135deg, #0284c7 0%, #0262a7 100%);
+  color: #ffffff;
+}
+
+/* ───────────── 7. Coach Dashboard (Bugün) — Aura Bento & Dairesel Halka ───────────── */
+.coach-shell .ckp-greeting-title {
+  font-size: 24px;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+/* Aura Momentum Kartı + Lavanta-Mavi Yumuşak Dairesel Halka */
+.coach-shell .ckp-momentum {
+  padding: 20px 22px;
+  background:
+    radial-gradient(ellipse 45% 95% at 0% 50%, rgba(2, 98, 167, 0.10), transparent 70%),
+    radial-gradient(ellipse 40% 80% at 100% 0%, rgba(56, 189, 248, 0.12), transparent 68%),
+    var(--aura-glass-bg);
+}
+
+.coach-shell .ckp-ring-wrap {
+  width: 82px;
+  height: 82px;
+  border-radius: 999px;
+  background: var(--aura-glass-strong);
+  box-shadow:
+    inset 0 2px 6px rgba(2, 98, 167, 0.10),
+    0 8px 20px -6px rgba(2, 98, 167, 0.22);
+  display: grid;
+  place-items: center;
+}
+
+html[data-coach-theme="dark"] .coach-shell .ckp-ring-wrap {
+  background: rgba(16, 24, 42, 0.9);
+  box-shadow:
+    inset 0 2px 6px rgba(0, 0, 0, 0.35),
+    0 8px 22px -6px rgba(56, 189, 248, 0.26);
+}
+
+.coach-shell .ckp-ring {
+  width: 74px;
+  height: 74px;
+}
+
+.coach-shell .ckp-ring-track {
+  stroke: rgba(2, 98, 167, 0.14);
+  stroke-width: 7.5;
+}
+
+.coach-shell .ckp-ring-fill {
+  stroke: #0262a7;
+  stroke-width: 7.5;
+  filter: drop-shadow(0 2px 6px rgba(2, 98, 167, 0.32));
+}
+
+.coach-shell .ckp-ring-fill.is-complete {
+  stroke: #10b981;
+  filter: drop-shadow(0 2px 6px rgba(16, 185, 129, 0.32));
+}
+
+.coach-shell .ckp-ring-center strong {
+  font-size: 17px;
+  font-weight: 800;
+}
+
+/* 7 Günlük Tempo Çubukları — Kurum Mavisi Haplar */
+.coach-shell .ckp-rbar-total {
+  width: 14px;
+  background: rgba(2, 98, 167, 0.12);
+}
+
+.coach-shell .ckp-rbar-total > span {
+  background: linear-gradient(180deg, #38bdf8 0%, #0262a7 100%);
+}
+
+.coach-shell .ckp-rbar-col.is-today .ckp-rbar-total {
+  background: rgba(2, 98, 167, 0.22);
+  box-shadow: 0 0 0 1.5px var(--aura-lavender);
+}
+
+/* 4'lü KPI Bento Kartları */
+.coach-shell .ckp-kpi-card {
+  padding: 18px 20px;
+  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
+}
+
+.coach-shell .ckp-kpi-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(2, 98, 167, 0.32);
+  box-shadow:
+    0 16px 34px -14px rgba(2, 98, 167, 0.18),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+}
+
+.coach-shell .ckp-kpi-value {
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+}
+
+.coach-shell .ckp-kpi-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 14px;
+}
+
+/* Gün Seçici Şerit — Aura Koyu Antrasit Aktif Gün */
+.coach-shell .ckp-day-pill {
+  border-radius: 16px;
+  background: var(--aura-glass-strong);
+  border-color: var(--coach-border);
+}
+
+.coach-shell .ckp-day-pill.is-selected {
+  background: linear-gradient(155deg, var(--aura-slate) 0%, var(--aura-slate-deep) 100%);
+  border-color: transparent;
+  box-shadow: var(--aura-shadow-float);
+}
+
+.coach-shell .ckp-day-pill.is-selected .ckp-day-name,
+.coach-shell .ckp-day-pill.is-selected .ckp-day-num,
+.coach-shell .ckp-day-pill.is-selected .ckp-day-dots {
+  color: #ffffff;
+}
+
+.coach-shell .ckp-day-pill.is-selected.is-today::after {
+  background: #7dd3fc;
+}
+
+.coach-shell .ckp-seg {
+  border-radius: 999px;
+  padding: 3px;
+  background: rgba(102, 108, 148, 0.1);
+  border-color: transparent;
+}
+
+.coach-shell .ckp-seg-btn {
+  border-radius: 999px;
+}
+
+.coach-shell .ckp-seg-btn.is-active {
+  background: var(--aura-slate);
+  color: #ffffff;
+  box-shadow: 0 4px 12px -4px rgba(42, 48, 64, 0.45);
+}
+
+/* ───────────── 8. Aura İmza Koyu Antrasit Odak Kartı ("Acil Aksiyonlar") ───────────── */
+.coach-shell .ckp-side-col > .ckp-panel:first-child {
+  background:
+    radial-gradient(ellipse 80% 60% at 100% 0%, rgba(56, 189, 248, 0.22), transparent 62%),
+    linear-gradient(155deg, #0262a7 0%, #013d6a 100%);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  box-shadow:
+    0 20px 44px -16px rgba(1, 61, 106, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14);
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-panel-title,
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-panel-title span {
+  color: #ffffff;
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-panel-title svg {
+  color: #fca5a5;
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-link {
+  color: #bae6fd;
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-panel-count.is-alert {
+  background: rgba(248, 113, 113, 0.24);
+  color: #fecaca;
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-mini-stat {
+  background: rgba(255, 255, 255, 0.08);
+  border-color: rgba(255, 255, 255, 0.1);
+  border-radius: 14px;
+  color: #f8fafc;
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-mini-stat:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.2);
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-mini-stat span {
+  color: #cbd5e1;
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-mini-stat strong {
+  color: #ffffff;
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-mini-stat.is-alert strong {
+  color: #fca5a5;
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-feed-row {
+  background: rgba(255, 255, 255, 0.07);
+  border-color: rgba(255, 255, 255, 0.09);
+  border-radius: 14px;
+  color: #f8fafc;
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-feed-row:hover {
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(125, 211, 252, 0.4);
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-feed-copy strong {
+  color: #ffffff;
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-feed-copy span {
+  color: #cbd5e1;
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-badge.is-alert {
+  background: rgba(248, 113, 113, 0.22);
+  color: #fecaca;
+  border: 1px solid rgba(248, 113, 113, 0.35);
+}
+
+.coach-shell .ckp-side-col > .ckp-panel:first-child .ckp-empty {
+  color: #cbd5e1;
+}
+
+/* ───────────── 9. Ödev Kontrol Sayfası Aura Uyumu ───────────── */
+.coach-shell .ok-filter-chip {
+  background: var(--aura-glass-bg);
+  border-color: var(--aura-glass-border);
+  box-shadow: 0 2px 8px -3px rgba(2, 98, 167, 0.1);
+  backdrop-filter: blur(10px);
+}
+
+.coach-shell .ok-filter-chip.is-active,
+.coach-shell .ok-filter-chip.active {
+  background: linear-gradient(135deg, #0262a7 0%, #014e87 100%);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 8px 18px -10px rgba(2, 98, 167, 0.65);
+}
+
+html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-active,
+html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.active {
+  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
+  border-color: transparent;
+  color: #ffffff;
+}
+
+.coach-shell .ok-filter-chip.is-active .ok-chip-count,
+.coach-shell .ok-filter-chip.active .ok-chip-count {
+  background: rgba(255, 255, 255, 0.24);
+  color: #ffffff;
+}
+
+.coach-shell .ok-filter-chip.is-danger-chip.is-active,
+.coach-shell .ok-filter-chip.is-danger-chip.active {
+  background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
+  border-color: transparent;
+  color: #ffffff;
+  box-shadow: 0 8px 18px -10px rgba(220, 38, 38, 0.65);
+}
+
+.coach-shell .ok-filter-chip.is-danger-chip.is-active .ok-chip-count,
+.coach-shell .ok-filter-chip.is-danger-chip.active .ok-chip-count {
+  background: rgba(255, 255, 255, 0.26);
+  color: #ffffff;
+}
+
+.coach-shell .ok-table-list {
+  background: transparent;
+  border: none;
+}
+
+.coach-shell .ok-table-list thead th {
+  background: rgba(2, 98, 167, 0.05);
+}
+
+.coach-shell .ok-table-list tbody tr,
+.coach-shell .ok-table-list tbody tr td {
+  background: transparent;
+}
+
+.coach-shell .ok-table-list tbody tr:hover td {
+  background: rgba(2, 98, 167, 0.05);
+}
+
+.coach-shell .ok-row-action-link {
+  border-radius: 999px;
+  background: var(--aura-glass-strong);
+  border-color: var(--coach-border);
+  color: var(--aura-slate);
+}
+
+.coach-shell .ok-row-action-link:hover {
+  background: #0262a7;
+  border-color: #0262a7;
+  color: #ffffff;
+}
+
+html[data-coach-theme="dark"] .coach-shell .ok-row-action-link {
+  background: rgba(26, 38, 62, 0.78);
+  color: #bae6fd;
+}
+
+html[data-coach-theme="dark"] .coach-shell .ok-row-action-link:hover {
+  background: #0284c7;
+  border-color: #0284c7;
+  color: #ffffff;
+}
+
+.coach-shell .ok-progress {
+  background: rgba(2, 98, 167, 0.14);
+}
+
+.coach-shell .ok-progress-fill {
+  background: linear-gradient(90deg, #38bdf8 0%, #0262a7 100%);
+}
+
+/* ───────────── 10. Soft Pearl Clay Glass — Kart İçi Yüzen Yastıkçıklar ───────────── */
+/* Yumuşak derinlikli dairesel ilerleme yastığı (Bugün) */
+html:not([data-coach-theme="dark"]) .coach-shell .ckp-ring-wrap {
+  background: linear-gradient(145deg, #ffffff 0%, #eef4fc 100%);
+  border: 1px solid rgba(255, 255, 255, 0.96);
+  box-shadow:
+    inset 0 2px 6px rgba(2, 98, 167, 0.08),
+    inset 0 -2px 5px rgba(255, 255, 255, 0.95),
+    0 12px 26px -10px rgba(2, 98, 167, 0.24),
+    0 3px 8px rgba(15, 35, 68, 0.08);
+}
+
+/* Pastel cam ikon kutuları (Bugün KPI kartları) */
+.coach-shell .ckp-kpi-icon {
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 8px 16px -8px rgba(15, 35, 68, 0.16);
+}
+
+html[data-coach-theme="dark"] .coach-shell .ckp-kpi-icon {
+  border-color: rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 8px 16px -8px rgba(0, 0, 0, 0.45);
+}
+
+/* Bugün: ana beyaz paneller içindeki alt satırlar ve mini kutular — yüzen yastıkçık */
+.coach-shell .ckp-main-col .ckp-feed-row,
+.coach-shell .ckp-side-col > .ckp-panel:not(:first-child) .ckp-feed-row,
+.coach-shell .ckp-side-col > .ckp-panel:not(:first-child) .ckp-mini-stat {
+  border-radius: 16px;
+  background: var(--aura-tile-bg);
+  border: 1px solid var(--aura-tile-border);
+  box-shadow: var(--aura-tile-shadow);
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.coach-shell .ckp-main-col .ckp-feed-row:hover,
+.coach-shell .ckp-side-col > .ckp-panel:not(:first-child) .ckp-feed-row:hover {
+  transform: translateY(-1px);
+  border-color: rgba(2, 98, 167, 0.22);
+}
+
+/* Öğrencilerim sağ profil paneli içi — yüzen metrik, telefon, ödev ve aksiyon kutuları */
+.coach-shell .scrm-inspector--compact .scrm-im,
+.coach-shell .scrm-inspector--compact .scrm-phone-chip,
+.coach-shell .scrm-inspector--compact .scrm-hw-item {
+  border-radius: 15px !important;
+  background: var(--aura-tile-bg) !important;
+  border: 1px solid var(--aura-tile-border) !important;
+  box-shadow: var(--aura-tile-shadow) !important;
+}
+
+.coach-shell .scrm-inspector--compact .scrm-insp-actions .coach-student-action-btn {
+  border-radius: 14px !important;
+  background: var(--aura-tile-bg) !important;
+  border: 1px solid var(--aura-tile-border) !important;
+  box-shadow: var(--aura-tile-shadow) !important;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, border-color 0.14s ease;
+}
+
+.coach-shell .scrm-inspector--compact .scrm-insp-actions .coach-student-action-btn:hover {
+  transform: translateY(-1.5px);
+  border-color: rgba(2, 98, 167, 0.26) !important;
+}
+
+html[data-coach-theme="dark"] .coach-shell .scrm-inspector--compact .scrm-insp-actions .coach-student-action-btn:hover {
+  border-color: rgba(56, 189, 248, 0.34) !important;
+}
+
+/* Takvim sağ ajanda kartları — yüzen yastıkçık */
+.coach-shell .ctk-agenda-item {
+  border-radius: 15px !important;
+  background: var(--aura-tile-bg) !important;
+  border: 1px solid var(--aura-tile-border) !important;
+  box-shadow: var(--aura-tile-shadow) !important;
+}
+
+.coach-shell .ctk-agenda-item:hover {
+  transform: translateY(-1.5px) !important;
+  border-color: rgba(2, 98, 167, 0.26) !important;
+}
+
+/* Öğrencilerim / Takvim / Ödev Kontrol filtre haplarına yumuşak yastık parlaklığı */
+html:not([data-coach-theme="dark"]) .coach-shell :is(.scrm-pill-tab, .ctk-type-pill, .ok-filter-chip):not(.is-active):not(.active) {
+  background: var(--aura-tile-bg);
+  border-color: var(--aura-tile-border);
+  box-shadow: var(--aura-tile-shadow);
+}
+
+/* Aktif birincil pill butonlarda parlak üst ışık */
+.coach-shell :is(.ctk-btn-primary, .ok-toolbar .ok-btn-primary, .ok-pager-btn.is-active, .scrm-insp-cta, .scrm-pill-tab.is-active) {
+  box-shadow: var(--aura-shadow-float);
+}
+
+/* Üst arama kapsülü ve mini kart: yumuşak çift katmanlı derinlik */
+html:not([data-coach-theme="dark"]) .coach-shell .coach-cmd-trigger {
+  background: var(--aura-tile-bg) !important;
+  border: 1px solid var(--aura-tile-border) !important;
+  box-shadow: var(--aura-tile-shadow) !important;
+}
+
+html:not([data-coach-theme="dark"]) .coach-shell .coach-sidebar-mini-card {
+  border-radius: 20px;
+  background: var(--aura-tile-bg);
+  border: 1px solid var(--aura-tile-border);
+  box-shadow: var(--aura-tile-shadow);
+}
+
+/* Ödev Kontrol ve Öğrencilerim listelerinde ana kartlara 24px yumuşak köşe */
+.coach-shell :is(.scrm-dock, .scrm-feed-shell, .scrm-inspector--compact, .ctk-topbar, .ctk-cal-card, .ctk-agenda, .ok-toolbar, .ok-list-desktop-wrap, .ok-empty) {
+  border-radius: 24px !important;
+  box-shadow: var(--aura-shadow-card) !important;
+  border: 1px solid var(--aura-glass-border) !important;
+}

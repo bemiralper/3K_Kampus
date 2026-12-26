@@ -1,22 +1,42 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowLeft, Bell, Check, CheckCheck, Info, LogOut, MessageSquareText, Phone, Search, X } from 'lucide-react';
+import { ArrowLeft, Bell, Check, CheckCheck, Info, Search, X } from 'lucide-react';
 import {
   ensureClassPeriodAttendance,
   fetchClassPeriodStudentAttendance,
   saveClassPeriodStudentAttendance,
   type AttendanceRosterRow,
   type ClassPeriodSession,
-  type LiveLessonInfo,
 } from '@/lib/academic-api';
 import AttendanceNotifySheet from './AttendanceNotifySheet';
-import { STATUS_LABEL, STATUS_ORDER, formatLongDate, initials, nowHm, type Status } from './attendance-utils';
+import EditorCardGrid, { cleanStudentName } from './EditorCardGrid';
+import EditorInspector from './EditorInspector';
+import { STATUS_LABEL, STATUS_ORDER, formatLongDate, istanbulToday, nowHm, type Status } from './attendance-utils';
 import styles from './Yoklama.module.css';
 
 type Snapshot = Pick<AttendanceRosterRow, 'status' | 'note' | 'late_time' | 'exit_time'>;
 
 const KEY_STATUS: Record<string, Status> = { '1': 'PRESENT', '2': 'LATE', '3': 'ABSENT', '4': 'EXCUSED' };
+
+const FALLBACK_LATE_PRESETS: Record<string, string[]> = {
+  MORNING: ['09:05', '09:10', '09:15', '09:30'],
+  AFTERNOON: ['13:05', '13:10', '13:15', '13:30'],
+  EVENING: ['17:05', '17:10', '17:15', '17:30'],
+};
+
+function presetsForSession(session: ClassPeriodSession | null): string[] {
+  const start = session?.first_lesson_start;
+  if (start && /^\d{2}:\d{2}$/.test(start)) {
+    const [h, m] = start.split(':').map(Number);
+    const base = h * 60 + m;
+    return [5, 10, 15, 30].map((offset) => {
+      const total = ((base + offset) % 1440 + 1440) % 1440;
+      return `${String(Math.floor(total / 60)).padStart(2, '0')}:${String(total % 60).padStart(2, '0')}`;
+    });
+  }
+  return FALLBACK_LATE_PRESETS[session?.period || 'MORNING'] || FALLBACK_LATE_PRESETS.MORNING;
+}
 
 function canExit(status: Status) {
   return status === 'PRESENT' || status === 'LATE';
@@ -34,16 +54,6 @@ function isChanged(row: AttendanceRosterRow, base?: Snapshot) {
     || (base.note || '') !== (row.note || '')
     || (row.status === 'LATE' && (base.late_time || null) !== (row.late_time || null))
     || (base.exit_time || null) !== (row.exit_time || null);
-}
-
-function liveLine(info?: LiveLessonInfo | null) {
-  if (!info?.derste) return '';
-  return [info.ders_turu_label, info.ders_adi, info.saat].filter(Boolean).join(' · ');
-}
-
-function telHref(phone?: string | null) {
-  const digits = (phone || '').replace(/[^\d+]/g, '');
-  return digits ? `tel:${digits}` : null;
 }
 
 export default function ClassAttendanceEditor({
@@ -75,10 +85,19 @@ export default function ClassAttendanceEditor({
   const [statusFilter, setStatusFilter] = useState<Status | ''>('');
   const [sticky, setSticky] = useState<Set<number>>(new Set());
   const [activeId, setActiveId] = useState<number | null>(null);
-  const [openNotes, setOpenNotes] = useState<Set<number>>(new Set());
+  const [isNarrow, setIsNarrow] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
   const [notifyOpen, setNotifyOpen] = useState(false);
   const [photo, setPhoto] = useState<AttendanceRosterRow | null>(null);
-  const backButton = useRef<HTMLButtonElement>(null);
+  const [confirmState, setConfirmState] = useState<{ title: string; body: string; confirmLabel: string; onConfirm: () => void } | null>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 900px)');
+    const sync = () => setIsNarrow(mq.matches);
+    sync();
+    mq.addEventListener('change', sync);
+    return () => mq.removeEventListener('change', sync);
+  }, []);
 
   const session = sessions.find((item) => item.id === sessionId) || null;
   const taken = Boolean(session?.taken);
@@ -87,6 +106,7 @@ export default function ClassAttendanceEditor({
     [baseline, roster],
   );
   const dirty = changed.length > 0;
+  const latePresets = useMemo(() => presetsForSession(session), [session]);
 
   const loadSessions = useCallback(async (keepSelection: boolean) => {
     setSessionsLoading(true);
@@ -116,27 +136,27 @@ export default function ClassAttendanceEditor({
       setBaseline(new Map());
       return;
     }
-    let active = true;
+    let activeFlag = true;
     setRosterLoading(true);
     setError('');
     fetchClassPeriodStudentAttendance(sessionId).then((data) => {
-      if (!active) return;
+      if (!activeFlag) return;
       const rows = data.roster ?? [];
       setRoster(rows);
       setBaseline(snapshotOf(rows));
       setActiveId(rows[0]?.student_id ?? null);
-      setOpenNotes(new Set());
     }).catch((reason) => {
-      if (!active) return;
+      if (!activeFlag) return;
       setRoster([]);
       setError(reason instanceof Error ? reason.message : 'Öğrenci listesi yüklenemedi.');
-    }).finally(() => { if (active) setRosterLoading(false); });
-    return () => { active = false; };
+    }).finally(() => { if (activeFlag) setRosterLoading(false); });
+    return () => { activeFlag = false; };
   }, [sessionId]);
 
   useEffect(() => {
-    if (!sessionId) return;
+    if (!sessionId || date !== istanbulToday()) return;
     const timer = window.setInterval(() => {
+      if (document.hidden) return;
       fetchClassPeriodStudentAttendance(sessionId).then((data) => {
         const live = new Map((data.roster ?? []).map((row) => [row.student_id, row.canli_ders]));
         setRoster((previous) => previous.map((row) => (
@@ -145,12 +165,11 @@ export default function ClassAttendanceEditor({
       }).catch(() => undefined);
     }, 45000);
     return () => window.clearInterval(timer);
-  }, [sessionId]);
+  }, [date, sessionId]);
 
   useEffect(() => {
     const previous = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
-    backButton.current?.focus();
     return () => { document.body.style.overflow = previous; };
   }, []);
 
@@ -171,9 +190,14 @@ export default function ClassAttendanceEditor({
     const q = query.trim().toLocaleLowerCase('tr');
     return roster.filter((row) => {
       if (statusFilter && row.status !== statusFilter && !sticky.has(row.student_id)) return false;
-      return !q || row.student_name.toLocaleLowerCase('tr').includes(q);
+      return !q || cleanStudentName(row.student_name).toLocaleLowerCase('tr').includes(q);
     });
   }, [query, roster, statusFilter, sticky]);
+
+  const active = useMemo(
+    () => visible.find((row) => row.student_id === activeId) || roster.find((row) => row.student_id === activeId) || visible[0] || null,
+    [activeId, roster, visible],
+  );
 
   const counts = useMemo(() => {
     const value: Record<Status, number> = { PRESENT: 0, LATE: 0, ABSENT: 0, EXCUSED: 0 };
@@ -196,26 +220,67 @@ export default function ClassAttendanceEditor({
   }, [patch]);
 
   const markAllPresent = () => {
-    setRoster((previous) => previous.map((row) => (row.izinli_mi ? row : {
-      ...row, status: 'PRESENT', status_display: STATUS_LABEL.PRESENT, late_time: null,
-    })));
+    const hasChanges = roster.some((row) => !row.izinli_mi && (row.status !== 'PRESENT' || row.exit_time));
+    const applyAll = () => {
+      setRoster((previous) => previous.map((row) => (row.izinli_mi ? row : {
+        ...row, status: 'PRESENT', status_display: STATUS_LABEL.PRESENT, late_time: null, exit_time: null,
+      })));
+      setSticky(new Set());
+    };
+    if (hasChanges) {
+      setConfirmState({
+        title: 'Tümünü "Var" işaretle',
+        body: 'İzinli olmayan tüm öğrenciler "Var" olarak işaretlenecek ve girilen çıkış saatleri temizlenecek.',
+        confirmLabel: 'Hepsini var yap',
+        onConfirm: applyAll,
+      });
+      return;
+    }
+    applyAll();
   };
 
-  const confirmDiscard = () => !dirty || window.confirm('Kaydedilmemiş yoklama değişiklikleri var. Vazgeçilsin mi?');
-
   const exit = () => {
-    if (confirmDiscard()) onExit();
+    if (dirty) {
+      setConfirmState({
+        title: 'Kaydedilmemiş değişiklikler',
+        body: 'Kaydedilmemiş yoklama değişiklikleri var. Çıkarsanız bu değişiklikler kaybolacak.',
+        confirmLabel: 'Vazgeç ve çık',
+        onConfirm: onExit,
+      });
+      return;
+    }
+    onExit();
   };
 
   const selectSession = (id: number) => {
-    if (id === sessionId || !confirmDiscard()) return;
-    setStatusFilter('');
-    setSticky(new Set());
-    setSessionId(id);
+    if (id === sessionId) return;
+    const switchTo = () => {
+      setStatusFilter('');
+      setSticky(new Set());
+      setSessionId(id);
+    };
+    if (dirty) {
+      setConfirmState({
+        title: 'Kaydedilmemiş değişiklikler',
+        body: 'Periyot değiştirirseniz kaydedilmemiş yoklama değişiklikleri kaybolacak.',
+        confirmLabel: 'Değiştir',
+        onConfirm: switchTo,
+      });
+      return;
+    }
+    switchTo();
   };
 
+  const invalidExitIds = useMemo(() => new Set(
+    roster
+      .filter((row) => row.status === 'LATE' && row.late_time && row.exit_time && row.exit_time < row.late_time)
+      .map((row) => row.student_id),
+  ), [roster]);
+  const hasValidationError = invalidExitIds.size > 0;
+  const saveDisabled = !sessionId || !roster.length || saving || rosterLoading || hasValidationError || (taken && !dirty);
+
   const save = async () => {
-    if (!sessionId || saving || (taken && !dirty)) return;
+    if (saveDisabled || !sessionId) return;
     setSaving(true);
     setError('');
     try {
@@ -246,12 +311,12 @@ export default function ClassAttendanceEditor({
 
   const moveActive = useCallback((step: number) => {
     if (!visible.length) return;
-    const index = visible.findIndex((row) => row.student_id === activeId);
-    const next = visible[Math.min(visible.length - 1, Math.max(0, index + step))];
+    const index = visible.findIndex((row) => row.student_id === active?.student_id);
+    const next = visible[Math.min(visible.length - 1, Math.max(0, (index < 0 ? 0 : index) + step))];
     if (!next) return;
     setActiveId(next.student_id);
-    document.getElementById(`yk-row-${next.student_id}`)?.scrollIntoView({ block: 'nearest' });
-  }, [activeId, visible]);
+    document.getElementById(`yk-card-${next.student_id}`)?.scrollIntoView({ block: 'nearest' });
+  }, [active?.student_id, visible]);
 
   useEffect(() => {
     if (notifyOpen) return;
@@ -264,98 +329,87 @@ export default function ClassAttendanceEditor({
       const target = event.target as HTMLElement | null;
       const typing = Boolean(target?.closest('input, textarea, select, [contenteditable="true"]'));
       if (event.key === 'Escape') {
-        if (photo) setPhoto(null);
+        if (confirmState) setConfirmState(null);
+        else if (photo) setPhoto(null);
+        else if (isNarrow && sheetOpen) setSheetOpen(false);
         else if (typing) target?.blur();
         else exitRef.current();
         return;
       }
-      if (typing) return;
-      if (event.metaKey || event.ctrlKey || event.altKey) return;
-      if (event.key === 'ArrowDown') { event.preventDefault(); moveActive(1); return; }
-      if (event.key === 'ArrowUp') { event.preventDefault(); moveActive(-1); return; }
+      if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); moveActive(1); return; }
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); moveActive(-1); return; }
       const status = KEY_STATUS[event.key];
-      const row = roster.find((item) => item.student_id === activeId);
-      if (status && row) {
+      if (status && active) {
         event.preventDefault();
-        setStatus(row, status);
+        if (active.izinli_mi) {
+          setToast('İzinli öğrenciyi değiştirmek için sağ panelden seçim yapın.');
+          return;
+        }
+        setStatus(active, status);
         moveActive(1);
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [activeId, moveActive, notifyOpen, photo, roster, setStatus]);
+  }, [active, confirmState, isNarrow, moveActive, notifyOpen, photo, setStatus, sheetOpen]);
 
   const notifyCount = counts.ABSENT + counts.LATE;
+  const activeIndex = active ? visible.findIndex((r) => r.student_id === active.student_id) : -1;
   const statusText = dirty
     ? <><strong>{changed.length} değişiklik</strong> henüz kaydedilmedi</>
     : taken ? <><strong>Kaydedildi</strong> · {roster.length} öğrenci</> : <><strong>Henüz kaydedilmedi</strong></>;
 
   return (
     <div className={styles.overlay} role="dialog" aria-modal="true" aria-labelledby="yk-editor-title">
-      <header className={styles.edHead}>
-        <div className={styles.edTop}>
-          <button ref={backButton} type="button" className={styles.iconBtn} onClick={exit} aria-label="Sınıf listesine dön">
-            <ArrowLeft size={18} aria-hidden />
+      <header className={styles.ckHead}>
+        <div className={styles.ckHeadLeft}>
+          <button type="button" className={styles.iconBtn} onClick={exit} aria-label="Sınıf listesine dön">
+            <ArrowLeft size={16} aria-hidden />
           </button>
           <div className={styles.edTitle}>
             <h2 id="yk-editor-title">{classroomName}</h2>
             <p>{formatLongDate(date)}{session ? ` · ${session.period_label}` : ''}</p>
           </div>
-          {roster.length > 0 && (
-            <div className={styles.edMeters} aria-label="Yoklama özeti">
-              {STATUS_ORDER.map((status) => (
-                <div key={status} className={styles.meter} data-tone={status}>
-                  <b>{counts[status]}</b><span>{STATUS_LABEL[status]}</span>
-                </div>
+          {sessions.length > 1 && (
+            <div className={styles.edPeriods} role="tablist" aria-label="Periyot">
+              {sessions.map((item) => (
+                <button key={item.id} type="button" role="tab" className={styles.edPeriod}
+                  aria-selected={item.id === sessionId} onClick={() => selectSession(item.id)}>
+                  {item.taken && <Check aria-label="alındı" />}
+                  {item.period_label}
+                </button>
               ))}
             </div>
           )}
         </div>
-        {sessions.length > 1 && (
-          <div className={styles.edPeriods} role="tablist" aria-label="Periyot">
-            {sessions.map((item) => (
-              <button key={item.id} type="button" role="tab" className={styles.edPeriod}
-                aria-selected={item.id === sessionId} onClick={() => selectSession(item.id)}>
-                {item.taken && <Check aria-label="alındı" />}
-                {item.period_label}
+        {roster.length > 0 && (
+          <div className={styles.ckMeters} role="group" aria-label="Duruma göre süz">
+            {STATUS_ORDER.map((status) => (
+              <button
+                key={status}
+                type="button"
+                className={styles.ckMeter}
+                data-tone={status}
+                aria-pressed={statusFilter === status}
+                onClick={() => { setStatusFilter(statusFilter === status ? '' : status); setSticky(new Set()); }}
+              >
+                <b>{counts[status]}</b>
+                <span>{STATUS_LABEL[status]}</span>
               </button>
             ))}
           </div>
         )}
-        {roster.length > 0 && (
-          <div className={styles.edTools}>
-            <label className={styles.search}>
-              <Search size={16} aria-hidden />
-              <input type="search" placeholder="Öğrenci ara" aria-label="Öğrenci ara" value={query}
-                onChange={(event) => setQuery(event.target.value)} />
-            </label>
-            <div className={`${styles.chips} ${styles.chipsScroll}`} role="group" aria-label="Duruma göre süz">
-              <button type="button" className={styles.chip} aria-pressed={!statusFilter}
-                onClick={() => { setStatusFilter(''); setSticky(new Set()); }}>Tümü <b>{roster.length}</b></button>
-              {STATUS_ORDER.map((status) => (
-                <button key={status} type="button" className={styles.chip} data-tone={status}
-                  aria-pressed={statusFilter === status}
-                  onClick={() => { setStatusFilter(statusFilter === status ? '' : status); setSticky(new Set()); }}>
-                  {STATUS_LABEL[status]} <b>{counts[status]}</b>
-                </button>
-              ))}
-            </div>
-            <button type="button" className={styles.btn} onClick={markAllPresent}>
-              <CheckCheck size={16} aria-hidden /> Hepsi var
-            </button>
-            <span className={styles.hint}>↑↓ ile gez · 1 Var · 2 Geç · 3 Yok · 4 İzin</span>
-          </div>
-        )}
       </header>
 
-      <div className={styles.edBody}>
-        <div className={styles.edInner}>
+      <div className={styles.ckStage}>
+        <section className={styles.ckFloor} aria-label="Öğrenci kartları">
           {error && <div role="alert" className={styles.alert}><span>{error}</span></div>}
           {sessionsLoading && !sessions.length ? (
             <div className={styles.state} role="status">Program kontrol ediliyor…</div>
           ) : !sessionId ? (
             <div className={styles.state}>
-              <h3>Bu gün yoklama kapalı</h3>
+              <h3>Bugün yoklama kapalı</h3>
               <p>{info || 'Seçilen sınıfta bu gün sabah, öğle veya akşam dersi yok.'}</p>
             </div>
           ) : rosterLoading ? (
@@ -364,124 +418,108 @@ export default function ClassAttendanceEditor({
             <div className={styles.state}><h3>Bu sınıfta öğrenci yok</h3></div>
           ) : (
             <>
+              <div className={styles.ckFloorBar}>
+                <label className={styles.search}>
+                  <Search size={15} aria-hidden />
+                  <input type="search" placeholder="Öğrenci ara" aria-label="Öğrenci ara" value={query}
+                    onChange={(event) => setQuery(event.target.value)} />
+                </label>
+                {statusFilter && (
+                  <button type="button" className={styles.btnGhost} onClick={() => { setStatusFilter(''); setSticky(new Set()); }}>
+                    <X size={14} aria-hidden /> Tümü ({roster.length})
+                  </button>
+                )}
+                <button type="button" className={styles.edAllBtn} onClick={markAllPresent}>
+                  <CheckCheck size={15} aria-hidden /> Hepsi var
+                </button>
+              </div>
               {!taken && (
-                <div className={styles.notice}>
-                  <Info size={17} aria-hidden />
-                  <span>Bu periyodun yoklaması henüz kaydedilmedi. Liste herkes &quot;Var&quot; olarak açılır; gelmeyenleri işaretleyip kaydedin.</span>
+                <div className={styles.notice} style={{ marginBottom: 12 }}>
+                  <Info size={16} aria-hidden />
+                  <span>Bu periyodun yoklaması henüz kaydedilmedi. Liste herkes &quot;Var&quot; olarak açılır; değişiklikleri yapıp kaydedin.</span>
                 </div>
               )}
-              {!visible.length && <div className={styles.state}><p>Bu filtrede öğrenci yok.</p></div>}
-              <ul className={styles.roster}>
-                {visible.map((row) => {
-                  const call = telHref(row.veli_telefon);
-                  const showExtra = row.status === 'LATE' || openNotes.has(row.student_id) || Boolean(row.note)
-                    || Boolean(row.exit_time);
-                  const live = liveLine(row.canli_ders);
-                  return (
-                    <li key={row.student_id} id={`yk-row-${row.student_id}`} className={styles.student}
-                      data-status={row.status} data-active={row.student_id === activeId}
-                      onPointerDown={() => setActiveId(row.student_id)}
-                      onFocus={() => setActiveId(row.student_id)}>
-                      {row.profil_foto ? (
-                        <button type="button" className={styles.avatar} onClick={() => setPhoto(row)}
-                          aria-label={`${row.student_name} fotoğrafını büyüt`}>
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img src={row.profil_foto} alt="" />
-                        </button>
-                      ) : <span className={styles.avatar} aria-hidden>{initials(row.student_name)}</span>}
-                      <div className={styles.who}>
-                        <strong>{row.student_name}</strong>
-                        <div className={styles.whoMeta}>
-                          {row.izinli_mi && <span className={`${styles.tag} ${styles.tagIzin}`}>İzinli{row.izin_sebep ? ` · ${row.izin_sebep}` : ''}</span>}
-                          {live && <span className={`${styles.tag} ${styles.tagLive}`} title={live}>Derste · {live}</span>}
-                          {isChanged(row, baseline.get(row.student_id)) && taken && <span className={`${styles.tag} ${styles.tagChanged}`}>Değişti</span>}
-                          {call && (
-                            <a className={styles.phone} href={call}>
-                              <Phone size={12} aria-hidden /> {row.veli_ad || 'Veliyi ara'}
-                            </a>
-                          )}
-                          {canExit(row.status) && !row.exit_time && (
-                            <button type="button" className={styles.exitLink}
-                              onClick={() => patch(row.student_id, { exit_time: nowHm() })}>
-                              <LogOut size={12} aria-hidden /> Çıkış ekle
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                      <div className={styles.seg} role="radiogroup" aria-label={`${row.student_name} yoklama durumu`}>
-                        {STATUS_ORDER.map((status) => (
-                          <button key={status} type="button" role="radio" className={styles.segBtn} data-status={status}
-                            aria-checked={row.status === status} onClick={() => setStatus(row, status)}>
-                            {STATUS_LABEL[status]}
-                          </button>
-                        ))}
-                      </div>
-                      <button type="button" className={`${styles.iconBtn} ${styles.noteBtn}`} data-has={Boolean(row.note)}
-                        aria-label={`${row.student_name} için not`} aria-expanded={showExtra}
-                        onClick={() => setOpenNotes((previous) => {
-                          const next = new Set(previous);
-                          if (next.has(row.student_id)) next.delete(row.student_id);
-                          else next.add(row.student_id);
-                          return next;
-                        })}>
-                        <MessageSquareText size={17} aria-hidden />
-                      </button>
-                      {showExtra && (
-                        <div className={styles.extra}>
-                          {row.status === 'LATE' && (
-                            <label>
-                              Geliş saati
-                              <input type="time" value={row.late_time || ''}
-                                onChange={(event) => patch(row.student_id, { late_time: event.target.value })} />
-                            </label>
-                          )}
-                          {row.exit_time && (
-                            <label>
-                              Çıkış saati
-                              <input type="time" value={row.exit_time}
-                                onChange={(event) => { if (event.target.value) patch(row.student_id, { exit_time: event.target.value }); }} />
-                              <button type="button" className={styles.iconBtn} aria-label="Çıkışı kaldır"
-                                onClick={() => patch(row.student_id, { exit_time: null })}>
-                                <X size={15} aria-hidden />
-                              </button>
-                            </label>
-                          )}
-                          {(openNotes.has(row.student_id) || row.note) && (
-                            <textarea aria-label={`${row.student_name} notu`} placeholder="Not ekleyin" value={row.note || ''}
-                              onChange={(event) => patch(row.student_id, { note: event.target.value })} />
-                          )}
-                        </div>
-                      )}
-                    </li>
-                  );
-                })}
-              </ul>
+              {!visible.length ? (
+                <div className={styles.state}><p>Bu filtrede öğrenci yok.</p></div>
+              ) : (
+                <EditorCardGrid
+                  rows={visible}
+                  activeId={active?.student_id ?? null}
+                  invalidIds={invalidExitIds}
+                  isChangedRow={(row) => taken && isChanged(row, baseline.get(row.student_id))}
+                  onSelect={(id) => {
+                    setActiveId(id);
+                    if (isNarrow) setSheetOpen(true);
+                  }}
+                />
+              )}
             </>
           )}
-        </div>
+        </section>
+
+        {isNarrow && sheetOpen && <div className={styles.ckScrim} onClick={() => setSheetOpen(false)} />}
+        <EditorInspector
+          active={active}
+          classroomName={classroomName}
+          periodLabel={session?.period_label}
+          latePresets={latePresets}
+          changed={Boolean(active && taken && isChanged(active, baseline.get(active.student_id)))}
+          invalidExit={Boolean(active && invalidExitIds.has(active.student_id))}
+          activeIndex={activeIndex}
+          totalVisible={visible.length}
+          isNarrow={isNarrow}
+          sheetOpen={sheetOpen}
+          saveDisabled={saveDisabled}
+          saving={saving}
+          onCloseSheet={() => setSheetOpen(false)}
+          onMove={moveActive}
+          onStatus={setStatus}
+          onPatch={patch}
+          onPhoto={setPhoto}
+          onSaveAndClose={() => { void save(); setSheetOpen(false); }}
+        />
       </div>
 
       <footer className={styles.edFoot}>
-        <div className={styles.edStatus} data-tone={dirty ? 'dirty' : undefined} role="status">{statusText}</div>
+        <div className={styles.edStatus} data-tone={hasValidationError ? 'error' : dirty ? 'dirty' : undefined} role="status">
+          {hasValidationError ? <><strong>Çıkış saatini kontrol edin</strong></> : statusText}
+        </div>
+        <span className={styles.edKeyHint}>←→ Gez · 1 Var · 2 Geç · 3 Yok · 4 İzin · ⌘S Kaydet</span>
         <div className={styles.edActions}>
           <button type="button" className={styles.btn} disabled={!taken || dirty || rosterLoading || !sessionId}
             onClick={() => setNotifyOpen(true)}
             title={!taken ? 'Önce yoklamayı kaydedin' : dirty ? 'Önce değişiklikleri kaydedin' : undefined}>
-            <Bell size={16} aria-hidden /> Veli bildirimi{taken && notifyCount ? ` (${notifyCount})` : ''}
+            <Bell size={15} aria-hidden /> Veli bildirimi{taken && notifyCount ? ` (${notifyCount})` : ''}
           </button>
-          <button type="button" className={styles.btnPrimary} onClick={() => void save()}
-            disabled={!sessionId || !roster.length || saving || rosterLoading || (taken && !dirty)}>
+          <button type="button" className={styles.btnPrimary} onClick={() => void save()} disabled={saveDisabled}>
             {saving ? 'Kaydediliyor…' : taken ? 'Kaydet' : 'Yoklamayı kaydet'}
           </button>
         </div>
       </footer>
 
       {toast && <div className={styles.toast} role="status">{toast}</div>}
+      {confirmState && (
+        <div className={styles.confirmOverlay} role="presentation" onClick={() => setConfirmState(null)}>
+          <div className={styles.confirmBox} role="alertdialog" aria-modal="true" aria-labelledby="yk-confirm-title"
+            onClick={(e) => e.stopPropagation()}>
+            <h3 id="yk-confirm-title">{confirmState.title}</h3>
+            <p>{confirmState.body}</p>
+            <div className={styles.confirmActions}>
+              <button type="button" className={styles.btn} onClick={() => setConfirmState(null)}>İptal</button>
+              <button type="button" className={styles.btnPrimary} onClick={() => {
+                const action = confirmState.onConfirm;
+                setConfirmState(null);
+                action();
+              }}>{confirmState.confirmLabel}</button>
+            </div>
+          </div>
+        </div>
+      )}
       {photo?.profil_foto && (
         <button type="button" className={styles.photo} onClick={() => setPhoto(null)} aria-label="Fotoğrafı kapat">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={photo.profil_foto} alt={photo.student_name} />
-          <span>{photo.student_name}</span>
+          <img src={photo.profil_foto} alt={cleanStudentName(photo.student_name)} />
+          <span>{cleanStudentName(photo.student_name)}</span>
         </button>
       )}
       {notifyOpen && sessionId && (

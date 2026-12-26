@@ -25,6 +25,7 @@ from .optik_form import OptikForm, OptikFormAlani
 from .optik_daire_sablon import OptikDaireSablon
 from .omr import OptikYaziciProfili, OmrTaramaOturumu, OmrTaramaDosyasi, OmrTaramaSayfasi
 from .optik_okuma import OptikOkumaOturumu, OptikOkumaKaynak, OptikOkumaSayfa
+from .study_action import ExamStudyAction
 
 __all__ = [
     'Exam', 'ExamSection', 'ExamSessionModel',
@@ -34,7 +35,7 @@ __all__ = [
     'Subject', 'Topic', 'Outcome', 'SubOutcome',
     'MappingTemplate',
     'OlcmePuanAyar', 'OlcmeKatsayiSeti',
-    'ExamAudience', 'ExamRoom', 'ExamParticipant',
+    'ExamAudience', 'ExamRoom', 'ExamParticipant', 'DenemeSalon',
     'OlcmeSeviyeOturumAyar', 'OlcmeOgrenciOturumTercihi', 'ScheduleGroup',
     'ExamScheduledDispatch',
     'OptikForm', 'OptikFormAlani',
@@ -42,5 +43,3 @@ __all__ = [
     'OptikYaziciProfili', 'OmrTaramaOturumu', 'OmrTaramaDosyasi', 'OmrTaramaSayfasi',
     'OptikOkumaOturumu', 'OptikOkumaKaynak', 'OptikOkumaSayfa',
 ]
-
-from .study_action import ExamStudyAction
