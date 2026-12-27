@@ -286,33 +286,49 @@ log "setup_roles (izin seed — idempotent)"
 "$PYTHON" manage.py setup_roles
 
 if [[ "$SKIP_FRONTEND" != true && -d "$FRONTEND_DIR" ]]; then
-  log "frontend build: $FRONTEND_DIR (user: ${LMS_RUN_USER})"
+  LMS_NODE_OPTIONS="${LMS_NODE_OPTIONS:---max-old-space-size=3072}"
+  log "frontend build: $FRONTEND_DIR (user: ${LMS_RUN_USER}, NODE_OPTIONS=${LMS_NODE_OPTIONS})"
   cd "$FRONTEND_DIR"
   if [[ -f package-lock.json ]]; then
     run_as_app_user npm ci
   else
     run_as_app_user npm install
   fi
-  log "frontend: eski .next siliniyor (bozuk/karma build önlemi)"
-  # Önceki root npm build'i .next'i root bırakır; lms kullanıcısı rm'de EACCES alır.
-  if [[ "$(id -u)" -eq 0 ]]; then
-    chown -R "$LMS_RUN_USER:$LMS_RUN_GROUP" "$FRONTEND_DIR/.next" 2>/dev/null || true
-    rm -rf "$FRONTEND_DIR/.next"
-    chown "$LMS_RUN_USER:$LMS_RUN_GROUP" "$FRONTEND_DIR"
-  else
-    run_as_app_user rm -rf .next
+  log "frontend: mevcut .next yedekleniyor (build düşerse geri dönülecek)"
+  rm -rf "$FRONTEND_DIR/.next.prev"
+  if [[ -d "$FRONTEND_DIR/.next" ]]; then
+    mv "$FRONTEND_DIR/.next" "$FRONTEND_DIR/.next.prev"
   fi
-  run_as_app_user npm run build
+  if [[ "$(id -u)" -eq 0 ]] && id "$LMS_RUN_USER" &>/dev/null 2>&1; then
+    chown "$LMS_RUN_USER:$LMS_RUN_GROUP" "$FRONTEND_DIR"
+  fi
+  if ! run_as_app_user env NODE_OPTIONS="$LMS_NODE_OPTIONS" npm run build; then
+    echo "[deploy] HATA: frontend build başarısız — önceki .next geri yükleniyor." >&2
+    rm -rf "$FRONTEND_DIR/.next"
+    if [[ -d "$FRONTEND_DIR/.next.prev" ]]; then
+      mv "$FRONTEND_DIR/.next.prev" "$FRONTEND_DIR/.next"
+    fi
+    exit 1
+  fi
   webpack_file="$(run_as_app_user bash -c 'ls -1 .next/static/chunks/webpack-*.js 2>/dev/null | head -1')"
   if [[ -z "$webpack_file" || ! -f "$webpack_file" ]]; then
-    echo "[deploy] HATA: webpack chunk oluşmadı — build eksik/bozuk." >&2
+    echo "[deploy] HATA: webpack chunk oluşmadı — önceki .next geri yükleniyor." >&2
+    rm -rf "$FRONTEND_DIR/.next"
+    if [[ -d "$FRONTEND_DIR/.next.prev" ]]; then
+      mv "$FRONTEND_DIR/.next.prev" "$FRONTEND_DIR/.next"
+    fi
     exit 1
   fi
   build_id="$(run_as_app_user cat .next/BUILD_ID)"
   if [[ ! -f ".next/static/${build_id}/_buildManifest.js" ]]; then
-    echo "[deploy] HATA: _buildManifest.js yok (BUILD_ID=${build_id})." >&2
+    echo "[deploy] HATA: _buildManifest.js yok (BUILD_ID=${build_id}) — önceki .next geri yükleniyor." >&2
+    rm -rf "$FRONTEND_DIR/.next"
+    if [[ -d "$FRONTEND_DIR/.next.prev" ]]; then
+      mv "$FRONTEND_DIR/.next.prev" "$FRONTEND_DIR/.next"
+    fi
     exit 1
   fi
+  rm -rf "$FRONTEND_DIR/.next.prev"
   log "frontend build OK: $(basename "$webpack_file"), BUILD_ID=${build_id}"
   fix_frontend_tree_permissions
 else
