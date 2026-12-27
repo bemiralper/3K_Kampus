@@ -1,9 +1,9 @@
 /* ═══════════════════════════════════════════════════════════════════════════
    /coach/odev/ver — Spatial Glass Bento + Kurum Mavisi (#0262a7 / #38bdf8)
-   Light & Dark mode compatible. Scoped strictly to .coach-shell.
+   Light & Dark mode compatible. Scoped strictly to :is(.coach-shell, .admin-odev-scope).
    ═══════════════════════════════════════════════════════════════════════════ */
 
-.coach-shell .odev-ver-coach {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) {
   --primary: #0262a7;
   --primary-dark: #03538e;
   --body-bg: #f8fafc;
@@ -17,7 +17,7 @@
   font-family: inherit !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) {
   --primary: #38bdf8;
   --primary-dark: #7dd3fc;
   --body-bg: rgba(15, 23, 42, 0.92);
@@ -37,7 +37,7 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach {
 }
 
 /* Compact Spatial Glass Header */
-.coach-shell .ov-coach-hero {
+:is(.coach-shell, .admin-odev-scope) .ov-coach-hero {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -52,20 +52,20 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach {
   backdrop-filter: blur(16px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-coach-hero {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-coach-hero {
   background: linear-gradient(135deg, rgba(15, 23, 42, 0.84), rgba(15, 23, 42, 0.72));
   border-color: rgba(148, 163, 184, 0.16);
   box-shadow: 0 14px 34px -20px rgba(2, 6, 23, 0.65);
 }
 
-.coach-shell .ov-coach-hero-left {
+:is(.coach-shell, .admin-odev-scope) .ov-coach-hero-left {
   display: flex;
   align-items: center;
   gap: 12px;
   min-width: 0;
 }
 
-.coach-shell .ov-coach-back-btn {
+:is(.coach-shell, .admin-odev-scope) .ov-coach-back-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -80,12 +80,12 @@ html[data-coach-theme="dark"] .coach-shell .ov-coach-hero {
   transition: transform 0.15s ease, border-color 0.15s ease;
 }
 
-.coach-shell .ov-coach-back-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ov-coach-back-btn:hover {
   transform: translateX(-1px);
   border-color: var(--primary);
 }
 
-.coach-shell .ov-coach-hero-icon {
+:is(.coach-shell, .admin-odev-scope) .ov-coach-hero-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -98,13 +98,13 @@ html[data-coach-theme="dark"] .coach-shell .ov-coach-hero {
   flex-shrink: 0;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-coach-hero-icon {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-coach-hero-icon {
   background: rgba(56, 189, 248, 0.14);
   border-color: rgba(56, 189, 248, 0.28);
   color: #38bdf8;
 }
 
-.coach-shell .ov-coach-hero-text h1 {
+:is(.coach-shell, .admin-odev-scope) .ov-coach-hero-text h1 {
   margin: 0;
   font-size: 18px;
   font-weight: 700;
@@ -112,20 +112,20 @@ html[data-coach-theme="dark"] .coach-shell .ov-coach-hero-icon {
   line-height: 1.2;
 }
 
-.coach-shell .ov-coach-hero-text p {
+:is(.coach-shell, .admin-odev-scope) .ov-coach-hero-text p {
   margin: 3px 0 0;
   font-size: 12.5px;
   color: var(--text-muted);
 }
 
-.coach-shell .ov-coach-hero-right {
+:is(.coach-shell, .admin-odev-scope) .ov-coach-hero-right {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.coach-shell .ov-coach-selection-pill {
+:is(.coach-shell, .admin-odev-scope) .ov-coach-selection-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -139,13 +139,13 @@ html[data-coach-theme="dark"] .coach-shell .ov-coach-hero-icon {
   border: 1px solid rgba(2, 98, 167, 0.2);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-coach-selection-pill {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-coach-selection-pill {
   color: #7dd3fc;
   background: rgba(56, 189, 248, 0.14);
   border-color: rgba(56, 189, 248, 0.28);
 }
 
-.coach-shell .ov-coach-cart-pill {
+:is(.coach-shell, .admin-odev-scope) .ov-coach-cart-pill {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -157,12 +157,12 @@ html[data-coach-theme="dark"] .coach-shell .ov-coach-selection-pill {
   font-weight: 700;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-coach-cart-pill {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-coach-cart-pill {
   background: #38bdf8;
   color: #0c192c;
 }
 
-.coach-shell .ov-coach-reset-btn {
+:is(.coach-shell, .admin-odev-scope) .ov-coach-reset-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -178,14 +178,14 @@ html[data-coach-theme="dark"] .coach-shell .ov-coach-cart-pill {
   transition: color 0.15s ease, border-color 0.15s ease, background 0.15s ease;
 }
 
-.coach-shell .ov-coach-reset-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ov-coach-reset-btn:hover {
   color: var(--text-color);
   border-color: rgba(225, 29, 72, 0.35);
   background: rgba(225, 29, 72, 0.08);
 }
 
 /* Stepper */
-.coach-shell .odev-ver-coach .wizard-steps-nav {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-steps-nav {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -197,12 +197,12 @@ html[data-coach-theme="dark"] .coach-shell .ov-coach-cart-pill {
   backdrop-filter: blur(14px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-steps-nav {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-steps-nav {
   background: rgba(15, 23, 42, 0.72);
   border-color: rgba(148, 163, 184, 0.14);
 }
 
-.coach-shell .odev-ver-coach .wizard-step-item {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-item {
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -214,30 +214,30 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-steps-nav {
   transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
 }
 
-.coach-shell .odev-ver-coach .wizard-step-item.active {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-item.active {
   background: #0262a7 !important;
   color: #ffffff !important;
   box-shadow: 0 4px 12px rgba(2, 98, 167, 0.24);
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-step-item.active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-item.active {
   background: #38bdf8 !important;
   color: #0c192c !important;
   box-shadow: 0 4px 14px rgba(56, 189, 248, 0.25);
 }
 
-.coach-shell .odev-ver-coach .wizard-step-item.completed {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-item.completed {
   background: rgba(16, 185, 129, 0.1);
   color: #059669;
   border-color: rgba(16, 185, 129, 0.22);
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-step-item.completed {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-item.completed {
   color: #6ee7b7;
   background: rgba(16, 185, 129, 0.14);
 }
 
-.coach-shell .odev-ver-coach .wizard-step-item .step-indicator {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-item .step-indicator {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -250,47 +250,47 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-step-item.com
   color: inherit;
 }
 
-.coach-shell .odev-ver-coach .wizard-step-item.active .step-indicator {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-item.active .step-indicator {
   background: rgba(255, 255, 255, 0.22);
   color: #ffffff;
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-step-item.active .step-indicator {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-item.active .step-indicator {
   background: rgba(12, 25, 44, 0.16);
   color: #0c192c;
 }
 
-.coach-shell .odev-ver-coach .wizard-step-item .step-info {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-item .step-info {
   display: inline-flex;
   align-items: center;
   gap: 6px;
 }
 
-.coach-shell .odev-ver-coach .step-icon-svg {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .step-icon-svg {
   display: inline-flex;
   align-items: center;
   opacity: 0.9;
 }
 
-.coach-shell .odev-ver-coach .wizard-step-item .step-label {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-item .step-label {
   font-size: 13px;
   font-weight: 600;
 }
 
-.coach-shell .odev-ver-coach .wizard-step-arrow {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-arrow {
   display: inline-flex;
   align-items: center;
   color: var(--text-muted);
   opacity: 0.5;
 }
 
-.coach-shell .odev-ver-coach .wizard-step-arrow.is-done {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-arrow.is-done {
   color: var(--success);
   opacity: 1;
 }
 
 /* Main Step Content Card */
-.coach-shell .odev-ver-coach .wizard-step-content {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-content {
   padding: 20px;
   border-radius: 18px;
   background: var(--coach-card, rgba(255, 255, 255, 0.88));
@@ -299,14 +299,14 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-step-item.act
   backdrop-filter: blur(16px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-step-content {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-content {
   background: rgba(15, 23, 42, 0.76);
   border-color: rgba(148, 163, 184, 0.15);
   box-shadow: 0 14px 36px -22px rgba(2, 6, 23, 0.65);
 }
 
 /* ─── Step 1: StudentStep ─── */
-.coach-shell .ov-step-top {
+:is(.coach-shell, .admin-odev-scope) .ov-step-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -315,14 +315,14 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-step-content 
   margin-bottom: 16px;
 }
 
-.coach-shell .ov-step-heading {
+:is(.coach-shell, .admin-odev-scope) .ov-step-heading {
   display: flex;
   align-items: center;
   gap: 12px;
   min-width: 0;
 }
 
-.coach-shell .ov-step-icon {
+:is(.coach-shell, .admin-odev-scope) .ov-step-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -335,27 +335,27 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-step-content 
   flex-shrink: 0;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-step-icon {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-step-icon {
   background: rgba(56, 189, 248, 0.14);
   border-color: rgba(56, 189, 248, 0.28);
   color: #38bdf8;
 }
 
-.coach-shell .ov-step-heading h3 {
+:is(.coach-shell, .admin-odev-scope) .ov-step-heading h3 {
   margin: 0;
   font-size: 16px;
   font-weight: 700;
   color: var(--text-color);
 }
 
-.coach-shell .ov-step-heading p {
+:is(.coach-shell, .admin-odev-scope) .ov-step-heading p {
   margin: 2px 0 0;
   font-size: 12.5px;
   color: var(--text-muted);
 }
 
 /* Tekli | Çoklu segmented toggle */
-.coach-shell .ov-mode-switch {
+:is(.coach-shell, .admin-odev-scope) .ov-mode-switch {
   display: inline-flex;
   align-items: center;
   padding: 3px;
@@ -364,7 +364,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-step-icon {
   border: 1px solid var(--border-color);
 }
 
-.coach-shell .ov-mode-btn {
+:is(.coach-shell, .admin-odev-scope) .ov-mode-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -380,18 +380,18 @@ html[data-coach-theme="dark"] .coach-shell .ov-step-icon {
   transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
 }
 
-.coach-shell .ov-mode-btn.is-active {
+:is(.coach-shell, .admin-odev-scope) .ov-mode-btn.is-active {
   background: #1e293b;
   color: #ffffff;
   box-shadow: 0 2px 8px rgba(15, 23, 42, 0.18);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-mode-btn.is-active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-mode-btn.is-active {
   background: #38bdf8;
   color: #0c192c;
 }
 
-.coach-shell .ov-mode-count {
+:is(.coach-shell, .admin-odev-scope) .ov-mode-count {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -404,7 +404,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-mode-btn.is-active {
 }
 
 /* Search + count bar */
-.coach-shell .ov-filter-bar {
+:is(.coach-shell, .admin-odev-scope) .ov-filter-bar {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -412,14 +412,14 @@ html[data-coach-theme="dark"] .coach-shell .ov-mode-btn.is-active {
   margin-bottom: 12px;
 }
 
-.coach-shell .ov-search-wrap {
+:is(.coach-shell, .admin-odev-scope) .ov-search-wrap {
   position: relative;
   flex: 1;
   min-width: 220px;
   max-width: 460px;
 }
 
-.coach-shell .ov-search-icon {
+:is(.coach-shell, .admin-odev-scope) .ov-search-icon {
   position: absolute;
   left: 12px;
   top: 50%;
@@ -428,7 +428,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-mode-btn.is-active {
   pointer-events: none;
 }
 
-.coach-shell .ov-search-input {
+:is(.coach-shell, .admin-odev-scope) .ov-search-input {
   width: 100%;
   height: 38px;
   padding: 0 34px 0 36px;
@@ -441,22 +441,22 @@ html[data-coach-theme="dark"] .coach-shell .ov-mode-btn.is-active {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-search-input {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-search-input {
   background: rgba(30, 41, 59, 0.72);
   border-color: rgba(148, 163, 184, 0.2);
   color: #f1f5f9;
 }
 
-.coach-shell .ov-search-input:focus {
+:is(.coach-shell, .admin-odev-scope) .ov-search-input:focus {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(2, 98, 167, 0.14);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-search-input:focus {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-search-input:focus {
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
 }
 
-.coach-shell .ov-search-clear {
+:is(.coach-shell, .admin-odev-scope) .ov-search-clear {
   position: absolute;
   right: 8px;
   top: 50%;
@@ -473,7 +473,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-search-input:focus {
   cursor: pointer;
 }
 
-.coach-shell .ov-count-pill {
+:is(.coach-shell, .admin-odev-scope) .ov-count-pill {
   font-size: 12px;
   font-weight: 600;
   color: var(--text-muted);
@@ -483,14 +483,14 @@ html[data-coach-theme="dark"] .coach-shell .ov-search-input:focus {
 }
 
 /* Class / Library filter chips */
-.coach-shell .ov-chip-row {
+:is(.coach-shell, .admin-odev-scope) .ov-chip-row {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-bottom: 14px;
 }
 
-.coach-shell .ov-chip {
+:is(.coach-shell, .admin-odev-scope) .ov-chip {
   height: 28px;
   padding: 0 11px;
   border-radius: 999px;
@@ -503,37 +503,37 @@ html[data-coach-theme="dark"] .coach-shell .ov-search-input:focus {
   transition: all 0.15s ease;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-chip {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-chip {
   background: rgba(30, 41, 59, 0.55);
   border-color: rgba(148, 163, 184, 0.18);
   color: #cbd5e1;
 }
 
-.coach-shell .ov-chip:hover {
+:is(.coach-shell, .admin-odev-scope) .ov-chip:hover {
   border-color: var(--primary);
   color: var(--text-color);
 }
 
-.coach-shell .ov-chip.is-active {
+:is(.coach-shell, .admin-odev-scope) .ov-chip.is-active {
   background: #1e293b;
   color: #ffffff;
   border-color: #1e293b;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-chip.is-active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-chip.is-active {
   background: #38bdf8;
   color: #0c192c;
   border-color: #38bdf8;
 }
 
 /* Student Cards Grid */
-.coach-shell .ov-student-grid {
+:is(.coach-shell, .admin-odev-scope) .ov-student-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(255px, 100%), 1fr));
   gap: 10px;
 }
 
-.coach-shell .ov-student-card {
+:is(.coach-shell, .admin-odev-scope) .ov-student-card {
   display: flex;
   align-items: center;
   gap: 12px;
@@ -548,36 +548,36 @@ html[data-coach-theme="dark"] .coach-shell .ov-chip.is-active {
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-student-card {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-student-card {
   background: rgba(30, 41, 59, 0.54);
   border-color: rgba(148, 163, 184, 0.16);
 }
 
-.coach-shell .ov-student-card:hover {
+:is(.coach-shell, .admin-odev-scope) .ov-student-card:hover {
   transform: translateY(-2px);
   border-color: rgba(2, 98, 167, 0.38);
   box-shadow: 0 10px 22px -14px rgba(2, 98, 167, 0.38);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-student-card:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-student-card:hover {
   border-color: rgba(56, 189, 248, 0.45);
   background: rgba(30, 41, 59, 0.8);
   box-shadow: 0 12px 26px -16px rgba(56, 189, 248, 0.3);
 }
 
-.coach-shell .ov-student-card.is-selected {
+:is(.coach-shell, .admin-odev-scope) .ov-student-card.is-selected {
   border-color: #0262a7;
   background: rgba(2, 98, 167, 0.08);
   box-shadow: 0 0 0 1px rgba(2, 98, 167, 0.25);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-student-card.is-selected {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-student-card.is-selected {
   border-color: #38bdf8;
   background: rgba(56, 189, 248, 0.14);
   box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.32);
 }
 
-.coach-shell .ov-student-avatar {
+:is(.coach-shell, .admin-odev-scope) .ov-student-avatar {
   width: 42px;
   height: 42px;
   border-radius: 50%;
@@ -586,19 +586,19 @@ html[data-coach-theme="dark"] .coach-shell .ov-student-card.is-selected {
   flex-shrink: 0;
 }
 
-.coach-shell .ov-student-avatar-fallback {
+:is(.coach-shell, .admin-odev-scope) .ov-student-avatar-fallback {
   width: 42px !important;
   height: 42px !important;
   font-size: 13.5px !important;
   flex-shrink: 0;
 }
 
-.coach-shell .ov-student-info {
+:is(.coach-shell, .admin-odev-scope) .ov-student-info {
   flex: 1;
   min-width: 0;
 }
 
-.coach-shell .ov-student-name {
+:is(.coach-shell, .admin-odev-scope) .ov-student-name {
   font-size: 13.5px;
   font-weight: 600;
   color: var(--text-color);
@@ -607,7 +607,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-student-card.is-selected {
   text-overflow: ellipsis;
 }
 
-.coach-shell .ov-student-meta {
+:is(.coach-shell, .admin-odev-scope) .ov-student-meta {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -617,17 +617,17 @@ html[data-coach-theme="dark"] .coach-shell .ov-student-card.is-selected {
   color: var(--text-muted);
 }
 
-.coach-shell .ov-student-num {
+:is(.coach-shell, .admin-odev-scope) .ov-student-num {
   opacity: 0.78;
 }
 
-.coach-shell .ov-student-check {
+:is(.coach-shell, .admin-odev-scope) .ov-student-check {
   color: var(--primary);
   flex-shrink: 0;
 }
 
 /* Empty state */
-.coach-shell .ov-empty-state {
+:is(.coach-shell, .admin-odev-scope) .ov-empty-state {
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -637,7 +637,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-student-card.is-selected {
   color: var(--text-muted);
 }
 
-.coach-shell .ov-empty-icon {
+:is(.coach-shell, .admin-odev-scope) .ov-empty-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -648,19 +648,19 @@ html[data-coach-theme="dark"] .coach-shell .ov-student-card.is-selected {
   margin-bottom: 10px;
 }
 
-.coach-shell .ov-empty-state h4 {
+:is(.coach-shell, .admin-odev-scope) .ov-empty-state h4 {
   margin: 0;
   font-size: 14.5px;
   font-weight: 700;
   color: var(--text-color);
 }
 
-.coach-shell .ov-empty-state p {
+:is(.coach-shell, .admin-odev-scope) .ov-empty-state p {
   margin: 4px 0 0;
   font-size: 12.5px;
 }
 
-.coach-shell .ov-empty-reset {
+:is(.coach-shell, .admin-odev-scope) .ov-empty-reset {
   margin-top: 12px;
   height: 32px;
   padding: 0 14px;
@@ -678,17 +678,17 @@ html[data-coach-theme="dark"] .coach-shell .ov-student-card.is-selected {
     padding: 12px 12px 24px !important;
   }
 
-  .coach-shell .odev-ver-coach .wizard-steps-nav {
+  :is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-steps-nav {
     overflow-x: auto;
   }
 
-  .coach-shell .odev-ver-coach .wizard-step-item .step-label {
+  :is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-step-item .step-label {
     white-space: nowrap;
   }
 }
 
 /* Compact class filter select */
-.coach-shell .ov-class-select {
+:is(.coach-shell, .admin-odev-scope) .ov-class-select {
   height: 38px;
   padding: 0 32px 0 12px;
   border-radius: 11px;
@@ -706,20 +706,20 @@ html[data-coach-theme="dark"] .coach-shell .ov-student-card.is-selected {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-class-select {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-class-select {
   background-color: rgba(30, 41, 59, 0.72);
   border-color: rgba(148, 163, 184, 0.2);
   color: #e2e8f0;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2394a3b8' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'%3E%3C/polyline%3E%3C/svg%3E");
 }
 
-.coach-shell .ov-class-select:focus {
+:is(.coach-shell, .admin-odev-scope) .ov-class-select:focus {
   border-color: var(--primary);
   box-shadow: 0 0 0 3px rgba(2, 98, 167, 0.14);
 }
 
 /* Pending uncompleted control banner — translucent glass amber strip */
-.coach-shell .ov-pending-banner {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-banner {
   margin-bottom: 14px;
   padding: 12px 14px;
   border-radius: 14px;
@@ -728,19 +728,19 @@ html[data-coach-theme="dark"] .coach-shell .ov-class-select {
   backdrop-filter: blur(12px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-pending-banner {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-pending-banner {
   background: linear-gradient(135deg, rgba(245, 158, 11, 0.11), rgba(15, 23, 42, 0.72));
   border-color: rgba(245, 158, 11, 0.28);
 }
 
-.coach-shell .ov-pending-head {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-head {
   display: flex;
   align-items: center;
   gap: 10px;
   margin-bottom: 10px;
 }
 
-.coach-shell .ov-pending-icon {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -752,44 +752,44 @@ html[data-coach-theme="dark"] .coach-shell .ov-pending-banner {
   flex-shrink: 0;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-pending-icon {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-pending-icon {
   color: #fcd34d;
   background: rgba(245, 158, 11, 0.18);
 }
 
-.coach-shell .ov-pending-copy {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-copy {
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
 }
 
-.coach-shell .ov-pending-copy strong {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-copy strong {
   font-size: 13px;
   font-weight: 700;
   color: #92400e;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-pending-copy strong {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-pending-copy strong {
   color: #fde68a;
 }
 
-.coach-shell .ov-pending-copy span {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-copy span {
   font-size: 12px;
   color: #a16207;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-pending-copy span {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-pending-copy span {
   color: rgba(253, 230, 138, 0.78);
 }
 
-.coach-shell .ov-pending-list {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
 }
 
-.coach-shell .ov-pending-item {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-item {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -801,12 +801,12 @@ html[data-coach-theme="dark"] .coach-shell .ov-pending-copy span {
   border: 1px solid rgba(245, 158, 11, 0.2);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-pending-item {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-pending-item {
   background: rgba(15, 23, 42, 0.65);
   border-color: rgba(245, 158, 11, 0.22);
 }
 
-.coach-shell .ov-pending-item-text {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-item-text {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -815,11 +815,11 @@ html[data-coach-theme="dark"] .coach-shell .ov-pending-item {
   flex-wrap: wrap;
 }
 
-.coach-shell .ov-pending-sep {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-sep {
   opacity: 0.45;
 }
 
-.coach-shell .ov-pending-btn {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-btn {
   display: inline-flex;
   align-items: center;
   height: 30px;
@@ -834,27 +834,27 @@ html[data-coach-theme="dark"] .coach-shell .ov-pending-item {
   transition: background 0.15s ease, transform 0.15s ease;
 }
 
-.coach-shell .ov-pending-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-btn:hover {
   background: #b45309;
   transform: translateY(-1px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-pending-btn {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-pending-btn {
   background: rgba(245, 158, 11, 0.22);
   color: #fde68a;
   border: 1px solid rgba(245, 158, 11, 0.38);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-pending-btn:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-pending-btn:hover {
   background: rgba(245, 158, 11, 0.32);
 }
 
 /* ─── Unified Single-Row Top Bar (Linear/Stripe style) ─── */
-.coach-shell .ov-topbar-wrap {
+:is(.coach-shell, .admin-odev-scope) .ov-topbar-wrap {
   margin-bottom: 12px;
 }
 
-.coach-shell .ov-unified-bar {
+:is(.coach-shell, .admin-odev-scope) .ov-unified-bar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -869,20 +869,20 @@ html[data-coach-theme="dark"] .coach-shell .ov-pending-btn:hover {
   backdrop-filter: blur(16px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-unified-bar {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-unified-bar {
   background: rgba(15, 23, 42, 0.8);
   border-color: rgba(148, 163, 184, 0.16);
   box-shadow: 0 12px 30px -20px rgba(2, 6, 23, 0.65);
 }
 
-.coach-shell .ov-ub-left {
+:is(.coach-shell, .admin-odev-scope) .ov-ub-left {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-.coach-shell .ov-ub-title {
+:is(.coach-shell, .admin-odev-scope) .ov-ub-title {
   margin: 0;
   font-size: 15.5px;
   font-weight: 700;
@@ -890,7 +890,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-unified-bar {
   white-space: nowrap;
 }
 
-.coach-shell .ov-ub-steps {
+:is(.coach-shell, .admin-odev-scope) .ov-ub-steps {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -899,7 +899,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-unified-bar {
   background: rgba(148, 163, 184, 0.1);
 }
 
-.coach-shell .ov-ub-step {
+:is(.coach-shell, .admin-odev-scope) .ov-ub-step {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -916,33 +916,33 @@ html[data-coach-theme="dark"] .coach-shell .ov-unified-bar {
   transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.coach-shell .ov-ub-step:disabled {
+:is(.coach-shell, .admin-odev-scope) .ov-ub-step:disabled {
   cursor: not-allowed;
   opacity: 0.6;
 }
 
-.coach-shell .ov-ub-step.is-active {
+:is(.coach-shell, .admin-odev-scope) .ov-ub-step.is-active {
   background: #0262a7;
   color: #ffffff;
   box-shadow: 0 3px 10px rgba(2, 98, 167, 0.25);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-ub-step.is-active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-ub-step.is-active {
   background: #38bdf8;
   color: #0c192c;
   box-shadow: 0 3px 12px rgba(56, 189, 248, 0.26);
 }
 
-.coach-shell .ov-ub-step.is-done {
+:is(.coach-shell, .admin-odev-scope) .ov-ub-step.is-done {
   color: #059669;
   opacity: 1;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-ub-step.is-done {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-ub-step.is-done {
   color: #6ee7b7;
 }
 
-.coach-shell .ov-ub-num {
+:is(.coach-shell, .admin-odev-scope) .ov-ub-num {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -954,32 +954,32 @@ html[data-coach-theme="dark"] .coach-shell .ov-ub-step.is-done {
   background: rgba(148, 163, 184, 0.22);
 }
 
-.coach-shell .ov-ub-step.is-active .ov-ub-num {
+:is(.coach-shell, .admin-odev-scope) .ov-ub-step.is-active .ov-ub-num {
   background: rgba(255, 255, 255, 0.24);
   color: #ffffff;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-ub-step.is-active .ov-ub-num {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-ub-step.is-active .ov-ub-num {
   background: rgba(12, 25, 44, 0.16);
   color: #0c192c;
 }
 
-.coach-shell .ov-ub-step.is-done .ov-ub-num {
+:is(.coach-shell, .admin-odev-scope) .ov-ub-step.is-done .ov-ub-num {
   background: rgba(16, 185, 129, 0.18);
   color: #059669;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-ub-step.is-done .ov-ub-num {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-ub-step.is-done .ov-ub-num {
   color: #6ee7b7;
 }
 
-.coach-shell .ov-ub-sep {
+:is(.coach-shell, .admin-odev-scope) .ov-ub-sep {
   color: var(--text-muted);
   opacity: 0.4;
   flex-shrink: 0;
 }
 
-.coach-shell .ov-ub-right {
+:is(.coach-shell, .admin-odev-scope) .ov-ub-right {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -987,14 +987,14 @@ html[data-coach-theme="dark"] .coach-shell .ov-ub-step.is-done .ov-ub-num {
 }
 
 /* Slim single-line pending control strip */
-.coach-shell .ov-pending-strip {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-strip {
   display: flex;
   flex-direction: column;
   gap: 6px;
   margin-bottom: 12px;
 }
 
-.coach-shell .ov-pending-row {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-row {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1007,24 +1007,24 @@ html[data-coach-theme="dark"] .coach-shell .ov-ub-step.is-done .ov-ub-num {
   color: #92400e;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-pending-row {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-pending-row {
   background: rgba(245, 158, 11, 0.1);
   border-color: rgba(245, 158, 11, 0.26);
   color: #fde68a;
 }
 
-.coach-shell .ov-pending-dot-icon {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-dot-icon {
   display: inline-flex;
   align-items: center;
   color: #d97706;
   flex-shrink: 0;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-pending-dot-icon {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-pending-dot-icon {
   color: #fbbf24;
 }
 
-.coach-shell .ov-pending-msg {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-msg {
   flex: 1;
   min-width: 0;
   white-space: nowrap;
@@ -1032,7 +1032,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-pending-dot-icon {
   text-overflow: ellipsis;
 }
 
-.coach-shell .ov-pending-link {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-link {
   font-size: 12px;
   font-weight: 700;
   color: #b45309;
@@ -1044,49 +1044,49 @@ html[data-coach-theme="dark"] .coach-shell .ov-pending-dot-icon {
   transition: background 0.15s ease;
 }
 
-.coach-shell .ov-pending-link:hover {
+:is(.coach-shell, .admin-odev-scope) .ov-pending-link:hover {
   background: rgba(245, 158, 11, 0.24);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-pending-link {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-pending-link {
   color: #fde68a;
   background: rgba(245, 158, 11, 0.18);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-pending-link:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-pending-link:hover {
   background: rgba(245, 158, 11, 0.28);
 }
 
 /* Push Tekli|Çoklu toggle to right edge of toolbar */
-.coach-shell .ov-filter-bar .ov-mode-switch {
+:is(.coach-shell, .admin-odev-scope) .ov-filter-bar .ov-mode-switch {
   margin-left: auto;
 }
 
 @media (max-width: 767px) {
-  .coach-shell .ov-ub-steps {
+  :is(.coach-shell, .admin-odev-scope) .ov-ub-steps {
     order: 3;
     width: 100%;
     overflow-x: auto;
   }
 
-  .coach-shell .ov-filter-bar .ov-mode-switch {
+  :is(.coach-shell, .admin-odev-scope) .ov-filter-bar .ov-mode-switch {
     margin-left: 0;
   }
 }
 
 /* ─── Step 2: AssignmentStep & Compact Paragraf/Problem Cards ─── */
-.coach-shell .odev-ver-coach .ov-step2-header {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .ov-step2-header {
   display: none !important;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-row {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   margin-bottom: 14px;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-card {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-card {
   display: flex;
   flex-direction: column;
   gap: 9px;
@@ -1097,22 +1097,22 @@ html[data-coach-theme="dark"] .coach-shell .ov-pending-link:hover {
   transition: border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-card {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-card {
   background: rgba(30, 41, 59, 0.56) !important;
   border-color: rgba(148, 163, 184, 0.16) !important;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-card.is-in-cart {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-card.is-in-cart {
   border-color: rgba(2, 98, 167, 0.45) !important;
   box-shadow: 0 0 0 1px rgba(2, 98, 167, 0.18);
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-card.is-in-cart {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-card.is-in-cart {
   border-color: rgba(56, 189, 248, 0.5) !important;
   box-shadow: 0 0 0 1px rgba(56, 189, 248, 0.2);
 }
 
-.coach-shell .odev-ver-coach .odev-quota-card-head {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1120,14 +1120,14 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-card.is-i
   margin: 0;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-head-left {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-head-left {
   display: flex;
   align-items: center;
   gap: 9px;
   min-width: 0;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-icon {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1140,39 +1140,39 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-card.is-i
   flex-shrink: 0;
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-icon {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-icon {
   background: rgba(56, 189, 248, 0.14);
   border-color: rgba(56, 189, 248, 0.28);
   color: #38bdf8;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-head-copy {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-head-copy {
   display: flex;
   flex-direction: column;
   min-width: 0;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-card-title {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-card-title {
   font-size: 13.5px;
   font-weight: 700;
   color: var(--text-color);
   line-height: 1.2;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-card-sub {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-card-sub {
   font-size: 11px;
   color: var(--text-muted);
   margin-top: 1px;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-card-tools {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-card-tools {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-chip {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1184,18 +1184,18 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-icon {
   font-weight: 700;
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-chip {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-chip {
   color: #6ee7b7;
   background: rgba(16, 185, 129, 0.18);
 }
 
-.coach-shell .odev-ver-coach .odev-quota-body {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-body {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-select {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-select {
   width: 100%;
   height: 34px;
   padding: 0 30px 0 10px;
@@ -1208,20 +1208,20 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-chip {
   outline: none;
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-select {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-select {
   background: rgba(15, 23, 42, 0.72);
   border-color: rgba(148, 163, 184, 0.22);
   color: #f1f5f9;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-controls-row {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-controls-row {
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-stepper {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-stepper {
   display: inline-flex;
   align-items: center;
   gap: 2px;
@@ -1231,12 +1231,12 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-select {
   background: var(--coach-card, #ffffff);
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-stepper {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-stepper {
   background: rgba(15, 23, 42, 0.72);
   border-color: rgba(148, 163, 184, 0.22);
 }
 
-.coach-shell .odev-ver-coach .odev-quota-step {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-step {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1249,11 +1249,11 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-stepper {
   cursor: pointer;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-step:hover {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-step:hover {
   background: rgba(148, 163, 184, 0.18);
 }
 
-.coach-shell .odev-ver-coach .odev-quota-input {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-input {
   width: 42px;
   height: 24px;
   border: none;
@@ -1265,7 +1265,7 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-stepper {
   outline: none;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-presets {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-presets {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1273,7 +1273,7 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-stepper {
   margin: 0;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-preset {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-preset {
   height: 26px;
   min-width: 28px;
   padding: 0 7px;
@@ -1287,24 +1287,24 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-stepper {
   transition: all 0.14s ease;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-preset:hover {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-preset:hover {
   border-color: var(--primary);
   color: var(--text-color);
 }
 
-.coach-shell .odev-ver-coach .odev-quota-preset.is-active {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-preset.is-active {
   background: #1e293b !important;
   color: #ffffff !important;
   border-color: #1e293b !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-preset.is-active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-preset.is-active {
   background: #38bdf8 !important;
   color: #0c192c !important;
   border-color: #38bdf8 !important;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-weekly {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-weekly {
   margin-left: auto;
   font-size: 11.5px;
   font-weight: 600;
@@ -1312,14 +1312,14 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-preset.is
   white-space: nowrap;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-actions {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-actions {
   display: flex;
   align-items: center;
   gap: 8px;
   margin: 0;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-add {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-add {
   flex: 1;
   height: 32px;
   padding: 0 14px;
@@ -1333,21 +1333,21 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-preset.is
   transition: background 0.15s ease, transform 0.15s ease;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-add:hover:not(:disabled) {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-add:hover:not(:disabled) {
   background: #03538e !important;
   transform: translateY(-1px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-add {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-add {
   background: #38bdf8 !important;
   color: #0c192c !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-add:hover:not(:disabled) {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-add:hover:not(:disabled) {
   background: #7dd3fc !important;
 }
 
-.coach-shell .odev-ver-coach .odev-quota-remove {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-remove {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -1362,41 +1362,41 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-add:hover
   cursor: pointer;
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-quota-remove {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-remove {
   color: #fda4af;
   background: rgba(244, 63, 94, 0.14);
 }
 
-.coach-shell .odev-ver-coach .odev-assign-panel {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-assign-panel {
   border-radius: 14px;
   border-color: var(--border-color);
   background: rgba(255, 255, 255, 0.78);
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-assign-panel {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-assign-panel {
   background: rgba(15, 23, 42, 0.65);
   border-color: rgba(148, 163, 184, 0.16);
 }
 
 @media (max-width: 960px) {
-  .coach-shell .odev-ver-coach .odev-quota-row {
+  :is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-quota-row {
     grid-template-columns: 1fr;
   }
 }
 
 /* Footer İleri / Geri buttons — unified brand blue (remove old purple gradient) */
-.coach-shell .odev-ver-coach .wizard-footer {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-footer {
   border-radius: 14px;
   border-color: var(--border-color);
   background: var(--coach-card, rgba(255, 255, 255, 0.88));
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-footer {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-footer {
   background: rgba(15, 23, 42, 0.78);
   border-color: rgba(148, 163, 184, 0.16);
 }
 
-.coach-shell .odev-ver-coach .wizard-btn-primary {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-btn-primary {
   background: #0262a7 !important;
   color: #ffffff !important;
   border: 1px solid rgba(2, 98, 167, 0.25) !important;
@@ -1404,41 +1404,41 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-footer {
   box-shadow: 0 4px 12px rgba(2, 98, 167, 0.24) !important;
 }
 
-.coach-shell .odev-ver-coach .wizard-btn-primary:hover:not(:disabled) {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-btn-primary:hover:not(:disabled) {
   background: #03538e !important;
   transform: translateY(-1px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-btn-primary {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-btn-primary {
   background: #38bdf8 !important;
   color: #0c192c !important;
   border-color: rgba(125, 211, 252, 0.4) !important;
   box-shadow: 0 4px 14px rgba(56, 189, 248, 0.26) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .wizard-btn-primary:hover:not(:disabled) {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .wizard-btn-primary:hover:not(:disabled) {
   background: #7dd3fc !important;
 }
 
 /* Dark mode 3K Modu pill — remove blinding white background */
-html[data-coach-theme="dark"] .coach-shell button[aria-label="3K Modu"] {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) button[aria-label="3K Modu"] {
   background: rgba(30, 41, 59, 0.78) !important;
   border-color: rgba(148, 163, 184, 0.28) !important;
   color: #cbd5e1 !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell button[aria-label="3K Modu"]:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) button[aria-label="3K Modu"]:hover {
   border-color: rgba(56, 189, 248, 0.5) !important;
   color: #f1f5f9 !important;
 }
 
 /* Prevent "43 soru" wrapping vertically in Sepet */
-.coach-shell .odev-ver-coach .odev-assign-panel span,
-.coach-shell .odev-ver-coach .odev-assign-panel div {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-assign-panel span,
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-assign-panel div {
   overflow-wrap: break-word;
 }
 
-.coach-shell .odev-ver-coach .odev-assign-panel button {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-assign-panel button {
   white-space: nowrap;
 }
 
@@ -1528,52 +1528,52 @@ html[data-coach-theme="dark"] .coach-shell button[aria-label="3K Modu"]:hover {
   color: #e11d48;
 }
 
-html[data-coach-theme="dark"] .k3-mode-menu {
+:is(html[data-coach-theme="dark"], html[data-admin-theme="dark"]) .k3-mode-menu {
   background: #0f172a;
   border-color: rgba(148, 163, 184, 0.22);
   box-shadow: 0 20px 48px rgba(2, 6, 23, 0.72), 0 0 0 1px rgba(56, 189, 248, 0.08);
 }
 
-html[data-coach-theme="dark"] .k3-mode-menu-head {
+:is(html[data-coach-theme="dark"], html[data-admin-theme="dark"]) .k3-mode-menu-head {
   color: #94a3b8;
   border-bottom-color: rgba(148, 163, 184, 0.14);
 }
 
-html[data-coach-theme="dark"] .k3-mode-opt {
+:is(html[data-coach-theme="dark"], html[data-admin-theme="dark"]) .k3-mode-opt {
   color: #e2e8f0;
 }
 
-html[data-coach-theme="dark"] .k3-mode-opt:hover {
+:is(html[data-coach-theme="dark"], html[data-admin-theme="dark"]) .k3-mode-opt:hover {
   background: rgba(148, 163, 184, 0.12);
 }
 
-html[data-coach-theme="dark"] .k3-mode-opt.is-active {
+:is(html[data-coach-theme="dark"], html[data-admin-theme="dark"]) .k3-mode-opt.is-active {
   background: rgba(56, 189, 248, 0.14);
 }
 
-html[data-coach-theme="dark"] .k3-mode-opt.is-clear {
+:is(html[data-coach-theme="dark"], html[data-admin-theme="dark"]) .k3-mode-opt.is-clear {
   color: #94a3b8;
   border-top-color: rgba(148, 163, 184, 0.14);
 }
 
-html[data-coach-theme="dark"] .k3-mode-opt.is-clear:hover {
+:is(html[data-coach-theme="dark"], html[data-admin-theme="dark"]) .k3-mode-opt.is-clear:hover {
   background: rgba(244, 63, 94, 0.14);
   color: #fda4af;
 }
 
 /* ─── Improved 3-Column Browser & Sepet Ergonomics ─── */
 @media (min-width: 1180px) {
-  .coach-shell .odev-ver-coach .odev-assign-grid {
+  :is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-assign-grid {
     grid-template-columns: 270px minmax(0, 1fr) 316px !important;
   }
 }
 
-.coach-shell .ov-res-search-wrap {
+:is(.coach-shell, .admin-odev-scope) .ov-res-search-wrap {
   position: relative;
   margin-top: 8px;
 }
 
-.coach-shell .ov-res-search-icon {
+:is(.coach-shell, .admin-odev-scope) .ov-res-search-icon {
   position: absolute;
   left: 9px;
   top: 50%;
@@ -1582,7 +1582,7 @@ html[data-coach-theme="dark"] .k3-mode-opt.is-clear:hover {
   pointer-events: none;
 }
 
-.coach-shell .ov-res-search-input {
+:is(.coach-shell, .admin-odev-scope) .ov-res-search-input {
   width: 100%;
   height: 30px;
   padding: 0 26px 0 28px;
@@ -1594,17 +1594,17 @@ html[data-coach-theme="dark"] .k3-mode-opt.is-clear:hover {
   outline: none;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-res-search-input {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-res-search-input {
   background: rgba(30, 41, 59, 0.72);
   border-color: rgba(148, 163, 184, 0.2);
   color: #f1f5f9;
 }
 
-.coach-shell .ov-res-search-input:focus {
+:is(.coach-shell, .admin-odev-scope) .ov-res-search-input:focus {
   border-color: var(--primary);
 }
 
-.coach-shell .ov-res-search-clear {
+:is(.coach-shell, .admin-odev-scope) .ov-res-search-clear {
   position: absolute;
   right: 5px;
   top: 50%;
@@ -1622,7 +1622,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-res-search-input {
 }
 
 /* Sepet 2-line topic row (zero overflow / clipping) */
-.coach-shell .ov-cart-topic-row {
+:is(.coach-shell, .admin-odev-scope) .ov-cart-topic-row {
   display: flex;
   flex-direction: column;
   gap: 5px;
@@ -1630,7 +1630,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-res-search-input {
   border-bottom: 1px solid var(--border-color);
 }
 
-.coach-shell .ov-cart-topic-toggle {
+:is(.coach-shell, .admin-odev-scope) .ov-cart-topic-toggle {
   display: flex;
   align-items: center;
   gap: 6px;
@@ -1642,7 +1642,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-res-search-input {
   cursor: pointer;
 }
 
-.coach-shell .ov-cart-topic-name {
+:is(.coach-shell, .admin-odev-scope) .ov-cart-topic-name {
   font-size: 11.5px;
   font-weight: 600;
   line-height: 1.25;
@@ -1651,14 +1651,14 @@ html[data-coach-theme="dark"] .coach-shell .ov-res-search-input {
   white-space: nowrap;
 }
 
-.coach-shell .ov-cart-topic-meta {
+:is(.coach-shell, .admin-odev-scope) .ov-cart-topic-meta {
   display: flex;
   align-items: center;
   gap: 6px;
   padding-left: 14px;
 }
 
-.coach-shell .ov-cart-topic-q {
+:is(.coach-shell, .admin-odev-scope) .ov-cart-topic-q {
   font-size: 10.5px;
   font-weight: 600;
   color: var(--text-muted);
@@ -1666,7 +1666,7 @@ html[data-coach-theme="dark"] .coach-shell .ov-res-search-input {
   margin-right: auto;
 }
 
-.coach-shell .ov-cart-trash {
+:is(.coach-shell, .admin-odev-scope) .ov-cart-trash {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1681,19 +1681,19 @@ html[data-coach-theme="dark"] .coach-shell .ov-res-search-input {
   transition: color 0.14s ease, background 0.14s ease, border-color 0.14s ease;
 }
 
-.coach-shell .ov-cart-trash:hover {
+:is(.coach-shell, .admin-odev-scope) .ov-cart-trash:hover {
   color: #e11d48;
   background: rgba(225, 29, 72, 0.08);
   border-color: rgba(225, 29, 72, 0.22);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-cart-trash:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-cart-trash:hover {
   color: #fda4af;
   background: rgba(244, 63, 94, 0.16);
 }
 
 /* Direct "Önizlemeye Geç →" CTA inside Sepet footer */
-.coach-shell .ov-cart-next-btn {
+:is(.coach-shell, .admin-odev-scope) .ov-cart-next-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1711,23 +1711,23 @@ html[data-coach-theme="dark"] .coach-shell .ov-cart-trash:hover {
   transition: background 0.15s ease, transform 0.15s ease;
 }
 
-.coach-shell .ov-cart-next-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ov-cart-next-btn:hover {
   background: #03538e;
   transform: translateY(-1px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-cart-next-btn {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-cart-next-btn {
   background: #38bdf8;
   color: #0c192c;
   box-shadow: 0 4px 14px rgba(56, 189, 248, 0.26);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-cart-next-btn:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-cart-next-btn:hover {
   background: #7dd3fc;
 }
 
 /* Remove extra empty bottom padding inside Step 2 panels */
-.coach-shell .odev-ver-coach .odev-assign-panel {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-assign-panel {
   display: flex;
   flex-direction: column;
   min-height: 0;
@@ -1735,17 +1735,17 @@ html[data-coach-theme="dark"] .coach-shell .ov-cart-next-btn:hover {
 }
 
 /* ─── Step 3: ReviewStep (Önizleme & Gönder) ─── */
-.coach-shell .odev-ver-coach .ov-step3-header {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .ov-step3-header {
   display: none !important;
 }
 
-.coach-shell .ov-prio-group {
+:is(.coach-shell, .admin-odev-scope) .ov-prio-group {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 8px;
 }
 
-.coach-shell .ov-prio-btn {
+:is(.coach-shell, .admin-odev-scope) .ov-prio-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1762,29 +1762,29 @@ html[data-coach-theme="dark"] .coach-shell .ov-cart-next-btn:hover {
   transition: all 0.15s ease;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ov-prio-btn {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ov-prio-btn {
   background: rgba(30, 41, 59, 0.56);
   border-color: rgba(148, 163, 184, 0.18);
   color: #cbd5e1;
 }
 
-.coach-shell .ov-prio-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ov-prio-btn:hover {
   border-color: rgba(148, 163, 184, 0.4);
   color: var(--text-color);
 }
 
-.coach-shell .ov-prio-btn.is-active {
+:is(.coach-shell, .admin-odev-scope) .ov-prio-btn.is-active {
   font-weight: 700;
 }
 
-.coach-shell .ov-prio-dot {
+:is(.coach-shell, .admin-odev-scope) .ov-prio-dot {
   width: 8px;
   height: 8px;
   border-radius: 999px;
   flex-shrink: 0;
 }
 
-.coach-shell .odev-ver-coach .ov-send-btn {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .ov-send-btn {
   background: #0262a7 !important;
   color: #ffffff !important;
   border: 1px solid rgba(2, 98, 167, 0.28) !important;
@@ -1793,36 +1793,36 @@ html[data-coach-theme="dark"] .coach-shell .ov-prio-btn {
   transition: transform 0.15s ease, background 0.15s ease, box-shadow 0.15s ease !important;
 }
 
-.coach-shell .odev-ver-coach .ov-send-btn:hover:not(:disabled) {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .ov-send-btn:hover:not(:disabled) {
   background: #03538e !important;
   transform: translateY(-1px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .ov-send-btn {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .ov-send-btn {
   background: #38bdf8 !important;
   color: #0c192c !important;
   border-color: rgba(125, 211, 252, 0.45) !important;
   box-shadow: 0 6px 20px rgba(56, 189, 248, 0.28) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .ov-send-btn:hover:not(:disabled) {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .ov-send-btn:hover:not(:disabled) {
   background: #7dd3fc !important;
 }
 
-.coach-shell .odev-ver-coach .odev-review-grid input,
-.coach-shell .odev-ver-coach .odev-review-grid textarea {
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-review-grid input,
+:is(.coach-shell, .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-review-grid textarea {
   background: rgba(255, 255, 255, 0.88);
 }
 
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-review-grid input,
-html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-review-grid textarea {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-review-grid input,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.odev-ver-coach, .admin-odev-ver-scope) .odev-review-grid textarea {
   background: rgba(30, 41, 59, 0.65);
   border-color: rgba(148, 163, 184, 0.2);
   color: #f1f5f9;
 }
 
 @media (max-width: 640px) {
-  .coach-shell .ov-prio-group {
+  :is(.coach-shell, .admin-odev-scope) .ov-prio-group {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -1868,24 +1868,24 @@ html[data-coach-theme="dark"] .coach-shell .odev-ver-coach .odev-review-grid tex
   background: rgba(16, 185, 129, 0.08);
 }
 
-html[data-coach-theme="dark"] .ov-quick-chip {
+:is(html[data-coach-theme="dark"], html[data-admin-theme="dark"]) .ov-quick-chip {
   background: rgba(30, 41, 59, 0.6);
   border-color: rgba(148, 163, 184, 0.22);
   color: #cbd5e1;
 }
 
-html[data-coach-theme="dark"] .ov-quick-chip:hover:not(:disabled) {
+:is(html[data-coach-theme="dark"], html[data-admin-theme="dark"]) .ov-quick-chip:hover:not(:disabled) {
   border-color: #38bdf8;
   color: #7dd3fc;
 }
 
-html[data-coach-theme="dark"] .ov-quick-chip.is-active {
+:is(html[data-coach-theme="dark"], html[data-admin-theme="dark"]) .ov-quick-chip.is-active {
   background: #38bdf8;
   border-color: #38bdf8;
   color: #0c192c;
 }
 
-html[data-coach-theme="dark"] .ov-quick-chip.is-used {
+:is(html[data-coach-theme="dark"], html[data-admin-theme="dark"]) .ov-quick-chip.is-used {
   color: #6ee7b7;
   background: rgba(16, 185, 129, 0.14);
 }
@@ -1900,7 +1900,7 @@ html[data-coach-theme="dark"] .ov-quick-chip.is-used {
   border: 1px solid rgba(245, 158, 11, 0.28);
 }
 
-html[data-coach-theme="dark"] .ov-conflict-notice {
+:is(html[data-coach-theme="dark"], html[data-admin-theme="dark"]) .ov-conflict-notice {
   color: #fde68a;
   background: rgba(245, 158, 11, 0.12);
   border-color: rgba(245, 158, 11, 0.3);

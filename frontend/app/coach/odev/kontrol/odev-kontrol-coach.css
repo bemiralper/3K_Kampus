@@ -1,9 +1,9 @@
 /* =====================================================================
  * Ödev Kontrol — Koç Portalı modern tema katmanı (Light + Dark + Mobile)
- * Yalnızca .coach-shell altında kapsamlanır; Admin portalını etkilemez.
+ * Yalnızca :is(.coach-shell, .admin-odev-scope) altında kapsamlanır; Admin portalını etkilemez.
  * ===================================================================== */
 
-.coach-shell .ok-root {
+:is(.coach-shell, .admin-odev-scope) .ok-root {
   font-family: var(--coach-font, inherit);
   color: var(--coach-text);
   width: 100%;
@@ -12,7 +12,7 @@
 }
 
 /* ───────────── Sayfa Başlığı ───────────── */
-.coach-shell .ok-page-header {
+:is(.coach-shell, .admin-odev-scope) .ok-page-header {
   background: var(--coach-card);
   border: 1px solid var(--coach-border);
   border-radius: 18px;
@@ -21,19 +21,19 @@
   box-shadow: var(--coach-shadow);
 }
 
-.coach-shell .ok-page-header-text h1 {
+:is(.coach-shell, .admin-odev-scope) .ok-page-header-text h1 {
   color: var(--coach-text);
   font-size: 20px;
   font-weight: 800;
   letter-spacing: -0.02em;
 }
 
-.coach-shell .ok-page-header-text p {
+:is(.coach-shell, .admin-odev-scope) .ok-page-header-text p {
   color: var(--coach-muted);
   font-size: 13px;
 }
 
-.coach-shell .ok-btn-primary {
+:is(.coach-shell, .admin-odev-scope) .ok-btn-primary {
   background: var(--coach-primary);
   color: #fff;
   border-radius: 10px;
@@ -44,16 +44,16 @@
   transition: background 0.14s;
 }
 
-.coach-shell .ok-btn-primary:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-btn-primary:hover {
   background: var(--coach-primary-dark);
   border-color: var(--coach-primary-dark);
 }
 
-.coach-shell .ok-btn-secondary,
-.coach-shell .ok-btn-ghost,
-.coach-shell .ok-btn-clear,
-.coach-shell .ok-btn-reset,
-.coach-shell .ok-btn-reset-all {
+:is(.coach-shell, .admin-odev-scope) .ok-btn-secondary,
+:is(.coach-shell, .admin-odev-scope) .ok-btn-ghost,
+:is(.coach-shell, .admin-odev-scope) .ok-btn-clear,
+:is(.coach-shell, .admin-odev-scope) .ok-btn-reset,
+:is(.coach-shell, .admin-odev-scope) .ok-btn-reset-all {
   background: var(--coach-card);
   color: var(--coach-text);
   border: 1px solid var(--coach-border);
@@ -61,22 +61,22 @@
   transition: background 0.14s, border-color 0.14s, color 0.14s;
 }
 
-.coach-shell .ok-btn-secondary:hover,
-.coach-shell .ok-btn-ghost:hover,
-.coach-shell .ok-btn-clear:hover,
-.coach-shell .ok-btn-reset:hover,
-.coach-shell .ok-btn-reset-all:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-btn-secondary:hover,
+:is(.coach-shell, .admin-odev-scope) .ok-btn-ghost:hover,
+:is(.coach-shell, .admin-odev-scope) .ok-btn-clear:hover,
+:is(.coach-shell, .admin-odev-scope) .ok-btn-reset:hover,
+:is(.coach-shell, .admin-odev-scope) .ok-btn-reset-all:hover {
   background: var(--coach-surface-hover);
   border-color: var(--coach-border-strong);
 }
 
-.coach-shell .ok-btn-clear:disabled {
+:is(.coach-shell, .admin-odev-scope) .ok-btn-clear:disabled {
   color: var(--coach-muted);
   opacity: 0.55;
 }
 
 /* ───────────── Durum Filtre Çipleri ───────────── */
-.coach-shell .ok-filter-chips {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chips {
   display: flex;
   flex-wrap: nowrap;
   overflow-x: auto;
@@ -86,11 +86,11 @@
   scrollbar-width: none;
 }
 
-.coach-shell .ok-filter-chips::-webkit-scrollbar {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chips::-webkit-scrollbar {
   display: none;
 }
 
-.coach-shell .ok-filter-chip {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip {
   flex-shrink: 0;
   white-space: nowrap;
   background: var(--coach-card);
@@ -103,21 +103,21 @@
   transition: background 0.14s, border-color 0.14s, color 0.14s;
 }
 
-.coach-shell .ok-filter-chip:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip:hover {
   background: var(--coach-surface-hover);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-filter-chip.active,
-.coach-shell .ok-filter-chip.is-active {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip.active,
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip.is-active {
   background: var(--coach-primary-soft);
   border-color: var(--coach-primary);
   color: var(--coach-primary);
 }
 
 /* ───────────── Arama & Filtre Araç Çubuğu ───────────── */
-.coach-shell .ok-toolbar,
-.coach-shell .ok-filter-bar {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar,
+:is(.coach-shell, .admin-odev-scope) .ok-filter-bar {
   background: var(--coach-card);
   border: 1px solid var(--coach-border);
   border-radius: 16px;
@@ -126,44 +126,44 @@
   box-shadow: var(--coach-shadow);
 }
 
-.coach-shell .ok-input,
-.coach-shell .ok-select,
-.coach-shell .ok-textarea {
+:is(.coach-shell, .admin-odev-scope) .ok-input,
+:is(.coach-shell, .admin-odev-scope) .ok-select,
+:is(.coach-shell, .admin-odev-scope) .ok-textarea {
   background: var(--coach-surface-subtle);
   border: 1px solid var(--coach-border);
   color: var(--coach-text);
   border-radius: 10px;
 }
 
-.coach-shell .ok-input::placeholder,
-.coach-shell .ok-textarea::placeholder {
+:is(.coach-shell, .admin-odev-scope) .ok-input::placeholder,
+:is(.coach-shell, .admin-odev-scope) .ok-textarea::placeholder {
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-input:focus,
-.coach-shell .ok-select:focus,
-.coach-shell .ok-textarea:focus {
+:is(.coach-shell, .admin-odev-scope) .ok-input:focus,
+:is(.coach-shell, .admin-odev-scope) .ok-select:focus,
+:is(.coach-shell, .admin-odev-scope) .ok-textarea:focus {
   outline: none;
   border-color: var(--coach-primary);
 }
 
 /* ───────────── Liste & Tablo ───────────── */
-.coach-shell .ok-table-wrap,
-.coach-shell .ok-table-list,
-.coach-shell .ok-list-row,
-.coach-shell .ok-empty {
+:is(.coach-shell, .admin-odev-scope) .ok-table-wrap,
+:is(.coach-shell, .admin-odev-scope) .ok-table-list,
+:is(.coach-shell, .admin-odev-scope) .ok-list-row,
+:is(.coach-shell, .admin-odev-scope) .ok-empty {
   background: var(--coach-card);
   border-color: var(--coach-border);
   color: var(--coach-text);
   border-radius: 16px;
 }
 
-.coach-shell .ok-table {
+:is(.coach-shell, .admin-odev-scope) .ok-table {
   background: var(--coach-card);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-table th {
+:is(.coach-shell, .admin-odev-scope) .ok-table th {
   background: var(--coach-surface-subtle);
   color: var(--coach-muted);
   border-bottom: 1px solid var(--coach-border);
@@ -173,167 +173,167 @@
   white-space: nowrap;
 }
 
-.coach-shell .ok-table td {
+:is(.coach-shell, .admin-odev-scope) .ok-table td {
   border-bottom: 1px solid var(--coach-border-subtle);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-table tr:hover td {
+:is(.coach-shell, .admin-odev-scope) .ok-table tr:hover td {
   background: var(--coach-surface-subtle);
 }
 
-.coach-shell .ok-table-title,
-.coach-shell .ok-list-row-title {
+:is(.coach-shell, .admin-odev-scope) .ok-table-title,
+:is(.coach-shell, .admin-odev-scope) .ok-list-row-title {
   color: var(--coach-text);
 }
 
-.coach-shell .ok-table-sub,
-.coach-shell .ok-list-row-sub,
-.coach-shell .ok-list-row-meta,
-.coach-shell .ok-list-meta,
-.coach-shell .ok-pager-meta {
+:is(.coach-shell, .admin-odev-scope) .ok-table-sub,
+:is(.coach-shell, .admin-odev-scope) .ok-list-row-sub,
+:is(.coach-shell, .admin-odev-scope) .ok-list-row-meta,
+:is(.coach-shell, .admin-odev-scope) .ok-list-meta,
+:is(.coach-shell, .admin-odev-scope) .ok-pager-meta {
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-days-until {
+:is(.coach-shell, .admin-odev-scope) .ok-days-until {
   margin-left: 0;
   display: inline-block;
   white-space: nowrap;
 }
 
-.coach-shell .ok-progress {
+:is(.coach-shell, .admin-odev-scope) .ok-progress {
   background: var(--coach-surface-hover);
 }
 
-.coach-shell .ok-pager-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-pager-btn {
   background: var(--coach-card);
   border: 1px solid var(--coach-border);
   color: var(--coach-text);
   border-radius: 9px;
 }
 
-.coach-shell .ok-pager-btn:hover:not(:disabled) {
+:is(.coach-shell, .admin-odev-scope) .ok-pager-btn:hover:not(:disabled) {
   background: var(--coach-surface-hover);
 }
 
-.coach-shell .ok-pager-btn.active,
-.coach-shell .ok-pager-btn.is-active {
+:is(.coach-shell, .admin-odev-scope) .ok-pager-btn.active,
+:is(.coach-shell, .admin-odev-scope) .ok-pager-btn.is-active {
   background: var(--coach-primary);
   border-color: var(--coach-primary);
   color: #fff;
 }
 
 /* ───────────── Detay Sayfası (/coach/odev/kontrol/[id]) ───────────── */
-.coach-shell .ok-link-back {
+:is(.coach-shell, .admin-odev-scope) .ok-link-back {
   color: var(--coach-primary);
   font-weight: 600;
 }
 
-.coach-shell .ok-detail-header,
-.coach-shell .ok-summary-panel,
-.coach-shell .ok-task-row,
-.coach-shell .ok-task-compact,
-.coach-shell .ok-task-detail-box,
-.coach-shell .ok-partial-panel,
-.coach-shell .ok-note-box {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-header,
+:is(.coach-shell, .admin-odev-scope) .ok-summary-panel,
+:is(.coach-shell, .admin-odev-scope) .ok-task-row,
+:is(.coach-shell, .admin-odev-scope) .ok-task-compact,
+:is(.coach-shell, .admin-odev-scope) .ok-task-detail-box,
+:is(.coach-shell, .admin-odev-scope) .ok-partial-panel,
+:is(.coach-shell, .admin-odev-scope) .ok-note-box {
   background: var(--coach-card);
   border-color: var(--coach-border);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-detail-header {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-header {
   border-radius: 18px;
   box-shadow: var(--coach-shadow);
 }
 
-.coach-shell .ok-detail-header h1,
-.coach-shell .ok-detail-header h2,
-.coach-shell .ok-summary-header,
-.coach-shell .ok-stat-value,
-.coach-shell .ok-task-compact-title {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-header h1,
+:is(.coach-shell, .admin-odev-scope) .ok-detail-header h2,
+:is(.coach-shell, .admin-odev-scope) .ok-summary-header,
+:is(.coach-shell, .admin-odev-scope) .ok-stat-value,
+:is(.coach-shell, .admin-odev-scope) .ok-task-compact-title {
   color: var(--coach-text);
 }
 
-.coach-shell .ok-detail-header-meta,
-.coach-shell .ok-stat-label,
-.coach-shell .ok-task-compact-meta,
-.coach-shell .ok-task-compact-desc,
-.coach-shell .ok-summary-report-hint,
-.coach-shell .ok-char-hint {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-header-meta,
+:is(.coach-shell, .admin-odev-scope) .ok-stat-label,
+:is(.coach-shell, .admin-odev-scope) .ok-task-compact-meta,
+:is(.coach-shell, .admin-odev-scope) .ok-task-compact-desc,
+:is(.coach-shell, .admin-odev-scope) .ok-summary-report-hint,
+:is(.coach-shell, .admin-odev-scope) .ok-char-hint {
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-summary-panel {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-panel {
   border-radius: 18px;
   overflow: hidden;
   box-shadow: var(--coach-shadow);
 }
 
-.coach-shell .ok-summary-header {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-header {
   background: var(--coach-surface-subtle);
   border-bottom: 1px solid var(--coach-border);
 }
 
-.coach-shell .ok-stat-item {
+:is(.coach-shell, .admin-odev-scope) .ok-stat-item {
   background: var(--coach-surface-subtle);
   border: 1px solid var(--coach-border-subtle);
   border-radius: 12px;
 }
 
-.coach-shell .ok-segment {
+:is(.coach-shell, .admin-odev-scope) .ok-segment {
   background: var(--coach-surface-subtle);
   border: 1px solid var(--coach-border);
   border-radius: 10px;
 }
 
-.coach-shell .ok-segment-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-segment-btn {
   background: transparent;
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-segment-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-segment-btn:hover {
   background: var(--coach-surface-hover);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-segment-btn.is-active,
-.coach-shell .ok-segment-btn[aria-pressed='true'] {
+:is(.coach-shell, .admin-odev-scope) .ok-segment-btn.is-active,
+:is(.coach-shell, .admin-odev-scope) .ok-segment-btn[aria-pressed='true'] {
   background: var(--coach-primary-soft);
   color: var(--coach-primary);
 }
 
-.coach-shell .ok-partial-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-partial-btn {
   background: var(--coach-surface-subtle);
   border: 1px solid var(--coach-border);
   color: var(--coach-text);
   border-radius: 9px;
 }
 
-.coach-shell .ok-partial-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-partial-btn:hover {
   background: var(--coach-surface-hover);
   border-color: var(--coach-border-strong);
 }
 
-.coach-shell .ok-control-open-banner {
+:is(.coach-shell, .admin-odev-scope) .ok-control-open-banner {
   background: var(--coach-primary-soft);
   border-color: var(--coach-primary);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-control-lock-banner {
+:is(.coach-shell, .admin-odev-scope) .ok-control-lock-banner {
   background: var(--coach-warn-soft);
   border-color: var(--coach-warn-border);
   color: var(--coach-warn-text);
 }
 
 /* ───────────── Dark Mode Rozetler & Modallar ───────────── */
-html[data-coach-theme="dark"] .coach-shell .ok-badge {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-badge {
   background: var(--coach-surface-hover);
   color: var(--coach-text);
   border-color: var(--coach-border);
 }
 
-.coach-shell .ok-badge {
+:is(.coach-shell, .admin-odev-scope) .ok-badge {
   display: inline-flex;
   align-items: center;
   gap: 5px;
@@ -349,101 +349,101 @@ html[data-coach-theme="dark"] .coach-shell .ok-badge {
   white-space: nowrap;
 }
 
-.coach-shell .ok-badge.is-neutral {
+:is(.coach-shell, .admin-odev-scope) .ok-badge.is-neutral {
   background: rgba(100, 116, 139, 0.1);
   color: #475569;
   border-color: rgba(100, 116, 139, 0.2);
 }
 
-.coach-shell .ok-badge.is-danger {
+:is(.coach-shell, .admin-odev-scope) .ok-badge.is-danger {
   background: rgba(225, 29, 72, 0.09);
   color: #be123c;
   border-color: rgba(225, 29, 72, 0.22);
 }
 
-.coach-shell .ok-badge.is-warning {
+:is(.coach-shell, .admin-odev-scope) .ok-badge.is-warning {
   background: rgba(217, 119, 6, 0.1);
   color: #b45309;
   border-color: rgba(217, 119, 6, 0.26);
 }
 
-.coach-shell .ok-badge.is-info {
+:is(.coach-shell, .admin-odev-scope) .ok-badge.is-info {
   background: rgba(2, 98, 167, 0.09);
   color: #0262a7;
   border-color: rgba(2, 98, 167, 0.22);
 }
 
-.coach-shell .ok-badge.is-success {
+:is(.coach-shell, .admin-odev-scope) .ok-badge.is-success {
   background: rgba(22, 163, 74, 0.1);
   color: #15803d;
   border-color: rgba(22, 163, 74, 0.24);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-badge.is-neutral {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-badge.is-neutral {
   background: rgba(148, 163, 184, 0.16);
   color: #cbd5e1;
   border-color: rgba(148, 163, 184, 0.26);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-badge.is-danger {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-badge.is-danger {
   background: rgba(244, 63, 94, 0.18);
   color: #fda4af;
   border-color: rgba(251, 113, 133, 0.34);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-badge.is-warning {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-badge.is-warning {
   background: rgba(245, 158, 11, 0.18);
   color: #fcd34d;
   border-color: rgba(251, 191, 36, 0.34);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-badge.is-info {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-badge.is-info {
   background: rgba(56, 189, 248, 0.16);
   color: #7dd3fc;
   border-color: rgba(56, 189, 248, 0.34);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-badge.is-success {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-badge.is-success {
   background: rgba(34, 197, 94, 0.18);
   color: #86efac;
   border-color: rgba(74, 222, 128, 0.32);
 }
 
-.coach-shell .ok-badge-stack {
+:is(.coach-shell, .admin-odev-scope) .ok-badge-stack {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: 4px;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-root :is(h1, h2, h3, h4, strong, th, td) {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-root :is(h1, h2, h3, h4, strong, th, td) {
   color: var(--coach-text);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-modal {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-modal {
   background: var(--coach-card);
   border: 1px solid var(--coach-border);
   color: var(--coach-text);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-modal-header,
-html[data-coach-theme="dark"] .coach-shell .ok-modal-footer {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-modal-header,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-modal-footer {
   border-color: var(--coach-border);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-report-card,
-html[data-coach-theme="dark"] .coach-shell .ok-report-eval-panel,
-html[data-coach-theme="dark"] .coach-shell .ok-report-stat-card,
-html[data-coach-theme="dark"] .coach-shell .ok-report-perf,
-html[data-coach-theme="dark"] .coach-shell .ok-report-perf-chip {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-report-card,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-report-eval-panel,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-report-stat-card,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-report-perf,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-report-perf-chip {
   background: var(--coach-card);
   border-color: var(--coach-border);
   color: var(--coach-text);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-task-compact-extra,
-html[data-coach-theme="dark"] .coach-shell .ok-task-detail-box,
-html[data-coach-theme="dark"] .coach-shell .ok-note-box {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-task-compact-extra,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-task-detail-box,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-note-box {
   background: var(--coach-surface-subtle);
   border-color: var(--coach-border);
   color: var(--coach-text);
@@ -451,12 +451,12 @@ html[data-coach-theme="dark"] .coach-shell .ok-note-box {
 
 /* ───────────── Mobil (≤767px) & Tablet (≤1024px) ───────────── */
 @media (max-width: 1024px) {
-  .coach-shell .ok-detail-layout {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-layout {
     display: flex;
     flex-direction: column;
   }
 
-  .coach-shell .ok-detail-aside {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-aside {
     order: -1;
     position: static;
     width: 100%;
@@ -464,21 +464,21 @@ html[data-coach-theme="dark"] .coach-shell .ok-note-box {
 }
 
 @media (max-width: 767px) {
-  .coach-shell .ok-page-header {
+  :is(.coach-shell, .admin-odev-scope) .ok-page-header {
     padding: 14px 16px;
   }
 
-  .coach-shell .ok-toolbar,
-  .coach-shell .ok-filter-bar {
+  :is(.coach-shell, .admin-odev-scope) .ok-toolbar,
+  :is(.coach-shell, .admin-odev-scope) .ok-filter-bar {
     display: flex;
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
   }
 
-  .coach-shell .ok-toolbar .ok-input,
-  .coach-shell .ok-filter-bar .ok-input,
-  .coach-shell .ok-input {
+  :is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-input,
+  :is(.coach-shell, .admin-odev-scope) .ok-filter-bar .ok-input,
+  :is(.coach-shell, .admin-odev-scope) .ok-input {
     height: 40px;
     min-height: 40px;
     max-height: 42px;
@@ -486,186 +486,186 @@ html[data-coach-theme="dark"] .coach-shell .ok-note-box {
     width: 100%;
   }
 
-  .coach-shell .ok-select {
+  :is(.coach-shell, .admin-odev-scope) .ok-select {
     height: 40px;
     width: 100%;
   }
 }
 
 /* ───────────── Son Rötuş: Kontrol Günü Satırları, Loading & Wrap Fix ───────────── */
-.coach-shell .ok-loading,
-.coach-shell .ok-list-desktop-wrap,
-.coach-shell .ok-table-list,
-.coach-shell .ok-table-list tbody tr,
-.coach-shell .ok-table-list tbody tr.is-due-today,
-.coach-shell .ok-list-row.is-due-today {
+:is(.coach-shell, .admin-odev-scope) .ok-loading,
+:is(.coach-shell, .admin-odev-scope) .ok-list-desktop-wrap,
+:is(.coach-shell, .admin-odev-scope) .ok-table-list,
+:is(.coach-shell, .admin-odev-scope) .ok-table-list tbody tr,
+:is(.coach-shell, .admin-odev-scope) .ok-table-list tbody tr.is-due-today,
+:is(.coach-shell, .admin-odev-scope) .ok-list-row.is-due-today {
   background: var(--coach-card);
   border-color: var(--coach-border);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-table-list thead th {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list thead th {
   background: var(--coach-surface-subtle);
   color: var(--coach-muted);
   border-bottom: 1px solid var(--coach-border);
 }
 
-.coach-shell .ok-table-list tbody tr.is-due-today td {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list tbody tr.is-due-today td {
   background: rgba(245, 158, 11, 0.06);
 }
 
-.coach-shell .ok-table-list tbody tr.is-due-today td:first-child {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list tbody tr.is-due-today td:first-child {
   box-shadow: inset 3px 0 0 #d97706;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-table-list tbody tr.is-due-today td {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-table-list tbody tr.is-due-today td {
   background: rgba(245, 158, 11, 0.08);
 }
 
-.coach-shell .ok-progress {
+:is(.coach-shell, .admin-odev-scope) .ok-progress {
   height: 7px;
   border-radius: 999px;
   background: var(--coach-border);
   overflow: hidden;
 }
 
-.coach-shell .ok-progress-fill {
+:is(.coach-shell, .admin-odev-scope) .ok-progress-fill {
   height: 100%;
   border-radius: 999px;
   background: var(--coach-primary);
 }
 
-.coach-shell .ok-chip-divider {
+:is(.coach-shell, .admin-odev-scope) .ok-chip-divider {
   background: var(--coach-border);
 }
 
-.coach-shell .ok-filter-chip.is-active .ok-chip-count,
-.coach-shell .ok-filter-chip.active .ok-chip-count {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip.is-active .ok-chip-count,
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip.active .ok-chip-count {
   background: rgba(255, 255, 255, 0.24);
   color: #ffffff;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-active .ok-chip-count,
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.active .ok-chip-count {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.is-active .ok-chip-count,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.active .ok-chip-count {
   background: rgba(255, 255, 255, 0.24);
   color: #ffffff;
 }
 
-.coach-shell .ok-filter-chip.is-danger-chip {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip.is-danger-chip {
   border-color: rgba(220, 38, 38, 0.3);
   color: #dc2626;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-danger-chip {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.is-danger-chip {
   border-color: rgba(248, 113, 113, 0.38);
   color: #fca5a5;
 }
 
-.coach-shell .ok-filter-chip.is-danger-chip.is-active,
-.coach-shell .ok-filter-chip.is-danger-chip.active {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip.is-danger-chip.is-active,
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip.is-danger-chip.active {
   background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
   border-color: transparent;
   color: #ffffff;
   box-shadow: 0 8px 18px -10px rgba(220, 38, 38, 0.65);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-danger-chip.is-active,
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-danger-chip.active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.is-danger-chip.is-active,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.is-danger-chip.active {
   background: linear-gradient(135deg, #ef4444 0%, #dc2626 100%);
   border-color: transparent;
   color: #ffffff;
   box-shadow: 0 8px 18px -10px rgba(239, 68, 68, 0.55);
 }
 
-.coach-shell .ok-filter-chip.is-danger-chip.is-active .ok-chip-count,
-.coach-shell .ok-filter-chip.is-danger-chip.active .ok-chip-count {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip.is-danger-chip.is-active .ok-chip-count,
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip.is-danger-chip.active .ok-chip-count {
   background: rgba(255, 255, 255, 0.26);
   color: #ffffff;
 }
 
-.coach-shell .ok-student-avatar {
+:is(.coach-shell, .admin-odev-scope) .ok-student-avatar {
   background: var(--coach-primary-soft);
   color: var(--coach-primary);
 }
 
-.coach-shell .ok-prepared-pill {
+:is(.coach-shell, .admin-odev-scope) .ok-prepared-pill {
   background: rgba(16, 185, 129, 0.13);
   color: #047857;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-prepared-pill {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-prepared-pill {
   background: rgba(16, 185, 129, 0.2);
   color: #6ee7b7;
 }
 
-.coach-shell .ok-row-action-link {
+:is(.coach-shell, .admin-odev-scope) .ok-row-action-link {
   background: var(--coach-surface-subtle);
   border-color: var(--coach-border);
   color: var(--coach-primary);
 }
 
-.coach-shell .ok-row-action-link:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-row-action-link:hover {
   background: var(--coach-primary);
   border-color: var(--coach-primary);
   color: #fff;
 }
 
-.coach-shell .ok-control-date-modal {
+:is(.coach-shell, .admin-odev-scope) .ok-control-date-modal {
   background: var(--coach-card);
   border-color: var(--coach-border);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-control-date-desc {
+:is(.coach-shell, .admin-odev-scope) .ok-control-date-desc {
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-search-clear {
+:is(.coach-shell, .admin-odev-scope) .ok-search-clear {
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-search-clear:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-search-clear:hover {
   color: var(--coach-text);
 }
 
-.coach-shell .ok-table-list tbody tr:hover td {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list tbody tr:hover td {
   background: var(--coach-surface-subtle);
 }
 
-.coach-shell .ok-table-progress,
-.coach-shell .ok-table-progress span {
+:is(.coach-shell, .admin-odev-scope) .ok-table-progress,
+:is(.coach-shell, .admin-odev-scope) .ok-table-progress span {
   color: var(--coach-text);
   white-space: nowrap;
 }
 
-.coach-shell .ok-badge,
-.coach-shell .ok-table-list td a,
-.coach-shell .ok-table-list td button {
+:is(.coach-shell, .admin-odev-scope) .ok-badge,
+:is(.coach-shell, .admin-odev-scope) .ok-table-list td a,
+:is(.coach-shell, .admin-odev-scope) .ok-table-list td button {
   white-space: nowrap;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-root p * {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-root p * {
   color: inherit;
 }
 
 /* ───────────── 4 Rötuş: Sil, NoteHtml Satır Rengi, Hero & Beklemede ───────────── */
-html[data-coach-theme="dark"] .coach-shell .ok-btn-danger {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-btn-danger {
   background: var(--coach-bad-soft);
   border-color: var(--coach-bad-border);
   color: #fca5a5;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-btn-danger:hover:not(:disabled) {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-btn-danger:hover:not(:disabled) {
   background: rgba(239, 68, 68, 0.25);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-root p [style*="color"],
-html[data-coach-theme="dark"] .coach-shell .ok-root .note-html,
-html[data-coach-theme="dark"] .coach-shell .ok-root .note-html * {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-root p [style*="color"],
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-root .note-html,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-root .note-html * {
   color: var(--coach-text) !important;
 }
 
-.coach-shell .ok-detail-header {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-header {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -673,7 +673,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-root .note-html * {
   gap: 12px;
 }
 
-.coach-shell .ok-detail-actions {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-actions {
   display: flex;
   align-items: center;
   gap: 8px;
@@ -681,7 +681,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-root .note-html * {
 }
 
 /* ───────────── Koç Görünüm Modları (Detaylı | Hızlı | Odak) ───────────── */
-.coach-shell .ok-viewbar {
+:is(.coach-shell, .admin-odev-scope) .ok-viewbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -690,7 +690,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-root .note-html * {
   margin-bottom: 12px;
 }
 
-.coach-shell .ok-view-switch {
+:is(.coach-shell, .admin-odev-scope) .ok-view-switch {
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -700,7 +700,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-root .note-html * {
   border: 1px solid var(--coach-border);
 }
 
-.coach-shell .ok-view-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-view-btn {
   height: 32px;
   padding: 0 14px;
   border: none;
@@ -713,22 +713,22 @@ html[data-coach-theme="dark"] .coach-shell .ok-root .note-html * {
   transition: background 0.14s, color 0.14s;
 }
 
-.coach-shell .ok-view-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-view-btn:hover {
   color: var(--coach-text);
 }
 
-.coach-shell .ok-view-btn.is-active {
+:is(.coach-shell, .admin-odev-scope) .ok-view-btn.is-active {
   background: var(--coach-primary-soft);
   color: var(--coach-primary);
 }
 
-.coach-shell .ok-view-actions {
+:is(.coach-shell, .admin-odev-scope) .ok-view-actions {
   display: flex;
   align-items: center;
   gap: 8px;
 }
 
-.coach-shell .ok-view-mini-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-view-mini-btn {
   height: 34px;
   padding: 0 13px;
   border-radius: 10px;
@@ -741,28 +741,28 @@ html[data-coach-theme="dark"] .coach-shell .ok-root .note-html * {
   transition: background 0.14s, border-color 0.14s;
 }
 
-.coach-shell .ok-view-mini-btn:hover:not(:disabled) {
+:is(.coach-shell, .admin-odev-scope) .ok-view-mini-btn:hover:not(:disabled) {
   background: var(--coach-surface-hover);
   border-color: var(--coach-border-strong);
 }
 
-.coach-shell .ok-view-mini-btn:disabled {
+:is(.coach-shell, .admin-odev-scope) .ok-view-mini-btn:disabled {
   opacity: 0.45;
   cursor: not-allowed;
 }
 
-.coach-shell .ok-view-mini-btn.is-primary {
+:is(.coach-shell, .admin-odev-scope) .ok-view-mini-btn.is-primary {
   background: var(--coach-primary);
   border-color: var(--coach-primary);
   color: #fff;
 }
 
-.coach-shell .ok-view-mini-btn.is-primary:hover:not(:disabled) {
+:is(.coach-shell, .admin-odev-scope) .ok-view-mini-btn.is-primary:hover:not(:disabled) {
   background: var(--coach-primary-dark);
 }
 
 /* Odak Modu: ders seçici şeridi + ileri/geri */
-.coach-shell .ok-focus-tabs {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tabs {
   display: flex;
   gap: 7px;
   overflow-x: auto;
@@ -770,11 +770,11 @@ html[data-coach-theme="dark"] .coach-shell .ok-root .note-html * {
   scrollbar-width: none;
 }
 
-.coach-shell .ok-focus-tabs::-webkit-scrollbar {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tabs::-webkit-scrollbar {
   display: none;
 }
 
-.coach-shell .ok-focus-tab {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab {
   display: inline-flex;
   align-items: center;
   gap: 7px;
@@ -792,7 +792,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-root .note-html * {
   transition: border-color 0.14s, background 0.14s, color 0.14s;
 }
 
-.coach-shell .ok-focus-tab strong {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab strong {
   font-size: 11.5px;
   padding: 2px 6px;
   border-radius: 999px;
@@ -800,18 +800,18 @@ html[data-coach-theme="dark"] .coach-shell .ok-root .note-html * {
   color: var(--coach-text);
 }
 
-.coach-shell .ok-focus-tab.is-active {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab.is-active {
   background: var(--coach-primary-soft);
   border-color: var(--coach-primary);
   color: var(--coach-primary);
 }
 
-.coach-shell .ok-focus-tab.is-done strong {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab.is-done strong {
   background: var(--coach-good-soft);
   color: var(--coach-good-text);
 }
 
-.coach-shell .ok-focus-pager {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-pager {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -819,20 +819,20 @@ html[data-coach-theme="dark"] .coach-shell .ok-root .note-html * {
   padding-top: 4px;
 }
 
-.coach-shell .ok-focus-pager-count {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-pager-count {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--coach-muted);
 }
 
 /* ───────────── Öğrenci Linki Kontrast (Hero) ───────────── */
-html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-detail-header-meta a {
   color: #60a5fa;
   font-weight: 600;
 }
 
 /* ───────────── Üst Katlanabilir Not Şeridi, Görev Filtresi & Kompakt Özet ───────────── */
-.coach-shell .ok-notes-top {
+:is(.coach-shell, .admin-odev-scope) .ok-notes-top {
   background: var(--coach-card);
   border: 1px solid var(--coach-border);
   border-radius: 14px;
@@ -840,7 +840,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   overflow: hidden;
 }
 
-.coach-shell .ok-notes-top summary {
+:is(.coach-shell, .admin-odev-scope) .ok-notes-top summary {
   padding: 11px 18px;
   font-size: 13px;
   font-weight: 700;
@@ -852,21 +852,21 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   justify-content: space-between;
 }
 
-.coach-shell .ok-notes-top summary::-webkit-details-marker {
+:is(.coach-shell, .admin-odev-scope) .ok-notes-top summary::-webkit-details-marker {
   display: none;
 }
 
-.coach-shell .ok-notes-top summary::after {
+:is(.coach-shell, .admin-odev-scope) .ok-notes-top summary::after {
   content: "▾";
   color: var(--coach-muted);
   transition: transform 0.2s;
 }
 
-.coach-shell .ok-notes-top[open] summary::after {
+:is(.coach-shell, .admin-odev-scope) .ok-notes-top[open] summary::after {
   transform: rotate(180deg);
 }
 
-.coach-shell .ok-notes-top-body {
+:is(.coach-shell, .admin-odev-scope) .ok-notes-top-body {
   padding: 0 18px 14px;
   display: flex;
   flex-direction: column;
@@ -875,7 +875,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   padding-top: 12px;
 }
 
-.coach-shell .ok-notes-top-label {
+:is(.coach-shell, .admin-odev-scope) .ok-notes-top-label {
   font-size: 11px;
   font-weight: 700;
   text-transform: uppercase;
@@ -884,21 +884,21 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   margin-bottom: 3px;
 }
 
-.coach-shell .ok-notes-top-body p {
+:is(.coach-shell, .admin-odev-scope) .ok-notes-top-body p {
   margin: 0;
   font-size: 13px;
   color: var(--coach-text);
   line-height: 1.55;
 }
 
-.coach-shell .ok-task-filter {
+:is(.coach-shell, .admin-odev-scope) .ok-task-filter {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   flex-wrap: wrap;
 }
 
-.coach-shell .ok-task-filter-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-task-filter-btn {
   height: 30px;
   padding: 0 11px;
   border-radius: 999px;
@@ -911,45 +911,45 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   transition: background 0.14s, border-color 0.14s, color 0.14s;
 }
 
-.coach-shell .ok-task-filter-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-task-filter-btn:hover {
   color: var(--coach-text);
   background: var(--coach-surface-hover);
 }
 
-.coach-shell .ok-task-filter-btn.is-active {
+:is(.coach-shell, .admin-odev-scope) .ok-task-filter-btn.is-active {
   background: var(--coach-primary-soft);
   border-color: var(--coach-primary);
   color: var(--coach-primary);
 }
 
 /* Kompakt Canlı Özet — laptop ekranına rahat sığar */
-.coach-shell .ok-summary-body {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-body {
   padding: 14px 18px;
 }
 
-.coach-shell .ok-stat-grid {
+:is(.coach-shell, .admin-odev-scope) .ok-stat-grid {
   gap: 7px;
 }
 
-.coach-shell .ok-stat-item {
+:is(.coach-shell, .admin-odev-scope) .ok-stat-item {
   padding: 9px 10px;
 }
 
-.coach-shell .ok-stat-value {
+:is(.coach-shell, .admin-odev-scope) .ok-stat-value {
   font-size: 19px;
 }
 
-.coach-shell .ok-summary-report {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-report {
   padding: 14px 18px;
 }
 
-.coach-shell .ok-summary-report-hint {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-report-hint {
   margin: 6px 0 2px;
   font-size: 11.5px;
 }
 
 /* ───────────── Dengeli Hero, Sakin Butonlar & Keskin Geçişler ───────────── */
-.coach-shell .ok-detail-header {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -958,7 +958,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   padding: 16px 20px;
 }
 
-.coach-shell .ok-hero-left {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-left {
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -966,14 +966,14 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   flex: 1 1 280px;
 }
 
-.coach-shell .ok-hero-left h1 {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-left h1 {
   margin: 0;
   font-size: 19px;
   font-weight: 800;
   letter-spacing: -0.02em;
 }
 
-.coach-shell .ok-detail-header-meta {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-header-meta {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -983,7 +983,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-hero-dates {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-dates {
   display: inline-flex;
   align-items: center;
   padding: 2px 8px;
@@ -993,7 +993,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   font-size: 12px;
 }
 
-.coach-shell .ok-hero-right {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-right {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -1001,14 +1001,14 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   justify-content: flex-end;
 }
 
-.coach-shell .ok-hero-badges {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-badges {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-wrap: wrap;
 }
 
-.coach-shell .ok-act-danger-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-act-danger-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1024,21 +1024,21 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   transition: background 0.14s cubic-bezier(0.2, 0.8, 0.2, 1), transform 0.1s ease;
 }
 
-.coach-shell .ok-act-danger-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-act-danger-btn:hover {
   background: rgba(239, 68, 68, 0.2);
 }
 
-.coach-shell .ok-act-danger-btn:active,
-.coach-shell .ok-risk-pill:active,
-.coach-shell .ok-view-btn:active,
-.coach-shell .ok-task-filter-btn:active,
-.coach-shell .ok-focus-tab:active,
-.coach-shell .ok-btn-secondary:active,
-.coach-shell .ok-btn-primary:active {
+:is(.coach-shell, .admin-odev-scope) .ok-act-danger-btn:active,
+:is(.coach-shell, .admin-odev-scope) .ok-risk-pill:active,
+:is(.coach-shell, .admin-odev-scope) .ok-view-btn:active,
+:is(.coach-shell, .admin-odev-scope) .ok-task-filter-btn:active,
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab:active,
+:is(.coach-shell, .admin-odev-scope) .ok-btn-secondary:active,
+:is(.coach-shell, .admin-odev-scope) .ok-btn-primary:active {
   transform: scale(0.97);
 }
 
-.coach-shell .ok-risk-pill {
+:is(.coach-shell, .admin-odev-scope) .ok-risk-pill {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1057,27 +1057,27 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
     transform 0.1s ease;
 }
 
-.coach-shell .ok-risk-pill:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-risk-pill:hover {
   background: var(--coach-surface-hover);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-risk-pill.is-active {
+:is(.coach-shell, .admin-odev-scope) .ok-risk-pill.is-active {
   font-weight: 700;
 }
 
-.coach-shell .ok-risk-dot {
+:is(.coach-shell, .admin-odev-scope) .ok-risk-dot {
   width: 7px;
   height: 7px;
   border-radius: 999px;
   flex-shrink: 0;
 }
 
-.coach-shell .ok-view-btn,
-.coach-shell .ok-task-filter-btn,
-.coach-shell .ok-focus-tab,
-.coach-shell .ok-btn-secondary,
-.coach-shell .ok-btn-primary {
+:is(.coach-shell, .admin-odev-scope) .ok-view-btn,
+:is(.coach-shell, .admin-odev-scope) .ok-task-filter-btn,
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab,
+:is(.coach-shell, .admin-odev-scope) .ok-btn-secondary,
+:is(.coach-shell, .admin-odev-scope) .ok-btn-primary {
   transition: background 0.14s cubic-bezier(0.2, 0.8, 0.2, 1),
     border-color 0.14s cubic-bezier(0.2, 0.8, 0.2, 1),
     color 0.14s cubic-bezier(0.2, 0.8, 0.2, 1),
@@ -1085,7 +1085,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
 }
 
 /* ───────────── Klavye Kısayolları & 3 Kolonlu Odak Kokpiti ───────────── */
-.coach-shell .ok-kb-hint {
+:is(.coach-shell, .admin-odev-scope) .ok-kb-hint {
   font-size: 11.5px;
   color: var(--coach-muted);
   margin: -4px 0 10px;
@@ -1095,7 +1095,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   flex-wrap: wrap;
 }
 
-.coach-shell .ok-kb-hint kbd {
+:is(.coach-shell, .admin-odev-scope) .ok-kb-hint kbd {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1111,21 +1111,21 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
   font-family: inherit;
 }
 
-.coach-shell .ok-task-compact.is-kb-focus {
+:is(.coach-shell, .admin-odev-scope) .ok-task-compact.is-kb-focus {
   outline: 2px solid var(--coach-primary);
   outline-offset: -2px;
   background: var(--coach-primary-soft);
 }
 
 @media (min-width: 1620px) {
-  .coach-shell .ok-lessons-wrap.ok-mode-focus {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus {
     display: grid !important;
     grid-template-columns: 184px minmax(0, 1fr);
     align-items: start;
     gap: 12px;
   }
 
-  .coach-shell .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
     flex-direction: column;
     overflow: visible;
     position: sticky;
@@ -1136,103 +1136,103 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
     border: 1px solid var(--coach-border);
   }
 
-  .coach-shell .ok-lessons-wrap.ok-mode-focus .ok-focus-tab {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-tab {
     width: 100%;
     justify-content: space-between;
   }
 
-  .coach-shell .ok-lessons-wrap.ok-mode-focus .ok-focus-pager {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-pager {
     grid-column: 2;
   }
 
   /* Tek dersli ödevde sol ders şeridi yok — kartı 238px sütuna sıkıştırma */
-  .coach-shell .ok-lessons-wrap.ok-mode-focus:not(:has(.ok-focus-tabs)) {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus:not(:has(.ok-focus-tabs)) {
     grid-template-columns: minmax(0, 1fr) !important;
   }
 
-  .coach-shell .ok-lessons-wrap.ok-mode-focus:not(:has(.ok-focus-tabs)) .ok-focus-pager {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus:not(:has(.ok-focus-tabs)) .ok-focus-pager {
     grid-column: 1;
   }
 }
 
 /* Laptop / Tablet / Mobil ferahlık: görev listesi tam genişlik */
-.coach-shell .ok-notes-top {
+:is(.coach-shell, .admin-odev-scope) .ok-notes-top {
   margin-bottom: 8px;
 }
 
-.coach-shell .ok-viewbar {
+:is(.coach-shell, .admin-odev-scope) .ok-viewbar {
   margin-bottom: 8px;
 }
 
-.coach-shell .ok-kb-hint {
+:is(.coach-shell, .admin-odev-scope) .ok-kb-hint {
   margin: 0 0 8px;
 }
 
 @media (max-width: 1180px) {
-  .coach-shell .ok-detail-layout {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-layout {
     display: flex;
     flex-direction: column;
     gap: 12px;
   }
 
-  .coach-shell .ok-detail-aside {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-aside {
     position: static;
     width: 100%;
   }
 }
 
 @media (max-width: 1024px) {
-  .coach-shell .ok-kb-hint {
+  :is(.coach-shell, .admin-odev-scope) .ok-kb-hint {
     display: none;
   }
 }
 
 @media (max-width: 767px) {
-  .coach-shell .ok-detail-header {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-header {
     padding: 12px 14px;
     gap: 10px;
   }
 
-  .coach-shell .ok-hero-right {
+  :is(.coach-shell, .admin-odev-scope) .ok-hero-right {
     width: 100%;
     justify-content: space-between;
   }
 
-  .coach-shell .ok-viewbar {
+  :is(.coach-shell, .admin-odev-scope) .ok-viewbar {
     flex-direction: column;
     align-items: stretch;
   }
 
-  .coach-shell .ok-view-switch {
+  :is(.coach-shell, .admin-odev-scope) .ok-view-switch {
     width: 100%;
   }
 
-  .coach-shell .ok-view-btn {
+  :is(.coach-shell, .admin-odev-scope) .ok-view-btn {
     flex: 1;
   }
 
-  .coach-shell .ok-view-actions {
+  :is(.coach-shell, .admin-odev-scope) .ok-view-actions {
     width: 100%;
     justify-content: space-between;
   }
 
-  .coach-shell .ok-task-compact {
+  :is(.coach-shell, .admin-odev-scope) .ok-task-compact {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
   }
 
-  .coach-shell .ok-task-compact-actions {
+  :is(.coach-shell, .admin-odev-scope) .ok-task-compact-actions {
     width: 100%;
     justify-content: flex-end;
     flex-wrap: wrap;
   }
 
-  .coach-shell .ok-segment {
+  :is(.coach-shell, .admin-odev-scope) .ok-segment {
     flex: 1;
   }
 
-  .coach-shell .ok-segment-btn {
+  :is(.coach-shell, .admin-odev-scope) .ok-segment-btn {
     flex: 1;
     justify-content: center;
   }
@@ -1244,7 +1244,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header-meta a {
  * ═══════════════════════════════════════════════════════════════════════ */
 
 /* Ana cam paneller */
-html:not([data-coach-theme="dark"]) .coach-shell :is(
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) :is(
   .ok-page-header,
   .ok-toolbar,
   .ok-filter-bar,
@@ -1268,7 +1268,7 @@ html:not([data-coach-theme="dark"]) .coach-shell :is(
     inset 0 1px 0 rgba(255, 255, 255, 0.98) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell :is(
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(
   .ok-page-header,
   .ok-toolbar,
   .ok-filter-bar,
@@ -1293,7 +1293,7 @@ html[data-coach-theme="dark"] .coach-shell :is(
 }
 
 /* Hero üst durum ışığı + satır içi kompakt geri butonu */
-.coach-shell .ok-detail-header {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-header {
   position: relative;
   overflow: hidden;
   border-radius: 20px !important;
@@ -1301,7 +1301,7 @@ html[data-coach-theme="dark"] .coach-shell :is(
   gap: 14px !important;
 }
 
-.coach-shell .ok-hero-lead {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-lead {
   display: flex;
   align-items: center;
   gap: 13px;
@@ -1309,7 +1309,7 @@ html[data-coach-theme="dark"] .coach-shell :is(
   flex: 1 1 320px;
 }
 
-.coach-shell .ok-hero-back-icon {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-back-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1325,20 +1325,20 @@ html[data-coach-theme="dark"] .coach-shell :is(
   transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-hero-back-icon {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-hero-back-icon {
   background: rgba(30, 41, 59, 0.72);
   border-color: rgba(255, 255, 255, 0.12);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-hero-back-icon:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-back-icon:hover {
   transform: translateX(-2px);
   border-color: rgba(2, 98, 167, 0.42);
   background: var(--coach-primary-soft);
   color: var(--coach-primary);
 }
 
-.coach-shell .ok-hero-badges .ok-badge {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-badges .ok-badge {
   display: inline-flex;
   align-items: center;
   height: 26px;
@@ -1351,38 +1351,38 @@ html[data-coach-theme="dark"] .coach-shell .ok-hero-back-icon {
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-hero-badges .ok-badge.is-accent {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-badges .ok-badge.is-accent {
   background: rgba(2, 98, 167, 0.1);
   border-color: rgba(2, 98, 167, 0.26);
   color: #0262a7;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-hero-badges .ok-badge.is-accent {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-hero-badges .ok-badge.is-accent {
   background: rgba(56, 189, 248, 0.16);
   border-color: rgba(56, 189, 248, 0.36);
   color: #7dd3fc;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-hero-badges .ok-badge {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-hero-badges .ok-badge {
   background: rgba(30, 41, 59, 0.65);
   border-color: rgba(255, 255, 255, 0.1);
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-detail-header {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-detail-header {
   background:
     radial-gradient(420px 120px at 8% 0%, rgba(2, 98, 167, 0.12), transparent 72%),
     radial-gradient(320px 120px at 95% 100%, rgba(56, 189, 248, 0.12), transparent 72%),
     rgba(255, 255, 255, 0.78) !important;
 }
 
-.coach-shell .ok-hero-dates {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-dates {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   white-space: nowrap;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-detail-header {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-detail-header {
   background:
     radial-gradient(420px 120px at 8% 0%, rgba(56, 189, 248, 0.16), transparent 72%),
     radial-gradient(320px 120px at 95% 100%, rgba(56, 189, 248, 0.14), transparent 72%),
@@ -1390,7 +1390,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header {
 }
 
 /* Geri linki — sade modern hap */
-.coach-shell .ok-link-back {
+:is(.coach-shell, .admin-odev-scope) .ok-link-back {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1406,36 +1406,36 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header {
   transition: color 0.14s ease, border-color 0.14s ease, transform 0.14s ease;
 }
 
-.coach-shell .ok-link-back:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-link-back:hover {
   color: var(--coach-text) !important;
   border-color: var(--coach-border-strong);
   transform: translateX(-2px);
 }
 
 /* İnce kompakt üst şeritler */
-.coach-shell .ok-notes-top,
-.coach-shell .ok-risk-bar,
-.coach-shell .ok-viewbar {
+:is(.coach-shell, .admin-odev-scope) .ok-notes-top,
+:is(.coach-shell, .admin-odev-scope) .ok-risk-bar,
+:is(.coach-shell, .admin-odev-scope) .ok-viewbar {
   border-radius: 16px !important;
 }
 
 /* Segmented geçişler (Detaylı | Odak, Tümü | Bekleyen) — yüksek kontrast */
-.coach-shell .ok-view-switch,
-.coach-shell .ok-task-filter {
+:is(.coach-shell, .admin-odev-scope) .ok-view-switch,
+:is(.coach-shell, .admin-odev-scope) .ok-task-filter {
   padding: 3px;
   border-radius: 12px;
   background: var(--coach-surface-subtle);
   border: 1px solid var(--coach-border);
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell :is(.ok-view-btn.is-active, .ok-task-filter-btn.is-active, .ok-filter-chip.is-active, .ok-filter-chip.active) {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) :is(.ok-view-btn.is-active, .ok-task-filter-btn.is-active, .ok-filter-chip.is-active, .ok-filter-chip.active) {
   background: linear-gradient(135deg, #0262a7 0%, #014e87 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
   box-shadow: 0 8px 18px -10px rgba(2, 98, 167, 0.58) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell :is(.ok-view-btn.is-active, .ok-task-filter-btn.is-active, .ok-filter-chip.is-active, .ok-filter-chip.active) {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.ok-view-btn.is-active, .ok-task-filter-btn.is-active, .ok-filter-chip.is-active, .ok-filter-chip.active) {
   background: #38bdf8 !important;
   border-color: #38bdf8 !important;
   color: #082f49 !important;
@@ -1444,14 +1444,14 @@ html[data-coach-theme="dark"] .coach-shell :is(.ok-view-btn.is-active, .ok-task-
 
 /* ─── Odak Modu Sol Ders Rayı Taşma Düzeltmesi ("Türk Dili ve Edebiyatı 0/7") ─── */
 @media (min-width: 1280px) {
-  .coach-shell .ok-lessons-wrap.ok-mode-focus {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus {
     display: grid !important;
     grid-template-columns: 204px minmax(0, 1fr);
     align-items: start;
     gap: 14px;
   }
 
-  .coach-shell .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
     flex-direction: column;
     overflow: visible;
     position: sticky;
@@ -1460,7 +1460,7 @@ html[data-coach-theme="dark"] .coach-shell :is(.ok-view-btn.is-active, .ok-task-
     border-radius: 18px;
   }
 
-  html:not([data-coach-theme="dark"]) .coach-shell .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
+  :is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
     background: rgba(255, 255, 255, 0.78);
     backdrop-filter: blur(20px);
     -webkit-backdrop-filter: blur(20px);
@@ -1468,12 +1468,12 @@ html[data-coach-theme="dark"] .coach-shell :is(.ok-view-btn.is-active, .ok-task-
     box-shadow: 0 12px 28px -20px rgba(15, 27, 45, 0.2);
   }
 
-  html[data-coach-theme="dark"] .coach-shell .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
+  :is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
     background: rgba(15, 23, 42, 0.72);
     border: 1px solid rgba(255, 255, 255, 0.09);
   }
 
-  .coach-shell .ok-lessons-wrap.ok-mode-focus .ok-focus-tab {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-tab {
     width: 100%;
     min-width: 0;
     display: flex;
@@ -1486,21 +1486,21 @@ html[data-coach-theme="dark"] .coach-shell :is(.ok-view-btn.is-active, .ok-task-
     box-sizing: border-box;
   }
 
-  .coach-shell .ok-lessons-wrap.ok-mode-focus .ok-focus-pager {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-pager {
     grid-column: 2;
   }
 
   /* Tek dersli ödevde sol ders şeridi yok — kartı 238px sütuna sıkıştırma */
-  .coach-shell .ok-lessons-wrap.ok-mode-focus:not(:has(.ok-focus-tabs)) {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus:not(:has(.ok-focus-tabs)) {
     grid-template-columns: minmax(0, 1fr) !important;
   }
 
-  .coach-shell .ok-lessons-wrap.ok-mode-focus:not(:has(.ok-focus-tabs)) .ok-focus-pager {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus:not(:has(.ok-focus-tabs)) .ok-focus-pager {
     grid-column: 1;
   }
 }
 
-.coach-shell .ok-focus-tab {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab {
   min-width: 0;
   border-radius: 11px;
   border: 1px solid transparent;
@@ -1511,7 +1511,7 @@ html[data-coach-theme="dark"] .coach-shell :is(.ok-view-btn.is-active, .ok-task-
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease;
 }
 
-.coach-shell .ok-focus-tab > span:first-child {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab > span:first-child {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;
@@ -1520,7 +1520,7 @@ html[data-coach-theme="dark"] .coach-shell :is(.ok-view-btn.is-active, .ok-task-
   text-align: left;
 }
 
-.coach-shell .ok-focus-tab > span:last-child {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab > span:last-child {
   flex-shrink: 0;
   padding: 1px 7px;
   border-radius: 999px;
@@ -1531,18 +1531,18 @@ html[data-coach-theme="dark"] .coach-shell :is(.ok-view-btn.is-active, .ok-task-
   color: var(--coach-muted);
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-focus-tab.is-active > span:last-child {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-focus-tab.is-active > span:last-child {
   background: rgba(255, 255, 255, 0.2);
   color: #ffffff;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-focus-tab.is-active > span:last-child {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-focus-tab.is-active > span:last-child {
   background: rgba(8, 47, 73, 0.2);
   color: #082f49;
 }
 
 /* Ertele (0/3) butonu — sade modern cam hap */
-.coach-shell .ok-hero-right .ok-btn-secondary {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-right .ok-btn-secondary {
   height: 34px;
   padding: 0 13px;
   border-radius: 11px !important;
@@ -1555,31 +1555,31 @@ html[data-coach-theme="dark"] .coach-shell .ok-focus-tab.is-active > span:last-c
   transition: transform 0.14s ease, border-color 0.14s ease, background 0.14s ease;
 }
 
-.coach-shell .ok-hero-right .ok-btn-secondary:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-right .ok-btn-secondary:hover {
   border-color: rgba(245, 158, 11, 0.48) !important;
   background: rgba(245, 158, 11, 0.1) !important;
   color: #b45309 !important;
   transform: translateY(-1px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-hero-right .ok-btn-secondary:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-hero-right .ok-btn-secondary:hover {
   color: #fcd34d !important;
   background: rgba(245, 158, 11, 0.18) !important;
 }
 
-.coach-shell .ok-focus-tab:hover:not(.is-active) {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab:hover:not(.is-active) {
   background: var(--coach-surface-subtle);
   transform: translateX(2px);
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-focus-tab.is-active {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-focus-tab.is-active {
   background: linear-gradient(135deg, #0262a7 0%, #014e87 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
   box-shadow: var(--aura-shadow-float) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-focus-tab.is-active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-focus-tab.is-active {
   background: #38bdf8 !important;
   border-color: #38bdf8 !important;
   color: #082f49 !important;
@@ -1587,21 +1587,21 @@ html[data-coach-theme="dark"] .coach-shell .ok-focus-tab.is-active {
 }
 
 /* ─── Kitap / Kaynak Kartları & Görev Satırları ─── */
-.coach-shell .ok-book-card,
-.coach-shell .ok-resource-card {
+:is(.coach-shell, .admin-odev-scope) .ok-book-card,
+:is(.coach-shell, .admin-odev-scope) .ok-resource-card {
   border-radius: 16px;
   border: 1px solid var(--coach-border);
   background: var(--coach-card);
   overflow: hidden;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-book-card,
-html[data-coach-theme="dark"] .coach-shell .ok-resource-card {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-book-card,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-resource-card {
   background: rgba(30, 41, 59, 0.52);
   border-color: rgba(255, 255, 255, 0.08);
 }
 
-.coach-shell .ok-task-compact {
+:is(.coach-shell, .admin-odev-scope) .ok-task-compact {
   border-radius: 12px;
   border: 1px solid var(--coach-border-subtle);
   background: var(--coach-card);
@@ -1611,30 +1611,30 @@ html[data-coach-theme="dark"] .coach-shell .ok-resource-card {
     background 0.14s ease;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-task-compact {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-task-compact {
   background: rgba(15, 23, 42, 0.55);
   border-color: rgba(255, 255, 255, 0.06);
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-task-compact:hover {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-task-compact:hover {
   background: #ffffff;
   border-color: rgba(2, 98, 167, 0.28);
   transform: translateY(-1px);
   box-shadow: 0 8px 18px -12px rgba(15, 27, 45, 0.2);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-task-compact:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-task-compact:hover {
   background: rgba(30, 41, 59, 0.86);
   border-color: rgba(56, 189, 248, 0.34);
   transform: translateY(-1px);
 }
 
 /* Sağ Sticky Canlı Özet Paneli */
-.coach-shell .ok-summary-panel {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-panel {
   border-radius: 22px !important;
 }
 
-.coach-shell .ok-summary-header {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-header {
   background:
     radial-gradient(260px 80px at 14% 0%, rgba(2, 98, 167, 0.1), transparent 75%),
     transparent !important;
@@ -1642,7 +1642,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-task-compact:hover {
   padding: 16px 18px;
 }
 
-.coach-shell .ok-stat-item {
+:is(.coach-shell, .admin-odev-scope) .ok-stat-item {
   border-radius: 14px !important;
   background: var(--coach-card) !important;
   border: 1px solid var(--coach-border) !important;
@@ -1650,19 +1650,19 @@ html[data-coach-theme="dark"] .coach-shell .ok-task-compact:hover {
   transition: transform 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-stat-item {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-stat-item {
   background: rgba(30, 41, 59, 0.6) !important;
   border-color: rgba(255, 255, 255, 0.08) !important;
 }
 
-.coach-shell .ok-stat-item:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-stat-item:hover {
   transform: translateY(-1.5px);
   border-color: rgba(2, 98, 167, 0.28) !important;
   box-shadow: 0 10px 20px -12px rgba(15, 27, 45, 0.2);
 }
 
 /* Canlı Özet Ana Butonları — Aura Kurum Mavisi Pill */
-html:not([data-coach-theme="dark"]) .coach-shell .ok-summary-panel .ok-btn-primary {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-summary-panel .ok-btn-primary {
   background: linear-gradient(135deg, #0262a7 0%, #014e87 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
@@ -1671,7 +1671,7 @@ html:not([data-coach-theme="dark"]) .coach-shell .ok-summary-panel .ok-btn-prima
   box-shadow: var(--aura-shadow-float) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-primary {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-summary-panel .ok-btn-primary {
   background: linear-gradient(135deg, #38bdf8 0%, #0284c7 100%) !important;
   border-color: transparent !important;
   color: #082f49 !important;
@@ -1680,12 +1680,12 @@ html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-primary {
   box-shadow: 0 10px 22px -12px rgba(56, 189, 248, 0.55);
 }
 
-.coach-shell .ok-summary-panel .ok-btn-primary:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-panel .ok-btn-primary:hover {
   transform: translateY(-1.5px);
   filter: brightness(1.06);
 }
 
-.coach-shell .ok-summary-panel .ok-btn-secondary {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-panel .ok-btn-secondary {
   border-radius: 12px;
   min-height: 38px;
   background: var(--coach-card);
@@ -1693,27 +1693,27 @@ html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-primary {
   transition: transform 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-.coach-shell .ok-summary-panel .ok-btn-secondary:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-panel .ok-btn-secondary:hover {
   transform: translateY(-1.5px);
   border-color: rgba(2, 98, 167, 0.34);
   box-shadow: 0 8px 18px -12px rgba(15, 27, 45, 0.2);
 }
 
 /* Liste sayfasındaki satır hover kalkma & gölge */
-.coach-shell .ok-list-row {
+:is(.coach-shell, .admin-odev-scope) .ok-list-row {
   transition: transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1),
     box-shadow 0.16s cubic-bezier(0.2, 0.8, 0.2, 1),
     border-color 0.16s ease;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-list-row:hover {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-list-row:hover {
   background: #ffffff !important;
   border-color: rgba(2, 98, 167, 0.32) !important;
   transform: translateY(-2px);
   box-shadow: 0 14px 28px -14px rgba(15, 27, 45, 0.22) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-list-row:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-list-row:hover {
   background: rgba(30, 41, 59, 0.88) !important;
   border-color: rgba(56, 189, 248, 0.38) !important;
   transform: translateY(-2px);
@@ -1724,7 +1724,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-list-row:hover {
  * & MODERN BUTON RENK SİSTEMİ (Öğrencilerim / Anasayfa ile %100 uyumlu)
  * ═══════════════════════════════════════════════════════════════════════ */
 
-.coach-shell .ok-root {
+:is(.coach-shell, .admin-odev-scope) .ok-root {
   width: 100% !important;
   max-width: none !important;
   margin: 0 !important;
@@ -1732,7 +1732,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-list-row:hover {
   box-sizing: border-box;
 }
 
-.coach-shell .ok-detail-layout {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-layout {
   display: grid !important;
   grid-template-columns: minmax(0, 1fr) 336px;
   gap: 16px !important;
@@ -1741,13 +1741,13 @@ html[data-coach-theme="dark"] .coach-shell .ok-list-row:hover {
   max-width: none !important;
 }
 
-.coach-shell .ok-detail-main {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-main {
   width: 100%;
   min-width: 0;
   order: 0 !important;
 }
 
-.coach-shell .ok-detail-aside {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-aside {
   width: 100% !important;
   position: sticky;
   top: calc(var(--coach-header-h, 64px) + 16px);
@@ -1756,37 +1756,37 @@ html[data-coach-theme="dark"] .coach-shell .ok-list-row:hover {
 }
 
 @media (max-width: 1360px) {
-  .coach-shell .ok-detail-layout {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-layout {
     grid-template-columns: minmax(0, 1fr) 304px;
   }
 }
 
 @media (max-width: 1180px) {
-  .coach-shell .ok-detail-layout {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-layout {
     display: flex !important;
     flex-direction: column !important;
     gap: 14px !important;
   }
 
-  .coach-shell .ok-detail-aside {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-aside {
     position: static !important;
     width: 100% !important;
     order: -1 !important;
   }
 
-  .coach-shell .ok-stat-grid {
+  :is(.coach-shell, .admin-odev-scope) .ok-stat-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
   }
 }
 
 @media (max-width: 640px) {
-  .coach-shell .ok-stat-grid {
+  :is(.coach-shell, .admin-odev-scope) .ok-stat-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   }
 }
 
 /* ─── Modern Toplu İşlem Butonları (Tümü Yaptı / Tümü Yapmadı) ─── */
-.coach-shell .ok-bulk-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-bulk-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1802,56 +1802,56 @@ html[data-coach-theme="dark"] .coach-shell .ok-list-row:hover {
   transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-bulk-btn.is-done {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-bulk-btn.is-done {
   background: rgba(16, 185, 129, 0.1);
   border-color: rgba(16, 185, 129, 0.28);
   color: #047857;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-bulk-btn.is-done:hover {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-bulk-btn.is-done:hover {
   background: rgba(16, 185, 129, 0.18);
   border-color: rgba(16, 185, 129, 0.46);
   transform: translateY(-1px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-bulk-btn.is-done {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-bulk-btn.is-done {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(52, 211, 153, 0.3);
   color: #6ee7b7;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-bulk-btn.is-done:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-bulk-btn.is-done:hover {
   background: rgba(16, 185, 129, 0.24);
   border-color: rgba(52, 211, 153, 0.5);
   transform: translateY(-1px);
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-bulk-btn.is-not-done {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-bulk-btn.is-not-done {
   background: rgba(229, 72, 77, 0.08);
   border-color: rgba(229, 72, 77, 0.26);
   color: #be123c;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-bulk-btn.is-not-done:hover {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-bulk-btn.is-not-done:hover {
   background: rgba(229, 72, 77, 0.16);
   border-color: rgba(229, 72, 77, 0.44);
   transform: translateY(-1px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-bulk-btn.is-not-done {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-bulk-btn.is-not-done {
   background: rgba(229, 72, 77, 0.14);
   border-color: rgba(251, 113, 133, 0.3);
   color: #fda4af;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-bulk-btn.is-not-done:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-bulk-btn.is-not-done:hover {
   background: rgba(229, 72, 77, 0.24);
   border-color: rgba(251, 113, 133, 0.5);
   transform: translateY(-1px);
 }
 
 /* ─── Modern Yaptı | Yapmadı | Eksik Segmented Kontrol ─── */
-.coach-shell .ok-segment {
+:is(.coach-shell, .admin-odev-scope) .ok-segment {
   display: inline-flex;
   align-items: center;
   padding: 3px;
@@ -1861,7 +1861,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-bulk-btn.is-not-done:hover {
   border: 1px solid var(--coach-border) !important;
 }
 
-.coach-shell .ok-segment-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-segment-btn {
   height: 30px;
   padding: 0 11px;
   border-radius: 8px;
@@ -1873,93 +1873,93 @@ html[data-coach-theme="dark"] .coach-shell .ok-bulk-btn.is-not-done:hover {
   transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
 }
 
-.coach-shell .ok-segment-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-segment-btn:hover {
   background: var(--coach-card);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-segment-btn.is-active-done {
+:is(.coach-shell, .admin-odev-scope) .ok-segment-btn.is-active-done {
   background: rgba(16, 185, 129, 0.14) !important;
   border-color: rgba(16, 185, 129, 0.36) !important;
   color: #047857 !important;
   box-shadow: 0 2px 6px -4px rgba(16, 185, 129, 0.35);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-segment-btn.is-active-done {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-segment-btn.is-active-done {
   background: rgba(16, 185, 129, 0.22) !important;
   border-color: rgba(52, 211, 153, 0.45) !important;
   color: #6ee7b7 !important;
 }
 
-.coach-shell .ok-segment-btn.is-active-not-done {
+:is(.coach-shell, .admin-odev-scope) .ok-segment-btn.is-active-not-done {
   background: rgba(229, 72, 77, 0.12) !important;
   border-color: rgba(229, 72, 77, 0.34) !important;
   color: #be123c !important;
   box-shadow: 0 2px 6px -4px rgba(229, 72, 77, 0.32);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-segment-btn.is-active-not-done {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-segment-btn.is-active-not-done {
   background: rgba(229, 72, 77, 0.22) !important;
   border-color: rgba(251, 113, 133, 0.45) !important;
   color: #fda4af !important;
 }
 
-.coach-shell .ok-segment-btn.is-active-partial {
+:is(.coach-shell, .admin-odev-scope) .ok-segment-btn.is-active-partial {
   background: rgba(245, 158, 11, 0.14) !important;
   border-color: rgba(245, 158, 11, 0.38) !important;
   color: #b45309 !important;
   box-shadow: 0 2px 6px -4px rgba(245, 158, 11, 0.32);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-segment-btn.is-active-partial {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-segment-btn.is-active-partial {
   background: rgba(245, 158, 11, 0.22) !important;
   border-color: rgba(251, 191, 36, 0.46) !important;
   color: #fcd34d !important;
 }
 
 /* ─── Modern WhatsApp & Yeni Ödev Ver Butonları (Canlı Özet) ─── */
-html:not([data-coach-theme="dark"]) .coach-shell .ok-summary-panel .ok-btn-whatsapp {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-summary-panel .ok-btn-whatsapp {
   background: rgba(16, 185, 129, 0.1) !important;
   border-color: rgba(16, 185, 129, 0.28) !important;
   color: #047857 !important;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-summary-panel .ok-btn-whatsapp:hover {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-summary-panel .ok-btn-whatsapp:hover {
   background: rgba(16, 185, 129, 0.18) !important;
   border-color: rgba(16, 185, 129, 0.46) !important;
   color: #065f46 !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-whatsapp {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-summary-panel .ok-btn-whatsapp {
   background: rgba(16, 185, 129, 0.14) !important;
   border-color: rgba(52, 211, 153, 0.3) !important;
   color: #6ee7b7 !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-whatsapp:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-summary-panel .ok-btn-whatsapp:hover {
   background: rgba(16, 185, 129, 0.24) !important;
   border-color: rgba(52, 211, 153, 0.5) !important;
   color: #a7f3d0 !important;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-summary-panel .ok-btn-assign {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-summary-panel .ok-btn-assign {
   background: rgba(2, 98, 167, 0.09) !important;
   border-color: rgba(2, 98, 167, 0.26) !important;
   color: #0262a7 !important;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-summary-panel .ok-btn-assign:hover {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-summary-panel .ok-btn-assign:hover {
   background: rgba(2, 98, 167, 0.16) !important;
   border-color: rgba(2, 98, 167, 0.44) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-assign {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-summary-panel .ok-btn-assign {
   background: rgba(56, 189, 248, 0.14) !important;
   border-color: rgba(56, 189, 248, 0.3) !important;
   color: #7dd3fc !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-assign:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-summary-panel .ok-btn-assign:hover {
   background: rgba(56, 189, 248, 0.22) !important;
   border-color: rgba(56, 189, 248, 0.48) !important;
 }
@@ -1967,9 +1967,9 @@ html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-assign:hove
 /* ─── 4 İşaretli Nokta: Keskin & Dengeli Modern Kontroller ─── */
 
 /* 1. Ertele (0/3) — rozetlerle tek yatay hizada dengeli ince hap */
-.coach-shell .ok-hero-right,
-.coach-shell .ok-hero-badges,
-.coach-shell .ok-detail-actions {
+:is(.coach-shell, .admin-odev-scope) .ok-hero-right,
+:is(.coach-shell, .admin-odev-scope) .ok-hero-badges,
+:is(.coach-shell, .admin-odev-scope) .ok-detail-actions {
   display: inline-flex !important;
   align-items: center !important;
   margin: 0 !important;
@@ -1978,8 +1978,8 @@ html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-assign:hove
   flex-wrap: wrap;
 }
 
-.coach-shell .ok-detail-header .ok-hero-right button,
-.coach-shell .ok-hero-right .ok-btn-secondary {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-header .ok-hero-right button,
+:is(.coach-shell, .admin-odev-scope) .ok-hero-right .ok-btn-secondary {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -2001,7 +2001,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-assign:hove
 }
 
 /* ─── Modern Ödev Ertele Penceresi (⌘K Komut Paleti Dili) ─── */
-.coach-shell .ok-modal-backdrop {
+:is(.coach-shell, .admin-odev-scope) .ok-modal-backdrop {
   position: fixed;
   inset: 0;
   z-index: 1000;
@@ -2010,7 +2010,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-assign:hove
   -webkit-backdrop-filter: blur(6px);
 }
 
-.coach-shell .ok-postpone-modal {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-modal {
   position: fixed;
   top: 50%;
   left: 50%;
@@ -2027,7 +2027,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-assign:hove
   animation: okModalPop 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-postpone-modal {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-postpone-modal {
   border-color: rgba(255, 255, 255, 0.12);
   box-shadow: 0 28px 72px rgba(0, 0, 0, 0.72);
 }
@@ -2037,7 +2037,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-modal {
   to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 }
 
-.coach-shell .ok-postpone-head {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-head {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -2046,14 +2046,14 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-modal {
   border-bottom: 1px solid var(--coach-border);
 }
 
-.coach-shell .ok-postpone-title-wrap {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-title-wrap {
   display: flex;
   align-items: center;
   gap: 12px;
   min-width: 0;
 }
 
-.coach-shell .ok-postpone-icon {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2066,12 +2066,12 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-modal {
   flex-shrink: 0;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-postpone-icon {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-postpone-icon {
   color: #fcd34d;
   background: rgba(245, 158, 11, 0.18);
 }
 
-.coach-shell .ok-postpone-head h2 {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-head h2 {
   margin: 0;
   font-size: 16.5px;
   font-weight: 700;
@@ -2079,13 +2079,13 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-icon {
   line-height: 1.2;
 }
 
-.coach-shell .ok-postpone-head p {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-head p {
   margin: 3px 0 0;
   font-size: 12px;
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-postpone-close {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-close {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2099,25 +2099,25 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-icon {
   transition: background 0.14s ease, color 0.14s ease;
 }
 
-.coach-shell .ok-postpone-close:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-close:hover {
   background: var(--coach-surface-subtle);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-postpone-body {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-body {
   display: flex;
   flex-direction: column;
   gap: 15px;
   padding: 18px 20px;
 }
 
-.coach-shell .ok-postpone-field {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-field {
   display: flex;
   flex-direction: column;
   gap: 7px;
 }
 
-.coach-shell .ok-postpone-label-row {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-label-row {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2125,19 +2125,19 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-icon {
   flex-wrap: wrap;
 }
 
-.coach-shell .ok-postpone-field label {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-field label {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--coach-text);
 }
 
-.coach-shell .ok-postpone-quick {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-quick {
   display: inline-flex;
   align-items: center;
   gap: 5px;
 }
 
-.coach-shell .ok-postpone-chip {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-chip {
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
@@ -2150,22 +2150,22 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-icon {
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
-.coach-shell .ok-postpone-chip:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-chip:hover {
   color: var(--coach-text);
   border-color: var(--coach-border-strong);
 }
 
-.coach-shell .ok-postpone-chip.is-active {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-chip.is-active {
   background: rgba(245, 158, 11, 0.16);
   border-color: rgba(245, 158, 11, 0.45);
   color: #b45309;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-postpone-chip.is-active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-postpone-chip.is-active {
   color: #fcd34d;
 }
 
-.coach-shell .ok-postpone-input {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-input {
   width: 100%;
   box-sizing: border-box;
   padding: 10px 13px;
@@ -2179,17 +2179,17 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-chip.is-active {
   transition: border-color 0.14s ease, box-shadow 0.14s ease;
 }
 
-.coach-shell .ok-postpone-input:focus {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-input:focus {
   border-color: var(--coach-primary);
   box-shadow: 0 0 0 3px var(--coach-primary-soft);
 }
 
-.coach-shell .ok-postpone-textarea {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-textarea {
   min-height: 82px;
   resize: vertical;
 }
 
-.coach-shell .ok-postpone-foot {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-foot {
   display: flex;
   align-items: center;
   justify-content: flex-end;
@@ -2199,7 +2199,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-chip.is-active {
   border-top: 1px solid var(--coach-border);
 }
 
-.coach-shell .ok-postpone-cancel {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-cancel {
   height: 36px;
   padding: 0 15px;
   border-radius: 11px;
@@ -2212,12 +2212,12 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-chip.is-active {
   transition: background 0.14s ease, border-color 0.14s ease;
 }
 
-.coach-shell .ok-postpone-cancel:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-cancel:hover {
   border-color: var(--coach-border-strong);
   background: var(--coach-surface-hover);
 }
 
-.coach-shell .ok-postpone-submit {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-submit {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2234,24 +2234,24 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-chip.is-active {
   transition: transform 0.14s ease, filter 0.14s ease, opacity 0.14s ease;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-postpone-submit {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-postpone-submit {
   background: #38bdf8;
   color: #082f49;
 }
 
-.coach-shell .ok-postpone-submit:hover:not(:disabled) {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-submit:hover:not(:disabled) {
   transform: translateY(-1px);
   filter: brightness(1.06);
 }
 
-.coach-shell .ok-postpone-submit:disabled {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-submit:disabled {
   opacity: 0.45;
   cursor: not-allowed;
   box-shadow: none;
 }
 
 /* ─── Kompakt Geç Teslim / Erteleme Şeridi (Light + Dark uyumlu) ─── */
-.coach-shell .ok-alert-card {
+:is(.coach-shell, .admin-odev-scope) .ok-alert-card {
   margin-bottom: 10px;
   border-radius: 16px;
   overflow: hidden;
@@ -2261,19 +2261,19 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-submit {
   -webkit-backdrop-filter: blur(14px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-alert-card {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-alert-card {
   border-color: rgba(251, 113, 133, 0.26);
   background: rgba(229, 72, 77, 0.1);
 }
 
-.coach-shell .ok-late-banner {
+:is(.coach-shell, .admin-odev-scope) .ok-late-banner {
   padding: 11px 16px;
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.coach-shell .ok-late-top {
+:is(.coach-shell, .admin-odev-scope) .ok-late-top {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -2281,15 +2281,15 @@ html[data-coach-theme="dark"] .coach-shell .ok-alert-card {
   flex-wrap: wrap;
 }
 
-.coach-shell .ok-late-lead {
+:is(.coach-shell, .admin-odev-scope) .ok-late-lead {
   display: flex;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
-.coach-shell .ok-late-icon,
-.coach-shell .ok-postpone-banner-icon {
+:is(.coach-shell, .admin-odev-scope) .ok-late-icon,
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-banner-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2299,57 +2299,57 @@ html[data-coach-theme="dark"] .coach-shell .ok-alert-card {
   flex-shrink: 0;
 }
 
-.coach-shell .ok-late-icon {
+:is(.coach-shell, .admin-odev-scope) .ok-late-icon {
   background: rgba(229, 72, 77, 0.14);
   color: #be123c;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-late-icon {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-late-icon {
   background: rgba(229, 72, 77, 0.22);
   color: #fda4af;
 }
 
-.coach-shell .ok-postpone-banner-icon {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-banner-icon {
   background: rgba(245, 158, 11, 0.16);
   color: #b45309;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-postpone-banner-icon {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-postpone-banner-icon {
   background: rgba(245, 158, 11, 0.22);
   color: #fcd34d;
 }
 
-.coach-shell .ok-late-copy {
+:is(.coach-shell, .admin-odev-scope) .ok-late-copy {
   display: flex;
   flex-direction: column;
   gap: 1px;
   min-width: 0;
 }
 
-.coach-shell .ok-late-copy strong {
+:is(.coach-shell, .admin-odev-scope) .ok-late-copy strong {
   font-size: 13px;
   font-weight: 700;
   color: #be123c;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-late-copy strong {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-late-copy strong {
   color: #fda4af;
 }
 
-.coach-shell .ok-postpone-banner .ok-late-copy strong {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-banner .ok-late-copy strong {
   color: #b45309;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-postpone-banner .ok-late-copy strong {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-postpone-banner .ok-late-copy strong {
   color: #fcd34d;
 }
 
-.coach-shell .ok-late-copy span {
+:is(.coach-shell, .admin-odev-scope) .ok-late-copy span {
   font-size: 11.5px;
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-late-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-late-btn {
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -2366,19 +2366,19 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-banner .ok-late-copy str
   transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-late-btn {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-late-btn {
   background: rgba(30, 41, 59, 0.72);
   border-color: rgba(251, 113, 133, 0.32);
   color: #fda4af;
 }
 
-.coach-shell .ok-late-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-late-btn:hover {
   background: rgba(229, 72, 77, 0.14);
   border-color: rgba(229, 72, 77, 0.45);
   transform: translateY(-1px);
 }
 
-.coach-shell .ok-late-note {
+:is(.coach-shell, .admin-odev-scope) .ok-late-note {
   padding: 8px 12px;
   border-radius: 10px;
   border: 1px solid rgba(229, 72, 77, 0.2);
@@ -2387,19 +2387,19 @@ html[data-coach-theme="dark"] .coach-shell .ok-late-btn {
   font-size: 12.5px;
 }
 
-.coach-shell .ok-late-editor {
+:is(.coach-shell, .admin-odev-scope) .ok-late-editor {
   display: flex;
   flex-direction: column;
   gap: 8px;
 }
 
-.coach-shell .ok-late-editor-actions {
+:is(.coach-shell, .admin-odev-scope) .ok-late-editor-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
 }
 
-.coach-shell .ok-late-save {
+:is(.coach-shell, .admin-odev-scope) .ok-late-save {
   height: 34px;
   padding: 0 14px;
   border: 0;
@@ -2411,48 +2411,48 @@ html[data-coach-theme="dark"] .coach-shell .ok-late-btn {
   cursor: pointer;
 }
 
-.coach-shell .ok-postpone-banner {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-banner {
   padding: 10px 16px;
   border-top: 1px solid rgba(245, 158, 11, 0.22);
   background: rgba(245, 158, 11, 0.08);
 }
 
 /* Modal renk varyantları + Ödev Getirilmedi radyo listesi */
-.coach-shell .ok-postpone-icon.is-danger {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-icon.is-danger {
   background: rgba(229, 72, 77, 0.14);
   border-color: rgba(229, 72, 77, 0.28);
   color: #be123c;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-postpone-icon.is-danger {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-postpone-icon.is-danger {
   color: #fda4af;
   background: rgba(229, 72, 77, 0.2);
 }
 
-.coach-shell .ok-postpone-icon.is-good {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-icon.is-good {
   background: rgba(16, 185, 129, 0.14);
   border-color: rgba(16, 185, 129, 0.28);
   color: #047857;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-postpone-icon.is-good {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-postpone-icon.is-good {
   color: #6ee7b7;
   background: rgba(16, 185, 129, 0.2);
 }
 
-.coach-shell .ok-postpone-submit.is-danger {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-submit.is-danger {
   background: #e11d48;
   color: #ffffff;
   box-shadow: 0 8px 18px -10px rgba(225, 29, 72, 0.55);
 }
 
-.coach-shell .ok-reason-list {
+:is(.coach-shell, .admin-odev-scope) .ok-reason-list {
   display: flex;
   flex-direction: column;
   gap: 7px;
 }
 
-.coach-shell .ok-reason-item {
+:is(.coach-shell, .admin-odev-scope) .ok-reason-item {
   display: flex;
   align-items: center;
   gap: 11px;
@@ -2469,22 +2469,22 @@ html[data-coach-theme="dark"] .coach-shell .ok-postpone-icon.is-good {
   transition: border-color 0.14s ease, background 0.14s ease;
 }
 
-.coach-shell .ok-reason-item:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-reason-item:hover {
   border-color: var(--coach-border-strong);
 }
 
-.coach-shell .ok-reason-item.is-active {
+:is(.coach-shell, .admin-odev-scope) .ok-reason-item.is-active {
   border-color: rgba(229, 72, 77, 0.45);
   background: rgba(229, 72, 77, 0.08);
   font-weight: 600;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-reason-item.is-active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-reason-item.is-active {
   background: rgba(229, 72, 77, 0.16);
   border-color: rgba(251, 113, 133, 0.48);
 }
 
-.coach-shell .ok-reason-radio {
+:is(.coach-shell, .admin-odev-scope) .ok-reason-radio {
   width: 16px;
   height: 16px;
   border-radius: 50%;
@@ -2494,7 +2494,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-reason-item.is-active {
   box-sizing: border-box;
 }
 
-.coach-shell .ok-reason-item.is-active .ok-reason-radio {
+:is(.coach-shell, .admin-odev-scope) .ok-reason-item.is-active .ok-reason-radio {
   border: 5px solid #e11d48;
 }
 
@@ -2503,8 +2503,8 @@ html[data-coach-theme="dark"] .coach-shell .ok-reason-item.is-active {
  * Kurum mavisi (+ Yeni Ödev Ver) · Sakin 0 sayaçlar · İkonlu arama/select
  * ═══════════════════════════════════════════════════════════════════════ */
 
-.coach-shell .ok-page-header .ok-btn-primary,
-.coach-shell .ok-empty .ok-btn-primary {
+:is(.coach-shell, .admin-odev-scope) .ok-page-header .ok-btn-primary,
+:is(.coach-shell, .admin-odev-scope) .ok-empty .ok-btn-primary {
   background: #0262a7 !important;
   border-color: #0262a7 !important;
   color: #ffffff !important;
@@ -2517,22 +2517,22 @@ html[data-coach-theme="dark"] .coach-shell .ok-reason-item.is-active {
   transition: transform 0.14s ease, filter 0.14s ease, box-shadow 0.14s ease !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-page-header .ok-btn-primary,
-html[data-coach-theme="dark"] .coach-shell .ok-empty .ok-btn-primary {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-page-header .ok-btn-primary,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-empty .ok-btn-primary {
   background: #38bdf8 !important;
   border-color: #38bdf8 !important;
   color: #082f49 !important;
   box-shadow: 0 10px 22px -12px rgba(56, 189, 248, 0.55) !important;
 }
 
-.coach-shell .ok-page-header .ok-btn-primary:hover,
-.coach-shell .ok-empty .ok-btn-primary:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-page-header .ok-btn-primary:hover,
+:is(.coach-shell, .admin-odev-scope) .ok-empty .ok-btn-primary:hover {
   transform: translateY(-1.5px);
   filter: brightness(1.06);
 }
 
 /* 0 kayıtlı sekmeler sakinleştirilir, Geciken / aktif iş yükü öne çıkar */
-.coach-shell .ok-filter-chip {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip {
   height: 36px !important;
   min-height: 36px !important;
   padding: 0 12px 0 14px !important;
@@ -2541,33 +2541,33 @@ html[data-coach-theme="dark"] .coach-shell .ok-empty .ok-btn-primary {
   transition: transform 0.14s ease, background 0.14s ease, border-color 0.14s ease, color 0.14s ease, box-shadow 0.14s ease, opacity 0.14s ease !important;
 }
 
-.coach-shell .ok-filter-chip:hover:not(.is-active):not(.active) {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip:hover:not(.is-active):not(.active) {
   transform: translateY(-1px);
   border-color: rgba(2, 98, 167, 0.28);
 }
 
-.coach-shell .ok-filter-chip.is-zero:not(.is-active):not(.active) {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip.is-zero:not(.is-active):not(.active) {
   opacity: 0.56;
 }
 
-.coach-shell .ok-filter-chip.is-zero:not(.is-active):not(.active):hover {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip.is-zero:not(.is-active):not(.active):hover {
   opacity: 0.92;
 }
 
-.coach-shell .ok-filter-chip.is-danger-chip:not(.is-active):not(.active) {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip.is-danger-chip:not(.is-active):not(.active) {
   background: rgba(220, 38, 38, 0.08) !important;
   border-color: rgba(220, 38, 38, 0.28) !important;
   color: #b91c1c !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-danger-chip:not(.is-active):not(.active) {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.is-danger-chip:not(.is-active):not(.active) {
   background: rgba(239, 68, 68, 0.14) !important;
   border-color: rgba(251, 113, 133, 0.34) !important;
   color: #fda4af !important;
 }
 
 /* Arama, özel dropdown ve aksiyon çubuğu — tek yükseklik ritmi (38px) */
-.coach-shell .ok-toolbar {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar {
   position: relative;
   z-index: 30;
   padding: 10px 12px !important;
@@ -2575,11 +2575,11 @@ html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-danger-chip:not(.i
   gap: 8px !important;
 }
 
-.coach-shell .ok-toolbar .ok-search-icon {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-search-icon {
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-toolbar .ok-input {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-input {
   height: 38px !important;
   min-height: 38px !important;
   border-radius: 11px !important;
@@ -2591,31 +2591,31 @@ html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-danger-chip:not(.i
   transition: border-color 0.15s ease, box-shadow 0.15s ease !important;
 }
 
-.coach-shell .ok-toolbar .ok-input:focus {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-input:focus {
   border-color: #0262a7 !important;
   box-shadow: 0 0 0 3px rgba(2, 98, 167, 0.12) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-toolbar .ok-input:focus {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-toolbar .ok-input:focus {
   border-color: #38bdf8 !important;
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.16) !important;
 }
 
-.coach-shell .ok-search-clear {
+:is(.coach-shell, .admin-odev-scope) .ok-search-clear {
   background: rgba(100, 116, 139, 0.16);
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-search-clear:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-search-clear:hover {
   background: rgba(100, 116, 139, 0.28);
   color: var(--coach-text);
 }
 
-.coach-shell .ok-lock-grace-label {
+:is(.coach-shell, .admin-odev-scope) .ok-lock-grace-label {
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-select-trigger {
+:is(.coach-shell, .admin-odev-scope) .ok-select-trigger {
   height: 38px;
   min-height: 38px;
   border-radius: 11px;
@@ -2626,39 +2626,39 @@ html[data-coach-theme="dark"] .coach-shell .ok-toolbar .ok-input:focus {
   min-width: 160px;
 }
 
-.coach-shell .ok-select-trigger:hover:not(:disabled) {
+:is(.coach-shell, .admin-odev-scope) .ok-select-trigger:hover:not(:disabled) {
   background: var(--coach-surface-hover);
   border-color: rgba(2, 98, 167, 0.34);
 }
 
-.coach-shell .ok-select-trigger:focus-visible,
-.coach-shell .ok-select-custom.is-open .ok-select-trigger {
+:is(.coach-shell, .admin-odev-scope) .ok-select-trigger:focus-visible,
+:is(.coach-shell, .admin-odev-scope) .ok-select-custom.is-open .ok-select-trigger {
   border-color: #0262a7;
   box-shadow: 0 0 0 3px rgba(2, 98, 167, 0.14);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-select-trigger:focus-visible,
-html[data-coach-theme="dark"] .coach-shell .ok-select-custom.is-open .ok-select-trigger {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-select-trigger:focus-visible,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-select-custom.is-open .ok-select-trigger {
   border-color: #38bdf8;
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
 }
 
-.coach-shell .ok-select-lead-icon,
-.coach-shell .ok-select-chevron {
+:is(.coach-shell, .admin-odev-scope) .ok-select-lead-icon,
+:is(.coach-shell, .admin-odev-scope) .ok-select-chevron {
   color: var(--coach-muted);
 }
 
-.coach-shell .ok-select-custom.is-open .ok-select-lead-icon,
-.coach-shell .ok-select-custom.is-open .ok-select-chevron {
+:is(.coach-shell, .admin-odev-scope) .ok-select-custom.is-open .ok-select-lead-icon,
+:is(.coach-shell, .admin-odev-scope) .ok-select-custom.is-open .ok-select-chevron {
   color: #0262a7;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-select-custom.is-open .ok-select-lead-icon,
-html[data-coach-theme="dark"] .coach-shell .ok-select-custom.is-open .ok-select-chevron {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-select-custom.is-open .ok-select-lead-icon,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-select-custom.is-open .ok-select-chevron {
   color: #38bdf8;
 }
 
-.coach-shell .ok-select-menu {
+:is(.coach-shell, .admin-odev-scope) .ok-select-menu {
   background: rgba(255, 255, 255, 0.96);
   backdrop-filter: blur(18px);
   -webkit-backdrop-filter: blur(18px);
@@ -2667,42 +2667,42 @@ html[data-coach-theme="dark"] .coach-shell .ok-select-custom.is-open .ok-select-
   box-shadow: 0 18px 40px -12px rgba(2, 98, 167, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-select-menu {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-select-menu {
   background: rgba(19, 28, 46, 0.96);
   border-color: rgba(148, 163, 184, 0.22);
   box-shadow: 0 20px 44px -12px rgba(0, 0, 0, 0.6);
 }
 
-.coach-shell .ok-select-opt {
+:is(.coach-shell, .admin-odev-scope) .ok-select-opt {
   color: var(--coach-text);
   font-size: 12.5px;
   border-radius: 9px;
 }
 
-.coach-shell .ok-select-opt:hover,
-.coach-shell .ok-select-opt.is-highlighted {
+:is(.coach-shell, .admin-odev-scope) .ok-select-opt:hover,
+:is(.coach-shell, .admin-odev-scope) .ok-select-opt.is-highlighted {
   background: rgba(2, 98, 167, 0.07);
   color: #0f172a;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-select-opt:hover,
-html[data-coach-theme="dark"] .coach-shell .ok-select-opt.is-highlighted {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-select-opt:hover,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-select-opt.is-highlighted {
   background: rgba(56, 189, 248, 0.12);
   color: #f8fafc;
 }
 
-.coach-shell .ok-select-opt.is-selected {
+:is(.coach-shell, .admin-odev-scope) .ok-select-opt.is-selected {
   background: rgba(2, 98, 167, 0.11);
   color: #0262a7;
   font-weight: 600;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-select-opt.is-selected {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-select-opt.is-selected {
   background: rgba(56, 189, 248, 0.18);
   color: #7dd3fc;
 }
 
-.coach-shell .ok-toolbar .ok-btn-clear {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-btn-clear {
   height: 38px !important;
   min-height: 38px !important;
   border-radius: 11px !important;
@@ -2715,22 +2715,22 @@ html[data-coach-theme="dark"] .coach-shell .ok-select-opt.is-selected {
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease !important;
 }
 
-.coach-shell .ok-toolbar .ok-btn-clear:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-btn-clear:hover {
   background: var(--coach-surface-hover) !important;
   border-color: rgba(2, 98, 167, 0.34) !important;
   color: #0262a7 !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-toolbar .ok-btn-clear:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-toolbar .ok-btn-clear:hover {
   color: #7dd3fc !important;
 }
 
-.coach-shell .ok-empty {
+:is(.coach-shell, .admin-odev-scope) .ok-empty {
   padding: 48px 20px !important;
   border-radius: 20px !important;
 }
 
-.coach-shell .ok-empty .ok-btn-secondary {
+:is(.coach-shell, .admin-odev-scope) .ok-empty .ok-btn-secondary {
   height: 38px !important;
   min-height: 38px !important;
   padding: 0 16px !important;
@@ -2742,12 +2742,12 @@ html[data-coach-theme="dark"] .coach-shell .ok-toolbar .ok-btn-clear:hover {
   font-weight: 600 !important;
 }
 
-.coach-shell .ok-empty .ok-btn-secondary:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-empty .ok-btn-secondary:hover {
   background: var(--coach-surface-hover) !important;
   border-color: rgba(2, 98, 167, 0.35) !important;
 }
 
-.coach-shell .ok-toolbar .ok-btn-primary {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-btn-primary {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -2766,18 +2766,18 @@ html[data-coach-theme="dark"] .coach-shell .ok-toolbar .ok-btn-clear:hover {
   transition: transform 0.14s ease, filter 0.14s ease !important;
 }
 
-.coach-shell .ok-toolbar .ok-btn-primary:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-btn-primary:hover {
   transform: translateY(-1px);
   filter: brightness(1.06);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-toolbar .ok-btn-primary {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-toolbar .ok-btn-primary {
   background: #38bdf8 !important;
   border-color: #38bdf8 !important;
   color: #082f49 !important;
 }
 
-.coach-shell .ok-pager-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-pager-btn {
   height: 34px !important;
   min-height: 34px !important;
   min-width: 34px !important;
@@ -2788,57 +2788,57 @@ html[data-coach-theme="dark"] .coach-shell .ok-toolbar .ok-btn-primary {
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease !important;
 }
 
-.coach-shell .ok-pager-btn.active,
-.coach-shell .ok-pager-btn.is-active {
+:is(.coach-shell, .admin-odev-scope) .ok-pager-btn.active,
+:is(.coach-shell, .admin-odev-scope) .ok-pager-btn.is-active {
   background: #0262a7 !important;
   border-color: #0262a7 !important;
   color: #ffffff !important;
   box-shadow: 0 6px 14px -8px rgba(2, 98, 167, 0.65);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-pager-btn.active,
-html[data-coach-theme="dark"] .coach-shell .ok-pager-btn.is-active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-pager-btn.active,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-pager-btn.is-active {
   background: #38bdf8 !important;
   border-color: #38bdf8 !important;
   color: #082f49 !important;
 }
 
 @media (max-width: 767px) {
-  .coach-shell .ok-search-wrap {
+  :is(.coach-shell, .admin-odev-scope) .ok-search-wrap {
     flex: none;
     width: 100%;
   }
 
-  .coach-shell .ok-select-custom {
+  :is(.coach-shell, .admin-odev-scope) .ok-select-custom {
     width: 100%;
   }
 
-  .coach-shell .ok-select-trigger {
+  :is(.coach-shell, .admin-odev-scope) .ok-select-trigger {
     width: 100%;
     height: 40px;
     min-height: 40px;
   }
 
-  .coach-shell .ok-select-menu {
+  :is(.coach-shell, .admin-odev-scope) .ok-select-menu {
     width: 100%;
     max-width: none;
   }
 }
 
-.coach-shell .ok-detail-header .ok-hero-right button:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-header .ok-hero-right button:hover {
   border-color: rgba(245, 158, 11, 0.5) !important;
   background: rgba(245, 158, 11, 0.1) !important;
   color: #b45309 !important;
   transform: translateY(-1px);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-detail-header .ok-hero-right button:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-detail-header .ok-hero-right button:hover {
   color: #fcd34d !important;
   background: rgba(245, 158, 11, 0.18) !important;
 }
 
 /* 2 & 3. Görünüm şeridi (Detaylı|Odak · Tümü|Bekleyen · Tümünü daralt) */
-.coach-shell .ok-viewbar {
+:is(.coach-shell, .admin-odev-scope) .ok-viewbar {
   display: flex !important;
   align-items: center !important;
   justify-content: space-between !important;
@@ -2847,8 +2847,8 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header .ok-hero-right butt
   border-radius: 16px !important;
 }
 
-.coach-shell .ok-view-switch,
-.coach-shell .ok-task-filter {
+:is(.coach-shell, .admin-odev-scope) .ok-view-switch,
+:is(.coach-shell, .admin-odev-scope) .ok-task-filter {
   display: inline-flex !important;
   align-items: center !important;
   gap: 2px !important;
@@ -2859,8 +2859,8 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header .ok-hero-right butt
   box-shadow: none !important;
 }
 
-.coach-shell .ok-view-btn,
-.coach-shell .ok-task-filter-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-view-btn,
+:is(.coach-shell, .admin-odev-scope) .ok-task-filter-btn {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -2879,35 +2879,35 @@ html[data-coach-theme="dark"] .coach-shell .ok-detail-header .ok-hero-right butt
   cursor: pointer;
 }
 
-.coach-shell .ok-view-btn:hover:not(.is-active),
-.coach-shell .ok-task-filter-btn:hover:not(.is-active) {
+:is(.coach-shell, .admin-odev-scope) .ok-view-btn:hover:not(.is-active),
+:is(.coach-shell, .admin-odev-scope) .ok-task-filter-btn:hover:not(.is-active) {
   background: var(--coach-card) !important;
   color: var(--coach-text) !important;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell :is(.ok-view-btn.is-active, .ok-task-filter-btn.is-active, .ok-filter-chip.is-active, .ok-filter-chip.active) {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) :is(.ok-view-btn.is-active, .ok-task-filter-btn.is-active, .ok-filter-chip.is-active, .ok-filter-chip.active) {
   background: linear-gradient(135deg, #0262a7 0%, #014e87 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
   box-shadow: 0 8px 18px -10px rgba(2, 98, 167, 0.58) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell :is(.ok-view-btn.is-active, .ok-task-filter-btn.is-active, .ok-filter-chip.is-active, .ok-filter-chip.active) {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(.ok-view-btn.is-active, .ok-task-filter-btn.is-active, .ok-filter-chip.is-active, .ok-filter-chip.active) {
   background: #38bdf8 !important;
   border-color: #38bdf8 !important;
   color: #082f49 !important;
   box-shadow: 0 4px 12px -6px rgba(56, 189, 248, 0.65) !important;
 }
 
-.coach-shell .ok-view-actions {
+:is(.coach-shell, .admin-odev-scope) .ok-view-actions {
   display: inline-flex !important;
   align-items: center !important;
   gap: 8px !important;
 }
 
-.coach-shell .ok-view-actions > button,
-.coach-shell .ok-view-actions .ok-btn-secondary,
-.coach-shell .ok-view-actions .ok-btn-ghost {
+:is(.coach-shell, .admin-odev-scope) .ok-view-actions > button,
+:is(.coach-shell, .admin-odev-scope) .ok-view-actions .ok-btn-secondary,
+:is(.coach-shell, .admin-odev-scope) .ok-view-actions .ok-btn-ghost {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -2923,14 +2923,14 @@ html[data-coach-theme="dark"] .coach-shell :is(.ok-view-btn.is-active, .ok-task-
   box-shadow: 0 2px 6px -4px rgba(15, 27, 45, 0.14) !important;
 }
 
-.coach-shell .ok-view-actions > button:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-view-actions > button:hover {
   border-color: var(--coach-border-strong) !important;
   background: var(--coach-surface-subtle) !important;
 }
 
 /* 4. Sol Odak Ders Rayı — "Türk Dili ve Edebiyatı" kesilmeden rahat sığsın */
 @media (min-width: 1280px) {
-  .coach-shell .ok-lessons-wrap.ok-mode-focus {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus {
     display: grid !important;
     grid-template-columns: 238px minmax(0, 1fr);
     align-items: start;
@@ -2939,7 +2939,7 @@ html[data-coach-theme="dark"] .coach-shell :is(.ok-view-btn.is-active, .ok-task-
 }
 
 /* Alt ders geçişi (← Önceki ders / Sonraki ders →) — Aura kurum mavisi */
-html:not([data-coach-theme="dark"]) .coach-shell .ok-focus-pager .ok-btn-primary {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-focus-pager .ok-btn-primary {
   background: linear-gradient(135deg, #0262a7 0%, #014e87 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
@@ -2950,7 +2950,7 @@ html:not([data-coach-theme="dark"]) .coach-shell .ok-focus-pager .ok-btn-primary
   box-shadow: 0 8px 18px -10px rgba(2, 98, 167, 0.55) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-focus-pager .ok-btn-primary {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-focus-pager .ok-btn-primary {
   background: #38bdf8 !important;
   border-color: #38bdf8 !important;
   color: #082f49 !important;
@@ -2960,26 +2960,26 @@ html[data-coach-theme="dark"] .coach-shell .ok-focus-pager .ok-btn-primary {
   font-size: 12.5px !important;
 }
 
-.coach-shell .ok-focus-pager .ok-btn-secondary {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-pager .ok-btn-secondary {
   border-radius: 10px !important;
   height: 34px !important;
   padding: 0 14px !important;
   font-size: 12.5px !important;
 }
 @media (max-width: 767px) {
-  .coach-shell .ok-segment-btn {
+  :is(.coach-shell, .admin-odev-scope) .ok-segment-btn {
     height: 36px;
     font-size: 12px;
   }
 
-  .coach-shell .ok-bulk-btn {
+  :is(.coach-shell, .admin-odev-scope) .ok-bulk-btn {
     height: 32px;
     padding: 0 12px;
   }
 }
 
 /* Kilit açma talebi butonu — modern tema mavisi (eski mor gradient yerine) */
-.coach-shell .ok-unlock-req-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-unlock-req-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -2998,31 +2998,31 @@ html[data-coach-theme="dark"] .coach-shell .ok-focus-pager .ok-btn-primary {
   transition: transform 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
 }
 
-.coach-shell .ok-unlock-req-btn:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-unlock-req-btn:hover {
   background: #03538e;
   transform: translateY(-1px);
   box-shadow: 0 6px 14px rgba(2, 98, 167, 0.28);
 }
 
-.coach-shell .ok-unlock-req-btn:active {
+:is(.coach-shell, .admin-odev-scope) .ok-unlock-req-btn:active {
   transform: translateY(0);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-unlock-req-btn {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-unlock-req-btn {
   background: #38bdf8;
   color: #0c192c;
   border-color: rgba(125, 211, 252, 0.4);
   box-shadow: 0 4px 14px rgba(56, 189, 248, 0.22);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-unlock-req-btn:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-unlock-req-btn:hover {
   background: #7dd3fc;
   color: #0c192c;
   box-shadow: 0 6px 18px rgba(56, 189, 248, 0.3);
 }
 
 /* Koyu modda kilit banner'ını daha sade ve modern yap */
-html[data-coach-theme="dark"] .coach-shell .ok-control-lock-banner {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-control-lock-banner {
   background: linear-gradient(135deg, rgba(245, 158, 11, 0.1), rgba(15, 23, 42, 0.72)) !important;
   border-color: rgba(245, 158, 11, 0.26) !important;
   color: #fde68a !important;
@@ -3036,7 +3036,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-control-lock-banner {
  * ═══════════════════════════════════════════════════════════════════════ */
 
 /* 1. Toast (başarı / hata) */
-.coach-shell .ok-toast {
+:is(.coach-shell, .admin-odev-scope) .ok-toast {
   border-radius: 999px !important;
   padding: 10px 18px !important;
   font-size: 13px !important;
@@ -3045,24 +3045,24 @@ html[data-coach-theme="dark"] .coach-shell .ok-control-lock-banner {
   box-shadow: 0 14px 34px -10px rgba(15, 23, 42, 0.34) !important;
 }
 
-.coach-shell .ok-toast.is-success {
+:is(.coach-shell, .admin-odev-scope) .ok-toast.is-success {
   background: #15803d !important;
   color: #ffffff !important;
 }
 
-.coach-shell .ok-toast.is-error {
+:is(.coach-shell, .admin-odev-scope) .ok-toast.is-error {
   background: #dc2626 !important;
   color: #ffffff !important;
 }
 
 /* 2. Üst Filtre Hapları (semantik aktif durumlar + buzlu cam) */
-.coach-shell .ok-filter-chips {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chips {
   gap: 7px !important;
   padding: 2px 2px 6px !important;
   margin-bottom: 10px !important;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip:not(.is-active):not(.active) {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip:not(.is-active):not(.active) {
   background: rgba(255, 255, 255, 0.84) !important;
   border: 1px solid rgba(255, 255, 255, 0.94) !important;
   color: #475569 !important;
@@ -3073,13 +3073,13 @@ html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip:not(.is-active)
   -webkit-backdrop-filter: saturate(1.3) blur(10px);
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip:not(.is-active):not(.active):hover {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip:not(.is-active):not(.active):hover {
   background: #ffffff !important;
   border-color: rgba(2, 98, 167, 0.24) !important;
   color: #0f1b2d !important;
 }
 
-.coach-shell .ok-filter-chip {
+:is(.coach-shell, .admin-odev-scope) .ok-filter-chip {
   height: 36px !important;
   padding: 0 11px 0 14px !important;
   border-radius: 999px !important;
@@ -3088,7 +3088,7 @@ html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip:not(.is-active)
   gap: 7px !important;
 }
 
-.coach-shell .ok-chip-count {
+:is(.coach-shell, .admin-odev-scope) .ok-chip-count {
   min-width: 22px;
   height: 20px;
   padding: 0 7px;
@@ -3103,109 +3103,109 @@ html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip:not(.is-active)
   color: #475569;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-chip-count {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-chip-count {
   background: rgba(148, 163, 184, 0.16);
   color: #cbd5e1;
 }
 
 /* Aktif: Geciken (kırmızı) */
-html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip.is-danger-chip:not(.is-active):not(.active) {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip.is-danger-chip:not(.is-active):not(.active) {
   background: rgba(254, 242, 242, 0.92) !important;
   border-color: rgba(220, 38, 38, 0.26) !important;
   color: #b91c1c !important;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip.is-danger-chip:not(.is-active):not(.active) .ok-chip-count {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip.is-danger-chip:not(.is-active):not(.active) .ok-chip-count {
   background: rgba(220, 38, 38, 0.12);
   color: #b91c1c;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip.is-danger-chip.is-active,
-html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip.is-danger-chip.active {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip.is-danger-chip.is-active,
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip.is-danger-chip.active {
   background: linear-gradient(135deg, #e11d48 0%, #be123c 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
   box-shadow: 0 8px 20px -10px rgba(225, 29, 72, 0.62) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-danger-chip.is-active,
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-danger-chip.active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.is-danger-chip.is-active,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.is-danger-chip.active {
   background: linear-gradient(135deg, #f43f5e 0%, #dc2626 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
   box-shadow: 0 8px 20px -10px rgba(244, 63, 94, 0.58) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-warning-chip:not(.is-active):not(.active) {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.is-warning-chip:not(.is-active):not(.active) {
   background: rgba(245, 158, 11, 0.14) !important;
   border-color: rgba(251, 191, 36, 0.34) !important;
   color: #fcd34d !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-warning-chip:not(.is-active):not(.active) .ok-chip-count {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.is-warning-chip:not(.is-active):not(.active) .ok-chip-count {
   background: rgba(245, 158, 11, 0.2);
   color: #fde68a;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-info-chip:not(.is-active):not(.active) {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.is-info-chip:not(.is-active):not(.active) {
   background: rgba(56, 189, 248, 0.12) !important;
   border-color: rgba(56, 189, 248, 0.32) !important;
   color: #7dd3fc !important;
 }
 
 /* Aktif: Açma Talebi (amber) */
-html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip.is-warning-chip:not(.is-active):not(.active) {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip.is-warning-chip:not(.is-active):not(.active) {
   background: rgba(255, 251, 235, 0.94) !important;
   border-color: rgba(217, 119, 6, 0.3) !important;
   color: #b45309 !important;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip.is-warning-chip:not(.is-active):not(.active) .ok-chip-count {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip.is-warning-chip:not(.is-active):not(.active) .ok-chip-count {
   background: rgba(217, 119, 6, 0.14);
   color: #b45309;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip.is-warning-chip.is-active {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip.is-warning-chip.is-active {
   background: linear-gradient(135deg, #d97706 0%, #b45309 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
   box-shadow: 0 8px 20px -10px rgba(217, 119, 6, 0.6) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-warning-chip.is-active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.is-warning-chip.is-active {
   background: linear-gradient(135deg, #f59e0b 0%, #d97706 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
 }
 
 /* Aktif: Koça açık (açık mavi) */
-html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip.is-info-chip:not(.is-active):not(.active) {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip.is-info-chip:not(.is-active):not(.active) {
   background: rgba(240, 249, 255, 0.94) !important;
   border-color: rgba(2, 98, 167, 0.24) !important;
   color: #0262a7 !important;
 }
 
-html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip.is-info-chip:not(.is-active):not(.active) .ok-chip-count {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip.is-info-chip:not(.is-active):not(.active) .ok-chip-count {
   background: rgba(2, 98, 167, 0.12);
   color: #0262a7;
 }
 
 /* Aktif: Tamam (zümrüt) */
-html:not([data-coach-theme="dark"]) .coach-shell .ok-filter-chip.is-success-chip.is-active {
+:is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip.is-success-chip.is-active {
   background: linear-gradient(135deg, #16a34a 0%, #15803d 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
   box-shadow: 0 8px 20px -10px rgba(22, 163, 74, 0.58) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-success-chip.is-active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-filter-chip.is-success-chip.is-active {
   background: linear-gradient(135deg, #22c55e 0%, #16a34a 100%) !important;
   border-color: transparent !important;
   color: #052e16 !important;
 }
 
 /* 3. Araç Çubuğu — Bugün (Aura) ile birebir buzlu cam Bento + full-pill kontroller */
-.coach-shell .ok-toolbar {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar {
   border-radius: 22px !important;
   border: 1px solid var(--aura-glass-border) !important;
   background: var(--aura-glass-bg) !important;
@@ -3214,16 +3214,16 @@ html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-success-chip.is-ac
   box-shadow: var(--aura-shadow-card) !important;
 }
 
-.coach-shell .ok-toolbar .ok-input,
-.coach-shell .ok-select-trigger,
-.coach-shell .ok-toolbar .ok-btn-clear,
-.coach-shell .ok-toolbar .ok-btn-primary,
-.coach-shell .ok-empty .ok-btn-primary,
-.coach-shell .ok-empty .ok-btn-secondary {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-input,
+:is(.coach-shell, .admin-odev-scope) .ok-select-trigger,
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-btn-clear,
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-btn-primary,
+:is(.coach-shell, .admin-odev-scope) .ok-empty .ok-btn-primary,
+:is(.coach-shell, .admin-odev-scope) .ok-empty .ok-btn-secondary {
   border-radius: 999px !important;
 }
 
-.coach-shell .ok-toolbar .ok-btn-clear {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-btn-clear {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -3234,20 +3234,20 @@ html[data-coach-theme="dark"] .coach-shell .ok-filter-chip.is-success-chip.is-ac
   color: #475569 !important;
 }
 
-.coach-shell .ok-toolbar .ok-btn-clear:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-btn-clear:hover {
   background: rgba(2, 98, 167, 0.08) !important;
   border-color: rgba(2, 98, 167, 0.24) !important;
   color: #0262a7 !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-toolbar .ok-btn-clear {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-toolbar .ok-btn-clear {
   background: rgba(30, 41, 59, 0.72) !important;
   border-color: rgba(148, 163, 184, 0.16) !important;
   color: #cbd5e1 !important;
 }
 
-.coach-shell .ok-toolbar .ok-btn-primary,
-.coach-shell .ok-empty .ok-btn-primary {
+:is(.coach-shell, .admin-odev-scope) .ok-toolbar .ok-btn-primary,
+:is(.coach-shell, .admin-odev-scope) .ok-empty .ok-btn-primary {
   gap: 6px !important;
   padding: 0 18px !important;
   background: linear-gradient(135deg, #0262a7 0%, #014e87 100%) !important;
@@ -3256,18 +3256,18 @@ html[data-coach-theme="dark"] .coach-shell .ok-toolbar .ok-btn-clear {
   box-shadow: 0 10px 22px -10px rgba(2, 98, 167, 0.6) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-toolbar .ok-btn-primary,
-html[data-coach-theme="dark"] .coach-shell .ok-empty .ok-btn-primary {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-toolbar .ok-btn-primary,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-empty .ok-btn-primary {
   background: linear-gradient(135deg, #38bdf8 0%, #0284c7 100%) !important;
   color: #082f49 !important;
 }
 
 /* 4. Sayfalama — modern full-pill */
-.coach-shell .ok-pager {
+:is(.coach-shell, .admin-odev-scope) .ok-pager {
   margin: 4px 2px 10px !important;
 }
 
-.coach-shell .ok-pager-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-pager-btn {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -3283,34 +3283,34 @@ html[data-coach-theme="dark"] .coach-shell .ok-empty .ok-btn-primary {
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-pager-btn {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-pager-btn {
   border-color: rgba(148, 163, 184, 0.16) !important;
   background: rgba(19, 26, 42, 0.8) !important;
   color: #cbd5e1 !important;
 }
 
-.coach-shell .ok-pager-btn:hover:not(:disabled):not(.is-active):not(.active) {
+:is(.coach-shell, .admin-odev-scope) .ok-pager-btn:hover:not(:disabled):not(.is-active):not(.active) {
   border-color: rgba(2, 98, 167, 0.28) !important;
   color: #0262a7 !important;
 }
 
-.coach-shell .ok-pager-btn.active,
-.coach-shell .ok-pager-btn.is-active {
+:is(.coach-shell, .admin-odev-scope) .ok-pager-btn.active,
+:is(.coach-shell, .admin-odev-scope) .ok-pager-btn.is-active {
   background: linear-gradient(135deg, #0262a7 0%, #014e87 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
   box-shadow: 0 8px 18px -10px rgba(2, 98, 167, 0.65) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-pager-btn.active,
-html[data-coach-theme="dark"] .coach-shell .ok-pager-btn.is-active {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-pager-btn.active,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-pager-btn.is-active {
   background: #38bdf8 !important;
   color: #082f49 !important;
 }
 
 /* 5. Ana Tablo — Bugün (Aura) kartlarıyla birebir aynı buzlu cam tokenları */
-.coach-shell .ok-list-desktop-wrap,
-.coach-shell .ok-empty {
+:is(.coach-shell, .admin-odev-scope) .ok-list-desktop-wrap,
+:is(.coach-shell, .admin-odev-scope) .ok-empty {
   border-radius: 22px !important;
   border: 1px solid var(--aura-glass-border) !important;
   background:
@@ -3323,20 +3323,20 @@ html[data-coach-theme="dark"] .coach-shell .ok-pager-btn.is-active {
   overflow: hidden;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-list-desktop-wrap,
-html[data-coach-theme="dark"] .coach-shell .ok-empty {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-list-desktop-wrap,
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-empty {
   background:
     radial-gradient(ellipse 46% 30% at 0% 0%, rgba(2, 98, 167, 0.14), transparent 70%),
     radial-gradient(ellipse 40% 26% at 100% 0%, rgba(56, 189, 248, 0.09), transparent 68%),
     var(--aura-glass-bg) !important;
 }
 
-.coach-shell .ok-table-list {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list {
   border: 0 !important;
   background: transparent !important;
 }
 
-.coach-shell .ok-table-list thead th {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list thead th {
   padding: 12px 16px !important;
   font-size: 11px !important;
   font-weight: 700 !important;
@@ -3347,40 +3347,40 @@ html[data-coach-theme="dark"] .coach-shell .ok-empty {
   border-bottom: 1px solid rgba(2, 98, 167, 0.08) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-table-list thead th {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-table-list thead th {
   background: rgba(56, 189, 248, 0.06) !important;
   border-bottom-color: rgba(148, 163, 184, 0.14) !important;
 }
 
-.coach-shell .ok-table-list tbody tr,
-.coach-shell .ok-table-list tbody tr td {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list tbody tr,
+:is(.coach-shell, .admin-odev-scope) .ok-table-list tbody tr td {
   background: transparent !important;
   transition: background 0.12s ease;
 }
 
-.coach-shell .ok-table-list tbody td {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list tbody td {
   padding: 13px 16px !important;
   border-bottom: 1px solid rgba(2, 98, 167, 0.07) !important;
   vertical-align: middle;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-table-list tbody td {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-table-list tbody td {
   border-bottom-color: rgba(148, 163, 184, 0.1) !important;
 }
 
-.coach-shell .ok-table-list tbody tr:hover td {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list tbody tr:hover td {
   background: rgba(255, 255, 255, 0.45) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-table-list tbody tr:hover td {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-table-list tbody tr:hover td {
   background: rgba(56, 189, 248, 0.08) !important;
 }
 
-.coach-shell .ok-table-list tbody tr.is-due-today td {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list tbody tr.is-due-today td {
   background: rgba(245, 158, 11, 0.07) !important;
 }
 
-.coach-shell .ok-list-row {
+:is(.coach-shell, .admin-odev-scope) .ok-list-row {
   border-radius: 20px !important;
   border: 1px solid var(--aura-glass-border) !important;
   background: var(--aura-glass-bg) !important;
@@ -3389,28 +3389,28 @@ html[data-coach-theme="dark"] .coach-shell .ok-table-list tbody tr:hover td {
   box-shadow: var(--aura-shadow-card) !important;
 }
 
-.coach-shell .ok-table-list .ok-control-day {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list .ok-control-day {
   white-space: nowrap;
   gap: 2px;
 }
 
-.coach-shell .ok-table-list .ok-days-until {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list .ok-days-until {
   margin-left: 0 !important;
   white-space: nowrap !important;
   font-size: 11px !important;
   font-weight: 600 !important;
 }
 
-.coach-shell .ok-table-list .ok-table-progress {
+:is(.coach-shell, .admin-odev-scope) .ok-table-list .ok-table-progress {
   min-width: 118px;
 }
 
-.coach-shell .ok-progress-fill.is-complete {
+:is(.coach-shell, .admin-odev-scope) .ok-progress-fill.is-complete {
   background: linear-gradient(90deg, #16a34a 0%, #22c55e 100%) !important;
 }
 
 /* 6. Satır İçi Modern Pill Butonlar */
-.coach-shell .ok-row-action-link {
+:is(.coach-shell, .admin-odev-scope) .ok-row-action-link {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -3427,7 +3427,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-table-list tbody tr:hover td {
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease, transform 0.12s ease !important;
 }
 
-.coach-shell .ok-row-action-link:hover {
+:is(.coach-shell, .admin-odev-scope) .ok-row-action-link:hover {
   background: linear-gradient(135deg, #0262a7 0%, #014e87 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
@@ -3435,18 +3435,18 @@ html[data-coach-theme="dark"] .coach-shell .ok-table-list tbody tr:hover td {
   box-shadow: 0 8px 16px -10px rgba(2, 98, 167, 0.65);
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-row-action-link {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-row-action-link {
   border-color: rgba(56, 189, 248, 0.3) !important;
   background: rgba(56, 189, 248, 0.12) !important;
   color: #7dd3fc !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-row-action-link:hover {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-row-action-link:hover {
   background: #38bdf8 !important;
   color: #082f49 !important;
 }
 
-.coach-shell .ok-row-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-row-btn {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
@@ -3458,7 +3458,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-row-action-link:hover {
 }
 
 /* 7. Skeleton Yükleme Satırları */
-.coach-shell .ok-skeleton-list {
+:is(.coach-shell, .admin-odev-scope) .ok-skeleton-list {
   display: flex;
   flex-direction: column;
   gap: 10px;
@@ -3471,7 +3471,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-row-action-link:hover {
   box-shadow: var(--aura-shadow-card);
 }
 
-.coach-shell .ok-skeleton-row {
+:is(.coach-shell, .admin-odev-scope) .ok-skeleton-row {
   display: grid;
   grid-template-columns: 34px 1.2fr 1.1fr 0.7fr 92px;
   align-items: center;
@@ -3479,30 +3479,30 @@ html[data-coach-theme="dark"] .coach-shell .ok-row-action-link:hover {
   padding: 8px 4px;
 }
 
-.coach-shell .ok-skeleton-circle,
-.coach-shell .ok-skeleton-line,
-.coach-shell .ok-skeleton-pill {
+:is(.coach-shell, .admin-odev-scope) .ok-skeleton-circle,
+:is(.coach-shell, .admin-odev-scope) .ok-skeleton-line,
+:is(.coach-shell, .admin-odev-scope) .ok-skeleton-pill {
   background: linear-gradient(90deg, rgba(148, 163, 184, 0.16) 25%, rgba(148, 163, 184, 0.28) 50%, rgba(148, 163, 184, 0.16) 75%);
   background-size: 200% 100%;
   animation: okShimmer 1.3s ease-in-out infinite;
 }
 
-.coach-shell .ok-skeleton-circle {
+:is(.coach-shell, .admin-odev-scope) .ok-skeleton-circle {
   width: 34px;
   height: 34px;
   border-radius: 50%;
 }
 
-.coach-shell .ok-skeleton-line {
+:is(.coach-shell, .admin-odev-scope) .ok-skeleton-line {
   height: 12px;
   border-radius: 999px;
 }
 
-.coach-shell .ok-skeleton-line.is-lg { width: 78%; }
-.coach-shell .ok-skeleton-line.is-md { width: 64%; }
-.coach-shell .ok-skeleton-line.is-sm { width: 52%; }
+:is(.coach-shell, .admin-odev-scope) .ok-skeleton-line.is-lg { width: 78%; }
+:is(.coach-shell, .admin-odev-scope) .ok-skeleton-line.is-md { width: 64%; }
+:is(.coach-shell, .admin-odev-scope) .ok-skeleton-line.is-sm { width: 52%; }
 
-.coach-shell .ok-skeleton-pill {
+:is(.coach-shell, .admin-odev-scope) .ok-skeleton-pill {
   height: 30px;
   width: 84px;
   border-radius: 999px;
@@ -3515,11 +3515,11 @@ html[data-coach-theme="dark"] .coach-shell .ok-row-action-link:hover {
 }
 
 @media (max-width: 767px) {
-  .coach-shell .ok-skeleton-row {
+  :is(.coach-shell, .admin-odev-scope) .ok-skeleton-row {
     grid-template-columns: 34px 1fr 74px;
   }
-  .coach-shell .ok-skeleton-line.is-md,
-  .coach-shell .ok-skeleton-line.is-sm {
+  :is(.coach-shell, .admin-odev-scope) .ok-skeleton-line.is-md,
+  :is(.coach-shell, .admin-odev-scope) .ok-skeleton-line.is-sm {
     display: none;
   }
 }
@@ -3529,12 +3529,12 @@ html[data-coach-theme="dark"] .coach-shell .ok-row-action-link:hover {
  * Kart içi yüzen yastıkçıklar · #0262a7 pill butonlar · Dark Mode notlar
  * ═══════════════════════════════════════════════════════════════════════ */
 
-.coach-shell .ok-detail-header,
-.coach-shell .ok-viewbar,
-.coach-shell .ok-notes-top,
-.coach-shell .ok-subject-card,
-.coach-shell .ok-summary-panel,
-.coach-shell .ok-focus-tabs {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-header,
+:is(.coach-shell, .admin-odev-scope) .ok-viewbar,
+:is(.coach-shell, .admin-odev-scope) .ok-notes-top,
+:is(.coach-shell, .admin-odev-scope) .ok-subject-card,
+:is(.coach-shell, .admin-odev-scope) .ok-summary-panel,
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tabs {
   border-radius: 24px !important;
   border: 1px solid var(--aura-glass-border) !important;
   background:
@@ -3546,7 +3546,7 @@ html[data-coach-theme="dark"] .coach-shell .ok-row-action-link:hover {
   box-shadow: var(--aura-shadow-card) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell :is(
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) :is(
   .ok-detail-header,
   .ok-viewbar,
   .ok-notes-top,
@@ -3560,87 +3560,87 @@ html[data-coach-theme="dark"] .coach-shell :is(
     var(--aura-glass-bg) !important;
 }
 
-.coach-shell .ok-focus-tabs {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tabs {
   padding: 10px !important;
   gap: 6px !important;
 }
 
-.coach-shell .ok-focus-tab {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab {
   border-radius: 999px !important;
   height: 38px !important;
   padding: 0 12px 0 14px !important;
 }
 
-.coach-shell .ok-focus-tab:not(.is-active) {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab:not(.is-active) {
   background: var(--aura-tile-bg) !important;
   border: 1px solid var(--aura-tile-border) !important;
   box-shadow: var(--aura-tile-shadow) !important;
 }
 
-.coach-shell .ok-focus-tab.is-active strong {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab.is-active strong {
   background: rgba(255, 255, 255, 0.24) !important;
   color: #ffffff !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-focus-tab.is-active strong {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-focus-tab.is-active strong {
   background: rgba(8, 47, 73, 0.2) !important;
   color: #082f49 !important;
 }
 
-.coach-shell .ok-subject-head {
+:is(.coach-shell, .admin-odev-scope) .ok-subject-head {
   background: rgba(2, 98, 167, 0.055) !important;
   border-bottom: 1px solid rgba(2, 98, 167, 0.08) !important;
 }
 
-.coach-shell .ok-subject-head.is-done {
+:is(.coach-shell, .admin-odev-scope) .ok-subject-head.is-done {
   background: rgba(22, 163, 74, 0.08) !important;
   border-bottom-color: rgba(22, 163, 74, 0.14) !important;
 }
 
-.coach-shell .ok-resource-head {
+:is(.coach-shell, .admin-odev-scope) .ok-resource-head {
   background: rgba(2, 98, 167, 0.025) !important;
 }
 
-.coach-shell .ok-task-compact {
+:is(.coach-shell, .admin-odev-scope) .ok-task-compact {
   border-radius: 15px !important;
   background: var(--aura-tile-bg) !important;
   border: 1px solid var(--aura-tile-border) !important;
   box-shadow: var(--aura-tile-shadow) !important;
 }
 
-.coach-shell .ok-stat-item {
+:is(.coach-shell, .admin-odev-scope) .ok-stat-item {
   border-radius: 16px !important;
   background: var(--aura-tile-bg) !important;
   border: 1px solid var(--aura-tile-border) !important;
   box-shadow: var(--aura-tile-shadow) !important;
 }
 
-.coach-shell .ok-focus-pager .ok-view-mini-btn,
-.coach-shell .ok-summary-panel .ok-btn-secondary,
-.coach-shell .ok-postpone-cancel {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-pager .ok-view-mini-btn,
+:is(.coach-shell, .admin-odev-scope) .ok-summary-panel .ok-btn-secondary,
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-cancel {
   border-radius: 999px !important;
 }
 
-.coach-shell .ok-focus-pager .ok-view-mini-btn:not(.is-primary) {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-pager .ok-view-mini-btn:not(.is-primary) {
   background: var(--aura-tile-bg) !important;
   border: 1px solid var(--aura-tile-border) !important;
   box-shadow: var(--aura-tile-shadow) !important;
 }
 
-.coach-shell .ok-focus-pager .ok-view-mini-btn.is-primary {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-pager .ok-view-mini-btn.is-primary {
   background: linear-gradient(135deg, #0262a7 0%, #014e87 100%) !important;
   border-color: transparent !important;
   color: #ffffff !important;
   box-shadow: var(--aura-shadow-float) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-focus-pager .ok-view-mini-btn.is-primary {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-focus-pager .ok-view-mini-btn.is-primary {
   background: linear-gradient(135deg, #38bdf8 0%, #0284c7 100%) !important;
   color: #082f49 !important;
 }
 
 /* Öğrenci geri bildirimi & ders notu kutuları — açık & karanlık mod */
-.coach-shell .ok-student-feedback-box {
+:is(.coach-shell, .admin-odev-scope) .ok-student-feedback-box {
   background: rgba(2, 98, 167, 0.08);
   border: 1px solid rgba(2, 98, 167, 0.2);
   border-radius: 12px;
@@ -3650,13 +3650,13 @@ html[data-coach-theme="dark"] .coach-shell .ok-focus-pager .ok-view-mini-btn.is-
   color: #0c4a6e;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-student-feedback-box {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-student-feedback-box {
   background: rgba(56, 189, 248, 0.14);
   border-color: rgba(56, 189, 248, 0.28);
   color: #bae6fd;
 }
 
-.coach-shell .ok-lesson-note-box {
+:is(.coach-shell, .admin-odev-scope) .ok-lesson-note-box {
   padding: 12px 22px;
   background: rgba(245, 158, 11, 0.09);
   border-top: 1px solid rgba(245, 158, 11, 0.2);
@@ -3665,13 +3665,13 @@ html[data-coach-theme="dark"] .coach-shell .ok-student-feedback-box {
   font-weight: 500;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-lesson-note-box {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-lesson-note-box {
   background: rgba(245, 158, 11, 0.14);
   border-top-color: rgba(245, 158, 11, 0.26);
   color: #fde68a;
 }
 
-.coach-shell .ok-postpone-modal {
+:is(.coach-shell, .admin-odev-scope) .ok-postpone-modal {
   border-radius: 24px !important;
   border: 1px solid var(--aura-glass-border) !important;
   background: var(--aura-glass-strong) !important;
@@ -3688,22 +3688,22 @@ html[data-coach-theme="dark"] .coach-shell .ok-lesson-note-box {
  * ═══════════════════════════════════════════════════════════════════════ */
 
 /* 1. Kompakt Görünüm Çubuğu (Detaylı | Odak · Tümü | Bekleyen · Tümünü aç) */
-.coach-shell .ok-viewbar {
+:is(.coach-shell, .admin-odev-scope) .ok-viewbar {
   padding: 5px 8px !important;
   border-radius: 999px !important;
   gap: 6px !important;
   margin-bottom: 8px !important;
 }
 
-.coach-shell .ok-view-switch,
-.coach-shell .ok-task-filter {
+:is(.coach-shell, .admin-odev-scope) .ok-view-switch,
+:is(.coach-shell, .admin-odev-scope) .ok-task-filter {
   padding: 2px !important;
   border-radius: 999px !important;
   gap: 2px !important;
 }
 
-.coach-shell .ok-view-btn,
-.coach-shell .ok-task-filter-btn {
+:is(.coach-shell, .admin-odev-scope) .ok-view-btn,
+:is(.coach-shell, .admin-odev-scope) .ok-task-filter-btn {
   height: 28px !important;
   min-height: 28px !important;
   padding: 0 11px !important;
@@ -3711,9 +3711,9 @@ html[data-coach-theme="dark"] .coach-shell .ok-lesson-note-box {
   border-radius: 999px !important;
 }
 
-.coach-shell .ok-view-actions > button,
-.coach-shell .ok-view-actions .ok-btn-secondary,
-.coach-shell .ok-view-actions .ok-btn-ghost {
+:is(.coach-shell, .admin-odev-scope) .ok-view-actions > button,
+:is(.coach-shell, .admin-odev-scope) .ok-view-actions .ok-btn-secondary,
+:is(.coach-shell, .admin-odev-scope) .ok-view-actions .ok-btn-ghost {
   height: 28px !important;
   min-height: 28px !important;
   padding: 0 11px !important;
@@ -3722,14 +3722,14 @@ html[data-coach-theme="dark"] .coach-shell .ok-lesson-note-box {
 }
 
 /* 2. Kompakt Ders Sekmeleri (PC: ince sol ray · Tablet: tam sığan wrap · Tel: kaydırılabilir) */
-.coach-shell .ok-focus-tabs {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tabs {
   padding: 6px !important;
   border-radius: 18px !important;
   gap: 5px !important;
   margin-bottom: 8px !important;
 }
 
-.coach-shell .ok-focus-tab {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab {
   height: 30px !important;
   min-height: 30px !important;
   padding: 0 8px 0 11px !important;
@@ -3738,14 +3738,14 @@ html[data-coach-theme="dark"] .coach-shell .ok-lesson-note-box {
   border-radius: 999px !important;
 }
 
-.coach-shell .ok-focus-tab strong {
+:is(.coach-shell, .admin-odev-scope) .ok-focus-tab strong {
   font-size: 10.5px !important;
   padding: 1px 6px !important;
 }
 
 /* Tablet & küçük laptop (768px – 1279px): 7 dersin hepsi kesilmeden sığsın */
 @media (min-width: 768px) and (max-width: 1279px) {
-  .coach-shell .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
     flex-wrap: wrap !important;
     overflow: visible !important;
   }
@@ -3753,19 +3753,19 @@ html[data-coach-theme="dark"] .coach-shell .ok-lesson-note-box {
 
 /* Telefon (≤767px): tek satır dokunmatik yatay kaydırma */
 @media (max-width: 767px) {
-  .coach-shell .ok-viewbar {
+  :is(.coach-shell, .admin-odev-scope) .ok-viewbar {
     border-radius: 16px !important;
     padding: 7px !important;
     gap: 6px !important;
   }
 
-  .coach-shell .ok-view-actions {
+  :is(.coach-shell, .admin-odev-scope) .ok-view-actions {
     display: flex !important;
     flex-wrap: wrap !important;
     gap: 5px !important;
   }
 
-  .coach-shell .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
     flex-wrap: nowrap !important;
     overflow-x: auto !important;
     -webkit-overflow-scrolling: touch;
@@ -3777,18 +3777,18 @@ html[data-coach-theme="dark"] .coach-shell .ok-lesson-note-box {
 
 /* PC / Geniş Laptop (≥1280px): şık ince sol ders rayı */
 @media (min-width: 1280px) {
-  .coach-shell .ok-lessons-wrap.ok-mode-focus {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus {
     grid-template-columns: 206px minmax(0, 1fr) !important;
     gap: 12px !important;
   }
 
-  .coach-shell .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
     padding: 7px !important;
     border-radius: 20px !important;
     margin-bottom: 0 !important;
   }
 
-  .coach-shell .ok-lessons-wrap.ok-mode-focus .ok-focus-tab {
+  :is(.coach-shell, .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-tab {
     height: 33px !important;
     min-height: 33px !important;
     padding: 0 8px 0 11px !important;
@@ -3797,54 +3797,54 @@ html[data-coach-theme="dark"] .coach-shell .ok-lesson-note-box {
 }
 
 /* 3. Kompakt Canlı Özet (PC: ince sağ panel · Tablet/Tel: ~140px yatay şerit) */
-.coach-shell .ok-detail-layout {
+:is(.coach-shell, .admin-odev-scope) .ok-detail-layout {
   grid-template-columns: minmax(0, 1fr) 292px !important;
   gap: 14px !important;
 }
 
 @media (min-width: 1520px) {
-  .coach-shell .ok-detail-layout {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-layout {
     grid-template-columns: minmax(0, 1fr) 316px !important;
   }
 }
 
-.coach-shell .ok-summary-header {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-header {
   padding: 12px 16px !important;
 }
 
-.coach-shell .ok-summary-header h3 {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-header h3 {
   font-size: 14px !important;
   margin: 0 !important;
 }
 
-.coach-shell .ok-summary-body {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-body {
   padding: 12px 14px !important;
 }
 
-.coach-shell .ok-stat-grid {
+:is(.coach-shell, .admin-odev-scope) .ok-stat-grid {
   gap: 6px !important;
 }
 
-.coach-shell .ok-stat-item {
+:is(.coach-shell, .admin-odev-scope) .ok-stat-item {
   padding: 8px 6px !important;
   border-radius: 13px !important;
 }
 
-.coach-shell .ok-stat-value {
+:is(.coach-shell, .admin-odev-scope) .ok-stat-value {
   font-size: 17px !important;
   line-height: 1.15 !important;
 }
 
-.coach-shell .ok-stat-label {
+:is(.coach-shell, .admin-odev-scope) .ok-stat-label {
   font-size: 10.5px !important;
   margin-top: 2px !important;
 }
 
-.coach-shell .ok-summary-report {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-report {
   padding: 11px 14px 13px !important;
 }
 
-.coach-shell .ok-summary-panel .ok-btn-primary {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-panel .ok-btn-primary {
   min-height: 36px !important;
   height: 36px !important;
   padding: 0 14px !important;
@@ -3856,53 +3856,53 @@ html[data-coach-theme="dark"] .coach-shell .ok-lesson-note-box {
   box-shadow: var(--aura-shadow-float) !important;
 }
 
-html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-primary {
+:is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-summary-panel .ok-btn-primary {
   background: linear-gradient(135deg, #38bdf8 0%, #0284c7 100%) !important;
   color: #082f49 !important;
 }
 
-.coach-shell .ok-summary-report-hint {
+:is(.coach-shell, .admin-odev-scope) .ok-summary-report-hint {
   font-size: 10.5px !important;
   margin: 6px 0 0 !important;
 }
 
 /* Tablet & Telefon (≤1180px): 420px dev kutu yerine sıkı tek bakış özeti */
 @media (max-width: 1180px) {
-  .coach-shell .ok-detail-layout {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-layout {
     display: flex !important;
     flex-direction: column !important;
     gap: 10px !important;
   }
 
-  .coach-shell .ok-detail-aside {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-aside {
     position: static !important;
     width: 100% !important;
     order: -1 !important;
   }
 
-  .coach-shell .ok-summary-panel {
+  :is(.coach-shell, .admin-odev-scope) .ok-summary-panel {
     border-radius: 20px !important;
   }
 
-  .coach-shell .ok-summary-header {
+  :is(.coach-shell, .admin-odev-scope) .ok-summary-header {
     padding: 9px 14px !important;
   }
 
-  .coach-shell .ok-summary-body {
+  :is(.coach-shell, .admin-odev-scope) .ok-summary-body {
     padding: 10px 14px !important;
   }
 
-  .coach-shell .ok-stat-grid {
+  :is(.coach-shell, .admin-odev-scope) .ok-stat-grid {
     display: grid !important;
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
     gap: 6px !important;
   }
 
-  .coach-shell .ok-stat-item {
+  :is(.coach-shell, .admin-odev-scope) .ok-stat-item {
     padding: 7px 6px !important;
   }
 
-  .coach-shell .ok-summary-report {
+  :is(.coach-shell, .admin-odev-scope) .ok-summary-report {
     padding: 9px 14px 11px !important;
     display: grid !important;
     grid-template-columns: minmax(0, 1fr) auto !important;
@@ -3910,84 +3910,84 @@ html[data-coach-theme="dark"] .coach-shell .ok-summary-panel .ok-btn-primary {
     gap: 6px 10px !important;
   }
 
-  .coach-shell .ok-summary-report-hint {
+  :is(.coach-shell, .admin-odev-scope) .ok-summary-report-hint {
     grid-column: 1 / -1 !important;
     margin: 0 !important;
     text-align: left !important;
   }
 
-  .coach-shell .ok-summary-report > div:last-child {
+  :is(.coach-shell, .admin-odev-scope) .ok-summary-report > div:last-child {
     margin-top: 0 !important;
   }
 }
 
 /* Telefon (≤640px): dar ekranda sıfır taşma */
 @media (max-width: 640px) {
-  .coach-shell .ok-root {
+  :is(.coach-shell, .admin-odev-scope) .ok-root {
     min-width: 0 !important;
     overflow-x: hidden;
   }
 
-  .coach-shell .ok-detail-header {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-header {
     padding: 11px 12px !important;
     border-radius: 18px !important;
   }
 
-  .coach-shell .ok-detail-header h1 {
+  :is(.coach-shell, .admin-odev-scope) .ok-detail-header h1 {
     font-size: 16px !important;
     line-height: 1.25 !important;
   }
 
-  .coach-shell .ok-hero-badges {
+  :is(.coach-shell, .admin-odev-scope) .ok-hero-badges {
     flex-wrap: wrap !important;
     gap: 4px !important;
   }
 
-  .coach-shell .ok-stat-grid {
+  :is(.coach-shell, .admin-odev-scope) .ok-stat-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
     gap: 4px !important;
   }
 
-  .coach-shell .ok-stat-item {
+  :is(.coach-shell, .admin-odev-scope) .ok-stat-item {
     padding: 6px 3px !important;
     border-radius: 11px !important;
   }
 
-  .coach-shell .ok-stat-value {
+  :is(.coach-shell, .admin-odev-scope) .ok-stat-value {
     font-size: 15px !important;
   }
 
-  .coach-shell .ok-stat-label {
+  :is(.coach-shell, .admin-odev-scope) .ok-stat-label {
     font-size: 9.5px !important;
     gap: 3px !important;
   }
 
-  .coach-shell .ok-summary-report {
+  :is(.coach-shell, .admin-odev-scope) .ok-summary-report {
     grid-template-columns: 1fr !important;
   }
 
-  .coach-shell .ok-summary-report-hint {
+  :is(.coach-shell, .admin-odev-scope) .ok-summary-report-hint {
     text-align: center !important;
   }
 
-  .coach-shell .ok-subject-head {
+  :is(.coach-shell, .admin-odev-scope) .ok-subject-head {
     padding: 12px 14px !important;
     flex-wrap: wrap !important;
   }
 
-  .coach-shell .ok-resource-head {
+  :is(.coach-shell, .admin-odev-scope) .ok-resource-head {
     padding: 11px 14px !important;
     margin-left: 0 !important;
     flex-wrap: wrap !important;
     gap: 8px !important;
   }
 
-  .coach-shell .ok-task-compact {
+  :is(.coach-shell, .admin-odev-scope) .ok-task-compact {
     padding: 10px 12px !important;
     flex-wrap: wrap !important;
   }
 
-  .coach-shell .ok-focus-pager {
+  :is(.coach-shell, .admin-odev-scope) .ok-focus-pager {
     flex-wrap: wrap !important;
     gap: 8px !important;
   }
