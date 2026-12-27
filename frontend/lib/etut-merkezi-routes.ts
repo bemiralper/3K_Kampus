@@ -1,4 +1,5 @@
 export const ADMIN_ETUT_BASE = '/admin/etut-merkezi';
+export const MUHASEBE_ETUT_BASE = '/muhasebe/etut-merkezi';
 export const COACH_ETUT_BASE = '/coach/etut-merkezi';
 
 export type EtutTabKey = 'salonlar' | 'kaynak' | 'dolaplar' | 'program' | 'raporlar';
@@ -22,7 +23,9 @@ export function etutHref(basePath: string, segment?: string): string {
 }
 
 export function getEtutBasePath(pathname?: string | null): string {
-  return pathname?.startsWith(COACH_ETUT_BASE) ? COACH_ETUT_BASE : ADMIN_ETUT_BASE;
+  if (pathname?.startsWith(COACH_ETUT_BASE)) return COACH_ETUT_BASE;
+  if (pathname?.startsWith(MUHASEBE_ETUT_BASE)) return MUHASEBE_ETUT_BASE;
+  return ADMIN_ETUT_BASE;
 }
 
 export function isCoachEtutPath(pathname?: string | null): boolean {

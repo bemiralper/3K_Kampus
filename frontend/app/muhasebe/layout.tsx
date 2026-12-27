@@ -36,6 +36,7 @@ const PAGE_TITLES: Record<string, string> = {
   "/muhasebe/kurum/egitim-tanimlari": "Eğitim Tanımları",
   "/muhasebe/kurum/egitim-paketleri": "Eğitim Paketleri",
   "/muhasebe/kurum/kimlik-cakismalari": "Kimlik Çakışmaları",
+  "/muhasebe/etut-merkezi": "Etüt Merkezi",
   "/muhasebe/kutuphane": "Kütüphane",
 };
 
@@ -79,6 +80,13 @@ function resolvePageTitle(pathname: string): string {
     if (pathname.includes("egitim-paketleri")) return "Eğitim Paketleri";
     if (pathname.includes("egitim-tanimlari")) return "Eğitim Tanımları";
     return "Kurum";
+  }
+  if (pathname.startsWith("/muhasebe/etut-merkezi/")) {
+    if (pathname.includes("program-izin")) return "Etüt Merkezi · Zaman & İzin";
+    if (pathname.includes("raporlar")) return "Etüt Merkezi · Analiz";
+    if (pathname.includes("dolaplar")) return "Etüt Merkezi · Dolaplar";
+    if (pathname.includes("ogrenci-kaynak")) return "Etüt Merkezi · Öğrenci Kaynak";
+    return "Etüt Merkezi";
   }
   if (pathname.startsWith("/muhasebe/kutuphane/")) {
     if (pathname.includes("salonlar")) return "Kütüphane · Salonlar";

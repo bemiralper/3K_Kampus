@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
 import { isTahsilatRaporlarFinansPath, MUHASEBE_KURUM_BASE } from "@/lib/muhasebe-routes";
 import {
-  KUTUPHANE_NAV_ITEMS,
-  MUHASEBE_KUTUPHANE_BASE,
-  kutuphaneHref,
-} from "@/lib/kutuphane-routes";
+  ETUT_NAV_ITEMS,
+  MUHASEBE_ETUT_BASE,
+  etutHref,
+} from "@/lib/etut-merkezi-routes";
 import {
   COACHING_NAV_ITEMS,
   MUHASEBE_COACHING_BASE,
@@ -144,10 +144,10 @@ export const MUHASEBE_KURUM_CHILDREN: MuhasebeNavChildDef[] = [
   },
 ];
 
-export const MUHASEBE_KUTUPHANE_CHILDREN: MuhasebeNavChildDef[] = KUTUPHANE_NAV_ITEMS.map((item) => {
-  const href = kutuphaneHref(MUHASEBE_KUTUPHANE_BASE, item.segment);
+export const MUHASEBE_ETUT_CHILDREN: MuhasebeNavChildDef[] = ETUT_NAV_ITEMS.map((item) => {
+  const href = etutHref(MUHASEBE_ETUT_BASE, item.segment);
   return {
-    id: `kutuphane-${item.segment || "dashboard"}`,
+    id: `etut-${item.key}`,
     href,
     label: item.label,
     matchPrefix: href,
@@ -381,12 +381,12 @@ export const MUHASEBE_NAV_ITEMS: MuhasebeNavItemDef[] = [
     children: MUHASEBE_KURUM_CHILDREN,
   },
   {
-    id: "kutuphane",
-    href: MUHASEBE_KUTUPHANE_BASE,
-    label: "Kütüphane",
-    matchPrefix: MUHASEBE_KUTUPHANE_BASE,
+    id: "etut-merkezi",
+    href: MUHASEBE_ETUT_BASE,
+    label: "Etüt Merkezi",
+    matchPrefix: MUHASEBE_ETUT_BASE,
     icon: KUTUPHANE_ICON,
-    children: MUHASEBE_KUTUPHANE_CHILDREN,
+    children: MUHASEBE_ETUT_CHILDREN,
   },
   {
     id: "kocluk",
@@ -480,8 +480,8 @@ export function isMuhasebeNavChildActive(
   if (prefix === MUHASEBE_FINANS_BASE) {
     return pathname === MUHASEBE_FINANS_BASE || pathname === `${MUHASEBE_FINANS_BASE}/`;
   }
-  if (prefix === MUHASEBE_KUTUPHANE_BASE) {
-    return pathname === MUHASEBE_KUTUPHANE_BASE || pathname === `${MUHASEBE_KUTUPHANE_BASE}/`;
+  if (prefix === MUHASEBE_ETUT_BASE) {
+    return pathname === MUHASEBE_ETUT_BASE || pathname === `${MUHASEBE_ETUT_BASE}/`;
   }
   if (prefix === MUHASEBE_AKADEMIK_BASE) {
     return pathname === MUHASEBE_AKADEMIK_BASE || pathname === `${MUHASEBE_AKADEMIK_BASE}/`;
@@ -510,8 +510,8 @@ export function isMuhasebeNavActive(pathname: string, item: MuhasebeNavItemDef):
   if (prefix === MUHASEBE_KURUM_BASE) {
     return pathname.startsWith(MUHASEBE_KURUM_BASE);
   }
-  if (prefix === MUHASEBE_KUTUPHANE_BASE) {
-    return pathname.startsWith(MUHASEBE_KUTUPHANE_BASE);
+  if (prefix === MUHASEBE_ETUT_BASE) {
+    return pathname.startsWith(MUHASEBE_ETUT_BASE);
   }
   if (prefix === MUHASEBE_AKADEMIK_BASE) {
     return pathname.startsWith(MUHASEBE_AKADEMIK_BASE);
