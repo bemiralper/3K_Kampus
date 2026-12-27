@@ -189,6 +189,13 @@ def _serialize_kapak_url(obj):
     return resolve_book_kapak_url(obj)
 
 
+def _format_user_display(user) -> str:
+    if not user:
+        return ''
+    full = f"{getattr(user, 'first_name', '') or ''} {getattr(user, 'last_name', '') or ''}".strip()
+    return full or getattr(user, 'username', '') or ''
+
+
 class ResourceBookSerializer(serializers.ModelSerializer):
     """Kitap serializer"""
     book_type_display = serializers.CharField(source='book_type.ad', read_only=True)
@@ -210,6 +217,10 @@ class ResourceBookSerializer(serializers.ModelSerializer):
     
     zorluk_display = serializers.SerializerMethodField()
     kapak_url = serializers.SerializerMethodField()
+    created_by_id = serializers.IntegerField(read_only=True, allow_null=True)
+    created_by_ad = serializers.SerializerMethodField()
+    updated_by_id = serializers.IntegerField(read_only=True, allow_null=True)
+    updated_by_ad = serializers.SerializerMethodField()
     
     class Meta:
         model = ResourceBook
@@ -221,11 +232,18 @@ class ResourceBookSerializer(serializers.ModelSerializer):
             'zorluk_min', 'zorluk_max', 'zorluk_display',
             'kapak_url', 'aciklama', 'aktif_mi', 'icerik_tamamlandi_mi', 'sira',
             'unit_count', 'topic_count', 'content_count', 'total_question_count',
+            'created_by_id', 'created_by_ad', 'updated_by_id', 'updated_by_ad',
             'created_at', 'updated_at'
         ]
     
     def get_yayinevi(self, obj):
         return obj.yayinevi or ''
+
+    def get_created_by_ad(self, obj):
+        return _format_user_display(getattr(obj, 'created_by', None))
+
+    def get_updated_by_ad(self, obj):
+        return _format_user_display(getattr(obj, 'updated_by', None))
 
     def get_sinif_seviyesi_ad(self, obj):
         return _sinif_seviyeleri_ad(obj)
@@ -265,6 +283,10 @@ class ResourceBookDetailSerializer(serializers.ModelSerializer):
     )
     zorluk_display = serializers.SerializerMethodField()
     kapak_url = serializers.SerializerMethodField()
+    created_by_id = serializers.IntegerField(read_only=True, allow_null=True)
+    created_by_ad = serializers.SerializerMethodField()
+    updated_by_id = serializers.IntegerField(read_only=True, allow_null=True)
+    updated_by_ad = serializers.SerializerMethodField()
     
     class Meta:
         model = ResourceBook
@@ -276,11 +298,18 @@ class ResourceBookDetailSerializer(serializers.ModelSerializer):
             'zorluk_min', 'zorluk_max', 'zorluk_display',
             'kapak_url', 'aciklama', 'aktif_mi', 'icerik_tamamlandi_mi', 'sira',
             'unit_count', 'topic_count', 'content_count', 'total_question_count', 'units',
+            'created_by_id', 'created_by_ad', 'updated_by_id', 'updated_by_ad',
             'created_at', 'updated_at'
         ]
 
     def get_yayinevi(self, obj):
         return obj.yayinevi or ''
+
+    def get_created_by_ad(self, obj):
+        return _format_user_display(getattr(obj, 'created_by', None))
+
+    def get_updated_by_ad(self, obj):
+        return _format_user_display(getattr(obj, 'updated_by', None))
     
     def get_sinif_seviyesi_ad(self, obj):
         return _sinif_seviyeleri_ad(obj)
@@ -340,9 +369,9 @@ class ResourceContentWriteSerializer(serializers.ModelSerializer):
                 'question_count',
                 getattr(instance, 'question_count', None),
             )
-            if not question_count:
+            if question_count is None or question_count < 1:
                 raise serializers.ValidationError({
-                    'question_count': 'Test seti için soru sayısı zorunludur.'
+                    'question_count': 'Test seti için soru sayısı zorunludur (en az 1).'
                 })
 
         if content_type == 'PAGE_RANGE':
@@ -354,7 +383,7 @@ class ResourceContentWriteSerializer(serializers.ModelSerializer):
                 'page_end',
                 getattr(instance, 'page_end', None),
             )
-            if page_start and page_end and page_start > page_end:
+            if page_start is not None and page_end is not None and page_start > page_end:
                 raise serializers.ValidationError({
                     'page_end': 'Bitiş sayfası başlangıç sayfasından küçük olamaz.'
                 })
@@ -368,6 +397,16 @@ class ResourceContentWriteSerializer(serializers.ModelSerializer):
                 raise serializers.ValidationError({
                     'video_url': 'Video içeriği için URL zorunludur.'
                 })
+
+        request = self.context.get('request')
+        if request is not None and ('topic' in data or instance is None):
+            topic = data.get('topic') or getattr(instance, 'topic', None)
+            if topic is not None:
+                from .scoping import resolve_topic_for_structure
+                if resolve_topic_for_structure(request, topic.id) is None:
+                    raise serializers.ValidationError({
+                        'topic': 'Bu konu aktif kurum/şube kapsamında değil.'
+                    })
         
         return data
 
@@ -381,6 +420,15 @@ class ResourceTopicWriteSerializer(AutoKodWriteMixin, serializers.ModelSerialize
         fields = ['id', 'unit', 'ad', 'kod', 'sira', 'aciklama', 'aktif_mi']
 
     def validate(self, data):
+        request = self.context.get('request')
+        if request is not None and ('unit' in data or self.instance is None):
+            unit = data.get('unit') or getattr(self.instance, 'unit', None)
+            if unit is not None:
+                from .scoping import resolve_unit_for_structure
+                if resolve_unit_for_structure(request, unit.id) is None:
+                    raise serializers.ValidationError({
+                        'unit': 'Bu ünite aktif kurum/şube kapsamında değil.'
+                    })
         if 'ad' in data and data['ad'] is not None:
             data['ad'] = to_title_case_tr(data['ad'])
         if self.instance is None or 'kod' in data:
@@ -407,6 +455,15 @@ class ResourceUnitWriteSerializer(AutoKodWriteMixin, serializers.ModelSerializer
         fields = ['id', 'book', 'ad', 'kod', 'sira', 'aciklama', 'aktif_mi']
 
     def validate(self, data):
+        request = self.context.get('request')
+        if request is not None and ('book' in data or self.instance is None):
+            book = data.get('book') or getattr(self.instance, 'book', None)
+            if book is not None:
+                from .scoping import resolve_book_for_structure
+                if resolve_book_for_structure(request, book.id) is None:
+                    raise serializers.ValidationError({
+                        'book': 'Bu kitap aktif kurum/şube kapsamında değil.'
+                    })
         if 'ad' in data and data['ad'] is not None:
             data['ad'] = to_title_case_tr(data['ad'])
         if self.instance is None or 'kod' in data:
@@ -462,8 +519,9 @@ class ResourceBookWriteSerializer(AutoKodWriteMixin, serializers.ModelSerializer
         raise serializers.ValidationError({'sinif_seviyeleri': 'En az bir sınıf seviyesi seçin.'})
 
     def validate(self, data):
-        zorluk_min = data.get('zorluk_min')
-        zorluk_max = data.get('zorluk_max')
+        instance = getattr(self, 'instance', None)
+        zorluk_min = data.get('zorluk_min', getattr(instance, 'zorluk_min', None))
+        zorluk_max = data.get('zorluk_max', getattr(instance, 'zorluk_max', None))
         
         if zorluk_min is not None:
             if zorluk_min < 0 or zorluk_min > 10:
@@ -479,14 +537,33 @@ class ResourceBookWriteSerializer(AutoKodWriteMixin, serializers.ModelSerializer
         if self.instance is None or 'sinif_seviyeleri' in data or 'sinif_seviyesi' in data:
             self._resolve_sinif_seviyeleri(data)
 
+        request = self.context.get('request')
+        kurum_id = get_request_kurum_id(request) if request else None
+        sube_id = get_request_sube_id(request, kurum_id=kurum_id) if request else None
+        if kurum_id:
+            ders = data.get('ders')
+            if ders is not None:
+                if getattr(ders, 'kurum_id', None) not in (None, kurum_id):
+                    raise serializers.ValidationError({'ders': 'Ders bu kuruma ait değil.'})
+                if sube_id and getattr(ders, 'sube_id', None) not in (None, sube_id):
+                    raise serializers.ValidationError({'ders': 'Ders bu şubeye ait değil.'})
+            for sinif_obj in (data.get('sinif_seviyeleri') or []):
+                if getattr(sinif_obj, 'kurum_id', None) not in (None, kurum_id):
+                    raise serializers.ValidationError({'sinif_seviyeleri': 'Sınıf seviyesi bu kuruma ait değil.'})
+                if sube_id and getattr(sinif_obj, 'sube_id', None) not in (None, sube_id):
+                    raise serializers.ValidationError({'sinif_seviyeleri': 'Sınıf seviyesi bu şubeye ait değil.'})
+            sinif_single = data.get('sinif_seviyesi')
+            if sinif_single is not None:
+                if getattr(sinif_single, 'kurum_id', None) not in (None, kurum_id):
+                    raise serializers.ValidationError({'sinif_seviyesi': 'Sınıf seviyesi bu kuruma ait değil.'})
+                if sube_id and getattr(sinif_single, 'sube_id', None) not in (None, sube_id):
+                    raise serializers.ValidationError({'sinif_seviyesi': 'Sınıf seviyesi bu şubeye ait değil.'})
+
         if self.instance is None or 'kod' in data:
             kod = (data.get('kod') or '').strip()
             if kod:
                 data['kod'] = normalize_kod(kod)
             elif self.instance is None:
-                request = self.context.get('request')
-                kurum_id = get_request_kurum_id(request) if request else None
-                sube_id = get_request_sube_id(request, kurum_id=kurum_id) if request else None
                 book_type = data.get('book_type')
                 ders = data.get('ders')
                 if kurum_id and book_type and ders:
@@ -498,8 +575,6 @@ class ResourceBookWriteSerializer(AutoKodWriteMixin, serializers.ModelSerializer
             else:
                 data.pop('kod', None)
 
-        request = self.context.get('request')
-        kurum_id = get_request_kurum_id(request) if request else None
         yayinevi_raw = data.pop('yayinevi', serializers.empty)
         if yayinevi_raw is not serializers.empty and 'publisher' not in data:
             if yayinevi_raw:

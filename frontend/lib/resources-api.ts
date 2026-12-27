@@ -55,6 +55,8 @@ export interface ResourceContent {
   page_count: number | null;
   estimated_minutes: number | null;
   video_url: string;
+  video_duration?: number | null;
+  aciklama?: string;
   aktif_mi: boolean;
 }
 
@@ -125,6 +127,12 @@ export interface ResourceBook {
   content_count: number;
   /** Aktif içeriklerin question_count toplamı */
   total_question_count?: number;
+  created_by_id?: number | null;
+  created_by_ad?: string;
+  updated_by_id?: number | null;
+  updated_by_ad?: string;
+  created_at?: string;
+  updated_at?: string;
   units?: ResourceUnit[];
 }
 
@@ -585,6 +593,13 @@ async function analyticsGet<T>(path: string, params?: Record<string, string | un
 
 export const fetchAnalyticsSummary = (params?: Record<string, string | undefined>) =>
   analyticsGet<Record<string, number>>('summary/', params);
+export const fetchAnalyticsBundle = (params?: Record<string, string | undefined>) =>
+  analyticsGet<{
+    summary: Record<string, number>;
+    action_items: Record<string, number>;
+    priority: Record<string, number>;
+    usage_rate: Record<string, number>;
+  }>('bundle/', params);
 export const fetchAnalyticsActionItems = (params?: Record<string, string | undefined>) =>
   analyticsGet<Record<string, number>>('action-items/', params);
 export const fetchAnalyticsTopBooks = (params?: Record<string, string | undefined>) =>
@@ -605,6 +620,38 @@ export const fetchAnalyticsAvgPerStudent = (params?: Record<string, string | und
   analyticsGet<any[]>('avg-per-student/', params);
 export const fetchAnalyticsByCoach = (params?: Record<string, string | undefined>) =>
   analyticsGet<any[]>('by-coach/', params);
+export const fetchAnalyticsByCreator = (params?: Record<string, string | undefined>) =>
+  analyticsGet<{
+    summary: {
+      total_books: number;
+      tracked_books: number;
+      legacy_unknown_books: number;
+      total_units: number;
+      tracked_units: number;
+      creator_count: number;
+    };
+    creators: Array<{
+      user_id: number | null;
+      ad_soyad: string;
+      is_unknown: boolean;
+      book_count: number;
+      complete_count: number;
+      incomplete_count: number;
+      unit_count: number;
+      last_added_at: string | null;
+    }>;
+    recent_books: Array<{
+      id: number;
+      ad: string;
+      ders_ad: string;
+      publisher_ad: string;
+      icerik_tamamlandi_mi: boolean;
+      unit_count: number;
+      created_by_id: number | null;
+      created_by_ad: string;
+      created_at: string | null;
+    }>;
+  }>('by-creator/', params);
 export const fetchAnalyticsMatrix = (params?: Record<string, string | undefined>) =>
   analyticsGet<any>('lesson-publisher-matrix/', params);
 export const fetchAnalyticsUsageRate = (params?: Record<string, string | undefined>) =>
@@ -629,7 +676,30 @@ export async function downloadAnalyticsPdf(payload: {
     const res = await fetch('/api/resources/analytics/report-pdf/', {
       method: 'POST',
       credentials: 'include',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...getContextHeaders(),
+      },
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok) return null;
+    return await res.blob();
+  } catch {
+    return null;
+  }
+}
+
+export async function downloadAnalyticsXlsx(payload: {
+  report_type: string;
+} & Record<string, string | undefined>): Promise<Blob | null> {
+  try {
+    const res = await fetch('/api/resources/analytics/report-xlsx/', {
+      method: 'POST',
+      credentials: 'include',
+      headers: {
+        'Content-Type': 'application/json',
+        ...getContextHeaders(),
+      },
       body: JSON.stringify(payload),
     });
     if (!res.ok) return null;
@@ -915,6 +985,7 @@ export type BookExportFilters = {
   book_type?: string;
   yayin_yili?: string;
   publisher?: string;
+  icerik_tamamlandi?: string;
   search?: string;
 };
 
@@ -931,6 +1002,7 @@ function buildBookExportParams(
   if (filters.book_type) params.set('book_type', filters.book_type);
   if (filters.yayin_yili) params.set('yayin_yili', filters.yayin_yili);
   if (filters.publisher) params.set('publisher', filters.publisher);
+  if (filters.icerik_tamamlandi) params.set('icerik_tamamlandi', filters.icerik_tamamlandi);
   if (filters.search) params.set('search', filters.search);
   return params;
 }

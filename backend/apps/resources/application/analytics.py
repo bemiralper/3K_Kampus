@@ -51,6 +51,24 @@ def _parse_filters(request) -> dict[str, Any]:
     }
 
 
+def _safe_int(raw: Any) -> int | None:
+    if raw is None or raw == '':
+        return None
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return None
+
+
+def _safe_date(raw: Any):
+    if raw is None or raw == '':
+        return None
+    try:
+        return datetime.strptime(str(raw).strip()[:10], '%Y-%m-%d').date()
+    except (TypeError, ValueError):
+        return None
+
+
 def scoped_books(request, *, include_inactive: bool = False):
     qs = ResourceBook.objects.select_related('ders', 'publisher', 'book_type')
     qs = filter_books_for_request(qs, request)
@@ -58,16 +76,25 @@ def scoped_books(request, *, include_inactive: bool = False):
         qs = qs.filter(aktif_mi=True)
     f = _parse_filters(request)
     if f['ders_id']:
-        qs = qs.filter(ders_id=f['ders_id'])
+        did = _safe_int(f['ders_id'])
+        if did is None:
+            return qs.none()
+        qs = qs.filter(ders_id=did)
     if f['sinif_id']:
+        sid = _safe_int(f['sinif_id'])
+        if sid is None:
+            return qs.none()
         qs = qs.filter(
-            Q(sinif_seviyesi_id=f['sinif_id']) | Q(sinif_seviyeleri__id=f['sinif_id'])
+            Q(sinif_seviyesi_id=sid) | Q(sinif_seviyeleri__id=sid)
         ).distinct()
     if f['publisher_id']:
         if str(f['publisher_id']).lower() in ('null', 'none', 'empty', '0'):
             qs = qs.filter(publisher__isnull=True)
         else:
-            qs = qs.filter(publisher_id=f['publisher_id'])
+            pid = _safe_int(f['publisher_id'])
+            if pid is None:
+                return qs.none()
+            qs = qs.filter(publisher_id=pid)
     if f['icerik'] == 'tamam':
         qs = qs.filter(icerik_tamamlandi_mi=True)
     elif f['icerik'] == 'eksik':
@@ -81,13 +108,25 @@ def _assignment_filter(request, book_qs_ids=None):
     qs = StudentResourceAssignment.objects.filter(is_active=True)
     f = _parse_filters(request)
     if f['coach_id']:
-        qs = qs.filter(coach_id=f['coach_id'])
+        cid = _safe_int(f['coach_id'])
+        if cid is None:
+            return qs.none()
+        qs = qs.filter(coach_id=cid)
     if f['ders_id']:
-        qs = qs.filter(lesson_id=f['ders_id'])
+        did = _safe_int(f['ders_id'])
+        if did is None:
+            return qs.none()
+        qs = qs.filter(lesson_id=did)
     if f['date_from']:
-        qs = qs.filter(assigned_at__date__gte=f['date_from'])
+        df = _safe_date(f['date_from'])
+        if df is None:
+            return qs.none()
+        qs = qs.filter(assigned_at__date__gte=df)
     if f['date_to']:
-        qs = qs.filter(assigned_at__date__lte=f['date_to'])
+        dt = _safe_date(f['date_to'])
+        if dt is None:
+            return qs.none()
+        qs = qs.filter(assigned_at__date__lte=dt)
     if book_qs_ids is not None:
         qs = qs.filter(resource_book_id__in=book_qs_ids)
     else:
@@ -248,6 +287,15 @@ def by_lesson(request) -> list[dict]:
 
 def incomplete_books(request) -> list[dict]:
     rows = [r for r in book_usage_rows(request) if not r['icerik_tamamlandi_mi']]
+    if rows:
+        book_ids = [r['id'] for r in rows]
+        unit_counts = dict(
+            ResourceBook.objects.filter(id__in=book_ids)
+            .annotate(uc=Count('units', distinct=True))
+            .values_list('id', 'uc')
+        )
+        for r in rows:
+            r['unit_count'] = int(unit_counts.get(r['id'], 0) or 0)
     rows.sort(key=lambda r: (-(r['student_count']), r['ad']))
     return rows
 
@@ -269,16 +317,11 @@ def priority_summary(request) -> dict:
 
 
 def usage_trend(request, months: int = 6) -> list[dict]:
-    from apps.student_resources.models import StudentResourceAssignment
-
     book_ids = list(scoped_books(request).values_list('id', flat=True))
     start = timezone.now() - timedelta(days=31 * months)
     assigns = (
-        StudentResourceAssignment.objects.filter(
-            resource_book_id__in=book_ids,
-            assigned_at__gte=start,
-            is_active=True,
-        )
+        _assignment_filter(request, book_ids)
+        .filter(assigned_at__gte=start)
         .annotate(month=TruncMonth('assigned_at'))
         .values('month')
         .annotate(c=Count('id'))
@@ -315,14 +358,9 @@ def usage_trend(request, months: int = 6) -> list[dict]:
 
 
 def avg_per_student(request) -> list[dict]:
-    from apps.student_resources.models import StudentResourceAssignment
-
     book_ids = list(scoped_books(request).values_list('id', flat=True))
     rows = (
-        StudentResourceAssignment.objects.filter(
-            is_active=True,
-            resource_book_id__in=book_ids,
-        )
+        _assignment_filter(request, book_ids)
         .values('lesson_id', 'lesson__ad')
         .annotate(
             student_count=Count('student_id', distinct=True),
@@ -344,15 +382,10 @@ def avg_per_student(request) -> list[dict]:
 
 
 def by_coach(request) -> list[dict]:
-    from apps.student_resources.models import StudentResourceAssignment
-
     book_ids = list(scoped_books(request).values_list('id', flat=True))
     rows = (
-        StudentResourceAssignment.objects.filter(
-            is_active=True,
-            resource_book_id__in=book_ids,
-            coach__isnull=False,
-        )
+        _assignment_filter(request, book_ids)
+        .filter(coach__isnull=False)
         .values('coach_id', 'coach__first_name', 'coach__last_name')
         .annotate(
             student_count=Count('student_id', distinct=True),
@@ -465,15 +498,21 @@ def pool_growth(request, months: int = 6) -> list[dict]:
         .annotate(c=Count('id'))
         .order_by('month')
     )
+    add_map = {
+        (r['month'].strftime('%Y-%m') if r['month'] else ''): r['c']
+        for r in added
+        if r['month']
+    }
     rem_map = {
         (r['month'].strftime('%Y-%m') if r['month'] else ''): r['c']
         for r in removed
+        if r['month']
     }
+    all_months = sorted(set(add_map.keys()) | set(rem_map.keys()))
     out = []
     prev = None
-    for r in added:
-        key = r['month'].strftime('%Y-%m') if r['month'] else ''
-        add_c = r['c']
+    for key in all_months:
+        add_c = add_map.get(key, 0)
         rem_c = rem_map.get(key, 0)
         net = add_c - rem_c
         growth = None
@@ -575,8 +614,8 @@ def global_search(request, q: str) -> dict:
 
 
 def students_for_book(request, book_id: int) -> list[dict]:
-    from apps.student_resources.models import StudentResourceAssignment
-
+    if not scoped_books(request, include_inactive=True).filter(pk=book_id).exists():
+        return []
     qs = _assignment_filter(request, [book_id]).select_related('student')
     return [
         {
@@ -597,4 +636,117 @@ def action_items(request) -> dict:
         'content_incomplete': s['content_incomplete'],
         'idle_books': s['idle_books'],
         'unmatched_publisher': s['unmatched_publisher'],
+    }
+
+
+def _user_display_name(user) -> str:
+    if not user:
+        return ''
+    full = f"{getattr(user, 'first_name', '') or ''} {getattr(user, 'last_name', '') or ''}".strip()
+    return full or getattr(user, 'username', '') or ''
+
+
+def by_creator(request) -> dict:
+    """Kitap ve ünite ekleyen kişi istatistikleri (yalnızca hafif aggregate sorgular)."""
+    from apps.resources.models import ResourceUnit
+
+    books_qs = scoped_books(request).select_related('created_by', 'ders', 'publisher')
+    books = list(books_qs.annotate(db_unit_count=Count('units', distinct=True)))
+    book_ids = [b.id for b in books]
+
+    # Kitap bazlı ekleyenler
+    by_user: dict[int | None, dict] = {}
+    tracked_books = 0
+    for b in books:
+        uid = b.created_by_id
+        if uid is not None:
+            tracked_books += 1
+        entry = by_user.get(uid)
+        if not entry:
+            entry = {
+                'user_id': uid,
+                'ad_soyad': _user_display_name(b.created_by) if uid is not None else 'Bilinmiyor (eski kayıt)',
+                'is_unknown': uid is None,
+                'book_count': 0,
+                'complete_count': 0,
+                'incomplete_count': 0,
+                'unit_count': 0,
+                'last_added_at': None,
+            }
+            by_user[uid] = entry
+        entry['book_count'] += 1
+        if b.icerik_tamamlandi_mi:
+            entry['complete_count'] += 1
+        else:
+            entry['incomplete_count'] += 1
+        ts = b.created_at
+        if ts and (entry['last_added_at'] is None or ts > entry['last_added_at']):
+            entry['last_added_at'] = ts
+
+    # Ünite bazlı ekleyenler (tek group-by sorgusu — konu/içerik detayı yok)
+    unit_rows = (
+        ResourceUnit.objects.filter(book_id__in=book_ids)
+        .values('created_by_id', 'created_by__first_name', 'created_by__last_name', 'created_by__username')
+        .annotate(c=Count('id'))
+    ) if book_ids else []
+    total_units = 0
+    tracked_units = 0
+    for ur in unit_rows:
+        uid = ur['created_by_id']
+        cnt = int(ur['c'] or 0)
+        total_units += cnt
+        if uid is not None:
+            tracked_units += cnt
+        entry = by_user.get(uid)
+        if not entry:
+            full = f"{ur['created_by__first_name'] or ''} {ur['created_by__last_name'] or ''}".strip()
+            ad = (full or ur['created_by__username'] or f'#{uid}') if uid is not None else 'Bilinmiyor (eski kayıt)'
+            entry = {
+                'user_id': uid,
+                'ad_soyad': ad,
+                'is_unknown': uid is None,
+                'book_count': 0,
+                'complete_count': 0,
+                'incomplete_count': 0,
+                'unit_count': 0,
+                'last_added_at': None,
+            }
+            by_user[uid] = entry
+        entry['unit_count'] += cnt
+
+    creators = []
+    for entry in by_user.values():
+        creators.append({
+            **entry,
+            'last_added_at': entry['last_added_at'].isoformat() if entry['last_added_at'] else None,
+        })
+    creators.sort(key=lambda r: (r['is_unknown'], -r['book_count'], -r['unit_count'], r['ad_soyad']))
+
+    recent_sorted = sorted(books, key=lambda b: b.created_at, reverse=True)[:100]
+    recent_books = [
+        {
+            'id': b.id,
+            'ad': b.ad,
+            'ders_ad': getattr(b.ders, 'ad', '') or '',
+            'publisher_ad': b.yayinevi or '',
+            'icerik_tamamlandi_mi': b.icerik_tamamlandi_mi,
+            'unit_count': int(getattr(b, 'db_unit_count', 0) or 0),
+            'created_by_id': b.created_by_id,
+            'created_by_ad': _user_display_name(b.created_by) if b.created_by_id else 'Bilinmiyor (eski kayıt)',
+            'created_at': b.created_at.isoformat() if b.created_at else None,
+        }
+        for b in recent_sorted
+    ]
+
+    return {
+        'summary': {
+            'total_books': len(books),
+            'tracked_books': tracked_books,
+            'legacy_unknown_books': len(books) - tracked_books,
+            'total_units': total_units,
+            'tracked_units': tracked_units,
+            'creator_count': sum(1 for c in creators if not c['is_unknown']),
+        },
+        'creators': creators,
+        'recent_books': recent_books,
     }

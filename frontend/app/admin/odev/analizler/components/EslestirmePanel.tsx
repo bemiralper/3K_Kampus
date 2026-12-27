@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { CheckCircle2, ListChecks, RefreshCw, Sparkles } from "lucide-react";
 import {
   confirmPublisherMatch,
   fetchBooks,
@@ -12,6 +13,7 @@ import {
   type ResourcePublisher,
 } from "@/lib/resources-api";
 import { notifyResourcesChanged } from "@/lib/resources-events";
+import AuraSelect from "@/app/ogrenciler/[id]/components/AuraSelect";
 import SortableTable from "./SortableTable";
 
 function unwrapList<T>(data: unknown): T[] {
@@ -153,56 +155,67 @@ export default function EslestirmePanel({ refreshKey = 0 }: { refreshKey?: numbe
   };
 
   return (
-    <div>
-      <div className="kk-tab-row">
-        <button
-          type="button"
-          className={`kk-tab${tab === "oneri" ? " is-active" : ""}`}
-          onClick={() => setTab("oneri")}
-        >
-          Öneriler ({withSuggestion.length})
-        </button>
-        <button
-          type="button"
-          className={`kk-tab${tab === "manuel" ? " is-active" : ""}`}
-          onClick={() => setTab("manuel")}
-        >
-          Manuel Toplu ({emptyBooks.length})
-        </button>
+    <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+      <div className="ka-subtabs-bar">
+        <div className="ka-subtabs-scroll" role="tablist" aria-label="Eşleştirme modları">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "oneri"}
+            className={`ka-subtab${tab === "oneri" ? " is-active" : ""}`}
+            onClick={() => setTab("oneri")}
+          >
+            <Sparkles size={14} aria-hidden />
+            <span>Öneriler ({withSuggestion.length})</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === "manuel"}
+            className={`ka-subtab${tab === "manuel" ? " is-active" : ""}`}
+            onClick={() => setTab("manuel")}
+          >
+            <ListChecks size={14} aria-hidden />
+            <span>Manuel Toplu ({emptyBooks.length})</span>
+          </button>
+        </div>
       </div>
 
       {message && (
-        <div style={{ marginBottom: 12, padding: 12, background: "#ecfdf5", borderRadius: 10, color: "#065f46" }}>
+        <div className="ka-alert-success" role="status">
           {message}
         </div>
       )}
       {error && (
-        <div style={{ marginBottom: 12, padding: 12, background: "#fef2f2", borderRadius: 10, color: "#991b1b" }}>
-          {error}
+        <div className="ka-alert-error" role="alert">
+          <span>{error}</span>
         </div>
       )}
 
       {tab === "oneri" && (
-        <div>
-          <div style={{ display: "flex", gap: 8, marginBottom: 12, flexWrap: "wrap" }}>
-            <button type="button" className="kk-btn kk-btn-on-light" onClick={selectAllSuggested} disabled={busy}>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="ka-toolbar-card">
+            <button type="button" className="ka-pill-btn" onClick={selectAllSuggested} disabled={busy}>
               Önerilenleri seç
             </button>
             <button
               type="button"
-              className="kk-btn kk-btn-active-on-light"
+              className="ka-pill-btn is-primary"
               disabled={!selected.size || busy}
               onClick={confirmSelected}
             >
-              Seçilenleri eşleştir ({selected.size})
+              <CheckCircle2 size={14} aria-hidden />
+              <span>Seçilenleri eşleştir ({selected.size})</span>
             </button>
-            <button type="button" className="kk-btn kk-btn-on-light" onClick={loadSuggestions} disabled={busy}>
-              Yenile
+            <button type="button" className="ka-pill-btn" onClick={loadSuggestions} disabled={busy}>
+              <RefreshCw size={14} aria-hidden />
+              <span>Yenile</span>
             </button>
           </div>
           {loading ? (
-            <div style={{ color: "#64748b" }}>Yükleniyor…</div>
+            <div className="ka-muted">Yükleniyor…</div>
           ) : (
+            <div className="ka-card ka-card-flush">
             <SortableTable
               rows={items}
               rowKey={(r) => r.book_id}
@@ -214,6 +227,7 @@ export default function EslestirmePanel({ refreshKey = 0 }: { refreshKey?: numbe
                   render: (item) => (
                     <input
                       type="checkbox"
+                      aria-label={`${item.book_ad} seç`}
                       disabled={!item.publisher_id || busy}
                       checked={selected.has(item.book_id)}
                       onChange={() => toggle(item.book_id)}
@@ -231,60 +245,74 @@ export default function EslestirmePanel({ refreshKey = 0 }: { refreshKey?: numbe
                   key: "confidence_percent",
                   label: "Güven",
                   type: "number",
-                  render: (item) => (item.publisher_id ? `%${item.confidence_percent}` : "—"),
+                  render: (item) =>
+                    item.publisher_id ? (
+                      <span className={`ka-badge ${item.confidence_percent >= 80 ? "is-good" : item.confidence_percent >= 65 ? "is-primary" : "is-warn"}`}>
+                        %{item.confidence_percent}
+                      </span>
+                    ) : (
+                      <span className="ka-muted">—</span>
+                    ),
                 },
                 {
                   key: "matched_key",
                   label: "İşlem",
+                  sortable: false,
                   type: "text",
                   render: (item) =>
                     item.publisher_id ? (
                       <button
                         type="button"
-                        className="kk-btn kk-btn-on-light"
+                        className="ka-pill-btn is-sm"
                         disabled={busy}
                         onClick={() => confirmOne(item)}
                       >
-                        ✓ Onayla
+                        Onayla
                       </button>
                     ) : (
-                      <span style={{ color: "#94a3b8" }}>Öneri yok</span>
+                      <span className="ka-muted">Öneri yok</span>
                     ),
                 },
               ]}
               emptyLabel="Yayınevi boş kitap bulunamadı."
             />
+            </div>
           )}
         </div>
       )}
 
       {tab === "manuel" && (
-        <div>
-          <div style={{ display: "flex", gap: 12, marginBottom: 12, flexWrap: "wrap", alignItems: "center" }}>
-            <select
-              className="kk-select"
-              value={manualPub}
-              onChange={(e) => setManualPub(e.target.value ? Number(e.target.value) : "")}
-            >
-              <option value="">Yayınevi seç…</option>
-              {publishers.map((p) => (
-                <option key={p.id} value={p.id}>{p.ad}</option>
-              ))}
-            </select>
+        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+          <div className="ka-toolbar-card">
+            <div style={{ minWidth: 220 }}>
+              <AuraSelect
+                size="sm"
+                ariaLabel="Yayınevi seç"
+                value={manualPub ? String(manualPub) : ""}
+                placeholder="Yayınevi seç…"
+                options={[
+                  { value: "", label: "Yayınevi seç…" },
+                  ...publishers.map((p) => ({ value: String(p.id), label: p.ad })),
+                ]}
+                onChange={(val) => setManualPub(val ? Number(val) : "")}
+              />
+            </div>
             <button
               type="button"
-              className="kk-btn kk-btn-active-on-light"
+              className="ka-pill-btn is-primary"
               disabled={!manualPub || !manualSelected.size || busy}
               onClick={runManual}
             >
-              Seçilen {manualSelected.size} kitabı eşleştir
+              <CheckCircle2 size={14} aria-hidden />
+              <span>Seçilen {manualSelected.size} kitabı eşleştir</span>
             </button>
           </div>
           {!publishers.length && (
-            <div style={{ marginBottom: 12, color: "#b45309" }}>
-              Aktif yayınevi yok. Önce Yayınevleri sekmesinden ekleyin.
+            <div className="ka-note">
+              Aktif yayınevi yok. Önce <strong>Yayınevleri</strong> sekmesinden ekleyin.
             </div>
           )}
+          <div className="ka-card ka-card-flush">
           <SortableTable
             rows={emptyBooks}
             rowKey={(b) => b.id}
@@ -296,6 +324,7 @@ export default function EslestirmePanel({ refreshKey = 0 }: { refreshKey?: numbe
                 render: (b) => (
                   <input
                     type="checkbox"
+                    aria-label={`${b.ad} seç`}
                     disabled={busy}
                     checked={manualSelected.has(b.id)}
                     onChange={() => {
@@ -314,6 +343,7 @@ export default function EslestirmePanel({ refreshKey = 0 }: { refreshKey?: numbe
             ]}
             emptyLabel="Yayınevi boş kitap yok."
           />
+          </div>
         </div>
       )}
     </div>

@@ -42,9 +42,8 @@ export default function BookStructurePageClient() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [bookId]);
 
-  const handleDeleteBook = async (id: number) => {
-    const ok = await r.handleDeleteBook(id);
-    if (ok) goList();
+  const handleDeleteBook = (id: number) => {
+    r.handleDeleteBook(id, goList);
   };
 
   if (!Number.isFinite(bookId) || bookId <= 0) return null;

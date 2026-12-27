@@ -51,6 +51,11 @@ class ResourceAnalyticsAccessTest(TestCase):
         )
         self.assertEqual(res.status_code, 403)
 
+    def test_plain_authenticated_user_cannot_view_publisher_match_suggestions(self):
+        self.client.force_authenticate(user=self.plain_user)
+        res = self.client.get('/api/resources/publisher-match/suggestions/', **self.headers)
+        self.assertEqual(res.status_code, 403)
+
     def test_admin_can_view_summary(self):
         self.client.force_authenticate(user=self.admin)
         res = self.client.get(f'{ANALYTICS_URL}summary/', **self.headers)
@@ -113,7 +118,7 @@ class ResourceAnalyticsDataTest(TestCase):
 
     @patch(
         'apps.resources.application.analytics_pdf.render_html_to_pdf',
-        side_effect=lambda html_doc: html_doc.encode('utf-8'),
+        side_effect=lambda html_doc, **_kwargs: html_doc.encode('utf-8'),
     )
     def test_pdf_report_respects_publisher_filter_from_body(self, _render_pdf):
         """PDF export ekrandaki filtreyi (POST body) uygulamalı — query_params boş olsa da."""
@@ -261,3 +266,183 @@ class ResourceAnalyticsDataTest(TestCase):
         self.assertIn('İçerik: Tamam', tamam_html)
         self.assertIn('Kitap Tamam', tamam_html)
         self.assertNotIn('Kitap A', tamam_html)
+
+    def test_book_students_blocks_cross_tenant_idor(self):
+        """Farklı kurum/şube kitabına ait öğrenci listesi döndürülmemeli."""
+        other_kurum = Kurum.objects.create(ad='Diğer Kurum', kod='DGR', aktif_mi=True)
+        other_sube = Sube.objects.create(kurum=other_kurum, ad='Diğer Şube', kod='DGS', aktif_mi=True)
+        other_sinif = SinifSeviyesi.objects.create(
+            ad='10. Sınıf', kod='S10', sira=10, kurum=other_kurum, sube=other_sube,
+        )
+        other_ders = Ders.objects.create(ad='Fizik', kod='FIZ', kurum=other_kurum, sube=other_sube)
+        other_book = ResourceBook.objects.create(
+            ad='Gizli Kitap', kod='GK1', kurum=other_kurum, sube=other_sube,
+            book_type=self.book_type, ders=other_ders, sinif_seviyesi=other_sinif, aktif_mi=True,
+        )
+        other_student = Ogrenci.objects.create(
+            kurum=other_kurum, sube=other_sube, ad='Gizli', soyad='Ogrenci', aktif_mi=True,
+        )
+        StudentResourceAssignment.objects.create(
+            student=other_student, resource_book=other_book, lesson=other_ders,
+            is_active=True, assigned_at=timezone.now(),
+        )
+
+        res = self.client.get(
+            f'{ANALYTICS_URL}book-students/',
+            {'book_id': str(other_book.id)},
+            **self.headers,
+        )
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.data['data'], [])
+
+    def test_invalid_query_params_return_400_or_empty_without_500(self):
+        self.assertEqual(
+            self.client.get(f'{ANALYTICS_URL}book-students/', {'book_id': 'abc'}, **self.headers).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.get(f'{ANALYTICS_URL}idle/', {'days': 'abc'}, **self.headers).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.get(f'{ANALYTICS_URL}usage-trend/', {'months': 'abc'}, **self.headers).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.get(f'{ANALYTICS_URL}hot-incomplete/', {'min_students': 'abc'}, **self.headers).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.get(f'{ANALYTICS_URL}pool-growth/', {'months': 'abc'}, **self.headers).status_code,
+            400,
+        )
+        bad_filter = self.client.get(
+            f'{ANALYTICS_URL}summary/', {'ders': 'abc', 'date_from': '2026-99-99'}, **self.headers,
+        )
+        self.assertEqual(bad_filter.status_code, 200)
+        self.assertEqual(bad_filter.data['data']['total_books'], 0)
+
+    def test_pool_growth_includes_removed_only_month(self):
+        now = timezone.now()
+        last_month = (now.replace(day=1) - timezone.timedelta(days=5))
+        removed_only_book = ResourceBook.objects.create(
+            ad='Kaldırılan Kitap', kod='KK', kurum=self.kurum, sube=self.sube,
+            book_type=self.book_type, ders=self.ders, sinif_seviyesi=self.sinif, aktif_mi=True,
+        )
+        old_assign = StudentResourceAssignment.objects.create(
+            student=self.student, resource_book=removed_only_book, lesson=self.ders,
+            is_active=False, deleted_at=last_month,
+        )
+        StudentResourceAssignment.objects.filter(pk=old_assign.pk).update(
+            assigned_at=now - timezone.timedelta(days=400),
+        )
+        res = self.client.get(f'{ANALYTICS_URL}pool-growth/', {'months': '6'}, **self.headers)
+        self.assertEqual(res.status_code, 200)
+        ym = last_month.strftime('%Y-%m')
+        hit = next((r for r in res.data['data'] if r['month'] == ym), None)
+        self.assertIsNotNone(hit)
+        self.assertEqual(hit['added'], 0)
+        self.assertEqual(hit['removed'], 1)
+        self.assertEqual(hit['net'], -1)
+
+    @patch(
+        'apps.resources.application.analytics_pdf.render_html_to_pdf',
+        side_effect=RuntimeError('SECRET_INTERNAL_PATH=/etc/secret'),
+    )
+    def test_report_pdf_does_not_leak_internal_exception(self, _mock_pdf):
+        res = self.client.post(
+            f'{ANALYTICS_URL}report-pdf/', {'report_type': 'ozet'}, format='json', **self.headers,
+        )
+        self.assertEqual(res.status_code, 500)
+        self.assertNotIn('SECRET_INTERNAL_PATH', res.data['error'])
+        self.assertIn('PDF oluşturulamadı', res.data['error'])
+
+    def test_publisher_match_invalid_min_confidence_returns_400(self):
+        res = self.client.get(
+            '/api/resources/publisher-match/suggestions/',
+            {'min_confidence': 'not-a-float'},
+            **self.headers,
+        )
+        self.assertEqual(res.status_code, 400)
+
+    def test_analytics_bundle_and_xlsx_export(self):
+        r_bundle = self.client.get(f'{ANALYTICS_URL}bundle/', **self.headers)
+        self.assertEqual(r_bundle.status_code, 200)
+        bdata = r_bundle.data['data']
+        self.assertIn('summary', bdata)
+        self.assertIn('action_items', bdata)
+        self.assertIn('priority', bdata)
+        self.assertIn('usage_rate', bdata)
+
+        r_xlsx = self.client.post(
+            f'{ANALYTICS_URL}report-xlsx/',
+            {'report_type': 'ozet'},
+            format='json',
+            **self.headers,
+        )
+        self.assertEqual(r_xlsx.status_code, 200)
+        self.assertTrue(r_xlsx.content.startswith(b'PK'))
+        self.assertIn('spreadsheetml', r_xlsx['Content-Type'])
+
+        r_inc = self.client.get(f'{ANALYTICS_URL}incomplete/', **self.headers)
+        self.assertEqual(r_inc.status_code, 200)
+        self.assertTrue(all('unit_count' in row for row in r_inc.data['data']))
+
+    def test_by_creator_tracks_books_units_and_legacy_unknown(self):
+        from apps.resources.models import ResourceUnit
+
+        r_book = self.client.post(
+            '/api/resources/books/',
+            {
+                'ad': 'Yeni Kitap',
+                'kod': 'YK-CR-1',
+                'book_type': self.book_type.id,
+                'ders': self.ders.id,
+                'sinif_seviyesi': self.sinif.id,
+            },
+            format='json',
+            **self.headers,
+        )
+        self.assertEqual(r_book.status_code, 201, r_book.data)
+        new_book_id = r_book.data['data']['id']
+        self.assertEqual(ResourceBook.objects.get(pk=new_book_id).created_by_id, self.admin.id)
+        r_book_get = self.client.get(f'/api/resources/books/{new_book_id}/', **self.headers)
+        self.assertEqual(r_book_get.status_code, 200)
+        self.assertEqual(r_book_get.data['data']['created_by_id'], self.admin.id)
+
+        r_unit = self.client.post(
+            '/api/resources/units/',
+            {'book': new_book_id, 'ad': 'Ünite 1', 'kod': 'U1'},
+            format='json',
+            **self.headers,
+        )
+        self.assertEqual(r_unit.status_code, 201, r_unit.data)
+        self.assertEqual(ResourceUnit.objects.get(pk=r_unit.data['data']['id']).created_by_id, self.admin.id)
+
+        res = self.client.get(f'{ANALYTICS_URL}by-creator/', **self.headers)
+        self.assertEqual(res.status_code, 200)
+        payload = res.data['data']
+        self.assertEqual(payload['summary']['tracked_books'], 1)
+        self.assertEqual(payload['summary']['legacy_unknown_books'], 2)
+        self.assertEqual(payload['summary']['tracked_units'], 1)
+
+        me = next(c for c in payload['creators'] if c['user_id'] == self.admin.id)
+        self.assertEqual(me['book_count'], 1)
+        self.assertEqual(me['unit_count'], 1)
+
+        unknown = next(c for c in payload['creators'] if c['is_unknown'])
+        self.assertEqual(unknown['book_count'], 2)
+
+        r_xlsx = self.client.post(
+            f'{ANALYTICS_URL}report-xlsx/',
+            {'report_type': 'ekleyenler'},
+            format='json',
+            **self.headers,
+        )
+        self.assertEqual(r_xlsx.status_code, 200)
+        self.assertTrue(r_xlsx.content.startswith(b'PK'))
+
+        html_doc = build_analytics_html(self._analytics_request({}), 'ekleyenler')
+        self.assertIn('Ekleyenler Raporu', html_doc)
+        self.assertIn('Yeni Kitap', html_doc)
+        self.assertIn('Bilinmiyor (eski kayıt)', html_doc)

@@ -115,6 +115,7 @@ export default function OgrenciProfilKart({
     data.sinif_seviyesi?.ad,
     data.alan?.ad,
     age ? `${age} yaş` : null,
+    data.okul_no ? `No: ${data.okul_no}` : null,
   ].filter(Boolean) as string[];
 
   const hasMoreActions = Boolean(onEditClick || onDeactivateClick);

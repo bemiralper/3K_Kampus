@@ -7,23 +7,32 @@
  * - Dolap Ekle (Tek / Toplu, canlı önizleme)
  * - Öğrenciye Hızlı İzin Ver
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import AppDatePicker from '@/components/ui/AppDatePicker';
 import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
 import {
+  HALL_STATUS_LABELS,
   LOCK_TYPE_LABELS,
   LOCKER_SIZE_LABELS,
   LOCKER_STATUS_LABELS,
+  SEAT_TYPE_LABELS,
   bulkCreateEtutLockers,
   bulkCreateEtutSeats,
   createEtutExemption,
   createEtutHall,
   createEtutLocker,
+  patchEtutHall,
+  patchEtutSeat,
   todayIstanbulIso,
+  type EtutHall,
+  type FloorSeat,
+  type HallStatus,
   type LockerLockType,
   type LockerSize,
   type LockerStatus,
   type RepeatMode,
+  type SeatStatus,
+  type SeatType,
 } from '@/lib/etut-merkezi-api';
 import { EtutOverlay } from './EtutModalStack';
 import './etut-merkezi.css';
@@ -138,6 +147,298 @@ export function AddHallModal({
           <input id="nh-cnt" type="number" min={0} max={300} className="etut-input" value={seatCount} onChange={(e) => setSeatCount(e.target.value)} />
         </div>
       </div>
+    </EtutOverlay>
+  );
+}
+
+export function EditHallModal({
+  open,
+  hall,
+  onClose,
+  onDone,
+  onRequestDelete,
+  onError,
+}: {
+  open: boolean;
+  hall: EtutHall | null;
+  onClose: () => void;
+  onDone: (msg: string) => void;
+  onRequestDelete: (hall: EtutHall) => void;
+  onError: (msg: string) => void;
+}) {
+  const [ad, setAd] = useState('');
+  const [kod, setKod] = useState('');
+  const [kapasite, setKapasite] = useState('0');
+  const [durum, setDurum] = useState<HallStatus>('ACTIVE');
+  const [maxGeciciSaat, setMaxGeciciSaat] = useState('4');
+  const [aciklama, setAciklama] = useState('');
+  const [kurallar, setKurallar] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    if (!open || !hall) return;
+    setAd(hall.ad || '');
+    setKod(hall.kod || '');
+    setKapasite(String(hall.kapasite ?? 0));
+    setDurum(hall.durum || 'ACTIVE');
+    setMaxGeciciSaat(String(hall.max_gecici_sure_saat ?? 4));
+    setAciklama(hall.aciklama || '');
+    setKurallar(hall.kurallar || '');
+  }, [open, hall]);
+
+  const handleSave = async () => {
+    if (!hall) return;
+    if (!ad.trim() || !kod.trim()) {
+      onError('Salon adı ve kodu zorunludur.');
+      return;
+    }
+    setSaving(true);
+    const res = await patchEtutHall(hall.id, {
+      ad: ad.trim(),
+      kod: kod.trim().toUpperCase(),
+      kapasite: Math.max(0, Number.parseInt(kapasite, 10) || 0),
+      durum,
+      max_gecici_sure_saat: Math.max(1, Math.min(24, Number.parseInt(maxGeciciSaat, 10) || 4)),
+      aciklama: aciklama.trim(),
+      kurallar: kurallar.trim(),
+    });
+    setSaving(false);
+    if (res.success && res.data) {
+      onDone(`${res.data.ad} güncellendi.`);
+      onClose();
+    } else {
+      onError(res.error || 'Salon güncellenemedi.');
+    }
+  };
+
+  const hasActiveSeats = (hall?.dolu_masa ?? 0) > 0 || (hall?.gecici_masa ?? 0) > 0;
+
+  return (
+    <EtutOverlay
+      open={open && Boolean(hall)}
+      title={hall ? `Salon Düzenle · ${hall.ad}` : 'Salon Düzenle'}
+      onClose={onClose}
+      footer={
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="etut-btn is-danger"
+            disabled={saving || !hall || hasActiveSeats}
+            title={hasActiveSeats ? 'Aktif öğrenci ataması veya geçici oturma bulunan salon silinemez.' : 'Salonu sil'}
+            onClick={() => hall && onRequestDelete(hall)}
+          >
+            Salonu Sil
+          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="etut-btn" onClick={onClose} disabled={saving}>Vazgeç</button>
+            <button type="button" className="etut-btn is-primary" disabled={saving} onClick={() => void handleSave()}>
+              {saving ? 'Kaydediliyor…' : 'Kaydet'}
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <div className="etut-row-2">
+        <div className="etut-field">
+          <label htmlFor="eh-ad">Salon Adı</label>
+          <input id="eh-ad" className="etut-input" value={ad} onChange={(e) => setAd(e.target.value)} />
+        </div>
+        <div className="etut-field">
+          <label htmlFor="eh-kod">Kısa Kod</label>
+          <input id="eh-kod" className="etut-input" value={kod} onChange={(e) => setKod(e.target.value)} />
+        </div>
+      </div>
+      <div className="etut-row-2">
+        <div className="etut-field">
+          <label htmlFor="eh-kap">Kapasite</label>
+          <input id="eh-kap" type="number" min={0} className="etut-input" value={kapasite} onChange={(e) => setKapasite(e.target.value)} />
+        </div>
+        <div className="etut-field">
+          <label htmlFor="eh-durum">Durum</label>
+          <AuraSelect
+            id="eh-durum"
+            size="sm"
+            value={durum}
+            options={(Object.keys(HALL_STATUS_LABELS) as HallStatus[]).map((k) => ({
+              value: k,
+              label: HALL_STATUS_LABELS[k],
+            }))}
+            onChange={(val) => setDurum((val as HallStatus) || 'ACTIVE')}
+          />
+        </div>
+      </div>
+      <div className="etut-field">
+        <label htmlFor="eh-max">Geçici Oturma Üst Süresi (saat)</label>
+        <input id="eh-max" type="number" min={1} max={24} className="etut-input" value={maxGeciciSaat} onChange={(e) => setMaxGeciciSaat(e.target.value)} />
+      </div>
+      <div className="etut-field">
+        <label htmlFor="eh-acik">Açıklama</label>
+        <textarea id="eh-acik" className="etut-textarea" value={aciklama} onChange={(e) => setAciklama(e.target.value)} />
+      </div>
+      <div className="etut-field">
+        <label htmlFor="eh-kurallar">Salon Kuralları</label>
+        <textarea id="eh-kurallar" className="etut-textarea" value={kurallar} onChange={(e) => setKurallar(e.target.value)} />
+      </div>
+      {hasActiveSeats && (
+        <div style={{ fontSize: 12, color: 'var(--etut-muted)' }}>
+          Bu salonda aktif atama veya geçici oturma bulunduğu için silme işlemi kapalıdır.
+        </div>
+      )}
+    </EtutOverlay>
+  );
+}
+
+export function EditSeatModal({
+  open,
+  hallId,
+  seat,
+  onClose,
+  onDone,
+  onRequestDelete,
+  onError,
+}: {
+  open: boolean;
+  hallId: string;
+  seat: FloorSeat | null;
+  onClose: () => void;
+  onDone: (msg: string) => void;
+  onRequestDelete: (seat: FloorSeat) => void;
+  onError: (msg: string) => void;
+}) {
+  const [etiket, setEtiket] = useState('');
+  const [bolge, setBolge] = useState('Ana Alan');
+  const [masaTipi, setMasaTipi] = useState<SeatType>('STANDARD');
+  const [priz, setPriz] = useState(false);
+  const [lamba, setLamba] = useState(false);
+  const [durum, setDurum] = useState<'AVAILABLE' | 'MAINTENANCE'>('AVAILABLE');
+  const [saving, setSaving] = useState(false);
+
+  const isOccupied = Boolean(seat?.student || seat?.assignment_id || seat?.temp_id);
+
+  useEffect(() => {
+    if (!open || !seat) return;
+    setEtiket(seat.etiket || '');
+    setBolge(seat.bolge || 'Ana Alan');
+    setMasaTipi(seat.masa_tipi || 'STANDARD');
+    setPriz(Boolean(seat.priz_var_mi));
+    setLamba(Boolean(seat.lamba_var_mi));
+    setDurum(seat.durum === 'MAINTENANCE' ? 'MAINTENANCE' : 'AVAILABLE');
+  }, [open, seat]);
+
+  const handleSave = async () => {
+    if (!seat || !hallId) return;
+    setSaving(true);
+    const payload: Partial<{
+      etiket: string;
+      bolge: string;
+      masa_tipi: SeatType;
+      priz_var_mi: boolean;
+      lamba_var_mi: boolean;
+      durum: SeatStatus;
+    }> = {
+      etiket: etiket.trim(),
+      bolge: bolge.trim(),
+      masa_tipi: masaTipi,
+      priz_var_mi: priz,
+      lamba_var_mi: lamba,
+    };
+    if (!isOccupied) {
+      payload.durum = durum;
+    }
+    const res = await patchEtutSeat(hallId, seat.id, payload);
+    setSaving(false);
+    if (res.success) {
+      onDone(`Masa ${seat.masa_no} güncellendi.`);
+      onClose();
+    } else {
+      onError(res.error || 'Masa güncellenemedi.');
+    }
+  };
+
+  return (
+    <EtutOverlay
+      open={open && Boolean(seat)}
+      title={seat ? `Masa Düzenle · ${seat.masa_no}` : 'Masa Düzenle'}
+      onClose={onClose}
+      footer={
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', gap: 8, flexWrap: 'wrap' }}>
+          <button
+            type="button"
+            className="etut-btn is-danger"
+            disabled={saving || !seat || isOccupied}
+            title={isOccupied ? 'Aktif öğrenci ataması bulunan masa silinemez.' : 'Masayı sil'}
+            onClick={() => seat && onRequestDelete(seat)}
+          >
+            Masayı Sil
+          </button>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" className="etut-btn" onClick={onClose} disabled={saving}>Vazgeç</button>
+            <button type="button" className="etut-btn is-primary" disabled={saving} onClick={() => void handleSave()}>
+              {saving ? 'Kaydediliyor…' : 'Kaydet'}
+            </button>
+          </div>
+        </div>
+      }
+    >
+      <div className="etut-row-2">
+        <div className="etut-field">
+          <label htmlFor="es-etiket">Etiket (opsiyonel)</label>
+          <input id="es-etiket" className="etut-input" placeholder="Örn. Pencere Kenarı" value={etiket} onChange={(e) => setEtiket(e.target.value)} />
+        </div>
+        <div className="etut-field">
+          <label htmlFor="es-bolge">Bölge</label>
+          <input id="es-bolge" className="etut-input" placeholder="Örn. Ana Alan" value={bolge} onChange={(e) => setBolge(e.target.value)} />
+        </div>
+      </div>
+      <div className="etut-row-2">
+        <div className="etut-field">
+          <label htmlFor="es-tip">Masa Tipi</label>
+          <AuraSelect
+            id="es-tip"
+            size="sm"
+            value={masaTipi}
+            options={(Object.keys(SEAT_TYPE_LABELS) as SeatType[]).map((k) => ({
+              value: k,
+              label: SEAT_TYPE_LABELS[k],
+            }))}
+            onChange={(val) => setMasaTipi((val as SeatType) || 'STANDARD')}
+          />
+        </div>
+        <div className="etut-field">
+          <label htmlFor="es-durum">Masa Durumu</label>
+          {isOccupied ? (
+            <div className="etut-input" style={{ display: 'flex', alignItems: 'center', opacity: 0.72 }}>
+              Dolu (önce masayı boşaltın)
+            </div>
+          ) : (
+            <AuraSelect
+              id="es-durum"
+              size="sm"
+              value={durum}
+              options={[
+                { value: 'AVAILABLE', label: 'Müsait' },
+                { value: 'MAINTENANCE', label: 'Bakımda' },
+              ]}
+              onChange={(val) => setDurum(val === 'MAINTENANCE' ? 'MAINTENANCE' : 'AVAILABLE')}
+            />
+          )}
+        </div>
+      </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <input type="checkbox" checked={priz} onChange={(e) => setPriz(e.target.checked)} />
+          Priz var
+        </label>
+        <label style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
+          <input type="checkbox" checked={lamba} onChange={(e) => setLamba(e.target.checked)} />
+          Lamba var
+        </label>
+      </div>
+      {isOccupied && (
+        <div style={{ fontSize: 12, color: 'var(--etut-muted)' }}>
+          Bu masada aktif atama bulunduğu için durum değiştirme ve silme işlemleri kapalıdır.
+        </div>
+      )}
     </EtutOverlay>
   );
 }

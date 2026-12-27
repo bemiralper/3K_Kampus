@@ -141,9 +141,10 @@ def _lookup_by_kod_or_ad(raw: str, by_kod: dict, by_ad: dict):
 
 
 class BulkBookImportService:
-    def __init__(self, *, kurum_id: int, sube_id: int):
+    def __init__(self, *, kurum_id: int, sube_id: int, created_by=None):
         self.kurum_id = kurum_id
         self.sube_id = sube_id
+        self.created_by = created_by
         book_types = list(BookType.objects.filter(aktif_mi=True).order_by('sira', 'ad'))
         dersler = list(Ders.objects.filter(aktif_mi=True, sube_id=sube_id).order_by('ad'))
         siniflar = list(
@@ -323,6 +324,8 @@ class BulkBookImportService:
                 zorluk_max=zorluk_max,
                 aciklama=str(raw.get('aciklama') or '').strip(),
                 aktif_mi=True,
+                created_by=self.created_by,
+                updated_by=self.created_by,
             )
             to_create.append((book, sinif_list))
 

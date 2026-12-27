@@ -72,11 +72,14 @@ def book_export_cell(book, key: str) -> str:
     if key == 'zorluk':
         return _zorluk_label(book)
     if key == 'unit_count':
-        return str(getattr(book, 'db_unit_count', None) or book.unit_count or 0)
+        val = getattr(book, 'db_unit_count', None)
+        return str(val if val is not None else (book.unit_count or 0))
     if key == 'topic_count':
-        return str(getattr(book, 'db_topic_count', None) or book.topic_count or 0)
+        val = getattr(book, 'db_topic_count', None)
+        return str(val if val is not None else (book.topic_count or 0))
     if key == 'content_count':
-        return str(getattr(book, 'db_content_count', None) or book.content_count or 0)
+        val = getattr(book, 'db_content_count', None)
+        return str(val if val is not None else (book.content_count or 0))
     if key == 'aktif':
         return 'Evet' if book.aktif_mi else 'Hayır'
     if key == 'aciklama':

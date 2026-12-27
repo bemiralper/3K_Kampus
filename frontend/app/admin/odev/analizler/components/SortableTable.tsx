@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Inbox } from "lucide-react";
 
 export type SortableColumn<T> = {
   key: keyof T & string;
@@ -8,6 +9,7 @@ export type SortableColumn<T> = {
   /** Sütun başlığında tooltip olarak gösterilir */
   hint?: string;
   type?: "text" | "number";
+  sortable?: boolean;
   render?: (row: T, index: number) => React.ReactNode;
 };
 
@@ -59,28 +61,60 @@ export default function SortableTable<T extends Record<string, any>>({
   };
 
   return (
-    <div style={{ overflowX: "auto" }}>
-      <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
+    <div className="ka-table-wrap">
+      <table className="ka-table">
         <thead>
-          <tr style={{ background: "#f8fafc", textAlign: "left" }}>
-            <th style={{ padding: "8px 10px", width: 48, color: "#64748b" }}>#</th>
+          <tr>
+            <th className="ka-th-index">#</th>
             {columns.map((col) => {
-              const active = sortKey === col.key;
+              const canSort = col.sortable ?? Boolean(col.label.trim());
+              const active = canSort && sortKey === col.key;
+              const isNum = col.type === "number" && Boolean(col.label.trim());
+              const classes = [
+                canSort ? "is-sortable" : "",
+                active ? "is-sorted" : "",
+                isNum ? "is-num" : "",
+              ]
+                .filter(Boolean)
+                .join(" ");
               return (
                 <th
                   key={col.key}
-                  style={{
-                    padding: "8px 10px",
-                    cursor: "pointer",
-                    userSelect: "none",
-                    whiteSpace: "nowrap",
-                    color: active ? "#0061a6" : undefined,
-                  }}
-                  onClick={() => onHeaderClick(col.key)}
-                  title={col.hint ? `${col.hint} (sıralamak için tıklayın)` : "Sıralamak için tıklayın"}
+                  className={classes || undefined}
+                  aria-sort={canSort ? (active ? (sortDir === "asc" ? "ascending" : "descending") : "none") : undefined}
+                  tabIndex={canSort ? 0 : undefined}
+                  onClick={canSort ? () => onHeaderClick(col.key) : undefined}
+                  onKeyDown={
+                    canSort
+                      ? (e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            onHeaderClick(col.key);
+                          }
+                        }
+                      : undefined
+                  }
+                  title={
+                    canSort
+                      ? col.hint
+                        ? `${col.hint} (sıralamak için tıklayın)`
+                        : "Sıralamak için tıklayın"
+                      : col.hint
+                  }
                 >
-                  {col.label}
-                  {active ? (sortDir === "asc" ? " ↑" : " ↓") : ""}
+                  <span className="ka-th-inner">
+                    <span>{col.label}</span>
+                    {canSort &&
+                      (active ? (
+                        sortDir === "asc" ? (
+                          <ArrowUp size={12} className="ka-th-sort-icon" aria-hidden />
+                        ) : (
+                          <ArrowDown size={12} className="ka-th-sort-icon" aria-hidden />
+                        )
+                      ) : (
+                        <ArrowUpDown size={12} className="ka-th-sort-icon" aria-hidden />
+                      ))}
+                  </span>
                 </th>
               );
             })}
@@ -88,25 +122,30 @@ export default function SortableTable<T extends Record<string, any>>({
         </thead>
         <tbody>
           {sorted.map((row, i) => (
-            <tr
-              key={rowKey ? rowKey(row, i) : i}
-              style={{ borderTop: "1px solid #e2e8f0" }}
-            >
-              <td style={{ padding: "8px 10px", color: "#94a3b8" }}>{i + 1}</td>
-              {columns.map((col) => (
-                <td key={col.key} style={{ padding: "8px 10px" }}>
-                  {col.render ? col.render(row, i) : (row[col.key] as React.ReactNode)}
-                </td>
-              ))}
+            <tr key={rowKey ? rowKey(row, i) : i}>
+              <td className="ka-td-index">{i + 1}</td>
+              {columns.map((col) => {
+                const isNum = col.type === "number" && Boolean(col.label.trim());
+                const rawVal = row[col.key];
+                const defaultCell =
+                  col.type === "number" && typeof rawVal === "number" && Number.isFinite(rawVal)
+                    ? rawVal.toLocaleString("tr-TR")
+                    : (rawVal as React.ReactNode);
+                return (
+                  <td key={col.key} className={isNum ? "is-num" : undefined}>
+                    {col.render ? col.render(row, i) : defaultCell}
+                  </td>
+                );
+              })}
             </tr>
           ))}
           {!sorted.length && (
             <tr>
-              <td
-                colSpan={columns.length + 1}
-                style={{ padding: 16, color: "#64748b" }}
-              >
-                {emptyLabel}
+              <td colSpan={columns.length + 1} className="ka-empty-cell">
+                <div className="ka-empty-inner">
+                  <Inbox size={20} strokeWidth={1.7} aria-hidden />
+                  <span>{emptyLabel}</span>
+                </div>
               </td>
             </tr>
           )}

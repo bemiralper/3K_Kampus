@@ -3845,10 +3845,14 @@
 }
 
 :is(.coach-shell, .admin-odev-scope) .ok-summary-panel .ok-btn-primary {
+  display: flex !important;
+  align-items: center !important;
+  justify-content: center !important;
   min-height: 36px !important;
   height: 36px !important;
   padding: 0 14px !important;
   font-size: 12.5px !important;
+  line-height: 1.2 !important;
   border-radius: 999px !important;
   background: linear-gradient(135deg, #0262a7 0%, #014e87 100%) !important;
   border: 0 !important;

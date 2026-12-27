@@ -56,6 +56,31 @@ import type {
 // ───── initial form values ─────
 const CURRENT_YEAR = new Date().getFullYear();
 
+function formatApiError(err: unknown, fallback = "İşlem başarısız"): string {
+  if (!err) return fallback;
+  if (typeof err === "string") return err;
+  if (typeof err === "object") {
+    const parts: string[] = [];
+    for (const [key, val] of Object.entries(err as Record<string, unknown>)) {
+      if (Array.isArray(val)) {
+        parts.push(`${key}: ${val.map(String).join(", ")}`);
+      } else if (val != null) {
+        parts.push(`${key}: ${String(val)}`);
+      }
+    }
+    return parts.join(" · ") || fallback;
+  }
+  return fallback;
+}
+
+type ConfirmDialogState = {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  onConfirm: () => Promise<void>;
+};
+
 const INITIAL_BOOK_FORM: BookFormData = {
   ad: "", kod: "", book_type: "", ders: "", sinif_seviyeleri: [],
   publisher: null, yayinevi: "", yazar: "", yayin_yili: String(CURRENT_YEAR), toplam_sayfa: "",
@@ -207,10 +232,36 @@ export function useResources(opts: UseResourcesOptions = {}) {
 
   // ───── Toast ─────
   const [toast, setToast] = useState<Toast | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const showToast = useCallback((message: string, type: Toast["type"] = "success") => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
     setToast({ message, type });
-    setTimeout(() => setToast(null), 3000);
+    toastTimerRef.current = setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3500);
   }, []);
+
+  useEffect(() => () => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+  }, []);
+
+  // ───── Confirm dialog (replaces window.confirm) ─────
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [confirmLoading, setConfirmLoading] = useState(false);
+  const closeConfirmDialog = useCallback(() => {
+    if (!confirmLoading) setConfirmDialog(null);
+  }, [confirmLoading]);
+  const executeConfirmDialog = useCallback(async () => {
+    if (!confirmDialog || confirmLoading) return;
+    setConfirmLoading(true);
+    try {
+      await confirmDialog.onConfirm();
+    } finally {
+      setConfirmLoading(false);
+      setConfirmDialog(null);
+    }
+  }, [confirmDialog, confirmLoading]);
 
   // ═══════ FETCH ═══════
   // Arama istemci tarafında (filteredBooks); her tuşta API çağırmak worker timeout üretir.
@@ -413,7 +464,7 @@ export function useResources(opts: UseResourcesOptions = {}) {
   const resetBookTypeForm = () => setBookTypeForm({ ...INITIAL_BOOKTYPE_FORM });
 
   const openBookTypeForEdit = (bt: BookType) => {
-    setBookTypeForm({ id: bt.id, kod: bt.kod, ad: bt.ad, renk: bt.renk, ikon: bt.ikon, sira: 0 });
+    setBookTypeForm({ id: bt.id, kod: bt.kod, ad: bt.ad, renk: bt.renk, ikon: bt.ikon, sira: (bt as BookType & { sira?: number }).sira ?? 0 });
   };
 
   const saveBookType = async () => {
@@ -425,18 +476,25 @@ export function useResources(opts: UseResourcesOptions = {}) {
         ? await updateBookType(bookTypeForm.id, payload)
         : await createBookType(payload);
       if (result.success) { resetBookTypeForm(); fetchMetadata(); showToast("✅ Kitap türü kaydedildi"); }
-      else showToast(`❌ ${result.error || "Kayıt hatası"}`, "error");
+      else showToast(`❌ ${formatApiError(result.error, "Kayıt hatası")}`, "error");
     } catch { showToast("❌ Kayıt sırasında hata oluştu", "error"); }
     finally { setBookTypeLoading(false); }
   };
 
-  const deleteBookTypeHandler = async (id: number) => {
-    if (!confirm("⚠️ Bu türü silmek istediğinize emin misiniz?\nBu işlem geri alınamaz!")) return;
-    try {
-      const result = await deleteBookType(id);
-      if (result.success) { fetchMetadata(); showToast("✅ Tür silindi"); }
-      else showToast(`❌ ${result.error || "Silme hatası"}`, "error");
-    } catch { showToast("❌ Silme hatası", "error"); }
+  const deleteBookTypeHandler = (id: number) => {
+    setConfirmDialog({
+      title: "Kitap Türünü Sil",
+      message: "Bu türü silmek istediğinize emin misiniz?\nBu işlem geri alınamaz.",
+      confirmLabel: "Sil",
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const result = await deleteBookType(id);
+          if (result.success) { fetchMetadata(); showToast("✅ Tür silindi"); }
+          else showToast(`❌ ${formatApiError(result.error, "Silme hatası")}`, "error");
+        } catch { showToast("❌ Silme hatası", "error"); }
+      },
+    });
   };
 
   // ═══════ DRAWER OPEN ═══════
@@ -470,7 +528,7 @@ export function useResources(opts: UseResourcesOptions = {}) {
         zorluk_min: book.zorluk_min != null ? String(book.zorluk_min) : "",
         zorluk_max: book.zorluk_max != null ? String(book.zorluk_max) : "",
         isbn: book.isbn || "", kapak_url: book.kapak_url || "", aciklama: book.aciklama || "",
-        aktif_mi: book.aktif_mi, icerik_tamamlandi_mi: book.icerik_tamamlandi_mi ?? false, sira: 0,
+        aktif_mi: book.aktif_mi, icerik_tamamlandi_mi: book.icerik_tamamlandi_mi ?? false, sira: book.sira ?? 0,
       });
     } else {
       resetBookForm();
@@ -481,7 +539,7 @@ export function useResources(opts: UseResourcesOptions = {}) {
   const openUnitDrawer = (action: "create" | "edit", unit?: ResourceUnit) => {
     setDrawerMode("unit"); setDrawerAction(action); setDrawerError(null);
     if (action === "edit" && unit) {
-      setUnitForm({ id: unit.id, book: selectedBook?.id || null, ad: unit.ad, kod: unit.kod, sira: unit.sira, aciklama: "", aktif_mi: unit.aktif_mi });
+      setUnitForm({ id: unit.id, book: selectedBook?.id || null, ad: unit.ad, kod: unit.kod, sira: unit.sira, aciklama: unit.aciklama || "", aktif_mi: unit.aktif_mi });
     } else resetUnitForm();
     setDrawerOpen(true);
   };
@@ -489,7 +547,7 @@ export function useResources(opts: UseResourcesOptions = {}) {
   const openTopicDrawer = (action: "create" | "edit", unitId: number, topic?: ResourceTopic) => {
     setDrawerMode("topic"); setDrawerAction(action); setDrawerError(null);
     if (action === "edit" && topic) {
-      setTopicForm({ id: topic.id, unit: unitId, ad: topic.ad, kod: topic.kod, sira: topic.sira, aciklama: "", aktif_mi: topic.aktif_mi });
+      setTopicForm({ id: topic.id, unit: unitId, ad: topic.ad, kod: topic.kod, sira: topic.sira, aciklama: topic.aciklama || "", aktif_mi: topic.aktif_mi });
     } else setTopicForm({ ...INITIAL_TOPIC_FORM, unit: unitId });
     setDrawerOpen(true);
   };
@@ -500,12 +558,15 @@ export function useResources(opts: UseResourcesOptions = {}) {
       setContentForm({
         id: content.id, topic: topicId, ad: content.ad, content_type: content.content_type,
         sira: content.sira,
-        question_count: content.question_count ? String(content.question_count) : "",
+        question_count: content.question_count != null ? String(content.question_count) : "",
         difficulty: content.difficulty || "MIXED",
-        page_start: content.page_start ? String(content.page_start) : "",
-        page_end: content.page_end ? String(content.page_end) : "",
-        estimated_minutes: content.estimated_minutes ? String(content.estimated_minutes) : "",
-        video_url: content.video_url || "", video_duration: "", aciklama: "", aktif_mi: content.aktif_mi,
+        page_start: content.page_start != null ? String(content.page_start) : "",
+        page_end: content.page_end != null ? String(content.page_end) : "",
+        estimated_minutes: content.estimated_minutes != null ? String(content.estimated_minutes) : "",
+        video_url: content.video_url || "",
+        video_duration: content.video_duration != null ? String(content.video_duration) : "",
+        aciklama: content.aciklama || "",
+        aktif_mi: content.aktif_mi,
       });
     } else setContentForm({ ...INITIAL_CONTENT_FORM, topic: topicId });
     setDrawerOpen(true);
@@ -552,21 +613,36 @@ export function useResources(opts: UseResourcesOptions = {}) {
   const handleSaveBook = async () => {
     setDrawerLoading(true); setDrawerError(null);
     try {
+      if (!bookForm.ad.trim()) {
+        setDrawerError("Kitap adı zorunludur.");
+        setDrawerLoading(false);
+        return;
+      }
+      if (!bookForm.book_type) {
+        setDrawerError("Kitap türü seçin.");
+        setDrawerLoading(false);
+        return;
+      }
+      if (!bookForm.ders) {
+        setDrawerError("Ders seçin.");
+        setDrawerLoading(false);
+        return;
+      }
       if (!bookForm.sinif_seviyeleri.length) {
         setDrawerError("En az bir sınıf seviyesi seçin.");
         setDrawerLoading(false);
         return;
       }
       const body = {
-        ad: bookForm.ad,
+        ad: bookForm.ad.trim(),
         book_type: parseInt(bookForm.book_type, 10),
-        ders: parseInt(bookForm.ders),
+        ders: parseInt(bookForm.ders, 10),
         sinif_seviyeleri: bookForm.sinif_seviyeleri,
         sinif_seviyesi: bookForm.sinif_seviyeleri[0],
         publisher: bookForm.publisher,
         yazar: bookForm.yazar,
-        yayin_yili: bookForm.yayin_yili ? parseInt(bookForm.yayin_yili) : null,
-        toplam_sayfa: bookForm.toplam_sayfa ? parseInt(bookForm.toplam_sayfa) : null,
+        yayin_yili: bookForm.yayin_yili ? parseInt(bookForm.yayin_yili, 10) : null,
+        toplam_sayfa: bookForm.toplam_sayfa ? parseInt(bookForm.toplam_sayfa, 10) : null,
         zorluk_min: bookForm.zorluk_min !== "" ? parseInt(bookForm.zorluk_min, 10) : null,
         zorluk_max: bookForm.zorluk_max !== "" ? parseInt(bookForm.zorluk_max, 10) : null,
         isbn: bookForm.isbn,
@@ -599,7 +675,7 @@ export function useResources(opts: UseResourcesOptions = {}) {
         }
         notifyResourcesChanged({ type: editingId ? "book-update" : "book-create" });
         showToast(`✅ Kitap ${editingId ? "güncellendi" : "oluşturuldu"}`);
-      } else setDrawerError(typeof result.error === "object" ? JSON.stringify(result.error) : (result.error ?? "Hata"));
+      } else setDrawerError(formatApiError(result.error, "Kayıt hatası"));
     } catch { setDrawerError("Kayıt sırasında hata oluştu"); }
     finally { setDrawerLoading(false); }
   };
@@ -614,6 +690,11 @@ export function useResources(opts: UseResourcesOptions = {}) {
     try {
       if (!selectedBook?.id) {
         setDrawerError("Kitap seçilmedi");
+        setDrawerLoading(false);
+        return;
+      }
+      if (!unitForm.ad.trim()) {
+        setDrawerError("Ünite adı zorunludur.");
         setDrawerLoading(false);
         return;
       }
@@ -633,7 +714,7 @@ export function useResources(opts: UseResourcesOptions = {}) {
         }
         showToast("✅ Ünite kaydedildi");
       }
-      else setDrawerError(typeof result.error === "object" ? JSON.stringify(result.error) : (result.error ?? "Hata"));
+      else setDrawerError(formatApiError(result.error, "Kayıt hatası"));
     } catch { setDrawerError("Kayıt sırasında hata oluştu"); }
     finally { setDrawerLoading(false); }
   };
@@ -641,6 +722,11 @@ export function useResources(opts: UseResourcesOptions = {}) {
   const handleSaveTopic = async () => {
     setDrawerLoading(true); setDrawerError(null);
     try {
+      if (!topicForm.ad.trim()) {
+        setDrawerError("Konu adı zorunludur.");
+        setDrawerLoading(false);
+        return;
+      }
       const titled = toTitleCaseTr(topicForm.ad || "");
       if (titled !== topicForm.ad) setTopicForm({ ...topicForm, ad: titled });
       const { id, kod, unit, ...rest } = topicForm;
@@ -658,7 +744,7 @@ export function useResources(opts: UseResourcesOptions = {}) {
         }
         showToast("✅ Konu kaydedildi");
       }
-      else setDrawerError(typeof result.error === "object" ? JSON.stringify(result.error) : (result.error ?? "Hata"));
+      else setDrawerError(formatApiError(result.error, "Kayıt hatası"));
     } catch { setDrawerError("Kayıt sırasında hata oluştu"); }
     finally { setDrawerLoading(false); }
   };
@@ -666,13 +752,19 @@ export function useResources(opts: UseResourcesOptions = {}) {
   const handleSaveContent = async () => {
     setDrawerLoading(true); setDrawerError(null);
     try {
+      if (!contentForm.ad.trim()) {
+        setDrawerError("İçerik adı zorunludur.");
+        setDrawerLoading(false);
+        return;
+      }
       const body = {
         ...contentForm,
-        question_count: contentForm.question_count ? parseInt(contentForm.question_count) : null,
-        page_start: contentForm.page_start ? parseInt(contentForm.page_start) : null,
-        page_end: contentForm.page_end ? parseInt(contentForm.page_end) : null,
-        estimated_minutes: contentForm.estimated_minutes ? parseInt(contentForm.estimated_minutes) : null,
-        video_duration: contentForm.video_duration ? parseInt(contentForm.video_duration) : null,
+        ad: contentForm.ad.trim(),
+        question_count: contentForm.question_count !== "" ? parseInt(contentForm.question_count, 10) : null,
+        page_start: contentForm.page_start !== "" ? parseInt(contentForm.page_start, 10) : null,
+        page_end: contentForm.page_end !== "" ? parseInt(contentForm.page_end, 10) : null,
+        estimated_minutes: contentForm.estimated_minutes !== "" ? parseInt(contentForm.estimated_minutes, 10) : null,
+        video_duration: contentForm.video_duration !== "" ? parseInt(contentForm.video_duration, 10) : null,
       };
       const result = contentForm.id
         ? await updateContent(contentForm.id, body)
@@ -691,7 +783,7 @@ export function useResources(opts: UseResourcesOptions = {}) {
         }
         showToast("✅ İçerik kaydedildi");
       }
-      else setDrawerError(typeof result.error === "object" ? JSON.stringify(result.error) : (result.error ?? "Hata"));
+      else setDrawerError(formatApiError(result.error, "Kayıt hatası"));
     } catch { setDrawerError("Kayıt sırasında hata oluştu"); }
     finally { setDrawerLoading(false); }
   };
@@ -704,51 +796,77 @@ export function useResources(opts: UseResourcesOptions = {}) {
   };
 
   // ═══════ DELETE HANDLERS ═══════
-  const handleDeleteBook = async (bookId: number): Promise<boolean> => {
-    if (!confirm("⚠️ Bu kitabı silmek istediğinize emin misiniz?\nTüm üniteler, konular ve içerikler de silinecektir!\n(Öğrencilere atanmış bir kaynaksa silme işlemi engellenecek — bunun yerine arşivleyebilirsiniz.)")) return false;
-    try {
-      const result = await deleteBook(bookId);
-      if (result.success) {
-        if (!skipBookList) fetchBooksList();
-        if (selectedBook?.id === bookId) { setSelectedBook(null); setBookStructure(null); }
-        notifyResourcesChanged({ type: "book-delete" });
-        showToast("✅ Kitap silindi");
-        return true;
-      }
-      const errMsg = typeof result.error === "string" ? result.error : "Silme hatası";
-      showToast(`❌ ${errMsg}`, "error");
-      return false;
-    } catch {
-      showToast("❌ Silme sırasında hata oluştu", "error");
-      return false;
-    }
+  const handleDeleteBook = (bookId: number, onDeleted?: () => void) => {
+    setConfirmDialog({
+      title: "Kitabı Sil",
+      message: "Bu kitabı silmek istediğinize emin misiniz?\nTüm üniteler, konular ve içerikler de silinecektir.\n(Öğrencilere atanmış bir kaynaksa silme engellenir — bunun yerine arşivleyebilirsiniz.)",
+      confirmLabel: "Sil",
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const result = await deleteBook(bookId);
+          if (result.success) {
+            if (!skipBookList) fetchBooksList();
+            if (selectedBook?.id === bookId) { setSelectedBook(null); setBookStructure(null); }
+            notifyResourcesChanged({ type: "book-delete" });
+            showToast("✅ Kitap silindi");
+            onDeleted?.();
+          } else {
+            showToast(`❌ ${formatApiError(result.error, "Silme hatası")}`, "error");
+          }
+        } catch {
+          showToast("❌ Silme sırasında hata oluştu", "error");
+        }
+      },
+    });
   };
 
-  const handleDeleteUnit = async (unitId: number) => {
-    if (!confirm("⚠️ Bu üniteyi ve altındaki tüm konuları silmek istediğinize emin misiniz?")) return;
-    try {
-      const result = await deleteUnit(unitId);
-      if (result.success) { if (selectedBook) fetchBookStructureData(selectedBook.id); showToast("✅ Ünite silindi"); }
-      else showToast(`❌ ${result.error || "Ünite silinemedi"}`, "error");
-    } catch { showToast("❌ Silme hatası", "error"); }
+  const handleDeleteUnit = (unitId: number) => {
+    setConfirmDialog({
+      title: "Üniteyi Sil",
+      message: "Bu üniteyi ve altındaki tüm konu ve içerikleri silmek istediğinize emin misiniz?",
+      confirmLabel: "Sil",
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const result = await deleteUnit(unitId);
+          if (result.success) { if (selectedBook) fetchBookStructureData(selectedBook.id); showToast("✅ Ünite silindi"); }
+          else showToast(`❌ ${formatApiError(result.error, "Ünite silinemedi")}`, "error");
+        } catch { showToast("❌ Silme hatası", "error"); }
+      },
+    });
   };
 
-  const handleDeleteTopic = async (topicId: number) => {
-    if (!confirm("⚠️ Bu konuyu ve altındaki tüm içerikleri silmek istediğinize emin misiniz?")) return;
-    try {
-      const result = await deleteTopic(topicId);
-      if (result.success) { if (selectedBook) fetchBookStructureData(selectedBook.id); showToast("✅ Konu silindi"); }
-      else showToast(`❌ ${result.error || "Konu silinemedi"}`, "error");
-    } catch { showToast("❌ Silme hatası", "error"); }
+  const handleDeleteTopic = (topicId: number) => {
+    setConfirmDialog({
+      title: "Konuyu Sil",
+      message: "Bu konuyu ve altındaki tüm içerikleri silmek istediğinize emin misiniz?",
+      confirmLabel: "Sil",
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const result = await deleteTopic(topicId);
+          if (result.success) { if (selectedBook) fetchBookStructureData(selectedBook.id); showToast("✅ Konu silindi"); }
+          else showToast(`❌ ${formatApiError(result.error, "Konu silinemedi")}`, "error");
+        } catch { showToast("❌ Silme hatası", "error"); }
+      },
+    });
   };
 
-  const handleDeleteContent = async (contentId: number) => {
-    if (!confirm("⚠️ Bu içeriği silmek istediğinize emin misiniz?")) return;
-    try {
-      const result = await deleteContent(contentId);
-      if (result.success) { if (selectedBook) fetchBookStructureData(selectedBook.id); showToast("✅ İçerik silindi"); }
-      else showToast(`❌ ${result.error || "İçerik silinemedi"}`, "error");
-    } catch { showToast("❌ Silme hatası", "error"); }
+  const handleDeleteContent = (contentId: number) => {
+    setConfirmDialog({
+      title: "İçeriği Sil",
+      message: "Bu içeriği silmek istediğinize emin misiniz?",
+      confirmLabel: "Sil",
+      danger: true,
+      onConfirm: async () => {
+        try {
+          const result = await deleteContent(contentId);
+          if (result.success) { if (selectedBook) fetchBookStructureData(selectedBook.id); showToast("✅ İçerik silindi"); }
+          else showToast(`❌ ${formatApiError(result.error, "İçerik silinemedi")}`, "error");
+        } catch { showToast("❌ Silme hatası", "error"); }
+      },
+    });
   };
 
   // ═══════ DUPLICATE BOOK ═══════
@@ -1285,7 +1403,7 @@ export function useResources(opts: UseResourcesOptions = {}) {
     if (!valid.length) { setBulkUnitError("En az bir ünite eklemelisiniz"); return; }
     setBulkUnitLoading(true); setBulkUnitError(null);
     try {
-      const existing = selectedBook.units?.length || 0;
+      const existing = bookStructure?.units?.length || selectedBook.units?.length || 0;
       let failed = 0;
       for (let i = 0; i < valid.length; i++) {
         const row = valid[i];
@@ -1318,7 +1436,7 @@ export function useResources(opts: UseResourcesOptions = {}) {
     if (!valid.length) { setBulkTopicError("En az bir konu eklemelisiniz"); return; }
     setBulkTopicLoading(true); setBulkTopicError(null);
     try {
-      const unit = selectedBook.units?.find(u => u.id === bulkTopicUnitId);
+      const unit = (bookStructure?.units || selectedBook.units)?.find(u => u.id === bulkTopicUnitId);
       const existing = unit?.topics?.length || 0;
       let failed = 0;
       for (let i = 0; i < valid.length; i++) {
@@ -1406,10 +1524,15 @@ export function useResources(opts: UseResourcesOptions = {}) {
   };
 
   // ═══════ FILTERED BOOKS ═══════
-  const filteredBooks = books.filter(b =>
-    b.ad.toLowerCase().includes(searchTerm.toLowerCase()) ||
-    b.kod.toLowerCase().includes(searchTerm.toLowerCase())
-  );
+  const normalizedQuery = searchTerm.trim().toLocaleLowerCase("tr");
+  const filteredBooks = !normalizedQuery
+    ? books
+    : books.filter((b) =>
+        (b.ad || "").toLocaleLowerCase("tr").includes(normalizedQuery) ||
+        (b.kod || "").toLocaleLowerCase("tr").includes(normalizedQuery) ||
+        (b.yayinevi || "").toLocaleLowerCase("tr").includes(normalizedQuery) ||
+        (b.yazar || "").toLocaleLowerCase("tr").includes(normalizedQuery)
+      );
 
   return {
     // Data
@@ -1460,8 +1583,12 @@ export function useResources(opts: UseResourcesOptions = {}) {
     handleDeleteBook, handleDeleteUnit, handleDeleteTopic, handleDeleteContent,
     // Reorder
     reorderUnits: reorderUnitsHandler, reorderTopics: reorderTopicsHandler, reorderContents: reorderContentsHandler,
-    // Toast
+    // Toast & Confirm
     toast,
+    confirmDialog,
+    confirmLoading,
+    closeConfirmDialog,
+    executeConfirmDialog,
     // Fetch (for refresh)
     fetchBooks: fetchBooksList, fetchBookStructure: fetchBookStructureData,
   };

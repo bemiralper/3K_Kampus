@@ -25,11 +25,13 @@ import {
   KeyRound,
   Keyboard,
   LayoutGrid,
+  Pencil,
   Phone,
   Plus,
   RefreshCw,
   RotateCcw,
   Search,
+  Trash2,
   UserPlus,
   Wrench,
   X,
@@ -41,6 +43,8 @@ import {
   assignEtutLocker,
   assignEtutSeat,
   createEtutTempSeating,
+  deleteEtutHall,
+  deleteEtutSeat,
   downloadEtutExportFile,
   endEtutLockerAssignment,
   endEtutSeatAssignment,
@@ -53,15 +57,23 @@ import {
   patchEtutSeat,
   todayIstanbulIso,
   toggleEtutLockerKey,
+  type EtutHall,
   type EtutLocker,
   type EtutStudentResourceRow,
   type FloorData,
   type FloorSeat,
   type LockerStatus,
 } from '@/lib/etut-merkezi-api';
-import { EtutOverlay } from './EtutModalStack';
+import { EtutConfirmModal, EtutOverlay } from './EtutModalStack';
 import { getEtutBasePath, isCoachEtutPath, student360Href } from '@/lib/etut-merkezi-routes';
-import { AddHallModal, AddLockersModal, AddSeatsModal, QuickExemptionModal } from './CanliKatModals';
+import {
+  AddHallModal,
+  AddLockersModal,
+  AddSeatsModal,
+  EditHallModal,
+  EditSeatModal,
+  QuickExemptionModal,
+} from './CanliKatModals';
 import './canli-kat.css';
 
 type SeatFilterKey = 'all' | 'occupied' | 'excused' | 'temp' | 'empty' | 'maintenance';
@@ -163,6 +175,10 @@ export function CanliKatView() {
   const [addHallOpen, setAddHallOpen] = useState(false);
   const [addSeatsOpen, setAddSeatsOpen] = useState(false);
   const [addLockersOpen, setAddLockersOpen] = useState(false);
+  const [editingHall, setEditingHall] = useState<EtutHall | null>(null);
+  const [deletingHall, setDeletingHall] = useState<EtutHall | null>(null);
+  const [editingSeat, setEditingSeat] = useState<FloorSeat | null>(null);
+  const [deletingSeat, setDeletingSeat] = useState<FloorSeat | null>(null);
   const [quickIzinTarget, setQuickIzinTarget] = useState<{ id: number; name: string } | null>(null);
   const [zoomPhoto, setZoomPhoto] = useState<{ studentId: number; name: string; sub: string; url: string } | null>(null);
   const [zoomScale, setZoomScale] = useState<number>(1);
@@ -675,6 +691,39 @@ export function CanliKatView() {
     }
   };
 
+  const handleConfirmDeleteHall = async () => {
+    if (!deletingHall) return;
+    setBusy(true);
+    const r = await deleteEtutHall(deletingHall.id);
+    setBusy(false);
+    if (r.success) {
+      const deletedName = deletingHall.ad;
+      setDeletingHall(null);
+      setHallId('');
+      setSelectedSeatId(null);
+      notify('success', `${deletedName} salonu silindi.`);
+      void load({ hall: '' });
+    } else {
+      notify('error', r.error || 'Salon silinemedi.');
+    }
+  };
+
+  const handleConfirmDeleteSeat = async () => {
+    if (!deletingSeat || !floor?.selected_hall) return;
+    setBusy(true);
+    const r = await deleteEtutSeat(floor.selected_hall.id, deletingSeat.id);
+    setBusy(false);
+    if (r.success) {
+      const deletedNo = deletingSeat.masa_no;
+      setDeletingSeat(null);
+      setSelectedSeatId((prev) => (prev === deletingSeat.id ? null : prev));
+      notify('success', `Masa ${deletedNo} silindi.`);
+      void load();
+    } else {
+      notify('error', r.error || 'Masa silinemedi.');
+    }
+  };
+
   // Klavye kısayolları (/, Esc, 1-5, T, İ/I, D, R, ?)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -806,9 +855,20 @@ export function CanliKatView() {
                 <Plus size={14} /> Salon
               </button>
               {layer === 'seats' && floor.selected_hall && (
-                <button type="button" className="ekp-btn is-sm" onClick={() => setAddSeatsOpen(true)}>
-                  <Plus size={14} /> Masa
-                </button>
+                <>
+                  <button type="button" className="ekp-btn is-sm" onClick={() => setAddSeatsOpen(true)}>
+                    <Plus size={14} /> Masa
+                  </button>
+                  <button
+                    type="button"
+                    className="ekp-btn is-sm"
+                    onClick={() => setEditingHall(floor.selected_hall)}
+                    title="Seçili salonu düzenle veya sil"
+                    aria-label="Salonu düzenle"
+                  >
+                    <Pencil size={14} />
+                  </button>
+                </>
               )}
               {layer === 'lockers' && (
                 <button type="button" className="ekp-btn is-sm is-primary" onClick={() => setAddLockersOpen(true)}>
@@ -1278,9 +1338,22 @@ export function CanliKatView() {
             <>
               <div className="ekp-rail-head">
                 <h2 className="ekp-rail-title">Masa {selectedSeat.masa_no}</h2>
-                <button type="button" className="ekp-btn is-sm" onClick={() => setSelectedSeatId(null)} aria-label="Kapat">
-                  <X size={14} />
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {floor?.role.is_admin && (
+                    <button
+                      type="button"
+                      className="ekp-btn is-sm"
+                      onClick={() => setEditingSeat(selectedSeat)}
+                      aria-label="Masayı düzenle"
+                      title="Masayı düzenle"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                  )}
+                  <button type="button" className="ekp-btn is-sm" onClick={() => setSelectedSeatId(null)} aria-label="Kapat">
+                    <X size={14} />
+                  </button>
+                </div>
               </div>
 
               <div className="ekp-info-box" style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
@@ -1489,10 +1562,25 @@ export function CanliKatView() {
             /* 2) Seçili BOŞ / BAKIMDA masa → Hızlı Öğrenci Yerleştir */
             <>
               <div className="ekp-rail-head">
-                <h2 className="ekp-rail-title">Masa {selectedSeat.masa_no} · Boş</h2>
-                <button type="button" className="ekp-btn is-sm" onClick={() => setSelectedSeatId(null)} aria-label="Kapat">
-                  <X size={14} />
-                </button>
+                <h2 className="ekp-rail-title">
+                  Masa {selectedSeat.masa_no} · {selectedSeat.visual_state === 'maintenance' ? 'Bakımda' : 'Boş'}
+                </h2>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {floor?.role.is_admin && (
+                    <button
+                      type="button"
+                      className="ekp-btn is-sm"
+                      onClick={() => setEditingSeat(selectedSeat)}
+                      aria-label="Masayı düzenle veya sil"
+                      title="Masayı düzenle veya sil"
+                    >
+                      <Pencil size={14} />
+                    </button>
+                  )}
+                  <button type="button" className="ekp-btn is-sm" onClick={() => setSelectedSeatId(null)} aria-label="Kapat">
+                    <X size={14} />
+                  </button>
+                </div>
               </div>
 
               <div className="ekp-mode-seg" style={{ width: '100%' }}>
@@ -1807,6 +1895,59 @@ export function CanliKatView() {
         />
       )}
 
+      <EditHallModal
+        open={Boolean(editingHall)}
+        hall={editingHall}
+        onClose={() => setEditingHall(null)}
+        onDone={(msg) => {
+          notify('success', msg);
+          void load();
+        }}
+        onRequestDelete={(hall) => {
+          setEditingHall(null);
+          setDeletingHall(hall);
+        }}
+        onError={(m) => notify('error', m)}
+      />
+
+      <EditSeatModal
+        open={Boolean(editingSeat)}
+        hallId={floor?.selected_hall?.id || ''}
+        seat={editingSeat}
+        onClose={() => setEditingSeat(null)}
+        onDone={(msg) => {
+          notify('success', msg);
+          void load();
+        }}
+        onRequestDelete={(seat) => {
+          setEditingSeat(null);
+          setDeletingSeat(seat);
+        }}
+        onError={(m) => notify('error', m)}
+      />
+
+      <EtutConfirmModal
+        open={Boolean(deletingHall)}
+        title="Salonu Sil"
+        message={`"${deletingHall?.ad || ''}" salonunu silmek istediğinize emin misiniz? Bu işlem geri alınamaz.`}
+        confirmLabel="Salonu Sil"
+        danger
+        loading={busy}
+        onCancel={() => setDeletingHall(null)}
+        onConfirm={() => void handleConfirmDeleteHall()}
+      />
+
+      <EtutConfirmModal
+        open={Boolean(deletingSeat)}
+        title="Masayı Sil"
+        message={`"Masa ${deletingSeat?.masa_no || ''}" masasını silmek istediğinize emin misiniz?`}
+        confirmLabel="Masayı Sil"
+        danger
+        loading={busy}
+        onCancel={() => setDeletingSeat(null)}
+        onConfirm={() => void handleConfirmDeleteSeat()}
+      />
+
       <AddLockersModal
         open={addLockersOpen}
         suggestedStart={(floor?.lockers.length || 0) + 1}
@@ -2045,6 +2186,18 @@ export function CanliKatView() {
                   </Link>
                 )}
                 <div className="ekp-ctx-sep" />
+                {floor?.role.is_admin && (
+                  <button
+                    type="button"
+                    className="ekp-ctx-item"
+                    onClick={() => {
+                      setEditingSeat(ctxMenu.seat);
+                      setCtxMenu(null);
+                    }}
+                  >
+                    <span className="ekp-ctx-item-left"><Pencil size={14} /> Masayı Düzenle</span>
+                  </button>
+                )}
                 <button
                   type="button"
                   className="ekp-ctx-item is-danger"
@@ -2060,16 +2213,39 @@ export function CanliKatView() {
               </>
             ) : ctxMenu.seat.visual_state === 'maintenance' ? (
               floor?.role.is_admin ? (
-                <button
-                  type="button"
-                  className="ekp-ctx-item"
-                  onClick={() => {
-                    void handleSeatMaintenanceToggle(ctxMenu.seat, 'AVAILABLE');
-                    setCtxMenu(null);
-                  }}
-                >
-                  <span className="ekp-ctx-item-left"><Check size={14} /> Müsait Yap (Bakımdan Çıkar)</span>
-                </button>
+                <>
+                  <button
+                    type="button"
+                    className="ekp-ctx-item"
+                    onClick={() => {
+                      void handleSeatMaintenanceToggle(ctxMenu.seat, 'AVAILABLE');
+                      setCtxMenu(null);
+                    }}
+                  >
+                    <span className="ekp-ctx-item-left"><Check size={14} /> Müsait Yap (Bakımdan Çıkar)</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="ekp-ctx-item"
+                    onClick={() => {
+                      setEditingSeat(ctxMenu.seat);
+                      setCtxMenu(null);
+                    }}
+                  >
+                    <span className="ekp-ctx-item-left"><Pencil size={14} /> Masayı Düzenle</span>
+                  </button>
+                  <div className="ekp-ctx-sep" />
+                  <button
+                    type="button"
+                    className="ekp-ctx-item is-danger"
+                    onClick={() => {
+                      setDeletingSeat(ctxMenu.seat);
+                      setCtxMenu(null);
+                    }}
+                  >
+                    <span className="ekp-ctx-item-left"><Trash2 size={14} /> Masayı Sil</span>
+                  </button>
+                </>
               ) : (
                 <div style={{ padding: '6px 10px', fontSize: 12, color: 'var(--ekp-muted)' }}>Bakımdaki masa</div>
               )
@@ -2104,11 +2280,31 @@ export function CanliKatView() {
                       type="button"
                       className="ekp-ctx-item"
                       onClick={() => {
+                        setEditingSeat(ctxMenu.seat);
+                        setCtxMenu(null);
+                      }}
+                    >
+                      <span className="ekp-ctx-item-left"><Pencil size={14} /> Masayı Düzenle</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ekp-ctx-item"
+                      onClick={() => {
                         void handleSeatMaintenanceToggle(ctxMenu.seat, 'MAINTENANCE');
                         setCtxMenu(null);
                       }}
                     >
                       <span className="ekp-ctx-item-left"><Wrench size={14} /> Bakıma Al</span>
+                    </button>
+                    <button
+                      type="button"
+                      className="ekp-ctx-item is-danger"
+                      onClick={() => {
+                        setDeletingSeat(ctxMenu.seat);
+                        setCtxMenu(null);
+                      }}
+                    >
+                      <span className="ekp-ctx-item-left"><Trash2 size={14} /> Masayı Sil</span>
                     </button>
                   </>
                 )}

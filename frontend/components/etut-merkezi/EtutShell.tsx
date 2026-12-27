@@ -5,27 +5,25 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import {
   BarChart3,
-  BookMarked,
   Box,
   CalendarClock,
-  ShieldCheck,
+  LayoutGrid,
   Users,
 } from 'lucide-react';
 import {
   ETUT_NAV_ITEMS,
   etutHref,
   getEtutBasePath,
-  isCoachEtutPath,
   type EtutTabKey,
 } from '@/lib/etut-merkezi-routes';
 import './etut-merkezi.css';
 
 const ICONS: Record<EtutTabKey, ReactNode> = {
-  salonlar: <BookMarked size={16} strokeWidth={2} aria-hidden />,
-  kaynak: <Users size={16} strokeWidth={2} aria-hidden />,
-  dolaplar: <Box size={16} strokeWidth={2} aria-hidden />,
-  program: <CalendarClock size={16} strokeWidth={2} aria-hidden />,
-  raporlar: <BarChart3 size={16} strokeWidth={2} aria-hidden />,
+  salonlar: <LayoutGrid size={14} strokeWidth={2} aria-hidden />,
+  kaynak: <Users size={14} strokeWidth={2} aria-hidden />,
+  dolaplar: <Box size={14} strokeWidth={2} aria-hidden />,
+  program: <CalendarClock size={14} strokeWidth={2} aria-hidden />,
+  raporlar: <BarChart3 size={14} strokeWidth={2} aria-hidden />,
 };
 
 export function EtutShell({
@@ -33,7 +31,6 @@ export function EtutShell({
   title = 'Etüt Merkezi',
   subtitle = 'Salon, masa, dolap, yoklama ve raporlar tek merkezde',
   actions,
-  isAdmin = false,
   children,
 }: {
   activeTab: EtutTabKey;
@@ -45,45 +42,41 @@ export function EtutShell({
 }) {
   const pathname = usePathname();
   const basePath = getEtutBasePath(pathname);
-  const isCoachMode = isCoachEtutPath(pathname);
-  const showAdminBadge = isAdmin;
+  const effectiveTab = activeTab === 'dolaplar' || activeTab === 'kaynak' ? 'salonlar' : activeTab;
 
   return (
     <div className="etut-root">
-      <header className="etut-header">
-        <div className="etut-header-left">
-          <div className="etut-header-icon">
-            <BookMarked size={22} strokeWidth={2} aria-hidden />
-          </div>
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-              <h1 className="etut-title">{title}</h1>
-              <span className={`etut-role-pill ${showAdminBadge ? '' : 'is-readonly'}`}>
-                <ShieldCheck size={13} aria-hidden />
-                {showAdminBadge ? 'Yönetici' : 'Koç Görünümü'}
-              </span>
-            </div>
-            <p className="etut-subtitle">{subtitle}</p>
+      <header className="etut-topbar">
+        <div className="etut-topbar-brand">
+          <div className="etut-topbar-meta">
+            <h1 className="etut-topbar-title">{title}</h1>
+            {subtitle && <p className="etut-topbar-sub">{subtitle}</p>}
           </div>
         </div>
-        {actions && <div className="etut-toolbar">{actions}</div>}
-      </header>
 
-      <nav className="etut-tabs" aria-label="Etüt Merkezi sekmeleri">
-        {ETUT_NAV_ITEMS.map((item) => {
-          const effectiveTab = activeTab === 'dolaplar' || activeTab === 'kaynak' ? 'salonlar' : activeTab;
-          return (
-            <Link
-              key={item.key}
-              href={etutHref(basePath, item.segment)}
-              className={`etut-tab ${effectiveTab === item.key ? 'is-active' : ''}`}
-            >
-              {ICONS[item.key]}
-              <span>{item.label}</span>
-            </Link>
-          );
-        })}
-      </nav>
+        <nav className="etut-mode-seg" aria-label="Görünümler">
+          {ETUT_NAV_ITEMS.map((item) => {
+            const isActive = effectiveTab === item.key;
+            return isActive ? (
+              <span key={item.key} className="etut-mode-btn is-active" aria-current="page">
+                {ICONS[item.key]}
+                <span>{item.label}</span>
+              </span>
+            ) : (
+              <Link
+                key={item.key}
+                href={etutHref(basePath, item.segment)}
+                className="etut-mode-btn"
+              >
+                {ICONS[item.key]}
+                <span>{item.label}</span>
+              </Link>
+            );
+          })}
+        </nav>
+
+        {actions && <div className="etut-topbar-actions">{actions}</div>}
+      </header>
 
       {children}
     </div>

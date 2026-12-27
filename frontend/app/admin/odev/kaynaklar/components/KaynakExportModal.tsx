@@ -48,6 +48,15 @@ export default function KaynakExportModal({ open, onClose, filters }: Props) {
     }
   }, [open]);
 
+  useEffect(() => {
+    if (!open) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !loading) onClose();
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [open, loading, onClose]);
+
   const columnOrderMap = useMemo(() => {
     const map = new Map<string, number>();
     selectedKeys.forEach((key, index) => map.set(key, index + 1));
@@ -107,8 +116,8 @@ export default function KaynakExportModal({ open, onClose, filters }: Props) {
 
   return (
     <>
-      <div className="kk-modal-backdrop" onClick={onClose} />
-      <div className="kk-modal-card" role="dialog" aria-modal="true" style={{ width: 640, maxWidth: "94vw" }}>
+      <div className="kk-modal-backdrop" onClick={() => !loading && onClose()} />
+      <div className="kk-modal-card" role="dialog" aria-modal="true" aria-label="Kitap Listesini Dışa Aktar" style={{ width: 640, maxWidth: "94vw" }}>
         <div className="kk-modal-head">
           <div className="kk-modal-head-left">
             <span className="kk-modal-icon" aria-hidden>

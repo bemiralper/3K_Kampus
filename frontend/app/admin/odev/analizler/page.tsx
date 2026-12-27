@@ -2,6 +2,7 @@
 
 import React, { Suspense, useEffect, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { BarChart3, Building2, Link2 } from "lucide-react";
 import { subscribeResourcesChanged } from "@/lib/resources-events";
 import AnalizPanel from "./components/AnalizPanel";
 import YayinevleriPanel from "./components/YayinevleriPanel";
@@ -10,10 +11,10 @@ import "../kaynaklar/kaynaklar.css";
 
 type MainTab = "analiz" | "yayinevleri" | "eslestirme";
 
-const TABS: Array<{ id: MainTab; label: string }> = [
-  { id: "analiz", label: "Analizler" },
-  { id: "yayinevleri", label: "Yayınevleri" },
-  { id: "eslestirme", label: "Yayınevi Eşleştirme" },
+const TABS: Array<{ id: MainTab; label: string; icon: React.ReactNode }> = [
+  { id: "analiz", label: "Analizler", icon: <BarChart3 size={15} strokeWidth={2.1} aria-hidden /> },
+  { id: "yayinevleri", label: "Yayınevleri", icon: <Building2 size={15} strokeWidth={2.1} aria-hidden /> },
+  { id: "eslestirme", label: "Yayınevi Eşleştirme", icon: <Link2 size={15} strokeWidth={2.1} aria-hidden /> },
 ];
 
 function normalizeTab(raw: string | null): MainTab {
@@ -54,34 +55,33 @@ function HubInner() {
   };
 
   return (
-    <div className="kk-page">
-      <div className="kk-hero">
-        <div className="kk-hero-inner">
-          <div>
-            <h1>Kaynak Analizleri</h1>
-            <p style={{ margin: "6px 0 0", opacity: 0.9 }}>
-              Kullanım analizleri, yayınevi kataloğu ve toplu eşleştirme
-            </p>
-          </div>
+    <div className="ka-scope">
+      <header className="ka-topbar">
+        <div className="ka-topbar-brand">
+          <h1 className="ka-topbar-title">Kaynak Analizleri</h1>
+          <p className="ka-topbar-sub">
+            Kullanım analizleri, yayınevi kataloğu ve toplu eşleştirme
+          </p>
         </div>
-      </div>
 
-      <div className="kk-tabs" role="tablist">
-        {TABS.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            role="tab"
-            aria-selected={tab === t.id}
-            className={`kk-tab${tab === t.id ? " is-active" : ""}`}
-            onClick={() => switchTab(t.id)}
-          >
-            {t.label}
-          </button>
-        ))}
-      </div>
+        <nav className="ka-mode-seg" role="tablist" aria-label="Kaynak Analizleri görünümleri">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={tab === t.id}
+              className={`ka-mode-btn${tab === t.id ? " is-active" : ""}`}
+              onClick={() => switchTab(t.id)}
+            >
+              {t.icon}
+              <span>{t.label}</span>
+            </button>
+          ))}
+        </nav>
+      </header>
 
-      {tab === "analiz" && <AnalizPanel refreshKey={refreshKey} />}
+      {tab === "analiz" && <AnalizPanel refreshKey={refreshKey} onSwitchTab={switchTab} />}
       {tab === "yayinevleri" && <YayinevleriPanel refreshKey={refreshKey} />}
       {tab === "eslestirme" && <EslestirmePanel refreshKey={refreshKey} />}
     </div>
@@ -90,7 +90,7 @@ function HubInner() {
 
 export default function KaynakYonetimHubPage() {
   return (
-    <Suspense fallback={<div className="kk-page">Yükleniyor…</div>}>
+    <Suspense fallback={<div className="ka-scope ka-muted">Yükleniyor…</div>}>
       <HubInner />
     </Suspense>
   );

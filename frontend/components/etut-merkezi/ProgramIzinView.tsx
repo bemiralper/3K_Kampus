@@ -384,7 +384,7 @@ export function ProgramIzinView() {
     <EtutShell
       activeTab="program"
       title="Zaman & İzin"
-      subtitle="Gerçek etüt çalışma saatleri ve bu saatlere bağlı öğrenci izin matrisi"
+      subtitle="Çalışma saatleri ve öğrenci izin matrisi"
       isAdmin={isAdmin}
       actions={
         <>

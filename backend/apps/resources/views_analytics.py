@@ -1,4 +1,6 @@
 """Kaynak analiz API + PDF."""
+import logging
+
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
 from rest_framework.permissions import IsAuthenticated
@@ -9,6 +11,19 @@ from django.http import HttpResponse
 from .permissions import IsResourceManager
 from .application import analytics as A
 from .application.analytics_pdf import build_analytics_pdf, normalize_report_type
+from .application.analytics_xlsx import build_analytics_xlsx
+
+logger = logging.getLogger(__name__)
+
+
+def _parse_bounded_int(raw, default: int, *, min_value: int, max_value: int):
+    if raw in (None, '', 'null'):
+        return default, None
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        return None, 'Geçersiz sayısal parametre.'
+    return max(min_value, min(max_value, val)), None
 
 
 class CsrfExemptSessionAuthentication(SessionAuthentication):
@@ -76,7 +91,11 @@ class ResourceAnalyticsViewSet(viewsets.ViewSet):
 
     @action(detail=False, methods=['get'], url_path='usage-trend')
     def usage_trend(self, request):
-        months = int(request.query_params.get('months') or 6)
+        months, err = _parse_bounded_int(
+            request.query_params.get('months'), 6, min_value=1, max_value=36,
+        )
+        if err:
+            return Response({'success': False, 'error': err}, status=status.HTTP_400_BAD_REQUEST)
         return Response({'success': True, 'data': A.usage_trend(request, months=months)})
 
     @action(detail=False, methods=['get'], url_path='avg-per-student')
@@ -86,6 +105,10 @@ class ResourceAnalyticsViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['get'], url_path='by-coach')
     def by_coach(self, request):
         return Response({'success': True, 'data': A.by_coach(request)})
+
+    @action(detail=False, methods=['get'], url_path='by-creator')
+    def by_creator(self, request):
+        return Response({'success': True, 'data': A.by_creator(request)})
 
     @action(detail=False, methods=['get'], url_path='lesson-publisher-matrix')
     def lesson_publisher_matrix(self, request):
@@ -98,17 +121,30 @@ class ResourceAnalyticsViewSet(viewsets.ViewSet):
     @action(detail=False, methods=['get'], url_path='idle')
     def idle(self, request):
         days_raw = request.query_params.get('days')
-        days = int(days_raw) if days_raw not in (None, '', 'null') else None
+        if days_raw in (None, '', 'null'):
+            days = None
+        else:
+            days, err = _parse_bounded_int(days_raw, 90, min_value=1, max_value=3650)
+            if err:
+                return Response({'success': False, 'error': err}, status=status.HTTP_400_BAD_REQUEST)
         return Response({'success': True, 'data': A.idle_books(request, days=days)})
 
     @action(detail=False, methods=['get'], url_path='hot-incomplete')
     def hot_incomplete(self, request):
-        min_s = int(request.query_params.get('min_students') or 5)
+        min_s, err = _parse_bounded_int(
+            request.query_params.get('min_students'), 5, min_value=1, max_value=1000,
+        )
+        if err:
+            return Response({'success': False, 'error': err}, status=status.HTTP_400_BAD_REQUEST)
         return Response({'success': True, 'data': A.hot_incomplete(request, min_students=min_s)})
 
     @action(detail=False, methods=['get'], url_path='pool-growth')
     def pool_growth(self, request):
-        months = int(request.query_params.get('months') or 6)
+        months, err = _parse_bounded_int(
+            request.query_params.get('months'), 6, min_value=1, max_value=36,
+        )
+        if err:
+            return Response({'success': False, 'error': err}, status=status.HTTP_400_BAD_REQUEST)
         return Response({'success': True, 'data': A.pool_growth(request, months=months)})
 
     @action(detail=False, methods=['get'], url_path='churn')
@@ -122,15 +158,35 @@ class ResourceAnalyticsViewSet(viewsets.ViewSet):
 
     @action(detail=False, methods=['get'], url_path='book-students')
     def book_students(self, request):
-        book_id = request.query_params.get('book_id')
-        if not book_id:
+        book_id_raw = request.query_params.get('book_id')
+        if not book_id_raw:
             return Response(
                 {'success': False, 'error': 'book_id gerekli.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        try:
+            book_id = int(book_id_raw)
+        except (TypeError, ValueError):
+            return Response(
+                {'success': False, 'error': 'Geçersiz book_id.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         return Response({
             'success': True,
-            'data': A.students_for_book(request, int(book_id)),
+            'data': A.students_for_book(request, book_id),
+        })
+
+    @action(detail=False, methods=['get'], url_path='bundle')
+    def bundle(self, request):
+        """Özet sekmesi için 4 isteği tek çağrıda birleştirir."""
+        return Response({
+            'success': True,
+            'data': {
+                'summary': A.summary(request),
+                'action_items': A.action_items(request),
+                'priority': A.priority_summary(request),
+                'usage_rate': A.usage_rate(request),
+            },
         })
 
     @action(detail=False, methods=['post'], url_path='report-pdf')
@@ -138,11 +194,30 @@ class ResourceAnalyticsViewSet(viewsets.ViewSet):
         report_type = normalize_report_type(request.data.get('report_type') or 'ozet')
         try:
             pdf_bytes = build_analytics_pdf(request, report_type=report_type)
-        except Exception as exc:
+        except Exception:
+            logger.exception('Kaynak analiz PDF oluşturma hatası (report_type=%s)', report_type)
             return Response(
-                {'success': False, 'error': f'PDF oluşturulamadı: {exc}'},
+                {'success': False, 'error': 'PDF oluşturulamadı. Lütfen tekrar deneyin.'},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
             )
         resp = HttpResponse(pdf_bytes, content_type='application/pdf')
         resp['Content-Disposition'] = f'attachment; filename="kaynak-analiz-{report_type}.pdf"'
+        return resp
+
+    @action(detail=False, methods=['post'], url_path='report-xlsx')
+    def report_xlsx(self, request):
+        report_type = normalize_report_type(request.data.get('report_type') or 'ozet')
+        try:
+            xlsx_bytes = build_analytics_xlsx(request, report_type=report_type)
+        except Exception:
+            logger.exception('Kaynak analiz Excel oluşturma hatası (report_type=%s)', report_type)
+            return Response(
+                {'success': False, 'error': 'Excel dosyası oluşturulamadı. Lütfen tekrar deneyin.'},
+                status=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            )
+        resp = HttpResponse(
+            xlsx_bytes,
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        resp['Content-Disposition'] = f'attachment; filename="kaynak-analiz-{report_type}.xlsx"'
         return resp

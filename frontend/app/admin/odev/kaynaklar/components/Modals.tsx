@@ -30,7 +30,7 @@ const COLOR_LABELS: Record<string, string> = {
 };
 
 // ───── Shared modal backdrop ─────
-function ModalBackdrop({ onClose, children }: { onClose: () => void; children: React.ReactNode }) {
+function ModalBackdrop({ onClose, ariaLabel, children }: { onClose: () => void; ariaLabel?: string; children: React.ReactNode }) {
   useEffect(() => {
     const handler = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
     window.addEventListener("keydown", handler);
@@ -40,10 +40,75 @@ function ModalBackdrop({ onClose, children }: { onClose: () => void; children: R
   return (
     <>
       <div className="kk-modal-backdrop" onClick={onClose} />
-      <div className="kk-modal-card" role="dialog" aria-modal="true" style={{ maxHeight: "84vh" }}>
+      <div className="kk-modal-card" role="dialog" aria-modal="true" aria-label={ariaLabel} style={{ maxHeight: "84vh" }}>
         {children}
       </div>
     </>
+  );
+}
+
+// ────────────── CONFIRM MODAL ──────────────
+interface ConfirmModalProps {
+  open: boolean;
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  danger?: boolean;
+  loading?: boolean;
+  onConfirm: () => void;
+  onClose: () => void;
+}
+
+export function ConfirmModal({
+  open,
+  title,
+  message,
+  confirmLabel = "Onayla",
+  cancelLabel = "Vazgeç",
+  danger = true,
+  loading = false,
+  onConfirm,
+  onClose,
+}: ConfirmModalProps) {
+  if (!open) return null;
+  return (
+    <ModalBackdrop onClose={() => !loading && onClose()} ariaLabel={title}>
+      <div style={{ width: 440, maxWidth: "90vw" }}>
+        <div className="kk-modal-head">
+          <div className="kk-modal-head-left">
+            <span className="kk-modal-icon" aria-hidden style={danger ? { background: "rgba(220, 38, 38, 0.12)", color: "#dc2626" } : undefined}>
+              <Trash2 size={18} strokeWidth={2.2} />
+            </span>
+            <div>
+              <h3>{title}</h3>
+            </div>
+          </div>
+          <button type="button" className="kk-modal-close" onClick={() => !loading && onClose()} aria-label="Kapat">
+            <X size={16} strokeWidth={2.2} />
+          </button>
+        </div>
+
+        <p style={{ margin: "0 0 18px", fontSize: 13.5, lineHeight: 1.55, whiteSpace: "pre-line", color: "var(--kk-ink, #334155)" }}>
+          {message}
+        </p>
+
+        <div className="kk-modal-foot">
+          <button type="button" className="kk-btn kk-btn-ghost" onClick={onClose} disabled={loading}>
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            className="kk-btn kk-btn-primary"
+            style={danger ? { background: "#dc2626", borderColor: "#dc2626", color: "#fff" } : undefined}
+            onClick={onConfirm}
+            disabled={loading}
+          >
+            {loading ? "İşleniyor…" : confirmLabel}
+          </button>
+        </div>
+      </div>
+    </ModalBackdrop>
   );
 }
 
@@ -64,7 +129,7 @@ interface BookTypeModalProps {
 export function BookTypeModal({ open, onClose, bookTypes, form, setForm, loading, onSave, onEdit, onDelete, onReset }: BookTypeModalProps) {
   if (!open) return null;
   return (
-    <ModalBackdrop onClose={() => { onClose(); onReset(); }}>
+    <ModalBackdrop onClose={() => { onClose(); onReset(); }} ariaLabel="Kitap Türü Yönetimi">
       <div style={{ width: 600, maxWidth: "90vw" }}>
         <div className="kk-modal-head">
           <div className="kk-modal-head-left">
@@ -183,7 +248,7 @@ export function BulkTestModal({
   if (!open) return null;
 
   return (
-    <ModalBackdrop onClose={onClose}>
+    <ModalBackdrop onClose={onClose} ariaLabel="Toplu Test Ekle">
       <div style={{ width: 580, maxWidth: "90vw" }}>
         <div className="kk-modal-head">
           <div className="kk-modal-head-left">
@@ -416,7 +481,7 @@ export function BulkItemModal({ open, onClose, title, subtitle, rows, setRows, l
   const validCount = rows.filter(r => r.ad.trim()).length;
 
   return (
-    <ModalBackdrop onClose={onClose}>
+    <ModalBackdrop onClose={onClose} ariaLabel={title}>
       <div style={{ width: 580, maxWidth: "90vw" }}>
         <div className="kk-modal-head">
           <div className="kk-modal-head-left">
@@ -505,7 +570,7 @@ interface ImportModalProps {
 export function ImportModal({ open, onClose, text, setText, loading, error, result, onSubmit }: ImportModalProps) {
   if (!open) return null;
   return (
-    <ModalBackdrop onClose={onClose}>
+    <ModalBackdrop onClose={onClose} ariaLabel="Yapı İçe Aktarma">
       <div style={{ width: 620, maxWidth: "90vw" }}>
         <div className="kk-modal-head">
           <div className="kk-modal-head-left">
@@ -574,7 +639,7 @@ interface DuplicateModalProps {
 export function DuplicateModal({ open, onClose, selectedBook, form, setForm, loading, onSubmit }: DuplicateModalProps) {
   if (!open || !selectedBook) return null;
   return (
-    <ModalBackdrop onClose={onClose}>
+    <ModalBackdrop onClose={onClose} ariaLabel="Kitap Kopyala">
       <div style={{ width: 480, maxWidth: "90vw" }}>
         <div className="kk-modal-head">
           <div className="kk-modal-head-left">
@@ -640,7 +705,7 @@ export function StructureDuplicateModal({
   const title = kind === "unit" ? "Ünite Kopyala" : "Konu Kopyala";
   const nameLabel = kind === "unit" ? "Yeni Ünite Adı *" : "Yeni Konu Adı *";
   return (
-    <ModalBackdrop onClose={onClose}>
+    <ModalBackdrop onClose={onClose} ariaLabel={title}>
       <div style={{ width: 480, maxWidth: "90vw" }}>
         <div className="kk-modal-head">
           <div className="kk-modal-head-left">
@@ -700,7 +765,7 @@ export function GroupContentsModal({
 }: GroupContentsModalProps) {
   if (!open) return null;
   return (
-    <ModalBackdrop onClose={onClose}>
+    <ModalBackdrop onClose={onClose} ariaLabel="Konu Altında Topla">
       <div style={{ width: 480, maxWidth: "90vw" }}>
         <div className="kk-modal-head">
           <div className="kk-modal-head-left">
@@ -766,7 +831,7 @@ export function PrefixNamesModal({
 }: PrefixNamesModalProps) {
   if (!open) return null;
   return (
-    <ModalBackdrop onClose={onClose}>
+    <ModalBackdrop onClose={onClose} ariaLabel="Ön Başlık Ekle">
       <div style={{ width: 520, maxWidth: "90vw" }}>
         <div className="kk-modal-head">
           <div className="kk-modal-head-left">
@@ -857,7 +922,7 @@ export function MoveTopicModal({
   const options = units.filter((u) => u.id !== currentUnitId);
   const isCopy = mode === "copy";
   return (
-    <ModalBackdrop onClose={onClose}>
+    <ModalBackdrop onClose={onClose} ariaLabel="Konuyu Üniteye Aktar">
       <div style={{ width: 480, maxWidth: "90vw" }}>
         <div className="kk-modal-head">
           <div className="kk-modal-head-left">

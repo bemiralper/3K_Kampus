@@ -1,7 +1,7 @@
 // ========== Book List Panel ==========
 "use client";
 import React, { useEffect, useState } from "react";
-import { BookOpen, ChevronLeft, ChevronRight } from "lucide-react";
+import { BookOpen, ChevronLeft, ChevronRight, User } from "lucide-react";
 import { BookCover } from "@/components/resources/BookCover";
 import { BookContentCompleteBadge } from "@/components/resources/BookContentCompleteBadge";
 import type { ResourceBook } from "../types";
@@ -22,7 +22,7 @@ export function BookList({ filteredBooks, selectedBook, loading, onSelectBook, g
 
   useEffect(() => {
     setPage(1);
-  }, [filteredBooks.length]);
+  }, [filteredBooks]);
 
   const totalPages = Math.max(1, Math.ceil(filteredBooks.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
@@ -48,8 +48,16 @@ export function BookList({ filteredBooks, selectedBook, loading, onSelectBook, g
           {pagedBooks.map((book) => (
             <div
               key={book.id}
+              role="button"
+              tabIndex={0}
               className={`kk-book-item${selectedBook?.id === book.id ? " is-selected" : ""}`}
               onClick={() => onSelectBook(book)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") {
+                  e.preventDefault();
+                  onSelectBook(book);
+                }
+              }}
             >
               <div style={{ display: "flex", justifyContent: "space-between", alignItems: "start", gap: 10 }}>
                 <BookCover src={book.kapak_url} alt={book.ad} size="sm" />
@@ -76,6 +84,23 @@ export function BookList({ filteredBooks, selectedBook, loading, onSelectBook, g
                 <span className="kk-meta-text">{book.content_count} içerik</span>
                 <span className="kk-meta-sep" aria-hidden>·</span>
                 <span className="kk-meta-strong">{(book.total_question_count ?? 0).toLocaleString("tr-TR")} soru</span>
+                {book.created_by_ad && (
+                  <>
+                    <span className="kk-meta-sep" aria-hidden>·</span>
+                    <span
+                      className="kk-meta-text"
+                      style={{ display: "inline-flex", alignItems: "center", gap: 4 }}
+                      title={
+                        book.created_at
+                          ? `Ekleyen: ${book.created_by_ad} (${new Date(book.created_at).toLocaleDateString("tr-TR")})`
+                          : `Ekleyen: ${book.created_by_ad}`
+                      }
+                    >
+                      <User size={11} strokeWidth={2.2} aria-hidden />
+                      {book.created_by_ad}
+                    </span>
+                  </>
+                )}
               </div>
             </div>
           ))}

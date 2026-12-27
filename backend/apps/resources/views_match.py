@@ -5,7 +5,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.authentication import SessionAuthentication
 
-from .permissions import IsAuthenticatedResourceReadOrAdminWrite
+from .permissions import IsResourceManager
 from .scoping import get_request_kurum_id, get_request_sube_id
 from .application.publisher_match import assign_publisher_to_books, build_suggestions
 
@@ -17,7 +17,7 @@ class CsrfExemptSessionAuthentication(SessionAuthentication):
 
 class PublisherMatchViewSet(viewsets.ViewSet):
     authentication_classes = [CsrfExemptSessionAuthentication]
-    permission_classes = [IsAuthenticated, IsAuthenticatedResourceReadOrAdminWrite]
+    permission_classes = [IsAuthenticated, IsResourceManager]
 
     def list(self, request):
         """GET /api/resources/publisher-match/ — öneriler listesi."""
@@ -32,7 +32,17 @@ class PublisherMatchViewSet(viewsets.ViewSet):
                 {'success': False, 'error': 'Kurum ve şube bağlamı gerekli.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        min_conf = float(request.query_params.get('min_confidence') or 0.55)
+        raw_conf = request.query_params.get('min_confidence')
+        if raw_conf in (None, ''):
+            min_conf = 0.55
+        else:
+            try:
+                min_conf = max(0.0, min(1.0, float(raw_conf)))
+            except (TypeError, ValueError):
+                return Response(
+                    {'success': False, 'error': 'Geçersiz min_confidence değeri.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
         only_empty = request.query_params.get('only_empty', 'true').lower() != 'false'
         data = build_suggestions(
             kurum_id,

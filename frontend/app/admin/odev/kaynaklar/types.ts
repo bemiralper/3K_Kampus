@@ -90,6 +90,12 @@ export interface ResourceBook {
   content_count: number;
   /** Aktif içeriklerin question_count toplamı */
   total_question_count?: number;
+  created_by_id?: number | null;
+  created_by_ad?: string;
+  updated_by_id?: number | null;
+  updated_by_ad?: string;
+  created_at?: string;
+  updated_at?: string;
   units?: ResourceUnit[];
 }
 

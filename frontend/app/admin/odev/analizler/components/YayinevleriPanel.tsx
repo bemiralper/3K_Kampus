@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
+import { Plus, Search } from "lucide-react";
 import {
   clearPublisherLogo,
   createPublisher,
@@ -12,6 +13,7 @@ import {
 } from "@/lib/resources-api";
 import { notifyResourcesChanged } from "@/lib/resources-events";
 import { resolveMediaUrl } from "@/lib/resolve-media-url";
+import ConfirmDialog from "./ConfirmDialog";
 import SortableTable from "./SortableTable";
 
 type FormState = {
@@ -75,9 +77,9 @@ function PublisherLogoField({
               width: 64,
               height: 64,
               borderRadius: 12,
-              border: "1px dashed #cbd5e1",
-              background: "#f8fafc",
-              color: "#94a3b8",
+              border: "1px dashed var(--ka-border)",
+              background: "var(--ka-subtle)",
+              color: "var(--ka-muted)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -108,7 +110,7 @@ function PublisherLogoField({
               Logoyu kaldır
             </button>
           )}
-          <span style={{ fontSize: 12, color: "#64748b" }}>
+          <span className="ka-muted" style={{ fontSize: 12 }}>
             PNG, JPG veya WebP. Kayıttan sonra listedeki logo da güncellenir.
           </span>
         </div>
@@ -142,17 +144,35 @@ export default function YayinevleriPanel({ refreshKey = 0 }: { refreshKey?: numb
     books: Array<{ id: number; ad: string; kod?: string }>;
     book_count: number;
   } | null>(null);
+  const [confirmDeleteTarget, setConfirmDeleteTarget] = useState<ResourcePublisher | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     const res = await fetchPublishers(search ? { search } : undefined);
-    setItems(unwrapList(res.data));
+    if (!res.success) {
+      setError(res.error || "Yayınevleri yüklenemedi");
+      setItems([]);
+    } else {
+      setItems(unwrapList(res.data));
+    }
     setLoading(false);
   }, [search]);
 
   useEffect(() => {
     load();
   }, [load, refreshKey]);
+
+  useEffect(() => {
+    if (!drawerOpen && !deleteBlock) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (deleteBlock) setDeleteBlock(null);
+      else if (drawerOpen) setDrawerOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawerOpen, deleteBlock]);
 
   useEffect(() => {
     if (!logoFile) {
@@ -239,9 +259,13 @@ export default function YayinevleriPanel({ refreshKey = 0 }: { refreshKey?: numb
     load();
   };
 
-  const handleDelete = async (p: ResourcePublisher) => {
-    if (!confirm(`“${p.ad}” yayınevini silmek istiyor musunuz?`)) return;
+  const executeDelete = async () => {
+    if (!confirmDeleteTarget) return;
+    const p = confirmDeleteTarget;
+    setDeleting(true);
     const res = await deletePublisher(p.id);
+    setDeleting(false);
+    setConfirmDeleteTarget(null);
     if (!res.success) {
       const data = res.data as {
         books?: Array<{ id: number; ad: string; kod?: string }>;
@@ -271,24 +295,27 @@ export default function YayinevleriPanel({ refreshKey = 0 }: { refreshKey?: numb
 
   return (
     <div>
-      <div style={{ display: "flex", gap: 12, marginBottom: 16, flexWrap: "wrap" }}>
-        <input
-          className="kk-input"
-          style={{ maxWidth: 320 }}
-          placeholder="Yayınevi ara…"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <button type="button" className="kk-btn kk-btn-active-on-light" onClick={openCreate}>
-          + Yayınevi Ekle
+      <div className="ka-toolbar-card">
+        <div className="ka-search-wrap" style={{ maxWidth: 340 }}>
+          <Search size={15} className="ka-search-icon" aria-hidden />
+          <input
+            className="ka-search-input"
+            placeholder="Yayınevi ara…"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+        </div>
+        <button type="button" className="ka-pill-btn is-primary" onClick={openCreate}>
+          <Plus size={15} aria-hidden />
+          <span>Yayınevi Ekle</span>
         </button>
       </div>
       {error && !drawerOpen && (
-        <div style={{ marginBottom: 12, padding: 12, background: "#fef2f2", borderRadius: 10, color: "#991b1b" }}>
-          {error}
+        <div className="ka-alert-error" role="alert">
+          <span>{error}</span>
           <button
             type="button"
-            style={{ marginLeft: 12, border: 0, background: "none", color: "#991b1b", cursor: "pointer", textDecoration: "underline" }}
+            style={{ border: 0, background: "none", color: "inherit", cursor: "pointer", textDecoration: "underline", fontWeight: 600 }}
             onClick={() => setError(null)}
           >
             Kapat
@@ -297,8 +324,9 @@ export default function YayinevleriPanel({ refreshKey = 0 }: { refreshKey?: numb
       )}
 
       {loading ? (
-        <div style={{ color: "#64748b" }}>Yükleniyor…</div>
+        <div className="ka-muted">Yükleniyor…</div>
       ) : (
+        <div className="ka-card ka-card-flush">
         <SortableTable
           rows={items}
           rowKey={(r) => r.id}
@@ -332,14 +360,15 @@ export default function YayinevleriPanel({ refreshKey = 0 }: { refreshKey?: numb
                           width: 36,
                           height: 36,
                           borderRadius: 8,
-                          background: "#e2e8f0",
+                          background: "var(--ka-subtle)",
+                          border: "1px solid var(--ka-border-subtle)",
                           flexShrink: 0,
                           display: "flex",
                           alignItems: "center",
                           justifyContent: "center",
                           fontSize: 12,
                           fontWeight: 700,
-                          color: "#64748b",
+                          color: "var(--ka-muted)",
                         }}
                       >
                         {(p.ad || "?").slice(0, 1).toLocaleUpperCase("tr")}
@@ -347,7 +376,7 @@ export default function YayinevleriPanel({ refreshKey = 0 }: { refreshKey?: numb
                     )}
                     <div>
                       <div style={{ fontWeight: 700 }}>{p.ad}</div>
-                      {p.kisa_ad && <div style={{ fontSize: 12, color: "#64748b" }}>{p.kisa_ad}</div>}
+                      {p.kisa_ad && <div className="ka-muted" style={{ fontSize: 12 }}>{p.kisa_ad}</div>}
                     </div>
                   </div>
                 );
@@ -365,15 +394,20 @@ export default function YayinevleriPanel({ refreshKey = 0 }: { refreshKey?: numb
               key: "aktif_mi",
               label: "Durum",
               type: "text",
-              render: (p) => (p.aktif_mi ? "Aktif" : "Pasif"),
+              render: (p) => (
+                <span className={`ka-badge ${p.aktif_mi ? "is-good" : "is-muted"}`}>
+                  {p.aktif_mi ? "Aktif" : "Pasif"}
+                </span>
+              ),
             },
             {
               key: "id",
               label: "İşlem",
-              type: "number",
+              sortable: false,
+              type: "text",
               render: (p) => (
-                <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
-                  <label style={{ cursor: "pointer", fontSize: 13, color: "#0061a6" }}>
+                <div style={{ display: "flex", gap: 6, flexWrap: "wrap", alignItems: "center" }}>
+                  <label className="ka-pill-btn is-sm" style={{ cursor: "pointer" }}>
                     {p.logo_url ? "Logoyu değiştir" : "Logo"}
                     <input
                       key={`${p.id}-${p.logo_url || "none"}`}
@@ -387,26 +421,38 @@ export default function YayinevleriPanel({ refreshKey = 0 }: { refreshKey?: numb
                       }}
                     />
                   </label>
-                  <button type="button" className="kk-btn kk-btn-on-light" onClick={() => openEdit(p)}>Düzenle</button>
-                  <button type="button" className="kk-btn kk-btn-on-light" onClick={() => handleDelete(p)}>Sil</button>
+                  <button type="button" className="ka-pill-btn is-sm" onClick={() => openEdit(p)}>Düzenle</button>
+                  <button type="button" className="ka-pill-btn is-sm is-danger-soft" onClick={() => setConfirmDeleteTarget(p)}>Sil</button>
                 </div>
               ),
             },
           ]}
         />
+        </div>
       )}
+
+      <ConfirmDialog
+        open={Boolean(confirmDeleteTarget)}
+        title="Yayınevi Sil"
+        message={`“${confirmDeleteTarget?.ad || ""}” yayınevini silmek istediğinize emin misiniz?`}
+        confirmLabel="Sil"
+        danger
+        busy={deleting}
+        onCancel={() => setConfirmDeleteTarget(null)}
+        onConfirm={() => void executeDelete()}
+      />
 
       {deleteBlock && (
         <>
           <div className="kk-drawer-backdrop" onClick={() => setDeleteBlock(null)} />
-          <div className="kk-drawer">
+          <div className="kk-drawer" role="dialog" aria-modal="true" aria-label="Silinemedi">
             <div className="kk-drawer-header">
               <h2>Silinemedi</h2>
-              <button type="button" onClick={() => setDeleteBlock(null)}>×</button>
+              <button type="button" aria-label="Kapat" onClick={() => setDeleteBlock(null)}>×</button>
             </div>
             <div className="kk-drawer-body">
               <p style={{ color: "#b91c1c", fontWeight: 600 }}>{deleteBlock.message}</p>
-              <p style={{ color: "#64748b" }}>
+              <p className="ka-muted">
                 Bağlı kitaplar ({deleteBlock.book_count}):
               </p>
               <ol style={{ paddingLeft: 20 }}>
@@ -415,7 +461,7 @@ export default function YayinevleriPanel({ refreshKey = 0 }: { refreshKey?: numb
                 ))}
               </ol>
               {deleteBlock.book_count > deleteBlock.books.length && (
-                <p style={{ fontSize: 13, color: "#64748b" }}>
+                <p className="ka-muted" style={{ fontSize: 13 }}>
                   … ve {deleteBlock.book_count - deleteBlock.books.length} kitap daha
                 </p>
               )}
@@ -432,10 +478,10 @@ export default function YayinevleriPanel({ refreshKey = 0 }: { refreshKey?: numb
       {drawerOpen && (
         <>
           <div className="kk-drawer-backdrop" onClick={() => setDrawerOpen(false)} />
-          <div className="kk-drawer">
+          <div className="kk-drawer" role="dialog" aria-modal="true" aria-label={form.id ? "Yayınevi Düzenle" : "Yeni Yayınevi"}>
             <div className="kk-drawer-header">
               <h2>{form.id ? "Yayınevi Düzenle" : "Yeni Yayınevi"}</h2>
-              <button type="button" onClick={() => setDrawerOpen(false)}>×</button>
+              <button type="button" aria-label="Kapat" onClick={() => setDrawerOpen(false)}>×</button>
             </div>
             <div className="kk-drawer-body">
               <PublisherLogoField

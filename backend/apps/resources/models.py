@@ -2,6 +2,7 @@
 Resources Domain Models
 Enterprise DDD Pattern for Book-based Content Library
 """
+from django.conf import settings
 from django.db import models
 
 
@@ -180,6 +181,22 @@ class ResourceBook(models.Model):
     aktif_mi = models.BooleanField('Aktif', default=True)
     icerik_tamamlandi_mi = models.BooleanField('İçerik Tamamlandı', default=False)
     sira = models.PositiveIntegerField('Sıra', default=0)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_resource_books',
+        verbose_name='Ekleyen',
+    )
+    updated_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='updated_resource_books',
+        verbose_name='Son Güncelleyen',
+    )
     
     created_at = models.DateTimeField('Oluşturma Tarihi', auto_now_add=True)
     updated_at = models.DateTimeField('Güncelleme Tarihi', auto_now=True)
@@ -243,6 +260,14 @@ class ResourceUnit(models.Model):
     sira = models.PositiveIntegerField('Sıra', default=0)
     aciklama = models.TextField('Açıklama', blank=True)
     aktif_mi = models.BooleanField('Aktif', default=True)
+    created_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name='created_resource_units',
+        verbose_name='Ekleyen',
+    )
     
     created_at = models.DateTimeField('Oluşturma Tarihi', auto_now_add=True)
     updated_at = models.DateTimeField('Güncelleme Tarihi', auto_now=True)

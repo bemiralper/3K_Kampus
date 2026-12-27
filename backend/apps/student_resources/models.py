@@ -117,6 +117,8 @@ class StudentResourceAssignment(models.Model):
             models.Index(fields=['resource_book']),
             models.Index(fields=['status']),
             models.Index(fields=['is_active']),
+            models.Index(fields=['resource_book', 'is_active'], name='sra_book_active_idx'),
+            models.Index(fields=['is_active', 'assigned_at'], name='sra_active_assigned_idx'),
         ]
         constraints = [
             models.UniqueConstraint(

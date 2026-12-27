@@ -10,7 +10,9 @@ import KaynakExportModal from "./components/KaynakExportModal";
 import { useKaynakPath } from "@/components/kaynak/KaynakPathProvider";
 import PortalSelect from "@/components/ui/PortalSelect";
 import type { ResourceBook } from "./types";
+import "../admin-odev-tokens.css";
 import "./kaynaklar.css";
+import "../../../coach/odev/kaynaklar/kaynaklar-coach.css";
 
 function getBookTypeBadgeClass(renk?: string): string {
   const map: Record<string, string> = {
@@ -27,7 +29,7 @@ function getBookTypeBadgeClass(renk?: string): string {
 export default function KaynaklarPage() {
   const r = useResources();
   const router = useRouter();
-  const { kaynakHref } = useKaynakPath();
+  const { kaynakHref, isCoachMode } = useKaynakPath();
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
 
@@ -43,7 +45,7 @@ export default function KaynaklarPage() {
     router.push(kaynakHref(String(book.id)));
   };
 
-  return (
+  const content = (
     <div className="kk-page">
       <section className="kk-hero">
         <div className="kk-hero-deco" style={{ top: -40, right: -40, width: 200, height: 200 }} />
@@ -61,9 +63,11 @@ export default function KaynaklarPage() {
             <button type="button" className="kk-btn kk-btn-ghost" onClick={() => setBulkImportOpen(true)}>
               Excel Yükle
             </button>
-            <button type="button" className="kk-btn kk-btn-ghost" onClick={() => r.setBookTypeModalOpen(true)}>
-              Kitap Türleri
-            </button>
+            {!isCoachMode && (
+              <button type="button" className="kk-btn kk-btn-ghost" onClick={() => r.setBookTypeModalOpen(true)}>
+                Kitap Türleri
+              </button>
+            )}
             <button type="button" className="kk-btn kk-btn-primary" onClick={() => r.openBookDrawer("create")}>
               + Yeni Kitap
             </button>
@@ -82,7 +86,8 @@ export default function KaynaklarPage() {
         <input
           type="text"
           className="kk-input kk-search"
-          placeholder="Kitap adı ara..."
+          aria-label="Kitap adı, kodu, yayınevi veya yazar ara"
+          placeholder="Kitap adı, kodu veya yayınevi ara..."
           value={r.searchTerm}
           onChange={(e) => r.setSearchTerm(e.target.value)}
         />
@@ -185,7 +190,7 @@ export default function KaynaklarPage() {
         </div>
       )}
 
-      <KaynaklarOverlays r={r} showBookTypeModal />
+      <KaynaklarOverlays r={r} showBookTypeModal={!isCoachMode} />
 
       <TopluKitapEkleModal
         open={bulkImportOpen}
@@ -202,9 +207,14 @@ export default function KaynaklarPage() {
           book_type: r.filterBookType || undefined,
           yayin_yili: r.filterYayinYili || undefined,
           publisher: r.filterPublisher || undefined,
+          icerik_tamamlandi: r.filterIcerikTamamlandi || undefined,
           search: r.searchTerm || undefined,
         }}
       />
     </div>
   );
+
+  if (isCoachMode) return content;
+
+  return <div className="coach-kaynak-page admin-odev-scope">{content}</div>;
 }

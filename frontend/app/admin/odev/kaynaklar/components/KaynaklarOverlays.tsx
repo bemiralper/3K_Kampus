@@ -9,6 +9,7 @@ import {
   ImportModal,
   DuplicateModal,
   StructureDuplicateModal,
+  ConfirmModal,
 } from "./Modals";
 import { ToastNotification } from "./ToastNotification";
 
@@ -137,6 +138,17 @@ export function KaynaklarOverlays({ r, showBookTypeModal = false }: Props) {
         setForm={r.setStructureDupForm}
         loading={r.structureDupLoading}
         onSubmit={r.handleStructureDuplicate}
+      />
+
+      <ConfirmModal
+        open={Boolean(r.confirmDialog)}
+        title={r.confirmDialog?.title || "Onay"}
+        message={r.confirmDialog?.message || ""}
+        confirmLabel={r.confirmDialog?.confirmLabel || "Sil"}
+        danger={r.confirmDialog?.danger ?? true}
+        loading={r.confirmLoading}
+        onConfirm={() => { void r.executeConfirmDialog(); }}
+        onClose={r.closeConfirmDialog}
       />
 
       <ToastNotification toast={r.toast} />

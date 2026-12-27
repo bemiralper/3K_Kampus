@@ -14,6 +14,7 @@ from apps.etut_merkezi.enums import (
     LockerStatus,
     SeatStatus,
     SessionStatus,
+    TempSeatingStatus,
 )
 from apps.etut_merkezi.models import (
     EtutAttendanceRecord,
@@ -265,4 +266,52 @@ class EtutMerkeziSecurityAndLogicTests(TestCase):
             )
             self.assertEqual(r_ok.status_code, 201)
             self.assertTrue(json.loads(r_ok.content)['success'])
+
+    def test_seat_delete_and_status_change_blocked_by_active_temp_seating(self):
+        from unittest.mock import patch
+
+        EtutTempSeating.objects.create(
+            kurum_id=1,
+            sube_id=10,
+            hall=self.hall,
+            seat=self.seat,
+            ogrenci_id=951,
+            baslangic_zamani=timezone.now(),
+            beklenen_bitis_zamani=timezone.now() + timedelta(hours=2),
+            durum=TempSeatingStatus.ACTIVE,
+        )
+        self.seat.durum = SeatStatus.RESERVED
+        self.seat.save(update_fields=['durum'])
+
+        client = Client()
+        client.force_login(self.admin)
+        url = f'/api/etut-merkezi/halls/{self.hall.id}/seats/{self.seat.id}/'
+
+        def _fake_resolve(_request, kurum_id):
+            return 10, None
+
+        with (
+            patch('apps.etut_merkezi.security.get_secili_kurum_id', return_value=1),
+            patch('apps.etut_merkezi.security.resolve_mandatory_sube', side_effect=_fake_resolve),
+        ):
+            r_del = client.delete(url)
+            r_maint = client.patch(
+                url,
+                data=json.dumps({'durum': SeatStatus.MAINTENANCE}),
+                content_type='application/json',
+            )
+            r_avail = client.patch(
+                url,
+                data=json.dumps({'durum': SeatStatus.AVAILABLE}),
+                content_type='application/json',
+            )
+
+        self.assertEqual(r_del.status_code, 400)
+        self.assertIn('geçici oturma', json.loads(r_del.content)['error'].lower())
+        self.assertEqual(r_maint.status_code, 409)
+        self.assertIn('geçici oturma', json.loads(r_maint.content)['error'].lower())
+        self.assertEqual(r_avail.status_code, 409)
+        self.seat.refresh_from_db()
+        self.assertFalse(self.seat.is_deleted)
+        self.assertEqual(self.seat.durum, SeatStatus.RESERVED)
 

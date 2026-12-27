@@ -64,12 +64,22 @@ export function ResourceDrawer(props: DrawerProps) {
   const [kapakBusy, setKapakBusy] = useState(false);
   const [pendingPreview, setPendingPreview] = useState<string | null>(null);
   const [cropSrc, setCropSrc] = useState<string | null>(null);
+  const pendingPreviewRef = useRef<string | null>(null);
+  const cropSrcRef = useRef<string | null>(null);
+  pendingPreviewRef.current = pendingPreview;
+  cropSrcRef.current = cropSrc;
+
+  useEffect(() => () => {
+    if (pendingPreviewRef.current) URL.revokeObjectURL(pendingPreviewRef.current);
+    if (cropSrcRef.current) URL.revokeObjectURL(cropSrcRef.current);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (cropSrc) {
+          if (cropSrcRef.current) URL.revokeObjectURL(cropSrcRef.current);
           setCropSrc(null);
           return;
         }
@@ -82,6 +92,8 @@ export function ResourceDrawer(props: DrawerProps) {
 
   useEffect(() => {
     if (!open) {
+      if (pendingPreviewRef.current) URL.revokeObjectURL(pendingPreviewRef.current);
+      if (cropSrcRef.current) URL.revokeObjectURL(cropSrcRef.current);
       setPendingPreview(null);
       setKapakBusy(false);
       setCropSrc(null);

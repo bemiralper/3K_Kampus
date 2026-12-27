@@ -207,7 +207,7 @@ export function RaporlarAnalitikView() {
     <EtutShell
       activeTab="raporlar"
       title="Analiz & Raporlar"
-      subtitle="Salon kapasiteleri, dolap ve anahtar dağılımı, canlı grafikler ve tek merkezden dışa aktarma"
+      subtitle="Doluluk, dolap dağılımı ve dışa aktarma"
       actions={
         <>
           <button type="button" className="etut-btn" onClick={() => void load()} disabled={loading}>

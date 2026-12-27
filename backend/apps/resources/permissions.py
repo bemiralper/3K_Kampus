@@ -14,14 +14,24 @@ def can_manage_resources(user):
 
 
 class IsAuthenticatedResourceReadOrAdminWrite(BasePermission):
-    """Geriye dönük ad: yazma artık admin + koç."""
+    """Kaynak kütüphanesi: yalnızca admin veya aktif koç okuyup yazabilir.
+
+    Öğrenci, veli ve diğer standart kullanıcılar kaynak kataloğunu göremez."""
 
     def has_permission(self, request, view):
-        if not request.user or not request.user.is_authenticated:
+        return can_manage_resources(request.user)
+
+
+class IsResourceManagerReadOrAdminWrite(BasePermission):
+    """Global tanımlar (örn. BookType): admin + aktif koç okuyabilir, sadece admin yazabilir."""
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated:
             return False
         if request.method in SAFE_METHODS:
-            return True
-        return can_manage_resources(request.user)
+            return can_manage_resources(user)
+        return is_resource_admin(user)
 
 
 class IsResourceManager(BasePermission):

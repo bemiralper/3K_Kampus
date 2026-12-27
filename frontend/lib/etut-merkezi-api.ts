@@ -19,6 +19,7 @@ const BASE = '/api/etut-merkezi';
 
 export type HallStatus = 'ACTIVE' | 'MAINTENANCE' | 'INACTIVE';
 export type SeatStatus = 'AVAILABLE' | 'OCCUPIED' | 'RESERVED' | 'MAINTENANCE';
+export type SeatType = 'STANDARD' | 'PREMIUM' | 'ACCESSIBLE';
 export type LockerSize = 'SMALL' | 'MEDIUM' | 'LARGE' | 'STANDARD';
 export type LockerLockType = 'KEY' | 'COMBINATION' | 'ELECTRONIC';
 export type LockerStatus = 'AVAILABLE' | 'ASSIGNED' | 'MAINTENANCE' | 'OUT_OF_SERVICE';
@@ -27,6 +28,18 @@ export type AssignmentType = 'PERMANENT' | 'TEMPORARY' | 'TRIAL' | 'GUEST';
 export type AttendanceStatus = 'PRESENT' | 'LATE' | 'ABSENT' | 'EXCUSED' | 'NOT_AT_DESK';
 export type SessionStatus = 'OPEN' | 'CLOSED' | 'CANCELLED';
 export type RepeatMode = 'RANGE' | 'WEEKLY';
+
+export const HALL_STATUS_LABELS: Record<HallStatus, string> = {
+  ACTIVE: 'Aktif',
+  MAINTENANCE: 'Bakımda',
+  INACTIVE: 'Pasif',
+};
+
+export const SEAT_TYPE_LABELS: Record<SeatType, string> = {
+  STANDARD: 'Standart',
+  PREMIUM: 'Premium',
+  ACCESSIBLE: 'Engelli Erişimli',
+};
 
 export const LOCKER_SIZE_LABELS: Record<LockerSize, string> = {
   SMALL: 'Küçük',
@@ -380,9 +393,23 @@ export const bulkCreateEtutSeats = (
 export const patchEtutSeat = (
   hallId: string,
   seatId: string,
-  payload: Partial<{ durum: SeatStatus; etiket: string; bolge: string }>,
+  payload: Partial<{
+    durum: SeatStatus;
+    etiket: string;
+    bolge: string;
+    masa_tipi: SeatType;
+    priz_var_mi: boolean;
+    lamba_var_mi: boolean;
+    sira: number;
+  }>,
 ): Promise<ApiResponse<EtutSeat>> =>
   apiPatch(`${BASE}/halls/${hallId}/seats/${seatId}/`, payload);
+
+export const deleteEtutSeat = (
+  hallId: string,
+  seatId: string,
+): Promise<ApiResponse<{ deleted: boolean }>> =>
+  apiDelete(`${BASE}/halls/${hallId}/seats/${seatId}/`);
 
 export const fetchEtutLockers = (params?: {
   search?: string;
@@ -590,6 +617,10 @@ export interface FloorSeat {
   masa_no: string;
   bolge: string;
   etiket: string;
+  masa_tipi?: SeatType;
+  masa_tipi_label?: string;
+  priz_var_mi?: boolean;
+  lamba_var_mi?: boolean;
   durum: SeatStatus;
   visual_state: FloorVisualState;
   assignment_id: string | null;

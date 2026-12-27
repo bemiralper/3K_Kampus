@@ -228,28 +228,28 @@ html[data-admin-theme="dark"] .ogd-modal-backdrop {
 }
 
 /* ══════════════════════════════════════════════════════════════
-   1. Asymmetric Editorial Bento Hero (5 : 7) — NO 1px grid!
+   1. Compact Horizontal Hero Banner + 4-Column Bento Tiles
    ══════════════════════════════════════════════════════════════ */
 .ogd-hero-bento {
   display: grid;
-  grid-template-columns: minmax(320px, 5fr) minmax(0, 7fr);
-  gap: 16px;
+  grid-template-columns: 1fr;
+  gap: 14px;
   align-items: stretch;
   min-width: 0;
 }
 
-/* LEFT: Luminous Pearl Profile Card */
+/* TOP: Compact Single-Row Pearl Profile Banner */
 .ogd-profile-card {
   position: relative;
   z-index: 2;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-start;
-  gap: 14px;
-  padding: 20px 22px;
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr) minmax(200px, auto) auto;
+  align-items: center;
+  gap: 14px 20px;
+  padding: 16px 22px;
   border-radius: var(--ogd-radius);
   background:
-    radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--ogd-brand) 12%, transparent), transparent 56%),
+    radial-gradient(circle at 8% 50%, color-mix(in srgb, var(--ogd-brand) 11%, transparent), transparent 44%),
     var(--ogd-glass);
   border: 1px solid var(--ogd-glass-border);
   box-shadow: var(--ogd-shadow-glass);
@@ -263,11 +263,9 @@ html[data-admin-theme="dark"] .ogd-modal-backdrop {
   z-index: 40;
 }
 
-/* Quick Glance Mini Stats inside Profile Card (eliminates dead vertical gaps) */
+/* Quick Glance Mini Stats hidden in compact banner (Öğrenci No lives in subtitle; Veli has its own tab) */
 .ogd-profile-stats {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px;
+  display: none;
 }
 
 .ogd-profile-stat {
@@ -458,13 +456,15 @@ html[data-admin-theme="dark"] .ogd-avatar-fallback {
   opacity: 0.4;
 }
 
-/* Inline Coach Pearl Box inside Profile Card */
+/* Inline Coach Pearl Box inside Profile Banner */
 .ogd-profile-coach {
   padding: 10px 14px;
   border-radius: 16px;
   background: var(--ogd-tile);
   border: 1px solid var(--ogd-glass-border);
   box-shadow: var(--ogd-shadow-tile);
+  min-width: 210px;
+  max-width: 300px;
 }
 
 .ogd-page .student-coach-section.detail-item {
@@ -576,18 +576,19 @@ html[data-admin-theme="dark"] .ogd-page .student-coach-action-btn:hover {
 .ogd-profile-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  flex-wrap: wrap;
-  margin-top: auto;
-  padding-top: 2px;
+  flex-wrap: nowrap;
+  margin-top: 0;
+  padding-top: 0;
 }
 
-/* RIGHT: 4 Floating Pearl Clay Mini-Bento Tiles */
+/* BOTTOM: 4 Floating Pearl Clay Mini-Bento Tiles */
 .ogd-bento-tiles {
   position: relative;
   z-index: 1;
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
   min-width: 0;
 }
@@ -2329,6 +2330,12 @@ html[data-admin-theme="dark"] .obd-body .form-field button[type="button"][style*
 /* ══════════════════════════════════════════════════════════════
    10. Fluid Responsive (Container Queries + Viewport: 320 -> 2560px)
    ══════════════════════════════════════════════════════════════ */
+@container ogd-root (max-width: 1120px) {
+  .ogd-bento-tiles {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @container ogd-root (max-width: 1060px) {
   .ogd-hero-bento {
     grid-template-columns: 1fr;

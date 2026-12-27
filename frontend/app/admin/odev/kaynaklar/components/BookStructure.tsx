@@ -29,7 +29,7 @@ import { BookContentCompleteBadge } from "@/components/resources/BookContentComp
 import { fetchAnalyticsBookStudents } from "@/lib/resources-api";
 import { DragSortList, DragHandle } from "./DragSortList";
 import { StructureSkeleton } from "./Skeletons";
-import { GroupContentsModal, MoveTopicModal, PrefixNamesModal } from "./Modals";
+import { ConfirmModal, GroupContentsModal, MoveTopicModal, PrefixNamesModal } from "./Modals";
 
 type BookStudentUser = {
   assignment_id: number;
@@ -162,6 +162,7 @@ function InlineQuestionCount({
           ref={inputRef}
           type="number"
           min={1}
+          aria-label="Soru sayısı"
           value={draft}
           disabled={saving}
           onChange={(e) => setDraft(e.target.value)}
@@ -260,6 +261,7 @@ function InlineContentAd({
       <input
         ref={inputRef}
         type="text"
+        aria-label="İçerik adı"
         value={draft}
         disabled={saving}
         onChange={(e) => setDraft(e.target.value)}
@@ -349,6 +351,16 @@ export function BookStructure(props: BookStructureProps) {
   const [usersDrawerOpen, setUsersDrawerOpen] = useState(false);
   const [usersLoading, setUsersLoading] = useState(false);
   const [usersList, setUsersList] = useState<BookStudentUser[]>([]);
+  const [bulkDeleteIds, setBulkDeleteIds] = useState<number[] | null>(null);
+
+  useEffect(() => {
+    if (!usersDrawerOpen) return;
+    const handler = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setUsersDrawerOpen(false);
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, [usersDrawerOpen]);
 
   const openUsersDrawer = async () => {
     setUsersDrawerOpen(true);
@@ -504,16 +516,25 @@ export function BookStructure(props: BookStructureProps) {
     }
   };
 
-  const deleteSelected = async () => {
+  const deleteSelected = () => {
     const ids = liveContentIds(selectedContentIds);
     if (!ids.length || busyAction) {
       if (!ids.length) clearSelection();
       return;
     }
-    if (!confirm(`${ids.length} içerik silinsin mi?`)) return;
+    setBulkDeleteIds(ids);
+  };
+
+  const confirmDeleteSelected = async () => {
+    if (!bulkDeleteIds?.length || busyAction) {
+      setBulkDeleteIds(null);
+      return;
+    }
+    const ids = bulkDeleteIds;
     setBusyAction(true);
     const ok = await onBulkDeleteContents(ids);
     setBusyAction(false);
+    setBulkDeleteIds(null);
     if (ok) {
       clearSelection();
       const deleted = new Set(ids);
@@ -678,6 +699,7 @@ export function BookStructure(props: BookStructureProps) {
                   selectedBook.yayinevi,
                   selectedBook.zorluk_display ? `Zorluk ${selectedBook.zorluk_display}` : null,
                   `${totalQuestionCount.toLocaleString("tr-TR")} soru`,
+                  selectedBook.created_by_ad ? `Ekleyen: ${selectedBook.created_by_ad}` : null,
                 ]
                   .filter(Boolean)
                   .join(" · ")}
@@ -1051,6 +1073,17 @@ export function BookStructure(props: BookStructureProps) {
         setMode={setMoveTopicMode}
         loading={moveTopicLoading}
         onSubmit={() => { void submitMoveTopic(); }}
+      />
+
+      <ConfirmModal
+        open={Boolean(bulkDeleteIds?.length)}
+        title="Seçili İçerikleri Sil"
+        message={`${bulkDeleteIds?.length || 0} içerik kalıcı olarak silinsin mi?`}
+        confirmLabel="Sil"
+        danger
+        loading={busyAction}
+        onConfirm={() => { void confirmDeleteSelected(); }}
+        onClose={() => setBulkDeleteIds(null)}
       />
 
       {usersDrawerOpen && (

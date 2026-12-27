@@ -401,6 +401,8 @@ def api_hall_seat_detail(request, hall_id, seat_id):
     if request.method == 'DELETE':
         if EtutSeatAssignment.objects.filter(seat=seat, durum=AssignmentStatus.ACTIVE).exists():
             return json_err('Aktif ataması olan masa silinemez.', 400)
+        if EtutTempSeating.objects.filter(seat=seat, durum=TempSeatingStatus.ACTIVE).exists():
+            return json_err('Aktif geçici oturma bulunan masa silinemez.', 400)
         seat.is_deleted = True
         seat.save(update_fields=['is_deleted', 'updated_at'])
         return json_ok({'deleted': True})
@@ -450,6 +452,8 @@ def api_hall_seat_detail(request, hall_id, seat_id):
             return json_err('Geçersiz masa durumu.', 400)
         if d != SeatStatus.OCCUPIED and EtutSeatAssignment.objects.filter(seat=seat, durum=AssignmentStatus.ACTIVE).exists():
             return json_err('Aktif ataması olan masanın durumu değiştirilemez. Önce atamayı sonlandırın.', 409)
+        if d not in (SeatStatus.OCCUPIED, SeatStatus.RESERVED) and EtutTempSeating.objects.filter(seat=seat, durum=TempSeatingStatus.ACTIVE).exists():
+            return json_err('Aktif geçici oturma bulunan masanın durumu değiştirilemez. Önce geçici oturmayı sonlandırın.', 409)
         seat.durum = d
         update_fields.append('durum')
     seat.save(update_fields=update_fields)

@@ -2,6 +2,8 @@
 Resources Views
 DRF ViewSets for Book-based Content Library API
 """
+import logging
+
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.renderers import JSONRenderer
@@ -9,12 +11,44 @@ from rest_framework.response import Response
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.permissions import IsAuthenticated
 from shared.export.drf_renderers import CsvRenderer, XlsxRenderer
-from .permissions import IsAuthenticatedResourceReadOrAdminWrite
+from .permissions import (
+    IsAuthenticatedResourceReadOrAdminWrite,
+    IsResourceManager,
+    IsResourceManagerReadOrAdminWrite,
+)
 from django.db.models import (
     Prefetch, Count, Q, Max, F, OuterRef, Subquery, IntegerField, Value, Sum,
 )
 from django.db.models.functions import Coalesce
 from django.db import transaction
+from django.utils import timezone
+
+logger = logging.getLogger(__name__)
+
+
+def _parse_int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
+
+
+def _parse_positive_int_list(raw):
+    if not isinstance(raw, list) or not raw:
+        return None
+    ids = []
+    seen = set()
+    for item in raw:
+        try:
+            cid = int(item)
+        except (TypeError, ValueError):
+            return None
+        if cid <= 0:
+            return None
+        if cid not in seen:
+            seen.add(cid)
+            ids.append(cid)
+    return ids or None
 
 from .models import (
     BookType,
@@ -218,7 +252,7 @@ class BookTypeViewSet(viewsets.ModelViewSet):
     destroy: DELETE /api/resources/book-types/{id}/
     """
     authentication_classes = [CsrfExemptSessionAuthentication]
-    permission_classes = [IsAuthenticated, IsAuthenticatedResourceReadOrAdminWrite]
+    permission_classes = [IsAuthenticated, IsResourceManagerReadOrAdminWrite]
     queryset = BookType.objects.filter(aktif_mi=True).order_by('sira', 'ad')
     serializer_class = BookTypeSerializer
     
@@ -440,9 +474,10 @@ class ResourcePublisherViewSet(viewsets.ModelViewSet):
         try:
             processed = process_kapak_image(file)
             raw = processed.read()
-        except Exception as exc:
+        except Exception:
+            logger.exception('Publisher logo processing failed for publisher_id=%s', publisher.id)
             return Response(
-                {'success': False, 'error': f'Logo işlenemedi: {exc}'},
+                {'success': False, 'error': 'Logo işlenemedi. Geçerli bir görsel dosyası seçin.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         # İçerik özeti dosya adına girer. Aynı adla üzerine yazmak tarayıcı
@@ -475,8 +510,16 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
     authentication_classes = [CsrfExemptSessionAuthentication]
     permission_classes = [IsAuthenticated, IsAuthenticatedResourceReadOrAdminWrite]
     queryset = ResourceBook.objects.select_related(
-        'ders', 'sinif_seviyesi', 'book_type', 'kurum', 'sube', 'publisher'
+        'ders', 'sinif_seviyesi', 'book_type', 'kurum', 'sube', 'publisher', 'created_by', 'updated_by'
     ).prefetch_related('sinif_seviyeleri')
+
+    def perform_create(self, serializer):
+        user = self.request.user if getattr(self.request.user, 'is_authenticated', False) else None
+        serializer.save(created_by=user, updated_by=user)
+
+    def perform_update(self, serializer):
+        user = self.request.user if getattr(self.request.user, 'is_authenticated', False) else None
+        serializer.save(updated_by=user)
     
     def get_serializer_class(self):
         if self.action == 'retrieve':
@@ -501,20 +544,35 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
         search = self.request.query_params.get('search')
 
         if ders_id:
-            queryset = queryset.filter(ders_id=ders_id)
+            parsed_ders = _parse_int(ders_id)
+            if parsed_ders is None:
+                return queryset.none()
+            queryset = queryset.filter(ders_id=parsed_ders)
         if sinif_id:
+            parsed_sinif = _parse_int(sinif_id)
+            if parsed_sinif is None:
+                return queryset.none()
             queryset = queryset.filter(
-                Q(sinif_seviyesi_id=sinif_id) | Q(sinif_seviyeleri__id=sinif_id)
+                Q(sinif_seviyesi_id=parsed_sinif) | Q(sinif_seviyeleri__id=parsed_sinif)
             ).distinct()
         if book_type_id:
-            queryset = queryset.filter(book_type_id=book_type_id)
+            parsed_bt = _parse_int(book_type_id)
+            if parsed_bt is None:
+                return queryset.none()
+            queryset = queryset.filter(book_type_id=parsed_bt)
         if yayin_yili:
-            queryset = queryset.filter(yayin_yili=yayin_yili)
+            parsed_year = _parse_int(yayin_yili)
+            if parsed_year is None:
+                return queryset.none()
+            queryset = queryset.filter(yayin_yili=parsed_year)
         if publisher_id:
             if str(publisher_id).lower() in ('null', 'none', '0', 'empty'):
                 queryset = queryset.filter(publisher__isnull=True)
             else:
-                queryset = queryset.filter(publisher_id=publisher_id)
+                parsed_pub = _parse_int(publisher_id)
+                if parsed_pub is None:
+                    return queryset.none()
+                queryset = queryset.filter(publisher_id=parsed_pub)
         if aktif is not None:
             queryset = queryset.filter(aktif_mi=aktif.lower() == 'true')
         if icerik_tamamlandi is not None:
@@ -558,10 +616,19 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        parsed_bt = _parse_int(book_type_id)
+        parsed_ders = _parse_int(ders_id)
+        parsed_exclude = _parse_int(exclude_id) if exclude_id else None
+        if parsed_bt is None or parsed_ders is None or (exclude_id and parsed_exclude is None):
+            return Response(
+                {'success': False, 'error': 'Geçersiz ders, kitap türü veya exclude_id parametresi.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         try:
-            book_type = BookType.objects.get(pk=book_type_id, aktif_mi=True)
+            book_type = BookType.objects.get(pk=parsed_bt, aktif_mi=True)
             from apps.egitim_tanimlari.models import Ders
-            ders = Ders.objects.get(pk=ders_id, aktif_mi=True)
+            ders = Ders.objects.get(pk=parsed_ders, aktif_mi=True)
         except (BookType.DoesNotExist, Ders.DoesNotExist):
             return Response({'success': False, 'error': 'Geçersiz ders veya kitap türü.'}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -569,7 +636,7 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
             kurum_id,
             book_type,
             ders,
-            exclude_id=int(exclude_id) if exclude_id else None,
+            exclude_id=parsed_exclude,
             sube_id=sube_id,
         )
         return Response({'success': True, 'data': {'kod': kod}})
@@ -631,6 +698,7 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
         methods=['get'],
         url_path='export',
         renderer_classes=[JSONRenderer, XlsxRenderer, CsvRenderer],
+        permission_classes=[IsAuthenticated, IsResourceManager],
     )
     def export_books(self, request):
         """Filtrelenmiş kitap listesi — kolon seçimi/sıra ile JSON, CSV veya Excel."""
@@ -657,9 +725,12 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
         if ids_raw:
             try:
                 id_list = [int(x) for x in ids_raw.split(',') if x.strip()]
-                qs = qs.filter(id__in=id_list)
             except ValueError:
-                pass
+                return Response(
+                    {'success': False, 'error': 'Geçersiz ids parametresi.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            qs = qs.filter(id__in=id_list)
 
         books = list(qs[:5000])
         attach_resource_book_counts(books)
@@ -690,7 +761,12 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
             'total': len(rows),
         })
 
-    @action(detail=False, methods=['get'], url_path='import-template')
+    @action(
+        detail=False,
+        methods=['get'],
+        url_path='import-template',
+        permission_classes=[IsAuthenticated, IsResourceManager],
+    )
     def import_template(self, request):
         """Excel şablon indir — aktif şubedeki ders/sınıf + kitap türü açılır listeleri."""
         from django.http import HttpResponse
@@ -732,12 +808,14 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        svc = BulkBookImportService(kurum_id=kurum_id, sube_id=sube_id)
+        user = request.user if getattr(request.user, 'is_authenticated', False) else None
+        svc = BulkBookImportService(kurum_id=kurum_id, sube_id=sube_id, created_by=user)
         try:
             result = svc.import_excel(upload)
-        except Exception as exc:
+        except Exception:
+            logger.exception('Bulk book import failed for kurum_id=%s sube_id=%s', kurum_id, sube_id)
             return Response(
-                {'success': False, 'error': f'Dosya okunamadı: {exc}'},
+                {'success': False, 'error': 'Dosya okunamadı. Geçerli bir Excel (.xlsx) dosyası seçin.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
@@ -754,17 +832,18 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['post'], url_path='bulk-archive')
     def bulk_archive(self, request):
         """Seçilen kitapları pasife al (arşiv)."""
-        book_ids = request.data.get('book_ids') or []
-        if not isinstance(book_ids, list) or not book_ids:
+        book_ids = _parse_positive_int_list(request.data.get('book_ids'))
+        if not book_ids:
             return Response(
-                {'success': False, 'error': 'book_ids gerekli.'},
+                {'success': False, 'error': 'Geçerli book_ids listesi gerekli.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        user = request.user if getattr(request.user, 'is_authenticated', False) else None
         qs = filter_books_for_request(
             ResourceBook.objects.filter(pk__in=book_ids),
             request,
         )
-        updated = qs.update(aktif_mi=False)
+        updated = qs.update(aktif_mi=False, updated_by=user, updated_at=timezone.now())
         return Response({
             'success': True,
             'data': {'updated': updated},
@@ -839,9 +918,31 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
         if not source:
             return Response({'success': False, 'error': 'Kitap bulunamadı'}, status=status.HTTP_404_NOT_FOUND)
         
-        new_ad = request.data.get('ad', f"{source.ad} (Kopya)")
-        new_kod = request.data.get('kod', f"{source.kod}_COPY")
+        new_ad = (request.data.get('ad') if 'ad' in request.data else f"{source.ad} (Kopya)")
+        new_ad = (new_ad or '').strip()
+        if not new_ad:
+            return Response({'success': False, 'error': 'Kitap adı zorunludur.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        explicit_kod = (request.data.get('kod') or '').strip() if 'kod' in request.data else ''
+        if explicit_kod:
+            if len(explicit_kod) > 50:
+                return Response({'success': False, 'error': 'Kod en fazla 50 karakter olabilir.'}, status=status.HTTP_400_BAD_REQUEST)
+            new_kod = explicit_kod
+            if ResourceBook.objects.filter(sube_id=source.sube_id, kod=new_kod).exists():
+                return Response(
+                    {'success': False, 'error': f'Bu şubede "{new_kod}" kodu zaten kullanılıyor.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+        else:
+            base_kod = f"{source.kod}_COPY"[:44]
+            new_kod = base_kod
+            counter = 2
+            while ResourceBook.objects.filter(sube_id=source.sube_id, kod=new_kod).exists():
+                suffix = f"_{counter}"
+                new_kod = f"{base_kod[:50 - len(suffix)]}{suffix}"
+                counter += 1
         
+        actor = request.user if getattr(request.user, 'is_authenticated', False) else None
         with transaction.atomic():
             # Duplicate book
             new_book = ResourceBook.objects.create(
@@ -864,17 +965,19 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
                 aktif_mi=True,
                 icerik_tamamlandi_mi=False,
                 sira=source.sira,
+                created_by=actor,
+                updated_by=actor,
             )
             if source.kapak:
                 try:
-                    source.kapak.open('rb')
-                    new_book.kapak.save(
-                        f'book_{new_book.id}_kapak.jpg',
-                        source.kapak,
-                        save=True,
-                    )
+                    with source.kapak.open('rb') as kapak_fh:
+                        new_book.kapak.save(
+                            f'book_{new_book.id}_kapak.jpg',
+                            kapak_fh,
+                            save=True,
+                        )
                 except Exception:
-                    pass
+                    logger.warning('Failed to duplicate cover image for book_id=%s', source.id)
             source_levels = list(source.sinif_seviyeleri.all())
             if source_levels:
                 new_book.sinif_seviyeleri.set(source_levels)
@@ -893,6 +996,7 @@ class ResourceBookViewSet(viewsets.ModelViewSet):
                     sira=unit.sira,
                     aciklama=unit.aciklama,
                     aktif_mi=unit.aktif_mi,
+                    created_by=actor,
                 )
                 unit_count += 1
                 
@@ -1066,7 +1170,8 @@ class ResourceUnitViewSet(viewsets.ModelViewSet):
     def create(self, request, *args, **kwargs):
         serializer = self.get_serializer(data=request.data)
         if serializer.is_valid():
-            self.perform_create(serializer)
+            user = request.user if getattr(request.user, 'is_authenticated', False) else None
+            serializer.save(created_by=user)
             return Response({
                 'success': True,
                 'data': serializer.data,
@@ -1121,24 +1226,36 @@ class ResourceUnitViewSet(viewsets.ModelViewSet):
         POST /api/resources/units/reorder/
         Body: { "ordered_ids": [3, 1, 2] }
         """
-        ordered_ids = request.data.get('ordered_ids', [])
+        ordered_ids = _parse_positive_int_list(request.data.get('ordered_ids'))
         if not ordered_ids:
-            return Response({'success': False, 'error': 'ordered_ids gerekli'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'success': False, 'error': 'Geçerli ordered_ids listesi gerekli.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        allowed_qs = filter_by_book_kurum_for_request(
+            ResourceUnit.objects.filter(pk__in=ordered_ids),
+            request,
+        )
+        allowed_ids = set(allowed_qs.values_list('id', flat=True))
+        if len(allowed_ids) != len(ordered_ids):
+            return Response(
+                {'success': False, 'error': 'Bazı üniteler bulunamadı veya erişim yetkiniz yok.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         
         with transaction.atomic():
             for index, unit_id in enumerate(ordered_ids):
-                ResourceUnit.objects.filter(pk=unit_id).update(sira=index + 1)
+                allowed_qs.filter(pk=unit_id).update(sira=index + 1)
         
         return Response({'success': True, 'message': 'Sıralama güncellendi.'})
 
     @action(detail=False, methods=['get'], url_path='suggest-kod')
     def suggest_kod(self, request):
         """Önerilen ünite kodu — GET /api/resources/units/suggest-kod/?book="""
-        book_id = request.query_params.get('book')
-        exclude_id = request.query_params.get('exclude_id')
-        if not book_id:
+        book_id = _parse_int(request.query_params.get('book'))
+        exclude_raw = request.query_params.get('exclude_id')
+        exclude_id = _parse_int(exclude_raw) if exclude_raw else None
+        if book_id is None or (exclude_raw and exclude_id is None):
             return Response(
-                {'success': False, 'error': 'book parametresi gerekli.'},
+                {'success': False, 'error': 'Geçerli book parametresi gerekli.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         book = filter_by_book_kurum_for_request(
@@ -1149,7 +1266,7 @@ class ResourceUnitViewSet(viewsets.ModelViewSet):
 
         kod = generate_unit_kod(
             book,
-            exclude_id=int(exclude_id) if exclude_id else None,
+            exclude_id=exclude_id,
         )
         return Response({'success': True, 'data': {'kod': kod}})
 
@@ -1198,6 +1315,7 @@ class ResourceUnitViewSet(viewsets.ModelViewSet):
             or 0
         )
 
+        actor = request.user if getattr(request.user, 'is_authenticated', False) else None
         with transaction.atomic():
             new_unit = ResourceUnit.objects.create(
                 book=source.book,
@@ -1206,6 +1324,7 @@ class ResourceUnitViewSet(viewsets.ModelViewSet):
                 sira=max_sira + 1,
                 aciklama=source.aciklama,
                 aktif_mi=source.aktif_mi,
+                created_by=actor,
             )
             topic_count = 0
             content_count = 0
@@ -1360,24 +1479,37 @@ class ResourceTopicViewSet(viewsets.ModelViewSet):
         POST /api/resources/topics/reorder/
         Body: { "ordered_ids": [3, 1, 2] }
         """
-        ordered_ids = request.data.get('ordered_ids', [])
+        ordered_ids = _parse_positive_int_list(request.data.get('ordered_ids'))
         if not ordered_ids:
-            return Response({'success': False, 'error': 'ordered_ids gerekli'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'success': False, 'error': 'Geçerli ordered_ids listesi gerekli.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        allowed_qs = filter_by_book_kurum_for_request(
+            ResourceTopic.objects.filter(pk__in=ordered_ids),
+            request,
+            kurum_lookup='unit__book__kurum_id',
+        )
+        allowed_ids = set(allowed_qs.values_list('id', flat=True))
+        if len(allowed_ids) != len(ordered_ids):
+            return Response(
+                {'success': False, 'error': 'Bazı konular bulunamadı veya erişim yetkiniz yok.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         
         with transaction.atomic():
             for index, topic_id in enumerate(ordered_ids):
-                ResourceTopic.objects.filter(pk=topic_id).update(sira=index + 1)
+                allowed_qs.filter(pk=topic_id).update(sira=index + 1)
         
         return Response({'success': True, 'message': 'Sıralama güncellendi.'})
 
     @action(detail=False, methods=['get'], url_path='suggest-kod')
     def suggest_kod(self, request):
         """Önerilen konu kodu — GET /api/resources/topics/suggest-kod/?unit="""
-        unit_id = request.query_params.get('unit')
-        exclude_id = request.query_params.get('exclude_id')
-        if not unit_id:
+        unit_id = _parse_int(request.query_params.get('unit'))
+        exclude_raw = request.query_params.get('exclude_id')
+        exclude_id = _parse_int(exclude_raw) if exclude_raw else None
+        if unit_id is None or (exclude_raw and exclude_id is None):
             return Response(
-                {'success': False, 'error': 'unit parametresi gerekli.'},
+                {'success': False, 'error': 'Geçerli unit parametresi gerekli.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
         unit = filter_by_book_kurum_for_request(
@@ -1388,7 +1520,7 @@ class ResourceTopicViewSet(viewsets.ModelViewSet):
 
         kod = generate_topic_kod(
             unit,
-            exclude_id=int(exclude_id) if exclude_id else None,
+            exclude_id=exclude_id,
         )
         return Response({'success': True, 'data': {'kod': kod}})
 
@@ -2155,12 +2287,24 @@ class ResourceContentViewSet(viewsets.ModelViewSet):
         POST /api/resources/contents/reorder/
         Body: { "ordered_ids": [3, 1, 2] }
         """
-        ordered_ids = request.data.get('ordered_ids', [])
+        ordered_ids = _parse_positive_int_list(request.data.get('ordered_ids'))
         if not ordered_ids:
-            return Response({'success': False, 'error': 'ordered_ids gerekli'}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({'success': False, 'error': 'Geçerli ordered_ids listesi gerekli.'}, status=status.HTTP_400_BAD_REQUEST)
+
+        allowed_qs = filter_by_book_kurum_for_request(
+            ResourceContent.objects.filter(pk__in=ordered_ids),
+            request,
+            kurum_lookup='topic__unit__book__kurum_id',
+        )
+        allowed_ids = set(allowed_qs.values_list('id', flat=True))
+        if len(allowed_ids) != len(ordered_ids):
+            return Response(
+                {'success': False, 'error': 'Bazı içerikler bulunamadı veya erişim yetkiniz yok.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
         
         with transaction.atomic():
             for index, content_id in enumerate(ordered_ids):
-                ResourceContent.objects.filter(pk=content_id).update(sira=index + 1)
+                allowed_qs.filter(pk=content_id).update(sira=index + 1)
         
         return Response({'success': True, 'message': 'Sıralama güncellendi.'})
