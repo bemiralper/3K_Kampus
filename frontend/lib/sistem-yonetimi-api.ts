@@ -242,14 +242,14 @@ export const fetchAudit = (params: Record<string, string | number>) => {
   Object.entries(params).forEach(([k, v]) => {
     if (v !== '' && v !== undefined && v !== null) q.set(k, String(v));
   });
-  return apiGet<{ items: AuditItem[]; total: number }>(`${BASE}/audit/?${q.toString()}`);
+  return apiGet<{ items: AuditItem[]; total: number; page: number; page_size: number; modules?: string[] }>(`${BASE}/audit/?${q.toString()}`);
 };
 export const fetchTimeline = (params: Record<string, string | number> = {}) => {
   const q = new URLSearchParams();
   Object.entries(params).forEach(([k, v]) => {
     if (v !== '' && v !== undefined && v !== null) q.set(k, String(v));
   });
-  return apiGet<{ items: TimelineItem[]; total: number }>(`${BASE}/timeline/?${q.toString()}`);
+  return apiGet<{ items: TimelineItem[]; total: number; page: number; page_size: number }>(`${BASE}/timeline/?${q.toString()}`);
 };
 export const fetchPerformance = (range: string) =>
   apiGet<{ range: string; points: Array<Record<string, number | string>>; live: Record<string, unknown>; postgres: Record<string, unknown> }>(

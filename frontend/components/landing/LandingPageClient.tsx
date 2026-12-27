@@ -44,8 +44,9 @@ function LandingPageInner({ initialData }: { initialData: LandingData | null }) 
     applyPendingLandingScroll();
   }, []);
 
-  // Admin değişikliklerinden sonra güncel ayarları al (SSR önbelleği baypas)
+  // SSR'dan veri gelmediyse istemcide yükle (gereksiz çift fetch önlenir)
   useEffect(() => {
+    if (initialData) return;
     let cancelled = false;
     (async () => {
       await invalidateLandingCache();
@@ -55,7 +56,7 @@ function LandingPageInner({ initialData }: { initialData: LandingData | null }) 
       if (landing.kurum) setBranding(mergeBranding(landing.kurum));
     })();
     return () => { cancelled = true; };
-  }, []);
+  }, [initialData]);
 
   useEffect(() => {
     let cancelled = false;

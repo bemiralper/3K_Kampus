@@ -19,6 +19,8 @@ import {
 import { toMuhasebeAkademikPath } from "@/lib/akademik-routes";
 import { clearContextGate, getContextGate, STORAGE_POST_LOGIN_ROUTING } from "@/lib/post-login-routing";
 import AppShell from "@/components/layout/AppShell";
+import ForcePasswordChangeModal from "@/components/auth/ForcePasswordChangeModal";
+import "@/components/auth/context-picker.css";
 
 /** router.replace yerine — Next.js 14 parallelRoutes.get önbellek hatasını önler */
 function hardReplace(path: string) {
@@ -50,6 +52,11 @@ function isPublicPath(pathname: string): boolean {
   );
 }
 
+/** Giriş ekranı ve ana sayfa — oturum açmış kullanıcı doğrudan paneline yönlendirilir. */
+function isEntryOnlyPath(pathname: string): boolean {
+  return pathname === "/" || pathname === "/login" || pathname.startsWith("/login/");
+}
+
 function isContextPickerPath(pathname: string): boolean {
   return CONTEXT_PICKER_ROUTES.some(
     (route) => pathname === route || pathname.startsWith(`${route}/`),
@@ -58,28 +65,8 @@ function isContextPickerPath(pathname: string): boolean {
 
 function AuthLoadingSpinner() {
   return (
-    <div className="auth-loading">
-      <div className="auth-loading-spinner"></div>
-      <style jsx>{`
-        .auth-loading {
-          min-height: 100vh;
-          display: flex;
-          align-items: center;
-          justify-content: center;
-          background: linear-gradient(135deg, #1e3a5f 0%, #2d5a87 50%, #1e3a5f 100%);
-        }
-        .auth-loading-spinner {
-          width: 50px;
-          height: 50px;
-          border: 4px solid rgba(255, 255, 255, 0.3);
-          border-top-color: white;
-          border-radius: 50%;
-          animation: spin 1s linear infinite;
-        }
-        @keyframes spin {
-          to { transform: rotate(360deg); }
-        }
-      `}</style>
+    <div className="auth-picker-page" role="status" aria-label="Yükleniyor">
+      <div className="auth-picker-spinner" />
     </div>
   );
 }
@@ -90,6 +77,7 @@ export default function AppShellWithAuth({ children }: { children: ReactNode }) 
   const hasRedirectedRef = useRef(false);
 
   const isPublicRoute = isPublicPath(pathname);
+  const isEntryRoute = isEntryOnlyPath(pathname);
   const isContextPickerRoute = isContextPickerPath(pathname);
   const isPrintRoute = PRINT_ROUTES.some(route => pathname.startsWith(route));
   const isCoachRoute = pathname.startsWith("/coach");
@@ -120,7 +108,8 @@ export default function AppShellWithAuth({ children }: { children: ReactNode }) 
     }
 
     // Giriş formu resolvePostLoginRedirect çalışırken ana sayfaya atlama (race önleme)
-    if (isPublicRoute && isAuthenticated) {
+    // Yasal/duyuru/iletişim/hakkımızda gibi bilgi sayfaları oturum açıkken de görüntülenebilir.
+    if (isEntryRoute && isAuthenticated) {
       if (
         typeof sessionStorage !== "undefined" &&
         sessionStorage.getItem(STORAGE_POST_LOGIN_ROUTING) === "1"
@@ -257,7 +246,7 @@ export default function AppShellWithAuth({ children }: { children: ReactNode }) 
         clearContextGate();
       }
     }
-  }, [isAuthenticated, isLoading, isPortalRoute, isStudentRoute, isTeacherRoute, isPublicRoute, isContextPickerRoute, isPrintRoute, pathname, user]);
+  }, [isAuthenticated, isLoading, isPortalRoute, isStudentRoute, isTeacherRoute, isPublicRoute, isEntryRoute, isContextPickerRoute, isPrintRoute, pathname, user]);
 
   // Public sayfalar (landing vb.) auth kontrolü beklenmeden gösterilir
   if (isLoading && !isPrintRoute && !isPublicRoute) {
@@ -287,6 +276,19 @@ export default function AppShellWithAuth({ children }: { children: ReactNode }) 
       return <AuthLoadingSpinner />;
     }
     return <>{children}</>;
+  }
+
+  // Personel / yönetici / koç / muhasebe / öğretmen için zorunlu şifre yenileme kapısı
+  const mustForcePasswordChange = Boolean(
+    isAuthenticated &&
+      !isPublicRoute &&
+      !isPrintRoute &&
+      !isStudentRoute &&
+      !isContextPickerRoute &&
+      user?.must_change_password,
+  );
+  if (mustForcePasswordChange) {
+    return <ForcePasswordChangeModal />;
   }
 
   // Portal rotaları kendi layout'larını kullanır (app/coach, app/muhasebe)

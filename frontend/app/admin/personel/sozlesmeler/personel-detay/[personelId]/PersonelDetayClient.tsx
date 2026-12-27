@@ -14,6 +14,7 @@ import {
   WalletOutlined,
 } from '@ant-design/icons';
 import { useKurum } from '@/lib/contexts/KurumContext';
+import PortalSelect from '@/components/ui/PortalSelect';
 import { AY_ADLARI, odemeHesapMetni, type Hakedis, type PersonelOdemeGecmisi } from '../../types';
 import { downloadPersonelOdemeGecmisiPdf, fetchBordroPdfTekil, fetchPersonelOdemeGecmisi } from '../../services/api';
 import styles from './payment-history.module.css';
@@ -163,17 +164,29 @@ function OdemeGecmisi({ personelId, yil, back }: { personelId: number; yil: stri
             </button>
           </div>
           <div className={styles.filters}>
-            <select aria-label={tab === 'avans' ? 'Mahsup dönemi' : 'Bordro dönemi'} value={period} onChange={(e) => setPeriod(e.target.value)}>
-              <option value="all">{tab === 'avans' ? 'Tüm mahsup dönemleri' : 'Tüm dönemler'}</option>
-              {[...periods].sort(([a], [b]) => b - a).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-            </select>
+            <PortalSelect
+              ariaLabel={tab === 'avans' ? 'Mahsup dönemi' : 'Bordro dönemi'}
+              size="sm"
+              value={period}
+              onChange={(val) => setPeriod(val)}
+              options={[
+                { value: 'all', label: tab === 'avans' ? 'Tüm mahsup dönemleri' : 'Tüm dönemler' },
+                ...[...periods].sort(([a], [b]) => b - a).map(([key, label]) => ({ value: String(key), label })),
+              ]}
+            />
             {tab === 'bordro' && (
-              <select aria-label="Bordro durumu" value={status} onChange={(e) => setStatus(e.target.value)}>
-                <option value="all">Tüm durumlar</option>
-                <option value="ODENDI">Ödendi</option>
-                <option value="ONAYLANDI">Onaylandı</option>
-                <option value="HESAPLANDI">Hesaplandı</option>
-              </select>
+              <PortalSelect
+                ariaLabel="Bordro durumu"
+                size="sm"
+                value={status}
+                onChange={(val) => setStatus(val)}
+                options={[
+                  { value: 'all', label: 'Tüm durumlar' },
+                  { value: 'ODENDI', label: 'Ödendi' },
+                  { value: 'ONAYLANDI', label: 'Onaylandı' },
+                  { value: 'HESAPLANDI', label: 'Hesaplandı' },
+                ]}
+              />
             )}
           </div>
         </div>

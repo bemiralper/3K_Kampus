@@ -14,6 +14,16 @@ from django.utils.crypto import get_random_string
 from functools import wraps
 from datetime import datetime
 import json
+import logging
+
+logger = logging.getLogger(__name__)
+
+
+def _parse_int(value):
+    try:
+        return int(value)
+    except (TypeError, ValueError):
+        return None
 
 from apps.personel.application.activity_log import describe_user_agent, log_personel_activity
 from apps.personel.application.services import (
@@ -193,7 +203,7 @@ def personel_list_api(request):
     }
     
     if search_query:
-        personeller = service.search(search_query, **sube_kw)
+        personeller = service.search(search_query, **sube_kw, aktif_only=not show_inactive)
     else:
         personeller = service.get_all(**sube_kw, aktif_only=not show_inactive)
     
@@ -202,7 +212,7 @@ def personel_list_api(request):
 
     personel_rows = []
     for p in personeller:
-        linked_user = resolve_personel_user(p)
+        linked_user = p.user if p.user_id else resolve_personel_user(p)
         personel_rows.append({
                 'id': p.id,
                 'kisi_id': p.kisi_id,
@@ -405,8 +415,9 @@ def personel_create_api(request):
         return JsonResponse(e.as_dict(), status=409)
     except ValueError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': f'Bir hata oluştu: {str(e)}'}, status=500)
+    except Exception:
+        logger.exception('personel_create_api failed')
+        return JsonResponse({'success': False, 'error': 'Personel oluşturulurken beklenmeyen bir hata oluştu.'}, status=500)
 
 
 @require_http_methods(["PUT", "PATCH"])
@@ -452,6 +463,8 @@ def personel_update_api(request, pk):
     
     if any(key in update_data and not update_data[key] for key in ('ad','soyad')):
         return JsonResponse({'success':False,'error':'Ad ve soyad boş olamaz.'},status=400)
+    if update_data.get('cinsiyet') is not None and update_data['cinsiyet'] not in ('E', 'K'):
+        return JsonResponse({'success':False,'error':'Cinsiyet E veya K olmalıdır.'},status=400)
     try:
         if update_data.get('dogum_tarihi'):
             datetime.strptime(update_data['dogum_tarihi'], '%Y-%m-%d')
@@ -476,8 +489,9 @@ def personel_update_api(request, pk):
         })
     except ValueError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': f'Bir hata oluştu: {str(e)}'}, status=500)
+    except Exception:
+        logger.exception('personel_update_api failed for pk=%s', pk)
+        return JsonResponse({'success': False, 'error': 'Personel güncellenirken beklenmeyen bir hata oluştu.'}, status=500)
 
 
 @require_http_methods(["DELETE"])
@@ -506,8 +520,11 @@ def personel_delete_api(request, pk):
             'success': True,
             'message': f'{personel.tam_ad} pasif duruma alındı'
         })
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': f'Bir hata oluştu: {str(e)}'}, status=500)
+    except ValueError as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=400)
+    except Exception:
+        logger.exception('personel_delete_api failed for pk=%s', pk)
+        return JsonResponse({'success': False, 'error': 'Personel pasife alınırken beklenmeyen bir hata oluştu.'}, status=500)
 
 
 @require_http_methods(["POST"])
@@ -540,8 +557,9 @@ def personel_toggle_active_api(request, pk):
         })
     except ValueError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': f'Bir hata oluştu: {str(e)}'}, status=500)
+    except Exception:
+        logger.exception('personel_toggle_active_api failed for pk=%s', pk)
+        return JsonResponse({'success': False, 'error': 'Durum güncellenirken beklenmeyen bir hata oluştu.'}, status=500)
 
 
 @require_http_methods(["POST"])
@@ -582,8 +600,9 @@ def personel_create_user_account_api(request, pk):
         return JsonResponse({'success':False,'error':str(e)}, status=403)
     except ValueError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': f'Bir hata oluştu: {str(e)}'}, status=500)
+    except Exception:
+        logger.exception('personel_create_user_account_api failed for pk=%s', pk)
+        return JsonResponse({'success': False, 'error': 'Kullanıcı hesabı oluşturulurken beklenmeyen bir hata oluştu.'}, status=500)
 
 
 # ==================== FOTOĞRAF UPLOAD API ====================
@@ -627,6 +646,14 @@ def personel_upload_foto_api(request, pk):
     allowed_types = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
     if fotograf.content_type not in allowed_types:
         return JsonResponse({'success': False, 'error': 'Sadece JPEG, PNG, GIF veya WebP dosyaları kabul edilir'}, status=400)
+
+    try:
+        from PIL import Image
+        with Image.open(fotograf) as img:
+            img.verify()
+        fotograf.seek(0)
+    except Exception:
+        return JsonResponse({'success': False, 'error': 'Geçersiz veya bozuk görsel dosyası.'}, status=400)
     
     try:
         # Eski fotoğrafı sil
@@ -642,8 +669,9 @@ def personel_upload_foto_api(request, pk):
             'message': 'Fotoğraf başarıyla yüklendi',
             'fotograf_url': personel.fotograf.url
         })
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': f'Bir hata oluştu: {str(e)}'}, status=500)
+    except Exception:
+        logger.exception('personel_upload_foto_api failed for pk=%s', pk)
+        return JsonResponse({'success': False, 'error': 'Fotoğraf yüklenirken beklenmeyen bir hata oluştu.'}, status=500)
 
 
 @require_http_methods(["DELETE"])
@@ -680,8 +708,9 @@ def personel_delete_foto_api(request, pk):
             'success': True,
             'message': 'Fotoğraf başarıyla silindi'
         })
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': f'Bir hata oluştu: {str(e)}'}, status=500)
+    except Exception:
+        logger.exception('personel_delete_foto_api failed for pk=%s', pk)
+        return JsonResponse({'success': False, 'error': 'Fotoğraf silinirken beklenmeyen bir hata oluştu.'}, status=500)
 
 
 # ==================== ROL API ====================
@@ -694,7 +723,7 @@ def personel_rol_list_api(request):
     """
     from apps.roller.models import Role
     
-    roller = Role.objects.filter(is_active=True).order_by('level', 'name')
+    roller = Role.objects.filter(is_active=True, silindi_mi=False).order_by('level', 'name')
     
     return JsonResponse({
         'success': True,
@@ -775,7 +804,7 @@ def personel_export_api(request):
     }
 
     if search_query:
-        personeller = service.search(search_query, **sube_kw)
+        personeller = service.search(search_query, **sube_kw, aktif_only=not show_inactive)
     else:
         personeller = service.get_all(**sube_kw, aktif_only=not show_inactive)
 
@@ -877,14 +906,20 @@ def gorevlendirme_list_api(request):
     # Eğitim yılı filtresi (query param veya context'ten)
     param_egitim_yili = request.GET.get('egitim_yili_id')
     if param_egitim_yili:
-        queryset = queryset.filter(egitim_yili_id=param_egitim_yili)
+        parsed_ey = _parse_int(param_egitim_yili)
+        if parsed_ey is None:
+            return JsonResponse({'success': False, 'error': 'Geçersiz egitim_yili_id parametresi.'}, status=400)
+        queryset = queryset.filter(egitim_yili_id=parsed_ey)
     elif egitim_yili_id:
         queryset = queryset.filter(egitim_yili_id=egitim_yili_id)
     
     # Personel filtresi
     personel_id = request.GET.get('personel_id')
     if personel_id:
-        queryset = queryset.filter(personel_id=personel_id)
+        parsed_pid = _parse_int(personel_id)
+        if parsed_pid is None:
+            return JsonResponse({'success': False, 'error': 'Geçersiz personel_id parametresi.'}, status=400)
+        queryset = queryset.filter(personel_id=parsed_pid)
     
     # Aktif filtresi
     aktif = request.GET.get('aktif')
@@ -1079,10 +1114,11 @@ def gorevlendirme_create_api(request):
             'success': False,
             'error': 'Geçersiz JSON'
         }, status=400)
-    except Exception as e:
+    except Exception:
+        logger.exception('gorevlendirme_create_api failed')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Görevlendirme oluşturulurken beklenmeyen bir hata oluştu.'
         }, status=500)
 
 
@@ -1316,13 +1352,15 @@ def gorevlendirme_helper_data_api(request):
     
     # Roller - Yeni sistem rolleri (global)
     roller = Role.objects.filter(
-        is_active=True
+        is_active=True,
+        silindi_mi=False,
     ).order_by('level', 'name').values('id', 'code', 'name', 'level', 'is_system_role')
     
     # Branşlar — aktif şubeye özel
     try:
         branslar = Brans.objects.filter(
             aktif_mi=True,
+            kurum_id=kurum_id,
             sube_id=sube_id,
         ).order_by('ad').values('id', 'ad', 'kod')
     except Exception:
@@ -1389,7 +1427,7 @@ def personel_full_detail_api(request, pk):
     # Kullanıcı hesap bilgileri (kurum genelinde — FK eksikse eş kayıt / username ile bul)
     from apps.personel.domain.user_account import personel_user_account_meta
 
-    account_meta = personel_user_account_meta(personel, heal_link=True)
+    account_meta = personel_user_account_meta(personel, heal_link=False)
     linked_user = account_meta['user']
     user_data = None
     must_change_password = True
@@ -1509,8 +1547,8 @@ def personel_full_detail_api(request, pk):
         stats['bu_hafta_giris'] = PersonelAktiviteLog.objects.filter(
             personel=personel, eylem='LOGIN', created_at__gte=week_ago
         ).count()
-    except:
-        pass
+    except Exception:
+        logger.exception('personel_full_detail_api stats calculation failed for pk=%s', pk)
     
     return JsonResponse({
         'success': True,
@@ -1563,7 +1601,7 @@ def personel_create_user_api(request, pk):
     Personel için kullanıcı hesabı oluştur
     
     Kullanıcı adı: email veya tc_kimlik_no
-    Şifre: TC Kimlik No (geçici)
+    Geçici şifre: kriptografik rastgele (24 karakter)
     must_change_password: True
     Rol: aktif görevlendirme rolü (opsiyonel role_code ile override)
     """
@@ -1596,13 +1634,8 @@ def personel_create_user_api(request, pk):
             'error': 'Kullanıcı oluşturmak için email veya TC Kimlik No gerekli'
         }, status=400)
     
-    # Şifre: TC Kimlik No
+    # Kriptografik rastgele geçici şifre
     password = get_random_string(24)
-    if not password:
-        return JsonResponse({
-            'success': False, 
-            'error': 'Geçici şifre için TC Kimlik No gerekli'
-        }, status=400)
     
     # Kullanıcı adı kontrolü
     if User.objects.filter(username=username).exists():
@@ -1644,19 +1677,23 @@ def personel_create_user_api(request, pk):
             'message': 'Kullanıcı hesabı oluşturuldu',
             'data': {
                 'username': username,
-                'temp_password': password,  # TC Kimlik No
+                'temp_password': password,
                 'must_change_password': True,
                 'role_code': assigned_role.role.code if assigned_role else None,
             }
         })
     except PermissionDenied as e:
         transaction.set_rollback(True)
-        return JsonResponse({'success':False,'error':str(e)}, status=403)
-    except Exception as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=403)
+    except ValueError as e:
         transaction.set_rollback(True)
+        return JsonResponse({'success': False, 'error': str(e)}, status=400)
+    except Exception:
+        transaction.set_rollback(True)
+        logger.exception('personel_create_user_api failed for pk=%s', pk)
         return JsonResponse({
             'success': False, 
-            'error': f'Kullanıcı oluşturulurken hata: {str(e)}'
+            'error': 'Kullanıcı hesabı oluşturulurken beklenmeyen bir hata oluştu.'
         }, status=500)
 
 
@@ -1684,13 +1721,18 @@ def personel_sync_user_role_api(request, pk):
     if not personel.user:
         return JsonResponse({'success': False, 'error': 'Bu personelin kullanıcı hesabı yok'}, status=400)
 
-    assigned_role = assign_user_role_for_personel(
-        personel.user,
-        personel,
-        role_code=requested_role_code,
-        actor=request.user,
-        must_change_password=None,
-    )
+    try:
+        assigned_role = assign_user_role_for_personel(
+            personel.user,
+            personel,
+            role_code=requested_role_code,
+            actor=request.user,
+            must_change_password=None,
+        )
+    except PermissionDenied as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=403)
+    except ValueError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
     if not assigned_role:
         return JsonResponse({'success': False, 'error': 'Atanacak rol bulunamadı'}, status=400)
 
@@ -1707,7 +1749,7 @@ def personel_sync_user_role_api(request, pk):
 @require_http_methods(["POST"])
 @require_module_permission("personel")
 def personel_reset_password_api(request, pk):
-    """Personel şifresini sıfırla (TC'ye çevir)"""
+    """Personel şifresini sıfırla (rastgele geçici şifre üret)"""
     from apps.personel.domain.models import Personel
     from apps.roller.models import UserRole
     
@@ -1724,7 +1766,7 @@ def personel_reset_password_api(request, pk):
         return JsonResponse({'success': False, 'error': 'Bu personelin kullanıcı hesabı yok'}, status=400)
     
     try:
-        # Şifreyi TC'ye çevir
+        # Kriptografik rastgele geçici şifre üret
         temporary_password = get_random_string(24)
         personel.user.set_password(temporary_password)
         personel.user.save()
@@ -1752,10 +1794,11 @@ def personel_reset_password_api(request, pk):
                 'must_change_password': True
             }
         })
-    except Exception as e:
+    except Exception:
+        logger.exception('personel_reset_password_api failed for pk=%s', pk)
         return JsonResponse({
             'success': False, 
-            'error': f'Şifre sıfırlanırken hata: {str(e)}'
+            'error': 'Şifre sıfırlanırken beklenmeyen bir hata oluştu.'
         }, status=500)
 
 
@@ -1813,11 +1856,12 @@ def my_subeler_api(request):
         return JsonResponse({'success': False, 'error': 'Oturum gerekli'}, status=401)
 
     ctx = get_current_context(request)
-    kurum_id = request.GET.get('kurum_id') or ctx.get('kurum_id')
-    egitim_yili_id = request.GET.get('egitim_yili_id') or ctx.get('egitim_yili_id')
-
-    kurum_id = int(kurum_id) if kurum_id else None
-    egitim_yili_id = int(egitim_yili_id) if egitim_yili_id else None
+    kurum_id_raw = request.GET.get('kurum_id')
+    egitim_yili_raw = request.GET.get('egitim_yili_id')
+    kurum_id = _parse_int(kurum_id_raw) if kurum_id_raw else ctx.get('kurum_id')
+    egitim_yili_id = _parse_int(egitim_yili_raw) if egitim_yili_raw else ctx.get('egitim_yili_id')
+    if (kurum_id_raw and kurum_id is None) or (egitim_yili_raw and egitim_yili_id is None):
+        return JsonResponse({'success': False, 'error': 'Geçersiz kurum_id veya egitim_yili_id.'}, status=400)
 
     from shared.sube_access import (
         get_allowed_subeler_for_user,
@@ -1891,6 +1935,13 @@ def finans_yetkili_personel_api(request):
     if not request.user.is_authenticated:
         return JsonResponse({'success': False, 'error': 'Oturum gerekli'}, status=401)
 
+    from shared.permissions import user_has_module_permission
+    if not (
+        user_has_module_permission(request.user, 'finans', write=False)
+        or user_has_module_permission(request.user, 'personel', write=False)
+    ):
+        return JsonResponse({'success': False, 'error': 'Bu işlem için yetkiniz yok.'}, status=403)
+
     from apps.personel.domain.models import PersonelGorevlendirme
     from apps.personel.interfaces.sube_context import mandatory_personel_context
 
@@ -1900,8 +1951,13 @@ def finans_yetkili_personel_api(request):
 
     kurum_id = ctx['kurum_id']
     sube_id = ctx['sube_id']
-    egitim_yili_id = request.GET.get('egitim_yili_id') or ctx.get('egitim_yili_id')
-    egitim_yili_id = int(egitim_yili_id) if egitim_yili_id else ctx.get('egitim_yili_id')
+    ey_raw = request.GET.get('egitim_yili_id')
+    if ey_raw:
+        egitim_yili_id = _parse_int(ey_raw)
+        if egitim_yili_id is None:
+            return JsonResponse({'success': False, 'error': 'Geçersiz egitim_yili_id.'}, status=400)
+    else:
+        egitim_yili_id = ctx.get('egitim_yili_id')
 
     YETKILI_ROL_CODES = ('kurum_yoneticisi', 'muhasebe')
 

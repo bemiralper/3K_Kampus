@@ -10,7 +10,7 @@ from apps.sistem_yonetimi.domain.models import SystemAlertState, SystemErrorEven
 from apps.sistem_yonetimi.registry import all_health_checks
 
 
-def evaluate_alerts() -> list[dict]:
+def evaluate_alerts(*, health_results: list[dict] | None = None) -> list[dict]:
     settings_obj = SystemSettings.get_singleton()
     host = collect_host_metrics()
     pg = postgres_status()
@@ -72,24 +72,42 @@ def evaluate_alerts() -> list[dict]:
             'message': pg.get('message') or 'Bağlantı hatası',
         }
 
-    for check in all_health_checks():
-        try:
-            result = check.check()
-        except Exception as exc:  # noqa: BLE001
-            result = {'status': 'down', 'message': str(exc)}
-        status = result.get('status')
-        if status == 'down':
-            desired[f'health_{check.code}'] = {
-                'severity': 'critical',
-                'title': f'{check.label} çalışmıyor',
-                'message': result.get('message') or '',
-            }
-        elif status == 'warn':
-            desired[f'health_{check.code}'] = {
-                'severity': 'warning',
-                'title': f'{check.label} uyarı',
-                'message': result.get('message') or '',
-            }
+    if health_results is not None:
+        for item in health_results:
+            status = item.get('status')
+            code = item.get('code') or 'unknown'
+            label = item.get('label') or code
+            if status == 'down':
+                desired[f'health_{code}'] = {
+                    'severity': 'critical',
+                    'title': f'{label} çalışmıyor',
+                    'message': item.get('message') or '',
+                }
+            elif status == 'warn':
+                desired[f'health_{code}'] = {
+                    'severity': 'warning',
+                    'title': f'{label} uyarı',
+                    'message': item.get('message') or '',
+                }
+    else:
+        for check in all_health_checks():
+            try:
+                result = check.check()
+            except Exception as exc:  # noqa: BLE001
+                result = {'status': 'down', 'message': str(exc)}
+            status = result.get('status')
+            if status == 'down':
+                desired[f'health_{check.code}'] = {
+                    'severity': 'critical',
+                    'title': f'{check.label} çalışmıyor',
+                    'message': result.get('message') or '',
+                }
+            elif status == 'warn':
+                desired[f'health_{check.code}'] = {
+                    'severity': 'warning',
+                    'title': f'{check.label} uyarı',
+                    'message': result.get('message') or '',
+                }
 
     since = now - timedelta(minutes=1)
     err_count = SystemErrorEvent.objects.filter(last_seen_at__gte=since).count()

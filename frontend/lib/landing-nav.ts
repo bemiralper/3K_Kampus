@@ -8,8 +8,8 @@ export type NavItem = {
 
 export const NAV_ITEMS: NavItem[] = [
   { label: 'Anasayfa', href: '/', id: 'anasayfa' },
-  { label: 'Duyurular', href: '/#duyurular', id: 'duyurular' },
   { label: 'Sınav Takvimi', href: '/#sinav-takvimi', id: 'sinav-takvimi' },
+  { label: 'Duyurular', href: '/#duyurular', id: 'duyurular' },
   { label: '3K Sistemi', href: '/3k-sistemi', id: '3k-sistemi' },
   { label: 'İletişim', href: '/iletisim', id: 'iletisim' },
 ];

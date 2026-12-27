@@ -1,15 +1,24 @@
 'use client';
 
-import { useCallback, useEffect } from 'react';
+import { useCallback, useEffect, type CSSProperties } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { motion } from 'framer-motion';
+import {
+  AlertTriangle,
+  BookOpen,
+  Info,
+  Lock,
+  TrendingUp,
+  Users,
+  X,
+} from 'lucide-react';
 import LoginForm from './LoginForm';
 import {
   getLoginLogo,
-  getHeaderLogo,
   mergeBranding,
   type KurumBranding,
 } from '@/lib/kurum-branding';
+import './login-modal.css';
 
 type LoginModalProps = {
   open: boolean;
@@ -18,37 +27,21 @@ type LoginModalProps = {
   kurumKod?: string;
 };
 
-const TRUST_POINTS: { icon: JSX.Element; title: string; desc: string }[] = [
+const TRUST_POINTS = [
   {
-    title: 'Güvenli giriş',
-    desc: 'Şifreli bağlantı ve KVKK uyumlu veri güvenliği',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
-        <path d="M9 12l2 2 4-4" />
-      </svg>
-    ),
+    title: 'Kurs, kütüphane & koçluk',
+    desc: 'Grup ve özel dersler, etüt ile birebir koçluk tek çatı altında',
+    icon: BookOpen,
   },
   {
     title: 'Tek platform',
-    desc: 'Öğrenci, veli ve koç aynı ekranda',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        <path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2" />
-        <circle cx="9" cy="7" r="4" />
-        <path d="M23 21v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75" />
-      </svg>
-    ),
+    desc: 'Öğrenci, veli, koç ve yönetim aynı ekranda',
+    icon: Users,
   },
   {
     title: 'Anlık takip',
-    desc: 'Akademik gelişim ve deneme analizleri',
-    icon: (
-      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden>
-        <path d="M3 3v18h18" />
-        <path d="M7 15l4-4 3 3 5-6" />
-      </svg>
-    ),
+    desc: 'Akademik gelişim, yoklama ve deneme analizleri',
+    icon: TrendingUp,
   },
 ];
 
@@ -57,13 +50,17 @@ export default function LoginModal({ open, onClose, branding, kurumKod = '3K' }:
   const searchParams = useSearchParams();
   const b = mergeBranding(branding);
   const panelLogo = getLoginLogo(b);
-  const formLogo = getHeaderLogo(b);
-  const bg1 = b.login_arkaplan_rengi;
-  const bg2 = b.login_arkaplan_rengi_2;
+  const bg1 = b.login_arkaplan_rengi || '#032b4c';
+  const bg2 = b.login_arkaplan_rengi_2 || '#0061a6';
+  const isTimeout = searchParams.get('timeout') === '1';
+  const isRestored = searchParams.get('restored') === '1';
+  const activeKurumKod = searchParams.get('kurum') || kurumKod;
 
   const handleClose = useCallback(() => {
     const params = new URLSearchParams(searchParams.toString());
     params.delete('giris');
+    params.delete('timeout');
+    params.delete('restored');
     const q = params.toString();
     router.replace(q ? `/?${q}` : '/', { scroll: false });
     onClose();
@@ -71,7 +68,9 @@ export default function LoginModal({ open, onClose, branding, kurumKod = '3K' }:
 
   useEffect(() => {
     if (!open) return;
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') handleClose(); };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') handleClose();
+    };
     document.addEventListener('keydown', onKey);
     document.body.style.overflow = 'hidden';
     return () => {
@@ -91,10 +90,15 @@ export default function LoginModal({ open, onClose, branding, kurumKod = '3K' }:
 
   if (!open) return null;
 
+  const brandVars = {
+    '--lgn-bg1': bg1,
+    '--lgn-bg2': bg2,
+  } as CSSProperties;
+
   return (
-    <div className="fixed inset-0 z-[100] flex items-end justify-center sm:items-center sm:p-4">
+    <div className="lgn-backdrop" style={brandVars}>
       <motion.div
-        className="absolute inset-0 bg-slate-900/60 backdrop-blur-sm"
+        className="lgn-scrim"
         onClick={handleClose}
         aria-hidden
         initial={{ opacity: 0 }}
@@ -106,95 +110,96 @@ export default function LoginModal({ open, onClose, branding, kurumKod = '3K' }:
         role="dialog"
         aria-modal="true"
         aria-labelledby="login-modal-title"
-        className="relative z-10 flex w-full max-w-4xl max-h-[92vh] flex-col overflow-hidden rounded-t-3xl bg-white shadow-2xl sm:max-h-[88vh] sm:rounded-3xl md:flex-row"
-        initial={{ opacity: 0, y: 24, scale: 0.98 }}
+        className="lgn-dialog"
+        initial={{ opacity: 0, y: 20, scale: 0.975 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
+        transition={{ duration: 0.32, ease: [0.22, 1, 0.36, 1] }}
       >
-        {/* Marka paneli */}
-        <div
-          className="relative hidden shrink-0 flex-col justify-between overflow-hidden p-8 text-white md:flex md:w-[44%]"
-          style={{ background: `linear-gradient(150deg, ${bg1} 0%, ${bg2} 100%)` }}
-        >
-          <div
-            className="pointer-events-none absolute inset-0 opacity-[0.12]"
-            style={{ backgroundImage: 'radial-gradient(circle at 1px 1px, white 1px, transparent 0)', backgroundSize: '22px 22px' }}
-          />
-          <div
-            className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full opacity-20"
-            style={{ background: 'radial-gradient(circle, white 0%, transparent 70%)' }}
-          />
+        {/* Sol marka paneli */}
+        <aside className="lgn-brand">
+          <div className="lgn-brand-grid" aria-hidden="true" />
+          <div className="lgn-brand-orb" aria-hidden="true" />
 
-          <div className="relative">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={panelLogo} alt={b.gorunen_ad} className="mb-6 h-12 w-auto max-w-[180px] object-contain" />
-            <h2 className="text-2xl font-bold leading-tight tracking-tight">{b.gorunen_ad}</h2>
-            {b.slogan && <p className="mt-2 text-sm leading-relaxed text-white/80">{b.slogan}</p>}
+          <div className="lgn-brand-top">
+            <div className="lgn-brand-logo-wrap">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={panelLogo} alt={b.gorunen_ad} className="lgn-brand-logo" />
+            </div>
+            <div>
+              <h2 className="lgn-brand-title">{b.gorunen_ad}</h2>
+              {b.slogan ? <p className="lgn-brand-slogan">{b.slogan}</p> : null}
+            </div>
           </div>
 
-          <ul className="relative mt-8 space-y-4">
-            {TRUST_POINTS.map((p) => (
-              <li key={p.title} className="flex items-start gap-3">
-                <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/15 text-white ring-1 ring-white/20">
-                  {p.icon}
-                </span>
-                <span>
-                  <span className="block text-sm font-semibold">{p.title}</span>
-                  <span className="block text-xs leading-snug text-white/70">{p.desc}</span>
-                </span>
-              </li>
-            ))}
+          <ul className="lgn-features">
+            {TRUST_POINTS.map((p) => {
+              const Icon = p.icon;
+              return (
+                <li key={p.title} className="lgn-feature-item">
+                  <span className="lgn-feature-icon" aria-hidden="true">
+                    <Icon size={17} strokeWidth={2} />
+                  </span>
+                  <span>
+                    <span className="lgn-feature-title">{p.title}</span>
+                    <span className="lgn-feature-desc">{p.desc}</span>
+                  </span>
+                </li>
+              );
+            })}
           </ul>
 
-          <p className="relative mt-8 text-[11px] uppercase tracking-widest text-white/50">
+          <p className="lgn-brand-foot">
             {b.gorunen_ad} · Eğitim Yönetim Platformu
           </p>
-        </div>
+        </aside>
 
-        {/* Form paneli */}
-        <div className="relative flex flex-1 flex-col overflow-y-auto p-6 sm:p-8">
+        {/* Sağ form paneli */}
+        <div className="lgn-panel">
           <button
             type="button"
             onClick={handleClose}
-            className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-100 hover:text-slate-600"
+            className="lgn-close"
             aria-label="Kapat"
           >
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <path d="M18 6L6 18M6 6l12 12" />
-            </svg>
+            <X size={18} strokeWidth={2.2} />
           </button>
 
           {/* Mobil marka başlığı */}
-          <div
-            className="-mx-6 -mt-6 mb-6 flex items-center gap-3 px-6 py-5 text-white sm:-mx-8 sm:px-8 md:hidden"
-            style={{ background: `linear-gradient(135deg, ${bg1} 0%, ${bg2} 100%)` }}
-          >
+          <div className="lgn-mobile-banner">
             {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={panelLogo} alt={b.gorunen_ad} className="h-9 w-auto max-w-[130px] object-contain" />
+            <img src={panelLogo} alt={b.gorunen_ad} />
+            <span>{b.gorunen_ad}</span>
           </div>
 
-          <div className="mb-6 hidden md:block">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={formLogo} alt={b.gorunen_ad} className="mb-4 h-10 w-auto max-w-[150px] object-contain" />
-          </div>
-
-          <h1 id="login-modal-title" className="text-xl font-bold tracking-tight text-slate-900 sm:text-2xl">
+          <span className="lgn-eyebrow">Portal Girişi</span>
+          <h1 id="login-modal-title" className="lgn-heading">
             Hoş geldiniz
           </h1>
-          <p className="mt-1 text-sm text-slate-500">
+          <p className="lgn-subtitle">
             Hesabınıza giriş yaparak kaldığınız yerden devam edin.
           </p>
 
-          <div className="mt-6">
-            <LoginForm branding={branding} kurumKod={kurumKod} compact />
+          {isTimeout ? (
+            <div role="status" className="lgn-banner is-warn">
+              <AlertTriangle size={17} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>Oturumunuz hareketsizlik nedeniyle sonlandırıldı. Lütfen yeniden giriş yapın.</span>
+            </div>
+          ) : null}
+
+          {isRestored ? (
+            <div role="status" className="lgn-banner is-info">
+              <Info size={17} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>Sistem yedekten geri yüklendi. Güvenlik nedeniyle yeniden giriş yapmanız gerekiyor.</span>
+            </div>
+          ) : null}
+
+          <div className="lgn-form-wrap">
+            <LoginForm branding={branding} kurumKod={activeKurumKod} compact={activeKurumKod === '3K'} />
           </div>
 
-          <div className="mt-6 flex items-center justify-center gap-2 border-t border-slate-100 pt-4 text-xs text-slate-400">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-              <rect x="3" y="11" width="18" height="11" rx="2" />
-              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-            </svg>
-            <span>Güvenli bağlantı · KVKK uyumlu</span>
+          <div className="lgn-foot">
+            <Lock size={13} aria-hidden="true" />
+            <span>256-bit şifreli bağlantı · KVKK uyumlu</span>
           </div>
         </div>
       </motion.div>

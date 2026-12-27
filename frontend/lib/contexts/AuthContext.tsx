@@ -236,7 +236,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Login
   const login = useCallback(async (username: string, password: string): Promise<{ success: boolean; error?: string; user?: User }> => {
     const trimmedUsername = username.trim();
-    const trimmedPassword = password.trim();
     try {
       const response = await fetch(`${apiBaseUrl}/auth/api/login/`, {
         method: "POST",
@@ -244,7 +243,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         headers: {
           "Content-Type": "application/json",
         },
-        body: JSON.stringify({ username: trimmedUsername, password: trimmedPassword }),
+        body: JSON.stringify({ username: trimmedUsername, password }),
       });
 
       let data: { success?: boolean; error?: string; user?: User } = {};

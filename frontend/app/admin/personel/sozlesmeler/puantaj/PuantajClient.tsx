@@ -5,6 +5,8 @@ import { Alert, Drawer, Modal } from 'antd';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
+import { ArrowLeft, Wallet } from 'lucide-react';
+import '@/app/personel/personel-aura.css';
 import {
   fetchHakedisler, topluHakedisOlustur, updateHakedis,
   onaylaHakedis, onayGeriAlHakedis, odemeIptalHakedis, deleteHakedis, fetchHakedisStats,
@@ -25,6 +27,8 @@ import type {
 import { AY_ADLARI, odemeHesapMetni } from '../types';
 import { odemeGecmisiHref, type BordroDonemi } from '../lib/bordro-navigation';
 import AppDatePicker from '@/components/ui/AppDatePicker';
+import PortalSelect from '@/components/ui/PortalSelect';
+import PersonelConfirmModal, { type PersonelConfirmVariant } from '@/components/personel/PersonelConfirmModal';
 import { fetchHakedisForBordro, type BirebirHakedis } from '@/lib/ozel-ders-api';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import { downloadPersonelIbanExportXlsx } from '@/lib/personel-api';
@@ -138,6 +142,22 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
   const [finansWrite, setFinansWrite] = useState(false);
 
   const [ozelDetayId, setOzelDetayId] = useState<number | null>(null);
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    confirmLabel: string;
+    variant: PersonelConfirmVariant;
+    action: () => Promise<void>;
+  } | null>(null);
+  const [confirmBusy, setConfirmBusy] = useState(false);
+
+  const openConfirm = (opts: {
+    title: string;
+    description: string;
+    confirmLabel: string;
+    variant: PersonelConfirmVariant;
+    action: () => Promise<void>;
+  }) => setConfirmState(opts);
   const [ozelDetayRows, setOzelDetayRows] = useState<BirebirHakedis[]>([]);
   const [ozelDetayLoading, setOzelDetayLoading] = useState(false);
   const [ozelUndoBusy, setOzelUndoBusy] = useState(false);
@@ -262,12 +282,7 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
     else setSelectedIds(new Set(secilebilir.map((h) => h.id)));
   }
 
-  async function handleOnayla(ids: number[]) {
-    if (ids.length === 0) {
-      showToast('err', 'Onaylanacak kayıt yok. Yalnızca hesaplanmış bordrolar onaylanır.');
-      return;
-    }
-    if (!window.confirm(`${ids.length} bordro onaylanacak.`)) return;
+  async function executeOnayla(ids: number[]) {
     setBusy(true);
     try {
       if (ids.length === 1) {
@@ -291,12 +306,21 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
     setBusy(false);
   }
 
-  async function handleOnayGeriAl(ids: number[]) {
+  function handleOnayla(ids: number[]) {
     if (ids.length === 0) {
-      showToast('err', 'Onayı geri alınacak kayıt yok. Yalnızca onaylanmış bordrolar geri alınır.');
+      showToast('err', 'Onaylanacak kayıt yok. Yalnızca hesaplanmış bordrolar onaylanır.');
       return;
     }
-    if (!window.confirm(`${ids.length} bordronun onayı geri alınacak ve kayıt tekrar Hesaplandı olacak. Ödenmiş bordro bu adımda değişmez.`)) return;
+    openConfirm({
+      title: 'Bordro Onayı',
+      description: `${ids.length} bordro onaylanacaktır. Devam etmek istiyor musunuz?`,
+      confirmLabel: 'Onayla',
+      variant: 'primary',
+      action: () => executeOnayla(ids),
+    });
+  }
+
+  async function executeOnayGeriAl(ids: number[]) {
     setBusy(true);
     try {
       if (ids.length === 1) {
@@ -320,6 +344,20 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
     setBusy(false);
   }
 
+  function handleOnayGeriAl(ids: number[]) {
+    if (ids.length === 0) {
+      showToast('err', 'Onayı geri alınacak kayıt yok. Yalnızca onaylanmış bordrolar geri alınır.');
+      return;
+    }
+    openConfirm({
+      title: 'Onayı Geri Al',
+      description: `${ids.length} bordronun onayı geri alınacak ve kayıt tekrar Hesaplandı olacaktır. Ödenmiş bordrolar bu adımda değişmez.`,
+      confirmLabel: 'Geri Al',
+      variant: 'warning',
+      action: () => executeOnayGeriAl(ids),
+    });
+  }
+
   function openOdeme(ids: number[]) {
     if (ids.length === 0) {
       showToast('err', 'Ödenecek kayıt yok. Yalnızca onaylanmış bordrolar işaretlenir.');
@@ -328,40 +366,54 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
     setOdemeIds(ids);
   }
 
-  async function handleOdemeIptal(h: Hakedis) {
+  function handleOdemeIptal(h: Hakedis) {
     const msg = h.finans_gider_id
-      ? `${h.personel_ad} bordro ödemesi iptal edilecek ve bağlı finans/kasa hareketleri terslenecek. Devam edilsin mi?`
-      : `${h.personel_ad} bordro ödemesi iptal edilip Onaylandı durumuna alınacak. Devam edilsin mi?`;
-    if (!window.confirm(msg)) return;
-    setBusy(true);
-    try {
-      const res = await odemeIptalHakedis(h.id);
-      if (!res.success) {
-        showToast('err', res.error || 'Ödeme iptal edilemedi.');
-      } else {
-        showToast('ok', 'Bordro ödemesi iptal edildi.');
-        load();
-      }
-    } catch (err) {
-      showToast('err', errMsg(err, 'Ödeme iptal edilemedi.'));
-    }
-    setBusy(false);
+      ? `${h.personel_ad} bordro ödemesi iptal edilecek ve bağlı finans/kasa hareketleri terslenecektir. Devam edilsin mi?`
+      : `${h.personel_ad} bordro ödemesi iptal edilip Onaylandı durumuna alınacaktır. Devam edilsin mi?`;
+    openConfirm({
+      title: 'Ödemeyi İptal Et',
+      description: msg,
+      confirmLabel: 'Ödemeyi İptal Et',
+      variant: 'danger',
+      action: async () => {
+        setBusy(true);
+        try {
+          const res = await odemeIptalHakedis(h.id);
+          if (!res.success) {
+            showToast('err', res.error || 'Ödeme iptal edilemedi.');
+          } else {
+            showToast('ok', 'Bordro ödemesi iptal edildi.');
+            load();
+          }
+        } catch (err) {
+          showToast('err', errMsg(err, 'Ödeme iptal edilemedi.'));
+        }
+        setBusy(false);
+      },
+    });
   }
 
-  async function handleDelete(id: number) {
-    if (!window.confirm('Bu bordro kaydı silinsin mi?')) return;
-    setBusy(true);
-    try {
-      const res = await deleteHakedis(id);
-      if (!res.success) throw new Error(res.error || 'Bordro silinemedi.');
-      showToast('ok', 'Silindi.');
-      setEditItem(null);
-      load();
-    } catch (err) {
-      showToast('err', errMsg(err, 'Silinemedi.'));
-    } finally {
-      setBusy(false);
-    }
+  function handleDelete(id: number) {
+    openConfirm({
+      title: 'Bordro Kaydını Sil',
+      description: 'Bu bordro kaydı silinecektir. Devam etmek istiyor musunuz?',
+      confirmLabel: 'Sil',
+      variant: 'danger',
+      action: async () => {
+        setBusy(true);
+        try {
+          const res = await deleteHakedis(id);
+          if (!res.success) throw new Error(res.error || 'Bordro silinemedi.');
+          showToast('ok', 'Silindi.');
+          setEditItem(null);
+          load();
+        } catch (err) {
+          showToast('err', errMsg(err, 'Silinemedi.'));
+        } finally {
+          setBusy(false);
+        }
+      },
+    });
   }
 
   async function handleSave(id: number, data: Record<string, unknown>) {
@@ -449,39 +501,54 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
     }
   }
 
-  async function handleAvansSil(avans: AvansKaydi) {
+  function handleAvansSil(avans: AvansKaydi) {
     if (avans.finans_gider_id) {
-      if (!window.confirm('Bu avans finans kaydına bağlıdır. Avansa ait tüm taksitler silinecek ve kasa/banka ödemesi iptal edilerek iade edilecektir. Devam edilsin mi?')) return;
-      try {
-        const res = await iptalAvans(avans.id);
-        if (!res.success) {
-          showToast('err', res.error || 'Avans iptal edilemedi.');
-          return;
-        }
-        showToast('ok', `Avans grubu (${res.data?.silinen_adet ?? 1} kayıt) ve finans ödemesi iptal edildi.`);
-        if (avansHakedis) {
-          const aRes = await fetchAvanslar({ sozlesme_id: avansHakedis.sozlesme_id });
-          if (aRes.success && aRes.data) setAvanslar(aRes.data);
-        }
-        load();
-      } catch (err) {
-        showToast('err', errMsg(err, 'Avans iptal edilemedi.'));
-      }
+      openConfirm({
+        title: 'Avans ve Finans Kaydını İptal Et',
+        description:
+          'Bu avans finans kaydına bağlıdır. Avansa ait tüm taksitler silinecek ve kasa/banka ödemesi iptal edilerek iade edilecektir. Devam edilsin mi?',
+        confirmLabel: 'İptal Et',
+        variant: 'danger',
+        action: async () => {
+          try {
+            const res = await iptalAvans(avans.id);
+            if (!res.success) {
+              showToast('err', res.error || 'Avans iptal edilemedi.');
+              return;
+            }
+            showToast('ok', `Avans grubu (${res.data?.silinen_adet ?? 1} kayıt) ve finans ödemesi iptal edildi.`);
+            if (avansHakedis) {
+              const aRes = await fetchAvanslar({ sozlesme_id: avansHakedis.sozlesme_id });
+              if (aRes.success && aRes.data) setAvanslar(aRes.data);
+            }
+            load();
+          } catch (err) {
+            showToast('err', errMsg(err, 'Avans iptal edilemedi.'));
+          }
+        },
+      });
       return;
     }
-    if (!window.confirm('Bu avans kaydı silinsin mi?')) return;
-    try {
-      const result = await deleteAvans(avans.id);
-      if (!result.success) throw new Error(result.error || 'Avans silinemedi.');
-      showToast('ok', 'Avans silindi.');
-      if (avansHakedis) {
-        const aRes = await fetchAvanslar({ sozlesme_id: avansHakedis.sozlesme_id });
-        if (aRes.success && aRes.data) setAvanslar(aRes.data);
-      }
-      load();
-    } catch (err) {
-      showToast('err', errMsg(err, 'Silinemedi.'));
-    }
+    openConfirm({
+      title: 'Avans Kaydını Sil',
+      description: 'Bu avans kaydı silinecektir. Devam etmek istiyor musunuz?',
+      confirmLabel: 'Sil',
+      variant: 'danger',
+      action: async () => {
+        try {
+          const result = await deleteAvans(avans.id);
+          if (!result.success) throw new Error(result.error || 'Avans silinemedi.');
+          showToast('ok', 'Avans silindi.');
+          if (avansHakedis) {
+            const aRes = await fetchAvanslar({ sozlesme_id: avansHakedis.sozlesme_id });
+            if (aRes.success && aRes.data) setAvanslar(aRes.data);
+          }
+          load();
+        } catch (err) {
+          showToast('err', errMsg(err, 'Silinemedi.'));
+        }
+      },
+    });
   }
 
   function closeOzel() {
@@ -512,21 +579,29 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
     void openOzel(initialOzelDetayId);
   }, [hakedisler, initialOzelDetayId, openOzel]);
 
-  async function geriAlOzelDers() {
+  function geriAlOzelDers() {
     if (ozelDetayId == null || ozelUndoBusy) return;
-    if (!window.confirm(`${ozelDetayRows.length} özel ders satırı (${fmtPara(ozelDetayRows.reduce((sum, row) => sum + row.tutar, 0))}) açık bordrodan geri alınsın mı?`)) return;
-    setOzelUndoBusy(true);
-    try {
-      const result = await geriAlOzelDersHakedis(ozelDetayId);
-      if (!result.success) throw new Error(result.error || 'Özel ders aktarımı geri alınamadı.');
-      showToast('ok', `${result.data?.geri_alinan ?? 0} özel ders satırı geri alındı.`);
-      closeOzel();
-      load();
-    } catch (err) {
-      showToast('err', errMsg(err, 'Özel ders aktarımı geri alınamadı.'));
-    } finally {
-      setOzelUndoBusy(false);
-    }
+    const totalLabel = fmtPara(ozelDetayRows.reduce((sum, row) => sum + row.tutar, 0));
+    openConfirm({
+      title: 'Özel Ders Aktarımını Geri Al',
+      description: `${ozelDetayRows.length} özel ders satırı (${totalLabel}) açık bordrodan geri alınsın mı?`,
+      confirmLabel: 'Geri Al',
+      variant: 'warning',
+      action: async () => {
+        setOzelUndoBusy(true);
+        try {
+          const result = await geriAlOzelDersHakedis(ozelDetayId);
+          if (!result.success) throw new Error(result.error || 'Özel ders aktarımı geri alınamadı.');
+          showToast('ok', `${result.data?.geri_alinan ?? 0} özel ders satırı geri alındı.`);
+          closeOzel();
+          load();
+        } catch (err) {
+          showToast('err', errMsg(err, 'Özel ders aktarımı geri alınamadı.'));
+        } finally {
+          setOzelUndoBusy(false);
+        }
+      },
+    });
   }
 
   async function indirPdf() {
@@ -592,24 +667,31 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
   );
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} prs-page`}>
       {toast && (
         <div className={`${styles.toast} ${toast.type === 'ok' ? styles.toastOk : styles.toastErr}`} role="status">
           {toast.msg}
         </div>
       )}
 
-      <header className={styles.top}>
-        <div>
-          <p className={styles.kicker}>{activeSube?.ad || 'Personel'}</p>
-          <h1 className={styles.title}>Maaş bordrosu</h1>
-          <p className={styles.lede}>
-            {yearLabel ? `${yearLabel} eğitim yılı` : 'Aylık ödeme ve hakedişler'}
-          </p>
+      <header className="prs-hero">
+        <div className="prs-hero-left">
+          <div className="prs-hero-icon" aria-hidden="true">
+            <Wallet size={24} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <h1 className="prs-hero-title">Maaş Bordrosu</h1>
+            <p className="prs-hero-sub">
+              {[activeSube?.ad || 'Personel', yearLabel ? `${yearLabel} eğitim yılı` : 'Aylık ödeme ve hakedişler'].filter(Boolean).join(' · ')}
+            </p>
+          </div>
         </div>
-        <button type="button" className={styles.back} onClick={() => router.push('/admin/personel/sozlesmeler')}>
-          Sözleşmelere dön
-        </button>
+        <div className="prs-hero-actions">
+          <button type="button" className="prs-btn prs-btn-ghost" onClick={() => router.push('/admin/personel/sozlesmeler')}>
+            <ArrowLeft size={15} />
+            <span>Sözleşmelere Dön</span>
+          </button>
+        </div>
       </header>
 
       <section className={styles.monthBar}>
@@ -621,12 +703,20 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
           <button type="button" className={styles.step} aria-label="Sonraki ay" onClick={() => shift(1)}>›</button>
         </div>
         <div className={styles.jumps}>
-          <select className={styles.select} aria-label="Ay" value={ay} onChange={(e) => setAy(Number(e.target.value))}>
-            {Object.entries(AY_ADLARI).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
-          </select>
-          <select className={styles.select} aria-label="Yıl" value={yil} onChange={(e) => setYil(Number(e.target.value))}>
-            {yilSecenek.map((y) => <option key={y} value={y}>{y}</option>)}
-          </select>
+          <PortalSelect
+            ariaLabel="Ay"
+            size="sm"
+            value={ay}
+            onChange={(val) => setAy(Number(val))}
+            options={Object.entries(AY_ADLARI).map(([k, v]) => ({ value: Number(k), label: v }))}
+          />
+          <PortalSelect
+            ariaLabel="Yıl"
+            size="sm"
+            value={yil}
+            onChange={(val) => setYil(Number(val))}
+            options={yilSecenek.map((y) => ({ value: y, label: String(y) }))}
+          />
         </div>
         <div className={styles.monthActions}>
           <button type="button" className={styles.ghost} disabled={busy} onClick={handleTopluOlustur}>
@@ -935,6 +1025,28 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
           onDelete={handleAvansSil}
         />
       )}
+
+      <PersonelConfirmModal
+        open={confirmState !== null}
+        title={confirmState?.title || ''}
+        description={confirmState?.description || ''}
+        confirmLabel={confirmState?.confirmLabel || 'Onayla'}
+        variant={confirmState?.variant || 'primary'}
+        loading={confirmBusy}
+        onConfirm={async () => {
+          if (!confirmState) return;
+          setConfirmBusy(true);
+          try {
+            await confirmState.action();
+          } finally {
+            setConfirmBusy(false);
+            setConfirmState(null);
+          }
+        }}
+        onCancel={() => {
+          if (!confirmBusy) setConfirmState(null);
+        }}
+      />
     </div>
   );
 }
@@ -1236,16 +1348,18 @@ function AvansDrawer({
                   <>
                     <div className={styles.field} style={{ marginBottom: 10 }}>
                       <label htmlFor="avans-kategori">Gider Kategorisi</label>
-                      <select id="avans-kategori"
-                        className="w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-[12px] bg-white"
+                      <PortalSelect
+                        ariaLabel="Gider Kategorisi"
+                        fullWidth
+                        size="sm"
                         value={kategoriId}
-                        onChange={(e) => setKategoriId(e.target.value ? Number(e.target.value) : '')}
-                      >
-                        <option value="">Kategori seçin…</option>
-                        {secenekler.gider_kategorileri.map((k) => (
-                          <option key={k.id} value={k.id}>{k.ad}</option>
-                        ))}
-                      </select>
+                        onChange={(val) => setKategoriId(val ? Number(val) : '')}
+                        placeholder="Kategori seçin…"
+                        options={[
+                          { value: '', label: 'Kategori seçin…' },
+                          ...secenekler.gider_kategorileri.map((k) => ({ value: k.id, label: k.ad })),
+                        ]}
+                      />
                     </div>
                     <PaymentLinesEditor
                       expectedTotal={tutarSayi}

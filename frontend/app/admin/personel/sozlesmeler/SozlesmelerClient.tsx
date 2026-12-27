@@ -6,12 +6,15 @@ import { useRouter } from 'next/navigation';
 import { Alert, Button, Dropdown, Empty, Input, Modal, Pagination, Skeleton } from 'antd';
 import type { MenuProps } from 'antd';
 import {
-  AuditOutlined, BarChartOutlined, CheckCircleOutlined, CloseCircleOutlined,
-  DeleteOutlined, DollarOutlined, DownloadOutlined, EditOutlined, EyeOutlined,
-  FileTextOutlined, MoreOutlined, PauseCircleOutlined, PlusOutlined, ReloadOutlined, SearchOutlined,
+  CheckCircleOutlined, CloseCircleOutlined,
+  DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined,
+  MoreOutlined, PauseCircleOutlined, ReloadOutlined, SearchOutlined,
 } from '@ant-design/icons';
+import { BarChart3, CheckCircle2, FileText, Plus, Wallet } from 'lucide-react';
+import '@/app/personel/personel-aura.css';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import AppDatePicker from '@/components/ui/AppDatePicker';
+import PortalSelect from '@/components/ui/PortalSelect';
 import SozlesmePdfPreview from './components/SozlesmePdfPreview';
 import { changeSozlesmeDurum, deleteSozlesme, downloadSozlesmePdf, fetchSozlesmeler, fetchSozlesmeStats } from './services/api';
 import type { SozlesmeDurumu, SozlesmeListItem, SozlesmeStats, SozlesmeTuru } from './types';
@@ -164,23 +167,40 @@ function ContractList({ branch, year }: { branch: string; year: string }) {
   }
 
   return (
-    <div className={styles.page}>
-      <header className={styles.hero}>
-        <div className={styles.identity}>
-          <span className={styles.heroIcon} aria-hidden="true"><FileTextOutlined /></span>
-          <div>
-            <h1>Personel Sözleşmeleri</h1>
-            <p>{[branch, allYears ? 'Tüm eğitim yılları' : year].filter(Boolean).join(' · ')}</p>
+    <div className={`${styles.page} prs-page`}>
+      <header className="prs-hero">
+        <div className="prs-hero-left">
+          <div className="prs-hero-icon" aria-hidden="true">
+            <FileText size={24} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <h1 className="prs-hero-title">Personel Sözleşmeleri</h1>
+            <p className="prs-hero-sub">
+              {[branch, allYears ? 'Tüm eğitim yılları' : year].filter(Boolean).join(' · ')}
+            </p>
           </div>
         </div>
-        <Link href={`${baseUrl}/yeni`} className={styles.create}><PlusOutlined /> Yeni sözleşme</Link>
+        <div className="prs-hero-actions">
+          <div className="prs-segmented" role="navigation" aria-label="Bordro ve raporlar">
+            <Link href={`${baseUrl}/puantaj`} className="prs-seg-btn" style={{ textDecoration: 'none' }}>
+              <Wallet size={14} />
+              <span>Maaş Bordrosu</span>
+            </Link>
+            <Link href={`${baseUrl}/odeme-onay`} className="prs-seg-btn" style={{ textDecoration: 'none' }}>
+              <CheckCircle2 size={14} />
+              <span>Ödeme Onayı</span>
+            </Link>
+            <Link href={`${baseUrl}/rapor`} className="prs-seg-btn" style={{ textDecoration: 'none' }}>
+              <BarChart3 size={14} />
+              <span>Raporlar</span>
+            </Link>
+          </div>
+          <Link href={`${baseUrl}/yeni`} className="prs-btn prs-btn-primary">
+            <Plus size={16} />
+            <span>Yeni Sözleşme</span>
+          </Link>
+        </div>
       </header>
-
-      <nav className={styles.shortcuts} aria-label="Bordro ve raporlar">
-        <Link href={`${baseUrl}/puantaj`}><DollarOutlined /> Maaş bordrosu</Link>
-        <Link href={`${baseUrl}/odeme-onay`}><AuditOutlined /> Ödeme onayı</Link>
-        <Link href={`${baseUrl}/rapor`}><BarChartOutlined /> Raporlar</Link>
-      </nav>
 
       <div className={styles.metrics} aria-label="Sözleşme özeti">
         {[
@@ -206,19 +226,37 @@ function ContractList({ branch, year }: { branch: string; year: string }) {
           <Input className={styles.search} allowClear prefix={<SearchOutlined />} aria-label="Personel veya sözleşme numarası ara"
             placeholder="Personel veya sözleşme no ara" value={query} onChange={(event) => setQuery(event.target.value)} />
           <div className={styles.filters}>
-            <select aria-label="Durum" value={status} onChange={(event) => setStatus(event.target.value)}>
-              <option value="">Tüm durumlar</option>
-              {Object.entries(DURUM_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-            <select aria-label="Çalışma tipi" value={type} onChange={(event) => setType(event.target.value)}>
-              <option value="">Tüm çalışma tipleri</option>
-              {Object.entries(SOZLESME_TURU_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-            </select>
-            <select aria-label="Sıralama" value={sort} onChange={(event) => { setSort(event.target.value); setPage(1); }}>
-              <option value="new">En yeni kayıt</option>
-              <option value="end">Bitiş tarihi yakın</option>
-              <option value="person">Personel A–Z</option>
-            </select>
+            <PortalSelect
+              ariaLabel="Durum"
+              size="sm"
+              value={status}
+              onChange={(val) => setStatus(val)}
+              options={[
+                { value: '', label: 'Tüm durumlar' },
+                ...Object.entries(DURUM_LABELS).map(([value, label]) => ({ value, label })),
+              ]}
+            />
+            <PortalSelect
+              ariaLabel="Çalışma tipi"
+              size="sm"
+              value={type}
+              onChange={(val) => setType(val)}
+              options={[
+                { value: '', label: 'Tüm çalışma tipleri' },
+                ...Object.entries(SOZLESME_TURU_LABELS).map(([value, label]) => ({ value, label })),
+              ]}
+            />
+            <PortalSelect
+              ariaLabel="Sıralama"
+              size="sm"
+              value={sort}
+              onChange={(val) => { setSort(val); setPage(1); }}
+              options={[
+                { value: 'new', label: 'En yeni kayıt' },
+                { value: 'end', label: 'Bitiş tarihi yakın' },
+                { value: 'person', label: 'Personel A–Z' },
+              ]}
+            />
             <label className={styles.year}><input type="checkbox" checked={allYears} onChange={(event) => setAllYears(event.target.checked)} /> Tüm yıllar</label>
             <Button icon={<ReloadOutlined />} aria-label="Listeyi yenile" onClick={() => setRefresh((n) => n + 1)} disabled={loading} />
           </div>

@@ -4,11 +4,32 @@ Authentication API Views
 from django.http import JsonResponse
 from django.contrib.auth import authenticate, login, logout, get_user_model
 from django.contrib.auth.password_validation import validate_password
+from django.core.cache import cache
 from django.core.exceptions import ValidationError
 from django.views.decorators.http import require_http_methods
 from django.views.decorators.csrf import csrf_exempt, ensure_csrf_cookie
 from django.middleware.csrf import get_token
+import hashlib
 import json
+import logging
+
+logger = logging.getLogger(__name__)
+
+LOGIN_RATE_LIMIT_MAX_ATTEMPTS = 10
+LOGIN_RATE_LIMIT_WINDOW_SECONDS = 300
+
+
+def _client_ip(request) -> str:
+    forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
+    if forwarded:
+        return forwarded.split(',')[0].strip()
+    return request.META.get('REMOTE_ADDR', '') or 'unknown'
+
+
+def _login_throttle_key(request, username: str) -> str:
+    raw = f"{_client_ip(request)}:{username.strip().lower()}"
+    digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
+    return f"auth:login_fail:{digest}"
 
 from apps.auth_custom.application.portals import (
     portal_is_selectable,
@@ -95,13 +116,21 @@ def login_api(request):
         data = json.loads(request.body)
         raw_username = data.get('username', '')
         username = _resolve_login_username(raw_username)
-        password = (data.get('password') or '').strip()
+        password = data.get('password') or ''
         
         if not raw_username.strip() or not password:
             return JsonResponse({
                 'success': False,
                 'error': 'Kullanıcı adı ve şifre gereklidir'
             }, status=400)
+
+        throttle_key = _login_throttle_key(request, username)
+        attempts = cache.get(throttle_key, 0) or 0
+        if attempts >= LOGIN_RATE_LIMIT_MAX_ATTEMPTS:
+            return JsonResponse({
+                'success': False,
+                'error': 'Çok fazla başarısız giriş denemesi yapıldı. Lütfen birkaç dakika sonra tekrar deneyin.',
+            }, status=429)
 
         from apps.student_portal.auth import student_user_login_allowed
 
@@ -157,6 +186,7 @@ def login_api(request):
                     'error': student_err or INACTIVE_ACCOUNT_LOGIN_ERROR,
                 }, status=403)
             if user.is_active:
+                cache.delete(throttle_key)
                 login(request, user)
                 from shared.middleware.session_idle_timeout import ensure_student_persistent_session
 
@@ -184,6 +214,7 @@ def login_api(request):
                     'error': INACTIVE_ACCOUNT_LOGIN_ERROR,
                 }, status=403)
         else:
+            cache.set(throttle_key, attempts + 1, LOGIN_RATE_LIMIT_WINDOW_SECONDS)
             if candidate is not None:
                 log_personel_activity(
                     user=candidate,
@@ -201,10 +232,11 @@ def login_api(request):
             'success': False,
             'error': 'Geçersiz JSON formatı'
         }, status=400)
-    except Exception as e:
+    except Exception:
+        logger.exception('login_api unexpected error')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Giriş sırasında beklenmeyen bir hata oluştu.'
         }, status=500)
 
 
@@ -227,10 +259,11 @@ def logout_api(request):
             'success': True,
             'message': 'Başarıyla çıkış yapıldı'
         })
-    except Exception as e:
+    except Exception:
+        logger.exception('logout_api unexpected error')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Çıkış sırasında beklenmeyen bir hata oluştu.'
         }, status=500)
 
 

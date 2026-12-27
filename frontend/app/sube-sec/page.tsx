@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Building2, ChevronRight, Loader2, LogOut, School } from "lucide-react";
 import { useAuth } from "@/lib/contexts/AuthContext";
 import { personelAccessService, type MySubeItem } from "@/lib/personel-access-api";
 import { setActiveContext } from "@/lib/api";
@@ -12,6 +13,7 @@ import {
   resolvePortalRedirect,
   setContextGate,
 } from "@/lib/post-login-routing";
+import "@/components/auth/context-picker.css";
 
 function readStoredKurumId(): number | undefined {
   if (typeof window === "undefined") return undefined;
@@ -23,7 +25,7 @@ function readStoredKurumId(): number | undefined {
 
 export default function SubeSecPage() {
   const router = useRouter();
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, logout } = useAuth();
   const [subeler, setSubeler] = useState<MySubeItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -101,63 +103,81 @@ export default function SubeSecPage() {
 
   if (authLoading || loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="w-10 h-10 border-[3px] border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
+      <div className="auth-picker-page" role="status" aria-label="Şubeler yükleniyor">
+        <div className="auth-picker-spinner" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-emerald-50/30 p-4">
-      <div className="w-full max-w-lg bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden">
-        <div className="px-8 pt-8 pb-6 text-center border-b border-gray-50">
-          <div className="w-14 h-14 rounded-2xl bg-emerald-100 flex items-center justify-center mx-auto mb-4 text-2xl">
-            🏫
+    <div className="auth-picker-page">
+      <div className="auth-picker-card">
+        <div className="auth-picker-head">
+          <div className="auth-picker-icon" aria-hidden="true">
+            <School size={25} />
           </div>
-          <h1 className="text-xl font-bold text-gray-900 m-0">Şube Seçin</h1>
-          <p className="text-sm text-gray-500 mt-2 mb-0">
+          <h1 className="auth-picker-title">Şube Seçin</h1>
+          <p className="auth-picker-sub">
             {isAdminPicker
               ? "Devam etmek için çalışacağınız şubeyi seçin."
               : "Birden fazla şubede görevlisiniz. Devam etmek için çalışacağınız şubeyi seçin."}
           </p>
         </div>
 
-        <div className="p-6 flex flex-col gap-3">
-          {error && (
-            <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-100 text-sm text-red-700">
-              {error}
-            </div>
-          )}
+        <div className="auth-picker-body">
+          {error ? (
+            <div className="auth-picker-error" role="alert">{error}</div>
+          ) : null}
 
           {subeler.length === 0 ? (
-            <p className="text-center text-sm text-gray-500 py-8">
-              Erişilebilir şube bulunamadı. Yöneticinize başvurun.
+            <p className="auth-picker-empty">
+              Erişilebilir şube bulunamadı. Lütfen sistem yöneticinize başvurun.
             </p>
           ) : (
-            subeler.map((s) => (
-              <button
-                key={s.id}
-                type="button"
-                disabled={submitting !== null}
-                onClick={() => handleSelect(s)}
-                className="flex items-center justify-between w-full px-5 py-4 rounded-xl border border-gray-200 hover:border-emerald-400 hover:bg-emerald-50/50 transition-all text-left cursor-pointer disabled:opacity-50 bg-white"
-              >
-                <div>
-                  <div className="text-sm font-bold text-gray-900">{s.ad}</div>
-                  {s.kurum_ad && (
-                    <div className="text-xs text-gray-400 mt-0.5">{s.kurum_ad}</div>
+            subeler.map((s) => {
+              const busy = submitting === s.id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  disabled={submitting !== null}
+                  onClick={() => handleSelect(s)}
+                  className="auth-picker-option"
+                >
+                  <span className="auth-picker-option-icon" aria-hidden="true">
+                    <Building2 size={18} />
+                  </span>
+                  <span className="auth-picker-option-copy">
+                    <span className="auth-picker-option-title">{s.ad}</span>
+                    {s.kurum_ad ? (
+                      <span className="auth-picker-option-sub">{s.kurum_ad}</span>
+                    ) : null}
+                  </span>
+                  {busy ? (
+                    <Loader2 size={18} className="animate-spin" style={{ color: "var(--ap-brand)", flexShrink: 0 }} />
+                  ) : (
+                    <ChevronRight size={18} style={{ color: "var(--ap-text-3)", flexShrink: 0 }} />
                   )}
-                </div>
-                {submitting === s.id ? (
-                  <div className="w-5 h-5 border-2 border-emerald-200 border-t-emerald-600 rounded-full animate-spin shrink-0" />
-                ) : (
-                  <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#059669" strokeWidth="2">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                  </svg>
-                )}
-              </button>
-            ))
+                </button>
+              );
+            })
           )}
+        </div>
+
+        <div className="auth-picker-foot">
+          <span>{user?.first_name ? `${user.first_name} ${user.last_name || ""}`.trim() : user?.username}</span>
+          <button
+            type="button"
+            className="auth-picker-logout"
+            onClick={() => {
+              void logout().then(() => {
+                window.location.href = "/?giris=1";
+              });
+            }}
+          >
+            <LogOut size={14} />
+            <span>Çıkış Yap</span>
+          </button>
         </div>
       </div>
     </div>

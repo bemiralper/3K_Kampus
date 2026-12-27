@@ -84,8 +84,9 @@ def read_tail_lines(
                     text = text[nl + 1:]
                     start = start + nl + 1
             cursor = start
-            for line in text.splitlines(keepends=False):
-                line_bytes = len(line.encode('utf-8', errors='replace')) + 1
+            for raw_line in text.splitlines(keepends=True):
+                line_bytes = len(raw_line.encode('utf-8', errors='replace'))
+                line = raw_line.rstrip('\r\n')
                 level = detect_level(line, source_category=source_category)
                 if levels and level not in levels:
                     cursor += line_bytes
@@ -100,8 +101,8 @@ def read_tail_lines(
                 lines_out.append(entry)
                 cursor += line_bytes
             next_offset = min(size, start + len(raw))
-    except OSError as exc:
-        return {'lines': [], 'next_offset': 0, 'size': size, 'truncated': False, 'error': str(exc)}
+    except OSError:
+        return {'lines': [], 'next_offset': 0, 'size': size, 'truncated': False, 'error': 'Log dosyası okunamadı.'}
 
     if len(lines_out) > max_lines:
         lines_out = lines_out[-max_lines:]

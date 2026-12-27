@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { Building2, ChevronRight, Loader2, LogOut } from "lucide-react";
 import { useAuth } from "@/lib/contexts/AuthContext";
 import { personelAccessService, type MyKurumItem } from "@/lib/personel-access-api";
 import {
@@ -10,10 +11,11 @@ import {
   setContextGate,
 } from "@/lib/post-login-routing";
 import { setActiveContext } from "@/lib/api";
+import "@/components/auth/context-picker.css";
 
 export default function KurumSecPage() {
   const router = useRouter();
-  const { user, isLoading: authLoading } = useAuth();
+  const { user, isLoading: authLoading, logout } = useAuth();
   const [kurumlar, setKurumlar] = useState<MyKurumItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -67,61 +69,77 @@ export default function KurumSecPage() {
 
   if (authLoading || loading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="w-10 h-10 border-[3px] border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
+      <div className="auth-picker-page" role="status" aria-label="Kurumlar yükleniyor">
+        <div className="auth-picker-spinner" />
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-emerald-50/30 p-4">
-      <div className="w-full max-w-lg bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden">
-        <div className="px-8 pt-8 pb-6 text-center border-b border-gray-50">
-          <div className="w-14 h-14 rounded-2xl bg-emerald-100 flex items-center justify-center mx-auto mb-4 text-2xl">
-            🏢
+    <div className="auth-picker-page">
+      <div className="auth-picker-card">
+        <div className="auth-picker-head">
+          <div className="auth-picker-icon" aria-hidden="true">
+            <Building2 size={25} />
           </div>
-          <h1 className="text-xl font-bold text-gray-900 m-0">Kurum Seçin</h1>
-          <p className="text-sm text-gray-500 mt-2 mb-0">
+          <h1 className="auth-picker-title">Kurum Seçin</h1>
+          <p className="auth-picker-sub">
             Birden fazla kurumda görevlisiniz. Devam etmek için çalışacağınız kurumu seçin.
           </p>
         </div>
 
-        <div className="p-6 flex flex-col gap-3">
-          {error && (
-            <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-100 text-sm text-red-700">
-              {error}
-            </div>
-          )}
+        <div className="auth-picker-body">
+          {error ? (
+            <div className="auth-picker-error" role="alert">{error}</div>
+          ) : null}
 
           {kurumlar.length === 0 ? (
-            <p className="text-center text-sm text-gray-500 py-8">
-              Erişilebilir kurum bulunamadı. Yöneticinize başvurun.
+            <p className="auth-picker-empty">
+              Erişilebilir kurum bulunamadı. Lütfen sistem yöneticinize başvurun.
             </p>
           ) : (
-            kurumlar.map((k) => (
-              <button
-                key={k.id}
-                type="button"
-                disabled={submitting !== null}
-                onClick={() => handleSelect(k)}
-                className="flex items-center justify-between w-full px-5 py-4 rounded-xl border border-gray-200 hover:border-emerald-400 hover:bg-emerald-50/50 transition-all text-left cursor-pointer disabled:opacity-50 bg-white"
-              >
-                <div>
-                  <div className="text-sm font-bold text-gray-900">{k.ad}</div>
-                  {k.kod && (
-                    <div className="text-xs text-gray-400 mt-0.5">{k.kod}</div>
+            kurumlar.map((k) => {
+              const busy = submitting === k.id;
+              return (
+                <button
+                  key={k.id}
+                  type="button"
+                  disabled={submitting !== null}
+                  onClick={() => handleSelect(k)}
+                  className="auth-picker-option"
+                >
+                  <span className="auth-picker-option-icon" aria-hidden="true">
+                    <Building2 size={18} />
+                  </span>
+                  <span className="auth-picker-option-copy">
+                    <span className="auth-picker-option-title">{k.ad}</span>
+                    {k.kod ? <span className="auth-picker-option-sub">{k.kod}</span> : null}
+                  </span>
+                  {busy ? (
+                    <Loader2 size={18} className="animate-spin" style={{ color: "var(--ap-brand)", flexShrink: 0 }} />
+                  ) : (
+                    <ChevronRight size={18} style={{ color: "var(--ap-text-3)", flexShrink: 0 }} />
                   )}
-                </div>
-                {submitting === k.id ? (
-                  <div className="w-5 h-5 border-2 border-emerald-200 border-t-emerald-600 rounded-full animate-spin shrink-0" />
-                ) : (
-                  <svg width="18" height="18" fill="none" viewBox="0 0 24 24" stroke="#059669" strokeWidth="2">
-                    <path strokeLinecap="round" strokeLinejoin="round" d="M9 5l7 7-7 7" />
-                  </svg>
-                )}
-              </button>
-            ))
+                </button>
+              );
+            })
           )}
+        </div>
+
+        <div className="auth-picker-foot">
+          <span>{user?.first_name ? `${user.first_name} ${user.last_name || ""}`.trim() : user?.username}</span>
+          <button
+            type="button"
+            className="auth-picker-logout"
+            onClick={() => {
+              void logout().then(() => {
+                window.location.href = "/?giris=1";
+              });
+            }}
+          >
+            <LogOut size={14} />
+            <span>Çıkış Yap</span>
+          </button>
         </div>
       </div>
     </div>

@@ -1,38 +1,31 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef } from "react";
+import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import {
+  AlertTriangle,
+  Briefcase,
+  Calendar,
+  CheckCircle2,
+  Loader2,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  UserCheck,
+  Users,
+  X,
+} from "lucide-react";
 import { usePersonelPath } from "@/components/personel/PersonelPathProvider";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { apiDelete, apiGet, apiPost, apiPut } from "@/lib/api";
 import { resolveMediaUrl } from "@/lib/resolve-media-url";
 import AppDatePicker from "@/components/ui/AppDatePicker";
+import PortalSelect from "@/components/ui/PortalSelect";
+import PersonelConfirmModal from "@/components/personel/PersonelConfirmModal";
+import "../personel-aura.css";
 
-function personInitials(name: string) {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  const first = parts[0][0] ?? "";
-  const last = parts.length > 1 ? (parts[parts.length - 1][0] ?? "") : (parts[0][1] ?? "");
-  return (first + last).toLocaleUpperCase("tr-TR");
-}
-
-function avatarTone(name: string) {
-  const tones = ["a", "b", "c", "d", "e", "f"] as const;
-  let hash = 0;
-  for (let i = 0; i < name.length; i += 1) hash = (hash + name.charCodeAt(i)) % tones.length;
-  return tones[hash];
-}
-
-function roleTone(role: string | null) {
-  const value = (role || "").toLocaleLowerCase("tr-TR");
-  if (value.includes("öğretmen")) return "teacher";
-  if (value.includes("koç")) return "coach";
-  if (value.includes("yönetici") || value.includes("müdür")) return "lead";
-  return "other";
-}
-
-// Types
 interface Gorevlendirme {
   id: number;
   personel_id: number;
@@ -52,36 +45,40 @@ interface Gorevlendirme {
   notlar: string;
 }
 
-interface Personel {
-  id: number;
-  ad: string;
-}
-
-interface Sube {
-  id: number;
-  ad: string;
-  kod: string;
-}
-
-interface Rol {
-  id: number;
-  ad: string;
-  kod: string;
-  level: number;
-  is_system_role: boolean;
-}
-
-interface Brans {
-  id: number;
-  ad: string;
-  kod: string;
-}
-
 interface HelperData {
-  personeller: Personel[];
-  subeler: Sube[];
-  roller: Rol[];
-  branslar: Brans[];
+  personeller: { id: number; ad: string }[];
+  subeler: { id: number; ad: string; kod: string }[];
+  roller: { id: number; ad: string; kod: string; level: number; is_system_role: boolean }[];
+  branslar: { id: number; ad: string; kod: string }[];
+}
+
+function personInitials(name: string) {
+  const parts = name.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return "?";
+  const first = parts[0][0] ?? "";
+  const last = parts.length > 1 ? parts[parts.length - 1][0] ?? "" : parts[0][1] ?? "";
+  return (first + last).toLocaleUpperCase("tr-TR");
+}
+
+function avatarTone(name: string) {
+  const tones = ["a", "b", "c", "d", "e", "f"] as const;
+  let hash = 0;
+  for (let i = 0; i < name.length; i += 1) hash = (hash + name.charCodeAt(i)) % tones.length;
+  return tones[hash];
+}
+
+function roleTone(role: string | null) {
+  const value = (role || "").toLocaleLowerCase("tr-TR");
+  if (value.includes("öğretmen")) return "teacher";
+  if (value.includes("koç")) return "coach";
+  if (value.includes("yönetici") || value.includes("müdür")) return "lead";
+  return "other";
+}
+
+function formatDate(dateStr: string | null) {
+  if (!dateStr) return "";
+  const d = new Date(dateStr);
+  return Number.isNaN(d.getTime()) ? dateStr : d.toLocaleDateString("tr-TR");
 }
 
 export default function GorevlendirmelerClient() {
@@ -89,27 +86,22 @@ export default function GorevlendirmelerClient() {
   const { activeEgitimYili, activeSube, activeKurum, initialized } = useKurum();
   const searchParams = useSearchParams();
   const prefilledPersonelRef = useRef(false);
-  // Data states
+
   const [gorevlendirmeler, setGorevlendirmeler] = useState<Gorevlendirme[]>([]);
   const [helperData, setHelperData] = useState<HelperData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [successMessage, setSuccessMessage] = useState<string | null>(null);
-
-  // Filter states
   const [searchTerm, setSearchTerm] = useState("");
 
-  // Drawer states
   const [showDrawer, setShowDrawer] = useState(false);
   const [drawerMode, setDrawerMode] = useState<"create" | "edit">("create");
   const [editingId, setEditingId] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
 
-  // Delete modal states
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [deletingItem, setDeletingItem] = useState<Gorevlendirme | null>(null);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
-  // Form data — egitim_yili_id üst menüden gelir
   const [formData, setFormData] = useState({
     personel_id: "" as number | "",
     egitim_yili_id: "" as number | "",
@@ -123,10 +115,32 @@ export default function GorevlendirmelerClient() {
   });
 
   const selectedYilId = activeEgitimYili?.id ?? null;
-
-  // Fetch helper data (personeller, şubeler, roller)
   const helperSeq = useRef(0);
   const listSeq = useRef(0);
+  const successTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const flashSuccess = useCallback((msg: string) => {
+    if (successTimerRef.current) clearTimeout(successTimerRef.current);
+    setSuccessMessage(msg);
+    successTimerRef.current = setTimeout(() => {
+      setSuccessMessage(null);
+      successTimerRef.current = null;
+    }, 3000);
+  }, []);
+
+  useEffect(() => () => {
+    if (successTimerRef.current) clearTimeout(successTimerRef.current);
+  }, []);
+
+  useEffect(() => {
+    if (!showDrawer) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !saving && !deletingItem) setShowDrawer(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [showDrawer, saving, deletingItem]);
+
   const fetchHelperData = useCallback(async () => {
     const seq = ++helperSeq.current;
     setHelperData(null);
@@ -134,20 +148,16 @@ export default function GorevlendirmelerClient() {
     try {
       const result = await apiGet<HelperData>("/personel/api/gorevlendirme/helper-data/");
       if (seq !== helperSeq.current) return;
-      if (result.success && result.data) {
-        setHelperData(result.data);
-      }
-    } catch (err) {
-      console.error("Helper data yüklenemedi:", err);
+      if (result.success && result.data) setHelperData(result.data);
+    } catch {
+      // silent; user sees empty dropdowns
     }
   }, [initialized, activeSube?.id, activeKurum?.id, selectedYilId]);
 
-  // Fetch gorevlendirmeler — seçili eğitim yılına göre
   const fetchGorevlendirmeler = useCallback(async () => {
     const seq = ++listSeq.current;
     setGorevlendirmeler([]);
     if (!initialized || !activeSube?.id || !selectedYilId) {
-      setGorevlendirmeler([]);
       setLoading(false);
       return;
     }
@@ -163,27 +173,23 @@ export default function GorevlendirmelerClient() {
           (result.gorevlendirmeler ?? result.data?.gorevlendirmeler ?? []) as Gorevlendirme[],
         );
       } else {
-        setError(result.error || "Veri yüklenemedi");
+        setError(result.error || "Görevlendirmeler yüklenemedi.");
       }
-    } catch (err) {
-      setError("Veri yüklenirken hata oluştu");
-      console.error(err);
+    } catch {
+      if (seq === listSeq.current) setError("Veri yüklenirken hata oluştu.");
     } finally {
-      setLoading(false);
+      if (seq === listSeq.current) setLoading(false);
     }
   }, [selectedYilId, initialized, activeSube?.id, activeKurum?.id]);
 
-  // Initial load
   useEffect(() => {
-    fetchHelperData();
+    void fetchHelperData();
   }, [fetchHelperData]);
 
-  // Fetch when context year changes
   useEffect(() => {
-    fetchGorevlendirmeler();
+    void fetchGorevlendirmeler();
   }, [fetchGorevlendirmeler]);
 
-  // Keep form year in sync with topbar selection
   useEffect(() => {
     if (selectedYilId) {
       setFormData((prev) =>
@@ -192,7 +198,6 @@ export default function GorevlendirmelerClient() {
     }
   }, [selectedYilId]);
 
-  // Personel detayından ?personel_id= ile gelindiyse formu aç
   useEffect(() => {
     if (prefilledPersonelRef.current || !helperData?.personeller?.length) return;
     const raw = searchParams.get("personel_id");
@@ -215,7 +220,6 @@ export default function GorevlendirmelerClient() {
     setShowDrawer(true);
   }, [searchParams, helperData, selectedYilId]);
 
-  // Reset form
   const resetForm = () => {
     setFormData({
       personel_id: "",
@@ -231,14 +235,12 @@ export default function GorevlendirmelerClient() {
     setEditingId(null);
   };
 
-  // Open drawer for create
   const handleOpenCreate = () => {
     resetForm();
     setDrawerMode("create");
     setShowDrawer(true);
   };
 
-  // Open drawer for edit
   const handleOpenEdit = (item: Gorevlendirme) => {
     setDrawerMode("edit");
     setEditingId(item.id);
@@ -256,29 +258,14 @@ export default function GorevlendirmelerClient() {
     setShowDrawer(true);
   };
 
-  // Save handler
   const handleSave = async () => {
-    // Validation
-    if (!formData.personel_id) {
-      setError("Personel seçimi zorunludur");
-      return;
-    }
-    if (!formData.egitim_yili_id) {
-      setError("Üst menüden eğitim yılı seçin");
-      return;
-    }
-    if (!formData.gorev_sube_id) {
-      setError("Görev şubesi seçimi zorunludur");
-      return;
-    }
-    if (!formData.rol_id) {
-      setError("Rol seçimi zorunludur");
-      return;
-    }
+    if (!formData.personel_id) return setError("Personel seçimi zorunludur.");
+    if (!formData.egitim_yili_id) return setError("Üst menüden eğitim yılı seçin.");
+    if (!formData.gorev_sube_id) return setError("Görev şubesi seçimi zorunludur.");
+    if (!formData.rol_id) return setError("Rol seçimi zorunludur.");
 
     setSaving(true);
     setError(null);
-
     try {
       const payload = {
         personel_id: formData.personel_id || null,
@@ -291,7 +278,6 @@ export default function GorevlendirmelerClient() {
         aktif_mi: formData.aktif_mi,
         notlar: formData.notlar,
       };
-
       const result =
         drawerMode === "create"
           ? await apiPost("/personel/api/gorevlendirme/create/", payload)
@@ -300,437 +286,537 @@ export default function GorevlendirmelerClient() {
       if (result.success) {
         setShowDrawer(false);
         resetForm();
-        setSuccessMessage(drawerMode === "create" ? "Görevlendirme oluşturuldu" : "Görevlendirme güncellendi");
-        setTimeout(() => setSuccessMessage(null), 3000);
+        flashSuccess(drawerMode === "create" ? "Görevlendirme oluşturuldu." : "Görevlendirme güncellendi.");
         await fetchGorevlendirmeler();
       } else {
-        setError(result.error || "Kayıt başarısız");
+        setError(result.error || "Kayıt başarısız.");
       }
-    } catch (err) {
-      setError("Kayıt sırasında hata oluştu");
-      console.error(err);
+    } catch {
+      setError("Kayıt sırasında hata oluştu.");
     } finally {
       setSaving(false);
     }
   };
 
-  // Delete click handler
-  const handleDeleteClick = (item: Gorevlendirme) => {
-    setDeletingItem(item);
-    setShowDeleteConfirm(true);
-  };
-
-  // Delete confirm handler
   const handleDelete = async () => {
     if (!deletingItem) return;
-
     setSaving(true);
-    setError(null);
-
+    setDeleteError(null);
     try {
       const result = await apiDelete(`/personel/api/gorevlendirme/${deletingItem.id}/`);
-
       if (result.success) {
-        setShowDeleteConfirm(false);
         setDeletingItem(null);
-        setSuccessMessage("Görevlendirme silindi");
-        setTimeout(() => setSuccessMessage(null), 3000);
+        flashSuccess("Görevlendirme silindi.");
         await fetchGorevlendirmeler();
       } else {
-        setError(result.error || "Silme başarısız");
+        setDeleteError(result.error || "Silme başarısız.");
       }
-    } catch (err) {
-      setError("Silme sırasında hata oluştu");
-      console.error(err);
+    } catch {
+      setDeleteError("Silme sırasında hata oluştu.");
     } finally {
       setSaving(false);
     }
   };
 
-  // Filter data by search term
-  const filteredGorevlendirmeler = gorevlendirmeler.filter((item) => {
-    if (!searchTerm) return true;
-    const term = searchTerm.toLowerCase();
-    return (
-      item.personel_ad?.toLowerCase().includes(term) ||
-      item.brans_ad?.toLowerCase().includes(term) ||
-      item.rol_ad?.toLowerCase().includes(term) ||
-      item.gorev_sube_ad?.toLowerCase().includes(term)
-    );
-  });
+  const personGroups = useMemo(() => {
+    const q = searchTerm.trim().toLocaleLowerCase("tr-TR");
+    const filtered = !q
+      ? gorevlendirmeler
+      : gorevlendirmeler.filter(
+          (item) =>
+            item.personel_ad?.toLocaleLowerCase("tr-TR").includes(q) ||
+            item.brans_ad?.toLocaleLowerCase("tr-TR").includes(q) ||
+            item.rol_ad?.toLocaleLowerCase("tr-TR").includes(q) ||
+            item.gorev_sube_ad?.toLocaleLowerCase("tr-TR").includes(q),
+        );
 
-  const personGroups = Array.from(
-    filteredGorevlendirmeler.reduce((groups, item) => {
-      const current = groups.get(item.personel_id) ?? [];
-      current.push(item);
-      groups.set(item.personel_id, current);
-      return groups;
-    }, new Map<number, Gorevlendirme[]>()),
-  ).sort(([, left], [, right]) => (left[0]?.personel_ad || "").localeCompare(right[0]?.personel_ad || "", "tr"));
+    const map = new Map<number, Gorevlendirme[]>();
+    for (const item of filtered) {
+      const arr = map.get(item.personel_id) ?? [];
+      arr.push(item);
+      map.set(item.personel_id, arr);
+    }
+    return Array.from(map.entries()).sort(([, a], [, b]) =>
+      (a[0]?.personel_ad || "").localeCompare(b[0]?.personel_ad || "", "tr"),
+    );
+  }, [gorevlendirmeler, searchTerm]);
 
   const repeatedDuty = (item: Gorevlendirme, siblings: Gorevlendirme[]) =>
     siblings.some((other) => {
       if (other.id === item.id) return false;
       if (item.brans_id && other.brans_id === item.brans_id) return true;
-      return !item.brans_id && !other.brans_id && other.rol_id === item.rol_id && other.gorev_sube_id === item.gorev_sube_id;
+      return (
+        !item.brans_id &&
+        !other.brans_id &&
+        other.rol_id === item.rol_id &&
+        other.gorev_sube_id === item.gorev_sube_id
+      );
     });
 
-  // Stats
-  const totalCount = gorevlendirmeler.length;
-  const aktifCount = gorevlendirmeler.filter(g => g.aktif_mi).length;
   const personelCount = new Set(gorevlendirmeler.map((item) => item.personel_id)).size;
+  const aktifCount = gorevlendirmeler.filter((g) => g.aktif_mi).length;
 
-  // Get drawer title
-  const getDrawerTitle = () => {
-    return drawerMode === "create" ? "Yeni Görevlendirme" : "Görevlendirme Düzenle";
-  };
+  const personelOptions = useMemo(
+    () => (helperData?.personeller ?? []).map((p) => ({ value: p.id, label: p.ad })),
+    [helperData?.personeller],
+  );
+  const subeOptions = useMemo(
+    () =>
+      (helperData?.subeler ?? []).map((s) => ({
+        value: s.id,
+        label: s.kod ? `${s.ad} (${s.kod})` : s.ad,
+      })),
+    [helperData?.subeler],
+  );
+  const rolOptions = useMemo(
+    () =>
+      (helperData?.roller ?? []).map((r) => ({
+        value: r.id,
+        label: `${r.ad}${r.is_system_role ? " · Sistem" : ""}`,
+      })),
+    [helperData?.roller],
+  );
+  const bransOptions = useMemo(
+    () => [
+      { value: "", label: "Branş yok (Opsiyonel)" },
+      ...(helperData?.branslar ?? []).map((b) => ({
+        value: b.id,
+        label: b.kod ? `${b.ad} (${b.kod})` : b.ad,
+      })),
+    ],
+    [helperData?.branslar],
+  );
 
-  // Format date for display
-  const formatDate = (dateStr: string | null) => {
-    if (!dateStr) return "-";
-    const date = new Date(dateStr);
-    return date.toLocaleDateString("tr-TR");
-  };
-
-  // Render table
-  const renderTable = () => {
-    if (loading) {
-      return (
-        <div className="gv-loading-state">
-          <div className="gv-spinner"></div>
-          <span>Yükleniyor...</span>
-        </div>
-      );
-    }
-
-    if (!selectedYilId) {
-      return (
-        <div className="gv-empty-state">
-          <div className="gv-empty-state-icon">📅</div>
-          <h4>Eğitim Yılı Seçilmedi</h4>
-          <p>Görevlendirmeleri görüntülemek için üst menüden bir eğitim yılı seçin</p>
-        </div>
-      );
-    }
-
-    if (filteredGorevlendirmeler.length === 0) {
-      return (
-        <div className="gv-empty-state">
-          <div className="gv-empty-state-icon">📋</div>
-          <h4>Henüz görevlendirme yok</h4>
-          <p>İlk görevlendirmeyi ekleyerek başlayın</p>
-          <button className="gv-btn gv-btn-primary" onClick={handleOpenCreate}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            Ekle
-          </button>
-        </div>
-      );
-    }
-
-    return (
-      <div className="gv-people">
-        {personGroups.map(([personelId, items]) => {
-          const first = items[0];
-          const branches = Array.from(new Set(items.map((item) => item.gorev_sube_ad).filter(Boolean)));
-          const hasRepeat = items.some((item) => repeatedDuty(item, items));
-          const photo = resolveMediaUrl(first.personel_fotograf);
-          return (
-            <article key={personelId} className="gv-person">
-              <Link href={`${personelHomeHref}/${personelId}`} className="gv-person-id">
-                <span className={`gv-avatar tone-${avatarTone(first.personel_ad)}`}>
-                  {photo ? <img src={photo} alt="" /> : personInitials(first.personel_ad)}
-                </span>
-                <span className="gv-person-copy">
-                  <span className="gv-person-name">{first.personel_ad}</span>
-                  <span className="gv-person-meta">
-                    {branches.join(" · ") || "Şube yok"}
-                    {" · "}
-                    {items.length} görev
-                  </span>
-                </span>
-              </Link>
-              <div className="gv-duties">
-                {items.map((item) => {
-                  const start = item.gorev_baslangic ? formatDate(item.gorev_baslangic) : "";
-                  const end = item.gorev_bitis ? formatDate(item.gorev_bitis) : "";
-                  const dates = start && end ? `${start} – ${end}` : start || end || "Tarih yok";
-                  return (
-                    <div
-                      key={item.id}
-                      className={`gv-duty tone-${roleTone(item.rol_ad)}${repeatedDuty(item, items) ? " is-duplicate" : ""}${item.aktif_mi ? "" : " is-passive"}`}
-                    >
-                      <span className="gv-duty-mark" />
-                      <div className="gv-duty-copy">
-                        <strong>
-                          {item.rol_ad || "Görev"}
-                          {item.brans_ad ? <em>{item.brans_ad}</em> : null}
-                        </strong>
-                        <span>
-                          {dates}
-                          {item.aktif_mi ? null : <i className="gv-passive">Pasif</i>}
-                        </span>
-                      </div>
-                      <div className="gv-duty-actions">
-                        <button className="gv-row-action-btn" type="button" title="Düzenle" onClick={() => handleOpenEdit(item)}>
-                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7" />
-                            <path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z" />
-                          </svg>
-                        </button>
-                        <button className="gv-row-action-btn gv-danger" type="button" title="Sil" onClick={() => handleDeleteClick(item)}>
-                          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <polyline points="3 6 5 6 21 6" />
-                            <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" />
-                          </svg>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })}
-                {hasRepeat ? (
-                  <p className="gv-duty-note">Aynı branş veya aynı rol birden fazla kez kayıtlı. Fazla olanı silebilirsiniz.</p>
-                ) : null}
-              </div>
-            </article>
-          );
-        })}
-      </div>
-    );
-  };
+  const activeYearLabel = activeEgitimYili
+    ? `${activeEgitimYili.baslangic_yil}–${activeEgitimYili.bitis_yil}`
+    : "";
 
   return (
-    <div className="gv-section">
-      <div className="gv-toolbar">
-        <div className="gv-stats">
-          <div className="gv-stat">
-            <strong>{personelCount}</strong>
-            <span>personel</span>
+    <div className="prs-page">
+      <header className="prs-hero">
+        <div className="prs-hero-left">
+          <div className="prs-hero-icon" aria-hidden="true">
+            <Briefcase size={24} />
           </div>
-          <div className="gv-stat">
-            <strong>{totalCount}</strong>
-            <span>görev</span>
-          </div>
-          <div className="gv-stat">
-            <strong>{aktifCount}</strong>
-            <span>aktif</span>
+          <div>
+            <h1 className="prs-hero-title">Görevlendirmeler</h1>
+            <p className="prs-hero-sub">
+              {activeYearLabel || "Eğitim yılı seçilmedi"}
+              {activeSube?.ad ? ` · ${activeSube.ad}` : ""} — rol, şube ve branş atamaları
+            </p>
           </div>
         </div>
-        <div className="gv-toolbar-actions">
-          <div className="gv-search">
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-              <circle cx="11" cy="11" r="8" />
-              <line x1="21" y1="21" x2="16.65" y2="16.65" />
-            </svg>
-            <input
-              type="text"
-              placeholder="İsim, rol veya branş"
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-            />
-          </div>
-          <button className="gv-btn gv-btn-primary" onClick={handleOpenCreate} disabled={!selectedYilId}>
-            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5">
-              <line x1="12" y1="5" x2="12" y2="19" />
-              <line x1="5" y1="12" x2="19" y2="12" />
-            </svg>
-            Yeni görevlendirme
+        <div className="prs-hero-actions">
+          <button
+            type="button"
+            className="prs-btn prs-btn-primary"
+            onClick={handleOpenCreate}
+            disabled={!selectedYilId}
+          >
+            <Plus size={17} />
+            <span>Yeni Görevlendirme</span>
           </button>
         </div>
+      </header>
+
+      <section className="prs-kpi-row cols-3" aria-label="Görevlendirme özeti">
+        <div className="prs-kpi-card">
+          <div className="prs-kpi-icon is-blue" aria-hidden="true">
+            <Users size={19} />
+          </div>
+          <div className="prs-kpi-body">
+            <span className="prs-kpi-value">{personelCount}</span>
+            <span className="prs-kpi-label">Personel</span>
+          </div>
+        </div>
+        <div className="prs-kpi-card">
+          <div className="prs-kpi-icon is-purple" aria-hidden="true">
+            <Briefcase size={19} />
+          </div>
+          <div className="prs-kpi-body">
+            <span className="prs-kpi-value">{gorevlendirmeler.length}</span>
+            <span className="prs-kpi-label">Toplam Görev</span>
+          </div>
+        </div>
+        <div className="prs-kpi-card">
+          <div className="prs-kpi-icon is-green" aria-hidden="true">
+            <UserCheck size={19} />
+          </div>
+          <div className="prs-kpi-body">
+            <span className="prs-kpi-value">{aktifCount}</span>
+            <span className="prs-kpi-label">Aktif Görev</span>
+          </div>
+        </div>
+      </section>
+
+      <div className="prs-toolbar">
+        <div className="prs-search-wrap">
+          <Search size={16} className="prs-search-icon" aria-hidden="true" />
+          <input
+            type="text"
+            className="prs-search-input"
+            aria-label="Görevlendirme ara"
+            placeholder="İsim, rol, branş veya şube ara…"
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+          />
+          {searchTerm ? (
+            <button
+              type="button"
+              className="prs-search-clear"
+              aria-label="Aramayı temizle"
+              onClick={() => setSearchTerm("")}
+            >
+              <X size={13} />
+            </button>
+          ) : null}
+        </div>
       </div>
 
-      {/* Messages */}
-      {error && (
-        <div className="gv-alert gv-alert-danger">
-          {error}
-          <button className="gv-alert-close" onClick={() => setError(null)}>×</button>
+      {error ? (
+        <div className="prs-alert is-error" role="alert">
+          <AlertTriangle size={16} />
+          <span>{error}</span>
+          <button
+            type="button"
+            className="prs-alert-close"
+            onClick={() => setError(null)}
+            aria-label="Kapat"
+          >
+            <X size={14} />
+          </button>
         </div>
-      )}
-      {successMessage && (
-        <div className="gv-alert gv-alert-success">
-          {successMessage}
-          <button className="gv-alert-close" onClick={() => setSuccessMessage(null)}>×</button>
-        </div>
-      )}
+      ) : null}
 
-      <div className="gv-card">
-        <div className="gv-card-body">{renderTable()}</div>
-      </div>
+      {successMessage ? (
+        <div className="prs-alert is-success" role="status">
+          <CheckCircle2 size={16} />
+          <span>{successMessage}</span>
+          <button
+            type="button"
+            className="prs-alert-close"
+            onClick={() => setSuccessMessage(null)}
+            aria-label="Kapat"
+          >
+            <X size={14} />
+          </button>
+        </div>
+      ) : null}
+
+      {loading ? (
+        <div className="prs-state-box">
+          <Loader2 size={28} className="prs-spin" />
+          <p>Görevlendirmeler yükleniyor…</p>
+        </div>
+      ) : !selectedYilId ? (
+        <div className="prs-state-box">
+          <div className="prs-state-icon" aria-hidden="true">
+            <Calendar size={24} />
+          </div>
+          <h3>Eğitim Yılı Seçilmedi</h3>
+          <p>Görevlendirmeleri görüntülemek için üst menüden bir eğitim yılı seçin.</p>
+        </div>
+      ) : personGroups.length === 0 ? (
+        <div className="prs-state-box">
+          <div className="prs-state-icon" aria-hidden="true">
+            <Briefcase size={24} />
+          </div>
+          <h3>Görevlendirme Bulunamadı</h3>
+          <p>İlk görevlendirmeyi ekleyerek başlayabilirsiniz.</p>
+          <button type="button" className="prs-btn prs-btn-primary" onClick={handleOpenCreate}>
+            <Plus size={16} />
+            <span>Görevlendirme Ekle</span>
+          </button>
+        </div>
+      ) : (
+        <div className="prsg-group-list">
+          {personGroups.map(([personelId, items]) => {
+            const first = items[0];
+            const branches = Array.from(new Set(items.map((item) => item.gorev_sube_ad).filter(Boolean)));
+            const hasRepeat = items.some((item) => repeatedDuty(item, items));
+            const photo = resolveMediaUrl(first.personel_fotograf);
+            return (
+              <article key={personelId} className="prsg-group-card">
+                <Link href={`${personelHomeHref}/${personelId}`} className="prsg-person-link">
+                  <span className={`prs-avatar tone-${avatarTone(first.personel_ad)}`}>
+                    {photo ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={photo} alt={first.personel_ad} />
+                    ) : (
+                      personInitials(first.personel_ad)
+                    )}
+                  </span>
+                  <span style={{ minWidth: 0 }}>
+                    <span className="prs-person-name" style={{ display: "block" }}>
+                      {first.personel_ad}
+                    </span>
+                    <span className="prs-person-meta">
+                      {branches.join(" · ") || "Şube yok"} · {items.length} görev
+                    </span>
+                  </span>
+                </Link>
+
+                <div className="prsg-duties">
+                  {items.map((item) => {
+                    const start = formatDate(item.gorev_baslangic);
+                    const end = formatDate(item.gorev_bitis);
+                    const dates = start && end ? `${start} – ${end}` : start || end || "Tarih yok";
+                    const dup = repeatedDuty(item, items);
+                    return (
+                      <div
+                        key={item.id}
+                        className={`prsg-duty-row tone-${roleTone(item.rol_ad)}${
+                          dup ? " is-duplicate" : ""
+                        }${!item.aktif_mi ? " is-passive" : ""}`}
+                      >
+                        <div className="prsg-duty-copy">
+                          <div className="prsg-duty-title">
+                            <span>{item.rol_ad || "Görev"}</span>
+                            {item.brans_ad ? (
+                              <span className="prs-badge is-info">{item.brans_ad}</span>
+                            ) : null}
+                            {!item.aktif_mi ? (
+                              <span className="prs-badge is-passive">Pasif</span>
+                            ) : null}
+                            {dup ? (
+                              <span className="prs-badge is-warn">Tekrar</span>
+                            ) : null}
+                          </div>
+                          <div className="prsg-duty-sub">
+                            <span>{item.gorev_sube_ad || "Şube yok"}</span>
+                            <span>·</span>
+                            <span>{dates}</span>
+                          </div>
+                        </div>
+                        <div className="prs-row-actions">
+                          <button
+                            type="button"
+                            className="prs-action-btn"
+                            title="Düzenle"
+                            aria-label={`${item.personel_ad} görevini düzenle`}
+                            onClick={() => handleOpenEdit(item)}
+                          >
+                            <Pencil size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="prs-action-btn is-danger"
+                            title="Sil"
+                            aria-label={`${item.personel_ad} görevini sil`}
+                            onClick={() => {
+                              setDeleteError(null);
+                              setDeletingItem(item);
+                            }}
+                          >
+                            <Trash2 size={14} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                  {hasRepeat ? (
+                    <span className="prs-hint" style={{ color: "var(--prs-warn)" }}>
+                      Aynı branş veya rol birden fazla kez kayıtlı; fazla olanı silebilirsiniz.
+                    </span>
+                  ) : null}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
 
       {/* Drawer */}
-      {showDrawer && (
+      {showDrawer ? (
         <>
-          <div className="gv-drawer-overlay" onClick={() => setShowDrawer(false)} />
-          <div className="gv-drawer">
-            <div className="gv-drawer-header">
-              <h3>{getDrawerTitle()}</h3>
-              <button className="gv-drawer-close" onClick={() => setShowDrawer(false)}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
+          <div className="prs-drawer-backdrop" onClick={() => !saving && setShowDrawer(false)} />
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={drawerMode === "create" ? "Yeni görevlendirme" : "Görevlendirme düzenle"}
+            className="prs-drawer"
+          >
+            <div className="prs-drawer-head">
+              <div className="prs-drawer-title-wrap">
+                <div className="prs-drawer-icon" aria-hidden="true">
+                  <Briefcase size={20} />
+                </div>
+                <div>
+                  <h2>{drawerMode === "create" ? "Yeni Görevlendirme" : "Görevlendirme Düzenle"}</h2>
+                  <p>{activeYearLabel || "Eğitim yılı seçili"}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="prs-action-btn"
+                onClick={() => !saving && setShowDrawer(false)}
+                aria-label="Kapat"
+              >
+                <X size={16} />
               </button>
             </div>
-            <div className="gv-drawer-body">
-              <div className="gv-form-group">
-                <label className="gv-form-label">
-                  Personel <span className="gv-required">*</span>
-                </label>
-                <select
-                  className="gv-form-select"
-                  value={formData.personel_id}
-                  onChange={(e) => setFormData({ ...formData, personel_id: e.target.value ? Number(e.target.value) : "" })}
-                >
-                  <option value="">Personel Seçin</option>
-                  {helperData?.personeller?.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.ad}
-                    </option>
-                  ))}
-                </select>
-              </div>
 
-              <div className="gv-form-group">
-                <label className="gv-form-label">
-                  Görev Şubesi <span className="gv-required">*</span>
-                </label>
-                <select
-                  className="gv-form-select"
-                  value={formData.gorev_sube_id}
-                  onChange={(e) => setFormData({ ...formData, gorev_sube_id: e.target.value ? Number(e.target.value) : "" })}
-                >
-                  <option value="">Şube Seçin</option>
-                  {helperData?.subeler?.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.ad} {s.kod ? `(${s.kod})` : ""}
-                    </option>
-                  ))}
-                </select>
-              </div>
+            <div className="prs-drawer-body">
+              <div className="prs-form-grid">
+                <div className="prs-field is-full">
+                  <label className="prs-label">
+                    Personel<span className="prs-required">*</span>
+                  </label>
+                  <PortalSelect
+                    value={formData.personel_id}
+                    options={personelOptions}
+                    onChange={(val) =>
+                      setFormData({ ...formData, personel_id: val ? Number(val) : "" })
+                    }
+                    placeholder="Personel seçin"
+                    ariaLabel="Personel"
+                    fullWidth
+                    searchable
+                  />
+                </div>
 
-              <div className="gv-form-group">
-                <label className="gv-form-label">
-                  Rol <span className="gv-required">*</span>
-                </label>
-                <select
-                  className="gv-form-select"
-                  value={formData.rol_id}
-                  onChange={(e) => setFormData({ ...formData, rol_id: e.target.value ? Number(e.target.value) : "" })}
-                >
-                  <option value="">Rol Seçin</option>
-                  {helperData?.roller?.map((r) => (
-                    <option key={r.id} value={r.id}>
-                      {r.ad} {r.is_system_role ? '🔒' : ''} {r.kod ? `(${r.kod})` : ""}
-                    </option>
-                  ))}
-                </select>
-                <small className="gv-form-help">🔒 Sistem rolleri değiştirilemez</small>
-              </div>
+                <div className="prs-field is-full">
+                  <label className="prs-label">
+                    Görev Şubesi<span className="prs-required">*</span>
+                  </label>
+                  <PortalSelect
+                    value={formData.gorev_sube_id}
+                    options={subeOptions}
+                    onChange={(val) =>
+                      setFormData({ ...formData, gorev_sube_id: val ? Number(val) : "" })
+                    }
+                    placeholder="Şube seçin"
+                    ariaLabel="Görev şubesi"
+                    fullWidth
+                  />
+                </div>
 
-              <div className="gv-form-group">
-                <label className="gv-form-label">Branş</label>
-                <select
-                  className="gv-form-select"
-                  value={formData.brans_id}
-                  onChange={(e) => setFormData({ ...formData, brans_id: e.target.value ? Number(e.target.value) : "" })}
-                >
-                  <option value="">Branş Seçin (Opsiyonel)</option>
-                  {helperData?.branslar?.map((b) => (
-                    <option key={b.id} value={b.id}>
-                      {b.ad} {b.kod ? `(${b.kod})` : ""}
-                    </option>
-                  ))}
-                </select>
-                <small className="gv-form-help">Öğretmenler için branş seçimi yapın</small>
-              </div>
+                <div className="prs-field is-full">
+                  <label className="prs-label">
+                    Rol<span className="prs-required">*</span>
+                  </label>
+                  <PortalSelect
+                    value={formData.rol_id}
+                    options={rolOptions}
+                    onChange={(val) =>
+                      setFormData({ ...formData, rol_id: val ? Number(val) : "" })
+                    }
+                    placeholder="Rol seçin"
+                    ariaLabel="Rol"
+                    fullWidth
+                    searchable
+                  />
+                  <span className="prs-hint">Sistem rolleri salt okunurdur.</span>
+                </div>
 
-              <div className="gv-form-row">
-                <div className="gv-form-group">
-                  <label className="gv-form-label">Başlangıç Tarihi</label>
+                <div className="prs-field is-full">
+                  <label className="prs-label">Branş</label>
+                  <PortalSelect
+                    value={formData.brans_id}
+                    options={bransOptions}
+                    onChange={(val) =>
+                      setFormData({ ...formData, brans_id: val ? Number(val) : "" })
+                    }
+                    placeholder="Branş seçin (Opsiyonel)"
+                    ariaLabel="Branş"
+                    fullWidth
+                    searchable
+                  />
+                </div>
+
+                <div className="prs-field">
+                  <label className="prs-label">Başlangıç Tarihi</label>
                   <AppDatePicker
-                    className="gv-form-input"
+                    className="prs-input"
                     style={{ height: 40 }}
                     value={formData.gorev_baslangic}
                     onChange={(iso) => setFormData({ ...formData, gorev_baslangic: iso })}
                   />
                 </div>
-                <div className="gv-form-group">
-                  <label className="gv-form-label">Bitiş Tarihi</label>
+                <div className="prs-field">
+                  <label className="prs-label">Bitiş Tarihi</label>
                   <AppDatePicker
-                    className="gv-form-input"
+                    className="prs-input"
                     style={{ height: 40 }}
                     value={formData.gorev_bitis}
                     onChange={(iso) => setFormData({ ...formData, gorev_bitis: iso })}
                   />
                 </div>
-              </div>
 
-              <div className="gv-form-group">
-                <label className="gv-form-label">Notlar</label>
-                <textarea
-                  className="gv-form-textarea"
-                  placeholder="Görevlendirme hakkında notlar..."
-                  value={formData.notlar}
-                  onChange={(e) => setFormData({ ...formData, notlar: e.target.value })}
-                  rows={3}
-                />
-              </div>
-
-              <div className="gv-form-group">
-                <label className="gv-form-checkbox-label">
-                  <input
-                    type="checkbox"
-                    checked={formData.aktif_mi}
-                    onChange={(e) => setFormData({ ...formData, aktif_mi: e.target.checked })}
+                <div className="prs-field is-full">
+                  <label className="prs-label">Notlar</label>
+                  <textarea
+                    className="prs-textarea"
+                    placeholder="Görevlendirme hakkında notlar…"
+                    value={formData.notlar}
+                    onChange={(e) => setFormData({ ...formData, notlar: e.target.value })}
+                    rows={3}
                   />
-                  <span className="gv-checkbox-text">Aktif</span>
-                </label>
+                </div>
+
+                <div className="prs-field is-full">
+                  <label className="prs-form-switch">
+                    <div>
+                      <span className="prs-switch-title">Aktif Görevlendirme</span>
+                      <span className="prs-switch-desc">
+                        Bu görevlendirme geçerli olarak işaretlensin
+                      </span>
+                    </div>
+                    <input
+                      type="checkbox"
+                      checked={formData.aktif_mi}
+                      onChange={(e) => setFormData({ ...formData, aktif_mi: e.target.checked })}
+                    />
+                    <span className="prs-toggle-track" aria-hidden="true" />
+                  </label>
+                </div>
               </div>
             </div>
-            <div className="gv-drawer-footer">
-              <button className="gv-btn gv-btn-secondary" onClick={() => setShowDrawer(false)}>
-                İptal
-              </button>
-              <button className="gv-btn gv-btn-primary" onClick={handleSave} disabled={saving}>
-                {saving ? "Kaydediliyor..." : "Kaydet"}
-              </button>
-            </div>
-          </div>
-        </>
-      )}
 
-      {/* Delete Confirmation Modal */}
-      {showDeleteConfirm && deletingItem && (
-        <>
-          <div className="gv-modal-overlay" onClick={() => setShowDeleteConfirm(false)} />
-          <div className="gv-modal">
-            <div className="gv-modal-header">
-              <h3>Görevlendirme Silme</h3>
-              <button className="gv-modal-close" onClick={() => setShowDeleteConfirm(false)}>
-                <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                  <line x1="18" y1="6" x2="6" y2="18" />
-                  <line x1="6" y1="6" x2="18" y2="18" />
-                </svg>
-              </button>
-            </div>
-            <div className="gv-modal-body">
-              <p>
-                <strong>&quot;{deletingItem.personel_ad}&quot;</strong> personelinin görevlendirmesini silmek istediğinize emin misiniz?
-              </p>
-            </div>
-            <div className="gv-modal-footer">
-              <button className="gv-btn gv-btn-secondary" onClick={() => setShowDeleteConfirm(false)}>
+            <div className="prs-drawer-foot">
+              <button
+                type="button"
+                className="prs-btn prs-btn-ghost"
+                onClick={() => !saving && setShowDrawer(false)}
+                disabled={saving}
+              >
                 İptal
               </button>
-              <button className="gv-btn gv-btn-danger" onClick={handleDelete} disabled={saving}>
-                {saving ? "Siliniyor..." : "Sil"}
+              <button
+                type="button"
+                className="prs-btn prs-btn-primary"
+                onClick={handleSave}
+                disabled={saving}
+              >
+                {saving ? <Loader2 size={15} className="prs-spin" /> : null}
+                <span>{saving ? "Kaydediliyor…" : "Kaydet"}</span>
               </button>
             </div>
           </div>
         </>
-      )}
+      ) : null}
+
+      <PersonelConfirmModal
+        open={Boolean(deletingItem)}
+        title="Görevlendirmeyi Sil"
+        description={
+          deletingItem
+            ? `"${deletingItem.personel_ad}" personelinin "${deletingItem.rol_ad || "Görev"}" görevlendirmesi silinecektir. Devam etmek istiyor musunuz?`
+            : ""
+        }
+        confirmLabel="Sil"
+        cancelLabel="Vazgeç"
+        variant="danger"
+        loading={saving}
+        error={deleteError}
+        onConfirm={handleDelete}
+        onCancel={() => {
+          if (!saving) {
+            setDeletingItem(null);
+            setDeleteError(null);
+          }
+        }}
+      />
     </div>
   );
 }

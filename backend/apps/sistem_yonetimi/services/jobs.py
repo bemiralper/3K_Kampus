@@ -6,6 +6,7 @@ import time
 from contextlib import redirect_stderr, redirect_stdout
 
 from django.core.management import call_command
+from django.db import close_old_connections
 from django.utils import timezone
 
 from apps.sistem_yonetimi.domain.models import JobRunStatus, SystemJobRun
@@ -109,6 +110,9 @@ def start_job(job_code: str, *, user=None, request=None) -> SystemJobRun:
     if not job:
         raise ValueError(f'Bilinmeyen görev: {job_code}')
 
+    if SystemJobRun.objects.filter(job_code=job.code, status=JobRunStatus.RUNNING).exists():
+        raise ValueError('Bu görev zaten çalışıyor. Lütfen tamamlanmasını bekleyin.')
+
     run = SystemJobRun.objects.create(
         job_code=job.code,
         status=JobRunStatus.RUNNING,
@@ -133,6 +137,7 @@ def start_job(job_code: str, *, user=None, request=None) -> SystemJobRun:
     )
 
     def _worker():
+        close_old_connections()
         buf = io.StringIO()
         t0 = time.monotonic()
         try:
@@ -162,6 +167,7 @@ def start_job(job_code: str, *, user=None, request=None) -> SystemJobRun:
             run.finished_at = timezone.now()
             run.duration_ms = int((time.monotonic() - t0) * 1000)
             run.save()
+            close_old_connections()
 
     thread = threading.Thread(target=_worker, daemon=True)
     thread.start()

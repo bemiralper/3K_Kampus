@@ -249,6 +249,9 @@ class PersonelService:
             if existing and existing.id != pk:
                 raise ValueError(f"Bu TC Kimlik No ile kayıtlı başka personel var: {existing.tam_ad}")
 
+        if 'aktif_mi' in data and personel.aktif_mi and not data['aktif_mi']:
+            self._assert_can_deactivate(personel)
+
         from apps.personel.application.iban import apply_iban_fields
         apply_iban_fields(
             data,
@@ -266,8 +269,31 @@ class PersonelService:
                 KisiService.sync_from_profile(kisi, data, clear_empty=True)
         return personel
     
+    def _assert_can_deactivate(self, personel):
+        """Aktif sözleşmesi veya görevlendirmesi olan personel pasife alınamaz."""
+        from apps.personel.domain.sozlesme_models import PersonelSozlesme, SozlesmeDurumu
+
+        active_contracts = PersonelSozlesme.objects.filter(
+            personel=personel,
+            durum=SozlesmeDurumu.AKTIF,
+        )
+        active_assignments = PersonelGorevlendirme.objects.filter(
+            personel=personel,
+            aktif_mi=True,
+        )
+        if active_contracts.exists() or active_assignments.exists():
+            raise ValueError(
+                'Personeli pasifleştirmeden önce aktif sözleşme ve görevlendirmelerini '
+                'kontrollü olarak kapatın.'
+            )
+
     def delete(self, pk):
         """Personel sil (soft delete)"""
+        personel = self.repository.get_by_id(pk)
+        if not personel:
+            return False
+        if personel.aktif_mi:
+            self._assert_can_deactivate(personel)
         return self.repository.delete(pk)
     
     def hard_delete(self, pk):
@@ -294,6 +320,17 @@ class PersonelService:
         
         if not personel.email:
             raise ValueError("Kullanıcı hesabı oluşturmak için e-posta adresi gerekli")
+
+        if User.objects.filter(username__iexact=personel.email).exists():
+            raise ValueError(f"Bu kullanıcı adı ({personel.email}) zaten kullanılıyor")
+
+        if password:
+            from django.contrib.auth.password_validation import validate_password
+            from django.core.exceptions import ValidationError as DjangoValidationError
+            try:
+                validate_password(password)
+            except DjangoValidationError as exc:
+                raise ValueError(' '.join(exc.messages)) from exc
         
         user = User.objects.create_user(
             username=personel.email,
@@ -322,21 +359,7 @@ class PersonelService:
             raise ValueError("Personel bulunamadı")
 
         if personel.aktif_mi:
-            from apps.personel.domain.sozlesme_models import PersonelSozlesme, SozlesmeDurumu
-
-            active_contracts = PersonelSozlesme.objects.filter(
-                personel=personel,
-                durum=SozlesmeDurumu.AKTIF,
-            )
-            active_assignments = PersonelGorevlendirme.objects.filter(
-                personel=personel,
-                aktif_mi=True,
-            )
-            if active_contracts.exists() or active_assignments.exists():
-                raise ValueError(
-                    'Personeli pasifleştirmeden önce aktif sözleşme ve görevlendirmelerini '
-                    'kontrollü olarak kapatın.'
-                )
+            self._assert_can_deactivate(personel)
 
         personel.aktif_mi = not personel.aktif_mi
         personel.save()

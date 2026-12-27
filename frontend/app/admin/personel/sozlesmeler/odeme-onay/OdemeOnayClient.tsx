@@ -3,11 +3,14 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { Alert, Button, Input, Modal, Skeleton } from 'antd';
-import { ArrowLeftOutlined, DownloadOutlined, LeftOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
+import { LeftOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
+import { ArrowLeft, CheckCircle2, Download, Wallet } from 'lucide-react';
+import '@/app/personel/personel-aura.css';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import { downloadPersonelIbanExportXlsx } from '@/lib/personel-api';
 import { downloadBlob } from '@/lib/download-file';
 import BordroOdemeModal from '../components/BordroOdemeModal';
+import PortalSelect from '@/components/ui/PortalSelect';
 import { BordroIbanLine } from '../components/BordroIbanLine';
 import { fetchHakedisler, fetchFinansOdemeSecenekleri, onaylaHakedis, onayGeriAlHakedis, odemeIptalHakedis, topluOnayla, topluOnayGeriAl } from '../services/api';
 import { AY_ADLARI, odemeHesapMetni, type Hakedis, type HakedisDurumu } from '../types';
@@ -163,16 +166,34 @@ function PaymentApproval({ branch, subeId, startYear, endYear, initialBordroPeri
 
   const summary = (status: HakedisDurumu) => loading || loadError ? '—' : money.format(amount(groups[status]));
   return (
-    <div className={styles.page}>
-      <Link href={base} className={styles.back}><ArrowLeftOutlined /> Sözleşmeler</Link>
-      <header className={styles.hero}>
-        <div>
-          <h1>Ödeme Onay ve Banka Çıkışı</h1>
-          <p>{branch}{startYear && endYear ? ` · ${startYear}–${endYear} eğitim yılı` : ''}</p>
+    <div className={`${styles.page} prs-page`}>
+      <div className="prs-topbar">
+        <Link href={base} className="prs-back-link">
+          <ArrowLeft size={16} />
+          <span>Sözleşmeler</span>
+        </Link>
+      </div>
+      <header className="prs-hero">
+        <div className="prs-hero-left">
+          <div className="prs-hero-icon" aria-hidden="true">
+            <CheckCircle2 size={24} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <h1 className="prs-hero-title">Ödeme Onayı & Banka Çıkışı</h1>
+            <p className="prs-hero-sub">
+              {branch}{startYear && endYear ? ` · ${startYear}–${endYear} eğitim yılı` : ''}
+            </p>
+          </div>
         </div>
-        <div className={styles.actions}>
-          <Link href={`${base}/puantaj`} className={styles.link}>Maaş bordrosu</Link>
-          <Button icon={<DownloadOutlined />} loading={exporting} onClick={exportIban}>IBAN listesi (Excel)</Button>
+        <div className="prs-hero-actions">
+          <Link href={`${base}/puantaj`} className="prs-btn prs-btn-ghost">
+            <Wallet size={15} />
+            <span>Maaş Bordrosu</span>
+          </Link>
+          <button type="button" className="prs-btn prs-btn-primary" disabled={exporting} onClick={exportIban}>
+            <Download size={15} />
+            <span>{exporting ? 'Hazırlanıyor…' : 'IBAN Listesi (.xlsx)'}</span>
+          </button>
         </div>
       </header>
 
@@ -180,12 +201,20 @@ function PaymentApproval({ branch, subeId, startYear, endYear, initialBordroPeri
         <strong>{AY_ADLARI[period.month]} {period.year}</strong>
         <div className={styles.controls}>
           <Button icon={<LeftOutlined />} aria-label="Önceki ay" onClick={() => shift(-1)} />
-          <select aria-label="Ay" value={period.month} onChange={(event) => changePeriod(period.year, Number(event.target.value))}>
-            {Object.entries(AY_ADLARI).map(([month, label]) => <option key={month} value={month}>{label}</option>)}
-          </select>
-          <select aria-label="Yıl" value={period.year} onChange={(event) => changePeriod(Number(event.target.value), period.month)}>
-            {yearOptions.map((year) => <option key={year} value={year}>{year}</option>)}
-          </select>
+          <PortalSelect
+            ariaLabel="Ay"
+            size="sm"
+            value={period.month}
+            onChange={(val) => changePeriod(period.year, Number(val))}
+            options={Object.entries(AY_ADLARI).map(([month, label]) => ({ value: Number(month), label }))}
+          />
+          <PortalSelect
+            ariaLabel="Yıl"
+            size="sm"
+            value={period.year}
+            onChange={(val) => changePeriod(Number(val), period.month)}
+            options={yearOptions.map((year) => ({ value: year, label: String(year) }))}
+          />
           <Button icon={<RightOutlined />} aria-label="Sonraki ay" onClick={() => shift(1)} />
           <Button icon={<ReloadOutlined />} aria-label="Yenile" disabled={loading} onClick={() => setRefresh((value) => value + 1)} />
         </div>
@@ -211,10 +240,16 @@ function PaymentApproval({ branch, subeId, startYear, endYear, initialBordroPeri
         <div className={styles.toolbar}>
           <Input className={styles.search} aria-label="Personel ara" placeholder="Personel ara" allowClear prefix={<SearchOutlined />}
             value={query} onChange={(event) => { setQuery(event.target.value); setSelection(new Set()); setExpandedId(null); }} />
-          <select aria-label="Bordro durumu" value={filter} onChange={(event) => changeFilter(event.target.value as HakedisDurumu | '')}>
-            <option value="">Tüm durumlar</option>
-            {Object.entries(statusLabels).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-          </select>
+          <PortalSelect
+            ariaLabel="Bordro durumu"
+            size="sm"
+            value={filter}
+            onChange={(val) => changeFilter(val as HakedisDurumu | '')}
+            options={[
+              { value: '', label: 'Tüm durumlar' },
+              ...Object.entries(statusLabels).map(([value, label]) => ({ value, label })),
+            ]}
+          />
           {eligible.length > 0 && <label className={styles.selectAll}>
             <input type="checkbox" checked={selectedAll} onChange={() => setSelection(selectedAll ? new Set() : new Set(eligible.map((h) => h.id)))} />
             Görünen uygun bordroları seç

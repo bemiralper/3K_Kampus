@@ -236,3 +236,136 @@ class PersonnelAudit(TestCase):
         from apps.yedekleme.engine.handlers.database_table import _resolve_tables
         resource=next(r for r in RESOURCES if r.code=='personel.kayitlar')
         self.assertIn(PersonelSozlesme._meta.db_table,_resolve_tables(resource.config))
+
+    def test_finans_yetkililer_forbidden_without_finans_or_personel_permission(self):
+        plain = get_user_model().objects.create_user(username='plain-student', password='synthetic')
+        c = Client()
+        c.force_login(plain)
+        r = c.get('/personel/api/finans-yetkililer/', **self.headers)
+        self.assertEqual(r.status_code, 403)
+
+    def test_delete_and_update_block_deactivation_with_active_contract(self):
+        self.contract()
+        r_del = self.client.delete(f'/personel/api/{self.personel_home_a.pk}/delete/', **self.headers)
+        self.assertEqual(r_del.status_code, 400)
+        r_upd = self.client.patch(
+            f'/personel/api/{self.personel_home_a.pk}/update/',
+            data={'aktif_mi': False},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(r_upd.status_code, 400)
+        self.personel_home_a.refresh_from_db()
+        self.assertTrue(self.personel_home_a.aktif_mi)
+
+    def test_sync_role_invalid_code_returns_400_not_500(self):
+        u = get_user_model().objects.create_user(username='sync-target', password='synthetic')
+        actor_role = UserRole.objects.get(user=self.user).role
+        UserRole.objects.create(user=u, role=actor_role, kurum=self.kurum)
+        self.personel_home_a.user = u
+        self.personel_home_a.save()
+        r = self.client.post(
+            f'/personel/api/{self.personel_home_a.pk}/sync-user-role/',
+            data={'role_code': 'nonexistent_role_xyz'},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(r.status_code, 400)
+
+    def test_role_lists_exclude_soft_deleted_roles(self):
+        deleted_role = Role.objects.create(code='del_role_x', name='Deleted Role', level=80, is_active=True, silindi_mi=True)
+        r1 = self.client.get('/personel/api/roller/', **self.headers)
+        self.assertEqual(r1.status_code, 200)
+        self.assertNotIn(deleted_role.pk, [x['id'] for x in r1.json()['roller']])
+        r2 = self.client.get('/personel/api/gorevlendirme/helper-data/', **self.headers)
+        self.assertEqual(r2.status_code, 200)
+        self.assertNotIn(deleted_role.pk, [x['id'] for x in r2.json()['data']['roller']])
+
+    def test_invalid_query_params_return_400_not_500(self):
+        self.assertEqual(
+            self.client.get('/personel/api/gorevlendirmeler/?egitim_yili_id=bad', **self.headers).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.get('/personel/api/gorevlendirmeler/?personel_id=bad', **self.headers).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.get('/personel/api/my-subeler/?kurum_id=bad', **self.headers).status_code,
+            400,
+        )
+        self.assertEqual(
+            self.client.get('/personel/api/finans-yetkililer/?egitim_yili_id=bad', **self.headers).status_code,
+            400,
+        )
+
+    def test_upload_foto_rejects_spoofed_non_image_file(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        fake = SimpleUploadedFile('evil.jpg', b'not-a-real-image', content_type='image/jpeg')
+        r = self.client.post(
+            f'/personel/api/{self.personel_home_a.pk}/upload-foto/',
+            {'fotograf': fake},
+            **self.headers,
+        )
+        self.assertEqual(r.status_code, 400)
+
+    def test_update_rejects_invalid_cinsiyet(self):
+        r = self.client.patch(
+            f'/personel/api/{self.personel_home_a.pk}/update/',
+            data={'cinsiyet': 'X'},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(r.status_code, 400)
+
+    def test_create_user_account_rejects_duplicate_username_and_weak_password(self):
+        get_user_model().objects.create_user(username='dup@example.test', password='synthetic')
+        p = Personel.objects.create(
+            kurum=self.kurum, sube=self.sube_a, ad='Dup', soyad='Test', email='dup@example.test',
+        )
+        r_dup = self.client.post(
+            f'/personel/api/{p.pk}/create-user-account/',
+            data={},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(r_dup.status_code, 400)
+
+        p2 = Personel.objects.create(
+            kurum=self.kurum, sube=self.sube_a, ad='Weak', soyad='Pass', email='weak@example.test',
+        )
+        r_weak = self.client.post(
+            f'/personel/api/{p2.pk}/create-user-account/',
+            data={'password': '123'},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(r_weak.status_code, 400)
+
+    def test_list_search_respects_show_inactive(self):
+        Personel.objects.create(
+            kurum=self.kurum, sube=self.sube_a, ad='PasifKisi', soyad='Ara', aktif_mi=False,
+        )
+        r_active = self.client.get('/personel/api/list/?q=PasifKisi&show_inactive=false', **self.headers)
+        self.assertEqual(r_active.status_code, 200)
+        self.assertEqual(r_active.json()['personeller'], [])
+        r_all = self.client.get('/personel/api/list/?q=PasifKisi&show_inactive=true', **self.headers)
+        self.assertEqual(r_all.status_code, 200)
+        self.assertEqual(len(r_all.json()['personeller']), 1)
+
+    def test_full_detail_get_does_not_mutate_user_link(self):
+        orphan = Personel.objects.create(
+            kurum=self.kurum,
+            sube=self.sube_a,
+            ad='Orphan',
+            soyad='ReadOnly',
+            tc_kimlik_no='11122233344',
+        )
+        orphan_user = get_user_model().objects.create_user(username='11122233344', password='synthetic-strong-password')
+        r = self.client.get(f'/personel/api/{orphan.pk}/full/', **self.headers)
+        self.assertEqual(r.status_code, 200)
+        body = r.json()
+        self.assertTrue(body['personel']['has_user_account'])
+        self.assertEqual(body['personel']['user']['id'], orphan_user.pk)
+        orphan.refresh_from_db()
+        self.assertIsNone(orphan.user_id)

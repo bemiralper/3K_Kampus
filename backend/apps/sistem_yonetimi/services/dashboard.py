@@ -60,7 +60,8 @@ def build_dashboard() -> dict:
     cfg = get_config()
     host = collect_host_metrics()
     pg = postgres_status()
-    alerts = evaluate_alerts()
+    health = run_health_checks()
+    alerts = evaluate_alerts(health_results=health)
     settings_obj = SystemSettings.get_singleton()
 
     services = []
@@ -73,11 +74,23 @@ def build_dashboard() -> dict:
             **st,
         })
 
-    health = run_health_checks()
     running_jobs = SystemJobRun.objects.filter(status='running').count()
     last_err = (
         SystemErrorEvent.objects.filter(status='open').order_by('-last_seen_at').first()
     )
+
+    health_by_code = {h['code']: h for h in health}
+
+    def _service_with_fallback(svc_code: str, health_code: str):
+        svc = next((s for s in services if s['code'] == svc_code), None)
+        fallback = health_by_code.get(health_code)
+        if svc and svc.get('status') in ('unknown', None) and fallback:
+            return {
+                **svc,
+                'status': fallback.get('status', 'unknown'),
+                'message': fallback.get('message') or svc.get('message') or '',
+            }
+        return svc
 
     app_ok = True
     try:
@@ -108,12 +121,12 @@ def build_dashboard() -> dict:
         'swap_percent': host.get('swap_percent'),
         'disk_percent': host.get('disk_percent'),
         'postgres': pg,
-        'nginx': next((s for s in services if s['code'] == 'nginx'), None),
-        'gunicorn': next((s for s in services if s['code'] == 'lms-backend'), None),
+        'nginx': _service_with_fallback('nginx', 'nginx'),
+        'gunicorn': _service_with_fallback('lms-backend', 'gunicorn'),
         'active_users': active_session_count(),
         'running_jobs': running_jobs,
         'services_preview': services,
-        'health_preview': health[:8],
+        'health_preview': health,
         'alerts': alerts,
         'ops_enabled': bool(cfg.get('ops_enabled') and settings_obj.ops_enabled),
         'docker_mode': bool(cfg.get('docker_mode')),
@@ -208,13 +221,15 @@ def record_error_event(
     fingerprint = hashlib.sha256(raw.encode('utf-8', errors='replace')).hexdigest()[:40]
     existing = SystemErrorEvent.objects.filter(fingerprint=fingerprint, status='open').first()
     if existing:
-        existing.occurrence_count += 1
-        existing.message = message[:4000]
-        existing.stack_trace = (stack_trace or existing.stack_trace)[:20000]
-        existing.last_seen_at = dj_tz.now()
-        if user:
-            existing.user = user
-        existing.save()
+        from django.db.models import F
+        SystemErrorEvent.objects.filter(pk=existing.pk).update(
+            occurrence_count=F('occurrence_count') + 1,
+            message=message[:4000],
+            stack_trace=(stack_trace or existing.stack_trace)[:20000],
+            last_seen_at=dj_tz.now(),
+            **({'user': user} if user else {}),
+        )
+        existing.refresh_from_db()
         return existing
     return SystemErrorEvent.objects.create(
         fingerprint=fingerprint,
@@ -269,7 +284,8 @@ def metrics_series(range_key: str = '1h') -> dict:
         '30d': dj_tz.timedelta(days=30),
     }
     since = now - delta_map.get(range_key, delta_map['1h'])
-    qs = SystemMetricSample.objects.filter(collected_at__gte=since).order_by('collected_at')
+    qs = list(SystemMetricSample.objects.filter(collected_at__gte=since).order_by('-collected_at')[:5000])
+    qs.reverse()
     points = [
         {
             't': s.collected_at.isoformat(),
@@ -282,7 +298,7 @@ def metrics_series(range_key: str = '1h') -> dict:
             'disk_read': s.disk_read_bytes,
             'disk_write': s.disk_write_bytes,
         }
-        for s in qs[:5000]
+        for s in qs
     ]
     live = collect_host_metrics()
     return {'range': range_key, 'points': points, 'live': live, 'postgres': postgres_status()}

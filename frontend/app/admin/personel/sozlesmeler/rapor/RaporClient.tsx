@@ -2,6 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { ArrowLeft, BarChart3 } from 'lucide-react';
+import PortalSelect from '@/components/ui/PortalSelect';
+import '@/app/personel/personel-aura.css';
 import {
   Area,
   AreaChart,
@@ -279,33 +282,39 @@ export default function RaporClient() {
   }, [egitimYillari, secili]);
 
   return (
-    <div className={styles.page}>
-      <header className={styles.top}>
-        <div>
-          <p className={styles.kicker}>{activeSube?.ad || 'Personel'}</p>
-          <h1 className={styles.title}>Maliyet raporu</h1>
-          <p className={styles.lede}>{kapsamYazi || 'Eğitim yılı personel gideri'}</p>
+    <div className={`${styles.page} prs-page`}>
+      <header className="prs-hero">
+        <div className="prs-hero-left">
+          <div className="prs-hero-icon" aria-hidden="true">
+            <BarChart3 size={24} />
+          </div>
+          <div style={{ minWidth: 0 }}>
+            <h1 className="prs-hero-title">Maliyet Raporu</h1>
+            <p className="prs-hero-sub">
+              {[activeSube?.ad || 'Personel', kapsamYazi || 'Eğitim yılı personel gideri'].filter(Boolean).join(' · ')}
+            </p>
+          </div>
         </div>
-        <button type="button" className={styles.back} onClick={() => router.push('/admin/personel/sozlesmeler')}>
-          Sözleşmelere dön
-        </button>
+        <div className="prs-hero-actions">
+          <button type="button" className="prs-btn prs-btn-ghost" onClick={() => router.push('/admin/personel/sozlesmeler')}>
+            <ArrowLeft size={15} />
+            <span>Sözleşmelere Dön</span>
+          </button>
+        </div>
       </header>
 
       <section className={styles.filters}>
         <div className={styles.filterRow}>
-          <select
-            className={styles.select}
-            aria-label="Eğitim yılı"
+          <PortalSelect
+            ariaLabel="Eğitim yılı"
+            size="sm"
             value={yilId ?? ''}
-            onChange={(e) => setYilId(Number(e.target.value))}
-          >
-            {yillar.map((y) => (
-              <option key={y.id} value={y.id}>
-                {y.baslangic_yil}–{y.bitis_yil}
-                {y.id === activeEgitimYili?.id ? ' · aktif dönem' : ''}
-              </option>
-            ))}
-          </select>
+            onChange={(val) => setYilId(Number(val))}
+            options={yillar.map((y) => ({
+              value: y.id,
+              label: `${y.baslangic_yil}–${y.bitis_yil}${y.id === activeEgitimYili?.id ? ' · aktif dönem' : ''}`,
+            }))}
+          />
           <div className={styles.modes} role="tablist" aria-label="Aralık">
             {([
               ['yillik', 'Yıllık'],

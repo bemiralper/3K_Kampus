@@ -108,9 +108,18 @@ def _health_unit(code: str, label: str, unit: str):
                 ok = tcp_probe('127.0.0.1', 5432) or tcp_probe('db', 5432)
                 return {'status': 'up' if ok else 'warn', 'message': 'systemctl yok; TCP probe', 'detail': st}
             if code == 'nginx':
-                ok = tcp_probe('127.0.0.1', 80) or tcp_probe('127.0.0.1', 443)
+                ok = tcp_probe('127.0.0.1', 80) or tcp_probe('127.0.0.1', 443) or tcp_probe('nginx', 80)
                 return {'status': 'up' if ok else 'stopped', 'message': 'systemctl yok; TCP probe', 'detail': st}
-            if code in ('gunicorn', 'lms-backend', 'frontend'):
+            if code == 'frontend':
+                has_env = bool((os.environ.get('LMS_FRONTEND_HEALTH_URL') or '').strip())
+                ok = tcp_probe(host, port, timeout=1.5) or (not has_env and tcp_probe('frontend', 3000, timeout=1.5))
+                target = url if has_env else f'{host}:{port} / frontend:3000'
+                return {
+                    'status': 'up' if ok else 'down',
+                    'message': f'systemctl yok; {target} probe',
+                    'detail': {**st, 'url': url, 'port': port},
+                }
+            if code in ('gunicorn', 'lms-backend'):
                 ok = tcp_probe(host, port, timeout=1.5)
                 return {
                     'status': 'up' if ok else 'down',
@@ -191,7 +200,7 @@ def _register_health():
                 stale = pending_qs.filter(next_attempt_at__lt=stale_before).count()
                 locked = pending_qs.filter(locked_at__isnull=False, locked_at__lt=locked_before).count()
                 status = 'up'
-                if failed > 20 or pending > 500 or stale or locked:
+                if failed > 0 or pending > 500 or stale or locked:
                     status = 'warn'
                 message = f'Bekleyen {pending}, başarısız {failed}'
                 if stale or locked:

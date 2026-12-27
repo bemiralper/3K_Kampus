@@ -3,9 +3,14 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 
+from django.db.models import Q
 from django.http import JsonResponse, StreamingHttpResponse
+
+logger = logging.getLogger(__name__)
+VALID_ERROR_STATUSES = {'open', 'resolved', 'ignored'}
 from django.views.decorators.http import require_http_methods
 
 from apps.sistem_yonetimi.collectors.logs import read_tail_lines
@@ -61,7 +66,8 @@ def dashboard_view(request):
 @require_http_methods(['GET'])
 @api_permission_required('sistem_yonetimi.read', 'sistem_yonetimi.manage', 'sistem.admin')
 def health_view(request):
-    return JsonResponse({'items': dash.run_health_checks(), 'alerts': evaluate_alerts()})
+    items = dash.run_health_checks()
+    return JsonResponse({'items': items, 'alerts': evaluate_alerts(health_results=items)})
 
 
 @require_http_methods(['GET'])
@@ -84,8 +90,11 @@ def services_view(request):
     confirm = (data.get('confirm') or '').strip()
     try:
         result = control_service(code, action, user=request.user, request=request, confirm=confirm)
-    except Exception as exc:  # noqa: BLE001
+    except ValueError as exc:
         return JsonResponse({'error': str(exc)}, status=400)
+    except Exception:
+        logger.exception('services_view unexpected error for code=%s action=%s', code, action)
+        return JsonResponse({'error': 'Servis işlemi sırasında beklenmeyen bir hata oluştu.'}, status=500)
     return JsonResponse(result)
 
 
@@ -119,7 +128,12 @@ def logs_view(request):
     except ValueError:
         max_lines = 200
     offset = request.GET.get('offset')
-    offset_i = int(offset) if offset not in (None, '') else None
+    try:
+        offset_i = int(offset) if offset not in (None, '') else None
+    except ValueError:
+        return JsonResponse({'error': 'Geçersiz offset değeri'}, status=400)
+    if offset_i is not None and offset_i < 0:
+        return JsonResponse({'error': 'offset negatif olamaz'}, status=400)
     result = read_tail_lines(
         spec.path,
         max_lines=max_lines,
@@ -134,7 +148,7 @@ def logs_view(request):
 
 
 @require_http_methods(['GET'])
-@api_permission_required('sistem_yonetimi.read', 'sistem_yonetimi.manage', 'sistem.admin', write_codes=['sistem_yonetimi.manage', 'sistem.admin'])
+@api_permission_required('sistem_yonetimi.manage', 'sistem.admin')
 def logs_download_view(request):
     source = (request.GET.get('source') or '').strip()
     spec = get_log_source(source)
@@ -146,6 +160,7 @@ def logs_download_view(request):
     # Stream last 5MB max
     size = path.stat().st_size
     start = max(0, size - 5 * 1024 * 1024)
+    write_audit(request=request, module='sistem_yonetimi', action='log_download', description=f'Log indirildi: {source}')
 
     def gen():
         with path.open('rb') as fh:
@@ -164,13 +179,14 @@ def logs_download_view(request):
 @require_http_methods(['GET'])
 @api_permission_required('sistem_yonetimi.read', 'sistem_yonetimi.manage', 'sistem.admin')
 def errors_view(request):
-    status = (request.GET.get('status') or 'open').strip()
+    status = (request.GET.get('status') if 'status' in request.GET else 'open') or ''
+    status = status.strip()
     qs = SystemErrorEvent.objects.all()
-    if status:
+    if status and status != 'all':
         qs = qs.filter(status=status)
     q = (request.GET.get('q') or '').strip()
     if q:
-        qs = qs.filter(message__icontains=q)
+        qs = qs.filter(Q(message__icontains=q) | Q(error_type__icontains=q) | Q(module__icontains=q))
     try:
         page = max(1, int(request.GET.get('page') or 1))
         page_size = min(100, max(1, int(request.GET.get('page_size') or 25)))
@@ -210,8 +226,11 @@ def error_detail_view(request, error_id: int):
     if request.method == 'PATCH':
         data = _body(request)
         if 'status' in data:
-            e.status = str(data['status'])[:20]
-            e.save(update_fields=['status', 'last_seen_at'])
+            next_status = str(data['status']).strip()
+            if next_status not in VALID_ERROR_STATUSES:
+                return JsonResponse({'error': 'Geçersiz hata durumu'}, status=400)
+            e.status = next_status
+            e.save(update_fields=['status'])
             write_audit(request=request, module='sistem_yonetimi', action='error_status', description=f'Hata {e.id} → {e.status}')
     return JsonResponse({
         'id': e.id,
@@ -246,8 +265,11 @@ def jobs_view(request):
     code = (data.get('code') or '').strip()
     try:
         run = start_job(code, user=request.user, request=request)
-    except Exception as exc:  # noqa: BLE001
+    except ValueError as exc:
         return JsonResponse({'error': str(exc)}, status=400)
+    except Exception:
+        logger.exception('jobs_view unexpected error for code=%s', code)
+        return JsonResponse({'error': 'Görev başlatılırken beklenmeyen bir hata oluştu.'}, status=500)
     return JsonResponse({'run': get_run(run.id)}, status=201)
 
 
@@ -269,7 +291,7 @@ def audit_view(request):
         qs = qs.filter(module=module)
     q = (request.GET.get('q') or '').strip()
     if q:
-        qs = qs.filter(description__icontains=q)
+        qs = qs.filter(Q(description__icontains=q) | Q(action__icontains=q) | Q(module__icontains=q))
     try:
         page = max(1, int(request.GET.get('page') or 1))
         page_size = min(100, max(1, int(request.GET.get('page_size') or 25)))
@@ -277,6 +299,12 @@ def audit_view(request):
         page, page_size = 1, 25
     total = qs.count()
     start = (page - 1) * page_size
+    modules = list(
+        SystemAuditLog.objects.exclude(module='')
+        .values_list('module', flat=True)
+        .distinct()
+        .order_by('module')[:50]
+    )
     items = [{
         'id': a.id,
         'created_at': a.created_at.isoformat() if a.created_at else None,
@@ -288,7 +316,7 @@ def audit_view(request):
         'user_agent': a.user_agent,
         'metadata': a.metadata or {},
     } for a in qs[start:start + page_size]]
-    return JsonResponse({'items': items, 'total': total, 'page': page, 'page_size': page_size})
+    return JsonResponse({'items': items, 'total': total, 'page': page, 'page_size': page_size, 'modules': modules})
 
 
 @require_http_methods(['GET'])
@@ -296,8 +324,11 @@ def audit_view(request):
 def timeline_view(request):
     qs = SystemTimelineEvent.objects.all()
     category = (request.GET.get('category') or '').strip()
-    if category:
+    if category and category != 'all':
         qs = qs.filter(category=category)
+    q = (request.GET.get('q') or '').strip()
+    if q:
+        qs = qs.filter(Q(title__icontains=q) | Q(detail__icontains=q))
     try:
         page = max(1, int(request.GET.get('page') or 1))
         page_size = min(100, max(1, int(request.GET.get('page_size') or 40)))
@@ -340,9 +371,24 @@ def settings_view(request):
     if request.method == 'GET':
         return JsonResponse(_settings_json(obj))
     data = _body(request)
-    for field in ('poll_interval_sec', 'disk_warn_percent', 'disk_critical_percent', 'error_rate_warn_per_min', 'scheduler_stale_minutes'):
+    bounds = {
+        'poll_interval_sec': (5, 3600),
+        'disk_warn_percent': (1, 99),
+        'disk_critical_percent': (2, 100),
+        'error_rate_warn_per_min': (1, 10000),
+        'scheduler_stale_minutes': (1, 1440),
+    }
+    for field, (lo, hi) in bounds.items():
         if field in data:
-            setattr(obj, field, int(data[field]))
+            try:
+                val = int(data[field])
+            except (TypeError, ValueError):
+                return JsonResponse({'error': f'{field} sayısal olmalıdır'}, status=400)
+            if val < lo or val > hi:
+                return JsonResponse({'error': f'{field} {lo} ile {hi} arasında olmalıdır'}, status=400)
+            setattr(obj, field, val)
+    if obj.disk_warn_percent >= obj.disk_critical_percent:
+        return JsonResponse({'error': 'Disk uyarı eşiği kritik eşikten küçük olmalıdır'}, status=400)
     if 'ops_enabled' in data:
         obj.ops_enabled = bool(data['ops_enabled'])
     if 'notes' in data:

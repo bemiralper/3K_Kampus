@@ -2,19 +2,30 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  BookOpen,
+  ChevronRight,
+  LayoutGrid,
+  Loader2,
+  LogOut,
+  ShieldCheck,
+  Target,
+  Wallet,
+} from "lucide-react";
 import { useAuth } from "@/lib/contexts/AuthContext";
 import { activatePortal, portalHomePath, type PortalView } from "@/lib/profile-api";
 import { clearContextGate } from "@/lib/post-login-routing";
+import "@/components/auth/context-picker.css";
 
-const PORTAL_COPY: Record<PortalView, { icon: string; hint: string }> = {
-  admin: { icon: "🏛️", hint: "Kurum, personel ve yönetim ekranları" },
-  coach: { icon: "🎯", hint: "Öğrenciler, ödev ve koçluk" },
-  muhasebe: { icon: "📒", hint: "Finans ve tahsilat" },
+const PORTAL_META: Record<PortalView, { icon: typeof ShieldCheck; hint: string }> = {
+  admin: { icon: ShieldCheck, hint: "Kurum, personel ve yönetim ekranları" },
+  coach: { icon: Target, hint: "Öğrenciler, ödev ve koçluk takibi" },
+  muhasebe: { icon: Wallet, hint: "Finans, sözleşme ve tahsilat" },
 };
 
 export default function PortalSecPage() {
   const router = useRouter();
-  const { user, isLoading: authLoading, checkAuth } = useAuth();
+  const { user, isLoading: authLoading, checkAuth, logout } = useAuth();
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState<PortalView | "teacher" | null>(null);
 
@@ -25,8 +36,8 @@ export default function PortalSecPage() {
 
   if (authLoading || !user) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50">
-        <div className="w-10 h-10 border-[3px] border-emerald-200 border-t-emerald-600 rounded-full animate-spin" />
+      <div className="auth-picker-page" role="status" aria-label="Paneller yükleniyor">
+        <div className="auth-picker-spinner" />
       </div>
     );
   }
@@ -57,72 +68,96 @@ export default function PortalSecPage() {
   };
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-slate-50 to-emerald-50/30 p-4">
-      <div className="w-full max-w-lg bg-white rounded-2xl shadow-xl border border-gray-100 overflow-hidden">
-        <div className="px-8 pt-8 pb-6 text-center border-b border-gray-50">
-          <div className="w-14 h-14 rounded-2xl bg-emerald-100 flex items-center justify-center mx-auto mb-4 text-2xl">
-            🗂️
+    <div className="auth-picker-page">
+      <div className="auth-picker-card">
+        <div className="auth-picker-head">
+          <div className="auth-picker-icon" aria-hidden="true">
+            <LayoutGrid size={25} />
           </div>
-          <h1 className="text-xl font-bold text-gray-900 m-0">Panel Seçin</h1>
-          <p className="text-sm text-gray-500 mt-2 mb-0">
-            Birden fazla göreviniz var. Devam etmek için çalışacağınız paneli seçin. Seçiminiz hatırlanır.
+          <h1 className="auth-picker-title">Panel Seçin</h1>
+          <p className="auth-picker-sub">
+            Birden fazla göreviniz var. Devam etmek için çalışacağınız paneli seçin; seçiminiz hatırlanır.
           </p>
         </div>
 
-        <div className="p-6 flex flex-col gap-3">
-          {error && (
-            <div className="px-4 py-3 rounded-xl bg-red-50 border border-red-100 text-sm text-red-700">
-              {error}
-            </div>
-          )}
+        <div className="auth-picker-body">
+          {error ? (
+            <div className="auth-picker-error" role="alert">{error}</div>
+          ) : null}
 
           {portals.length === 0 && !user.teacher_portal ? (
-            <p className="text-center text-sm text-gray-500 py-8">
-              Açılabilir panel bulunamadı. Yöneticinize başvurun.
+            <p className="auth-picker-empty">
+              Açılabilir panel bulunamadı. Lütfen sistem yöneticinize başvurun.
             </p>
           ) : (
             <>
-            {portals.map((portal) => {
-              const copy = PORTAL_COPY[portal.code];
-              const busy = submitting === portal.code;
-              return (
+              {portals.map((portal) => {
+                const meta = PORTAL_META[portal.code];
+                const Icon = meta.icon;
+                const busy = submitting === portal.code;
+                return (
+                  <button
+                    key={portal.code}
+                    type="button"
+                    disabled={submitting !== null}
+                    onClick={() => handleSelect(portal.code)}
+                    className="auth-picker-option"
+                  >
+                    <span className="auth-picker-option-icon" aria-hidden="true">
+                      <Icon size={18} />
+                    </span>
+                    <span className="auth-picker-option-copy">
+                      <span className="auth-picker-option-title">{portal.label}</span>
+                      <span className="auth-picker-option-sub">{meta.hint}</span>
+                    </span>
+                    {busy ? (
+                      <Loader2 size={18} className="animate-spin" style={{ color: "var(--ap-brand)", flexShrink: 0 }} />
+                    ) : (
+                      <ChevronRight size={18} style={{ color: "var(--ap-text-3)", flexShrink: 0 }} />
+                    )}
+                  </button>
+                );
+              })}
+
+              {user.teacher_portal ? (
                 <button
-                  key={portal.code}
                   type="button"
                   disabled={submitting !== null}
-                  onClick={() => handleSelect(portal.code)}
-                  className="w-full text-left px-4 py-4 rounded-xl border border-gray-200 hover:border-emerald-400 hover:bg-emerald-50/40 transition disabled:opacity-60"
+                  onClick={openTeacher}
+                  className="auth-picker-option"
                 >
-                  <span className="flex items-center gap-3">
-                    <span className="text-2xl" aria-hidden>{copy.icon}</span>
-                    <span>
-                      <span className="block font-semibold text-gray-900">{portal.label}</span>
-                      <span className="block text-sm text-gray-500 mt-0.5">{copy.hint}</span>
-                    </span>
-                    {busy && <span className="ml-auto text-sm text-emerald-700">Açılıyor…</span>}
+                  <span className="auth-picker-option-icon" aria-hidden="true">
+                    <BookOpen size={18} />
                   </span>
+                  <span className="auth-picker-option-copy">
+                    <span className="auth-picker-option-title">Öğretmen Portalı</span>
+                    <span className="auth-picker-option-sub">Ders programı, sınıflar ve notlar</span>
+                  </span>
+                  {submitting === "teacher" ? (
+                    <Loader2 size={18} className="animate-spin" style={{ color: "var(--ap-brand)", flexShrink: 0 }} />
+                  ) : (
+                    <ChevronRight size={18} style={{ color: "var(--ap-text-3)", flexShrink: 0 }} />
+                  )}
                 </button>
-              );
-            })}
-            {user.teacher_portal ? (
-              <button
-                type="button"
-                disabled={submitting !== null}
-                onClick={openTeacher}
-                className="w-full text-left px-4 py-4 rounded-xl border border-gray-200 hover:border-emerald-400 hover:bg-emerald-50/40 transition disabled:opacity-60"
-              >
-                <span className="flex items-center gap-3">
-                  <span className="text-2xl" aria-hidden>📚</span>
-                  <span>
-                    <span className="block font-semibold text-gray-900">Öğretmen Portalı</span>
-                    <span className="block text-sm text-gray-500 mt-0.5">Ders programı, sınıflar ve notlar</span>
-                  </span>
-                  {submitting === "teacher" && <span className="ml-auto text-sm text-emerald-700">Açılıyor…</span>}
-                </span>
-              </button>
-            ) : null}
+              ) : null}
             </>
           )}
+        </div>
+
+        <div className="auth-picker-foot">
+          <span>{user.first_name ? `${user.first_name} ${user.last_name || ""}`.trim() : user.username}</span>
+          <button
+            type="button"
+            className="auth-picker-logout"
+            onClick={() => {
+              void logout().then(() => {
+                window.location.href = "/?giris=1";
+              });
+            }}
+          >
+            <LogOut size={14} />
+            <span>Çıkış Yap</span>
+          </button>
         </div>
       </div>
     </div>

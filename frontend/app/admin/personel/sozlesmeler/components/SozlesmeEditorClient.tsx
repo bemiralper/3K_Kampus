@@ -1,6 +1,7 @@
 'use client';
 
 import SozlesmePdfPreview from './SozlesmePdfPreview';
+import PersonelConfirmModal from '@/components/personel/PersonelConfirmModal';
 import { formatTrIban, validateTrIbanClient } from './tr-iban';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
@@ -573,6 +574,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
   const [activeTab, setActiveTab] = useState<EditorTab>('genel');
   const [toast, setToast] = useState<{ type: 'success' | 'error'; msg: string } | null>(null);
   const [serverOzet, setServerOzet] = useState<OzetMetrikleri | null>(null);
+  const [crossSubeConfirm, setCrossSubeConfirm] = useState<{ open: boolean; asTaslak: boolean }>({ open: false, asTaslak: false });
 
   const showToast = (type: 'success' | 'error', msg: string) => {
     setToast({ type, msg });
@@ -715,7 +717,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
     });
   };
 
-  const handleSave = async (asTaslak = false) => {
+  const handleSave = async (asTaslak = false, skipCrossSubeConfirm = false) => {
     if (!form.personel_id) {
       showToast('error', 'Personel seçimi zorunludur.');
       setActiveTab('genel');
@@ -733,11 +735,9 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
       return;
     }
 
-    if (!isEdit && crossSubeUyari) {
-      const ok = window.confirm(
-        `${crossSubeUyari}\n\nBu şubede yine de yeni sözleşme oluşturmak istiyor musunuz?`,
-      );
-      if (!ok) return;
+    if (!isEdit && crossSubeUyari && !skipCrossSubeConfirm) {
+      setCrossSubeConfirm({ open: true, asTaslak });
+      return;
     }
 
     setSaving(true);
@@ -1392,6 +1392,22 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
           <SozlesmeOzetiPanel ozet={ozet} dersUcretli={isDersUcretli} />
         </aside>
       </div>
+
+      <PersonelConfirmModal
+        open={crossSubeConfirm.open}
+        title="Şube Dışı Sözleşme Uyarısı"
+        description={`${crossSubeUyari || ''} Bu şubede yine de yeni sözleşme oluşturmak istiyor musunuz?`}
+        confirmLabel="Yine de Oluştur"
+        cancelLabel="Vazgeç"
+        variant="warning"
+        loading={saving}
+        onConfirm={() => {
+          const asTaslak = crossSubeConfirm.asTaslak;
+          setCrossSubeConfirm({ open: false, asTaslak: false });
+          void handleSave(asTaslak, true);
+        }}
+        onCancel={() => setCrossSubeConfirm({ open: false, asTaslak: false })}
+      />
     </div>
   );
 }
