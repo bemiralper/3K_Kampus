@@ -16,21 +16,46 @@ from apps.yedekleme.engine.handlers.base import (
 )
 
 
+ALLOWED_RELATIVE_ROOTS = ('media', 'log_dir')
+
+
+def validate_file_directory_config(config: dict | None) -> str | None:
+    """file_directory kaynak yapılandırmasını doğrular. Hata varsa mesaj döner."""
+    cfg = config or {}
+    if not isinstance(cfg, dict):
+        return 'Yapılandırma geçersiz'
+    relative_to = (cfg.get('relative_to') or 'media').strip()
+    if relative_to not in ALLOWED_RELATIVE_ROOTS:
+        return f'İzin verilmeyen kök dizin: {relative_to}. Yalnızca {", ".join(ALLOWED_RELATIVE_ROOTS)} kullanılabilir.'
+    raw_path = str(cfg.get('path') or '').strip()
+    if '\x00' in raw_path or raw_path.startswith(('/', '\\')) or (len(raw_path) > 1 and raw_path[1] == ':'):
+        return 'Alt yol mutlak olamaz.'
+    if raw_path:
+        parts = raw_path.replace('\\', '/').split('/')
+        if any(p == '..' for p in parts):
+            return 'Alt yolda üst dizine (..) çıkılamaz.'
+    return None
+
+
 def _resolve_source_path(config: dict) -> Path | None:
-    relative_to = (config or {}).get('relative_to') or 'media'
-    path = (config or {}).get('path') or ''
+    cfg = config or {}
+    relative_to = (cfg.get('relative_to') or 'media').strip()
+    raw_path = str(cfg.get('path') or '').strip()
+    if validate_file_directory_config(cfg):
+        return None
     if relative_to == 'media':
-        base = Path(settings.MEDIA_ROOT)
+        base = Path(settings.MEDIA_ROOT).resolve()
     elif relative_to == 'log_dir':
         log_dir = getattr(settings, 'LOG_DIR', None)
         if not log_dir:
             return None
-        base = Path(log_dir)
-    elif relative_to == 'absolute':
-        return Path(path) if path else None
+        base = Path(log_dir).resolve()
     else:
-        base = Path(settings.BASE_DIR) / relative_to
-    return (base / path).resolve() if path else base.resolve()
+        return None
+    candidate = (base / raw_path).resolve() if raw_path else base
+    if candidate != base and base not in candidate.parents:
+        return None
+    return candidate
 
 
 def _should_exclude(name: str, patterns: list[str]) -> bool:

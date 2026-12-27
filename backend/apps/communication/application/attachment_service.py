@@ -9,6 +9,7 @@ import os
 from django.conf import settings
 from django.core.exceptions import ValidationError
 
+from apps.communication.application.dedup_storage import save_deduped_upload
 from apps.communication.domain.models import CampaignAttachment
 
 ALLOWED_EXTENSIONS = {'.pdf', '.png', '.jpg', '.jpeg', '.doc', '.docx'}
@@ -42,13 +43,19 @@ class AttachmentService:
 
         mime = uploaded_file.content_type or mimetypes.guess_type(name)[0] or 'application/octet-stream'
 
+        storage_key, stored_size = save_deduped_upload(
+            'communication/campaign_attachments',
+            uploaded_file,
+            name,
+        )
+
         return CampaignAttachment.objects.create(
             kurum_id=kurum_id,
             sube_id=sube_id,
-            file=uploaded_file,
+            file=storage_key,
             mime_type=mime,
             original_name=name,
-            file_size=size,
+            file_size=stored_size or size,
             uploaded_by_id=uploaded_by_id,
         )
 

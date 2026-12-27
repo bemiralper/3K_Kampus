@@ -16,6 +16,7 @@ export interface BackupArtifact {
   trigger: string;
   resource_codes: string[];
   encrypted: boolean;
+  remote_replicated?: boolean | null;
   format_version: string;
   manifest: Record<string, unknown>;
   started_at: string | null;
@@ -92,6 +93,11 @@ export interface DashboardData {
     encryption_key_available: boolean;
     key_fingerprint: string | null;
     format_version: string;
+  };
+  remote?: {
+    enabled: boolean;
+    provider: 's3' | 'local';
+    bucket: string | null;
   };
 }
 
@@ -193,13 +199,6 @@ export function fetchResources(params?: Record<string, string | number>): Promis
 
 export function createResource(data: Partial<BackupResource>): Promise<ApiResponse<{ resource: BackupResource }>> {
   return apiPost(`${BASE}/resources/`, data);
-}
-
-export function updateResource(
-  id: number,
-  data: Partial<BackupResource>,
-): Promise<ApiResponse<{ resource: BackupResource }>> {
-  return apiPost(`${BASE}/resources/${id}/`, data); // PATCH via POST body handled; use fetch patch
 }
 
 export async function patchResource(
@@ -311,8 +310,17 @@ export function sendTestNotificationEmail(recipients?: string): Promise<
   return apiPost(`${BASE}/settings/test-email/`, recipients ? { recipients } : {});
 }
 
+export function logsExportUrl(params?: Record<string, string | number>): string {
+  const qs = new URLSearchParams();
+  Object.entries(params || {}).forEach(([k, v]) => {
+    if (v !== '' && v !== undefined && v !== null) qs.set(k, String(v));
+  });
+  const q = qs.toString();
+  return resolveApiUrl(q ? `${BASE}/logs/export/?${q}` : `${BASE}/logs/export/`);
+}
+
 export function fetchLogs(params?: Record<string, string | number>): Promise<
-  ApiResponse<{ results: OperationLog[]; count: number }>
+  ApiResponse<{ results: OperationLog[]; count: number; page?: number; page_size?: number }>
 > {
   const qs = new URLSearchParams();
   Object.entries(params || {}).forEach(([k, v]) => qs.set(k, String(v)));

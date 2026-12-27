@@ -23,6 +23,7 @@ urlpatterns = [
     path('settings/', views.settings_view, name='yedekleme-settings'),
     path('settings/test-email/', views.settings_test_email_view, name='yedekleme-settings-test-email'),
     path('logs/', views.logs_view, name='yedekleme-logs'),
+    path('logs/export/', views.logs_export_view, name='yedekleme-logs-export'),
     path('jobs/cleanup-stale/', views.jobs_cleanup_stale_view, name='yedekleme-jobs-cleanup-stale'),
     path('jobs/<int:job_id>/cancel/', views.job_cancel_view, name='yedekleme-job-cancel'),
     path('jobs/<int:job_id>/', views.job_detail_view, name='yedekleme-job'),

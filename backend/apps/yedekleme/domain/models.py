@@ -146,6 +146,9 @@ class BackupArtifact(models.Model):
         verbose_name = 'Yedek Dosyası'
         verbose_name_plural = 'Yedek Dosyaları'
         ordering = ['-started_at']
+        indexes = [
+            models.Index(fields=['status', '-started_at'], name='ydk_art_status_start_idx'),
+        ]
 
     def __str__(self):
         return self.filename
@@ -274,6 +277,9 @@ class BackupJob(models.Model):
     class Meta:
         db_table = 'yedekleme_job'
         ordering = ['-started_at']
+        indexes = [
+            models.Index(fields=['status', '-started_at'], name='ydk_job_status_start_idx'),
+        ]
 
 
 class BackupOperationLog(models.Model):
@@ -312,3 +318,7 @@ class BackupOperationLog(models.Model):
         verbose_name = 'Yedekleme İşlem Logu'
         verbose_name_plural = 'Yedekleme İşlem Logları'
         ordering = ['-created_at']
+        indexes = [
+            models.Index(fields=['action', '-created_at'], name='ydk_log_act_crt_idx'),
+            models.Index(fields=['success', '-created_at'], name='ydk_log_ok_crt_idx'),
+        ]

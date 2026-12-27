@@ -345,17 +345,13 @@ export const ADMIN_NAV_ITEMS: AdminMenuItem[] = [
     id: "yedekleme",
     label: "Yedekleme",
     navGroup: "sistem",
+    href: "/admin/yedekleme",
     icon: <DatabaseBackup {...ICON_PROPS} />,
-    requiredPermissions: ["sistem_yonetimi.manage", "sistem_yonetimi.ops", "sistem.admin"],
-    children: [
-      { label: "Genel Durum", href: "/admin/yedekleme?tab=dashboard" },
-      { label: "Manuel Yedek", href: "/admin/yedekleme?tab=manual" },
-      { label: "Otomatik Yedekleme", href: "/admin/yedekleme?tab=schedule" },
-      { label: "Kaynaklar", href: "/admin/yedekleme?tab=resources" },
-      { label: "Yedek Geçmişi", href: "/admin/yedekleme?tab=history" },
-      { label: "Geri Yükleme", href: "/admin/yedekleme?tab=restore" },
-      { label: "Günlükler", href: "/admin/yedekleme?tab=logs" },
-      { label: "Ayarlar", href: "/admin/yedekleme?tab=settings" },
+    requiredPermissions: [
+      "yedekleme.read",
+      "yedekleme.create",
+      "yedekleme.restore",
+      "yedekleme.manage",
     ],
   },
   {

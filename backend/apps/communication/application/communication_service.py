@@ -273,8 +273,8 @@ class CommunicationService:
         )
 
         if content.attachment_path:
+            from apps.communication.application.dedup_storage import save_deduped_bytes
             from apps.communication.domain.models import MessageAttachment
-            from django.core.files.base import ContentFile
             from django.core.files.storage import default_storage
 
             import os
@@ -288,15 +288,29 @@ class CommunicationService:
                 original_name=filename,
                 mime_type=mime,
             )
-            if default_storage.exists(content.attachment_path):
+            norm_path = content.attachment_path.replace('\\', '/').lstrip('/')
+            if (
+                norm_path.startswith('communication/attachments/')
+                or norm_path.startswith('communication/campaign_attachments/')
+            ) and default_storage.exists(norm_path):
+                # Aynı dosyayı ikinci kez belleğe okuyup kopyalamak yerine mevcut yolu paylaş.
+                attachment.file = norm_path
+                try:
+                    attachment.file_size = default_storage.size(norm_path)
+                except OSError:
+                    attachment.file_size = 0
+                attachment.save()
+            elif default_storage.exists(content.attachment_path):
                 with default_storage.open(content.attachment_path, 'rb') as fh:
                     data = fh.read()
-                attachment.file_size = len(data)
-                attachment.file.save(
+                storage_key, size = save_deduped_bytes(
+                    'communication/attachments',
+                    data,
                     os.path.basename(content.attachment_path),
-                    ContentFile(data),
-                    save=True,
                 )
+                attachment.file = storage_key
+                attachment.file_size = size
+                attachment.save()
             else:
                 attachment.file = content.attachment_path
                 attachment.save()

@@ -526,6 +526,7 @@ class InboundProcessor:
             '.doc', '.docx', '.xls', '.xlsx', '.ppt', '.pptx', '.txt', '.csv',
             '.mp3', '.ogg', '.opus', '.aac', '.m4a', '.amr', '.wav', '.mp4', '.3gp',
         }
+        content, mime_type = downloaded
         raw_name = os.path.basename(str(media_meta.get('filename') or '')).strip()
         raw_name = re.sub(r'[^A-Za-z0-9._-]+', '_', raw_name)[:100]
         stem, ext = os.path.splitext(raw_name)
@@ -547,15 +548,17 @@ class InboundProcessor:
         else:
             filename = f'{stem or media_id}{ext_lower}'
 
-        content, mime_type = downloaded
-        attachment = MessageAttachment(
+        from apps.communication.application.dedup_storage import save_deduped_bytes
+
+        storage_key, size = save_deduped_bytes('communication/attachments', content, filename)
+        MessageAttachment.objects.create(
             message=message,
             provider_media_id=media_id,
+            file=storage_key,
             original_name=filename,
             mime_type=mime_type or media_meta.get('mime_type', ''),
-            file_size=len(content),
+            file_size=size,
         )
-        attachment.file.save(filename, ContentFile(content), save=True)
 
     @staticmethod
     def _extract_wa_profile_name(value: dict[str, Any], phone: str) -> str:

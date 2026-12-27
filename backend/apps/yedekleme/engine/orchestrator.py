@@ -70,6 +70,22 @@ def _now():
     return dj_tz.now()
 
 
+def _migration_signature() -> dict | None:
+    """Mevcut DB'deki uygulanmış migration sayısını ve özet hash'ini döndürür."""
+    import hashlib
+
+    try:
+        from django.db import connection as dj_conn
+
+        with dj_conn.cursor() as cur:
+            cur.execute('SELECT app, name FROM django_migrations ORDER BY app, name')
+            rows = cur.fetchall()
+        digest = hashlib.sha256('\n'.join(f'{a}:{n}' for a, n in rows).encode('utf-8')).hexdigest()[:12]
+        return {'count': len(rows), 'hash': digest}
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _owner_meta() -> dict:
     return {'owner': {'pid': os.getpid(), 'host': socket.gethostname()}}
 
@@ -828,6 +844,7 @@ class BackupEngine:
                 'kind': kind,
                 'created_at': started.isoformat(),
                 'django_version': django.get_version(),
+                'migrations': _migration_signature(),
                 'resources': resource_manifest,
                 'encrypted': bool(do_encrypt),
                 'key_fingerprint': enc.key_fingerprint() if do_encrypt else None,
@@ -869,6 +886,8 @@ class BackupEngine:
             self._update_job(job, phase=JobPhase.STORING, progress=97, message='Depolamaya yazılıyor')
             stored_path = store_file(final_path, final_key, move=True, replicate=False)
             remote_ok = replicate_file(final_key, stored_path)
+            if remote_ok is not None:
+                manifest['remote_replicated'] = bool(remote_ok)
             if remote_ok is False:
                 self._log(
                     action=BackupOperationAction.CREATE,
@@ -1109,6 +1128,36 @@ class BackupEngine:
                 incompat_all.extend(analysis.incompatibilities)
                 conflicts_all.extend(analysis.conflicts)
 
+            schema_compat = {
+                'status': 'unknown',
+                'backup_django_version': manifest.get('django_version'),
+                'current_django_version': django.get_version(),
+                'backup_migrations': manifest.get('migrations'),
+                'current_migrations': _migration_signature(),
+                'warnings': [],
+            }
+            if schema_compat['backup_django_version'] and schema_compat['backup_django_version'] != schema_compat['current_django_version']:
+                msg = (
+                    f"Django sürüm farkı: yedek {schema_compat['backup_django_version']}, "
+                    f"mevcut {schema_compat['current_django_version']}."
+                )
+                schema_compat['warnings'].append(msg)
+                incompat_all.append(msg)
+            bk_mig = schema_compat['backup_migrations']
+            cur_mig = schema_compat['current_migrations']
+            if isinstance(bk_mig, dict) and isinstance(cur_mig, dict):
+                if bk_mig.get('hash') == cur_mig.get('hash'):
+                    schema_compat['status'] = 'match'
+                else:
+                    schema_compat['status'] = 'mismatch'
+                    msg = (
+                        f"Veritabanı şema/migration farkı: yedekte {bk_mig.get('count')} migration, "
+                        f"mevcut sistemde {cur_mig.get('count')} migration var. "
+                        'Geri yükleme sonrası migrate çalıştırmanız gerekebilir.'
+                    )
+                    schema_compat['warnings'].append(msg)
+                    incompat_all.append(msg)
+
             result = {
                 'artifact_id': artifact.id,
                 'resources': analyses,
@@ -1117,6 +1166,7 @@ class BackupEngine:
                 'missing_files': missing_all,
                 'incompatibilities': incompat_all,
                 'conflicts': conflicts_all,
+                'schema_compatibility': schema_compat,
                 'manifest': manifest,
             }
             self._update_job(job, phase=JobPhase.DONE, progress=100, status=BackupStatus.COMPLETED, result=result)

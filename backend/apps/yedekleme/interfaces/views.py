@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import threading
 
 from django.conf import settings
@@ -34,8 +35,11 @@ from apps.yedekleme.engine.notifications import (
     smtp_configured,
 )
 from apps.yedekleme.engine.storage import fetch_file, local_root, make_work_dir
+from apps.yedekleme.engine.handlers.file_directory import validate_file_directory_config
 from apps.yedekleme.registry import sync_registered_resources
 from shared.permissions import api_permission_required
+
+logger = logging.getLogger(__name__)
 
 
 def _client_ip(request):
@@ -195,7 +199,6 @@ def _artifact_json(art: BackupArtifact) -> dict:
     return {
         'id': art.id,
         'filename': art.filename,
-        'storage_key': art.storage_key,
         'size_bytes': art.size_bytes,
         'checksum': art.checksum,
         'status': art.status,
@@ -203,6 +206,7 @@ def _artifact_json(art: BackupArtifact) -> dict:
         'trigger': art.trigger,
         'resource_codes': art.resource_codes or [],
         'encrypted': art.encrypted,
+        'remote_replicated': (art.manifest or {}).get('remote_replicated') if isinstance(art.manifest, dict) else None,
         'format_version': art.format_version,
         'manifest': art.manifest or {},
         'started_at': art.started_at.isoformat() if art.started_at else None,
@@ -398,15 +402,17 @@ def dashboard_view(request):
         BackupEngine().fail_stale_running_jobs(max_age_minutes=15)
     except Exception:
         pass
-    latest = BackupArtifact.objects.filter(status=BackupStatus.COMPLETED).first()
+    latest_qs = BackupArtifact.objects.filter(status=BackupStatus.COMPLETED)
+    latest = latest_qs.select_related('created_by').first()
     schedule = BackupSchedule.get_singleton()
-    agg = BackupArtifact.objects.filter(status=BackupStatus.COMPLETED).aggregate(total=Sum('size_bytes'))
+    agg = latest_qs.aggregate(total=Sum('size_bytes'))
+    total_backups = latest_qs.count()
     last_ok = BackupOperationLog.objects.filter(success=True).first()
     last_err = BackupOperationLog.objects.filter(success=False).first()
     active_jobs = BackupJob.objects.filter(status=BackupStatus.RUNNING).order_by('-started_at')[:8]
     return JsonResponse({
         'latest_backup': _artifact_json(latest) if latest else None,
-        'total_backups': BackupArtifact.objects.filter(status=BackupStatus.COMPLETED).count(),
+        'total_backups': total_backups,
         'total_size_bytes': agg['total'] or 0,
         'active_jobs': [_job_json(j) for j in active_jobs],
         'schedule': _schedule_json(schedule),
@@ -448,7 +454,20 @@ def dashboard_view(request):
             'key_fingerprint': enc.key_fingerprint(),
             'format_version': '2.0',
         },
+        'remote': _remote_status(),
     })
+
+
+def _remote_status() -> dict:
+    from apps.yedekleme.engine import remote as remote_store
+
+    cfg = getattr(settings, 'BACKUP_CONFIG', {}) or {}
+    enabled = remote_store.remote_enabled()
+    return {
+        'enabled': enabled,
+        'provider': 's3' if enabled else 'local',
+        'bucket': (cfg.get('s3_bucket') or None) if enabled else None,
+    }
 
 
 @require_http_methods(['GET', 'POST'])
@@ -500,15 +519,26 @@ def resources_view(request):
         priority, err = _int_field(data, 'priority', low=0, high=10000, label='Öncelik')
         if err:
             return JsonResponse({'error': err}, status=400)
+    resource_type = data.get('resource_type') or ResourceType.OTHER
+    if resource_type not in {c.value for c in ResourceType}:
+        return JsonResponse({'error': 'Geçersiz kaynak türü'}, status=400)
+    handler_key = data.get('handler_key') or 'other'
+    config = data.get('config') or {}
+    if not isinstance(config, dict):
+        return JsonResponse({'error': 'config nesne olmalı'}, status=400)
+    if handler_key == 'file_directory':
+        cfg_err = validate_file_directory_config(config)
+        if cfg_err:
+            return JsonResponse({'error': cfg_err}, status=400)
     if BackupResource.objects.filter(code=code).exists():
         return JsonResponse({'error': 'Bu kod zaten kayıtlı'}, status=400)
     r = BackupResource.objects.create(
         code=code,
         name=name,
-        resource_type=data.get('resource_type') or ResourceType.OTHER,
+        resource_type=resource_type,
         description=data.get('description') or '',
-        handler_key=data.get('handler_key') or 'other',
-        config=data.get('config') or {},
+        handler_key=handler_key,
+        config=config,
         is_active=bool(data.get('is_active', True)),
         is_default=bool(data.get('is_default', False)),
         encrypt=bool(data.get('encrypt', False)),
@@ -534,14 +564,19 @@ def resource_detail_view(request, resource_id: int):
     except BackupResource.DoesNotExist:
         return JsonResponse({'error': 'Kaynak bulunamadı'}, status=404)
 
-    if request.path.rstrip('/').endswith('deactivate'):
-        r.is_active = False
-        r.save(update_fields=['is_active', 'updated_at'])
-        return JsonResponse({'resource': _resource_json(r)})
-
     data = _body(request)
     if data is None:
         return _bad_json()
+    if 'resource_type' in data and data['resource_type'] not in {c.value for c in ResourceType}:
+        return JsonResponse({'error': 'Geçersiz kaynak türü'}, status=400)
+    next_handler = data.get('handler_key', r.handler_key)
+    next_config = data.get('config', r.config) if 'config' in data else r.config
+    if 'config' in data and not isinstance(data['config'], dict):
+        return JsonResponse({'error': 'config nesne olmalı'}, status=400)
+    if next_handler == 'file_directory':
+        cfg_err = validate_file_directory_config(next_config)
+        if cfg_err:
+            return JsonResponse({'error': cfg_err}, status=400)
     for field in ('name', 'description', 'handler_key'):
         if field in data:
             setattr(r, field, data[field])
@@ -558,6 +593,11 @@ def resource_detail_view(request, resource_id: int):
             return JsonResponse({'error': err}, status=400)
         r.priority = priority
     r.save()
+    _engine(request)._log(  # noqa: SLF001
+        action=BackupOperationAction.RESOURCE_UPDATE,
+        step='Kaynak güncellendi',
+        metadata={'code': r.code},
+    )
     return JsonResponse({'resource': _resource_json(r)})
 
 
@@ -570,6 +610,11 @@ def resource_deactivate_view(request, resource_id: int):
         return JsonResponse({'error': 'Kaynak bulunamadı'}, status=404)
     r.is_active = False
     r.save(update_fields=['is_active', 'updated_at'])
+    _engine(request)._log(  # noqa: SLF001
+        action=BackupOperationAction.RESOURCE_UPDATE,
+        step='Kaynak pasifleştirildi',
+        metadata={'code': r.code},
+    )
     return JsonResponse({'resource': _resource_json(r)})
 
 
@@ -592,7 +637,7 @@ def resources_sync_view(request):
 @api_permission_required('yedekleme.read', 'yedekleme.manage', write_codes=['yedekleme.create', 'yedekleme.manage'])
 def backups_view(request):
     if request.method == 'GET':
-        qs = BackupArtifact.objects.all()
+        qs = BackupArtifact.objects.select_related('created_by').all()
         kind = request.GET.get('kind')
         status = request.GET.get('status')
         q = (request.GET.get('q') or '').strip()
@@ -683,8 +728,13 @@ def backup_preview_view(request, artifact_id: int):
         return _art_err
     try:
         return JsonResponse(_engine(request).preview(art))
-    except Exception as exc:  # noqa: BLE001
+    except FileNotFoundError:
+        return JsonResponse({'error': 'Yedek dosyası bulunamadı.'}, status=404)
+    except (ValueError, RuntimeError) as exc:
         return JsonResponse({'error': str(exc)}, status=400)
+    except Exception:  # noqa: BLE001
+        logger.exception('backup_preview_view.failed artifact_id=%s', artifact_id)
+        return JsonResponse({'error': 'Yedek ön izlemesi alınamadı.'}, status=400)
 
 
 @require_http_methods(['GET'])
@@ -718,8 +768,11 @@ def backup_verify_view(request, artifact_id: int):
         return _art_err
     try:
         return JsonResponse(_engine(request).verify(art))
-    except Exception as exc:  # noqa: BLE001
-        return JsonResponse({'error': str(exc), 'valid': False}, status=400)
+    except FileNotFoundError:
+        return JsonResponse({'error': 'Yedek dosyası bulunamadı.', 'valid': False}, status=404)
+    except Exception:  # noqa: BLE001
+        logger.exception('backup_verify_view.failed artifact_id=%s', artifact_id)
+        return JsonResponse({'error': 'Yedek doğrulanamadı.', 'valid': False}, status=400)
 
 
 @require_http_methods(['POST'])
@@ -730,8 +783,11 @@ def backup_analyze_view(request, artifact_id: int):
         return _art_err
     try:
         return JsonResponse(_engine(request).analyze(art))
-    except Exception as exc:  # noqa: BLE001
-        return JsonResponse({'error': str(exc)}, status=400)
+    except FileNotFoundError:
+        return JsonResponse({'error': 'Yedek dosyası bulunamadı.'}, status=404)
+    except Exception:  # noqa: BLE001
+        logger.exception('backup_analyze_view.failed artifact_id=%s', artifact_id)
+        return JsonResponse({'error': 'Yedek analizi yapılamadı.'}, status=400)
 
 
 @require_http_methods(['POST'])
@@ -742,8 +798,11 @@ def backup_dry_run_view(request, artifact_id: int):
         return _art_err
     try:
         return JsonResponse(_engine(request).dry_run(art))
-    except Exception as exc:  # noqa: BLE001
-        return JsonResponse({'error': str(exc)}, status=400)
+    except FileNotFoundError:
+        return JsonResponse({'error': 'Yedek dosyası bulunamadı.'}, status=404)
+    except Exception:  # noqa: BLE001
+        logger.exception('backup_dry_run_view.failed artifact_id=%s', artifact_id)
+        return JsonResponse({'error': 'Deneme geri yükleme çalıştırılamadı.'}, status=400)
 
 
 @require_http_methods(['POST'])
@@ -997,19 +1056,45 @@ def settings_test_email_view(request):
     return JsonResponse({'sent': True, 'count': sent, 'recipients': recipients})
 
 
+def _filtered_logs_queryset(request):
+    qs = BackupOperationLog.objects.select_related('user', 'artifact').all()
+    action = (request.GET.get('action') or '').strip()
+    success_param = (request.GET.get('success') or '').strip().lower()
+    q = (request.GET.get('q') or '').strip()
+    if action:
+        qs = qs.filter(action=action)
+    if success_param in ('1', 'true', 'success'):
+        qs = qs.filter(success=True)
+    elif success_param in ('0', 'false', 'error'):
+        qs = qs.filter(success=False)
+    if q:
+        qs = qs.filter(
+            Q(step__icontains=q)
+            | Q(error_message__icontains=q)
+            | Q(action__icontains=q)
+            | Q(artifact__filename__icontains=q)
+            | Q(ip_address__icontains=q)
+        )
+    return qs
+
+
+def _csv_safe(val) -> str:
+    text = '' if val is None else str(val)
+    if text and text[0] in ('=', '+', '-', '@', '\t', '\r'):
+        return "'" + text
+    return text
+
+
 @require_http_methods(['GET'])
 @api_permission_required('yedekleme.read', 'yedekleme.manage')
 def logs_view(request):
     try:
-        qs = BackupOperationLog.objects.select_related('user', 'artifact').all()
-        action = (request.GET.get('action') or '').strip()
-        if action:
-            qs = qs.filter(action=action)
+        qs = _filtered_logs_queryset(request)
         try:
             page = max(1, int(request.GET.get('page') or 1))
-            page_size = min(200, max(1, int(request.GET.get('page_size') or 50)))
+            page_size = min(200, max(1, int(request.GET.get('page_size') or 25)))
         except ValueError:
-            page, page_size = 1, 50
+            page, page_size = 1, 25
         total = qs.count()
         start = (page - 1) * page_size
         results = []
@@ -1035,11 +1120,44 @@ def logs_view(request):
             'page': page,
             'page_size': page_size,
         })
-    except Exception as exc:  # noqa: BLE001
+    except Exception:  # noqa: BLE001
+        logger.exception('logs_view.failed')
         return JsonResponse(
-            {'error': f'Günlükler okunamadı: {exc}', 'results': [], 'count': 0},
+            {'error': 'Günlükler okunamadı.', 'results': [], 'count': 0},
             status=500,
         )
+
+
+@require_http_methods(['GET'])
+@api_permission_required('yedekleme.read', 'yedekleme.manage')
+def logs_export_view(request):
+    """Filtrelenmiş yedekleme günlüklerini UTF-8 BOM'lu güvenli CSV olarak indirir."""
+    import csv
+    import io
+
+    from django.http import HttpResponse
+    from django.utils import timezone
+
+    qs = _filtered_logs_queryset(request)[:5000]
+    buf = io.StringIO()
+    buf.write('\ufeff')
+    writer = csv.writer(buf, delimiter=';')
+    writer.writerow(['Tarih', 'İşlem', 'Adım', 'Sonuç', 'Süre (ms)', 'IP', 'Dosya', 'Hata'])
+    for log in qs:
+        ts = timezone.localtime(log.created_at).strftime('%d.%m.%Y %H:%M:%S') if log.created_at else ''
+        writer.writerow([
+            _csv_safe(ts),
+            _csv_safe(log.action),
+            _csv_safe(log.step),
+            'Başarılı' if log.success else 'Hatalı',
+            '' if log.duration_ms is None else str(log.duration_ms),
+            _csv_safe(log.ip_address or ''),
+            _csv_safe(log.artifact.filename if log.artifact_id and log.artifact else ''),
+            _csv_safe(log.error_message),
+        ])
+    resp = HttpResponse(buf.getvalue(), content_type='text/csv; charset=utf-8')
+    resp['Content-Disposition'] = 'attachment; filename="yedekleme-gunlukleri.csv"'
+    return resp
 
 
 @require_http_methods(['GET'])

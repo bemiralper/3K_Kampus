@@ -181,10 +181,9 @@ def send_document_to_ogrenci(
 
     storage_path = file_path
     if file_bytes and not storage_path:
-        storage_path = default_storage.save(
-            f'communication/attachments/{filename}',
-            ContentFile(file_bytes),
-        )
+        from apps.communication.application.dedup_storage import save_deduped_bytes
+
+        storage_path, _ = save_deduped_bytes('communication/attachments', file_bytes, filename)
 
     if not storage_path:
         return SendResult(success=False, errors=['Dosya bulunamadı.'])
@@ -234,10 +233,9 @@ def send_document_to_veli(
 
     storage_path = file_path
     if file_bytes and not storage_path:
-        storage_path = default_storage.save(
-            f'communication/attachments/{filename}',
-            ContentFile(file_bytes),
-        )
+        from apps.communication.application.dedup_storage import save_deduped_bytes
+
+        storage_path, _ = save_deduped_bytes('communication/attachments', file_bytes, filename)
 
     if not storage_path:
         return SendResult(success=False, errors=['Dosya bulunamadı.'])
@@ -268,10 +266,10 @@ def _store_attachment_bytes(
     if file_path:
         return file_path
     if file_bytes:
-        return default_storage.save(
-            f'communication/attachments/{filename}',
-            ContentFile(file_bytes),
-        )
+        from apps.communication.application.dedup_storage import save_deduped_bytes
+
+        storage_path, _ = save_deduped_bytes('communication/attachments', file_bytes, filename)
+        return storage_path
     return None
 
 

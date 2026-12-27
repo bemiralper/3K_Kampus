@@ -15,27 +15,32 @@ from apps.yedekleme.engine.handlers.base import (
 )
 
 
-def _safe_setting(key: str):
-    val = getattr(settings, key, None)
+_SENSITIVE_KEY_PARTS = ('secret', 'password', 'passwd', 'token', 'access_key', 'private_key', 'api_key', 'credential')
+
+
+def _is_sensitive_key(key: str) -> bool:
+    lower = str(key or '').lower()
+    return any(part in lower for part in _SENSITIVE_KEY_PARTS)
+
+
+def _redact_value(val, key: str = ''):
+    if key and _is_sensitive_key(key):
+        return '[REDACTED]' if val else ''
     if hasattr(val, 'as_posix'):
         return str(val)
     if isinstance(val, dict):
-        out = {}
-        for k, v in val.items():
-            if hasattr(v, 'as_posix'):
-                out[k] = str(v)
-            elif isinstance(v, (list, tuple)):
-                out[k] = [str(i) if hasattr(i, 'as_posix') else i for i in v]
-            else:
-                out[k] = v
-        return out
+        return {k: _redact_value(v, str(k)) for k, v in val.items()}
     if isinstance(val, (list, tuple)):
-        return [str(i) if hasattr(i, 'as_posix') else i for i in val]
+        return [_redact_value(i) for i in val]
     try:
         json.dumps(val)
         return val
     except TypeError:
         return str(val)
+
+
+def _safe_setting(key: str):
+    return _redact_value(getattr(settings, key, None), key)
 
 
 class ConfigurationHandler:
