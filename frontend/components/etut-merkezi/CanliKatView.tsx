@@ -765,7 +765,7 @@ export function CanliKatView() {
       <header className="ekp-topbar">
         <div className="ekp-brand">
           <div>
-            <h1 className="ekp-brand-title">Canlı Kat Planı</h1>
+            <h1 className="ekp-brand-title">Salon &amp; Oturma Planı</h1>
             <div className="ekp-brand-sub">
               {layer === 'lockers'
                 ? `Dolaplar · ${lockerCounts.assigned}/${lockerCounts.all} dolu (${lockerCounts.available} boş, ${lockerCounts.key_pending} anahtar bekliyor)`
@@ -778,7 +778,7 @@ export function CanliKatView() {
 
         <nav className="ekp-mode-seg" aria-label="Görünümler">
           <span className="ekp-mode-btn is-active">
-            <LayoutGrid size={14} /> Canlı Kat
+            <LayoutGrid size={14} /> Salonlar
           </span>
           <Link href={`${basePath}/program-izin`} className="ekp-mode-btn">
             <CalendarClock size={14} /> Zaman & İzin

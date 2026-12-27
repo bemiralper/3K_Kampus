@@ -11,7 +11,7 @@ export interface EtutNavItem {
 
 /** Eski 5/7 CRUD sekmesi kaldırıldı — yalnızca 3 odaklı görünüm! */
 export const ETUT_NAV_ITEMS: EtutNavItem[] = [
-  { key: 'salonlar', segment: '', label: 'Canlı Kat' },
+  { key: 'salonlar', segment: '', label: 'Salonlar' },
   { key: 'program', segment: 'program-izin', label: 'Zaman & İzin' },
   { key: 'raporlar', segment: 'raporlar', label: 'Analiz' },
 ];
