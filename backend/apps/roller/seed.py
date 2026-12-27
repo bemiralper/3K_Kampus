@@ -3,8 +3,6 @@ Varsayılan sistem yetkileri ve rolleri.
 
 Management command ve uygulama başlangıcında idempotent olarak çalışır.
 """
-from django.db import IntegrityError, transaction
-
 from apps.roller.models import Permission, Role, RolePermission
 
 PERMISSIONS_DATA = [
@@ -314,22 +312,24 @@ def ensure_system_roles(*, verbose: bool = False, stdout=None):
                     is_active=True,
                 )
 
-            # Canlıda gunicorn ile aynı anda çalışan seed, aynı çifti ikinci kez
-            # yazınca deploy'u düşürmesin.
-            RolePermission.objects.filter(role=role).delete()
-            seen_ids = set()
-            for perm in permissions.distinct():
-                if perm.pk in seen_ids:
-                    continue
-                seen_ids.add(perm.pk)
-                try:
-                    with transaction.atomic():
-                        RolePermission.objects.create(role=role, permission=perm)
-                except IntegrityError:
-                    continue
+            # Yalnızca farkı eşitle: canlıda rol yetkileri anlık silinmesin
+            # ve eşzamanlı süreçler unique constraint hatası üretmesin.
+            desired_ids = set(permissions.values_list('id', flat=True))
+            existing_ids = set(
+                RolePermission.objects.filter(role=role).values_list('permission_id', flat=True)
+            )
+            stale_ids = existing_ids - desired_ids
+            missing_ids = desired_ids - existing_ids
+            if stale_ids:
+                RolePermission.objects.filter(role=role, permission_id__in=stale_ids).delete()
+            if missing_ids:
+                RolePermission.objects.bulk_create(
+                    [RolePermission(role=role, permission_id=pid) for pid in missing_ids],
+                    ignore_conflicts=True,
+                )
 
             if verbose and stdout:
-                stdout.write(f'    → {permissions.count()} yetki atandı')
+                stdout.write(f'    → {len(desired_ids)} yetki atandı')
 
 
 def ensure_default_roles(*, verbose: bool = False, stdout=None):

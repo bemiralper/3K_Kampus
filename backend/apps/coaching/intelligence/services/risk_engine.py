@@ -67,35 +67,18 @@ class RiskEngine:
         # Lazy imports to avoid circular dependencies
         pass
     
-    def analyze_student(self, assignment) -> StudentRisk:
-        """
-        Tek öğrenci için risk analizi
-        
-        Args:
-            assignment: CoachStudentAssignment instance
-            
-        Returns:
-            StudentRisk dataclass
-        """
-        from apps.coaching.models import CoachingEvent
-        
+    def _score_student_from_events(self, assignment, events_list) -> StudentRisk:
         student = assignment.student
         coach = assignment.coach
-        
+
         risk_score = 0
         reasons = []
         today = date.today()
-        
-        # Öğrencinin coaching eventlerini al
-        events = CoachingEvent.objects.filter(
-            student=student,
-            coach=coach
-        ).order_by('-event_date')
-        
-        # Son event tarihi
-        last_event = events.first()
+
+        # events_list '-event_date' sırasındadır.
+        last_event = events_list[0] if events_list else None
         last_event_date = last_event.event_date.date() if last_event else None
-        
+
         # 1. İnaktivite kontrolü
         if last_event_date:
             days_since_last = (today - last_event_date).days
@@ -106,58 +89,49 @@ class RiskEngine:
                 risk_score += self.WEIGHT_INACTIVITY // 2
                 reasons.append(f"{days_since_last} gündür etkinlik yok")
         else:
-            # Hiç event yok
             days_since_assignment = (today - assignment.start_date).days
             if days_since_assignment > self.INACTIVITY_DAYS_WARNING:
                 risk_score += self.WEIGHT_INACTIVITY
                 reasons.append(f"Atamadan bu yana ({days_since_assignment} gün) hiç etkinlik yok")
-        
+
         # 2. Meeting kontrolü
-        meeting_count = events.filter(event_type='MEETING').count()
-        if meeting_count == 0:
+        meeting_events = [e for e in events_list if e.event_type == 'MEETING']
+        if not meeting_events:
             days_since_assignment = (today - assignment.start_date).days
             if days_since_assignment > 7:
                 risk_score += self.WEIGHT_NO_MEETING
                 reasons.append("Henüz görüşme yapılmamış")
-        
+
         # 3. Pending event sayısı
-        pending_count = events.filter(status='pending').count()
+        pending_count = sum(1 for e in events_list if e.status == 'pending')
         if pending_count >= self.MAX_PENDING_EVENTS:
             risk_score += self.WEIGHT_PENDING_OVERLOAD
             reasons.append(f"{pending_count} bekleyen etkinlik var")
-        
+
         # 4. Ardışık iptal kontrolü
-        recent_events = events.filter(
-            event_type='MEETING'
-        ).order_by('-event_date')[:5]
-        
         cancelled_streak = 0
-        for event in recent_events:
+        for event in meeting_events[:5]:
             if event.status == 'cancelled':
                 cancelled_streak += 1
             else:
                 break
-        
+
         if cancelled_streak >= self.CANCELLED_STREAK_THRESHOLD:
             risk_score += self.WEIGHT_CANCELLED_STREAK
             reasons.append(f"Son {cancelled_streak} görüşme iptal edilmiş")
-        
+
         # 5. Metadata flag kontrolü
-        risk_events = events.filter(
-            metadata__contains={'risk_flag': True}
-        )
-        if risk_events.exists():
+        if any(isinstance(e.metadata, dict) and e.metadata.get('risk_flag') is True for e in events_list):
             risk_score += self.WEIGHT_METADATA_FLAG
             reasons.append("Önceki etkinliklerde risk işareti var")
-        
-        # Risk seviyesi belirleme
+
         if risk_score >= 61:
             risk_level = RiskLevel.HIGH
         elif risk_score >= 31:
             risk_level = RiskLevel.MEDIUM
         else:
             risk_level = RiskLevel.LOW
-        
+
         return StudentRisk(
             student_id=student.id,
             student_name=f"{student.ad} {student.soyad}",
@@ -169,6 +143,62 @@ class RiskEngine:
             last_event_date=last_event_date,
             assignment_start_date=assignment.start_date,
         )
+
+    def analyze_assignments_batch(self, assignments) -> List[StudentRisk]:
+        """Birden fazla atamayı tek CoachingEvent sorgusuyla analiz eder (N+1 önleme)."""
+        if not assignments:
+            return []
+        from collections import defaultdict
+        from apps.coaching.models import CoachingEvent
+
+        student_ids = {a.student_id for a in assignments}
+        coach_ids = {a.coach_id for a in assignments}
+        events_by_pair = defaultdict(list)
+        qs = (
+            CoachingEvent.objects.filter(
+                student_id__in=student_ids,
+                coach_id__in=coach_ids,
+            )
+            .only('id', 'student_id', 'coach_id', 'event_type', 'event_date', 'status', 'metadata')
+            .order_by('-event_date')
+        )
+        for ev in qs:
+            events_by_pair[(ev.coach_id, ev.student_id)].append(ev)
+
+        risks = []
+        for assignment in assignments:
+            try:
+                risks.append(
+                    self._score_student_from_events(
+                        assignment,
+                        events_by_pair.get((assignment.coach_id, assignment.student_id), []),
+                    )
+                )
+            except Exception as exc:
+                logger.error(f"Risk analizi hatası (student={assignment.student_id}): {exc}")
+        return risks
+
+    def analyze_student(self, assignment) -> StudentRisk:
+        """
+        Tek öğrenci için risk analizi
+
+        Args:
+            assignment: CoachStudentAssignment instance
+
+        Returns:
+            StudentRisk dataclass
+        """
+        from apps.coaching.models import CoachingEvent
+
+        events_list = list(
+            CoachingEvent.objects.filter(
+                student=assignment.student,
+                coach=assignment.coach,
+            )
+            .only('id', 'student_id', 'coach_id', 'event_type', 'event_date', 'status', 'metadata')
+            .order_by('-event_date')
+        )
+        return self._score_student_from_events(assignment, events_list)
     
     def analyze_all_active_assignments(self) -> List[StudentRisk]:
         """

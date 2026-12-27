@@ -923,7 +923,7 @@ def _item_phone(item) -> str:
 
 
 def _run_queue_item(item, *, own_connection: bool, use_gate: bool) -> bool:
-    from django.db import close_old_connections
+    from django.db import close_old_connections, connections
 
     if own_connection:
         close_old_connections()
@@ -954,7 +954,9 @@ def _run_queue_item(item, *, own_connection: bool, use_gate: bool) -> bool:
         return False
     finally:
         if own_connection:
-            close_old_connections()
+            # İşçi thread havuz çıkışında sonlandığından CONN_MAX_AGE altındaki
+            # bağlantı açık kalıp PostgreSQL slotlarını tüketmesin.
+            connections.close_all()
 
 
 def process_pending_batch(limit: int | None = None) -> dict[str, int]:

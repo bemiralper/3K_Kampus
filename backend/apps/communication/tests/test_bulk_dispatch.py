@@ -70,6 +70,19 @@ class MapBulkTests(SimpleTestCase):
         self.assertEqual(out[3], 'd')
         self.assertGreaterEqual(state['peak'], 2)
 
+    def test_parallel_closes_worker_db_connections(self):
+        reset_send_gate()
+        with override_settings(
+            COMMUNICATION_QUEUE_WORKERS=2,
+            COMMUNICATION_QUEUE_MAX_PER_SECOND=1000,
+            COMMUNICATION_QUEUE_PAIR_GAP_SECONDS=0,
+        ), patch(
+            'apps.communication.application.bulk_dispatch.connections.close_all',
+        ) as close_all_mock:
+            out = map_bulk([lambda: 1, lambda: 2])
+        self.assertEqual(out, [1, 2])
+        self.assertEqual(close_all_mock.call_count, 2)
+
 
 class ParallelQueueBatchTests(SimpleTestCase):
     @override_settings(COMMUNICATION_QUEUE_WORKERS=4)

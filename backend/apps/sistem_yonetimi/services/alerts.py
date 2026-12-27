@@ -119,26 +119,19 @@ def evaluate_alerts(*, health_results: list[dict] | None = None) -> list[dict]:
             'metadata': {'count': err_count},
         }
 
-    # Upsert / deactivate
+    # Upsert / deactivate (eşzamanlı dashboard çağrılarında IntegrityError önlenir)
     existing = {a.code: a for a in SystemAlertState.objects.all()}
     for code, payload in desired.items():
-        obj = existing.get(code)
-        if obj:
-            obj.active = True
-            obj.severity = payload['severity']
-            obj.title = payload['title']
-            obj.message = payload.get('message', '')
-            obj.metadata = payload.get('metadata') or {}
-            obj.save()
-        else:
-            SystemAlertState.objects.create(
-                code=code,
-                active=True,
-                severity=payload['severity'],
-                title=payload['title'],
-                message=payload.get('message', ''),
-                metadata=payload.get('metadata') or {},
-            )
+        SystemAlertState.objects.update_or_create(
+            code=code,
+            defaults={
+                'active': True,
+                'severity': payload['severity'],
+                'title': payload['title'],
+                'message': payload.get('message', ''),
+                'metadata': payload.get('metadata') or {},
+            },
+        )
     for code, obj in existing.items():
         if code not in desired and obj.active:
             obj.active = False

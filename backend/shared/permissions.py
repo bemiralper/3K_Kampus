@@ -46,9 +46,22 @@ def user_has_akademik_full_access(user) -> bool:
     return getattr(role, 'code', None) == 'muhasebe'
 
 
+def _matched_role_permissions(role, candidate_codes: set[str]) -> set[str]:
+    if not candidate_codes:
+        return set()
+    return set(
+        role.permissions.filter(code__in=candidate_codes, is_active=True)
+        .values_list('code', flat=True)
+    )
+
+
 def user_has_permission(user, code: str) -> bool:
     """Kullanıcının belirtilen yetkiye (veya modül manage) sahip olup olmadığını kontrol eder."""
-    if not user or not user.is_authenticated:
+    return user_has_any_permission(user, code)
+
+
+def user_has_any_permission(user, *codes: str) -> bool:
+    if not user or not user.is_authenticated or not codes:
         return False
     if user.is_superuser:
         return True
@@ -57,24 +70,14 @@ def user_has_permission(user, code: str) -> bool:
     if not role:
         return False
 
-    if role.has_permission('sistem.admin'):
+    role_code = getattr(role, 'code', None)
+    modules = {code.split('.', 1)[0] for code in codes if '.' in code}
+    if role_code == 'muhasebe' and (modules & AKADEMIK_FULL_ACCESS_MODULES):
         return True
 
-    if '.' in code:
-        module = code.split('.', 1)[0]
-        if module in AKADEMIK_FULL_ACCESS_MODULES and user_has_akademik_full_access(user):
-            return True
-        if role.has_permission(f'{module}.manage'):
-            return True
-
-    if role.has_permission(code):
-        return True
-
-    return False
-
-
-def user_has_any_permission(user, *codes: str) -> bool:
-    return any(user_has_permission(user, code) for code in codes)
+    candidates = {'sistem.admin', *codes}
+    candidates.update(f'{module}.manage' for module in modules)
+    return bool(_matched_role_permissions(role, candidates))
 
 
 def user_has_module_permission(user, module: str, *, write: bool = False) -> bool:

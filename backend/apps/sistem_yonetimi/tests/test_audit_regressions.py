@@ -139,3 +139,24 @@ class SistemYonetimiAuditRegressionTests(TestCase):
         self.assertEqual(body['gunicorn']['status'], 'up')
         self.assertEqual(len(body['health_preview']), 3)
         self.assertEqual(body['health_preview'][2]['code'], 'mail')
+
+    def test_evaluate_alerts_upserts_existing_code_without_integrity_error(self):
+        from apps.sistem_yonetimi.domain.models import SystemAlertState
+        from apps.sistem_yonetimi.services.alerts import evaluate_alerts
+
+        # İlk değerlendirme sırasında satır dışarıdan eklenmiş gibi simüle et.
+        SystemAlertState.objects.create(
+            code='swap_warn',
+            active=False,
+            severity='warning',
+            title='Eski',
+            message='Eski',
+        )
+        fake_host = {'available': True, 'disk_percent': 10, 'ram_percent': 20, 'swap_percent': 60, 'swap_total_bytes': 1024}
+        with mock.patch('apps.sistem_yonetimi.services.alerts.collect_host_metrics', return_value=fake_host), \
+                mock.patch('apps.sistem_yonetimi.services.alerts.postgres_status', return_value={'status': 'up'}):
+            alerts = evaluate_alerts(health_results=[])
+        codes = {a['code'] for a in alerts}
+        self.assertIn('swap_warn', codes)
+        self.assertEqual(SystemAlertState.objects.filter(code='swap_warn').count(), 1)
+        self.assertTrue(SystemAlertState.objects.get(code='swap_warn').active)

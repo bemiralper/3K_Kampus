@@ -16,7 +16,7 @@ from concurrent.futures import ThreadPoolExecutor
 from typing import TypeVar
 
 from django.conf import settings
-from django.db import close_old_connections
+from django.db import close_old_connections, connections
 
 logger = logging.getLogger(__name__)
 
@@ -115,7 +115,9 @@ def map_bulk(calls: list[Callable[[], T]]) -> list[T]:
             logger.exception('Toplu WhatsApp gönderimi başarısız')
             return exc  # type: ignore[return-value]
         finally:
-            close_old_connections()
+            # Havuz çıkışında thread sonlandığından CONN_MAX_AGE altındaki bağlantı
+            # açık kalıp PostgreSQL slotlarını tüketmesin.
+            connections.close_all()
             _pool.reset(token)
 
     with ThreadPoolExecutor(

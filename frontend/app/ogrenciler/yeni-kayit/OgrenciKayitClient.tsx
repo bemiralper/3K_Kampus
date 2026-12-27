@@ -286,9 +286,64 @@ export default function OgrenciKayitClient({
     isDirty: isDirty && !showSuccessModal,
     enabled: !showSuccessModal,
     title: "Kayıt Tamamlanmadı",
-    message:
-      "Girdiğiniz bilgiler henüz kaydedilmedi. Bu sayfadan ayrılırsanız tüm veriler kaybolacaktır.",
+    message: isWalkIn
+      ? "Ayrılırsanız bu deneme kaydındaki bilgiler silinir; otomatik taslak saklanmaz."
+      : "Ayrılırsanız girdiğiniz bilgiler ve geçici taslak silinir.",
   });
+
+  const leaveMeta = useMemo(() => {
+    const { student, enrollment, address, guardians, package: pkg, veliSecimi } = data;
+    const parts: string[] = [];
+    const studentName = `${student.ad} ${student.soyad}`.trim();
+    if (studentName) parts.push(studentName);
+    parts.push(`Adım ${currentStep + 1}/${steps.length}`);
+
+    const sections: string[] = [];
+    if (
+      student.kayit_turu != null ||
+      student.tc_kimlik_no.trim() ||
+      student.ad.trim() ||
+      student.soyad.trim() ||
+      student.dogum_tarihi ||
+      student.cinsiyet != null ||
+      student.email.trim() ||
+      student.telefon.trim()
+    ) {
+      sections.push("Kimlik");
+    }
+    if (
+      enrollment.sinif_seviyesi != null ||
+      enrollment.alan != null ||
+      enrollment.ogrenci_no.trim() ||
+      enrollment.school_id != null ||
+      enrollment.referans.trim()
+    ) {
+      sections.push("Eğitim");
+    }
+    if (
+      address.adres_turu != null ||
+      address.posta_kodu.trim() ||
+      address.acik_adres.trim() ||
+      address.ilce_adi?.trim()
+    ) {
+      sections.push("Adres");
+    }
+    if (veliSecimi != null || guardians.length > 0) sections.push("Veli");
+    if (isWalkIn && (examId || sessionId)) sections.push("Sınav");
+    if (
+      !isWalkIn &&
+      (pkg.paketler.length > 0 ||
+        pkg.ek_hizmet_ids.length > 0 ||
+        pkg.deneme_paketi_id != null ||
+        pkg.yayin_paketi_ids.length > 0)
+    ) {
+      sections.push("Paket");
+    }
+    if (isWalkIn && ucretTouched && denemeUcreti.trim()) sections.push("Ücret");
+
+    if (sections.length > 0) parts.push(sections.join(", "));
+    return parts.join(" · ");
+  }, [data, currentStep, steps, isWalkIn, examId, sessionId, ucretTouched, denemeUcreti]);
 
   const handleConfirmLeave = useCallback(() => {
     clearSavedDraft();
@@ -1276,7 +1331,13 @@ export default function OgrenciKayitClient({
 
   return (
     <>
-      <UnsavedChangesModal {...leaveDialogProps} onConfirm={handleConfirmLeave} />
+      <UnsavedChangesModal
+        {...leaveDialogProps}
+        meta={leaveMeta}
+        cancelLabel="Forma Dön"
+        confirmLabel="Kaydetmeden Ayrıl"
+        onConfirm={handleConfirmLeave}
+      />
     <div className="wizard-container oyk-page">
       {/* Header */}
       <div className="wizard-header">

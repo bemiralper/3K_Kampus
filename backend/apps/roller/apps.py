@@ -16,6 +16,9 @@ def _seed_roles_after_migrate(sender, **kwargs):
 def _seed_roles_on_startup():
     if any(cmd in sys.argv for cmd in ('migrate', 'makemigrations', 'test', 'shell', 'setup_roles')):
         return
+    # Periyodik cron / tek seferlik yönetim komutlarında (runserver hariç) rol seed'i çalıştırma.
+    if len(sys.argv) >= 2 and sys.argv[0].endswith('manage.py') and sys.argv[1] != 'runserver':
+        return
     try:
         from django.db import connection
         connection.ensure_connection()

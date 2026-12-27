@@ -133,16 +133,13 @@ def _risk_map(student_ids):
             assignment_by_student[assignment.student_id] = assignment
 
     engine = RiskEngine()
+    results = engine.analyze_assignments_batch(list(assignment_by_student.values()))
     result = {}
-    for sid, assignment in assignment_by_student.items():
-        try:
-            risk = engine.analyze_student(assignment)
-            result[sid] = {
-                'risk_score': risk.risk_score,
-                'risk_label': risk.risk_level.value,
-            }
-        except Exception:
-            pass
+    for risk in results:
+        result[risk.student_id] = {
+            'risk_score': risk.risk_score,
+            'risk_label': risk.risk_level.value,
+        }
     return result
 
 
