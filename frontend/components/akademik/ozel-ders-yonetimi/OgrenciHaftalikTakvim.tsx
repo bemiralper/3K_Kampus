@@ -525,16 +525,13 @@ export default function OgrenciHaftalikTakvim({
                   <div
                     key={o.id}
                     className={`od-board-card is-${k} accent-${accent}`}
-                    onClick={() => openChip(o)}
-                    role="button"
-                    tabIndex={0}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        openChip(o);
-                      }
-                    }}
                   >
+                    <button
+                      type="button"
+                      className="od-board-card-open"
+                      aria-label={`${resolveDersLabel(o, useKisaAd)} (${o.start_time.slice(0, 5)}–${o.end_time.slice(0, 5)}) detayını aç`}
+                      onClick={() => openChip(o)}
+                    />
                     <div className="od-board-card-top">
                       <span className="od-board-time">
                         {o.start_time.slice(0, 5)}–{o.end_time.slice(0, 5)}
@@ -555,10 +552,7 @@ export default function OgrenciHaftalikTakvim({
                       <button
                         type="button"
                         className="od-board-quick-ok"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          onQuickApprove(o);
-                        }}
+                        onClick={() => onQuickApprove(o)}
                       >
                         <IconCheck size={12} /> İşlendi işaretle
                       </button>
@@ -629,17 +623,14 @@ export default function OgrenciHaftalikTakvim({
                         return (
                           <div
                             key={o.id}
-                            role="button"
-                            tabIndex={0}
                             className={`od-board-card is-${k} accent-${accent}`}
-                            onClick={() => openChip(o)}
-                            onKeyDown={(e) => {
-                              if (e.key === 'Enter' || e.key === ' ') {
-                                e.preventDefault();
-                                openChip(o);
-                              }
-                            }}
                           >
+                            <button
+                              type="button"
+                              className="od-board-card-open"
+                              aria-label={`${resolveDersLabel(o, useKisaAd)} (${o.start_time.slice(0, 5)}–${o.end_time.slice(0, 5)}) detayını aç`}
+                              onClick={() => openChip(o)}
+                            />
                             <div className="od-board-card-top">
                               <span className="od-board-time">
                                 {o.start_time.slice(0, 5)}–{o.end_time.slice(0, 5)}
@@ -650,10 +641,7 @@ export default function OgrenciHaftalikTakvim({
                                   className="od-board-card-check"
                                   aria-label={`${resolveDersLabel(o, useKisaAd)} işlendi işaretle`}
                                   title="İşlendi olarak işaretle"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    onQuickApprove(o);
-                                  }}
+                                  onClick={() => onQuickApprove(o)}
                                 >
                                   <IconCheck size={12} />
                                 </button>

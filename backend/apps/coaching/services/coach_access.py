@@ -128,14 +128,53 @@ def scoped_student_ids(user):
     return allowed
 
 
-def user_can_access_student(user, student_id):
-    allowed = scoped_student_ids(user)
-    if allowed is None:
+def user_can_access_student(user, student_id, *, visibility_verified: bool = False):
+    if is_resource_admin(user):
         return True
     try:
-        return int(student_id) in allowed
+        sid = int(student_id)
     except (TypeError, ValueError):
         return False
+
+    coach_profile = get_coach_profile(user)
+    if coach_profile is not None:
+        from apps.coaching.models import CoachStudentAssignment
+
+        has_open = CoachStudentAssignment.objects.filter(
+            coach=coach_profile,
+            student_id=sid,
+            end_date__isnull=True,
+            is_primary=True,
+        ).exists()
+        if not has_open:
+            return False
+        if visibility_verified:
+            return True
+
+        from apps.coaching.services.coach_student_visibility import (
+            portal_visible_student_ids,
+            release_hidden_coach_assignments,
+        )
+
+        if sid in portal_visible_student_ids([sid]):
+            return True
+        release_hidden_coach_assignments([sid])
+        return False
+
+    if hasattr(getattr(user, 'personel', None), 'coach_profile'):
+        return False
+
+    from apps.coaching.assignment_manual.models import ManualAssignment
+    from apps.student_resources.models import StudentResourceAssignment
+
+    return (
+        StudentResourceAssignment.objects.filter(
+            coach=user, is_active=True, student_id=sid,
+        ).exists()
+        or ManualAssignment.objects.filter(
+            coach=user, is_active=True, student_id=sid,
+        ).exists()
+    )
 
 
 def filter_by_student_scope(queryset, user, student_field='student_id'):

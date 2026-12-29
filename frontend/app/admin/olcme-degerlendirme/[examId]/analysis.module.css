@@ -154,8 +154,15 @@
 .studentTable th.stickyB { z-index: 3; }
 .studentTable .stickyA { min-width: 64px; width: 64px; }
 
-.sortTh { cursor: pointer; user-select: none; }
-.sortTh:hover { color: #0f172a; }
+.sortTh { user-select: none; }
+.sortBtn {
+  display: inline-flex; align-items: center; gap: 2px;
+  border: 0; background: none; padding: 4px 0; margin: 0;
+  font: inherit; color: inherit; text-transform: inherit; letter-spacing: inherit;
+  cursor: pointer; min-height: 24px;
+}
+.sortBtn:hover { color: #0f172a; }
+.sortBtn:focus-visible { outline: 2px solid #0262a7; outline-offset: 2px; border-radius: 4px; }
 .sortOn, .sortOff { margin-left: 4px; font-size: 9px; }
 .sortOff { opacity: 0.25; }
 

@@ -298,8 +298,9 @@ function safeSheetName(raw: string, used: Set<string>): string {
 }
 
 function csvEscape(value: string): string {
-  if (/[;"\n\r]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
-  return value;
+  const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value;
+  if (/[;"\n\r]/.test(safe)) return `"${safe.replace(/"/g, '""')}"`;
+  return safe;
 }
 
 function attendanceText(value: string, markAttendance: boolean): string {

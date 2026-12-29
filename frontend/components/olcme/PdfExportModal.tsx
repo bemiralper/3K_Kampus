@@ -23,6 +23,7 @@ import {
   type SectionAvgInfo, type SinifAvgInfo,
 } from './pdfExport';
 import { analysisApi } from './api';
+import { useModalScrollLock } from '@/hooks/useModalScrollLock';
 import type { RankingItem, StudentAnalysis, RankingSectionInfo } from './types';
 import { WsSelect } from './workspace/controls/WsControls';
 import p from './pdfExportStudio.module.css';
@@ -69,6 +70,7 @@ export default function PdfExportModal(props: PdfExportModalProps) {
 
   const [portalRoot, setPortalRoot] = useState<HTMLElement | null>(null);
   useEffect(() => { setPortalRoot(document.body); }, []);
+  useModalScrollLock(Boolean(portalRoot));
 
   const [sortBy, setSortBy] = useState<SortField>(examType === 'YKS_AYT' ? 'kurum_sira' : 'puan');
   const [alanFilter, setAlanFilter] = useState<string | null>(null);

@@ -27,6 +27,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { examApi } from '../api';
+import { useModalScrollLock } from '@/hooks/useModalScrollLock';
 import './sinav-roster-notify.css';
 
 type Preview = Awaited<ReturnType<typeof examApi.hatirlatmaPreview>>;
@@ -272,6 +273,7 @@ export default function SinavRosterNotifyModal({
       cancelRef.current = true;
     };
   }, []);
+  useModalScrollLock(mounted);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

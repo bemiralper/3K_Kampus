@@ -589,3 +589,77 @@ class OlcmePublishDispatchTest(TestCase):
                 send.assert_called_once()
                 self.assertEqual(send.call_args.kwargs['include_student'], expected_student)
                 self.assertEqual(send.call_args.kwargs['veli_ids'], expected_velis)
+
+    def test_send_now_karne_background_queues_with_filters_and_runs_async(self):
+        """Banner send-now background=True veya büyük listede PDF'i senkron üretmeden kuyruğa atar."""
+        answer = self._grade()
+        veli = OgrenciVeli.objects.get(ogrenci=self.present)
+        with patch('apps.coaching.application.olcme_publish._send_karnes') as sync_send:
+            res = self.client.post(
+                f'{EXAMS_URL}{self.exam.id}/publish-dispatch/send-now/',
+                {
+                    'kind': 'karne',
+                    'background': True,
+                    'expected_recipients': 1,
+                    'include_veli': True,
+                    'include_student': False,
+                    'answer_ids': [answer.id],
+                    'veli_ids': [veli.id],
+                    'excluded_student_ids': [self.present.id],
+                    'excluded_veli_ids': [],
+                },
+                format='json', **self.headers,
+            )
+            sync_send.assert_not_called()
+
+        self.assertEqual(res.status_code, 200, res.content[:400])
+        body = res.json()
+        self.assertTrue(body['ok'])
+        self.assertTrue(body['async'])
+        self.assertEqual(body['queued'], 1)
+        self.assertTrue(body.get('campaign_id'))
+
+        with patch(
+            'apps.coaching.application.olcme_karne_pdf.render_karne_pdf',
+            return_value=b'%PDF-1.4 x',
+        ), patch(
+            'apps.coaching.application.olcme_karne_notify.dispatch_event',
+        ) as dispatch:
+            dispatch.return_value = type(
+                'R', (), {'success': True, 'errors': [], 'message_status': 'QUEUED', 'message_id': None},
+            )()
+            summary = process_due(exam_id=self.exam.id)
+
+        self.assertEqual(summary['sent'], 1)
+        self.assertEqual(dispatch.call_count, 1)
+        self.assertIn(f':veli:{veli.id}', dispatch.call_args.kwargs['source'].ref_id)
+
+    def test_send_now_karne_auto_queues_when_above_chunk_limit(self):
+        """background flag olmadan bile KARNE_CHUNK üstü istek otomatik kuyruğa girer."""
+        from apps.coaching.application.olcme_publish import KARNE_CHUNK
+
+        session = ExamSession.objects.create(
+            exam=self.exam, status=ExamSession.Status.COMPLETED, original_filename='x.dat',
+        )
+        answers = []
+        for idx in range(KARNE_CHUNK + 1):
+            ogr = self._ogr(f'Öğr{idx}', 'Test', f'0532000{idx:04d}', f'0533000{idx:04d}')
+            answers.append(
+                StudentAnswer.objects.create(session=session, student=ogr, raw_student_id=str(idx)),
+            )
+        with patch('apps.coaching.application.olcme_publish._send_karnes') as sync_send:
+            res = self.client.post(
+                f'{EXAMS_URL}{self.exam.id}/publish-dispatch/send-now/',
+                {
+                    'kind': 'karne',
+                    'include_veli': True,
+                    'include_student': True,
+                    'answer_ids': [a.id for a in answers],
+                },
+                format='json', **self.headers,
+            )
+            sync_send.assert_not_called()
+
+        self.assertEqual(res.status_code, 200, res.content[:400])
+        self.assertTrue(res.json()['async'])
+        self.assertEqual(res.json()['queued'], KARNE_CHUNK + 1)

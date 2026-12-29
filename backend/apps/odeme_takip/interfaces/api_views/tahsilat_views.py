@@ -40,8 +40,18 @@ def tahsilat_list(request):
         if val:
             filters[key] = val
 
-    tahsilatlar = service.get_all(kurum_id, sube_id, egitim_yili_id, filters if filters else None)
-    return Response([_serialize_tahsilat(th) for th in tahsilatlar])
+    from apps.finans.application.islem_masrafi_service import IslemMasrafiService
+    from apps.finans.domain.islem_masrafi import IslemMasrafiKaynakTipi
+
+    tahsilatlar = list(
+        service.get_all(kurum_id, sube_id, egitim_yili_id, filters if filters else None)
+    )
+    masraf_map = IslemMasrafiService.get_map_by_kaynak(
+        IslemMasrafiKaynakTipi.TAHSILAT, [th.id for th in tahsilatlar],
+    )
+    return Response([
+        _serialize_tahsilat(th, masraf=masraf_map.get(th.id)) for th in tahsilatlar
+    ])
 
 
 @api_view(['POST'])

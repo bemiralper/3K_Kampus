@@ -10,7 +10,7 @@ import {
   type DonemTatilGun,
   type PaketDersi,
 } from '@/lib/ozel-ders-api';
-import { type PeriodRow } from './haftalikGridUtils';
+import { todayIso, type PeriodRow } from './haftalikGridUtils';
 import { formatSaatFromDakika } from './slotSure';
 import OgrenciHaftalikTakvim from './OgrenciHaftalikTakvim';
 import { Badge } from './ozelDersUi';
@@ -121,7 +121,7 @@ export default function OgrenciProgramWorkspace({
 
   const quotaRows = useMemo(() => {
     const assignedMap = new Map<number, number>();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = todayIso();
     for (const s of sortedLessons) {
       if (s.bitis_tarihi && s.bitis_tarihi < today) continue;
       assignedMap.set(s.ders, (assignedMap.get(s.ders) || 0) + 1);

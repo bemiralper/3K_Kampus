@@ -143,6 +143,15 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
     def _gate_exam(self, request, exam_pk):
         return get_exam_or_response(request, exam_pk)
 
+    @staticmethod
+    def _locked_error(exam):
+        if exam.is_locked:
+            return Response(
+                {'error': 'Sınav kilitli — kilit açılmadan cevap anahtarı değiştirilemez.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return None
+
     def list(self, request, *args, **kwargs):
         _, err = self._gate_exam(request, self.kwargs.get('exam_pk'))
         if err:
@@ -150,9 +159,11 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
         return super().list(request, *args, **kwargs)
 
     def create(self, request, *args, **kwargs):
-        _, err = self._gate_exam(request, self.kwargs.get('exam_pk'))
+        exam, err = self._gate_exam(request, self.kwargs.get('exam_pk'))
         if err:
             return err
+        if lock_err := self._locked_error(exam):
+            return lock_err
         return super().create(request, *args, **kwargs)
 
     def retrieve(self, request, *args, **kwargs):
@@ -171,6 +182,8 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
         exam, err = self._gate_exam(request, self.kwargs.get('exam_pk'))
         if err:
             return err
+        if lock_err := self._locked_error(exam):
+            return lock_err
         resp = super().destroy(request, *args, **kwargs)
         from ..services.status_sync import sync_exam_completion_status
         sync_exam_completion_status(exam)
@@ -206,6 +219,8 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
         exam, err = get_exam_or_response(request, exam_pk)
         if err:
             return err
+        if lock_err := self._locked_error(exam):
+            return lock_err
 
         ser = BulkAnswerKeyImportSerializer(data=request.data)
         ser.is_valid(raise_exception=True)
@@ -451,6 +466,8 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
         if err:
             return err
         answer_key = self.get_object()
+        if lock_err := self._locked_error(answer_key.exam):
+            return lock_err
         item_id = request.data.get('item_id')
         try:
             item = answer_key.items.get(pk=item_id)
@@ -496,6 +513,8 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
         if err:
             return err
         answer_key = self.get_object()
+        if lock_err := self._locked_error(answer_key.exam):
+            return lock_err
         payload = request.data.get('items', [])
         if not isinstance(payload, list):
             return Response({'error': 'items bir liste olmalıdır.'}, status=400)
@@ -537,6 +556,8 @@ class AnswerKeyViewSet(viewsets.ModelViewSet):
         if err:
             return err
         answer_key = self.get_object()
+        if lock_err := self._locked_error(answer_key.exam):
+            return lock_err
         texts = request.data.get('texts', [])
         create_if_missing = bool(request.data.get('create_if_missing', False))
         dry_run = bool(request.data.get('dry_run', False))

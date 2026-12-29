@@ -226,10 +226,12 @@ def calculate_student_private_lesson_summary(
     ek_ders = 0
     iptal_ders = 0
 
-    from apps.ozel_ders.services.sync_service import resolve_paket_dersleri
+    from apps.ozel_ders.services.program_service import _ogrenci_sinif_map
+    from apps.ozel_ders.services.sync_service import resolve_paket_dersleri_batch
 
+    paket_ders_map = resolve_paket_dersleri_batch(programs)
     for p in programs:
-        for d in resolve_paket_dersleri(p):
+        for d in paket_ders_map.get(p.id, []):
             _ders_entry(
                 d['id'],
                 ders_ad=d.get('ad', ''),
@@ -292,15 +294,11 @@ def calculate_student_private_lesson_summary(
     primary = programs[0] if programs else None
     paketler = [{'id': p.id, 'ad': _paket_ad(p)} for p in programs]
 
-    sinif_ad = ''
-    # Ogrenci modelinde sinif ilişkisi değişken olabilir
-    for attr in ('sinif', 'aktif_sinif', 'sinif_obj'):
-        obj = getattr(ogrenci, attr, None)
-        if obj is not None:
-            sinif_ad = getattr(obj, 'ad', None) or str(obj)
-            break
-    if not sinif_ad:
-        sinif_ad = getattr(ogrenci, 'sinif_ad', '') or ''
+    sinif_ad = _ogrenci_sinif_map(
+        [ogrenci.id],
+        kurum_id=kurum_id,
+        egitim_yili_id=primary.egitim_yili_id if primary else None,
+    ).get(ogrenci.id)
 
     return {
         'ogrenci_id': ogrenci.id,

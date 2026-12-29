@@ -120,6 +120,7 @@ export default function HakedisTakibiClient() {
   const scope = `${contextKey}:${yil}:${ay}`;
 
   const [viewMode, setViewMode] = useState<'defter' | 'ogretmen'>('defter');
+  const [forceUnpaginated, setForceUnpaginated] = useState(false);
   const [data, setData] = useState<Awaited<ReturnType<typeof fetchHakedisPage>> & { scope: string; requestKey: string }>();
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -145,7 +146,8 @@ export default function HakedisTakibiClient() {
   const requestSequence = useRef(0);
   const activeScope = useRef(scope);
   activeScope.current = scope;
-  const requestKey = JSON.stringify([scope, page, status, query.trim(), teacher, student, lesson]);
+  const useUnpaginated = viewMode === 'ogretmen' && forceUnpaginated;
+  const requestKey = JSON.stringify([scope, useUnpaginated ? 0 : page, status, query.trim(), teacher, student, lesson]);
   const latestRequest = useRef(requestKey);
   latestRequest.current = requestKey;
   const loaded = data?.scope === scope;
@@ -164,13 +166,25 @@ export default function HakedisTakibiClient() {
       const payload = await fetchHakedisPage({
         yil,
         ay,
-        page,
+        page: useUnpaginated ? undefined : page,
         durum: status || undefined,
         q: query.trim() || undefined,
         ogretmen_id: teacher || undefined,
         ogrenci_id: student || undefined,
         ders_id: lesson || undefined,
       });
+      if (
+        !useUnpaginated &&
+        viewMode === 'ogretmen' &&
+        payload.pagination &&
+        !payload.pagination.teacher_summary &&
+        payload.pagination.filtered_count > payload.rows.length
+      ) {
+        if (sequence === requestSequence.current && latestRequest.current === requestKey) {
+          setForceUnpaginated(true);
+        }
+        return;
+      }
       if (payload.pagination && page > 1 && payload.pagination.filtered_count <= (page - 1) * pageSize) {
         if (sequence === requestSequence.current && latestRequest.current === requestKey) {
           setPage(Math.max(1, Math.ceil(payload.pagination.filtered_count / pageSize)));
@@ -188,7 +202,7 @@ export default function HakedisTakibiClient() {
     } finally {
       if (sequence === requestSequence.current && latestRequest.current === requestKey) setLoading(false);
     }
-  }, [ready, scope, yil, ay, page, status, query, teacher, student, lesson, requestKey]);
+  }, [ready, scope, useUnpaginated, viewMode, yil, ay, page, status, query, teacher, student, lesson, requestKey]);
 
   const currentLoad = useRef(load);
   currentLoad.current = load;
@@ -233,6 +247,24 @@ export default function HakedisTakibiClient() {
   const filteredByUser = Boolean(status || query || teacher || student || lesson);
 
   const teacherSummary = useMemo(() => {
+    if (pagination?.teacher_summary) {
+      return pagination.teacher_summary.map((item) => ({
+        ogretmen: item.ogretmen,
+        ogretmen_ad: item.ogretmen_ad,
+        dersler: new Set(
+          item.dersler.map((d) =>
+            resolveDersLabel({ ders_ad: d.ad, ders_kisa_ad: d.kisa_ad }, useKisaAd),
+          ),
+        ),
+        count: item.count,
+        sureDk: item.sure_dk,
+        taslak: item.taslak,
+        inceleme: item.inceleme,
+        onayli: item.onayli,
+        bordro: item.bordro,
+        tutar: Math.round(item.tutar * 100),
+      }));
+    }
     const map = new Map<
       number,
       {
@@ -275,7 +307,7 @@ export default function HakedisTakibiClient() {
       if (r.durum !== 'IPTAL') entry.tutar += Math.round(r.tutar * 100);
     }
     return [...map.values()].sort((a, b) => b.tutar - a.tutar || a.ogretmen_ad.localeCompare(b.ogretmen_ad, 'tr'));
-  }, [filtered, useKisaAd]);
+  }, [pagination, filtered, useKisaAd]);
 
   function resetSelection() {
     setSelected([]);
@@ -554,10 +586,32 @@ export default function HakedisTakibiClient() {
 
           <Segmented
             value={viewMode}
-            onChange={setViewMode}
+            onChange={(next) => {
+              setViewMode(next);
+              if (
+                next === 'ogretmen' &&
+                pagination &&
+                !pagination.teacher_summary &&
+                pagination.filtered_count > rows.length
+              ) {
+                setForceUnpaginated(true);
+              } else if (next === 'defter' && forceUnpaginated) {
+                setForceUnpaginated(false);
+              }
+            }}
             options={[
               { value: 'defter', label: 'Oturum Defteri' },
-              { value: 'ogretmen', label: `Öğretmen Özeti (${teacherSummary.length})` },
+              {
+                value: 'ogretmen',
+                label:
+                  pagination?.teacher_summary ||
+                  !pagination ||
+                  pagination.filtered_count <= rows.length
+                    ? `Öğretmen Özeti (${teacherSummary.length})`
+                    : !filteredByUser && pagination.teachers
+                      ? `Öğretmen Özeti (${pagination.teachers.length})`
+                      : 'Öğretmen Özeti',
+              },
             ]}
           />
 

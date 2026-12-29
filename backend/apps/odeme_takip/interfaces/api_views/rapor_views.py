@@ -3,7 +3,7 @@ Rapor API Views — Dashboard istatistikleri & Öğrenci Risk Skoru
 """
 from datetime import date, timedelta
 
-from django.db.models import Sum, Avg, Count, F, Q, ExpressionWrapper, DurationField, Exists, OuterRef
+from django.db.models import Sum, Avg, Count, F, Q, Min, ExpressionWrapper, DurationField, Exists, OuterRef
 from django.utils import timezone
 
 from rest_framework.decorators import api_view, permission_classes
@@ -115,21 +115,27 @@ def dashboard_ozet(request):
         tahsilat_turu=TahsilatTuru.IADE
     ).aggregate(t=Sum('tutar'))['t'] or 0
 
-    # Ortalama tahsil süresi: ödenen taksitlerde (vade → tahsilat tarihi arası gün)
-    odenen_taksitler = Taksit.objects.filter(
-        sozlesme__in=base_qs,
-        durum=TaksitDurum.ODENDI,
-        vade_tarihi__isnull=False,
-    ).prefetch_related('tahsilatlar')
+    # Ortalama tahsil süresi: ödenen taksitlerde (vade → ilk aktif tahsilat tarihi arası gün)
+    odenen_taksit_tarihleri = (
+        Taksit.objects.filter(
+            sozlesme__in=base_qs,
+            durum=TaksitDurum.ODENDI,
+            vade_tarihi__isnull=False,
+        )
+        .annotate(
+            ilk_tahsilat_tarihi=Min(
+                'tahsilatlar__tahsilat_tarihi',
+                filter=Q(tahsilatlar__durum=TahsilatDurum.AKTIF),
+            )
+        )
+        .values_list('vade_tarihi', 'ilk_tahsilat_tarihi')
+    )
 
     toplam_gun = 0
     tahsil_sayisi = 0
-    for taksit in odenen_taksitler:
-        # İlk aktif tahsilat tarihini al
-        ilk_tahsilat = taksit.tahsilatlar.filter(durum=TahsilatDurum.AKTIF).order_by('tahsilat_tarihi').first()
-        if ilk_tahsilat and ilk_tahsilat.tahsilat_tarihi and taksit.vade_tarihi:
-            fark = (ilk_tahsilat.tahsilat_tarihi - taksit.vade_tarihi).days
-            toplam_gun += fark
+    for vade_tarihi, ilk_tahsilat_tarihi in odenen_taksit_tarihleri:
+        if ilk_tahsilat_tarihi and vade_tarihi:
+            toplam_gun += (ilk_tahsilat_tarihi - vade_tarihi).days
             tahsil_sayisi += 1
 
     ort_tahsil_suresi = round(toplam_gun / tahsil_sayisi, 1) if tahsil_sayisi > 0 else 0

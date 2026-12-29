@@ -17,6 +17,7 @@ import {
 import { EXAM_STATUS, EXAM_TYPES } from '../../types';
 import type { ExamDetail, ExamStatusValue } from '../../types';
 import { optionalQuestionCount } from '../../section-ranges';
+import { useOlcmePermissions } from '../../useOlcmePath';
 import w from '../theme.module.css';
 
 const labelOf = (list: readonly { readonly value: string; readonly label: string }[], v: string) =>
@@ -62,6 +63,7 @@ export default function ExamTopBar({
   onCopy: () => void;
   onDelete: () => void;
 }) {
+  const { canWrite } = useOlcmePermissions();
   const [statusOpen, setStatusOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
@@ -109,13 +111,13 @@ export default function ExamTopBar({
             <button
               type="button"
               className={`${w.statusPill} ${w[`status${currentIdx}`] ?? ''}`}
-              disabled={statusBusy || exam.is_locked}
-              title={exam.is_locked ? 'Kilitli sınavın durumu değiştirilemez.' : 'Sınav durumunu değiştir'}
+              disabled={statusBusy || exam.is_locked || !canWrite}
+              title={!canWrite ? 'Salt okunur yetki — durum değiştirilemez.' : exam.is_locked ? 'Kilitli sınavın durumu değiştirilemez.' : 'Sınav durumunu değiştir'}
               onClick={() => setStatusOpen(v => !v)}
             >
               <span className={w.statusDot} />
               <span>{statusBusy ? 'Kaydediliyor…' : currentStatus.label}</span>
-              {!exam.is_locked && <ChevronDown size={12} />}
+              {!exam.is_locked && canWrite && <ChevronDown size={12} />}
             </button>
 
             {statusOpen && (
@@ -232,9 +234,9 @@ export default function ExamTopBar({
             <button
               type="button"
               className={w.btn}
-              disabled={busy}
+              disabled={busy || !canWrite}
               onClick={onToggleLock}
-              title={exam.is_locked ? 'Kilidi aç' : 'Sınavı kilitle'}
+              title={!canWrite ? 'Salt okunur yetki — işlem yapılamaz.' : exam.is_locked ? 'Kilidi aç' : 'Sınavı kilitle'}
             >
               {exam.is_locked ? <Unlock size={15} /> : <Lock size={15} />}
               <span>{exam.is_locked ? 'Kilidi Aç' : 'Kilitle'}</span>
@@ -243,9 +245,9 @@ export default function ExamTopBar({
             <button
               type="button"
               className={w.btn}
-              disabled={busy}
+              disabled={busy || !canWrite}
               onClick={onCopy}
-              title="Sınavı kopyala"
+              title={!canWrite ? 'Salt okunur yetki — kopyalanamaz.' : 'Sınavı kopyala'}
             >
               <Copy size={15} />
               <span>Kopyala</span>
@@ -255,7 +257,7 @@ export default function ExamTopBar({
               <button
                 type="button"
                 className={w.btn}
-                disabled={busy}
+                disabled={busy || !canWrite}
                 aria-label="Diğer sınav işlemleri"
                 onClick={() => setMoreOpen(v => !v)}
                 style={{ padding: '0 10px' }}
@@ -267,6 +269,8 @@ export default function ExamTopBar({
                   <button
                     type="button"
                     role="menuitem"
+                    disabled={exam.is_locked || !canWrite}
+                    title={exam.is_locked ? 'Kilitli sınav listeden kaldırılamaz.' : undefined}
                     className={`${w.menuItem} ${w.menuItemDanger}`}
                     onClick={() => {
                       setMoreOpen(false);

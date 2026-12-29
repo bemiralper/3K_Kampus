@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import {
   AlertTriangle,
   ArrowRight,
@@ -21,6 +21,7 @@ import {
   X,
 } from 'lucide-react';
 import { examApi, puanAyarlariApi } from '../../api';
+import { useOlcmePermissions } from '../../useOlcmePath';
 import {
   BOOKLET_TYPES,
   EXAM_TYPES,
@@ -119,6 +120,8 @@ export default function SetupStage({
   onExamUpdate: (e: ExamDetail) => void;
   onSelectStage: (stage: StageKey) => void;
 }) {
+  const { canWrite } = useOlcmePermissions();
+  const uid = useId();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [subSaving, setSubSaving] = useState(false);
@@ -157,9 +160,9 @@ export default function SetupStage({
       examApi.sinifSeviyeleri().catch(() => [] as LookupItem[]),
       examApi.denemePaketleri().catch(() => [] as LookupItem[]),
     ]).then(([sf, sv, pk]) => {
-      setSiniflar(sf);
-      setSinifSeviyeleri(sv);
-      setPaketler(pk);
+      setSiniflar(Array.isArray(sf) ? sf : []);
+      setSinifSeviyeleri(Array.isArray(sv) ? sv : []);
+      setPaketler(Array.isArray(pk) ? pk : []);
       setLookupsLoaded(true);
     });
   }, []);
@@ -398,7 +401,10 @@ export default function SetupStage({
                 <button
                   type="button"
                   className={`${w.btnPrimary} ${w.btnSm}`}
+                  disabled={!canWrite}
+                  title={!canWrite ? 'Salt okunur yetki — düzenleme yapılamaz.' : undefined}
                   onClick={() => {
+                    if (!canWrite) return;
                     setEditForm(buildForm());
                     setConfirmTypeRebuild(false);
                     setError('');
@@ -466,6 +472,7 @@ export default function SetupStage({
                     <WsSwitch
                       checked={exam.include_optional_philosophy !== false}
                       onChange={handleOptionalPhil}
+                      disabled={exam.is_locked || !canWrite}
                       label="Felsefe (Seçmeli)"
                       hint={optionalPhilosophyHint(exam.exam_type)}
                     />
@@ -494,8 +501,8 @@ export default function SetupStage({
             ) : (
               <div className={w.formGrid}>
                 <div className={`${w.field} ${w.fieldFull}`}>
-                  <label className={w.label}>Sınav adı</label>
-                  <input className={w.input} value={ef.name} onChange={e => setEf({ name: e.target.value })} />
+                  <label className={w.label} htmlFor={`${uid}-exam-name`}>Sınav adı</label>
+                  <input id={`${uid}-exam-name`} className={w.input} value={ef.name} onChange={e => setEf({ name: e.target.value })} />
                 </div>
 
                 <div className={`${w.field} ${w.fieldFull}`}>
@@ -517,8 +524,9 @@ export default function SetupStage({
                 </div>
 
                 <div className={w.field}>
-                  <label className={w.label}>Süre (dk)</label>
+                  <label className={w.label} htmlFor={`${uid}-exam-duration`}>Süre (dk)</label>
                   <input
+                    id={`${uid}-exam-duration`}
                     type="number"
                     min={1}
                     className={w.input}
@@ -553,13 +561,15 @@ export default function SetupStage({
                     ariaLabel="Yanlış düzeltme"
                     value={PENALTY_OPTIONS.some(op => op.value === ef.wrong_answer_count) ? ef.wrong_answer_count : '4'}
                     options={PENALTY_OPTIONS}
+                    disabled={exam.is_locked}
                     onChange={v => setEf({ wrong_answer_count: v })}
                   />
                 </div>
 
                 <div className={`${w.field} ${w.fieldFull}`}>
-                  <label className={w.label}>Açıklama</label>
+                  <label className={w.label} htmlFor={`${uid}-exam-desc`}>Açıklama</label>
                   <textarea
+                    id={`${uid}-exam-desc`}
                     className={w.textarea}
                     value={ef.description}
                     placeholder="İsteğe bağlı sınav notu…"
@@ -573,6 +583,7 @@ export default function SetupStage({
                       <WsSwitch
                         checked={exam.include_optional_philosophy !== false}
                         onChange={handleOptionalPhil}
+                        disabled={exam.is_locked || !canWrite}
                         label="Felsefe (Seçmeli) dahil"
                         hint={optionalPhilosophyHint(ef.exam_type)}
                       />
@@ -593,6 +604,7 @@ export default function SetupStage({
                       <WsSwitch
                         checked={ef.per_section_penalty}
                         onChange={v => setEf({ per_section_penalty: v })}
+                        disabled={exam.is_locked}
                         label="Bölüm bazlı ceza"
                         hint="Yanlış düzeltmesi her ders bölümünde ayrı uygulanır."
                       />
@@ -622,6 +634,8 @@ export default function SetupStage({
             <button
               type="button"
               className={showSessionForm ? `${w.btn} ${w.btnSm}` : `${w.btnPrimary} ${w.btnSm}`}
+              disabled={!canWrite || exam.is_locked}
+              title={!canWrite ? 'Salt okunur yetki — oturum eklenemez.' : exam.is_locked ? 'Kilitli sınava oturum eklenemez.' : undefined}
               onClick={() => {
                 setShowSessionForm(v => !v);
                 setSessionErr('');
@@ -638,8 +652,9 @@ export default function SetupStage({
                 {sessionErr && <p className={w.errInline} role="alert">{sessionErr}</p>}
                 <div className={w.formGrid}>
                   <div className={w.field}>
-                    <label className={w.label}>Oturum adı</label>
+                    <label className={w.label} htmlFor={`${uid}-new-sess-name`}>Oturum adı</label>
                     <input
+                      id={`${uid}-new-sess-name`}
                       className={w.input}
                       value={sessionForm.name}
                       placeholder="1. Oturum"
@@ -655,8 +670,9 @@ export default function SetupStage({
                     />
                   </div>
                   <div className={w.field}>
-                    <label className={w.label}>Başlangıç</label>
+                    <label className={w.label} htmlFor={`${uid}-new-sess-start`}>Başlangıç</label>
                     <input
+                      id={`${uid}-new-sess-start`}
                       type="time"
                       className={w.input}
                       value={sessionForm.start_time}
@@ -668,8 +684,9 @@ export default function SetupStage({
                     />
                   </div>
                   <div className={w.field}>
-                    <label className={w.label}>Süre (dk)</label>
+                    <label className={w.label} htmlFor={`${uid}-new-sess-dur`}>Süre (dk)</label>
                     <input
+                      id={`${uid}-new-sess-dur`}
                       type="number"
                       min={1}
                       className={w.input}
@@ -683,8 +700,9 @@ export default function SetupStage({
                     />
                   </div>
                   <div className={w.field}>
-                    <label className={w.label}>Bitiş (otomatik)</label>
+                    <label className={w.label} htmlFor={`${uid}-new-sess-end`}>Bitiş (otomatik)</label>
                     <input
+                      id={`${uid}-new-sess-end`}
                       type="time"
                       className={w.input}
                       value={sessionForm.end_time}
@@ -722,6 +740,7 @@ export default function SetupStage({
                     key={sess.id}
                     session={sess}
                     index={idx}
+                    disabled={!canWrite || exam.is_locked}
                     onRemove={handleRemoveSession}
                     onUpdate={handleUpdateSession}
                   />
@@ -807,13 +826,13 @@ export default function SetupStage({
       </section>
 
       {/* ── TYT-AYT Bağlantısı (Yalnız AYT) ──────────────────────────────── */}
-      {isAyt && <TytLinkBox exam={exam} onExamUpdate={onExamUpdate} />}
+      {isAyt && <TytLinkBox exam={exam} canWrite={canWrite} onExamUpdate={onExamUpdate} />}
 
       {/* ── Bölümler & Ders Yapısı (Katlanır) ────────────────────────────── */}
       <SectionsPanel exam={exam} onExamUpdate={onExamUpdate} />
       {showEnsureSubBtn && (
         <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: -8 }}>
-          <button type="button" className={`${w.btnPrimary} ${w.btnSm}`} onClick={handleEnsureSub} disabled={subSaving}>
+          <button type="button" className={`${w.btnPrimary} ${w.btnSm}`} onClick={handleEnsureSub} disabled={subSaving || !canWrite || exam.is_locked}>
             {subSaving ? <Loader2 size={14} className="animate-spin" /> : <Plus size={14} />}
             {subSaving ? 'Ekleniyor…' : 'Alt dersleri ekle'}
           </button>
@@ -863,14 +882,17 @@ export default function SetupStage({
 function SessionItemCard({
   session,
   index,
+  disabled = false,
   onRemove,
   onUpdate,
 }: {
   session: ExamSessionItem;
   index: number;
+  disabled?: boolean;
   onRemove: (id: number) => void;
   onUpdate: (id: number, data: Record<string, unknown>) => Promise<boolean>;
 }) {
+  const sessUid = useId();
   const [editing, setEditing] = useState(false);
   const [saving, setSaving] = useState(false);
   const [confirmDel, setConfirmDel] = useState(false);
@@ -913,16 +935,17 @@ function SessionItemCard({
         {err && <p className={w.errInline} role="alert">{err}</p>}
         <div className={w.formGrid}>
           <div className={w.field}>
-            <label className={w.label}>Oturum adı</label>
-            <input className={w.input} value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} />
+            <label className={w.label} htmlFor={`${sessUid}-name`}>Oturum adı</label>
+            <input id={`${sessUid}-name`} className={w.input} value={form.name} onChange={e => setForm(p => ({ ...p, name: e.target.value }))} />
           </div>
           <div className={w.field}>
             <span className={w.label}>Tarih</span>
             <WsDatePicker ariaLabel="Oturum tarihi" value={form.session_date} onChange={v => setForm(p => ({ ...p, session_date: v }))} />
           </div>
           <div className={w.field}>
-            <label className={w.label}>Başlangıç</label>
+            <label className={w.label} htmlFor={`${sessUid}-start`}>Başlangıç</label>
             <input
+              id={`${sessUid}-start`}
               type="time"
               className={w.input}
               value={form.start_time}
@@ -934,8 +957,9 @@ function SessionItemCard({
             />
           </div>
           <div className={w.field}>
-            <label className={w.label}>Süre (dk)</label>
+            <label className={w.label} htmlFor={`${sessUid}-dur`}>Süre (dk)</label>
             <input
+              id={`${sessUid}-dur`}
               type="number"
               min={1}
               className={w.input}
@@ -948,8 +972,8 @@ function SessionItemCard({
             />
           </div>
           <div className={w.field}>
-            <label className={w.label}>Bitiş (otomatik)</label>
-            <input type="time" className={w.input} value={form.end_time} onChange={e => setForm(p => ({ ...p, end_time: e.target.value }))} />
+            <label className={w.label} htmlFor={`${sessUid}-end`}>Bitiş (otomatik)</label>
+            <input id={`${sessUid}-end`} type="time" className={w.input} value={form.end_time} onChange={e => setForm(p => ({ ...p, end_time: e.target.value }))} />
           </div>
           <div className={w.field}>
             <span className={w.label}>Gün tercihi</span>
@@ -1015,6 +1039,7 @@ function SessionItemCard({
               <button
                 type="button"
                 className={`${w.btn} ${w.btnSm}`}
+                disabled={disabled}
                 onClick={() => {
                   setForm({
                     name: session.name,
@@ -1034,6 +1059,7 @@ function SessionItemCard({
               <button
                 type="button"
                 className={w.btnGhostIcon}
+                disabled={disabled}
                 aria-label={`${session.name} oturumunu kaldır`}
                 onClick={() => setConfirmDel(true)}
               >
@@ -1059,9 +1085,11 @@ function SessionItemCard({
 
 function TytLinkBox({
   exam,
+  canWrite,
   onExamUpdate,
 }: {
   exam: ExamDetail;
+  canWrite: boolean;
   onExamUpdate: (e: ExamDetail) => void;
 }) {
   const [tytExams, setTytExams] = useState<
@@ -1128,7 +1156,7 @@ function TytLinkBox({
                 <button type="button" className={w.confirmNo} disabled={busy} onClick={() => setConfirmUnlink(false)}>İptal</button>
               </div>
             ) : (
-              <button type="button" className={`${w.btn} ${w.btnSm}`} disabled={busy} onClick={() => setConfirmUnlink(true)}>
+              <button type="button" className={`${w.btn} ${w.btnSm}`} disabled={busy || !canWrite || exam.is_locked} onClick={() => setConfirmUnlink(true)}>
                 <X size={13} />
                 Bağlantıyı kaldır
               </button>
@@ -1144,7 +1172,7 @@ function TytLinkBox({
                   <div style={{ fontSize: 12, opacity: 0.85 }}>Puan hesaplaması şimdilik yalnız AYT netleriyle yapılır.</div>
                 </div>
               </div>
-              <button type="button" className={`${w.btnPrimary} ${w.btnSm}`} onClick={() => setOpen(v => !v)}>
+              <button type="button" className={`${w.btnPrimary} ${w.btnSm}`} disabled={!canWrite || exam.is_locked} onClick={() => setOpen(v => !v)}>
                 {open ? <X size={13} /> : <Link2 size={13} />}
                 {open ? 'Kapat' : 'TYT sınavı bağla'}
               </button>

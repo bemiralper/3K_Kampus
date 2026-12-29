@@ -70,6 +70,7 @@ export default function StudentCommV3({
   const [conversations, setConversations] = useState<ConversationListItem[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [partialError, setPartialError] = useState<string | null>(null);
   const [detailId, setDetailId] = useState<number | null>(null);
   const [detailReadOnly, setDetailReadOnly] = useState(false);
   const [editId, setEditId] = useState<number | null>(null);
@@ -89,6 +90,7 @@ export default function StudentCommV3({
   const loadAll = useCallback(async () => {
     setLoading(true);
     setError(null);
+    setPartialError(null);
     try {
       const [mRes, cRes] = await Promise.allSettled([
         gorusmeService.list({
@@ -101,6 +103,12 @@ export default function StudentCommV3({
       if (cRes.status === 'fulfilled') setConversations(cRes.value.conversations || []);
       if (mRes.status === 'rejected' && cRes.status === 'rejected') {
         setError('İletişim geçmişi yüklenemedi.');
+      } else if (mRes.status === 'rejected') {
+        setMeetings([]);
+        setPartialError('Görüşme kayıtları yüklenemedi; yalnız WhatsApp sohbetleri gösteriliyor.');
+      } else if (cRes.status === 'rejected') {
+        setConversations([]);
+        setPartialError('WhatsApp sohbetleri yüklenemedi; yalnız görüşmeler gösteriliyor.');
       }
     } finally {
       setLoading(false);
@@ -198,6 +206,16 @@ export default function StudentCommV3({
           </Link>
         </div>
       </div>
+
+      {partialError && (
+        <div className={`${s.alertPill} ${s.alertWarn}`} role="alert">
+          <AlertTriangle size={14} />
+          <span>{partialError}</span>
+          <button type="button" className={s.railLink} onClick={() => void loadAll()}>
+            Tekrar dene
+          </button>
+        </div>
+      )}
 
       {loading ? (
         <div className={s.stack} style={{ gap: 10 }}>

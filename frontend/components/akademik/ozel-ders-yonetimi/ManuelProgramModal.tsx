@@ -286,30 +286,33 @@ export default function ManuelProgramModal({
       });
 
       if (mode === 'with_slot' && createdProgram?.id) {
-        const results = await Promise.allSettled(
-          selectedDays.map((gun) =>
-            createSlot(createdProgram!.id, {
+        let okCount = 0;
+        let firstError = '';
+        for (const gun of selectedDays) {
+          try {
+            await createSlot(createdProgram.id, {
               ders_id: Number(dersVal),
               ogretmen_id: Number(teacherVal),
               gun: Number(gun),
               baslangic: startTime,
               bitis: endTime,
-            }),
-          ),
-        );
-        const okCount = results.filter((r) => r.status === 'fulfilled').length;
-        const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
-        if (failed.length === 0) {
+            });
+            okCount += 1;
+          } catch (slotErr) {
+            if (!firstError) {
+              firstError = slotErr instanceof Error ? slotErr.message : 'Saat eklenemedi';
+            }
+          }
+        }
+        if (!firstError) {
           onToast(
             okCount > 1
               ? `Özel ders programı ve ${okCount} haftalık ders oluşturuldu.`
               : 'Özel ders programı ve haftalık ders oluşturuldu.',
           );
         } else {
-          const reason =
-            failed[0].reason instanceof Error ? failed[0].reason.message : 'Saat eklenemedi';
           onToast(
-            `Program açıldı (${okCount}/${selectedDays.length} gün eklendi). Eklenemeyen: ${reason}`,
+            `Program açıldı (${okCount}/${selectedDays.length} gün eklendi). Eklenemeyen: ${firstError}`,
             'error',
           );
         }

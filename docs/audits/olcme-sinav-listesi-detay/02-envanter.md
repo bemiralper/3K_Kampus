@@ -1,0 +1,29 @@
+# 02 — Modül Envanteri
+
+## 1. Kapsam İçi Sayfalar ve Alt Ekranlar
+| Rota | Giriş Bileşeni | Kapsam Notu |
+|---|---|---|
+| `/admin/olcme-degerlendirme` (ve `/coach/...`, `/muhasebe/...` wrapper'ları) | `frontend/app/admin/olcme-degerlendirme/page.tsx` (`OlcmeListPage`) | Sınav Listesi: arama, tür/durum/eşleşmeyen filtreleri, sıralama, sayfalama, PDF çıktı, satır menüsü, toplu eşleştirme, silme onayı |
+| `/admin/olcme-degerlendirme/[examId]` (ve `/coach/...`, `/muhasebe/...`) | `frontend/app/admin/olcme-degerlendirme/[examId]/page.tsx` → `ExamWorkspace` | Sınav Detay Çalışma Alanı (`?stage=kurulum\|katilim\|anahtar\|sonuc\|analiz` + legacy `?tab=`) |
+| ↳ Üst Bar & İlerleme | `ExamTopBar.tsx`, `ExamMomentumBar.tsx`, `ExamPublishBanner.tsx`, `ExamPublishNotifyModal.tsx`, `LiveSendProgress.tsx` | Durum değiştirme, kilit/kilit aç, kopyala, sil, yayın planlama/WhatsApp |
+| ↳ Aşama 1: Kurulum | `SetupStage.tsx`, `SectionsPanel.tsx`, `ManualSectionsEditor.tsx` | Sınav meta, puan yılı, seçmeli felsefe, oturumlar, şablon/manuel ders blokları |
+| ↳ Aşama 2: Katılım | `ParticipationStage.tsx`, `AudiencePicker.tsx`, `RoomEditorPanel.tsx`, `StepParticipantList.tsx`, `StepRoomsPanel.tsx`, `StepSeatingPanel.tsx`, `StepSummaryPanel.tsx`, `SeatActionMenu.tsx`, `RosterExportModal.tsx`, `OptikYazdirModal.tsx`, `PassiveSeatsField.tsx`, `DenemeSalonCatalog.tsx`, `SinavRosterNotifyModal.tsx`, `ExamYoklamaScreen.tsx` | Hedef kitle, salonlar, oturma düzeni, yoklama, optik form yazdırma, CSV/XLSX/PDF liste çıktısı, WhatsApp hatırlatma |
+| ↳ Aşama 3: Cevap & Kazanım | `AnswerStudioStage.tsx`, `AnswerPasteModal.tsx`, `BookletMappingPanel.tsx`, `OutcomesPanel.tsx`, `PdfExportPanel.tsx`, `PdfExportModal.tsx` | A/B/C/D cevap ızgarası, toplu yapıştırma, B kitapçığı eşleme, kazanım bağlama, cevap anahtarı PDF |
+| ↳ Aşama 4: Sonuç İşleme | `UploadStudioStage.tsx`, `AuditHealthBar.tsx`, `ResultsTablePanel.tsx`, `DatColumnPreview.tsx`, `MatchStudentModal.tsx`, `OpticalSheetModal.tsx`, `ResultConfirmModal.tsx`, `DualDatPanel.tsx`, `OmrUploadPanel.tsx`, `StageConfirmModal.tsx` | Tek DAT, LGS Çift DAT, OMR tarama, sütun eşleme şablonları, öğrenci eşleştirme, optik kağıt düzenleme, CSV/DAT dışa aktarma |
+| ↳ Aşama 5: Analiz | `AnalysisTab.tsx`, `AnalysisOverviewStudio.tsx`, `AnalysisStudents.tsx`, `AnalysisClasses.tsx`, `AnalysisQuestions.tsx`, `QuestionDetailModal.tsx`, `StudentDetailModal.tsx`, `KarneVisuals.tsx`, `KarneHtmlFrame.tsx`, `KarneNotifyModal.tsx`, `KarneBulkNotifyModal.tsx` | Özet, Öğrenciler, Sınıflar, Sorular alt sekmeleri; öğrenci karnesi PDF/HTML/WhatsApp gönderimi, XLSX/CSV/PDF çıktılar |
+
+## 2. Kapsam Dışı Tutulan Kardeş Rotalar (Gerekçe)
+- `ayarlar`, `kazanimlar`, `oturum-gruplari`, `salonlar`, `daire-dizisi`, `optik-okuma`, `deneme-takvimi`: Sınav Listesi ve Sınav Detay ekranının bağımsız kardeş modül/ayar sayfalarıdır (yalnızca ortak API/izin karşılaştırması için salt okunur incelendi).
+- `student-exams/[studentId]` (`student_exam_views.py`, `parent_report_views.py`): Koç Öğrenci 360 ekranına aittir.
+
+## 3. Uçtan Uca Akış Eşleme Tablosu (Özet)
+| Akış ID | Ekran ve İşlem | Rol | İstemci | Metot ve Rota | Sunucu Giriş Noktası | Kural ve Servis | Tablolar | Yan Etki | Test / Kanıt |
+|---|---|---|---|---|---|---|---|---|---|
+| FL-01 | Sınav Listesi + Özet | `olcme.read+` | `page.tsx` | `GET /exams/`, `GET /exams/summary/` | `ExamViewSet.list`, `summary` | Kurum+şube+EY filtresi, subquery count | `olcme_degerlendirme_exam`, `examsection`, `studentanswer` | Yok | `backend_audit.py` (11 SQL) |
+| FL-02 | Sınav Listesi PDF | `olcme.read+` | `page.tsx` | `GET /exams/list-pdf/` | `exam_list_pdf` | `olcme_exam_list_pdf.render_exam_list_pdf` | `exam`, `examsection`, `studentanswer` | PDF stream | `exam_views.py:1224` |
+| FL-03 | Sınav Kopyala / Sil / Kilitle | `olcme.write+` | `page.tsx`, `ExamTopBar` | `POST /exams/{id}/copy|lock|unlock|update_status/`, `DELETE /exams/{id}/` | `ExamViewSet` | `assert_olcme_exam_access`, `ExamUpdateSerializer` | `exam`, `examsection`, `examaudience`, `examparticipant` | Takvim/yoklama | `backend_audit.py` |
+| FL-04 | Kurulum & Bölümler | `olcme.write+` | `SetupStage`, `SectionsPanel` | `PATCH /exams/{id}/`, `POST .../add_section|update_section|remove_section|apply_template/` | `ExamViewSet` | `exam_templates.py`, `curriculum_band.py` | `exam`, `examsection`, `answerkey` | Cevap anahtarı reset | `backend_audit.py` |
+| FL-05 | Katılım & Salonlar | `olcme.write+` | `ParticipationStage` | `GET/POST/PUT /exams/{id}/participants/*`, `rooms/`, `seating/`, `hatirlatma/*` | `roster_views.py` | `exam_roster.py`, `notification_dispatcher` | `examparticipant`, `examroom`, `communication_message` | WhatsApp kuyruğu | `backend_audit.py` |
+| FL-06 | Cevap Anahtarı & Kazanım | `olcme.write+` | `AnswerStudioStage` | `GET/POST/PATCH/DELETE /exams/{id}/answer-keys/*`, `answer-key-pdf/` | `AnswerKeyViewSet`, `exam_answer_key_pdf` | `booklet_align`, `exam_rescore`, `status_sync` | `answerkey`, `answerkeyitem`, `studentstoredscore` | Net/puan yeniden hesaplama | `test_answer_key_and_perf.py` |
+| FL-07 | DAT / Çift DAT / OMR Yükleme | `olcme.write+` | `UploadStudioStage`, `DualDatPanel`, `OmrUploadPanel` | `POST .../results/upload/`, `.../parse/`, `.../dual-dat/`, `.../omr/`, `.../rematch-all/` | `result_views.py`, `dual_dat_views.py`, `omr_views.py` | `student_matching`, `scoring`, `stored_scores`, `dual_dat` | `examsession`, `studentanswer`, `studentsectionscore`, `omr*` | Skor yazımı + eşleme | `backend_audit2.py` |
+| FL-08 | Analiz & Karneler | `olcme.read+` (gönderim: `write+`) | `AnalysisTab`, `Analysis*` | `GET .../analysis/summary|sections|students|classes|rankings|questions|comparison/`, `karne-pdf/`, `POST .../notify*` | `analysis_views.py`, `karne_views.py` | `stored_scores.blocks_for_answers`, `difficulty_bands`, `olcme_karne_*` | `studentstoredscore`, `communication_message` | PDF/XLSX/CSV/WA | `backend_audit.py` |

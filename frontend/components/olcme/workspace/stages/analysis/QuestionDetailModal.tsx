@@ -4,6 +4,7 @@ import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { X } from 'lucide-react';
+import { useModalScrollLock } from '@/hooks/useModalScrollLock';
 import type { QuestionAnalysis } from '../../../types';
 import { fmt, fmtPct } from '../../../../../app/admin/olcme-degerlendirme/[examId]/analysis-utils';
 import q from './questionsStudio.module.css';
@@ -17,6 +18,8 @@ interface Props {
 const CHOICES = ['A', 'B', 'C', 'D', 'E'] as const;
 
 export default function QuestionDetailModal({ question, bookletLabel, onClose }: Props) {
+  useModalScrollLock(true);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
     document.addEventListener('keydown', onKey);

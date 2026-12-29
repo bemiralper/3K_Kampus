@@ -17,6 +17,8 @@ import type {
   CoachStudentProfileData,
   Student360ActionId,
 } from '@/lib/coach-api';
+import { isoToLocalDate } from '@/lib/date-utils';
+import { APP_TIMEZONE } from '@/lib/format-date';
 import s from './StudentProfileV3.module.css';
 
 export type V3Tab = 'ozet' | 'odevler' | 'sinavlar' | 'iletisim';
@@ -49,31 +51,42 @@ function asRecord(v: unknown): Record<string, unknown> | null {
   return v as Record<string, unknown>;
 }
 
-function fmtDate(d?: string | null) {
-  if (!d) return '';
+function parseDateSafe(d?: string | null): Date | null {
+  if (!d) return null;
+  const local = isoToLocalDate(d);
+  if (local) return local;
   const dt = new Date(d);
-  if (Number.isNaN(dt.getTime())) return '';
-  return dt.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+  return Number.isNaN(dt.getTime()) ? null : dt;
+}
+
+function fmtDate(d?: string | null) {
+  const dt = parseDateSafe(d);
+  if (!dt) return '';
+  return dt.toLocaleDateString('tr-TR', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: isoToLocalDate(d || '') ? undefined : APP_TIMEZONE,
+  });
 }
 
 function daysSince(d?: string | null): number | null {
-  if (!d) return null;
-  const dt = new Date(d);
-  if (Number.isNaN(dt.getTime())) return null;
-  return Math.floor((Date.now() - dt.getTime()) / 86_400_000);
+  const dt = parseDateSafe(d);
+  if (!dt) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const cmp = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+  return Math.floor((today.getTime() - cmp.getTime()) / 86_400_000);
 }
 
 function ts(d?: string | null) {
-  if (!d) return 0;
-  const t = new Date(d).getTime();
-  return Number.isNaN(t) ? 0 : t;
+  const dt = parseDateSafe(d);
+  return dt ? dt.getTime() : 0;
 }
 
 function bucketLabel(d?: string | null, fallback = 'Öne çıkan'): string {
-  if (!d) return fallback;
-  const dt = new Date(d);
-  if (Number.isNaN(dt.getTime())) return fallback;
-  const diffDays = Math.floor((Date.now() - dt.getTime()) / 86_400_000);
+  const dt = parseDateSafe(d);
+  if (!dt) return fallback;
+  const diffDays = daysSince(d) ?? 0;
   if (diffDays <= 0) return 'Bugün';
   if (diffDays === 1) return 'Dün';
   if (diffDays <= 7) return 'Bu hafta';

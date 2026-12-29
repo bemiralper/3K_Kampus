@@ -49,12 +49,13 @@ export function SortTh<K extends string>({ k, sortKey, sortDir, onSort, children
   return (
     <th
       className={`${a.sortTh} ${className ?? ''}`}
-      onClick={() => onSort(k)}
       aria-sort={on ? (sortDir === 'asc' ? 'ascending' : 'descending') : 'none'}
       title={title}
     >
-      {children}
-      <span className={on ? a.sortOn : a.sortOff}>{on && sortDir === 'asc' ? '▲' : '▼'}</span>
+      <button type="button" className={a.sortBtn} onClick={() => onSort(k)}>
+        {children}
+        <span className={on ? a.sortOn : a.sortOff}>{on && sortDir === 'asc' ? '▲' : '▼'}</span>
+      </button>
     </th>
   );
 }

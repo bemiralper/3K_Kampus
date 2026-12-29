@@ -80,13 +80,16 @@ class CoachBirthdayListView(APIView):
             release_hidden_coach_assignments,
         )
 
+        from apps.coaching.services.coach_access import scoped_student_ids
+
         rows = list_staff_birthdays(ctx['kurum_id'], focus_date=focus)
         birthday_ids = [row['ogrenci_id'] for row in rows]
         release_hidden_coach_assignments(birthday_ids)
         visible_ids = portal_visible_student_ids(birthday_ids)
         rows = [row for row in rows if row['ogrenci_id'] in visible_ids]
+        allowed = scoped_student_ids(request.user)
         for row in rows:
-            row['can_open'] = user_can_access_student(request.user, row['ogrenci_id'])
+            row['can_open'] = True if allowed is None else row['ogrenci_id'] in allowed
         return Response({
             'success': True,
             'data': rows,
@@ -163,37 +166,90 @@ class CoachStudentProfileView(APIView):
         if err:
             return err
 
+        from django.db.models import Prefetch
         from apps.coaching.services.coach_student_visibility import (
-            is_student_visible_in_coach_portal,
             release_hidden_coach_assignments,
+            visible_coach_student_queryset,
         )
+        from apps.ogrenci.domain.models import OgrenciVeli
 
-        release_hidden_coach_assignments([student_id])
-        if not is_student_visible_in_coach_portal(student_id):
+        student = (
+            visible_coach_student_queryset()
+            .select_related('kurum', 'sube')
+            .prefetch_related(
+                Prefetch(
+                    'veliler',
+                    queryset=OgrenciVeli.objects.order_by('-varsayilan', '-id'),
+                )
+            )
+            .filter(pk=student_id)
+            .first()
+        )
+        if student is None:
+            release_hidden_coach_assignments([student_id])
             return Response(
                 {'success': False, 'error': 'Öğrenci bulunamadı.'},
                 status=status.HTTP_404_NOT_FOUND,
             )
 
-        try:
-            student = Ogrenci.objects.get(pk=student_id)
-        except Ogrenci.DoesNotExist:
-            return Response(
-                {'success': False, 'error': 'Öğrenci bulunamadı.'},
-                status=status.HTTP_404_NOT_FOUND,
+        if (
+            student.kurum_id != ctx['kurum_id']
+            or student.sube_id is None
+            or int(student.sube_id) != int(ctx['sube_id'])
+        ):
+            gate = assert_coaching_student_sube_access(
+                request, student.kurum_id, student.sube_id,
             )
+            if gate:
+                return gate
 
-        gate = assert_coaching_student_sube_access(request, student.kurum_id, student.sube_id)
-        if gate:
-            return gate
+        from apps.coaching.models import CoachStudentAssignment
+        from apps.coaching.services.coach_access import get_coach_profile, is_resource_admin
 
-        if not user_can_access_student(request.user, student_id):
-            return Response(
-                {'success': False, 'error': 'Bu öğrenciye erişim yetkiniz yok.'},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+        coach_profile = None
+        primary_assignment = None
+        if is_resource_admin(request.user):
+            pass
+        else:
+            coach_profile = get_coach_profile(request.user)
+            if coach_profile is not None:
+                open_assignments = list(
+                    CoachStudentAssignment.objects.filter(
+                        student_id=student_id,
+                        end_date__isnull=True,
+                    )
+                    .select_related('coach', 'coach__teacher')
+                    .order_by('-is_primary', '-start_date')
+                )
+                has_access = any(
+                    a.coach_id == coach_profile.id and a.is_primary
+                    for a in open_assignments
+                )
+                if not has_access:
+                    return Response(
+                        {'success': False, 'error': 'Bu öğrenciye erişim yetkiniz yok.'},
+                        status=status.HTTP_403_FORBIDDEN,
+                    )
+                primary_assignment = open_assignments[0] if open_assignments else None
+            elif not user_can_access_student(
+                request.user, student_id, visibility_verified=True,
+            ):
+                return Response(
+                    {'success': False, 'error': 'Bu öğrenciye erişim yetkiniz yok.'},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
-        profile = build_coach_student_profile(request.user, request, student_id)
+        profile = build_coach_student_profile(
+            request.user,
+            request,
+            student_id,
+            student=student,
+            egitim_yili_id=ctx['egitim_yili_id'],
+            primary_assignment=(
+                primary_assignment if coach_profile is not None else None
+            ),
+            primary_assignment_loaded=(coach_profile is not None),
+        )
         if profile is None:
             return Response(
                 {'success': False, 'error': 'Öğrenci bulunamadı.'},

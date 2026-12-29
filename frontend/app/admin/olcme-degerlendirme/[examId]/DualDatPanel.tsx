@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { dualDatApi, mappingTemplateApi, uploadApi } from '../../../../components/olcme/api';
+import { useOlcmePermissions } from '../../../../components/olcme/useOlcmePath';
 import type {
   DATSessionItem, DualDatMapping, DualDatOverride, DualDatPart, DualDatPreview,
   DualDatPreviewRow, DualDatSettings, DualDatUpload, FieldMapping, MappingTemplate,
@@ -46,11 +47,14 @@ function fileName(filename: string | undefined, part: DualDatPart) {
   return pieces[0] || `${LABELS[part]} DAT`;
 }
 
-export default function DualDatPanel({ examId, sessions, onSaved }: {
+export default function DualDatPanel({ examId, sessions, isLocked = false, onSaved }: {
   examId: number;
   sessions: DATSessionItem[];
+  isLocked?: boolean;
   onSaved: (sessionId: number) => void;
 }) {
+  const { canWrite } = useOlcmePermissions();
+  const blocked = !canWrite || isLocked;
   const [files, setFiles] = useState<Partial<Record<DualDatPart, File>>>({});
   const [reference, setReference] = useState<File>();
   const [upload, setUpload] = useState<DualDatUpload>();
@@ -352,14 +356,14 @@ export default function DualDatPanel({ examId, sessions, onSaved }: {
           <p className={u.help}>Sözel ve sayısal optik dosyasını ayrı seçin. Sütunları yükledikten sonra satırın üzerinde boyayacaksınız.</p>
           <div className={u.dualActions}>
             {PARTS.map(part => <label key={part}>{LABELS[part]} DAT
-              <input type="file" accept=".dat" required disabled={busy} onChange={event =>
+              <input type="file" accept=".dat" required disabled={busy || blocked} onChange={event =>
                 setFiles(previous => ({ ...previous, [part]: event.target.files?.[0] }))
               } />
             </label>)}
             <label>Kitapçık karşılıkları Excel dosyası (C/D için)
-              <input type="file" accept=".xlsx" disabled={busy} onChange={event => setReference(event.target.files?.[0])} />
+              <input type="file" accept=".xlsx" disabled={busy || blocked} onChange={event => setReference(event.target.files?.[0])} />
             </label>
-            <button type="submit" className={u.btnPrimary} disabled={busy || !files.verbal || !files.numeric}>Dosyaları yükle</button>
+            <button type="submit" className={u.btnPrimary} disabled={busy || blocked || !files.verbal || !files.numeric}>Dosyaları yükle</button>
           </div>
         </form>
       )}
@@ -373,7 +377,7 @@ export default function DualDatPanel({ examId, sessions, onSaved }: {
                   void perform(async () => open(await dualDatApi.open(examId, session.id)))
                 }>{session.status === 'COMPLETED' ? 'Yeniden işle' : 'Yüklemeyi aç'}</button>
                 <span>{session.original_filename} · {session.status_display}</span>
-                {session.status !== 'COMPLETED' && <button type="button" className={u.btnGhost} disabled={busy} onClick={() => {
+                {session.status !== 'COMPLETED' && <button type="button" className={u.btnGhost} disabled={busy || blocked} onClick={() => {
                   setConfirmState({
                     title: 'Bekleyen yüklemeyi sil',
                     message: `"${session.original_filename}" bekleyen yüklemesi silinecek. Devam edilsin mi?`,
@@ -658,7 +662,7 @@ export default function DualDatPanel({ examId, sessions, onSaved }: {
               <button type="button" className={u.btnGhost} disabled={busy} onClick={() => void perform(previewMatches)}>
                 {busy ? 'Önizleniyor…' : 'Önizlemeyi güncelle'}
               </button>
-              <button type="button" className={u.btnPrimary} disabled={!confirmToken || busy} onClick={() => {
+              <button type="button" className={u.btnPrimary} disabled={!confirmToken || busy || blocked} onClick={() => {
                 if (!confirmToken) return;
                 setConfirmState({
                   title: 'Birleşik sonuçları kaydet',

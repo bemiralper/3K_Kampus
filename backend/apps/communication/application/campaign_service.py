@@ -1952,6 +1952,13 @@ class CampaignStatsService:
         if pending > 0:
             return
 
+        opts = campaign.send_options_json if isinstance(campaign.send_options_json, dict) else {}
+        if opts.get('source') == 'olcme_publish' and opts.get('expected_recipients') and not opts.get('finalize_totals'):
+            if campaign.status in (CampaignStatus.QUEUED, CampaignStatus.CONFIRMED) and done > 0:
+                campaign.status = CampaignStatus.PROCESSING
+                campaign.save(update_fields=['status', 'updated_at'])
+            return
+
         if done == 0:
             return
 

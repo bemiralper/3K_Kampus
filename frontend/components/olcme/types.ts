@@ -75,7 +75,7 @@ export const BOOKLET_TYPES = [
 export const SCHEDULE_PREFERENCES = [
   { value: 'HAFTA_ICI',  label: 'Hafta İçi' },
   { value: 'HAFTA_SONU', label: 'Hafta Sonu' },
-  { value: 'FARKETMEZ',  label: 'Farketmez' },
+  { value: 'FARKETMEZ',  label: 'Fark etmez' },
 ] as const;
 
 export type SchedulePreference = typeof SCHEDULE_PREFERENCES[number]['value'];

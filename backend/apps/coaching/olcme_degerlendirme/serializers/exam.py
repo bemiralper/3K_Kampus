@@ -74,6 +74,15 @@ class ExamSessionSerializer(serializers.ModelSerializer):
             'section_ids', 'sections_detail',
         ]
 
+    def validate(self, attrs):
+        start_time = attrs.get('start_time', getattr(self.instance, 'start_time', None))
+        end_time = attrs.get('end_time', getattr(self.instance, 'end_time', None))
+        if start_time and end_time and end_time <= start_time:
+            raise serializers.ValidationError({
+                'end_time': 'Bitiş saati başlangıçtan sonra olmalıdır.',
+            })
+        return attrs
+
 
 # ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 #  LIST (lightweight)
@@ -542,6 +551,7 @@ class ExamUpdateSerializer(serializers.ModelSerializer):
             locked_fields = {
                 'wrong_answer_count', 'per_section_penalty',
                 'score_coefficients', 'exam_type',
+                'include_optional_philosophy', 'status',
             }
             for f in locked_fields:
                 if f in attrs and attrs[f] != getattr(self.instance, f):

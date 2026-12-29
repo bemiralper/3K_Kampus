@@ -16,8 +16,9 @@ from apps.ozel_ders.domain.models import (
     ProgramDurumu,
 )
 from apps.ozel_ders.services.conflict_service import (
+    ConflictPreloader,
+    blocked_holiday_dates,
     check_all_for_occurrence,
-    is_holiday,
     iter_dates_for_weekday,
     list_holidays,
 )
@@ -334,8 +335,49 @@ def materialize_program(
             )
         return used_by_ders[slot.ders_id]
 
+    blocked_dates = (
+        blocked_holiday_dates(
+            kurum_id,
+            sube_id,
+            candidates[0][0],
+            candidates[-1][0],
+            holidays=list_holidays(kurum_id, sube_id, candidates[0][0], candidates[-1][0]),
+        )
+        if candidates
+        else set()
+    )
+
+    existing_map: dict[tuple[int, date], BirebirDersOturumu] = {}
+    if candidates:
+        for row in (
+            BirebirDersOturumu.objects
+            .filter(
+                source_slot_id__in=[s.id for s in slots],
+                session_date__gte=candidates[0][0],
+                session_date__lte=candidates[-1][0],
+            )
+            .order_by('-is_active', '-id')
+        ):
+            key = (row.source_slot_id, row.session_date)
+            if key not in existing_map:
+                existing_map[key] = row
+
+    preloader = (
+        ConflictPreloader(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            start_date=candidates[0][0],
+            end_date=candidates[-1][0],
+            ogretmen_ids=[s.ogretmen_id for s in slots if s.ogretmen_id],
+            ogrenci_ids=[program.ogrenci_id],
+            oda_ids=[s.oda_id for s in slots if s.oda_id],
+        )
+        if candidates
+        else None
+    )
+
     for day, slot in candidates:
-        if is_holiday(kurum_id, sube_id, day):
+        if day in blocked_dates:
             skipped_holiday += 1
             holiday_dates.add(day.isoformat())
             continue
@@ -343,12 +385,7 @@ def materialize_program(
             skipped_existing += 1
             continue
 
-        existing = (
-            BirebirDersOturumu.objects
-            .filter(source_slot=slot, session_date=day)
-            .order_by('-is_active', '-id')
-            .first()
-        )
+        existing = existing_map.get((slot.id, day))
         if existing:
             if not existing.is_active:
                 if (
@@ -362,7 +399,7 @@ def materialize_program(
                         skipped_quota += 1
                         continue
                     try:
-                        warnings.extend(check_all_for_occurrence(
+                        warnings.extend(preloader.check_all_for_occurrence(
                             ogretmen_id=slot.ogretmen_id,
                             ogrenci_id=program.ogrenci_id,
                             oda_id=slot.oda_id,
@@ -393,6 +430,8 @@ def materialize_program(
                         'oda_id', 'program_id', 'ogrenci_id', 'kurum_id', 'sube_id',
                         'egitim_yili_id', 'updated_at',
                     ])
+                    if preloader:
+                        preloader.record_session(existing)
                     created += 1
                     if hedef:
                         used_by_ders[slot.ders_id] = _used_for(slot) + sure
@@ -415,7 +454,7 @@ def materialize_program(
             continue
 
         try:
-            w = check_all_for_occurrence(
+            w = preloader.check_all_for_occurrence(
                 ogretmen_id=slot.ogretmen_id,
                 ogrenci_id=program.ogrenci_id,
                 oda_id=slot.oda_id,
@@ -431,7 +470,7 @@ def materialize_program(
             skipped_conflict += 1
             continue
 
-        BirebirDersOturumu.objects.create(
+        created_oturum = BirebirDersOturumu.objects.create(
             program=program,
             source_slot=slot,
             kurum_id=kurum_id,
@@ -448,6 +487,8 @@ def materialize_program(
             durum=OturumDurumu.PLANLANDI,
             created_by=user if user and getattr(user, 'is_authenticated', False) else None,
         )
+        if preloader:
+            preloader.record_session(created_oturum)
         created += 1
         if hedef:
             used_by_ders[slot.ders_id] = _used_for(slot) + sure

@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertCircle, CheckCheck, Info, Loader2, Send, X } from 'lucide-react';
+import { useModalScrollLock } from '@/hooks/useModalScrollLock';
 import { analysisApi, type KarneNotifyRecipient } from '../api';
 import LiveSendProgress, { type FeedItem } from '../LiveSendProgress';
 import m from './karneNotifyStudio.module.css';
@@ -47,6 +48,7 @@ export default function KarneNotifyModal({
   } | null>(null);
 
   useEffect(() => { setMounted(true); }, []);
+  useModalScrollLock(mounted);
 
   useEffect(() => {
     let cancelled = false;

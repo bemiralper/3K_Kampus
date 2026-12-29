@@ -10,7 +10,7 @@ from rest_framework.response import Response
 
 from shared.permissions import OlcmeModulePermission
 
-from ..interfaces.sube_context import get_exam_or_response, mandatory_olcme_context
+from ..interfaces.sube_context import get_exam_or_response, locked_exam_error, mandatory_olcme_context
 from ..models import ExamParticipant, ExamRoom
 from ..services.exam_roster import (
     add_manual_participant,
@@ -295,6 +295,8 @@ def exam_audience(request, exam_pk):
     if err:
         return err
     if request.method == 'PUT':
+        if lock_err := locked_exam_error(exam):
+            return lock_err
         replace_audiences(exam, request.data.get('audience') or request.data.get('items') or [])
     rows = list(exam.audiences.select_related('sinif_seviyesi', 'deneme_paketi'))
     return Response([
@@ -405,6 +407,8 @@ def exam_participants(request, exam_pk):
     if err:
         return err
     if request.method == 'POST':
+        if lock_err := locked_exam_error(exam):
+            return lock_err
         with transaction.atomic():
             result = apply_roster_payload(exam, request.data)
             if not result.get('ok'):
@@ -442,6 +446,8 @@ def exam_participant_add(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
     student_id = request.data.get('student_id')
     try:
         student_id = int(student_id)
@@ -521,6 +527,8 @@ def exam_participants_bulk_attendance(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
     attendance = request.data.get('attendance')
     if attendance not in ('present', 'absent'):
         return Response({'error': 'attendance present veya absent olmalı.'}, status=400)
@@ -545,6 +553,8 @@ def exam_participant_detail(request, exam_pk, participant_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
     try:
         p = ExamParticipant.objects.select_related(
             'student', 'room', 'sinif_seviyesi', 'exam_session',
@@ -623,6 +633,8 @@ def exam_participants_swap(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
     try:
         first_id = int(request.data.get('first_id'))
         second_id = int(request.data.get('second_id'))
@@ -664,6 +676,8 @@ def exam_rooms(request, exam_pk):
     if err:
         return err
     if request.method == 'PUT':
+        if lock_err := locked_exam_error(exam):
+            return lock_err
         payload = request.data.get('rooms')
         if payload is None and isinstance(request.data, list):
             payload = request.data
@@ -699,6 +713,8 @@ def exam_seating(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
     only_unassigned = bool(request.data.get('only_unassigned'))
     session_id = request.data.get('exam_session_id')
     try:
@@ -1139,10 +1155,27 @@ def exam_hatirlatma_send(request, exam_pk):
     errors = []
     jobs = []
     sent_by = getattr(request.user, 'id', None)
-    for row in _hatirlatma_rows(
+    rows = list(_hatirlatma_rows(
         exam, ids, opt_in_category=event.opt_in_category, event_key=event.key,
-    ):
-        p = ExamParticipant.objects.select_related('student', 'room', 'exam_session').get(pk=row['participant_id'])
+    ))
+    participants_by_id = (
+        ExamParticipant.objects
+        .filter(pk__in=[row['participant_id'] for row in rows])
+        .select_related('student', 'room', 'exam_session')
+        .in_bulk()
+    )
+    veli_ids = {
+        item['veli_id']
+        for row in rows
+        for item in row['recipients']
+        if item.get('recipient_type') == 'veli' and item.get('veli_id')
+    }
+    veliler_by_id = OgrenciVeli.objects.in_bulk(veli_ids) if veli_ids else {}
+
+    for row in rows:
+        p = participants_by_id.get(row['participant_id'])
+        if not p:
+            continue
         for item in row['recipients']:
             if item['recipient_type'] == 'veli':
                 if not item['veli_id']:
@@ -1156,7 +1189,7 @@ def exam_hatirlatma_send(request, exam_pk):
                     skipped += 1
                     errors.append(f"{item['display_name']}: {item['skip_reason']}")
                     continue
-                veli = OgrenciVeli.objects.filter(id=item['veli_id']).first()
+                veli = veliler_by_id.get(item['veli_id'])
                 if not veli:
                     skipped += 1
                     continue

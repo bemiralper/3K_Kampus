@@ -27,7 +27,10 @@ def list_outbound_veliler(ogrenci) -> list[tuple]:
     Mesaj gönderimi için (veli, telefon) çiftleri.
     Aynı E.164 numarası bir kez döner; varsayılan veli önce gelir.
     """
-    veliler = list(ogrenci.veliler.order_by('-varsayilan', '-id'))
+    veliler = sorted(
+        ogrenci.veliler.all(),
+        key=lambda v: (not bool(getattr(v, 'varsayilan', False)), -(getattr(v, 'id', 0) or 0)),
+    )
     legacy = (getattr(ogrenci, 'veli_telefon', '') or '').strip()
     results: list[tuple] = []
     seen_e164: set[str] = set()

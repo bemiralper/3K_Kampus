@@ -56,6 +56,7 @@ type Props = {
   useKisaAd: boolean;
   weekStart: string;
   hasPrograms: boolean;
+  canWrite?: boolean;
   loading: boolean;
   materializing: boolean;
   weekPdfBusy: boolean;
@@ -103,6 +104,7 @@ export default function OgrenciOzelDersHeader({
   useKisaAd,
   weekStart,
   hasPrograms,
+  canWrite = true,
   loading,
   materializing,
   weekPdfBusy,
@@ -293,6 +295,8 @@ export default function OgrenciOzelDersHeader({
             <button
               type="button"
               className="od-btn od-btn-primary od-btn-sm"
+              disabled={!canWrite}
+              title={!canWrite ? 'Salt okuma yetkisi' : undefined}
               onClick={() => onOpenCreate('template')}
             >
               <IconPlus size={14} /> Ders Ekle
@@ -346,14 +350,14 @@ export default function OgrenciOzelDersHeader({
                 key: 'add-ek',
                 label: 'Tek Seferlik Ek Ders Ekle',
                 icon: <IconPlus size={14} />,
-                disabled: !hasPrograms,
+                disabled: !canWrite || !hasPrograms,
                 onSelect: () => onOpenCreate('ek'),
               },
               {
                 key: 'materialize',
                 label: materializing ? 'Dönem Dersleri Oluşturuluyor…' : 'Dönem Derslerini Oluştur / Eşitle',
                 icon: <IconWand size={14} />,
-                disabled: !hasPrograms || materializing,
+                disabled: !canWrite || !hasPrograms || materializing,
                 onSelect: onMaterialize,
               },
               {
@@ -452,7 +456,8 @@ export default function OgrenciOzelDersHeader({
               <button
                 type="button"
                 className="od-ws-today-approve"
-                disabled={busyOturumId != null}
+                disabled={!canWrite || busyOturumId != null}
+                title={!canWrite ? 'Salt okuma yetkisi' : undefined}
                 onClick={() => onQuickApproveToday(todayPending[0].id)}
               >
                 <IconCheck size={13} />

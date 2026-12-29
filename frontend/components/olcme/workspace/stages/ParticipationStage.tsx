@@ -31,6 +31,7 @@ import {
 } from 'lucide-react';
 import { resolveCoachPhotoUrl } from '@/lib/coach-media';
 import { examApi } from '../../api';
+import { useOlcmePermissions } from '../../useOlcmePath';
 import type {
   DenemeSalon,
   ExamDetail,
@@ -142,6 +143,8 @@ export default function ParticipationStage({
   exam: ExamDetail;
   onExamChange: () => void;
 }) {
+  const { canWrite } = useOlcmePermissions();
+  const locked = !canWrite || exam.is_locked;
   const [subView, setSubView] = useState<SubView>('liste');
   const [rows, setRows] = useState<ExamParticipantRow[]>([]);
   const [rooms, setRooms] = useState<ExamRoomItem[]>([]);
@@ -895,6 +898,8 @@ export default function ParticipationStage({
             <button
               type="button"
               className={`${w.btnPrimary} ${w.btnSm}`}
+              disabled={locked}
+              title={exam.is_locked ? 'Sınav kilitli — katılımcı eklenemez.' : !canWrite ? 'Salt okunur yetki — öğrenci eklenemez.' : undefined}
               onClick={() => setDrawer(d => (d === 'add' ? 'none' : 'add'))}
             >
               <UserPlus size={13} />
@@ -943,7 +948,7 @@ export default function ParticipationStage({
                     type="button"
                     role="menuitem"
                     className={s.actMenuItem}
-                    disabled={busy === 'wa' || !visible.length}
+                    disabled={busy === 'wa' || !visible.length || !canWrite}
                     onClick={() => { setActMenuOpen(false); void openWa('sinav.hatirlatma'); }}
                   >
                     <Send size={14} />
@@ -1291,7 +1296,7 @@ export default function ParticipationStage({
                       onChange={() =>
                         setSelected(prev => (picked ? prev.filter(x => x !== row.id) : [...prev, row.id]))
                       }
-                      aria-label={`${row.full_name} seç`}
+                      aria-label={`${row.full_name || 'Öğrenci'} seç`}
                     />
 
                     <div className={`${s.person} ${s.cellPerson}`}>
@@ -1348,6 +1353,7 @@ export default function ParticipationStage({
                         <button
                           type="button"
                           className={`${s.attBtn} ${row.attendance === 'present' ? s.attOk : ''}`}
+                          disabled={locked}
                           onClick={() => patchAtt(row.id, row.attendance === 'present' ? '' : 'present')}
                         >
                           Geldi
@@ -1355,6 +1361,7 @@ export default function ParticipationStage({
                         <button
                           type="button"
                           className={`${s.attBtn} ${row.attendance === 'absent' ? s.attBad : ''}`}
+                          disabled={locked}
                           onClick={() => patchAtt(row.id, row.attendance === 'absent' ? '' : 'absent')}
                         >
                           Gelmedi
@@ -1382,7 +1389,7 @@ export default function ParticipationStage({
                         }`}
                         title={waTitle(row)}
                         aria-label={`${row.full_name} mesaj durumu: ${waTitle(row)}`}
-                        disabled={busy === 'wa'}
+                        disabled={busy === 'wa' || !canWrite}
                         onClick={() => void openWa('sinav.hatirlatma', [row.id])}
                       >
                         {row.seat_stale ? (
@@ -1422,7 +1429,8 @@ export default function ParticipationStage({
                         <button
                           type="button"
                           className={w.btnGhostIcon}
-                          aria-label={`${row.full_name} listeden çıkar`}
+                          disabled={locked}
+                          aria-label={`${row.full_name || 'Öğrenci'} listeden çıkar`}
                           onClick={() => setConfirmRemoveId(row.id)}
                         >
                           <Trash2 size={14} />
@@ -1442,7 +1450,7 @@ export default function ParticipationStage({
                 <button
                   type="button"
                   className={`${w.btn} ${w.btnSm}`}
-                  disabled={busy === 'bulk'}
+                  disabled={busy === 'bulk' || locked}
                   onClick={() => bulkAtt('present', selected)}
                 >
                   <Check size={13} />
@@ -1453,7 +1461,7 @@ export default function ParticipationStage({
                     <button
                       type="button"
                       className={w.confirmYes}
-                      disabled={busy === 'bulk'}
+                      disabled={busy === 'bulk' || locked}
                       onClick={() => bulkAtt('absent', selected)}
                     >
                       Gelmedi işaretle
@@ -1466,12 +1474,13 @@ export default function ParticipationStage({
                   <button
                     type="button"
                     className={`${w.btnDanger} ${w.btnSm}`}
+                    disabled={locked}
                     onClick={() => setConfirmBulkAbsent(true)}
                   >
                     Gelmedi
                   </button>
                 )}
-                <button type="button" className={`${w.btn} ${w.btnSm}`} onClick={() => openWa('sinav.yoklama')}>
+                <button type="button" className={`${w.btn} ${w.btnSm}`} disabled={!canWrite} onClick={() => openWa('sinav.yoklama')}>
                   <Send size={12} />
                   WA Yoklama
                 </button>
@@ -1520,6 +1529,7 @@ export default function ParticipationStage({
                 <button
                   type="button"
                   className={`${w.btn} ${w.btnSm}`}
+                  disabled={locked}
                   onClick={() => {
                     setRoomDraft(roomsForView.map(r => ({ ...r, inactive_seats: [...(r.inactive_seats || [])] })));
                     setDrawer(d => (d === 'editRooms' ? 'none' : 'editRooms'));
@@ -1531,7 +1541,7 @@ export default function ParticipationStage({
                   <button
                     type="button"
                     className={`${w.btn} ${w.btnSm}`}
-                    disabled={busy === 'seat'}
+                    disabled={busy === 'seat' || locked}
                     onClick={() => runSeating(true)}
                   >
                     Boşlara yerleştir ({counts.unassigned})
@@ -1540,7 +1550,7 @@ export default function ParticipationStage({
                 <button
                   type="button"
                   className={`${w.btnPrimary} ${w.btnSm}`}
-                  disabled={busy === 'seat' || !roomsForView.length}
+                  disabled={busy === 'seat' || !roomsForView.length || locked}
                   onClick={() => setConfirmReseat(true)}
                 >
                   <Shuffle size={13} />

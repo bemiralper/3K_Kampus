@@ -1,0 +1,43 @@
+# 10 — Değişiklikler ve Geri Dönüş Planı (MOD 2)
+
+> Kapsam dışı dosyalara ve kullanıcının önceden mevcut değişikliklerine (`analysis_views.py` satır `3085–3138`) dokunulmamıştır. Yeni veritabanı şeması/migration üretilmemiştir (`OLC-14` kapsam dışı bırakıldı).
+
+## 1. Backend Değişiklikleri
+
+| Dosya | Semboller | Eklenen / Değiştirilen Davranış | İlgili Bulgu | Geri Dönüş |
+|---|---|---|---|---|
+| `backend/apps/coaching/olcme_degerlendirme/interfaces/sube_context.py` | `locked_exam_error` | **YENİ:** Ortak kilitli sınav hata yanıtı yardımcısı (`ONR-03`) | `ONR-03` | Yardımcı fonksiyon kaldırılabilir |
+| `backend/apps/coaching/olcme_degerlendirme/views/mapping_template_views.py` | `delete_mapping_template` | Süper kullanıcı olmayanlar için `kurum=None` global sütun şablonu silme engellendi (`404`) | `OLC-01` | Tek fonksiyon diff'i geri alınabilir |
+| `backend/apps/coaching/olcme_degerlendirme/views/exam_views.py` | `_PgTrFold`, `_filter_exam_search`, `_apply_list_filters`, `get_queryset` | Türkçe `İ/I/ı/i` + aksan normalizasyonlu DB araması (`LOWER(TRANSLATE(...))`) + `_locked_exam_error` sadeleştirmesi | `OLC-02`, `OLC-08`, `ONR-02` | Eski arama filtresine dönülebilir |
+| `backend/apps/coaching/olcme_degerlendirme/views/roster_views.py` | `exam_audience`, `exam_participants`, `exam_participant_add`, `exam_participants_bulk_attendance`, `exam_participant_detail`, `exam_participants_swap`, `exam_rooms`, `exam_seating`, `exam_hatirlatma_send` | Kilitli sınav yazma koruması (`locked_exam_error`) ve `.in_bulk()` ile N+1 giderimi | `ONR-03`, `OLC-16` | Kilit kontrolleri ve ön-yükleme geri alınabilir |
+| `backend/apps/coaching/olcme_degerlendirme/views/result_views.py` | `upload_dat`, `parse_dat`, `update_student_booklet`, `delete_session`, `update_student_match`, `delete_result_row`, `rematch_unmatched`, `rematch_all_exams`, `update_student_answers`, `realign_session_view` | `raw_tc_kimlik` eşleşmesi, `refresh_exam_scores`, `locked_exam_error` koruması, `rematch_all` kilitli sınav filtresi ve `logger.warning` | `OLC-06`, `OLC-18`, `ONR-03` | İlgili satır diff'leri geri alınabilir |
+| `backend/apps/coaching/olcme_degerlendirme/views/dual_dat_views.py` & `omr_views.py` | `upload_dual_dat`, `dual_dat_session`, `omr_jobs`, `omr_process`, `omr_page_review`, `omr_confirm` | Kilitli sınavda yükleme/onay engeli (`locked_exam_error`) | `ONR-03` | Kilit kontrolleri kaldırılabilir |
+| `backend/apps/coaching/olcme_degerlendirme/views/analysis_views.py` & `curriculum_matching.py` | `_ogrenci_alan_kodu`, `find_outcome_match*` | Sessiz `except Exception: pass` yerine `logger.debug(..., exc_info=True)` | `OLC-18` | `pass` bloklarına dönülebilir |
+| `backend/apps/coaching/olcme_degerlendirme/migrations/0057_*`, `0058_exam_tr_search_index.py` | Migration `0057`, `0058` | Optik form Meta senkronu (`0057`) ve PostgreSQL `pg_trgm` GIN Türkçe arama indeksi (`0058`) uygulandı | `OLC-14`, `ONR-01`, `ONR-02` | `migrate olcme_degerlendirme 0056` ile geri alınabilir |
+| `backend/apps/coaching/olcme_degerlendirme/tests/test_sinav_liste_detay_audit.py` | `SinavListeDetayAuditRegressionTests` (9 test) | **YENİ:** `OLC-01,02,03,06,08,09,16` ve `ONR-02,03` regresyon test paketi | Regresyon | Test dosyası silinebilir |
+
+## 2. Frontend Değişiklikleri
+
+| Dosya | Semboller | Eklenen / Değiştirilen Davranış | İlgili Bulgu | Geri Dönüş |
+|---|---|---|---|---|
+| `frontend/components/olcme/roster/rosterExport.ts` | `csvEscape` | `/^[=+\-@\t\r]/` formül öneki `'` ile etkisizleştirildi | `OLC-07` | Tek satır önek koruması kaldırılabilir |
+| `frontend/components/olcme/types.ts` | `SCHEDULE_PREFERENCES` | `'Farketmez'` -> `'Fark etmez'` TDK düzeltmesi | `OLC-17` | Metin sabiti geri alınabilir |
+| `frontend/app/admin/olcme-degerlendirme/[examId]/OmrUploadPanel.tsx` | `PageReview`, `OmrUploadPanel` | `'Optik okuyucu dosyası'` -> `'Optik Dosya (DAT)'`; `useOlcmePermissions().canWrite` yükleme/onay/aktarım kilidi | `OLC-17`, `OLC-04` | `canWrite` prop/disabled kaldırılabilir |
+| `frontend/app/admin/olcme-degerlendirme/page.tsx` | `OlcmeListPage`, `SortHeader` | `useOlcmePermissions().canWrite` RBAC gizleme/devre dışı bırakma, `useKurum()` reaktif yenileme, `SortHeader` `<button>`, `setPage(1)` efekt ayrımı, `status_counts?.` koruması | `OLC-04,05,10,13` | Dosya diff'i `git checkout` ile geri alınabilir |
+| `frontend/app/admin/olcme-degerlendirme/examList.module.css` | `.sortBtn`, `.nameLink` | Sıralama `<button>` stili ve `>=24px` bağlantı dokunma alanı | `OLC-10`, `OLC-11` | CSS sınıfları kaldırılabilir |
+| `frontend/components/olcme/ExamPublishBanner.tsx` | `ExamPublishBanner` | `useOlcmePermissions().canWrite` ile `Planla` ve `Gönder` devre dışı | `OLC-04` | `canWrite` kontrolü geri alınabilir |
+| `frontend/components/olcme/workspace/shell/ExamTopBar.tsx` | `ExamTopBar` | `useOlcmePermissions().canWrite` ile durum/kilitle/kopyala/silme kilidi + kilitli sınavda silme menü öğesi devre dışı | `OLC-04`, `OLC-02` | `canWrite` ve `is_locked` guard geri alınabilir |
+| `frontend/components/olcme/workspace/shell/ExamWorkspace.tsx` | `ExamWorkspace` | `useKurum()` `tenantKey` değişiminde çalışma alanını bozmadan (`setLoading(prev => prev ? true : false)`) detayı yenileme | `OLC-05`, `OLC-13` | `tenantKey` bağımlılığı kaldırılabilir |
+| `frontend/components/olcme/workspace/stages/SetupStage.tsx` | `SetupStage`, `SessionItemCard`, `TytLinkBox` | `canWrite` ve `is_locked` form/oturum/TYT kısıtları, `useId()` `htmlFor`/`id` label bağlantıları, `Array.isArray` güvenli okuma | `OLC-04,12,13,19` | Değişiklikler parça bazlı geri alınabilir |
+| `frontend/components/olcme/workspace/stages/SectionsPanel.tsx` | `SectionsPanel` | `locked = exam.is_locked || !canWrite` + `Array.isArray(subjects)` koruması | `OLC-04`, `OLC-13` | `canWrite` ve array kontrolü geri alınabilir |
+| `frontend/app/admin/olcme-degerlendirme/yeni/page.tsx` | `YeniSinavPage`, `handleBackToList` | **YENİ:** `window.confirm` kaldırılıp ortak `UnsavedChangesModal` bağlandı | `ONR-04` | Eski `window.confirm` geri getirilebilir |
+| `frontend/components/olcme/workspace/stages/ParticipationStage.tsx` + `participation.module.css` | `ParticipationStage`, `.check` | Ekleme/yoklama/WA/çıkarma/salon/oturma için `locked = !canWrite \|\| exam.is_locked`, `row.full_name \|\| 'Öğrenci'` fallback ve `24×24px` seçim checkbox dokunma alanı | `OLC-04`, `ONR-03`, `OLC-11` | `!canWrite`/CSS kuralları geri alınabilir |
+| `frontend/components/olcme/workspace/stages/AnswerStudioStage.tsx` | `AnswerStudioStage` | `keyLocked = exam.is_locked \|\| !canWrite` ile balon, klavye girişi, toplu yapıştır, temizle ve kaydet kilidi | `OLC-04`, `OLC-02` | `keyLocked` kontrolü geri alınabilir |
+| `frontend/components/olcme/workspace/stages/upload/UploadStudioStage.tsx` + `AuditHealthBar.tsx` + `DualDatPanel.tsx` + `OmrUploadPanel.tsx` | `UploadStudioStage`, `AuditHealthBar`, `DualDatPanel`, `OmrUploadPanel` | `!canWrite \|\| exam.is_locked` yazma/yükleme/silme/onay kilidi + null-safe denetim bileşenleri | `OLC-04`, `OLC-13`, `ONR-03` | Kilit ve null guard kaldırılabilir |
+| `frontend/components/olcme/workspace/controls/WsControls.tsx` | `WsAvatar` | `(name || '').split(...)` null/boş isim koruması | `OLC-13` | Tek satır fallback geri alınabilir |
+| `frontend/app/admin/olcme-degerlendirme/[examId]/AnalysisStudents.tsx` | `AnalysisStudents` | `st.strong_areas ?? []` / `st.weak_areas ?? []` null dizi koruması | `OLC-13` | Null coalescing kaldırılabilir |
+| `frontend/app/admin/olcme-degerlendirme/[examId]/analysis-ui.tsx` + `analysis.module.css` | `SortTh`, `.sortBtn` | Sıralanabilir analiz başlıkları `<button type="button">` içine alındı | `OLC-10` | `<button>` sarmalayıcısı geri alınabilir |
+| `frontend/components/olcme/workspace/stages/analysis/AnalysisOverviewStudio.tsx` + `analysisStudio.module.css` | `Ders Karnesi`, `.secNameBtn` | Tıklanabilir `<tr>` yerine klavye erişilebilir `<button aria-expanded>` kondu | `OLC-10` | Eski `<tr>` onClick'e dönülebilir |
+| `frontend/components/olcme/workspace/theme.module.css` + `answerStudio.module.css` | `.backLink`, `.switchTrack`, `.secCollapseBtn` | Minimum `24px` WCAG dokunma hedefi boyutları sağlandı | `OLC-11` | Yükseklik/padding değerleri geri alınabilir |
+| `frontend/e2e/dual-dat.spec.ts` | 2 test | Güncel `Optik Dosya (DAT)` / `Çift DAT` sekmeleri ve `WsSelect` + `StageConfirmModal` onay akışıyla hizalandı | `OLC-15` | Eski seçicilere dönülebilir |
+| `frontend/e2e/olcme-liste-detay-audit.spec.ts` | 2 E2E regresyon testi | **YENİ:** `OLC-04,05,07,10,11,12,13,17,19` tarayıcı regresyon doğrulamaları eklendi | Regresyon | Test dosyası silinebilir |

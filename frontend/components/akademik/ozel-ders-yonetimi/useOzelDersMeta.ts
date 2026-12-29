@@ -12,6 +12,7 @@ export function useOzelDersMeta() {
   useEffect(() => {
     if (!initialized || !activeKurum || !activeSube) return;
     let cancelled = false;
+    setError('');
     fetchOzelDersMeta()
       .then((m) => {
         if (!cancelled) setMeta(m);

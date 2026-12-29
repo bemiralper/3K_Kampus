@@ -10,11 +10,13 @@
   align-items: center;
   justify-content: center;
   padding: 14px;
+  overscroll-behavior: contain;
 }
 
 .modal {
   width: min(1040px, 100%);
   height: min(92vh, 920px);
+  height: min(92dvh, 920px);
   display: flex;
   flex-direction: column;
   border-radius: 18px;
@@ -309,6 +311,8 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 0;
 }
 
@@ -329,8 +333,8 @@
   }
 
   .modal {
-    height: 100vh;
-    max-height: 100vh;
+    height: 100%;
+    max-height: 100dvh;
     border-radius: 0;
     border: 0;
   }

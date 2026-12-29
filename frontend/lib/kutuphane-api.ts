@@ -764,10 +764,11 @@ export interface StudentResourceResponse {
   summary: StudentResourceSummary;
 }
 
-export async function fetchStudentResources(params?: { filtre?: string; search?: string }): Promise<ApiResponse<StudentResourceResponse>> {
+export async function fetchStudentResources(params?: { filtre?: string; search?: string; ogrenci_id?: number }): Promise<ApiResponse<StudentResourceResponse>> {
   const query = new URLSearchParams();
   if (params?.filtre) query.set('filtre', params.filtre);
   if (params?.search) query.set('search', params.search);
+  if (params?.ogrenci_id) query.set('ogrenci_id', String(params.ogrenci_id));
   const qs = query.toString();
   return apiGet<StudentResourceResponse>(`${BASE}/ogrenci-kaynaklar/${qs ? '?' + qs : ''}`);
 }

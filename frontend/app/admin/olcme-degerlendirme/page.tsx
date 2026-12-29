@@ -27,7 +27,8 @@ import { examApi, uploadApi } from '../../../components/olcme/api';
 import type { ExamListItem, ExamListSummary } from '../../../components/olcme/types';
 import { EXAM_TYPES } from '../../../components/olcme/types';
 import Icon from '../../../components/olcme/ui/Icon';
-import { useOlcmePath } from '../../../components/olcme/useOlcmePath';
+import { useOlcmePath, useOlcmePermissions } from '../../../components/olcme/useOlcmePath';
+import { useKurum } from '@/lib/contexts/KurumContext';
 import s from './examList.module.css';
 
 /* ── Sabitler ─────────────────────────────────────────────────────────────── */
@@ -129,19 +130,20 @@ function SortHeader({ label, columnKey, sort, onSort, className }: {
   return (
     <th
       className={`${s.sortable} ${active ? s.sortableActive : ''} ${className || ''}`}
-      onClick={() => onSort(columnKey)}
       title={`${label} sütununa göre sırala`}
       aria-sort={active ? (sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'}
     >
-      <span className={s.thInner}>
-        {label}
-        <Icon
-          name={active && sort.dir === 'asc' ? 'chevronUp' : 'chevronDown'}
-          size={11}
-          strokeWidth={2.6}
-          style={{ opacity: active ? 1 : 0.3 }}
-        />
-      </span>
+      <button type="button" className={s.sortBtn} onClick={() => onSort(columnKey)}>
+        <span className={s.thInner}>
+          {label}
+          <Icon
+            name={active && sort.dir === 'asc' ? 'chevronUp' : 'chevronDown'}
+            size={11}
+            strokeWidth={2.6}
+            style={{ opacity: active ? 1 : 0.3 }}
+          />
+        </span>
+      </button>
     </th>
   );
 }
@@ -292,12 +294,14 @@ function TypeFilterDropdown({ value, onChange }: { value: string; onChange: (val
 function RowKebabMenu({
   exam,
   href,
+  canWrite,
   copying,
   onCopy,
   onDelete,
 }: {
   exam: ExamListItem;
   href: (seg?: string) => string;
+  canWrite: boolean;
   copying: boolean;
   onCopy: (exam: ExamListItem) => void;
   onDelete: (exam: ExamListItem) => void;
@@ -347,35 +351,41 @@ function RowKebabMenu({
             <KeyRound size={14} />
             Cevap anahtarı
           </Link>
-          <Link
-            href={href(`${exam.id}?tab=yukle`)}
-            className={s.kebabItem}
-            role="menuitem"
-            onClick={() => setOpen(false)}
-          >
-            <Upload size={14} />
-            Sonuç yükle
-          </Link>
-          <button
-            type="button"
-            className={s.kebabItem}
-            role="menuitem"
-            disabled={copying}
-            onClick={() => { setOpen(false); onCopy(exam); }}
-          >
-            <Copy size={14} />
-            {copying ? 'Kopyalanıyor…' : 'Sınavı kopyala'}
-          </button>
-          <div className={s.kebabDivider} />
-          <button
-            type="button"
-            className={`${s.kebabItem} ${s.kebabDanger}`}
-            role="menuitem"
-            onClick={() => { setOpen(false); onDelete(exam); }}
-          >
-            <Trash2 size={14} />
-            Listeden kaldır
-          </button>
+          {canWrite && (
+            <>
+              <Link
+                href={href(`${exam.id}?tab=yukle`)}
+                className={s.kebabItem}
+                role="menuitem"
+                onClick={() => setOpen(false)}
+              >
+                <Upload size={14} />
+                Sonuç yükle
+              </Link>
+              <button
+                type="button"
+                className={s.kebabItem}
+                role="menuitem"
+                disabled={copying}
+                onClick={() => { setOpen(false); onCopy(exam); }}
+              >
+                <Copy size={14} />
+                {copying ? 'Kopyalanıyor…' : 'Sınavı kopyala'}
+              </button>
+              <div className={s.kebabDivider} />
+              <button
+                type="button"
+                className={`${s.kebabItem} ${s.kebabDanger}`}
+                role="menuitem"
+                disabled={exam.is_locked}
+                title={exam.is_locked ? 'Kilitli sınav kaldırılamaz — önce kilidi açın' : undefined}
+                onClick={() => { setOpen(false); onDelete(exam); }}
+              >
+                <Trash2 size={14} />
+                Listeden kaldır
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -584,6 +594,10 @@ interface RematchResult {
 
 export default function OlcmeListPage() {
   const { href, isCoach, isMuhasebe } = useOlcmePath();
+  const { canWrite } = useOlcmePermissions();
+  const { activeKurum, activeSube, activeEgitimYili } = useKurum();
+  const tenantKey = `${activeKurum?.id ?? ''}:${activeSube?.id ?? ''}:${activeEgitimYili?.id ?? ''}`;
+  const prevTenantRef = useRef<string | null>(null);
   const portalLabel = isCoach ? 'Koçluk' : isMuhasebe ? 'Muhasebe' : 'Yönetim';
 
   const [ready, setReady] = useState(false);
@@ -659,13 +673,26 @@ export default function OlcmeListPage() {
     if (!ready) return;
     const t = setTimeout(() => {
       const trimmed = searchInput.trim();
-      setSearch(prev => {
-        if (prev !== trimmed) setPage(1);
-        return trimmed;
-      });
+      if (trimmed !== search) {
+        setSearch(trimmed);
+        setPage(1);
+      }
     }, 320);
     return () => clearTimeout(t);
-  }, [searchInput, ready]);
+  }, [searchInput, search, ready]);
+
+  /* ── Aktif kurum / şube / eğitim yılı değişince sıfırla ve yenile ── */
+  useEffect(() => {
+    if (!ready) return;
+    if (prevTenantRef.current === null) {
+      prevTenantRef.current = tenantKey;
+      return;
+    }
+    if (prevTenantRef.current !== tenantKey) {
+      prevTenantRef.current = tenantKey;
+      setPage(1);
+    }
+  }, [ready, tenantKey]);
 
   const listParams = useCallback((includePaging = true): Record<string, string> => {
     const params: Record<string, string> = {};
@@ -731,8 +758,8 @@ export default function OlcmeListPage() {
       .catch(() => { /* ana liste hatası yeterlidir */ });
   }, [ready, summaryParams]);
 
-  useEffect(() => { fetchExams(); }, [fetchExams]);
-  useEffect(() => { fetchSummary(); }, [fetchSummary]);
+  useEffect(() => { fetchExams(); }, [fetchExams, tenantKey]);
+  useEffect(() => { fetchSummary(); }, [fetchSummary, tenantKey]);
 
   useEffect(() => () => {
     listAbortRef.current?.abort();
@@ -878,29 +905,33 @@ export default function OlcmeListPage() {
         </div>
 
         <div className={s.actions}>
-          <button
-            type="button"
-            onClick={() => setRematchOpen(true)}
-            disabled={rematching}
-            className={`${s.action} ${s.actionRematch}`}
-            title="Eşleşmemiş öğrenci kayıtlarını güncel havuzla yeniden eşleştir"
-            aria-label="Toplu eşleştir"
-          >
-            <RefreshCw size={14} className={rematching ? s.spin : undefined} />
-            <span className={s.desktopLabel}>{rematching ? 'Eşleştiriliyor…' : 'Toplu eşleştir'}</span>
-            {unmatchedCount > 0 && <span className={s.actionBadge}>{unmatchedCount}</span>}
-          </button>
+          {canWrite && (
+            <button
+              type="button"
+              onClick={() => setRematchOpen(true)}
+              disabled={rematching}
+              className={`${s.action} ${s.actionRematch}`}
+              title="Eşleşmemiş öğrenci kayıtlarını güncel havuzla yeniden eşleştir"
+              aria-label="Toplu eşleştir"
+            >
+              <RefreshCw size={14} className={rematching ? s.spin : undefined} />
+              <span className={s.desktopLabel}>{rematching ? 'Eşleştiriliyor…' : 'Toplu eşleştir'}</span>
+              {unmatchedCount > 0 && <span className={s.actionBadge}>{unmatchedCount}</span>}
+            </button>
+          )}
           {!isCoach && (
             <Link href={href('kazanimlar')} className={`${s.action} ${s.actionDesktopOnly}`}>
               <Icon name="outcome" size={14} />
               Kazanımlar
             </Link>
           )}
-          <Link href={href('yeni')} className={`${s.action} ${s.actionPrimary}`}>
-            <Plus size={15} strokeWidth={2.5} />
-            <span className={s.desktopLabel}>Yeni sınav</span>
-            <span className={s.mobileLabel}>Yeni</span>
-          </Link>
+          {canWrite && (
+            <Link href={href('yeni')} className={`${s.action} ${s.actionPrimary}`}>
+              <Plus size={15} strokeWidth={2.5} />
+              <span className={s.desktopLabel}>Yeni sınav</span>
+              <span className={s.mobileLabel}>Yeni</span>
+            </Link>
+          )}
         </div>
       </header>
 
@@ -1085,7 +1116,7 @@ export default function OlcmeListPage() {
                   <span className={s.desktopLabel}>{STAGES[st].shortLabel}</span>
                   <span className={s.mobileLabel}>{st === 'ANSWER_KEY_READY' ? 'Anahtar' : STAGES[st].shortLabel}</span>
                   {summary && (
-                    <span className={s.chipCount}>{summary.status_counts[st] ?? 0}</span>
+                    <span className={s.chipCount}>{summary.status_counts?.[st] ?? 0}</span>
                   )}
                 </button>
               ))}
@@ -1142,11 +1173,13 @@ export default function OlcmeListPage() {
           ) : (
             <>
               <h3 className={s.emptyTitle}>Henüz sınav yok</h3>
-              <p className={s.emptyText}>İlk sınavı oluşturarak başlayın.</p>
-              <Link href={href('yeni')} className={`${s.action} ${s.actionPrimary}`}>
-                <Plus size={14} strokeWidth={2.5} />
-                Yeni sınav
-              </Link>
+              <p className={s.emptyText}>{canWrite ? 'İlk sınavı oluşturarak başlayın.' : 'Bu şube veya dönemde henüz sınav bulunmuyor.'}</p>
+              {canWrite && (
+                <Link href={href('yeni')} className={`${s.action} ${s.actionPrimary}`}>
+                  <Plus size={14} strokeWidth={2.5} />
+                  Yeni sınav
+                </Link>
+              )}
             </>
           )}
         </div>
@@ -1255,6 +1288,11 @@ export default function OlcmeListPage() {
                           <BarChart2 size={13} />
                           Analiz
                         </Link>
+                      ) : !canWrite ? (
+                        <Link href={href(String(exam.id))} className={`${s.rowPill} ${s.rowPillNeutral}`}>
+                          <ExternalLink size={12} />
+                          Detay
+                        </Link>
                       ) : exam.status === 'DRAFT' ? (
                         <Link href={href(`${exam.id}?tab=cevap-anahtari`)} className={`${s.rowPill} ${s.rowPillNeutral}`}>
                           <KeyRound size={12} />
@@ -1270,6 +1308,7 @@ export default function OlcmeListPage() {
                       <RowKebabMenu
                         exam={exam}
                         href={href}
+                        canWrite={canWrite}
                         copying={copyingId === exam.id}
                         onCopy={handleCopy}
                         onDelete={setDeleteTarget}
@@ -1441,6 +1480,11 @@ export default function OlcmeListPage() {
                               <BarChart2 size={13} />
                               Analiz
                             </Link>
+                          ) : !canWrite ? (
+                            <Link href={href(String(exam.id))} className={`${s.rowPill} ${s.rowPillNeutral}`}>
+                              <ExternalLink size={12} />
+                              Detay
+                            </Link>
                           ) : exam.status === 'DRAFT' ? (
                             <Link
                               href={href(`${exam.id}?tab=cevap-anahtari`)}
@@ -1462,6 +1506,7 @@ export default function OlcmeListPage() {
                           <RowKebabMenu
                             exam={exam}
                             href={href}
+                            canWrite={canWrite}
                             copying={copyingId === exam.id}
                             onCopy={handleCopy}
                             onDelete={setDeleteTarget}

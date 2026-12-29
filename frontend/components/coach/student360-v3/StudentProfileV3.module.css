@@ -17,13 +17,13 @@
   --p-line-soft: rgba(15, 23, 42, 0.055);
   --p-ink: #0f172a;
   --p-ink-2: #334155;
-  --p-muted: #64748b;
-  --p-faint: #94a3b8;
-  --p-good: #059669;
+  --p-muted: #52637a;
+  --p-faint: #596980;
+  --p-good: #047857;
   --p-good-soft: rgba(5, 150, 105, 0.1);
-  --p-warn: #d97706;
+  --p-warn: #9a3412;
   --p-warn-soft: rgba(217, 119, 6, 0.1);
-  --p-bad: #dc2626;
+  --p-bad: #b91c1c;
   --p-bad-soft: rgba(220, 38, 38, 0.09);
 }
 
@@ -52,13 +52,13 @@
   --p-line-soft: rgba(148, 163, 184, 0.1);
   --p-ink: #f8fafc;
   --p-ink-2: #cbd5e1;
-  --p-muted: #94a3b8;
-  --p-faint: #64748b;
-  --p-good: #34d399;
+  --p-muted: #cbd5e1;
+  --p-faint: #94a3b8;
+  --p-good: #6ee7b7;
   --p-good-soft: rgba(52, 211, 153, 0.14);
-  --p-warn: #fbbf24;
+  --p-warn: #fcd34d;
   --p-warn-soft: rgba(251, 191, 36, 0.14);
-  --p-bad: #f87171;
+  --p-bad: #fca5a5;
   --p-bad-soft: rgba(248, 113, 113, 0.16);
 }
 
@@ -507,9 +507,12 @@
 }
 
 .railLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   border: 0;
   background: transparent;
-  padding: 0;
+  padding: 0 4px;
   font-size: 11.5px;
   font-weight: 600;
   text-transform: none;
@@ -729,6 +732,8 @@
   display: flex;
   flex-direction: column;
   gap: 22px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .alertRow {
@@ -860,6 +865,8 @@
   display: flex;
   flex-direction: column;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .sectionHead {
@@ -1567,17 +1574,31 @@
 }
 
 .hwCardRow {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1.8fr) auto minmax(118px, 0.72fr) auto;
+  display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: 12px 14px;
   border-radius: 13px;
   border: 1px solid var(--p-line);
   background: var(--p-surface);
   color: var(--p-ink);
-  cursor: pointer;
   transition: border-color 0.14s ease, background 0.14s ease, transform 0.12s ease;
+}
+
+.hwRowBtn {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1.8fr) auto minmax(118px, 0.72fr) auto;
+  align-items: center;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
 }
 
 .hwCardRow:hover {
@@ -1597,12 +1618,12 @@
 }
 
 @media (max-width: 720px) {
-  .hwCardRow {
+  .hwRowBtn {
     grid-template-columns: auto minmax(0, 1fr) auto auto;
     gap: 8px 9px;
   }
 
-  .hwCardRow .hwProgress {
+  .hwRowBtn .hwProgress {
     grid-column: 1 / -1;
     padding-left: 37px;
   }
@@ -2116,6 +2137,8 @@
   border: 1px solid var(--p-line);
   border-radius: 14px;
   overflow: hidden;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .tableScroll {
@@ -2247,6 +2270,9 @@
 }
 
 .examLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   border: 0;
   background: transparent;
   padding: 0;

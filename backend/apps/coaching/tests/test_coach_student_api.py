@@ -582,3 +582,35 @@ class CoachStudentApiTest(TestCase):
         self.assertIn(response.status_code, (200, 404, 500))
         if response.status_code == 200:
             self.assertTrue(response.data.get('success', True))
+
+    def test_profile_sql_query_budget_and_parity(self):
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        self.client.force_authenticate(user=self.coach_user)
+        url = PROFILE_URL.format(self.student.id)
+        with CaptureQueriesContext(connection) as ctx:
+            response = self.client.get(
+                url,
+                HTTP_X_KURUM_ID=str(self.kurum.id),
+                HTTP_X_SUBE_ID=str(self.sube.id),
+            )
+        self.assertEqual(response.status_code, 200)
+        app_queries = [
+            q['sql']
+            for q in ctx
+            if '"django_session"' not in q['sql']
+            and not q['sql'].lstrip().startswith(('SAVEPOINT', 'RELEASE SAVEPOINT'))
+        ]
+        self.assertLessEqual(
+            len(app_queries),
+            25,
+            f'Expected <= 25 app SQL queries, got {len(app_queries)}:\n'
+            + '\n'.join(f'{i + 1:02d}: {s[:120]}' for i, s in enumerate(app_queries)),
+        )
+        data = response.data['data']
+        self.assertEqual(data['student']['ad'], 'Ali')
+        self.assertEqual(data['student']['veli']['telefon'], '05551234567')
+        self.assertEqual(data['coach_context']['total_meeting_count'], 1)
+        self.assertEqual(data['quick_stats']['overdue_homework_count'], 1)
+        self.assertEqual(data['overview']['hedef']['source'], 'manual_assignment')

@@ -12,6 +12,7 @@ import {
 import { useOzelDersMeta } from './useOzelDersMeta';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import { useOzelDersToast } from './OzelDersToast';
+import { useAkademikWrite } from '../AkademikAccessContext';
 import { Badge, EmptyState } from './ozelDersUi';
 import { IconClock, IconPlus, IconStar, IconTrash, IconWand } from './icons';
 import './ozel-ders.css';
@@ -19,6 +20,7 @@ import './ozel-ders.css';
 type PremiumPaketBrief = { id: number; ad: string; kod: string };
 
 export default function PremiumPaketlerClient() {
+  const canWrite = useAkademikWrite();
   const { meta, ready, error: metaError } = useOzelDersMeta();
   const { activeKurum, activeSube } = useKurum();
   const contextKey = `${activeKurum?.id ?? ''}:${activeSube?.id ?? ''}`;
@@ -97,17 +99,33 @@ export default function PremiumPaketlerClient() {
 
   async function onSave(e: React.FormEvent) {
     e.preventDefault();
-    if (!paketId) return;
+    if (!paketId || !canWrite) return;
     const target = paketId;
+    const incomplete = rows.filter((r) => !r.ders_id);
+    const selectedRows = rows.filter((r) => r.ders_id);
+    if (incomplete.length > 0 && (selectedRows.length > 0 || rows.length > 1)) {
+      show('Ders seçilmemiş satırları seçin veya kaldırın.', 'error');
+      return;
+    }
+    for (const r of selectedRows) {
+      const adet = Number(r.haftalik_adet);
+      const sure = Number(r.varsayilan_sure_dk);
+      if (!Number.isFinite(adet) || adet < 1 || adet > 14) {
+        show('Haftalık adet 1 ile 14 arasında olmalıdır.', 'error');
+        return;
+      }
+      if (!Number.isFinite(sure) || sure < 10 || sure > 300) {
+        show('Varsayılan süre 10 ile 300 dakika arasında olmalıdır.', 'error');
+        return;
+      }
+    }
     setSaving(true);
     try {
-      const payload = rows
-        .filter((r) => r.ders_id)
-        .map((r) => ({
-          ders_id: Number(r.ders_id),
-          haftalik_adet: Math.max(1, Number(r.haftalik_adet || 1)),
-          varsayilan_sure_dk: Math.max(15, Number(r.varsayilan_sure_dk || 60)),
-        }));
+      const payload = selectedRows.map((r) => ({
+        ders_id: Number(r.ders_id),
+        haftalik_adet: Math.round(Number(r.haftalik_adet)),
+        varsayilan_sure_dk: Math.round(Number(r.varsayilan_sure_dk)),
+      }));
       const seenDers = new Set<number>();
       for (const item of payload) {
         if (seenDers.has(item.ders_id)) {
@@ -233,6 +251,7 @@ export default function PremiumPaketlerClient() {
                       <label>Ders</label>
                       <AuraSelect
                         value={row.ders_id}
+                        disabled={!canWrite}
                         ariaLabel={`${idx + 1}. satır dersi`}
                         placeholder="Seçin"
                         onChange={(val) =>
@@ -250,7 +269,8 @@ export default function PremiumPaketlerClient() {
                         id={countId}
                         type="number"
                         min={1}
-                        max={40}
+                        max={14}
+                        disabled={!canWrite}
                         value={row.haftalik_adet}
                         onChange={(e) =>
                           setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, haftalik_adet: e.target.value } : r)))
@@ -262,9 +282,10 @@ export default function PremiumPaketlerClient() {
                       <input
                         id={minsId}
                         type="number"
-                        min={15}
-                        max={240}
+                        min={10}
+                        max={300}
                         step={5}
+                        disabled={!canWrite}
                         value={row.varsayilan_sure_dk}
                         onChange={(e) =>
                           setRows((prev) =>
@@ -276,7 +297,7 @@ export default function PremiumPaketlerClient() {
                     <button
                       type="button"
                       className="od-btn od-btn-ghost od-btn-icon"
-                      disabled={rows.length === 1}
+                      disabled={!canWrite || rows.length === 1}
                       onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
                       aria-label={`${idx + 1}. satırı kaldır`}
                     >
@@ -289,12 +310,18 @@ export default function PremiumPaketlerClient() {
                 <button
                   type="button"
                   className="od-btn od-btn-secondary od-btn-sm"
+                  disabled={!canWrite}
                   onClick={() => setRows((prev) => [...prev, { ders_id: '', haftalik_adet: '1', varsayilan_sure_dk: '60' }])}
                 >
                   <IconPlus size={13} /> Satır Ekle
                 </button>
                 <div style={{ flex: 1 }} />
-                <button type="submit" className="od-btn od-btn-primary" disabled={!paketId || saving || kotaLoading}>
+                <button
+                  type="submit"
+                  className="od-btn od-btn-primary"
+                  disabled={!canWrite || !paketId || saving || kotaLoading}
+                  title={!canWrite ? 'Salt okuma yetkisi' : undefined}
+                >
                   {saving ? 'Kaydediliyor…' : 'Kotayı Kaydet'}
                 </button>
               </div>

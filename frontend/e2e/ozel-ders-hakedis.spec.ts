@@ -73,3 +73,194 @@ for (const width of [390, 820, 1440]) {
     await expect(page.getByRole('button', { name: 'Ayrıntı', exact: true })).toHaveCount(0);
   });
 }
+
+test('öğretmen özeti tüm sayfalardaki hakediş kayıtlarını toplar (OZL2-01)', async ({ page }) => {
+  const multiRows = Array.from({ length: 30 }, (_, i) => ({
+    id: 200 + i,
+    oturum: 200 + i,
+    ogretmen: i < 25 ? 1 : 3,
+    ogretmen_ad: i < 25 ? 'Birinci Sayfa Hoca' : 'İkinci Sayfa Hoca',
+    ders: 1,
+    ders_ad: 'Matematik',
+    tarih: '2026-12-01',
+    sure_dk: 50,
+    birim_ucret: 500,
+    tutar: 500,
+    aciklama: 'Ücret hesaplandı',
+    durum: 'TASLAK',
+    durum_display: 'Taslak',
+    hesap_detayi: { ucret_tipi: 'SAAT_BASI', ucretli_dakika: 50 },
+  }));
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path.includes('/auth/api/me')) {
+      return route.fulfill({
+        json: {
+          authenticated: true,
+          user: {
+            id: 1,
+            username: 'mock',
+            is_staff: true,
+            is_superuser: true,
+            role_code: 'super_admin',
+            portals: [{ code: 'admin' }],
+            active_portal: 'admin',
+          },
+        },
+      });
+    }
+    if (path.includes('/legacy/kurumlar')) {
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            kurumlar: [{ id: 1, ad: 'Test', aktif_mi: true }],
+            subeler: [{ id: 1, kurum: { id: 1 }, ad: 'Merkez', aktif_mi: true }],
+            egitim_yillari: [{ id: 1, baslangic_yil: 2026, bitis_yil: 2027, aktif_mi: true }],
+          },
+        },
+      });
+    }
+    if (path.endsWith('/ozel-ders/hakedis/')) {
+      const pageParam = url.searchParams.get('page');
+      if (!pageParam) {
+        return route.fulfill({
+          json: {
+            success: true,
+            data: multiRows,
+            capabilities: { can_manage: true, can_approve: true },
+          },
+        });
+      }
+      return route.fulfill({
+        json: {
+          success: true,
+          data: multiRows.slice(0, 25),
+          capabilities: { can_manage: true, can_approve: true },
+          pagination: {
+            page: 1,
+            filtered_count: multiRows.length,
+            period_count: multiRows.length,
+            filtered_total: 15000,
+            period_total: 15000,
+            counts: { TASLAK: 30, ONAYLANDI: 0, INCELEME: 0, BORDOYA_ISLENDI: 0 },
+            approved_for_transfer: 0,
+            teachers: [
+              [1, 'Birinci Sayfa Hoca'],
+              [3, 'İkinci Sayfa Hoca'],
+            ],
+            students: [],
+            lessons: [[1, { ad: 'Matematik' }]],
+          },
+        },
+      });
+    }
+    return route.fulfill({ json: { success: true, data: [] } });
+  });
+
+  await page.goto('/akademik-planlama/ozel-ders-yonetimi/hakedis-takibi');
+  const ozetTab = page.getByRole('button', { name: 'Öğretmen Özeti (2)' });
+  await expect(ozetTab).toBeVisible({ timeout: 15_000 });
+  await ozetTab.click();
+  await expect(page.getByText('İkinci Sayfa Hoca')).toBeVisible();
+  await expect(page.getByText('Birinci Sayfa Hoca')).toBeVisible();
+});
+
+test('öğretmen özeti sunucu teacher_summary geldiğinde ekstra tam-liste çağrısı yapmaz (Öneri-1)', async ({ page }) => {
+  let pageRequests = 0;
+  let unpaginatedRequests = 0;
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.route('**/api/**', async (route) => {
+    const url = new URL(route.request().url());
+    const path = url.pathname;
+    if (path.includes('/auth/api/me')) {
+      return route.fulfill({
+        json: {
+          authenticated: true,
+          user: {
+            id: 1,
+            username: 'mock',
+            is_staff: true,
+            is_superuser: true,
+            role_code: 'super_admin',
+            portals: [{ code: 'admin' }],
+            active_portal: 'admin',
+          },
+        },
+      });
+    }
+    if (path.includes('/legacy/kurumlar')) {
+      return route.fulfill({
+        json: {
+          success: true,
+          data: {
+            kurumlar: [{ id: 1, ad: 'Test', aktif_mi: true }],
+            subeler: [{ id: 1, kurum: { id: 1 }, ad: 'Merkez', aktif_mi: true }],
+            egitim_yillari: [{ id: 1, baslangic_yil: 2026, bitis_yil: 2027, aktif_mi: true }],
+          },
+        },
+      });
+    }
+    if (path.endsWith('/ozel-ders/hakedis/')) {
+      if (url.searchParams.get('page')) pageRequests += 1;
+      else unpaginatedRequests += 1;
+      return route.fulfill({
+        json: {
+          success: true,
+          data: [rows[0]],
+          capabilities: { can_manage: true, can_approve: true },
+          pagination: {
+            page: 1,
+            filtered_count: 35,
+            period_count: 35,
+            filtered_total: 17500,
+            period_total: 17500,
+            counts: { TASLAK: 35, ONAYLANDI: 0, INCELEME: 0, BORDOYA_ISLENDI: 0 },
+            approved_for_transfer: 0,
+            teachers: [[1, 'Deneme Öğretmen'], [9, 'Sunucu Özeti Hocası']],
+            students: [],
+            lessons: [[1, { ad: 'Matematik' }]],
+            teacher_summary: [
+              {
+                ogretmen: 9,
+                ogretmen_ad: 'Sunucu Özeti Hocası',
+                dersler: [{ ad: 'Matematik', kisa_ad: 'Mat' }],
+                count: 10,
+                sure_dk: 500,
+                taslak: 10,
+                inceleme: 0,
+                onayli: 0,
+                bordro: 0,
+                tutar: 6000,
+              },
+              {
+                ogretmen: 1,
+                ogretmen_ad: 'Deneme Öğretmen',
+                dersler: [{ ad: 'Matematik', kisa_ad: 'Mat' }],
+                count: 25,
+                sure_dk: 1250,
+                taslak: 25,
+                inceleme: 0,
+                onayli: 0,
+                bordro: 0,
+                tutar: 11500,
+              },
+            ],
+          },
+        },
+      });
+    }
+    return route.fulfill({ json: { success: true, data: [] } });
+  });
+
+  await page.goto('/akademik-planlama/ozel-ders-yonetimi/hakedis-takibi');
+  const ozetTab = page.getByRole('button', { name: 'Öğretmen Özeti (2)' });
+  await expect(ozetTab).toBeVisible({ timeout: 15_000 });
+  await ozetTab.click();
+  await expect(page.getByText('Sunucu Özeti Hocası')).toBeVisible();
+  expect(pageRequests).toBeGreaterThanOrEqual(1);
+  expect(unpaginatedRequests).toBe(0);
+});

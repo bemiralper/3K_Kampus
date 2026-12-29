@@ -17,7 +17,7 @@ set $lms_maintenance 0;
 if (-f /var/lib/3k/maintenance.enable) {
     set $lms_maintenance 1;
 }
-if ($uri ~ ^/(admin|api|auth|sistem-yonetimi)(/|$)) {
+if ($uri ~ ^/(admin|api|auth|sistem-yonetimi|_next/static|_next/image)(/|$)) {
     set $lms_maintenance 0;
 }
 if ($lms_maintenance = 1) {

@@ -170,3 +170,42 @@ class CoachStudentResourceScopeTest(TestCase):
         self.assertTrue(payload.get('success'))
         self.assertEqual(payload['data']['student']['id'], self.other.id)
         self.assertEqual(payload['data']['student']['ad'], 'Baska')
+
+    def test_student_detail_avoids_resource_publisher_n_plus_one(self):
+        """KOD-01 (3K-KAMPUS-BACKEND-2Z): farklı yayınevli kitaplar N+1 publisher sorgusu atmaz."""
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from apps.resources.models import ResourcePublisher
+
+        for idx in range(10):
+            pub = ResourcePublisher.objects.create(kurum=self.kurum, ad=f'Yayınevi {idx}')
+            book = BookType.objects.first()
+            rbook = ResourceBook.objects.create(
+                kurum=self.kurum,
+                sube=self.sube,
+                ad=f'Yayınevi Kitabı {idx}',
+                kod=f'YK-{idx}',
+                ders=self.assignment.lesson,
+                sinif_seviyesi=self.assignment.resource_book.sinif_seviyesi,
+                book_type=book,
+                publisher=pub,
+                aktif_mi=True,
+            )
+            StudentResourceAssignment.objects.create(
+                student=self.mine,
+                lesson=self.assignment.lesson,
+                resource_book=rbook,
+                coach=self.coach_user,
+                is_active=True,
+            )
+
+        self.client.force_authenticate(user=self.coach_user)
+        with CaptureQueriesContext(connection) as ctx_q:
+            res = self.client.get(
+                '/api/student-resources/assignments/student_detail/',
+                {'student_id': self.mine.id},
+                **self.headers,
+            )
+        self.assertEqual(res.status_code, 200)
+        standalone_pub = [q['sql'] for q in ctx_q if 'FROM "resource_publisher"' in q['sql']]
+        self.assertEqual(len(standalone_pub), 0, f'Beklenmeyen publisher N+1 sorguları: {len(standalone_pub)}')

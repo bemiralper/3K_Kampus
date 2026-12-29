@@ -97,6 +97,7 @@ class StudentResourceAssignmentViewSet(viewsets.ModelViewSet):
             'resource_book',
             'resource_book__ders',
             'resource_book__book_type',
+            'resource_book__publisher',
         )
 
         queryset = filter_by_student_scope(queryset, self.request.user, student_field='student_id')
@@ -871,6 +872,7 @@ class StudentResourceAssignmentViewSet(viewsets.ModelViewSet):
             'resource_book',
             'resource_book__ders',
             'resource_book__book_type',
+            'resource_book__publisher',
             'coach',
         )
         resource_type = request.query_params.get('resource_type')
@@ -957,7 +959,9 @@ class StudentResourceAssignmentViewSet(viewsets.ModelViewSet):
         ).prefetch_related(
             'items',
             'items__resource_book',
+            'items__resource_book__publisher',
             'items__assignment__resource_book',
+            'items__assignment__resource_book__publisher',
         ).order_by('-created_at')
         active_purchase_lists = []
         for pl in active_lists_qs:

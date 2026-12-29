@@ -462,6 +462,9 @@ button.op-kpi-card.is-has-gap {
 }
 
 .op-row-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   font-weight: 750;
   font-size: 0.9rem;
   color: var(--op-ink);
@@ -1645,6 +1648,10 @@ html[data-admin-theme="dark"] .op-segmented {
   background: #0f172a;
 }
 
+html[data-admin-theme="dark"] .op-segmented button {
+  color: #cbd5e1;
+}
+
 html[data-admin-theme="dark"] .op-segmented button.is-on {
   background: #182134;
   color: #38bdf8;
@@ -1683,6 +1690,11 @@ html[data-admin-theme="dark"] .op-quota-badge.is-gap {
   color: #cbd5e1;
 }
 
+html[data-admin-theme="dark"] .op-status-pill {
+  background: #1e293b;
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+}
 html[data-admin-theme="dark"] .op-status-pill.is-pending {
   background: rgba(148, 163, 184, 0.14);
   border-color: rgba(148, 163, 184, 0.26);

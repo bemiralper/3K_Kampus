@@ -5,6 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { AlertTriangle, Loader2, X } from 'lucide-react';
 import { examApi } from '../../api';
 import { useOlcmePath } from '../../useOlcmePath';
+import { useKurum } from '@/lib/contexts/KurumContext';
 import type { ExamDetail, ExamStatusValue } from '../../types';
 import ExamPublishBanner from '../../ExamPublishBanner';
 import UnsavedChangesModal from '@/components/UnsavedChangesModal';
@@ -53,6 +54,8 @@ export default function ExamWorkspace({ examId }: { examId: number }) {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const { href } = useOlcmePath();
+  const { activeKurum, activeSube, activeEgitimYili } = useKurum();
+  const tenantKey = `${activeKurum?.id ?? ''}:${activeSube?.id ?? ''}:${activeEgitimYili?.id ?? ''}`;
 
   const initial = resolveRouteState(new URLSearchParams(searchParams.toString()));
   const [stage, setStage] = useState<StageKey>(initial.stage);
@@ -89,7 +92,8 @@ export default function ExamWorkspace({ examId }: { examId: number }) {
   );
 
   const fetchExam = useCallback(async () => {
-    setLoading(true);
+    void tenantKey;
+    setLoading(prev => (prev ? true : false));
     try {
       setExam(await examApi.detail(examId));
       setError('');
@@ -98,7 +102,7 @@ export default function ExamWorkspace({ examId }: { examId: number }) {
     } finally {
       setLoading(false);
     }
-  }, [examId]);
+  }, [examId, tenantKey]);
 
   const refreshExam = useCallback(async () => {
     try {

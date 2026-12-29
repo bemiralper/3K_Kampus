@@ -697,6 +697,7 @@ export default function ProfilFotoUpload({
         ref={fileInputRef}
         type="file"
         accept="image/jpeg,image/png,image/webp,image/heic,image/heif,image/*"
+        aria-label="Profil fotoğrafı dosyası seç"
         onChange={handleFileSelect}
         className="foto-hidden-input"
       />
@@ -705,6 +706,7 @@ export default function ProfilFotoUpload({
         type="file"
         accept="image/*"
         capture="environment"
+        aria-label="Kamera ile profil fotoğrafı çek"
         onChange={handleFileSelect}
         className="foto-hidden-input"
       />

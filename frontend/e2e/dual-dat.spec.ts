@@ -103,8 +103,8 @@ test('LGS çift DAT için her iki şablonu uygular, kitapçığı düzeltir ve s
   });
 
   await page.goto('/admin/olcme-degerlendirme/1?tab=yukle');
-  await expect(page.getByRole('tab', { name: 'Optik okuyucu dosyası' })).toHaveAttribute('aria-selected', 'true');
-  await page.getByRole('tab', { name: 'İki DAT (Sözel + Sayısal)' }).click();
+  await expect(page.getByRole('tab', { name: 'Optik Dosya (DAT)' })).toHaveAttribute('aria-selected', 'true');
+  await page.getByRole('tab', { name: 'Çift DAT' }).click();
   await page.getByLabel('Sözel DAT', { exact: true }).setInputFiles({ name: 's.dat', mimeType: 'text/plain', buffer: Buffer.from('s') });
   await page.getByLabel('Sayısal DAT', { exact: true }).setInputFiles({ name: 'm.dat', mimeType: 'text/plain', buffer: Buffer.from('m') });
   await page.getByRole('button', { name: 'Dosyaları yükle' }).click();
@@ -113,11 +113,13 @@ test('LGS çift DAT için her iki şablonu uygular, kitapçığı düzeltir ve s
   await page.getByRole('button', { name: 'Eşleşmeleri önizle' }).click();
   const confirm = page.getByRole('button', { name: 'Birleşik sonuçları kaydet' });
   await expect(confirm).toBeDisabled();
-  await page.getByLabel('Sayısal 1. satır kitapçık').selectOption('A');
+  await page.getByRole('button', { name: 'Sayısal 1. satır kitapçık' }).click();
+  await page.getByRole('option', { name: 'A', exact: true }).click();
   await expect(confirm).toBeEnabled();
   await confirm.click();
-  await expect(page.getByRole('tab', { name: 'Optik okuyucu dosyası' })).toHaveAttribute('aria-selected', 'true');
-  await expect(page.getByRole('cell', { name: student.name, exact: true }).first()).toBeVisible();
+  await page.getByRole('button', { name: 'Kaydet', exact: true }).click();
+  await expect(page.getByRole('tab', { name: 'Optik Dosya (DAT)' })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('cell', { name: student.name }).first()).toBeVisible();
   expect(previews).toBe(2);
   expect(saved).toBe(true);
   expect(errors).toEqual([]);
@@ -220,7 +222,7 @@ test('eşleşmeyen öğrenci iki optiğe birlikte bağlanır, hariç tut iki sat
   });
 
   await page.goto('/admin/olcme-degerlendirme/1?tab=yukle');
-  await page.getByRole('tab', { name: 'İki DAT (Sözel + Sayısal)' }).click();
+  await page.getByRole('tab', { name: 'Çift DAT' }).click();
   await page.getByLabel('Sözel DAT', { exact: true }).setInputFiles({ name: 's.dat', mimeType: 'text/plain', buffer: Buffer.from('s') });
   await page.getByLabel('Sayısal DAT', { exact: true }).setInputFiles({ name: 'm.dat', mimeType: 'text/plain', buffer: Buffer.from('m') });
   await page.getByRole('button', { name: 'Dosyaları yükle' }).click();

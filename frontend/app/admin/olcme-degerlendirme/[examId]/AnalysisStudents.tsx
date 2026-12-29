@@ -852,9 +852,11 @@ export default function AnalysisStudents({ exam, students, sessionId, rankingYea
                     const est = studentEstimate(st, examType, multiPt ? pt : null);
                     const checked = selectedIds.has(st.answer_id);
                     const focused = idx === focusedIndex;
-                    const strongShown = st.strong_areas.slice(0, 1);
-                    const weakShown = st.weak_areas.slice(0, 1);
-                    const hiddenCount = Math.max(0, (st.strong_areas.length - strongShown.length) + (st.weak_areas.length - weakShown.length));
+                    const strongAreas = st.strong_areas ?? [];
+                    const weakAreas = st.weak_areas ?? [];
+                    const strongShown = strongAreas.slice(0, 1);
+                    const weakShown = weakAreas.slice(0, 1);
+                    const hiddenCount = Math.max(0, (strongAreas.length - strongShown.length) + (weakAreas.length - weakShown.length));
                     return (
                       <tr
                         key={st.answer_id}

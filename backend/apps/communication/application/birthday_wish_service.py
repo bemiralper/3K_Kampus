@@ -146,11 +146,13 @@ def list_staff_birthdays(
     from apps.ogrenci.domain.models import OgrenciKayit
     from apps.ogrenci.services.kayit_turu import (
         GUNU_BIRLIK_CODE,
+        deneme_kulubu_codes,
         is_deneme_kulubu_kayit,
         is_gunu_birlik_kayit,
     )
 
     today = on_date or timezone.localdate()
+    deneme_codes = deneme_kulubu_codes()
     kayitlar = (
         OgrenciKayit.objects.filter(
             kurum_id=kurum_id,
@@ -165,7 +167,11 @@ def list_staff_birthdays(
     by_student: dict[int, dict] = {}
     for kayit in kayitlar:
         ogrenci = kayit.ogrenci
-        if is_deneme_kulubu_kayit(ogrenci) or is_gunu_birlik_kayit(ogrenci) or not ogrenci.dogum_tarihi:
+        if (
+            is_deneme_kulubu_kayit(ogrenci, deneme_codes=deneme_codes)
+            or is_gunu_birlik_kayit(ogrenci)
+            or not ogrenci.dogum_tarihi
+        ):
             continue
         sonraki = _next_birthday(ogrenci.dogum_tarihi, today)
         kalan = (sonraki - today).days

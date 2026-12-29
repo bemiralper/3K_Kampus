@@ -42,9 +42,11 @@ export default function StudentPortalChatPanel({
       const payload = await res.json().catch(() => null);
       if (res.ok && payload?.success) {
         setMessages(payload.data?.messages || []);
+      } else if (res.status !== 404) {
+        setError(payload?.error || 'Portal mesajları yüklenemedi.');
       }
     } catch {
-      // keep silent if portal is disabled
+      setError('Portal mesajları yüklenemedi.');
     } finally {
       setLoading(false);
     }

@@ -858,7 +858,7 @@ def _match_exact_codes(topics, subject, codes: list[str]):
     try:
         topic_name = _topic_display_name(outcome.topic.name)
     except Exception:
-        pass
+        logger.debug('Konu adı okunamadı (outcome_id=%s)', outcome.id, exc_info=True)
     return {
         'outcome_id': outcome.id,
         'sub_outcome_id': sub.id if sub is not None else None,
@@ -1141,7 +1141,7 @@ def _match_single_text(query: str, subject: Subject, program: str = ''):
     try:
         topic_name = _topic_display_name(best_outcome.topic.name)
     except Exception:
-        pass
+        logger.debug('Konu adı okunamadı (outcome_id=%s)', best_outcome.id, exc_info=True)
     
     return {
         'outcome_id': best_outcome.id,

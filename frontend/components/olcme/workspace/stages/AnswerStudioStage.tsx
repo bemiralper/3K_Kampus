@@ -27,6 +27,7 @@ import {
   X,
 } from 'lucide-react';
 import { answerKeyApi, examApi } from '../../api';
+import { useOlcmePermissions } from '../../useOlcmePath';
 import type {
   AnswerChoice,
   AnswerKey,
@@ -155,6 +156,8 @@ export default function AnswerStudioStage({
   onExamChange: () => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
+  const { canWrite } = useOlcmePermissions();
+  const keyLocked = exam.is_locked || !canWrite;
   const [answerKeys, setAnswerKeys] = useState<AnswerKey[]>([]);
   const [rows, setRows] = useState<GridRow[]>([]);
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
@@ -399,6 +402,7 @@ export default function AnswerStudioStage({
   /* ── Cevap & Dönüşüm Güncelleme ──────────────────────────────────────── */
 
   const setAnswerAt = (idx: number, choice: AnswerChoice) => {
+    if (keyLocked) return;
     if (bookletTab === 'A') {
       setRows(prev =>
         prev.map((r, i) =>
@@ -929,7 +933,7 @@ export default function AnswerStudioStage({
                 <button
                   type="button"
                   className={`${w.btnDanger} ${w.btnSm}`}
-                  disabled={saving || !answerKeys.length}
+                  disabled={saving || keyLocked || !answerKeys.length}
                   onClick={() => setConfirmClearAll(true)}
                 >
                   <Trash2 size={13} />
@@ -939,7 +943,7 @@ export default function AnswerStudioStage({
               <button
                 type="button"
                 className={`${w.btnPrimary} ${w.btnSm}`}
-                disabled={saving || !unsaved}
+                disabled={saving || keyLocked || !unsaved}
                 onClick={() => void persistSave()}
               >
                 <Save size={13} />
@@ -966,7 +970,7 @@ export default function AnswerStudioStage({
                 <button
                   type="button"
                   className={`${w.btnDanger} ${w.btnSm}`}
-                  disabled={saving || !rows.some(r => hasOutcome(r) || r.imported_outcome_text)}
+                  disabled={saving || keyLocked || !rows.some(r => hasOutcome(r) || r.imported_outcome_text)}
                   onClick={() => setConfirmClearOut(true)}
                 >
                   <Trash2 size={13} />
@@ -1049,6 +1053,7 @@ export default function AnswerStudioStage({
                 <button
                   type="button"
                   className={`${w.btn} ${w.btnSm} ${a.mapActionBtn}`}
+                  disabled={keyLocked}
                   onClick={() => setMappingAction(prev => ({ kind: 'paste', seq: (prev?.seq ?? 0) + 1 }))}
                 >
                   <ClipboardPaste size={13} />
@@ -1057,7 +1062,7 @@ export default function AnswerStudioStage({
                 <button
                   type="button"
                   className={`${w.btnDanger} ${w.btnSm} ${a.mapActionClear}`}
-                  disabled={mappingMeta.mapped === 0}
+                  disabled={keyLocked || mappingMeta.mapped === 0}
                   onClick={() => setMappingAction(prev => ({ kind: 'clear', seq: (prev?.seq ?? 0) + 1 }))}
                 >
                   <Trash2 size={13} />
@@ -1105,6 +1110,7 @@ export default function AnswerStudioStage({
                     <button
                       type="button"
                       className={`${w.btn} ${w.btnSm}`}
+                      disabled={keyLocked}
                       onClick={() => setPasteScope(sectionFilter === 'all' ? 'all' : sectionFilter)}
                     >
                       <ClipboardPaste size={13} />
@@ -1238,6 +1244,7 @@ export default function AnswerStudioStage({
                                         key={letter}
                                         type="button"
                                         tabIndex={-1}
+                                        disabled={keyLocked}
                                         aria-pressed={currentAns === letter}
                                         className={`${a.bubble} ${currentAns === letter ? a.bubbleOn : ''}`}
                                         onClick={() => setAnswerAt(idx, letter)}
@@ -1248,6 +1255,7 @@ export default function AnswerStudioStage({
                                     <button
                                       type="button"
                                       tabIndex={-1}
+                                      disabled={keyLocked}
                                       aria-pressed={isCancelled}
                                       title="İptal (klavye: X)"
                                       className={`${a.bubbleCancel} ${isCancelled ? a.bubbleCancelOn : ''}`}
@@ -1365,7 +1373,7 @@ export default function AnswerStudioStage({
             <button
               type="button"
               className={`${w.btnPrimary} ${w.btnSm}`}
-              disabled={saving}
+              disabled={saving || keyLocked}
               onClick={() => void persistSave()}
             >
               <Save size={13} />

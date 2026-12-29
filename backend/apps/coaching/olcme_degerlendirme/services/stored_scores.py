@@ -285,7 +285,7 @@ def refresh_kurum_scores(kurum_id) -> int:
     return total
 
 
-def blocks_for_answers(exam, answers, year) -> dict[int, dict]:
+def blocks_for_answers(exam, answers, year, *, prefetched_rows=None) -> dict[int, dict]:
     """İstenen yılın kayıtlı puanı. Eksik satır varsa sınav bir kez yazılır."""
     answers = list(answers)
     if not answers:
@@ -299,7 +299,10 @@ def blocks_for_answers(exam, answers, year) -> dict[int, dict]:
             for row in StudentStoredScore.objects.filter(student_answer_id__in=ids)
         }
 
-    rows = load()
+    if prefetched_rows is not None:
+        rows = {aid: prefetched_rows[aid] for aid in ids if aid in prefetched_rows}
+    else:
+        rows = load()
 
     needs_pt = exam.exam_type == 'AYT_11'
 

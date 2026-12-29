@@ -16,6 +16,7 @@ import {
 import { useOzelDersMeta } from './useOzelDersMeta';
 import { useOzelDersToast } from './OzelDersToast';
 import { useDersDisplayPref } from './useDersDisplayPref';
+import { useAkademikWrite } from '../AkademikAccessContext';
 import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   Badge,
@@ -114,6 +115,7 @@ function TelafiRow({
 }
 
 export default function BirebirTelafiClient() {
+  const canWrite = useAkademikWrite();
   const { ready, error: metaError } = useOzelDersMeta();
   const { show, node: toastNode } = useOzelDersToast();
   const { useKisaAd, setUseKisaAd } = useDersDisplayPref();
@@ -388,7 +390,7 @@ export default function BirebirTelafiClient() {
                       key={r.id}
                       row={r}
                       useKisaAd={useKisaAd}
-                      busy={waiving}
+                      busy={!canWrite || waiving}
                       onPlan={() => openPlanDrawer(r)}
                       onWaiveAsk={() => setWaiveTarget(r)}
                     />
@@ -419,7 +421,8 @@ export default function BirebirTelafiClient() {
                   <button
                     type="button"
                     className="od-btn od-btn-danger od-btn-sm"
-                    disabled={waiving}
+                    disabled={!canWrite || waiving}
+                    title={!canWrite ? 'Salt okuma yetkisi' : undefined}
                     onClick={() => setAskBulk(true)}
                   >
                     Tümünden Vazgeç
@@ -432,7 +435,7 @@ export default function BirebirTelafiClient() {
                         key={r.id}
                         row={r}
                         useKisaAd={useKisaAd}
-                        busy={waiving}
+                        busy={!canWrite || waiving}
                         onPlan={() => openPlanDrawer(r)}
                         onWaiveAsk={() => setWaiveTarget(r)}
                       />
@@ -587,7 +590,7 @@ export default function BirebirTelafiClient() {
         danger
         busy={waiving}
         title="Telafiden vazgeç"
-        confirmLabel="Vazgeç"
+        confirmLabel="Telafiden Vazgeç"
         cancelLabel="İptal"
         description={
           waiveTarget

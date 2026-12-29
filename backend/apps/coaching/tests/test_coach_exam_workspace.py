@@ -224,3 +224,30 @@ class CoachExamWorkspaceTests(TestCase):
         self.assertFalse(subject['score_included'])
         row=next(r for r in data['agenda']['items'] if r['name']=='Felsefede bilgi')
         self.assertEqual(row['kind'],'academic');self.assertIsNone(row['gain'])
+
+    def test_student_exam_results_warm_cache_avoids_per_exam_egitim_yili_and_score_queries(self):
+        """KOD-03: çoklu sınav listesinde egitim_yili ve StudentStoredScore N+1 oluşmaz."""
+        from datetime import timedelta
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+
+        with CaptureQueriesContext(connection) as ctx_small:
+            warm_one = self.client.get(self.url(), **self.headers)
+        self.assertEqual(warm_one.status_code, 200)
+
+        for i in range(6):
+            self.make_exam(f'TYT-Ek-{i}', date(2026, 11, 10) + timedelta(days=i))
+        # İlk çağrı eksik stored score satırlarını ısıtır
+        first = self.client.get(self.url(), **self.headers)
+        self.assertEqual(first.status_code, 200)
+        self.assertEqual(len(first.json()['exams']), 7)
+
+        with CaptureQueriesContext(connection) as ctx_q:
+            warm = self.client.get(self.url(), **self.headers)
+        self.assertEqual(warm.status_code, 200)
+        sqls = [q['sql'] for q in ctx_q]
+        stored_q = [s for s in sqls if 'olcme_student_stored_score' in s]
+        ey_q = [s for s in sqls if 'egitim_yili' in s]
+        ey_small = [q['sql'] for q in ctx_small if 'egitim_yili' in q['sql']]
+        self.assertLessEqual(len(stored_q), 1)
+        self.assertEqual(len(ey_q), len(ey_small))

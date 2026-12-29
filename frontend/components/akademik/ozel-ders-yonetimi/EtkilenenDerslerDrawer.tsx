@@ -1,12 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { usePathname } from 'next/navigation';
 import dayjs from 'dayjs';
 import {
   fetchEtkilenenDersler,
   type EtkilenenDers,
 } from '@/lib/takvim-api';
-import { akademikTabHref } from '@/lib/akademik-routes';
+import { akademikTabHref, resolveAkademikBase } from '@/lib/akademik-routes';
 import { Badge, Drawer, EmptyState, SkeletonRows } from './ozelDersUi';
 import { IconBookOpen } from './icons';
 
@@ -56,8 +57,10 @@ export default function EtkilenenDerslerDrawer({
     };
   }, [open, date]);
 
-  const oturumlarBase = akademikTabHref('ozel-ders-yonetimi', 'birebir-ders-oturumlari');
-  const sablonBase = akademikTabHref('ozel-ders-yonetimi', 'ogrenci-ozel-ders');
+  const pathname = usePathname();
+  const basePath = resolveAkademikBase(pathname);
+  const oturumlarBase = akademikTabHref('ozel-ders-yonetimi', 'birebir-ders-oturumlari', basePath);
+  const sablonBase = akademikTabHref('ozel-ders-yonetimi', 'ogrenci-ozel-ders', basePath);
 
   function hrefFor(item: EtkilenenDers): string {
     if (item.oturum_id) {

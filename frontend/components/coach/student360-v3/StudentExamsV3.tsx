@@ -149,8 +149,9 @@ export default function StudentExamsV3({ studentId, refreshKey = 0 }: Props) {
       })
       .catch(() => {
         if (live) {
-          setRankingYears([2024, 2025, 2026]);
-          setRankingYear(2026);
+          const currentYear = Math.max(2026, new Date().getFullYear());
+          setRankingYears([currentYear - 2, currentYear - 1, currentYear]);
+          setRankingYear(currentYear);
         }
       });
     return () => {
@@ -243,6 +244,23 @@ export default function StudentExamsV3({ studentId, refreshKey = 0 }: Props) {
       controller.abort();
     };
   }, [studentId, devExamIdsKey, activeDevType, reload, refreshKey]);
+
+  useEffect(() => {
+    if (!deepDrawerView) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (
+        karne ||
+        reportStudioOpen ||
+        document.querySelector('dialog[open], [role="listbox"]')
+      ) {
+        return;
+      }
+      setDeepDrawerView(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [deepDrawerView, karne, reportStudioOpen]);
 
   const filteredExams = useMemo(() => {
     const rows = data?.exams ?? [];

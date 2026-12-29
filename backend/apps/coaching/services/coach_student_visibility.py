@@ -29,7 +29,7 @@ def visible_coach_student_queryset():
     taslak/geçerli sözleşmesi varsa veya doğrudan (bireysel) aktif koçluk
     ek hizmeti devam ediyorsa görünür.
     """
-    from apps.coaching.services.eligibility import _kocluk_ek_hizmet_ids
+    from apps.coaching.services.eligibility import _kocluk_ek_hizmet_queryset
     from apps.odeme_takip.domain.models import Sozlesme
     from apps.ogrenci.domain.models import Ogrenci, OgrenciEkHizmet, OgrenciKayit
 
@@ -43,13 +43,13 @@ def visible_coach_student_queryset():
             durum__in=REVOKED_SOZLESME_DURUMLARI,
         ),
     )
-    kocluk_ids = _kocluk_ek_hizmet_ids()
+    kocluk_qs = _kocluk_ek_hizmet_queryset().values('id')
     has_bireysel_kocluk = Exists(
         OgrenciEkHizmet.objects.filter(
             ogrenci_id=OuterRef('pk'),
             aktif_mi=True,
             kaynak_paket_turu='bireysel',
-            ek_hizmet_id__in=kocluk_ids,
+            ek_hizmet_id__in=kocluk_qs,
         ),
     )
     return (

@@ -127,3 +127,20 @@ class StudentResourceFilterTest(TestCase):
     def test_ikisi_yok_filter(self):
         names = {s['ogrenci_adi'] for s in self._get('ikisi_yok').json()['data']['students']}
         self.assertEqual(names, set())
+
+    def test_single_student_filter_returns_only_target_student(self):
+        """KOD-02: ogrenci_id verildiğinde yalnız o öğrenci döner."""
+        self.client.force_login(self.user)
+        res = self.client.get(
+            f'/kutuphane/api/ogrenci-kaynaklar/?ogrenci_id={self.masa_only.id}',
+            **self.headers,
+        )
+        self.assertEqual(res.status_code, 200)
+        rows = res.json()['data']['students']
+        self.assertEqual([r['ogrenci_id'] for r in rows], [self.masa_only.id])
+
+        bad = self.client.get(
+            '/kutuphane/api/ogrenci-kaynaklar/?ogrenci_id=abc',
+            **self.headers,
+        )
+        self.assertEqual(bad.status_code, 400)

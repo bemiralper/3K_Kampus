@@ -105,9 +105,11 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 0;
-  margin: 0 0 4px;
+  min-height: 26px;
+  padding: 3px 6px;
+  margin: 0 0 2px -6px;
   border: 0;
+  border-radius: 7px;
   background: none;
   color: var(--ws-muted);
   font-size: 12.5px;
@@ -1161,12 +1163,12 @@
 
 .switchTrack {
   position: relative;
-  width: 40px;
-  height: 22px;
+  width: 42px;
+  height: 24px;
   flex-shrink: 0;
   border-radius: 999px;
   border: 0;
-  padding: 2px;
+  padding: 3px;
   background: var(--ws-border-strong);
   cursor: pointer;
   transition: background 0.16s ease;

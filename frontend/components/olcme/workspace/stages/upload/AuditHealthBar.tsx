@@ -75,10 +75,13 @@ export default function AuditHealthBar({
     );
   }
 
-  if (!audit) return null;
+  if (!audit || !audit.counts) return null;
 
-  const activeFlags = FLAG_ORDER.filter(f => (audit.counts[f] || 0) > 0);
-  const missingCount = audit.counts.missing_present || 0;
+  const counts = audit.counts;
+  const activeFlags = FLAG_ORDER.filter(f => (counts[f] || 0) > 0);
+  const missingCount = counts.missing_present || 0;
+  const unmatchedCount = counts.unmatched || 0;
+  const issueRowCount = audit.issue_row_count || 0;
   const allClean = activeFlags.length === 0 && missingCount === 0;
 
   return (
@@ -112,7 +115,7 @@ export default function AuditHealthBar({
                       title={`${meta.label} — filtrelemek için tıklayın`}
                     >
                       <span>{meta.label}</span>
-                      <strong>{audit.counts[flag]}</strong>
+                      <strong>{counts[flag]}</strong>
                     </button>
                   );
                 })}
@@ -161,13 +164,13 @@ export default function AuditHealthBar({
             type="button"
             className={u.auditActionBtn}
             disabled={exporting}
-            onClick={() => onExportCsv(audit.issue_row_count > 0 || audit.counts.unmatched > 0 ? 'issues' : 'all')}
-            title={audit.issue_row_count > 0 || audit.counts.unmatched > 0 ? 'Sorunlu/eşleşmeyen satırları CSV indir' : 'Tüm sonuçları CSV indir'}
+            onClick={() => onExportCsv(issueRowCount > 0 || unmatchedCount > 0 ? 'issues' : 'all')}
+            title={issueRowCount > 0 || unmatchedCount > 0 ? 'Sorunlu/eşleşmeyen satırları CSV indir' : 'Tüm sonuçları CSV indir'}
           >
             {exporting ? <Loader2 size={13} className="animate-spin" /> : <Download size={13} />}
-            <span>{audit.issue_row_count > 0 || audit.counts.unmatched > 0 ? 'Sorunlu CSV' : 'CSV'}</span>
+            <span>{issueRowCount > 0 || unmatchedCount > 0 ? 'Sorunlu CSV' : 'CSV'}</span>
           </button>
-          {(audit.issue_row_count > 0 || audit.counts.unmatched > 0) && (
+          {(issueRowCount > 0 || unmatchedCount > 0) && (
             <button
               type="button"
               className={u.auditActionBtn}
@@ -191,7 +194,7 @@ export default function AuditHealthBar({
             <span className={u.cardMeta}>Okuyucuya takılan, unutulan veya eşleşmeyen formları kontrol edin.</span>
           </div>
           <div className={u.missingGrid}>
-            {audit.missing_present.map(st => (
+            {(audit.missing_present ?? []).map(st => (
               <div key={st.student_id} className={u.missingPill}>
                 <span className={u.missingName}>{st.full_name}</span>
                 <span className={u.missingMeta}>

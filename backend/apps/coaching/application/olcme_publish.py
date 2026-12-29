@@ -588,6 +588,10 @@ def fire_dispatch(
             sent_by_user_id = stored.get('sent_by_user_id')
         if ranking_year is None and stored.get('ranking_year') is not None:
             ranking_year = int(stored['ranking_year'])
+        if excluded_student_ids is None and stored.get('excluded_student_ids') is not None:
+            excluded_student_ids = [int(x) for x in stored['excluded_student_ids']]
+        if excluded_veli_ids is None and stored.get('excluded_veli_ids') is not None:
+            excluded_veli_ids = [int(x) for x in stored['excluded_veli_ids']]
 
     if use_schedule_recipients and stored.get('answer_ids') is None:
         recipients = stored.get('recipient_options') or {}
@@ -636,6 +640,14 @@ def fire_dispatch(
     try:
         result = sender(exam, **send_kwargs)
     except Exception as exc:
+        campaign = load_publish_campaign(exam, str(row.campaign_id) if row.campaign_id else None)
+        if campaign is not None:
+            opts = dict(campaign.send_options_json or {})
+            opts['finalize_totals'] = True
+            campaign.send_options_json = opts
+            campaign.save(update_fields=['send_options_json', 'updated_at'])
+            from apps.communication.application.campaign_service import CampaignStatsService
+            CampaignStatsService.refresh_campaign_stats(campaign.id)
         row.status = ST_OVERDUE
         row.last_error = str(exc)
         row.save(update_fields=['status', 'last_error', 'updated_at'])
@@ -691,6 +703,9 @@ def queue_karne_send(
     sent_by_user_id: int | None = None,
     expected_recipients: int | None = None,
     ranking_year: int | None = None,
+    veli_ids: list[int] | None = None,
+    excluded_student_ids: list[int] | None = None,
+    excluded_veli_ids: list[int] | None = None,
 ) -> dict:
     """Seçilen karneleri arka plan işine yazar.
 
@@ -721,7 +736,7 @@ def queue_karne_send(
         expected_total=expected_recipients if expected_recipients is not None else len(answer_ids),
     )
     row.refresh_from_db()
-    row.send_options = {
+    next_opts = {
         'recipient_options': opts.get('recipient_options', {}),
         'answer_ids': [int(x) for x in answer_ids],
         'include_veli': bool(include_veli),
@@ -731,14 +746,23 @@ def queue_karne_send(
         'students_total': len(answer_ids),
         'students_done': 0,
     }
+    if veli_ids is not None:
+        next_opts['veli_ids'] = [int(x) for x in veli_ids]
+    if excluded_student_ids is not None:
+        next_opts['excluded_student_ids'] = [int(x) for x in excluded_student_ids]
+    if excluded_veli_ids is not None:
+        next_opts['excluded_veli_ids'] = [int(x) for x in excluded_veli_ids]
+    row.send_options = next_opts
     row.scheduled_at = timezone.now()
     row.is_enabled = True
     row.status = ST_PENDING
+    row.sent_count = 0
+    row.skipped_count = 0
     row.last_error = ''
     row.campaign_id = campaign.id
     row.save(update_fields=[
         'send_options', 'scheduled_at', 'is_enabled', 'status',
-        'last_error', 'campaign_id', 'updated_at',
+        'sent_count', 'skipped_count', 'last_error', 'campaign_id', 'updated_at',
     ])
     return {
         'queued': len(answer_ids),

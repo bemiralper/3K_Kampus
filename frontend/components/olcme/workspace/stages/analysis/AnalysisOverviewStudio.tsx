@@ -662,14 +662,26 @@ export default function AnalysisOverviewStudio({
                             <Fragment key={r.section_id}>
                               <tr
                                 className={`${canOpen ? c.secRowClick : ''} ${sub ? c.secSubRow : ''}`}
-                                onClick={canOpen ? () => setOpenSecId(isOpen ? null : r.section_id) : undefined}
                               >
                                 <td>
-                                  <span className={c.secNameCell}>
-                                    {canOpen ? (isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />) : <span style={{ width: 14 }} />}
-                                    {r.section_name}
-                                    {opt && <span className={c.secTag}>Seçmeli</span>}
-                                  </span>
+                                  {canOpen ? (
+                                    <button
+                                      type="button"
+                                      aria-expanded={isOpen}
+                                      className={`${c.secNameCell} ${c.secNameBtn}`}
+                                      onClick={() => setOpenSecId(isOpen ? null : r.section_id)}
+                                    >
+                                      {isOpen ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                                      {r.section_name}
+                                      {opt && <span className={c.secTag}>Seçmeli</span>}
+                                    </button>
+                                  ) : (
+                                    <span className={c.secNameCell}>
+                                      <span style={{ width: 14 }} />
+                                      {r.section_name}
+                                      {opt && <span className={c.secTag}>Seçmeli</span>}
+                                    </span>
+                                  )}
                                 </td>
                                 <td className={c.numRight}>{r.question_count}</td>
                                 <td>

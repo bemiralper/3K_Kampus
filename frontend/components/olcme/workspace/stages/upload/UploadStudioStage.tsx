@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { mappingTemplateApi, uploadApi } from '../../../api';
+import { useOlcmePermissions } from '../../../useOlcmePath';
 import type {
   DATParseResultRow,
   DATSessionItem,
@@ -92,6 +93,8 @@ export default function UploadStudioStage({
   onExamChange?: () => void;
   onGoToStage?: (stage: 'anahtar') => void;
 }) {
+  const { canWrite } = useOlcmePermissions();
+  const locked = !canWrite || exam.is_locked;
   const [sourceMode, setSourceMode] = useState<SourceMode>('dat');
   const [step, setStep] = useState<Step>('upload');
   const [uploading, setUploading] = useState(false);
@@ -895,6 +898,7 @@ export default function UploadStudioStage({
         <DualDatPanel
           examId={exam.id}
           sessions={sessions}
+          isLocked={exam.is_locked}
           onSaved={sessionId => {
             void fetchSessions();
             if (sessionId) {
@@ -905,7 +909,7 @@ export default function UploadStudioStage({
           }}
         />
       ) : sourceMode === 'omr' ? (
-        <OmrUploadPanel examId={exam.id} onConfirmed={() => { void fetchSessions(); onExamChange?.(); }} />
+        <OmrUploadPanel examId={exam.id} isLocked={exam.is_locked} onConfirmed={() => { void fetchSessions(); onExamChange?.(); }} />
       ) : (
         <>
           {error && (
@@ -954,7 +958,8 @@ export default function UploadStudioStage({
               <button
                 type="button"
                 className={`${u.dropzone} ${dragOver ? u.dropzoneActive : ''}`}
-                disabled={uploading}
+                disabled={uploading || locked}
+                title={exam.is_locked ? 'Sınav kilitli — dosya yüklenemez.' : !canWrite ? 'Salt okunur yetki — dosya yüklenemez.' : undefined}
                 onClick={() => fileInputRef.current?.click()}
                 onDragOver={e => { e.preventDefault(); setDragOver(true); }}
                 onDragLeave={() => setDragOver(false)}
@@ -1064,6 +1069,7 @@ export default function UploadStudioStage({
                               <button
                                 type="button"
                                 className={w.btnGhostIcon}
+                                disabled={locked}
                                 aria-label="Yüklemeyi sil"
                                 onClick={() => setConfirmDelSesId(ses.id)}
                               >
@@ -1434,7 +1440,7 @@ export default function UploadStudioStage({
         examId={exam.id}
         answerId={sheetAnswerId}
         bookletChoices={bookletChoices}
-        suspect={sheetAnswerId ? audit?.booklet_suspects.find(x => x.answer_id === sheetAnswerId) ?? null : null}
+        suspect={sheetAnswerId ? audit?.booklet_suspects?.find(x => x.answer_id === sheetAnswerId) ?? null : null}
         onClose={() => setSheetAnswerId(null)}
         onSaved={handleSheetSaved}
       />

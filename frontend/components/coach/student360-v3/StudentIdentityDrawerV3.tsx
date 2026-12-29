@@ -8,6 +8,8 @@ import { calculateAge } from '@/app/ogrenciler/[id]/utils';
 import ProfilFotoUpload from '@/app/ogrenciler/[id]/components/ProfilFotoUpload';
 import CoachStudentAvatar from '@/components/coach/students/CoachStudentAvatar';
 import { resolveCoachStudentGradeLevel } from '@/lib/coach-student-display';
+import { isoToLocalDate } from '@/lib/date-utils';
+import { APP_TIMEZONE } from '@/lib/format-date';
 import { fetchStudentResources, type StudentResource } from '@/lib/kutuphane-api';
 import { COACH_KUTUPHANE_BASE, kutuphaneHref } from '@/lib/kutuphane-routes';
 import s from './StudentProfileV3.module.css';
@@ -20,9 +22,18 @@ interface StudentIdentityDrawerV3Props {
 
 function fmtDate(d?: string | null) {
   if (!d) return '—';
+  const local = isoToLocalDate(d);
+  if (local) {
+    return local.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
   const dt = new Date(d);
   if (Number.isNaN(dt.getTime())) return '—';
-  return dt.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric' });
+  return dt.toLocaleDateString('tr-TR', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: APP_TIMEZONE,
+  });
 }
 
 /**
@@ -45,7 +56,7 @@ export default function StudentIdentityDrawerV3({
   const loadLibrary = useCallback(async () => {
     setLibLoading(true);
     try {
-      const res = await fetchStudentResources();
+      const res = await fetchStudentResources({ ogrenci_id: student.id });
       if (res.success && res.data?.students) {
         const match =
           res.data.students.find((x) => Number(x.ogrenci_id) === Number(student.id)) ?? null;

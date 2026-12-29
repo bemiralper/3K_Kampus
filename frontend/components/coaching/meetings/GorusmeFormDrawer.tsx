@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { CalendarPlus } from 'lucide-react';
+import { todayIsoLocal } from '@/lib/date-utils';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import { gorusmeService } from '@/app/admin/coaching/meetings/services/gorusme-api';
 import KutuphaneConfirmModal from '@/components/kutuphane/KutuphaneConfirmModal';
@@ -43,7 +44,7 @@ const EMPTY_FORM: GorusmeCreatePayload = {
   durum: 'planlandi',
   yontem: 'yuz_yuze',
   oncelik: 'normal',
-  gorusme_tarihi: new Date().toISOString().slice(0, 10),
+  gorusme_tarihi: todayIsoLocal(),
   gorusme_saati: null,
   sure_dakika: null,
   konu: '',
@@ -691,6 +692,7 @@ export default function GorusmeFormDrawer({
               />
               <input
                 type="date"
+                aria-label="Aksiyon son tarihi"
                 value={newAksiyon.deadline}
                 onChange={(e) => setNewAksiyon({ ...newAksiyon, deadline: e.target.value })}
               />
@@ -715,6 +717,7 @@ export default function GorusmeFormDrawer({
             <div className="coach-form-field">
               <input
                 type="date"
+                aria-label="Hatırlatma tarihi"
                 value={newHatirlatma.hatirlatma_tarihi}
                 onChange={(e) =>
                   setNewHatirlatma({ ...newHatirlatma, hatirlatma_tarihi: e.target.value })
@@ -1109,6 +1112,7 @@ export default function GorusmeFormDrawer({
               />
               <input
                 type="date"
+                aria-label="Aksiyon son tarihi"
                 value={newAksiyon.deadline}
                 onChange={(e) => setNewAksiyon({ ...newAksiyon, deadline: e.target.value })}
                 className={ADMIN_INP + ' w-auto'}
@@ -1140,6 +1144,7 @@ export default function GorusmeFormDrawer({
             <div className="flex gap-2 flex-wrap">
               <input
                 type="date"
+                aria-label="Hatırlatma tarihi"
                 value={newHatirlatma.hatirlatma_tarihi}
                 onChange={(e) =>
                   setNewHatirlatma({ ...newHatirlatma, hatirlatma_tarihi: e.target.value })

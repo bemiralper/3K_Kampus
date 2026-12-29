@@ -7,6 +7,7 @@ import { AuthProvider } from "@/lib/contexts/AuthContext";
 import AppShellWithAuth from "@/components/layout/AppShellWithAuth";
 import ChunkLoadRecovery from "@/components/ChunkLoadRecovery";
 import UpdateNotifier from "@/components/UpdateNotifier";
+import GlobalMobileUiGuard from "@/components/GlobalMobileUiGuard";
 import PublicMarketingIntegrations from "@/components/landing/PublicMarketingIntegrations";
 import { getLandingPageData } from "@/lib/landing-page-data";
 
@@ -102,6 +103,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
         <PublicMarketingIntegrations />
         <ChunkLoadRecovery />
         <UpdateNotifier initialVersion={buildId} />
+        <GlobalMobileUiGuard />
         <AuthProvider>
           <AppShellWithAuth>{children}</AppShellWithAuth>
         </AuthProvider>

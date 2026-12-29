@@ -2580,13 +2580,22 @@ html[data-admin-theme="dark"] .od-hk-drawer-kpi {
 .od-hk-detail-link {
   appearance: none;
   -webkit-appearance: none;
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   border: 0;
-  padding: 0;
+  padding: 2px 0;
   background: transparent;
   color: var(--od-text);
   font: inherit;
   font-weight: 700;
   text-align: left;
+  cursor: pointer;
+}
+.od-hk-table input[type="checkbox"] {
+  width: 24px;
+  height: 24px;
+  accent-color: var(--od-primary);
   cursor: pointer;
 }
 
@@ -2629,7 +2638,7 @@ html[data-admin-theme="dark"] .od-hk-drawer-kpi {
 .od-hk-details dd { margin: 0; overflow-wrap: anywhere; }
 .od-hk-dialog-list { max-height: 40vh; overflow: auto; padding-left: 20px; }
 .od-hk-dialog-list li { margin-block: 6px; }
-.od-hakedis input[type="checkbox"] { width: 16px; height: 16px; accent-color: #0262a7; }
+.od-hakedis input[type="checkbox"] { width: 24px; height: 24px; accent-color: #0262a7; cursor: pointer; }
 
 @container od (max-width: 920px) {
   .od-hakedis .od-hk-filters {
@@ -2800,9 +2809,9 @@ html[data-admin-theme="dark"] .od-btn.od-btn-primary,
 html[data-admin-theme="dark"] .od-drawer-footer .od-btn.od-btn-primary,
 html[data-admin-theme="dark"] .od-notify-footer .od-btn.od-btn-primary,
 html[data-admin-theme="dark"] .od-drawer-overlay button.od-btn.od-btn-primary {
-  background: var(--ui-active-bg, linear-gradient(135deg, #0284c7 0%, #0ea5e9 100%)) !important;
-  color: #f8fafc !important;
-  border-color: rgba(56, 189, 248, 0.32) !important;
+  background: linear-gradient(135deg, #0369a1 0%, #0284c7 100%) !important;
+  color: #ffffff !important;
+  border-color: rgba(56, 189, 248, 0.36) !important;
   box-shadow: 0 4px 12px rgba(2, 132, 199, 0.34);
 }
 

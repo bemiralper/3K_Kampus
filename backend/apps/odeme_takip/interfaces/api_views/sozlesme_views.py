@@ -43,8 +43,14 @@ def _user_display_name(user) -> str | None:
     return None
 
 
-def _serialize_sozlesme(s, detail=False):
+def _serialize_sozlesme(s, detail=False, *, toplam_odenen_override=None):
     """Sözleşme → dict"""
+    net_tutar = s.net_tutar or 0
+    toplam_odenen = (
+        s.toplam_odenen if toplam_odenen_override is None else toplam_odenen_override
+    )
+    kalan_borc = net_tutar - toplam_odenen
+    odeme_yuzdesi = 100 if net_tutar <= 0 else round(toplam_odenen * 100 / net_tutar, 1)
     data = {
         'id': s.id,
         'sozlesme_no': s.sozlesme_no,
@@ -89,9 +95,9 @@ def _serialize_sozlesme(s, detail=False):
         'odeme_turu': s.odeme_turu,
         'taksit_sayisi': s.taksit_sayisi,
         'durum': s.durum,
-        'toplam_odenen': s.toplam_odenen,
-        'kalan_borc': s.kalan_borc,
-        'odeme_yuzdesi': s.odeme_yuzdesi,
+        'toplam_odenen': toplam_odenen,
+        'kalan_borc': kalan_borc,
+        'odeme_yuzdesi': odeme_yuzdesi,
         'olusturma_tarihi': str(s.created_at) if s.created_at else None,
         # Ek detaylar
         'muacceliyet_durumu': s.muacceliyet_durumu,
@@ -194,11 +200,14 @@ def _e_belge_ozet(th):
     }
 
 
-def _serialize_tahsilat(th):
-    # Dağıtım detaylarını al
+_MASRAF_UNSET = object()
+
+
+def _serialize_tahsilat(th, *, masraf=_MASRAF_UNSET):
+    # Dağıtım detaylarını al (prefetch edilmiş dagitimlar__taksit önbelleğini bozma)
     dagitim_list = []
     try:
-        for dag in th.dagitimlar.select_related('taksit').all():
+        for dag in th.dagitimlar.all():
             dagitim_list.append({
                 'taksit_no': dag.taksit.taksit_no,
                 'tutar': dag.tutar or 0,
@@ -209,7 +218,8 @@ def _serialize_tahsilat(th):
     from apps.finans.application.islem_masrafi_service import IslemMasrafiService
     from apps.finans.domain.islem_masrafi import IslemMasrafiKaynakTipi
     from apps.ogrenci.interfaces.list_helpers import serialize_veli_fields
-    masraf = IslemMasrafiService.get_by_kaynak(IslemMasrafiKaynakTipi.TAHSILAT, th.id)
+    if masraf is _MASRAF_UNSET:
+        masraf = IslemMasrafiService.get_by_kaynak(IslemMasrafiKaynakTipi.TAHSILAT, th.id)
 
     ogrenci = th.sozlesme.ogrenci if th.sozlesme else None
     veli_fields = serialize_veli_fields(ogrenci) if ogrenci else {
@@ -273,6 +283,40 @@ def _serialize_gecmis(g):
 
 # ─── Sözleşme CRUD ──────────────────────────────────────────────
 
+def _bulk_toplam_odenen_map(sozlesmeler) -> dict[int, int]:
+    """Sözleşme listesi için aktif tahsilat toplamlarını tek sorguda hesapla."""
+    from django.db.models import Sum
+    from apps.odeme_takip.domain.contract_scope import DENEME_SATIS_MARKER
+    from apps.odeme_takip.domain.enums import TahsilatDurum, TahsilatTuru
+    from apps.odeme_takip.domain.models import Tahsilat
+    from apps.ogrenci_kayit.application.deneme_ucret import _gelir_id
+
+    normal_ids: list[int] = []
+    totals: dict[int, int] = {}
+    for s in sozlesmeler:
+        if DENEME_SATIS_MARKER in (s.notlar or '') and _gelir_id(s.notlar):
+            totals[s.id] = s.toplam_odenen
+        else:
+            normal_ids.append(s.id)
+
+    if normal_ids:
+        rows = (
+            Tahsilat.objects.filter(
+                sozlesme_id__in=normal_ids,
+                durum=TahsilatDurum.AKTIF,
+            )
+            .exclude(tahsilat_turu=TahsilatTuru.IADE)
+            .values('sozlesme_id')
+            .annotate(toplam=Sum('tutar'))
+        )
+        for row in rows:
+            totals[row['sozlesme_id']] = row['toplam'] or 0
+        for sid in normal_ids:
+            totals.setdefault(sid, 0)
+
+    return totals
+
+
 @api_view(['GET'])
 @permission_classes(ODEME_TAKIP_PERMISSIONS)
 def sozlesme_list(request):
@@ -284,8 +328,12 @@ def sozlesme_list(request):
     durum = request.GET.get('durum')
     ogrenci_id = request.GET.get('ogrenci_id')
 
-    sozlesmeler = service.get_all(kurum_id, sube_id, egitim_yili_id, durum, ogrenci_id)
-    return Response([_serialize_sozlesme(s) for s in sozlesmeler])
+    sozlesmeler = list(service.get_all(kurum_id, sube_id, egitim_yili_id, durum, ogrenci_id))
+    odenen_map = _bulk_toplam_odenen_map(sozlesmeler)
+    return Response([
+        _serialize_sozlesme(s, toplam_odenen_override=odenen_map.get(s.id))
+        for s in sozlesmeler
+    ])
 
 
 @api_view(['POST'])
@@ -401,8 +449,16 @@ def sozlesme_detail(request, pk):
     data['taksitler'] = [_serialize_taksit(t) for t in taksitler]
 
     # Tahsilatlar
-    tahsilatlar = tahsilat_service.get_by_sozlesme(pk)
-    data['tahsilatlar'] = [_serialize_tahsilat(th) for th in tahsilatlar]
+    from apps.finans.application.islem_masrafi_service import IslemMasrafiService
+    from apps.finans.domain.islem_masrafi import IslemMasrafiKaynakTipi
+
+    tahsilatlar = list(tahsilat_service.get_by_sozlesme(pk))
+    masraf_map = IslemMasrafiService.get_map_by_kaynak(
+        IslemMasrafiKaynakTipi.TAHSILAT, [th.id for th in tahsilatlar],
+    )
+    data['tahsilatlar'] = [
+        _serialize_tahsilat(th, masraf=masraf_map.get(th.id)) for th in tahsilatlar
+    ]
 
     # Geçmiş
     from apps.odeme_takip.infrastructure.repositories.sozlesme_repository import SozlesmeGecmisiRepository

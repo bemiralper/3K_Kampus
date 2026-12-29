@@ -18,12 +18,12 @@ from rest_framework.decorators import api_view, permission_classes, authenticati
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from ..models import StudentAnswer
+from ..models import StudentAnswer, StudentStoredScore
 from apps.coaching.services.coach_access import user_can_access_student
 from rest_framework.authentication import SessionAuthentication
 from ..services.development_analysis import build_development_analysis
 from ..services.scoring import estimate_ranking
-from ..services.scoring_settings import resolve_puan_yili
+from ..services.scoring_settings import get_kurum_default_year, resolve_puan_yili
 from ..services.stored_scores import blocks_for_answers
 from .analysis_views import (
     _scores_from_block,
@@ -64,7 +64,9 @@ def scoped_answers(request, student):
     if year:
         qs = qs.filter(session__exam__egitim_yili_id=year)
     latest = qs.order_by().values('session__exam_id').annotate(last=Max('id')).values('last')
-    return qs.filter(id__in=latest).select_related('session__exam', 'student').prefetch_related(
+    return qs.filter(id__in=latest).select_related(
+        'session__exam', 'session__exam__egitim_yili', 'student',
+    ).prefetch_related(
         'section_scores__section').order_by(F('session__exam__exam_date').asc(nulls_first=True),
                                            'session__exam__created_at', 'session__exam_id', 'id')
 
@@ -166,6 +168,17 @@ def student_exam_results(request, student_id):
     section_net_totals = defaultdict(list)  # section_name → [netler]
 
     alan_by_year = {}
+    default_year = None if (light or request_year) else get_kurum_default_year(ogrenci.kurum_id)
+    prefetched_scores = (
+        {}
+        if light
+        else {
+            row.student_answer_id: row
+            for row in StudentStoredScore.objects.filter(
+                student_answer_id__in=[a.id for a in answers],
+            )
+        }
+    )
     for answer in answers:
         exam = answer.session.exam
         if exam.egitim_yili_id not in alan_by_year:
@@ -202,8 +215,13 @@ def student_exam_results(request, student_id):
             score_data = {'puan': None, 'ham_puan': None, 'ayt_net': field_net}
             ranking_data, puan_turleri, kurum_ici_sira, total_in_exam = {}, None, 0, 0
         else:
-            year = resolve_puan_yili(exam, request_year)
-            block = blocks_for_answers(exam, [answer], year).get(answer.id) or {}
+            year = resolve_puan_yili(exam, request_year, default_year=default_year)
+            block = blocks_for_answers(
+                exam,
+                [answer],
+                year,
+                prefetched_rows=prefetched_scores,
+            ).get(answer.id) or {}
             score_data, ranking_data, puan_turleri, kurum_ici_sira, total_in_exam = _present_answer(
                 exam, answer, year, block, alan_kodu,
             )

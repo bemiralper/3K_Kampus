@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { analysisApi } from '../api';
+import { useModalScrollLock } from '@/hooks/useModalScrollLock';
 import KarneNotifyModal from './KarneNotifyModal';
 import KarneHtmlFrame, { type KarneHtmlFrameHandle } from './KarneHtmlFrame';
 import OpticalSheetModal from '../workspace/stages/upload/OpticalSheetModal';
@@ -272,6 +273,8 @@ export default function StudentDetailModal({
   const karneRef = useRef<HTMLDivElement>(null);
   const frameRef = useRef<KarneHtmlFrameHandle>(null);
 
+  useModalScrollLock(true);
+
   useEffect(() => {
     let cancelled = false;
     setDetailLoading(true);
@@ -344,7 +347,7 @@ export default function StudentDetailModal({
   const sectionRows = (() => {
     if (!detail) return [] as { sd: StudentDetailSectionItem; main: boolean }[];
     const hidden = new Set(detail.karne_insights?.hidden_section_ids || []);
-    const visible = detail.section_details.filter(sd => !hidden.has(sd.section_id));
+    const visible = (detail.section_details || []).filter(sd => !hidden.has(sd.section_id));
     const mains = visible.filter(sd => !sd.is_sub_section);
     const subs = visible.filter(sd => sd.is_sub_section);
     const rows: { sd: StudentDetailSectionItem; main: boolean }[] = [];

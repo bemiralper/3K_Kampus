@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import {
   AlertCircle,
@@ -14,6 +14,8 @@ import {
 } from 'lucide-react';
 import { assignAssignment, fetchStudentAssignments } from '@/lib/resources-api';
 import { isDueToday, isOverdue } from '@/components/odev/statusTokens';
+import { isoToLocalDate } from '@/lib/date-utils';
+import { APP_TIMEZONE } from '@/lib/format-date';
 import StudentProgramPanelV3 from './StudentProgramPanelV3';
 import s from './StudentProfileV3.module.css';
 
@@ -45,9 +47,17 @@ interface Props {
 
 function fmtDate(d?: string | null) {
   if (!d) return '—';
+  const local = isoToLocalDate(d);
+  if (local) {
+    return local.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+  }
   const dt = new Date(d);
   if (Number.isNaN(dt.getTime())) return '—';
-  return dt.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+  return dt.toLocaleDateString('tr-TR', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: APP_TIMEZONE,
+  });
 }
 
 export default function StudentAcademicV3({
@@ -70,6 +80,13 @@ export default function StudentAcademicV3({
   const [expanded, setExpanded] = useState(false);
   const [assigningId, setAssigningId] = useState<number | null>(null);
   const [toast, setToast] = useState<string | null>(null);
+  const toastTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (defaultProgramOpen) setProgramOpen(true);
@@ -125,20 +142,25 @@ export default function StudentAcademicV3({
   const visible = expanded ? filtered : filtered.slice(0, LIMIT);
   const hiddenCount = Math.max(0, filtered.length - visible.length);
 
-  const handleAssignDraft = async (e: React.MouseEvent, id: number) => {
-    e.stopPropagation();
+  const showToastMsg = (msg: string, ms = 2600) => {
+    if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+    setToast(msg);
+    toastTimerRef.current = setTimeout(() => setToast(null), ms);
+  };
+
+  const handleAssignDraft = async (id: number) => {
     if (assigningId) return;
     setAssigningId(id);
     try {
       const res = await assignAssignment(id);
       if (res.success) {
-        setToast('Ödev öğrenciye atandı.');
-        setTimeout(() => setToast(null), 2600);
+        showToastMsg('Ödev öğrenciye atandı.');
         void load();
       } else {
-        setToast(res.error || 'Atama başarısız.');
-        setTimeout(() => setToast(null), 3000);
+        showToastMsg(res.error || 'Atama başarısız.', 3000);
       }
+    } catch {
+      showToastMsg('Ödev atanırken bağlantı hatası oluştu.', 3000);
     } finally {
       setAssigningId(null);
     }
@@ -146,7 +168,11 @@ export default function StudentAcademicV3({
 
   return (
     <div className={s.stack}>
-      {toast && <div className={s.toast}>{toast}</div>}
+      {toast && (
+        <div className={s.toast} role="status" aria-live="polite">
+          {toast}
+        </div>
+      )}
 
       <section className={s.programStrip}>
         <button
@@ -267,62 +293,59 @@ export default function StudentAcademicV3({
                 return (
                   <div
                     key={a.id}
-                    role="button"
-                    tabIndex={0}
                     className={`${s.hwCardRow}${ov ? ` ${s.hwCardOverdue}` : ''}`}
-                    onClick={() => router.push(`/coach/odev/kontrol/${a.id}`)}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter' || e.key === ' ') {
-                        e.preventDefault();
-                        router.push(`/coach/odev/kontrol/${a.id}`);
-                      }
-                    }}
                   >
-                    <span
-                      className={`${s.hwStatusIcon} ${
-                        isDone ? s.hwIconGood : ov ? s.hwIconBad : s.hwIconBlue
-                      }`}
+                    <button
+                      type="button"
+                      className={s.hwRowBtn}
+                      onClick={() => router.push(`/coach/odev/kontrol/${a.id}`)}
                     >
-                      {isDone ? (
-                        <CheckCircle2 size={15} />
-                      ) : ov ? (
-                        <AlertCircle size={15} />
-                      ) : (
-                        <Clock size={15} />
-                      )}
-                    </span>
-
-                    <div className={s.hwTitleWrap}>
-                      <span className={s.hwTitle}>{a.title}</span>
-                      <span className={s.hwMeta}>
-                        Kontrol: {fmtDate(a.due_date)}
-                        {a.task_count ? ` · ${a.task_count} görev` : ''}
+                      <span
+                        className={`${s.hwStatusIcon} ${
+                          isDone ? s.hwIconGood : ov ? s.hwIconBad : s.hwIconBlue
+                        }`}
+                      >
+                        {isDone ? (
+                          <CheckCircle2 size={15} />
+                        ) : ov ? (
+                          <AlertCircle size={15} />
+                        ) : (
+                          <Clock size={15} />
+                        )}
                       </span>
-                    </div>
 
-                    <span className={`${s.hwPill} ${pillCls}`}>{pillText}</span>
-
-                    <div className={s.hwProgress}>
-                      <div className={s.hwBar}>
-                        <div
-                          className={`${s.hwBarFill}${fillCls ? ` ${fillCls}` : ''}`}
-                          style={{ width: `${pct}%` }}
-                        />
+                      <div className={s.hwTitleWrap}>
+                        <span className={s.hwTitle}>{a.title}</span>
+                        <span className={s.hwMeta}>
+                          Kontrol: {fmtDate(a.due_date)}
+                          {a.task_count ? ` · ${a.task_count} görev` : ''}
+                        </span>
                       </div>
-                      <span className={s.hwPctText}>%{pct}</span>
-                    </div>
 
-                    {a.status === 'DRAFT' ? (
+                      <span className={`${s.hwPill} ${pillCls}`}>{pillText}</span>
+
+                      <div className={s.hwProgress}>
+                        <div className={s.hwBar}>
+                          <div
+                            className={`${s.hwBarFill}${fillCls ? ` ${fillCls}` : ''}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+                        <span className={s.hwPctText}>%{pct}</span>
+                      </div>
+
+                      {a.status !== 'DRAFT' && <ChevronRight size={15} className={s.tlChev} />}
+                    </button>
+
+                    {a.status === 'DRAFT' && (
                       <button
                         type="button"
                         className={`${s.rowBtn} ${s.rowBtnPrimary}`}
                         disabled={assigningId === a.id}
-                        onClick={(e) => void handleAssignDraft(e, a.id)}
+                        onClick={() => void handleAssignDraft(a.id)}
                       >
                         {assigningId === a.id ? '…' : 'Ata'}
                       </button>
-                    ) : (
-                      <ChevronRight size={15} className={s.tlChev} />
                     )}
                   </div>
                 );

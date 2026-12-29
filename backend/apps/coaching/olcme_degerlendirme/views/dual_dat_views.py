@@ -10,7 +10,7 @@ from rest_framework.response import Response
 
 from shared.permissions import OlcmeModulePermission
 
-from ..interfaces.sube_context import assert_olcme_exam_access, get_exam_or_response
+from ..interfaces.sube_context import assert_olcme_exam_access, get_exam_or_response, locked_exam_error
 from ..models import AnswerKey, Exam, ExamSession, StudentAnswer, StudentSectionScore
 from ..serializers.result import ExamSessionListSerializer
 from ..services.dat_realign import CURRENT_ALIGN_VERSION, _correct_maps
@@ -81,6 +81,8 @@ def upload_dual_dat(request, exam_pk):
     exam, error = _exam(request, exam_pk)
     if error:
         return error
+    if lock_err := locked_exam_error(exam):
+        return lock_err
     uploads = {part: request.FILES.get(part) for part in PARTS}
     if any(not file or not file.name.lower().endswith('.dat') for file in uploads.values()):
         return Response({'error': 'Sözel ve sayısal DAT dosyalarını seçin.'}, status=400)
@@ -232,6 +234,9 @@ def dual_dat_session(request, exam_pk, session_pk):
     exam, error = _exam(request, exam_pk)
     if error:
         return error
+    if request.method == 'POST':
+        if lock_err := locked_exam_error(exam):
+            return lock_err
 
     try:
         if request.method == 'POST' and not isinstance(request.data, dict):

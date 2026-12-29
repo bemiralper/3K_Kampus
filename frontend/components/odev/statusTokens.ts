@@ -1,3 +1,5 @@
+import { isoToLocalDate } from "@/lib/date-utils";
+
 export type StatusColor = { bg: string; text: string; icon: string };
 
 export const NON_SUBMISSION_LABELS: Record<string, string> = {
@@ -47,7 +49,7 @@ export function isOverdue(dueDate: string | null, status: string): boolean {
   if (!dueDate || status === "COMPLETED" || status === "CANCELLED") return false;
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  const due = new Date(dueDate);
+  const due = isoToLocalDate(dueDate) ?? new Date(dueDate);
   due.setHours(0, 0, 0, 0);
   return due.getTime() < today.getTime();
 }
@@ -57,7 +59,7 @@ export function isDueToday(dueDate: string | null, status: string): boolean {
     return false;
   }
   const today = new Date();
-  const due = new Date(dueDate);
+  const due = isoToLocalDate(dueDate) ?? new Date(dueDate);
   return (
     due.getFullYear() === today.getFullYear() &&
     due.getMonth() === today.getMonth() &&

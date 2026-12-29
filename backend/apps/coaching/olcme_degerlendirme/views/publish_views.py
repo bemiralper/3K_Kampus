@@ -11,10 +11,15 @@ from rest_framework import serializers
 from shared.permissions import OlcmeModulePermission
 
 from apps.coaching.application.olcme_publish import (
+    KARNE_CHUNK,
     KIND_ANSWER_KEY,
     KIND_KARNE,
+    ST_OVERDUE,
+    exam_is_graded,
+    present_student_ids,
     preview_publish_recipients,
     publish_status,
+    queue_karne_send,
     send_now,
     set_schedule,
     sync_dispatches_from_exam,
@@ -106,15 +111,74 @@ def exam_publish_send_now(request, exam_pk):
     try:
         options = RecipientOptionsSerializer(data=request.data)
         options.is_valid(raise_exception=True)
+        student_ids = _as_int_list(request.data.get('student_ids'))
+        veli_ids = _as_int_list(request.data.get('veli_ids'))
+        answer_ids = _as_int_list(request.data.get('answer_ids'))
+        raw_bg = request.data.get('background')
+        force_background = raw_bg is True or str(raw_bg).lower() in ('1', 'true', 'yes')
+        raw_expected = request.data.get('expected_recipients')
+        try:
+            expected_recipients = int(raw_expected) if raw_expected is not None else None
+        except (TypeError, ValueError):
+            expected_recipients = None
+        if expected_recipients is not None and expected_recipients < 0:
+            expected_recipients = None
+
+        if kind == KIND_KARNE:
+            if not exam_is_graded(exam):
+                return Response({
+                    'ok': False,
+                    'status': ST_OVERDUE,
+                    'error': 'Sınav henüz okunmadı.',
+                    'dispatch': publish_status(exam),
+                })
+            resolved_answer_ids = answer_ids
+            if resolved_answer_ids is None:
+                from apps.coaching.olcme_degerlendirme.models import StudentAnswer
+
+                resolved_answer_ids = list(
+                    StudentAnswer.objects.filter(
+                        session__exam=exam,
+                        student_id__in=present_student_ids(exam),
+                    )
+                    .order_by('id')
+                    .values_list('id', flat=True)
+                )
+            # Büyük listeler veya UI isteği Gunicorn timeout'a takılmaması için kuyruğa alınır.
+            if force_background or len(resolved_answer_ids) > KARNE_CHUNK:
+                queued = queue_karne_send(
+                    exam,
+                    answer_ids=resolved_answer_ids,
+                    include_veli=options.validated_data['include_veli'],
+                    include_student=options.validated_data['include_student'],
+                    sent_by_user_id=getattr(request.user, 'id', None),
+                    expected_recipients=expected_recipients,
+                    ranking_year=exam.puan_yili,
+                    veli_ids=veli_ids,
+                    excluded_student_ids=options.validated_data['excluded_student_ids'],
+                    excluded_veli_ids=options.validated_data['excluded_veli_ids'],
+                )
+                return Response({
+                    'ok': True,
+                    'async': True,
+                    'queued': queued.get('queued', 0),
+                    'already': bool(queued.get('already')),
+                    'sent': 0,
+                    'skipped': 0,
+                    'errors': [],
+                    'campaign_id': queued.get('campaign_id'),
+                    'dispatch': publish_status(exam),
+                })
+
         result = send_now(
             exam,
             kind,
             sent_by_user_id=getattr(request.user, 'id', None),
             include_veli=options.validated_data['include_veli'],
             include_student=options.validated_data['include_student'],
-            student_ids=_as_int_list(request.data.get('student_ids')),
-            veli_ids=_as_int_list(request.data.get('veli_ids')),
-            answer_ids=_as_int_list(request.data.get('answer_ids')),
+            student_ids=student_ids,
+            veli_ids=veli_ids,
+            answer_ids=answer_ids,
             excluded_student_ids=options.validated_data['excluded_student_ids'],
             excluded_veli_ids=options.validated_data['excluded_veli_ids'],
         )

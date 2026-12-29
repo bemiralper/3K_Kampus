@@ -1,0 +1,18 @@
+# 01 — Araç ve Eklenti Envanteri
+
+| Araç / Eklenti | Durum | Somut Kullanım Hedefi & İşlem | Kanıt / Çıktı | Kısıt / Kullanılmama Gerekçesi |
+|---|---|---|---|---|
+| **Docker Compose (`lms-dev`)** | Kurulu, etkin, bağlı, çalıştırıldı | `lms-dev-backend-1` (:8000), `lms-dev-frontend-1` (:3000), `lms-dev-db-1` (:5433) üzerinde test ve sorgu çalıştırma | `docker exec ...` çıkış 0 | Yalnız `test_test_lms_olcme_audit` üzerinde yazma; `lms_db` salt okunur |
+| **PostgreSQL (`psql` / `EXPLAIN ANALYZE`)** | Kurulu, etkin, bağlı, çalıştırıldı | `lms_db` sürüm/kolasyon (`en_US.utf8`), indeksler, kısıtlar, `EXPLAIN (ANALYZE, BUFFERS)`, yetim kayıt kontrolleri | Read-only SQL çıktıları (`05-veritabani.md`) | Canlı `lms_db` verisine sıfır yazma |
+| **Django Test Runner (`LmsTestRunner`)** | Kurulu, etkin, çalıştırıldı | `apps.coaching.olcme_degerlendirme.tests` (27 test) + özel izole denetim betikleri (`backend_audit.py`, `backend_audit2.py`) | 27/27 başlangıç geçişi (`0.849s`), RBAC/kilit/SQL JSON raporları | — |
+| **Playwright (`@playwright/test` 1.66.1)** | Kurulu, etkin, çalıştırıldı | Mevcut `dual-dat.spec.ts` / `exam-analytics.spec.ts` / `exam-analytics-model.spec.ts` + özel 33 genişlik / 16px adım / Koyu tema / WCAG UI tarayıcı betikleri (`ui_audit.mjs`, `ui_audit_deep.mjs`) | 9 geçti / 13 kaldı (mevcut); özel UI taramasında `docOverflow: 0`, `nonSemanticClickable: 21 th + 1 tr`, `readOnlyUi` bulguları | Canlı backend yerine sentetik `/api/**` mock yanıtlarıyla izole test edildi |
+| **Chrome DevTools MCP (`chrome-devtools`)** | Kurulu, etkin, bağlı, çalıştırıldı | `list_pages`, `navigate_page` (`http://localhost:3000/admin/olcme-degerlendirme`), `evaluate_script`, `list_console_messages`, `list_network_requests` | `[Auth] Not authenticated`, redirects to `/`, sıfır JS crash | Chrome profili oturum açmadığı için korumalı admin ekranları Playwright sentetik oturumuyla tarandı |
+| **Modern Web Guidance (`modern-web-guidance@1.0.5`)** | Kurulu, etkin, çalıştırıldı | `search` + `retrieve` ile `dialog`, `accessibility`, `html`, `sortable-table`, `responsive-table`, `forms` kılavuzları alındı | `<th>` içinde `<button>` sıralama, klavye odak ve dialog kuralları doğrulandı | İlk sandbox çağrısında npm ağ kısıtı (`E403`), `BypassSandbox: true` ile çalıştırıldı |
+| **Sentry MCP (`sentry_sentry`)** | Kurulu, etkin, bağlı, çalıştırıldı | `search_issues` (`3k-kampus`, `is:unresolved olcme`) son 30 gün | 0 çözülmemiş `olcme` hatası | — |
+| **Stitch MCP (`stitch_StitchMCP`)** | Kurulu, etkin, bağlı, çalıştırıldı | `project_list` ile mevcut projeler listelendi (8 proje görüldü, `Evaluation Settings` dışında Sınav Listesi/Detay tasarımı yok) | Salt okunur proje listesi | MOD 2 ve `[ONAYLANAN GELİŞTİRMELER] = Yok` gereği yeniden tasarım yapılmadı |
+| **TypeScript (`tsc --noEmit`)** | Kurulu, etkin, çalıştırıldı | `cd frontend && npx tsc --noEmit` | Çıkış kodu `0` (sıfır tip hatası) | — |
+| **ESLint (`npm run lint`)** | Kurulu, etkin, çalıştırıldı | `cd frontend && npm run lint` | Çıkış kodu `0`; `olcme` dosyalarında 0 uyarı/hata | Diğer modüllerde ön-mevcut hook uyarıları |
+| **Google Drive (`gdrive`)** | Bağlı | — | — | Kapsam dışı: Sınav modülü Drive dosyası kullanmıyor |
+| **Mobbin (`mobbin`) / Context7 / Google Dev Knowledge** | Kurulu | — | — | Kapsam dışı: UI yeniden tasarımı onaylanmadı; Django/Next doküman ihtiyacı yerel kaynakla karşılandı |
+| **CodeRabbit (`coderabbit`)** | Giriş bekliyor (`needs login`) | — | — | Kimlik doğrulama yok; eklenti kurulmadı / yeni izin açılmadı |
+| **SonarQube (`sonarqube`)** | Yapılandırılmamış | — | — | Bu repoda SonarQube projesi/oturumu bağlı değil |

@@ -606,6 +606,15 @@ def api_student_resource_overview(request):
 
     filtre = request.GET.get('filtre', 'all')
     search = request.GET.get('search', '').strip()
+    raw_student_id = (request.GET.get('ogrenci_id') or request.GET.get('student_id') or '').strip()
+    target_student_id = None
+    if raw_student_id:
+        try:
+            target_student_id = int(raw_student_id)
+            if target_student_id <= 0:
+                raise ValueError
+        except (TypeError, ValueError):
+            return JsonResponse({'success': False, 'error': 'Geçersiz ogrenci_id parametresi.'}, status=400)
 
     salon_ids = list(_salon_qs(ctx).values_list('id', flat=True))
 
@@ -613,6 +622,8 @@ def api_student_resource_overview(request):
     seat_assignments = SeatAssignment.objects.filter(
         library_id__in=salon_ids, durum=AssignmentStatus.ACTIVE
     ).select_related('seat', 'library')
+    if target_student_id is not None:
+        seat_assignments = seat_assignments.filter(ogrenci_id=target_student_id)
 
     # Aktif dolap atamaları (şube bazlı)
     locker_ids = list(
@@ -623,6 +634,8 @@ def api_student_resource_overview(request):
     locker_assignments = LockerAssignment.objects.filter(
         kurum_id=ctx['kurum_id'], locker_id__in=locker_ids, durum=AssignmentStatus.ACTIVE
     ).select_related('locker')
+    if target_student_id is not None:
+        locker_assignments = locker_assignments.filter(ogrenci_id=target_student_id)
 
     # Öğrenci ID'lerini topla
     seat_by_student = {}
@@ -677,13 +690,19 @@ def api_student_resource_overview(request):
             aktif_mi=True,
             id__in=kutuphane_ogrenci_ids,
         ).select_related('sube')
+        if target_student_id is not None:
+            ogrenci_qs = ogrenci_qs.filter(id=target_student_id)
         if search:
             for term in search.split():
                 ogrenci_qs = ogrenci_qs.filter(
                     Q(ad__icontains=term) | Q(soyad__icontains=term) |
                     Q(tc_kimlik_no__icontains=term)
                 )
-        ogrenciler = list(ogrenci_qs.values('id', 'ad', 'soyad', 'sube__ad', 'profil_foto')[:500])
+        ogrenciler = list(
+            ogrenci_qs.values('id', 'ad', 'soyad', 'sube__ad', 'profil_foto')
+            if target_student_id is not None
+            else ogrenci_qs.values('id', 'ad', 'soyad', 'sube__ad', 'profil_foto')[:500]
+        )
         all_student_ids |= {o['id'] for o in ogrenciler}
         ogrenci_map = {o['id']: o for o in ogrenciler}
     except Exception as e:

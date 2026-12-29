@@ -49,7 +49,7 @@ def deneme_kulubu_codes() -> frozenset[str]:
     return frozenset(codes)
 
 
-def is_deneme_kulubu_kayit(ogrenci) -> bool:
+def is_deneme_kulubu_kayit(ogrenci, *, deneme_codes: frozenset[str] | None = None) -> bool:
     """Kayıt türü Deneme Kulübü mü? (Ogrenci.kayit_turu)."""
     if not ogrenci:
         return False
@@ -58,7 +58,8 @@ def is_deneme_kulubu_kayit(ogrenci) -> bool:
         return False
     if looks_like_deneme_kulubu(code):
         return True
-    return code in deneme_kulubu_codes()
+    codes = deneme_kulubu_codes() if deneme_codes is None else deneme_codes
+    return code in codes
 
 
 def registration_type_label(code: str | None) -> str:

@@ -9,7 +9,7 @@
   --ws-border-strong: rgba(100, 116, 139, 0.34);
   --ws-text: #0f172a;
   --ws-muted: #475569;
-  --ws-subtle: #64748b;
+  --ws-subtle: #475569;
   --ws-accent: var(--primary, #0061a6);
   --ws-accent-soft: #eff6ff;
   --ws-accent-ring: rgba(2, 132, 199, 0.24);
@@ -346,7 +346,10 @@
 
 .od-ws-pulse-link {
   appearance: none;
-  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 24px;
+  padding: 2px 4px;
   border: none;
   background: transparent;
   font: inherit;
@@ -362,8 +365,11 @@
 
 .od-ws-pulse-chip {
   appearance: none;
+  display: inline-flex;
+  align-items: center;
+  min-block-size: 25px;
   border: 1px solid transparent;
-  padding: 2px 8px;
+  padding: 2px 9px;
   border-radius: 999px;
   font: inherit;
   font-size: 0.71rem;
@@ -1048,7 +1054,8 @@ button.od-ws-today-pill {
 }
 
 .od-board-card {
-  --card-accent: #0284c7;
+  position: relative;
+  --card-accent: #0369a1;
   --card-bg: #ffffff;
   --card-border: #bae6fd;
   display: flex;
@@ -1060,14 +1067,28 @@ button.od-ws-today-pill {
   border: 1px solid var(--card-border);
   background: var(--card-bg);
   text-align: left;
-  cursor: pointer;
   transition: transform var(--ws-transition), box-shadow var(--ws-transition), border-color var(--ws-transition);
 }
-.od-board-card.accent-0 { --card-accent: #0284c7; --card-bg: #f4faff; --card-border: #bae6fd; }
-.od-board-card.accent-1 { --card-accent: #059669; --card-bg: #f2fcf7; --card-border: #a7f3d0; }
-.od-board-card.accent-2 { --card-accent: #d97706; --card-bg: #fffcf0; --card-border: #fde68a; }
-.od-board-card.accent-3 { --card-accent: #e11d48; --card-bg: #fff5f7; --card-border: #fecdd3; }
-.od-board-card.accent-4 { --card-accent: #0891b2; --card-bg: #f0fdff; --card-border: #a5f3fc; }
+.od-board-card-open {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  background: transparent;
+  border-radius: inherit;
+  cursor: pointer;
+}
+.od-board-card-open:focus-visible {
+  outline: 2px solid var(--ws-accent);
+  outline-offset: 2px;
+}
+.od-board-card.accent-0 { --card-accent: #0369a1; --card-bg: #f4faff; --card-border: #bae6fd; }
+.od-board-card.accent-1 { --card-accent: #047857; --card-bg: #f2fcf7; --card-border: #a7f3d0; }
+.od-board-card.accent-2 { --card-accent: #b45309; --card-bg: #fffcf0; --card-border: #fde68a; }
+.od-board-card.accent-3 { --card-accent: #be123c; --card-bg: #fff5f7; --card-border: #fecdd3; }
+.od-board-card.accent-4 { --card-accent: #0e7490; --card-bg: #f0fdff; --card-border: #a5f3fc; }
 .od-board-card.accent-5 { --card-accent: #1d4ed8; --card-bg: #f3f7ff; --card-border: #bfdbfe; }
 
 .od-board-card.is-done {
@@ -1106,9 +1127,11 @@ button.od-ws-today-pill {
   white-space: nowrap;
 }
 .od-board-card-check {
+  position: relative;
+  z-index: 1;
   appearance: none;
-  inline-size: 18px;
-  block-size: 18px;
+  inline-size: 24px;
+  block-size: 24px;
   flex-shrink: 0;
   border-radius: 999px;
   border: 1px solid rgba(22, 163, 74, 0.34);
@@ -1221,12 +1244,15 @@ button.od-ws-today-pill {
   gap: 8px;
 }
 .od-board-quick-ok {
+  position: relative;
+  z-index: 1;
   appearance: none;
   margin-inline-start: auto;
   display: inline-flex;
   align-items: center;
+  min-block-size: 24px;
   gap: 4px;
-  padding: 2px 8px;
+  padding: 2px 10px;
   border-radius: 999px;
   border: 1px solid rgba(22, 163, 74, 0.34);
   background: rgba(22, 163, 74, 0.12);
@@ -1956,14 +1982,14 @@ button.od-ws-today-pill {
   flex-shrink: 0;
 }
 .od-feed-check-slot {
-  inline-size: 20px;
+  inline-size: 24px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 .od-feed-checkbox {
-  inline-size: 16px;
-  block-size: 16px;
+  inline-size: 24px;
+  block-size: 24px;
   accent-color: #0284c7;
   cursor: pointer;
 }
@@ -2014,6 +2040,16 @@ button.od-ws-today-pill {
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+.od-feed-main-btn {
+  appearance: none;
+  border: 0;
+  padding: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
 }
 .od-feed-top-line {
   display: flex;
@@ -2980,7 +3016,8 @@ html[data-admin-theme="dark"] .od-ledger-bulk {
   color: #e0f2fe;
 }
 html[data-admin-theme="dark"] .od-ws-today-approve {
-  background: #0284c7;
+  background: #0369a1;
+  color: #ffffff;
 }
 html[data-admin-theme="dark"] .od-ws-today-more {
   color: #7dd3fc;

@@ -556,10 +556,14 @@ export const examApi = {
       answer_ids?: number[];
       excluded_student_ids?: number[];
       excluded_veli_ids?: number[];
+      background?: boolean;
+      expected_recipients?: number;
     },
   ) =>
     request<{
       ok: boolean;
+      async?: boolean;
+      queued?: number;
       already?: boolean;
       sent?: number;
       skipped?: number;

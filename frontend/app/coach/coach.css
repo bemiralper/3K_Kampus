@@ -20,7 +20,7 @@
   --coach-border: #e2e8f0;
   --coach-border-soft: rgba(148, 163, 184, 0.25);
   --coach-text: #0f172a;
-  --coach-muted: #64748b;
+  --coach-muted: #526277;
   --coach-radius: 16px;
   --coach-radius-sm: 12px;
   --coach-radius-lg: 20px;
@@ -4931,9 +4931,12 @@
 }
 
 .coach-phone-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   font-size: 14px;
   font-weight: 600;
-  color: var(--coach-primary-dark);
+  color: var(--coach-primary);
   text-decoration: none;
 }
 

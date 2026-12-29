@@ -134,6 +134,7 @@ export default function OgrenciOzelDersDetayDrawer({
   const [noteSaving, setNoteSaving] = useState(false);
 
   // Template edit states
+  const [editError, setEditError] = useState('');
   const [showAllSlotTeachers, setShowAllSlotTeachers] = useState(false);
   const [editForm, setEditForm] = useState<
     {
@@ -173,6 +174,7 @@ export default function OgrenciOzelDersDetayDrawer({
 
   useEffect(() => {
     if (!activeSlot) return;
+    setEditError('');
     setShowAllSlotTeachers(false);
     const sure =
       activeSlot.sure_dk ||
@@ -322,7 +324,11 @@ export default function OgrenciOzelDersDetayDrawer({
   async function submitSlotEdit(e: React.FormEvent) {
     e.preventDefault();
     if (!activeSlot) return;
-    if (durationBetween(editForm.baslangic, editForm.bitis) == null) return;
+    if (durationBetween(editForm.baslangic, editForm.bitis) == null) {
+      setEditError('Bitiş saati başlangıçtan sonra olmalı.');
+      return;
+    }
+    setEditError('');
     await onSaveSlot(activeSlot.id, {
       gun: Number(editForm.gun),
       baslangic: editForm.baslangic,
@@ -669,6 +675,11 @@ export default function OgrenciOzelDersDetayDrawer({
 
       {innerTab === 'template' && activeSlot && (
         <form id="od-ops-edit-inline" className="od-drw-stack" onSubmit={submitSlotEdit}>
+          {editError && (
+            <div className="od-banner-error" role="alert">
+              {editError}
+            </div>
+          )}
           <section className="od-drw-card">
             <div className="od-drw-card-head">
               <h3>
@@ -690,7 +701,10 @@ export default function OgrenciOzelDersDetayDrawer({
               </div>
               <SlotClockFields
                 value={editForm}
-                onChange={(next) => setEditForm((f) => ({ ...f, ...next }))}
+                onChange={(next) => {
+                  setEditError('');
+                  setEditForm((f) => ({ ...f, ...next }));
+                }}
                 periods={periods}
                 defaultSureDk={defaultSureDk}
               />

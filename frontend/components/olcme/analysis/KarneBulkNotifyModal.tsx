@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useModalScrollLock } from '@/hooks/useModalScrollLock';
 import { analysisApi, type KarneBulkProgress, type KarneBulkStudentRow } from '../api';
 import { ALAN_LABELS } from '../pdfExport';
 import type { ExamPublishDispatch, StudentAnalysis } from '../types';
@@ -66,6 +67,8 @@ export default function KarneBulkNotifyModal({
   const [live, setLive] = useState<KarneBulkProgress | null>(null);
   const [banner, setBanner] = useState<KarneBulkProgress | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
+
+  useModalScrollLock(true);
 
   const includeVeli = target !== 'ogrenci';
   const includeStudent = target !== 'veli';

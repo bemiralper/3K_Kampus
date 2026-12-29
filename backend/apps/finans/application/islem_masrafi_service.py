@@ -290,9 +290,28 @@ class IslemMasrafiService:
                 kaynak_id=kaynak_id,
                 durum=IslemMasrafiDurum.AKTIF,
             )
-            .select_related('gider_kaydi', 'gider_odeme')
+            .select_related('gider_kaydi', 'gider_odeme', 'masraf_turu')
             .first()
         )
+
+    @staticmethod
+    def get_map_by_kaynak(kaynak_tip: str, kaynak_ids) -> dict[int, IslemMasrafi]:
+        ids = [int(x) for x in kaynak_ids if x]
+        if not ids:
+            return {}
+        qs = (
+            IslemMasrafi.objects.filter(
+                kaynak_tip=kaynak_tip,
+                kaynak_id__in=ids,
+                durum=IslemMasrafiDurum.AKTIF,
+            )
+            .select_related('gider_kaydi', 'gider_odeme', 'masraf_turu')
+            .order_by('id')
+        )
+        result: dict[int, IslemMasrafi] = {}
+        for masraf in qs:
+            result.setdefault(masraf.kaynak_id, masraf)
+        return result
 
     @staticmethod
     def serialize_masraf(masraf: IslemMasrafi | None) -> dict | None:

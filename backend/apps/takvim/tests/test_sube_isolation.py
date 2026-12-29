@@ -20,7 +20,11 @@ class TakvimSubeIsolationAPITest(TestCase):
         self.kurum = Kurum.objects.create(ad='Takvim Iso Kurum', kod='TISO')
         self.sube_a = Sube.objects.create(kurum=self.kurum, ad='Şube A', kod='TISO-A')
         self.sube_b = Sube.objects.create(kurum=self.kurum, ad='Şube B', kod='TISO-B')
-        self.user = User.objects.create_user(username='takvimiso', password='test')
+        self.user = User.objects.create_user(
+            username='takvimiso',
+            password='test',
+            is_superuser=True,
+        )
         self.client.force_login(self.user)
 
         self.event_type = EventType.objects.create(

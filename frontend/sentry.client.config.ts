@@ -20,4 +20,19 @@ Sentry.init({
   ],
   replaysSessionSampleRate: isProd ? 0.05 : 0.1,
   replaysOnErrorSampleRate: 1.0,
+  beforeSend(event, hint) {
+    const raw = hint?.originalException;
+    // `<head> > <link>` yükleme iptali/hatası (örn. deploy arası eski CSS veya favicon)
+    // promise rejection olarak ham DOM Event fırlatıyor; ChunkLoadRecovery zaten ele alıyor.
+    if (
+      typeof Event !== "undefined" &&
+      typeof HTMLLinkElement !== "undefined" &&
+      raw instanceof Event &&
+      raw.type === "error" &&
+      raw.target instanceof HTMLLinkElement
+    ) {
+      return null;
+    }
+    return event;
+  },
 });

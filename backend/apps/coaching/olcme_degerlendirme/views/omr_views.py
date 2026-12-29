@@ -21,7 +21,7 @@ from rest_framework.response import Response
 
 from shared.permissions import OlcmeModulePermission
 
-from ..interfaces.sube_context import get_exam_or_response
+from ..interfaces.sube_context import get_exam_or_response, locked_exam_error
 from ..models import (
     ExamSession,
     OmrTaramaDosyasi,
@@ -136,6 +136,8 @@ def omr_jobs(request, exam_pk):
             .order_by('-created_at')
         )
         return Response([_job_dict(job) for job in jobs])
+    if lock_err := locked_exam_error(exam):
+        return lock_err
     try:
         sablon_id = int(request.data.get('sablon_id'))
     except (TypeError, ValueError):
@@ -222,6 +224,8 @@ def omr_process(request, exam_pk, job_pk):
     _exam, job, err = _load_job(request, exam_pk, job_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(_exam):
+        return lock_err
     if job.status == OmrTaramaOturumu.Status.CONFIRMED:
         return Response({'error': 'Onaylanmış tarama yeniden işlenemez.'}, status=400)
     try:
@@ -295,6 +299,8 @@ def omr_page_review(request, exam_pk, job_pk, page_pk):
     _exam, job, err = _load_job(request, exam_pk, job_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(_exam):
+        return lock_err
     if job.status == OmrTaramaOturumu.Status.CONFIRMED:
         return Response({'error': 'Onaylanmış tarama değiştirilemez.'}, status=400)
     page = job.sayfalar.filter(pk=page_pk).first()
@@ -355,6 +361,8 @@ def omr_confirm(request, exam_pk, job_pk):
     exam, job, err = _load_job(request, exam_pk, job_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
     if job.result_session_id:
         return Response({'error': 'Bu tarama daha önce onaylandı.'}, status=400)
     pages = list(job.sayfalar.all())

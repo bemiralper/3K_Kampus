@@ -414,7 +414,7 @@ export function WsAvatar({
     if (el && el.complete && el.naturalWidth === 0) setFailed(true);
   }, [src]);
 
-  const initials = name
+  const initials = (name || '')
     .split(/\s+/)
     .filter(Boolean)
     .slice(0, 2)

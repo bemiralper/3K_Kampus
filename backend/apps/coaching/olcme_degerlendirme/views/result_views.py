@@ -33,7 +33,7 @@ from ..serializers.result import (
     StudentAnswerSerializer,
 )
 from rest_framework.authentication import SessionAuthentication
-from ..interfaces.sube_context import get_exam_or_response
+from ..interfaces.sube_context import get_exam_or_response, locked_exam_error
 
 logger = logging.getLogger(__name__)
 
@@ -265,6 +265,8 @@ def upload_dat(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
 
     dat_file = request.FILES.get('dat_file')
     if not dat_file:
@@ -295,6 +297,7 @@ def upload_dat(request, exam_pk):
 
         lines = [ln.replace('\x00', '') for ln in text.splitlines()]
     except Exception as e:
+        logger.warning('DAT upload file read failed (exam=%s, session=%s)', exam.id, session.id, exc_info=True)
         session.status = ExamSession.Status.ERROR
         session.error_message = str(e)
         session.save()
@@ -532,6 +535,8 @@ def parse_dat(request, exam_pk, session_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
 
     try:
         exam = Exam.objects.prefetch_related('sections').get(pk=exam.pk)
@@ -710,6 +715,7 @@ def parse_dat(request, exam_pk, session_pk):
             text = raw.decode('latin-1', errors='replace')
         lines = split_dat_lines(text)
     except Exception as e:
+        logger.warning('DAT parse file read failed (exam=%s, session=%s)', exam.id, session_pk, exc_info=True)
         return Response({'error': f'Dosya okunamadı: {str(e)}'}, status=400)
 
     if first_line_is_header and len(lines) > 0:
@@ -943,6 +949,8 @@ def update_student_booklet(request, exam_pk, answer_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
     exam = Exam.objects.prefetch_related('sections').get(pk=exam.pk)
 
     try:
@@ -1099,9 +1107,11 @@ def list_sessions(request, exam_pk):
 @authentication_classes([SessionAuthentication])
 @permission_classes([IsAuthenticated, OlcmeModulePermission])
 def delete_session(request, exam_pk, session_pk):
-    _, err = get_exam_or_response(request, exam_pk)
+    exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
     try:
         session = ExamSession.objects.get(pk=session_pk, exam_id=exam_pk)
     except ExamSession.DoesNotExist:
@@ -1216,6 +1226,8 @@ def update_student_match(request, exam_pk, answer_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
 
     try:
         sa = StudentAnswer.objects.select_related('student').get(
@@ -1301,6 +1313,8 @@ def delete_result_row(request, exam_pk, answer_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
 
     try:
         sa = StudentAnswer.objects.select_related('session').get(
@@ -1450,6 +1464,8 @@ def rematch_unmatched(request, exam_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
 
     # Sınava ait TÜM StudentAnswer kayıtlarını al
     all_answers = (
@@ -1487,9 +1503,8 @@ def rematch_unmatched(request, exam_pk):
             sid = sa.raw_student_id or ''
             name_raw = sa.raw_student_name or ''
 
-            # TC kimlik bilgisi raw_student_id'de olabilir (11 haneli sayı)
-            tc = ''
-            if sid and len(sid) == 11 and sid.isdigit():
+            tc = (sa.raw_tc_kimlik or '').strip()
+            if not tc and sid and len(sid) == 11 and sid.isdigit():
                 tc = sid
 
             matched_student, match_score, match_method = _match_student(
@@ -1569,6 +1584,7 @@ def rematch_all_exams(request):
         .filter(
             student__isnull=True,
             session__exam__is_active=True,
+            session__exam__is_locked=False,
             session__exam__kurum_id=ctx['kurum_id'],
             session__exam__sube_id=ctx['sube_id'],
         )
@@ -1578,6 +1594,7 @@ def rematch_all_exams(request):
     exams = Exam.objects.filter(
         pk__in=unmatched_exam_ids,
         is_active=True,
+        is_locked=False,
         kurum_id=ctx['kurum_id'],
         sube_id=ctx['sube_id'],
     )
@@ -1630,8 +1647,8 @@ def rematch_all_exams(request):
             for sa in unmatched:
                 sid = sa.raw_student_id or ''
                 name_raw = sa.raw_student_name or ''
-                tc = ''
-                if sid and len(sid) == 11 and sid.isdigit():
+                tc = (sa.raw_tc_kimlik or '').strip()
+                if not tc and sid and len(sid) == 11 and sid.isdigit():
                     tc = sid
 
                 matched_student, match_score, match_method = _match_student(
@@ -1734,6 +1751,8 @@ def update_student_answers(request, exam_pk, answer_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
     exam = Exam.objects.prefetch_related('sections').get(pk=exam.pk)
 
     sa = (
@@ -1853,6 +1872,8 @@ def realign_session_view(request, exam_pk, session_pk):
     exam, err = get_exam_or_response(request, exam_pk)
     if err:
         return err
+    if lock_err := locked_exam_error(exam):
+        return lock_err
     try:
         session = ExamSession.objects.get(pk=session_pk, exam=exam)
     except ExamSession.DoesNotExist:

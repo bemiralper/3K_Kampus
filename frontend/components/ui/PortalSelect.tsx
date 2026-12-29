@@ -262,7 +262,7 @@ export default function PortalSelect({
               )}
             </ul>
           </div>,
-          document.body,
+          triggerRef.current?.closest('dialog') ?? document.body,
         )}
     </div>
   );

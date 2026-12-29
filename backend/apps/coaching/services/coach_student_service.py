@@ -3,7 +3,7 @@ Koç portalı — öğrenci listesi ve profil BFF veri katmanı.
 """
 from datetime import date, timedelta
 
-from django.db.models import Count, Max, Q
+from django.db.models import Count, Max, Prefetch, Q
 from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone as dj_tz
 
@@ -25,6 +25,7 @@ from shared.context import get_secili_egitim_yili_id, get_secili_kurum_id
 # - VE açık ödevde kontrol günü > M gün geçmiş
 HOMEWORK_FOLLOWUP_HELD_DAYS = 7
 HOMEWORK_FOLLOWUP_CONTROL_OVERDUE_DAYS = 2
+_UNSET = object()
 
 
 def _kayit_turu_label(code) -> str:
@@ -317,26 +318,41 @@ def build_coach_student_list(user, request, sube_id=None):
     return rows
 
 
-def _resolve_hedef(student_id):
+def _resolve_hedef(student_id, *, current_program=_UNSET, manual_note_override=_UNSET):
     """COACH_PORTAL_DECISIONS: manuel ödev coach_notes → haftalık program coach_note."""
-    active_statuses = [
-        ManualAssignment.Status.ASSIGNED,
-        ManualAssignment.Status.IN_PROGRESS,
-        ManualAssignment.Status.OVERDUE,
-    ]
-    manual = (
-        ManualAssignment.objects.filter(
-            student_id=student_id,
-            is_active=True,
-            status__in=active_statuses,
+    if manual_note_override is not _UNSET:
+        if manual_note_override and manual_note_override.strip():
+            return {'source': 'manual_assignment', 'text': manual_note_override.strip()}
+    else:
+        active_statuses = [
+            ManualAssignment.Status.ASSIGNED,
+            ManualAssignment.Status.IN_PROGRESS,
+            ManualAssignment.Status.OVERDUE,
+        ]
+        manual = (
+            ManualAssignment.objects.filter(
+                student_id=student_id,
+                is_active=True,
+                status__in=active_statuses,
+            )
+            .exclude(coach_notes='')
+            .order_by('-updated_at')
+            .values('coach_notes')
+            .first()
         )
-        .exclude(coach_notes='')
-        .order_by('-updated_at')
-        .values('coach_notes')
-        .first()
-    )
-    if manual and manual['coach_notes'].strip():
-        return {'source': 'manual_assignment', 'text': manual['coach_notes'].strip()}
+        if manual and manual['coach_notes'].strip():
+            return {'source': 'manual_assignment', 'text': manual['coach_notes'].strip()}
+
+    if current_program is None:
+        return {'source': 'none', 'text': None}
+    if current_program is not _UNSET and (current_program.get('coach_note') or '').strip():
+        return {
+            'source': 'weekly_program',
+            'text': current_program['coach_note'].strip(),
+            'week_start': current_program['week_start'].isoformat(),
+            'week_end': current_program['week_end'].isoformat(),
+            'completion_percent': current_program['completion_percent'],
+        }
 
     today = date.today()
     program = (
@@ -370,9 +386,33 @@ def _format_time(value):
     return value.strftime('%H:%M') if value else None
 
 
-def _student_alan(kayit, student_id):
+def _student_alan(kayit, student_id, *, paketler_rows=None):
     from apps.egitim_tanimlari.models import Alan
+    from apps.egitim_paketleri.models import GrupDersi
     from apps.ogrenci_kayit.application.enrollment_context import resolve_kayit_alan_id
+
+    if paketler_rows is not None:
+        alan_id = None
+        if kayit is not None:
+            if getattr(kayit, 'alan_id', None):
+                alan_id = kayit.alan_id
+            elif kayit.sinif and getattr(kayit.sinif, 'alan_id', None):
+                alan_id = kayit.sinif.alan_id
+        if not alan_id:
+            grup_ids = [r.paket_id for r in paketler_rows if r.paket_turu == 'grup_dersi']
+            if grup_ids:
+                row = (
+                    GrupDersi.objects.filter(id__in=grup_ids, alan_id__isnull=False)
+                    .select_related('alan')
+                    .first()
+                )
+                if row and row.alan:
+                    return {'id': row.alan.id, 'ad': row.alan.ad, 'kod': row.alan.kod}
+            return None
+        alan = Alan.objects.filter(id=alan_id).only('id', 'ad', 'kod').first()
+        if not alan:
+            return None
+        return {'id': alan.id, 'ad': alan.ad, 'kod': alan.kod}
 
     alan_id = resolve_kayit_alan_id(
         kayit,
@@ -396,10 +436,15 @@ def _offer_label(ad, turu_display=''):
     return name or (turu_display or '').strip()
 
 
-def _student_packages(student, kayit):
+def _student_packages(student, kayit, *, paketler_rows=None):
     from apps.ogrenci.domain.models import OgrenciEgitimPaketi, OgrenciEkHizmet
 
     year_id = kayit.egitim_yili_id if kayit else None
+    raw_paketler = (
+        paketler_rows
+        if paketler_rows is not None
+        else OgrenciEgitimPaketi.objects.filter(ogrenci=student, aktif_mi=True).order_by('paket_adi')
+    )
     paketler = [
         {
             'id': row.id,
@@ -408,7 +453,7 @@ def _student_packages(student, kayit):
             'turu_display': row.get_paket_turu_display(),
             'dahil_mi': row.dahil_mi,
         }
-        for row in OgrenciEgitimPaketi.objects.filter(ogrenci=student, aktif_mi=True).order_by('paket_adi')
+        for row in raw_paketler
     ]
     eh_qs = OgrenciEkHizmet.objects.filter(
         ogrenci=student, aktif_mi=True,
@@ -522,9 +567,13 @@ def _student_attendance(student_id):
     }
 
 
-def _get_active_kayit_detail(student_id, request):
+def _get_active_kayit_detail(student_id, request, *, egitim_yili_id=_UNSET):
     """Profil için aktif kayıt — sınıf seviyesi ve eğitim yılı dahil."""
-    egitim_yili_id = get_secili_egitim_yili_id(request)
+    resolved_yili_id = (
+        get_secili_egitim_yili_id(request)
+        if egitim_yili_id is _UNSET
+        else egitim_yili_id
+    )
     qs = OgrenciKayit.objects.filter(
         ogrenci_id=student_id,
         aktif_mi=True,
@@ -532,15 +581,17 @@ def _get_active_kayit_detail(student_id, request):
         'sinif', 'sinif__sinif_seviyesi', 'sinif__alan', 'sinif_seviyesi',
         'egitim_yili', 'alan',
     )
-    if egitim_yili_id:
-        kayit = qs.filter(egitim_yili_id=egitim_yili_id).order_by('-id').first()
+    if resolved_yili_id:
+        kayit = qs.filter(egitim_yili_id=resolved_yili_id).order_by('-id').first()
         if kayit:
             return kayit
     # Seçili yılda kayıt yoksa en güncel aktif kayıttan kimlik alanlarını doldur
     return qs.order_by('-egitim_yili_id', '-id').first()
 
 
-def _build_coach_student_identity(student, kayit, veli_contact):
+def _build_coach_student_identity(
+    student, kayit, veli_contact, *, veliler_rows=None, paketler_rows=None,
+):
     """
     Ana LMS ogrenci_api ile uyumlu öğrenci kimlik/detay alanları (ek_hizmetler hariç).
     """
@@ -599,7 +650,12 @@ def _build_coach_student_identity(student, kayit, veli_contact):
         adres_text = ', '.join(filter(None, adres_parts))
 
     veliler = []
-    for veli in OgrenciVeli.objects.filter(ogrenci=student).order_by('-varsayilan', '-id'):
+    veli_source = (
+        veliler_rows
+        if veliler_rows is not None
+        else OgrenciVeli.objects.filter(ogrenci=student).order_by('-varsayilan', '-id')
+    )
+    for veli in veli_source:
         veliler.append({
             'id': veli.id,
             'veli_turu': veli.veli_turu,
@@ -664,7 +720,32 @@ def _build_coach_student_identity(student, kayit, veli_contact):
         'egitim_yili': egitim_yili_bilgi,
         'kayit_tarihi': kayit_tarihi,
         'profil_foto': profil_foto,
-        'alan': _student_alan(kayit, student.id),
+        'alan': _student_alan(kayit, student.id, paketler_rows=paketler_rows),
+    }
+
+
+def _veli_contact_from_student(student, veliler_rows):
+    from apps.ogrenci.application.veli_contact import default_veli_contact_from_instance
+
+    contact = default_veli_contact_from_instance(student)
+    if not contact:
+        return None
+    veli = next((v for v in veliler_rows if v.id == contact['id']), None)
+    if veli is None:
+        veli = OgrenciVeli.objects.filter(id=contact['id']).first()
+        if veli is None:
+            return None
+        veliler_rows.insert(0, veli)
+    tel = contact['telefon']
+    return {
+        'id': veli.id,
+        'ad': f'{veli.ad} {veli.soyad}'.strip(),
+        'telefon': tel,
+        'tel_link': f'tel:{tel}' if tel else None,
+        'veli_turu': veli.veli_turu,
+        'veli_turu_display': dict(OgrenciVeli.VELI_TURU_CHOICES).get(
+            veli.veli_turu, veli.veli_turu
+        ),
     }
 
 
@@ -715,27 +796,47 @@ def _exam_quick_summary(student_id):
     }
 
 
-def build_coach_student_profile(user, request, student_id):
+def build_coach_student_profile(
+    user,
+    request,
+    student_id,
+    *,
+    student=None,
+    egitim_yili_id=_UNSET,
+    primary_assignment=None,
+    primary_assignment_loaded=False,
+):
     """GET /api/coaching/students/{id}/profile/ aggregate."""
-    try:
-        student = Ogrenci.objects.select_related('kurum', 'sube').get(
-            pk=student_id, aktif_mi=True
+    if student is None:
+        student = (
+            Ogrenci.objects.select_related('kurum', 'sube')
+            .prefetch_related(
+                Prefetch(
+                    'veliler',
+                    queryset=OgrenciVeli.objects.order_by('-varsayilan', '-id'),
+                )
+            )
+            .filter(pk=student_id, aktif_mi=True)
+            .first()
         )
-    except Ogrenci.DoesNotExist:
+    if student is None or not student.aktif_mi:
         return None
 
-    kayit = _get_active_kayit_detail(student_id, request)
+    kayit = _get_active_kayit_detail(
+        student_id, request, egitim_yili_id=egitim_yili_id,
+    )
 
     coach_profile = get_coach_profile(user)
-    primary_assignment = (
-        CoachStudentAssignment.objects.filter(
-            student_id=student_id,
-            end_date__isnull=True,
+    if not primary_assignment_loaded:
+        primary_assignment = (
+            CoachStudentAssignment.objects.filter(
+                student_id=student_id,
+                end_date__isnull=True,
+            )
+            .select_related('coach', 'coach__teacher')
+            .order_by('-is_primary', '-start_date')
+            .first()
         )
-        .select_related('coach', 'coach__teacher')
-        .order_by('-is_primary', '-start_date')
-        .first()
-    )
 
     is_my_primary = False
     if coach_profile and primary_assignment:
@@ -743,6 +844,7 @@ def build_coach_student_profile(user, request, student_id):
 
     risk_data = None
     if primary_assignment:
+        primary_assignment.student = student
         try:
             risk = RiskEngine().analyze_student(primary_assignment)
             risk_data = {
@@ -753,7 +855,7 @@ def build_coach_student_profile(user, request, student_id):
         except Exception:
             pass
 
-    recent_meetings = (
+    recent_meetings = list(
         GorusmeKaydi.objects.filter(ogrenci_id=student_id)
         .select_related('koc__teacher')
         .order_by('-gorusme_tarihi', '-id')[:5]
@@ -776,6 +878,20 @@ def build_coach_student_profile(user, request, student_id):
         for g in recent_meetings
     ]
 
+    if len(recent_meetings) < 5:
+        total_meeting_count = len(recent_meetings)
+        last_meeting = next(
+            (g.gorusme_tarihi for g in recent_meetings if g.durum == 'tamamlandi'),
+            None,
+        )
+    else:
+        meeting_agg = GorusmeKaydi.objects.filter(ogrenci_id=student_id).aggregate(
+            total=Count('id'),
+            last_completed=Max('gorusme_tarihi', filter=Q(durum='tamamlandi')),
+        )
+        total_meeting_count = meeting_agg['total']
+        last_meeting = meeting_agg['last_completed']
+
     today = date.today()
     current_program = (
         WeeklyProgram.objects.filter(
@@ -792,25 +908,50 @@ def build_coach_student_profile(user, request, student_id):
         .first()
     )
 
-    manual_stats = ManualAssignment.objects.filter(
-        student_id=student_id,
-        is_active=True,
-    ).aggregate(
-        pending=Count('id', filter=Q(status__in=[
-            ManualAssignment.Status.ASSIGNED,
-            ManualAssignment.Status.IN_PROGRESS,
-        ])),
-        overdue=Count('id', filter=Q(status=ManualAssignment.Status.OVERDUE)),
+    manual_rows = list(
+        ManualAssignment.objects.filter(
+            student_id=student_id,
+            is_active=True,
+        )
+        .order_by('-updated_at')
+        .values_list('status', 'coach_notes')
+    )
+    pending_statuses = (
+        ManualAssignment.Status.ASSIGNED,
+        ManualAssignment.Status.IN_PROGRESS,
+    )
+    active_hedef_statuses = pending_statuses + (ManualAssignment.Status.OVERDUE,)
+    manual_pending = sum(1 for st, _ in manual_rows if st in pending_statuses)
+    manual_overdue = sum(1 for st, _ in manual_rows if st == ManualAssignment.Status.OVERDUE)
+    manual_note = next(
+        (note for st, note in manual_rows if st in active_hedef_statuses and note),
+        None,
     )
 
-    last_meeting = _last_meeting_map([student_id]).get(student_id)
-    overdue_total = _overdue_homework_map([student_id]).get(student_id, 0)
+    resource_overdue = StudentResourceAssignment.objects.filter(
+        student_id=student_id,
+        status=StudentResourceAssignment.Status.OVERDUE,
+        is_active=True,
+    ).count()
+    overdue_total = manual_overdue + resource_overdue
     exam_summary = _exam_quick_summary(student_id)
 
-    veli_contact = _veli_contact(student_id)
+    veliler_rows = sorted(
+        student.veliler.all(),
+        key=lambda v: (not bool(getattr(v, 'varsayilan', False)), -(getattr(v, 'id', 0) or 0)),
+    )
+    veli_contact = _veli_contact_from_student(student, veliler_rows)
 
-    hedef = _resolve_hedef(student_id)
-    total_meeting_count = GorusmeKaydi.objects.filter(ogrenci_id=student_id).count()
+    hedef = _resolve_hedef(
+        student_id,
+        current_program=current_program,
+        manual_note_override=manual_note,
+    )
+    from apps.ogrenci.domain.models import OgrenciEgitimPaketi
+
+    paketler_rows = list(
+        OgrenciEgitimPaketi.objects.filter(ogrenci=student, aktif_mi=True).order_by('paket_adi')
+    )
     coach_name = (
         f'{primary_assignment.coach.teacher.ad} {primary_assignment.coach.teacher.soyad}'
         if primary_assignment and primary_assignment.coach and primary_assignment.coach.teacher
@@ -818,7 +959,13 @@ def build_coach_student_profile(user, request, student_id):
     )
 
     return {
-        'student': _build_coach_student_identity(student, kayit, veli_contact),
+        'student': _build_coach_student_identity(
+            student,
+            kayit,
+            veli_contact,
+            veliler_rows=veliler_rows,
+            paketler_rows=paketler_rows,
+        ),
         'coach_context': {
             'is_admin': is_resource_admin(user),
             'is_coach': coach_profile is not None,
@@ -840,7 +987,7 @@ def build_coach_student_profile(user, request, student_id):
             'recent_meetings': meeting_rows,
             'current_week_program': current_program,
             'exam_summary': exam_summary,
-            'pending_manual_assignments': manual_stats.get('pending', 0),
+            'pending_manual_assignments': manual_pending,
         },
         'quick_stats': {
             'overdue_homework_count': overdue_total,
@@ -849,8 +996,8 @@ def build_coach_student_profile(user, request, student_id):
             'program_completion_percent': (
                 current_program['completion_percent'] if current_program else None
             ),
-            'pending_manual_assignments': manual_stats.get('pending', 0),
-            'overdue_manual_assignments': manual_stats.get('overdue', 0),
+            'pending_manual_assignments': manual_pending,
+            'overdue_manual_assignments': manual_overdue,
             'total_meetings': total_meeting_count,
             **exam_summary,
         },
@@ -862,6 +1009,6 @@ def build_coach_student_profile(user, request, student_id):
             if last_meeting
             else None
         ),
-        'packages': _student_packages(student, kayit),
+        'packages': _student_packages(student, kayit, paketler_rows=paketler_rows),
         'attendance': _student_attendance(student_id),
     }

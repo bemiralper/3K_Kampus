@@ -41,7 +41,7 @@ html:has(.coach-shell) {
   --coach-primary-soft: rgba(2, 98, 167, 0.1);
   --coach-sidebar-bg: rgba(255, 255, 255, 0.72);
   --coach-sidebar-text: #0f172a;
-  --coach-sidebar-muted: #5b6b82;
+  --coach-sidebar-muted: #4f5d73;
   --coach-surface: #f1f5fb;
   --coach-surface-elevated: rgba(255, 255, 255, 0.86);
   --coach-surface-subtle: rgba(241, 245, 251, 0.82);
@@ -52,7 +52,7 @@ html:has(.coach-shell) {
   --coach-border-subtle: rgba(100, 116, 139, 0.09);
   --coach-border-strong: rgba(2, 98, 167, 0.28);
   --coach-text: #0f172a;
-  --coach-muted: #64748b;
+  --coach-muted: #526277;
   --coach-radius: 22px;
   --coach-radius-sm: 15px;
   --coach-radius-lg: 26px;
@@ -427,11 +427,14 @@ html[data-coach-theme="dark"] .coach-shell .coach-nav-submenu {
 }
 
 .coach-shell .coach-sidebar-mini-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 24px;
   color: var(--coach-muted);
   text-decoration: none;
   border-radius: 6px;
-  padding: 1px 4px;
-  margin: -1px -4px;
+  padding: 2px 6px;
+  margin: -2px -6px;
   transition: color 0.15s ease, background 0.15s ease;
 }
 
@@ -456,7 +459,7 @@ html[data-coach-theme="dark"] .coach-shell .coach-nav-submenu {
 }
 
 .coach-shell .coach-sidebar-mini-card.is-clear .coach-sidebar-mini-note {
-  color: #059669;
+  color: #047857;
 }
 
 html[data-coach-theme="dark"] .coach-shell .coach-sidebar-mini-card.is-clear .coach-sidebar-mini-note {

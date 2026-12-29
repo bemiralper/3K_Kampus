@@ -2,6 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import PortalSelect from '@/components/ui/PortalSelect';
+import KutuphaneConfirmModal from '@/components/kutuphane/KutuphaneConfirmModal';
+import { isoToLocalDate } from '@/lib/date-utils';
+import { APP_TIMEZONE } from '@/lib/format-date';
 import {
   aksiyonService,
   gorusmeService,
@@ -18,10 +21,21 @@ import {
 
 function fmtTarih(d: string | null | undefined) {
   if (!d) return '—';
-  return new Date(d).toLocaleDateString('tr-TR', {
+  const local = isoToLocalDate(d);
+  if (local) {
+    return local.toLocaleDateString('tr-TR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+    });
+  }
+  const dt = new Date(d);
+  if (Number.isNaN(dt.getTime())) return '—';
+  return dt.toLocaleDateString('tr-TR', {
     day: '2-digit',
     month: '2-digit',
     year: 'numeric',
+    timeZone: APP_TIMEZONE,
   });
 }
 
@@ -49,6 +63,8 @@ export default function GorusmeDetailDrawer({
 }: GorusmeDetailDrawerProps) {
   const [detailItem, setDetailItem] = useState<GorusmeKaydiDetail | null>(null);
   const [loading, setLoading] = useState(true);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const [newAksiyon, setNewAksiyon] = useState({
@@ -94,17 +110,30 @@ export default function GorusmeDetailDrawer({
     }
   }, [error]);
 
-  async function handleDelete() {
-    if (!detailItem) return;
-    if (!confirm('Bu görüşmeyi silmek istediğinize emin misiniz?')) return;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (confirmDeleteOpen) setConfirmDeleteOpen(false);
+      else onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmDeleteOpen, onClose]);
+
+  async function handleConfirmDelete() {
+    if (!detailItem || deleting) return;
+    setDeleting(true);
     try {
       await gorusmeService.delete(detailItem.id);
+      setConfirmDeleteOpen(false);
       setSuccess('Görüşme silindi.');
       onDeleted?.();
       onUpdated?.();
       onClose();
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Silinemedi.');
+    } finally {
+      setDeleting(false);
     }
   }
 
@@ -202,17 +231,22 @@ export default function GorusmeDetailDrawer({
         className="fixed inset-0 bg-gray-950/40 backdrop-blur-sm z-[150]"
         onClick={onClose}
       />
-      <div className="fixed inset-y-0 right-0 z-[200] w-full max-w-[680px] flex flex-col bg-white shadow-2xl shadow-gray-900/20">
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-label={detailItem?.konu ? `Görüşme Detayı: ${detailItem.konu}` : 'Görüşme Detayı'}
+        className="gdd-drawer fixed inset-y-0 right-0 z-[200] w-full max-w-[680px] flex flex-col bg-white shadow-2xl shadow-gray-900/20"
+      >
         <div
-          className="flex items-center justify-between px-6 py-4 border-b border-gray-200"
+          className="gdd-header flex items-center justify-between px-6 py-4 border-b border-gray-200"
           style={{ background: 'linear-gradient(135deg, #eef2ff, #fff)' }}
         >
           <div className="flex-1 min-w-0">
-            <h2 className="text-[17px] font-bold text-gray-900 truncate">
+            <h2 className="gdd-title text-[17px] font-bold text-gray-900 truncate">
               {loading && !detailItem ? 'Yükleniyor…' : detailItem?.konu || 'Görüşme Detayı'}
             </h2>
             {detailItem && (
-              <p className="text-[12px] text-gray-500 mt-0.5">
+              <p className="gdd-sub text-[12px] text-gray-500 mt-0.5">
                 {detailItem.ogrenci_adi} — {detailItem.koc_adi}
               </p>
             )}
@@ -220,7 +254,8 @@ export default function GorusmeDetailDrawer({
           <button
             type="button"
             onClick={onClose}
-            className="ml-3 w-9 h-9 flex items-center justify-center rounded-xl bg-gray-100 text-gray-500 hover:bg-gray-200 hover:text-gray-700 transition-all"
+            aria-label="Kapat"
+            className="gdd-close ml-3 w-9 h-9 flex items-center justify-center rounded-xl bg-gray-100 text-gray-600 hover:bg-gray-200 hover:text-gray-800 transition-all"
           >
             <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
@@ -276,7 +311,7 @@ export default function GorusmeDetailDrawer({
                         className={`px-3 py-1.5 rounded-xl text-[12px] font-bold border-2 transition-all ${
                           active
                             ? `${d.color} border-current shadow-sm`
-                            : 'bg-gray-50 text-gray-400 border-gray-200 hover:border-gray-300 hover:text-gray-600'
+                            : 'bg-gray-50 text-gray-600 border-gray-300 hover:border-gray-400 hover:text-gray-800'
                         }`}
                       >
                         {d.label}
@@ -288,29 +323,29 @@ export default function GorusmeDetailDrawer({
 
               <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                 <div className="bg-gray-50 rounded-xl p-3 text-center border border-gray-100">
-                  <div className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-0.5">Tür</div>
-                  <div className="text-[12px] font-bold text-gray-700">
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-gray-600 mb-0.5">Tür</div>
+                  <div className="text-[12px] font-bold text-gray-800">
                     {GORUSME_TURLERI.find((t) => t.value === detailItem.gorusme_turu)?.icon}{' '}
                     {detailItem.gorusme_turu_display}
                   </div>
                 </div>
                 <div className="bg-gray-50 rounded-xl p-3 text-center border border-gray-100">
-                  <div className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-0.5">Yöntem</div>
-                  <div className="text-[12px] font-bold text-gray-700">
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-gray-600 mb-0.5">Yöntem</div>
+                  <div className="text-[12px] font-bold text-gray-800">
                     {GORUSME_YONTEMLERI.find((y) => y.value === detailItem.yontem)?.icon}{' '}
                     {detailItem.yontem_display}
                   </div>
                 </div>
                 <div className="bg-gray-50 rounded-xl p-3 text-center border border-gray-100">
-                  <div className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-0.5">Tarih</div>
-                  <div className="text-[12px] font-bold text-gray-700">{fmtTarih(detailItem.gorusme_tarihi)}</div>
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-gray-600 mb-0.5">Tarih</div>
+                  <div className="text-[12px] font-bold text-gray-800">{fmtTarih(detailItem.gorusme_tarihi)}</div>
                   {detailItem.gorusme_saati && (
-                    <div className="text-[10px] text-gray-400">{fmtSaat(detailItem.gorusme_saati)}</div>
+                    <div className="text-[10px] text-gray-600">{fmtSaat(detailItem.gorusme_saati)}</div>
                   )}
                 </div>
                 <div className="bg-gray-50 rounded-xl p-3 text-center border border-gray-100">
-                  <div className="text-[10px] font-bold uppercase tracking-widest text-gray-400 mb-0.5">Süre</div>
-                  <div className="text-[12px] font-bold text-gray-700">
+                  <div className="text-[10px] font-bold uppercase tracking-widest text-gray-600 mb-0.5">Süre</div>
+                  <div className="text-[12px] font-bold text-gray-800">
                     {detailItem.sure_dakika ? `${detailItem.sure_dakika} dk` : '—'}
                   </div>
                 </div>
@@ -322,29 +357,29 @@ export default function GorusmeDetailDrawer({
                 <div className="grid grid-cols-3 gap-3">
                   {detailItem.motivasyon_skoru && (
                     <div className="bg-indigo-50 rounded-xl p-2.5 text-center border border-indigo-100">
-                      <div className="text-[9px] font-bold uppercase tracking-widest text-indigo-400">Motivasyon</div>
-                      <div className="text-[12px] font-bold text-indigo-600 mt-0.5">
+                      <div className="text-[9px] font-bold uppercase tracking-widest text-indigo-700">Motivasyon</div>
+                      <div className="text-[12px] font-bold text-indigo-900 mt-0.5">
                         {['Çok Düşük', 'Düşük', 'Orta', 'İyi', 'Çok İyi'][detailItem.motivasyon_skoru - 1]}
                       </div>
-                      <div className="text-[10px] text-indigo-400">{detailItem.motivasyon_skoru}/5</div>
+                      <div className="text-[10px] text-indigo-700">{detailItem.motivasyon_skoru}/5</div>
                     </div>
                   )}
                   {detailItem.akademik_ozguven_skoru && (
                     <div className="bg-emerald-50 rounded-xl p-2.5 text-center border border-emerald-100">
-                      <div className="text-[9px] font-bold uppercase tracking-widest text-emerald-400">Ak. Özgüven</div>
-                      <div className="text-[12px] font-bold text-emerald-600 mt-0.5">
+                      <div className="text-[9px] font-bold uppercase tracking-widest text-emerald-700">Ak. Özgüven</div>
+                      <div className="text-[12px] font-bold text-emerald-900 mt-0.5">
                         {['Çok Düşük', 'Düşük', 'Orta', 'İyi', 'Çok İyi'][detailItem.akademik_ozguven_skoru - 1]}
                       </div>
-                      <div className="text-[10px] text-emerald-400">{detailItem.akademik_ozguven_skoru}/5</div>
+                      <div className="text-[10px] text-emerald-700">{detailItem.akademik_ozguven_skoru}/5</div>
                     </div>
                   )}
                   {detailItem.stres_seviyesi && (
                     <div className="bg-orange-50 rounded-xl p-2.5 text-center border border-orange-100">
-                      <div className="text-[9px] font-bold uppercase tracking-widest text-orange-400">Stres</div>
-                      <div className="text-[12px] font-bold text-orange-600 mt-0.5">
+                      <div className="text-[9px] font-bold uppercase tracking-widest text-orange-800">Stres</div>
+                      <div className="text-[12px] font-bold text-orange-950 mt-0.5">
                         {['Çok Düşük', 'Düşük', 'Orta', 'Yüksek', 'Çok Yüksek'][detailItem.stres_seviyesi - 1]}
                       </div>
-                      <div className="text-[10px] text-orange-400">{detailItem.stres_seviyesi}/5</div>
+                      <div className="text-[10px] text-orange-800">{detailItem.stres_seviyesi}/5</div>
                     </div>
                   )}
                 </div>
@@ -365,7 +400,7 @@ export default function GorusmeDetailDrawer({
 
               {detailItem.notlar && (
                 <div className="bg-white rounded-2xl border border-gray-200 p-5">
-                  <h3 className="text-[11px] font-bold text-gray-400 uppercase tracking-widest mb-3">
+                  <h3 className="text-[11px] font-bold text-gray-600 uppercase tracking-widest mb-3">
                     Görüşme Notları
                   </h3>
                   <div className="text-[13px] text-gray-700 leading-relaxed whitespace-pre-wrap bg-gray-50 rounded-xl p-4 border border-gray-100">
@@ -378,7 +413,7 @@ export default function GorusmeDetailDrawer({
                 <div className="bg-amber-50 rounded-2xl border border-amber-200 p-5">
                   <div className="flex items-center gap-2 mb-2">
                     <span className="text-[14px]">👨‍👩‍👧</span>
-                    <h3 className="text-[11px] font-bold text-amber-600 uppercase tracking-widest">
+                    <h3 className="text-[11px] font-bold text-amber-800 uppercase tracking-widest">
                       Veli ile Paylaşılıyor
                     </h3>
                   </div>
@@ -400,7 +435,7 @@ export default function GorusmeDetailDrawer({
                     Aksiyon Planı ({detailItem.aksiyonlar?.length || 0})
                   </h3>
                   {detailItem.aksiyonlar?.length > 0 && (
-                    <span className="text-[11px] font-semibold text-emerald-600">
+                    <span className="text-[11px] font-semibold text-emerald-700">
                       {detailItem.aksiyonlar.filter((a) => a.tamamlandi).length}/{detailItem.aksiyonlar.length}{' '}
                       tamamlandı
                     </span>
@@ -428,7 +463,9 @@ export default function GorusmeDetailDrawer({
                         <button
                           type="button"
                           onClick={() => handleToggleAksiyon(a)}
-                          className={`mt-0.5 w-5 h-5 rounded-md border-2 flex items-center justify-center transition-all ${
+                          aria-label={a.tamamlandi ? `${a.aciklama} — tamamlanmadı olarak işaretle` : `${a.aciklama} — tamamlandı olarak işaretle`}
+                          aria-pressed={Boolean(a.tamamlandi)}
+                          className={`w-6 h-6 rounded-md border-2 flex items-center justify-center transition-all shrink-0 ${
                             a.tamamlandi
                               ? 'bg-emerald-500 border-emerald-500 text-white'
                               : 'border-gray-300 hover:border-indigo-400'
@@ -444,12 +481,12 @@ export default function GorusmeDetailDrawer({
                       <div className="flex-1 min-w-0">
                         <div
                           className={`text-[13px] font-medium ${
-                            a.tamamlandi ? 'text-gray-400 line-through' : 'text-gray-800'
+                            a.tamamlandi ? 'text-gray-500 line-through' : 'text-gray-800'
                           }`}
                         >
                           {a.aciklama}
                         </div>
-                        <div className="flex items-center gap-3 mt-0.5 text-[11px] text-gray-400">
+                        <div className="flex items-center gap-3 mt-0.5 text-[11px] text-gray-600">
                           <span className="font-semibold">{a.sorumlu_display}</span>
                           {a.deadline && <span>⏰ {fmtTarih(a.deadline)}</span>}
                         </div>
@@ -457,8 +494,9 @@ export default function GorusmeDetailDrawer({
                       {!readOnly && (
                         <button
                           type="button"
+                          aria-label={`Aksiyonu sil: ${a.aciklama}`}
                           onClick={() => handleDeleteAksiyon(a.id)}
-                          className="p-1 text-gray-300 hover:text-rose-500 transition-colors"
+                          className="p-1.5 min-w-[24px] min-h-[24px] flex items-center justify-center text-gray-500 hover:text-rose-500 transition-colors"
                         >
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <line x1="18" y1="6" x2="6" y2="18" />
@@ -494,6 +532,7 @@ export default function GorusmeDetailDrawer({
                       />
                       <input
                         type="date"
+                        aria-label="Aksiyon son tarihi"
                         value={newAksiyon.deadline}
                         onChange={(e) => setNewAksiyon({ ...newAksiyon, deadline: e.target.value })}
                         className="px-2 py-2 bg-white border border-gray-200 rounded-lg text-[12px] outline-none w-full sm:w-[130px]"
@@ -526,7 +565,7 @@ export default function GorusmeDetailDrawer({
                     <div key={h.id} className="flex items-center justify-between px-5 py-3 hover:bg-gray-50/50 transition-colors">
                       <div>
                         <div className="text-[13px] font-medium text-gray-800">{h.mesaj}</div>
-                        <div className="flex items-center gap-2 mt-0.5 text-[11px] text-gray-400">
+                        <div className="flex items-center gap-2 mt-0.5 text-[11px] text-gray-600">
                           <span>📅 {fmtTarih(h.hatirlatma_tarihi)}</span>
                           <span className="font-semibold">{h.tip_display}</span>
                         </div>
@@ -534,8 +573,9 @@ export default function GorusmeDetailDrawer({
                       {!readOnly && (
                         <button
                           type="button"
+                          aria-label={`Hatırlatmayı sil: ${h.mesaj}`}
                           onClick={() => handleDeleteHatirlatma(h.id)}
-                          className="p-1 text-gray-300 hover:text-rose-500 transition-colors"
+                          className="p-1.5 min-w-[24px] min-h-[24px] flex items-center justify-center text-gray-500 hover:text-rose-500 transition-colors"
                         >
                           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                             <line x1="18" y1="6" x2="6" y2="18" />
@@ -560,6 +600,7 @@ export default function GorusmeDetailDrawer({
                       />
                       <input
                         type="date"
+                        aria-label="Hatırlatma tarihi"
                         value={newHatirlatma.hatirlatma_tarihi}
                         onChange={(e) =>
                           setNewHatirlatma({ ...newHatirlatma, hatirlatma_tarihi: e.target.value })
@@ -592,7 +633,7 @@ export default function GorusmeDetailDrawer({
                 </div>
               )}
 
-              <div className="flex items-center gap-4 text-[11px] text-gray-400">
+              <div className="flex items-center gap-4 text-[11px] text-gray-600">
                 {detailItem.olusturan_adi && <span>Oluşturan: {detailItem.olusturan_adi}</span>}
                 <span>Oluşturulma: {fmtTarih(detailItem.created_at)}</span>
               </div>
@@ -602,15 +643,15 @@ export default function GorusmeDetailDrawer({
 
         {detailItem && (
           <div
-            className={`flex items-center px-6 py-4 border-t border-gray-200 ${
+            className={`gdd-footer flex items-center px-6 py-4 border-t border-gray-200 ${
               readOnly ? 'justify-end' : 'justify-between'
             }`}
           >
             {!readOnly && (
               <button
                 type="button"
-                onClick={handleDelete}
-                className="px-4 py-2 text-rose-500 hover:bg-rose-50 rounded-xl text-[13px] font-medium transition-colors"
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="px-4 py-2 text-rose-700 bg-rose-50 hover:bg-rose-100 rounded-xl text-[13px] font-semibold transition-colors"
               >
                 Sil
               </button>
@@ -628,7 +669,7 @@ export default function GorusmeDetailDrawer({
               <button
                 type="button"
                 onClick={onClose}
-                className="px-5 py-2.5 bg-transparent border-2 border-gray-200 rounded-xl text-[14px] font-medium text-gray-500 hover:bg-gray-50 hover:border-gray-300 transition-all"
+                className="px-5 py-2.5 bg-transparent border-2 border-gray-300 rounded-xl text-[14px] font-medium text-gray-700 hover:bg-gray-50 hover:border-gray-400 transition-all"
               >
                 Kapat
               </button>
@@ -638,7 +679,7 @@ export default function GorusmeDetailDrawer({
       </div>
 
       {(success || error) && detailItem && (
-        <div className="fixed bottom-6 right-6 z-[250]">
+        <div className="fixed bottom-6 right-6 z-[250]" role="status" aria-live="polite">
           <div
             className={`flex items-center gap-3 px-5 py-3.5 rounded-2xl shadow-2xl border backdrop-blur-xl ${
               success
@@ -650,6 +691,66 @@ export default function GorusmeDetailDrawer({
           </div>
         </div>
       )}
+
+      <KutuphaneConfirmModal
+        open={confirmDeleteOpen}
+        title="Görüşmeyi sil"
+        message="Bu görüşme kaydı kalıcı olarak silinecek. Devam etmek istiyor musunuz?"
+        confirmLabel={deleting ? 'Siliniyor…' : 'Görüşmeyi Sil'}
+        cancelLabel="Vazgeç"
+        tone="danger"
+        loading={deleting}
+        onConfirm={() => void handleConfirmDelete()}
+        onCancel={() => {
+          if (!deleting) setConfirmDeleteOpen(false);
+        }}
+      />
+
+      <style jsx global>{`
+        html[data-coach-theme="dark"] .gdd-drawer {
+          background: #0f172a !important;
+          color: #f8fafc !important;
+          border-left: 1px solid rgba(148, 163, 184, 0.18);
+        }
+        html[data-coach-theme="dark"] .gdd-header {
+          background: linear-gradient(135deg, #162238, #0f172a) !important;
+          border-color: rgba(148, 163, 184, 0.18) !important;
+        }
+        html[data-coach-theme="dark"] .gdd-title {
+          color: #f8fafc !important;
+        }
+        html[data-coach-theme="dark"] .gdd-sub {
+          color: #94a3b8 !important;
+        }
+        html[data-coach-theme="dark"] .gdd-close {
+          background: #1e293b !important;
+          color: #cbd5e1 !important;
+        }
+        html[data-coach-theme="dark"] .gdd-drawer .bg-white {
+          background-color: #141f35 !important;
+          border-color: rgba(148, 163, 184, 0.2) !important;
+          color: #f8fafc !important;
+        }
+        html[data-coach-theme="dark"] .gdd-drawer .bg-gray-50,
+        html[data-coach-theme="dark"] .gdd-drawer .bg-gray-50\\/50 {
+          background-color: #1b2942 !important;
+          border-color: rgba(148, 163, 184, 0.16) !important;
+        }
+        html[data-coach-theme="dark"] .gdd-drawer .text-gray-900,
+        html[data-coach-theme="dark"] .gdd-drawer .text-gray-800,
+        html[data-coach-theme="dark"] .gdd-drawer .text-gray-700 {
+          color: #f1f5f9 !important;
+        }
+        html[data-coach-theme="dark"] .gdd-drawer .text-gray-500,
+        html[data-coach-theme="dark"] .gdd-drawer .text-gray-400 {
+          color: #cbd5e1 !important;
+        }
+        html[data-coach-theme="dark"] .gdd-drawer input,
+        html[data-coach-theme="dark"] .gdd-footer {
+          border-color: rgba(148, 163, 184, 0.22) !important;
+          color: #f8fafc !important;
+        }
+      `}</style>
     </>
   );
 }

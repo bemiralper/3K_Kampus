@@ -78,7 +78,7 @@ def _get_student_alan(student, egitim_yili):
             raw, ad = kayit.sinif.alan.kod, kayit.sinif.alan.ad
         return _normalize_alan_kodu(raw) or _normalize_alan_kodu(ad)
     except Exception:
-        pass
+        logger.debug('Öğrenci alan bilgisi okunamadı (student_id=%s)', getattr(student, 'id', None), exc_info=True)
     return None
 
 
@@ -3085,26 +3085,42 @@ def exam_analysis_comparison(request, exam_pk):
     # Bu sınav ve ondan önceki en çok 5 sınav (aynı tür, kurum, şube); yeniden eskiye.
     # Sonraki sınavlar girmez; eski bir sınav açıldığında kendisi listeden düşmez.
     past_exams = [exam, *_earlier_exams(exam)[:5]]
+    exam_ids = [pe.id for pe in past_exams]
+
+    latest_answer_ids = list(
+        StudentAnswer.objects.filter(
+            session__exam_id__in=exam_ids,
+            session__status='COMPLETED',
+            student__isnull=False,
+        )
+        .values('session__exam_id', 'student_id')
+        .annotate(latest_id=Max('id'))
+        .values_list('latest_id', flat=True)
+    )
+
+    nets_by_exam = defaultdict(list)
+    sec_avgs_by_exam = defaultdict(lambda: defaultdict(list))
+
+    if latest_answer_ids:
+        for exam_id, total_net in StudentAnswer.objects.filter(
+            id__in=latest_answer_ids,
+        ).values_list('session__exam_id', 'total_net'):
+            nets_by_exam[exam_id].append(_safe_float(total_net))
+
+        for exam_id, sec_name, net in StudentSectionScore.objects.filter(
+            student_answer_id__in=latest_answer_ids,
+        ).values_list('student_answer__session__exam_id', 'section__name', 'net'):
+            sec_avgs_by_exam[exam_id][sec_name].append(_safe_float(net))
 
     comparison_data = []
     for pe in past_exams:
-        pe_answers = _get_session_answers(pe)
-        if not pe_answers.exists():
+        nets = nets_by_exam.get(pe.id)
+        if not nets:
             continue
 
-        nets = [_safe_float(a.total_net) for a in pe_answers]
-        avg_net = sum(nets) / len(nets) if nets else 0
+        avg_net = sum(nets) / len(nets)
         katilim = len(nets)
-
-        # Ders bazlı ortalamaları
-        sec_scores = StudentSectionScore.objects.filter(
-            student_answer__in=pe_answers,
-        ).select_related('section')
-
-        sec_avgs = defaultdict(list)
-        for ss in sec_scores:
-            sec_avgs[ss.section.name].append(_safe_float(ss.net))
-
+        sec_avgs = sec_avgs_by_exam.get(pe.id, {})
         section_avgs = {
             name: round(sum(vals) / len(vals), 2) if vals else 0
             for name, vals in sec_avgs.items()
@@ -3117,8 +3133,8 @@ def exam_analysis_comparison(request, exam_pk):
             'is_current': pe.id == exam.id,
             'katilim': katilim,
             'ortalama_net': round(avg_net, 2),
-            'max_net': round(max(nets), 2) if nets else 0,
-            'min_net': round(min(nets), 2) if nets else 0,
+            'max_net': round(max(nets), 2),
+            'min_net': round(min(nets), 2),
             'section_avgs': section_avgs,
         })
 

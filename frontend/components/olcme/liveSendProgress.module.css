@@ -5,6 +5,11 @@
   flex-direction: column;
   gap: 16px;
   padding: 20px 22px;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 .hero {
@@ -522,7 +527,25 @@
 }
 
 @media (max-width: 600px) {
+  .wrap {
+    padding: 14px 16px calc(16px + env(safe-area-inset-bottom, 0px));
+    gap: 12px;
+  }
+
   .stepper {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 5px;
+  }
+
+  .stepItem {
+    padding: 6px 8px;
+  }
+
+  .statCard {
+    padding: 8px 10px;
+  }
+
+  .note {
+    padding: 8px 10px;
   }
 }

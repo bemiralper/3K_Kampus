@@ -2,6 +2,7 @@
 
 import { useRouter } from 'next/navigation';
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import UnsavedChangesModal from '@/components/UnsavedChangesModal';
 import { Calendar, Check, ChevronDown, ChevronLeft, ChevronRight, Loader2, Plus, Trash2, X } from 'lucide-react';
 import { curriculumApi, examApi, puanAyarlariApi } from '../../../../components/olcme/api';
 import { useOlcmePath } from '../../../../components/olcme/useOlcmePath';
@@ -514,6 +515,7 @@ export default function YeniSinavPage() {
   const [form, setForm]             = useState<ExamCreateForm>({ ...EXAM_CREATE_FORM_DEFAULT });
   const [sessions, setSessions]     = useState<SessionCreateForm[]>([]);
   const [submitting, setSubmitting] = useState(false);
+  const [leaveModalOpen, setLeaveModalOpen] = useState(false);
   const [error, setError]           = useState('');
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [touched, setTouched]       = useState(false);
@@ -619,8 +621,8 @@ export default function YeniSinavPage() {
 
   const handleBackToList = () => {
     if (isDirty && !submitting) {
-      const ok = window.confirm('Kaydedilmemiş değişiklikler silinecek. Sınav listesine dönülsün mü?');
-      if (!ok) return;
+      setLeaveModalOpen(true);
+      return;
     }
     router.push(href());
   };
@@ -1788,6 +1790,18 @@ export default function YeniSinavPage() {
           </div>
         )}
       </form>
+      <UnsavedChangesModal
+        open={leaveModalOpen}
+        title="Kaydedilmemiş Değişiklikler"
+        message="Kaydedilmemiş değişiklikler silinecek. Sınav listesine dönmek istiyor musunuz?"
+        confirmLabel="Kaydetmeden Ayrıl"
+        cancelLabel="Burada Kal"
+        onCancel={() => setLeaveModalOpen(false)}
+        onConfirm={() => {
+          setLeaveModalOpen(false);
+          router.push(href());
+        }}
+      />
     </div>
   );
 }

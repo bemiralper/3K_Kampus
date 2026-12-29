@@ -13,8 +13,17 @@ from apps.academic.tests import test_audit_regressions as fixtures
 from apps.egitim_paketleri.models import OzelDers
 from apps.egitim_tanimlari.models import Ders, SinifSeviyesi
 from apps.kurum.domain.models import Kurum
-from apps.ogrenci.domain.models import Ogrenci
-from apps.ozel_ders.domain.models import BirebirHaftalikSlot, BirebirOgrenciProgrami, ProgramDurumu
+from apps.ogrenci.domain.models import Ogrenci, OgrenciKayit
+from apps.ozel_ders.domain.models import (
+    BirebirDersOturumu,
+    BirebirHaftalikSlot,
+    BirebirHakedis,
+    BirebirOgrenciProgrami,
+    HakedisDurumu,
+    OturumDurumu,
+    ProgramDurumu,
+)
+from apps.ozel_ders.services.materialize_service import materialize_program
 from apps.ozel_ders.services.oturum_service import teacher_day_schedule
 from apps.ozel_ders.services.program_service import list_programs
 from apps.ozel_ders.services.student_lesson_summary import calculate_student_private_lesson_summary
@@ -215,3 +224,141 @@ class OzelDersAuditRegressions(TestCase):
             )
         self.assertIn('ozet', summary)
         self.assertLessEqual(len(ctx_summary), 16)
+
+    def test_ozet_donem_returns_sinif_ad_from_ogrenci_kayit_and_batches_packages(self):
+        """OZL2-02 & OZL2-06: ozet_donem aktif OgrenciKayit sinif bilgisini döndürür ve paket derslerini toplu çeker."""
+        st = Ogrenci.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Sınıf', soyad='Test', aktif_mi=True,
+        )
+        OgrenciKayit.objects.create(
+            kurum=self.kurum,
+            sube=self.sube,
+            egitim_yili=self.year,
+            ogrenci=st,
+            sinif=self.sinif,
+            aktif_mi=True,
+        )
+        for idx in range(4):
+            paket = OzelDers.objects.create(
+                ad=f'Paket {idx}',
+                kod=f'OZL2-P{idx}',
+                kurum=self.kurum,
+                sube=self.sube,
+                egitim_yili=self.year,
+                brut_fiyat=1000,
+            )
+            paket.dersler.add(self.ders)
+            BirebirOgrenciProgrami.objects.create(
+                kurum=self.kurum,
+                sube=self.sube,
+                egitim_yili=self.year,
+                ogrenci=st,
+                ozel_ders_paket=paket,
+                baslangic_tarihi=date(2025, 9, 1),
+                bitis_tarihi=date(2026, 6, 15),
+                durum=ProgramDurumu.AKTIF,
+            )
+
+        with CaptureQueriesContext(connection) as ctx:
+            summary = calculate_student_private_lesson_summary(
+                ogrenci_id=st.pk,
+                kurum_id=self.kurum.pk,
+                sube_id=self.sube.pk,
+                start_date=date(2025, 9, 1),
+                end_date=date(2026, 1, 31),
+            )
+        self.assertEqual(summary['sinif_ad'], self.sinif.ad)
+        self.assertEqual(summary['paket']['program_sayisi'], 4)
+        self.assertLessEqual(len(ctx), 16)
+
+    def test_materialize_program_precomputes_holidays_once(self):
+        """OZL2-03: materialize_program aday günler için tatil kararlarını döngüde tek tek sorgulamaz."""
+        st = Ogrenci.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Tatil', soyad='Test', aktif_mi=True,
+        )
+        prog = BirebirOgrenciProgrami.objects.create(
+            kurum=self.kurum,
+            sube=self.sube,
+            egitim_yili=self.year,
+            ogrenci=st,
+            baslangic_tarihi=date(2025, 9, 1),
+            bitis_tarihi=date(2026, 6, 30),
+            durum=ProgramDurumu.AKTIF,
+        )
+        BirebirHaftalikSlot.objects.create(
+            program=prog,
+            gun=1,
+            baslangic=time(16, 0),
+            bitis=time(16, 50),
+            sure_dk=50,
+            ders=self.ders,
+            ogretmen=self.teacher,
+            aktif=True,
+        )
+
+        with CaptureQueriesContext(connection) as ctx:
+            res = materialize_program(
+                prog.pk,
+                kurum_id=self.kurum.pk,
+                sube_id=self.sube.pk,
+                start_date=date(2025, 9, 1),
+                end_date=date(2026, 3, 1),
+            )
+        self.assertGreater(res['created'], 15)
+        self.assertLessEqual(len(ctx), 55)
+        tatil_queries = [q for q in ctx if 'ozel_ders_tatil_karari' in q['sql']]
+        self.assertLessEqual(len(tatil_queries), 1)
+
+    def test_hakedis_list_returns_server_teacher_summary_across_pages(self):
+        """Öneri-1: /api/ozel-ders/hakedis/?page=1 tüm sayfaları kapsayan pagination.teacher_summary döner."""
+        from decimal import Decimal
+        from django.contrib.auth import get_user_model
+        from django.test import Client
+
+        admin_user = get_user_model().objects.create_user(
+            username='hk_sum_admin', password='x', is_superuser=True, is_staff=True,
+        )
+        t2 = Personel.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='İkinci', soyad='Öğretmen', aktif_mi=True,
+        )
+        st = Ogrenci.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Hakediş', soyad='Öğrenci', aktif_mi=True,
+        )
+        for i in range(28):
+            owner = self.teacher if i < 25 else t2
+            ot = BirebirDersOturumu.objects.create(
+                kurum=self.kurum,
+                sube=self.sube,
+                egitim_yili=self.year,
+                session_date=date(2025, 11, (i % 25) + 1),
+                start_time=time(9 + (i % 8), 0),
+                end_time=time(9 + (i % 8), 50),
+                ogrenci=st,
+                ders=self.ders,
+                ogretmen=owner,
+                durum=OturumDurumu.ISLENDI,
+            )
+            BirebirHakedis.objects.create(
+                oturum=ot,
+                ogretmen=owner,
+                ders=self.ders,
+                tarih=ot.session_date,
+                sure_dk=50,
+                birim_ucret=Decimal('500.00'),
+                tutar=Decimal('400.00'),
+                durum=HakedisDurumu.TASLAK,
+            )
+
+        client = Client()
+        client.force_login(admin_user)
+        resp = client.get('/api/ozel-ders/hakedis/?yil=2025&ay=11&page=1', **self._headers())
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(len(body['data']), 25)
+        summary = body['pagination']['teacher_summary']
+        by_id = {item['ogretmen']: item for item in summary}
+        self.assertIn(self.teacher.pk, by_id)
+        self.assertIn(t2.pk, by_id)
+        self.assertEqual(by_id[self.teacher.pk]['count'], 25)
+        self.assertEqual(by_id[t2.pk]['count'], 3)
+        self.assertEqual(by_id[t2.pk]['tutar'], 1200.0)

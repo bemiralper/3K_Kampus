@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { AlertTriangle, Download, Info, Loader2, Printer, X } from 'lucide-react';
 import { daireSablonApi } from '../daire-dizisi/api';
+import { useModalScrollLock } from '@/hooks/useModalScrollLock';
 import { useOlcmePath } from '../useOlcmePath';
 import type { DaireSablonOzet } from '../daire-dizisi/types';
 import { WsSegmented, WsSelect } from '../workspace/controls/WsControls';
@@ -45,6 +46,7 @@ export default function OptikYazdirModal({ examId, participantIds, selectionLabe
   const [booklet, setBooklet] = useState<BookletLetter>('A');
 
   useEffect(() => { setRoot(document.body); }, []);
+  useModalScrollLock(Boolean(root));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

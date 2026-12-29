@@ -19,32 +19,34 @@ AKTIF_SOZLESME_DURUMLARI = (
 )
 
 
-def _kocluk_ek_hizmet_ids():
+def _kocluk_ek_hizmet_queryset():
     from apps.egitim_paketleri.models import EkHizmet
 
-    return list(
-        EkHizmet.objects.filter(
-            aktif_mi=True,
-        ).filter(
-            Q(hizmet_turu='kocluk')
-            | Q(
-                hizmet_turu='kutuphane',
-                ad__icontains='koç',
-            )
-            | Q(
-                hizmet_turu='kutuphane',
-                ad__icontains='kocluk',
-            )
-            | Q(
-                hizmet_turu='kutuphane',
-                kod__icontains='KOCLUK',
-            )
-            | Q(
-                hizmet_turu='kutuphane',
-                kod__icontains='KOC_',
-            )
-        ).values_list('id', flat=True)
+    return EkHizmet.objects.filter(
+        aktif_mi=True,
+    ).filter(
+        Q(hizmet_turu='kocluk')
+        | Q(
+            hizmet_turu='kutuphane',
+            ad__icontains='koç',
+        )
+        | Q(
+            hizmet_turu='kutuphane',
+            ad__icontains='kocluk',
+        )
+        | Q(
+            hizmet_turu='kutuphane',
+            kod__icontains='KOCLUK',
+        )
+        | Q(
+            hizmet_turu='kutuphane',
+            kod__icontains='KOC_',
+        )
     )
+
+
+def _kocluk_ek_hizmet_ids():
+    return list(_kocluk_ek_hizmet_queryset().values_list('id', flat=True))
 
 
 def get_kocluk_ogrenci_ids(*, kurum_id=None, sube_id=None, egitim_yili_id=None):

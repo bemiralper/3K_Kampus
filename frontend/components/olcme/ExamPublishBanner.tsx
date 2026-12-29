@@ -15,7 +15,9 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { useOlcmePermissions } from './useOlcmePath';
 import { examApi } from './api';
+import { useModalScrollLock } from '@/hooks/useModalScrollLock';
 import type { ExamPublishDispatch, ExamPublishStatus, ExamRecipientOptions } from './types';
 import ExamPublishNotifyModal from './ExamPublishNotifyModal';
 import { WsDatePicker, WsSwitch } from './workspace/controls/WsControls';
@@ -97,10 +99,13 @@ function PublishSlot({
   const [customPickerOpen, setCustomPickerOpen] = useState(false);
   const [busy, setBusy] = useState('');
   const [confirmClear, setConfirmClear] = useState(false);
+  const { canWrite } = useOlcmePermissions();
   const [error, setError] = useState('');
   const [when, setWhen] = useState(toLocalInput(row.scheduled_at));
   const [auto, setAuto] = useState(row.is_enabled);
   const [recipients, setRecipients] = useState<ExamRecipientOptions>(row.recipient_options || DEFAULT_RECIPIENTS);
+
+  useModalScrollLock(scheduleOpen);
 
   const openSchedule = () => {
     setWhen(toLocalInput(row.scheduled_at));
@@ -193,8 +198,9 @@ function PublishSlot({
         <button
           type="button"
           className={p.btnSecondary}
+          disabled={!canWrite}
           onClick={openSchedule}
-          title={`${label} gönderim planı`}
+          title={canWrite ? `${label} gönderim planı` : 'Salt okunur yetki'}
         >
           <CalendarClock size={13} />
           Planla
@@ -202,8 +208,8 @@ function PublishSlot({
         <button
           type="button"
           className={p.btnPrimary}
-          disabled={!row.ready}
-          title={row.ready ? `${label} WhatsApp ile gönder` : (row.kind === 'karne' ? 'Önce sonuçları yükleyip eşleştirin' : 'Önce cevap anahtarını kaydedin')}
+          disabled={!row.ready || !canWrite}
+          title={!canWrite ? 'Salt okunur yetki' : row.ready ? `${label} WhatsApp ile gönder` : (row.kind === 'karne' ? 'Önce sonuçları yükleyip eşleştirin' : 'Önce cevap anahtarını kaydedin')}
           onClick={() => setSendOpen(true)}
         >
           <Send size={13} />

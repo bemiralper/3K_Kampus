@@ -167,9 +167,9 @@ export default function ParentExamReportStudio({ studentId, studentName, onClose
     const el = deskRef.current;
     if (!el) return;
     const calc = () => {
-      const available = el.clientWidth - 48;
-      if (available > 200) {
-        setFitScale(Math.min(1, Math.max(0.45, Number((available / 820).toFixed(3)))));
+      const available = el.clientWidth - (el.clientWidth < 500 ? 24 : 48);
+      if (available > 180) {
+        setFitScale(Math.min(1, Math.max(0.3, Number((available / 820).toFixed(3)))));
       }
     };
     calc();
@@ -486,6 +486,7 @@ export default function ParentExamReportStudio({ studentId, studentName, onClose
               <input
                 type="text"
                 className={s.textInput}
+                aria-label="Özel rapor başlığı"
                 maxLength={90}
                 placeholder="Özel rapor başlığı (örn. Kasım Ayı Değerlendirmesi)"
                 value={opts.custom_title}
@@ -753,6 +754,7 @@ export default function ParentExamReportStudio({ studentId, studentName, onClose
               )}
               <textarea
                 className={s.textarea}
+                aria-label="Koç değerlendirme notu"
                 placeholder="Veliye iletmek istediğiniz kişisel değerlendirme ve önerileri yazın veya yukarıdan hazır taslak seçin…"
                 value={opts.coach_note}
                 onChange={e => setOpts(prev => ({ ...prev, coach_note: e.target.value }))}
@@ -812,6 +814,7 @@ export default function ParentExamReportStudio({ studentId, studentName, onClose
               {captionOpen && (
                 <textarea
                   className={s.textarea}
+                  aria-label="WhatsApp mesaj metni"
                   style={{ minHeight: 72 }}
                   placeholder="Boş bırakırsanız kurumsal standart WhatsApp bilgilendirme metni kullanılır…"
                   value={whatsappCaption}
@@ -843,7 +846,7 @@ export default function ParentExamReportStudio({ studentId, studentName, onClose
               <div className={s.previewMeta}>
                 <span>A4 Editoryal Önizleme</span>
                 {preview?.filename && (
-                  <span style={{ color: '#64748b', fontWeight: 500 }}>· {preview.filename}</span>
+                  <span className={s.previewFilename}>· {preview.filename}</span>
                 )}
               </div>
               <div className={s.zoomControls}>
@@ -869,6 +872,7 @@ export default function ParentExamReportStudio({ studentId, studentName, onClose
                   className={s.zoomBtn}
                   disabled={!preview?.html}
                   title="Yeni sekmede tam ekran aç"
+                  aria-label="Yeni sekmede tam ekran aç"
                   onClick={handleOpenInTab}
                 >
                   <ExternalLink size={12} />
@@ -876,7 +880,13 @@ export default function ParentExamReportStudio({ studentId, studentName, onClose
               </div>
             </div>
 
-            <div className={s.canvasScroll} ref={deskRef}>
+            <div
+              className={s.canvasScroll}
+              ref={deskRef}
+              tabIndex={0}
+              role="region"
+              aria-label="Rapor önizleme alanı"
+            >
               {error ? (
                 <div className={s.previewLoading} style={{ color: '#be123c' }}>
                   <AlertCircle size={24} />
@@ -893,6 +903,7 @@ export default function ParentExamReportStudio({ studentId, studentName, onClose
                     width: `${Math.round(820 * zoom)}px`,
                     height: `${Math.round(frameHeight * zoom)}px`,
                     flexShrink: 0,
+                    margin: '0 auto',
                   }}
                 >
                   <div

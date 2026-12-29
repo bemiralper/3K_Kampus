@@ -72,8 +72,16 @@ def create_mapping_template(request):
 def delete_mapping_template(request, template_pk):
     """
     DELETE /exams/mapping-templates/{template_pk}/
+    Kurum dışı (kurum=None) global şablonları yalnızca süper kullanıcı silebilir.
     """
-    tpl = _visible_templates(request).filter(pk=template_pk).first()
+    kurum_id = get_secili_kurum_id(request)
+    if getattr(request.user, 'is_superuser', False):
+        qs = _visible_templates(request)
+    elif kurum_id:
+        qs = MappingTemplate.objects.filter(kurum_id=kurum_id)
+    else:
+        qs = MappingTemplate.objects.none()
+    tpl = qs.filter(pk=template_pk).first()
     if tpl is None:
         return Response({'error': 'Şablon bulunamadı.'}, status=404)
     tpl.delete()

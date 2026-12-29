@@ -918,11 +918,25 @@ export type HakedisTransferLine = {
 };
 export type HakedisTransferPreview = { satirlar: HakedisTransferLine[]; engeller: HakedisTransferLine[] };
 
+export type HakedisTeacherSummary = {
+  ogretmen: number;
+  ogretmen_ad: string;
+  dersler: { ad: string; kisa_ad?: string }[];
+  count: number;
+  sure_dk: number;
+  taslak: number;
+  inceleme: number;
+  onayli: number;
+  bordro: number;
+  tutar: number;
+};
+
 type HakedisPagination = {
   page: number; filtered_count: number; period_count: number; filtered_total: number; period_total: number;
   counts: Record<string, number>; approved_for_transfer: number;
   teachers: [number, string][]; students: [number, string][];
   lessons: [number, { ad: string; kisa_ad?: string }][];
+  teacher_summary?: HakedisTeacherSummary[];
 };
 
 export async function fetchHakedisPage(params: HakedisQuery) {

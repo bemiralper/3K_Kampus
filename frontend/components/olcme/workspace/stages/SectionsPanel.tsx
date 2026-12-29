@@ -17,6 +17,7 @@ import { curriculumApi, examApi } from '../../api';
 import type { ExamDetail, ExamSection, SubjectItem } from '../../types';
 import { BAND_LGS, BAND_YKS, bandIsLocked, bandLabel, resolveBand } from '../../curriculum-band';
 import { subjectLabel } from '../../SubjectPicker';
+import { useOlcmePermissions } from '../../useOlcmePath';
 import { WsSelect } from '../controls/WsControls';
 import w from '../theme.module.css';
 import sp from './sectionsPanel.module.css';
@@ -182,13 +183,14 @@ export default function SectionsPanel({
   const [mainCustomName, setMainCustomName] = useState('');
   const [mainCount, setMainCount] = useState('20');
 
-  const locked = exam.is_locked;
+  const { canWrite } = useOlcmePermissions();
+  const locked = exam.is_locked || !canWrite;
   const band = resolveBand(exam.exam_type, exam.curriculum_band);
 
   useEffect(() => {
     curriculumApi
       .listSubjects(undefined, band)
-      .then(setSubjects)
+      .then(data => setSubjects(Array.isArray(data) ? data : []))
       .catch(() => setSubjects([]));
   }, [band, exam.id]);
 
@@ -206,7 +208,7 @@ export default function SectionsPanel({
   const subjectOptions = useMemo(
     () => [
       { value: '', label: 'Özel / müfredat dışı ad…' },
-      ...subjects.map(s => ({ value: String(s.id), label: subjectLabel(s) })),
+      ...(Array.isArray(subjects) ? subjects : []).map(s => ({ value: String(s.id), label: subjectLabel(s) })),
     ],
     [subjects],
   );

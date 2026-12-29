@@ -50,10 +50,11 @@ import {
   type TeacherOccupancyBlock,
 } from '@/lib/ozel-ders-api';
 import { formatOzelDersSaati, formatOzelDersTarihi } from '@/lib/ozel-ders-whatsapp-templates';
-import { akademikTabHref } from '@/lib/akademik-routes';
+import { akademikTabHref, resolveAkademikBase } from '@/lib/akademik-routes';
 import { useOzelDersMeta } from './useOzelDersMeta';
 import { useOzelDersToast } from './OzelDersToast';
 import { useDersDisplayPref } from './useDersDisplayPref';
+import { useAkademikWrite } from '../AkademikAccessContext';
 import SlotSureFields from './SlotSureFields';
 import { EMPTY_SLOT_SURE, formatSaatFromDakika, slotSurePayload } from './slotSure';
 import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
@@ -226,6 +227,8 @@ function donemViewEnd(bas: string, bit: string): string {
 
 export default function OgrenciOzelDersClient() {
   const pathname = usePathname();
+  const basePath = resolveAkademikBase(pathname);
+  const canWrite = useAkademikWrite();
   const router = useRouter();
   const searchParams = useSearchParams();
   const ogrenciId = Number(searchParams.get('ogrenci_id') || 0) || null;
@@ -353,8 +356,8 @@ export default function OgrenciOzelDersClient() {
   const [tatilBusyKey, setTatilBusyKey] = useState<string | null>(null);
   const [tatilDrawerOpen, setTatilDrawerOpen] = useState(false);
 
-  const listHref = akademikTabHref('ozel-ders-yonetimi', 'ogrenci-programlari');
-  const oturumHref = akademikTabHref('ozel-ders-yonetimi', 'birebir-ders-oturumlari');
+  const listHref = akademikTabHref('ozel-ders-yonetimi', 'ogrenci-programlari', basePath);
+  const oturumHref = akademikTabHref('ozel-ders-yonetimi', 'birebir-ders-oturumlari', basePath);
 
   function openStudent(id: number) {
     const next = new URLSearchParams(searchParams.toString());
@@ -963,6 +966,10 @@ export default function OgrenciOzelDersClient() {
     period?: PeriodRow;
     dersId?: number;
   }) {
+    if (!canWrite) {
+      show('Bu işlem için yazma yetkisi gerekir.', 'error');
+      return;
+    }
     const mode = opts?.mode || 'template';
     const date = opts?.date || todayIso();
     const slot = opts?.period || periods.find((p) => !p.isBreak) || periods[0];
@@ -1299,6 +1306,10 @@ export default function OgrenciOzelDersClient() {
   }
 
   async function generateSessions() {
+    if (!canWrite) {
+      show('Bu işlem için yazma yetkisi gerekir.', 'error');
+      return;
+    }
     if (!programs.length || !donem.baslangic || materializing) return;
     setMaterializing(true);
     try {
@@ -1344,6 +1355,10 @@ export default function OgrenciOzelDersClient() {
   }
 
   async function handleDurumChange(o: BirebirOturum, durum: string) {
+    if (!canWrite) {
+      show('Bu işlem için yazma yetkisi gerekir.', 'error');
+      return;
+    }
     if (busyOturumId) return;
     if (yoklamaNeedsDrawer(durum)) {
       setYoklamaTarget({ oturum: o, durum });
@@ -1353,6 +1368,10 @@ export default function OgrenciOzelDersClient() {
   }
 
   async function applyDurumChange(oturumId: number, payload: SetOturumDurumPayload) {
+    if (!canWrite) {
+      show('Bu işlem için yazma yetkisi gerekir.', 'error');
+      return;
+    }
     if (busyOturumId) return;
     setBusyOturumId(oturumId);
     const snapshot = oturumlar;
@@ -1528,6 +1547,7 @@ export default function OgrenciOzelDersClient() {
         useKisaAd={useKisaAd}
         weekStart={weekStart}
         hasPrograms={programs.length > 0}
+        canWrite={canWrite}
         loading={loading}
         materializing={materializing}
         weekPdfBusy={weekPdfBusy}
@@ -1703,7 +1723,7 @@ export default function OgrenciOzelDersClient() {
               onThisWeek={() => setWeekStart(startOfIsoWeek())}
               onAddAt={openCreateOnDate}
               onOpenOturum={openOturumDrawer}
-              onQuickApprove={(o) => void handleDurumChange(o, 'ISLENDI')}
+              onQuickApprove={canWrite ? (o) => void handleDurumChange(o, 'ISLENDI') : undefined}
               onMove={(o, date, period) => void moveOturum(o, date, period)}
               onSwap={(a, b) => void swapOturum(a, b)}
               onOpenLesson={openSlotDrawer}

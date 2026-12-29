@@ -3,8 +3,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Loader2, Search, Send, Users, X } from 'lucide-react';
+import { useModalScrollLock } from '@/hooks/useModalScrollLock';
 import { fetchCampaign, isCampaignActive, type CampaignItem } from '@/lib/communication-api';
-import { examApi } from './api';
+import { analysisApi, examApi, type KarneBulkProgress } from './api';
 import type { ExamPublishPreview, ExamRecipientOptions } from './types';
 import LiveSendProgress from './LiveSendProgress';
 import s from './publishStudio.module.css';
@@ -49,10 +50,13 @@ export default function ExamPublishNotifyModal({
   const [includeVeli, setIncludeVeli] = useState(initialSelection?.include_veli ?? true);
   const [includeStudent, setIncludeStudent] = useState(initialSelection?.include_student ?? true);
   const [campaignId, setCampaignId] = useState<string | null>(null);
+  const [isQueuedKarne, setIsQueuedKarne] = useState(false);
+  const [queueProgress, setQueueProgress] = useState<KarneBulkProgress | null>(null);
   const [sentCount, setSentCount] = useState(0);
   const [live, setLive] = useState<CampaignItem | null>(null);
 
   useEffect(() => { setMounted(true); }, []);
+  useModalScrollLock(mounted);
 
   useEffect(() => {
     let cancelled = false;
@@ -87,9 +91,20 @@ export default function ExamPublishNotifyModal({
     let stop = false;
     const tick = async () => {
       try {
-        const row = await fetchCampaign(campaignId);
+        const [row, progRes] = await Promise.all([
+          fetchCampaign(campaignId),
+          isQueuedKarne
+            ? analysisApi.karneNotifyBulkProgress(examId).catch(() => null)
+            : Promise.resolve(null),
+        ]);
         if (!stop) setLive(row);
-        return isCampaignActive(row.status);
+        const prog = progRes?.success ? progRes.data ?? null : null;
+        if (!stop && prog) setQueueProgress(prog);
+        const queueRunning = Boolean(isQueuedKarne && prog?.state === 'running');
+        if (isQueuedKarne && prog?.state === 'error' && !isCampaignActive(row.status)) {
+          return false;
+        }
+        return queueRunning || isCampaignActive(row.status);
       } catch {
         return true;
       }
@@ -100,13 +115,13 @@ export default function ExamPublishNotifyModal({
       timer = window.setInterval(async () => {
         const more = await tick();
         if (!more) window.clearInterval(timer);
-      }, 1500);
+      }, 2000);
     });
     return () => {
       stop = true;
       window.clearInterval(timer);
     };
-  }, [campaignId]);
+  }, [campaignId, examId, isQueuedKarne]);
 
   const students = useMemo(() => preview?.students ?? [], [preview]);
 
@@ -201,15 +216,29 @@ export default function ExamPublishNotifyModal({
         veli_ids: includeVeli ? selectedVeliIds : [],
         student_ids: selectedStudents.map(st => st.student_id).filter((id): id is number => typeof id === 'number'),
         answer_ids: selectedStudents.map(st => st.answer_id).filter((id): id is number => typeof id === 'number'),
+        background: kind === 'karne',
+        expected_recipients: sendable,
       });
       if (!res.ok && res.error) {
         setError(res.error);
+        return;
+      }
+      if (res.async) {
+        if (res.already && !res.campaign_id) {
+          setError('Bu sınav için karne gönderimi zaten devam ediyor.');
+          return;
+        }
+        setIsQueuedKarne(true);
+        setSentCount(sendable);
+        setCampaignId(res.campaign_id || null);
+        onSent(res.queued || sendable, res.campaign_id);
         return;
       }
       if (!res.sent) {
         setError(res.errors?.[0] || 'Gönderilemedi. WhatsApp hattı veya şablon bağını kontrol edin.');
         return;
       }
+      setIsQueuedKarne(false);
       setSentCount(res.sent);
       setCampaignId(res.campaign_id || null);
       onSent(res.sent, res.campaign_id);
@@ -247,11 +276,15 @@ export default function ExamPublishNotifyModal({
         {campaignId ? (
           <LiveSendProgress
             title={
-              !live || isCampaignActive(live.status)
-                ? `${kindLabel} gönderiliyor`
-                : (live.failed_count ?? 0) > 0
-                  ? 'Gönderim kısmen tamamlandı'
-                  : 'Gönderim tamamlandı'
+              isQueuedKarne && queueProgress?.state === 'error'
+                ? 'Gönderim durdu'
+                : isQueuedKarne && queueProgress?.state === 'running'
+                  ? `${kindLabel} hazırlanıyor ve gönderiliyor (${queueProgress.students_done}/${queueProgress.students_total || '?'})`
+                  : !live || isCampaignActive(live.status)
+                    ? `${kindLabel} gönderiliyor`
+                    : (live.failed_count ?? 0) > 0
+                      ? 'Gönderim kısmen tamamlandı'
+                      : 'Gönderim tamamlandı'
             }
             subtitle={examName}
             total={live?.total_recipients ?? sentCount}
@@ -260,7 +293,16 @@ export default function ExamPublishNotifyModal({
             delivered={live?.delivered_count ?? 0}
             read={live?.read_count ?? 0}
             failed={live?.failed_count ?? 0}
-            active={!live || isCampaignActive(live.status)}
+            active={
+              isQueuedKarne
+                ? (queueProgress?.state === 'running' || !live || isCampaignActive(live.status))
+                : (!live || isCampaignActive(live.status))
+            }
+            errorText={
+              isQueuedKarne && queueProgress?.state === 'error'
+                ? (queueProgress.error || 'Karne gönderimi tamamlanamadı.')
+                : undefined
+            }
             campaignId={campaignId}
             note="Gönderim WhatsApp hız sınırlarına uygun olarak arka planda sürer. Pencereyi kapatsanız bile işlem devam eder."
             onClose={onClose}

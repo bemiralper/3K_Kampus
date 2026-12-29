@@ -6707,3 +6707,30 @@ html[data-coach-theme="dark"] .aura-spin-dots,
   .aura-spin-dot:nth-child(3) { opacity: 0.5; }
   .aura-spin-dot:nth-child(4) { opacity: 0.32; }
 }
+
+/* ==================== GLOBAL MOBİL MODAL & MENÜ GÜVENCESİ ==================== */
+:has(> [role="dialog"][aria-modal="true"]),
+:has(> [role="alertdialog"][aria-modal="true"]),
+[role="dialog"][aria-modal="true"],
+[role="alertdialog"][aria-modal="true"] {
+  overscroll-behavior: contain;
+}
+
+@media (max-width: 768px) {
+  [role="dialog"][aria-modal="true"]:not(.ant-modal),
+  [role="alertdialog"][aria-modal="true"]:not(.ant-modal) {
+    max-height: min(100dvh, 100%);
+    -webkit-overflow-scrolling: touch;
+  }
+}
+
+@media (max-width: 991px) {
+  [role="dialog"][aria-modal="true"] input:not([type="checkbox"]):not([type="radio"]),
+  [role="dialog"][aria-modal="true"] select,
+  [role="dialog"][aria-modal="true"] textarea,
+  [role="alertdialog"][aria-modal="true"] input:not([type="checkbox"]):not([type="radio"]),
+  [role="alertdialog"][aria-modal="true"] select,
+  [role="alertdialog"][aria-modal="true"] textarea {
+    font-size: 16px;
+  }
+}

@@ -5,6 +5,7 @@ import { Upload, X } from 'lucide-react';
 import { daireSablonApi } from '../../../../components/olcme/daire-dizisi/api';
 import type { DaireSablonOzet } from '../../../../components/olcme/daire-dizisi/types';
 import { omrApi, type OmrJob, type OmrPage } from '../../../../components/olcme/omr/api';
+import { useOlcmePermissions } from '../../../../components/olcme/useOlcmePath';
 import { WsSelect } from '../../../../components/olcme/workspace/controls/WsControls';
 import { getContextHeaders } from '@/lib/api';
 import StageConfirmModal, { type StageConfirmState } from './StageConfirmModal';
@@ -62,10 +63,11 @@ function answersText(page: OmrPage) {
   return Array.from({ length: max }, (_, index) => answers[String(index + 1)] || ' ').join('');
 }
 
-function PageReview({ examId, job, page, onSaved }: {
+function PageReview({ examId, job, page, canWrite, onSaved }: {
   examId: number;
   job: OmrJob;
   page: OmrPage;
+  canWrite: boolean;
   onSaved: (page: OmrPage) => void;
 }) {
   const existing = page.review.values || {};
@@ -142,7 +144,7 @@ function PageReview({ examId, job, page, onSaved }: {
           </label>
           {error && <p className={u.errText}>{error}</p>}
           <div>
-            <button type="button" className={ready ? u.btnGhost : u.btnPrimary} disabled={busy || page.status === 'ERROR'} onClick={save}>
+            <button type="button" className={ready ? u.btnGhost : u.btnPrimary} disabled={busy || page.status === 'ERROR' || !canWrite} onClick={save}>
               {busy ? 'Kaydediliyor…' : ready ? 'Düzeltmeyi yeniden kaydet' : 'Kaydet ve onayla'}
             </button>
           </div>
@@ -152,7 +154,9 @@ function PageReview({ examId, job, page, onSaved }: {
   );
 }
 
-export default function OmrUploadPanel({ examId, onConfirmed }: { examId: number; onConfirmed?: () => void }) {
+export default function OmrUploadPanel({ examId, isLocked = false, onConfirmed }: { examId: number; isLocked?: boolean; onConfirmed?: () => void }) {
+  const { canWrite } = useOlcmePermissions();
+  const blocked = !canWrite || isLocked;
   const [templates, setTemplates] = useState<DaireSablonOzet[]>([]);
   const [loadingTemplates, setLoadingTemplates] = useState(true);
   const [templateId, setTemplateId] = useState<number | ''>('');
@@ -271,7 +275,8 @@ export default function OmrUploadPanel({ examId, onConfirmed }: { examId: number
           <button
             type="button"
             className={dragOver ? u.dropOn : u.drop}
-            disabled={busy}
+            disabled={busy || blocked}
+            title={isLocked ? 'Sınav kilitli — dosya yüklenemez.' : !canWrite ? 'Salt okunur yetki — dosya yüklenemez.' : undefined}
             onClick={() => fileInputRef.current?.click()}
             onDragOver={e => { e.preventDefault(); setDragOver(true); }}
             onDragLeave={() => setDragOver(false)}
@@ -301,7 +306,7 @@ export default function OmrUploadPanel({ examId, onConfirmed }: { examId: number
 
           <div className={u.panelFoot} style={{ marginTop: 12 }}>
             <span className={u.muted}>{files.length ? `${files.length} dosya yüklemeye hazır` : 'En az bir PDF veya görsel seçin'}</span>
-            <button type="button" className={u.btnPrimary} disabled={busy || !templateId || !files.length} onClick={uploadAndProcess}>
+            <button type="button" className={u.btnPrimary} disabled={busy || !templateId || !files.length || blocked} onClick={uploadAndProcess}>
               {busy ? 'İşleniyor…' : 'Yükle ve tara'}
             </button>
           </div>
@@ -321,7 +326,7 @@ export default function OmrUploadPanel({ examId, onConfirmed }: { examId: number
           </div>
           <div className={u.barActions}>
             {job.status !== 'CONFIRMED' && (
-              <button type="button" className={u.btnPrimary} disabled={busy || !allReviewed} onClick={confirmJob}
+              <button type="button" className={u.btnPrimary} disabled={busy || !allReviewed || blocked} onClick={confirmJob}
                 title={allReviewed ? undefined : 'Önce tüm sayfaları onaylayın'}>
                 Sonuçlara aktar
               </button>
@@ -333,7 +338,7 @@ export default function OmrUploadPanel({ examId, onConfirmed }: { examId: number
 
       {job?.status === 'CONFIRMED' && (
         <div className={u.alertOk}>
-          <span>Tarama sonuçlara aktarıldı. &quot;Optik okuyucu dosyası&quot; sekmesindeki yüklemeler listesinden açabilirsiniz.</span>
+          <span>Tarama sonuçlara aktarıldı. &quot;Optik Dosya (DAT)&quot; sekmesindeki yüklemeler listesinden açabilirsiniz.</span>
         </div>
       )}
 
@@ -343,6 +348,7 @@ export default function OmrUploadPanel({ examId, onConfirmed }: { examId: number
           examId={examId}
           job={job!}
           page={page}
+          canWrite={!blocked}
           onSaved={saved => setJob(current => current ? {
             ...current,
             pages: current.pages?.map(item => item.id === saved.id ? saved : item),

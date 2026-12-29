@@ -3,7 +3,9 @@
 """
 import logging
 
-from django.db.models import F
+from django.db import connection, transaction
+from django.db.models import F, Func, TextField, Value
+from django.db.models.lookups import Contains
 from rest_framework import viewsets, status
 from rest_framework.authentication import SessionAuthentication
 from rest_framework.exceptions import ValidationError as DrfValidationError
@@ -39,8 +41,34 @@ from ..services.exam_templates import (
 from shared.context import get_secili_egitim_yili_id
 from ..interfaces.sube_context import (
     assert_olcme_exam_access,
+    locked_exam_error,
     mandatory_olcme_context,
 )
+
+_TR_SRC = 'İIıĞğÜüŞşÖöÇç'
+_TR_DST = 'iiigguussoocc'
+_TR_TRANS = str.maketrans(_TR_SRC, _TR_DST)
+
+
+class _PgTrFold(Func):
+    function = 'TRANSLATE'
+    template = "lower(%(function)s(%(expressions)s, 'İIıĞğÜüŞşÖöÇç', 'iiigguussoocc'))"
+    output_field = TextField()
+
+
+def _filter_exam_search(qs, search: str):
+    terms = search.split()
+    if not terms:
+        return qs
+    if connection.vendor == 'postgresql':
+        for term in terms:
+            folded = term.translate(_TR_TRANS).lower()
+            if folded:
+                qs = qs.filter(Contains(_PgTrFold(F('name')), Value(folded)))
+        return qs
+    for term in terms:
+        qs = qs.filter(name__icontains=term)
+    return qs
 
 
 def _sync_exam_date_from_sessions(exam):
@@ -147,7 +175,7 @@ class ExamViewSet(viewsets.ModelViewSet):
 
         search = (self.request.query_params.get('search') or '').strip()
         if search:
-            qs = qs.filter(name__icontains=search)
+            qs = _filter_exam_search(qs, search)
 
         return qs
 
@@ -190,9 +218,9 @@ class ExamViewSet(viewsets.ModelViewSet):
             is_template = self.request.query_params.get('is_template')
             if is_template is not None:
                 qs = qs.filter(is_template=is_template in ('true', '1', 'True'))
-            search = self.request.query_params.get('search')
+            search = (self.request.query_params.get('search') or '').strip()
             if search:
-                qs = qs.filter(name__icontains=search)
+                qs = _filter_exam_search(qs, search)
 
         return qs
 
@@ -212,7 +240,6 @@ class ExamViewSet(viewsets.ModelViewSet):
         if not raw:
             # En yeni oluşturulan üstte; tarihi olmayan satırlar kaybolmasın.
             return qs.order_by('-created_at', '-id')
-        from django.db.models import F
 
         descending = raw.startswith('-')
         field = self.ORDERING_FIELDS.get(raw.lstrip('-'))
@@ -436,10 +463,16 @@ class ExamViewSet(viewsets.ModelViewSet):
             logger.exception('hook_exam_results_published failed for exam_id=%s', exam.id)
 
     def perform_destroy(self, instance):
+        if instance.is_locked:
+            raise DrfValidationError({'error': 'Kilitli sınav silinemez — önce kilidi açın.'})
         kurum_id = instance.kurum_id
         self._remove_from_calendar(kurum_id, instance.id)
         instance.is_active = False
         instance.save(update_fields=['is_active'])
+
+    @staticmethod
+    def _locked_exam_error(exam):
+        return locked_exam_error(exam)
 
     @staticmethod
     def _fill_session_roster(exam):
@@ -525,6 +558,8 @@ class ExamViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='add_section')
     def add_section(self, request, pk=None):
         exam = self.get_object()
+        if err := self._locked_exam_error(exam):
+            return err
         name = (request.data.get('name') or '').strip()
         if not name:
             return Response({'error': 'Bölüm adı zorunludur.'}, status=status.HTTP_400_BAD_REQUEST)
@@ -609,6 +644,8 @@ class ExamViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='remove_section')
     def remove_section(self, request, pk=None):
         exam = self.get_object()
+        if err := self._locked_exam_error(exam):
+            return err
         section_id = request.data.get('section_id')
         section = ExamSection.objects.filter(exam=exam, id=section_id).first()
         if section is None:
@@ -626,6 +663,8 @@ class ExamViewSet(viewsets.ModelViewSet):
     def update_section(self, request, pk=None):
         """Bölüm bilgilerini güncelle (soru aralığı, isim, subject vb.)."""
         exam = self.get_object()
+        if err := self._locked_exam_error(exam):
+            return err
         section_id = request.data.get('section_id')
         try:
             section = ExamSection.objects.get(exam=exam, id=section_id)
@@ -698,6 +737,8 @@ class ExamViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='reorder_sections')
     def reorder_sections(self, request, pk=None):
         exam = self.get_object()
+        if err := self._locked_exam_error(exam):
+            return err
         section_ids = request.data.get('section_ids', [])
         for idx, sid in enumerate(section_ids):
             ExamSection.objects.filter(exam=exam, id=sid).update(order=idx)
@@ -706,6 +747,8 @@ class ExamViewSet(viewsets.ModelViewSet):
     @action(detail=True, methods=['post'], url_path='apply_template')
     def apply_template(self, request, pk=None):
         exam = self.get_object()
+        if err := self._locked_exam_error(exam):
+            return err
         exam.sections.all().delete()
         create_sections_from_template(exam)
         return Response({
@@ -717,6 +760,8 @@ class ExamViewSet(viewsets.ModelViewSet):
     def ensure_sub_sections_action(self, request, pk=None):
         """Mevcut ana bölümlere eksik alt bölümleri ekler."""
         exam = self.get_object()
+        if err := self._locked_exam_error(exam):
+            return err
         created = ensure_sub_sections(exam)
         return Response({
             'message': f'{len(created)} alt bölüm eklendi.',
@@ -727,6 +772,8 @@ class ExamViewSet(viewsets.ModelViewSet):
     def set_optional_philosophy(self, request, pk=None):
         """TYT / AYT seçmeli felsefe bloğunu aç/kapat ve bölümleri senkronize et."""
         exam = self.get_object()
+        if err := self._locked_exam_error(exam):
+            return err
         include = request.data.get('include', True)
         if isinstance(include, str):
             include = include.lower() in ('1', 'true', 'yes', 'on')
@@ -742,6 +789,8 @@ class ExamViewSet(viewsets.ModelViewSet):
         Boş TYT/AYT kopyasına bağlı bölümleri asıl müfredat dersine taşır.
         """
         exam = self.get_object()
+        if err := self._locked_exam_error(exam):
+            return err
         from ..models.exam import ExamSection
         sync_optional_philosophy_section(exam)
         all_sections = list(ExamSection.objects.filter(exam=exam))
@@ -762,6 +811,8 @@ class ExamViewSet(viewsets.ModelViewSet):
     def update_status(self, request, pk=None):
         """Sınav durumunu günceller."""
         exam = self.get_object()
+        if err := self._locked_exam_error(exam):
+            return err
         new_status = request.data.get('status')
         valid = [c[0] for c in Exam.Status.choices]
         if new_status not in valid:
@@ -1086,6 +1137,8 @@ class ExamViewSet(viewsets.ModelViewSet):
         POST body: { "tyt_exam_id": 123 }  veya { "tyt_exam_id": null } (bağlantıyı kaldır)
         """
         exam = self.get_object()
+        if err := self._locked_exam_error(exam):
+            return err
         if exam.exam_type != 'YKS_AYT':
             return Response(
                 {'error': 'Bu işlem sadece AYT sınavları için geçerlidir.'},
@@ -1134,85 +1187,89 @@ class ExamViewSet(viewsets.ModelViewSet):
         ctx, err = mandatory_olcme_context(request)
         if err:
             return err
-        new_name = request.data.get('name', f'{original.name} (Kopya)')
-        exam = Exam.objects.create(
-            name=new_name,
-            exam_type=original.exam_type,
-            description=original.description,
-            duration_minutes=original.duration_minutes,
-            wrong_answer_count=original.wrong_answer_count,
-            per_section_penalty=original.per_section_penalty,
-            score_coefficients=original.score_coefficients,
-            puan_yili=original.puan_yili,
-            booklet_type=original.booklet_type,
-            booklet_auto_detect=original.booklet_auto_detect,
-            curriculum_band=original.curriculum_band,
-            include_optional_philosophy=original.include_optional_philosophy,
-            kurum_id=ctx['kurum_id'],
-            sube_id=ctx['sube_id'],
-            egitim_yili=original.egitim_yili,
-        )
-        # Sınıf kopyalama
-        exam.siniflar.set(original.siniflar.all())
-        # Bölüm kopyalama (ana + alt bölümler)
-        parent_map: dict[int, ExamSection] = {}  # orijinal id → yeni section
-        for section in original.sections.filter(is_sub_section=False).order_by('order'):
-            new_section = ExamSection.objects.create(
-                exam=exam,
-                name=section.name,
-                order=section.order,
-                question_start=section.question_start,
-                question_end=section.question_end,
-                subject=section.subject,
+        raw_name = request.data.get('name') if 'name' in request.data else f'{original.name} (Kopya)'
+        new_name = (str(raw_name) if raw_name is not None else '').strip()
+        if not new_name:
+            return Response({'name': ['Sınav adı boş bırakılmamalı.']}, status=status.HTTP_400_BAD_REQUEST)
+        with transaction.atomic():
+            exam = Exam.objects.create(
+                name=new_name,
+                exam_type=original.exam_type,
+                description=original.description,
+                duration_minutes=original.duration_minutes,
+                wrong_answer_count=original.wrong_answer_count,
+                per_section_penalty=original.per_section_penalty,
+                score_coefficients=original.score_coefficients,
+                puan_yili=original.puan_yili,
+                booklet_type=original.booklet_type,
+                booklet_auto_detect=original.booklet_auto_detect,
+                curriculum_band=original.curriculum_band,
+                include_optional_philosophy=original.include_optional_philosophy,
+                kurum_id=ctx['kurum_id'],
+                sube_id=ctx['sube_id'],
+                egitim_yili=original.egitim_yili,
             )
-            parent_map[section.id] = new_section
-        # Alt bölümleri kopyala
-        for sub in original.sections.filter(is_sub_section=True).order_by('order'):
-            new_parent = parent_map.get(sub.parent_section_id)
-            ExamSection.objects.create(
-                exam=exam,
-                name=sub.name,
-                order=sub.order,
-                question_start=sub.question_start,
-                question_end=sub.question_end,
-                is_sub_section=True,
-                parent_section=new_parent,
-                subject=sub.subject,
-            )
-
-        # Kitle (seviye / deneme paketi) kopyalanır.
-        from ..models import ExamAudience
-
-        ExamAudience.objects.bulk_create([
-            ExamAudience(
-                exam=exam,
-                sinif_seviyesi_id=a.sinif_seviyesi_id,
-                deneme_paketi_id=a.deneme_paketi_id,
-            )
-            for a in original.audiences.all()
-        ])
-
-        # Oturum yapısı kopyalanır; tarih/saat yeni sınavda yeniden girilir.
-        session_map: dict[int, ExamSessionModel] = {}
-        for sess in original.exam_sessions.order_by('order', 'id'):
-            new_sess = ExamSessionModel.objects.create(
-                exam=exam,
-                name=sess.name,
-                order=sess.order,
-                duration_minutes=sess.duration_minutes,
-                schedule_preference=sess.schedule_preference,
-                description=sess.description,
-            )
-            session_map[sess.id] = new_sess
-            old_names = list(sess.sections.values_list('name', flat=True))
-            if old_names:
-                new_sess.sections.set(
-                    ExamSection.objects.filter(exam=exam, name__in=old_names),
+            # Sınıf kopyalama
+            exam.siniflar.set(original.siniflar.all())
+            # Bölüm kopyalama (ana + alt bölümler)
+            parent_map: dict[int, ExamSection] = {}  # orijinal id → yeni section
+            for section in original.sections.filter(is_sub_section=False).order_by('order'):
+                new_section = ExamSection.objects.create(
+                    exam=exam,
+                    name=section.name,
+                    order=section.order,
+                    question_start=section.question_start,
+                    question_end=section.question_end,
+                    subject=section.subject,
+                )
+                parent_map[section.id] = new_section
+            # Alt bölümleri kopyala
+            for sub in original.sections.filter(is_sub_section=True).order_by('order'):
+                new_parent = parent_map.get(sub.parent_section_id)
+                ExamSection.objects.create(
+                    exam=exam,
+                    name=sub.name,
+                    order=sub.order,
+                    question_start=sub.question_start,
+                    question_end=sub.question_end,
+                    is_sub_section=True,
+                    parent_section=new_parent,
+                    subject=sub.subject,
                 )
 
-        # Sınıf / seviye / paket kopyalandı; otomatik liste oturum kurallarına göre kurulur.
-        self._fill_session_roster(exam)
-        self._copy_manual_participants(original, exam, session_map)
+            # Kitle (seviye / deneme paketi) kopyalanır.
+            from ..models import ExamAudience
+
+            ExamAudience.objects.bulk_create([
+                ExamAudience(
+                    exam=exam,
+                    sinif_seviyesi_id=a.sinif_seviyesi_id,
+                    deneme_paketi_id=a.deneme_paketi_id,
+                )
+                for a in original.audiences.all()
+            ])
+
+            # Oturum yapısı kopyalanır; tarih/saat yeni sınavda yeniden girilir.
+            session_map: dict[int, ExamSessionModel] = {}
+            for sess in original.exam_sessions.order_by('order', 'id'):
+                new_sess = ExamSessionModel.objects.create(
+                    exam=exam,
+                    name=sess.name,
+                    order=sess.order,
+                    duration_minutes=sess.duration_minutes,
+                    schedule_preference=sess.schedule_preference,
+                    description=sess.description,
+                )
+                session_map[sess.id] = new_sess
+                old_names = list(sess.sections.values_list('name', flat=True))
+                if old_names:
+                    new_sess.sections.set(
+                        ExamSection.objects.filter(exam=exam, name__in=old_names),
+                    )
+
+            # Sınıf / seviye / paket kopyalandı; otomatik liste oturum kurallarına göre kurulur.
+            self._fill_session_roster(exam)
+            self._copy_manual_participants(original, exam, session_map)
 
         return Response(
             _fresh_exam_payload(exam),

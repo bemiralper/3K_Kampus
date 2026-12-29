@@ -32,6 +32,8 @@ import {
 } from '@/lib/coach-api';
 import { COACH_RISK_LABELS, normalizeCoachRiskLevel } from '@/lib/coach-constants';
 import { resolveCoachStudentGradeLevel } from '@/lib/coach-student-display';
+import { isoToLocalDate } from '@/lib/date-utils';
+import { APP_TIMEZONE } from '@/lib/format-date';
 import { useAuth } from '@/lib/contexts/AuthContext';
 import {
   isPinnedStudent,
@@ -65,9 +67,17 @@ const ATT_LABEL: Record<string, string> = {
 
 function fmtDate(d?: string | null) {
   if (!d) return '—';
+  const local = isoToLocalDate(d);
+  if (local) {
+    return local.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+  }
   const dt = new Date(d);
   if (Number.isNaN(dt.getTime())) return '—';
-  return dt.toLocaleDateString('tr-TR', { day: 'numeric', month: 'short' });
+  return dt.toLocaleDateString('tr-TR', {
+    day: 'numeric',
+    month: 'short',
+    timeZone: APP_TIMEZONE,
+  });
 }
 
 function asRecord(v: unknown): Record<string, unknown> | null {
@@ -413,6 +423,7 @@ export default function StudentProfileV3({ studentId }: { studentId: number }) {
                 type="button"
                 className={`${s.btn} ${s.btnIcon}`}
                 aria-label="Diğer işlemler"
+                aria-haspopup="menu"
                 aria-expanded={menuOpen}
                 onClick={() => setMenuOpen((o) => !o)}
               >
@@ -422,6 +433,7 @@ export default function StudentProfileV3({ studentId }: { studentId: number }) {
                 <div className={s.moreMenu} role="menu">
                   <button
                     type="button"
+                    role="menuitem"
                     className={s.moreItem}
                     onClick={() => {
                       setMenuOpen(false);
@@ -433,6 +445,7 @@ export default function StudentProfileV3({ studentId }: { studentId: number }) {
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     className={s.moreItem}
                     onClick={() => {
                       if (!user?.id) return;
@@ -446,6 +459,7 @@ export default function StudentProfileV3({ studentId }: { studentId: number }) {
                   </button>
                   <button
                     type="button"
+                    role="menuitem"
                     className={s.moreItem}
                     disabled={refreshing}
                     onClick={() => {
@@ -460,6 +474,7 @@ export default function StudentProfileV3({ studentId }: { studentId: number }) {
                   <div className={s.moreSep} />
                   <button
                     type="button"
+                    role="menuitem"
                     className={`${s.moreItem} ${s.moreItemDanger}`}
                     onClick={() => {
                       setMenuOpen(false);
@@ -476,16 +491,37 @@ export default function StudentProfileV3({ studentId }: { studentId: number }) {
         </div>
 
         <nav className={s.tabs} role="tablist" aria-label="Öğrenci bölümleri">
-          {TABS.map(({ id, label }) => {
+          {TABS.map(({ id, label }, idx) => {
             const active = activeTab === id;
             return (
               <button
                 key={id}
+                id={`s360-tab-${id}`}
                 type="button"
                 role="tab"
                 aria-selected={active}
+                aria-controls={`s360-panel-${id}`}
+                tabIndex={active ? 0 : -1}
                 className={`${s.tab}${active ? ` ${s.tabActive}` : ''}`}
                 onClick={() => selectTab(id)}
+                onKeyDown={(e) => {
+                  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') {
+                    e.preventDefault();
+                    const dir = e.key === 'ArrowRight' ? 1 : -1;
+                    const nextTab = TABS[(idx + dir + TABS.length) % TABS.length];
+                    selectTab(nextTab.id);
+                    document.getElementById(`s360-tab-${nextTab.id}`)?.focus();
+                  } else if (e.key === 'Home') {
+                    e.preventDefault();
+                    selectTab(TABS[0].id);
+                    document.getElementById(`s360-tab-${TABS[0].id}`)?.focus();
+                  } else if (e.key === 'End') {
+                    e.preventDefault();
+                    const last = TABS[TABS.length - 1];
+                    selectTab(last.id);
+                    document.getElementById(`s360-tab-${last.id}`)?.focus();
+                  }
+                }}
               >
                 <span>{label}</span>
                 {id === 'odevler' && overdueCount > 0 && (
@@ -498,7 +534,13 @@ export default function StudentProfileV3({ studentId }: { studentId: number }) {
       </header>
 
       <div className={s.body}>
-        <main className={s.main} role="tabpanel" key={activeTab}>
+        <main
+          id={`s360-panel-${activeTab}`}
+          className={s.main}
+          role="tabpanel"
+          aria-labelledby={`s360-tab-${activeTab}`}
+          key={activeTab}
+        >
           {activeTab === 'ozet' && (
             <StudentOverviewV3 profile={profile} onSelectTab={selectTab} onAction={handleAction} />
           )}
@@ -746,7 +788,10 @@ export default function StudentProfileV3({ studentId }: { studentId: number }) {
           studentId={studentId}
           studentName={student.full_name}
           onClose={() => setQuery({ action: null })}
-          onSuccess={() => void loadProfile({ silent: true })}
+          onSuccess={() => {
+            void loadProfile({ silent: true });
+            setReloadKey((k) => k + 1);
+          }}
         />
       )}
     </div>

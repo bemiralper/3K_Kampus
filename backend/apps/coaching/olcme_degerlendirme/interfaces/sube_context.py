@@ -74,3 +74,10 @@ def get_exam_or_response(request, exam_pk, *, active_only=True):
     if err:
         return None, err
     return exam, None
+
+
+def locked_exam_error(exam, message: str = 'Sınav kilitli — kilit açılmadan değiştirilemez.'):
+    """Kilitli sınav üzerinde yazma/değiştirme işlemlerini reddeder."""
+    if getattr(exam, 'is_locked', False):
+        return Response({'error': message}, status=400)
+    return None

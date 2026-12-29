@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import dayjs from 'dayjs';
 import 'dayjs/locale/tr';
 import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
@@ -18,7 +18,7 @@ import {
   type PaketDersi,
 } from '@/lib/ozel-ders-api';
 import { trIncludes } from '@/lib/text-format';
-import { akademikTabHref } from '@/lib/akademik-routes';
+import { akademikTabHref, resolveAkademikBase } from '@/lib/akademik-routes';
 import { useOzelDersMeta } from './useOzelDersMeta';
 import { useOzelDersToast } from './OzelDersToast';
 import { useDersDisplayPref } from './useDersDisplayPref';
@@ -279,6 +279,8 @@ function formatHours(minutes: number): string {
 }
 
 export default function OgrenciProgramlariClient() {
+  const pathname = usePathname();
+  const basePath = resolveAkademikBase(pathname);
   const router = useRouter();
   const canWrite = useAkademikWrite();
   const { meta, ready, egitimYiliId, error: metaError } = useOzelDersMeta();
@@ -477,8 +479,8 @@ export default function OgrenciProgramlariClient() {
   }, [allGroups]);
 
   const studentProgramHref = useCallback(
-    (ogrenciId: number) => `${akademikTabHref('ozel-ders-yonetimi', 'ogrenci-ozel-ders')}?ogrenci_id=${ogrenciId}`,
-    [],
+    (ogrenciId: number) => `${akademikTabHref('ozel-ders-yonetimi', 'ogrenci-ozel-ders', basePath)}?ogrenci_id=${ogrenciId}`,
+    [basePath],
   );
 
   function clearFilters() {

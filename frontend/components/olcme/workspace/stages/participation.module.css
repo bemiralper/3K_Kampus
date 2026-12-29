@@ -382,10 +382,50 @@
 }
 
 .check {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  width: 24px;
+  height: 24px;
+  padding: 4px;
+  margin: -4px 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.check::before {
+  content: '';
   width: 16px;
   height: 16px;
-  accent-color: var(--ws-primary);
-  cursor: pointer;
+  border: 1.5px solid var(--ws-border-strong, #cbd5e1);
+  border-radius: 4px;
+  background: var(--ws-card, #ffffff);
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.check:checked::before {
+  background: var(--ws-primary, #0262a7);
+  border-color: var(--ws-primary, #0262a7);
+}
+
+.check:checked::after {
+  content: '';
+  position: absolute;
+  width: 5px;
+  height: 9px;
+  border: solid #ffffff;
+  border-width: 0 2px 2px 0;
+  transform: rotate(45deg) translate(-1px, -1px);
+}
+
+.check:focus-visible {
+  outline: 2px solid var(--ws-primary, #0262a7);
+  outline-offset: 2px;
+  border-radius: 6px;
 }
 
 .person {

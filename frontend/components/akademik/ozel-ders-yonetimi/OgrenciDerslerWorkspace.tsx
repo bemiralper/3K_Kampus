@@ -692,25 +692,13 @@ export default function OgrenciDerslerWorkspace({
                   return (
                     <div
                       key={o.id}
-                      role="button"
-                      tabIndex={0}
                       className={`od-ledger-row od-feed-item${selectedSet.has(o.id) ? ' is-checked' : ''}${
                         o.durum === 'IPTAL' ? ' is-cancel' : ''
                       }`}
-                      onClick={() => onOpenOturum(o)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          onOpenOturum(o);
-                        }
-                      }}
                     >
                       <div className="od-feed-left">
                         {eligibleIds.size > 0 && (
-                          <div
-                            className="od-feed-check-slot"
-                            onClick={(e) => e.stopPropagation()}
-                          >
+                          <div className="od-feed-check-slot">
                             {canSelect ? (
                               <input
                                 type="checkbox"
@@ -731,7 +719,11 @@ export default function OgrenciDerslerWorkspace({
                         </div>
                       </div>
 
-                      <div className="od-feed-main">
+                      <button
+                        type="button"
+                        className="od-feed-main od-feed-main-btn"
+                        onClick={() => onOpenOturum(o)}
+                      >
                         <div className="od-feed-top-line">
                           <span className={`od-feed-dot accent-${accent}`} aria-hidden="true" />
                           <strong className="od-feed-subject">
@@ -759,12 +751,9 @@ export default function OgrenciDerslerWorkspace({
                           </span>
                           {o.notes && <span className="od-feed-note">· {o.notes}</span>}
                         </div>
-                      </div>
+                      </button>
 
-                      <div
-                        className="od-feed-right"
-                        onClick={(e) => e.stopPropagation()}
-                      >
+                      <div className="od-feed-right">
                         <div className="od-feed-badges">
                           <Badge tone={o.durum ? oturumDurumTone(o.durum) : badge.tone}>
                             {badge.label}

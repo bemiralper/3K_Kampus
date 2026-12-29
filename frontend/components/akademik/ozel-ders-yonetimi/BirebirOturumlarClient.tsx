@@ -36,6 +36,7 @@ import { searchKutuphaneStudents, type KutuphaneStudentOption } from '@/lib/kutu
 import { useOzelDersMeta } from './useOzelDersMeta';
 import { useOzelDersToast } from './OzelDersToast';
 import { useDersDisplayPref } from './useDersDisplayPref';
+import { useAkademikWrite } from '../AkademikAccessContext';
 import {
   OTURUM_DURUM_LABELS,
   TELAFI_DURUM_LABEL,
@@ -126,6 +127,7 @@ function emptyCreateForm() {
 
 export default function BirebirOturumlarClient() {
   const searchParams = useSearchParams();
+  const canWrite = useAkademikWrite();
   const { meta, ready, egitimYiliId, error: metaError } = useOzelDersMeta();
   const { activeKurum, activeSube } = useKurum();
   const { show, node: toastNode } = useOzelDersToast();
@@ -270,7 +272,7 @@ export default function BirebirOturumlarClient() {
       } else {
         setHolidayCounts({});
       }
-      if (!durumFilter && !telafiFilter) {
+      if (canWrite && !durumFilter && !telafiFilter) {
         try {
           const ensured = await ensureOturumlar(start, end, urlOgrenciId || undefined);
           if (seq !== loadSeq.current) return;
@@ -287,7 +289,7 @@ export default function BirebirOturumlarClient() {
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [ready, start, end, durumFilter, telafiFilter, urlProgramId, urlOgrenciId, show]);
+  }, [ready, canWrite, start, end, durumFilter, telafiFilter, urlProgramId, urlOgrenciId, show]);
 
   useEffect(() => {
     void load();
@@ -619,7 +621,7 @@ export default function BirebirOturumlarClient() {
   }, [todayRows]);
 
   function buildRowMenuItems(r: BirebirOturum, secondaryActions: string[]): ActionMenuItem[] {
-    const items: ActionMenuItem[] = secondaryActions
+    const items: ActionMenuItem[] = (canWrite ? secondaryActions : [])
       .filter((durum) => ACTION_META[durum])
       .map((durum) => {
         const metaAction = ACTION_META[durum];
@@ -793,7 +795,13 @@ export default function BirebirOturumlarClient() {
             >
               <IconFileText size={15} /> {pdfBusy ? 'PDF hazırlanıyor…' : 'Yoklama Listesi'}
             </button>
-            <button type="button" className="od-btn od-btn-primary od-btn-sm" onClick={() => setCreateOpen(true)}>
+            <button
+              type="button"
+              className="od-btn od-btn-primary od-btn-sm"
+              disabled={!canWrite}
+              title={!canWrite ? 'Salt okuma yetkisi' : undefined}
+              onClick={() => setCreateOpen(true)}
+            >
               <IconPlus size={15} /> Tek Seferlik Ders
             </button>
           </div>
@@ -845,7 +853,12 @@ export default function BirebirOturumlarClient() {
               options={[
                 { value: '', label: 'Tüm durumlar' },
                 ...Object.entries(OTURUM_DURUM_LABELS)
-                  .filter(([k]) => k !== 'ONLINE')
+                  .filter(
+                    ([k]) =>
+                      k !== 'ONLINE' ||
+                      durumFilter === 'ONLINE' ||
+                      rows.some((r) => r.durum === 'ONLINE'),
+                  )
                   .map(([k, v]) => ({ value: k, label: v })),
               ]}
             />
@@ -964,7 +977,7 @@ export default function BirebirOturumlarClient() {
         </div>
       ) : (
         <div className="os-list">
-          {bulkEligibleSessions.length > 0 && (
+          {canWrite && bulkEligibleSessions.length > 0 && (
             <section className="os-bulk-bar" aria-label="Toplu Yoklama Onay Çubuğu">
               <div className="os-bulk-copy">
                 <span className="os-bulk-ico" aria-hidden="true">
@@ -1001,7 +1014,7 @@ export default function BirebirOturumlarClient() {
                 <div className="os-rows">
                   {dayRows.map((r) => {
                     const rowActions = yoklamaActionButtons(r);
-                    const hasPrimaryApprove = r.durum === 'PLANLANDI' && rowActions.includes('ISLENDI');
+                    const hasPrimaryApprove = canWrite && r.durum === 'PLANLANDI' && rowActions.includes('ISLENDI');
                     const overflowActions = hasPrimaryApprove
                       ? rowActions.filter((a) => a !== 'ISLENDI')
                       : rowActions;
@@ -1383,10 +1396,7 @@ export default function BirebirOturumlarClient() {
             {(detail.sebep_display || detail.sebep_aciklama) && (
               <dl className="od-panel-kv">
                 <dt>Sebep</dt>
-                <dd>
-                  {detail.sebep_display || '—'}
-                  {detail.sebep_aciklama ? ` — ${detail.sebep_aciklama}` : ''}
-                </dd>
+                <dd>{detail.sebep_display || detail.sebep_aciklama || '—'}</dd>
               </dl>
             )}
 
@@ -1451,9 +1461,9 @@ export default function BirebirOturumlarClient() {
                       <button
                         key={d}
                         type="button"
-                        title={OTURUM_DURUM_LABELS[d] || m?.label || d}
+                        title={!canWrite ? 'Salt okuma yetkisi' : (OTURUM_DURUM_LABELS[d] || m?.label || d)}
                         className={`od-attend-btn ${toneCls}${detail.durum === d ? ' is-current' : ''}`}
-                        disabled={detailBusy}
+                        disabled={!canWrite || detailBusy}
                         onClick={() => onSetDurum(d)}
                       >
                         {m?.icon(12)} {m?.label || OTURUM_DURUM_LABELS[d] || d}
@@ -1464,7 +1474,7 @@ export default function BirebirOturumlarClient() {
               )}
             </div>
 
-            {canChangeTeacher && (
+            {canWrite && canChangeTeacher && (
               <div className="od-panel-section">
                 <div className="od-panel-section-title">Öğretmen</div>
                 <div className="od-form-row">

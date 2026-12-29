@@ -582,7 +582,6 @@
 }
 
 .secRowClick {
-  cursor: pointer;
   transition: background 0.12s ease;
 }
 
@@ -599,6 +598,27 @@
   align-items: center;
   gap: 6px;
   font-weight: 650;
+}
+
+.secNameBtn {
+  border: 0;
+  background: none;
+  padding: 4px 6px;
+  margin: -4px -6px;
+  border-radius: 7px;
+  min-height: 28px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.secNameBtn:hover {
+  color: var(--ws-primary);
+}
+
+.secNameBtn:focus-visible {
+  outline: 2px solid var(--ws-primary);
+  outline-offset: 2px;
 }
 
 .secTag {

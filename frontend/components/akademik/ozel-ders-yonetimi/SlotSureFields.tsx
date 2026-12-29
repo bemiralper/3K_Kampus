@@ -1,5 +1,6 @@
 'use client';
 
+import { useId } from 'react';
 import dayjs from 'dayjs';
 import { AppDatePicker } from '@/components/ui';
 import { addWeeksToDate, slotSureHint, type SlotSureForm } from './slotSure';
@@ -31,6 +32,10 @@ export default function SlotSureFields({
   onEndEarly,
   endingEarly,
 }: Props) {
+  const uid = useId();
+  const startId = `${uid}-sure-start`;
+  const endId = `${uid}-sure-end`;
+  const hedefId = `${uid}-sure-hedef`;
   const startFallback = value.baslangic_tarihi || programStart || '';
 
   function applyWeeks(weeks: number) {
@@ -54,16 +59,20 @@ export default function SlotSureFields({
       </p>
       <div className="od-form-row">
         <div className="od-form-group">
-          <label>Başlangıç</label>
+          <label htmlFor={startId}>Başlangıç</label>
           <AppDatePicker
+            id={startId}
+            ariaLabel="Ders başlangıç tarihi"
             value={value.baslangic_tarihi}
             maxDate={programEnd || undefined}
             onChange={(iso) => onChange({ ...value, baslangic_tarihi: iso })}
           />
         </div>
         <div className="od-form-group">
-          <label>Bitiş</label>
+          <label htmlFor={endId}>Bitiş</label>
           <AppDatePicker
+            id={endId}
+            ariaLabel="Ders bitiş tarihi"
             value={value.bitis_tarihi}
             minDate={value.baslangic_tarihi || undefined}
             maxDate={programEnd || undefined}
@@ -73,8 +82,9 @@ export default function SlotSureFields({
       </div>
       <div className="od-form-row" style={{ alignItems: 'flex-end' }}>
         <div className="od-form-group" style={{ flex: 1 }}>
-          <label>Hedef saat</label>
+          <label htmlFor={hedefId}>Hedef saat</label>
           <input
+            id={hedefId}
             type="number"
             min={0}
             step={0.5}

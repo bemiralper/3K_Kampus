@@ -1063,6 +1063,63 @@ def hakedis_list(request):
             (Decimal(str(row['tutar'])) for row in data if row['durum'] != 'IPTAL'),
             Decimal('0.00'),
         ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        summary_map: dict[int, dict] = {}
+        for row in filtered:
+            ogretmen_id = row['ogretmen']
+            entry = summary_map.get(ogretmen_id)
+            if entry is None:
+                entry = {
+                    'ogretmen': ogretmen_id,
+                    'ogretmen_ad': row['ogretmen_ad'],
+                    'dersler': [],
+                    '_ders_seen': set(),
+                    'count': 0,
+                    'sure_dk': 0,
+                    'taslak': 0,
+                    'inceleme': 0,
+                    'onayli': 0,
+                    'bordro': 0,
+                    'tutar_decimal': Decimal('0.00'),
+                }
+                summary_map[ogretmen_id] = entry
+            ders_key = (row.get('ders_ad') or '', row.get('ders_kisa_ad') or '')
+            if (ders_key[0] or ders_key[1]) and ders_key not in entry['_ders_seen']:
+                entry['_ders_seen'].add(ders_key)
+                entry['dersler'].append({
+                    'ad': ders_key[0] or ders_key[1],
+                    'kisa_ad': ders_key[1] or ders_key[0],
+                })
+            entry['count'] += 1
+            entry['sure_dk'] += int(row.get('sure_dk') or 0)
+            durum_code = row['durum']
+            if durum_code == 'TASLAK':
+                entry['taslak'] += 1
+            elif durum_code == 'INCELEME':
+                entry['inceleme'] += 1
+            elif durum_code == 'ONAYLANDI':
+                entry['onayli'] += 1
+            elif durum_code == 'BORDOYA_ISLENDI':
+                entry['bordro'] += 1
+            if durum_code != 'IPTAL':
+                entry['tutar_decimal'] += Decimal(str(row['tutar']))
+        teacher_summary = [
+            {
+                'ogretmen': e['ogretmen'],
+                'ogretmen_ad': e['ogretmen_ad'],
+                'dersler': e['dersler'],
+                'count': e['count'],
+                'sure_dk': e['sure_dk'],
+                'taslak': e['taslak'],
+                'inceleme': e['inceleme'],
+                'onayli': e['onayli'],
+                'bordro': e['bordro'],
+                'tutar': float(e['tutar_decimal'].quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)),
+            }
+            for e in sorted(
+                summary_map.values(),
+                key=lambda item: (-item['tutar_decimal'], tr_lower(item['ogretmen_ad'] or '')),
+            )
+        ]
         metadata = {
             'page': page_number, 'filtered_count': len(filtered), 'period_count': len(data),
             'filtered_total': float(filtered_total),
@@ -1070,6 +1127,7 @@ def hakedis_list(request):
             'counts': counts, 'approved_for_transfer': approved_for_transfer,
             'teachers': list(teachers.items()), 'students': list(students.items()),
             'lessons': list(lessons.items()),
+            'teacher_summary': teacher_summary,
         }
         response = JsonResponse({
             'success': True,
