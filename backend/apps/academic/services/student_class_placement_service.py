@@ -175,6 +175,25 @@ class StudentClassPlacementService:
                 'start_date'
             )
     
+    def _validate_tenant_match(self, *, term_id: int, student_id: int, classroom_id: int) -> None:
+        from apps.ogrenci.domain.models import Ogrenci
+        from apps.sinif.domain.models import Sinif
+        from apps.term.domain.models import Term
+
+        classroom = Sinif.objects.filter(pk=classroom_id).only('id', 'kurum_id', 'sube_id').first()
+        if not classroom:
+            raise StudentClassPlacementValidationError('Sınıf bulunamadı.', 'classroom_id')
+        term = Term.objects.filter(pk=term_id).only('id', 'kurum_id', 'sube_id').first()
+        if not term:
+            raise StudentClassPlacementValidationError('Dönem bulunamadı.', 'term_id')
+        if term.kurum_id and classroom.kurum_id and term.kurum_id != classroom.kurum_id:
+            raise StudentClassPlacementValidationError('Dönem ve sınıf farklı kurumlara ait.', 'term_id')
+        if term.sube_id and classroom.sube_id and term.sube_id != classroom.sube_id:
+            raise StudentClassPlacementValidationError('Dönem ve sınıf farklı şubelere ait.', 'term_id')
+        student = Ogrenci.objects.filter(pk=student_id).only('id', 'kurum_id', 'sube_id').first()
+        if student and classroom.kurum_id and student.kurum_id != classroom.kurum_id:
+            raise StudentClassPlacementValidationError('Öğrenci bu kuruma ait değil.', 'student_id')
+
     def validate_create(self, data: Dict[str, Any]) -> None:
         """
         Oluşturma validasyonu
@@ -192,8 +211,13 @@ class StudentClassPlacementService:
         if not data.get('classroom_id'):
             raise StudentClassPlacementValidationError('Sınıf seçimi zorunludur.', 'classroom_id')
         
-        # Öğrenci aktif mi?
+        # Öğrenci aktif mi ve kurum/dönem uyumlu mu?
         self._validate_student_active(data['student_id'])
+        self._validate_tenant_match(
+            term_id=data['term_id'],
+            student_id=data['student_id'],
+            classroom_id=data['classroom_id'],
+        )
         
         # Duplicate kontrolü
         if self.repository.check_duplicate(data['term_id'], data['student_id']):
@@ -387,65 +411,99 @@ class StudentClassPlacementService:
                 result.errors.append((0, 'Seçilen grup bu sınıfa ait değil.'))
                 return result
         
-        # Sınıf kapasitesini al
+        # Sınıf kapasitesi ve atomik toplu yerleştirme
+        from django.db import transaction
+        from apps.ogrenci.domain.models import Ogrenci
         from apps.sinif.domain.models import Sinif
-        try:
-            classroom = Sinif.objects.get(id=classroom_id)
-            classroom_capacity = classroom.kapasite
-        except Sinif.DoesNotExist:
-            result.errors.append((0, 'Sınıf bulunamadı.'))
-            return result
-        
-        # Mevcut öğrenci sayısı
-        current_count = self.repository.get_classroom_student_count(classroom_id, term_id)
-        
-        for student_id in student_ids:
+        from apps.term.domain.models import Term
+
+        with transaction.atomic():
             try:
-                # Öğrenci aktif mi?
-                from apps.ogrenci.domain.models import Ogrenci
+                classroom = Sinif.objects.select_for_update().get(id=classroom_id)
+                classroom_capacity = classroom.kapasite
+            except Sinif.DoesNotExist:
+                result.errors.append((0, 'Sınıf bulunamadı.'))
+                return result
+
+            term = Term.objects.filter(pk=term_id).only('id', 'kurum_id', 'sube_id').first()
+            if not term:
+                result.errors.append((0, 'Dönem bulunamadı.'))
+                return result
+            if term.kurum_id and classroom.kurum_id and term.kurum_id != classroom.kurum_id:
+                result.errors.append((0, 'Dönem ve sınıf farklı kurumlara ait.'))
+                return result
+            if term.sube_id and classroom.sube_id and term.sube_id != classroom.sube_id:
+                result.errors.append((0, 'Dönem ve sınıf farklı şubelere ait.'))
+                return result
+
+            group_obj = self.group_repository.get_by_id(group_id) if group_id else None
+            group_capacity = group_obj.capacity if group_obj else None
+            group_count = (
+                self.repository.get_group_student_count(group_id, term_id)
+                if group_obj else 0
+            )
+
+            # Mevcut öğrenci sayısı
+            current_count = self.repository.get_classroom_student_count(classroom_id, term_id)
+
+            for student_id in student_ids:
                 try:
-                    student = Ogrenci.objects.get(id=student_id)
-                    if not student.aktif_mi:
-                        result.skipped.append((student_id, 'Öğrenci aktif değil'))
+                    # Öğrenci aktif mi ve aynı kurumda mı?
+                    try:
+                        student = Ogrenci.objects.get(id=student_id)
+                        if not student.aktif_mi:
+                            result.skipped.append((student_id, 'Öğrenci aktif değil'))
+                            continue
+                        if classroom.kurum_id and student.kurum_id != classroom.kurum_id:
+                            result.skipped.append((student_id, 'Öğrenci bu kuruma ait değil'))
+                            continue
+                    except Ogrenci.DoesNotExist:
+                        result.skipped.append((student_id, 'Öğrenci bulunamadı'))
                         continue
-                except Ogrenci.DoesNotExist:
-                    result.skipped.append((student_id, 'Öğrenci bulunamadı'))
-                    continue
-                
-                # Mevcut yerleşim var mı?
-                existing = self.repository.get_existing_placement(term_id, student_id)
-                
-                if existing:
-                    # Güncelle (upsert)
-                    if existing.classroom_id != classroom_id:
-                        # Farklı sınıfa taşınıyor - kapasite kontrol
+
+                    # Mevcut yerleşim var mı?
+                    existing = self.repository.get_existing_placement(term_id, student_id)
+
+                    if existing:
+                        moving_classroom = existing.classroom_id != classroom_id
+                        moving_group = bool(group_id) and existing.group_id != group_id
+                        if moving_classroom and classroom_capacity and current_count >= classroom_capacity:
+                            result.skipped.append((student_id, 'Sınıf kapasitesi dolu'))
+                            continue
+                        if moving_group and group_capacity and group_count >= group_capacity:
+                            result.skipped.append((student_id, 'Grup kapasitesi dolu'))
+                            continue
+
+                        existing.classroom_id = classroom_id
+                        existing.group_id = group_id
+                        existing.placement_type = placement_type
+                        existing.save()
+                        result.updated.append(existing.id)
+                        if moving_classroom:
+                            current_count += 1
+                        if moving_group:
+                            group_count += 1
+                    else:
                         if classroom_capacity and current_count >= classroom_capacity:
                             result.skipped.append((student_id, 'Sınıf kapasitesi dolu'))
                             continue
+                        if group_capacity and group_count >= group_capacity:
+                            result.skipped.append((student_id, 'Grup kapasitesi dolu'))
+                            continue
+
+                        placement = self.repository.create({
+                            'term_id': term_id,
+                            'student_id': student_id,
+                            'classroom_id': classroom_id,
+                            'group_id': group_id,
+                            'placement_type': placement_type,
+                        })
+                        result.created.append(placement.id)
                         current_count += 1
-                    
-                    existing.classroom_id = classroom_id
-                    existing.group_id = group_id
-                    existing.placement_type = placement_type
-                    existing.save()
-                    result.updated.append(existing.id)
-                else:
-                    # Yeni kayıt
-                    if classroom_capacity and current_count >= classroom_capacity:
-                        result.skipped.append((student_id, 'Sınıf kapasitesi dolu'))
-                        continue
-                    
-                    placement = self.repository.create({
-                        'term_id': term_id,
-                        'student_id': student_id,
-                        'classroom_id': classroom_id,
-                        'group_id': group_id,
-                        'placement_type': placement_type,
-                    })
-                    result.created.append(placement.id)
-                    current_count += 1
-                    
-            except Exception as e:
-                result.errors.append((student_id, str(e)))
-        
+                        if group_id:
+                            group_count += 1
+
+                except Exception as e:
+                    result.errors.append((student_id, str(e)))
+
         return result

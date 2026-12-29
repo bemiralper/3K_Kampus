@@ -17,6 +17,8 @@ RESOURCES = [
                 'ogrenci.OgrenciVeli',
                 'ogrenci.OgrenciEgitimPaketi',
                 'ogrenci.OgrenciEkHizmet',
+                'ogrenci.OgrenciNot',
+                'ogrenci.OgrenciNotAuditLog',
             ],
         },
         priority=60,

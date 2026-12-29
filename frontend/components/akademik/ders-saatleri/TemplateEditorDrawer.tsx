@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  App,
   Button,
   Checkbox,
   Col,
@@ -10,7 +11,6 @@ import {
   Form,
   Input,
   InputNumber,
-  Modal,
   Row,
   Select,
   Space,
@@ -41,7 +41,7 @@ import {
   type SlotTypeCode,
   type TimeSlot,
 } from '@/lib/academic-api';
-import { GUN_YAPISI_PRESETS, SLOT_TYPE_OPTIONS, slotTypeMeta } from './constants';
+import { SLOT_TYPE_OPTIONS, slotTypeMeta } from './constants';
 import SlotTimelinePreview from './SlotTimelinePreview';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import './ders-saatleri.css';
@@ -109,6 +109,7 @@ function fromTimePickerValue(value: dayjs.Dayjs | null): string {
 }
 
 export default function TemplateEditorDrawer({ open, templateId, onClose, onSaved }: Props) {
+  const { modal } = App.useApp();
   const { activeSube } = useKurum();
   const subeThemeHex = activeSube?.tema_rengi ?? null;
   const [form] = Form.useForm<EditorForm>();
@@ -164,7 +165,12 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
   const previewData = previewSlots ?? slots;
 
   const handleSaveMeta = async () => {
-    const values = await form.validateFields();
+    let values;
+    try {
+      values = await form.validateFields();
+    } catch {
+      return;
+    }
     setSaving(true);
     try {
       if (isEdit && templateId) {
@@ -233,7 +239,7 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
     };
 
     if (slots.length > 0 && !generator.overwrite_existing) {
-      Modal.confirm({
+      modal.confirm({
         title: 'Mevcut saatlerin üzerine yazılsın mı?',
         content: 'Bu şablonda tanımlı ders saatleri silinip yenileri oluşturulacak.',
         okText: 'Üzerine yaz',
@@ -270,18 +276,30 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
   };
 
   const persistSlotPatch = async (slotId: number, patch: Record<string, unknown>) => {
-    const updated = await updateTimeSlot(slotId, patch);
-    setSlots((prev) => prev.map((s) => ('id' in s && s.id === slotId ? updated : s)));
-    setPreviewSlots(null);
+    try {
+      const updated = await updateTimeSlot(slotId, patch);
+      setSlots((prev) => prev.map((s) => ('id' in s && s.id === slotId ? updated : s)));
+      setPreviewSlots(null);
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Saat güncellenemedi');
+    }
   };
 
   const handleDeleteSlot = async (slotId: number) => {
-    await deleteTimeSlot(slotId);
-    setSlots((prev) => prev.filter((s) => !('id' in s) || s.id !== slotId));
+    try {
+      await deleteTimeSlot(slotId);
+      setSlots((prev) => prev.filter((s) => !('id' in s) || s.id !== slotId));
+    } catch (e) {
+      message.error(e instanceof Error ? e.message : 'Satır silinemedi');
+    }
   };
 
   const handleShift = async () => {
     if (!templateId) return;
+    if (!shiftMinutes) {
+      message.warning('Kaydırma dakikası 0 olamaz');
+      return;
+    }
     try {
       const updated = await shiftTemplateSlots(templateId, shiftMinutes);
       setSlots(updated);
@@ -411,7 +429,7 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
               danger
               size="small"
               onClick={() =>
-                Modal.confirm({
+                modal.confirm({
                   title: 'Satır silinsin mi?',
                   onOk: () => handleDeleteSlot(id),
                 })
@@ -433,7 +451,8 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
       open={open}
       onClose={onClose}
       width="min(1200px, 96vw)"
-      destroyOnClose
+      styles={{ wrapper: { maxWidth: '100vw' } }}
+      destroyOnHidden
       extra={
         <Space>
           <Button onClick={onClose}>Kapat</Button>
@@ -452,28 +471,14 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
               <Title level={5}>Genel Bilgiler</Title>
               <Form form={form} layout="vertical" requiredMark="optional">
                 <Row gutter={12}>
-                  <Col span={12}>
+                  <Col span={24}>
                     <Form.Item
                       name="name"
                       label="Şablon Adı"
                       rules={[{ required: true, min: 2 }]}
-                      extra="Örn: Hafta İçi Gündüz, Hafta Sonu Akşam — Gün Yapısı alanından bağımsızdır."
+                      extra="Örn: Hafta İçi Gündüz, Hafta Sonu Akşam."
                     >
                       <Input placeholder="Örn. Hafta İçi" />
-                    </Form.Item>
-                  </Col>
-                  <Col span={12}>
-                    <Form.Item
-                      name="weekly_cycle_name"
-                      label="Gün Yapısı Etiketi"
-                      rules={[{ required: true }]}
-                      extra="Sadece sınıflandırma etiketi — Çalışma Takvimi oluşturmaz."
-                    >
-                      <Select
-                        showSearch
-                        options={GUN_YAPISI_PRESETS.map((p) => ({ value: p, label: p }))}
-                        placeholder="Gün yapısı seçin"
-                      />
                     </Form.Item>
                   </Col>
                   <Col span={24}>
@@ -481,12 +486,12 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
                       <TextArea rows={2} placeholder="Kısa açıklama" />
                     </Form.Item>
                   </Col>
-                  <Col span={12}>
+                  <Col xs={24} sm={12}>
                     <Form.Item name="is_active" label="Durum" valuePropName="checked">
                       <Switch checkedChildren="Aktif" unCheckedChildren="Pasif" />
                     </Form.Item>
                   </Col>
-                  <Col span={12}>
+                  <Col xs={24} sm={12}>
                     <Form.Item name="is_default" label="Varsayılan" valuePropName="checked">
                       <Switch checkedChildren="Evet" unCheckedChildren="Hayır" />
                     </Form.Item>
@@ -504,7 +509,7 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
                     ardından kalan derslere devam eder. Önce <strong>Önizle</strong>, sonra <strong>Oluştur</strong>.
                   </p>
                   <Row gutter={[12, 12]}>
-                    <Col span={8}>
+                    <Col xs={24} sm={12} md={8}>
                       <label className="ds-field-label">Başlangıç</label>
                       <TimePicker
                         style={{ width: '100%' }}
@@ -515,27 +520,35 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
                         }
                       />
                     </Col>
-                    <Col span={8}>
+                    <Col xs={24} sm={12} md={8}>
                       <label className="ds-field-label">Ders Süresi (dk)</label>
                       <InputNumber
                         style={{ width: '100%' }}
                         min={10}
                         max={120}
                         value={generator.lesson_duration}
-                        onChange={(v) => setGenerator((g) => ({ ...g, lesson_duration: Number(v) || 40 }))}
+                        onChange={(v) => {
+                          if (typeof v === 'number' && Number.isFinite(v)) {
+                            setGenerator((g) => ({ ...g, lesson_duration: v }));
+                          }
+                        }}
                       />
                     </Col>
-                    <Col span={8}>
+                    <Col xs={24} sm={12} md={8}>
                       <label className="ds-field-label">Teneffüs (dk)</label>
                       <InputNumber
                         style={{ width: '100%' }}
                         min={5}
                         max={30}
                         value={generator.short_break_duration}
-                        onChange={(v) => setGenerator((g) => ({ ...g, short_break_duration: Number(v) || 10 }))}
+                        onChange={(v) => {
+                          if (typeof v === 'number' && Number.isFinite(v)) {
+                            setGenerator((g) => ({ ...g, short_break_duration: v }));
+                          }
+                        }}
                       />
                     </Col>
-                    <Col span={8}>
+                    <Col xs={24} sm={12} md={8}>
                       <label className="ds-field-label">Öğle süresi (dk)</label>
                       <InputNumber
                         style={{ width: '100%' }}
@@ -543,10 +556,14 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
                         max={120}
                         disabled={!generator.lunch_break_enabled}
                         value={generator.lunch_break_duration}
-                        onChange={(v) => setGenerator((g) => ({ ...g, lunch_break_duration: Number(v) || 45 }))}
+                        onChange={(v) => {
+                          if (typeof v === 'number' && Number.isFinite(v)) {
+                            setGenerator((g) => ({ ...g, lunch_break_duration: v }));
+                          }
+                        }}
                       />
                     </Col>
-                    <Col span={8}>
+                    <Col xs={24} sm={12} md={8}>
                       <label className="ds-field-label">Öğle — kaçıncı dersten sonra?</label>
                       <InputNumber
                         style={{ width: '100%' }}
@@ -554,22 +571,28 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
                         max={15}
                         disabled={!generator.lunch_break_enabled}
                         value={generator.lunch_break_after_lesson}
-                        onChange={(v) =>
-                          setGenerator((g) => ({ ...g, lunch_break_after_lesson: Number(v) || 4 }))
-                        }
+                        onChange={(v) => {
+                          if (typeof v === 'number' && Number.isFinite(v)) {
+                            setGenerator((g) => ({ ...g, lunch_break_after_lesson: v }));
+                          }
+                        }}
                       />
                     </Col>
-                    <Col span={8}>
+                    <Col xs={24} sm={12} md={8}>
                       <label className="ds-field-label">Toplam ders sayısı</label>
                       <InputNumber
                         style={{ width: '100%' }}
                         min={1}
                         max={16}
                         value={generator.lesson_count}
-                        onChange={(v) => setGenerator((g) => ({ ...g, lesson_count: Number(v) || 8 }))}
+                        onChange={(v) => {
+                          if (typeof v === 'number' && Number.isFinite(v)) {
+                            setGenerator((g) => ({ ...g, lesson_count: v }));
+                          }
+                        }}
                       />
                     </Col>
-                    <Col span={8} style={{ display: 'flex', alignItems: 'flex-end' }}>
+                    <Col xs={24} sm={12} md={8} style={{ display: 'flex', alignItems: 'flex-end' }}>
                       <Checkbox
                         checked={generator.lunch_break_enabled}
                         onChange={(e) => setGenerator((g) => ({ ...g, lunch_break_enabled: e.target.checked }))}
@@ -597,11 +620,25 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
                       <Button size="small" onClick={handleAddRow}>
                         Satır Ekle
                       </Button>
-                      <InputNumber size="small" min={-120} max={120} value={shiftMinutes} onChange={(v) => setShiftMinutes(Number(v) || 10)} />
-                      <Button size="small" onClick={handleShift}>
+                      <InputNumber
+                        size="small"
+                        min={-120}
+                        max={120}
+                        value={shiftMinutes}
+                        onChange={(v) => setShiftMinutes(typeof v === 'number' && Number.isFinite(v) ? v : 0)}
+                      />
+                      <Button size="small" disabled={!shiftMinutes} onClick={handleShift}>
                         Saat Kaydır
                       </Button>
-                      <InputNumber size="small" min={10} max={120} value={bulkDuration} onChange={(v) => setBulkDuration(Number(v) || 40)} />
+                      <InputNumber
+                        size="small"
+                        min={10}
+                        max={120}
+                        value={bulkDuration}
+                        onChange={(v) => {
+                          if (typeof v === 'number' && Number.isFinite(v)) setBulkDuration(v);
+                        }}
+                      />
                       <Button size="small" onClick={handleBulkDuration}>
                         Toplu Süre
                       </Button>
@@ -609,7 +646,7 @@ export default function TemplateEditorDrawer({ open, templateId, onClose, onSave
                         size="small"
                         danger
                         onClick={() =>
-                          Modal.confirm({
+                          modal.confirm({
                             title: 'Tüm saatler silinsin mi?',
                             onOk: async () => {
                               await bulkDeleteTimeSlots(templateId!);

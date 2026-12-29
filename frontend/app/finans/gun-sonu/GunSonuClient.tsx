@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import ExportDropdown, { type ExportFormat } from "@/components/finans/ExportDropdown";
 import GunSonuWhatsappModal from "@/components/finans/GunSonuWhatsappModal";
@@ -230,7 +231,7 @@ function GunSonuInner({ embedded = false }: { embedded?: boolean }) {
       </div>
 
       {loading ? (
-        <div className="gs-state"><div className="gs-spinner" /><p>Yükleniyor…</p></div>
+        <PageLoadingCard label="Gün sonu raporu yükleniyor…" />
       ) : error ? (
         <div className="gs-state">
           <p className="gs-state__error">{error}</p>
@@ -244,7 +245,7 @@ function GunSonuInner({ embedded = false }: { embedded?: boolean }) {
         )
       ) : viewTab === "detay" ? (
         detayLoading ? (
-          <div className="gs-state"><div className="gs-spinner" /><p>Detay rapor yükleniyor…</p></div>
+          <PageLoadingCard label="Detay rapor yükleniyor…" />
         ) : detay ? (
           <GunSonuDetayView detay={detay} />
         ) : (

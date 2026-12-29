@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -802,11 +803,7 @@ export default function CoachDashboardPage() {
             </div>
 
             {programLoading && !program ? (
-              <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                <div className="ckp-skeleton ckp-skeleton-block" />
-                <div className="ckp-skeleton ckp-skeleton-block" />
-                <div className="ckp-skeleton ckp-skeleton-block" />
-              </div>
+              <PageLoadingCard variant="inline" label="Haftalık program yükleniyor…" />
             ) : null}
 
             {/* GÜNLÜK MOD */}

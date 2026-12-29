@@ -7,6 +7,7 @@ import { Result } from "antd";
 import dayjs from "dayjs";
 import {
   AKADEMIK_MODULE_LABEL,
+  akademikFirstVisibleTab,
   akademikPortalHomeHref,
   akademikTabHref,
   akademikVisibleGroups,
@@ -102,10 +103,15 @@ export default function AkademikOperasyonHome() {
             <span>{AKADEMIK_MODULE_LABEL}</span>
           </nav>
           <p className="akademik-hero-desc">
-            Sol menüden bir bölüm seçin; her bölümün alt ekranları sayfa içi sekmeler
-            olarak açılır.
+            Zaman yapısı, sınıf/öğretmen ataması ve haftalık program tek akışta 3 adımda kurulur.
           </p>
         </div>
+        <Link
+          href={akademikTabHref("planlama", "program-kurulumu", basePath)}
+          className="akademik-cta-link"
+        >
+          3 Adımda Program Kur
+        </Link>
       </div>
 
       {kpis && (
@@ -123,11 +129,11 @@ export default function AkademikOperasyonHome() {
         {akademikVisibleGroups().map((group) => (
           <Link
             key={group.slug}
-            href={akademikTabHref(group.slug, group.tabs[0].segment, basePath)}
+            href={akademikTabHref(group.slug, akademikFirstVisibleTab(group).segment, basePath)}
             className="akademik-home-card"
           >
             <h2>{group.label}</h2>
-            <p>{group.tabs.length} ekran</p>
+            <p>{group.tabs.filter((t) => !t.hidden).length} ekran</p>
           </Link>
         ))}
       </div>

@@ -129,10 +129,12 @@ class TcCheckView(APIView):
             return Response({"detail": "Geçerli bir TC Kimlik No giriniz (11 hane)"}, status=status.HTTP_400_BAD_REQUEST)
 
         kurum_id, sube_id = get_active_context(request)[:2]
-        if not kurum_id:
-            return Response({"detail": "Kurum bilgisi bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+        if not kurum_id or not sube_id:
+            return Response({"detail": "Kurum ve şube bilgisi bulunamadı"}, status=status.HTTP_403_FORBIDDEN)
 
-        ogrenci = Ogrenci.objects.filter(kurum_id=kurum_id, tc_kimlik_no=tc).first()
+        ogrenci = Ogrenci.objects.filter(
+            kurum_id=kurum_id, sube_id=sube_id, tc_kimlik_no=tc
+        ).first()
         if not ogrenci:
             return Response({"found": False})
 
@@ -364,13 +366,14 @@ class VeliTcCheckView(APIView):
             return Response({"detail": "Geçerli bir TC Kimlik No giriniz (11 hane)"}, status=status.HTTP_400_BAD_REQUEST)
 
         kurum_id, sube_id = get_active_context(request)[:2]
-        if not kurum_id:
-            return Response({"detail": "Kurum bilgisi bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+        if not kurum_id or not sube_id:
+            return Response({"detail": "Kurum ve şube bilgisi bulunamadı"}, status=status.HTTP_403_FORBIDDEN)
 
-        # Aynı TC ile kayıtlı velileri bul (kurum bazlı)
+        # Aynı TC ile kayıtlı velileri bul (kurum ve şube bazlı — şube izolasyonu)
         veli_kayitlari = OgrenciVeli.objects.filter(
             tc_kimlik_no=tc,
             ogrenci__kurum_id=kurum_id,
+            ogrenci__sube_id=sube_id,
         ).select_related('ogrenci').order_by('-created_at')
 
         if not veli_kayitlari.exists():
@@ -474,8 +477,16 @@ class WizardMetadataView(APIView):
         from shared.context import get_secili_kurum_id, get_secili_sube_id
 
         sube_id = get_secili_sube_id(request)
+        kurum_id = get_secili_kurum_id(request)
+        if kurum_id and getattr(request.user, 'is_authenticated', False) and not getattr(request.user, 'is_superuser', False):
+            from shared.kurum_access import user_can_access_kurum
+            if not user_can_access_kurum(request.user, kurum_id):
+                return Response({"detail": "Bu kuruma erişim yetkiniz yok."}, status=status.HTTP_403_FORBIDDEN)
         seviye_qs = SinifSeviyesi.objects.filter(aktif_mi=True)
         alan_qs = Alan.objects.filter(aktif_mi=True)
+        if kurum_id:
+            seviye_qs = seviye_qs.filter(kurum_id=kurum_id)
+            alan_qs = alan_qs.filter(kurum_id=kurum_id)
         if sube_id:
             seviye_qs = seviye_qs.filter(sube_id=sube_id)
             alan_qs = alan_qs.filter(sube_id=sube_id)
@@ -498,6 +509,8 @@ class WizardMetadataView(APIView):
 
         from apps.sinif.domain.models import Sinif
         sinif_qs = Sinif.objects.filter(aktif_mi=True).select_related("sinif_seviyesi", "alan", "egitim_yili")
+        if kurum_id:
+            sinif_qs = sinif_qs.filter(kurum_id=kurum_id)
         if sube_id:
             sinif_qs = sinif_qs.filter(sube_id=sube_id)
         siniflar = [
@@ -513,7 +526,6 @@ class WizardMetadataView(APIView):
 
         from shared.sube_access import get_allowed_subeler_for_user
 
-        kurum_id = get_secili_kurum_id(request)
         if kurum_id and getattr(request.user, 'is_authenticated', False):
             sube_qs = get_allowed_subeler_for_user(request.user, kurum_id=kurum_id)
         elif kurum_id:
@@ -778,13 +790,16 @@ class DirectRegistrationView(APIView):
                     KisiService.link_ogrenci(ogrenci)
                 else:
                     updates = []
-                    if ogrenci.sube_id != sube_id:
-                        ogrenci.sube_id = sube_id
-                        updates.append('sube_id')
                     already_walk_in = (ogrenci.kayit_turu or '') == GUNU_BIRLIK_CODE
                     # Pasif kayıt tek deneme formundan gelince liste dışarıda kalıyordu:
                     # tür güncellenmeden 201 dönülüyor, liste ise yalnız aktif tek denemeyi gösteriyor.
                     reopen_walk_in = is_walk_in and not ogrenci.aktif_mi
+                    # Aktif asil / deneme_kulubu öğrenci başka şubedeki tek denemeye eklendiğinde
+                    # şube bilgisi ve Kisi profili ezilmemelidir (cross-branch hijack koruması).
+                    preserve_existing_profile = is_walk_in and ogrenci.aktif_mi and not already_walk_in
+                    if not preserve_existing_profile and ogrenci.sube_id != sube_id:
+                        ogrenci.sube_id = sube_id
+                        updates.append('sube_id')
                     if already_walk_in or reopen_walk_in:
                         was_walk_in = already_walk_in and not is_walk_in
                         if is_walk_in:
@@ -805,27 +820,37 @@ class DirectRegistrationView(APIView):
                     elif not ogrenci.aktif_mi and not is_walk_in:
                         ogrenci.aktif_mi = True
                         updates.append('aktif_mi')
-                    if 'whatsapp_uygun' in student_data:
+                    if not preserve_existing_profile and 'whatsapp_uygun' in student_data:
                         ogrenci.whatsapp_uygun = _whatsapp_uygun_flag(student_data)
                         updates.append('whatsapp_uygun')
                     if updates:
                         ogrenci.save(update_fields=updates)
-                    if ogrenci.kisi_id:
-                        KisiService.sync_from_profile(ogrenci.kisi, {
-                            'ad': student_data['ad'],
-                            'soyad': student_data['soyad'],
-                            'dogum_tarihi': student_data.get('dogum_tarihi'),
-                            'cinsiyet': cinsiyet_code,
-                            'telefon': normalize_phone(student_data.get('telefon') or ""),
-                            'email': student_data.get('email') or '',
-                        })
-                    else:
-                        KisiService.link_ogrenci(ogrenci)
+                    if not preserve_existing_profile:
+                        if ogrenci.kisi_id:
+                            KisiService.sync_from_profile(ogrenci.kisi, {
+                                'ad': student_data['ad'],
+                                'soyad': student_data['soyad'],
+                                'dogum_tarihi': student_data.get('dogum_tarihi'),
+                                'cinsiyet': cinsiyet_code,
+                                'telefon': normalize_phone(student_data.get('telefon') or ""),
+                                'email': student_data.get('email') or '',
+                            })
+                        else:
+                            KisiService.link_ogrenci(ogrenci)
 
                 # Sınıf oluştur/bul
                 egitim_yili = EgitimYili.objects.get(id=enrollment_data["egitim_yili"])
                 sinif_seviyesi = SinifSeviyesi.objects.get(id=enrollment_data["sinif_seviyesi"])
-                alan = Alan.objects.filter(id=enrollment_data.get("alan")).first() if enrollment_data.get("alan") else None
+                alan = None
+                if enrollment_data.get("alan"):
+                    alan = Alan.objects.filter(
+                        id=enrollment_data.get("alan"),
+                        kurum_id=kurum_id,
+                        sube_id=sube_id,
+                        aktif_mi=True,
+                    ).first()
+                    if not alan:
+                        raise ValueError("Seçilen alan bulunamadı veya bu şubeye ait değil")
                 
                 sinif = None
                 sinif_id = enrollment_data.get("sinif")
@@ -1093,20 +1118,21 @@ class DirectRegistrationView(APIView):
                         )
                         if paket_turu in ("ozel_ders", "premium"):
                             try:
-                                from apps.ozel_ders.services.sync_service import (
-                                    ensure_program_from_enrollment,
-                                )
-                                ensure_program_from_enrollment(
-                                    ogrenci=ogrenci,
-                                    egitim_yili_id=egitim_yili.id,
-                                    paket_turu=paket_turu,
-                                    paket_id=db_id,
-                                    ogrenci_egitim_paketi_id=ep.id,
-                                    baslangic=giris_tarihi,
-                                    kurum_id=kurum_id,
-                                    sube_id=sube_id,
-                                    user=request.user,
-                                )
+                                with transaction.atomic():
+                                    from apps.ozel_ders.services.sync_service import (
+                                        ensure_program_from_enrollment,
+                                    )
+                                    ensure_program_from_enrollment(
+                                        ogrenci=ogrenci,
+                                        egitim_yili_id=egitim_yili.id,
+                                        paket_turu=paket_turu,
+                                        paket_id=db_id,
+                                        ogrenci_egitim_paketi_id=ep.id,
+                                        baslangic=giris_tarihi,
+                                        kurum_id=kurum_id,
+                                        sube_id=sube_id,
+                                        user=request.user,
+                                    )
                             except Exception:
                                 import logging
                                 logging.getLogger(__name__).exception(
@@ -1187,9 +1213,13 @@ class DirectRegistrationView(APIView):
                         ).first()
                         
                         if not ek_hizmet:
+                            base_kod = f"DNM_{deneme_paketi.kod}"[:40]
+                            kod = base_kod
+                            if EkHizmet.objects.filter(kurum_id=kurum_id, sube_id=sube_id, kod=kod).exists():
+                                kod = f"{base_kod[:32]}_{deneme_paketi.id}"
                             ek_hizmet = EkHizmet.objects.create(
                                 ad=f"Deneme — {deneme_paketi.ad}",
-                                kod=f"DNM_{deneme_paketi.kod}",
+                                kod=kod,
                                 hizmet_turu='deneme',
                                 kurum_id=kurum_id,
                                 sube_id=sube_id,
@@ -1336,7 +1366,7 @@ class WizardNextStudentNumberView(APIView):
         if sube_id:
             qs = qs.filter(sube_id=sube_id)
         sinif_seviyesi = get_object_or_404(qs)
-        return Response({"next_number": generate_student_number(sinif_seviyesi)})
+        return Response({"next_number": generate_student_number(sinif_seviyesi, kurum_id=kurum_id)})
 
 
 def _safe_wizard_list(fn, label: str = "liste"):
@@ -1366,12 +1396,21 @@ class WizardPackageView(APIView):
         if not egitim_yili_id:
             egitim_yili_param = request.query_params.get("egitim_yili")
             if egitim_yili_param:
-                egitim_yili_id = int(egitim_yili_param)
+                try:
+                    egitim_yili_id = int(egitim_yili_param)
+                except (TypeError, ValueError):
+                    return Response({"detail": "egitim_yili geçerli bir sayı olmalıdır"}, status=status.HTTP_400_BAD_REQUEST)
         egitim_yili_id = resolve_wizard_egitim_yili_id(egitim_yili_id, kurum_id)
 
+        try:
+            seviye_int = int(sinif_seviyesi_id) if sinif_seviyesi_id else None
+            alan_int = int(alan_id) if alan_id else None
+        except (TypeError, ValueError):
+            return Response({"detail": "Sınıf seviyesi ve alan sayısal olmalıdır"}, status=status.HTTP_400_BAD_REQUEST)
+
         inclusion_kwargs = {
-            "sinif_seviyesi_id": int(sinif_seviyesi_id) if sinif_seviyesi_id else None,
-            "alan_id": int(alan_id) if alan_id else None,
+            "sinif_seviyesi_id": seviye_int,
+            "alan_id": alan_int,
             "kurum_id": kurum_id,
             "sube_id": sube_id,
             "egitim_yili_id": egitim_yili_id,
@@ -1450,7 +1489,10 @@ class WizardDraftViewSet(viewsets.ViewSet):
         draft, err = self._get_scoped_draft(request, pk)
         if err:
             return err
-        step = int(request.data.get("step", 0))
+        try:
+            step = int(request.data.get("step", 0))
+        except (TypeError, ValueError):
+            return Response({"detail": "Geçersiz adım"}, status=status.HTTP_400_BAD_REQUEST)
 
         if step == 1:
             serializer = DraftStudentSerializer(data=request.data.get("student", {}))

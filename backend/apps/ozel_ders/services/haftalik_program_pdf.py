@@ -506,10 +506,12 @@ def preview_haftalik_program(
     ogrenci_id: int,
     kurum_id: int,
     sube_id: int,
+    payload: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    payload = collect_weekly_program(
-        ogrenci_id=ogrenci_id, kurum_id=kurum_id, sube_id=sube_id,
-    )
+    if payload is None:
+        payload = collect_weekly_program(
+            ogrenci_id=ogrenci_id, kurum_id=kurum_id, sube_id=sube_id,
+        )
     ogrenci = payload['ogrenci']
     recipients: list[dict[str, Any]] = []
 
@@ -602,7 +604,7 @@ def send_haftalik_program(
     source = MessageSource(module='ozel_ders', ref_id=f'haftalik:{ogrenci_id}')
     sent_by = getattr(user, 'id', None)
     preview = preview_haftalik_program(
-        ogrenci_id=ogrenci_id, kurum_id=kurum_id, sube_id=sube_id,
+        ogrenci_id=ogrenci_id, kurum_id=kurum_id, sube_id=sube_id, payload=payload,
     )
     selected_veli = set(veli_ids) if veli_ids is not None else None
     if include_student is None:

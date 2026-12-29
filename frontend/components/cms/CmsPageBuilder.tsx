@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type DragEvent } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   websiteCmsV2Api,
   type CmsBlock,
@@ -218,7 +219,7 @@ export default function CmsPageBuilder({ pageId, onMessage, onBack }: Props) {
     setDragIndex(null);
   };
 
-  if (loading) return <div className="wam-empty">Düzenleyici yükleniyor…</div>;
+  if (loading) return <PageLoadingCard label="Düzenleyici yükleniyor…" />;
   if (!page) return <div className="wam-empty">Sayfa bulunamadı</div>;
 
   const fields = selected ? simpleFieldsForType(selected.type) : [];

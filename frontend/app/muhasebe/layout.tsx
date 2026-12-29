@@ -13,6 +13,7 @@ import GorevEkranMesajiOverlay from "@/components/gorev/GorevEkranMesajiOverlay"
 import { ActiveKurumBranding } from "@/components/branding/KurumLogo";
 import { CommunicationChatProvider } from "@/components/communication/CommunicationChatProvider";
 import MobileTableCards from "@/components/mobile/MobileTableCards";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import "./muhasebe.css";
 
 const PAGE_TITLES: Record<string, string> = {
@@ -167,8 +168,8 @@ export default function MuhasebeLayout({ children }: { children: ReactNode }) {
 
   if (isLoading || !isAuthenticated || !canStayOnMuhasebePortal(user) || !user) {
     return (
-      <div className="muhasebe-auth-loading">
-        <div className="muhasebe-auth-spinner" />
+      <div className="muhasebe-auth-loading" style={{ padding: 24 }}>
+        <PageLoadingCard label="Muhasebe portalı yükleniyor…" style={{ maxWidth: 420 }} />
       </div>
     );
   }

@@ -50,7 +50,7 @@ def ensure_seviye_defaults(sube_id: int) -> list[OlcmeSeviyeOturumAyar]:
             preference=default_preference_for_seviye(sev),
         ))
     if created:
-        OlcmeSeviyeOturumAyar.objects.bulk_create(created)
+        OlcmeSeviyeOturumAyar.objects.bulk_create(created, ignore_conflicts=True)
         existing = {
             a.sinif_seviyesi_id: a
             for a in OlcmeSeviyeOturumAyar.objects.filter(sube_id=sube_id)

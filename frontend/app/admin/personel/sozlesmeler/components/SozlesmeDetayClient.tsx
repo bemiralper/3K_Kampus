@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Alert, Button, Skeleton, Tag } from 'antd';
+import { Alert, Button, Tag } from 'antd';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { ArrowLeftOutlined, DownloadOutlined, EditOutlined, EyeOutlined } from '@ant-design/icons';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import { downloadSozlesmePdf, fetchSozlesme } from '../services/api';
@@ -63,7 +64,7 @@ function getPlanWarnings(plan: MaasPlaniSatiri[], start: string, end: string) {
 
 export default function SozlesmeDetayClient({ sozlesmeId, activationPending }: { sozlesmeId: number; activationPending?: boolean }) {
   const { activeKurum, activeSube, activeEgitimYili, initialized } = useKurum();
-  if (!initialized) return <Skeleton active />;
+  if (!initialized) return <PageLoadingCard label="Sözleşme detayı yükleniyor…" />;
   return <ContractDetails key={`${sozlesmeId}:${activeKurum?.id}:${activeSube?.id}:${activeEgitimYili?.id}`} id={sozlesmeId} activationPending={activationPending} />;
 }
 
@@ -107,7 +108,7 @@ function ContractDetails({ id, activationPending }: { id: number; activationPend
         {back}
         {error ? <Alert type="error" showIcon message={error} action={
           <Button onClick={() => { setError(''); setAttempt(attempt + 1); }}>Tekrar dene</Button>
-        } /> : <Skeleton active paragraph={{ rows: 8 }} />}
+        } /> : <PageLoadingCard label="Sözleşme detayı yükleniyor…" />}
       </div>
     );
   }

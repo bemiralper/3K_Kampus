@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
@@ -149,15 +150,7 @@ export default function StudentLivingHomePage() {
   };
 
   if (loading) {
-    return (
-      <>
-        <div className="sp-skeleton" style={{ height: 150 }} />
-        <div className="sp-bento-grid">
-          <div className="sp-skeleton sp-col-7" style={{ height: 280 }} />
-          <div className="sp-skeleton sp-col-5" style={{ height: 280 }} />
-        </div>
-      </>
-    );
+    return <PageLoadingCard label="Ana sayfa yükleniyor…" />;
   }
 
   if (error || !home) {

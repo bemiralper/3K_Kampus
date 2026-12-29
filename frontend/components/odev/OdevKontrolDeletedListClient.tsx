@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { fetchDeletedAssignments, restoreAssignment, type DeletedAssignmentRow } from "@/lib/resources-api";
 
 const formatDatetime = (d: string | null) => {
@@ -77,7 +78,7 @@ export default function OdevKontrolDeletedListClient() {
       </header>
 
       {loading ? (
-        <div className="ok-loading">Yükleniyor...</div>
+        <PageLoadingCard label="Silinen ödevler yükleniyor…" />
       ) : error ? (
         <div className="ok-empty">
           <h3>Hata</h3>

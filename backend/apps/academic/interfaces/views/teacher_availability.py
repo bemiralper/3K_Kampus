@@ -6,7 +6,6 @@ import json
 from datetime import datetime
 
 from django.http import JsonResponse
-from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 
 from apps.academic.domain.teacher_availability import (
@@ -24,16 +23,22 @@ from apps.academic.interfaces.teacher_write_scope import owns_personel
 def _parse_date(val):
     if not val:
         return None
-    return datetime.strptime(str(val)[:10], '%Y-%m-%d').date()
+    try:
+        return datetime.strptime(str(val)[:10], '%Y-%m-%d').date()
+    except (TypeError, ValueError):
+        raise ValueError('Tarih formatı YYYY-AA-GG olmalıdır.')
 
 
-@csrf_exempt
 @require_http_methods(['GET'])
 @academic_view_permission
 def teacher_availability_teachers_api(request):
     ctx, err = mandatory_academic_context(request)
     if err:
         return err
+    aktif_only = request.GET.get('aktif_only', 'true') != 'false'
+    include_inactive_gorev = (
+        not aktif_only and request.GET.get('include_inactive_gorev', 'false') == 'true'
+    )
     data = svc.list_teachers(
         kurum_id=ctx['kurum_id'],
         sube_id=ctx['sube_id'],
@@ -41,12 +46,12 @@ def teacher_availability_teachers_api(request):
         search=request.GET.get('search', ''),
         brans=request.GET.get('brans', ''),
         sozlesme_turu=request.GET.get('sozlesme_turu', ''),
-        aktif_only=request.GET.get('aktif_only', 'true') != 'false',
+        aktif_only=aktif_only,
+        include_inactive_gorev=include_inactive_gorev,
     )
     return JsonResponse({'success': True, 'data': data, 'count': len(data)})
 
 
-@csrf_exempt
 @require_http_methods(['GET'])
 @academic_view_permission
 def teacher_availability_detail_api(request, personel_id):
@@ -131,7 +136,6 @@ def teacher_availability_detail_api(request, personel_id):
     })
 
 
-@csrf_exempt
 @require_http_methods(['GET'])
 @academic_view_permission
 def teacher_availability_grid_api(request, personel_id, calendar_id):
@@ -153,7 +157,6 @@ def teacher_availability_grid_api(request, personel_id, calendar_id):
     return JsonResponse({'success': True, 'data': structure})
 
 
-@csrf_exempt
 @require_http_methods(['PUT', 'POST'])
 @academic_view_permission
 def teacher_availability_save_api(request, personel_id):
@@ -169,10 +172,27 @@ def teacher_availability_save_api(request, personel_id):
         return JsonResponse({'success': False, 'error': 'Geçersiz JSON.'}, status=400)
 
     kind = body.get('kind', AvailabilityKind.DEFAULT)
+    if kind not in AvailabilityKind.values:
+        return JsonResponse({'success': False, 'error': 'Geçersiz uygunluk türü.'}, status=400)
     set_id = body.get('set_id')
-    calendar_ids = body.get('calendar_ids') or []
+    calendar_ids_raw = body.get('calendar_ids') or []
     cells = body.get('cells') or {}
-    force_save = body.get('force_save', False)
+    if not isinstance(calendar_ids_raw, list):
+        return JsonResponse({'success': False, 'error': 'calendar_ids liste olmalıdır.'}, status=400)
+    try:
+        calendar_ids = [int(cid) for cid in calendar_ids_raw]
+    except (TypeError, ValueError):
+        return JsonResponse({'success': False, 'error': 'calendar_ids geçerli tam sayılar içermelidir.'}, status=400)
+    if not isinstance(cells, dict):
+        return JsonResponse({'success': False, 'error': 'cells nesne olmalıdır.'}, status=400)
+    try:
+        valid_from = _parse_date(body.get('valid_from'))
+        valid_until = _parse_date(body.get('valid_until'))
+    except ValueError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+    if valid_from and valid_until and valid_from > valid_until:
+        return JsonResponse({'success': False, 'error': 'Başlangıç tarihi bitiş tarihinden sonra olamaz.'}, status=400)
+    force_save = bool(body.get('force_save', False))
 
     contract = svc.get_active_contract(
         personel_id,
@@ -230,8 +250,8 @@ def teacher_availability_save_api(request, personel_id):
         calendar_ids=calendar_ids,
         cells=cells,
         title=body.get('title') or av_set.title,
-        valid_from=_parse_date(body.get('valid_from')),
-        valid_until=_parse_date(body.get('valid_until')),
+        valid_from=valid_from,
+        valid_until=valid_until,
     )
 
     payload = svc.serialize_availability_set(
@@ -265,7 +285,6 @@ def teacher_availability_save_api(request, personel_id):
     })
 
 
-@csrf_exempt
 @require_http_methods(['DELETE'])
 @academic_view_permission
 def teacher_availability_temp_delete_api(request, personel_id, set_id):

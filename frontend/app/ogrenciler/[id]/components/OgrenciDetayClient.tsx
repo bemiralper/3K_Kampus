@@ -268,6 +268,7 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
             ogrenciId={data.id}
             ogrenciAd={data.tam_ad}
             ogrenciTelefon={data.telefon}
+            ogrenciWhatsappUygun={data.whatsapp_uygun !== false}
             veliler={data.veliler}
           />
         );
@@ -308,7 +309,7 @@ export default function OgrenciDetayClient({ data: initialData }: { data: Ogrenc
       </div>
 
       {actionNotice && (
-        <div role="status" className={`ogd-notice ${actionNotice.kind === 'ok' ? 'is-ok' : 'is-err'}`}>
+        <div role={actionNotice.kind === 'err' ? 'alert' : 'status'} className={`ogd-notice ${actionNotice.kind === 'ok' ? 'is-ok' : 'is-err'}`}>
           <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
             <CheckCircle2 size={16} strokeWidth={2.2} />
             {actionNotice.text}

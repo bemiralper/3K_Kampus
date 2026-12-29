@@ -22,6 +22,7 @@ export const ModulePermissions = {
     WRITE: 'ogrenci.write',
     DELETE: 'ogrenci.delete',
     NOTES: 'ogrenci.notes',
+    EXPORT: 'ogrenci.export',
     MANAGE: 'ogrenci.manage',
   },
   

@@ -16,7 +16,7 @@ from rest_framework.decorators import api_view, authentication_classes, permissi
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
-from shared.permissions import OlcmeModulePermission
+from shared.permissions import OlcmeManagePermission, OlcmeModulePermission
 
 from ..interfaces.sube_context import get_exam_or_response, mandatory_olcme_context
 from ..models import ExamParticipant, OptikDaireSablon, OptikYaziciProfili
@@ -91,6 +91,23 @@ def _load(request, sablon_pk):
     return ctx, sablon, None
 
 
+def _safe_storage_delete(storage, name: str) -> None:
+    try:
+        storage.delete(name)
+    except Exception:
+        pass
+
+
+def _parse_bool(raw) -> bool:
+    if isinstance(raw, bool):
+        return raw
+    if isinstance(raw, (int, float)):
+        return bool(raw)
+    if isinstance(raw, str):
+        return raw.strip().lower() in ('1', 'true', 'yes', 'on', 'evet')
+    return False
+
+
 def _read_upload(uploaded):
     if uploaded is None:
         raise ValueError('Form dosyası seçin.')
@@ -102,7 +119,7 @@ def _read_upload(uploaded):
     if name.endswith('.pdf') or raw.startswith(b'%PDF'):
         if not raw.startswith(b'%PDF'):
             raise ValueError('Dosya geçerli bir PDF değil.')
-        return 'pdf'
+        return 'pdf', raw
     if name.endswith('.png') or raw.startswith(b'\x89PNG'):
         tur = 'png'
     elif name.endswith(('.jpg', '.jpeg')) or raw.startswith(b'\xff\xd8'):
@@ -111,9 +128,9 @@ def _read_upload(uploaded):
         raise ValueError('Yalnızca PDF, PNG veya JPG yüklenebilir.')
     try:
         Image.open(BytesIO(raw)).verify()
-    except (UnidentifiedImageError, OSError, ValueError):
-        raise ValueError('Görsel dosyası açılamadı.')
-    return tur
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
+        raise ValueError('Görsel dosyası açılamadı veya boyut sınırını aşıyor.')
+    return tur, raw
 
 
 def _sayfa_no(raw, sayfa_sayisi: int) -> int:
@@ -176,7 +193,7 @@ def _profil_dict(row):
 
 @api_view(['GET', 'POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated, OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeManagePermission])
 def optik_yazici_profilleri(request):
     ctx, err = mandatory_olcme_context(request)
     if err:
@@ -193,23 +210,27 @@ def optik_yazici_profilleri(request):
         return Response({'error': str(exc)}, status=400)
     if qs.filter(ad=ad).exists():
         return Response({'error': 'Bu adda yazıcı profili zaten var.'}, status=400)
-    varsayilan = bool(request.data.get('varsayilan')) or not qs.exists()
-    with transaction.atomic():
-        if varsayilan:
-            qs.update(varsayilan=False)
-        row = OptikYaziciProfili.objects.create(
-            kurum_id=ctx['kurum_id'],
-            ad=ad,
-            kalibrasyon=kalibrasyon,
-            varsayilan=varsayilan,
-            son_kalite=request.data.get('son_kalite') if isinstance(request.data.get('son_kalite'), dict) else {},
-        )
+    varsayilan = _parse_bool(request.data.get('varsayilan')) or not qs.exists()
+    from django.db import IntegrityError
+    try:
+        with transaction.atomic():
+            if varsayilan:
+                qs.update(varsayilan=False)
+            row = OptikYaziciProfili.objects.create(
+                kurum_id=ctx['kurum_id'],
+                ad=ad,
+                kalibrasyon=kalibrasyon,
+                varsayilan=varsayilan,
+                son_kalite=request.data.get('son_kalite') if isinstance(request.data.get('son_kalite'), dict) else {},
+            )
+    except IntegrityError:
+        return Response({'error': 'Aynı anda profil kaydı çakıştı. Tekrar deneyin.'}, status=409)
     return Response(_profil_dict(row), status=201)
 
 
 @api_view(['PATCH', 'DELETE'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated, OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeManagePermission])
 def optik_yazici_profili_detail(request, profil_pk):
     ctx, err = mandatory_olcme_context(request)
     if err:
@@ -235,18 +256,22 @@ def optik_yazici_profili_detail(request, profil_pk):
     if 'son_kalite' in request.data and isinstance(request.data.get('son_kalite'), dict):
         row.son_kalite = request.data['son_kalite']
     if 'aktif' in request.data:
-        row.aktif = bool(request.data.get('aktif'))
-    with transaction.atomic():
-        if request.data.get('varsayilan'):
-            OptikYaziciProfili.objects.filter(kurum_id=ctx['kurum_id']).exclude(pk=row.pk).update(varsayilan=False)
-            row.varsayilan = True
-        row.save()
+        row.aktif = _parse_bool(request.data.get('aktif'))
+    from django.db import IntegrityError
+    try:
+        with transaction.atomic():
+            if _parse_bool(request.data.get('varsayilan')):
+                OptikYaziciProfili.objects.filter(kurum_id=ctx['kurum_id']).exclude(pk=row.pk).update(varsayilan=False)
+                row.varsayilan = True
+            row.save()
+    except IntegrityError:
+        return Response({'error': 'Aynı anda profil kaydı çakıştı. Tekrar deneyin.'}, status=409)
     return Response(_profil_dict(row))
 
 
 @api_view(['GET', 'POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated, OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeManagePermission])
 def optik_daire_list(request):
     ctx, err = mandatory_olcme_context(request)
     if err:
@@ -262,9 +287,7 @@ def optik_daire_list(request):
         return Response({'error': 'Bu adda bir şablon zaten var. Üzerine yazılmadı.'}, status=400)
     uploaded = request.FILES.get('kaynak') or request.FILES.get('dosya')
     try:
-        tur = _read_upload(uploaded)
-        raw = uploaded.read()
-        uploaded.seek(0)
+        tur, raw = _read_upload(uploaded)
         olcu = kaynak_olcusu(raw, tur, 1)
         sayfa = _sayfa_no(request.data.get('sayfa_no') or request.POST.get('sayfa_no'), olcu['sayfa_sayisi'])
         if tur == 'pdf' and sayfa != 1:
@@ -309,7 +332,7 @@ def optik_daire_list(request):
 
 @api_view(['GET', 'PATCH', 'DELETE'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated, OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeManagePermission])
 def optik_daire_detail(request, sablon_pk):
     _ctx, sablon, err = _load(request, sablon_pk)
     if err:
@@ -341,7 +364,7 @@ def optik_daire_detail(request, sablon_pk):
         return Response({'error': 'Bu adda bir şablon zaten var. Üzerine yazılmadı.'}, status=400)
     sablon.ad = ad
     if 'aktif' in request.data:
-        sablon.aktif = bool(request.data.get('aktif'))
+        sablon.aktif = _parse_bool(request.data.get('aktif'))
     if 'yazici_profili_id' in request.data:
         raw_profil = request.data.get('yazici_profili_id')
         if raw_profil in (None, ''):
@@ -360,15 +383,14 @@ def optik_daire_detail(request, sablon_pk):
     uploaded = request.FILES.get('kaynak')
     if uploaded:
         try:
-            tur = _read_upload(uploaded)
-            raw = uploaded.read()
-            uploaded.seek(0)
+            tur, raw = _read_upload(uploaded)
             olcu = kaynak_olcusu(raw, tur, 1)
             sayfa = 1 if tur != 'pdf' else _sayfa_no(request.data.get('sayfa_no', 1), olcu['sayfa_sayisi'])
             if tur == 'pdf' and sayfa != 1:
                 olcu = kaynak_olcusu(raw, tur, sayfa)
-        except ValueError as exc:
-            return Response({'error': str(exc)}, status=400)
+        except Exception as exc:
+            msg = str(exc) if isinstance(exc, ValueError) else 'Kaynak dosya açılamadı veya bozuk.'
+            return Response({'error': msg}, status=400)
         old_source_name = sablon.kaynak.name if sablon.kaynak else None
         sablon.kaynak = uploaded
         sablon.kaynak_tur = tur
@@ -384,20 +406,23 @@ def optik_daire_detail(request, sablon_pk):
         if sablon.kaynak_tur == 'pdf' and sayfa != sablon.sayfa_no:
             try:
                 olcu = kaynak_olcusu(_kaynak_oku(sablon), 'pdf', sayfa)
-            except ValueError as exc:
-                return Response({'error': str(exc)}, status=400)
+            except Exception as exc:
+                msg = str(exc) if isinstance(exc, ValueError) else 'PDF sayfası okunamadı.'
+                return Response({'error': msg}, status=400)
             sablon.sayfa_genislik_mm = Decimal(str(olcu['genislik_mm']))
             sablon.sayfa_yukseklik_mm = Decimal(str(olcu['yukseklik_mm']))
         sablon.sayfa_no = sayfa
-    sablon.save()
-    if old_source_name and old_source_name != sablon.kaynak.name:
-        sablon.kaynak.storage.delete(old_source_name)
+    with transaction.atomic():
+        sablon.save()
+        if old_source_name and old_source_name != sablon.kaynak.name:
+            storage = sablon.kaynak.storage
+            transaction.on_commit(lambda: _safe_storage_delete(storage, old_source_name))
     return Response(_sablon_dict(sablon, with_belge=True))
 
 
 @api_view(['PUT'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated, OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeManagePermission])
 def optik_daire_belge(request, sablon_pk):
     _ctx, sablon, err = _load(request, sablon_pk)
     if err:
@@ -414,12 +439,19 @@ def optik_daire_belge(request, sablon_pk):
     with transaction.atomic():
         sablon.belge = belge
         if (
-            sablon.yazici_profili
-            and sablon.yazici_profili.aktif
+            sablon.yazici_profili_id
             and isinstance(belge.get('kalibrasyon'), dict)
         ):
-            sablon.yazici_profili.kalibrasyon.update(belge['kalibrasyon'])
-            sablon.yazici_profili.save(update_fields=['kalibrasyon', 'updated_at'])
+            profil = OptikYaziciProfili.objects.select_for_update().filter(
+                pk=sablon.yazici_profili_id,
+                kurum_id=sablon.kurum_id,
+                aktif=True,
+            ).first()
+            if profil is not None:
+                merged = dict(profil.kalibrasyon or {})
+                merged.update(belge['kalibrasyon'])
+                profil.kalibrasyon = merged
+                profil.save(update_fields=['kalibrasyon', 'updated_at'])
         sablon.save(update_fields=['belge', 'updated_at'])
     data = _sablon_dict(sablon, with_belge=True)
     data['uyarilar'] = uyarilar
@@ -446,7 +478,7 @@ def optik_daire_layout(request, sablon_pk):
         # Form görselinin üstü gerçek milimetredir. Yazıcı payı yalnız işaret
         # baskısına eklenir. Editör form_uzayi isterse ölçek ve ofset tuvale girmez;
         # aksi halde şablondaki kalibrasyon bütün daireleri birlikte kaydırır.
-        form_uzayi = bool(request.data.get('form_uzayi')) if isinstance(request.data, dict) else False
+        form_uzayi = _parse_bool(request.data.get('form_uzayi')) if isinstance(request.data, dict) else False
         if form_uzayi:
             belge = deepcopy(belge)
             belge['kalibrasyon'] = {
@@ -500,7 +532,7 @@ def optik_daire_layout(request, sablon_pk):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated, OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeManagePermission])
 def optik_daire_kopyala(request, sablon_pk):
     ctx, sablon, err = _load(request, sablon_pk)
     if err:
@@ -547,7 +579,14 @@ def optik_daire_sayfa(request, sablon_pk):
         info = raster_kaynak(_kaynak_oku(sablon), sablon.kaynak_tur, sayfa)
     except ValueError as exc:
         return Response({'error': str(exc)}, status=400)
-    response = HttpResponse(info['png'], content_type='image/png')
+    if _parse_bool(request.GET.get('preview')):
+        from ..services.daire_dizisi_raster import encode_preview_jpeg
+        body = encode_preview_jpeg(info['png'])
+        content_type = 'image/jpeg'
+    else:
+        body = info['png']
+        content_type = 'image/png'
+    response = HttpResponse(body, content_type=content_type)
     response['Cache-Control'] = 'private, max-age=300'
     response['X-Sayfa-Genislik-Mm'] = str(info['genislik_mm'])
     response['X-Sayfa-Yukseklik-Mm'] = str(info['yukseklik_mm'])
@@ -560,7 +599,7 @@ def optik_daire_sayfa(request, sablon_pk):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated, OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeManagePermission])
 def optik_daire_algila(request, sablon_pk):
     _ctx, sablon, err = _load(request, sablon_pk)
     if err:
@@ -569,7 +608,7 @@ def optik_daire_algila(request, sablon_pk):
         sayfa = _sayfa_no(request.data.get('sayfa_no', sablon.sayfa_no), sablon.sayfa_sayisi)
         kaynak = _kaynak_oku(sablon)
         info = raster_kaynak(kaynak, sablon.kaynak_tur, sayfa)
-        if request.data.get('sadece_iz'):
+        if _parse_bool(request.data.get('sadece_iz')):
             sonuc = {'daireler': [], 'diziler': [], 'uyari': ''}
         else:
             sonuc = daireleri_algila(info['png'], info['genislik_mm'], info['yukseklik_mm'])
@@ -579,7 +618,7 @@ def optik_daire_algila(request, sablon_pk):
             iz_png, iz_w, iz_h = info['png'], info['genislik_mm'], info['yukseklik_mm']
         sonuc['izler'] = izleri_algila_coklu(iz_png, float(iz_w), float(iz_h))
         sonuc['iz'] = next((item for item in sonuc['izler'] if item.get('kenar') == 'sol'), None)
-        if request.data.get('sadece_iz') and not sonuc['iz']:
+        if _parse_bool(request.data.get('sadece_iz')) and not sonuc['iz']:
             sonuc['uyari'] = 'Sol kenarda kesikli iz bulunamadı.'
     except ValueError as exc:
         return Response({'error': str(exc)}, status=400)
@@ -589,7 +628,7 @@ def optik_daire_algila(request, sablon_pk):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated, OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeManagePermission])
 def optik_daire_fmt(request, sablon_pk):
     """FMT satır/sütun dosyasından alanları kurar. Şablonu kaydetmez."""
     _ctx, sablon, err = _load(request, sablon_pk)
@@ -606,6 +645,8 @@ def optik_daire_fmt(request, sablon_pk):
         dosya = 'form.fmt'
         if not isinstance(raw, str) or not raw.strip():
             return Response({'error': 'FMT dosyası seçin.'}, status=400)
+        if len(raw.encode('utf-8')) > 256 * 1024:
+            return Response({'error': 'FMT içeriği 256 KB sınırını aşıyor.'}, status=400)
     kenar = None
     data = request.data if isinstance(getattr(request, 'data', None), dict) else {}
     if data.get('x0_mm') not in (None, '') and data.get('y0_mm') not in (None, ''):
@@ -632,7 +673,7 @@ def optik_daire_fmt(request, sablon_pk):
 
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
-@permission_classes([IsAuthenticated, OlcmeModulePermission])
+@permission_classes([IsAuthenticated, OlcmeManagePermission])
 def optik_daire_tarama_kalibrasyon(request, sablon_pk):
     """Kayıtlı şablonla basılıp taranan sayfadan kalibrasyon önerisi. Kaydetmez."""
     _ctx, sablon, err = _load(request, sablon_pk)
@@ -640,8 +681,7 @@ def optik_daire_tarama_kalibrasyon(request, sablon_pk):
         return err
     uploaded = request.FILES.get('tarama')
     try:
-        _read_upload(uploaded)
-        raw = uploaded.read()
+        _tur, raw = _read_upload(uploaded)
         sonuc = tarama_kalibrasyon(
             raw,
             sablon.belge or {},
@@ -650,6 +690,8 @@ def optik_daire_tarama_kalibrasyon(request, sablon_pk):
         )
     except ValueError as exc:
         return Response({'error': str(exc)}, status=400)
+    except Exception:
+        return Response({'error': 'Tarama dosyası işlenemedi.'}, status=400)
     return Response(sonuc)
 
 

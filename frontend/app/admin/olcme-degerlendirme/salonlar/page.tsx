@@ -28,6 +28,7 @@ import { TanimConfirmModal } from '@/components/olcme/tanimlar/TanimlarModal';
 import t from '@/components/olcme/tanimlar/tanimlar.module.css';
 import UnsavedChangesModal from '@/components/UnsavedChangesModal';
 import { useUnsavedChangesGuard } from '@/lib/hooks/useUnsavedChangesGuard';
+import { useOlcmePermissions } from '@/components/olcme/useOlcmePath';
 import { trFold } from '@/lib/text-format';
 import s from './salonlar.module.css';
 
@@ -49,6 +50,7 @@ function sameSeats(a: number[] | undefined, b: number[] | undefined) {
 }
 
 export default function SinavSalonlariPage() {
+  const { canWrite } = useOlcmePermissions();
   const [salonlar, setSalonlar] = useState<DenemeSalon[]>([]);
   const [missingRooms, setMissingRooms] = useState<MissingRoom[]>([]);
   const [addingMissing, setAddingMissing] = useState<string | null>(null);
@@ -168,7 +170,9 @@ export default function SinavSalonlariPage() {
       handleDirtyChange(deleteTarget.id, false);
       showToast(`${deleteTarget.name} katalogdan kaldırıldı.`);
       setDeleteTarget(null);
-      examApi.denemeSalonlariOzet().then(ozet => setMissingRooms(ozet.missing_rooms || [])).catch(() => undefined);
+      examApi.denemeSalonlariOzet()
+        .then(ozet => setMissingRooms(ozet.missing_rooms || []))
+        .catch(err => setError(prev => prev || (err instanceof Error ? err.message : 'Eksik salon özeti alınamadı.')));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Salon silinemedi.');
     } finally {
@@ -192,6 +196,7 @@ export default function SinavSalonlariPage() {
               <p className={t.heroSub}>Kapasite ve pasif sıraları yönetin.</p>
             </div>
           </div>
+          {!canWrite && <span className={t.pill}>Salt okunur</span>}
           {anyDirty && <span className={`${t.pill} ${t.pillWarn}`}>Kaydedilmemiş değişiklik</span>}
         </div>
         <div className={t.metrics}>
@@ -238,15 +243,17 @@ export default function SinavSalonlariPage() {
                       {item.usage_count} sınavda kullanıldı · önerilen kapasite {item.suggested_capacity}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    className={t.btnGhost}
-                    disabled={addingMissing !== null}
-                    onClick={() => void addMissingToCatalog(item)}
-                  >
-                    <Plus size={14} />
-                    {addingMissing === item.name ? 'Ekleniyor…' : 'Kataloğa ekle'}
-                  </button>
+                  {canWrite && (
+                    <button
+                      type="button"
+                      className={t.btnGhost}
+                      disabled={addingMissing !== null}
+                      onClick={() => void addMissingToCatalog(item)}
+                    >
+                      <Plus size={14} />
+                      {addingMissing === item.name ? 'Ekleniyor…' : 'Kataloğa ekle'}
+                    </button>
+                  )}
                 </div>
               ))}
             </div>
@@ -254,13 +261,15 @@ export default function SinavSalonlariPage() {
         </section>
       )}
 
-      <NewSalonCard
-        onCreated={row => {
-          sortIn(row);
-          showToast(`${row.name} kaydedildi.`);
-        }}
-        onError={setError}
-      />
+      {canWrite && (
+        <NewSalonCard
+          onCreated={row => {
+            sortIn(row);
+            showToast(`${row.name} kaydedildi.`);
+          }}
+          onError={setError}
+        />
+      )}
 
       <section className={t.card}>
         <div className={t.cardHead}>
@@ -325,6 +334,7 @@ export default function SinavSalonlariPage() {
                 <SalonCard
                   key={salon.id}
                   salon={salon}
+                  canWrite={canWrite}
                   onDirtyChange={handleDirtyChange}
                   onSaved={row => {
                     sortIn(row);
@@ -499,12 +509,14 @@ function NewSalonCard({
 
 function SalonCard({
   salon,
+  canWrite,
   onDirtyChange,
   onSaved,
   onRequestDelete,
   onError,
 }: {
   salon: DenemeSalon;
+  canWrite: boolean;
   onDirtyChange: (id: number, dirty: boolean) => void;
   onSaved: (row: DenemeSalon) => void;
   onRequestDelete: () => void;
@@ -648,33 +660,35 @@ function SalonCard({
           {showGrid ? 'Izgarayı gizle' : 'Sıra ızgarası'}
         </button>
 
-        <div className={s.salonActions}>
-          {dirty && (
-            <button type="button" className={t.btnGhost} onClick={reset} disabled={saving}>
-              <RotateCcw size={13} />
-              Sıfırla
+        {canWrite && (
+          <div className={s.salonActions}>
+            {dirty && (
+              <button type="button" className={t.btnGhost} onClick={reset} disabled={saving}>
+                <RotateCcw size={13} />
+                Sıfırla
+              </button>
+            )}
+            <button
+              type="button"
+              className={dirty ? t.btnPrimary : t.btnGhost}
+              disabled={saving || !dirty}
+              onClick={() => void save()}
+            >
+              <Save size={13} />
+              {saving ? 'Kaydediliyor…' : 'Kaydet'}
             </button>
-          )}
-          <button
-            type="button"
-            className={dirty ? t.btnPrimary : t.btnGhost}
-            disabled={saving || !dirty}
-            onClick={() => void save()}
-          >
-            <Save size={13} />
-            {saving ? 'Kaydediliyor…' : 'Kaydet'}
-          </button>
-          <button
-            type="button"
-            className={t.btnDanger}
-            disabled={saving}
-            onClick={onRequestDelete}
-            aria-label={`${salon.name} salonunu sil`}
-          >
-            <Trash2 size={13} />
-            Sil
-          </button>
-        </div>
+            <button
+              type="button"
+              className={t.btnDanger}
+              disabled={saving}
+              onClick={onRequestDelete}
+              aria-label={`${salon.name} salonunu sil`}
+            >
+              <Trash2 size={13} />
+              Sil
+            </button>
+          </div>
+        )}
       </div>
     </article>
   );

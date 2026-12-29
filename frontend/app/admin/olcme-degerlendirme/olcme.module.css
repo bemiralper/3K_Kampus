@@ -146,14 +146,14 @@
   white-space: nowrap;
 }
 .chip:hover {
-  border-color: var(--primary, #0262a7);
-  background: rgba(2,98,167,.04);
+  border-color: var(--ui-hover-border, var(--primary, #0262a7));
+  background: var(--ui-hover-bg, rgba(2, 98, 167, .04));
 }
 .chipActive {
   composes: chip;
-  border: 2px solid var(--primary, #0262a7);
-  background: rgba(2,98,167,.08);
-  color: var(--primary, #0262a7);
+  border: 2px solid var(--ui-hover-border, var(--primary, #0262a7));
+  background: var(--ui-hover-bg, rgba(2, 98, 167, .08));
+  color: var(--ui-hover-text, var(--primary, #0262a7));
   font-weight: 600;
 }
 
@@ -164,8 +164,8 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, var(--primary, #0262a7) 0%, #0085e0 100%);
-  color: #fff;
+  background: var(--ui-active-bg, linear-gradient(135deg, var(--primary, #0262a7) 0%, #0085e0 100%));
+  color: var(--ui-active-text, #fff);
   border-radius: 50%;
   font-size: 12px;
   font-weight: 700;
@@ -426,11 +426,11 @@
   border-right: 1px solid var(--border, #dfe6ef);
 }
 .prefBtn:last-child { border-right: none; }
-.prefBtn:hover { background: rgba(2,98,167,.04); }
+.prefBtn:hover { background: var(--ui-hover-bg, rgba(2, 98, 167, .04)); }
 .prefBtnActive {
   composes: prefBtn;
-  background: linear-gradient(135deg, var(--primary, #0262a7) 0%, #0085e0 100%);
-  color: #fff;
+  background: var(--ui-active-bg, linear-gradient(135deg, var(--primary, #0262a7) 0%, #0085e0 100%));
+  color: var(--ui-active-text, #fff);
   font-weight: 600;
 }
 
@@ -887,11 +887,11 @@
   border-right: none;
 }
 .akStep:hover {
-  background: rgba(2,98,167,.03);
+  background: var(--ui-hover-bg, rgba(2, 98, 167, .03));
 }
 .akStepActive {
-  background: linear-gradient(135deg, var(--primary, #0262a7) 0%, #0085e0 100%) !important;
-  color: #fff !important;
+  background: var(--ui-active-bg, linear-gradient(135deg, var(--primary, #0262a7) 0%, #0085e0 100%)) !important;
+  color: var(--ui-active-text, #fff) !important;
   font-weight: 600;
 }
 .akStepActive .akStepNum {
@@ -1738,13 +1738,13 @@
 }
 
 /* ── Ek mapping renkleri (4–11) ──────────────────────────────────────────── */
-.mapColor4 { background: rgba(139, 92, 246, 0.08); border-color: rgba(139, 92, 246, 0.3); }
-.mapColor5 { background: rgba(236, 72, 153, 0.08); border-color: rgba(236, 72, 153, 0.3); }
+.mapColor4 { background: rgba(8, 145, 178, 0.08); border-color: rgba(8, 145, 178, 0.3); }
+.mapColor5 { background: rgba(217, 119, 6, 0.08); border-color: rgba(217, 119, 6, 0.3); }
 .mapColor6 { background: rgba(6, 182, 212, 0.08); border-color: rgba(6, 182, 212, 0.3); }
 .mapColor7 { background: rgba(132, 204, 22, 0.08); border-color: rgba(132, 204, 22, 0.3); }
 
-.mapLabelColor4 { background: #8b5cf6; color: #fff; }
-.mapLabelColor5 { background: #ec4899; color: #fff; }
+.mapLabelColor4 { background: #0891b2; color: #fff; }
+.mapLabelColor5 { background: #d97706; color: #fff; }
 .mapLabelColor6 { background: #06b6d4; color: #fff; }
 .mapLabelColor7 { background: #84cc16; color: #fff; }
 
@@ -3128,7 +3128,7 @@
   z-index: 3;
 }
 .compBarFillSinif {
-  background: rgba(124, 58, 237, 0.25);
+  background: rgba(8, 145, 178, 0.3);
   z-index: 2;
 }
 .compBarFillKurum {
@@ -3155,7 +3155,7 @@
   border-radius: 2px;
 }
 .compBarLegend .legendStudent::before { background: #0262a7; }
-.compBarLegend .legendSinif::before { background: rgba(124, 58, 237, 0.5); }
+.compBarLegend .legendSinif::before { background: rgba(8, 145, 178, 0.6); }
 .compBarLegend .legendKurum::before { background: rgba(245, 158, 11, 0.5); }
 
 /* ── Verimlilik / İstatistik mini kartlar ────────────────────────────── */
@@ -3352,7 +3352,7 @@
 }
 .trendChartFill {
   width: 100%;
-  background: linear-gradient(180deg, #7c3aed, #a78bfa);
+  background: var(--ui-active-bg, linear-gradient(180deg, #0262a7, #38bdf8));
   border-radius: 4px 4px 0 0;
   transition: height 0.5s ease;
   min-height: 3px;
@@ -3604,8 +3604,8 @@
   border-radius: 50%;
   font-weight: 700;
   font-size: 12px;
-  background: linear-gradient(135deg, var(--primary, #0262a7), #0085e0);
-  color: #fff;
+  background: var(--ui-active-bg, linear-gradient(135deg, var(--primary, #0262a7), #0085e0));
+  color: var(--ui-active-text, #fff);
 }
 
 .otAnswerBadge[data-answer="INVALID"] {
@@ -4093,8 +4093,8 @@
 
 /* ── Puan Katsayıları (/ayarlar) — Açık & Koyu Tema + 320px Responsive ─── */
 .ayarHero {
-  background: linear-gradient(135deg, #0061a6 0%, #0284c7 100%);
-  color: #ffffff;
+  background: var(--ui-active-bg, linear-gradient(135deg, #0061a6 0%, #0284c7 100%));
+  color: var(--ui-active-text, #ffffff);
   border-radius: 16px;
   padding: 18px 20px;
   margin-bottom: 18px;

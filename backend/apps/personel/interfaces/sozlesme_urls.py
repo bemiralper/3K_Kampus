@@ -12,6 +12,7 @@ urlpatterns = [
     path('stats/', v.api_sozlesme_stats, name='sozlesme_stats'),
     path('helper-data/', v.api_sozlesme_helper_data, name='sozlesme_helper_data'),
     path('<int:pk>/', v.api_sozlesme_detail, name='sozlesme_detail'),
+    path('<int:pk>/fesih-etkisi/', v.api_sozlesme_fesih_etkisi, name='sozlesme_fesih_etkisi'),
     path('<int:pk>/durum/', v.api_sozlesme_durum, name='sozlesme_durum'),
     path('<int:pk>/taslak/', v.api_sozlesme_taslak, name='sozlesme_taslak'),
     path('<int:pk>/print-token/', v.api_sozlesme_print_token, name='sozlesme_print_token'),

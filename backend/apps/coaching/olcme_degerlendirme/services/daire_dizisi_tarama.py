@@ -75,6 +75,8 @@ def _kayit(iz_form: dict, iz_tarama: dict) -> tuple[float, float, float]:
     my = sum(p[1] for p in pairs) / n
     sxx = sum((p[0] - mx) ** 2 for p in pairs)
     a = sum((p[0] - mx) * (p[1] - my) for p in pairs) / sxx if sxx else 1.0
+    if not a or abs(a) < 1e-6:
+        raise ValueError('Taramadaki sol iz eğimi hesaplanamadı.')
     b = my - a * mx
     left_form = float(iz_form['x_mm']) - float(iz_form.get('genislik_mm') or 0.0)
     left_tarama = float(iz_tarama['x_mm']) - float(iz_tarama.get('genislik_mm') or 0.0)
@@ -265,9 +267,9 @@ def tarama_kalibrasyon(raw: bytes, belge: dict, form_w_mm: float, form_h_mm: flo
         qy = [h['q'][1] for h, _ in pairs]
         sx, ox = _eksen(qx, [ink[0] for _, ink in pairs])
         sy, oy = _eksen(qy, [ink[1] for _, ink in pairs])
-        if max(qx) - min(qx) < 25:
+        if max(qx) - min(qx) < 25 or abs(sx) < 1e-6:
             sx, ox = 1.0, median(ink[0] - q for q, (_, ink) in zip(qx, pairs))
-        if max(qy) - min(qy) < 40:
+        if max(qy) - min(qy) < 40 or abs(sy) < 1e-6:
             sy, oy = 1.0, median(ink[1] - q for q, (_, ink) in zip(qy, pairs))
         model = (sx, ox, sy, oy)
     if len(pairs) < 6:

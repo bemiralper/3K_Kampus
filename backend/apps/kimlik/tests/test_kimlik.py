@@ -123,11 +123,32 @@ class KimlikResolverTests(TestCase):
 
 class KimlikApiTests(TestCase):
     def setUp(self):
+        from apps.personel.domain.models import Personel as PersonelModel
+        from apps.roller.models import Role, UserRole
+        from apps.roller.seed import ensure_default_roles
+
+        ensure_default_roles()
         self.client = APIClient()
         self.user = User.objects.create_user(username='admin@test.com', password='pass')
         self.kurum = Kurum.objects.create(ad='API Kurum', kod='API', aktif_mi=True)
         self.sube = Sube.objects.create(kurum=self.kurum, ad='Sube', kod='SB', aktif_mi=True)
+        UserRole.objects.create(
+            user=self.user,
+            role=Role.objects.get(code='kurum_yoneticisi'),
+            kurum=self.kurum,
+            must_change_password=False,
+        )
+        PersonelModel.objects.create(
+            user=self.user, kurum=self.kurum, sube=self.sube, ad='Api', soyad='Admin', aktif_mi=True,
+        )
         self.client.force_authenticate(user=self.user)
+
+    def test_resolve_endpoint_rejects_unprivileged_user(self):
+        bare = User.objects.create_user(username='bare_kimlik_user', password='pass')
+        anon_client = APIClient()
+        anon_client.force_authenticate(user=bare)
+        response = anon_client.get('/api/kimlik/resolve/?tc=12345678901')
+        self.assertEqual(response.status_code, 403)
 
     def test_resolve_endpoint_without_match(self):
         response = self.client.get('/api/kimlik/resolve/?tc=12345678901')

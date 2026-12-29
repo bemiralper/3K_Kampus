@@ -245,9 +245,9 @@ def cevre_aktif_dates(
                 out.add(date.fromisoformat(kid[6:16]))
             except ValueError:
                 if ev.baslangic:
-                    out.add(ev.baslangic.date())
+                    out.add(timezone.localtime(ev.baslangic).date())
         elif ev.baslangic:
-            out.add(ev.baslangic.date())
+            out.add(timezone.localtime(ev.baslangic).date())
     return out
 
 

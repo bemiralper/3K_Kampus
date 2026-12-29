@@ -2616,7 +2616,7 @@ html[data-coach-theme="dark"] .comm-breadcrumbs a {
 .tplx-hero-icon.is-blue { background: #e8f1fe; color: #1d4ed8; }
 .tplx-hero-icon.is-amber { background: #fef6e7; color: #b45309; }
 .tplx-hero-icon.is-rose { background: #fdeeef; color: #be123c; }
-.tplx-hero-icon.is-violet { background: #f1edfd; color: #6d28d9; }
+.tplx-hero-icon.is-violet { background: #ecfeff; color: #0e7490; }
 
 .tplx-hero-text {
   display: flex;
@@ -4017,15 +4017,15 @@ html[data-coach-theme="dark"] .comm-breadcrumbs a {
 }
 
 .nbx-rail-item:hover {
-  background: #f8fafc;
+  background: var(--ui-row-hover-bg, #f8fafc);
 }
 
 .nbx-rail-item.is-active {
-  background: #eef2ff;
+  background: var(--ui-hover-bg, #eef4fb);
 }
 
 .nbx-rail-item.is-active .nbx-rail-label {
-  color: #3730a3;
+  color: var(--ui-hover-text, #0262a7);
 }
 
 .nbx-rail-dot {
@@ -4082,8 +4082,8 @@ html[data-coach-theme="dark"] .comm-breadcrumbs a {
 }
 
 .nbx-tag.is-image {
-  background: #e0e7ff;
-  color: #3730a3;
+  background: #e0f2fe;
+  color: #0369a1;
 }
 
 .nbx-empty {
@@ -4963,7 +4963,7 @@ html[data-coach-theme="dark"] .comm-breadcrumbs a {
 .sbx-metric-icon.is-amber { background: #fef5e7; color: #b45309; }
 .sbx-metric-icon.is-rose { background: #fdeef1; color: #be123c; }
 .sbx-metric-icon.is-slate { background: #eef2f6; color: #475569; }
-.sbx-metric-icon.is-violet { background: #f2eefd; color: #6d28d9; }
+.sbx-metric-icon.is-violet { background: #ecfeff; color: #0e7490; }
 .sbx-metric-icon.is-blue { background: #e8f1fe; color: #1d4ed8; }
 
 .sbx-metric-text {

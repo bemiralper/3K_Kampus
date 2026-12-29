@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Download } from 'lucide-react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   deleteGorev,
   downloadGorevPdf,
@@ -78,7 +79,11 @@ export default function GorevRecordPage({ gorevId, listHref, mode }: Props) {
   }, [gorevId, mode, userId]);
 
   if (loading) {
-    return <div className={`gorev-record-page gorev-record--${mode}`}><p className="gorev-record-status">Yükleniyor…</p></div>;
+    return (
+      <div className={`gorev-record-page gorev-record--${mode}`}>
+        <PageLoadingCard label="Görev kaydı yükleniyor…" />
+      </div>
+    );
   }
   if (!gorev) {
     return (

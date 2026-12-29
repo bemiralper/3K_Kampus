@@ -23,11 +23,11 @@ def _fake_oturum(**kwargs):
     return o
 
 
-def _fake_sozlesme(*, turu, birim=Decimal('500'), mesai_bitis=time(17, 30)):
+def _fake_sozlesme(*, turu, birim=Decimal('500'), mesai_bitis=time(17, 30), ucret_tipi='SAAT_BASI'):
     soz = MagicMock()
     soz.sozlesme_turu = turu
     soz.ders_birim_ucret = birim
-    soz.ders_ucret_tipi = 'SAAT_BASI'
+    soz.ders_ucret_tipi = ucret_tipi
     mesai = MagicMock()
     mesai.gun = 1
     mesai.aktif = True
@@ -74,3 +74,32 @@ class UcretEngineTests(SimpleTestCase):
         o = _fake_oturum(durum=OturumDurumu.PLANLANDI)
         result = evaluate(o)
         self.assertFalse(result.payable)
+
+    @patch('apps.ozel_ders.services.ucret_engine._resolve_rule', return_value=None)
+    @patch('apps.ozel_ders.services.ucret_engine._get_active_contract')
+    def test_ders_basi_yarisindan_azi_mesai_disi_ucret_yok(self, mock_contract, _rule):
+        mock_contract.return_value = _fake_sozlesme(turu='TAM_ZAMANLI', ucret_tipi='DERS_BASI')
+        o = _fake_oturum(start_time=time(16, 40), end_time=time(17, 40))  # 10/60 dk mesai dışı
+        result = evaluate(o)
+        self.assertFalse(result.payable)
+        self.assertEqual(result.tutar, Decimal('0.00'))
+        self.assertEqual(result.birim_ucret, Decimal('500'))
+        self.assertEqual(result.reason, 'Dersin yarısından azı mesai dışında — ders başı ücret yok')
+
+    @patch('apps.ozel_ders.services.ucret_engine._resolve_rule', return_value=None)
+    @patch('apps.ozel_ders.services.ucret_engine._get_active_contract')
+    def test_ders_basi_yarisi_mesai_disi_tam_ucret(self, mock_contract, _rule):
+        mock_contract.return_value = _fake_sozlesme(turu='TAM_ZAMANLI', ucret_tipi='DERS_BASI')
+        o = _fake_oturum(start_time=time(17, 0), end_time=time(18, 0))  # 30/60 dk mesai dışı
+        result = evaluate(o)
+        self.assertTrue(result.payable)
+        self.assertEqual(result.tutar, Decimal('500.00'))
+
+    @patch('apps.ozel_ders.services.ucret_engine._resolve_rule', return_value=None)
+    @patch('apps.ozel_ders.services.ucret_engine._get_active_contract')
+    def test_ders_basi_yarisindan_fazlasi_mesai_disi_tam_ucret(self, mock_contract, _rule):
+        mock_contract.return_value = _fake_sozlesme(turu='TAM_ZAMANLI', ucret_tipi='DERS_BASI')
+        o = _fake_oturum(start_time=time(17, 20), end_time=time(18, 20))  # 50/60 dk mesai dışı
+        result = evaluate(o)
+        self.assertTrue(result.payable)
+        self.assertEqual(result.tutar, Decimal('500.00'))

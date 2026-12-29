@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { usePersonelPath } from "@/components/personel/PersonelPathProvider";
 import { apiGet } from "@/lib/api";
 import PersonelDetayClient from "./components/PersonelDetayClient";
@@ -70,12 +71,7 @@ export default function PersonelDetayPage() {
   if (loading) {
     return (
       <div className="section">
-        <div className="card-modern">
-          <div className="card-modern-body loading-container">
-            <div className="loading-spinner"></div>
-            <p>Yükleniyor...</p>
-          </div>
-        </div>
+        <PageLoadingCard label="Personel detayı yükleniyor…" />
       </div>
     );
   }

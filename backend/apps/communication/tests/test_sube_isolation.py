@@ -97,10 +97,27 @@ class CommunicationSubeIsolationAPITest(TestCase):
 
         self.user = User.objects.create_user(username='commiso', password='test')
         _assign_communication_read(self.user, kurum=self.kurum)
+        from apps.egitim_yili.domain.models import EgitimYili
+        from apps.personel.domain.models import Personel, PersonelGorevlendirme
+        yil = EgitimYili.objects.create(baslangic_yil=2025, bitis_yil=2026, aktif_mi=True)
+        pers = Personel.objects.create(
+            user=self.user, kurum=self.kurum, sube=self.sube_a, ad='Comm', soyad='Iso', aktif_mi=True,
+        )
+        for sb in (self.sube_a, self.sube_b):
+            PersonelGorevlendirme.objects.create(
+                personel=pers, kurum=self.kurum, egitim_yili=yil, gorev_sube=sb, aktif_mi=True,
+            )
         self.client.force_authenticate(user=self.user)
 
         self.bulk_user = User.objects.create_user(username='commbulk', password='test')
         _assign_communication_bulk(self.bulk_user, kurum=self.kurum)
+        pers_bulk = Personel.objects.create(
+            user=self.bulk_user, kurum=self.kurum, sube=self.sube_a, ad='Comm', soyad='Bulk', aktif_mi=True,
+        )
+        for sb in (self.sube_a, self.sube_b):
+            PersonelGorevlendirme.objects.create(
+                personel=pers_bulk, kurum=self.kurum, egitim_yili=yil, gorev_sube=sb, aktif_mi=True,
+            )
 
         self.campaign_a.created_by = self.bulk_user
         self.campaign_a.save(update_fields=['created_by'])

@@ -1,10 +1,13 @@
 'use client';
 
+import { useId } from 'react';
+import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
 import {
   durationBetween,
   shiftTime,
   type PeriodRow,
 } from './haftalikGridUtils';
+import { QuickTimePicker } from './ozelDersUi';
 
 type ClockValue = {
   baslangic: string;
@@ -20,6 +23,9 @@ type Props = {
 };
 
 export default function SlotClockFields({ value, onChange, periods, defaultSureDk }: Props) {
+  const uid = useId();
+  const startId = `${uid}-start`;
+  const endId = `${uid}-end`;
   const start = (value.baslangic || '').slice(0, 5);
   const end = (value.bitis || '').slice(0, 5);
   const matched = periods.find((p) => p.baslangic === start && p.bitis === end);
@@ -59,39 +65,46 @@ export default function SlotClockFields({ value, onChange, periods, defaultSureD
     <>
       <div className="od-form-group">
         <label>Tablo satırı</label>
-        <select value={matched?.key || ''} onChange={(e) => onPeriod(e.target.value)}>
-          <option value="">Özel saat</option>
-          {periods.map((p) => (
-            <option key={p.key} value={p.key}>
-              {p.label}: {p.baslangic}–{p.bitis}
-            </option>
-          ))}
-        </select>
+        <AuraSelect
+          value={matched?.key || ''}
+          onChange={onPeriod}
+          ariaLabel="Tablo satırı"
+          placeholder="Özel saat"
+          options={[
+            { value: '', label: 'Özel saat' },
+            ...periods.map((p) => ({
+              value: p.key,
+              label: `${p.label}: ${p.baslangic}–${p.bitis}`,
+            })),
+          ]}
+        />
         <span className="od-form-hint">
-          Çoğu ders satırdan gelir. Bu ders farklıysa başlangıç ve bitişi aşağıdan yazın.
+          Çoğu ders satırdan gelir. Bu ders farklıysa başlangıç ve bitişi aşağıdan seçin.
         </span>
       </div>
       <div className="od-form-row">
         <div className="od-form-group">
-          <label>
+          <label htmlFor={startId}>
             Başlangıç <span className="req">*</span>
           </label>
-          <input
-            type="time"
+          <QuickTimePicker
+            id={startId}
+            ariaLabel="Başlangıç saati"
             required
             value={start}
-            onChange={(e) => onStart(e.target.value)}
+            onChange={onStart}
           />
         </div>
         <div className="od-form-group">
-          <label>
+          <label htmlFor={endId}>
             Bitiş <span className="req">*</span>
           </label>
-          <input
-            type="time"
+          <QuickTimePicker
+            id={endId}
+            ariaLabel="Bitiş saati"
             required
             value={end}
-            onChange={(e) => onEnd(e.target.value)}
+            onChange={onEnd}
           />
         </div>
       </div>

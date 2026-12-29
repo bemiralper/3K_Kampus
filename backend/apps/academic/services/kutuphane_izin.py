@@ -92,15 +92,12 @@ def virtual_izin_status(
             'izinli_mi': False,
             'izin_sebep': '',
         }
-    # Öğle izni yanlışlıkla akşam dersine yazılmışsa rozeti düşür.
+    # Öğle izni yanlışlıkla akşam dersine yazılmışsa yalnızca yanıtta rozeti düşür (salt okunur).
     if (
         rec.izinli_mi
         and not izinli
         and rec.status == StudentAttendanceStatus.EXCUSED
     ):
-        rec.izinli_mi = False
-        rec.status = StudentAttendanceStatus.PRESENT
-        rec.save(update_fields=['izinli_mi', 'status', 'marked_at'])
         return {
             'status': StudentAttendanceStatus.PRESENT,
             'status_display': dict(StudentAttendanceStatus.choices)[
@@ -127,12 +124,11 @@ def apply_izin_badge_on_save(
     status: str,
     defaults: dict[str, Any],
 ) -> dict[str, Any]:
-    izinli = is_library_izinli(student_id, session_date, periyot_kodu)
-    defaults['izinli_mi'] = izinli
-    if izinli and not defaults.get('note'):
-        izin = library_izin_for_academic(student_id, session_date, periyot_kodu)
-        if izin:
-            defaults['note'] = izin.sebep_label()
+    del status
+    izin = library_izin_for_academic(student_id, session_date, periyot_kodu)
+    defaults['izinli_mi'] = izin is not None
+    if izin is not None and not defaults.get('note'):
+        defaults['note'] = izin.sebep_label()
     return defaults
 
 

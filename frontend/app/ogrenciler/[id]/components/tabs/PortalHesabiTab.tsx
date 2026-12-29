@@ -76,15 +76,21 @@ export default function PortalHesabiTab({ data }: { data: OgrenciDetay }) {
   const load = useCallback(async () => {
     setLoading(true);
     setNotice(null);
-    const res = await apiGet<PortalAccountInfo>(`/ogrenciler/api/${data.id}/portal-account/`);
-    const payload = unwrapPortalAccount(res.data);
-    if (res.success && payload) {
-      setInfo(payload);
-      setCustomUsername(payload.suggested_username || payload.username || data.tc_kimlik_no || "");
-    } else {
-      setNotice({ kind: "err", text: res.error || "Portal hesap bilgisi alınamadı." });
+    setCredentials(null);
+    try {
+      const res = await apiGet<PortalAccountInfo>(`/ogrenciler/api/${data.id}/portal-account/`);
+      const payload = unwrapPortalAccount(res.data);
+      if (res.success && payload) {
+        setInfo(payload);
+        setCustomUsername(payload.suggested_username || payload.username || data.tc_kimlik_no || "");
+      } else {
+        setNotice({ kind: "err", text: res.error || "Portal hesap bilgisi alınamadı." });
+      }
+    } catch {
+      setNotice({ kind: "err", text: "Portal hesap bilgisi yüklenirken bağlantı hatası oluştu." });
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, [data.id, data.tc_kimlik_no]);
 
   useEffect(() => {
@@ -95,42 +101,52 @@ export default function PortalHesabiTab({ data }: { data: OgrenciDetay }) {
     if (!customUsername.trim()) return;
     setSubmitting(true);
     setNotice(null);
-    const res = await apiPost<PortalAccountInfo>(
-      `/ogrenciler/api/${data.id}/portal-account/`,
-      { action: "create", username: customUsername.trim() },
-    );
-    const payload = unwrapPortalAccount(res.data);
-    if (res.success && payload) {
-      setInfo(payload);
-      if (payload.username && payload.temp_password) {
-        setCredentials({ username: payload.username, password: payload.temp_password });
+    try {
+      const res = await apiPost<PortalAccountInfo>(
+        `/ogrenciler/api/${data.id}/portal-account/`,
+        { action: "create", username: customUsername.trim() },
+      );
+      const payload = unwrapPortalAccount(res.data);
+      if (res.success && payload) {
+        setInfo(payload);
+        if (payload.username && payload.temp_password) {
+          setCredentials({ username: payload.username, password: payload.temp_password });
+        }
+        setNotice({ kind: "ok", text: "Öğrenci portal hesabı oluşturuldu." });
+      } else {
+        setNotice({ kind: "err", text: res.error || "Hesap oluşturulamadı." });
       }
-      setNotice({ kind: "ok", text: "Öğrenci portal hesabı oluşturuldu." });
-    } else {
-      setNotice({ kind: "err", text: res.error || "Hesap oluşturulamadı." });
+    } catch {
+      setNotice({ kind: "err", text: "Hesap oluşturulurken bağlantı hatası oluştu." });
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
   };
 
   const handleResetPassword = async () => {
     setConfirmResetOpen(false);
     setSubmitting(true);
     setNotice(null);
-    const res = await apiPost<PortalAccountInfo>(
-      `/ogrenciler/api/${data.id}/portal-account/`,
-      { action: "reset_password" },
-    );
-    const payload = unwrapPortalAccount(res.data);
-    if (res.success && payload) {
-      setInfo(payload);
-      if (payload.username && payload.temp_password) {
-        setCredentials({ username: payload.username, password: payload.temp_password });
+    try {
+      const res = await apiPost<PortalAccountInfo>(
+        `/ogrenciler/api/${data.id}/portal-account/`,
+        { action: "reset_password" },
+      );
+      const payload = unwrapPortalAccount(res.data);
+      if (res.success && payload) {
+        setInfo(payload);
+        if (payload.username && payload.temp_password) {
+          setCredentials({ username: payload.username, password: payload.temp_password });
+        }
+        setNotice({ kind: "ok", text: "Yeni geçici şifre üretildi." });
+      } else {
+        setNotice({ kind: "err", text: res.error || "Şifre sıfırlanamadı." });
       }
-      setNotice({ kind: "ok", text: "Yeni geçici şifre üretildi." });
-    } else {
-      setNotice({ kind: "err", text: res.error || "Şifre sıfırlanamadı." });
+    } catch {
+      setNotice({ kind: "err", text: "Şifre sıfırlanırken bağlantı hatası oluştu." });
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
   };
 
   const handleToggleAccess = async () => {
@@ -138,21 +154,26 @@ export default function PortalHesabiTab({ data }: { data: OgrenciDetay }) {
     const nextState = !info.is_enabled;
     setSubmitting(true);
     setNotice(null);
-    const res = await apiPatch<PortalAccountInfo>(
-      `/ogrenciler/api/${data.id}/portal-account/`,
-      { is_enabled: nextState },
-    );
-    const payload = unwrapPortalAccount(res.data);
-    if (res.success && payload) {
-      setInfo(payload);
-      setNotice({
-        kind: "ok",
-        text: nextState ? "Portal erişimi yeniden açıldı." : "Portal erişimi durduruldu.",
-      });
-    } else {
-      setNotice({ kind: "err", text: res.error || "Durum güncellenemedi." });
+    try {
+      const res = await apiPatch<PortalAccountInfo>(
+        `/ogrenciler/api/${data.id}/portal-account/`,
+        { is_enabled: nextState },
+      );
+      const payload = unwrapPortalAccount(res.data);
+      if (res.success && payload) {
+        setInfo(payload);
+        setNotice({
+          kind: "ok",
+          text: nextState ? "Portal erişimi yeniden açıldı." : "Portal erişimi durduruldu.",
+        });
+      } else {
+        setNotice({ kind: "err", text: res.error || "Durum güncellenemedi." });
+      }
+    } catch {
+      setNotice({ kind: "err", text: "Durum güncellenirken bağlantı hatası oluştu." });
+    } finally {
+      setSubmitting(false);
     }
-    setSubmitting(false);
   };
 
   const copyShareText = async () => {
@@ -198,7 +219,7 @@ export default function PortalHesabiTab({ data }: { data: OgrenciDetay }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       {notice && (
-        <div role="status" className={`ogd-notice ${notice.kind === "ok" ? "is-ok" : "is-err"}`}>
+        <div role={notice.kind === "err" ? "alert" : "status"} className={`ogd-notice ${notice.kind === "ok" ? "is-ok" : "is-err"}`}>
           <span>{notice.text}</span>
           <button
             type="button"
@@ -232,15 +253,26 @@ export default function PortalHesabiTab({ data }: { data: OgrenciDetay }) {
                 Öğrenci Geçici Giriş Bilgileri
               </h4>
             </div>
-            <button
-              type="button"
-              onClick={copyShareText}
-              className="ogd-btn"
-              style={{ background: "#38bdf8", color: "#062134", borderColor: "transparent", fontWeight: 700 }}
-            >
-              {copied ? <Check size={15} strokeWidth={2.5} /> : <Copy size={15} strokeWidth={2.2} />}
-              {copied ? "Kopyalandı" : "Paylaşım Metnini Kopyala"}
-            </button>
+            <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+              <button
+                type="button"
+                onClick={copyShareText}
+                className="ogd-btn"
+                style={{ background: "#38bdf8", color: "#062134", borderColor: "transparent", fontWeight: 700 }}
+              >
+                {copied ? <Check size={15} strokeWidth={2.5} /> : <Copy size={15} strokeWidth={2.2} />}
+                {copied ? "Kopyalandı" : "Paylaşım Metnini Kopyala"}
+              </button>
+              <button
+                type="button"
+                onClick={() => setCredentials(null)}
+                className="ogd-btn ogd-btn-icon"
+                aria-label="Geçici giriş bilgilerini kapat"
+                style={{ background: "rgba(255,255,255,0.16)", color: "#fff", borderColor: "transparent" }}
+              >
+                <X size={16} strokeWidth={2.2} />
+              </button>
+            </div>
           </div>
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 12 }}>
             <div style={{ background: "rgba(255,255,255,0.12)", padding: "12px 16px", borderRadius: 16 }}>

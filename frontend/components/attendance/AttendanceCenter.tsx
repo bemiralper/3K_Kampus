@@ -4,6 +4,7 @@ import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, CalendarDays, Check, CheckCircle2, ChevronLeft, ChevronRight, Clock, Layers, Search, Settings2, Users, UsersRound } from 'lucide-react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchCoachPeriodAttendanceContext,
   fetchCoachPeriodDayRoster,
@@ -310,7 +311,7 @@ export default function AttendanceCenter({
                   <button type="button" className={styles.btn} onClick={() => void loadContext()}>Tekrar dene</button>
                 </div>
               ) : !ctx ? (
-                <div className={styles.state} role="status">Sınıflar yükleniyor…</div>
+                <PageLoadingCard variant="inline" label="Sınıflar yükleniyor…" />
               ) : !classes.length ? (
                 <div className={styles.state}>
                   <h3>Bu eğitim yılında sınıf yok</h3>

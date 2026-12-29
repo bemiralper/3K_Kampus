@@ -1,6 +1,7 @@
 """
 Hesap Transferi Views — Kasa/Banka arası virman ve transfer API endpoint'leri
 """
+from decimal import Decimal
 from apps.finans.interfaces.views.base import FinansAPIView as APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -15,7 +16,7 @@ class HesapTransferiCreateSerializer(serializers.Serializer):
     """Transfer oluşturma validasyonu."""
     kaynak_hesap_id = serializers.IntegerField()
     hedef_hesap_id = serializers.IntegerField()
-    tutar = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=0.01)
+    tutar = serializers.DecimalField(max_digits=18, decimal_places=2, min_value=Decimal('0.01'))
     transfer_tarihi = serializers.DateField()
     transfer_turu = serializers.CharField(required=False, allow_blank=True)
     egitim_yili_id = serializers.IntegerField(required=False, allow_null=True)

@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import {
   App as AntApp,
   Button,
@@ -11,7 +12,6 @@ import {
   Row,
   Segmented,
   Space,
-  Spin,
   Statistic,
   Table,
   Tag,
@@ -292,9 +292,7 @@ function VadesiGelenlerInner({ embedded = false }: { embedded?: boolean }) {
 
       <Card size="small" styles={{ body: { padding: 0 } }}>
         {loading ? (
-          <div style={{ padding: 80, textAlign: "center" }}>
-            <Spin size="large" />
-          </div>
+          <PageLoadingCard variant="inline" label="Vadesi gelen ödemeler yükleniyor…" />
         ) : error ? (
           <div style={{ padding: 48, textAlign: "center" }}>
             <p style={{ color: "#dc2626", fontWeight: 600, marginBottom: 12 }}>{error}</p>

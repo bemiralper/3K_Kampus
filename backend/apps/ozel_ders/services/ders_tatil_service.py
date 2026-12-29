@@ -17,6 +17,7 @@ from apps.ozel_ders.domain.models import (
 )
 from apps.ozel_ders.services import closure_marks
 from apps.ozel_ders.services.conflict_service import (
+    blocked_holiday_dates,
     check_all_for_occurrence,
     is_holiday,
     iter_dates_for_weekday,
@@ -74,9 +75,12 @@ def build_tatil_hits(
     start: date,
     end: date,
     ders_id: int | None = None,
+    holidays: list[dict] | None = None,
 ) -> list[dict]:
     """Şablon tekrarlarının tatil gününe denk gelenleri."""
-    holidays = holiday_map(kurum_id, sube_id, start, end)
+    holiday_rows = holidays if holidays is not None else list_holidays(kurum_id, sube_id, start, end)
+    holidays_by_iso = {h['date']: h for h in holiday_rows}
+    blocked_dates = blocked_holiday_dates(kurum_id, sube_id, start, end, holidays=holiday_rows)
     slots = _active_slots(
         ogrenci_id=ogrenci_id, kurum_id=kurum_id, sube_id=sube_id, ders_id=ders_id,
     )
@@ -110,9 +114,9 @@ def build_tatil_hits(
             continue
         for day in iter_dates_for_weekday(range_start, range_end, slot.gun):
             iso = day.isoformat()
-            info = holidays.get(iso)
-            holiday_day = bool(info) or is_holiday(kurum_id, sube_id, day)
-            if not holiday_day:
+            info = holidays_by_iso.get(iso)
+            is_blocked = day in blocked_dates
+            if not info and not is_blocked:
                 continue
             key = (iso, slot.ders_id, slot.id)
             if key in seen:
@@ -123,7 +127,7 @@ def build_tatil_hits(
                 (o for o in matches if o.source_slot_id == slot.id),
                 matches[0] if matches else None,
             )
-            skipped = is_holiday(kurum_id, sube_id, day) and oturum is None
+            skipped = is_blocked and oturum is None
             attended = bool(oturum and oturum.durum in ATTENDED)
             title = (info or {}).get('title') or 'Tatil'
             hits.append({
@@ -181,6 +185,7 @@ def set_ogrenci_ders_tatil(
         # Devam edilmiş (oturum var) tatil gününü geri tatil yapmak için oturum yeter.
         has_session = BirebirDersOturumu.objects.filter(
             kurum_id=kurum_id,
+            sube_id=sube_id,
             ogrenci_id=ogrenci_id,
             ders_id=ders_id,
             session_date=day,
@@ -273,6 +278,7 @@ def set_ogrenci_ders_tatil(
         qs = BirebirDersOturumu.objects.filter(
             Q(source_slot__in=slots) | Q(source_slot__isnull=True, ders_id=ders_id),
             kurum_id=kurum_id,
+            sube_id=sube_id,
             ogrenci_id=ogrenci_id,
             ders_id=ders_id,
             session_date=day,
@@ -288,6 +294,11 @@ def set_ogrenci_ders_tatil(
             if oturum.durum == OturumDurumu.PLANLANDI:
                 closure_marks.close_with_mark(oturum, closure_marks.OGRENCI_TATIL)
             else:
+                if oturum.telafi_oturumlari.filter(is_active=True).exists():
+                    raise OzelDersError(
+                        'Aktif telafi bağlantısı olan ders tatil olarak kapatılamaz.',
+                        'telafi_exists',
+                    )
                 oturum.is_active = False
                 oturum.save(update_fields=['is_active', 'updated_at'])
             skipped += 1

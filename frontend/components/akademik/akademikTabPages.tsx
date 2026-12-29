@@ -1,20 +1,11 @@
 import DersSaatleriClient from '@/components/akademik/ders-saatleri/DersSaatleriClient';
 import CalismaTakvimiClient from '@/components/akademik/calisma-takvimi/CalismaTakvimiClient';
-import OgretmenUygunluguClient from '@/components/akademik/ogretmen-uygunlugu/OgretmenUygunluguClient';
 import SinifDersPlanlariClient from '@/components/akademik/sinif-ders-planlari/SinifDersPlanlariClient';
-import DersProgramiClient from '@/components/akademik/ders-programi/DersProgramiClient';
-import BugunkuDerslerClient from '@/components/akademik/bugunku-dersler/BugunkuDerslerClient';
-import DersOturumlariClient from '@/components/akademik/ders-oturumlari/DersOturumlariClient';
+import ProgramKurulumuClient from '@/components/akademik/program-kurulumu/ProgramKurulumuClient';
 import OgretmenYoklamalariClient from '@/components/akademik/ogretmen-yoklamalari/OgretmenYoklamalariClient';
-import OgrenciYoklamalariClient from '@/components/akademik/ogrenci-yoklamalari/OgrenciYoklamalariClient';
-import OzelDerslerClient from '@/components/akademik/ozel-dersler/OzelDerslerClient';
-import TelafiDersleriClient from '@/components/akademik/telafi-dersleri/TelafiDersleriClient';
-import EkDerslerClient from '@/components/akademik/ek-dersler/EkDerslerClient';
-import DersUcretleriClient from '@/components/akademik/ders-ucretleri/DersUcretleriClient';
 import ProgramRevizyonlariClient from '@/components/akademik/program-revizyonlari/ProgramRevizyonlariClient';
 import OgrenciProgramlariClient from '@/components/akademik/ozel-ders-yonetimi/OgrenciProgramlariClient';
 import OgrenciOzelDersClient from '@/components/akademik/ozel-ders-yonetimi/OgrenciOzelDersClient';
-import HaftalikSablonlariClient from '@/components/akademik/ozel-ders-yonetimi/HaftalikSablonlariClient';
 import BirebirOturumlarClient from '@/components/akademik/ozel-ders-yonetimi/BirebirOturumlarClient';
 import BirebirTelafiClient from '@/components/akademik/ozel-ders-yonetimi/BirebirTelafiClient';
 import PremiumPaketlerClient from '@/components/akademik/ozel-ders-yonetimi/PremiumPaketlerClient';
@@ -24,7 +15,6 @@ import OgretmenProgramiClient from '@/components/akademik/goruntuleme/OgretmenPr
 import DerslikProgramiClient from '@/components/akademik/goruntuleme/DerslikProgramiClient';
 import BransProgramiClient from '@/components/akademik/goruntuleme/BransProgramiClient';
 import CanliDersDurumuClient from '@/components/akademik/goruntuleme/CanliDersDurumuClient';
-import AkademikTabContent from '@/components/akademik/AkademikTabContent';
 import {
   AKADEMIK_GROUPS,
   AKADEMIK_MODULE_LABEL,
@@ -36,21 +26,12 @@ import { notFound, redirect } from 'next/navigation';
 export const AKADEMIK_TAB_PAGES: Record<string, React.ComponentType> = {
   'ders-saatleri': DersSaatleriClient,
   'haftalik-gun-yapilari': CalismaTakvimiClient,
-  'ogretmen-uygunluklari': OgretmenUygunluguClient,
+  'program-kurulumu': ProgramKurulumuClient,
   'sinif-ders-planlari': SinifDersPlanlariClient,
-  'ders-programi': DersProgramiClient,
-  'bugunku-dersler': BugunkuDerslerClient,
-  'ders-oturumlari': DersOturumlariClient,
   'ogretmen-yoklamalari': OgretmenYoklamalariClient,
-  'ogrenci-yoklamalari': OgrenciYoklamalariClient,
-  'ozel-dersler': OzelDerslerClient,
-  'telafi-dersleri': TelafiDersleriClient,
-  'ek-dersler': EkDerslerClient,
-  'ders-ucretleri': DersUcretleriClient,
   'program-revizyonlari': ProgramRevizyonlariClient,
   'ogrenci-programlari': OgrenciProgramlariClient,
   'ogrenci-ozel-ders': OgrenciOzelDersClient,
-  'haftalik-program-sablonlari': HaftalikSablonlariClient,
   'birebir-ders-oturumlari': BirebirOturumlarClient,
   'birebir-telafi-dersleri': BirebirTelafiClient,
   'premium-paketler': PremiumPaketlerClient,
@@ -62,20 +43,6 @@ export const AKADEMIK_TAB_PAGES: Record<string, React.ComponentType> = {
   'canli-ders-durumu': CanliDersDurumuClient,
 };
 
-/** Placeholder sekmeler için ek açıklama — kullanıcıya "neden yok" bilgisini verir. */
-const PLACEHOLDER_REASONS: Record<string, string> = {
-  'otomatik-program-olusturucu':
-    'Otomatik program oluşturma motoru ayrı bir proje kapsamında planlanmaktadır.',
-  'cakisma-merkezi':
-    'Çakışma tespiti şu an Ders Programı ekranındaki hücre bazlı uyarılarla yapılıyor; ayrı bir merkezi ekran için backend çalışması gerekiyor.',
-  'program-kurallari':
-    'Kural motoru (blok/çift ders, ardışık ders limiti vb.) için backend tasarımı henüz yapılmadı.',
-};
-
-export function akademikPlaceholderReason(tabSegment: string): string | undefined {
-  return PLACEHOLDER_REASONS[tabSegment];
-}
-
 export function generateAkademikStaticParams() {
   return AKADEMIK_GROUPS.flatMap((group) =>
     group.tabs.map((tab) => ({
@@ -86,8 +53,14 @@ export function generateAkademikStaticParams() {
 }
 
 export function akademikTabMetadata(params: { group: string; tab: string }) {
+  if (params.group === 'tanimlar' && params.tab === 'ogretmen-uygunluklari') {
+    return { title: `Program Kurulumu | Planlama | ${AKADEMIK_MODULE_LABEL}` };
+  }
   if (params.group === 'planlama' && params.tab === 'ogretmen-atamalari') {
     return { title: `Sınıf Ders Planları | Planlama | ${AKADEMIK_MODULE_LABEL}` };
+  }
+  if (params.group === 'planlama' && params.tab === 'ders-programi') {
+    return { title: `Program Kurulumu | Planlama | ${AKADEMIK_MODULE_LABEL}` };
   }
   const match = findAkademikTab(params.group, params.tab);
   if (!match) {
@@ -102,8 +75,14 @@ export function renderAkademikTabPage(
   params: { group: string; tab: string },
   basePath: string,
 ) {
+  if (params.group === 'tanimlar' && params.tab === 'ogretmen-uygunluklari') {
+    redirect(`${akademikTabHref('planlama', 'program-kurulumu', basePath)}?adim=2`);
+  }
   if (params.group === 'planlama' && params.tab === 'ogretmen-atamalari') {
     redirect(akademikTabHref('planlama', 'sinif-ders-planlari', basePath));
+  }
+  if (params.group === 'planlama' && params.tab === 'ders-programi') {
+    redirect(`${akademikTabHref('planlama', 'program-kurulumu', basePath)}?adim=3`);
   }
   if (params.group === 'ozel-ders-yonetimi' && params.tab === 'resmi-tatiller') {
     // Muhasebe portalında /admin'e düşmesin
@@ -116,15 +95,9 @@ export function renderAkademikTabPage(
   }
 
   const TabComponent = AKADEMIK_TAB_PAGES[params.tab];
-  if (TabComponent) {
-    return <TabComponent />;
+  if (!TabComponent) {
+    notFound();
   }
 
-  return (
-    <AkademikTabContent
-      tabLabel={match.tab.label}
-      groupLabel={match.group.label}
-      reason={akademikPlaceholderReason(params.tab)}
-    />
-  );
+  return <TabComponent />;
 }

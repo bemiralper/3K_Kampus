@@ -305,10 +305,12 @@ def _move(
     report.classrooms_moved = len(ids)
 
     plans = ClassLessonPlan.objects.filter(term_id=source_term.id, sinif_id__in=ids)
+    plan_ids = list(plans.values_list('id', flat=True))
     report.plans_moved = plans.update(egitim_yili=target_year, term=target_term)
-    ClassLessonTeacherAssignment.objects.filter(
-        class_lesson_plan_id__in=plans.values_list('id', flat=True),
-    ).update(egitim_yili=target_year)
+    if plan_ids:
+        ClassLessonTeacherAssignment.objects.filter(
+            class_lesson_plan_id__in=plan_ids,
+        ).update(egitim_yili=target_year)
 
     if include_students:
         StudentClassPlacement.objects.filter(

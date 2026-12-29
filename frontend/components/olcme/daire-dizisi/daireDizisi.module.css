@@ -1,5 +1,5 @@
 .page {
-  --dd-primary: var(--aura-primary, #0262a7);
+  --dd-primary: var(--aura-primary, #0061a6);
   --dd-primary-soft: rgba(2, 98, 167, 0.1);
   --dd-card-bg: var(--aura-glass-bg, rgba(255, 255, 255, 0.88));
   --dd-card-solid: #ffffff;
@@ -121,6 +121,13 @@
   gap: 8px;
 }
 
+.heroActions button {
+  min-height: 34px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .helpDialog {
   width: min(720px, 100%);
   max-height: calc(100dvh - 48px);
@@ -184,7 +191,7 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
-  background: #0262a7;
+  background: #0061a6;
   color: #fff;
   display: flex;
   align-items: center;
@@ -291,13 +298,57 @@
   color: #94a3b8;
 }
 
+:global(html[data-admin-theme="dark"]) .toolOn {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+:global(html[data-admin-theme="dark"]) .sep {
+  background: #334155;
+}
+
+:global(html[data-admin-theme="dark"]) .formBtn span,
+:global(html[data-admin-theme="dark"]) .fieldBtn span {
+  color: #94a3b8;
+}
+
+.profileBoundBox {
+  margin: 6px 0 10px;
+  padding: 8px 12px;
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  border-radius: 8px;
+  font-size: 13px;
+  color: #166534;
+}
+
+.profileBoundBox small {
+  display: block;
+  font-size: 11.5px;
+  color: #15803d;
+  margin-top: 2px;
+}
+
+:global(html[data-admin-theme="dark"]) .profileBoundBox {
+  background: rgba(22, 163, 74, 0.14);
+  border-color: rgba(74, 222, 128, 0.35);
+  color: #86efac;
+}
+
+:global(html[data-admin-theme="dark"]) .profileBoundBox small {
+  color: #bbf7d0;
+}
+
 .card {
   padding: 12px;
   min-height: 0;
   height: 100%;
   display: flex;
   flex-direction: column;
-  overflow: hidden;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
 }
 .card h2, .panel h2, .panel h3 {
   margin: 0 0 8px;
@@ -332,7 +383,7 @@
 
 .formBtn strong, .fieldBtn strong { display: block; font-size: 14px; }
 .formBtn span, .fieldBtn span { color: #64748b; font-size: 12px; }
-.formOn, .fieldOn { border-color: #0262a7; background: #f0f7fd; }
+.formOn, .fieldOn { border-color: #0061a6; background: #f0f7fd; }
 
 .stack label, .form label, .grid2 label, .pagePick {
   display: flex;
@@ -368,7 +419,7 @@
   margin-right: 8px;
   border: 0;
   border-radius: 7px;
-  background: #0262a7;
+  background: #0061a6;
   color: #fff;
   padding: 4px 10px;
   font: inherit;
@@ -400,10 +451,10 @@
   box-sizing: border-box;
 }
 
-.primary { background: #0262a7; color: #fff; }
+.primary { background: #0061a6; color: #fff; }
 .ghost, .toolBtn { background: #fff; border-color: #d7e0ea; color: #0f172a; }
 .danger { background: #fff; border-color: #fecaca; color: #b91c1c; }
-.toolOn { border-color: #0262a7; background: #e8f3fc; color: #0262a7; }
+.toolOn { border-color: #0061a6; background: #e8f3fc; color: #0061a6; }
 .primary:disabled, .ghost:disabled, .toolBtn:disabled { opacity: 0.5; cursor: default; }
 
 .rowActions, .toolbar {
@@ -477,7 +528,7 @@
   width: auto;
   max-width: none;
   margin: 0;
-  accent-color: #0262a7;
+  accent-color: #0061a6;
 }
 
 .editorBody {
@@ -535,11 +586,11 @@
 }
 
 .grid line { stroke: rgba(2, 98, 167, 0.16); stroke-width: 1; }
-.bubble { fill: none; stroke: #0262a7; stroke-width: 1.4; }
-.bubbleOn { fill: rgba(2, 98, 167, 0.08); stroke: #0262a7; stroke-width: 2; }
-.center { fill: #0262a7; }
-.bounds { fill: none; stroke: #0262a7; stroke-dasharray: 5 4; stroke-width: 1.2; }
-.box, .boxOn { fill: rgba(255, 255, 255, 0.78); stroke: #0262a7; stroke-width: 1.2; }
+.bubble { fill: none; stroke: #0061a6; stroke-width: 1.4; }
+.bubbleOn { fill: rgba(2, 98, 167, 0.08); stroke: #0061a6; stroke-width: 2; }
+.center { fill: #0061a6; }
+.bounds { fill: none; stroke: #0061a6; stroke-dasharray: 5 4; stroke-width: 1.2; }
+.box, .boxOn { fill: rgba(255, 255, 255, 0.78); stroke: #0061a6; stroke-width: 1.2; }
 .boxOn { stroke-width: 2; fill: rgba(240, 247, 253, 0.9); }
 .ghost { fill: none; stroke: #d97706; stroke-width: 1.6; stroke-dasharray: 3 2; }
 .tick { stroke: #111; stroke-width: 2.4; stroke-linecap: butt; }
@@ -558,7 +609,7 @@
   cursor: nwse-resize;
 }
 
-.handleCount { background: #0262a7; }
+.handleCount { background: #0061a6; }
 .handleHeight { background: #7c3aed; cursor: ns-resize; }
 .handleCap { background: #0f766e; border-radius: 50%; cursor: ew-resize; }
 .handlePitch { background: #b45309; cursor: move; }

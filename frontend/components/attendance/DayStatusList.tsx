@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { Check, Download, FileCode2, FileSpreadsheet, FileText, PencilLine, Search, X } from 'lucide-react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import type {
   ClassPeriodCode,
   CoachDayRoster,
@@ -320,7 +321,7 @@ export default function DayStatusList({
       </div>
     );
   }
-  if (loading && !data) return <div className={styles.panel}><div className={styles.state} role="status">Günlük liste yükleniyor…</div></div>;
+  if (loading && !data) return <PageLoadingCard label="Günlük liste yükleniyor…" />;
 
   return (
     <section className={`${styles.panel} ${styles.stack}`} aria-label="Günlük liste">

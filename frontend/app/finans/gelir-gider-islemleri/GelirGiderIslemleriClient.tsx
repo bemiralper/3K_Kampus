@@ -1,6 +1,7 @@
 "use client";
 import React, { useState, useCallback, useEffect, Suspense, lazy } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { useFinansPath } from "@/components/finans/FinansPathProvider";
 import { giderKaydiService } from "../services/gider-kaydi-api";
@@ -398,7 +399,7 @@ function FolderIcon() {
 
 export default function GelirGiderIslemleriClient() {
   return (
-    <Suspense fallback={<TabPanelLoading label="Gelir & gider yükleniyor..." />}>
+    <Suspense fallback={<PageLoadingCard label="Gelir & gider yükleniyor…" />}>
       <GelirGiderIslemleriInner />
     </Suspense>
   );

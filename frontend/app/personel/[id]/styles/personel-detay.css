@@ -1080,9 +1080,10 @@
 }
 
 .aktivite-filter.active {
-  background: #4f46e5;
-  border-color: #4f46e5;
-  color: white;
+  background: var(--ui-active-bg);
+  border-color: transparent;
+  color: var(--ui-active-text);
+  box-shadow: var(--ui-active-shadow);
 }
 
 .empty-state {
@@ -1145,13 +1146,13 @@
 }
 
 .aktivite-icon.primary {
-  background: #e0e7ff;
-  color: #3730a3;
+  background: var(--ui-hover-bg);
+  color: var(--ui-hover-text);
 }
 
 .aktivite-icon.purple {
-  background: #f3e8ff;
-  color: #7c3aed;
+  background: #ecfeff;
+  color: #0e7490;
 }
 
 .aktivite-icon.default {
@@ -1200,13 +1201,13 @@
 }
 
 .aktivite-badge.primary {
-  background: #e0e7ff;
-  color: #3730a3;
+  background: var(--ui-hover-bg);
+  color: var(--ui-hover-text);
 }
 
 .aktivite-badge.purple {
-  background: #f3e8ff;
-  color: #7c3aed;
+  background: #ecfeff;
+  color: #0e7490;
 }
 
 .aktivite-badge.default {

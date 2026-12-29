@@ -235,7 +235,7 @@ export function findOutcomeByText(
 
   if (isDottedCode(q)) return null;
 
-  const byTextExact = outcomes.find(o => (o.text || '').trim().toLowerCase() === q);
+  const byTextExact = outcomes.find(o => trFold((o.text || '').trim()) === trFold(q));
   if (byTextExact) return byTextExact;
 
   const byTextIncludes = outcomes.find(o => trIncludes(o.text, q));

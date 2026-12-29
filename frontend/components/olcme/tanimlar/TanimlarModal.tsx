@@ -118,20 +118,33 @@ export function TanimPromptModal({
 }) {
   const [value, setValue] = useState(initialValue);
   const inputRef = useRef<HTMLInputElement>(null);
+  const onCancelRef = useRef(onCancel);
+  const loadingRef = useRef(loading);
   const titleId = useId();
   const inputId = useId();
 
   useEffect(() => {
+    onCancelRef.current = onCancel;
+  }, [onCancel]);
+
+  useEffect(() => {
+    loadingRef.current = loading;
+  }, [loading]);
+
+  useEffect(() => {
+    if (open) setValue(initialValue);
+  }, [open, initialValue]);
+
+  useEffect(() => {
     if (!open) return undefined;
-    setValue(initialValue);
     const prevFocus = document.activeElement as HTMLElement | null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const id = window.setTimeout(() => inputRef.current?.select(), 30);
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !loading) {
+      if (e.key === 'Escape' && !loadingRef.current) {
         e.stopPropagation();
-        onCancel();
+        onCancelRef.current();
       }
     };
     window.addEventListener('keydown', onKey);
@@ -141,7 +154,7 @@ export function TanimPromptModal({
       document.body.style.overflow = prevOverflow;
       prevFocus?.focus();
     };
-  }, [open, initialValue, loading, onCancel]);
+  }, [open]);
 
   if (!open || typeof document === 'undefined') return null;
 

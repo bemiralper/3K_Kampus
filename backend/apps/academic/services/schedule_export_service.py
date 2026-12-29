@@ -63,24 +63,97 @@ def _hsl_to_rgb_hex(h: int, s: int, l: int) -> str:
     return f'{f(0):02X}{f(8):02X}{f(4):02X}'
 
 
-def schedule_cell_palette(entity_id: int | None) -> dict[str, str] | None:
-    """Ekrandaki pastel kart renkleri — bg / border / text (RRGGBB)."""
+_CORP_PALETTE: tuple[dict[str, str], ...] = (
+    # 0: 3K Mavi (Matematik)
+    {'bg': 'EFF6FC', 'border': 'C4DEF3', 'accent': '0061A6', 'text': '0F172A'},
+    # 1: Zümrüt (Biyoloji)
+    {'bg': 'ECFDF5', 'border': 'B7EBD6', 'accent': '059669', 'text': '0F172A'},
+    # 2: İndigo (Fizik)
+    {'bg': 'EEF2FF', 'border': 'CDD7FB', 'accent': '4F46E5', 'text': '0F172A'},
+    # 3: Mor (Kimya)
+    {'bg': 'F5F3FF', 'border': 'DDD6FE', 'accent': '7C3AED', 'text': '0F172A'},
+    # 4: Gül (Türkçe / Edebiyat)
+    {'bg': 'FDF2F8', 'border': 'F5CBE0', 'accent': 'DB2777', 'text': '0F172A'},
+    # 5: Petrol / Teal (Coğrafya)
+    {'bg': 'EEFBF9', 'border': 'B8EAE3', 'accent': '0D9488', 'text': '0F172A'},
+    # 6: Kiremit (Tarih)
+    {'bg': 'FFF7ED', 'border': 'F7D5B2', 'accent': 'EA580C', 'text': '0F172A'},
+    # 7: Gök Mavi (Geometri)
+    {'bg': 'F0F9FF', 'border': 'BEE3F8', 'accent': '0284C7', 'text': '0F172A'},
+    # 8: Kehribar (Felsefe / Din)
+    {'bg': 'FFFBEB', 'border': 'F6DF9D', 'accent': 'D97706', 'text': '0F172A'},
+    # 9: Camgöbeği (İngilizce / Dil)
+    {'bg': 'ECFEFF', 'border': 'B4E9F2', 'accent': '0891B2', 'text': '0F172A'},
+    # 10: Zeytin / Adaçayı
+    {'bg': 'F7FEE7', 'border': 'D2EAAD', 'accent': '65A30D', 'text': '0F172A'},
+    # 11: Arduvaz
+    {'bg': 'F1F5F9', 'border': 'CBD5E1', 'accent': '475569', 'text': '0F172A'},
+)
+
+_LESSON_BRANCH_INDEX: tuple[tuple[str, int], ...] = (
+    ('matematik', 0),
+    ('biyoloji', 1),
+    ('fizik', 2),
+    ('kimya', 3),
+    ('turkce', 4),
+    ('turk dili', 4),
+    ('edebiyat', 4),
+    ('cografya', 5),
+    ('tarih', 6),
+    ('inkilap', 6),
+    ('geometri', 7),
+    ('felsefe', 8),
+    ('din kultur', 8),
+    ('ingilizce', 9),
+    ('almanca', 9),
+    ('yabanci dil', 9),
+    ('fen', 1),
+    ('sosyal', 6),
+)
+
+
+def _hash_string_fnv(text: str) -> int:
+    h = 2166136261
+    for ch in text:
+        h = _i32(h ^ ord(ch))
+        h = _imul32(h, 16777619)
+    return abs(h)
+
+
+def _normalize_lesson_root(name: str) -> str:
+    cleaned = re.sub(r'\s*[-–—]?\s*\d{1,2}$', '', (name or '').strip())
+    cleaned = cleaned.replace('İ', 'i').replace('I', 'i').lower()
+    for src, dst in (('ğ', 'g'), ('ü', 'u'), ('ş', 's'), ('ı', 'i'), ('ö', 'o'), ('ç', 'c')):
+        cleaned = cleaned.replace(src, dst)
+    cleaned = re.sub(r'[^a-z0-9]+', ' ', cleaned).strip()
+    return cleaned
+
+
+def schedule_cell_palette(
+    entity_id: int | None,
+    *,
+    lesson_name: str | None = None,
+) -> dict[str, str] | None:
+    """3K Kampüs sakin kurumsal 12 tonluk kart paleti — bg / border / accent / text (RRGGBB)."""
+    if lesson_name and lesson_name.strip():
+        root = _normalize_lesson_root(lesson_name)
+        if root:
+            for token, idx in _LESSON_BRANCH_INDEX:
+                if token in root:
+                    return dict(_CORP_PALETTE[idx])
+            return dict(_CORP_PALETTE[_hash_string_fnv(root) % len(_CORP_PALETTE)])
     if not entity_id or entity_id <= 0:
         return None
-    h = _schedule_hash_id(entity_id) % 360
-    s = 48 + (_schedule_hash_id(entity_id + 7) % 18)
-    l = 88 + (_schedule_hash_id(entity_id + 13) % 6)
-    border_l = max(62, l - 22)
-    return {
-        'bg': _hsl_to_rgb_hex(h, s, l),
-        'border': _hsl_to_rgb_hex(h, min(70, s + 12), border_l),
-        'text': _hsl_to_rgb_hex(h, min(55, s), 22),
-    }
+    return dict(_CORP_PALETTE[_schedule_hash_id(entity_id) % len(_CORP_PALETTE)])
 
 
-def schedule_cell_fill_hex(entity_id: int | None) -> str | None:
-    """Ekrandaki pastel hücre rengi (bg) — ders/öğretmen id."""
-    pal = schedule_cell_palette(entity_id)
+def schedule_cell_fill_hex(
+    entity_id: int | None,
+    *,
+    lesson_name: str | None = None,
+) -> str | None:
+    """Ekrandaki ultra-açık kurumsal hücre tinti (bg) — ders/öğretmen."""
+    pal = schedule_cell_palette(entity_id, lesson_name=lesson_name)
     return pal['bg'] if pal else None
 
 
@@ -124,6 +197,57 @@ def _apply_teacher_to_cell(cell: dict[str, Any], mode: str) -> dict[str, Any]:
         'teacher': teacher,
         'label': label,
     }
+
+
+import re
+
+_TRAILING_LESSON_NUM_RE = re.compile(r'^(.{2,}?)\s*[-–—]?\s*(\d{1,2})$')
+
+
+def strip_trailing_lesson_number(name: str) -> str:
+    """Sondaki -1, -2, ' 1', ' 2' gibi ders numarası eklerini temizler."""
+    text = (name or '').strip()
+    if not text:
+        return ''
+    match = _TRAILING_LESSON_NUM_RE.match(text)
+    if not match:
+        return text
+    base = match.group(1).strip()
+    return base if len(base) >= 2 else text
+
+
+def _apply_lesson_display_to_cell(cell: dict[str, Any]) -> dict[str, Any]:
+    raw_lesson = cell.get('lesson') or ''
+    if '\n' in raw_lesson:
+        lesson = '\n'.join(strip_trailing_lesson_number(part) for part in raw_lesson.split('\n'))
+    else:
+        lesson = strip_trailing_lesson_number(raw_lesson)
+    teacher = cell.get('teacher') or ''
+    label = f'{lesson}\n{teacher}'.strip() if teacher else lesson
+    return {
+        **cell,
+        'lesson': lesson,
+        'label': label,
+    }
+
+
+def apply_lesson_display(payload: dict[str, Any], *, hide_numbers: bool = False) -> dict[str, Any]:
+    """İsteğe bağlı olarak çıktı hücrelerindeki sondaki 1/2 ders eklerini gizler (DB değişmez)."""
+    if not hide_numbers:
+        return payload
+    for group in payload.get('groups') or []:
+        for row in group.get('rows') or []:
+            row['cells'] = [
+                _apply_lesson_display_to_cell(cell) if cell else None
+                for cell in row.get('cells') or []
+            ]
+        if group.get('day_cards'):
+            group['day_cards'] = [
+                [_apply_lesson_display_to_cell(card) for card in (col or [])]
+                for col in group['day_cards']
+            ]
+    payload['hide_lesson_numbers'] = True
+    return payload
 
 
 def apply_teacher_display(payload: dict[str, Any], mode: str = 'full') -> dict[str, Any]:
@@ -792,7 +916,13 @@ def export_schedule_csv(payload: dict[str, Any], *, filename: str) -> HttpRespon
     buf = io.StringIO()
     writer = csv.writer(buf, delimiter=';', lineterminator='\n')
     CsvExportService.write_letterhead_rows(writer, _report_meta(payload))
-    writer.writerow([f"Dönem: {payload['term']['name']}"])
+    def _csv_safe(value: Any) -> str:
+        s = '' if value is None else str(value)
+        if s and s[0] in ('=', '+', '-', '@', '\t', '\r'):
+            return "'" + s
+        return s
+
+    writer.writerow([_csv_safe(f"Dönem: {payload['term']['name']}")])
     writer.writerow([])
 
     use_cards = export_uses_cards(payload)
@@ -800,21 +930,21 @@ def export_schedule_csv(payload: dict[str, Any], *, filename: str) -> HttpRespon
     who_header = 'Sınıf' if subject_kind == 'teacher' else 'Öğretmen'
 
     for group in payload['groups']:
-        writer.writerow([group['classroom_name']])
+        writer.writerow([_csv_safe(group['classroom_name'])])
         if use_cards:
             writer.writerow(['Gün', 'Sıra', 'Başlangıç', 'Bitiş', 'Ders', who_header])
             for day, cards in occupied_day_columns(days, group):
                 for order, card in enumerate(cards, 1):
                     writer.writerow([
-                        day.get('name') or day.get('short_name') or '',
+                        _csv_safe(day.get('name') or day.get('short_name') or ''),
                         f'{order}. Ders',
-                        (card.get('start') or '').strip(),
-                        (card.get('end') or '').strip(),
-                        (card.get('lesson') or '').strip(),
-                        card_who_value(card, subject_kind=subject_kind),
+                        _csv_safe((card.get('start') or '').strip()),
+                        _csv_safe((card.get('end') or '').strip()),
+                        _csv_safe((card.get('lesson') or '').strip()),
+                        _csv_safe(card_who_value(card, subject_kind=subject_kind)),
                     ])
         else:
-            writer.writerow(['Saat'] + [d['short_name'] or d['name'] for d in days])
+            writer.writerow(['Saat'] + [_csv_safe(d['short_name'] or d['name']) for d in days])
             for row in group['rows']:
                 cells = []
                 for cell in row['cells']:
@@ -824,8 +954,8 @@ def export_schedule_csv(payload: dict[str, Any], *, filename: str) -> HttpRespon
                         text = cell.get('lesson') or ''
                         if cell.get('teacher'):
                             text = f"{text} ({cell['teacher']})"
-                        cells.append(text)
-                writer.writerow([f"{row['slot_name']} {row.get('slot_time') or ''}".strip()] + cells)
+                        cells.append(_csv_safe(text))
+                writer.writerow([_csv_safe(f"{row['slot_name']} {row.get('slot_time') or ''}".strip())] + cells)
         writer.writerow([])
 
     content = '\ufeff' + buf.getvalue()
@@ -834,13 +964,19 @@ def export_schedule_csv(payload: dict[str, Any], *, filename: str) -> HttpRespon
     return response
 
 
-def export_schedule_pdf(payload: dict[str, Any], *, filename: str, color_by: str = 'ders') -> HttpResponse:
+def export_schedule_pdf(
+    payload: dict[str, Any],
+    *,
+    filename: str,
+    color_by: str = 'ders',
+    layout: str = 'per_class_sheet',
+) -> HttpResponse:
     """WhatsApp eki ve indirme aynı HTML şablonunu kullanır."""
     from shared.export import style_manager as sm
     from apps.academic.application.schedule_notify_service import build_schedule_pdf_html
     from apps.communication.application.html_to_pdf import render_html_to_pdf
 
-    html_doc = build_schedule_pdf_html(payload, color_by=color_by)
+    html_doc = build_schedule_pdf_html(payload, color_by=color_by, layout=layout)
     pdf_bytes = render_html_to_pdf(html_doc, landscape=True)
     response = HttpResponse(pdf_bytes, content_type='application/pdf')
     response['Content-Disposition'] = f'attachment; filename="{sm.safe_filename(filename)}.pdf"'
@@ -908,12 +1044,13 @@ def export_schedule_xlsx(
             eid_int = int(eid) if eid is not None else 0
         except (TypeError, ValueError):
             return None
-        hex_bg = schedule_cell_fill_hex(eid_int)
+        lname = cell_data.get('lesson') if color_by == 'ders' else None
+        hex_bg = schedule_cell_fill_hex(eid_int, lesson_name=lname)
         if not hex_bg:
             return None
-        if eid_int not in fill_cache:
-            fill_cache[eid_int] = PatternFill('solid', fgColor=hex_bg)
-        return fill_cache[eid_int]
+        if hex_bg not in fill_cache:
+            fill_cache[hex_bg] = PatternFill('solid', fgColor=hex_bg)
+        return fill_cache[hex_bg]
 
     def write_class_grid(ws, group, start_row: int, *, show_title: bool = True) -> int:
         r = start_row
@@ -964,12 +1101,22 @@ def export_schedule_xlsx(
                         if subject_kind != 'teacher'
                         else card_entity_id(card)
                     )
-                    pal = schedule_cell_palette(entity) if color_by != 'none' else None
+                    lname = (
+                        card.get('lesson')
+                        if (subject_kind != 'teacher' and color_by == 'ders')
+                        else None
+                    )
+                    pal = (
+                        schedule_cell_palette(entity, lesson_name=lname)
+                        if color_by != 'none'
+                        else None
+                    )
                     fill = PatternFill('solid', fgColor=pal['bg']) if pal else None
                     ink = pal['text'] if pal else '0F172A'
+                    accent = pal['accent'] if pal else '0061A6'
                     edge = pal['border'] if pal else 'CBD5E1'
                     box = Border(
-                        left=Side(style='medium', color=ink),
+                        left=Side(style='medium', color=accent),
                         right=Side(style='thin', color=edge),
                         top=Side(style='thin', color=edge),
                         bottom=Side(style='thin', color=edge),

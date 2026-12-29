@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchEventTypes, createEventType, updateEventType, deleteEventType, seedEventTypes,
   type EventType, EVENT_CATEGORY_LABELS, type EventCategory,
@@ -121,7 +122,7 @@ export default function EtkinlikTurleriClient() {
 
       {/* Tablo */}
       {loading ? (
-        <div style={{ textAlign: 'center', padding: 40, color: '#9ca3af' }}>Yükleniyor...</div>
+        <PageLoadingCard label="Etkinlik türleri yükleniyor…" />
       ) : types.length === 0 ? (
         <div style={{
           textAlign: 'center', padding: 60, color: '#9ca3af',

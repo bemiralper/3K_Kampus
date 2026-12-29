@@ -25,7 +25,21 @@ PHONE_VALIDATOR = RegexValidator(
     "Geçersiz telefon formatı. Örnek: (5XX) XXX XX XX veya 05XX XXX XX XX"
 )
 NAME_VALIDATOR = RegexValidator(r"^[A-Za-zÇĞİÖŞÜçğıöşü\s]+$", "Ad ve soyad sadece harflerden oluşmalıdır")
-STUDENT_NO_VALIDATOR = RegexValidator(r"^\d{3,10}$", "Öğrenci No 3-10 haneli bir sayı olmalıdır")
+STUDENT_NO_VALIDATOR = RegexValidator(r"^\d{3,5}$", "Öğrenci No 3-5 haneli bir sayı olmalıdır")
+
+
+def _tr_title_case(value: str) -> str:
+    """Türkçe uyumlu baş harf büyütme (İ/I/ı/i bozulmaz)."""
+    words = (value or "").strip().split()
+    out = []
+    for word in words:
+        lower = word.replace("İ", "i").replace("I", "ı").lower()
+        if not lower:
+            continue
+        first = lower[0]
+        first_up = {"i": "İ", "ı": "I"}.get(first, first.upper())
+        out.append(first_up + lower[1:])
+    return " ".join(out)
 
 
 class LookupOptionField(serializers.PrimaryKeyRelatedField):
@@ -68,11 +82,11 @@ class DraftStudentSerializer(serializers.ModelSerializer):
 
     def validate_ad(self, value):
         NAME_VALIDATOR(value)
-        return value.strip().title()
+        return _tr_title_case(value)
 
     def validate_soyad(self, value):
         NAME_VALIDATOR(value)
-        return value.strip().title()
+        return _tr_title_case(value)
 
     def validate_telefon(self, value):
         PHONE_VALIDATOR(value)
@@ -144,7 +158,7 @@ class DraftAddressSerializer(serializers.ModelSerializer):
         ]
 
     def validate_adres(self, value):
-        return " ".join([part.capitalize() for part in value.split()])
+        return _tr_title_case(value)
 
     def validate(self, attrs):
         il = attrs.get("il")
@@ -181,11 +195,11 @@ class DraftGuardianSerializer(serializers.ModelSerializer):
 
     def validate_ad(self, value):
         NAME_VALIDATOR(value)
-        return value.strip().title()
+        return _tr_title_case(value)
 
     def validate_soyad(self, value):
         NAME_VALIDATOR(value)
-        return value.strip().title()
+        return _tr_title_case(value)
 
     def validate_telefon(self, value):
         if value:

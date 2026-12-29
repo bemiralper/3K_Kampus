@@ -1,5 +1,6 @@
 "use client";
 
+import AuraSelect from "@/app/ogrenciler/[id]/components/AuraSelect";
 import { GunuBirlikSinav } from "../types";
 
 type SinavStepProps = {
@@ -36,51 +37,51 @@ export default function SinavStep({
   return (
     <div className="wizard-form-grid">
       <div className="wizard-field" style={{ gridColumn: "1 / -1" }}>
-        <label className="wizard-label required">Deneme sınavı</label>
-        <select
-          className={`wizard-select ${error ? "error" : ""}`}
+        <label className="wizard-label required" htmlFor="sinav-step-exam">Deneme sınavı</label>
+        <AuraSelect
+          id="sinav-step-exam"
+          ariaLabel="Deneme sınavı"
           value={examId}
-          onChange={(event) => {
-            const nextId = event.target.value;
+          disabled={loading}
+          placeholder={loading ? "Yükleniyor…" : "Seçiniz"}
+          options={[
+            { value: "", label: "Seçiniz" },
+            ...exams.map((item) => ({
+              value: String(item.id),
+              label: `${item.name}${item.exam_date ? ` — ${formatDate(item.exam_date)}` : ""}${item.exam_type ? ` (${item.exam_type})` : ""}`,
+            })),
+          ]}
+          onChange={(nextId) => {
             const next = exams.find((item) => String(item.id) === nextId);
             const onlySession = next?.sessions.length === 1 ? String(next.sessions[0].id) : "";
             onChange(nextId, onlySession);
           }}
-        >
-          <option value="">Seçiniz</option>
-          {exams.map((item) => (
-            <option key={item.id} value={item.id}>
-              {item.name}
-              {item.exam_date ? ` — ${formatDate(item.exam_date)}` : ""}
-              {item.exam_type ? ` (${item.exam_type})` : ""}
-            </option>
-          ))}
-        </select>
+        />
         {error && <span className="wizard-error">{error}</span>}
-        {loading && <span style={{ color: "#6b7280", fontSize: 13 }}>Denemeler yükleniyor…</span>}
+        {loading && <span style={{ color: "var(--ogd-text-3, #6b7280)", fontSize: 13 }}>Denemeler yükleniyor…</span>}
         {!loading && exams.length === 0 && <span className="wizard-error">{emptyMessage}</span>}
         {!loading && exams.length > 0 && hint && (
-          <span style={{ color: "#6b7280", fontSize: 13 }}>{hint}</span>
+          <span style={{ color: "var(--ogd-text-3, #6b7280)", fontSize: 13 }}>{hint}</span>
         )}
       </div>
 
       {sessions.length > 1 && (
         <div className="wizard-field" style={{ gridColumn: "1 / -1" }}>
-          <label className="wizard-label required">Oturum</label>
-          <select
-            className="wizard-select"
+          <label className="wizard-label required" htmlFor="sinav-step-session">Oturum</label>
+          <AuraSelect
+            id="sinav-step-session"
+            ariaLabel="Oturum"
             value={sessionId}
-            onChange={(event) => onChange(examId, event.target.value)}
-          >
-            <option value="">Seçiniz</option>
-            {sessions.map((session) => (
-              <option key={session.id} value={session.id}>
-                {session.name}
-                {session.session_date ? ` — ${formatDate(session.session_date)}` : ""}
-                {session.schedule_preference_display ? ` (${session.schedule_preference_display})` : ""}
-              </option>
-            ))}
-          </select>
+            placeholder="Seçiniz"
+            options={[
+              { value: "", label: "Seçiniz" },
+              ...sessions.map((session) => ({
+                value: String(session.id),
+                label: `${session.name}${session.session_date ? ` — ${formatDate(session.session_date)}` : ""}${session.schedule_preference_display ? ` (${session.schedule_preference_display})` : ""}`,
+              })),
+            ]}
+            onChange={(nextSession) => onChange(examId, nextSession)}
+          />
         </div>
       )}
     </div>

@@ -462,4 +462,38 @@ export interface TopluOdemeItemPayload extends HakedisOdemePayload {
 export interface FesihData {
   fesih_sebebi: string;
   fesih_tarihi: string;
+  gorevlendirmeyi_kapat?: boolean;
+  personeli_pasife_al?: boolean;
+}
+
+export interface FesihEtkisi {
+  sozlesme_id: number;
+  personel_id: number;
+  personel_aktif_mi: boolean;
+  has_user_account: boolean;
+  matching_assignments: Array<{
+    id: number;
+    rol_ad: string;
+    brans_ad: string;
+    sube_ad: string;
+  }>;
+  other_active_contracts_count: number;
+  other_active_assignments_count: number;
+  can_deactivate_personel: boolean;
+  active_lesson_plans_count: number;
+  active_lesson_plan_samples: Array<{
+    id: number;
+    sinif_ad: string;
+    ders_ad: string;
+    weekly_hours: number;
+  }>;
+  active_grid_cells_count: number;
+}
+
+export interface FesihMeta {
+  kapatilan_gorevlendirme_sayisi: number;
+  personel_pasife_alindi: boolean;
+  aktif_ders_plani_sayisi: number;
+  aktif_program_hucresi_sayisi: number;
+  uyari: string | null;
 }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { useFinansPath } from "@/components/finans/FinansPathProvider";
 import { cariV2Service, CariV2Dosya } from "../../services/cari-v2-api";
@@ -303,7 +304,7 @@ export default function CariV2DetailClient({ cariId }: { cariId: number }) {
     return () => clearTimeout(t);
   }, [toast]);
 
-  if (loading) return <div className="cv2-loading"><div className="cv2-spinner" />Cari yükleniyor…</div>;
+  if (loading) return <PageLoadingCard label="Cari hesap yükleniyor…" />;
   if (!detail) return <div className="cv2-empty">Cari hesap bulunamadı.</div>;
 
   const meta = turMeta(detail.hesap_turu);
@@ -755,7 +756,7 @@ function AcikKalemlerTab({
     return () => { iptal = true; };
   }, [cariId, reloadSeq]);
 
-  if (loading) return <div className="cv2-loading"><div className="cv2-spinner" />Açık kalemler yükleniyor…</div>;
+  if (loading) return <PageLoadingCard variant="inline" label="Açık kalemler yükleniyor…" />;
   if (!data) return <div className="cv2-empty">Açık kalemler yüklenemedi.</div>;
 
   const { kalemler, ozet } = data;
@@ -1032,7 +1033,7 @@ function HareketlerTab({
       />
 
       {loading ? (
-        <div className="cv2-loading"><div className="cv2-spinner" />Yükleniyor…</div>
+        <PageLoadingCard variant="inline" label="Hareketler yükleniyor…" />
       ) : !rows.length ? (
         <div className="cv2-empty">Seçili kriterlere uygun hareket bulunamadı.</div>
       ) : (
@@ -1129,7 +1130,7 @@ function TabTable({ cariId, kurumId, reloadSeq, title, tab, columns }: { cariId:
       catch { setRows([]); } finally { setLoading(false); }
     })();
   }, [cariId, tab, reloadSeq]);
-  if (loading) return <div className="cv2-loading"><div className="cv2-spinner" />Yükleniyor…</div>;
+  if (loading) return <PageLoadingCard variant="inline" label="Kayıtlar yükleniyor…" />;
   if (!rows.length) return <div className="cv2-empty">Kayıt bulunamadı.</div>;
 
   const exportColumns = columns.map(([key, label]) => ({ key, label }));
@@ -1273,7 +1274,7 @@ function DosyalarTab({ cariId }: { cariId: number }) {
         {err && <div className="cv2-neg" style={{ marginTop: 8, fontSize: 13 }}>{err}</div>}
       </div>
 
-      {loading ? <div className="cv2-loading"><div className="cv2-spinner" />Yükleniyor…</div> :
+      {loading ? <PageLoadingCard variant="inline" label="Dosyalar yükleniyor…" /> :
         !rows.length ? <div className="cv2-empty">Bu cariye ait dosya yok.</div> : (
           <div className="cv2-tablewrap">
             <table className="cv2-table cv2-table--compact">
@@ -1360,7 +1361,7 @@ function RaporlarTab({ cariId, kurumId, subeId }: { cariId: number; kurumId: num
         <button className="cv2-btn cv2-btn--sm" disabled={busy} onClick={() => doExport("excel")}>Excel</button>
         <button className="cv2-btn cv2-btn--sm" disabled={busy} onClick={() => doExport("csv")}>CSV</button>
       </div>
-      {loading ? <div className="cv2-loading"><div className="cv2-spinner" />Rapor hazırlanıyor…</div> :
+      {loading ? <PageLoadingCard variant="inline" label="Rapor hazırlanıyor…" /> :
         !report || report.error ? <div className="cv2-empty">{report?.error || "Rapor verisi yok."}</div> : (
           <>
             {report.kpis?.length > 0 && (
@@ -1400,7 +1401,7 @@ function RaporlarTab({ cariId, kurumId, subeId }: { cariId: number; kurumId: num
 function YetkilerTab() {
   const [perms, setPerms] = useState<Awaited<ReturnType<typeof cariV2Service.yetkiler>> | null>(null);
   useEffect(() => { cariV2Service.yetkiler().then(setPerms).catch(() => setPerms(null)); }, []);
-  if (!perms) return <div className="cv2-loading"><div className="cv2-spinner" />Yükleniyor…</div>;
+  if (!perms) return <PageLoadingCard variant="inline" label="Yetkiler yükleniyor…" />;
   const items: [string, boolean][] = [
     ["Görüntüleme", perms.can_view], ["Oluşturma", perms.can_create], ["Düzenleme", perms.can_edit],
     ["Silme", perms.can_delete], ["Yönetim (tam yetki)", perms.can_manage], ["Dışa Aktarma", perms.can_export],

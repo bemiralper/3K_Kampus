@@ -1,4 +1,7 @@
-"""Kuruma özel optik form şablonu ve üzerine basılacak alanlar."""
+"""Kuruma özel legacy optik form şablonu (arşivlenmiş; yeni yapı: OptikDaireSablon).
+
+HTTP rotaları kaldırılmıştır; tablolar veri güvenliği için *_archive adına taşınmıştır.
+"""
 from django.db import models
 
 
@@ -34,8 +37,9 @@ class OptikForm(models.Model):
 
     class Meta:
         app_label = 'olcme_degerlendirme'
-        verbose_name = 'Optik form'
-        verbose_name_plural = 'Optik formlar'
+        db_table = 'olcme_degerlendirme_optikform_archive'
+        verbose_name = 'Optik form (arşiv)'
+        verbose_name_plural = 'Optik formlar (arşiv)'
         ordering = ['ad', 'id']
         constraints = [
             models.UniqueConstraint(fields=['kurum', 'ad'], name='unique_optik_form_ad'),
@@ -92,8 +96,9 @@ class OptikFormAlani(models.Model):
 
     class Meta:
         app_label = 'olcme_degerlendirme'
-        verbose_name = 'Optik form alanı'
-        verbose_name_plural = 'Optik form alanları'
+        db_table = 'olcme_degerlendirme_optikformalani_archive'
+        verbose_name = 'Optik form alanı (arşiv)'
+        verbose_name_plural = 'Optik form alanları (arşiv)'
         ordering = ['sira', 'id']
         constraints = [
             models.UniqueConstraint(fields=['form', 'kod'], name='unique_optik_form_alani_kod'),

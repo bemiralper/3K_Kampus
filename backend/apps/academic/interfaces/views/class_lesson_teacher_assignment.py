@@ -3,6 +3,8 @@ ClassLessonTeacherAssignment API Views
 
 Sınıf Ders Çoklu Öğretmen Ataması CRUD API'leri
 """
+import logging
+
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, authentication_classes
@@ -32,6 +34,8 @@ from apps.academic.interfaces.serializers.class_lesson_teacher_assignment import
     ClassLessonTeacherAssignmentDetailSerializer,
     TeacherRoleSerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # ==================== ROL SEÇENEKLERİ ====================
@@ -120,9 +124,10 @@ def class_lesson_teacher_assignment_list_api(request):
             {'error': str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('class_lesson_teacher_assignment_list_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Öğretmen atamaları yüklenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -157,9 +162,10 @@ def class_lesson_teacher_assignment_detail_api(request, assignment_id):
         serializer = ClassLessonTeacherAssignmentDetailSerializer(assignment)
         return Response(serializer.data)
         
-    except Exception as e:
+    except Exception:
+        logger.exception('class_lesson_teacher_assignment_detail_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Atama kaydı yüklenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -220,9 +226,10 @@ def class_lesson_teacher_assignment_create_api(request):
             {'error': str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('class_lesson_teacher_assignment_create_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Atama kaydı oluşturulurken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -284,9 +291,10 @@ def class_lesson_teacher_assignment_update_api(request, assignment_id):
             {'error': e.message, 'field': e.field},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('class_lesson_teacher_assignment_update_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Atama kaydı güncellenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -330,8 +338,9 @@ def class_lesson_teacher_assignment_delete_api(request, assignment_id):
             status=status.HTTP_200_OK
         )
         
-    except Exception as e:
+    except Exception:
+        logger.exception('class_lesson_teacher_assignment_delete_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Atama kaydı silinirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )

@@ -31,6 +31,190 @@
   line-height: 1.5;
 }
 
+/* Aura Soft Glass Hero & Tabs (Özel Dersler) */
+.akademik-hero--aura {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 22px;
+  margin-bottom: 14px;
+  border-radius: 22px;
+  background: var(--aura-glass, rgba(255, 255, 255, 0.84));
+  border: 1px solid var(--aura-glass-border, rgba(255, 255, 255, 0.94));
+  box-shadow: 0 12px 32px -20px rgba(15, 23, 42, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.92);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.akademik-hero-aura-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.akademik-hero-aura-ico {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  background: var(--ui-active-bg, linear-gradient(135deg, #0061a6, #0284c7));
+  color: #ffffff;
+  box-shadow: var(--ui-active-shadow, 0 8px 18px -10px rgba(0, 97, 166, 0.56));
+  flex-shrink: 0;
+}
+
+.akademik-hero-aura-copy {
+  min-width: 0;
+}
+
+.akademik-hero--aura h1 {
+  margin: 2px 0 0;
+  font-size: clamp(18px, 2vw, 22px);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #0f172a;
+  line-height: 1.2;
+}
+
+.akademik-hero-sub {
+  margin: 3px 0 0;
+  font-size: 13px;
+  color: #64748b;
+  line-height: 1.38;
+}
+
+.akademik-hero-aura-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.akademik-hero-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 14px;
+  border-radius: 12px;
+  border: 1px solid rgba(0, 97, 166, 0.22);
+  background: rgba(255, 255, 255, 0.9);
+  color: #0061a6;
+  font-size: 13px;
+  font-weight: 700;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 140ms ease, color 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.akademik-hero-chip:hover {
+  background: rgba(0, 97, 166, 0.08);
+  border-color: rgba(0, 97, 166, 0.4);
+  color: #00508a;
+}
+
+.akademik-hero-chip.is-active {
+  background: var(--ui-active-bg, linear-gradient(135deg, #0061a6, #0284c7));
+  border-color: transparent;
+  color: var(--ui-active-text, #ffffff);
+  box-shadow: var(--ui-active-shadow, 0 8px 18px -10px rgba(0, 97, 166, 0.56));
+}
+
+.akademik-tab-nav--aura {
+  margin-bottom: 14px;
+}
+
+.akademik-tab-nav--aura .akademik-tab-nav-scroll {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.78);
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow: 0 4px 16px -10px rgba(15, 23, 42, 0.14);
+}
+
+.akademik-tab-nav--aura .akademik-tab {
+  min-height: 36px;
+  padding: 7px 15px;
+  border-radius: 12px;
+  border: 0;
+  color: #475569;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.akademik-tab-nav--aura .akademik-tab:hover {
+  background: rgba(0, 97, 166, 0.07);
+  color: #0061a6;
+}
+
+.akademik-tab-nav--aura .akademik-tab.is-active {
+  background: var(--ui-active-bg, linear-gradient(135deg, #0061a6, #0284c7));
+  color: var(--ui-active-text, #ffffff);
+  box-shadow: var(--ui-active-shadow, 0 8px 18px -10px rgba(0, 97, 166, 0.56));
+}
+
+@media (max-width: 640px) {
+  .akademik-hero--aura {
+    padding: 14px 15px;
+    border-radius: 18px;
+  }
+
+  .akademik-hero-aura-ico {
+    width: 40px;
+    height: 40px;
+    border-radius: 13px;
+  }
+
+  .akademik-tab-nav--aura .akademik-tab-nav-scroll {
+    display: flex;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    max-width: 100%;
+  }
+
+  .akademik-tab-nav--aura .akademik-tab-nav-scroll::-webkit-scrollbar {
+    display: none;
+  }
+
+  .akademik-tab-nav--aura .akademik-tab {
+    flex: 0 0 auto;
+    min-height: 36px;
+    padding: 6px 12px;
+  }
+}
+
+.akademik-cta-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 38px;
+  padding: 0 16px;
+  border-radius: 9px;
+  background: var(--primary, #0262a7);
+  color: #ffffff;
+  font-size: 0.85rem;
+  font-weight: 660;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.akademik-cta-link:hover {
+  background: #014f86;
+  color: #ffffff;
+  box-shadow: 0 4px 12px rgba(2, 98, 167, 0.22);
+}
+
 .akademik-breadcrumb {
   display: flex;
   flex-wrap: wrap;
@@ -99,7 +283,7 @@
 
 .akademik-kpi-strip {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 160px), 1fr));
   gap: 0.85rem;
   margin-bottom: 1.5rem;
 }
@@ -129,7 +313,7 @@
 
 .akademik-home-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));
   gap: 1rem;
 }
 
@@ -162,55 +346,6 @@
   color: var(--text-muted, #6b7280);
 }
 
-.akademik-placeholder-card {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
-  gap: 0.65rem;
-  padding: 2.5rem 1.5rem;
-  background: var(--card-bg, #fff);
-  border: 1px dashed var(--border-color, #d1d5db);
-  border-radius: 16px;
-}
-
-.akademik-placeholder-icon {
-  font-size: 2.5rem;
-  line-height: 1;
-}
-
-.akademik-placeholder-card h2 {
-  margin: 0;
-  font-size: 1.25rem;
-}
-
-.akademik-placeholder-card p {
-  margin: 0;
-  max-width: 28rem;
-  color: var(--text-muted, #6b7280);
-  line-height: 1.55;
-}
-
-.akademik-placeholder-reason {
-  font-size: 0.85rem;
-  color: var(--text-muted, #94a3b8) !important;
-  font-style: italic;
-}
-
-.akademik-tab-badge {
-  display: inline-block;
-  margin-left: 6px;
-  font-size: 10px;
-  font-weight: 700;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: #b45309;
-  background: #fef3c7;
-  border-radius: 999px;
-  padding: 1px 7px;
-  vertical-align: middle;
-}
-
 @media (max-width: 900px) {
   .akademik-page {
     padding: 1rem 0.9rem 2rem;
@@ -221,15 +356,8 @@
   }
 
   .akademik-breadcrumb {
-    overflow-x: auto;
-    flex-wrap: nowrap;
-    -webkit-overflow-scrolling: touch;
-    scrollbar-width: none;
-    white-space: nowrap;
-  }
-
-  .akademik-breadcrumb::-webkit-scrollbar {
-    display: none;
+    flex-wrap: wrap;
+    white-space: normal;
   }
 
   .akademik-tab {
@@ -248,4 +376,115 @@
   .akademik-hero h1 {
     font-size: 1.35rem;
   }
+}
+
+/* Dark theme */
+html[data-admin-theme="dark"] .akademik-hero h1,
+html[data-admin-theme="dark"] .akademik-kpi-value,
+html[data-admin-theme="dark"] .akademik-home-card h2 {
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .akademik-hero--aura {
+  background: rgba(15, 23, 42, 0.82);
+  border-color: rgba(148, 163, 184, 0.16);
+  box-shadow: 0 14px 36px -22px rgba(0, 0, 0, 0.6), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+}
+
+html[data-admin-theme="dark"] .akademik-hero-sub {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .akademik-hero-chip {
+  background: rgba(19, 26, 42, 0.88);
+  border-color: rgba(56, 189, 248, 0.28);
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .akademik-hero-chip:hover {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #bae6fd;
+}
+
+html[data-admin-theme="dark"] .akademik-hero-chip.is-active {
+  background: var(--ui-active-bg, linear-gradient(135deg, #0284c7, #0ea5e9));
+  border-color: transparent;
+  color: #ffffff;
+}
+
+html[data-admin-theme="dark"] .akademik-tab-nav--aura .akademik-tab-nav-scroll {
+  background: rgba(13, 19, 32, 0.88);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+html[data-admin-theme="dark"] .akademik-tab-nav--aura .akademik-tab {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .akademik-tab-nav--aura .akademik-tab:hover {
+  background: rgba(56, 189, 248, 0.12);
+  color: #e0f2fe;
+}
+
+html[data-admin-theme="dark"] .akademik-tab-nav--aura .akademik-tab.is-active {
+  background: var(--ui-active-bg, linear-gradient(135deg, #0284c7, #0ea5e9));
+  color: #ffffff;
+}
+
+html[data-admin-theme="dark"] .akademik-hero-desc,
+html[data-admin-theme="dark"] .akademik-breadcrumb,
+html[data-admin-theme="dark"] .akademik-kpi-label,
+html[data-admin-theme="dark"] .akademik-home-card p {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .akademik-breadcrumb a {
+  color: #38bdf8;
+}
+
+html[data-admin-theme="dark"] .akademik-breadcrumb a:hover {
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .akademik-tab-nav-scroll {
+  background: rgba(13, 19, 32, 0.88);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+html[data-admin-theme="dark"] .akademik-tab {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .akademik-tab:hover {
+  background: rgba(148, 163, 184, 0.12);
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .akademik-tab.is-active {
+  background: #182134;
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #f1f5f9;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+html[data-admin-theme="dark"] .akademik-kpi-card,
+html[data-admin-theme="dark"] .akademik-home-card {
+  background: rgba(19, 26, 42, 0.88);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+html[data-admin-theme="dark"] .akademik-home-card:hover {
+  border-color: #38bdf8;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+}
+
+html[data-admin-theme="dark"] .akademik-cta-link {
+  background: #38bdf8;
+  color: #0b1120;
+}
+
+html[data-admin-theme="dark"] .akademik-cta-link:hover {
+  background: #7dd3fc;
+  color: #0b1120;
 }

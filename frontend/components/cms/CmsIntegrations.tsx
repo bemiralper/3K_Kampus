@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { websiteCmsV2Api, type CmsIntegrations } from '@/lib/website-api';
 import { absoluteSiteUrl } from '@/lib/site-url';
 
@@ -153,7 +154,7 @@ export default function CmsIntegrations({ onMessage }: Props) {
     ? absoluteSiteUrl(`/${verificationFilename}`)
     : '';
 
-  if (loading) return <div className="wam-empty">Yükleniyor…</div>;
+  if (loading) return <PageLoadingCard label="Entegrasyonlar yükleniyor…" />;
 
   return (
     <div className="wam-panel">

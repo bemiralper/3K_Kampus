@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { PageHeading } from "@/components/teacher/PortalUI";
+import { LoadingState, PageHeading } from "@/components/teacher/PortalUI";
 
 import {
   clock,
@@ -88,7 +88,7 @@ export default function TopicsPage() {
   return (
     <>
       <PageHeading eyebrow="HER DERSİN BİR İZİ VAR" title="Konu günlüğüm" description="Bu hafta işlediğin konuları dersine bağlı olarak kaydet." />
-      {classes.loading ? <p className="tp-state">Yükleniyor…</p> : null}
+      {classes.loading ? <LoadingState /> : null}
       <label>
         Sınıf
         <select

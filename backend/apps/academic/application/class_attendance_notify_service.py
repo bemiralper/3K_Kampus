@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from typing import Any, Iterable
 
 from django.db import transaction
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.academic.domain.class_period_attendance import (
@@ -263,18 +264,22 @@ class ClassAttendanceNotificationService:
         self,
         source_type: str,
         source_id: int,
+        *,
+        kurum_id: int | None = None,
     ) -> tuple[Any, str, Any, int | None, list[tuple[int, str, str, Any]]]:
         """
         Returns: source_obj, oturum_ad, session_date, sinif_id,
         list of (student_id, status, student_name, late_time) for notify statuses.
         """
         if source_type == ClassAttendanceNotifySource.LESSON:
-            try:
-                session = LessonSession.objects.select_related(
-                    'ders', 'sinif',
-                ).get(pk=source_id, is_active=True)
-            except LessonSession.DoesNotExist as exc:
-                raise ValueError('Ders oturumu bulunamadı.') from exc
+            qs = LessonSession.objects.select_related('ders', 'sinif', 'term').filter(
+                pk=source_id, is_active=True,
+            )
+            if kurum_id:
+                qs = qs.filter(Q(sinif__kurum_id=kurum_id) | Q(sinif__isnull=True, term__kurum_id=kurum_id))
+            session = qs.first()
+            if not session:
+                raise ValueError('Ders oturumu bulunamadı.')
             records = LessonAttendanceRecord.objects.filter(
                 session=session,
                 status__in=NOTIFY_STATUSES,
@@ -298,12 +303,14 @@ class ClassAttendanceNotificationService:
             )
 
         if source_type == ClassAttendanceNotifySource.PERIOD:
-            try:
-                session = ClassPeriodAttendanceSession.objects.select_related(
-                    'sinif',
-                ).get(pk=source_id, is_active=True)
-            except ClassPeriodAttendanceSession.DoesNotExist as exc:
-                raise ValueError('Günlük yoklama oturumu bulunamadı.') from exc
+            qs = ClassPeriodAttendanceSession.objects.select_related('sinif').filter(
+                pk=source_id, is_active=True,
+            )
+            if kurum_id:
+                qs = qs.filter(sinif__kurum_id=kurum_id)
+            session = qs.first()
+            if not session:
+                raise ValueError('Günlük yoklama oturumu bulunamadı.')
             records = ClassPeriodAttendanceRecord.objects.filter(
                 session=session,
                 status__in=NOTIFY_STATUSES,
@@ -348,7 +355,7 @@ class ClassAttendanceNotificationService:
                 raise ValueError(f'Geçersiz alıcı tipi: {t}')
 
         source, oturum_ad, session_date, sinif_id, rows = self._load_source(
-            source_type, source_id,
+            source_type, source_id, kurum_id=kurum_id,
         )
         sinif_ad = ''
         if sinif_id and getattr(source, 'sinif', None):
@@ -510,7 +517,7 @@ class ClassAttendanceNotificationService:
             recipient_types=recipient_types,
         )
         source, oturum_ad, session_date, sinif_id, _rows = self._load_source(
-            source_type, source_id,
+            source_type, source_id, kurum_id=kurum_id,
         )
         sinif_ad = ''
         if sinif_id and getattr(source, 'sinif', None):

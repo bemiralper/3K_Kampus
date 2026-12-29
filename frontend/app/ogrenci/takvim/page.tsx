@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import Link from 'next/link';
 import {
   BookMarked,
@@ -704,7 +705,7 @@ export default function StudentScheduleAndAttendancePage() {
 
       {/* Ana İçerik */}
       {loading ? (
-        <div className="sp-skeleton" style={{ height: 360 }} />
+        <PageLoadingCard label="Takvim yükleniyor…" />
       ) : error ? (
         <div className="sp-card sp-empty-box" role="alert">
           <CalendarDays size={30} />

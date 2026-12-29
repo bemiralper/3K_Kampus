@@ -2,6 +2,7 @@
 
 import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   BookOpen,
   Download,
@@ -178,7 +179,7 @@ function StudentCoursesAndResourcesInner() {
       </div>
 
       {loading ? (
-        <div className="sp-skeleton" style={{ height: 300 }} />
+        <PageLoadingCard label="Dersler ve kaynaklar yükleniyor…" />
       ) : error ? (
         <div className="sp-card sp-empty-box" role="alert">
           <FileText size={30} />
@@ -345,7 +346,7 @@ function StudentCoursesAndResourcesInner() {
 
 export default function StudentCoursesAndResourcesPage() {
   return (
-    <Suspense fallback={<div className="sp-skeleton" style={{ height: 300 }} />}>
+    <Suspense fallback={<PageLoadingCard label="Dersler ve kaynaklar yükleniyor…" />}>
       <StudentCoursesAndResourcesInner />
     </Suspense>
   );

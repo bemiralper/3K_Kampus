@@ -1,8 +1,15 @@
 'use client';
 
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { IconChevronDown, IconClose, IconInbox } from './icons';
+import {
+  IconAlertTriangle,
+  IconChevronDown,
+  IconClock,
+  IconClose,
+  IconInbox,
+  IconMoreHorizontal,
+} from './icons';
 
 /* -------------------------------------------------------------------------
    Page header (title + description + primary actions)
@@ -230,41 +237,92 @@ export function SkeletonCards({ count = 4 }: { count?: number }) {
 /* -------------------------------------------------------------------------
    Drawer
    ------------------------------------------------------------------------- */
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'area[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+type StackEntry = {
+  close: () => void;
+  getEl: () => HTMLDivElement | null;
+};
+
 let bodyLockCount = 0;
 let bodyOverflowBackup = '';
-const closeStack: Array<() => void> = [];
-let escapeBound = false;
+const closeStack: StackEntry[] = [];
+let keydownBound = false;
 
-function onDocumentEscape(e: KeyboardEvent) {
-  if (e.key !== 'Escape') return;
-  closeStack[closeStack.length - 1]?.();
+function getFocusableElements(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => !el.hasAttribute('disabled') && el.getAttribute('aria-hidden') !== 'true' && el.offsetParent !== null,
+  );
 }
 
-function lockBodyScroll(close: () => void) {
+function onDocumentKeydown(e: KeyboardEvent) {
+  const top = closeStack[closeStack.length - 1];
+  if (!top) return;
+  if (e.key === 'Escape') {
+    if (document.querySelector('.adp-popover, .ogd-aselect-menu, .aura-select-menu, .od-more-menu, .od-time-popover')) {
+      return;
+    }
+    e.preventDefault();
+    e.stopPropagation();
+    top.close();
+    return;
+  }
+  if (e.key !== 'Tab') return;
+  const dialog = top.getEl();
+  if (!dialog) return;
+  const focusables = getFocusableElements(dialog);
+  if (focusables.length === 0) {
+    e.preventDefault();
+    dialog.focus();
+    return;
+  }
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  const active = document.activeElement as HTMLElement | null;
+  if (e.shiftKey) {
+    if (!active || active === first || !dialog.contains(active)) {
+      e.preventDefault();
+      last.focus();
+    }
+  } else if (!active || active === last || !dialog.contains(active)) {
+    e.preventDefault();
+    first.focus();
+  }
+}
+
+function lockBodyScroll(entry: StackEntry) {
   if (typeof document === 'undefined') return;
   if (bodyLockCount === 0) {
     bodyOverflowBackup = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
   }
   bodyLockCount += 1;
-  closeStack.push(close);
-  if (!escapeBound) {
-    document.addEventListener('keydown', onDocumentEscape);
-    escapeBound = true;
+  closeStack.push(entry);
+  if (!keydownBound) {
+    document.addEventListener('keydown', onDocumentKeydown);
+    keydownBound = true;
   }
 }
 
-function unlockBodyScroll(close: () => void) {
+function unlockBodyScroll(entry: StackEntry) {
   if (typeof document === 'undefined') return;
-  const idx = closeStack.lastIndexOf(close);
+  const idx = closeStack.lastIndexOf(entry);
   if (idx >= 0) closeStack.splice(idx, 1);
   bodyLockCount = Math.max(0, bodyLockCount - 1);
   if (bodyLockCount === 0) {
     document.body.style.overflow = bodyOverflowBackup;
     bodyOverflowBackup = '';
-    if (escapeBound) {
-      document.removeEventListener('keydown', onDocumentEscape);
-      escapeBound = false;
+    if (keydownBound) {
+      document.removeEventListener('keydown', onDocumentKeydown);
+      keydownBound = false;
     }
   }
 }
@@ -274,6 +332,8 @@ export function Drawer({
   onClose,
   title,
   description,
+  icon,
+  headerBadge,
   wide,
   layer = 0,
   footer,
@@ -283,19 +343,61 @@ export function Drawer({
   onClose: () => void;
   title: ReactNode;
   description?: ReactNode;
+  icon?: ReactNode;
+  headerBadge?: ReactNode;
   wide?: boolean;
   layer?: number;
   footer?: ReactNode;
   children: ReactNode;
 }) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
   useEffect(() => {
-    if (!open) return;
-    const close = () => onCloseRef.current();
-    lockBodyScroll(close);
-    return () => unlockBodyScroll(close);
+    if (!open || typeof document === 'undefined') return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const entry: StackEntry = {
+      close: () => onCloseRef.current(),
+      getEl: () => dialogRef.current,
+    };
+    lockBodyScroll(entry);
+    const focusDialog = () => {
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      if (dialog.contains(document.activeElement) && document.activeElement !== dialog) return;
+      const auto = dialog.querySelector<HTMLElement>('[data-autofocus], [autofocus]');
+      if (auto && !auto.hasAttribute('disabled')) {
+        auto.focus();
+        return;
+      }
+      const body = dialog.querySelector<HTMLElement>('.od-drawer-body, .od-modal-body');
+      const bodyFocusables = body ? getFocusableElements(body) : [];
+      if (bodyFocusables.length > 0) {
+        bodyFocusables[0].focus();
+        return;
+      }
+      const focusables = getFocusableElements(dialog);
+      (focusables[0] ?? dialog).focus();
+    };
+    focusDialog();
+    const raf = window.requestAnimationFrame(focusDialog);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      unlockBodyScroll(entry);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev !== document.body && prev.isConnected && typeof prev.focus === 'function') {
+        prev.focus({ preventScroll: true });
+        window.requestAnimationFrame(() => {
+          if (prev.isConnected && document.activeElement === document.body) {
+            prev.focus({ preventScroll: true });
+          }
+        });
+      }
+    };
   }, [open]);
 
   if (!open || typeof document === 'undefined') return null;
@@ -307,17 +409,30 @@ export function Drawer({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         className={`od-drawer${wide ? ' od-drawer-wide' : ''}`}
         onClick={(e) => e.stopPropagation()}
         role="dialog"
         aria-modal="true"
+        aria-labelledby={titleId}
       >
         <div className="od-drawer-header">
-          <div>
-            <h3>{title}</h3>
-            {description && <p>{description}</p>}
+          <div className="od-drawer-head-left">
+            {icon && (
+              <span className="od-drawer-badge" aria-hidden="true">
+                {icon}
+              </span>
+            )}
+            <div className="od-drawer-head-copy">
+              <div className="od-drawer-title-row">
+                <h3 id={titleId}>{title}</h3>
+                {headerBadge}
+              </div>
+              {description && <p>{description}</p>}
+            </div>
           </div>
-          <button type="button" className="od-drawer-close" onClick={onClose} aria-label="Kapat">
+          <button type="button" className="od-drawer-close" onClick={onClose} aria-label="Paneli kapat">
             <IconClose size={16} />
           </button>
         </div>
@@ -380,7 +495,7 @@ export function oturumDurumTone(durum: string): BadgeTone {
     case 'IPTAL':
       return 'danger';
     case 'OGRENCI_GELMEDI':
-      return 'purple';
+      return 'warning';
     case 'OGRETMEN_GELMEDI':
       return 'danger';
     default:
@@ -413,7 +528,7 @@ export function hakedisDurumTone(durum: string): BadgeTone {
     case 'ONAYLANDI':
       return 'success';
     case 'BORDOYA_ISLENDI':
-      return 'purple';
+      return 'primary';
     case 'IPTAL':
       return 'danger';
     default:
@@ -431,7 +546,7 @@ export function feeStatus(oturum: {
   if (oturum.hakedis_durum === 'UCRETSIZ') return { tone: 'secondary', label: 'Ücretsiz' };
   if (oturum.hakedis_durum === 'IPTAL') return { tone: 'danger', label: 'Hakediş iptal' };
   if (oturum.hakedis_durum === 'BORDOYA_ISLENDI') {
-    return { tone: 'purple', label: 'Bordroya İşlendi' };
+    return { tone: 'primary', label: 'Bordroya İşlendi' };
   }
   if (oturum.hakedis_durum === 'ONAYLANDI') {
     return { tone: 'success', label: 'Hakediş Onaylı' };
@@ -452,12 +567,12 @@ export function feeStatus(oturum: {
 }
 
 const AVATAR_GRADIENTS = [
-  'linear-gradient(135deg, #0262a7, #667eea)',
-  'linear-gradient(135deg, #7c3aed, #c084fc)',
-  'linear-gradient(135deg, #059669, #34d399)',
-  'linear-gradient(135deg, #ea580c, #fb923c)',
-  'linear-gradient(135deg, #db2777, #f472b6)',
-  'linear-gradient(135deg, #0d9488, #2dd4bf)',
+  'linear-gradient(135deg, #0061a6, #0284c7)',
+  'linear-gradient(135deg, #0369a1, #38bdf8)',
+  'linear-gradient(135deg, #047857, #10b981)',
+  'linear-gradient(135deg, #b45309, #f59e0b)',
+  'linear-gradient(135deg, #1d4ed8, #3b82f6)',
+  'linear-gradient(135deg, #0f766e, #14b8a6)',
 ];
 
 export function initials(name: string | null | undefined): string {
@@ -474,14 +589,14 @@ export function avatarGradient(seed: number | string): string {
 }
 
 const WEEK_BLOCK_COLORS = [
-  '#0262a7',
-  '#7c3aed',
-  '#059669',
-  '#ea580c',
-  '#db2777',
-  '#0d9488',
-  '#4f46e5',
-  '#ca8a04',
+  '#0061a6',
+  '#0284c7',
+  '#047857',
+  '#b45309',
+  '#1d4ed8',
+  '#0f766e',
+  '#0369a1',
+  '#9f1239',
 ];
 
 export function weekBlockColor(seed: number | string): string {
@@ -498,6 +613,8 @@ export function formatCurrency(value: number): string {
  * Her tuşta sınırlama "120" yazarken "1"i 15'e çevirdiği için kullanılır.
  */
 export function DraftNumberInput({
+  id,
+  ariaLabel,
   value,
   min,
   max,
@@ -508,6 +625,8 @@ export function DraftNumberInput({
   className = 'od-input',
   style,
 }: {
+  id?: string;
+  ariaLabel?: string;
   value: number;
   min: number;
   max: number;
@@ -534,6 +653,8 @@ export function DraftNumberInput({
 
   return (
     <input
+      id={id}
+      aria-label={ariaLabel}
       type="number"
       className={className}
       min={min}
@@ -557,5 +678,529 @@ export function DraftNumberInput({
         }
       }}
     />
+  );
+}
+
+/* -------------------------------------------------------------------------
+   Aura Pearl Glass Centered Modal + ConfirmDialog
+   ------------------------------------------------------------------------- */
+export function AppModal({
+  open,
+  onClose,
+  title,
+  subtitle,
+  size = 'md',
+  layer = 1,
+  footer,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  title: ReactNode;
+  subtitle?: ReactNode;
+  size?: 'sm' | 'md' | 'lg';
+  layer?: number;
+  footer?: ReactNode;
+  children: ReactNode;
+}) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  useEffect(() => {
+    if (!open || typeof document === 'undefined') return;
+    previousFocusRef.current = document.activeElement as HTMLElement | null;
+    const entry: StackEntry = {
+      close: () => onCloseRef.current(),
+      getEl: () => dialogRef.current,
+    };
+    lockBodyScroll(entry);
+    const focusModal = () => {
+      const dialog = dialogRef.current;
+      if (!dialog) return;
+      if (dialog.contains(document.activeElement) && document.activeElement !== dialog) return;
+      const auto = dialog.querySelector<HTMLElement>('[data-autofocus], [autofocus]');
+      if (auto && !auto.hasAttribute('disabled')) {
+        auto.focus();
+        return;
+      }
+      const body = dialog.querySelector<HTMLElement>('.od-modal-body');
+      const bodyFocusables = body ? getFocusableElements(body) : [];
+      if (bodyFocusables.length > 0) {
+        bodyFocusables[0].focus();
+        return;
+      }
+      const focusables = getFocusableElements(dialog);
+      (focusables[0] ?? dialog).focus();
+    };
+    focusModal();
+    const raf = window.requestAnimationFrame(focusModal);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      unlockBodyScroll(entry);
+      const prev = previousFocusRef.current;
+      previousFocusRef.current = null;
+      if (prev && prev !== document.body && prev.isConnected && typeof prev.focus === 'function') {
+        prev.focus({ preventScroll: true });
+        window.requestAnimationFrame(() => {
+          if (prev.isConnected && document.activeElement === document.body) {
+            prev.focus({ preventScroll: true });
+          }
+        });
+      }
+    };
+  }, [open]);
+
+  if (!open || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      className="od-modal-overlay"
+      style={{ zIndex: 2500 + layer }}
+      onClick={onClose}
+    >
+      <div
+        ref={dialogRef}
+        tabIndex={-1}
+        className={`od-modal od-modal--${size}`}
+        onClick={(e) => e.stopPropagation()}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+      >
+        <div className="od-modal-header">
+          <div className="od-modal-head-text">
+            <h3 id={titleId}>{title}</h3>
+            {subtitle && <p>{subtitle}</p>}
+          </div>
+          <button type="button" className="od-drawer-close" onClick={onClose} aria-label="Pencereyi kapat">
+            <IconClose size={16} />
+          </button>
+        </div>
+        <div className="od-modal-body">{children}</div>
+        {footer && <div className="od-modal-footer">{footer}</div>}
+      </div>
+    </div>,
+    document.body,
+  );
+}
+
+export function ConfirmDialog({
+  open,
+  onCancel,
+  onConfirm,
+  title,
+  description,
+  confirmLabel = 'Onayla',
+  cancelLabel = 'Vazgeç',
+  danger = false,
+  busy = false,
+  disableConfirm = false,
+  children,
+}: {
+  open: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+  title: ReactNode;
+  description?: ReactNode;
+  confirmLabel?: ReactNode;
+  cancelLabel?: ReactNode;
+  danger?: boolean;
+  busy?: boolean;
+  disableConfirm?: boolean;
+  children?: ReactNode;
+}) {
+  return (
+    <AppModal
+      open={open}
+      onClose={busy ? () => {} : onCancel}
+      size="sm"
+      layer={2}
+      title={
+        <span className="od-confirm-title">
+          <span className={`od-confirm-icon${danger ? ' is-danger' : ''}`} aria-hidden="true">
+            <IconAlertTriangle size={17} />
+          </span>
+          <span>{title}</span>
+        </span>
+      }
+      footer={
+        <>
+          <button type="button" className="od-btn od-btn-secondary" onClick={onCancel} disabled={busy}>
+            {cancelLabel}
+          </button>
+          <button
+            type="button"
+            className={`od-btn ${danger ? 'od-btn-danger-solid' : 'od-btn-primary'}`}
+            onClick={onConfirm}
+            disabled={busy || disableConfirm}
+          >
+            {busy ? 'İşleniyor…' : confirmLabel}
+          </button>
+        </>
+      }
+    >
+      {description && <p className="od-confirm-desc">{description}</p>}
+      {children}
+    </AppModal>
+  );
+}
+
+/* -------------------------------------------------------------------------
+   QuickTimePicker — Tarayıcı yerel saat kutusu yerine Aura saat seçici
+   ------------------------------------------------------------------------- */
+const DEFAULT_TIME_PRESETS = [
+  '08:30',
+  '09:00',
+  '10:00',
+  '11:00',
+  '12:00',
+  '13:00',
+  '14:00',
+  '15:00',
+  '16:00',
+  '17:00',
+  '18:00',
+  '19:00',
+  '20:00',
+];
+
+function normalizeTimeDigits(raw: string): string {
+  const digits = raw.replace(/\D/g, '').slice(0, 4);
+  if (digits.length <= 2) return digits;
+  return `${digits.slice(0, 2)}:${digits.slice(2)}`;
+}
+
+function parseValidTime(raw: string): string | null {
+  const m = raw.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const hh = Number(m[1]);
+  const mm = Number(m[2]);
+  if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+  return `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`;
+}
+
+export function QuickTimePicker({
+  id,
+  value,
+  onChange,
+  ariaLabel,
+  disabled = false,
+  required = false,
+  presets = DEFAULT_TIME_PRESETS,
+}: {
+  id?: string;
+  value: string;
+  onChange: (nextTime: string) => void;
+  ariaLabel?: string;
+  disabled?: boolean;
+  required?: boolean;
+  presets?: string[];
+}) {
+  const cleanValue = (value || '').slice(0, 5);
+  const [text, setText] = useState(cleanValue);
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; left: number } | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+  const popRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    setText(cleanValue);
+  }, [cleanValue]);
+
+  const updatePosition = () => {
+    const el = wrapRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    const width = 264;
+    const estHeight = 252;
+    const below = window.innerHeight - rect.bottom;
+    const top =
+      below >= estHeight || below >= rect.top
+        ? Math.min(rect.bottom + 6, window.innerHeight - estHeight - 8)
+        : Math.max(8, rect.top - estHeight - 6);
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - width - 12));
+    setPos({ top, left });
+  };
+
+  useLayoutEffect(() => {
+    if (!open) return;
+    updatePosition();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (wrapRef.current?.contains(t) || popRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+      }
+    };
+    const onReposition = () => updatePosition();
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', onReposition);
+    window.addEventListener('scroll', onReposition, true);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('resize', onReposition);
+      window.removeEventListener('scroll', onReposition, true);
+    };
+  }, [open]);
+
+  function commitText(nextRaw: string) {
+    const valid = parseValidTime(nextRaw);
+    if (valid) {
+      setText(valid);
+      if (valid !== cleanValue) onChange(valid);
+    } else {
+      setText(cleanValue);
+    }
+  }
+
+  return (
+    <div ref={wrapRef} className={`od-time-picker${disabled ? ' is-disabled' : ''}`}>
+      <input
+        id={id}
+        type="text"
+        inputMode="numeric"
+        maxLength={5}
+        required={required}
+        disabled={disabled}
+        aria-label={ariaLabel}
+        placeholder="SS:DD"
+        value={text}
+        onChange={(e) => {
+          const next = normalizeTimeDigits(e.target.value);
+          setText(next);
+          if (next.length === 5) {
+            const valid = parseValidTime(next);
+            if (valid) onChange(valid);
+          }
+        }}
+        onBlur={() => commitText(text)}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') {
+            commitText(text);
+          } else if (e.key === 'ArrowDown' && !open && !disabled) {
+            e.preventDefault();
+            setOpen(true);
+          }
+        }}
+      />
+      <button
+        type="button"
+        className={`od-time-btn${open ? ' is-active' : ''}`}
+        aria-label={ariaLabel ? `${ariaLabel} saat listesi` : 'Saat seç'}
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+      >
+        <IconClock size={14} />
+      </button>
+
+      {open &&
+        pos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={popRef}
+            className="od-time-popover"
+            role="dialog"
+            aria-label={ariaLabel || 'Saat seçici'}
+            style={{ top: pos.top, left: pos.left, zIndex: 2950 }}
+          >
+            <div className="od-time-pop-head">Hızlı Saat Seçimi</div>
+            <div className="od-time-grid">
+              {presets.map((t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className={`od-time-chip${cleanValue === t ? ' is-selected' : ''}`}
+                  onClick={() => {
+                    setText(t);
+                    onChange(t);
+                    setOpen(false);
+                  }}
+                >
+                  {t}
+                </button>
+              ))}
+            </div>
+            <div className="od-time-minutes">
+              {['00', '15', '30', '45'].map((mm) => {
+                const hh = parseValidTime(text)?.slice(0, 2) || cleanValue.slice(0, 2) || '14';
+                const candidate = `${hh}:${mm}`;
+                return (
+                  <button
+                    key={mm}
+                    type="button"
+                    className={`od-time-min${cleanValue === candidate ? ' is-selected' : ''}`}
+                    onClick={() => {
+                      setText(candidate);
+                      onChange(candidate);
+                      setOpen(false);
+                    }}
+                  >
+                    :{mm}
+                  </button>
+                );
+              })}
+            </div>
+          </div>,
+          document.body,
+        )}
+    </div>
+  );
+}
+
+/* -------------------------------------------------------------------------
+   ActionMenu — Sakin '···' taşma menüsü (tablo ve kart kırpmasını önler)
+   ------------------------------------------------------------------------- */
+export type ActionMenuItem = {
+  key: string;
+  label: string;
+  icon?: ReactNode;
+  tone?: 'default' | 'danger' | 'primary';
+  disabled?: boolean;
+  title?: string;
+  onSelect: () => void;
+};
+
+export function ActionMenu({
+  label,
+  items,
+  disabled = false,
+  buttonText,
+  buttonIcon,
+  buttonClassName,
+}: {
+  label: string;
+  items: ActionMenuItem[];
+  disabled?: boolean;
+  buttonText?: string;
+  buttonIcon?: ReactNode;
+  buttonClassName?: string;
+}) {
+  const [open, setOpen] = useState(false);
+  const [pos, setPos] = useState<{ top: number; right: number } | null>(null);
+  const btnRef = useRef<HTMLButtonElement | null>(null);
+  const menuRef = useRef<HTMLDivElement | null>(null);
+
+  const visibleItems = items.filter(Boolean);
+  const itemCount = visibleItems.length;
+
+  useLayoutEffect(() => {
+    if (!open || itemCount === 0) return;
+    const el = btnRef.current;
+    if (!el || typeof window === 'undefined') return;
+    const rect = el.getBoundingClientRect();
+    const estHeight = Math.min(320, itemCount * 40 + 16);
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const top =
+      spaceBelow >= estHeight || spaceBelow >= rect.top
+        ? rect.bottom + 6
+        : Math.max(8, rect.top - estHeight - 6);
+    const right = Math.max(12, window.innerWidth - rect.right);
+    setPos({ top, right });
+  }, [open, itemCount]);
+
+  useEffect(() => {
+    if (!open || itemCount === 0) return;
+    const onOutside = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (btnRef.current?.contains(t) || menuRef.current?.contains(t)) return;
+      setOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        btnRef.current?.focus();
+      }
+    };
+    const onScroll = () => setOpen(false);
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey, true);
+    window.addEventListener('scroll', onScroll, true);
+    window.addEventListener('resize', onScroll);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey, true);
+      window.removeEventListener('scroll', onScroll, true);
+      window.removeEventListener('resize', onScroll);
+    };
+  }, [open, itemCount]);
+
+  if (itemCount === 0) return null;
+
+  return (
+    <>
+      <button
+        ref={btnRef}
+        type="button"
+        className={buttonClassName || 'od-more-btn'}
+        aria-label={label}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={disabled}
+        onClick={(e) => {
+          e.stopPropagation();
+          setOpen((v) => !v);
+        }}
+      >
+        {buttonText ? (
+          <>
+            <span>{buttonText}</span>
+            {buttonIcon ?? <IconMoreHorizontal size={14} />}
+          </>
+        ) : (
+          <IconMoreHorizontal size={16} />
+        )}
+      </button>
+
+      {open &&
+        pos &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            ref={menuRef}
+            className="od-more-menu"
+            role="menu"
+            aria-label={label}
+            style={{ top: pos.top, right: pos.right, zIndex: 2940 }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            {visibleItems.map((it) => (
+              <button
+                key={it.key}
+                type="button"
+                role="menuitem"
+                disabled={it.disabled}
+                title={it.title}
+                className={`od-more-item${it.tone === 'danger' ? ' is-danger' : it.tone === 'primary' ? ' is-primary' : ''}`}
+                onClick={() => {
+                  setOpen(false);
+                  it.onSelect();
+                }}
+              >
+                {it.icon && <span className="od-more-item-ico">{it.icon}</span>}
+                <span>{it.label}</span>
+              </button>
+            ))}
+          </div>,
+          document.body,
+        )}
+    </>
   );
 }

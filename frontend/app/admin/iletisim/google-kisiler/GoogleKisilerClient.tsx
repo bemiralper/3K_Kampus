@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Check, Contact2, Copy } from "lucide-react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { CommConfirmDialog, CommConfirmState, CommunicationPageShell } from "@/components/communication";
 import "@/components/communication/communication.css";
 import {
@@ -309,7 +310,7 @@ export default function GoogleKisilerClient() {
         icon={<Contact2 size={20} strokeWidth={2} />}
         breadcrumbs={[{ label: "İletişim", href: "/admin/iletisim/sohbetler" }, { label: "Google Kişiler" }]}
       >
-        <p className="comm-route-fallback">Yükleniyor…</p>
+        <PageLoadingCard label="Google Kişiler yükleniyor…" />
       </CommunicationPageShell>
     );
   }

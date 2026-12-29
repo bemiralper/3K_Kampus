@@ -27,11 +27,6 @@ export const PROGRAM_TIPI_META: Record<
   GENEL: { label: 'Genel', color: '#475569', bg: '#f1f5f9', border: '#cbd5e1' },
 };
 
-export function programTipiLabel(tipi: ProgramTipi | string | undefined | null): string {
-  if (!tipi) return PROGRAM_TIPI_META.GENEL.label;
-  return PROGRAM_TIPI_META[tipi as ProgramTipi]?.label ?? String(tipi);
-}
-
 export function programTipiMeta(tipi: ProgramTipi | string | undefined | null) {
   if (!tipi || !(tipi in PROGRAM_TIPI_META)) return PROGRAM_TIPI_META.GENEL;
   return PROGRAM_TIPI_META[tipi as ProgramTipi];

@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState, type ReactNode } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
@@ -216,8 +217,7 @@ function AdaptiveStudentShell({ children }: { children: ReactNode }) {
     return (
       <div className="sp-root" data-sp-theme={resolvedTheme}>
         <div className="sp-page" style={{ maxWidth: 960, paddingTop: 48 }}>
-          <div className="sp-skeleton" style={{ height: 140 }} />
-          <div className="sp-skeleton" style={{ height: 220 }} />
+          <PageLoadingCard label="Öğrenci portalı yükleniyor…" />
         </div>
       </div>
     );

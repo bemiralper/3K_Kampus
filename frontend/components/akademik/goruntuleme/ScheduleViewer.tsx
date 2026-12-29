@@ -178,12 +178,25 @@ export default function ScheduleViewer({
   const selectedDay = days.find((d) => d.id === dayId) ?? days[0] ?? null;
   const dayLessons = useMemo(() => {
     if (!selectedDay) return [];
-    return slots.flatMap((slot) =>
-      cells
-        .filter((c) => c.day_id === selectedDay.id && c.timeslot_id === slot.id)
-        .filter((cell) => cell.lesson || cell.status === 'EXAM' || cell.status === 'HOLIDAY')
-        .map((cell) => ({ slot, cell })),
-    );
+    const slotById = new Map(slots.map((s) => [s.id, s]));
+    return cells
+      .filter((c) => c.day_id === selectedDay.id && (c.lesson || c.status === 'EXAM' || c.status === 'HOLIDAY'))
+      .map((cell) => {
+        const slot = slotById.get(cell.timeslot_id);
+        return {
+          slot: slot ?? { id: cell.timeslot_id, name: cell.status_display || '', start: cell.start ?? null, end: cell.end ?? null, order: 0 },
+          cell,
+        };
+      })
+      .sort((a, b) => {
+        const as = parseHm(a.cell.start || a.slot.start) ?? 99 * 60;
+        const bs = parseHm(b.cell.start || b.slot.start) ?? 99 * 60;
+        if (as !== bs) return as - bs;
+        const ae = parseHm(a.cell.end || a.slot.end) ?? as;
+        const be = parseHm(b.cell.end || b.slot.end) ?? bs;
+        if (ae !== be) return ae - be;
+        return a.cell.id - b.cell.id;
+      });
   }, [selectedDay, slots, cells]);
 
   const hasFrame = Boolean(days.length && slots.length);
@@ -282,7 +295,7 @@ export default function ScheduleViewer({
             ) : fatalError ? (
               <ErrorState description={error ?? undefined} onRetry={onRetry} />
             ) : loading && !grid ? (
-              <LoadingState label="Program yükleniyor…" />
+              <LoadingState inline label="Program yükleniyor…" />
             ) : showEmpty ? (
               <EmptyState
                 title="Program boş"
@@ -412,6 +425,8 @@ function GridCell({
   showTimes,
   colorBy = 'lesson',
   lessonNumber,
+  formatLessonName,
+  showWarnings,
 }: {
   cell?: ScheduleGridCell;
   showClassroom?: boolean;
@@ -420,6 +435,8 @@ function GridCell({
   showTimes?: boolean;
   colorBy?: 'lesson' | 'classroom';
   lessonNumber?: number;
+  formatLessonName?: (cell: ScheduleGridCell) => { label: string; originalLabel?: string | null };
+  showWarnings?: boolean;
 }) {
   if (!cell || (!cell.lesson && cell.status !== 'EXAM' && cell.status !== 'HOLIDAY')) {
     return <span className="gv-cell-empty">—</span>;
@@ -427,49 +444,77 @@ function GridCell({
   if (!cell.lesson) {
     return <span className={`gv-chip gv-chip--${cell.status.toLowerCase()}`}>{statusLabel(cell)}</span>;
   }
-  const color = cellColor(cell, colorBy);
   const isPrivate = cell.kind === 'private';
+  const color = isPrivate ? null : cellColor(cell, colorBy);
   const whoRaw = cell.student?.name || (showClassroom ? cell.classroom?.name : undefined);
   const who = whoRaw ? prettyClassLabel(whoRaw) : undefined;
   const clockParts = showTimes ? cellClockParts(cell) : null;
+  const lessonDisplay = formatLessonName
+    ? formatLessonName(cell)
+    : { label: cell.lesson.name, originalLabel: null };
+  const warnings = showWarnings && cell.schedule_warnings?.length ? cell.schedule_warnings : null;
+  const warnText = warnings ? warnings.map((w) => w.message).join(' · ') : '';
+  const cardStyle = color
+    ? ({
+        ['--gv-card-bg' as string]: color.bg,
+        ['--gv-card-border' as string]: color.border,
+        ['--gv-card-accent' as string]: color.accent,
+        ['--gv-card-text' as string]: color.text,
+      } as CSSProperties)
+    : undefined;
   return (
     <div
-      className={`gv-cell${showTimes ? ' gv-cell--rail' : ''}${isPrivate ? ' is-private' : ''}`}
-      style={color ? { background: color.bg, borderColor: color.border, color: color.text } : undefined}
+      className={`gv-cell${showTimes ? ' gv-cell--rail' : ''}${color ? ' has-color' : ''}${isPrivate ? ' is-private' : ''}${warnings ? ' has-warn' : ''}`}
+      style={cardStyle}
+      title={warnText || lessonDisplay.originalLabel || undefined}
     >
       {clockParts && (
         <div className="gv-cell-rail" aria-label={cellClock(cell) ?? undefined}>
-          <em>{clockParts.start}</em>
-          <i />
-          <em>{clockParts.end}</em>
+          <em className="gv-rail-time is-start">{clockParts.start}</em>
+          <span className="gv-rail-track" aria-hidden="true" />
+          <em className="gv-rail-time is-end">{clockParts.end}</em>
         </div>
       )}
       <div className="gv-cell-main">
-        {(isPrivate || lessonNumber) && (
-          <em className="gv-cell-badge">
-            {isPrivate ? 'Özel Ders' : `${lessonNumber}. Ders`}
-          </em>
+        {(isPrivate || lessonNumber || warnings) && (
+          <div className="gv-cell-head">
+            {(isPrivate || lessonNumber) && (
+              <em className="gv-cell-badge">
+                {isPrivate ? 'Özel Ders' : `${lessonNumber}. Ders`}
+              </em>
+            )}
+            {warnings && (
+              <span className="gv-cell-warn" title={warnText} aria-label={warnText}>
+                !
+              </span>
+            )}
+          </div>
         )}
-        <strong>{cell.lesson.name}</strong>
+        <strong className="gv-cell-title">{lessonDisplay.label}</strong>
+        {lessonDisplay.originalLabel && (
+          <small className="gv-cell-orig">{lessonDisplay.originalLabel}</small>
+        )}
         {showTeacher && cell.teacher && (
           <span className="gv-cell-who">{cell.teacher.short_name || cell.teacher.name}</span>
         )}
         {who && <span className="gv-cell-who">{who}</span>}
-        {showRoom && cell.room && <span>{cell.room.name}</span>}
+        {showRoom && cell.room && <span className="gv-cell-room">{cell.room.name}</span>}
       </div>
     </div>
   );
 }
 
-function DayColumnsBoard({
+export function DayColumnsBoard({
   days,
   cells,
   slots,
   showClassroom,
   showTeacher,
   showRoom,
-  colorBy,
+  colorBy = 'classroom',
   showGenericGaps = true,
+  formatLessonName,
+  showWarnings,
 }: {
   days: ScheduleGridDay[];
   cells: ScheduleGridCell[];
@@ -477,71 +522,80 @@ function DayColumnsBoard({
   showClassroom?: boolean;
   showTeacher?: boolean;
   showRoom?: boolean;
-  colorBy: 'lesson' | 'classroom';
+  colorBy?: 'lesson' | 'classroom';
   showGenericGaps?: boolean;
+  formatLessonName?: (cell: ScheduleGridCell) => { label: string; originalLabel?: string | null };
+  showWarnings?: boolean;
 }) {
   const slotById = new Map(slots.map((s) => [s.id, s]));
   return (
-    <div className="gv-dayboard-wrap">
-    <div
-      className="gv-dayboard"
-      style={{ ['--gv-days' as string]: Math.max(1, days.length) } as CSSProperties}
-    >
-      {days.map((day) => {
-        const dayCells = cells
-          .filter((c) => c.day_id === day.id && (c.lesson || c.status === 'EXAM' || c.status === 'HOLIDAY'))
-          .sort((a, b) => {
-            const as = parseHm(a.start || slotById.get(a.timeslot_id)?.start) ?? 99 * 60;
-            const bs = parseHm(b.start || slotById.get(b.timeslot_id)?.start) ?? 99 * 60;
-            if (as !== bs) return as - bs;
-            return a.id - b.id;
-          });
-        return (
-          <section key={day.id} className="gv-dayboard-col">
-            <header>
-              <strong>{day.short_name || day.name}</strong>
-            </header>
-            {dayCells.length ? (
-              <div className="gv-dayboard-stack">
-                {dayCells.flatMap((cell, index) => {
-                  const slot = slotById.get(cell.timeslot_id);
-                  const previous = dayCells[index - 1];
-                  const previousSlot = previous ? slotById.get(previous.timeslot_id) : undefined;
-                  const gap = previous
-                    ? gapLabel(
-                        previous.end || previousSlot?.end,
-                        cell.start || slot?.start,
-                        showGenericGaps,
-                      )
-                    : null;
-                  return [
-                    ...(gap ? [
-                      <div key={`gap-${cell.id}`} className="gv-dayboard-gap">{gap}</div>,
-                    ] : []),
-                    <GridCell
-                      key={cell.id}
-                      cell={{
-                        ...cell,
-                        start: cell.start || slot?.start || null,
-                        end: cell.end || slot?.end || null,
-                      }}
-                      showClassroom={showClassroom}
-                      showTeacher={showTeacher}
-                      showRoom={showRoom}
-                      showTimes
-                      colorBy={colorBy}
-                      lessonNumber={index + 1}
-                    />,
-                  ];
-                })}
-              </div>
-            ) : (
-              <span className="gv-cell-empty">—</span>
-            )}
-          </section>
-        );
-      })}
-    </div>
+    <div className="gv-dayboard-wrap" data-no-cards="1">
+      <div
+        className="gv-dayboard"
+        style={{ ['--gv-days' as string]: Math.max(1, days.length) } as CSSProperties}
+      >
+        {days.map((day) => {
+          const dayCells = cells
+            .filter((c) => c.day_id === day.id && (c.lesson || c.status === 'EXAM' || c.status === 'HOLIDAY'))
+            .sort((a, b) => {
+              const as = parseHm(a.start || slotById.get(a.timeslot_id)?.start) ?? 99 * 60;
+              const bs = parseHm(b.start || slotById.get(b.timeslot_id)?.start) ?? 99 * 60;
+              if (as !== bs) return as - bs;
+              return a.id - b.id;
+            });
+          return (
+            <section key={day.id} className={`gv-dayboard-col${dayCells.length ? '' : ' is-empty'}`}>
+              <header>
+                <strong>{day.short_name || day.name}</strong>
+                {dayCells.length > 0 && <span>{dayCells.length} ders</span>}
+              </header>
+              {dayCells.length ? (
+                <div className="gv-dayboard-stack">
+                  {dayCells.flatMap((cell, index) => {
+                    const slot = slotById.get(cell.timeslot_id);
+                    const previous = dayCells[index - 1];
+                    const previousSlot = previous ? slotById.get(previous.timeslot_id) : undefined;
+                    const gap = previous
+                      ? gapLabel(
+                          previous.end || previousSlot?.end,
+                          cell.start || slot?.start,
+                          showGenericGaps,
+                        )
+                      : null;
+                    return [
+                      ...(gap
+                        ? [
+                            <div key={`gap-${cell.id}`} className="gv-dayboard-gap">
+                              <span>{gap}</span>
+                            </div>,
+                          ]
+                        : []),
+                      <GridCell
+                        key={cell.id}
+                        cell={{
+                          ...cell,
+                          start: cell.start || slot?.start || null,
+                          end: cell.end || slot?.end || null,
+                        }}
+                        showClassroom={showClassroom}
+                        showTeacher={showTeacher}
+                        showRoom={showRoom}
+                        showTimes
+                        colorBy={colorBy}
+                        lessonNumber={index + 1}
+                        formatLessonName={formatLessonName}
+                        showWarnings={showWarnings}
+                      />,
+                    ];
+                  })}
+                </div>
+              ) : (
+                <div className="gv-dayboard-empty">Ders yok</div>
+              )}
+            </section>
+          );
+        })}
+      </div>
     </div>
   );
 }
@@ -590,20 +644,36 @@ function DayAgenda({
         <ul className="gv-agenda-list">
           {rows.map(({ slot, cell }) => {
             if (!cell) return null;
-            const color = cell.lesson ? cellColor(cell, colorBy) : null;
+            const isPrivate = cell.kind === 'private';
+            const color = isPrivate || !cell.lesson ? null : cellColor(cell, colorBy);
+            const realStart = cell.start || slot.start;
+            const realEnd = cell.end || slot.end;
             return (
               <li key={`${slot.id}-${cell.id}`} className="gv-agenda-item">
                 <div className="gv-agenda-time">
-                  <strong>{slot.start}</strong>
-                  <span>{slot.end}</span>
+                  <strong>{realStart}</strong>
+                  <span>{realEnd}</span>
                 </div>
                 <div
-                  className="gv-agenda-card"
-                  style={color ? { borderLeftColor: color.border, background: color.bg } : undefined}
+                  className={`gv-agenda-card${color ? ' has-color' : ''}${isPrivate ? ' is-private' : ''}`}
+                  style={
+                    color
+                      ? ({
+                          ['--gv-card-bg' as string]: color.bg,
+                          ['--gv-card-border' as string]: color.border,
+                          ['--gv-card-accent' as string]: color.accent,
+                          ['--gv-card-text' as string]: color.text,
+                        } as CSSProperties)
+                      : undefined
+                  }
                 >
                   {cell.lesson ? (
                     <>
-                      {cell.kind === 'private' && <Badge tone="purple">Özel</Badge>}
+                      {isPrivate && (
+                        <div className="gv-agenda-badges">
+                          <Badge tone="warning">Özel Ders</Badge>
+                        </div>
+                      )}
                       <strong>{cell.lesson.name}</strong>
                       <div className="gv-agenda-meta">
                         {[

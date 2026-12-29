@@ -426,7 +426,7 @@
 }
 
 .dt-mini-stat-icon.blue { background: linear-gradient(135deg, #e8f4ff, #d0e8ff); color: #2563eb; }
-.dt-mini-stat-icon.purple { background: linear-gradient(135deg, #f3e8ff, #e4d0ff); color: #7c3aed; }
+.dt-mini-stat-icon.purple { background: linear-gradient(135deg, #ecfeff, #cffafe); color: #0e7490; }
 .dt-mini-stat-icon.emerald { background: linear-gradient(135deg, #e6faf4, #ccf5e8); color: #059669; }
 .dt-mini-stat-icon.orange { background: linear-gradient(135deg, #fff4e6, #ffe8cc); color: #ea580c; }
 

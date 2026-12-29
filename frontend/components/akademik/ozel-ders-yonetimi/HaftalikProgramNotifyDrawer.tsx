@@ -209,7 +209,7 @@ export default function HaftalikProgramNotifyDrawer({
                 const checked = !blocked && !excluded.has(key);
                 const typeLabel = r.recipient_type === 'ogrenci' ? 'Öğrenci' : 'Veli';
                 return (
-                  <label
+                  <div
                     key={key}
                     className={`od-notify-row${blocked ? ' is-blocked' : ''}${checked ? ' is-checked' : ''}${
                       activeBodyKey === key ? ' is-active' : ''
@@ -217,6 +217,7 @@ export default function HaftalikProgramNotifyDrawer({
                   >
                     <input
                       type="checkbox"
+                      aria-label={`${typeLabel} ${r.display_name || ''}`.trim()}
                       checked={checked}
                       disabled={blocked || sending}
                       onChange={() => toggle(r)}
@@ -233,7 +234,7 @@ export default function HaftalikProgramNotifyDrawer({
                       <span className="od-notify-phone">{r.telefon || '—'}</span>
                       {r.skip_reason && <span className="od-notify-skip">{r.skip_reason}</span>}
                     </button>
-                  </label>
+                  </div>
                 );
               })}
             </div>

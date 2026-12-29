@@ -31,7 +31,10 @@ import { trIncludes } from '@/lib/text-format';
 import styles from './kazanimlar.module.css';
 import TanimlarTabs from '@/components/olcme/TanimlarTabs';
 import { TanimConfirmModal } from '@/components/olcme/tanimlar/TanimlarModal';
+import { BulkImportModal, NewSubjectModal } from './KazanimlarModals';
 import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
+import { useAuth } from '@/lib/contexts/AuthContext';
+import { PermissionChecks } from '@/app/roles/role.permissions';
 
 /* ── Yardımcı ─────────────────────────────────────────────────────────────── */
 const EXAM_TYPE_OPTIONS = [
@@ -49,6 +52,12 @@ const PROGRAMS = [
 /* ═══════════════════════════════════════════════════════════════════════════ */
 
 export default function KazanimlarPage() {
+  const { user } = useAuth();
+  const canManage = Boolean(
+    user?.is_superuser
+    || PermissionChecks.hasAnyPermission(user?.permissions || [], ['olcme.manage', 'sistem.admin']),
+  );
+
   /* ── State ── */
   const [subjects, setSubjects] = useState<SubjectItem[]>([]);
   const [selectedSubject, setSelectedSubject] = useState<SubjectItem | null>(null);
@@ -112,16 +121,22 @@ export default function KazanimlarPage() {
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
+  const subjectReqRef = useRef(0);
+
   /* ── Fetch ── */
   const fetchSubjects = useCallback(async () => {
+    const reqId = ++subjectReqRef.current;
     setLoading(true);
+    setError('');
     try {
       const data = await curriculumApi.listSubjects(examTypeFilter || undefined, undefined, program);
+      if (reqId !== subjectReqRef.current) return;
       setSubjects(data);
     } catch (e: unknown) {
+      if (reqId !== subjectReqRef.current) return;
       setError(e instanceof Error ? e.message : 'Bir hata oluştu');
     } finally {
-      setLoading(false);
+      if (reqId === subjectReqRef.current) setLoading(false);
     }
   }, [examTypeFilter, program]);
 
@@ -265,6 +280,7 @@ export default function KazanimlarPage() {
       setAddingTopicTo(null);
       setNewTopicForm({ code: '', name: '' });
       fetchSubjectDetail(selectedSubject.id);
+      void fetchSubjects();
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : 'Konu eklenemedi', 'error');
     } finally {
@@ -273,7 +289,8 @@ export default function KazanimlarPage() {
   };
 
   const handleUpdateTopic = async () => {
-    if (!selectedSubject || !editingTopic) return;
+    if (!selectedSubject || !editingTopic || mutating) return;
+    setMutating(true);
     try {
       await curriculumApi.updateTopic(selectedSubject.id, editingTopic.id, {
         code: editingTopic.code,
@@ -284,6 +301,8 @@ export default function KazanimlarPage() {
       fetchSubjectDetail(selectedSubject.id);
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : 'Güncellenemedi', 'error');
+    } finally {
+      setMutating(false);
     }
   };
 
@@ -300,6 +319,7 @@ export default function KazanimlarPage() {
           await curriculumApi.deleteTopic(subjectId, topicId);
           showToast('Konu silindi');
           fetchSubjectDetail(subjectId);
+          void fetchSubjects();
         } catch (e: unknown) {
           showToast(e instanceof Error ? e.message : 'Silinemedi', 'error');
         }
@@ -309,7 +329,8 @@ export default function KazanimlarPage() {
 
   /* ── Kazanım CRUD ── */
   const handleAddOutcome = async (topicId: number) => {
-    if (!selectedSubject || !newOutcomeForm.text) return;
+    if (!selectedSubject || !newOutcomeForm.text || mutating) return;
+    setMutating(true);
     try {
       // code boşsa backend otomatik atayacak
       await curriculumApi.createOutcome(selectedSubject.id, topicId, {
@@ -320,13 +341,17 @@ export default function KazanimlarPage() {
       setAddingOutcomeTo(null);
       setNewOutcomeForm({ code: '', text: '' });
       fetchSubjectDetail(selectedSubject.id);
+      void fetchSubjects();
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : 'Kazanım eklenemedi', 'error');
+    } finally {
+      setMutating(false);
     }
   };
 
   const handleUpdateOutcome = async () => {
-    if (!selectedSubject || !editingOutcome) return;
+    if (!selectedSubject || !editingOutcome || mutating) return;
+    setMutating(true);
     try {
       await curriculumApi.updateOutcome(
         selectedSubject.id, editingOutcome.topicId, editingOutcome.id,
@@ -337,6 +362,8 @@ export default function KazanimlarPage() {
       fetchSubjectDetail(selectedSubject.id);
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : 'Güncellenemedi', 'error');
+    } finally {
+      setMutating(false);
     }
   };
 
@@ -353,6 +380,7 @@ export default function KazanimlarPage() {
           await curriculumApi.deleteOutcome(subjectId, topicId, outcomeId);
           showToast('Kazanım silindi');
           fetchSubjectDetail(subjectId);
+          void fetchSubjects();
         } catch (e: unknown) {
           showToast(e instanceof Error ? e.message : 'Silinemedi', 'error');
         }
@@ -362,7 +390,8 @@ export default function KazanimlarPage() {
 
   /* ── Alt Kazanım CRUD ── */
   const handleAddSubOutcome = async (topicId: number, outcomeId: number) => {
-    if (!selectedSubject || !newSubOutcomeForm.text) return;
+    if (!selectedSubject || !newSubOutcomeForm.text || mutating) return;
+    setMutating(true);
     try {
       // code boşsa backend otomatik atayacak
       await curriculumApi.createSubOutcome(selectedSubject.id, topicId, outcomeId, {
@@ -375,11 +404,14 @@ export default function KazanimlarPage() {
       fetchSubjectDetail(selectedSubject.id);
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : 'Alt kazanım eklenemedi', 'error');
+    } finally {
+      setMutating(false);
     }
   };
 
   const handleUpdateSubOutcome = async () => {
-    if (!selectedSubject || !editingSubOutcome) return;
+    if (!selectedSubject || !editingSubOutcome || mutating) return;
+    setMutating(true);
     try {
       await curriculumApi.updateSubOutcome(
         selectedSubject.id, editingSubOutcome.topicId,
@@ -391,6 +423,8 @@ export default function KazanimlarPage() {
       fetchSubjectDetail(selectedSubject.id);
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : 'Güncellenemedi', 'error');
+    } finally {
+      setMutating(false);
     }
   };
 
@@ -510,7 +544,7 @@ export default function KazanimlarPage() {
     // Backend'e gönder
     try {
       const newTopicIds = topics.map(t => t.id);
-      const updated = await curriculumApi.reorderTopics(selectedSubject.id, newTopicIds);
+      const updated = await curriculumApi.reorderTopics(selectedSubject.id, newTopicIds, program);
       setSelectedSubject(updated);
       showToast('Konu sırası güncellendi');
     } catch (e: unknown) {
@@ -663,15 +697,17 @@ export default function KazanimlarPage() {
               });
             }}
           />
-          <button
-            type="button"
-            className={styles.btnOutline}
-            disabled={excelBusy || excelCodes.length === 0}
-            onClick={() => excelInputRef.current?.click()}
-          >
-            <Upload size={14} />
-            {excelBusy ? 'İşleniyor…' : 'Excel yükle'}
-          </button>
+          {canManage && (
+            <button
+              type="button"
+              className={styles.btnOutline}
+              disabled={excelBusy || excelCodes.length === 0}
+              onClick={() => excelInputRef.current?.click()}
+            >
+              <Upload size={14} />
+              {excelBusy ? 'İşleniyor…' : 'Excel yükle'}
+            </button>
+          )}
           <button
             type="button"
             className={styles.btnOutline}
@@ -699,9 +735,13 @@ export default function KazanimlarPage() {
               onChange={setExamTypeFilter}
             />
           </div>
-          <button type="button" className={styles.btnPrimary} onClick={() => setShowNewSubject(true)}>
-            <Plus size={15} /> Yeni Ders
-          </button>
+          {canManage ? (
+            <button type="button" className={styles.btnPrimary} onClick={() => setShowNewSubject(true)}>
+              <Plus size={15} /> Yeni Ders
+            </button>
+          ) : (
+            <span className={styles.statBadge}>Salt okunur</span>
+          )}
         </div>
       </div>
 
@@ -736,15 +776,17 @@ export default function KazanimlarPage() {
                 >
                   <div className={styles.subjectCardHeader}>
                     <span className={styles.subjectCode}>{s.code}</span>
-                    <button
-                      type="button"
-                      className={styles.btnDanger}
-                      onClick={e => { e.stopPropagation(); handleDeleteSubject(s.id, s.name); }}
-                      title="Sil"
-                      aria-label={`${s.name} dersini sil`}
-                    >
-                      <Trash2 size={14} />
-                    </button>
+                    {canManage && (
+                      <button
+                        type="button"
+                        className={styles.btnDanger}
+                        onClick={e => { e.stopPropagation(); handleDeleteSubject(s.id, s.name); }}
+                        title="Sil"
+                        aria-label={`${s.name} dersini sil`}
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    )}
                   </div>
                   <div className={styles.subjectName}>{s.display_name || s.name}</div>
                   <div className={styles.subjectMeta}>
@@ -812,6 +854,7 @@ export default function KazanimlarPage() {
                   <input
                     className={styles.searchInput}
                     type="search"
+                    aria-label="Konu veya kazanım ara"
                     placeholder="Konu veya kazanım ara…"
                     value={treeSearch}
                     onChange={e => setTreeSearch(e.target.value)}
@@ -822,20 +865,24 @@ export default function KazanimlarPage() {
                   <button type="button" className={styles.btnOutline} onClick={collapseAll} title="Tümünü Kapat">
                     <ChevronsDownUp size={14} /> Kapat
                   </button>
-                  <button
-                    type="button"
-                    className={styles.btnSecondary}
-                    onClick={() => { setShowBulkModal(true); setBulkText(''); setBulkResult(null); }}
-                  >
-                    <ClipboardList size={14} /> Toplu Ekle
-                  </button>
-                  <button
-                    type="button"
-                    className={styles.btnOutline}
-                    onClick={() => setAddingTopicTo(selectedSubject.id)}
-                  >
-                    <Plus size={14} /> Konu Ekle
-                  </button>
+                  {canManage && (
+                    <>
+                      <button
+                        type="button"
+                        className={styles.btnSecondary}
+                        onClick={() => { setShowBulkModal(true); setBulkText(''); setBulkResult(null); }}
+                      >
+                        <ClipboardList size={14} /> Toplu Ekle
+                      </button>
+                      <button
+                        type="button"
+                        className={styles.btnOutline}
+                        onClick={() => setAddingTopicTo(selectedSubject.id)}
+                      >
+                        <Plus size={14} /> Konu Ekle
+                      </button>
+                    </>
+                  )}
                 </div>
               </div>
 
@@ -868,22 +915,24 @@ export default function KazanimlarPage() {
                   <div
                     key={topic.id}
                     className={`${styles.topicNode}${dragTopicId === topic.id ? ` ${styles.dragging}` : ''}${dragOverTopicId === topic.id ? ` ${styles.dragOver}` : ''}`}
-                    draggable
-                    onDragStart={() => handleDragStart(topic.id)}
-                    onDragOver={(e) => handleDragOver(e, topic.id)}
-                    onDragLeave={handleDragLeave}
-                    onDrop={() => handleDrop(topic.id)}
-                    onDragEnd={handleDragEnd}
+                    draggable={canManage}
+                    onDragStart={canManage ? () => handleDragStart(topic.id) : undefined}
+                    onDragOver={canManage ? (e) => handleDragOver(e, topic.id) : undefined}
+                    onDragLeave={canManage ? handleDragLeave : undefined}
+                    onDrop={canManage ? () => handleDrop(topic.id) : undefined}
+                    onDragEnd={canManage ? handleDragEnd : undefined}
                   >
                     {/* Konu Başlığı */}
                     <div className={styles.topicHeader} onClick={() => toggleTopic(topic.id)}>
-                      <span
-                        className={styles.dragHandle}
-                        onMouseDown={e => e.stopPropagation()}
-                        title="Sürükle"
-                      >
-                        <GripVertical size={14} />
-                      </span>
+                      {canManage && (
+                        <span
+                          className={styles.dragHandle}
+                          onMouseDown={e => e.stopPropagation()}
+                          title="Sürükle"
+                        >
+                          <GripVertical size={14} />
+                        </span>
+                      )}
                       <span className={styles.toggleIcon}>
                         {openTopics.has(topic.id) ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
                       </span>
@@ -914,39 +963,41 @@ export default function KazanimlarPage() {
                           <span className={styles.topicCode}>{topic.code}</span>
                           <span className={styles.topicName}>{topic.name}</span>
                           <span className={styles.topicCount}>({topic.outcome_count || topic.outcomes?.length || 0} kazanım)</span>
-                          <div className={styles.nodeActions} onClick={e => e.stopPropagation()}>
-                            <button
-                              type="button"
-                              className={styles.btnSmOutline}
-                              onClick={() => setEditingTopic({ id: topic.id, code: topic.code || '', name: topic.name })}
-                              title="Düzenle"
-                              aria-label="Konuyu düzenle"
-                            >
-                              <Pencil size={12} />
-                            </button>
-                            <button
-                              type="button"
-                              className={styles.btnSmOutline}
-                              onClick={() => {
-                                setOpenTopics(prev => new Set(prev).add(topic.id));
-                                setAddingOutcomeTo(topic.id);
-                                setNewOutcomeForm({ code: '', text: '' });
-                              }}
-                              title="Kazanım Ekle"
-                              aria-label="Kazanım ekle"
-                            >
-                              <Plus size={13} />
-                            </button>
-                            <button
-                              type="button"
-                              className={styles.btnSmDanger}
-                              onClick={() => handleDeleteTopic(topic.id)}
-                              title="Sil"
-                              aria-label="Konuyu sil"
-                            >
-                              <Trash2 size={13} />
-                            </button>
-                          </div>
+                          {canManage && (
+                            <div className={styles.nodeActions} onClick={e => e.stopPropagation()}>
+                              <button
+                                type="button"
+                                className={styles.btnSmOutline}
+                                onClick={() => setEditingTopic({ id: topic.id, code: topic.code || '', name: topic.name })}
+                                title="Düzenle"
+                                aria-label="Konuyu düzenle"
+                              >
+                                <Pencil size={12} />
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.btnSmOutline}
+                                onClick={() => {
+                                  setOpenTopics(prev => new Set(prev).add(topic.id));
+                                  setAddingOutcomeTo(topic.id);
+                                  setNewOutcomeForm({ code: '', text: '' });
+                                }}
+                                title="Kazanım Ekle"
+                                aria-label="Kazanım ekle"
+                              >
+                                <Plus size={13} />
+                              </button>
+                              <button
+                                type="button"
+                                className={styles.btnSmDanger}
+                                onClick={() => handleDeleteTopic(topic.id)}
+                                title="Sil"
+                                aria-label="Konuyu sil"
+                              >
+                                <Trash2 size={13} />
+                              </button>
+                            </div>
+                          )}
                         </>
                       )}
                     </div>
@@ -1011,43 +1062,45 @@ export default function KazanimlarPage() {
                                   <span className={styles.subCount}>
                                     ({outcome.sub_outcome_count || outcome.sub_outcomes?.length || 0})
                                   </span>
-                                  <div className={styles.nodeActions} onClick={e => e.stopPropagation()}>
-                                    <button
-                                      type="button"
-                                      className={styles.btnSmOutline}
-                                      onClick={() => setEditingOutcome({
-                                        id: outcome.id, topicId: topic.id,
-                                        code: outcome.code, text: outcome.text,
-                                      })}
-                                      title="Düzenle"
-                                      aria-label="Kazanımı düzenle"
-                                    >
-                                      <Pencil size={12} />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className={styles.btnSmOutline}
-                                      onClick={() => {
-                                        setOpenTopics(prev => new Set(prev).add(topic.id));
-                                        setOpenOutcomes(prev => new Set(prev).add(outcome.id));
-                                        setAddingSubOutcomeTo(outcome.id);
-                                        setNewSubOutcomeForm({ code: '', text: '' });
-                                      }}
-                                      title="Alt Kazanım Ekle"
-                                      aria-label="Alt kazanım ekle"
-                                    >
-                                      <Plus size={13} />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      className={styles.btnSmDanger}
-                                      onClick={() => handleDeleteOutcome(topic.id, outcome.id)}
-                                      title="Sil"
-                                      aria-label="Kazanımı sil"
-                                    >
-                                      <Trash2 size={13} />
-                                    </button>
-                                  </div>
+                                  {canManage && (
+                                    <div className={styles.nodeActions} onClick={e => e.stopPropagation()}>
+                                      <button
+                                        type="button"
+                                        className={styles.btnSmOutline}
+                                        onClick={() => setEditingOutcome({
+                                          id: outcome.id, topicId: topic.id,
+                                          code: outcome.code, text: outcome.text,
+                                        })}
+                                        title="Düzenle"
+                                        aria-label="Kazanımı düzenle"
+                                      >
+                                        <Pencil size={12} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className={styles.btnSmOutline}
+                                        onClick={() => {
+                                          setOpenTopics(prev => new Set(prev).add(topic.id));
+                                          setOpenOutcomes(prev => new Set(prev).add(outcome.id));
+                                          setAddingSubOutcomeTo(outcome.id);
+                                          setNewSubOutcomeForm({ code: '', text: '' });
+                                        }}
+                                        title="Alt Kazanım Ekle"
+                                        aria-label="Alt kazanım ekle"
+                                      >
+                                        <Plus size={13} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        className={styles.btnSmDanger}
+                                        onClick={() => handleDeleteOutcome(topic.id, outcome.id)}
+                                        title="Sil"
+                                        aria-label="Kazanımı sil"
+                                      >
+                                        <Trash2 size={13} />
+                                      </button>
+                                    </div>
+                                  )}
                                 </>
                               )}
                             </div>
@@ -1104,29 +1157,31 @@ export default function KazanimlarPage() {
                                       <>
                                         <span className={styles.subOutcomeCode}>{sub.code}</span>
                                         <span className={styles.subOutcomeText}>{sub.text}</span>
-                                        <div className={styles.nodeActions}>
-                                          <button
-                                            type="button"
-                                            className={styles.btnSmOutline}
-                                            onClick={() => setEditingSubOutcome({
-                                              id: sub.id, outcomeId: outcome.id, topicId: topic.id,
-                                              code: sub.code, text: sub.text,
-                                            })}
-                                            title="Düzenle"
-                                            aria-label="Alt kazanımı düzenle"
-                                          >
-                                            <Pencil size={12} />
-                                          </button>
-                                          <button
-                                            type="button"
-                                            className={styles.btnSmDanger}
-                                            onClick={() => handleDeleteSubOutcome(topic.id, outcome.id, sub.id)}
-                                            title="Sil"
-                                            aria-label="Alt kazanımı sil"
-                                          >
-                                            <Trash2 size={13} />
-                                          </button>
-                                        </div>
+                                        {canManage && (
+                                          <div className={styles.nodeActions}>
+                                            <button
+                                              type="button"
+                                              className={styles.btnSmOutline}
+                                              onClick={() => setEditingSubOutcome({
+                                                id: sub.id, outcomeId: outcome.id, topicId: topic.id,
+                                                code: sub.code, text: sub.text,
+                                              })}
+                                              title="Düzenle"
+                                              aria-label="Alt kazanımı düzenle"
+                                            >
+                                              <Pencil size={12} />
+                                            </button>
+                                            <button
+                                              type="button"
+                                              className={styles.btnSmDanger}
+                                              onClick={() => handleDeleteSubOutcome(topic.id, outcome.id, sub.id)}
+                                              title="Sil"
+                                              aria-label="Alt kazanımı sil"
+                                            >
+                                              <Trash2 size={13} />
+                                            </button>
+                                          </div>
+                                        )}
                                       </>
                                     )}
                                   </div>
@@ -1178,131 +1233,25 @@ export default function KazanimlarPage() {
         </div>
       </div>
 
-      {/* ── Yeni Ders Modal ── */}
-      {showNewSubject && (
-        <div className={styles.modalOverlay} onClick={() => setShowNewSubject(false)}>
-          <div
-            className={styles.modal}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="new-subject-title"
-            onClick={e => e.stopPropagation()}
-          >
-            <h3 id="new-subject-title" className={styles.modalTitle}>Yeni Ders Oluştur</h3>
-            <div className={styles.formGroup}>
-              <label>Ders Kodu *</label>
-              <input
-                className={styles.formInput}
-                placeholder="Ör: MAT_TYT, FIZ_AYT"
-                value={newSubjectForm.code}
-                onChange={e => setNewSubjectForm(p => ({ ...p, code: e.target.value }))}
-              />
-            </div>
-            <div className={styles.formGroup}>
-              <label>Ders Adı *</label>
-              <input
-                className={styles.formInput}
-                placeholder="Ör: Matematik"
-                value={newSubjectForm.name}
-                onChange={e => setNewSubjectForm(p => ({ ...p, name: e.target.value }))}
-              />
-            </div>
-            <div className={styles.formGroup}>
-              <label>Görünen Ad</label>
-              <input
-                className={styles.formInput}
-                placeholder="Ör: Matematik (TYT)"
-                value={newSubjectForm.display_name}
-                onChange={e => setNewSubjectForm(p => ({ ...p, display_name: e.target.value }))}
-              />
-            </div>
-            <div className={styles.formGroup}>
-              <label htmlFor="new-subj-exam-type">Sınav Türü</label>
-              <AuraSelect
-                id="new-subj-exam-type"
-                size="sm"
-                value={newSubjectForm.exam_type_filter}
-                options={[
-                  { value: 'ALL', label: 'Tüm Sınav Türleri' },
-                  { value: 'YKS_TYT', label: 'YKS – TYT' },
-                  { value: 'YKS_AYT', label: 'YKS – AYT' },
-                  { value: 'LGS', label: 'LGS' },
-                ]}
-                onChange={val => setNewSubjectForm(p => ({ ...p, exam_type_filter: val }))}
-              />
-            </div>
-            <div className={styles.modalFooter}>
-              <button className={styles.btnOutline} onClick={() => setShowNewSubject(false)}>İptal</button>
-              <button type="button" className={styles.btnPrimary} onClick={handleCreateSubject} disabled={mutating}>
-                {mutating ? 'Oluşturuluyor…' : 'Oluştur'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <NewSubjectModal
+        open={showNewSubject}
+        mutating={mutating}
+        form={newSubjectForm}
+        onChange={setNewSubjectForm}
+        onClose={() => setShowNewSubject(false)}
+        onSubmit={handleCreateSubject}
+      />
 
-      {/* ── Toplu Ekleme Modal ── */}
-      {showBulkModal && selectedSubject && (
-        <div className={styles.modalOverlay} onClick={() => setShowBulkModal(false)}>
-          <div
-            className={`${styles.modal} ${styles.modalWide}`}
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="bulk-import-title"
-            onClick={e => e.stopPropagation()}
-          >
-            <h3 id="bulk-import-title" className={styles.modalTitle}>
-              <ClipboardList size={18} aria-hidden="true" />
-              Toplu Kazanım Ekle — {selectedSubject.display_name || selectedSubject.name}
-            </h3>
-            <p className={styles.modalHint}>
-              Her satırda bir kod ve metin yapıştırın.
-            </p>
-            <div className={styles.formatExample}>
-              <strong>Format:</strong><br />
-              <code>9.1. KONU ADI</code> → Konu<br />
-              <code>9.1.1. Kazanım metni...</code> → Kazanım<br />
-              <code>9.1.1.1 Alt kazanım metni...</code> → Alt Kazanım<br />
-              <code>9.21.1.1 Kazanım metni...</code> → Maarif kazanımı<br />
-              <code>9.21.1.1.5 Açıklama metni...</code> → Maarif açıklaması
-            </div>
-            <textarea
-              className={styles.bulkTextarea}
-              placeholder="Kazanım metnini buraya yapıştırın..."
-              rows={9}
-              value={bulkText}
-              onChange={e => setBulkText(e.target.value)}
-            />
-            {bulkResult && (
-              <div className={styles.bulkResult}>
-                <CheckCircle2 size={15} style={{ display: 'inline', verticalAlign: '-2px', marginRight: 6 }} />
-                {bulkResult.message}
-                <div className={styles.bulkStats}>
-                  {bulkResult.stats.topics} konu &nbsp;|&nbsp;
-                  {bulkResult.stats.outcomes} kazanım &nbsp;|&nbsp;
-                  {bulkResult.stats.sub_outcomes} alt kazanım
-                </div>
-              </div>
-            )}
-            <div className={styles.modalFooter}>
-              <button type="button" className={styles.btnOutline} onClick={() => setShowBulkModal(false)}>
-                {bulkResult ? 'Kapat' : 'İptal'}
-              </button>
-              {!bulkResult && (
-                <button
-                  type="button"
-                  className={styles.btnPrimary}
-                  onClick={handleBulkTextImport}
-                  disabled={bulkLoading || !bulkText.trim()}
-                >
-                  <Upload size={14} />
-                  {bulkLoading ? 'Yükleniyor…' : 'İçe Aktar'}
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <BulkImportModal
+        open={showBulkModal}
+        subject={selectedSubject}
+        bulkText={bulkText}
+        bulkLoading={bulkLoading}
+        bulkResult={bulkResult}
+        onTextChange={setBulkText}
+        onClose={() => setShowBulkModal(false)}
+        onSubmit={handleBulkTextImport}
+      />
       <TanimConfirmModal
         open={confirmAction !== null}
         title={confirmAction?.title || ''}

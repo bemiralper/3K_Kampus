@@ -101,8 +101,18 @@ class WeeklyCycle(models.Model):
         ordering = ['name']
         constraints = [
             models.UniqueConstraint(
+                fields=['name'],
+                condition=models.Q(is_active=True, kurum__isnull=True, sube__isnull=True),
+                name='unique_work_calendar_name_global_active',
+            ),
+            models.UniqueConstraint(
+                fields=['kurum', 'name'],
+                condition=models.Q(is_active=True, kurum__isnull=False, sube__isnull=True),
+                name='unique_work_calendar_name_per_kurum_active',
+            ),
+            models.UniqueConstraint(
                 fields=['kurum', 'sube', 'name'],
-                condition=models.Q(is_active=True),
+                condition=models.Q(is_active=True, kurum__isnull=False, sube__isnull=False),
                 name='unique_work_calendar_name_per_branch_active',
             ),
         ]

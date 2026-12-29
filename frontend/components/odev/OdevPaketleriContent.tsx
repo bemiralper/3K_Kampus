@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { BookOpen, Check, Copy, FolderOpen, Inbox, Package, PenLine, Plus, Search, Send, Trash2, X } from "lucide-react";
 import {
   fetchDersler,
@@ -435,7 +436,7 @@ export function OdevPaketleriPageContent({ verBasePath = "/admin/odev/ver" }: Od
       )}
 
       {loading && (
-        <div className="opk-loading">Yükleniyor…</div>
+        <PageLoadingCard label="Ödev paketleri yükleniyor…" />
       )}
 
       {error && !loading && (
@@ -799,7 +800,7 @@ export function OdevPaketleriPageContent({ verBasePath = "/admin/odev/ver" }: Od
               </div>
 
               {loadingStructure ? (
-                <div className="opk-loading">Yükleniyor…</div>
+                <PageLoadingCard variant="inline" label="Kitap yapısı yükleniyor…" />
               ) : bookStructure && (
                 <div className="opk-tree">
                   {bookStructure.units.map(unit => (

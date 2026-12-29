@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { KeyRound, Plus, RefreshCw } from 'lucide-react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   LOCK_TYPE_LABELS,
   LOCKER_SIZE_LABELS,
@@ -263,7 +264,7 @@ export function DolaplarView() {
       </div>
 
       {loading && lockers.length === 0 ? (
-        <div className="etut-empty">Dolaplar yükleniyor…</div>
+        <PageLoadingCard label="Dolaplar yükleniyor…" />
       ) : grouped.length === 0 ? (
         <div className="etut-empty">Kayıtlı dolap bulunamadı.</div>
       ) : (

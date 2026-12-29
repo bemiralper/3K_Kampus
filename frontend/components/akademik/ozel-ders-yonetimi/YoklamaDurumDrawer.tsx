@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useId, useMemo, useState } from 'react';
+import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
 import { WhatsAppPreviewBubble } from '@/components/communication';
 import '@/components/communication/communication.css';
 import type { SetOturumDurumPayload } from '@/lib/ozel-ders-api';
@@ -48,6 +49,11 @@ export default function YoklamaDurumDrawer({
   busy,
   onConfirm,
 }: Props) {
+  const uid = useId();
+  const sebepAciklamaId = `${uid}-sebep-aciklama`;
+  const veliNotuId = `${uid}-veli-notu`;
+  const localNotesId = `${uid}-local-notes`;
+
   const [sebepKodu, setSebepKodu] = useState('');
   const [sebepAciklama, setSebepAciklama] = useState('');
   const [telafiDurumu, setTelafiDurumu] = useState<'GEREKMIYOR' | 'BEKLENIYOR'>('BEKLENIYOR');
@@ -140,21 +146,24 @@ export default function YoklamaDurumDrawer({
               <label>
                 Sebep <span className="req">*</span>
               </label>
-              <select required value={sebepKodu} onChange={(e) => setSebepKodu(e.target.value)}>
-                <option value="">Seçin</option>
-                {SEBEP_OPTIONS.map((o) => (
-                  <option key={o.value} value={o.value}>
-                    {o.label}
-                  </option>
-                ))}
-              </select>
+              <AuraSelect
+                value={sebepKodu}
+                onChange={setSebepKodu}
+                ariaLabel="Sebep"
+                placeholder="Seçin"
+                options={[
+                  { value: '', label: 'Seçin' },
+                  ...SEBEP_OPTIONS.map((o) => ({ value: o.value, label: o.label })),
+                ]}
+              />
             </div>
             {sebepKodu === 'DIGER' && (
               <div className="od-form-group">
-                <label>
+                <label htmlFor={sebepAciklamaId}>
                   Açıklama <span className="req">*</span>
                 </label>
                 <textarea
+                  id={sebepAciklamaId}
                   rows={2}
                   required
                   value={sebepAciklama}
@@ -171,14 +180,15 @@ export default function YoklamaDurumDrawer({
             <label>
               Telafi <span className="req">*</span>
             </label>
-            <select
-              required
+            <AuraSelect
               value={telafiDurumu}
-              onChange={(e) => setTelafiDurumu(e.target.value as 'GEREKMIYOR' | 'BEKLENIYOR')}
-            >
-              <option value="BEKLENIYOR">{TELAFI_DURUM_LABEL.BEKLENIYOR}</option>
-              <option value="GEREKMIYOR">{TELAFI_DURUM_LABEL.GEREKMIYOR}</option>
-            </select>
+              onChange={(val) => setTelafiDurumu(val as 'GEREKMIYOR' | 'BEKLENIYOR')}
+              ariaLabel="Telafi"
+              options={[
+                { value: 'BEKLENIYOR', label: TELAFI_DURUM_LABEL.BEKLENIYOR },
+                { value: 'GEREKMIYOR', label: TELAFI_DURUM_LABEL.GEREKMIYOR },
+              ]}
+            />
           </div>
         )}
 
@@ -196,8 +206,9 @@ export default function YoklamaDurumDrawer({
 
         {showVeliNotu && (
           <div className="od-form-group">
-            <label>Veliye ek bilgi</label>
+            <label htmlFor={veliNotuId}>Veliye ek bilgi</label>
             <textarea
+              id={veliNotuId}
               rows={2}
               value={veliNotu}
               onChange={(e) => setVeliNotu(e.target.value)}
@@ -207,8 +218,9 @@ export default function YoklamaDurumDrawer({
         )}
 
         <div className="od-form-group">
-          <label>İç not (veliye gitmez)</label>
+          <label htmlFor={localNotesId}>İç not (veliye gitmez)</label>
           <textarea
+            id={localNotesId}
             rows={2}
             value={localNotes}
             onChange={(e) => setLocalNotes(e.target.value)}

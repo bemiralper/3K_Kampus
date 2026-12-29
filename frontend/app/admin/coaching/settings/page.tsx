@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchAttendanceThresholds,
   saveAttendanceThresholds,
@@ -78,7 +79,7 @@ export default function SettingsPage() {
           </div>
 
           {loading ? (
-            <p className="text-slate-500">Yükleniyor…</p>
+            <PageLoadingCard label="Koçluk ayarları yükleniyor…" />
           ) : (
             <div className="space-y-8">
               <section>

@@ -9,11 +9,8 @@ import { clamp, mmToScreen, mmToStage, roundMm, screenToMm } from './geometry';
 import {
   ORNEK_DEGERLER,
   TUR_ETIKETLERI,
-  VERI_KAYNAKLARI,
   alanDegeri,
-  alanUyarilari,
   bosAlan,
-  etiketler,
   hazirlaBelge,
   isaretMerkezleri,
   kutuDilimleri,
@@ -22,10 +19,17 @@ import {
   metinKapasite,
   sigdirAdSoyad,
   trUpper,
-  varsayilanMetinKutusu,
   yeniId,
 } from './kodlama';
-import type { AlgilananDaire, AlgilananDizi, DaireAlan, DaireBelge, DaireLayout, DaireSablonDetay, DaireTur, KutuYonu, MetinKutusu, SolIz, TaramaKalibrasyonu } from './types';
+import {
+  AlanFormu,
+  BoxHandles,
+  Handle,
+  KutuOlcuHandle,
+  Num,
+  withTur,
+} from './DaireDizisiSubcomponents';
+import type { DaireAlan, DaireBelge, DaireLayout, DaireSablonDetay, KutuYonu, SolIz, TaramaKalibrasyonu, YaziciProfili } from './types';
 import s from './daireDizisi.module.css';
 
 type Tool = 'sec' | 'daire' | 'metin' | 'pan';
@@ -38,59 +42,15 @@ type Drag =
 
 interface Props {
   sablon: DaireSablonDetay;
+  readOnly?: boolean;
   onChange: (next: DaireSablonDetay) => void;
   onToast: (message: string) => void;
   onError: (message: string) => void;
   onDirty?: (dirty: boolean) => void;
+  onProfileCreated?: (profile: YaziciProfili) => void;
 }
 
-function withTur(alan: DaireAlan, tur: DaireTur): DaireAlan {
-  const next = { ...alan, tur };
-  const fresh = alan.tur === 'daire_dizisi' && alan.satir === 1 && alan.sutun === 1;
-  if (tur === 'metin') {
-    return { ...next, ad: alan.ad === 'Daire dizisi' ? 'Metin alanı' : alan.ad, veri_kaynagi: alan.veri_kaynagi || 'ad_soyad' };
-  }
-  if (!fresh) return next;
-  if (tur === 'tc_kimlik') {
-    return { ...next, ad: 'T.C. Kimlik No', satir: 11, sutun: 10, veri_kaynagi: 'tc', etiketler: [], kodlama_yonu: 'satir_karakter' };
-  }
-  if (tur === 'ogrenci_numarasi') {
-    return { ...next, ad: 'Öğrenci numarası', satir: 5, sutun: 10, veri_kaynagi: 'ogrenci_no', etiketler: [] };
-  }
-  if (tur === 'sinav_numarasi') {
-    return { ...next, ad: 'Sınav numarası', satir: 4, sutun: 10, veri_kaynagi: 'sinav_no', etiketler: [] };
-  }
-  if (tur === 'sayisal_kodlama') {
-    return { ...next, ad: 'Sayısal kod', satir: 4, sutun: 10, etiketler: [] };
-  }
-  if (tur === 'kitapcik_turu') {
-    return { ...next, ad: 'Kitapçık türü', satir: 1, sutun: 4, etiketler: ['A', 'B', 'C', 'D'], veri_kaynagi: 'kitapcik' };
-  }
-  if (tur === 'tek_secim' || tur === 'coklu_secim') {
-    return { ...next, ad: tur === 'tek_secim' ? 'Tek seçim' : 'Çoklu seçim', satir: 1, sutun: 4, etiketler: ['A', 'B', 'C', 'D'] };
-  }
-  if (tur === 'cevap_bloku') {
-    return {
-      ...next,
-      ad: 'Cevap bloğu',
-      satir: 20,
-      sutun: 5,
-      etiketler: ['A', 'B', 'C', 'D', 'E'],
-      veri_kaynagi: '',
-      cevap_bloku: {
-        bolum_id: '',
-        soru_baslangic: 1,
-        soru_sayisi: 20,
-        secenekler: ['A', 'B', 'C', 'D', 'E'],
-        fiziksel_sira: [],
-        coklu_isaret: false,
-      },
-    };
-  }
-  return next;
-}
-
-export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, onDirty }: Props) {
+export default function DaireDizisiEditor({ sablon, readOnly = false, onChange, onToast, onError, onDirty, onProfileCreated }: Props) {
   const [belge, setBelgeState] = useState<DaireBelge>(() => hazirlaBelge(sablon.belge));
   const belgeRef = useRef(belge);
   const [tool, setTool] = useState<Tool>('sec');
@@ -105,14 +65,9 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
   const [pan, setPan] = useState({ x: 16, y: 16 });
   const [showGrid, setShowGrid] = useState(false);
   const [preview, setPreview] = useState(false);
-  const [snap, setSnap] = useState(true);
   const [imageUrl, setImageUrl] = useState('');
   const [rasterUyari, setRasterUyari] = useState('');
   const [base, setBase] = useState({ w: 1000, h: 1414 });
-  const [detected, setDetected] = useState<AlgilananDaire[]>([]);
-  const [detectedGrids, setDetectedGrids] = useState<AlgilananDizi[]>([]);
-  const [detectedTypes, setDetectedTypes] = useState<Record<number, DaireTur>>({});
-  const [detectedOptionCounts, setDetectedOptionCounts] = useState<Record<number, number>>({});
   const [busy, setBusy] = useState(false);
   const [tarama, setTarama] = useState<TaramaKalibrasyonu | null>(null);
   const [hist, setHist] = useState(0);
@@ -142,16 +97,25 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
     setBelgeState(next);
   }, []);
 
+  const loadedIdRef = useRef<number | null>(null);
+
   useEffect(() => {
     const next = hazirlaBelge(sablon.belge);
+    const sig = JSON.stringify(next);
+    const isNewTemplate = loadedIdRef.current !== sablon.id;
+    const isDirtyNow = JSON.stringify(belgeRef.current) !== savedSnapshot.current;
+    if (!isNewTemplate && isDirtyNow) {
+      return;
+    }
+    loadedIdRef.current = sablon.id;
     setBelge(next);
-    setSelectedId(null);
-    setSecim('alan');
-    past.current = [];
-    future.current = [];
-    savedSnapshot.current = JSON.stringify(next);
-    setDetected([]);
-    setDetectedGrids([]);
+    if (isNewTemplate) {
+      setSelectedId(null);
+      setSecim('alan');
+      past.current = [];
+      future.current = [];
+    }
+    savedSnapshot.current = sig;
   }, [sablon.id, sablon.belge, setBelge]);
 
   const dirty = JSON.stringify(belge) !== savedSnapshot.current;
@@ -199,6 +163,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
   useEffect(() => {
     let cancelled = false;
     let objectUrl = '';
+    setImageUrl('');
     daireSablonApi.sayfa(sablon.id, sablon.sayfa_no)
       .then(res => {
         if (cancelled) {
@@ -210,7 +175,10 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
         setRasterUyari(res.uyari);
       })
       .catch(err => {
-        if (!cancelled) onError(err instanceof Error ? err.message : 'Form görüntüsü alınamadı.');
+        if (!cancelled) {
+          setImageUrl('');
+          onError(err instanceof Error ? err.message : 'Form görüntüsü alınamadı.');
+        }
       });
     return () => {
       cancelled = true;
@@ -295,6 +263,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
     }
   };
   const undo = () => {
+    if (readOnly) return;
     const prev = past.current.pop();
     if (!prev) return;
     future.current.push(structuredClone(belgeRef.current));
@@ -302,6 +271,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
     setHist(value => value + 1);
   };
   const redo = () => {
+    if (readOnly) return;
     const next = future.current.pop();
     if (!next) return;
     past.current.push(structuredClone(belgeRef.current));
@@ -314,21 +284,6 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
       ...belgeRef.current,
       alanlar: belgeRef.current.alanlar.map(alan => (alan.id === id ? { ...alan, ...patch } : alan)),
     });
-  };
-
-  const snapPoint = (x: number, y: number) => {
-    if (!snap || detected.length === 0) return { x, y };
-    let best: AlgilananDaire | null = null;
-    let bestDist = 0.4;
-    detected.forEach(circle => {
-      const dist = Math.hypot(circle.x_mm - x, circle.y_mm - y);
-      if (dist <= bestDist) {
-        best = circle;
-        bestDist = dist;
-      }
-    });
-    const hit = best as AlgilananDaire | null;
-    return hit ? { x: hit.x_mm, y: hit.y_mm } : { x, y };
   };
 
   const applyDrag = (mmx: number, mmy: number) => {
@@ -367,10 +322,9 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
     if (current.kind === 'move') {
       const rawX = current.originX + (mmx - current.grabX);
       const rawY = current.originY + (mmy - current.grabY);
-      const snapped = alan.tur === 'metin' ? { x: rawX, y: rawY } : snapPoint(rawX, rawY);
       patchAlan(alan.id, {
-        x_mm: roundMm(clamp(snapped.x, 0, pageW)),
-        y_mm: roundMm(clamp(snapped.y, 0, pageH)),
+        x_mm: roundMm(clamp(rawX, 0, pageW)),
+        y_mm: roundMm(clamp(rawY, 0, pageH)),
       });
       return;
     }
@@ -463,6 +417,12 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
     }
     const mm = toMm(local.x, local.y);
     if (mm.x < -5 || mm.y < -5 || mm.x > pageW + 5 || mm.y > pageH + 5) return;
+    if (readOnly) {
+      const hit = hitField(mm.x, mm.y);
+      setSelectedId(hit?.id || null);
+      setSecim(hit?.part === 'kutu' ? 'kutu' : 'alan');
+      return;
+    }
     if (copyDrag) {
       event.preventDefault();
       const hit = hitField(mm.x, mm.y);
@@ -538,18 +498,31 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
   };
 
   const startHandle = (kind: Drag['kind'], id: string, event: React.PointerEvent) => {
+    if (readOnly) return;
     event.stopPropagation();
     event.preventDefault();
     beginGesture();
     drag.current = { kind, id } as Drag;
-    (viewportRef.current as HTMLDivElement).setPointerCapture(event.pointerId);
+    try {
+      (viewportRef.current as HTMLDivElement | null)?.setPointerCapture(event.pointerId);
+    } catch {
+      /* pointer capture desteklenmeyen sentetik olaylar */
+    }
   };
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
+      if (document.querySelector('[role="dialog"]')) return;
       const target = event.target as HTMLElement | null;
-      const typing = target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT');
-      setCopyArmed(Boolean(!typing && event.altKey && (event.metaKey || event.ctrlKey)));
+      const typing = Boolean(
+        target && (
+          target.tagName === 'INPUT'
+          || target.tagName === 'TEXTAREA'
+          || target.tagName === 'SELECT'
+          || target.isContentEditable
+        ),
+      );
+      setCopyArmed(Boolean(!readOnly && !typing && event.altKey && (event.metaKey || event.ctrlKey)));
       if (event.code === 'Space' && !typing) {
         event.preventDefault();
         if (!space.current) {
@@ -592,23 +565,26 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
         return;
       }
       if (meta && event.key.toLowerCase() === 'z') {
+        if (readOnly) return;
         event.preventDefault();
         if (event.shiftKey) redo();
         else undo();
         return;
       }
       if (meta && event.key.toLowerCase() === 'd') {
+        if (readOnly) return;
         event.preventDefault();
         duplicate();
         return;
       }
       if ((event.key === 'Delete' || event.key === 'Backspace') && selectedId) {
+        if (readOnly) return;
         event.preventDefault();
         removeSelected();
         return;
       }
       if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
-      const moveSheet = meta || tool === 'pan' || space.current || !selectedId;
+      const moveSheet = readOnly || meta || tool === 'pan' || space.current || !selectedId;
       if (moveSheet) {
         event.preventDefault();
         const step = event.shiftKey ? 160 : 56;
@@ -669,26 +645,8 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
 
   const selected = belge.alanlar.find(alan => alan.id === selectedId) || null;
 
-  const addAtCenter = (tur: 'daire_dizisi' | 'metin') => {
-    const node = viewportRef.current;
-    const mm = node
-      ? toMm(node.clientWidth / 2, node.clientHeight / 2)
-      : { x: pageW / 2, y: pageH / 2 };
-    beginGesture();
-    const alan = bosAlan({
-      tur,
-      x_mm: roundMm(clamp(mm.x, 0, pageW)),
-      y_mm: roundMm(clamp(mm.y, 0, pageH)),
-      veri_kaynagi: tur === 'metin' ? 'ad_soyad' : '',
-    });
-    setBelge({ ...belgeRef.current, alanlar: [...belgeRef.current.alanlar, alan] });
-    setSelectedId(alan.id);
-    setTool('sec');
-    endGesture();
-  };
-
   const removeSelected = () => {
-    if (!selectedId) return;
+    if (readOnly || !selectedId) return;
     const alan = belgeRef.current.alanlar.find(item => item.id === selectedId);
     if (secimRef.current === 'kutu' && alan?.metin_kutusu) {
       beginGesture();
@@ -705,6 +663,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
   };
 
   const duplicate = () => {
+    if (readOnly) return;
     const alan = belgeRef.current.alanlar.find(item => item.id === selectedId);
     if (!alan) return;
     beginGesture();
@@ -715,6 +674,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
   };
 
   const save = async () => {
+    if (readOnly) return;
     setBusy(true);
     try {
       await daireSablonApi.layout(sablon.id, belgeRef.current, true);
@@ -745,10 +705,19 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
       { length: sonraki.adet },
       (_unused, index) => roundMm(sonraki.y0_mm + index * sonraki.aralik_mm),
     );
-    uygulaIz(sonraki, [sonraki, ...(belgeRef.current.izler || []).filter(item => item.id !== sonraki.id)]);
+    uygulaIz(
+      sonraki,
+      [
+        sonraki,
+        ...(belgeRef.current.izler || []).filter(item =>
+          sonraki.id && item.id ? item.id !== sonraki.id : item !== onceki,
+        ),
+      ],
+    );
   };
 
   const kaldirIz = () => {
+    beginGesture();
     setBelge({
       ...belgeRef.current,
       iz: null,
@@ -760,9 +729,11 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
         iz_satirlar: [],
       })),
     });
+    endGesture();
   };
 
   const hizalaIz = async () => {
+    if (readOnly) return;
     setBusy(true);
     try {
       const result = await daireSablonApi.algila(sablon.id, sablon.sayfa_no, true);
@@ -782,6 +753,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
   };
 
   const olcTarama = async (dosya: File) => {
+    if (readOnly) return;
     setBusy(true);
     setTarama(null);
     try {
@@ -794,7 +766,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
   };
 
   const uygulaTarama = () => {
-    if (!tarama) return;
+    if (readOnly || !tarama) return;
     beginGesture();
     setBelge({ ...belgeRef.current, kalibrasyon: { ...belgeRef.current.kalibrasyon, ...tarama.kalibrasyon } });
     endGesture();
@@ -803,6 +775,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
   };
 
   const profiliKaydet = () => {
+    if (readOnly) return;
     setProfilePromptOpen(true);
   };
 
@@ -819,6 +792,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
         } : {},
       });
       const saved = await daireSablonApi.update(sablon.id, { yazici_profili_id: profile.id });
+      onProfileCreated?.(profile);
       onChange(saved);
       setProfilePromptOpen(false);
       onToast(`“${profile.ad}” yazıcı profili kaydedildi ve şablona bağlandı.`);
@@ -829,83 +803,8 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
     }
   };
 
-  const detect = async () => {
-    setBusy(true);
-    try {
-      const result = await daireSablonApi.algila(sablon.id, sablon.sayfa_no);
-      setDetected(result.daireler);
-      setDetectedGrids(result.diziler);
-      setDetectedTypes(Object.fromEntries(result.diziler.map((_item, index) => [index, 'daire_dizisi'])));
-      setDetectedOptionCounts(Object.fromEntries(result.diziler.map((_item, index) => [index, 5])));
-      onToast(result.uyari || `${result.daireler.length} daire, ${result.diziler.length} dizi önerildi. Onaylamadan kaydedilmez.`);
-    } catch (err) {
-      onError(err instanceof Error ? err.message : 'Algılama yapılamadı.');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const acceptDetection = () => {
-    const stash = detectedGrids;
-    if (!stash.length) {
-      onToast('Eklenecek düzenli dizi yok. Daireleri elle oluşturabilirsiniz.');
-      return;
-    }
-    beginGesture();
-    let nextQuestion = 1;
-    const ek = stash.flatMap((dizi, index) => {
-      const tur = detectedTypes[index] || 'daire_dizisi';
-      const optionCount = Math.max(2, Math.min(dizi.sutun, detectedOptionCounts[index] || 5));
-      const partCount = tur === 'cevap_bloku' ? Math.ceil(dizi.sutun / optionCount) : 1;
-      return Array.from({ length: partCount }, (_unused, part) => {
-        const colOffset = part * optionCount;
-        const cols = Math.min(optionCount, dizi.sutun - colOffset);
-        const baseAlan = bosAlan({
-          tur: 'daire_dizisi',
-          ad: partCount > 1 ? `Algılanan dizi ${index + 1}.${part + 1}` : `Algılanan dizi ${index + 1}`,
-          x_mm: dizi.x_mm + colOffset * dizi.aralik_x_mm,
-          y_mm: dizi.y_mm,
-          satir: dizi.satir,
-          sutun: cols,
-          cap_mm: dizi.cap_mm,
-          aralik_x_mm: dizi.aralik_x_mm,
-          aralik_y_mm: dizi.aralik_y_mm,
-        });
-        const typed = withTur(baseAlan, tur);
-        const source = tur === 'tc_kimlik' ? 'tc'
-          : tur === 'ogrenci_numarasi' ? 'ogrenci_no'
-            : tur === 'sinav_numarasi' ? 'sinav_no'
-              : tur === 'kitapcik_turu' ? 'kitapcik' : '';
-        const questionStart = nextQuestion;
-        if (tur === 'cevap_bloku') nextQuestion += dizi.satir;
-        return {
-          ...typed,
-          x_mm: baseAlan.x_mm,
-          y_mm: dizi.y_mm,
-          satir: dizi.satir,
-          sutun: cols,
-          cap_mm: dizi.cap_mm,
-          aralik_x_mm: dizi.aralik_x_mm,
-          aralik_y_mm: dizi.aralik_y_mm,
-          veri_kaynagi: source,
-          cevap_bloku: tur === 'cevap_bloku' ? {
-            bolum_id: '',
-            soru_baslangic: questionStart,
-            soru_sayisi: dizi.satir,
-            secenekler: Array.from({ length: cols }, (_v, pos) => String.fromCharCode(65 + pos)),
-            fiziksel_sira: [],
-            coklu_isaret: false,
-          } : typed.cevap_bloku,
-        };
-      });
-    });
-    setBelge({ ...belgeRef.current, alanlar: [...belgeRef.current.alanlar, ...ek] });
-    setSelectedId(ek[0]?.id || null);
-    endGesture();
-    onToast('Algılanan diziler eklendi. Kaydetmeden kalıcı olmaz.');
-  };
-
   const applyPageChange = async (no: number) => {
+    if (readOnly) return;
     setBusy(true);
     try {
       onChange(await daireSablonApi.update(sablon.id, { sayfa_no: no }));
@@ -918,7 +817,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
   };
 
   const changePage = (no: number) => {
-    if (no === sablon.sayfa_no) return;
+    if (readOnly || no === sablon.sayfa_no) return;
     if (belge.alanlar.length) {
       setPendingPageNo(no);
       return;
@@ -988,6 +887,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
   };
 
   const okuFmt = async (file: File) => {
+    if (readOnly) return;
     setBusy(true);
     try {
       const sonuc = await daireSablonApi.fmt(sablon.id, file);
@@ -1020,7 +920,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
           type="button"
           className={s.primary}
           onClick={() => fmtRef.current?.click()}
-          disabled={busy}
+          disabled={readOnly || busy}
           title="FMT dosyası yükleyerek tüm alanları ve ızgarayı otomatik kurun"
         >
           <FileUp size={13} aria-hidden="true" />
@@ -1030,6 +930,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
           ref={fmtRef}
           type="file"
           accept=".fmt,text/plain"
+          disabled={readOnly || busy}
           hidden
           onChange={event => {
             const file = event.target.files?.[0];
@@ -1039,23 +940,24 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
         <span className={s.sep} />
         <button type="button" className={`${s.toolBtn} ${tool === 'sec' ? s.toolOn : ''}`} onClick={() => setTool('sec')} title="Seç ve Taşı">Seç</button>
         <button type="button" className={`${s.toolBtn} ${tool === 'pan' ? s.toolOn : ''}`} onClick={() => setTool('pan')} title="Tuvali Kaydır">El</button>
-        <button type="button" className={`${s.toolBtn} ${tool === 'daire' ? s.toolOn : ''}`} onClick={() => setTool('daire')} title="Manuel Daire Alanı Ekle">+ Daire Alanı</button>
-        <button type="button" className={`${s.toolBtn} ${tool === 'metin' ? s.toolOn : ''}`} onClick={() => setTool('metin')} title="Manuel Metin Alanı Ekle">+ Metin Alanı</button>
+        <button type="button" className={`${s.toolBtn} ${tool === 'daire' ? s.toolOn : ''}`} disabled={readOnly} onClick={() => setTool('daire')} title="Manuel Daire Alanı Ekle">+ Daire Alanı</button>
+        <button type="button" className={`${s.toolBtn} ${tool === 'metin' ? s.toolOn : ''}`} disabled={readOnly} onClick={() => setTool('metin')} title="Manuel Metin Alanı Ekle">+ Metin Alanı</button>
         <span className={s.sep} />
         <button type="button" className={s.toolBtn} onClick={() => zoomBy(1.15)}>Yakınlaştır</button>
         <button type="button" className={s.toolBtn} onClick={() => zoomBy(1 / 1.15)}>Uzaklaştır</button>
         <button type="button" className={s.toolBtn} onClick={fit}>Sığdır</button>
         <button type="button" className={`${s.toolBtn} ${showGrid ? s.toolOn : ''}`} onClick={() => setShowGrid(value => !value)}>Izgara</button>
         <button type="button" className={`${s.toolBtn} ${preview ? s.toolOn : ''}`} onClick={() => setPreview(value => !value)}>Önizleme</button>
-        <button type="button" className={s.toolBtn} onClick={undo} disabled={!past.current.length}>Geri al</button>
-        <button type="button" className={s.toolBtn} onClick={redo} disabled={!future.current.length}>Yinele</button>
-        <button type="button" className={s.primary} onClick={save} disabled={busy}>Kaydet</button>
+        <button type="button" className={s.toolBtn} onClick={undo} disabled={readOnly || !past.current.length}>Geri al</button>
+        <button type="button" className={s.toolBtn} onClick={redo} disabled={readOnly || !future.current.length}>Yinele</button>
+        <button type="button" className={s.primary} onClick={save} disabled={readOnly || busy}>Kaydet</button>
         <span className={s.note}>{pageW.toFixed(2)} × {pageH.toFixed(2)} mm</span>
         {sablon.sayfa_sayisi > 1 && (
           <div className={s.pagePick} style={{ minWidth: 74 }}>
             <span>Sayfa</span>
             <AuraSelect
               size="sm"
+              disabled={readOnly || busy}
               value={String(sablon.sayfa_no)}
               ariaLabel="Sayfa seçimi"
               options={Array.from({ length: sablon.sayfa_sayisi }, (_, index) => ({
@@ -1070,51 +972,6 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
       {dirty && <p className={s.note}>Kaydedilmemiş değişiklikler var.</p>}
       {layoutError && <p className={s.banner}>{layoutError}</p>}
       {rasterUyari && <p className={s.note}>{rasterUyari}</p>}
-      {detected.length > 0 && (
-        <div className={s.banner}>
-          <span>{detected.length} daire göründü{detectedGrids.length ? `, ${detectedGrids.length} ayrı dizi önerildi` : ''}. Her dizinin görevini seçin; algılanan geometri değiştirilmez.</span>
-          {detectedGrids.map((grid, index) => (
-            <div key={`${grid.x_mm}-${grid.y_mm}`} className={s.pagePick} style={{ minWidth: 150 }}>
-              <span>{index + 1}. dizi ({grid.satir}×{grid.sutun})</span>
-              <AuraSelect
-                size="sm"
-                value={detectedTypes[index] || 'daire_dizisi'}
-                ariaLabel={`${index + 1}. dizi görevi`}
-                options={[
-                  { value: 'tc_kimlik', label: 'T.C.' },
-                  { value: 'daire_dizisi', label: 'Ad soyad' },
-                  { value: 'ogrenci_numarasi', label: 'Öğrenci no' },
-                  { value: 'sinav_numarasi', label: 'Sınav no' },
-                  { value: 'kitapcik_turu', label: 'Kitapçık' },
-                  { value: 'cevap_bloku', label: 'Cevap bloğu' },
-                  { value: 'tek_secim', label: 'Tek seçim' },
-                  { value: 'coklu_secim', label: 'Çoklu seçim' },
-                ]}
-                onChange={val => setDetectedTypes(current => ({ ...current, [index]: val as DaireTur }))}
-              />
-              {(detectedTypes[index] || 'daire_dizisi') === 'cevap_bloku' && (
-                <input
-                  type="number"
-                  min={2}
-                  max={grid.sutun}
-                  title="Her sorudaki seçenek sayısı; geniş diziler buna göre otomatik bölünür."
-                  value={detectedOptionCounts[index] || 5}
-                  onChange={event => setDetectedOptionCounts(current => ({
-                    ...current,
-                    [index]: Number(event.target.value) || 5,
-                  }))}
-                />
-              )}
-            </div>
-          ))}
-          <button type="button" className={s.toolBtn} onClick={acceptDetection}>Dizileri ekle</button>
-          <button type="button" className={s.toolBtn} onClick={() => { setDetected([]); setDetectedGrids([]); }}>Reddet</button>
-          <label className={s.check}>
-            <input type="checkbox" checked={snap} onChange={event => setSnap(event.target.checked)} />
-            Algılanan merkeze hizala
-          </label>
-        </div>
-      )}
       <div className={s.editorBody}>
         <div
           ref={viewportRef}
@@ -1162,11 +1019,6 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
                 const x1 = mmToStage(iz.x_mm, pageW, base.w);
                 const x0 = mmToStage(iz.x_mm - iz.genislik_mm, pageW, base.w);
                 return <line key={`iz${index}`} x1={x0} y1={y} x2={x1} y2={y} className={s.tick} />;
-              })}
-              {detected.map((circle, index) => {
-                const p = { x: mmToStage(circle.x_mm, pageW, base.w), y: mmToStage(circle.y_mm, pageH, base.h) };
-                const r = mmToStage(circle.cap_mm / 2, pageW, base.w);
-                return <circle key={`d${index}`} cx={p.x} cy={p.y} r={r} className={s.ghost} />;
               })}
               {belge.alanlar.map(alan => {
                 const active = alan.id === selectedId && secim === 'alan';
@@ -1260,7 +1112,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
             </svg>
             )}
           </div>
-          {selected && selected.tur !== 'metin' && secim === 'alan' && (
+          {!readOnly && selected && selected.tur !== 'metin' && secim === 'alan' && (
             <>
               <Handle title="Satır ve sütun" className={s.handleCount} x={screenOf(selected.x_mm + (selected.sutun - 1) * selected.aralik_x_mm, selected.y_mm + (selected.satir - 1) * selected.aralik_y_mm).x + 16} y={screenOf(selected.x_mm + (selected.sutun - 1) * selected.aralik_x_mm, selected.y_mm + (selected.satir - 1) * selected.aralik_y_mm).y + 16} onPointerDown={event => startHandle('count', selected.id, event)} />
               <Handle title="Çap" className={s.handleCap} x={screenOf(selected.x_mm + selected.cap_mm / 2, selected.y_mm).x + 10} y={screenOf(selected.x_mm + selected.cap_mm / 2, selected.y_mm).y} onPointerDown={event => startHandle('cap', selected.id, event)} />
@@ -1268,7 +1120,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
               <Handle title="Dikey aralık" className={s.handlePitch} x={screenOf(selected.x_mm, selected.y_mm + selected.aralik_y_mm).x - 16} y={screenOf(selected.x_mm, selected.y_mm + selected.aralik_y_mm).y} onPointerDown={event => startHandle('pitch-y', selected.id, event)} />
             </>
           )}
-          {selected && selected.tur === 'metin' && (
+          {!readOnly && selected && selected.tur === 'metin' && (
             <BoxHandles
               x={selected.x_mm}
               y={selected.y_mm}
@@ -1280,7 +1132,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
               screenOf={screenOf}
             />
           )}
-          {selected && secim === 'kutu' && selected.metin_kutusu?.aktif && (
+          {!readOnly && selected && secim === 'kutu' && selected.metin_kutusu?.aktif && (
             <KutuOlcuHandle alan={selected} screenOf={screenOf} onPointerDown={event => startHandle('kutu-olcu', selected.id, event)} />
           )}
         </div>
@@ -1298,6 +1150,7 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
           {selected && (
             <AlanFormu
               alan={selected}
+              readOnly={readOnly}
               onFocus={beginGesture}
               onBlur={endGesture}
               onPatch={patch => patchAlan(selected.id, patch)}
@@ -1310,7 +1163,8 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
           )}
           <h3>Zamanlama İzleri (OMR)</h3>
           <p className={s.note}>Formun solundaki siyah dikdörtgenler, dolu kâğıt taranıp optik okuma yapılırken sayfayı şablona kilitlemek içindir. Form yüklendiğinde otomatik taranır.</p>
-          <button type="button" className={s.ghost} disabled={busy} onClick={hizalaIz}>Zamanlama izlerini yeniden tara</button>
+          <fieldset disabled={readOnly} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
+          <button type="button" className={s.ghost} disabled={readOnly || busy} onClick={hizalaIz}>Zamanlama izlerini yeniden tara</button>
           {belge.iz && (
             <>
               <div className={s.grid2}>
@@ -1322,15 +1176,17 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
               <button type="button" className={s.ghost} onClick={kaldirIz}>İzleri kaldır</button>
             </>
           )}
+          </fieldset>
           <h3>Baskı kalibrasyonu</h3>
           {sablon.yazici_profili_ad ? (
-            <div style={{ margin: '6px 0 10px', padding: '8px 12px', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: 8, fontSize: 13, color: '#166534' }}>
+            <div className={s.profileBoundBox}>
               Bağlı Yazıcı Profili: <strong>{sablon.yazici_profili_ad}</strong>
-              <div style={{ fontSize: 11.5, color: '#15803d', marginTop: 2 }}>Değerler şablon ve bağlı yazıcı profiliyle eşzamanlı kaydedilir. Çıktıda bu profil uygulanır.</div>
+              <small>Değerler şablon ve bağlı yazıcı profiliyle eşzamanlı kaydedilir. Çıktıda bu profil uygulanır.</small>
             </div>
           ) : (
             <p className={s.note}>Ofset ve ölçek dairelerin kayıtlı ölçüsünü değiştirmez. Dikey ölçek yalnız satır aralığını ve baskıdaki kâğıt esnemesini telafi eder.</p>
           )}
+          <fieldset disabled={readOnly} style={{ border: 0, margin: 0, padding: 0, minWidth: 0 }}>
           <div className={s.grid2}>
             <Num label="Yatay ofset (mm)" value={belge.kalibrasyon.ofset_x_mm} step="0.1" onFocus={beginGesture} onBlur={endGesture} onChange={value => setBelge({ ...belgeRef.current, kalibrasyon: { ...belgeRef.current.kalibrasyon, ofset_x_mm: value } })} />
             <Num label="Dikey ofset (mm)" value={belge.kalibrasyon.ofset_y_mm} step="0.1" onFocus={beginGesture} onBlur={endGesture} onChange={value => setBelge({ ...belgeRef.current, kalibrasyon: { ...belgeRef.current.kalibrasyon, ofset_y_mm: value } })} />
@@ -1356,21 +1212,26 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
               />
             )}
           </div>
+          </fieldset>
           <div className={s.rowActions}>
             <button type="button" className={s.ghost} disabled={busy} onClick={() => daireSablonApi.onizleme(sablon.id).then(notes => { if (notes.length) onToast(notes.join(' ')); }).catch(err => onError(err instanceof Error ? err.message : 'Önizleme indirilemedi.'))}>PDF önizleme</button>
             <button type="button" className={s.ghost} disabled={busy} onClick={() => daireSablonApi.testBaski(sablon.id).then(notes => { if (notes.length) onToast(notes.join(' ')); }).catch(err => onError(err instanceof Error ? err.message : 'Test baskısı indirilemedi.'))}>Test baskısı</button>
-            <button type="button" className={s.ghost} disabled={busy} onClick={profiliKaydet}>Yazıcı profili olarak kaydet</button>
+            <button type="button" className={s.ghost} disabled={readOnly || busy} onClick={profiliKaydet}>Yazıcı profili olarak kaydet</button>
           </div>
           <p className={s.note}>PDF önizleme formu da gösterir. Test baskısı ve sınav çıktısı yalnız yazı ile karalamayı basar. Yazdırırken ölçek yüzde 100 kalsın, sayfaya sığdırma kapalı olsun.</p>
           <h3>Taramadan ayarla</h3>
           <p className={s.note}>Kaydedilmiş şablonla test baskısını ön baskılı forma basın, sayfayı kırpmadan tarayın ve yükleyin. Her işaretin düştüğü yer ölçülür; yazıcının büyütmesi ve kayması kalibrasyona çevrilir.</p>
-          <label className={s.ghost}>
+          <label
+            className={s.ghost}
+            aria-disabled={readOnly || busy}
+            style={readOnly || busy ? { opacity: 0.55, pointerEvents: 'none' } : undefined}
+          >
             Taramayı seç (PDF, JPG, PNG)
             <input
               type="file"
               accept="application/pdf,image/png,image/jpeg"
               className={s.hidden}
-              disabled={busy}
+              disabled={readOnly || busy}
               onChange={event => {
                 const dosya = event.target.files?.[0];
                 event.target.value = '';
@@ -1425,381 +1286,3 @@ export default function DaireDizisiEditor({ sablon, onChange, onToast, onError, 
   );
 }
 
-function KutuOlcuHandle({ alan, screenOf, onPointerDown }: {
-  alan: DaireAlan;
-  screenOf: (x: number, y: number) => { x: number; y: number };
-  onPointerDown: (event: React.PointerEvent) => void;
-}) {
-  const kutu = alan.metin_kutusu;
-  const dilimler = kutuDilimleri(alan, '');
-  if (!kutu || !dilimler.length) return null;
-  const minX = Math.min(...dilimler.map(item => item.x_mm));
-  const maxX = Math.max(...dilimler.map(item => item.x_mm + item.genislik_mm));
-  const minY = Math.min(...dilimler.map(item => item.y_mm));
-  const maxY = Math.max(...dilimler.map(item => item.y_mm + item.yukseklik_mm));
-  const yatay = kutu.yon === 'ust' || kutu.yon === 'alt';
-  const point = screenOf(
-    kutu.yon === 'sol' ? minX : kutu.yon === 'sag' ? maxX : (minX + maxX) / 2,
-    kutu.yon === 'ust' ? minY : kutu.yon === 'alt' ? maxY : (minY + maxY) / 2,
-  );
-  return (
-    <Handle
-      title={yatay ? 'Yükseklik' : 'Genişlik'}
-      className={yatay ? s.handleHeight : s.handleCap}
-      x={point.x}
-      y={point.y}
-      onPointerDown={onPointerDown}
-    />
-  );
-}
-
-function BoxHandles({ x, y, w, h, onWidth, onHeight, onCorner, screenOf }: {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-  onWidth: (event: React.PointerEvent) => void;
-  onHeight: (event: React.PointerEvent) => void;
-  onCorner: (event: React.PointerEvent) => void;
-  screenOf: (x: number, y: number) => { x: number; y: number };
-}) {
-  const right = screenOf(x + w, y + h / 2);
-  const bottom = screenOf(x + w / 2, y + h);
-  const corner = screenOf(x + w, y + h);
-  return (
-    <>
-      <Handle title="Genişlik" className={s.handleCap} x={right.x} y={right.y} onPointerDown={onWidth} />
-      <Handle title="Yükseklik" className={s.handleHeight} x={bottom.x} y={bottom.y} onPointerDown={onHeight} />
-      <Handle title="Boyut" className={s.handleCount} x={corner.x} y={corner.y} onPointerDown={onCorner} />
-    </>
-  );
-}
-
-function Handle({ title, className, x, y, onPointerDown }: { title: string; className: string; x: number; y: number; onPointerDown: (event: React.PointerEvent) => void }) {
-  return (
-    <button
-      type="button"
-      title={title}
-      data-handle="1"
-      className={`${s.handle} ${className}`}
-      style={{ left: x, top: y }}
-      onPointerDown={onPointerDown}
-    />
-  );
-}
-
-function Num({ label, value, step, onChange, onFocus, onBlur }: {
-  label: string;
-  value: number;
-  step: string;
-  onChange: (value: number) => void;
-  onFocus?: () => void;
-  onBlur?: () => void;
-}) {
-  return (
-    <label>
-      {label}
-      <input
-        type="number"
-        step={step}
-        value={Number.isFinite(value) ? value : 0}
-        onFocus={onFocus}
-        onBlur={onBlur}
-        onChange={event => {
-          const next = Number(event.target.value);
-          if (Number.isFinite(next)) onChange(next);
-        }}
-      />
-    </label>
-  );
-}
-
-function AlanFormu({ alan, onPatch, onTur, onDelete, onDuplicate, onFocus, onBlur, onKutu, izler }: {
-  alan: DaireAlan;
-  onPatch: (patch: Partial<DaireAlan>) => void;
-  onTur: (tur: DaireTur) => void;
-  onDelete: () => void;
-  onDuplicate: () => void;
-  onFocus: () => void;
-  onBlur: () => void;
-  onKutu: () => void;
-  izler: SolIz[];
-}) {
-  const uyarilar = alanUyarilari(alan);
-  const daire = alan.tur !== 'metin';
-  return (
-    <div className={s.form}>
-      <label className={s.check}>
-        <input type="checkbox" checked={alan.aktif} onChange={event => onPatch({ aktif: event.target.checked })} />
-        Bu alan baskı ve OMR’de aktif
-      </label>
-      <label>
-        Alan adı
-        <input value={alan.ad} onFocus={onFocus} onBlur={onBlur} onChange={event => onPatch({ ad: event.target.value })} />
-      </label>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-        <span>Alan türü</span>
-        <AuraSelect
-          size="sm"
-          value={alan.tur}
-          ariaLabel="Alan türü"
-          options={TUR_ETIKETLERI.map(item => ({ value: item.id, label: item.label }))}
-          onChange={val => onTur(val as DaireTur)}
-        />
-      </div>
-      <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-        <span>Veri kaynağı</span>
-        <AuraSelect
-          size="sm"
-          value={alan.veri_kaynagi}
-          ariaLabel="Veri kaynağı"
-          options={[
-            { value: '', label: 'Sabit değer' },
-            ...VERI_KAYNAKLARI.map(item => ({ value: item.kod, label: item.etiket })),
-          ]}
-          onChange={val => onPatch({ veri_kaynagi: val })}
-        />
-      </div>
-      <p className={s.kaynak}>
-        {alan.veri_kaynagi
-          ? VERI_KAYNAKLARI.find(item => item.kod === alan.veri_kaynagi)?.kaynak
-          : 'Alan adı ile kayıtlı veri ayrıdır.'}
-      </p>
-      {!alan.veri_kaynagi && (
-        <label>
-          Sabit değer
-          <input value={alan.sabit_deger} onFocus={onFocus} onBlur={onBlur} onChange={event => onPatch({ sabit_deger: event.target.value })} />
-        </label>
-      )}
-      {daire && (
-        <>
-          <div className={s.grid2}>
-            <Num label="Satır" value={alan.satir} step="1" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ satir: clamp(Math.round(value), 1, 80) })} />
-            <Num label="Sütun" value={alan.sutun} step="1" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ sutun: clamp(Math.round(value), 1, 80) })} />
-            <Num label="Daire çapı (mm)" value={alan.cap_mm} step="0.1" onFocus={onFocus} onBlur={onBlur} onChange={value => {
-              const cap = roundMm(clamp(value, 0.8, 15));
-              onPatch({ cap_mm: cap, isaret_cap_mm: Math.min(alan.isaret_cap_mm || cap * 0.68, cap) });
-            }} />
-            <Num label="Siyah işaret çapı (mm)" value={alan.isaret_cap_mm || roundMm(alan.cap_mm * 0.68)} step="0.1" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ isaret_cap_mm: roundMm(clamp(value, 0.4, alan.cap_mm)) })} />
-            <Num label="Yatay aralık (mm)" value={alan.aralik_x_mm} step="0.1" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ aralik_x_mm: roundMm(value) })} />
-            <Num label="Dikey aralık (mm)" value={alan.aralik_y_mm} step="0.1" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ aralik_y_mm: roundMm(value) })} />
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-            <span>Kodlama yönü</span>
-            <AuraSelect
-              size="sm"
-              value={alan.kodlama_yonu}
-              ariaLabel="Kodlama yönü"
-              options={[
-                { value: 'satir_karakter', label: 'Satırlar karakter, sütunlar seçenek' },
-                { value: 'sutun_karakter', label: 'Sütunlar karakter, satırlar seçenek' },
-              ]}
-              onChange={val => onPatch({ kodlama_yonu: val as DaireAlan['kodlama_yonu'] })}
-            />
-          </div>
-          {izler.length > 0 && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-              <span>Satır zaman izi</span>
-              <AuraSelect
-                size="sm"
-                value={alan.iz_id || ''}
-                ariaLabel="Satır zaman izi"
-                options={[
-                  { value: '', label: 'Eski/varsayılan iz' },
-                  ...izler.map((iz, index) => ({
-                    value: iz.id || '',
-                    label: `${iz.kenar === 'sag' ? 'Sağ' : 'Sol'} iz ${index + 1}`,
-                  })),
-                ]}
-                onChange={val => onPatch({ iz_id: val })}
-              />
-            </div>
-          )}
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-            <span>Sayı hizası</span>
-            <AuraSelect
-              size="sm"
-              value={alan.kod_hizasi}
-              ariaLabel="Sayı hizası"
-              options={[
-                { value: 'sol', label: 'Sola' },
-                { value: 'sag', label: 'Sağa' },
-              ]}
-              onChange={val => onPatch({ kod_hizasi: val as 'sol' | 'sag' })}
-            />
-          </div>
-          <label>
-            Seçenek etiketleri
-            <input
-              value={alan.etiketler.join(',')}
-              placeholder={etiketler(alan).join(',')}
-              onFocus={onFocus}
-              onBlur={onBlur}
-              onChange={event => onPatch({
-                etiketler: event.target.value.split(',').map(item => item.trim()),
-              })}
-            />
-          </label>
-          {alan.tur === 'cevap_bloku' && alan.cevap_bloku && (
-            <>
-              <div className={s.grid2}>
-                <Num label="İlk soru" value={alan.cevap_bloku.soru_baslangic} step="1" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ cevap_bloku: { ...alan.cevap_bloku!, soru_baslangic: Math.max(1, Math.round(value)) } })} />
-                <Num
-                  label="Soru sayısı"
-                  value={alan.cevap_bloku.soru_sayisi}
-                  step="1"
-                  onFocus={onFocus}
-                  onBlur={onBlur}
-                  onChange={value => {
-                    const count = clamp(Math.round(value), 1, 500);
-                    const characterRows = alan.kodlama_yonu === 'satir_karakter';
-                    onPatch({
-                      cevap_bloku: { ...alan.cevap_bloku!, soru_sayisi: count },
-                      ...(characterRows ? { satir: count } : { sutun: count }),
-                    });
-                  }}
-                />
-              </div>
-              <label>
-                Bölüm kimliği (isteğe bağlı)
-                <input value={alan.cevap_bloku.bolum_id} onChange={event => onPatch({ cevap_bloku: { ...alan.cevap_bloku!, bolum_id: event.target.value } })} />
-              </label>
-              <label className={s.check}>
-                <input type="checkbox" checked={alan.cevap_bloku.coklu_isaret} onChange={event => onPatch({ cevap_bloku: { ...alan.cevap_bloku!, coklu_isaret: event.target.checked } })} />
-                Bir soruda birden fazla işarete izin ver
-              </label>
-            </>
-          )}
-          <label className={s.check}>
-            <input
-              type="checkbox"
-              checked={Boolean(alan.metin_kutusu?.aktif)}
-              onChange={event => {
-                if (event.target.checked) {
-                  onPatch({
-                    metin_kutusu: alan.metin_kutusu
-                      ? { ...alan.metin_kutusu, aktif: true }
-                      : varsayilanMetinKutusu(alan),
-                  });
-                  onKutu();
-                  return;
-                }
-                if (alan.metin_kutusu) onPatch({ metin_kutusu: { ...alan.metin_kutusu, aktif: false } });
-              }}
-            />
-            Metin kutusu
-          </label>
-          <p className={s.note}>
-            {alan.metin_kutusu?.aktif
-              ? `${kutuDilimleri(alan, '').length} kutu, birbirine yapışık.`
-              : 'Kapalıyken kutu yoktur. Açınca her daire diliminin yanına bir kutu gelir.'}
-          </p>
-          {alan.metin_kutusu?.aktif && (
-            <>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                <span>Kutu yönü</span>
-                <AuraSelect
-                  size="sm"
-                  value={alan.metin_kutusu.yon}
-                  ariaLabel="Kutu yönü"
-                  options={[
-                    { value: 'ust', label: 'Üst' },
-                    { value: 'alt', label: 'Alt' },
-                    { value: 'sol', label: 'Sol' },
-                    { value: 'sag', label: 'Sağ' },
-                  ]}
-                  onChange={val => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, yon: val as KutuYonu } })}
-                />
-              </div>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                <span>Kutu veri kaynağı</span>
-                <AuraSelect
-                  size="sm"
-                  value={alan.metin_kutusu.veri_kaynagi}
-                  ariaLabel="Kutu veri kaynağı"
-                  options={[
-                    { value: '', label: 'Sabit değer' },
-                    ...VERI_KAYNAKLARI.map(item => ({ value: item.kod, label: item.etiket })),
-                  ]}
-                  onChange={val => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, veri_kaynagi: val } })}
-                />
-              </div>
-              {!alan.metin_kutusu.veri_kaynagi && (
-                <label>
-                  Kutu sabit değeri
-                  <input
-                    value={alan.metin_kutusu.sabit_deger}
-                    onFocus={onFocus}
-                    onBlur={onBlur}
-                    onChange={event => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, sabit_deger: event.target.value } })}
-                  />
-                </label>
-              )}
-              <div className={s.grid2}>
-                <Num
-                  label={alan.metin_kutusu.yon === 'sol' || alan.metin_kutusu.yon === 'sag' ? 'Genişlik (mm)' : 'Yükseklik (mm)'}
-                  value={alan.metin_kutusu.olcu_mm}
-                  step="0.5"
-                  onFocus={onFocus}
-                  onBlur={onBlur}
-                  onChange={value => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, olcu_mm: roundMm(clamp(value, 1.5, 40)) } })}
-                />
-                <Num
-                  label="Daire boşluğu (mm)"
-                  value={alan.metin_kutusu.bosluk_mm}
-                  step="0.1"
-                  onFocus={onFocus}
-                  onBlur={onBlur}
-                  onChange={value => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, bosluk_mm: roundMm(clamp(value, 0, 30)) } })}
-                />
-                <Num label="Punto" value={alan.metin_kutusu.punto} step="0.5" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, punto: roundMm(value) } })} />
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-                  <span>Hizalama</span>
-                  <AuraSelect
-                    size="sm"
-                    value={alan.metin_kutusu.hizalama}
-                    ariaLabel="Kutu hizalama"
-                    options={[
-                      { value: 'sol', label: 'Sol' },
-                      { value: 'orta', label: 'Orta' },
-                      { value: 'sag', label: 'Sağ' },
-                    ]}
-                    onChange={val => onPatch({ metin_kutusu: { ...alan.metin_kutusu!, hizalama: val as MetinKutusu['hizalama'] } })}
-                  />
-                </div>
-              </div>
-              <p className={s.note}>Kutular birbirine değer. Daire boşluğu, şerit ile dairelerin arasını açar. Sıfırken daireye yapışıktır.</p>
-            </>
-          )}
-        </>
-      )}
-      {alan.tur === 'metin' && (
-        <div className={s.grid2}>
-          <Num label="Punto" value={alan.punto} step="0.5" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ punto: roundMm(value) })} />
-          <Num label="Genişlik (mm)" value={alan.genislik_mm} step="0.5" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ genislik_mm: roundMm(value) })} />
-          <Num label="Yükseklik (mm)" value={alan.yukseklik_mm} step="0.5" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ yukseklik_mm: roundMm(value) })} />
-          <Num label="Karakter aralığı" value={alan.karakter_araligi} step="0.1" onFocus={onFocus} onBlur={onBlur} onChange={value => onPatch({ karakter_araligi: roundMm(value) })} />
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, fontSize: 12 }}>
-            <span>Hizalama</span>
-            <AuraSelect
-              size="sm"
-              value={alan.hizalama}
-              ariaLabel="Metin hizalama"
-              options={[
-                { value: 'sol', label: 'Sol' },
-                { value: 'orta', label: 'Orta' },
-                { value: 'sag', label: 'Sağ' },
-              ]}
-              onChange={val => onPatch({ hizalama: val as DaireAlan['hizalama'] })}
-            />
-          </div>
-        </div>
-      )}
-      {uyarilar.map(uyari => <p key={uyari} className={s.warn}>{uyari}</p>)}
-      <div className={s.rowActions}>
-        <button type="button" className={s.ghost} onClick={onDuplicate}>Çoğalt</button>
-        <button type="button" className={s.danger} onClick={onDelete}>Sil</button>
-      </div>
-    </div>
-  );
-}

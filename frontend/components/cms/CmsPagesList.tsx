@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { websiteCmsV2Api, type CmsPage } from '@/lib/website-api';
 import { pageStatusLabel, statusBadgeClass } from '@/lib/cms/cms-labels';
 
@@ -147,7 +148,7 @@ export default function CmsPagesList({ onOpenBuilder, onMessage }: Props) {
         </div>
 
         {loading ? (
-          <div className="wam-empty">Yükleniyor…</div>
+          <PageLoadingCard variant="inline" label="Sayfalar yükleniyor…" />
         ) : pages.length === 0 ? (
           <div className="wam-empty">Henüz sayfa yok.</div>
         ) : (

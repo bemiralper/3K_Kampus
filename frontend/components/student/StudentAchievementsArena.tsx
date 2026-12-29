@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   Award,
   CalendarClock,
@@ -420,7 +421,7 @@ export default function StudentAchievementsArena({
   };
 
   if (loading) {
-    return <div className="sp-skeleton" style={{ height: 380 }} />;
+    return <PageLoadingCard label="Başarı arenası yükleniyor…" />;
   }
   if (errorMsg || !data) {
     return (

@@ -22,6 +22,7 @@ from apps.ozel_ders.services.errors import OzelDersError
 from apps.ozel_ders.services.hakedis_service import sync_hakedis_for_oturum
 from apps.ozel_ders.services.scope_guard import (
     ensure_ders,
+    ensure_egitim_yili,
     ensure_oda,
     ensure_ogrenci,
     ensure_ogretmen,
@@ -342,6 +343,7 @@ def _create_oturum_record(
             raise OzelDersError(f'{key} zorunlu.', key)
 
     data = dict(data)
+    data['egitim_yili_id'] = ensure_egitim_yili(data['egitim_yili_id'], kurum_id=kurum_id)
     data['ogrenci_id'] = ensure_ogrenci(data['ogrenci_id'], kurum_id=kurum_id)
     data['ders_id'] = ensure_ders(data['ders_id'], kurum_id=kurum_id)
     data['ogretmen_id'] = ensure_ogretmen(data['ogretmen_id'], kurum_id=kurum_id)
@@ -458,7 +460,7 @@ def _resolve_telafi_durumu(
             )
         # Zaten planlanmış çocuk varsa kullanıcı GEREKMIYOR dese bile ilişkiyi bozma
         child = _active_telafi_child(oturum)
-        if child and telafi_durumu == TelafiDurumu.BEKLENIYOR:
+        if child:
             if child.durum in PAYABLE_STATUSES:
                 return TelafiDurumu.EDILDI
             return TelafiDurumu.PLANLANDI
@@ -554,7 +556,13 @@ def create_telafi(
     source.telafi_durumu = TelafiDurumu.PLANLANDI
     source.save(update_fields=['telafi_durumu', 'updated_at'])
 
-    if data.get('send_whatsapp', True) is not False:
+    raw_send_wa = data.get('send_whatsapp', True)
+    send_wa = (
+        raw_send_wa.strip().lower() not in ('false', '0', 'no', 'hayir', 'hayır', '')
+        if isinstance(raw_send_wa, str)
+        else bool(raw_send_wa)
+    )
+    if send_wa:
         user_id = getattr(user, 'id', None) if user else None
         from apps.ozel_ders.services.notify_service import notify_telafi_planlandi
         notify_telafi_planlandi(
@@ -742,3 +750,167 @@ def change_teacher(
     oturum.ogretmen_id = ogretmen_id
     oturum.save(update_fields=['ogretmen_id', 'updated_at'])
     return oturum, warnings
+
+
+@transaction.atomic
+def toplu_set_durum(
+    ids: list[int],
+    new_durum: str = OturumDurumu.ISLENDI,
+    *,
+    kurum_id: int,
+    sube_id: int,
+    notes: str | None = None,
+    user=None,
+) -> list[BirebirDersOturumu]:
+    """Birden fazla planlı oturumu atomik biçimde İşlendi/Online olarak onaylar (WhatsApp sessiz)."""
+    if new_durum not in PAYABLE_STATUSES:
+        raise OzelDersError(
+            'Toplu onay yalnızca İşlendi veya Online durumları için kullanılabilir.',
+            'durum',
+        )
+    clean_ids: list[int] = []
+    seen: set[int] = set()
+    for raw in ids or []:
+        try:
+            oid = int(raw)
+        except (TypeError, ValueError):
+            raise OzelDersError('Geçersiz oturum kimliği.', 'ids')
+        if oid not in seen:
+            seen.add(oid)
+            clean_ids.append(oid)
+    if not clean_ids:
+        raise OzelDersError('Onaylanacak oturum seçin.', 'ids')
+    if len(clean_ids) > 200:
+        raise OzelDersError('Tek seferde en fazla 200 oturum onaylanabilir.', 'ids')
+
+    results: list[BirebirDersOturumu] = []
+    for oid in clean_ids:
+        updated = set_durum(
+            oid,
+            new_durum,
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            notes=notes,
+            send_whatsapp=False,
+            user=user,
+        )
+        results.append(updated)
+    return results
+
+
+def teacher_day_schedule(
+    *,
+    kurum_id: int,
+    sube_id: int,
+    ogretmen_id: int,
+    gun: Optional[int] = None,
+    session_date: Optional[str] = None,
+) -> list[dict[str, str]]:
+    """Öğretmenin ilgili gün veya tarihteki dolu saat bloklarını döndürür (birebir + sınıf)."""
+    from apps.ozel_ders.domain.models import BirebirHaftalikSlot
+
+    items: list[dict[str, str]] = []
+    parsed_date: Optional[date] = None
+    if session_date:
+        parsed_date = _parse_date(session_date)
+        if not gun:
+            gun = parsed_date.isoweekday()
+
+    if parsed_date:
+        oturum_qs = (
+            BirebirDersOturumu.objects.filter(
+                kurum_id=kurum_id,
+                sube_id=sube_id,
+                ogretmen_id=ogretmen_id,
+                session_date=parsed_date,
+                is_active=True,
+            )
+            .exclude(durum=OturumDurumu.IPTAL)
+            .select_related('ogrenci', 'ders')
+            .order_by('start_time')
+        )
+        for o in oturum_qs:
+            og_ad = getattr(o.ogrenci, 'tam_ad', None) or f'{getattr(o.ogrenci, "ad", "")} {getattr(o.ogrenci, "soyad", "")}'.strip()
+            items.append({
+                'start_time': o.start_time.strftime('%H:%M'),
+                'end_time': o.end_time.strftime('%H:%M'),
+                'kind': 'ozel',
+                'title': f'{og_ad} · {getattr(o.ders, "ad", "")}'.strip(' ·'),
+            })
+        try:
+            from apps.academic.domain.lesson_session import LessonSession, SessionStatus
+            class_qs = (
+                LessonSession.objects.filter(
+                    is_active=True,
+                    ogretmen_id=ogretmen_id,
+                    session_date=parsed_date,
+                    sinif__kurum_id=kurum_id,
+                    sinif__sube_id=sube_id,
+                )
+                .exclude(status__in=[SessionStatus.CANCELLED, SessionStatus.POSTPONED])
+                .select_related('sinif', 'ders')
+                .order_by('start_time')
+            )
+            for ls in class_qs:
+                sinif_ad = ls.sinif.ad if ls.sinif_id else 'Sınıf'
+                ders_ad = ls.ders.ad if ls.ders_id else 'Ders'
+                items.append({
+                    'start_time': ls.start_time.strftime('%H:%M'),
+                    'end_time': ls.end_time.strftime('%H:%M'),
+                    'kind': 'sinif',
+                    'title': f'{sinif_ad} · {ders_ad}',
+                })
+        except ImportError:
+            pass
+    elif gun:
+        slots_qs = (
+            BirebirHaftalikSlot.objects.filter(
+                aktif=True,
+                gun=gun,
+                ogretmen_id=ogretmen_id,
+                program__kurum_id=kurum_id,
+                program__sube_id=sube_id,
+                program__durum=ProgramDurumu.AKTIF,
+            )
+            .select_related('program__ogrenci', 'ders')
+            .order_by('baslangic')
+        )
+        for s in slots_qs:
+            og = s.program.ogrenci
+            og_ad = getattr(og, 'tam_ad', None) or f'{getattr(og, "ad", "")} {getattr(og, "soyad", "")}'.strip()
+            items.append({
+                'start_time': s.baslangic.strftime('%H:%M'),
+                'end_time': s.bitis.strftime('%H:%M'),
+                'kind': 'ozel',
+                'title': f'{og_ad} · {getattr(s.ders, "ad", "")}'.strip(' ·'),
+            })
+        try:
+            from apps.academic.domain.program_grid_cell import CellStatus, ProgramGridCell
+            grid_qs = (
+                ProgramGridCell.objects.filter(
+                    is_active=True,
+                    status=CellStatus.FILLED,
+                    ogretmen_id=ogretmen_id,
+                    schedule_version__is_active=True,
+                    schedule_version__term__kurum_id=kurum_id,
+                    schedule_version__term__sube_id=sube_id,
+                    weekly_day__day_of_week=gun,
+                )
+                .select_related('timeslot', 'sinif', 'ders')
+                .order_by('timeslot__start_time')
+            )
+            for cell in grid_qs:
+                if cell.timeslot_id and cell.timeslot.start_time and cell.timeslot.end_time:
+                    sinif_ad = cell.sinif.ad if cell.sinif_id else 'Sınıf'
+                    ders_ad = cell.ders.ad if cell.ders_id else 'Ders'
+                    items.append({
+                        'start_time': cell.timeslot.start_time.strftime('%H:%M'),
+                        'end_time': cell.timeslot.end_time.strftime('%H:%M'),
+                        'kind': 'sinif',
+                        'title': f'{sinif_ad} · {ders_ad}',
+                    })
+        except ImportError:
+            pass
+
+    items.sort(key=lambda x: (x['start_time'], x['end_time'], x['kind']))
+    return items

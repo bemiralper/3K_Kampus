@@ -318,3 +318,103 @@
 .sdp-main-table .ant-table-tbody > tr.ant-table-row-selected > td {
   background: #f0f7ff !important;
 }
+
+/* Dark theme */
+html[data-admin-theme="dark"] .sdp-card {
+  background: #131a2a;
+  border-color: rgba(148, 163, 184, 0.16);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.28);
+}
+
+html[data-admin-theme="dark"] .sdp-card-head {
+  background: linear-gradient(180deg, #182134 0%, #131a2a 100%);
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+}
+
+html[data-admin-theme="dark"] .sdp-card-head-title,
+html[data-admin-theme="dark"] .sdp-class-item-title,
+html[data-admin-theme="dark"] .sdp-summary-item span,
+html[data-admin-theme="dark"] .sdp-ders-cell-title {
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .sdp-card-head-meta,
+html[data-admin-theme="dark"] .sdp-class-item-meta,
+html[data-admin-theme="dark"] .sdp-summary-item label,
+html[data-admin-theme="dark"] .sdp-empty,
+html[data-admin-theme="dark"] .sdp-empty-desc,
+html[data-admin-theme="dark"] .sdp-ders-cell-sub {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .sdp-empty-title,
+html[data-admin-theme="dark"] .sdp-form-field label {
+  color: #cbd5e1;
+}
+
+html[data-admin-theme="dark"] .sdp-aside-count {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .sdp-class-item {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+html[data-admin-theme="dark"] .sdp-class-item:hover {
+  background: #182134;
+  border-color: rgba(148, 163, 184, 0.28);
+}
+
+html[data-admin-theme="dark"] .sdp-class-item.is-active {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.48);
+  box-shadow: inset 3px 0 0 #38bdf8;
+}
+
+html[data-admin-theme="dark"] .sdp-class-item-badge {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+
+html[data-admin-theme="dark"] .sdp-class-item.is-active .sdp-class-item-badge {
+  background: rgba(56, 189, 248, 0.22);
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .sdp-summary-item {
+  background: #182134;
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+html[data-admin-theme="dark"] .sdp-summary-item.is-warn {
+  background: rgba(217, 119, 6, 0.16);
+  border-color: rgba(251, 191, 36, 0.34);
+}
+
+html[data-admin-theme="dark"] .sdp-summary-item.is-warn span {
+  color: #fcd34d;
+}
+
+html[data-admin-theme="dark"] .sdp-selection-bar {
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.34);
+}
+
+html[data-admin-theme="dark"] .sdp-selection-bar strong {
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .sdp-teacher-missing {
+  color: #fdba74;
+}
+
+html[data-admin-theme="dark"] .sdp-main-table .ant-table-thead > tr > th {
+  background: #182134 !important;
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .sdp-main-table .ant-table-tbody > tr.ant-table-row-selected > td {
+  background: rgba(56, 189, 248, 0.14) !important;
+}

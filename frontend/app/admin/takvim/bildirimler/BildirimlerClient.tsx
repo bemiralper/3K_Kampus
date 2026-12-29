@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { usePathname, useRouter } from 'next/navigation';
 import {
   fetchNotifications, markNotificationRead, markAllNotificationsRead,
@@ -244,7 +245,7 @@ export default function BildirimlerClient({ variant = 'default' }: { variant?: '
       ) : null}
 
       {loading ? (
-        <div className="ntf-loading" role="status">Yükleniyor…</div>
+        <PageLoadingCard label="Bildirimler yükleniyor…" />
       ) : error ? (
         <div className="ntf-empty ntf-error" role="alert">
           <strong>Bildirimler yüklenemedi</strong>

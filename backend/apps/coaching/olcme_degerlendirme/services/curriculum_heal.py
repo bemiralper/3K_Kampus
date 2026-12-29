@@ -6,7 +6,7 @@ from django.db.models import Count
 
 from ..models.answer_key import AnswerKeyItem
 from ..models.curriculum import Outcome
-from ..views.curriculum_views import outcome_prose
+from .curriculum_text import outcome_prose
 
 MIN_METIN_UZUNLUGU = 12
 # Okulizyon konu başlığı (Isı ve Sıcaklık, Periyodik Sistem) cümle değildir.

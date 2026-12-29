@@ -25,10 +25,7 @@ import {
   type WorkCalendarDayInput,
 } from '@/lib/academic-api';
 import {
-  TAKVIM_COLOR_PRESETS,
-  TAKVIM_ICON_OPTIONS,
   defaultWeekDays,
-  takvimIconNode,
   validateWeeklyPlan,
 } from './constants';
 import { PROGRAM_TIPI_OPTIONS } from '@/components/akademik/program-tipi';
@@ -70,8 +67,9 @@ export default function TakvimEditorDrawer({ open, calendarId, onClose, onSaved 
     try {
       const data = await fetchScheduleTemplates();
       setTemplates(data.filter((t) => t.is_active));
-    } catch {
+    } catch (e) {
       setTemplates([]);
+      message.error(e instanceof Error ? e.message : 'Ders saati şablonları yüklenemedi');
     }
   }, []);
 
@@ -205,53 +203,18 @@ export default function TakvimEditorDrawer({ open, calendarId, onClose, onSaved 
               <Form.Item name="description" label="Açıklama">
                 <TextArea rows={3} placeholder="Kısa açıklama…" maxLength={500} />
               </Form.Item>
-              <Row gutter={16}>
-                <Col span={12}>
+              <Row gutter={[16, 0]}>
+                <Col xs={24} sm={12}>
                   <Form.Item name="is_default" label="Varsayılan mı" valuePropName="checked">
                     <Switch />
                   </Form.Item>
                 </Col>
-                <Col span={12}>
+                <Col xs={24} sm={12}>
                   <Form.Item name="is_active" label="Aktif mi" valuePropName="checked">
                     <Switch />
                   </Form.Item>
                 </Col>
               </Row>
-              <Form.Item name="color" label="Renk">
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                  {TAKVIM_COLOR_PRESETS.map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      className={`ct-color-swatch${color === c ? ' ct-color-swatch--active' : ''}`}
-                      style={{ background: c }}
-                      onClick={() => form.setFieldValue('color', c)}
-                      aria-label={c}
-                    />
-                  ))}
-                  <Input
-                    type="color"
-                    value={color}
-                    onChange={(e) => form.setFieldValue('color', e.target.value)}
-                    style={{ width: 40, height: 32, padding: 2 }}
-                  />
-                </div>
-              </Form.Item>
-              <Form.Item name="icon" label="İkon">
-                <div className="ct-icon-pick">
-                  {TAKVIM_ICON_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      className={`ct-icon-btn${icon === opt.value ? ' ct-icon-btn--active' : ''}`}
-                      onClick={() => form.setFieldValue('icon', opt.value)}
-                      title={opt.label}
-                    >
-                      {takvimIconNode(opt.value, color)}
-                    </button>
-                  ))}
-                </div>
-              </Form.Item>
             </Form>
           </section>
         ),
@@ -279,7 +242,8 @@ export default function TakvimEditorDrawer({ open, calendarId, onClose, onSaved 
       open={open}
       onClose={onClose}
       width="min(1100px, 96vw)"
-      destroyOnClose
+      styles={{ wrapper: { maxWidth: '100vw' } }}
+      destroyOnHidden
       extra={
         <Space>
           <Button onClick={onClose}>Kapat</Button>

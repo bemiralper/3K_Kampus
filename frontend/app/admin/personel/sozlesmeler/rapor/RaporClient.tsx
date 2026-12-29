@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, BarChart3 } from 'lucide-react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import PortalSelect from '@/components/ui/PortalSelect';
 import '@/app/personel/personel-aura.css';
 import {
@@ -383,7 +384,7 @@ export default function RaporClient() {
       {error && <div className={styles.error}>{error}</div>}
 
       {loading && !rapor ? (
-        <div className={styles.loading}>Rapor hazırlanıyor…</div>
+        <PageLoadingCard label="Rapor hazırlanıyor…" />
       ) : !rapor ? (
         <div className={styles.empty}>
           {kapsam === 'aylar' && aylar.length === 0

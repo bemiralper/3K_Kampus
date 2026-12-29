@@ -18,6 +18,7 @@ import { getMutatingHeaders } from '../../../../components/olcme/api';
 import TanimlarTabs from '@/components/olcme/TanimlarTabs';
 import TanimlarToast from '@/components/olcme/tanimlar/TanimlarToast';
 import { TanimConfirmModal } from '@/components/olcme/tanimlar/TanimlarModal';
+import { useOlcmePermissions } from '@/components/olcme/useOlcmePath';
 import t from '@/components/olcme/tanimlar/tanimlar.module.css';
 import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
 import s from './optikOkuma.module.css';
@@ -46,6 +47,8 @@ type Field = {
 type PageDetail = {
   id: number;
   sequence: number;
+  status?: string;
+  error_message?: string;
   confidence: number;
   warnings: string[];
   critical_warnings: string[];
@@ -107,6 +110,7 @@ function formatDateTr(iso?: string) {
 }
 
 export default function OptikOkumaPage() {
+  const { canWrite } = useOlcmePermissions();
   const [templates, setTemplates] = useState<DaireSablonOzet[]>([]);
   const [templateId, setTemplateId] = useState<number | ''>('');
   const [file, setFile] = useState<File | null>(null);
@@ -166,13 +170,15 @@ export default function OptikOkumaPage() {
   }, [loadHistory]);
 
   useEffect(() => {
-    if (!page?.image_url) {
+    if (!page?.image_url || page.status === 'ERROR') {
       setImageUrl('');
       return;
     }
+    const ctrl = new AbortController();
     let active = true;
     let objectUrl = '';
-    fetch(page.image_url, { credentials: 'include', headers: getContextHeaders() })
+    setImageUrl('');
+    fetch(page.image_url, { credentials: 'include', headers: getContextHeaders(), signal: ctrl.signal })
       .then(res => {
         if (!res.ok) throw new Error(`Görsel alınamadı (HTTP ${res.status})`);
         return res.blob();
@@ -182,31 +188,45 @@ export default function OptikOkumaPage() {
         if (active) setImageUrl(objectUrl);
       })
       .catch(err => {
-        if (active) setError(err instanceof Error ? err.message : 'Görsel yüklenemedi.');
+        if (active && !(err instanceof DOMException && err.name === 'AbortError')) {
+          setImageUrl('');
+          setError(err instanceof Error ? err.message : 'Görsel yüklenemedi.');
+        }
       });
     return () => {
       active = false;
+      ctrl.abort();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [page?.image_url]);
+  }, [page?.image_url, page?.status]);
+
+  const pageReqRef = useRef(0);
+  const jobReqRef = useRef(0);
 
   const openPage = async (id: number) => {
+    const seq = ++pageReqRef.current;
     setError('');
-    setPage(await api<PageDetail>(`/api/coaching/olcme-degerlendirme/optik-okuma/sayfalar/${id}/`));
+    const detail = await api<PageDetail>(`/api/coaching/olcme-degerlendirme/optik-okuma/sayfalar/${id}/`);
+    if (seq !== pageReqRef.current) return;
+    setPage(detail);
     setDogrulama(null);
   };
 
   const openJob = async (id: number) => {
+    const seq = ++jobReqRef.current;
     setError('');
     setPage(null);
     setDogrulama(null);
     try {
       const detail = await api<JobSummary>(`/api/coaching/olcme-degerlendirme/optik-okuma/${id}/`);
+      if (seq !== jobReqRef.current) return;
       setJob(detail);
       const first = detail.sayfalar?.find(item => item.status === 'REVIEW') || detail.sayfalar?.[0];
       if (first) await openPage(first.id);
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Okuma oturumu açılamadı.');
+      if (seq === jobReqRef.current) {
+        setError(err instanceof Error ? err.message : 'Okuma oturumu açılamadı.');
+      }
     }
   };
 
@@ -320,7 +340,10 @@ export default function OptikOkumaPage() {
               <p className={t.heroSub}>Test amaçlı okuma; sonuç sınava yazılmaz.</p>
             </div>
           </div>
-          <span className={t.pill}>{templates.length} aktif şablon</span>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            {!canWrite && <span className={t.pill}>Salt okunur</span>}
+            <span className={t.pill}>{templates.length} aktif şablon</span>
+          </div>
         </div>
       </header>
 
@@ -355,13 +378,16 @@ export default function OptikOkumaPage() {
                 onChange={val => setTemplateId(val ? Number(val) : '')}
               />
             </div>
-            <label className={t.field}>
+            <label htmlFor="optik-okuma-file" className={t.field}>
               <span>PDF, PNG veya JPG</span>
               <input
+                id="optik-okuma-file"
+                aria-label="Optik tarama dosyası seç"
                 ref={fileRef}
                 className={s.fileInput}
                 type="file"
                 accept=".pdf,.png,.jpg,.jpeg"
+                disabled={!canWrite || busy}
                 onChange={event => setFile(event.target.files?.[0] || null)}
               />
             </label>
@@ -369,7 +395,7 @@ export default function OptikOkumaPage() {
               <button
                 type="button"
                 className={t.btnPrimary}
-                disabled={busy || !file || !templateId}
+                disabled={!canWrite || busy || !file || !templateId}
                 onClick={() => void upload()}
               >
                 <Upload size={14} />
@@ -422,7 +448,7 @@ export default function OptikOkumaPage() {
         </div>
       </section>
 
-      {job && (job.sayfalar?.length ?? 0) > 0 && (
+      {job && (
         <section className={t.card}>
           <div className={t.cardHead}>
             <div>
@@ -432,7 +458,7 @@ export default function OptikOkumaPage() {
             <button
               type="button"
               className={t.btnDanger}
-              disabled={busy || deleting}
+              disabled={!canWrite || busy || deleting}
               onClick={() => setDeleteTarget(job)}
             >
               <Trash2 size={13} />
@@ -495,11 +521,20 @@ export default function OptikOkumaPage() {
                             cx={cell.okuma_x_mm}
                             cy={cell.okuma_y_mm}
                             r={1.5}
+                            role="button"
+                            tabIndex={0}
+                            aria-label={`${cell.ad} ${cell.etiket}`}
                             fill={selected ? 'rgba(22,163,74,0.45)' : 'transparent'}
-                            stroke={incele ? '#d97706' : selected ? '#166534' : '#0262a7'}
+                            stroke={incele ? '#d97706' : selected ? '#166534' : '#0061a6'}
                             strokeWidth={incele ? 0.45 : 0.25}
                             style={{ cursor: 'pointer' }}
                             onClick={() => clickCell(cell).catch(err => setError(err instanceof Error ? err.message : 'Seçim kaydedilemedi.'))}
+                            onKeyDown={event => {
+                              if (event.key === 'Enter' || event.key === ' ') {
+                                event.preventDefault();
+                                clickCell(cell).catch(err => setError(err instanceof Error ? err.message : 'Seçim kaydedilemedi.'));
+                              }
+                            }}
                           >
                             <title>{`${cell.ad} ${cell.etiket} · ${cell.score}`}</title>
                           </circle>
@@ -507,6 +542,11 @@ export default function OptikOkumaPage() {
                       })}
                     </svg>
                   </>
+                ) : page.status === 'ERROR' ? (
+                  <div className={t.stateBox} role="alert">
+                    <AlertCircle size={18} aria-hidden="true" />
+                    <span>{page.error_message || 'Bu sayfa okunamadı. Dosya kalitesini ve şablon eşleşmesini kontrol edin.'}</span>
+                  </div>
                 ) : (
                   <div className={t.stateBox}>Görsel yükleniyor…</div>
                 )}
@@ -520,8 +560,8 @@ export default function OptikOkumaPage() {
                   </div>
                 )}
 
-                {[...page.critical_warnings, ...page.warnings].map(item => (
-                  <div key={item} className={t.bannerWarn}>
+                {[...page.critical_warnings, ...page.warnings].map((item, idx) => (
+                  <div key={`${idx}-${item}`} className={t.bannerWarn}>
                     <AlertTriangle size={15} />
                     <span>{item}</span>
                   </div>

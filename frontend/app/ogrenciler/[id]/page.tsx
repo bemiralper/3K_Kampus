@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useParams } from "next/navigation";
 import Link from "next/link";
 import { useOgrenciPath } from "@/components/ogrenci/OgrenciPathProvider";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { apiGet } from "@/lib/api";
 import { OgrenciDetayClient } from "./components";
@@ -70,10 +71,7 @@ export default function OgrenciDetayPage() {
   if (!initialized || contextLoading || loading) {
     return (
       <div className="section ogd-page">
-        <div className="ogd-state-card">
-          <div className="ogd-spinner" />
-          <p style={{ color: "var(--ogd-text-3)", margin: 0, fontSize: 14 }}>Öğrenci profili yükleniyor…</p>
-        </div>
+        <PageLoadingCard label="Öğrenci profili yükleniyor…" />
       </div>
     );
   }

@@ -76,7 +76,9 @@ function cardColor(
       : colorBy === 'classroom'
         ? cell.classroom_id || cell.teacher_id || cell.lesson_id
         : cell.lesson_id || cell.teacher_id || cell.classroom_id;
-  return colorForKeyHex(id);
+  const name =
+    colorBy === 'ders' ? cell.lesson : null;
+  return colorForKeyHex(id, name);
 }
 
 function parseMinutes(value?: string): number | null {
@@ -149,6 +151,7 @@ function buildQuery(params: {
   layout?: ScheduleExportLayout;
   teacher_display?: ScheduleTeacherDisplay;
   color_by?: ScheduleColorBy;
+  hide_lesson_numbers?: boolean;
 }): string {
   const q = new URLSearchParams();
   q.set('term_id', String(params.term_id));
@@ -162,6 +165,7 @@ function buildQuery(params: {
   if (params.layout) q.set('layout', params.layout);
   if (params.teacher_display) q.set('teacher_display', params.teacher_display);
   if (params.color_by) q.set('color_by', params.color_by);
+  if (params.hide_lesson_numbers) q.set('hide_lesson_numbers', '1');
   return q.toString();
 }
 
@@ -209,6 +213,7 @@ export async function downloadScheduleExportFile(params: {
   layout?: ScheduleExportLayout;
   teacher_display?: ScheduleTeacherDisplay;
   color_by?: ScheduleColorBy;
+  hide_lesson_numbers?: boolean;
 }): Promise<void> {
   const q = new URLSearchParams(buildQuery({ ...params, format: params.format }));
   // Program verisi değişebildiği için tarayıcı ya da Next katmanından eski
@@ -246,6 +251,7 @@ export async function fetchScheduleExportJson(params: {
   teacher_id?: number;
   all?: boolean;
   teacher_display?: ScheduleTeacherDisplay;
+  hide_lesson_numbers?: boolean;
 }): Promise<ScheduleExportPayload> {
   const q = buildQuery({ ...params, format: 'json' });
   const res = await apiFetch<ScheduleExportPayload>(`/api/academic/schedule/export/?${q}`);

@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useRouter } from 'next/navigation';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchGorevTipleri, seedGorevTipleri, createGorev, fetchGorevDetail, updateGorev,
   ONCELIK_LABELS, HEDEF_LABELS, isBilgilendirme,
@@ -175,7 +176,7 @@ export default function GorevFormClient({ gorevId }: Props) {
   };
 
   if (loadingGorev) {
-    return <p className="gorev-loading">Görev yükleniyor…</p>;
+    return <PageLoadingCard label="Görev yükleniyor…" />;
   }
 
   return (

@@ -7,18 +7,42 @@ import {
   reloadAfterChunkError,
 } from "@/lib/chunk-load-error";
 
-/** Stale .next cache sonrası ChunkLoadError — oturumda bir kez cache-bust yenileme */
+function isStaleNextAssetEvent(target: EventTarget | null): boolean {
+  if (!target || typeof HTMLElement === "undefined") return false;
+  if (target instanceof HTMLLinkElement) {
+    return target.href.includes("/_next/") && (target.rel === "stylesheet" || target.rel === "preload");
+  }
+  if (target instanceof HTMLScriptElement) {
+    return target.src.includes("/_next/");
+  }
+  return false;
+}
+
+/** Stale .next cache sonrası ChunkLoadError ve kopan /_next/ asset yüklemelerini kurtarır */
 export default function ChunkLoadRecovery() {
   useEffect(() => {
-    const onError = (event: ErrorEvent) => {
-      const msg = event.message || "";
-      const stack = event.error instanceof Error ? event.error.stack || "" : "";
-      if (!isChunkLoadError(msg, stack)) return;
-      reloadAfterChunkError();
+    const onError = (event: Event) => {
+      if (isStaleNextAssetEvent(event.target)) {
+        reloadAfterChunkError();
+        return;
+      }
+      if (event instanceof ErrorEvent) {
+        const msg = event.message || "";
+        const stack = event.error instanceof Error ? event.error.stack || "" : "";
+        if (!isChunkLoadError(msg, stack)) return;
+        reloadAfterChunkError();
+      }
     };
 
     const onRejection = (event: PromiseRejectionEvent) => {
       const reason = event.reason;
+      if (reason && typeof reason === "object" && "target" in reason) {
+        if (isStaleNextAssetEvent((reason as Event).target)) {
+          event.preventDefault();
+          reloadAfterChunkError();
+          return;
+        }
+      }
       const msg =
         typeof reason === "string"
           ? reason

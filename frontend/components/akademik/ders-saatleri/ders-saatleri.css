@@ -153,3 +153,31 @@
     display: none !important;
   }
 }
+
+/* Dark theme */
+html[data-admin-theme="dark"] .ds-loading,
+html[data-admin-theme="dark"] .ds-gen-hint,
+html[data-admin-theme="dark"] .ds-field-label,
+html[data-admin-theme="dark"] .ds-preview-head span,
+html[data-admin-theme="dark"] .ds-preview-empty,
+html[data-admin-theme="dark"] .ds-preview-time {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .ds-panel,
+html[data-admin-theme="dark"] .ds-preview {
+  background: #131a2a;
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+html[data-admin-theme="dark"] .ds-panel--gen {
+  background: #182134;
+}
+
+html[data-admin-theme="dark"] .ds-preview-head h3 {
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .ds-preview-line {
+  border-left-color: rgba(148, 163, 184, 0.28);
+}

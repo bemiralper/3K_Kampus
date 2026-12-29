@@ -7,6 +7,8 @@ Ders Programı Otomatik Oluşturma API'leri:
 - POST /reset-grid/ - Grid sıfırlama
 - GET /runs/ - Çalıştırma logları
 """
+import logging
+
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, authentication_classes
@@ -14,6 +16,10 @@ from rest_framework.authentication import SessionAuthentication
 from apps.academic.interfaces.permissions import AcademicModulePermission
 from rest_framework.response import Response
 
+from apps.academic.services.active_academic_year import (
+    ActiveAcademicYearError,
+    get_active_academic_year,
+)
 from apps.academic.services.scheduler_engine import SchedulerService
 from apps.academic.domain import ScheduleRun
 from apps.academic.interfaces.sube_context import (
@@ -24,8 +30,15 @@ from apps.academic.interfaces.sube_context import (
     mandatory_academic_context_drf,
 )
 
+logger = logging.getLogger(__name__)
 
-def _gate_scheduler_params(request, *, schedule_template_id, weekly_cycle_id, classroom_id=None):
+
+def _gate_scheduler_params(request, *, schedule_template_id, weekly_cycle_id, classroom_id=None, term_id=None):
+    if term_id:
+        from apps.academic.interfaces.sube_context import gate_term_drf
+        _, _, err = gate_term_drf(request, term_id)
+        if err:
+            return err
     _, _, err = gate_schedule_template_drf(request, schedule_template_id)
     if err:
         return err
@@ -72,6 +85,7 @@ def run_preview(request):
 
     gate_err = _gate_scheduler_params(
         request,
+        term_id=term_id,
         schedule_template_id=schedule_template_id,
         weekly_cycle_id=weekly_cycle_id,
         classroom_id=classroom_id,
@@ -80,11 +94,10 @@ def run_preview(request):
         return gate_err
     
     # Aktif eğitim yılı
-    from apps.egitim_yili.domain.models import EgitimYili
     try:
-        egitim_yili = EgitimYili.objects.get(aktif_mi=True)
-    except EgitimYili.DoesNotExist:
-        return Response({"error": "Aktif eğitim yılı bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+        egitim_yili = get_active_academic_year()
+    except ActiveAcademicYearError as e:
+        return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
     
     try:
         result = SchedulerService.preview(
@@ -95,8 +108,9 @@ def run_preview(request):
             sinif_id=classroom_id
         )
         return Response(result)
-    except Exception as e:
-        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except Exception:
+        logger.exception('scheduler run_preview failed')
+        return Response({"error": "Önizleme çalıştırılırken bir hata oluştu."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @csrf_exempt
@@ -132,6 +146,7 @@ def run_execute(request):
 
     gate_err = _gate_scheduler_params(
         request,
+        term_id=term_id,
         schedule_template_id=schedule_template_id,
         weekly_cycle_id=weekly_cycle_id,
         classroom_id=classroom_id,
@@ -140,11 +155,10 @@ def run_execute(request):
         return gate_err
     
     # Aktif eğitim yılı
-    from apps.egitim_yili.domain.models import EgitimYili
     try:
-        egitim_yili = EgitimYili.objects.get(aktif_mi=True)
-    except EgitimYili.DoesNotExist:
-        return Response({"error": "Aktif eğitim yılı bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+        egitim_yili = get_active_academic_year()
+    except ActiveAcademicYearError as e:
+        return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
     
     try:
         result = SchedulerService.execute(
@@ -155,8 +169,9 @@ def run_execute(request):
             sinif_id=classroom_id
         )
         return Response(result)
-    except Exception as e:
-        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except Exception:
+        logger.exception('scheduler run_execute failed')
+        return Response({"error": "Program oluşturulurken bir hata oluştu."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @csrf_exempt
@@ -203,8 +218,9 @@ def reset_grid(request):
             sinif_id=classroom_id
         )
         return Response(result)
-    except Exception as e:
-        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except Exception:
+        logger.exception('scheduler reset_grid failed')
+        return Response({"error": "Program sıfırlanırken bir hata oluştu."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @csrf_exempt
@@ -224,18 +240,21 @@ def list_runs(request):
     term_id = request.query_params.get('term_id')
     classroom_id = request.query_params.get('classroom_id')
     run_type = request.query_params.get('run_type')
-    limit = int(request.query_params.get('limit', 20))
+    try:
+        limit = int(request.query_params.get('limit', 20))
+    except (TypeError, ValueError):
+        return Response({"error": "Geçersiz limit değeri."}, status=status.HTTP_400_BAD_REQUEST)
+    limit = max(1, min(limit, 200))
 
     ctx, err = mandatory_academic_context_drf(request)
     if err:
         return err
     
     # Aktif eğitim yılı
-    from apps.egitim_yili.domain.models import EgitimYili
     try:
-        egitim_yili = EgitimYili.objects.get(aktif_mi=True)
-    except EgitimYili.DoesNotExist:
-        return Response({"error": "Aktif eğitim yılı bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+        egitim_yili = get_active_academic_year()
+    except ActiveAcademicYearError as e:
+        return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
     
     runs = ScheduleRun.objects.filter(egitim_yili=egitim_yili)
     runs = filter_by_sube_id(runs, ctx['sube_id'], field_path='schedule_template__sube_id')

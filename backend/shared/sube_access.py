@@ -56,8 +56,7 @@ def get_allowed_subeler_for_user(user, kurum_id=None, egitim_yili_id=None):
         personel = None
 
     # İstenen kurum kullanıcının bağlı olduğu kurumlardan biri olmalı.
-    # Hiç kurum bağı olmayan hesap (Personel yok, rol kurumu boş) "global rol"
-    # sayılır ve eski davranış korunur; kurum bağı olan hesap başka kuruma geçemez.
+    linked = set()
     if kurum_id:
         from shared.kurum_access import user_linked_kurum_ids
 
@@ -67,7 +66,15 @@ def get_allowed_subeler_for_user(user, kurum_id=None, egitim_yili_id=None):
 
     if not personel:
         if kurum_id:
-            return base_qs.filter(kurum_id=kurum_id)
+            if (
+                linked
+                and int(kurum_id) in linked
+                and role_code in (GLOBAL_SUBE_ROLE_CODES | {'meta_wa_reviewer'})
+            ):
+                return base_qs.filter(kurum_id=kurum_id)
+            from shared.permissions import user_has_permission
+            if user_has_permission(user, 'sistem.admin'):
+                return base_qs.filter(kurum_id=kurum_id)
         return Sube.objects.none()
 
     kid = kurum_id or personel.kurum_id

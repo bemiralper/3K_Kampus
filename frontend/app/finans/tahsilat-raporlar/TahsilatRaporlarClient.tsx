@@ -3,6 +3,7 @@
 import React, { Component, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import { useSearchParams } from "next/navigation";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useFinansPath } from "@/components/finans/FinansPathProvider";
 import { useOdemePath } from "@/components/odeme-takip/OdemePathProvider";
 import {
@@ -11,11 +12,7 @@ import {
   type FinansReportTab,
 } from "@/lib/finans/finansReportNav";
 
-const tabFallback = (
-  <div className="flex justify-center py-16">
-    <div className="w-10 h-10 border-[3px] border-gray-200 border-t-blue-600 rounded-full animate-spin" />
-  </div>
-);
+const tabFallback = <PageLoadingCard label="Rapor yükleniyor…" />;
 
 const GunSonuClient = dynamic(() => import("../gun-sonu/GunSonuClient"), { ssr: false, loading: () => tabFallback });
 const VadesiGelenlerClient = dynamic(() => import("../vadesi-gelenler/VadesiGelenlerClient"), { ssr: false, loading: () => tabFallback });

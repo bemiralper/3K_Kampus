@@ -245,22 +245,15 @@ html[data-admin-theme="dark"] .ekp-wrap {
 }
 
 .ekp-hall-tab:hover {
-  border-color: var(--ekp-blue);
-  background: var(--ekp-surface);
+  border-color: var(--ui-hover-border, var(--ekp-blue));
+  background: var(--ui-hover-bg, var(--ekp-surface));
 }
 
 .ekp-hall-tab.is-active {
-  background: linear-gradient(135deg, #0262a7 0%, #0378cc 100%);
-  border-color: #0262a7;
-  color: #ffffff;
-  box-shadow: 0 6px 16px -8px rgba(2, 98, 167, 0.65);
-}
-
-html[data-coach-theme="dark"] .ekp-hall-tab.is-active,
-html[data-admin-theme="dark"] .ekp-hall-tab.is-active {
-  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
-  border-color: #38bdf8;
-  color: #ffffff;
+  background: var(--ui-active-bg, linear-gradient(135deg, #0262a7 0%, #0378cc 100%));
+  border-color: transparent;
+  color: var(--ui-active-text, #ffffff);
+  box-shadow: var(--ui-active-shadow, 0 6px 16px -8px rgba(2, 98, 167, 0.65));
 }
 
 .ekp-hall-tab-top {
@@ -352,22 +345,15 @@ html[data-admin-theme="dark"] .ekp-hall-tab.is-active {
 }
 
 .ekp-lockers-tab:hover {
-  border-color: var(--ekp-blue);
-  background: var(--ekp-surface);
+  border-color: var(--ui-hover-border, var(--ekp-blue));
+  background: var(--ui-hover-bg, var(--ekp-surface));
 }
 
 .ekp-lockers-tab.is-active {
-  background: linear-gradient(135deg, #0262a7 0%, #0378cc 100%);
-  border-color: #0262a7;
-  color: #ffffff;
-  box-shadow: 0 6px 16px -8px rgba(2, 98, 167, 0.65);
-}
-
-html[data-coach-theme="dark"] .ekp-lockers-tab.is-active,
-html[data-admin-theme="dark"] .ekp-lockers-tab.is-active {
-  background: linear-gradient(135deg, #0284c7 0%, #0369a1 100%);
-  border-color: #38bdf8;
-  color: #ffffff;
+  background: var(--ui-active-bg, linear-gradient(135deg, #0262a7 0%, #0378cc 100%));
+  border-color: transparent;
+  color: var(--ui-active-text, #ffffff);
+  box-shadow: var(--ui-active-shadow, 0 6px 16px -8px rgba(2, 98, 167, 0.65));
 }
 
 .ekp-lockers-tab .ekp-hall-tab-count {

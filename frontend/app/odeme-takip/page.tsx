@@ -1,9 +1,10 @@
 import { Suspense } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import OdemeTakipClient from "./OdemeTakipClient";
 
 export default function OdemeTakipPage() {
   return (
-    <Suspense fallback={<div className="p-8 text-center text-gray-500">Yükleniyor…</div>}>
+    <Suspense fallback={<PageLoadingCard label="Ödeme takip yükleniyor…" />}>
       <OdemeTakipClient />
     </Suspense>
   );

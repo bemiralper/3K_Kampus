@@ -341,6 +341,19 @@ export default function ProfilFotoUpload({
     applyZoom(cropScale + (e.deltaY > 0 ? -0.1 : 0.1));
   }, [applyZoom, cropScale]);
 
+  useEffect(() => {
+    if (!showCropper && !showCamera && !showOptions) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (showCropper) handleCropCancel();
+      else if (showCamera) stopCamera();
+      else if (showOptions) setShowOptions(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // Canvas'tan blob al ve yükle
   const handleCropComplete = async () => {
     if (!cropImage || !cropCanvasRef.current || !cropImageRef.current) return;
 
@@ -378,12 +391,14 @@ export default function ProfilFotoUpload({
 
     // Canvas'tan blob al ve yükle
     canvas.toBlob(async (blob) => {
-      if (blob) {
-        const file = new File([blob], 'cropped_photo.jpg', { type: 'image/jpeg' });
-        setShowCropper(false);
-        setCropImage(null);
-        await uploadPhoto(file);
+      if (!blob) {
+        setError("Fotoğraf işlenemedi. Lütfen tekrar deneyin.");
+        return;
       }
+      const file = new File([blob], 'cropped_photo.jpg', { type: 'image/jpeg' });
+      setShowCropper(false);
+      setCropImage(null);
+      await uploadPhoto(file);
     }, 'image/jpeg', 0.9);
   };
 
@@ -411,11 +426,11 @@ export default function ProfilFotoUpload({
         <>
       {/* Cropper Modal */}
       {showCropper && cropImage && (
-        <div className="cropper-modal-overlay">
+        <div className="cropper-modal-overlay" role="dialog" aria-modal="true" aria-label="Fotoğrafı Ayarla">
           <div className="cropper-modal">
             <div className="cropper-header">
               <h3>Fotoğrafı Ayarla</h3>
-              <button onClick={handleCropCancel} className="cropper-close-btn">
+              <button type="button" onClick={handleCropCancel} className="cropper-close-btn" aria-label="Kapat">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <line x1="18" y1="6" x2="6" y2="18" />
                   <line x1="6" y1="6" x2="18" y2="18" />
@@ -477,8 +492,10 @@ export default function ProfilFotoUpload({
               </div>
               <div className="cropper-zoom-control">
                 <button 
+                  type="button"
                   onClick={() => applyZoom(cropScale - 0.1)}
                   className="zoom-btn"
+                  aria-label="Uzaklaştır"
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <circle cx="11" cy="11" r="8" />
@@ -496,8 +513,10 @@ export default function ProfilFotoUpload({
                   className="zoom-slider"
                 />
                 <button 
+                  type="button"
                   onClick={() => applyZoom(cropScale + 0.1)}
                   className="zoom-btn"
+                  aria-label="Yakınlaştır"
                 >
                   <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                     <circle cx="11" cy="11" r="8" />
@@ -533,11 +552,11 @@ export default function ProfilFotoUpload({
 
       {/* Kamera Modal */}
       {showCamera && (
-        <div className="camera-modal-overlay">
+        <div className="camera-modal-overlay" role="dialog" aria-modal="true" aria-label="Fotoğraf Çek">
           <div className="camera-modal">
             <div className="camera-header">
               <h3>Fotoğraf Çek</h3>
-              <button onClick={stopCamera} className="camera-close-btn">
+              <button type="button" onClick={stopCamera} className="camera-close-btn" aria-label="Kamerayı kapat">
                 <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
                   <line x1="18" y1="6" x2="6" y2="18" />
                   <line x1="6" y1="6" x2="18" y2="18" />
@@ -691,7 +710,7 @@ export default function ProfilFotoUpload({
       />
 
       {error && !isCell && (
-        <div className="foto-upload-error">
+        <div className="foto-upload-error" role="alert">
           {error}
         </div>
       )}
@@ -962,7 +981,7 @@ export default function ProfilFotoUpload({
           justify-content: center;
           gap: 8px;
           padding: 12px;
-          background: linear-gradient(135deg, #3b82f6, #6366f1);
+          background: linear-gradient(135deg, #0061a6, #0284c7);
           border: none;
           border-radius: 10px;
           font-size: 14px;
@@ -1126,7 +1145,7 @@ export default function ProfilFotoUpload({
           width: 18px;
           height: 18px;
           border-radius: 50%;
-          background: linear-gradient(135deg, #3b82f6, #6366f1);
+          background: linear-gradient(135deg, #0061a6, #0284c7);
           cursor: pointer;
           box-shadow: 0 2px 6px rgba(59, 130, 246, 0.4);
         }
@@ -1162,7 +1181,7 @@ export default function ProfilFotoUpload({
           justify-content: center;
           gap: 8px;
           padding: 12px;
-          background: linear-gradient(135deg, #3b82f6, #6366f1);
+          background: linear-gradient(135deg, #0061a6, #0284c7);
           border: none;
           border-radius: 10px;
           font-size: 14px;

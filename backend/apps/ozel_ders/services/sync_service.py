@@ -11,6 +11,7 @@ from typing import Any, Optional
 
 from django.db import connection, transaction
 from django.db.models import Q
+from django.utils import timezone
 
 from apps.ozel_ders.domain.models import (
     BirebirOgrenciProgrami,
@@ -56,13 +57,40 @@ def _serialize_ders_row(d) -> dict[str, Any]:
     }
 
 
-def _infer_dersler_from_paket(paket, *, kurum_id: int, sube_id: Optional[int]) -> list[dict[str, Any]]:
+def _infer_dersler_from_paket(
+    paket,
+    *,
+    kurum_id: int,
+    sube_id: Optional[int],
+    cached_dersler: Optional[list] = None,
+) -> list[dict[str, Any]]:
     """M2M boş paketlerde ad/kod ile katalog dersini eşle (Matematik Özel Ders → Matematik)."""
     from apps.egitim_tanimlari.models import Ders
 
     raw_ad = (getattr(paket, 'ad', None) or '').strip()
     raw_kod = (getattr(paket, 'kod', None) or '').strip()
     if not raw_ad and not raw_kod:
+        return []
+
+    if cached_dersler is not None:
+        raw_ad_l = raw_ad.lower()
+        raw_kod_l = raw_kod.lower()
+        exact = [
+            d for d in cached_dersler
+            if (raw_ad and ((d.ad or '').lower() == raw_ad_l or (d.kisa_ad or '').lower() == raw_ad_l))
+            or (raw_kod and (d.kod or '').lower() == raw_kod_l)
+        ][:20]
+        if exact:
+            return [_serialize_ders_row(d) for d in exact]
+        token = re.split(r'[\s\-_/]+', raw_ad, maxsplit=1)[0] if raw_ad else ''
+        if len(token) >= 3:
+            tok_l = token.lower()
+            named = [
+                d for d in cached_dersler
+                if (d.ad or '').lower() == tok_l or (d.kisa_ad or '').lower() == tok_l
+            ][:5]
+            if len(named) == 1:
+                return [_serialize_ders_row(named[0])]
         return []
 
     qs = Ders.objects.filter(aktif_mi=True, kurum_id=kurum_id)
@@ -87,6 +115,89 @@ def _infer_dersler_from_paket(paket, *, kurum_id: int, sube_id: Optional[int]) -
         if len(named) == 1:
             return [_serialize_ders_row(named[0])]
     return []
+
+
+def resolve_paket_dersleri_batch(
+    programs: list[BirebirOgrenciProgrami],
+) -> dict[int, list[dict[str, Any]]]:
+    """Program listesi için paket derslerini toplu (N+1 olmadan) çözer."""
+    from apps.egitim_paketleri.models import OzelDers
+    from apps.egitim_tanimlari.models import Ders
+
+    if not programs:
+        return {}
+
+    ozel_ids = {p.ozel_ders_paket_id for p in programs if p.ozel_ders_paket_id}
+    prem_ids = {p.premium_paket_id for p in programs if p.premium_paket_id}
+
+    ozel_map: dict[int, OzelDers] = {}
+    if ozel_ids:
+        ozel_map = {
+            pak.id: pak
+            for pak in OzelDers.objects.filter(pk__in=ozel_ids).prefetch_related('dersler')
+        }
+
+    prem_map: dict[int, list[dict[str, Any]]] = {}
+    if prem_ids:
+        for k in (
+            PremiumPaketDersKota.objects.filter(premium_paket_id__in=prem_ids)
+            .select_related('ders')
+            .order_by('ders__ad')
+        ):
+            if not k.ders_id:
+                continue
+            prem_map.setdefault(k.premium_paket_id, []).append({
+                'id': k.ders_id,
+                'ad': k.ders.ad,
+                'kisa_ad': (getattr(k.ders, 'kisa_ad', None) or '').strip(),
+                'haftalik_adet': k.haftalik_adet,
+                'varsayilan_sure_dk': k.varsayilan_sure_dk,
+            })
+
+    need_infer_kurums = {
+        (p.kurum_id, p.sube_id)
+        for p in programs
+        if p.ozel_ders_paket_id
+        and p.ozel_ders_paket_id in ozel_map
+        and not any(d.aktif_mi for d in ozel_map[p.ozel_ders_paket_id].dersler.all())
+    }
+    ders_cache: dict[tuple[int, Optional[int]], list] = {}
+    if need_infer_kurums:
+        kurum_ids = {k for k, _ in need_infer_kurums}
+        all_active_ders = list(
+            Ders.objects.filter(aktif_mi=True, kurum_id__in=kurum_ids).order_by('ad')
+        )
+        for kid, sid in need_infer_kurums:
+            scoped = [d for d in all_active_ders if d.kurum_id == kid and (not sid or d.sube_id == sid)]
+            if sid and not scoped:
+                scoped = [d for d in all_active_ders if d.kurum_id == kid]
+            ders_cache[(kid, sid)] = scoped
+
+    result: dict[int, list[dict[str, Any]]] = {}
+    for p in programs:
+        if p.ozel_ders_paket_id:
+            paket = ozel_map.get(p.ozel_ders_paket_id)
+            if not paket:
+                result[p.id] = []
+                continue
+            active_dersler = sorted(
+                (d for d in paket.dersler.all() if d.aktif_mi),
+                key=lambda d: (d.ad or '').lower(),
+            )
+            if active_dersler:
+                result[p.id] = [_serialize_ders_row(d) for d in active_dersler]
+            else:
+                result[p.id] = _infer_dersler_from_paket(
+                    paket,
+                    kurum_id=p.kurum_id,
+                    sube_id=p.sube_id,
+                    cached_dersler=ders_cache.get((p.kurum_id, p.sube_id), []),
+                )
+        elif p.premium_paket_id:
+            result[p.id] = prem_map.get(p.premium_paket_id, [])
+        else:
+            result[p.id] = []
+    return result
 
 
 def resolve_paket_dersleri(program: BirebirOgrenciProgrami) -> list[dict[str, Any]]:
@@ -129,8 +240,7 @@ def resolve_paket_dersleri(program: BirebirOgrenciProgrami) -> list[dict[str, An
     return []
 
 
-@transaction.atomic
-def ensure_program_for_package(
+def _ensure_program_for_package_unlocked(
     *,
     ogrenci_id: int,
     kurum_id: int,
@@ -142,11 +252,6 @@ def ensure_program_for_package(
     baslangic: Optional[date] = None,
     user=None,
 ) -> tuple[Optional[BirebirOgrenciProgrami], str]:
-    """
-    Aktif birebir program yoksa oluşturur; varsa paket FK'lerini günceller.
-
-    Returns: (program|None, action) where action in created|updated|skipped|noop
-    """
     tur = normalize_paket_turu(paket_turu)
     if tur not in SYNCABLE_PAKET_TURLERI or not paket_id:
         return None, 'noop'
@@ -176,7 +281,7 @@ def ensure_program_for_package(
         qs = qs.filter(premium_paket_id=paket_id)
 
     program = qs.first()
-    start = baslangic or date.today()
+    start = baslangic or timezone.localdate()
 
     if program is None:
         pasif_qs = BirebirOgrenciProgrami.objects.filter(
@@ -237,6 +342,37 @@ def ensure_program_for_package(
         program.save()
         return program, 'updated'
     return program, 'skipped'
+
+
+@transaction.atomic
+def ensure_program_for_package(
+    *,
+    ogrenci_id: int,
+    kurum_id: int,
+    sube_id: int,
+    egitim_yili_id: int,
+    paket_turu: str,
+    paket_id: int,
+    ogrenci_egitim_paketi_id: Optional[int] = None,
+    baslangic: Optional[date] = None,
+    user=None,
+) -> tuple[Optional[BirebirOgrenciProgrami], str]:
+    """
+    Aktif birebir program yoksa oluşturur; varsa paket FK'lerini günceller.
+
+    Returns: (program|None, action) where action in created|updated|skipped|noop
+    """
+    return _ensure_program_for_package_unlocked(
+        ogrenci_id=ogrenci_id,
+        kurum_id=kurum_id,
+        sube_id=sube_id,
+        egitim_yili_id=egitim_yili_id,
+        paket_turu=paket_turu,
+        paket_id=paket_id,
+        ogrenci_egitim_paketi_id=ogrenci_egitim_paketi_id,
+        baslangic=baslangic,
+        user=user,
+    )
 
 
 def ensure_program_from_enrollment(
@@ -309,7 +445,7 @@ def _ensure_ogrenci_egitim_paketi(
     return ep.id
 
 
-def _catalog_sync_kind(kalem) -> Optional[str]:
+def _catalog_sync_kind(kalem, *, kurum_id=None, sube_id=None) -> Optional[str]:
     """Eski `paket` kalemini katalog adı + id ile çöz.
 
     Canlıda aynı id birden fazla katalogda durur (Özel Ders 2 = AYT Matematik,
@@ -322,15 +458,23 @@ def _catalog_sync_kind(kalem) -> Optional[str]:
     ad = (getattr(kalem, 'kalem_adi', None) or '').strip()
     if not ad:
         return None
+    ozel_qs = OzelDers.objects.filter(ad__iexact=ad)
+    prem_qs = PremiumPaket.objects.filter(ad__iexact=ad)
+    if kurum_id is not None:
+        ozel_qs = ozel_qs.filter(kurum_id=kurum_id)
+        prem_qs = prem_qs.filter(kurum_id=kurum_id)
+    if sube_id is not None:
+        ozel_qs = ozel_qs.filter(sube_id=sube_id)
+        prem_qs = prem_qs.filter(sube_id=sube_id)
     if kid:
-        if OzelDers.objects.filter(pk=kid, ad__iexact=ad).exists():
+        if ozel_qs.filter(pk=kid).exists():
             return 'ozel_ders'
-        if PremiumPaket.objects.filter(pk=kid, ad__iexact=ad).exists():
+        if prem_qs.filter(pk=kid).exists():
             return 'premium'
         return None
-    if OzelDers.objects.filter(ad__iexact=ad).exists():
+    if ozel_qs.exists():
         return 'ozel_ders'
-    if PremiumPaket.objects.filter(ad__iexact=ad).exists():
+    if prem_qs.exists():
         return 'premium'
     return None
 
@@ -344,9 +488,17 @@ def _kalem_sync_kind(kalem, sozlesme=None) -> Optional[str]:
         root = normalize_paket_turu(getattr(sozlesme, 'paket_turu', None))
         if root in SYNCABLE_PAKET_TURLERI and getattr(sozlesme, 'paket_id', None) == getattr(kalem, 'kalem_id', None):
             return root
-        return _catalog_sync_kind(kalem)
+        return _catalog_sync_kind(
+        kalem,
+        kurum_id=getattr(sozlesme, 'kurum_id', None) if sozlesme else None,
+        sube_id=getattr(sozlesme, 'sube_id', None) if sozlesme else None,
+    )
     if not normalized:
-        return _catalog_sync_kind(kalem)
+        return _catalog_sync_kind(
+        kalem,
+        kurum_id=getattr(sozlesme, 'kurum_id', None) if sozlesme else None,
+        sube_id=getattr(sozlesme, 'sube_id', None) if sozlesme else None,
+    )
     return None
 
 
@@ -386,7 +538,7 @@ def ensure_program_from_sozlesme_kalem(sozlesme, kalem, *, user=None) -> tuple[O
         paket_turu=tur,
         paket_id=kalem.kalem_id,
         paket_adi=getattr(kalem, 'kalem_adi', '') or '',
-        baslangic=getattr(sozlesme, 'baslangic_tarihi', None) or date.today(),
+        baslangic=getattr(sozlesme, 'baslangic_tarihi', None) or timezone.localdate(),
     )
     return ensure_program_for_package(
         ogrenci_id=sozlesme.ogrenci_id,
@@ -396,7 +548,7 @@ def ensure_program_from_sozlesme_kalem(sozlesme, kalem, *, user=None) -> tuple[O
         paket_turu=tur,
         paket_id=kalem.kalem_id,
         ogrenci_egitim_paketi_id=ep_id,
-        baslangic=getattr(sozlesme, 'baslangic_tarihi', None) or date.today(),
+        baslangic=getattr(sozlesme, 'baslangic_tarihi', None) or timezone.localdate(),
         user=user,
     )
 
@@ -417,7 +569,8 @@ def deactivate_programs(programs, *, dry_run=False) -> int:
         if dry_run:
             continue
         program.durum = ProgramDurumu.PASIF
-        program.bitis_tarihi = date.today()
+        today = timezone.localdate()
+        program.bitis_tarihi = max(today, program.baslangic_tarihi) if program.baslangic_tarihi else today
         program.save(update_fields=['durum', 'bitis_tarihi', 'updated_at'])
         close_future_program_sessions(program)
     return count
@@ -491,7 +644,7 @@ def ensure_program_from_sozlesme(sozlesme, *, user=None) -> tuple[Optional[Bireb
             paket_turu=tur,
             paket_id=paket_id,
             paket_adi=paket_adi,
-            baslangic=getattr(sozlesme, 'baslangic_tarihi', None) or date.today(),
+            baslangic=getattr(sozlesme, 'baslangic_tarihi', None) or timezone.localdate(),
         )
         last_program, last_action = ensure_program_for_package(
             ogrenci_id=sozlesme.ogrenci_id,
@@ -501,7 +654,7 @@ def ensure_program_from_sozlesme(sozlesme, *, user=None) -> tuple[Optional[Bireb
             paket_turu=tur,
             paket_id=paket_id,
             ogrenci_egitim_paketi_id=ep_id,
-            baslangic=getattr(sozlesme, 'baslangic_tarihi', None) or date.today(),
+            baslangic=getattr(sozlesme, 'baslangic_tarihi', None) or timezone.localdate(),
             user=user,
         )
     return last_program, last_action
@@ -543,13 +696,26 @@ def sync_sube_programs(
         .distinct()
     )
 
+    from apps.egitim_paketleri.models import OzelDers, PremiumPaket
+    valid_ozel_ids = set(
+        OzelDers.objects.filter(
+            kurum_id=kurum_id, sube_id=sube_id, egitim_yili_id=egitim_yili_id,
+        ).values_list('id', flat=True)
+    )
+    valid_prem_ids = set(
+        PremiumPaket.objects.filter(
+            kurum_id=kurum_id, sube_id=sube_id, egitim_yili_id=egitim_yili_id,
+        ).values_list('id', flat=True)
+    )
+
     summary = {'created': 0, 'updated': 0, 'skipped': 0, 'noop': 0}
     for ep in packages:
-        from apps.egitim_paketleri.models import OzelDers, PremiumPaket
-        catalog = OzelDers if ep.paket_turu == 'ozel_ders' else PremiumPaket
-        if not catalog.objects.filter(pk=ep.paket_id, kurum_id=kurum_id, sube_id=sube_id, egitim_yili_id=egitim_yili_id).exists():
+        if ep.paket_turu == 'ozel_ders':
+            if ep.paket_id not in valid_ozel_ids:
+                continue
+        elif ep.paket_id not in valid_prem_ids:
             continue
-        _, action = ensure_program_for_package(
+        _, action = _ensure_program_for_package_unlocked(
             ogrenci_id=ep.ogrenci_id,
             kurum_id=kurum_id,
             sube_id=sube_id,
@@ -557,12 +723,12 @@ def sync_sube_programs(
             paket_turu=ep.paket_turu,
             paket_id=ep.paket_id,
             ogrenci_egitim_paketi_id=ep.id,
-            baslangic=ep.baslangic_tarihi or date.today(),
+            baslangic=ep.baslangic_tarihi or timezone.localdate(),
             user=user,
         )
         summary[action] = summary.get(action, 0) + 1
 
-    from apps.odeme_takip.domain.enums import SozlesmeDurum
+    from apps.odeme_takip.application.services.sozlesme_erisim_sync import GRANTING_DURUMLAR
     from apps.odeme_takip.domain.models import Sozlesme
 
     sozlesmeler = (
@@ -570,7 +736,7 @@ def sync_sube_programs(
             kurum_id=kurum_id,
             sube_id=sube_id,
             egitim_yili_id=egitim_yili_id,
-            durum__in=[SozlesmeDurum.AKTIF, SozlesmeDurum.TAMAMLANDI, SozlesmeDurum.DONDURULMUS],
+            durum__in=list(GRANTING_DURUMLAR),
             ogrenci__aktif_mi=True,
         )
         .prefetch_related('kalemler')

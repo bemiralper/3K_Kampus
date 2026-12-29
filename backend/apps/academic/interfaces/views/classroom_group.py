@@ -3,6 +3,8 @@ ClassroomGroup API Views
 
 Sınıf Alt Grubu CRUD API'leri
 """
+import logging
+
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, authentication_classes
@@ -26,6 +28,8 @@ from apps.academic.interfaces.serializers.classroom_group import (
     ClassroomGroupUpdateSerializer,
     ClassroomGroupDetailSerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # ==================== LİSTELEME ====================
@@ -69,9 +73,10 @@ def classroom_group_list_api(request):
             'results': serializer.data
         })
         
-    except Exception as e:
+    except Exception:
+        logger.exception('classroom_group_list_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Gruplar yüklenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -104,9 +109,10 @@ def classroom_group_detail_api(request, group_id):
         serializer = ClassroomGroupDetailSerializer(group)
         return Response(serializer.data)
         
-    except Exception as e:
+    except Exception:
+        logger.exception('classroom_group_detail_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Grup yüklenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -155,9 +161,10 @@ def classroom_group_create_api(request):
             {'error': e.message, 'field': e.field},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('classroom_group_create_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Grup oluşturulurken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -211,9 +218,10 @@ def classroom_group_update_api(request, group_id):
             {'error': e.message, 'field': e.field},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('classroom_group_update_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Grup güncellenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -253,8 +261,9 @@ def classroom_group_delete_api(request, group_id):
             {'error': e.message, 'field': e.field},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('classroom_group_delete_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Grup silinirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )

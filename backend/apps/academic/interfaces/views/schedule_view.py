@@ -15,6 +15,7 @@ Tüm endpointler:
 """
 
 from datetime import date
+from django.utils import timezone
 from django.views.decorators.csrf import csrf_exempt
 from django.db.models import Count, Q
 from rest_framework import status
@@ -34,16 +35,11 @@ from apps.academic.interfaces.sube_context import (
     gate_sinif_drf,
     mandatory_academic_context_drf,
 )
+from apps.academic.services.active_academic_year import (
+    ActiveAcademicYearError,
+    get_active_academic_year,
+)
 from apps.academic.services.grid_engine import collect_calendar_slots, collapse_lesson_slots_by_time
-from apps.egitim_yili.domain.models import EgitimYili
-
-
-def get_active_egitim_yili():
-    """Aktif eğitim yılını getir"""
-    try:
-        return EgitimYili.objects.get(aktif_mi=True)
-    except EgitimYili.DoesNotExist:
-        return None
 
 
 def get_schedule_version(version_id, term_id, schedule_template_id=None, weekly_cycle_id=None):
@@ -222,23 +218,6 @@ def serialize_grid_response(cells, days, slots):
     }
 
 
-def _times_overlap(a_start, a_end, b_start, b_end):
-    if not all([a_start, a_end, b_start, b_end]):
-        return False
-    return a_start < b_end and b_start < a_end
-
-
-def _overlap_seconds(a_start, a_end, b_start, b_end):
-    latest_start = max(a_start, b_start)
-    earliest_end = min(a_end, b_end)
-    if latest_start >= earliest_end:
-        return 0
-    from datetime import datetime, date
-    start = datetime.combine(date.today(), latest_start)
-    end = datetime.combine(date.today(), earliest_end)
-    return int((end - start).total_seconds())
-
-
 def _teacher_name_payload(teacher):
     if not teacher:
         return None
@@ -271,6 +250,7 @@ def _private_lesson_overlay(teacher_id, ctx, egitim_yili, day_objs, slot_objs):
 
     extra_slots = []
     extra_cells = []
+    private_slot_by_range = {}
     for bb in bb_slots:
         day = days_by_dow.get(bb.gun - 1)
         if not day:
@@ -282,28 +262,34 @@ def _private_lesson_overlay(teacher_id, ctx, egitim_yili, day_objs, slot_objs):
         student = {'id': ogrenci.id, 'name': ogrenci_ad} if ogrenci else None
         lesson = serialize_lesson_label(ders=bb.ders) if bb.ders else None
         room = {'id': bb.oda.id, 'name': bb.oda.ad} if bb.oda else None
-        overlapping = [
-            ts for ts in slot_list
-            if _times_overlap(bb.baslangic, bb.bitis, ts.start_time, ts.end_time)
-        ]
-        if overlapping:
-            target = max(
-                overlapping,
-                key=lambda ts: _overlap_seconds(
-                    bb.baslangic, bb.bitis, ts.start_time, ts.end_time,
-                ),
-            )
-            timeslot_id = target.id
+        start_hm = bb.baslangic.strftime("%H:%M")
+        end_hm = bb.bitis.strftime("%H:%M")
+        # Yalnızca birebir aynı (başlangıç, bitiş) saatindeki sınıf slotunu paylaş;
+        # kısmi çakışmalarda özel ders kendi gerçek saat aralığında gösterilsin.
+        exact_match = next(
+            (
+                ts for ts in slot_list
+                if ts.start_time == bb.baslangic and ts.end_time == bb.bitis
+            ),
+            None,
+        )
+        if exact_match is not None:
+            timeslot_id = exact_match.id
         else:
-            timeslot_id = -bb.id
-            extra_slots.append({
-                "id": timeslot_id,
-                "name": "Özel Ders",
-                "start": bb.baslangic.strftime("%H:%M"),
-                "end": bb.bitis.strftime("%H:%M"),
-                "order": 10_000 + bb.baslangic.hour * 60 + bb.baslangic.minute,
-                "kind": "private",
-            })
+            range_key = (start_hm, end_hm)
+            if range_key in private_slot_by_range:
+                timeslot_id = private_slot_by_range[range_key]
+            else:
+                timeslot_id = -bb.id
+                private_slot_by_range[range_key] = timeslot_id
+                extra_slots.append({
+                    "id": timeslot_id,
+                    "name": "Özel Ders",
+                    "start": start_hm,
+                    "end": end_hm,
+                    "order": 10_000 + bb.baslangic.hour * 60 + bb.baslangic.minute,
+                    "kind": "private",
+                })
         extra_cells.append({
             "id": -bb.id,
             "day_id": day.id,
@@ -530,9 +516,10 @@ def class_schedule_api(request):
     if gate_err:
         return gate_err
 
-    egitim_yili = get_active_egitim_yili()
-    if not egitim_yili:
-        return Response({"error": "Aktif eğitim yılı bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        egitim_yili = get_active_academic_year()
+    except ActiveAcademicYearError as e:
+        return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     try:
         version_id = int(version_id) if version_id else None
@@ -592,6 +579,16 @@ def class_schedule_api(request):
         data = serialize_grid_response(cells, days, slots)
 
     primary = gated[0]
+    from apps.academic.services.teacher_availability_service import (
+        evaluate_cells_teacher_warnings,
+    )
+    cell_warnings = evaluate_cells_teacher_warnings(cells)
+    if cell_warnings:
+        for c_dict in data.get("cells") or []:
+            ws = cell_warnings.get(c_dict.get("id"))
+            if ws:
+                c_dict["schedule_warnings"] = ws
+
     data["version"] = {
         "id": primary.id,
         "name": primary.name,
@@ -661,9 +658,10 @@ def teacher_schedule_api(request):
     if err:
         return err
 
-    egitim_yili = get_active_egitim_yili()
-    if not egitim_yili:
-        return Response({"error": "Aktif eğitim yılı bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        egitim_yili = get_active_academic_year()
+    except ActiveAcademicYearError as e:
+        return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     versions = _term_versions_for_teacher(term_id, version_id)
     gated = []
@@ -725,6 +723,16 @@ def teacher_schedule_api(request):
         for v in gated
     ]
     primary = gated[0]
+    from apps.academic.services.teacher_availability_service import (
+        evaluate_cells_teacher_warnings,
+    )
+    cell_warnings = evaluate_cells_teacher_warnings(cells)
+    if cell_warnings:
+        for c_dict in data.get("cells") or []:
+            ws = cell_warnings.get(c_dict.get("id"))
+            if ws:
+                c_dict["schedule_warnings"] = ws
+
     data["version"] = {
         "id": primary.id,
         "name": primary.name,
@@ -771,16 +779,17 @@ def student_schedule_api(request):
     if err:
         return err
     
-    egitim_yili = get_active_egitim_yili()
-    if not egitim_yili:
-        return Response({"error": "Aktif eğitim yılı bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        egitim_yili = get_active_academic_year()
+    except ActiveAcademicYearError as e:
+        return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
     
     # Öğrencinin aktif sınıf yerleşimini bul
     placement = StudentClassPlacement.objects.filter(
-        ogrenci_id=student_id,
+        student_id=student_id,
         term_id=term_id,
         is_active=True
-    ).select_related('sinif').first()
+    ).select_related('classroom').first()
     
     if not placement:
         return Response({
@@ -817,7 +826,7 @@ def student_schedule_api(request):
     # Sınıfın programını getir
     cells = ProgramGridCell.objects.filter(
         schedule_version=version,
-        sinif_id=placement.sinif_id,
+        sinif_id=placement.classroom_id,
         is_active=True
     ).select_related(*_CELL_RELATED)
 
@@ -833,8 +842,8 @@ def student_schedule_api(request):
         "display": f"{egitim_yili.baslangic_yil}-{egitim_yili.bitis_yil}"
     }
     data["student_placement"] = {
-        "classroom_id": placement.sinif_id,
-        "classroom_name": placement.sinif.ad if placement.sinif else None,
+        "classroom_id": placement.classroom_id,
+        "classroom_name": placement.classroom.ad if placement.classroom else None,
         "placement_type": placement.placement_type
     }
     
@@ -962,9 +971,10 @@ def room_schedule_api(request):
     if err:
         return err
 
-    egitim_yili = get_active_egitim_yili()
-    if not egitim_yili:
-        return Response({"error": "Aktif eğitim yılı bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        egitim_yili = get_active_academic_year()
+    except ActiveAcademicYearError as e:
+        return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     version = resolve_view_version(request, term_id)
     if not version:
@@ -1053,9 +1063,10 @@ def branch_schedule_api(request):
     if err:
         return err
 
-    egitim_yili = get_active_egitim_yili()
-    if not egitim_yili:
-        return Response({"error": "Aktif eğitim yılı bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        egitim_yili = get_active_academic_year()
+    except ActiveAcademicYearError as e:
+        return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     version = resolve_view_version(request, term_id)
     if not version:
@@ -1145,11 +1156,12 @@ def daily_flow_api(request):
         except ValueError:
             return Response({"error": "Geçersiz tarih formatı. YYYY-MM-DD kullanın."}, status=status.HTTP_400_BAD_REQUEST)
     else:
-        target_date = date.today()
+        target_date = timezone.localdate()
     
-    egitim_yili = get_active_egitim_yili()
-    if not egitim_yili:
-        return Response({"error": "Aktif eğitim yılı bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        egitim_yili = get_active_academic_year()
+    except ActiveAcademicYearError as e:
+        return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
     
     version = resolve_view_version(request, term_id)
     if not version:

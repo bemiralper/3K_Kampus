@@ -1547,10 +1547,10 @@ export const curriculumApi = {
     request<void>(`${CURRICULUM_BASE}/subjects/${subjectId}/topics/${topicId}/`, { method: 'DELETE' }),
 
   /** Konuları yeniden sırala (drag & drop) — tüm kodlar otomatik yeniden numaralanır */
-  reorderTopics: (subjectId: number, topicIds: number[]) =>
+  reorderTopics: (subjectId: number, topicIds: number[], program?: string) =>
     request<SubjectItem>(`${CURRICULUM_BASE}/subjects/${subjectId}/reorder-topics/`, {
       method: 'POST',
-      body: JSON.stringify({ topic_ids: topicIds }),
+      body: JSON.stringify(program ? { topic_ids: topicIds, program } : { topic_ids: topicIds }),
     }),
 
   /** Toplu kazanım eşleştirme (backend akıllı eşleştirme) */

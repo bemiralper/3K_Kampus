@@ -3,6 +3,7 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Award, Flame, Trophy } from 'lucide-react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import StudentAreaLeague from '@/components/student/StudentAreaLeague';
 import StudentAchievementsArena from '@/components/student/StudentAchievementsArena';
 
@@ -85,7 +86,7 @@ function StudentAchievementCenterInner() {
 
 export default function StudentAchievementCenterPage() {
   return (
-    <Suspense fallback={<div className="sp-skeleton" style={{ height: 340 }} />}>
+    <Suspense fallback={<PageLoadingCard label="Başarı merkezi yükleniyor…" />}>
       <StudentAchievementCenterInner />
     </Suspense>
   );

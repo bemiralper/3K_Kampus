@@ -22,6 +22,8 @@ class OlcmeExamListAPITest(TestCase):
         self.sube = Sube.objects.create(kurum=self.kurum, ad='Merkez', kod='LST-M')
         self.yil = EgitimYili.objects.create(baslangic_yil=2025, bitis_yil=2026, aktif_mi=True)
         self.user = User.objects.create_user(username='listeci', password='test')
+        from apps.coaching.tests.olcme_helpers import grant_olcme_read
+        grant_olcme_read(self.user, self.kurum)
         self.client.force_authenticate(user=self.user)
         self.headers = {
             'HTTP_X_KURUM_ID': str(self.kurum.id),
@@ -162,9 +164,9 @@ class OlcmeExamListAPITest(TestCase):
             ex.siniflar.set(siniflar)
         # Warm-up
         self.client.get(EXAMS_URL, **self.headers)
-        # 1 session + 4 context check + 1 exam query + 1 siniflar prefetch + 1 audiences prefetch + 3 session savepoint = 11
+        # 1 session + 1 olcme.read RBAC + 6 context check (kurum/personel gorevlendirme) + 1 exam query + 1 siniflar prefetch + 1 audiences prefetch + 3 session savepoint = 14
         # (sınav sayısından bağımsız — N+1 yok)
-        with self.assertNumQueries(11):
+        with self.assertNumQueries(14):
             res = self.client.get(EXAMS_URL, **self.headers)
         self.assertEqual(res.status_code, 200)
         row = next(r for r in res.json() if r['name'] == 'N1 Sınav 0')

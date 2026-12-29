@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { websiteCmsV2Api, type CmsMenu, type CmsNavItem } from '@/lib/website-api';
 import { menuLocationLabel } from '@/lib/cms/cms-labels';
 import SortableList from './SortableList';
@@ -156,7 +157,7 @@ export default function CmsMenuEditor({ onMessage }: Props) {
       </div>
       <div className="wam-panel-body">
         {loading ? (
-          <div className="wam-empty">Yükleniyor…</div>
+          <PageLoadingCard variant="inline" label="Menüler yükleniyor…" />
         ) : menus.length === 0 ? (
           <div className="wam-empty">Henüz menü yok. &quot;Üst &amp; Alt Menü Oluştur&quot; ile başlayın.</div>
         ) : (

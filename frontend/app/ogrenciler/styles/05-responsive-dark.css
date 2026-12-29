@@ -1,0 +1,597 @@
+/* ============================================================
+   Duyarlı yerleşim
+   ============================================================ */
+
+/* Geniş masaüstü: filtre çekmecesi iki sütun, dışa aktarım iki sütun */
+@media (min-width: 760px) {
+  .ogrenci-filter-shell {
+    grid-template-columns: 236px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .ogrenci-filter-nav {
+    flex-direction: column;
+    gap: 4px;
+    padding: 12px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    border-bottom: none;
+    border-right: 1px solid var(--ogl-border);
+    background: var(--ogl-surface-2);
+  }
+
+  .ogrenci-filter-nav-item {
+    width: 100%;
+    min-height: 52px;
+    border-color: transparent;
+    background: transparent;
+  }
+
+  .ogrenci-filter-nav-item:hover {
+    background: var(--ogl-surface-3);
+  }
+
+  .ogrenci-filter-nav-item.active {
+    background: var(--ogl-surface);
+    border-color: var(--ogl-border);
+    box-shadow: var(--ogl-shadow-1);
+  }
+
+  .ogrenci-filter-nav-text strong {
+    white-space: normal;
+  }
+
+  .ogrenci-filter-nav-text span {
+    display: block;
+  }
+
+  .ogrenci-filter-split {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ogrenci-export-layout {
+    grid-template-columns: 280px minmax(0, 1fr);
+    gap: 24px;
+  }
+}
+
+/* Tablet ve altı: üst satır ve araç çubuğu esner */
+@media (max-width: 1199px) {
+  .ogrenci-list-card-header {
+    flex-wrap: wrap;
+  }
+
+  .ogrenci-search-shell {
+    flex-basis: 100%;
+    order: 1;
+  }
+
+  .ogrenci-filter-pills {
+    order: 2;
+  }
+
+  .ogrenci-header-tools {
+    order: 3;
+  }
+}
+
+/* <900px: tablo gizlenir, kart listesi gelir */
+@media (max-width: 899px) {
+  .ogl-page {
+    padding-bottom: 96px;
+  }
+
+  .ogl-head {
+    align-items: flex-start;
+  }
+
+  .ogl-title {
+    font-size: 21px;
+  }
+
+  .ogl-subtitle {
+    white-space: normal;
+  }
+
+  .ogrenci-list-card-header,
+  .ogrenci-toolbar,
+  .ogrenci-results-meta {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .ogrenci-toolbar-btn {
+    min-height: 40px;
+  }
+
+  .ogrenci-results-meta {
+    flex-wrap: wrap;
+  }
+
+  .ogrenci-table-wrap,
+  .ogrenci-desktop-table {
+    display: none;
+  }
+
+  .ogrenci-mobile-list {
+    display: block;
+  }
+
+  .ogl-footer {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  /* Dokunma hedefleri */
+  .ogrenci-row-checkbox {
+    width: 20px;
+    height: 20px;
+  }
+
+  .ogrenci-belge-dropdown button {
+    min-height: 44px;
+  }
+
+  .ogrenci-search-kbd {
+    display: none;
+  }
+
+  /* Çekmece ve modal: alt sayfa olarak açılır */
+  .ogrenci-drawer-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .ogrenci-filter-drawer,
+  .ogrenci-export-modal {
+    max-width: 100%;
+    max-height: 94vh;
+    border-radius: 14px 14px 0 0;
+    border-bottom: none;
+    animation: ogl-sheet 0.22s var(--ogl-ease);
+  }
+
+  .ogrenci-filter-drawer--modern {
+    height: 94vh;
+  }
+
+  .ogrenci-filter-drawer-header,
+  .ogrenci-filter-drawer-body,
+  .ogrenci-filter-drawer-footer,
+  .ogrenci-filter-chip-strip {
+    padding-left: 16px;
+    padding-right: 16px;
+  }
+
+  .ogrenci-filter-pane {
+    padding: 14px 16px 18px;
+  }
+
+  .ogrenci-filter-drawer-footer {
+    flex-wrap: wrap;
+  }
+
+  .ogrenci-filter-footer-info {
+    flex-basis: 100%;
+  }
+
+  .ogrenci-filter-footer-actions {
+    width: 100%;
+  }
+
+  .ogrenci-filter-footer-actions .ogl-btn {
+    flex: 1;
+  }
+
+  .ogrenci-export-format-cards {
+    grid-template-columns: 1fr;
+  }
+
+  .ogrenci-export-section--options {
+    padding: 12px;
+  }
+
+  .oqim-overlay {
+    align-items: flex-end;
+    padding: 0;
+  }
+
+  .oqim-panel {
+    max-width: 100%;
+    max-height: 92vh;
+    border-radius: 14px 14px 0 0;
+    border-bottom: none;
+    animation: ogl-sheet 0.22s var(--ogl-ease);
+  }
+}
+
+@keyframes ogl-sheet {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: none; opacity: 1; }
+}
+
+/* Tablet dikey (600–899px): iki sütunlu kart ızgarası */
+@media (min-width: 600px) and (max-width: 899px) {
+  .ogrenci-mobile-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px;
+  }
+
+  .ogrenci-mobile-card {
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    border: 1px solid var(--ogl-border);
+    border-radius: var(--ogl-radius);
+  }
+}
+
+/* Telefon (<600px) */
+@media (max-width: 599px) {
+  .ogl-head {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ogl-head-actions .ogl-btn {
+    width: 100%;
+  }
+
+  .ogrenci-toolbar {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .ogrenci-toolbar-left,
+  .ogrenci-toolbar-right {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .ogrenci-toolbar-right {
+    padding-top: 8px;
+    border-top: 1px dashed var(--ogl-border);
+  }
+
+  .ogrenci-filter-pills {
+    width: 100%;
+  }
+
+  .ogrenci-results-meta .ogrenci-clear-filters {
+    margin-left: -10px;
+  }
+
+  .ogrenci-filter-pill {
+    flex: 1;
+    justify-content: center;
+    padding: 0 6px;
+  }
+
+  .ogrenci-header-tools {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .ogrenci-sort-wrap {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .ogrenci-sort-select {
+    width: 100%;
+    max-width: none;
+  }
+
+  .ogrenci-toolbar-left > .ogrenci-toolbar-btn,
+  .ogrenci-toolbar-left > .ogrenci-col-picker-wrap,
+  .ogrenci-toolbar-left > .ogrenci-col-picker-wrap > .ogrenci-toolbar-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-width: 0;
+  }
+
+  .ogrenci-toolbar-left > .ogrenci-col-picker-wrap > .ogrenci-toolbar-btn {
+    width: 100%;
+  }
+
+  .ogrenci-toolbar-right .ogrenci-toolbar-btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .ogrenci-toolbar-right .ogrenci-toolbar-btn.primary {
+    margin-left: 0;
+  }
+
+  .ogrenci-mobile-card-actions .ogl-btn,
+  .ogrenci-mobile-card-actions .ogrenci-belge-menu--button {
+    flex: 1 1 calc(50% - 4px);
+  }
+
+  /* Paylaşılan sayfalama bileşeni (satır içi stil) dar ekranda sarsın */
+  .ogl-footer > div > div {
+    flex-wrap: wrap;
+    row-gap: 6px;
+  }
+
+  .ogrenci-filter-date-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .ogl-dialog {
+    padding: 20px;
+  }
+
+  .ogl-dialog-actions {
+    flex-direction: column-reverse;
+  }
+
+  .ogl-dialog-actions .ogl-btn {
+    width: 100%;
+  }
+}
+
+/* Hareket azaltma tercihi */
+@media (prefers-reduced-motion: reduce) {
+  .ogl-dialog,
+  .ogl-dialog-overlay,
+  .ogrenci-drawer-overlay,
+  .ogrenci-filter-drawer,
+  .ogrenci-export-modal,
+  .ogrenci-col-picker-menu,
+  .ogrenci-belge-dropdown,
+  .oqim-overlay,
+  .oqim-panel {
+    animation: none;
+  }
+
+  .ogrenci-skeleton {
+    animation: none;
+    opacity: 0.7;
+  }
+}
+
+/* ------------------------------------------------------------
+   Koyu Tema İnce Ayarları (sabit tonlu rozet, avatar, buton, vb.)
+   ------------------------------------------------------------ */
+html[data-admin-theme="dark"] .ogl-btn--primary,
+html[data-admin-theme="dark"] .ogrenci-toolbar-btn.primary,
+html[data-admin-theme="dark"] .ogrenci-toolbar-btn.primary:hover:not(:disabled),
+html[data-admin-theme="dark"] .ogrenci-toolbar-badge,
+html[data-admin-theme="dark"] .ogrenci-filter-nav-badge,
+html[data-admin-theme="dark"] .ogrenci-filter-option-btn.active,
+html[data-admin-theme="dark"] .ogrenci-fsl-row.selected .ogrenci-fsl-check,
+html[data-admin-theme="dark"] .ogrenci-export-column-order,
+html[data-admin-theme="dark"] .oqim-detail-link {
+  color: #003259;
+}
+
+html[data-admin-theme="dark"] .ogl-btn--danger {
+  background: #ffb4ab;
+  border-color: #ffb4ab;
+  color: #690005;
+}
+
+html[data-admin-theme="dark"] .ogl-btn--danger:hover:not(:disabled) {
+  background: #ffdad6;
+  border-color: #ffdad6;
+  color: #690005;
+}
+
+html[data-admin-theme="dark"] .ogrenci-toolbar-badge.soft {
+  background: var(--ogl-surface-3);
+  color: var(--ogl-text-2);
+}
+
+html[data-admin-theme="dark"] .ogrenci-toolbar-btn.is-active .ogrenci-toolbar-badge.soft {
+  background: var(--ogl-brand-soft-2);
+  color: var(--ogl-brand);
+}
+
+html[data-admin-theme="dark"] .ogrenci-filter-apply-badge {
+  background: rgba(0, 50, 89, 0.18);
+  color: #003259;
+}
+
+html[data-admin-theme="dark"] .ogl-btn--primary .ogl-spinner--light,
+html[data-admin-theme="dark"] .ogrenci-toolbar-btn.primary .ogrenci-export-spinner {
+  border-color: rgba(0, 50, 89, 0.25);
+  border-top-color: #003259;
+}
+
+html[data-admin-theme="dark"] .ogrenci-sort-select option {
+  background: #131a2a;
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .ogl-btn--danger-text:hover:not(:disabled),
+html[data-admin-theme="dark"] .ogl-notice--error,
+html[data-admin-theme="dark"] .ogl-dialog-error {
+  border-color: rgba(248, 113, 113, 0.34);
+}
+
+html[data-admin-theme="dark"] .ogl-notice--warn {
+  border-color: rgba(251, 191, 36, 0.34);
+}
+
+html[data-admin-theme="dark"] .ogl-tag--level {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .ogrenci-search-highlight {
+  background: rgba(250, 204, 21, 0.32);
+  color: #fef08a;
+}
+
+html[data-admin-theme="dark"] .ogl-page .avatar-circle.blue,
+html[data-admin-theme="dark"] .oqim-avatar--blue { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
+html[data-admin-theme="dark"] .ogl-page .avatar-circle.green,
+html[data-admin-theme="dark"] .oqim-avatar--green { background: rgba(74, 222, 128, 0.18); color: #86efac; }
+html[data-admin-theme="dark"] .ogl-page .avatar-circle.purple,
+html[data-admin-theme="dark"] .oqim-avatar--purple { background: rgba(14, 165, 233, 0.2); color: #7dd3fc; }
+html[data-admin-theme="dark"] .ogl-page .avatar-circle.orange,
+html[data-admin-theme="dark"] .oqim-avatar--orange { background: rgba(251, 191, 36, 0.18); color: #fcd34d; }
+html[data-admin-theme="dark"] .ogl-page .avatar-circle.pink,
+html[data-admin-theme="dark"] .oqim-avatar--pink { background: rgba(148, 163, 184, 0.2); color: #cbd5e1; }
+html[data-admin-theme="dark"] .ogl-page .avatar-circle.teal,
+html[data-admin-theme="dark"] .oqim-avatar--teal { background: rgba(45, 212, 191, 0.18); color: #5eead4; }
+
+html[data-admin-theme="dark"] .ogrenci-kalem-chip--grup_dersi { background: rgba(56, 189, 248, 0.16); color: #7dd3fc; }
+html[data-admin-theme="dark"] .ogrenci-kalem-chip--ozel_ders { background: rgba(14, 165, 233, 0.18); color: #7dd3fc; }
+html[data-admin-theme="dark"] .ogrenci-kalem-chip--deneme { background: rgba(251, 146, 60, 0.18); color: #fdba74; }
+html[data-admin-theme="dark"] .ogrenci-kalem-chip--ek_hizmet { background: rgba(74, 222, 128, 0.16); color: #86efac; }
+
+html[data-admin-theme="dark"] .oqim-veli-relation {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .ogrenci-belge-menu--button .ogl-btn[aria-expanded='true'] {
+  border-color: rgba(56, 189, 248, 0.45);
+}
+
+html[data-admin-theme="dark"] .oqim-action--call,
+html[data-admin-theme="dark"] .oqim-copy-btn:hover {
+  border-color: rgba(56, 189, 248, 0.4);
+}
+
+html[data-admin-theme="dark"] .oqim-action--wa {
+  border-color: rgba(74, 222, 128, 0.35);
+}
+
+html[data-admin-theme="dark"] .ogrenci-row-checkbox {
+  color-scheme: dark;
+}
+
+html[data-admin-theme="dark"] .ogrenci-col-picker-menu,
+html[data-admin-theme="dark"] .ogrenci-belge-dropdown,
+html[data-admin-theme="dark"] .ogrenci-filter-drawer,
+html[data-admin-theme="dark"] .ogrenci-export-modal,
+html[data-admin-theme="dark"] .oqim-panel,
+html[data-admin-theme="dark"] .ogl-dialog {
+  background: var(--ogl-surface-solid);
+  border-color: var(--ogl-glass-border);
+}
+
+html[data-admin-theme="dark"] .ogrenci-belge-dropdown {
+  background: rgba(19, 26, 42, 0.96);
+  border-color: rgba(148, 163, 184, 0.22);
+  box-shadow: 0 22px 48px rgba(0, 0, 0, 0.52);
+}
+
+html[data-admin-theme="dark"] .ogl-doc-ico.is-blue {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .ogl-doc-ico.is-teal {
+  background: rgba(45, 212, 191, 0.16);
+  color: #5eead4;
+}
+
+html[data-admin-theme="dark"] .ogl-doc-copy strong {
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .ogl-doc-copy small {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .ogrenci-belge-dropdown button:hover {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .ogrenci-belge-dropdown button:hover .ogl-doc-copy strong,
+html[data-admin-theme="dark"] .ogrenci-belge-dropdown button:hover svg {
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .ogrenci-belge-dropdown button.deneme-menu-danger:hover {
+  background: rgba(239, 68, 68, 0.16);
+  color: #f87171;
+}
+
+html[data-admin-theme="dark"] .ogrenci-belge-modal {
+  background: rgba(15, 23, 42, 0.96);
+  border-color: rgba(148, 163, 184, 0.22);
+  box-shadow: 0 28px 64px rgba(0, 0, 0, 0.6);
+}
+
+html[data-admin-theme="dark"] .ogrenci-belge-modal-header,
+html[data-admin-theme="dark"] .ogrenci-belge-form-actions,
+html[data-admin-theme="dark"] .ogrenci-belge-preview-toolbar {
+  background: rgba(20, 29, 47, 0.92);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+html[data-admin-theme="dark"] .ogb-section {
+  background: rgba(30, 41, 59, 0.45);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+html[data-admin-theme="dark"] .ogb-section-title,
+html[data-admin-theme="dark"] .ogrenci-belge-form-grid label > span,
+html[data-admin-theme="dark"] .ogb-schedule-hint {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .ogb-head-ico.is-blue,
+html[data-admin-theme="dark"] .ogb-meta-chip {
+  background: rgba(56, 189, 248, 0.16);
+  color: #7dd3fc;
+}
+
+html[data-admin-theme="dark"] .ogb-head-ico.is-teal,
+html[data-admin-theme="dark"] .ogb-auto-chip {
+  background: rgba(45, 212, 191, 0.16);
+  color: #5eead4;
+}
+
+html[data-admin-theme="dark"] .ogb-schedule-hint.is-ok {
+  color: #5eead4;
+}
+
+html[data-admin-theme="dark"] .ogrenci-belge-form-grid input,
+html[data-admin-theme="dark"] .ogrenci-izin-program-row input,
+html[data-admin-theme="dark"] .ogrenci-izin-varsayilan-saat input,
+html[data-admin-theme="dark"] .ogrenci-izin-veren-kurum-value {
+  background: #131c31;
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .ogrenci-belge-close,
+html[data-admin-theme="dark"] .ogrenci-izin-program-remove {
+  background: rgba(30, 41, 59, 0.8);
+  border-color: rgba(148, 163, 184, 0.22);
+  color: #cbd5e1;
+}
+
+html[data-admin-theme="dark"] .ogrenci-belge-close:hover,
+html[data-admin-theme="dark"] .ogrenci-izin-program-remove:hover:not(:disabled) {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fca5a5;
+}
+
+html[data-admin-theme="dark"] .ogrenci-belge-error {
+  background: rgba(217, 119, 6, 0.18);
+  border-color: rgba(252, 211, 77, 0.4);
+  color: #fcd34d;
+}
+
+html[data-admin-theme="dark"] .ogb-retry-btn {
+  background: rgba(15, 23, 42, 0.7);
+  border-color: rgba(252, 211, 77, 0.4);
+  color: #fcd34d;
+}
+
+html[data-admin-theme="dark"] .ogrenci-izin-varsayilan-saat {
+  background: rgba(15, 23, 42, 0.55);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+

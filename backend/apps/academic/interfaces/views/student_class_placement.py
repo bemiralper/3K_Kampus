@@ -8,6 +8,8 @@ ENTEGRASYON NOTLARI:
 # TODO: Ders Programı öğrenci görünümü bu yerleşime göre filtrelenir
 # TODO: Sınav planlama sınıf listelerini buradan çeker
 """
+import logging
+
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, authentication_classes
@@ -26,8 +28,7 @@ from apps.academic.services.student_class_placement_service import (
     StudentClassPlacementValidationError
 )
 from apps.academic.services.active_academic_year import (
-    get_active_academic_year,
-    ActiveAcademicYearError
+    ActiveAcademicYearError,
 )
 from apps.academic.interfaces.serializers.student_class_placement import (
     StudentClassPlacementListSerializer,
@@ -39,38 +40,7 @@ from apps.academic.interfaces.serializers.student_class_placement import (
     BulkAssignResultSerializer,
 )
 
-
-# ==================== AKTİF EĞİTİM YILI ====================
-
-@csrf_exempt
-@api_view(['GET'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([AcademicModulePermission])
-def active_academic_year_api(request):
-    """
-    GET /api/academic/student-class-placements/active-year/
-    
-    Aktif eğitim yılını döndürür.
-    Frontend bu bilgiyi badge olarak gösterir.
-    """
-    try:
-        _, err = mandatory_academic_context_drf(request)
-        if err:
-            return err
-
-        year = get_active_academic_year()
-        data = {
-            'id': year.id,
-            'yil_str': str(year),
-            'baslangic_yil': year.baslangic_yil,
-            'bitis_yil': year.bitis_yil,
-        }
-        return Response(data)
-    except ActiveAcademicYearError as e:
-        return Response(
-            {'error': str(e)},
-            status=status.HTTP_400_BAD_REQUEST
-        )
+logger = logging.getLogger(__name__)
 
 
 # ==================== YERLEŞİM TÜRLERİ ====================
@@ -161,9 +131,10 @@ def student_class_placement_list_api(request):
             {'error': str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('student_class_placement_list_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Öğrenci yerleşimleri yüklenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -198,9 +169,10 @@ def student_class_placement_detail_api(request, placement_id):
         serializer = StudentClassPlacementDetailSerializer(placement)
         return Response(serializer.data)
         
-    except Exception as e:
+    except Exception:
+        logger.exception('student_class_placement_detail_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Yerleşim kaydı yüklenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -260,9 +232,10 @@ def student_class_placement_create_api(request):
             {'error': str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('student_class_placement_create_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Yerleşim kaydı oluşturulurken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -327,9 +300,10 @@ def student_class_placement_update_api(request, placement_id):
             {'error': e.message, 'field': e.field},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('student_class_placement_update_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Yerleşim kaydı güncellenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -369,9 +343,10 @@ def student_class_placement_delete_api(request, placement_id):
             {'error': e.message, 'field': e.field},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('student_class_placement_delete_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Yerleşim kaydı silinirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -458,81 +433,9 @@ def bulk_assign_api(request):
             {'error': str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('bulk_assign_api failed')
         return Response(
-            {'error': str(e)},
-            status=status.HTTP_500_INTERNAL_SERVER_ERROR
-        )
-
-
-# ==================== HELPER DATA ====================
-
-@csrf_exempt
-@api_view(['GET'])
-@authentication_classes([SessionAuthentication])
-@permission_classes([AcademicModulePermission])
-def helper_data_api(request):
-    """
-    GET /api/academic/student-class-placements/helper-data/
-    
-    Frontend için yardımcı veriler:
-    - Dönemler (aktif yıl)
-    - Sınıflar (aktif yıl)
-    - Öğrenciler (aktif)
-    - Yerleşim türleri
-    """
-    try:
-        ctx, err = mandatory_academic_context_drf(request)
-        if err:
-            return err
-
-        active_year = get_active_academic_year()
-        
-        # Dönemler
-        from apps.term.domain.models import Term
-        terms = Term.objects.filter(
-            egitim_yili=active_year,
-            is_active=True
-        ).order_by('order_no').values('id', 'name', 'code')
-        
-        # Sınıflar
-        from apps.sinif.domain.models import Sinif
-        classrooms = Sinif.objects.filter(
-            egitim_yili=active_year,
-            aktif_mi=True,
-            sube_id=ctx['sube_id'],
-        ).order_by('ad').values('id', 'ad', 'kod', 'kapasite')
-        
-        # Öğrenciler (aktif olanlar)
-        from apps.ogrenci.domain.models import Ogrenci
-        students = Ogrenci.objects.filter(
-            aktif_mi=True
-        ).order_by('ad', 'soyad').values('id', 'ad', 'soyad', 'ogrenci_no')
-        
-        # Yerleşim türleri
-        placement_types = [
-            {'value': choice[0], 'label': choice[1]}
-            for choice in PlacementType.choices
-        ]
-        
-        return Response({
-            'academic_year': {
-                'id': active_year.id,
-                'yil_str': str(active_year),
-            },
-            'terms': list(terms),
-            'classrooms': list(classrooms),
-            'students': list(students),
-            'placement_types': placement_types,
-        })
-        
-    except ActiveAcademicYearError as e:
-        return Response(
-            {'error': str(e)},
-            status=status.HTTP_400_BAD_REQUEST
-        )
-    except Exception as e:
-        return Response(
-            {'error': str(e)},
+            {'error': 'Toplu yerleşim sırasında bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )

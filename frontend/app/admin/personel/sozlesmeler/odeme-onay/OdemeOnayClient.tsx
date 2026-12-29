@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { Alert, Button, Input, Modal, Skeleton } from 'antd';
+import { Alert, Button, Input, Modal } from 'antd';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { LeftOutlined, ReloadOutlined, RightOutlined, SearchOutlined } from '@ant-design/icons';
 import { ArrowLeft, CheckCircle2, Download, Wallet } from 'lucide-react';
 import '@/app/personel/personel-aura.css';
@@ -43,7 +44,7 @@ function initialPeriod(startYear?: number, endYear?: number) {
 
 export default function OdemeOnayClient({ initialBordroPeriod }: { initialBordroPeriod?: BordroDonemi }) {
   const { activeKurum, activeSube, activeEgitimYili, initialized, loading, error } = useKurum();
-  if (!initialized || loading) return <Skeleton active />;
+  if (!initialized || loading) return <PageLoadingCard label="Bordrolar yükleniyor…" />;
   if (error) return <Alert type="error" showIcon message={error} />;
   if (!activeKurum || !activeSube) return <Alert type="info" showIcon message="Bordroları görmek için kurum ve şube seçin." />;
   return <PaymentApproval key={`${activeKurum.id}:${activeSube.id}:${activeEgitimYili?.id}`}
@@ -269,7 +270,7 @@ function PaymentApproval({ branch, subeId, startYear, endYear, initialBordroPeri
         )}
 
         {loading ? (
-          <div className={styles.empty}><Skeleton active paragraph={{ rows: 5 }} /></div>
+          <PageLoadingCard variant="inline" label="Bordrolar yükleniyor…" />
         ) : loadError ? (
           <div className={styles.empty}><Alert type="error" showIcon message={loadError}
             action={<Button onClick={() => setRefresh((value) => value + 1)}>Tekrar dene</Button>} /></div>

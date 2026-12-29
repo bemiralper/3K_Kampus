@@ -10,6 +10,7 @@ import {
   type FormEvent,
 } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   ArrowRight,
   BookOpen,
@@ -834,7 +835,7 @@ function StudentStudyAndFocusInner() {
           </section>
         </div>
       ) : loading ? (
-        <div className="sp-skeleton" style={{ height: 320 }} />
+        <PageLoadingCard label="Çalışma ve odak alanı yükleniyor…" />
       ) : workspaceError ? (
         <div className="sp-card sp-empty-box">
           <p className="sp-inline-error">{workspaceError}</p>
@@ -1156,7 +1157,7 @@ function StudentStudyAndFocusInner() {
 
 export default function StudentStudyAndFocusPage() {
   return (
-    <Suspense fallback={<div className="sp-skeleton" style={{ height: 340 }} />}>
+    <Suspense fallback={<PageLoadingCard label="Çalışma ve odak alanı yükleniyor…" />}>
       <StudentStudyAndFocusInner />
     </Suspense>
   );

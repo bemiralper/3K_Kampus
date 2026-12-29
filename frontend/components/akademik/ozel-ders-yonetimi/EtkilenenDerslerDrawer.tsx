@@ -57,7 +57,7 @@ export default function EtkilenenDerslerDrawer({
   }, [open, date]);
 
   const oturumlarBase = akademikTabHref('ozel-ders-yonetimi', 'birebir-ders-oturumlari');
-  const sablonBase = akademikTabHref('ozel-ders-yonetimi', 'haftalik-program-sablonlari');
+  const sablonBase = akademikTabHref('ozel-ders-yonetimi', 'ogrenci-ozel-ders');
 
   function hrefFor(item: EtkilenenDers): string {
     if (item.oturum_id) {

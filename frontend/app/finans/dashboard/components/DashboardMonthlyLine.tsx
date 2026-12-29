@@ -47,7 +47,7 @@ export default function DashboardMonthlyLine({ data }: Props) {
                 <XAxis dataKey="label" tick={{ fontSize: 10 }} interval="preserveStartEnd" />
                 <YAxis tick={{ fontSize: 10 }} tickFormatter={(v) => `${Math.round(v / 1000)}k`} width={40} />
                 <Tooltip
-                  formatter={(value?: number) => fmtCurrency(value ?? 0)}
+                  formatter={(value) => fmtCurrency(Number(Array.isArray(value) ? value[0] : value) || 0)}
                   labelFormatter={(label, payload) => {
                     const tarih = payload?.[0]?.payload?.tarih as string | undefined;
                     return tarih ? fmtShortDate(tarih) : String(label ?? "");

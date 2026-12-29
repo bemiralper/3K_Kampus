@@ -5,7 +5,7 @@
 
 .page,
 .modalBackdrop {
-  --tm-primary: var(--aura-primary, #0262a7);
+  --tm-primary: var(--aura-primary, #0061a6);
   --tm-primary-hover: #014f88;
   --tm-primary-soft: rgba(2, 98, 167, 0.1);
   --tm-primary-ring: rgba(2, 98, 167, 0.2);
@@ -327,7 +327,7 @@
 
 .btnPrimary {
   border: 0;
-  background: #0262a7;
+  background: #0061a6;
   color: #fff;
 }
 

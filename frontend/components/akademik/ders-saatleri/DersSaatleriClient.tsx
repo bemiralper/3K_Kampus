@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  App,
   Button,
   Dropdown,
   Input,
@@ -60,6 +61,7 @@ import './ders-saatleri.css';
 const { Text } = Typography;
 
 export default function DersSaatleriClient() {
+  const { modal } = App.useApp();
   const { activeKurum, activeSube, initialized } = useKurum();
   const [items, setItems] = useState<ScheduleTemplate[]>([]);
   const [loading, setLoading] = useState(true);
@@ -133,14 +135,14 @@ export default function DersSaatleriClient() {
     const isPassive = !row.is_active;
 
     if (isPassive && row.usage_count > 0) {
-      Modal.warning({
+      modal.warning({
         title: 'Kalıcı silinemez',
         content: `Bu şablon ${row.usage_count} programda kullanılıyor; kalıcı silinemez.`,
       });
       return;
     }
 
-    Modal.confirm({
+    modal.confirm({
       title: isPassive ? 'Şablon kalıcı silinsin mi?' : 'Şablon pasif yapılsın mı?',
       content: isPassive
         ? 'Pasif şablon listeden tamamen kaldırılır. Bu işlem geri alınamaz.'
@@ -291,7 +293,7 @@ export default function DersSaatleriClient() {
 
       <Panel flush>
         <Toolbar>
-          <Field label="Ara" width={240}>
+          <Field label="Ara" width={290}>
             <Input.Search
               allowClear
               placeholder="Şablon veya gün yapısı…"
@@ -312,7 +314,7 @@ export default function DersSaatleriClient() {
         {error ? (
           <ErrorState description={error} onRetry={load} />
         ) : loading ? (
-          <LoadingState label="Şablonlar yükleniyor…" />
+          <LoadingState inline label="Şablonlar yükleniyor…" />
         ) : !items.length ? (
           <EmptyState
             icon={<UnorderedListOutlined />}

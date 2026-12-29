@@ -266,8 +266,8 @@
 }
 
 .gv-quick-stat-icon.purple {
-  background: rgba(139, 92, 246, 0.1);
-  color: #8b5cf6;
+  background: rgba(8, 145, 178, 0.1);
+  color: #0891b2;
 }
 
 .gv-quick-stat-info h4 {
@@ -343,7 +343,7 @@
 }
 
 .gv-person:hover {
-  background: #f8fafc;
+  background: var(--ui-row-hover-bg);
 }
 
 .gv-person-id {
@@ -374,10 +374,10 @@
 }
 
 .gv-avatar.tone-a { background: #e0f2fe; color: #0369a1; }
-.gv-avatar.tone-b { background: #ede9fe; color: #6d28d9; }
+.gv-avatar.tone-b { background: #cffafe; color: #0e7490; }
 .gv-avatar.tone-c { background: #d1fae5; color: #047857; }
 .gv-avatar.tone-d { background: #ffedd5; color: #c2410c; }
-.gv-avatar.tone-e { background: #fce7f3; color: #be185d; }
+.gv-avatar.tone-e { background: #fef3c7; color: #b45309; }
 .gv-avatar.tone-f { background: #e2e8f0; color: #334155; }
 
 .gv-person-copy {
@@ -431,8 +431,8 @@
 }
 
 .gv-duty.tone-coach {
-  background: #f7f5fc;
-  border-color: #e6e0f4;
+  background: #f0f9ff;
+  border-color: #bae6fd;
 }
 
 .gv-duty.tone-lead {
@@ -449,7 +449,7 @@
 }
 
 .gv-duty.tone-teacher .gv-duty-mark { background: #0262a7; }
-.gv-duty.tone-coach .gv-duty-mark { background: #7c3aed; }
+.gv-duty.tone-coach .gv-duty-mark { background: #0284c7; }
 .gv-duty.tone-lead .gv-duty-mark { background: #0f172a; }
 
 .gv-duty.is-duplicate {
@@ -624,8 +624,8 @@
 }
 
 .gv-cell-icon.purple {
-  background: rgba(139, 92, 246, 0.1);
-  color: #8b5cf6;
+  background: rgba(8, 145, 178, 0.1);
+  color: #0891b2;
 }
 
 .gv-cell-icon.orange {
@@ -634,8 +634,8 @@
 }
 
 .gv-cell-icon.pink {
-  background: rgba(236, 72, 153, 0.1);
-  color: #ec4899;
+  background: rgba(217, 119, 6, 0.1);
+  color: #d97706;
 }
 
 .gv-cell-icon.teal {

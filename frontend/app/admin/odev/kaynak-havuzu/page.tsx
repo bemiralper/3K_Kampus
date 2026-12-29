@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import {
   AlertTriangle,
   ArrowDown,
@@ -441,7 +442,7 @@ export default function StudentResourcePoolPage() {
       {/* Student List */}
       <div className="kh-card">
         {loading ? (
-          <div className="kh-empty">Yükleniyor...</div>
+          <PageLoadingCard variant="inline" label="Öğrenci kaynakları yükleniyor…" />
         ) : sortedStudents.length === 0 ? (
           <div className="kh-empty">Öğrenci bulunamadı</div>
         ) : (

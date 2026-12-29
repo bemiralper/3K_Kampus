@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 interface ConfirmModalProps {
@@ -26,13 +26,39 @@ export default function ConfirmModal({
   onConfirm,
   onCancel,
 }: ConfirmModalProps) {
+  const modalRef = useRef<HTMLDivElement>(null);
+  const cancelBtnRef = useRef<HTMLButtonElement>(null);
+
   useEffect(() => {
     if (!open) return;
+    const prevFocus = document.activeElement as HTMLElement | null;
+    cancelBtnRef.current?.focus();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !loading) onCancel();
+      if (e.key === "Escape" && !loading) {
+        onCancel();
+        return;
+      }
+      if (e.key === "Tab" && modalRef.current) {
+        const focusables = modalRef.current.querySelectorAll<HTMLElement>(
+          'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])',
+        );
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      prevFocus?.focus?.();
+    };
   }, [open, loading, onCancel]);
 
   if (!open || typeof document === "undefined") return null;
@@ -40,9 +66,10 @@ export default function ConfirmModal({
   return createPortal(
     <div
       className="ogd-modal-backdrop"
-      role="dialog"
+      role="alertdialog"
       aria-modal="true"
       aria-labelledby="ogd-confirm-title"
+      aria-describedby="ogd-confirm-desc"
       onClick={() => !loading && onCancel()}
       style={{
         position: "fixed",
@@ -57,6 +84,7 @@ export default function ConfirmModal({
       }}
     >
       <div
+        ref={modalRef}
         className="ogd-modal"
         onClick={(e) => e.stopPropagation()}
         style={{
@@ -76,11 +104,12 @@ export default function ConfirmModal({
         <h3 id="ogd-confirm-title" style={{ margin: 0, fontSize: 17, fontWeight: 800, color: "var(--ogd-text, #191c20)" }}>
           {title}
         </h3>
-        <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: "var(--ogd-text-2, #414751)" }}>
+        <p id="ogd-confirm-desc" style={{ margin: 0, fontSize: 13.5, lineHeight: 1.55, color: "var(--ogd-text-2, #414751)" }}>
           {description}
         </p>
         <div className="ogd-modal-footer" style={{ display: "flex", justifyContent: "flex-end", gap: 10, marginTop: 6 }}>
           <button
+            ref={cancelBtnRef}
             type="button"
             className="ogd-btn"
             onClick={onCancel}

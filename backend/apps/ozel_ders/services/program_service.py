@@ -10,7 +10,12 @@ from apps.ozel_ders.domain.models import (
     ProgramDurumu,
 )
 from apps.ozel_ders.services.errors import OzelDersError
-from apps.ozel_ders.services.scope_guard import ensure_ogrenci, ensure_paketler
+from apps.ozel_ders.services.scope_guard import (
+    ensure_egitim_yili,
+    ensure_ogrenci,
+    ensure_paketler,
+    ensure_term,
+)
 
 _TIME_RE = re.compile(r'^\d{2}:\d{2}$')
 
@@ -30,36 +35,208 @@ def _normalize_zaman_baslangic(value: Any, default: str = '09:00') -> str:
     return default
 
 
-def _guncel_slot_dersleri(program_ids: list[int]) -> dict[int, dict[str, int]]:
-    """Program → {ders_id: süresi dolmamış aktif slot sayısı}."""
-    from django.db.models import Count, Q
+def _collect_slot_bundle(program_ids: list[int]) -> dict[str, dict[int, Any]]:
+    """Tüm aktif slotları TEK sorguda çekip 5 türetilmiş özeti hesaplar (N+1 yok)."""
+    from collections import defaultdict
     from django.utils import timezone
 
     from apps.ozel_ders.domain.models import BirebirHaftalikSlot
 
     if not program_ids:
-        return {}
+        return {
+            'slot_counts': {},
+            'guncel_dersler': {},
+            'hedef_toplam': {},
+            'slot_ozeti': {},
+            'ogretmenler': {},
+        }
+
     today = timezone.localdate()
-    rows = (
+    slots = list(
         BirebirHaftalikSlot.objects.filter(program_id__in=program_ids, aktif=True)
-        .filter(Q(bitis_tarihi__isnull=True) | Q(bitis_tarihi__gte=today))
-        .values('program_id', 'ders_id')
-        .annotate(n=Count('id'))
+        .select_related('ders', 'ogretmen')
+        .order_by('gun', 'baslangic', 'id')
     )
-    out: dict[int, dict[str, int]] = {}
-    for r in rows:
-        out.setdefault(r['program_id'], {})[str(r['ders_id'])] = r['n']
+
+    slot_counts: dict[int, int] = defaultdict(int)
+    guncel_dersler: dict[int, dict[str, int]] = defaultdict(dict)
+    hedef_by_prog_ders: dict[tuple[int, int], int] = {}
+    slot_ozeti: dict[int, list[dict[str, Any]]] = defaultdict(list)
+    teachers_seen: dict[int, dict[int, dict[str, Any]]] = defaultdict(dict)
+
+    for s in slots:
+        pid = s.program_id
+        slot_counts[pid] += 1
+
+        if s.hedef_dakika and s.hedef_dakika > 0:
+            key = (pid, s.ders_id)
+            if s.hedef_dakika > hedef_by_prog_ders.get(key, 0):
+                hedef_by_prog_ders[key] = s.hedef_dakika
+
+        if s.bitis_tarihi is None or s.bitis_tarihi >= today:
+            d_key = str(s.ders_id)
+            guncel_dersler[pid][d_key] = guncel_dersler[pid].get(d_key, 0) + 1
+
+            ders_obj = s.ders
+            ders_ad = getattr(ders_obj, 'ad', None) or str(s.ders_id)
+            ders_kisa = (getattr(ders_obj, 'kisa_ad', None) or '').strip()
+            ogr_obj = s.ogretmen
+            ogr_ad = (
+                getattr(ogr_obj, 'tam_ad', None)
+                or f'{getattr(ogr_obj, "ad", "")} {getattr(ogr_obj, "soyad", "")}'.strip()
+                or str(s.ogretmen_id)
+            )
+            slot_ozeti[pid].append({
+                'id': s.id,
+                'gun': s.gun,
+                'baslangic': s.baslangic.strftime('%H:%M'),
+                'bitis': s.bitis.strftime('%H:%M'),
+                'ders_id': s.ders_id,
+                'ders_ad': ders_ad,
+                'ders_kisa_ad': ders_kisa,
+                'ogretmen_id': s.ogretmen_id,
+                'ogretmen_ad': ogr_ad,
+            })
+            if s.ogretmen_id and s.ogretmen_id not in teachers_seen[pid]:
+                teachers_seen[pid][s.ogretmen_id] = {
+                    'id': s.ogretmen_id,
+                    'ad': ogr_ad,
+                }
+
+    hedef_toplam: dict[int, int] = defaultdict(int)
+    for (pid, _), hedef in hedef_by_prog_ders.items():
+        hedef_toplam[pid] += hedef
+
+    ogretmenler = {
+        pid: sorted(t_map.values(), key=lambda x: x['ad'].lower())
+        for pid, t_map in teachers_seen.items()
+    }
+
+    return {
+        'slot_counts': dict(slot_counts),
+        'guncel_dersler': dict(guncel_dersler),
+        'hedef_toplam': dict(hedef_toplam),
+        'slot_ozeti': dict(slot_ozeti),
+        'ogretmenler': ogretmenler,
+    }
+
+
+def _program_progress_stats(
+    program_ids: list[int],
+    hedef_toplam: Optional[dict[int, int]] = None,
+) -> dict[int, dict[str, int]]:
+    """Program bazlı işlenen ders/dakika ve toplam hedef dakika."""
+    from collections import defaultdict
+    from apps.ozel_ders.domain.models import (
+        BirebirDersOturumu,
+        OturumDurumu,
+        OturumTuru,
+    )
+
+    if not program_ids:
+        return {}
+    if hedef_toplam is None:
+        hedef_toplam = _collect_slot_bundle(program_ids)['hedef_toplam']
+
+    stats: dict[int, dict[str, int]] = defaultdict(
+        lambda: {'islenen_ders': 0, 'islenen_dakika': 0, 'hedef_dakika_toplam': 0},
+    )
+    for prog_id, hedef in hedef_toplam.items():
+        stats[prog_id]['hedef_dakika_toplam'] = hedef
+
+    attended = BirebirDersOturumu.objects.filter(
+        program_id__in=program_ids,
+        is_active=True,
+        oturum_turu__in=(OturumTuru.OZEL, OturumTuru.TELAFI),
+        durum__in=(OturumDurumu.ISLENDI, OturumDurumu.ONLINE),
+    ).only('program_id', 'start_time', 'end_time')
+    for o in attended:
+        st = stats[o.program_id]
+        st['islenen_ders'] += 1
+        st['islenen_dakika'] += o.duration_minutes()
+    return dict(stats)
+
+
+def _ogrenci_sinif_map(
+    student_ids: list[int],
+    *,
+    kurum_id: int,
+    egitim_yili_id: Optional[int] = None,
+) -> dict[int, Optional[str]]:
+    """Öğrencilerin aktif kayıt sınıfı veya seviye/alan etiketini toplu çözer."""
+    from apps.ogrenci.domain.models import OgrenciKayit
+
+    if not student_ids:
+        return {}
+    qs = OgrenciKayit.objects.filter(
+        kurum_id=kurum_id,
+        ogrenci_id__in=student_ids,
+        aktif_mi=True,
+    ).select_related('sinif', 'sinif_seviyesi', 'alan')
+    if egitim_yili_id:
+        qs = qs.filter(egitim_yili_id=egitim_yili_id)
+    else:
+        qs = qs.order_by('-egitim_yili_id', '-id')
+
+    out: dict[int, Optional[str]] = {}
+    for k in qs:
+        if k.ogrenci_id in out:
+            continue
+        if k.sinif_id and k.sinif:
+            out[k.ogrenci_id] = k.sinif.ad
+        else:
+            parts = [
+                k.sinif_seviyesi.ad if k.sinif_seviyesi_id and k.sinif_seviyesi else '',
+                k.alan.ad if k.alan_id and k.alan else '',
+            ]
+            label = ' · '.join(p for p in parts if p)
+            out[k.ogrenci_id] = label or None
     return out
+
+
+_UNSET = object()
 
 
 def serialize_program(
     p: BirebirOgrenciProgrami,
     guncel_slot_dersleri: Optional[dict[str, int]] = None,
+    progress: Optional[dict[str, int]] = None,
+    slot_count: Optional[int] = None,
+    paket_dersleri: Optional[list[dict]] = None,
+    slot_ozeti: Any = _UNSET,
+    ogretmenler: Any = _UNSET,
+    ogrenci_sinif_ad: Any = _UNSET,
 ) -> dict:
     from apps.ozel_ders.services.sync_service import resolve_paket_dersleri
 
-    if guncel_slot_dersleri is None:
-        guncel_slot_dersleri = _guncel_slot_dersleri([p.id]).get(p.id, {})
+    if (
+        guncel_slot_dersleri is None
+        or progress is None
+        or slot_count is None
+        or slot_ozeti is _UNSET
+        or ogretmenler is _UNSET
+    ):
+        bundle = _collect_slot_bundle([p.id])
+        if guncel_slot_dersleri is None:
+            guncel_slot_dersleri = bundle['guncel_dersler'].get(p.id, {})
+        if slot_count is None:
+            slot_count = bundle['slot_counts'].get(p.id, 0)
+        if slot_ozeti is _UNSET:
+            slot_ozeti = bundle['slot_ozeti'].get(p.id, [])
+        if ogretmenler is _UNSET:
+            ogretmenler = bundle['ogretmenler'].get(p.id, [])
+        if progress is None:
+            progress = _program_progress_stats([p.id], bundle['hedef_toplam']).get(
+                p.id, {'islenen_ders': 0, 'islenen_dakika': 0, 'hedef_dakika_toplam': 0},
+            )
+    if paket_dersleri is None:
+        paket_dersleri = resolve_paket_dersleri(p)
+    if ogrenci_sinif_ad is _UNSET:
+        ogrenci_sinif_ad = _ogrenci_sinif_map(
+            [p.ogrenci_id],
+            kurum_id=p.kurum_id,
+            egitim_yili_id=p.egitim_yili_id,
+        ).get(p.ogrenci_id)
 
     ogrenci = p.ogrenci
     ad = ''
@@ -75,6 +252,7 @@ def serialize_program(
         'term': p.term_id,
         'ogrenci': p.ogrenci_id,
         'ogrenci_ad': ad,
+        'ogrenci_sinif_ad': ogrenci_sinif_ad,
         'ogrenci_egitim_paketi': p.ogrenci_egitim_paketi_id,
         'premium_paket': p.premium_paket_id,
         'premium_paket_ad': p.premium_paket.ad if p.premium_paket_id else None,
@@ -89,9 +267,14 @@ def serialize_program(
         'durum': p.durum,
         'durum_display': p.get_durum_display(),
         'notlar': p.notlar,
-        'slot_count': p.slots.filter(aktif=True).count(),
+        'slot_count': slot_count,
         'guncel_slot_dersleri': guncel_slot_dersleri,
-        'paket_dersleri': resolve_paket_dersleri(p),
+        'slot_ozeti': slot_ozeti,
+        'ogretmenler': ogretmenler,
+        'paket_dersleri': paket_dersleri,
+        'islenen_ders': progress.get('islenen_ders', 0),
+        'islenen_dakika': progress.get('islenen_dakika', 0),
+        'hedef_dakika_toplam': progress.get('hedef_dakika_toplam', 0),
         'created_at': p.created_at.isoformat() if p.created_at else None,
         'updated_at': p.updated_at.isoformat() if p.updated_at else None,
     }
@@ -115,9 +298,33 @@ def list_programs(
         qs = qs.filter(ogrenci_id=ogrenci_id)
     if durum:
         qs = qs.filter(durum=durum)
+    from apps.ozel_ders.services.sync_service import resolve_paket_dersleri_batch
+
     programs = list(qs)
-    counts = _guncel_slot_dersleri([p.id for p in programs])
-    return [serialize_program(p, counts.get(p.id, {})) for p in programs]
+    program_ids = [p.id for p in programs]
+    student_ids = list({p.ogrenci_id for p in programs})
+    bundle = _collect_slot_bundle(program_ids)
+    progress_map = _program_progress_stats(program_ids, bundle['hedef_toplam'])
+    paket_map = resolve_paket_dersleri_batch(programs)
+    sinif_map = _ogrenci_sinif_map(
+        student_ids,
+        kurum_id=kurum_id,
+        egitim_yili_id=egitim_yili_id,
+    )
+    empty_prog = {'islenen_ders': 0, 'islenen_dakika': 0, 'hedef_dakika_toplam': 0}
+    return [
+        serialize_program(
+            p,
+            bundle['guncel_dersler'].get(p.id, {}),
+            progress_map.get(p.id, empty_prog),
+            slot_count=bundle['slot_counts'].get(p.id, 0),
+            paket_dersleri=paket_map.get(p.id, []),
+            slot_ozeti=bundle['slot_ozeti'].get(p.id, []),
+            ogretmenler=bundle['ogretmenler'].get(p.id, []),
+            ogrenci_sinif_ad=sinif_map.get(p.ogrenci_id),
+        )
+        for p in programs
+    ]
 
 
 @transaction.atomic
@@ -134,6 +341,8 @@ def create_program(data: dict[str, Any], *, user=None) -> BirebirOgrenciProgrami
     if durum not in ProgramDurumu.values:
         raise OzelDersError('Geçersiz program durumu.', 'durum')
 
+    egitim_yili_id = ensure_egitim_yili(data['egitim_yili_id'], kurum_id=data['kurum_id'])
+    term_id = ensure_term(data.get('term_id'), kurum_id=data['kurum_id'], sube_id=data['sube_id'])
     ogrenci_id = ensure_ogrenci(data['ogrenci_id'], kurum_id=data['kurum_id'])
     ensure_paketler(
         kurum_id=data['kurum_id'],
@@ -146,8 +355,8 @@ def create_program(data: dict[str, Any], *, user=None) -> BirebirOgrenciProgrami
     return BirebirOgrenciProgrami.objects.create(
         kurum_id=data['kurum_id'],
         sube_id=data['sube_id'],
-        egitim_yili_id=data['egitim_yili_id'],
-        term_id=data.get('term_id'),
+        egitim_yili_id=egitim_yili_id,
+        term_id=term_id,
         ogrenci_id=ogrenci_id,
         ogrenci_egitim_paketi_id=data.get('ogrenci_egitim_paketi_id'),
         premium_paket_id=data.get('premium_paket_id'),
@@ -187,8 +396,10 @@ def update_program(program_id: int, data: dict[str, Any], *, kurum_id: int, sube
         raise OzelDersError('Geçersiz program durumu.', 'durum')
     was_active = p.durum == ProgramDurumu.AKTIF
 
+    if 'egitim_yili_id' in data and data.get('egitim_yili_id') is not None:
+        ensure_egitim_yili(data['egitim_yili_id'], kurum_id=kurum_id)
     if 'term_id' in data:
-        p.term_id = data['term_id']
+        p.term_id = ensure_term(data.get('term_id'), kurum_id=kurum_id, sube_id=sube_id)
     if 'ogrenci_egitim_paketi_id' in data:
         p.ogrenci_egitim_paketi_id = data['ogrenci_egitim_paketi_id']
     if 'premium_paket_id' in data:

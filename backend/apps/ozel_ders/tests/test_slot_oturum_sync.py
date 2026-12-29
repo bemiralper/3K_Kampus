@@ -321,6 +321,14 @@ class SlotOturumSyncTests(TestCase):
         self.assertEqual(updated.bitis_tarihi, self.today)
         self.assertEqual(updated.hedef_dakika, 50)
 
+        # Erken bitirme ile kapatılan bugünkü ders sonradan rematerialize ile yeniden açılmamalı.
+        from apps.ozel_ders.services.materialize_service import sync_future_sessions_for_slot
+
+        res = sync_future_sessions_for_slot(self.slot)
+        self.assertEqual(res['created'], 0)
+        today_session.refresh_from_db()
+        self.assertFalse(today_session.is_active)
+
     def test_rematerialize_gecmis_tarihli_planli_uretır(self):
         from apps.ozel_ders.services.materialize_service import sync_future_sessions_for_slot
 

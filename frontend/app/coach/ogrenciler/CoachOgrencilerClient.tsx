@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import PortalSelect from "@/components/ui/PortalSelect";
 import {
   AlertTriangle,
@@ -645,16 +646,7 @@ export default function CoachOgrencilerClient() {
 
       {/* ─── 3. Görünüm İçeriği ─── */}
       {loading ? (
-        <div className="scrm-workspace">
-          <div className="scrm-feed">
-            {[1, 2, 3, 4, 5, 6].map((i) => (
-              <div key={i} className="scrm-skeleton-row" />
-            ))}
-          </div>
-          <div className="scrm-inspector" style={{ height: 420 }}>
-            <div className="scrm-skeleton-row" style={{ height: "100%", borderRadius: 22 }} />
-          </div>
-        </div>
+        <PageLoadingCard label="Öğrenciler yükleniyor…" />
       ) : error ? (
         <div className="scrm-empty">
           <AlertTriangle size={28} strokeWidth={1.7} />

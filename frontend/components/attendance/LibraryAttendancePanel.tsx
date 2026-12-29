@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { BookOpen, Check, ChevronRight, Search } from 'lucide-react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { fetchLibraries, type Library } from '@/lib/kutuphane-api';
 import styles from './Yoklama.module.css';
 
@@ -61,7 +62,7 @@ export default function LibraryAttendancePanel({ date, onOpen }: { date: string;
           <button type="button" className={styles.btn} onClick={() => setAttempt((value) => value + 1)}>Tekrar dene</button>
         </div>
       ) : !rows ? (
-        <div className={styles.state} role="status">Kütüphane yoklamaları yükleniyor…</div>
+        <PageLoadingCard label="Kütüphane yoklamaları yükleniyor…" />
       ) : !rows.length ? (
         <div className={styles.state}><p>Bu aramaya uygun salon bulunamadı.</p></div>
       ) : (

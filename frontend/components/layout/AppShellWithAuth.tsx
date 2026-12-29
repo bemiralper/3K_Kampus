@@ -20,6 +20,7 @@ import { toMuhasebeAkademikPath } from "@/lib/akademik-routes";
 import { clearContextGate, getContextGate, STORAGE_POST_LOGIN_ROUTING } from "@/lib/post-login-routing";
 import AppShell from "@/components/layout/AppShell";
 import ForcePasswordChangeModal from "@/components/auth/ForcePasswordChangeModal";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import "@/components/auth/context-picker.css";
 
 /** router.replace yerine — Next.js 14 parallelRoutes.get önbellek hatasını önler */
@@ -65,8 +66,13 @@ function isContextPickerPath(pathname: string): boolean {
 
 function AuthLoadingSpinner() {
   return (
-    <div className="auth-picker-page" role="status" aria-label="Yükleniyor">
-      <div className="auth-picker-spinner" />
+    <div className="auth-picker-page" style={{ padding: 24 }}>
+      <PageLoadingCard
+        label="Oturum doğrulanıyor…"
+        showLabel
+        size="default"
+        className="aura-loading-card--compact"
+      />
     </div>
   );
 }

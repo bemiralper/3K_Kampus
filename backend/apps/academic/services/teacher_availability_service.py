@@ -156,30 +156,8 @@ def is_teacher_personel(personel, *, kurum_id: int, sube_id: int, egitim_yili_id
     return bool(contract and contract.get('is_ogretmen'))
 
 
-def get_active_contract(
-    personel_id: int,
-    kurum_id: int,
-    *,
-    sube_id: int | None = None,
-    egitim_yili_id: int | None = None,
-) -> dict[str, Any] | None:
-    """Personel sözleşmeler sayfasındaki aktif kayıttan özet üretir."""
+def _serialize_active_contract(sozlesme) -> dict[str, Any]:
     from apps.personel.interfaces.sozlesme_serializers import serialize_sozlesme
-
-    qs = PersonelSozlesme.objects.filter(
-        personel_id=personel_id,
-        kurum_id=kurum_id,
-        durum=SozlesmeDurumu.AKTIF,
-    ).select_related(
-        'personel', 'gorevlendirme__rol', 'gorevlendirme__brans', 'sube', 'egitim_yili', 'kurum',
-    ).prefetch_related('mesai_saatleri', 'ders_ucretleri__brans', 'maas_plani')
-    if egitim_yili_id:
-        qs = qs.filter(egitim_yili_id=egitim_yili_id)
-    if sube_id:
-        qs = qs.filter(sube_id=sube_id)
-    sozlesme = qs.order_by('-baslangic_tarihi').first()
-    if not sozlesme:
-        return None
 
     serialized = serialize_sozlesme(sozlesme)
     mesai = serialized.get('mesai_saatleri') or []
@@ -250,6 +228,71 @@ def get_active_contract(
     }
 
 
+def _active_contracts_queryset(*, kurum_id: int, sube_id: int | None = None, egitim_yili_id: int | None = None):
+    qs = PersonelSozlesme.objects.filter(
+        kurum_id=kurum_id,
+        durum=SozlesmeDurumu.AKTIF,
+    ).select_related(
+        'personel', 'gorevlendirme__rol', 'gorevlendirme__brans', 'sube', 'egitim_yili', 'kurum',
+    ).prefetch_related('mesai_saatleri', 'ders_ucretleri__brans', 'maas_plani')
+    if egitim_yili_id:
+        qs = qs.filter(egitim_yili_id=egitim_yili_id)
+    if sube_id:
+        qs = qs.filter(sube_id=sube_id)
+    return qs
+
+
+def get_active_contracts_batch(
+    personel_ids: list[int] | set[int],
+    kurum_id: int,
+    *,
+    sube_id: int | None = None,
+    egitim_yili_id: int | None = None,
+) -> dict[int, dict[str, Any]]:
+    """Tek sorguda (+ prefetch) birden çok öğretmenin en güncel aktif sözleşme özetini döndürür."""
+    ids = [pid for pid in personel_ids if pid]
+    if not ids:
+        return {}
+    qs = (
+        _active_contracts_queryset(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            egitim_yili_id=egitim_yili_id,
+        )
+        .filter(personel_id__in=ids)
+        .order_by('personel_id', '-baslangic_tarihi', '-id')
+    )
+    result: dict[int, dict[str, Any]] = {}
+    for sozlesme in qs:
+        if sozlesme.personel_id in result:
+            continue
+        result[sozlesme.personel_id] = _serialize_active_contract(sozlesme)
+    return result
+
+
+def get_active_contract(
+    personel_id: int,
+    kurum_id: int,
+    *,
+    sube_id: int | None = None,
+    egitim_yili_id: int | None = None,
+) -> dict[str, Any] | None:
+    """Personel sözleşmeler sayfasındaki aktif kayıttan özet üretir."""
+    sozlesme = (
+        _active_contracts_queryset(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            egitim_yili_id=egitim_yili_id,
+        )
+        .filter(personel_id=personel_id)
+        .order_by('-baslangic_tarihi', '-id')
+        .first()
+    )
+    if not sozlesme:
+        return None
+    return _serialize_active_contract(sozlesme)
+
+
 def build_calendar_grid_structure(weekly_cycle: WeeklyCycle) -> dict[str, Any]:
     days = []
     weekly_days = (
@@ -303,6 +346,53 @@ def build_calendar_grid_structure(weekly_cycle: WeeklyCycle) -> dict[str, Any]:
     }
 
 
+def get_contract_status_map(
+    *,
+    kurum_id: int,
+    sube_id: int | None = None,
+    egitim_yili_id: int | None = None,
+    personel_ids: list[int] | set[int] | None = None,
+) -> dict[int, str]:
+    """
+    Tek sorguda personel başına efektif sözleşme durumunu döndürür.
+    Öncelik: AKTIF > PASIF/ASKIDA > TASLAK > FESHEDILDI > SURESI_DOLMU/SONA_ERDI.
+    Kayıt yoksa sözlükte yer almaz ('YOK' kabul edilir).
+    """
+    qs = PersonelSozlesme.objects.filter(kurum_id=kurum_id)
+    if sube_id:
+        qs = qs.filter(sube_id=sube_id)
+    if egitim_yili_id:
+        qs = qs.filter(egitim_yili_id=egitim_yili_id)
+    if personel_ids is not None:
+        ids = [pid for pid in personel_ids if pid]
+        if not ids:
+            return {}
+        qs = qs.filter(personel_id__in=ids)
+
+    rank = {
+        SozlesmeDurumu.AKTIF: 5,
+        SozlesmeDurumu.PASIF: 4,
+        SozlesmeDurumu.ASKIDA: 4,
+        SozlesmeDurumu.TASLAK: 3,
+        SozlesmeDurumu.FESHEDILDI: 2,
+        SozlesmeDurumu.SURESI_DOLMU: 1,
+        SozlesmeDurumu.SONA_ERDI: 1,
+    }
+    status_map: dict[int, str] = {}
+    best_rank: dict[int, int] = {}
+    for pid, durum in qs.values_list('personel_id', 'durum'):
+        normalized = (
+            SozlesmeDurumu.PASIF if durum == SozlesmeDurumu.ASKIDA
+            else SozlesmeDurumu.SURESI_DOLMU if durum == SozlesmeDurumu.SONA_ERDI
+            else durum
+        )
+        r = rank.get(durum, 0)
+        if r >= best_rank.get(pid, -1):
+            best_rank[pid] = r
+            status_map[pid] = str(normalized)
+    return status_map
+
+
 def list_teachers(
     *,
     kurum_id: int,
@@ -312,10 +402,13 @@ def list_teachers(
     brans: str = '',
     sozlesme_turu: str = '',
     aktif_only: bool = True,
+    include_inactive_gorev: bool = False,
 ) -> list[dict[str, Any]]:
     """
     Öğretmen listesi — kaynak: Personel > Görevlendirmeler (aktif şube + eğitim yılı).
     Branş ve rol bilgisi görevlendirme kaydından okunur; sözleşme türü aktif sözleşmeden.
+    include_inactive_gorev=True (yalnız aktif_only=False iken) görevi kapatılarak pasife
+    alınan öğretmenleri de getirir (aktif görevlendirme her zaman önceliklidir).
     """
     from apps.personel.domain.models import PersonelGorevlendirme
 
@@ -336,8 +429,9 @@ def list_teachers(
     gorev_qs = PersonelGorevlendirme.objects.filter(
         kurum_id=kurum_id,
         gorev_sube_id=sube_id,
-        aktif_mi=True,
     ).select_related('personel', 'personel__sube', 'rol', 'brans', 'gorev_sube', 'egitim_yili')
+    if aktif_only or not include_inactive_gorev:
+        gorev_qs = gorev_qs.filter(aktif_mi=True)
 
     if egitim_yili_id:
         gorev_qs = gorev_qs.filter(egitim_yili_id=egitim_yili_id)
@@ -345,13 +439,29 @@ def list_teachers(
     if search:
         gorev_qs = _apply_teacher_search(gorev_qs, search)
 
+    # Aktif görevlendirme önce gelsin ki aynı personelde kapatılmış eski kayıt seçilmesin.
+    candidates = [
+        g for g in gorev_qs.order_by('-aktif_mi', 'personel__ad', 'personel__soyad')
+        if is_ogretmen_gorevlendirme(g)
+    ]
+    candidate_personel_ids = {g.personel_id for g in candidates}
+    contract_status_map = get_contract_status_map(
+        kurum_id=kurum_id,
+        sube_id=sube_id,
+        egitim_yili_id=egitim_yili_id,
+        personel_ids=candidate_personel_ids,
+    )
+    active_contract_map = get_active_contracts_batch(
+        candidate_personel_ids,
+        kurum_id,
+        sube_id=sube_id,
+        egitim_yili_id=egitim_yili_id,
+    )
+
     rows: list[dict[str, Any]] = []
     seen_personel: set[int] = set()
 
-    for g in gorev_qs.order_by('personel__ad', 'personel__soyad'):
-        if not is_ogretmen_gorevlendirme(g):
-            continue
-
+    for g in candidates:
         p = g.personel
         if p.id in seen_personel:
             continue
@@ -364,12 +474,11 @@ def list_teachers(
         if brans and brans.lower() not in (brans_ad or '').lower():
             continue
 
-        contract = get_active_contract(
-            p.id, kurum_id, sube_id=sube_id, egitim_yili_id=egitim_yili_id,
-        )
+        contract = active_contract_map.get(p.id)
         if sozlesme_turu and (not contract or contract['sozlesme_turu'] != sozlesme_turu):
             continue
 
+        sozlesme_durumu = contract_status_map.get(p.id, 'YOK')
         rol_kodu, rol_ad = _rol_fields(g.rol)
         rows.append({
             'id': p.id,
@@ -380,6 +489,7 @@ def list_teachers(
             'brans': brans_ad or '—',
             'brans_id': g.brans_id,
             'gorevlendirme_id': g.id,
+            'gorev_aktif_mi': bool(g.aktif_mi),
             'rol_ad': rol_ad or '—',
             'aktif_mi': p.aktif_mi,
             'sube_id': g.gorev_sube_id,
@@ -387,8 +497,11 @@ def list_teachers(
             'fotograf_url': p.fotograf.url if getattr(p, 'fotograf', None) and p.fotograf else None,
             'sozlesme_turu': contract['sozlesme_turu_display'] if contract else None,
             'sozlesme_id': contract['id'] if contract else None,
+            'sozlesme_durumu': sozlesme_durumu,
+            'feshedildi': sozlesme_durumu == SozlesmeDurumu.FESHEDILDI,
             'calendar_ids': sorted(calendar_map.get(p.id, [])),
         })
+    rows.sort(key=lambda r: (r['ad'].lower(), r['soyad'].lower()))
     return rows
 
 
@@ -536,6 +649,209 @@ def compute_detailed_summary(
     }
 
 
+def _parse_hhmm(val: str | None):
+    if not val:
+        return None
+    if hasattr(val, 'hour') and hasattr(val, 'minute'):
+        return val
+    parts = str(val).strip().split(':')
+    if len(parts) < 2:
+        return None
+    try:
+        from datetime import time as dt_time
+
+        return dt_time(int(parts[0]), int(parts[1]))
+    except (TypeError, ValueError):
+        return None
+
+
+def _contract_rule_warning_for_slot(
+    *,
+    contract_row,
+    dow: int,
+    slot_start,
+    slot_end,
+    mesai_by_gun: dict[int, Any] | None = None,
+) -> dict[str, str] | None:
+    """
+    Sözleşme gün / izin / mesai saati kontrolü (yumuşak uyarı).
+    dow: 0=Pzt … 6=Paz.
+    """
+    if contract_row is None:
+        return None
+    contract_gun = dow + 1  # sözleşme: 1=Pzt … 7=Paz
+    izin_gunleri = set(contract_row.haftalik_izin_gunleri or [])
+    if contract_gun in izin_gunleri:
+        return {
+            'type': 'contract_off_day',
+            'day_of_week': str(dow),
+            'day_label': GUN_LABELS.get(dow, str(dow)),
+            'message': f'{GUN_LABELS.get(dow, "Gün")} sözleşmede haftalık izin günü.',
+        }
+
+    if mesai_by_gun is None:
+        mesai_by_gun = {m.gun: m for m in contract_row.mesai_saatleri.all()}
+    row = mesai_by_gun.get(contract_gun)
+    if mesai_by_gun and (row is None or not row.aktif):
+        return {
+            'type': 'contract_day',
+            'day_of_week': str(dow),
+            'day_label': GUN_LABELS.get(dow, str(dow)),
+            'message': f'{GUN_LABELS.get(dow, "Gün")} sözleşmede çalışma günü değil.',
+        }
+
+    if row and row.aktif and row.baslangic and row.bitis and slot_start and slot_end:
+        m_start = _parse_hhmm(row.baslangic)
+        m_end = _parse_hhmm(row.bitis)
+        s_start = _parse_hhmm(slot_start)
+        s_end = _parse_hhmm(slot_end)
+        if m_start and m_end and s_start and s_end:
+            if s_start < m_start or s_end > m_end:
+                return {
+                    'type': 'contract_hours',
+                    'day_of_week': str(dow),
+                    'day_label': GUN_LABELS.get(dow, str(dow)),
+                    'message': (
+                        f'{GUN_LABELS.get(dow, "Gün")} sözleşme mesai saati '
+                        f'({m_start.strftime("%H:%M")}–{m_end.strftime("%H:%M")}) dışında '
+                        f'({s_start.strftime("%H:%M")}–{s_end.strftime("%H:%M")}).'
+                    ),
+                }
+    return None
+
+
+def evaluate_cells_teacher_warnings(cells) -> dict[int, list[dict[str, str]]]:
+    """
+    Haftalık grid hücreleri için sözleşme (izin günü / çalışma günü / mesai saati)
+    ve öğretmen uygunluk (kapalı saat) yumuşak uyarılarını toplu olarak hesaplar.
+    """
+    from apps.academic.domain.program_grid_cell import CellStatus
+
+    target_cells = [
+        c for c in cells
+        if c and c.status == CellStatus.FILLED and c.ogretmen_id and c.weekly_day_id and c.timeslot_id
+    ]
+    if not target_cells:
+        return {}
+
+    teacher_ids = {c.ogretmen_id for c in target_cells}
+    cycle_ids = {c.weekly_cycle_id for c in target_cells if c.weekly_cycle_id}
+    kurum_ids = {
+        c.sinif.kurum_id for c in target_cells
+        if getattr(c, 'sinif_id', None) and getattr(c.sinif, 'kurum_id', None)
+    }
+    sube_ids = {
+        c.sinif.sube_id for c in target_cells
+        if getattr(c, 'sinif_id', None) and getattr(c.sinif, 'sube_id', None)
+    }
+    year_ids = {
+        c.schedule_version.egitim_yili_id for c in target_cells
+        if getattr(c, 'schedule_version_id', None) and getattr(c.schedule_version, 'egitim_yili_id', None)
+    }
+
+    # 1) Aktif sözleşmeleri tek sorguda yükle
+    contract_qs = PersonelSozlesme.objects.filter(
+        personel_id__in=teacher_ids,
+        durum=SozlesmeDurumu.AKTIF,
+    ).prefetch_related('mesai_saatleri')
+    if kurum_ids:
+        contract_qs = contract_qs.filter(kurum_id__in=kurum_ids)
+    if year_ids:
+        contract_qs = contract_qs.filter(egitim_yili_id__in=year_ids)
+    if sube_ids:
+        contract_qs = contract_qs.filter(Q(sube_id__in=sube_ids) | Q(sube__isnull=True))
+
+    contracts_by_teacher: dict[int, list] = {}
+    for s in contract_qs.order_by('-baslangic_tarihi', '-id'):
+        contracts_by_teacher.setdefault(s.personel_id, []).append(s)
+
+    def _pick_contract(teacher_id: int, kurum_id: int | None, sube_id: int | None, year_id: int | None):
+        candidates = contracts_by_teacher.get(teacher_id) or []
+        best = None
+        best_score = -1
+        for s in candidates:
+            if kurum_id and s.kurum_id != kurum_id:
+                continue
+            if year_id and s.egitim_yili_id != year_id:
+                continue
+            if sube_id and s.sube_id not in (None, sube_id):
+                continue
+            score = 2 if (sube_id and s.sube_id == sube_id) else 1
+            if score > best_score:
+                best_score = score
+                best = s
+        return best
+
+    # 2) Varsayılan uygunluk setlerini tek sorguda yükle
+    av_qs = TeacherAvailabilitySet.objects.filter(
+        personel_id__in=teacher_ids,
+        kind=AvailabilityKind.DEFAULT,
+        is_active=True,
+    ).prefetch_related('calendar_links', 'cells')
+    if sube_ids:
+        av_qs = av_qs.filter(sube_id__in=sube_ids)
+
+    av_by_key: dict[tuple[int, int | None], tuple[set[int], dict[tuple[int, int, int], str]]] = {}
+    for aset in av_qs:
+        linked_cals = {ln.weekly_cycle_id for ln in aset.calendar_links.all()}
+        cell_map = {
+            (ac.weekly_cycle_id, ac.day_of_week, ac.timeslot_id): ac.status
+            for ac in aset.cells.all()
+        }
+        av_by_key[(aset.personel_id, aset.sube_id)] = (linked_cals, cell_map)
+
+    result: dict[int, list[dict[str, str]]] = {}
+    mesai_cache: dict[int, dict[int, Any]] = {}
+
+    for c in target_cells:
+        warnings: list[dict[str, str]] = []
+        dow = c.weekly_day.day_of_week
+        s_start = c.timeslot.start_time
+        s_end = c.timeslot.end_time
+        kurum_id = c.sinif.kurum_id if getattr(c, 'sinif_id', None) else None
+        sube_id = c.sinif.sube_id if getattr(c, 'sinif_id', None) else None
+        year_id = (
+            c.schedule_version.egitim_yili_id
+            if getattr(c, 'schedule_version_id', None)
+            else None
+        )
+
+        contract = _pick_contract(c.ogretmen_id, kurum_id, sube_id, year_id)
+        if contract:
+            if contract.id not in mesai_cache:
+                mesai_cache[contract.id] = {m.gun: m for m in contract.mesai_saatleri.all()}
+            cw = _contract_rule_warning_for_slot(
+                contract_row=contract,
+                dow=dow,
+                slot_start=s_start,
+                slot_end=s_end,
+                mesai_by_gun=mesai_cache[contract.id],
+            )
+            if cw:
+                warnings.append({'type': cw['type'], 'message': cw['message']})
+
+        # save_availability_set UNAVAILABLE hücreleri sildiği için, takvim bağlıysa
+        # eksik hücre kapalı saat anlamına gelir.
+        av_entry = av_by_key.get((c.ogretmen_id, sube_id))
+        if av_entry and c.weekly_cycle_id in cycle_ids:
+            linked_cals, cell_map = av_entry
+            if c.weekly_cycle_id in linked_cals:
+                slot_status = cell_map.get((c.weekly_cycle_id, dow, c.timeslot_id))
+                if slot_status not in (
+                    SlotAvailabilityStatus.AVAILABLE,
+                    SlotAvailabilityStatus.PREFERRED,
+                ):
+                    warnings.append({
+                        'type': 'unavailable',
+                        'message': 'Öğretmen uygunlukta bu saatte kapalı.',
+                    })
+
+        if warnings:
+            result[c.id] = warnings
+
+    return result
+
+
 def contract_conflicts(
     *,
     contract: dict[str, Any] | None,
@@ -544,26 +860,101 @@ def contract_conflicts(
 ) -> list[dict[str, str]]:
     if not contract:
         return []
+    from apps.academic.domain.timeslot import TimeSlot
+
     working = set(contract.get('working_days_academic') or [])
-    warnings: list[dict[str, str]] = []
-    seen_days: set[int] = set()
+    off_days_academic = {
+        CONTRACT_TO_ACADEMIC_DAY[g]
+        for g in (contract.get('haftalik_izin_gunleri') or [])
+        if g in CONTRACT_TO_ACADEMIC_DAY
+    }
+    mesai_by_academic_day: dict[int, dict[str, Any]] = {}
+    for m in (contract.get('mesai_saatleri') or []):
+        gun = m.get('gun')
+        if gun in CONTRACT_TO_ACADEMIC_DAY:
+            mesai_by_academic_day[CONTRACT_TO_ACADEMIC_DAY[gun]] = m
+
+    active_entries: list[tuple[int, int, int]] = []
+    slot_ids: set[int] = set()
     for key, status in cells.items():
         if status == SlotAvailabilityStatus.UNAVAILABLE:
             continue
-        parts = key.split(':')
-        if len(parts) != 3 or int(parts[0]) not in calendar_ids:
+        parts = str(key).split(':')
+        if len(parts) != 3:
             continue
-        dow = int(parts[1])
-        if dow in seen_days or dow in working:
+        try:
+            cid, dow, sid = int(parts[0]), int(parts[1]), int(parts[2])
+        except (TypeError, ValueError):
             continue
-        seen_days.add(dow)
+        if cid not in calendar_ids:
+            continue
+        active_entries.append((cid, dow, sid))
+        slot_ids.add(sid)
+
+    slot_times = {
+        s_id: (st, et)
+        for s_id, st, et in TimeSlot.objects.filter(id__in=slot_ids).values_list(
+            'id', 'start_time', 'end_time',
+        )
+    } if slot_ids else {}
+
+    warnings: list[dict[str, str]] = []
+    seen_off: set[int] = set()
+    seen_day: set[int] = set()
+    out_of_hours_by_day: dict[int, list[str]] = {}
+    mesai_window_by_day: dict[int, tuple[str, str]] = {}
+
+    for _cid, dow, sid in active_entries:
+        day_label = GUN_LABELS.get(dow, str(dow))
+        if dow in off_days_academic:
+            if dow not in seen_off:
+                seen_off.add(dow)
+                warnings.append({
+                    'type': 'contract_off_day',
+                    'day_of_week': str(dow),
+                    'day_label': day_label,
+                    'message': f'{day_label} sözleşmede haftalık izin günü; yine de uygunluk tanımlanmış.',
+                })
+            continue
+
+        if dow not in working:
+            if dow not in seen_day:
+                seen_day.add(dow)
+                warnings.append({
+                    'type': 'contract_day',
+                    'day_of_week': str(dow),
+                    'day_label': day_label,
+                    'message': (
+                        f'{day_label} sözleşmede çalışma günü değil; '
+                        f'yine de uygunluk tanımlanmış.'
+                    ),
+                })
+            continue
+
+        m = mesai_by_academic_day.get(dow)
+        times = slot_times.get(sid)
+        if m and m.get('aktif') and times:
+            m_start = _parse_hhmm(m.get('baslangic'))
+            m_end = _parse_hhmm(m.get('bitis'))
+            s_start, s_end = times
+            if m_start and m_end and s_start and s_end and (s_start < m_start or s_end > m_end):
+                mesai_window_by_day[dow] = (m_start.strftime('%H:%M'), m_end.strftime('%H:%M'))
+                label = f'{s_start.strftime("%H:%M")}–{s_end.strftime("%H:%M")}'
+                bucket = out_of_hours_by_day.setdefault(dow, [])
+                if label not in bucket:
+                    bucket.append(label)
+
+    for dow in sorted(out_of_hours_by_day.keys()):
+        day_label = GUN_LABELS.get(dow, str(dow))
+        ms, me = mesai_window_by_day[dow]
+        samples = sorted(out_of_hours_by_day[dow])
+        preview = ', '.join(samples[:3]) + (f' +{len(samples) - 3}' if len(samples) > 3 else '')
         warnings.append({
-            'type': 'contract_day',
+            'type': 'contract_hours',
             'day_of_week': str(dow),
-            'day_label': GUN_LABELS.get(dow, str(dow)),
+            'day_label': day_label,
             'message': (
-                f'{GUN_LABELS.get(dow, "Gün")} sözleşmede çalışma günü değil; '
-                f'yine de uygunluk tanımlanmış.'
+                f'{day_label} mesai saati ({ms}–{me}) dışında uygunluk tanımlandı ({preview}).'
             ),
         })
     return warnings
@@ -584,6 +975,19 @@ def save_availability_set(
     av_set.valid_until = valid_until
     av_set.save()
 
+    from apps.academic.domain.timeslot import TimeSlot
+    from apps.academic.domain.weekly_cycle import WeeklyCycle
+
+    valid_cal_ids = set(
+        WeeklyCycle.objects.filter(
+            id__in=calendar_ids,
+            kurum_id=av_set.kurum_id,
+            sube_id=av_set.sube_id,
+            is_active=True,
+        ).values_list('id', flat=True)
+    )
+    calendar_ids = sorted(valid_cal_ids)
+
     av_set.calendar_links.exclude(weekly_cycle_id__in=calendar_ids).delete()
     existing_cals = set(av_set.calendar_links.values_list('weekly_cycle_id', flat=True))
     for cid in calendar_ids:
@@ -593,16 +997,28 @@ def save_availability_set(
                 weekly_cycle_id=cid,
             )
 
+    valid_slot_ids = set(
+        TimeSlot.objects.filter(
+            schedule_template__kurum_id=av_set.kurum_id,
+            is_active=True,
+        ).values_list('id', flat=True)
+    )
+
     av_set.cells.all().delete()
     bulk = []
     for key, status in cells.items():
         if status == SlotAvailabilityStatus.UNAVAILABLE:
             continue
-        parts = key.split(':')
+        if status not in SlotAvailabilityStatus.values:
+            continue
+        parts = str(key).split(':')
         if len(parts) != 3:
             continue
-        cycle_id, dow, slot_id = int(parts[0]), int(parts[1]), int(parts[2])
-        if cycle_id not in calendar_ids:
+        try:
+            cycle_id, dow, slot_id = int(parts[0]), int(parts[1]), int(parts[2])
+        except (TypeError, ValueError):
+            continue
+        if cycle_id not in valid_cal_ids or not (0 <= dow <= 6) or slot_id not in valid_slot_ids:
             continue
         bulk.append(
             TeacherAvailabilityCell(
@@ -619,7 +1035,9 @@ def save_availability_set(
 
 
 def resolve_active_set_for_date(personel_id: int, sube_id: int, ref: date | None = None) -> TeacherAvailabilitySet | None:
-    ref = ref or date.today()
+    from django.utils import timezone
+
+    ref = ref or timezone.localdate()
     temp = (
         TeacherAvailabilitySet.objects.filter(
             personel_id=personel_id,

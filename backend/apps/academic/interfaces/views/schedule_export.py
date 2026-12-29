@@ -1,6 +1,8 @@
 """Ders programı toplu dışa aktarma API."""
 from __future__ import annotations
 
+import logging
+
 from django.views.decorators.csrf import csrf_exempt
 from django.utils import timezone
 from rest_framework import status
@@ -18,6 +20,7 @@ from apps.academic.services.schedule_export_service import (
     COLOR_BY_MODES,
     TEACHER_DISPLAY_MODES,
     ScheduleExportError,
+    apply_lesson_display,
     apply_teacher_display,
     build_classroom_schedule_payload,
     build_teacher_schedule_payload,
@@ -26,6 +29,8 @@ from apps.academic.services.schedule_export_service import (
     export_schedule_xlsx,
 )
 from apps.sinif.domain.models import Sinif
+
+logger = logging.getLogger(__name__)
 
 
 @csrf_exempt
@@ -70,10 +75,26 @@ def schedule_export_api(request):
     ids_raw = request.query_params.get('classroom_ids') or ''
     classroom_ids: list[int] = []
 
-    if not teacher_id:
+    if teacher_id:
+        from apps.personel.domain.models import Personel, PersonelGorevlendirme
+
+        teacher = Personel.objects.filter(pk=teacher_id, kurum_id=ctx['kurum_id']).first()
+        if not teacher:
+            return Response({'error': 'Öğretmen bulunamadı.'}, status=status.HTTP_404_NOT_FOUND)
+        if teacher.sube_id not in (None, ctx['sube_id']):
+            has_gorev = PersonelGorevlendirme.objects.filter(
+                personel_id=teacher.id,
+                kurum_id=ctx['kurum_id'],
+                gorev_sube_id=ctx['sube_id'],
+                aktif_mi=True,
+            ).exists()
+            if not has_gorev:
+                return Response({'error': 'Öğretmen bu şubede görevli değil.'}, status=status.HTTP_403_FORBIDDEN)
+    else:
         if all_flag:
             classroom_ids = list(
                 Sinif.objects.filter(
+                    kurum_id=ctx['kurum_id'],
                     sube_id=ctx['sube_id'],
                     aktif_mi=True,
                 ).order_by('ad').values_list('id', flat=True)
@@ -97,9 +118,9 @@ def schedule_export_api(request):
         or request.query_params.get('file_format')
         or 'xlsx'
     ).lower()
-    layout = (request.query_params.get('layout') or 'stacked').lower()
-    if layout not in ('stacked', 'per_class_sheet'):
-        layout = 'stacked'
+    raw_layout = (request.query_params.get('layout') or '').lower()
+    layout = raw_layout if raw_layout in ('stacked', 'per_class_sheet') else 'stacked'
+    pdf_layout = raw_layout if raw_layout in ('stacked', 'per_class_sheet') else 'per_class_sheet'
 
     teacher_display = (request.query_params.get('teacher_display') or 'full').lower()
     if teacher_display not in TEACHER_DISPLAY_MODES:
@@ -108,6 +129,10 @@ def schedule_export_api(request):
     color_by = (request.query_params.get('color_by') or 'ders').lower()
     if color_by not in COLOR_BY_MODES:
         color_by = 'ders'
+
+    hide_lesson_numbers = str(request.query_params.get('hide_lesson_numbers') or '').lower() in (
+        '1', 'true', 'yes',
+    )
 
     try:
         if teacher_id:
@@ -124,6 +149,7 @@ def schedule_export_api(request):
                 classroom_ids=classroom_ids,
                 sube_id=ctx['sube_id'],
             )
+        payload = apply_lesson_display(payload, hide_numbers=hide_lesson_numbers)
         payload = apply_teacher_display(payload, teacher_display)
     except ScheduleExportError as e:
         return Response({'error': e.message, 'field': e.field}, status=400)
@@ -153,8 +179,11 @@ def schedule_export_api(request):
 
     if fmt == 'pdf':
         try:
-            return export_schedule_pdf(payload, filename=filename, color_by=color_by)
+            return export_schedule_pdf(
+                payload, filename=filename, color_by=color_by, layout=pdf_layout,
+            )
         except Exception:
+            logger.exception('schedule_export_api PDF export failed')
             return Response({'error': 'PDF oluşturulamadı.'}, status=500)
 
     return Response({'error': 'export_format csv, xlsx, json veya pdf olmalı.'}, status=400)

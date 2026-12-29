@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   websiteAdminApi,
   invalidateLandingCache,
@@ -250,7 +251,7 @@ export default function CmsLandingSections({ onMessage }: Props) {
     }
   };
 
-  if (loading) return <div className="wam-empty" style={{ padding: '2rem' }}>Yükleniyor…</div>;
+  if (loading) return <PageLoadingCard label="Açılış bölümleri yükleniyor…" />;
   if (!settings) return <div className="wam-empty" style={{ padding: '2rem' }}>Ayarlar bulunamadı</div>;
 
   const dersCfg = resolveDersFormatlariConfig(settings.ders_formatlari_config);

@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useOdemePath } from "@/components/odeme-takip/OdemePathProvider";
 import { useOgrenciPath } from "@/components/ogrenci/OgrenciPathProvider";
 import { useKurum } from "@/lib/contexts/KurumContext";
@@ -630,11 +631,8 @@ export default function OdemeTakipClient() {
 
   if (loading) {
     return (
-      <div className="odeme-loading">
-        <div style={{ textAlign: "center" }}>
-          <div className="odeme-spinner" />
-          <p style={{ marginTop: 16, color: "var(--text-muted)" }}>Yükleniyor...</p>
-        </div>
+      <div className="section ot-page">
+        <PageLoadingCard label="Ödeme takip yükleniyor…" />
       </div>
     );
   }

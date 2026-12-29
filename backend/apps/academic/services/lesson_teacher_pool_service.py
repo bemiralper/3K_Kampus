@@ -83,8 +83,8 @@ class LessonTeacherPoolService:
                     'is_primary'
                 )
         
-        # Öğretmen aktiflik kontrolü
-        self._validate_teacher_active(teacher_id)
+        # Öğretmen aktiflik ve kurum kontrolü
+        self._validate_teacher_active(teacher_id, lesson_id=lesson_id)
     
     def validate_update(self, pool_id: int, data: Dict[str, Any]) -> None:
         """
@@ -110,16 +110,8 @@ class LessonTeacherPoolService:
                     'is_primary'
                 )
     
-    def _validate_teacher_active(self, teacher_id: int) -> None:
-        """
-        Öğretmenin aktif olup olmadığını kontrol et
-        
-        Args:
-            teacher_id: Öğretmen ID
-            
-        Raises:
-            LessonTeacherPoolValidationError: Öğretmen aktif değilse
-        """
+    def _validate_teacher_active(self, teacher_id: int, lesson_id: Optional[int] = None) -> None:
+        """Öğretmenin aktifliğini ve ders ile aynı kurumda olduğunu kontrol et."""
         from apps.personel.domain.models import Personel
         try:
             teacher = Personel.objects.get(id=teacher_id)
@@ -128,6 +120,14 @@ class LessonTeacherPoolService:
                     'Bu öğretmen aktif değil.',
                     'ogretmen_id'
                 )
+            if lesson_id:
+                from apps.egitim_tanimlari.models import Ders
+                ders = Ders.objects.filter(pk=lesson_id).only('kurum_id').first()
+                if ders and ders.kurum_id and teacher.kurum_id != ders.kurum_id:
+                    raise LessonTeacherPoolValidationError(
+                        'Öğretmen bu dersin kurumuna ait değil.',
+                        'ogretmen_id',
+                    )
         except Personel.DoesNotExist:
             raise LessonTeacherPoolValidationError(
                 'Öğretmen bulunamadı.',

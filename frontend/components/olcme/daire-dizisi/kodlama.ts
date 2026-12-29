@@ -371,50 +371,12 @@ function izSatirlari(iz: SolIz): number[] {
   return Array.from({ length: iz.adet }, (_, index) => iz.y0_mm + index * iz.aralik_mm);
 }
 
-export function izdenHizala(alanlar: DaireAlan[], iz: SolIz): DaireAlan[] {
-  const ys = izSatirlari(iz);
-  const daireler = alanlar.filter(alan => alan.tur !== 'metin');
-  const hizali = alanlar.map(alan => {
-    if (alan.tur === 'metin') return alan;
-    const adim = ys.reduce((best, value, index) => (
-      Math.abs(value - alan.y_mm) < Math.abs(ys[best] - alan.y_mm) ? index : best
-    ), 0);
-    return { ...alan, y_mm: Math.round(ys[adim] * 100) / 100, aralik_y_mm: iz.aralik_mm, iz_satir: adim };
-  });
-  return hizali.map(alan => {
-    if (alan.tur !== 'metin') return alan;
-    const yakin = daireler.reduce<DaireAlan | null>((best, item) => {
-      if (!best || Math.abs(item.y_mm - alan.y_mm) < Math.abs(best.y_mm - alan.y_mm)) return item;
-      return best;
-    }, null);
-    if (!yakin) return alan;
-    const yeni = hizali.find(item => item.id === yakin.id) || yakin;
-    const oran = yakin.aralik_y_mm ? iz.aralik_mm / yakin.aralik_y_mm : 1;
-    const y = yeni.y_mm + (alan.y_mm - yakin.y_mm) * oran;
-    return { ...alan, y_mm: Math.round(y * 100) / 100 };
-  });
-}
-
-export function izKaydir(alanlar: DaireAlan[], onceki: SolIz, sonraki: SolIz): DaireAlan[] {
-  const dx = sonraki.x_mm - onceki.x_mm;
-  return alanlar.map(alan => {
-    const y = sonraki.y0_mm + ((alan.y_mm - onceki.y0_mm) / onceki.aralik_mm) * sonraki.aralik_mm;
-    const next = {
-      ...alan,
-      x_mm: Math.round((alan.x_mm + dx) * 100) / 100,
-      y_mm: Math.round(y * 100) / 100,
-    };
-    if (alan.tur !== 'metin') next.aralik_y_mm = sonraki.aralik_mm;
-    return next;
-  });
-}
-
 function solIz(raw?: Partial<SolIz> | null): SolIz | null {
   if (!raw || !raw.aralik_mm || !raw.adet) return null;
   const satirlar = Array.isArray(raw.satirlar_mm)
     ? raw.satirlar_mm.map(value => Number(value)).filter(value => Number.isFinite(value))
     : [];
-  return {
+  const next: SolIz = {
     x_mm: Number(raw.x_mm) || 0,
     genislik_mm: Number(raw.genislik_mm) || 0,
     y0_mm: Number(raw.y0_mm) || 0,
@@ -422,6 +384,9 @@ function solIz(raw?: Partial<SolIz> | null): SolIz | null {
     adet: Number(raw.adet),
     satirlar_mm: satirlar.length === Number(raw.adet) ? satirlar : undefined,
   };
+  if (raw.id) next.id = String(raw.id);
+  if (raw.kenar === 'sol' || raw.kenar === 'sag') next.kenar = raw.kenar;
+  return next;
 }
 
 function fmtKaydi(raw?: Partial<FmtKaydi> | null): FmtKaydi | undefined {

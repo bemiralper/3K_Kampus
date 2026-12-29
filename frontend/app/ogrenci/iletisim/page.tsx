@@ -11,6 +11,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   Bell,
   BookOpen,
@@ -467,7 +468,7 @@ function StudentCoachAndAnnouncementsInner() {
       </section>
 
       {loading ? (
-        <div className="sp-skeleton" style={{ height: 340 }} />
+        <PageLoadingCard label="İletişim verileri yükleniyor…" />
       ) : loadError ? (
         <div className="sp-card sp-empty-box" role="alert">
           <Bell size={30} />
@@ -912,7 +913,7 @@ function StudentCoachAndAnnouncementsInner() {
 
 export default function StudentCoachAndAnnouncementsPage() {
   return (
-    <Suspense fallback={<div className="sp-skeleton" style={{ height: 340 }} />}>
+    <Suspense fallback={<PageLoadingCard label="İletişim sayfası yükleniyor…" />}>
       <StudentCoachAndAnnouncementsInner />
     </Suspense>
   );

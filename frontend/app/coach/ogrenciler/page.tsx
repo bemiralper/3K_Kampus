@@ -1,17 +1,16 @@
 import { Suspense } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import CoachOgrencilerClient from "./CoachOgrencilerClient";
-
-function OgrencilerLoading() {
-  return (
-    <div className="coach-page">
-      <div className="coach-loading">Öğrenciler yükleniyor…</div>
-    </div>
-  );
-}
 
 export default function CoachOgrencilerPage() {
   return (
-    <Suspense fallback={<OgrencilerLoading />}>
+    <Suspense
+      fallback={
+        <div className="coach-page">
+          <PageLoadingCard label="Öğrenciler yükleniyor…" />
+        </div>
+      }
+    >
       <CoachOgrencilerClient />
     </Suspense>
   );

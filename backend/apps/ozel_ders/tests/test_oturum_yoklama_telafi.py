@@ -171,6 +171,8 @@ class YoklamaTelafiTests(TestCase):
 
     @patch('apps.ozel_ders.services.notify_service._send_to_veliler', return_value=1)
     def test_7_8_9_telafi_olustur_ve_bildirim(self, send):
+        from apps.ozel_ders.services.conflict_service import is_holiday
+
         kaynak = self._oturum()
         oturum_service.set_durum(
             kaynak.id, OturumDurumu.OGRETMEN_GELMEDI,
@@ -178,11 +180,19 @@ class YoklamaTelafiTests(TestCase):
             sebep_kodu=SebepKodu.HASTALIK,
             send_whatsapp=False,
         )
+        telafi_tarihi = next(
+            (date.today() + timedelta(days=offset) for offset in range(3, 21)
+             if not is_holiday(
+                 self.kurum.id, self.sube.id,
+                 date.today() + timedelta(days=offset),
+             )),
+            date.today() + timedelta(days=3),
+        )
         with self.captureOnCommitCallbacks(execute=True):
             telafi, _ = oturum_service.create_telafi(
                 kaynak.id,
                 {
-                    'session_date': (date.today() + timedelta(days=3)).isoformat(),
+                    'session_date': telafi_tarihi.isoformat(),
                     'start_time': '14:00',
                     'end_time': '15:00',
                 },

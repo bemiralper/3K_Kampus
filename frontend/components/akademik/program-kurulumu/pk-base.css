@@ -1,0 +1,527 @@
+/* ==========================================================================
+   Program Kurulumu — Modern, Sade, Kurumsal 3 Adımlı Çalışma Alanı
+   KRİTİK: Token'lar .pk-shell ve AntD portal'ı (.pk-portal) üzerinde tanımlı;
+   böylece Drawer/Modal içinde tüm renkler açık & koyu temada eksiksiz çalışır.
+   320px → 2560px responsive
+   ========================================================================== */
+
+.pk-shell,
+.pk-portal {
+  --pk-bg: #ffffff;
+  --pk-bg-soft: #f6f8fb;
+  --pk-bg-hover: #f1f5f9;
+  --pk-border: #e2e8f0;
+  --pk-border-strong: #cbd5e1;
+  --pk-text: #0f172a;
+  --pk-text-2: #334155;
+  --pk-muted: #64748b;
+  --pk-primary: #0262a7;
+  --pk-primary-hover: #014f86;
+  --pk-primary-soft: rgba(2, 98, 167, 0.09);
+  --pk-primary-ring: rgba(2, 98, 167, 0.16);
+  --pk-ok: #047857;
+  --pk-ok-soft: #ecfdf5;
+  --pk-ok-border: #a7f3d0;
+  --pk-warn: #b45309;
+  --pk-warn-soft: #fffbeb;
+  --pk-warn-border: #fde68a;
+  --pk-danger: #dc2626;
+  --pk-radius: 14px;
+  --pk-radius-sm: 10px;
+  --pk-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --pk-shadow-card: 0 1px 3px rgba(15, 23, 42, 0.04), 0 6px 18px rgba(15, 23, 42, 0.04);
+  color: var(--pk-text);
+}
+
+html[data-admin-theme="dark"] .pk-shell,
+html[data-admin-theme="dark"] .pk-portal {
+  --pk-bg: #131a2a;
+  --pk-bg-soft: #182134;
+  --pk-bg-hover: #1e2940;
+  --pk-border: rgba(148, 163, 184, 0.16);
+  --pk-border-strong: rgba(148, 163, 184, 0.28);
+  --pk-text: #f1f5f9;
+  --pk-text-2: #cbd5e1;
+  --pk-muted: #94a3b8;
+  --pk-primary: #38bdf8;
+  --pk-primary-hover: #7dd3fc;
+  --pk-primary-soft: rgba(56, 189, 248, 0.14);
+  --pk-primary-ring: rgba(56, 189, 248, 0.26);
+  --pk-ok: #4ade80;
+  --pk-ok-soft: rgba(22, 163, 74, 0.18);
+  --pk-ok-border: rgba(74, 222, 128, 0.3);
+  --pk-warn: #fcd34d;
+  --pk-warn-soft: rgba(217, 119, 6, 0.18);
+  --pk-warn-border: rgba(251, 191, 36, 0.32);
+  --pk-danger: #f87171;
+  --pk-shadow: 0 2px 8px rgba(0, 0, 0, 0.26);
+  --pk-shadow-card: 0 8px 24px rgba(0, 0, 0, 0.36);
+}
+
+.pk-shell {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.pk-shell *,
+.pk-portal * {
+  box-sizing: border-box;
+}
+
+/* ---------- 3K Kampüs Aura Soft Glass Hero (Kompakt Özet Satırlı) ---------- */
+.pk-aura-hero {
+  position: relative;
+  z-index: 20;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 22px 15px;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--aura-glass-bg, rgba(255, 255, 255, 0.86));
+  border: 1px solid var(--aura-glass-border, rgba(255, 255, 255, 0.96));
+  border-radius: 24px;
+  box-shadow: var(--aura-shadow-card);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+}
+
+.pk-aura-hero-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px 18px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.pk-hero-pills {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid var(--aura-border-subtle, var(--pk-border));
+}
+
+.pk-hero-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--aura-border, var(--pk-border));
+  background: var(--aura-surface-subtle, rgba(241, 245, 251, 0.86));
+  color: var(--aura-muted, var(--pk-muted));
+  font: inherit;
+  font-size: 0.77rem;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.pk-hero-pill strong {
+  color: var(--aura-text, var(--pk-text));
+  font-weight: 740;
+}
+
+.pk-hero-pill .anticon {
+  font-size: 13px;
+  color: var(--aura-primary, var(--pk-primary));
+}
+
+.pk-hero-pill.is-green .anticon { color: var(--pk-ok); }
+.pk-hero-pill.is-amber .anticon { color: var(--pk-warn); }
+.pk-hero-pill.is-cyan .anticon { color: #0e7490; }
+
+html[data-admin-theme="dark"] .pk-hero-pill.is-cyan .anticon { color: #22d3ee; }
+
+.pk-hero-pill--btn {
+  cursor: pointer;
+  transition: border-color 0.14s ease, background-color 0.14s ease, color 0.14s ease;
+}
+
+.pk-hero-pill--btn:hover {
+  border-color: var(--aura-primary, var(--pk-primary));
+  background: var(--pk-primary-soft);
+}
+
+.pk-hero-pill--btn:focus-visible {
+  outline: 2px solid var(--aura-primary, var(--pk-primary));
+  outline-offset: 2px;
+}
+
+.pk-aura-hero-left {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+
+.pk-aura-hero-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ui-active-bg, linear-gradient(135deg, #0061a6 0%, #0284c7 100%));
+  color: var(--ui-active-text, #ffffff);
+  box-shadow: var(--ui-active-shadow);
+  font-size: 20px;
+  flex-shrink: 0;
+}
+
+.pk-aura-hero-text {
+  min-width: 0;
+}
+
+.pk-aura-crumbs {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.74rem;
+  color: var(--aura-muted, var(--pk-muted));
+  margin-bottom: 2px;
+}
+
+@media (max-width: 640px) {
+  .pk-aura-crumbs {
+    display: none;
+  }
+}
+
+.pk-aura-crumbs a {
+  color: var(--aura-primary, var(--pk-primary));
+  text-decoration: none;
+  font-weight: 560;
+}
+
+.pk-aura-crumbs a:hover {
+  text-decoration: underline;
+}
+
+.pk-aura-title {
+  margin: 0;
+  font-size: 1.38rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: var(--aura-text, var(--pk-text));
+  line-height: 1.18;
+}
+
+.pk-aura-sub {
+  margin: 3px 0 0;
+  font-size: 0.82rem;
+  color: var(--aura-muted, var(--pk-muted));
+  line-height: 1.35;
+}
+
+.pk-aura-hero-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pk-term-picker {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pk-term-label {
+  font-size: 0.76rem;
+  font-weight: 640;
+  color: var(--aura-muted, var(--pk-muted));
+  white-space: nowrap;
+}
+
+.pk-term-select {
+  width: 215px;
+  max-width: 100%;
+  min-width: 0;
+}
+
+/* ---------- Aura KPI Kart Şeridi (Personel ile aynı yapı) ---------- */
+.pk-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pk-kpi-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px;
+  min-width: 0;
+  background: var(--aura-glass-bg, rgba(255, 255, 255, 0.86));
+  border: 1px solid var(--aura-glass-border, rgba(255, 255, 255, 0.96));
+  border-radius: 18px;
+  box-shadow: var(--aura-shadow-card);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: transform 0.14s ease, box-shadow 0.14s ease;
+}
+
+.pk-kpi-card:hover {
+  transform: translateY(-1px);
+  box-shadow: var(--aura-shadow-card-lg, var(--aura-shadow-card));
+}
+
+.pk-kpi-icon {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 17px;
+  flex-shrink: 0;
+}
+
+.pk-kpi-icon.is-blue { background: #e8f3ff; color: #0262a7; }
+.pk-kpi-icon.is-green { background: #e2f6ec; color: #15803d; }
+.pk-kpi-icon.is-amber { background: #fff4dc; color: #b45309; }
+.pk-kpi-icon.is-purple { background: #ecfeff; color: #0e7490; }
+
+html[data-admin-theme="dark"] .pk-kpi-icon.is-blue { background: rgba(56, 189, 248, 0.15); color: #38bdf8; }
+html[data-admin-theme="dark"] .pk-kpi-icon.is-green { background: rgba(22, 163, 74, 0.2); color: #4ade80; }
+html[data-admin-theme="dark"] .pk-kpi-icon.is-amber { background: rgba(217, 119, 6, 0.22); color: #fbbf24; }
+html[data-admin-theme="dark"] .pk-kpi-icon.is-purple { background: rgba(34, 211, 238, 0.16); color: #22d3ee; }
+
+.pk-kpi-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.pk-kpi-value {
+  font-size: 20px;
+  font-weight: 800;
+  color: var(--aura-text, var(--pk-text));
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pk-kpi-value.is-sm {
+  font-size: 15px;
+  font-weight: 760;
+}
+
+.pk-kpi-label {
+  margin-top: 2px;
+  font-size: 12px;
+  font-weight: 520;
+  color: var(--aura-muted, var(--pk-muted));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---------- Aura 3 Adımlı Kapsül Stepper ---------- */
+.pk-stepper-card {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  padding: 6px;
+  min-width: 0;
+  max-width: 100%;
+  background: var(--aura-glass-bg, rgba(255, 255, 255, 0.86));
+  border: 1px solid var(--aura-glass-border, rgba(255, 255, 255, 0.96));
+  border-radius: 18px;
+  box-shadow: var(--aura-shadow-card);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+
+.pk-step {
+  appearance: none;
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 14px;
+  border-radius: 13px;
+  border: 0;
+  background: transparent;
+  color: var(--aura-muted, var(--pk-muted));
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  min-width: 0;
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.pk-step:hover:not(.is-active) {
+  background: var(--ui-hover-bg, var(--pk-bg-hover));
+  color: var(--aura-text, var(--pk-text));
+}
+
+.pk-step:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--pk-primary-ring);
+}
+
+.pk-step.is-active {
+  background: var(--ui-active-bg, linear-gradient(135deg, #0061a6 0%, #0284c7 100%));
+  color: var(--ui-active-text, #ffffff);
+  box-shadow: var(--ui-active-shadow);
+}
+
+.pk-step-num {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  border: 1px solid var(--pk-border-strong);
+  background: var(--pk-bg);
+  color: var(--pk-muted);
+  font-size: 0.78rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.pk-step.is-active .pk-step-num {
+  border-color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.22);
+  color: #ffffff;
+}
+
+.pk-step.is-done:not(.is-active) .pk-step-num {
+  background: var(--pk-ok-soft);
+  border-color: var(--pk-ok-border);
+  color: var(--pk-ok);
+}
+
+.pk-step-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.pk-step-title {
+  font-size: 0.86rem;
+  font-weight: 700;
+  line-height: 1.2;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--aura-text, var(--pk-text));
+}
+
+.pk-step.is-active .pk-step-title {
+  color: #ffffff;
+}
+
+.pk-step-meta {
+  font-size: 0.72rem;
+  line-height: 1.25;
+  color: var(--aura-muted, var(--pk-muted));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pk-step.is-active .pk-step-meta {
+  color: rgba(255, 255, 255, 0.82);
+}
+
+/* ---------- Aura Kapsül Butonlar ---------- */
+.pk-aura-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 9999px;
+  border: 1px solid transparent;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 640;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: transform 0.14s ease, box-shadow 0.14s ease, background 0.14s ease;
+}
+
+.pk-aura-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+  transform: none !important;
+}
+
+.pk-aura-btn:focus-visible {
+  outline: 2px solid var(--aura-primary, var(--pk-primary));
+  outline-offset: 2px;
+}
+
+.pk-aura-btn-ghost {
+  background: var(--pk-bg);
+  border-color: var(--pk-border-strong);
+  color: var(--aura-text-secondary, var(--pk-text-2));
+}
+
+.pk-aura-btn-ghost:hover:not(:disabled) {
+  border-color: var(--ui-hover-border, var(--pk-primary));
+  background: var(--ui-hover-bg, var(--pk-primary-soft));
+  color: var(--ui-hover-text, var(--pk-primary));
+}
+
+.pk-aura-btn-sm {
+  height: 32px;
+  padding: 0 13px;
+  font-size: 12.5px;
+}
+
+/* ---------- Aura Soft Glass Açılış / Durum Paneli ---------- */
+.pk-boot-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  padding: 48px;
+  text-align: center;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  box-shadow: 0 12px 32px -20px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  overflow: hidden;
+}
+
+.pk-boot-panel.is-state {
+  padding: 16px 20px;
+}
+
+html[data-admin-theme="dark"] .pk-boot-panel {
+  background: rgba(19, 26, 42, 0.86);
+  border-color: rgba(148, 163, 184, 0.18);
+  box-shadow: 0 14px 36px -22px rgba(0, 0, 0, 0.55);
+}
+

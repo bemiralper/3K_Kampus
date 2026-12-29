@@ -51,6 +51,10 @@ class OgrenciAdresUpdateTests(TestCase):
             kurum=self.kurum,
             must_change_password=False,
         )
+        from apps.personel.domain.models import Personel
+        Personel.objects.create(
+            user=user, kurum=self.kurum, sube=self.sube, ad='Koc', soyad='Adres', aktif_mi=True,
+        )
         self.client.force_login(user)
 
     def _put(self, payload):

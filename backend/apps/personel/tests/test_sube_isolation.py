@@ -91,6 +91,14 @@ class PersonelSubeIsolationAPITest(TestCase):
 
         self.user = User.objects.create_user(username='personeliso', password='test')
         _assign_personel_read(self.user, self.kurum)
+        pers_iso = Personel.objects.create(
+            user=self.user, kurum=self.kurum, sube=self.sube_a, ad='Iso', soyad='Reader', aktif_mi=True,
+        )
+        for sb in (self.sube_a, self.sube_b):
+            PersonelGorevlendirme.objects.create(
+                kurum=self.kurum, personel=pers_iso, egitim_yili=self.yil,
+                gorev_sube=sb, rol=self.gorev_rol, aktif_mi=True,
+            )
         self.client.force_login(self.user)
 
     def test_list_requires_sube_context(self):
@@ -152,6 +160,14 @@ class PersonelSubeIsolationAPITest(TestCase):
         """Şube B'ye görevlendirme eklemek ana şube A görünürlüğünü kaldırmamalı."""
         manage_user = User.objects.create_user(username='personeliso_manage', password='test')
         _assign_personel_manage(manage_user, self.kurum)
+        pers_mgr = Personel.objects.create(
+            user=manage_user, kurum=self.kurum, sube=self.sube_a, ad='Iso', soyad='Mgr', aktif_mi=True,
+        )
+        for sb in (self.sube_a, self.sube_b):
+            PersonelGorevlendirme.objects.create(
+                kurum=self.kurum, personel=pers_mgr, egitim_yili=self.yil,
+                gorev_sube=sb, rol=self.gorev_rol, aktif_mi=True,
+            )
         self.client.force_login(manage_user)
 
         personel = Personel.objects.create(
@@ -200,6 +216,14 @@ class PersonelSubeIsolationAPITest(TestCase):
 
         manage_user = User.objects.create_user(username='personeliso_brans', password='test')
         _assign_personel_manage(manage_user, self.kurum)
+        pers_brans = Personel.objects.create(
+            user=manage_user, kurum=self.kurum, sube=self.sube_a, ad='Iso', soyad='Brans', aktif_mi=True,
+        )
+        for sb in (self.sube_a, self.sube_b):
+            PersonelGorevlendirme.objects.create(
+                kurum=self.kurum, personel=pers_brans, egitim_yili=self.yil,
+                gorev_sube=sb, rol=self.gorev_rol, aktif_mi=True,
+            )
         self.client.force_login(manage_user)
         brans = Brans.objects.create(kurum=self.kurum, sube=self.sube_a, ad='Matematik', kod='MAT')
         personel = Personel.objects.create(

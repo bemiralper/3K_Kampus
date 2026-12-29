@@ -972,8 +972,8 @@ export default function VeliStep({ data, metadata, districts = [], errors, onCha
         }
 
         .secim-icon.purple {
-          background: rgba(139, 92, 246, 0.1);
-          color: #8b5cf6;
+          background: rgba(2, 132, 199, 0.1);
+          color: #0284c7;
         }
 
         .veli-secim-card h5 {

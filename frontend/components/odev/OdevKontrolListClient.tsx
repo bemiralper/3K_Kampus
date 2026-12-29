@@ -3,6 +3,7 @@
 import { useState, useEffect, useCallback, useRef, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import {
   ArrowUpDown,
   CalendarClock,
@@ -1210,17 +1211,7 @@ export default function OdevKontrolListClient({ variant = "admin" }: OdevKontrol
       </div>
 
       {loading ? (
-        <div className="ok-skeleton-list" role="status" aria-label="Ödevler yükleniyor">
-          {Array.from({ length: 6 }).map((_, idx) => (
-            <div key={idx} className="ok-skeleton-row">
-              <span className="ok-skeleton-circle" />
-              <span className="ok-skeleton-line is-lg" />
-              <span className="ok-skeleton-line is-md" />
-              <span className="ok-skeleton-line is-sm" />
-              <span className="ok-skeleton-pill" />
-            </div>
-          ))}
-        </div>
+        <PageLoadingCard label="Ödevler yükleniyor…" />
       ) : sortedAssignments.length === 0 ? (
         <div className="ok-empty">
           <h3>

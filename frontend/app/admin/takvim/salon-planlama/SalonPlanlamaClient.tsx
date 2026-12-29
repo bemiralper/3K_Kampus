@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchEventsCompact, fetchEventTypes,
   type FCEvent, type EventType,
@@ -115,7 +116,7 @@ export default function SalonPlanlamaClient() {
       </div>
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: 40, color: '#9ca3af' }}>Yükleniyor...</div>
+        <PageLoadingCard label="Salon planlaması yükleniyor…" />
       ) : groups.length === 0 && noSalonEvents.length === 0 ? (
         <div style={{ textAlign: 'center', padding: 60, background: '#f9fafb', borderRadius: 12, color: '#9ca3af' }}>
           <p style={{ fontSize: 36 }}>🏫</p>

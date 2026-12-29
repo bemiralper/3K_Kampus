@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { useOgrenciPath } from "@/components/ogrenci/OgrenciPathProvider";
 import { getOdemeTakipBasePath, odemeTakipHref } from "@/lib/muhasebe-routes";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { useUnsavedChangesGuard } from "@/lib/hooks/useUnsavedChangesGuard";
 import UnsavedChangesModal from "@/components/UnsavedChangesModal";
@@ -1304,12 +1305,7 @@ export default function OgrenciKayitClient({
   };
 
   if (loading) {
-    return (
-      <div className="wizard-loading-screen">
-        <div className="spinner-large"></div>
-        <p>Yükleniyor...</p>
-      </div>
-    );
+    return <PageLoadingCard label="Kayıt sihirbazı yükleniyor…" />;
   }
 
   if (!metadata) {

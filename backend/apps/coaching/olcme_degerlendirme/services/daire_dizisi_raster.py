@@ -23,6 +23,23 @@ def normalize_page_mm(width_mm: float, height_mm: float) -> tuple[float, float]:
     return round(width_mm, 2), round(height_mm, 2)
 
 
+def encode_preview_jpeg(png_bytes: bytes, *, max_edge: int = 1400, quality: int = 82) -> bytes:
+    """Editör önizlemesi için büyük PNG çıktısını net ama hafif JPEG'e dönüştürür."""
+    image = Image.open(BytesIO(png_bytes))
+    if image.mode != 'RGB':
+        image = image.convert('RGB')
+    edge = max(image.size)
+    if edge > max_edge:
+        scale = max_edge / edge
+        image = image.resize(
+            (max(1, int(image.width * scale)), max(1, int(image.height * scale))),
+            Image.Resampling.LANCZOS,
+        )
+    buf = BytesIO()
+    image.save(buf, format='JPEG', quality=quality, optimize=True)
+    return buf.getvalue()
+
+
 def _png(image: Image.Image) -> tuple[bytes, int, int]:
     if image.mode not in ('RGB', 'L'):
         image = image.convert('RGB')
@@ -48,19 +65,53 @@ def pdf_sayfa_mm(raw: bytes, sayfa_no: int) -> tuple[float, float, int]:
     try:
         import pymupdf
 
-        document = pymupdf.open(stream=raw, filetype='pdf')
-        count = document.page_count
-        index = int(sayfa_no) - 1
-        if count < 1:
-            raise ValueError('Form PDF boş.')
-        if index < 0 or index >= count:
-            raise ValueError('Seçilen sayfa formda yok.')
-        rect = document.load_page(index).rect
-        return round(rect.width * 25.4 / 72, 2), round(rect.height * 25.4 / 72, 2), count
+        with pymupdf.open(stream=raw, filetype='pdf') as document:
+            count = document.page_count
+            index = int(sayfa_no) - 1
+            if count < 1:
+                raise ValueError('Form PDF boş.')
+            if index < 0 or index >= count:
+                raise ValueError('Seçilen sayfa formda yok.')
+            rect = document.load_page(index).rect
+            return round(rect.width * 25.4 / 72, 2), round(rect.height * 25.4 / 72, 2), count
     except ImportError:
         from pypdf import PdfReader
 
         reader = PdfReader(BytesIO(raw))
+        count = len(reader.pages)
+        if count < 1:
+            raise ValueError('Form PDF boş.')
+        index = int(sayfa_no) - 1
+        if index < 0 or index >= count:
+            raise ValueError('Seçilen sayfa formda yok.')
+        page = reader.pages[index]
+        box = page.cropbox
+        width_mm = float(box.width) * 25.4 / 72
+        height_mm = float(box.height) * 25.4 / 72
+        rotation = int(page.get('/Rotate', 0) or 0) % 360
+        if rotation in (90, 270):
+            width_mm, height_mm = height_mm, width_mm
+        return round(width_mm, 2), round(height_mm, 2), count
+
+
+def pdf_sayfa_mm_path(path: str, sayfa_no: int) -> tuple[float, float, int]:
+    """PDF sayfa ölçüsünü dosyayı tamamen RAM'e yüklemeden disk üzerinden okur."""
+    try:
+        import pymupdf
+
+        with pymupdf.open(path) as document:
+            count = document.page_count
+            index = int(sayfa_no) - 1
+            if count < 1:
+                raise ValueError('Form PDF boş.')
+            if index < 0 or index >= count:
+                raise ValueError('Seçilen sayfa formda yok.')
+            rect = document.load_page(index).rect
+            return round(rect.width * 25.4 / 72, 2), round(rect.height * 25.4 / 72, 2), count
+    except ImportError:
+        from pypdf import PdfReader
+
+        reader = PdfReader(path)
         count = len(reader.pages)
         if count < 1:
             raise ValueError('Form PDF boş.')
@@ -102,12 +153,12 @@ def raster_pdf(raw: bytes, sayfa_no: int) -> dict:
     try:
         import pymupdf
 
-        document = pymupdf.open(stream=raw, filetype='pdf')
-        page = document.load_page(int(sayfa_no) - 1)
-        scale = min(MAX_EDGE / max(page.rect.width, page.rect.height), 3.0)
-        pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
-        image = Image.frombytes('RGB', (pixmap.width, pixmap.height), pixmap.samples)
-        png, px_w, px_h = _png(image)
+        with pymupdf.open(stream=raw, filetype='pdf') as document:
+            page = document.load_page(int(sayfa_no) - 1)
+            scale = min(MAX_EDGE / max(page.rect.width, page.rect.height), 3.0)
+            pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)
+            image = Image.frombytes('RGB', (pixmap.width, pixmap.height), pixmap.samples)
+            png, px_w, px_h = _png(image)
     except ImportError:
         from pypdf import PdfReader
 

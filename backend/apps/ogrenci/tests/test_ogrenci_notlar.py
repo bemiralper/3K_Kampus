@@ -44,6 +44,8 @@ class OgrenciNotlarAPITest(TestCase):
             'HTTP_X_SUBE_ID': str(self.sube.id),
         }
 
+        from apps.personel.domain.models import Personel
+
         self.muhasebe_role = Role.objects.get(code='muhasebe')
         self.muhasebe = User.objects.create_user(
             username='not_muhasebe',
@@ -51,7 +53,10 @@ class OgrenciNotlarAPITest(TestCase):
             first_name='Muhasebe',
             last_name='User',
         )
-        UserRole.objects.create(user=self.muhasebe, role=self.muhasebe_role)
+        UserRole.objects.create(user=self.muhasebe, role=self.muhasebe_role, kurum=self.kurum)
+        Personel.objects.create(
+            user=self.muhasebe, kurum=self.kurum, sube=self.sube, ad='Muhasebe', soyad='User', aktif_mi=True,
+        )
 
         self.koc_role = Role.objects.get(code='koc')
         self.koc = User.objects.create_user(
@@ -60,7 +65,10 @@ class OgrenciNotlarAPITest(TestCase):
             first_name='Koç',
             last_name='User',
         )
-        UserRole.objects.create(user=self.koc, role=self.koc_role)
+        UserRole.objects.create(user=self.koc, role=self.koc_role, kurum=self.kurum)
+        Personel.objects.create(
+            user=self.koc, kurum=self.kurum, sube=self.sube, ad='Koç', soyad='User', aktif_mi=True,
+        )
 
         # Write-only custom role (no notes, no manage)
         self.write_only_role = Role.objects.create(
@@ -75,7 +83,10 @@ class OgrenciNotlarAPITest(TestCase):
             username='not_write_only',
             password='testpass123',
         )
-        UserRole.objects.create(user=self.write_only, role=self.write_only_role)
+        UserRole.objects.create(user=self.write_only, role=self.write_only_role, kurum=self.kurum)
+        Personel.objects.create(
+            user=self.write_only, kurum=self.kurum, sube=self.sube, ad='Write', soyad='Only', aktif_mi=True,
+        )
 
     def _login(self, user):
         self.client.force_login(user)

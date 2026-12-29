@@ -5,7 +5,7 @@ import { apiGet, apiPost, apiPut, apiDelete, apiFetch, resolveApiUrl, getContext
 import { downloadPdfBlob } from '@/lib/download-file';
 import type {
   Sozlesme, SozlesmeFormData, SozlesmeListItem, SozlesmeStats, Hakedis, HakedisStats, HelperData,
-  AvansKaydi, PersonelOdemeGecmisi, GiderKategorisi, FesihData, OzetMetrikleri,
+  AvansKaydi, PersonelOdemeGecmisi, GiderKategorisi, FesihData, FesihEtkisi, FesihMeta, OzetMetrikleri,
   FinansOdemeSecenekleri, HakedisOdemePayload, TopluOdemeItemPayload,
 } from '../types';
 
@@ -50,8 +50,16 @@ export async function deleteSozlesme(id: number): Promise<ApiResponse<void>> {
   return apiDelete<void>(`${BASE}/${id}/`);
 }
 
-export async function changeSozlesmeDurum(id: number, durum: string, fesihData?: FesihData): Promise<ApiResponse<Sozlesme>> {
-  return apiPost<Sozlesme>(`${BASE}/${id}/durum/`, { durum, ...fesihData });
+export async function fetchSozlesmeFesihEtkisi(id: number, signal?: AbortSignal): Promise<ApiResponse<FesihEtkisi>> {
+  return apiGet<FesihEtkisi>(`${BASE}/${id}/fesih-etkisi/`, { signal, cache: 'no-store' });
+}
+
+export async function changeSozlesmeDurum(
+  id: number,
+  durum: string,
+  fesihData?: FesihData,
+): Promise<ApiResponse<Sozlesme> & { meta?: FesihMeta }> {
+  return apiPost<Sozlesme>(`${BASE}/${id}/durum/`, { durum, ...fesihData }) as Promise<ApiResponse<Sozlesme> & { meta?: FesihMeta }>;
 }
 
 export async function fetchSozlesmeStats(filters?: Record<string, string>, signal?: AbortSignal): Promise<ApiResponse<SozlesmeStats>> {

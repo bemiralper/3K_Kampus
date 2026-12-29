@@ -15,6 +15,8 @@ urlpatterns = [
 
     path('oturumlar/ensure/', views.oturum_ensure, name='ozel-ders-oturum-ensure'),
     path('oturumlar/', views.oturum_list_create, name='ozel-ders-oturumlar'),
+    path('oturumlar/toplu-durum/', views.oturum_toplu_durum, name='ozel-ders-oturum-toplu-durum'),
+    path('ogretmen-gunluk/', views.ogretmen_gunluk_doluluk, name='ozel-ders-ogretmen-gunluk'),
     path('oturumlar/<int:oturum_id>/', views.oturum_detail, name='ozel-ders-oturum-detail'),
     path('oturumlar/<int:oturum_id>/durum/', views.oturum_set_durum, name='ozel-ders-oturum-durum'),
     path('oturumlar/telafi-vazgec/', views.oturum_telafi_vazgec_toplu, name='ozel-ders-oturum-telafi-vazgec-toplu'),
@@ -29,6 +31,7 @@ urlpatterns = [
     path('hakedis/<int:hakedis_id>/onay-geri-al/', views.hakedis_cancel, {'undo': True}),
     path('hakedis/<int:hakedis_id>/iptal-geri-al/', views.hakedis_cancel, {'restore': True}),
     path('hakedis/oturum/<int:oturum_id>/hesapla/', views.hakedis_recalculate),
+    path('hakedis/toplu-hesapla/', views.hakedis_bulk_recalculate, name='ozel-ders-hakedis-toplu-hesapla'),
     path('hakedis/bordro-onizleme/', views.hakedis_bordro_aktar, {'preview': True}),
     path('hakedis/bordro-aktar/', views.hakedis_bordro_aktar, name='ozel-ders-hakedis-bordro'),
     path('hakedis/bordro/<int:aylik_hakedis_id>/', views.hakedis_for_bordro, name='ozel-ders-hakedis-bordro-list'),

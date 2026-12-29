@@ -48,15 +48,6 @@ const YOKLAMA_ACTION_ORDER = [
   'PLANLANDI',
 ] as const;
 
-/** @deprecated Online kaldırıldı; yoklamaActionButtons kullanın */
-export const PRIMARY_YOKLAMA_ACTIONS = ['ISLENDI'] as const;
-
-export const SECONDARY_YOKLAMA_ACTIONS = [
-  'OGRETMEN_GELMEDI',
-  'OGRENCI_GELMEDI',
-  'IPTAL',
-] as const;
-
 export function needsSebep(durum: string): boolean {
   return ['OGRETMEN_GELMEDI', 'OGRENCI_GELMEDI', 'IPTAL'].includes(durum);
 }

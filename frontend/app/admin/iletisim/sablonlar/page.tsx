@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import TemplatesHubClient from "@/components/communication/TemplatesHubClient";
 
 export const metadata: Metadata = {
@@ -8,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function SablonlarPage() {
   return (
-    <Suspense fallback={<p className="comm-route-fallback">Şablonlar yükleniyor…</p>}>
+    <Suspense fallback={<PageLoadingCard label="Şablonlar yükleniyor…" />}>
       <TemplatesHubClient />
     </Suspense>
   );

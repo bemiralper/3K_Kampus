@@ -1,6 +1,6 @@
 import { Suspense } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import Student360Client from './Student360Client';
-import { WorkspaceHeaderSkeleton } from '@/components/coach/student360/WorkspaceHeader';
 
 interface PageProps {
   params: { id: string };
@@ -9,13 +9,7 @@ interface PageProps {
 function Student360Fallback() {
   return (
     <div className="s360w-page">
-      <WorkspaceHeaderSkeleton />
-      <div className="s360w-content">
-        <div className="s360-loading-grid">
-          <div className="coach-skeleton" style={{ height: 96, borderRadius: 16 }} />
-          <div className="coach-skeleton" style={{ height: 280, borderRadius: 18 }} />
-        </div>
-      </div>
+      <PageLoadingCard label="Öğrenci profili yükleniyor…" />
     </div>
   );
 }

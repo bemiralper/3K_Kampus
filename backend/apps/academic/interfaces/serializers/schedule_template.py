@@ -99,8 +99,8 @@ class ScheduleTemplateCreateSerializer(serializers.ModelSerializer):
             'name', 'description', 'kurum', 'sube', 'is_active', 'is_default',
             'weekly_cycle_name', 'gun_yapisi_label',
         ]
+        read_only_fields = ['kurum', 'sube']
         extra_kwargs = {
-            'sube': {'required': False, 'allow_null': True},
             'description': {'required': False, 'allow_blank': True},
             'is_default': {'required': False},
             'gun_yapisi_label': {'required': False, 'allow_blank': True},
@@ -112,26 +112,27 @@ class ScheduleTemplateCreateSerializer(serializers.ModelSerializer):
         return value.strip()
 
     def validate(self, attrs):
-        name = attrs.get('name')
-        kurum = attrs.get('kurum')
-        sube = attrs.get('sube')
+        name = attrs.get('name') or (self.instance.name if self.instance else None)
+        kurum = attrs.get('kurum') or self.context.get('kurum_id') or (self.instance.kurum_id if self.instance else None)
+        sube = attrs.get('sube') if 'sube' in attrs else (self.context.get('sube_id') if not self.instance else self.instance.sube_id)
 
-        existing = ScheduleTemplate.objects.filter(
-            kurum=kurum,
-            sube=sube,
-            name__iexact=name,
-            is_active=True,
-        )
-        if self.instance:
-            existing = existing.exclude(pk=self.instance.pk)
-        conflict = existing.first()
-        if conflict:
-            raise serializers.ValidationError({
-                'name': (
-                    f'"{conflict.name}" adında aktif bir şablon zaten var '
-                    f'(listeden düzenleyebilir veya farklı bir ad kullanabilirsiniz).'
-                ),
-            })
+        if name and kurum is not None:
+            existing = ScheduleTemplate.objects.filter(
+                kurum_id=kurum,
+                sube_id=sube,
+                name__iexact=name,
+                is_active=True,
+            )
+            if self.instance:
+                existing = existing.exclude(pk=self.instance.pk)
+            conflict = existing.first()
+            if conflict:
+                raise serializers.ValidationError({
+                    'name': (
+                        f'"{conflict.name}" adında aktif bir şablon zaten var '
+                        f'(listeden düzenleyebilir veya farklı bir ad kullanabilirsiniz).'
+                    ),
+                })
         return attrs
 
     def _ensure_default_unique(self, template):
@@ -169,6 +170,7 @@ class ScheduleTemplateUpdateSerializer(ScheduleTemplateCreateSerializer):
 
     class Meta(ScheduleTemplateCreateSerializer.Meta):
         fields = ScheduleTemplateCreateSerializer.Meta.fields + ['primary_weekly_cycle']
+        read_only_fields = ['kurum', 'sube']
 
     def update(self, instance, validated_data):
         cycle_label = validated_data.pop('weekly_cycle_name', None)

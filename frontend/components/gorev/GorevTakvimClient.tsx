@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useCallback, useRef } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import FullCalendar from '@fullcalendar/react';
 import dayGridPlugin from '@fullcalendar/daygrid';
 import timeGridPlugin from '@fullcalendar/timegrid';
@@ -216,7 +217,7 @@ export default function GorevTakvimClient({
         </p>
       )}
 
-      {loading && <p className="gorev-loading">Yükleniyor…</p>}
+      {loading && <PageLoadingCard label="Görev takvimi yükleniyor…" />}
       {error && !loading && <p className="gorev-error">{error}</p>}
       {!loading && !error && events.length === 0 && (
         <p className="gorev-empty">Bu tarih aralığında görev yok.</p>

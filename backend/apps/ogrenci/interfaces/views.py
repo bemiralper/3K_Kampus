@@ -5,11 +5,7 @@ DDD Pattern - Interfaces
 import json
 import logging
 import re
-from django.shortcuts import render, redirect, get_object_or_404
-from django.contrib.auth.decorators import login_required
-from django.contrib import messages
 from django.http import JsonResponse
-from django.views.decorators.http import require_POST
 from django.db import models, transaction
 from datetime import datetime
 
@@ -25,6 +21,7 @@ from shared.permissions import (
     require_api_login,
     require_ogrenci_api,
     require_ogrenci_delete_api,
+    require_ogrenci_export_api,
     require_ogrenci_foto_api,
     user_has_any_permission,
     user_has_module_permission,
@@ -116,21 +113,14 @@ def _normalize_sms_bildirimleri(raw, *, default_on_create: bool = False) -> list
 
 def _veli_api_dict(veli: OgrenciVeli) -> dict:
     from apps.communication.application.contact_resolver import ContactResolver
-    from apps.ogrenci.application.veli_telefon import (
-        ensure_telefonlar_populated,
-        normalize_telefonlar,
-    )
-    if ensure_telefonlar_populated(veli):
-        try:
-            veli.save(update_fields=['telefonlar'])
-        except Exception:
-            pass
+    from apps.ogrenci.application.veli_telefon import normalize_telefonlar
     telefonlar = normalize_telefonlar(
         getattr(veli, 'telefonlar', None),
         fallback_telefon=veli.telefon or '',
     )
     return {
         'id': veli.id,
+        'kisi_id': veli.kisi_id,
         'veli_turu': veli.veli_turu,
         'veli_turu_display': dict(OgrenciVeli.VELI_TURU_CHOICES).get(veli.veli_turu, veli.veli_turu),
         'tc_kimlik_no': veli.tc_kimlik_no or '',
@@ -162,10 +152,18 @@ def get_current_context(request):
     sube_id = request.headers.get('X-Sube-ID') or request.session.get('active_sube_id')
     egitim_yili_id = request.headers.get('X-EgitimYili-ID') or request.session.get('active_egitim_yili_id')
     
+    def _safe_int(raw):
+        if raw in (None, ''):
+            return None
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return None
+
     # String'den int'e çevir
-    kurum_id = int(kurum_id) if kurum_id else None
-    sube_id = int(sube_id) if sube_id else None
-    egitim_yili_id = int(egitim_yili_id) if egitim_yili_id else None
+    kurum_id = _safe_int(kurum_id)
+    sube_id = _safe_int(sube_id)
+    egitim_yili_id = _safe_int(egitim_yili_id)
     
     # Eğer kurum/şube yoksa varsayılan olanları al
     if not kurum_id:
@@ -200,33 +198,6 @@ def get_current_context(request):
     }
 
 
-@login_required
-def ogrenci_listesi(request):
-    """Öğrenci listesi sayfası"""
-    ctx = get_current_context(request)
-    service = OgrenciService()
-    
-    search_query = request.GET.get('q', '')
-    
-    if search_query:
-        ogrenciler = service.search(search_query, ctx['kurum_id'], ctx['sube_id'])
-    else:
-        ogrenciler = service.get_all(ctx['kurum_id'], ctx['sube_id'])
-    
-    toplam_ogrenci = service.get_count(ctx['kurum_id'], ctx['sube_id'])
-    aktif_ogrenci = service.get_count(ctx['kurum_id'], ctx['sube_id'], aktif_only=True)
-    
-    context = {
-        'ogrenciler': ogrenciler,
-        'egitim_yili': ctx['egitim_yili'],
-        'toplam_ogrenci': toplam_ogrenci,
-        'aktif_ogrenci': aktif_ogrenci,
-        'search_query': search_query,
-    }
-    
-    return render(request, 'ogrenci/ogrenci_listesi.html', context)
-
-
 @require_ogrenci_api
 def ogrenci_list_api(request):
     """
@@ -251,7 +222,12 @@ def ogrenci_list_api(request):
     base_qs, use_all_years = build_kayit_queryset(ctx, params, apply_durum=False)
     filter_counts = compute_filter_counts(base_qs)
 
-    qs, _ = build_kayit_queryset(ctx, params, apply_durum=True)
+    if params['durum'] == 'aktif':
+        qs = base_qs.filter(aktif_mi=True, ogrenci__aktif_mi=True)
+    elif params['durum'] == 'pasif':
+        qs = base_qs.filter(models.Q(aktif_mi=False) | models.Q(ogrenci__aktif_mi=False))
+    else:
+        qs = base_qs
     items, pagination = paginate_queryset(qs, params['page'], params['page_size'])
 
     filter_kalemler = list(params.get('kalemler') or [])
@@ -313,7 +289,7 @@ def ogrenci_list_api(request):
     return JsonResponse(response_data)
 
 
-@require_ogrenci_api
+@require_ogrenci_export_api
 def ogrenci_list_export_api(request):
     """CSV/XLSX/JSON export — aynı filtreler, max 5000 satır."""
     from apps.ogrenci.interfaces.list_helpers import (
@@ -574,6 +550,7 @@ def ogrenci_akademik_api(request, pk):
     if request.method != 'GET':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
 
+    can_view_finans = user_has_module_permission(request.user, 'finans')
     service = OgrenciService()
     ogrenci = service.get_by_id(pk)
     if not ogrenci:
@@ -583,22 +560,38 @@ def ogrenci_akademik_api(request, pk):
     if gate:
         return gate
 
-    kayitlar = OgrenciKayit.objects.filter(
-        ogrenci=ogrenci
-    ).select_related(
-        'sinif', 'sinif__sinif_seviyesi', 'sinif_seviyesi', 'egitim_yili', 'sube', 'school'
-    ).order_by('-egitim_yili__baslangic_yil', '-id')
+    kayitlar = list(
+        OgrenciKayit.objects.filter(ogrenci=ogrenci)
+        .select_related(
+            'sinif', 'sinif__sinif_seviyesi', 'sinif_seviyesi', 'egitim_yili', 'sube', 'school'
+        )
+        .order_by('-egitim_yili__baslangic_yil', '-id')
+    )
 
     cancelled = [SozlesmeDurum.IPTAL, SozlesmeDurum.FESHEDILMIS]
     kalem_turu_labels = dict(FILTER_KALEM_TURLERI)
     catalog_index = build_catalog_id_index()
+    yil_ids = {k.egitim_yili_id for k in kayitlar if k.egitim_yili_id}
+
+    sozlesme_by_yil: dict[int, list] = {}
+    ek_by_yil: dict[int, list] = {}
+    if yil_ids:
+        for soz in (
+            Sozlesme.objects.filter(ogrenci=ogrenci, egitim_yili_id__in=yil_ids)
+            .exclude(durum__in=cancelled)
+            .prefetch_related('kalemler')
+            .order_by('-created_at')
+        ):
+            sozlesme_by_yil.setdefault(soz.egitim_yili_id, []).append(soz)
+        for eh in (
+            OgrenciEkHizmet.objects.filter(ogrenci=ogrenci, egitim_yili_id__in=yil_ids)
+            .select_related('ek_hizmet')
+        ):
+            ek_by_yil.setdefault(eh.egitim_yili_id, []).append(eh)
 
     kayit_list = []
     for kayit in kayitlar:
-        sozlesmeler = Sozlesme.objects.filter(
-            ogrenci=ogrenci,
-            egitim_yili_id=kayit.egitim_yili_id,
-        ).exclude(durum__in=cancelled).prefetch_related('kalemler').order_by('-created_at')
+        sozlesmeler = sozlesme_by_yil.get(kayit.egitim_yili_id, [])
 
         kalemler = []
         seen_kalem = set()
@@ -621,9 +614,9 @@ def ogrenci_akademik_api(request, pk):
                     'kalem_turu': resolved_tur,
                     'kalem_turu_display': kalem_turu_labels.get(resolved_tur, resolved_tur),
                     'kalem_adi': kalem_adi,
-                    'sozlesme_id': sozlesme.id,
-                    'sozlesme_no': sozlesme.sozlesme_no,
-                    'durum': sozlesme.durum,
+                    'sozlesme_id': sozlesme.id if can_view_finans else None,
+                    'sozlesme_no': sozlesme.sozlesme_no if can_view_finans else '',
+                    'durum': sozlesme.durum if can_view_finans else '',
                 })
 
         ek_hizmetler = [
@@ -631,10 +624,7 @@ def ogrenci_akademik_api(request, pk):
                 'ad': eh.ek_hizmet.ad,
                 'aktif_mi': eh.aktif_mi,
             }
-            for eh in OgrenciEkHizmet.objects.filter(
-                ogrenci=ogrenci,
-                egitim_yili_id=kayit.egitim_yili_id,
-            ).select_related('ek_hizmet')
+            for eh in ek_by_yil.get(kayit.egitim_yili_id, [])
         ]
 
         kayit_list.append({
@@ -663,88 +653,6 @@ def ogrenci_akademik_api(request, pk):
         'success': True,
         'kayitlar': kayit_list,
     })
-
-
-@login_required
-def ogrenci_detay(request, pk):
-    """Öğrenci detay sayfası"""
-    ogrenci = get_object_or_404(Ogrenci, pk=pk)
-    
-    context = {
-        'ogrenci': ogrenci,
-    }
-    
-    return render(request, 'ogrenci/ogrenci_detay.html', context)
-
-
-@login_required
-def ogrenci_duzenle(request, pk):
-    """Öğrenci düzenleme sayfası"""
-    ctx = get_current_context(request)
-    ogrenci = get_object_or_404(Ogrenci, pk=pk)
-
-    if request.method == 'POST' and not user_has_any_permission(
-        request.user, 'ogrenci.write', 'ogrenci.manage',
-    ):
-        messages.error(request, 'Bu işlem için yetkiniz yok.')
-        return redirect('ogrenci:ogrenci_detay', pk=pk)
-    
-    if request.method == 'POST':
-        service = OgrenciService()
-        
-        dogum_tarihi = request.POST.get('dogum_tarihi')
-        if dogum_tarihi:
-            try:
-                dogum_tarihi = datetime.strptime(dogum_tarihi, '%Y-%m-%d').date()
-            except:
-                dogum_tarihi = None
-        
-        data = {
-            'tc_kimlik_no': request.POST.get('tc_kimlik_no') or None,
-            'ad': request.POST.get('ad'),
-            'soyad': request.POST.get('soyad'),
-            'dogum_tarihi': dogum_tarihi,
-            'cinsiyet': request.POST.get('cinsiyet') or None,
-            'telefon': request.POST.get('telefon', ''),
-            'email': request.POST.get('email', ''),
-            'adres': request.POST.get('adres', ''),
-            'veli_ad_soyad': request.POST.get('veli_ad_soyad', ''),
-            'veli_telefon': request.POST.get('veli_telefon', ''),
-            'aktif_mi': request.POST.get('aktif_mi') == 'on',
-        }
-        
-        ogrenci, errors = service.update(pk, data)
-        
-        if errors:
-            messages.error(request, f'Hata: {errors}')
-        else:
-            messages.success(request, f'{ogrenci.tam_ad} başarıyla güncellendi.')
-            return redirect('ogrenci:ogrenci_listesi')
-    
-    context = {
-        'ogrenci': ogrenci,
-    }
-    
-    return render(request, 'ogrenci/ogrenci_duzenle.html', context)
-
-
-@login_required
-@require_POST
-def ogrenci_delete(request, pk):
-    """Öğrenci sil (pasife al)"""
-    service = OgrenciService()
-    ogrenci = service.get_by_id(pk)
-    
-    if ogrenci:
-        success, errors = service.delete(pk)
-        if errors:
-            messages.error(request, f'Hata: {errors}')
-        else:
-            messages.success(request, f'{ogrenci.tam_ad} pasife alındı.')
-    else:
-        messages.error(request, 'Öğrenci bulunamadı.')
-    
-    return redirect('ogrenci:ogrenci_listesi')
 
 
 def _deneme_sayisi(ogrenci_id: int) -> int:
@@ -783,6 +691,8 @@ def ogrenci_api(request, pk):
             data = json.loads(request.body)
         except json.JSONDecodeError:
             return JsonResponse({'error': 'Geçersiz JSON'}, status=400)
+        if not isinstance(data, dict):
+            return JsonResponse({'error': 'JSON nesnesi bekleniyor'}, status=400)
         
         # Tarih dönüşümü
         if data.get('dogum_tarihi'):
@@ -1057,6 +967,7 @@ def ogrenci_api(request, pk):
 
     giris_turu_code = ''
     giris_turu_display = ''
+    can_view_finans = user_has_module_permission(request.user, 'finans')
     egitim_kalemleri = []
     if aktif_kayit:
         giris_turu_code = aktif_kayit.giris_turu or ''
@@ -1100,8 +1011,8 @@ def ogrenci_api(request, pk):
                         'kalem_turu': resolved_tur,
                         'kalem_turu_display': kalem_turu_labels.get(resolved_tur, resolved_tur),
                         'kalem_adi': kalem_adi,
-                        'sozlesme_id': sozlesme.id,
-                        'sozlesme_no': sozlesme.sozlesme_no,
+                        'sozlesme_id': sozlesme.id if can_view_finans else None,
+                        'sozlesme_no': sozlesme.sozlesme_no if can_view_finans else '',
                     })
         except ImportError:
             pass
@@ -1110,18 +1021,20 @@ def ogrenci_api(request, pk):
     for eh in OgrenciEkHizmet.objects.filter(
         ogrenci=ogrenci, aktif_mi=True
     ).select_related('ek_hizmet'):
-        ek_hizmetler.append({
+        item = {
             'id': eh.id,
             'ek_hizmet_id': eh.ek_hizmet_id,
             'ad': eh.ek_hizmet.ad,
             'hizmet_turu': eh.ek_hizmet.hizmet_turu,
             'hizmet_turu_display': eh.ek_hizmet.get_hizmet_turu_display(),
-            'fiyat': float(eh.fiyat),
             'dahil_mi': eh.dahil_mi,
             'kaynak_paket_turu': eh.kaynak_paket_turu or '',
             'baslangic_tarihi': format_date(eh.baslangic_tarihi) if eh.baslangic_tarihi else '',
             'bitis_tarihi': format_date(eh.bitis_tarihi) if eh.bitis_tarihi else '',
-        })
+        }
+        if can_view_finans:
+            item['fiyat'] = float(eh.fiyat)
+        ek_hizmetler.append(item)
     
     return JsonResponse({
         'id': ogrenci.id,
@@ -1301,12 +1214,14 @@ def ogrenci_veliler_api(request, pk):
             data = json.loads(request.body)
         except json.JSONDecodeError:
             return JsonResponse({'error': 'Geçersiz JSON'}, status=400)
-        
+        if not isinstance(data, dict):
+            return JsonResponse({'error': 'JSON nesnesi bekleniyor'}, status=400)
+
         # Gerekli alanları kontrol et
-        ad = data.get('ad', '').strip()
-        soyad = data.get('soyad', '').strip()
-        veli_turu = data.get('veli_turu', 'diger')
-        
+        ad = _json_str(data, 'ad')
+        soyad = _json_str(data, 'soyad')
+        veli_turu = _json_str(data, 'veli_turu', 'diger')
+
         if not ad or not soyad:
             return JsonResponse({'error': 'Ad ve soyad zorunludur'}, status=400)
 
@@ -1314,60 +1229,64 @@ def ogrenci_veliler_api(request, pk):
         if validation_err:
             return JsonResponse({'error': validation_err}, status=400)
 
-        # Eğer varsayılan seçildiyse, diğer velilerin varsayılanını kaldır
-        varsayilan = data.get('varsayilan', False)
-        if varsayilan:
-            OgrenciVeli.objects.filter(ogrenci=ogrenci, varsayilan=True).update(varsayilan=False)
-        
+        varsayilan = _parse_bool(data.get('varsayilan'), default=False)
         tercih_kayitli = 'sms_bildirimleri' in data
         sms_bildirimleri = _normalize_sms_bildirimleri(
             data.get('sms_bildirimleri'),
             default_on_create=not tercih_kayitli,
         )
 
-        # Veli oluştur
         from apps.ogrenci.application.veli_telefon import apply_telefonlar
-        veli = OgrenciVeli(
-            ogrenci=ogrenci,
-            veli_turu=veli_turu,
-            tc_kimlik_no=_json_str(data, 'tc_kimlik_no'),
-            ad=ad,
-            soyad=soyad,
-            email=_json_str(data, 'email'),
-            meslek=_json_str(data, 'meslek'),
-            sms_bildirimleri=sms_bildirimleri,
-            sms_tercih_kayitli=tercih_kayitli,
-            varsayilan=varsayilan,
-        )
-        apply_telefonlar(
-            veli,
-            telefonlar=data.get('telefonlar'),
-            telefon=_json_str(data, 'telefon'),
-        )
-        veli.save()
-
         from apps.kimlik.application.kisi_service import KisiService
         from apps.kimlik.domain.models import Kisi
         from apps.kimlik.exceptions import KimlikConflictError
-        try:
-            kisi_id = data.get('kisi_id')
-            if kisi_id:
-                kisi = Kisi.objects.filter(id=kisi_id, kurum_id=ogrenci.kurum_id).first()
-                if kisi:
-                    KisiService.link_veli(veli, kisi)
+
+        conflict_payload = None
+        with transaction.atomic():
+            if varsayilan:
+                OgrenciVeli.objects.filter(ogrenci=ogrenci, varsayilan=True).update(varsayilan=False)
+
+            veli = OgrenciVeli(
+                ogrenci=ogrenci,
+                veli_turu=veli_turu,
+                tc_kimlik_no=_json_str(data, 'tc_kimlik_no'),
+                ad=ad,
+                soyad=soyad,
+                email=_json_str(data, 'email'),
+                meslek=_json_str(data, 'meslek'),
+                sms_bildirimleri=sms_bildirimleri,
+                sms_tercih_kayitli=tercih_kayitli,
+                varsayilan=varsayilan,
+            )
+            apply_telefonlar(
+                veli,
+                telefonlar=data.get('telefonlar'),
+                telefon=_json_str(data, 'telefon'),
+            )
+            veli.save()
+
+            try:
+                kisi_id = data.get('kisi_id')
+                if kisi_id:
+                    kisi = Kisi.objects.filter(id=kisi_id, kurum_id=ogrenci.kurum_id).first()
+                    if kisi:
+                        KisiService.link_veli(veli, kisi)
+                    else:
+                        KisiService.link_veli(veli)
+                elif veli.tc_kimlik_no:
+                    existing_kisi = Kisi.objects.filter(
+                        kurum_id=ogrenci.kurum_id,
+                        tc_kimlik_no=veli.tc_kimlik_no,
+                    ).first()
+                    KisiService.link_veli(veli, existing_kisi)
                 else:
                     KisiService.link_veli(veli)
-            elif veli.tc_kimlik_no:
-                existing_kisi = Kisi.objects.filter(
-                    kurum_id=ogrenci.kurum_id,
-                    tc_kimlik_no=veli.tc_kimlik_no,
-                ).first()
-                KisiService.link_veli(veli, existing_kisi)
-            else:
-                KisiService.link_veli(veli)
-        except KimlikConflictError as e:
-            veli.delete()
-            return JsonResponse(e.as_dict(), status=409)
+            except KimlikConflictError as e:
+                conflict_payload = e.as_dict()
+                transaction.set_rollback(True)
+
+        if conflict_payload is not None:
+            return JsonResponse(conflict_payload, status=409)
 
         return JsonResponse({
             'success': True,
@@ -1407,6 +1326,8 @@ def ogrenci_veli_detail_api(request, pk, veli_id):
             data = json.loads(request.body)
         except json.JSONDecodeError:
             return JsonResponse({'error': 'Geçersiz JSON'}, status=400)
+        if not isinstance(data, dict):
+            return JsonResponse({'error': 'JSON nesnesi bekleniyor'}, status=400)
         
         # Güncelle
         if 'ad' in data and not _json_str(data, 'ad'):
@@ -1419,7 +1340,7 @@ def ogrenci_veli_detail_api(request, pk, veli_id):
             return JsonResponse({'error': validation_err}, status=400)
 
         if 'veli_turu' in data:
-            veli.veli_turu = data['veli_turu']
+            veli.veli_turu = _json_str(data, 'veli_turu')
         if 'tc_kimlik_no' in data:
             veli.tc_kimlik_no = _json_str(data, 'tc_kimlik_no')
         if 'ad' in data:
@@ -1440,18 +1361,20 @@ def ogrenci_veli_detail_api(request, pk, veli_id):
         if 'sms_bildirimleri' in data:
             veli.sms_bildirimleri = _normalize_sms_bildirimleri(data.get('sms_bildirimleri'))
             veli.sms_tercih_kayitli = True
-        
-        # Varsayılan kontrolü
-        if data.get('varsayilan', False):
-            OgrenciVeli.objects.filter(ogrenci=ogrenci, varsayilan=True).exclude(id=veli.id).update(varsayilan=False)
-            veli.varsayilan = True
-        else:
-            veli.varsayilan = data.get('varsayilan', veli.varsayilan)
-        
-        try:
-            veli.save()
-        except Exception as exc:
-            return JsonResponse({'error': str(exc)}, status=400)
+
+        # Varsayılan kontrolü (string 'false' doğru işlenir)
+        with transaction.atomic():
+            if 'varsayilan' in data:
+                next_varsayilan = _parse_bool(data.get('varsayilan'), default=veli.varsayilan)
+                if next_varsayilan:
+                    OgrenciVeli.objects.filter(ogrenci=ogrenci, varsayilan=True).exclude(id=veli.id).update(varsayilan=False)
+                veli.varsayilan = next_varsayilan
+
+            try:
+                veli.save()
+            except Exception:
+                logger.exception('Veli güncellenemedi (veli_id=%s)', veli.id)
+                return JsonResponse({'error': 'Veli güncellenemedi. Alan uzunluklarını kontrol edin.'}, status=400)
 
         return JsonResponse({
             'success': True,
@@ -1510,24 +1433,32 @@ def ogrenci_adresler_api(request, pk):
             data = json.loads(request.body)
         except json.JSONDecodeError:
             return JsonResponse({'error': 'Geçersiz JSON'}, status=400)
+        if not isinstance(data, dict):
+            return JsonResponse({'error': 'JSON nesnesi bekleniyor'}, status=400)
         
-        adres_text = data.get('adres', '').strip()
+        adres_text = _json_str(data, 'adres')
         if not adres_text:
             return JsonResponse({'error': 'Adres zorunludur'}, status=400)
+
+        valid_adres_turleri = {code for code, _ in OgrenciAdres.ADRES_TURU_CHOICES}
+        adres_turu = _json_str(data, 'adres_turu', 'ev')
+        if adres_turu not in valid_adres_turleri:
+            return JsonResponse({'error': 'Geçersiz adres türü'}, status=400)
         
-        varsayilan = data.get('varsayilan', False)
-        if varsayilan:
-            OgrenciAdres.objects.filter(ogrenci=ogrenci, varsayilan=True).update(varsayilan=False)
-        
-        adres = OgrenciAdres.objects.create(
-            ogrenci=ogrenci,
-            adres_turu=data.get('adres_turu', 'ev'),
-            adres=adres_text,
-            il=data.get('il', '').strip(),
-            ilce=data.get('ilce', '').strip(),
-            posta_kodu=data.get('posta_kodu', '').strip() or None,
-            varsayilan=varsayilan,
-        )
+        varsayilan = _parse_bool(data.get('varsayilan'), default=False)
+        with transaction.atomic():
+            if varsayilan:
+                OgrenciAdres.objects.filter(ogrenci=ogrenci, varsayilan=True).update(varsayilan=False)
+            
+            adres = OgrenciAdres.objects.create(
+                ogrenci=ogrenci,
+                adres_turu=adres_turu,
+                adres=adres_text,
+                il=_json_str(data, 'il'),
+                ilce=_json_str(data, 'ilce'),
+                posta_kodu=_json_str(data, 'posta_kodu')[:10],
+                varsayilan=varsayilan,
+            )
         
         return JsonResponse({
             'success': True,
@@ -1585,25 +1516,34 @@ def ogrenci_adres_detail_api(request, pk, adres_id):
             data = json.loads(request.body)
         except json.JSONDecodeError:
             return JsonResponse({'error': 'Geçersiz JSON'}, status=400)
+        if not isinstance(data, dict):
+            return JsonResponse({'error': 'JSON nesnesi bekleniyor'}, status=400)
         
         if 'adres_turu' in data:
-            adres.adres_turu = data['adres_turu']
+            valid_adres_turleri = {code for code, _ in OgrenciAdres.ADRES_TURU_CHOICES}
+            adres_turu = _json_str(data, 'adres_turu')
+            if adres_turu not in valid_adres_turleri:
+                return JsonResponse({'error': 'Geçersiz adres türü'}, status=400)
+            adres.adres_turu = adres_turu
         if 'adres' in data:
-            adres.adres = data['adres'].strip()
+            adres_text = _json_str(data, 'adres')
+            if not adres_text:
+                return JsonResponse({'error': 'Adres zorunludur'}, status=400)
+            adres.adres = adres_text
         if 'il' in data:
-            adres.il = data['il'].strip()
+            adres.il = _json_str(data, 'il')
         if 'ilce' in data:
-            adres.ilce = data['ilce'].strip()
+            adres.ilce = _json_str(data, 'ilce')
         if 'posta_kodu' in data:
-            adres.posta_kodu = data['posta_kodu'].strip() or None
+            adres.posta_kodu = _json_str(data, 'posta_kodu')[:10]
         
-        if data.get('varsayilan', False):
-            OgrenciAdres.objects.filter(ogrenci=ogrenci, varsayilan=True).exclude(id=adres.id).update(varsayilan=False)
-            adres.varsayilan = True
-        else:
-            adres.varsayilan = data.get('varsayilan', adres.varsayilan)
-        
-        adres.save()
+        with transaction.atomic():
+            if 'varsayilan' in data:
+                next_varsayilan = _parse_bool(data.get('varsayilan'), default=adres.varsayilan)
+                if next_varsayilan:
+                    OgrenciAdres.objects.filter(ogrenci=ogrenci, varsayilan=True).exclude(id=adres.id).update(varsayilan=False)
+                adres.varsayilan = next_varsayilan
+            adres.save()
         
         return JsonResponse({
             'success': True,
@@ -1707,16 +1647,16 @@ def ogrenci_profil_foto_api(request, pk):
         except (UnidentifiedImageError, OSError, ValueError):
             return JsonResponse({'error': 'Dosya geçerli bir görsel değil.'}, status=400)
         
-        # Eski fotoğrafı güvenli şekilde sil
-        if ogrenci.profil_foto:
-            try:
-                ogrenci.profil_foto.delete(save=False)
-            except Exception:
-                logger.warning('Eski profil fotoğrafı silinemedi (ogrenci_id=%s)', ogrenci.id)
-        
-        # Yeni fotoğrafı kaydet
+        # Önce yeni fotoğrafı kaydet; başarılı olduktan sonra eski dosyayı temizle
+        old_photo = ogrenci.profil_foto if ogrenci.profil_foto else None
+        old_name = old_photo.name if old_photo else None
         ogrenci.profil_foto = foto
         ogrenci.save()
+        if old_photo and old_name and old_name != ogrenci.profil_foto.name:
+            try:
+                old_photo.storage.delete(old_name)
+            except Exception:
+                logger.warning('Eski profil fotoğrafı silinemedi (ogrenci_id=%s)', ogrenci.id)
         
         return JsonResponse({
             'success': True,
@@ -2183,6 +2123,7 @@ def ogrenci_not_gecmis_api(request, pk, not_id):
     if request.method != 'GET':
         return JsonResponse({'error': 'Method not allowed'}, status=405)
 
+    can_view_finans = user_has_module_permission(request.user, 'finans')
     service = OgrenciService()
     ogrenci = service.get_by_id(pk)
     if not ogrenci:

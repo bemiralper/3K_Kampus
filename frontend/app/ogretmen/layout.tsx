@@ -5,6 +5,7 @@ import Link from "next/link";
 import Image from "next/image";
 import { LayoutGrid, CalendarDays, Users, Files, Bell, Presentation, BookOpen, ArrowUpRight, LogOut, Menu, X, MapPin, ChevronRight } from "lucide-react";
 import { Initials } from "@/components/teacher/PortalUI";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { usePathname, useRouter } from "next/navigation";
 
 import { useAuth } from "@/lib/contexts/AuthContext";
@@ -98,7 +99,7 @@ function Frame({ children }: { children: ReactNode }) {
   if (loading) {
     return (
       <main className="tp-main tp-entry">
-        <p className="tp-state">Portal açılıyor…</p>
+        <PageLoadingCard label="Öğretmen portalı açılıyor…" />
       </main>
     );
   }

@@ -29,6 +29,24 @@ def _transfer_plan(*, kurum_id, sube_id, yil, ay, ogretmen_id=None, egitim_yili_
     if ogretmen_id is not None:
         qs = qs.filter(ogretmen_id=ogretmen_id)
     if lock:
+        # Kilit sırası standardı: PersonelSozlesme → AylikHakedis → BirebirHakedis
+        candidate_rows = list(qs.values('pk', 'ogretmen_id', 'tarih', 'hesap_detayi', 'oturum__egitim_yili_id'))
+        contract_ids = sorted({
+            r['hesap_detayi'].get('sozlesme_id')
+            for r in candidate_rows
+            if r.get('hesap_detayi') and r['hesap_detayi'].get('sozlesme_id')
+        })
+        if contract_ids:
+            list(
+                PersonelSozlesme.objects.select_for_update()
+                .filter(pk__in=contract_ids, kurum_id=kurum_id, sube_id=sube_id)
+                .order_by('pk')
+            )
+            list(
+                AylikHakedis.objects.select_for_update()
+                .filter(sozlesme_id__in=contract_ids, yil=yil, ay=ay)
+                .order_by('pk')
+            )
         qs = qs.select_for_update(of=('self',))
 
     groups, errors = {}, []
@@ -121,8 +139,22 @@ def list_for_bordro(aylik_hakedis_id: int) -> list[dict]:
 @transaction.atomic
 def unapply_from_open_bordro(*, aylik_hakedis_id: int, kurum_id: int, sube_id: int, egitim_yili_id=None, user_id=None) -> dict:
     """Ödeme/onay öncesinde özel ders aktarımını güvenle geri al."""
-    from apps.personel.domain.sozlesme_models import AylikHakedis
+    from apps.personel.domain.sozlesme_models import AylikHakedis, PersonelSozlesme
 
+    meta = (
+        AylikHakedis.objects.filter(
+            pk=aylik_hakedis_id,
+            sozlesme__kurum_id=kurum_id,
+            sozlesme__sube_id=sube_id,
+        )
+        .values_list('sozlesme_id', 'sozlesme__egitim_yili_id')
+        .first()
+    )
+    if not meta or (egitim_yili_id and meta[1] != egitim_yili_id):
+        raise OzelDersError('Bordro bulunamadı.', 'not_found', 404)
+
+    # Kilit sırası standardı: PersonelSozlesme → AylikHakedis → BirebirHakedis
+    PersonelSozlesme.objects.select_for_update().filter(pk=meta[0]).first()
     bordro = (
         AylikHakedis.objects.select_for_update()
         .select_related('sozlesme')

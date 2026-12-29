@@ -360,7 +360,7 @@ class ScheduleNotifyApiTest(TestCase):
             },
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
-        UserRole.objects.update_or_create(user=self.user, defaults={'role': role})
+        UserRole.objects.update_or_create(user=self.user, defaults={'role': role, 'kurum': self.kurum})
         self.client.force_login(self.user)
 
         self.template = ScheduleTemplate.objects.create(

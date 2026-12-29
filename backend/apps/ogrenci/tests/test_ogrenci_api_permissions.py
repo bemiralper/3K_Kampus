@@ -31,6 +31,11 @@ class OgrenciApiPermissionTests(TestCase):
         user = User.objects.create_user(username=f'u_{role_code}', password='x', is_staff=True)
         role = Role.objects.get(code=role_code)
         UserRole.objects.create(user=user, role=role, kurum=self.kurum, must_change_password=False)
+        if role_code != 'meta_wa_reviewer':
+            from apps.personel.domain.models import Personel
+            Personel.objects.create(
+                user=user, kurum=self.kurum, sube=self.sube, ad='Perm', soyad=role_code, aktif_mi=True,
+            )
         self.client.force_login(user)
         return user
 

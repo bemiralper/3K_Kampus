@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useRef, useState, Suspense } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { useFinansPath } from "@/components/finans/FinansPathProvider";
 import MaliHesaplarTree from "./components/MaliHesaplarTree";
@@ -218,7 +219,7 @@ function TanimlarInner({ embedded = false }: { embedded?: boolean }) {
 
 export default function TanimlarClient({ embedded = false }: { embedded?: boolean }) {
   return (
-    <Suspense fallback={<div className="flex justify-center py-16"><div className="w-8 h-8 border-[3px] border-gray-200 border-t-blue-600 rounded-full animate-spin" /></div>}>
+    <Suspense fallback={<PageLoadingCard label="Tanımlar yükleniyor…" />}>
       <TanimlarInner embedded={embedded} />
     </Suspense>
   );

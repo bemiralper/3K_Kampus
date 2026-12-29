@@ -1,9 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import {
   Card, Row, Col, Statistic, Select, DatePicker, Button, Space, Table,
-  Segmented, App as AntApp, Spin, Empty, Tabs, Dropdown,
+  Segmented, App as AntApp, Empty, Tabs, Dropdown,
 } from "antd";
 import type { MenuProps } from "antd";
 import { DownloadOutlined, FilePdfOutlined, FileExcelOutlined } from "@ant-design/icons";
@@ -161,7 +162,7 @@ function AnalizRaporTab() {
       </Card>
 
       {loading ? (
-        <div style={{ padding: 80, textAlign: "center" }}><Spin size="large" /></div>
+        <PageLoadingCard label="Rapor yükleniyor…" />
       ) : !report ? (
         <Empty description="Rapor verisi yok" />
       ) : (
@@ -358,7 +359,7 @@ function VadeBorcRaporTab() {
       </Card>
 
       {loading ? (
-        <div style={{ padding: 80, textAlign: "center" }}><Spin size="large" /></div>
+        <PageLoadingCard label="Rapor yükleniyor…" />
       ) : !report ? (
         <Empty description="Vade borç verisi yok" />
       ) : (

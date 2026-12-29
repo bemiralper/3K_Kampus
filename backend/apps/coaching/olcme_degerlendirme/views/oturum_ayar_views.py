@@ -1,4 +1,5 @@
 """Şube oturum grubu ayarları — seviye varsayılanı ve öğrenci override."""
+from django.db import transaction
 from rest_framework.decorators import api_view, authentication_classes, permission_classes
 from rest_framework.response import Response
 
@@ -28,6 +29,17 @@ def _ctx_or_error(request):
     return ctx, None
 
 
+def _mask_tc(raw: str) -> str:
+    tc = (raw or '').strip()
+    if len(tc) >= 4:
+        return '*' * (len(tc) - 4) + tc[-4:]
+    return ''
+
+
+def _tr_fold(value: str) -> str:
+    return (value or '').replace('İ', 'i').replace('I', 'ı').casefold()
+
+
 def _valid_pref(raw) -> str | None:
     val = (raw or '').strip()
     if val in {ScheduleGroup.HAFTA_ICI, ScheduleGroup.HAFTA_SONU}:
@@ -48,23 +60,33 @@ def oturum_ayarlari_seviyeler(request):
     catalog_ids = {s.id for s in seviyeler_list}
 
     if request.method == 'PUT':
-        items = request.data.get('items') or request.data
+        if isinstance(request.data, dict) and 'items' in request.data:
+            items = request.data.get('items')
+        else:
+            items = request.data
         if not isinstance(items, list):
             return Response({'error': 'Seviye listesi bekleniyor.'}, status=400)
+        updates: list[tuple[int, str]] = []
         for raw in items:
             if not isinstance(raw, dict):
-                continue
+                return Response({'error': 'Geçersiz seviye kaydı.'}, status=400)
+            sev_raw = raw.get('sinif_seviyesi_id')
+            if isinstance(sev_raw, bool):
+                return Response({'error': 'Geçersiz sınıf seviyesi.'}, status=400)
             try:
-                sev_id = int(raw.get('sinif_seviyesi_id'))
+                sev_id = int(sev_raw)
             except (TypeError, ValueError):
-                continue
+                return Response({'error': 'Geçersiz sınıf seviyesi.'}, status=400)
             pref = _valid_pref(raw.get('preference'))
             if not pref or sev_id not in catalog_ids:
-                continue
-            OlcmeSeviyeOturumAyar.objects.update_or_create(
-                sube_id=sube_id, sinif_seviyesi_id=sev_id,
-                defaults={'preference': pref},
-            )
+                return Response({'error': 'Geçersiz oturum grubu veya sınıf seviyesi.'}, status=400)
+            updates.append((sev_id, pref))
+        with transaction.atomic():
+            for sev_id, pref in updates:
+                OlcmeSeviyeOturumAyar.objects.update_or_create(
+                    sube_id=sube_id, sinif_seviyesi_id=sev_id,
+                    defaults={'preference': pref},
+                )
 
     ayarlar = {
         a.sinif_seviyesi_id: a
@@ -129,9 +151,14 @@ def oturum_ayarlari_ogrenciler(request):
             )
 
     paket_id = request.query_params.get('paket_id') or request.data.get('paket_id')
-    try:
-        paket_id = int(paket_id) if paket_id not in (None, '') else None
-    except (TypeError, ValueError):
+    if paket_id not in (None, ''):
+        try:
+            paket_id = int(paket_id)
+        except (TypeError, ValueError):
+            return Response({'error': 'Geçersiz paket seçimi.'}, status=400)
+        if paket_id not in {d.id for d in paketler}:
+            return Response({'error': 'Paket bu şubede bulunamadı.'}, status=404)
+    else:
         paket_id = None
     seviye_id = request.query_params.get('seviye_id')
     try:
@@ -148,10 +175,10 @@ def oturum_ayarlari_ogrenciler(request):
         if k.ogrenci_id in holders
     ]
     if q:
-        ql = q.casefold()
+        ql = _tr_fold(q)
         kayitlar = [
             k for k in kayitlar
-            if ql in f'{k.ogrenci.ad} {k.ogrenci.soyad}'.casefold()
+            if ql in _tr_fold(f'{k.ogrenci.ad} {k.ogrenci.soyad}')
             or ql in (k.ogrenci.tc_kimlik_no or '')
         ]
     seviye_map = {k.ogrenci_id: _seviye_of(k) for k in kayitlar}
@@ -177,7 +204,7 @@ def oturum_ayarlari_ogrenciler(request):
         items.append({
             'ogrenci_id': ogr.pk,
             'full_name': f'{ogr.ad} {ogr.soyad}'.strip(),
-            'tc_kimlik_no': (ogr.tc_kimlik_no or '').strip(),
+            'tc_kimlik_no': _mask_tc(ogr.tc_kimlik_no or ''),
             'sinif': getattr(k.sinif, 'ad', '') or '',
             'sinif_seviyesi_id': sev,
             'sinif_seviyesi': _seviye_ad(k),

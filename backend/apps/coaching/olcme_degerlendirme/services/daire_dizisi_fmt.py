@@ -59,7 +59,10 @@ def _metin(raw: bytes | str) -> str:
     try:
         return raw.decode('utf-8')
     except UnicodeError:
-        return raw.decode('cp1254')
+        try:
+            return raw.decode('cp1254')
+        except UnicodeError as exc:
+            raise ValueError('FMT dosyası karakter kodlaması okunamadı (UTF-8 veya Windows-1254 bekleniyor).') from exc
 
 
 def fmt_oku(raw: bytes | str) -> dict:

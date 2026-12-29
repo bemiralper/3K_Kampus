@@ -2,10 +2,12 @@
 TimeSlot Views
 """
 
-from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.http import JsonResponse
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 
 from apps.academic.interfaces.sube_context import (
     filter_by_sube_id,
@@ -24,7 +26,6 @@ from apps.academic.interfaces.serializers.timeslot import (
 )
 
 
-@csrf_exempt
 @require_http_methods(["GET"])
 @academic_view_permission
 def timeslot_list_api(request):
@@ -55,17 +56,17 @@ def timeslot_list_api(request):
         return JsonResponse({
             'success': True,
             'data': serializer.data,
-            'count': queryset.count()
+            'count': len(serializer.data)
         })
     
-    except Exception as e:
+    except Exception:
+        logger.exception('timeslot_list_api failed')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Ders saatleri yüklenirken bir hata oluştu.'
         }, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @academic_view_permission
 def timeslot_create_api(request):
@@ -105,14 +106,14 @@ def timeslot_create_api(request):
             'success': False,
             'error': 'Geçersiz JSON formatı.'
         }, status=400)
-    except Exception as e:
+    except Exception:
+        logger.exception('timeslot_create_api failed')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Ders saati oluşturulurken bir hata oluştu.'
         }, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @academic_view_permission
 def timeslot_bulk_create_api(request):
@@ -152,14 +153,14 @@ def timeslot_bulk_create_api(request):
             'success': False,
             'error': 'Geçersiz JSON formatı.'
         }, status=400)
-    except Exception as e:
+    except Exception:
+        logger.exception('timeslot_bulk_create_api failed')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Ders saatleri oluşturulurken bir hata oluştu.'
         }, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["GET"])
 @academic_view_permission
 def timeslot_detail_api(request, timeslot_id):
@@ -179,14 +180,14 @@ def timeslot_detail_api(request, timeslot_id):
             'data': serializer.data
         })
     
-    except Exception as e:
+    except Exception:
+        logger.exception('timeslot_detail_api failed')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Ders saati yüklenirken bir hata oluştu.'
         }, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["PUT", "PATCH"])
 @academic_view_permission
 def timeslot_update_api(request, timeslot_id):
@@ -227,14 +228,14 @@ def timeslot_update_api(request, timeslot_id):
             'success': False,
             'error': 'Geçersiz JSON formatı.'
         }, status=400)
-    except Exception as e:
+    except Exception:
+        logger.exception('timeslot_update_api failed')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Ders saati güncellenirken bir hata oluştu.'
         }, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["DELETE"])
 @academic_view_permission
 def timeslot_delete_api(request, timeslot_id):
@@ -254,14 +255,14 @@ def timeslot_delete_api(request, timeslot_id):
             'message': 'Ders saati başarıyla silindi.'
         })
     
-    except Exception as e:
+    except Exception:
+        logger.exception('timeslot_delete_api failed')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Ders saati silinirken bir hata oluştu.'
         }, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @academic_view_permission
 def timeslot_reorder_api(request):
@@ -316,14 +317,14 @@ def timeslot_reorder_api(request):
             'success': False,
             'error': 'Geçersiz JSON formatı.'
         }, status=400)
-    except Exception as e:
+    except Exception:
+        logger.exception('timeslot_reorder_api failed')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Ders saatleri sıralanırken bir hata oluştu.'
         }, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["GET"])
 @academic_view_permission
 def timeslot_by_template_api(request, template_id):
@@ -353,14 +354,14 @@ def timeslot_by_template_api(request, template_id):
             }
         })
     
-    except Exception as e:
+    except Exception:
+        logger.exception('timeslot_by_template_api failed')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Ders saatleri yüklenirken bir hata oluştu.'
         }, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["DELETE"])
 @academic_view_permission
 def timeslot_bulk_delete_api(request, template_id):
@@ -385,10 +386,11 @@ def timeslot_bulk_delete_api(request, template_id):
             'deleted_count': deleted_count
         })
     
-    except Exception as e:
+    except Exception:
+        logger.exception('timeslot_bulk_delete_api failed')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Ders saatleri silinirken bir hata oluştu.'
         }, status=500)
 
 
@@ -396,7 +398,6 @@ def timeslot_bulk_delete_api(request, template_id):
 # SLOT GENERATOR ENDPOINTS
 # =====================================================
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @academic_view_permission
 def timeslot_generate_preview_api(request):
@@ -483,14 +484,14 @@ def timeslot_generate_preview_api(request):
             'success': False,
             'error': 'Zaman şablonu bulunamadı.'
         }, status=404)
-    except Exception as e:
+    except Exception:
+        logger.exception('timeslot_generate_preview_api failed')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Ders saati önizlemesi oluşturulurken bir hata oluştu.'
         }, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @academic_view_permission
 def timeslot_generate_create_api(request):
@@ -579,25 +580,29 @@ def timeslot_generate_create_api(request):
             'success': False,
             'error': 'Zaman şablonu bulunamadı.'
         }, status=404)
-    except Exception as e:
+    except Exception:
+        logger.exception('timeslot_generate_create_api failed')
         return JsonResponse({
             'success': False,
-            'error': str(e)
+            'error': 'Ders saatleri üretilirken bir hata oluştu.'
         }, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @academic_view_permission
 def timeslot_bulk_shift_api(request):
     """POST /api/academic/timeslots/bulk-shift/"""
     try:
-        from datetime import datetime, timedelta
+        from datetime import time as time_cls
         from django.core.exceptions import ValidationError
+        from django.db import transaction
 
-        data = json.loads(request.body)
+        data = json.loads(request.body or '{}')
         template_id = data.get('template_id')
-        minutes = int(data.get('minutes', 0))
+        try:
+            minutes = int(data.get('minutes', 0))
+        except (TypeError, ValueError):
+            return JsonResponse({'success': False, 'error': 'minutes geçerli bir sayı olmalıdır.'}, status=400)
 
         if not template_id:
             return JsonResponse({'success': False, 'error': 'template_id zorunludur.'}, status=400)
@@ -608,16 +613,21 @@ def timeslot_bulk_shift_api(request):
         if gate_err:
             return gate_err
 
-        slots = list(TimeSlot.objects.filter(schedule_template=template, is_active=True).order_by('order'))
-        delta = timedelta(minutes=minutes)
-
-        for slot in slots:
-            base = datetime.combine(datetime.today(), slot.start_time)
-            slot.start_time = (base + delta).time()
-            base_end = datetime.combine(datetime.today(), slot.end_time)
-            slot.end_time = (base_end + delta).time()
-            slot.full_clean()
-            slot.save()
+        with transaction.atomic():
+            slots = list(
+                TimeSlot.objects.select_for_update().filter(
+                    schedule_template=template, is_active=True,
+                ).order_by('order')
+            )
+            for slot in slots:
+                start_total = slot.start_time.hour * 60 + slot.start_time.minute + minutes
+                end_total = slot.end_time.hour * 60 + slot.end_time.minute + minutes
+                if start_total < 0 or end_total >= 24 * 60:
+                    raise ValidationError('Kaydırma gün sınırını (00:00–23:59) aşıyor.')
+                slot.start_time = time_cls(start_total // 60, start_total % 60)
+                slot.end_time = time_cls(end_total // 60, end_total % 60)
+                slot.full_clean()
+                slot.save()
 
         serializer = TimeSlotSerializer(slots, many=True)
         return JsonResponse({
@@ -629,22 +639,27 @@ def timeslot_bulk_shift_api(request):
         return JsonResponse({'success': False, 'error': 'Geçersiz JSON formatı.'}, status=400)
     except ValidationError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Exception:
+        logger.exception('timeslot_bulk_shift_api failed')
+        return JsonResponse({'success': False, 'error': 'Saatler kaydırılırken bir hata oluştu.'}, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @academic_view_permission
 def timeslot_bulk_duration_api(request):
     """POST /api/academic/timeslots/bulk-duration/"""
     try:
-        from datetime import datetime, timedelta
+        from datetime import time as time_cls
+        from django.core.exceptions import ValidationError
+        from django.db import transaction
         from apps.academic.domain.timeslot import SlotType
 
-        data = json.loads(request.body)
+        data = json.loads(request.body or '{}')
         template_id = data.get('template_id')
-        duration = int(data.get('duration', 0))
+        try:
+            duration = int(data.get('duration', 0))
+        except (TypeError, ValueError):
+            return JsonResponse({'success': False, 'error': 'duration geçerli bir sayı olmalıdır.'}, status=400)
         slot_type = data.get('slot_type', SlotType.LESSON)
 
         if not template_id or duration <= 0:
@@ -654,17 +669,19 @@ def timeslot_bulk_duration_api(request):
         if gate_err:
             return gate_err
 
-        slots = list(
-            TimeSlot.objects.filter(
-                schedule_template=template, is_active=True, slot_type=slot_type,
-            ).order_by('order'),
-        )
-
-        for slot in slots:
-            base = datetime.combine(datetime.today(), slot.start_time)
-            slot.end_time = (base + timedelta(minutes=duration)).time()
-            slot.full_clean()
-            slot.save()
+        with transaction.atomic():
+            slots = list(
+                TimeSlot.objects.select_for_update().filter(
+                    schedule_template=template, is_active=True, slot_type=slot_type,
+                ).order_by('order'),
+            )
+            for slot in slots:
+                end_total = slot.start_time.hour * 60 + slot.start_time.minute + duration
+                if end_total >= 24 * 60:
+                    raise ValidationError('Yeni süre gün sınırını (23:59) aşıyor.')
+                slot.end_time = time_cls(end_total // 60, end_total % 60)
+                slot.full_clean()
+                slot.save()
 
         serializer = TimeSlotSerializer(slots, many=True)
         return JsonResponse({
@@ -674,6 +691,9 @@ def timeslot_bulk_duration_api(request):
         })
     except json.JSONDecodeError:
         return JsonResponse({'success': False, 'error': 'Geçersiz JSON formatı.'}, status=400)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except ValidationError as e:
+        return JsonResponse({'success': False, 'error': str(e)}, status=400)
+    except Exception:
+        logger.exception('timeslot_bulk_duration_api failed')
+        return JsonResponse({'success': False, 'error': 'Slot süreleri güncellenirken bir hata oluştu.'}, status=500)
 

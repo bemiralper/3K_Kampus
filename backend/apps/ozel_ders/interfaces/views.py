@@ -1,3 +1,6 @@
+from decimal import Decimal, ROUND_HALF_UP
+import logging
+
 from django.http import JsonResponse
 from django.views.decorators.http import require_http_methods
 
@@ -24,8 +27,11 @@ from apps.ozel_ders.services import resmi_tatil_karar_service
 from apps.ozel_ders.services import ogrenci_ozel_ders_dashboard
 from apps.ozel_ders.services import student_lesson_summary
 from apps.ozel_ders.services import ders_rapor_pdf, ders_tatil_service, haftalik_program_pdf
+from apps.ozel_ders.services import scope_guard
 from apps.ozel_ders.services.errors import OzelDersError
 from django.db import IntegrityError
+
+logger = logging.getLogger(__name__)
 
 from shared.api_helpers import require_api_login
 from shared.permissions import (
@@ -305,6 +311,16 @@ def ogrenci_ozet_donem(request, ogrenci_id: int):
     try:
         start = parse_date_field(request.GET.get('start_date'))
         end = parse_date_field(request.GET.get('end_date'))
+        if (start is None) != (end is None):
+            return JsonResponse(
+                {'success': False, 'error': 'start_date ve end_date birlikte gönderilmelidir.'},
+                status=400,
+            )
+        if start and end and end < start:
+            return JsonResponse(
+                {'success': False, 'error': 'Bitiş tarihi başlangıçtan önce olamaz.'},
+                status=400,
+            )
         data = student_lesson_summary.calculate_student_private_lesson_summary(
             ogrenci_id=ogrenci_id,
             kurum_id=ctx['kurum_id'],
@@ -722,8 +738,8 @@ def oturum_list_create(request):
                         user=request.user,
                         ogrenci_id=_int_or_none(request.GET.get('ogrenci_id')),
                     )
-                except (OzelDersError, IntegrityError):
-                    pass
+                except (OzelDersError, IntegrityError) as exc:
+                    logger.warning('oturum_list_create materialize skipped: %s', exc)
             data = oturum_service.list_oturumlar(
                 kurum_id=ctx['kurum_id'],
                 sube_id=ctx['sube_id'],
@@ -792,6 +808,61 @@ def oturum_set_durum(request, oturum_id):
             user=request.user,
         )
         return JsonResponse({'success': True, 'data': oturum_service.serialize_oturum(o)})
+    except OzelDersError as exc:
+        return error_response(exc)
+
+
+@ozel_ders_api(methods=['POST'])
+def oturum_toplu_durum(request):
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    try:
+        body = json_body(request)
+        rows = oturum_service.toplu_set_durum(
+            body.get('ids') or [],
+            body.get('durum') or 'ISLENDI',
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            notes=body.get('notes'),
+            user=request.user,
+        )
+        return JsonResponse({
+            'success': True,
+            'data': {
+                'updated_count': len(rows),
+                'sessions': [oturum_service.serialize_oturum(o, include_bildirimler=False) for o in rows],
+            },
+        })
+    except OzelDersError as exc:
+        return error_response(exc)
+
+
+@ozel_ders_api(methods=['GET'])
+def ogretmen_gunluk_doluluk(request):
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    ogretmen_id = _int_or_none(request.GET.get('ogretmen_id'))
+    if not ogretmen_id or ogretmen_id <= 0:
+        return JsonResponse({'success': False, 'error': 'Geçerli ogretmen_id zorunludur.'}, status=400)
+    raw_gun = request.GET.get('gun')
+    gun = _int_or_none(raw_gun)
+    if raw_gun not in (None, '') and (gun is None or not 1 <= gun <= 7):
+        return JsonResponse({'success': False, 'error': 'gun 1–7 arasında olmalıdır.'}, status=400)
+    raw_date = request.GET.get('date') or None
+    if raw_date is not None:
+        parse_date_field(raw_date)
+    try:
+        scope_guard.ensure_ogretmen(ogretmen_id, kurum_id=ctx['kurum_id'])
+        blocks = oturum_service.teacher_day_schedule(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            ogretmen_id=ogretmen_id,
+            gun=gun,
+            session_date=raw_date,
+        )
+        return JsonResponse({'success': True, 'data': blocks})
     except OzelDersError as exc:
         return error_response(exc)
 
@@ -885,12 +956,31 @@ def _hakedis_access(user):
     }
 
 
+def _can_view_hakedis(user, access=None):
+    if getattr(user, 'is_superuser', False) or getattr(user, 'is_staff', False):
+        return True
+    access = access if access is not None else _hakedis_access(user)
+    return bool(
+        access['can_approve']
+        or access['can_manage']
+        or user_has_permission(user, 'personel.manage')
+    )
+
+
+def _hakedis_json_row(row: dict) -> dict:
+    return {
+        **row,
+        'birim_ucret': float(Decimal(str(row['birim_ucret'])).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)),
+        'tutar': float(Decimal(str(row['tutar'])).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)),
+    }
+
+
 @require_api_login
 @require_http_methods(['GET'])
 @guard_bad_input
 def hakedis_list(request):
     access = _hakedis_access(request.user)
-    if not (access['can_approve'] or user_has_module_permission(request.user, 'ozel_ders')):
+    if not _can_view_hakedis(request.user, access):
         return JsonResponse({'success': False, 'error': 'Hakediş görüntüleme yetkisi yok.'}, status=403)
     ctx, err = mandatory_ozel_ders_context(request)
     if err:
@@ -965,17 +1055,34 @@ def hakedis_list(request):
             lessons[row['ders']] = {'ad': row['ders_ad'], 'kisa_ad': row['ders_kisa_ad']}
             if row['durum'] == 'ONAYLANDI' and (not teacher or row['ogretmen'] == teacher):
                 approved_for_transfer += 1
+        filtered_total = sum(
+            (Decimal(str(row['tutar'])) for row in filtered if row['durum'] != 'IPTAL'),
+            Decimal('0.00'),
+        ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        period_total = sum(
+            (Decimal(str(row['tutar'])) for row in data if row['durum'] != 'IPTAL'),
+            Decimal('0.00'),
+        ).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
         metadata = {
             'page': page_number, 'filtered_count': len(filtered), 'period_count': len(data),
-            'filtered_total': sum(round(row['tutar'] * 100) for row in filtered if row['durum'] != 'IPTAL') / 100,
-            'period_total': sum(round(row['tutar'] * 100) for row in data if row['durum'] != 'IPTAL') / 100,
+            'filtered_total': float(filtered_total),
+            'period_total': float(period_total),
             'counts': counts, 'approved_for_transfer': approved_for_transfer,
             'teachers': list(teachers.items()), 'students': list(students.items()),
             'lessons': list(lessons.items()),
         }
-        response = JsonResponse({'success': True, 'data': page_rows, 'capabilities': access, 'pagination': metadata})
+        response = JsonResponse({
+            'success': True,
+            'data': [_hakedis_json_row(row) for row in page_rows],
+            'capabilities': access,
+            'pagination': metadata,
+        })
     else:
-        response = JsonResponse({'success': True, 'data': data, 'capabilities': access})
+        response = JsonResponse({
+            'success': True,
+            'data': [_hakedis_json_row(row) for row in data],
+            'capabilities': access,
+        })
     response['Cache-Control'] = 'private, no-store'
     return response
 
@@ -991,7 +1098,7 @@ def hakedis_approve(request, hakedis_id):
         return err
     try:
         row = hakedis_service.approve_hakedis(hakedis_id, **ctx, user_id=request.user.pk)
-        return JsonResponse({'success': True, 'data': hakedis_service.serialize_hakedis(row)})
+        return JsonResponse({'success': True, 'data': _hakedis_json_row(hakedis_service.serialize_hakedis(row))})
     except OzelDersError as exc:
         return error_response(exc)
 
@@ -1032,7 +1139,7 @@ def hakedis_cancel(request, hakedis_id, undo=False, restore=False):
             hakedis_id, **ctx, user_id=request.user.pk, reason=json_body(request).get('gerekce', ''),
             undo=undo, restore=restore,
         )
-        return JsonResponse({'success': True, 'data': hakedis_service.serialize_hakedis(row)})
+        return JsonResponse({'success': True, 'data': _hakedis_json_row(hakedis_service.serialize_hakedis(row))})
     except OzelDersError as exc:
         return error_response(exc)
 
@@ -1046,7 +1153,36 @@ def hakedis_recalculate(request, oturum_id):
         return err
     try:
         row = hakedis_service.recalculate_for_session(oturum_id, **ctx, user_id=request.user.pk)
-        return JsonResponse({'success': True, 'data': hakedis_service.serialize_hakedis(row)})
+        return JsonResponse({'success': True, 'data': _hakedis_json_row(hakedis_service.serialize_hakedis(row))})
+    except OzelDersError as exc:
+        return error_response(exc)
+
+
+@require_module_permission('ozel_ders', manage_only=True)
+@require_http_methods(['POST'])
+@guard_bad_input
+def hakedis_bulk_recalculate(request):
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    body = json_body(request)
+    yil = _int_or_none(body.get('yil'))
+    ay = _int_or_none(body.get('ay'))
+    raw_teacher = body.get('ogretmen_id')
+    teacher = None
+    if raw_teacher not in (None, ''):
+        teacher = _int_or_none(raw_teacher)
+        if teacher is None or teacher <= 0:
+            return JsonResponse({'success': False, 'error': 'Geçersiz ogretmen_id.'}, status=400)
+    if not yil or not ay or not 2000 <= yil <= 2100 or not 1 <= ay <= 12:
+        return JsonResponse({'success': False, 'error': 'Geçerli yıl ve ay girin.'}, status=400)
+    try:
+        if teacher:
+            scope_guard.ensure_ogretmen(teacher, kurum_id=ctx['kurum_id'])
+        result = hakedis_service.bulk_recalculate_month(
+            **ctx, yil=yil, ay=ay, ogretmen_id=teacher, user_id=request.user.pk,
+        )
+        return JsonResponse({'success': True, 'data': result})
     except OzelDersError as exc:
         return error_response(exc)
 
@@ -1080,9 +1216,7 @@ def hakedis_bordro_aktar(request, preview=False):
 def hakedis_for_bordro(request, aylik_hakedis_id):
     from apps.personel.domain.sozlesme_models import AylikHakedis
 
-    if not (user_has_permission(request.user, 'personel.manage')
-            or user_has_module_permission(request.user, 'ozel_ders')
-            or _hakedis_access(request.user)['can_approve']):
+    if not _can_view_hakedis(request.user):
         return JsonResponse({'success': False, 'error': 'Bordro ayrıntısı yetkisi yok.'}, status=403)
     ctx, err = mandatory_ozel_ders_context(request)
     if err:
@@ -1094,7 +1228,10 @@ def hakedis_for_bordro(request, aylik_hakedis_id):
         qs = qs.filter(sozlesme__egitim_yili_id=ctx['egitim_yili_id'])
     if not qs.exists():
         return JsonResponse({'success': False, 'error': 'Aylık hakediş bulunamadı.'}, status=404)
-    return JsonResponse({'success': True, 'data': bordro_bridge.list_for_bordro(aylik_hakedis_id)})
+    return JsonResponse({
+        'success': True,
+        'data': [_hakedis_json_row(row) for row in bordro_bridge.list_for_bordro(aylik_hakedis_id)],
+    })
 
 
 # ─── Premium kota ───────────────────────────────────────────
@@ -1176,6 +1313,7 @@ def effective_ucret_rules(request):
 
 @require_module_permission('ozel_ders', manage_only=True)
 @require_http_methods(['POST'])
+@guard_bad_input
 def seed_ucret_kurallari(request):
     ctx, err = mandatory_ozel_ders_context(request)
     if err:

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertTriangle, Inbox, PhoneCall } from "lucide-react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { CommConfirmDialog, CommConfirmState, CommunicationPageShell } from "@/components/communication";
 import "@/components/communication/communication.css";
 import {
@@ -262,7 +263,7 @@ export default function WhatsAppHesaplariClient() {
         icon={<PhoneCall size={20} strokeWidth={2} />}
         breadcrumbs={[{ label: "İletişim", href: "/admin/iletisim/sohbetler" }, { label: "WhatsApp Hatları" }]}
       >
-        <p className="comm-route-fallback">Hatlar yükleniyor…</p>
+        <PageLoadingCard label="WhatsApp hatları yükleniyor…" />
       </CommunicationPageShell>
     );
   }

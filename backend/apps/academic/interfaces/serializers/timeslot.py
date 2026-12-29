@@ -87,10 +87,10 @@ class TimeSlotCreateSerializer(serializers.ModelSerializer):
         - Aynı şablonda sıra çakışması kontrolü
         - Zaman çakışması kontrolü
         """
-        start_time = attrs.get('start_time')
-        end_time = attrs.get('end_time')
-        schedule_template = attrs.get('schedule_template')
-        order = attrs.get('order')
+        start_time = attrs.get('start_time') or (self.instance.start_time if self.instance else None)
+        end_time = attrs.get('end_time') or (self.instance.end_time if self.instance else None)
+        schedule_template = attrs.get('schedule_template') or (self.instance.schedule_template if self.instance else None)
+        order = attrs.get('order') if 'order' in attrs else (self.instance.order if self.instance else None)
 
         # Başlangıç < Bitiş kontrolü
         if start_time and end_time:
@@ -159,8 +159,8 @@ class TimeSlotUpdateSerializer(TimeSlotCreateSerializer):
     TimeSlot güncelleme için serializer
     """
     class Meta(TimeSlotCreateSerializer.Meta):
+        read_only_fields = ['schedule_template']
         extra_kwargs = {
-            'schedule_template': {'required': False},
             'slot_type': {'required': False},
             'is_active': {'required': False}
         }
@@ -199,33 +199,33 @@ class TimeSlotBulkCreateSerializer(serializers.Serializer):
         return value
 
     def create(self, validated_data):
+        from django.db import transaction
         from apps.academic.domain.schedule_template import ScheduleTemplate
-        
+
         template = ScheduleTemplate.objects.get(pk=validated_data['schedule_template_id'])
         created_slots = []
-        
-        for slot_data in validated_data['time_slots']:
-            # Zaman parse et
-            start_time = slot_data['start_time']
-            end_time = slot_data['end_time']
-            
-            # String ise parse et
-            if isinstance(start_time, str):
-                start_time = datetime.strptime(start_time, '%H:%M').time()
-            if isinstance(end_time, str):
-                end_time = datetime.strptime(end_time, '%H:%M').time()
-            
-            slot = TimeSlot.objects.create(
-                schedule_template=template,
-                name=slot_data['name'],
-                start_time=start_time,
-                end_time=end_time,
-                order=slot_data['order'],
-                slot_type=slot_data.get('slot_type', SlotType.LESSON),
-                is_active=slot_data.get('is_active', True)
-            )
-            created_slots.append(slot)
-        
+
+        with transaction.atomic():
+            for slot_data in validated_data['time_slots']:
+                start_time = slot_data['start_time']
+                end_time = slot_data['end_time']
+
+                if isinstance(start_time, str):
+                    start_time = datetime.strptime(start_time, '%H:%M').time()
+                if isinstance(end_time, str):
+                    end_time = datetime.strptime(end_time, '%H:%M').time()
+
+                slot = TimeSlot.objects.create(
+                    schedule_template=template,
+                    name=slot_data['name'],
+                    start_time=start_time,
+                    end_time=end_time,
+                    order=slot_data['order'],
+                    slot_type=slot_data.get('slot_type', SlotType.LESSON),
+                    is_active=slot_data.get('is_active', True)
+                )
+                created_slots.append(slot)
+
         return created_slots
 
 

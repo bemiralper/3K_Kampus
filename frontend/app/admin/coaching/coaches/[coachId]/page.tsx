@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import Link from 'next/link';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchCoach, fetchCoachStats, fetchCoachStudents,
   fetchAssignments, fetchAvailableStudents, bulkAssignStudents, removeAssignment,
@@ -325,7 +326,7 @@ export default function CoachDetailPage() {
 
           {/* Tablo */}
           {loadingAssignments ? (
-            <div style={{ padding: '48px', textAlign: 'center', color: '#6b7280' }}>Yükleniyor...</div>
+            <PageLoadingCard variant="inline" label="Öğrenci atamaları yükleniyor…" />
           ) : assignments.length === 0 ? (
             <div style={{ padding: '48px', textAlign: 'center' }}>
               <div style={{ width: '64px', height: '64px', borderRadius: '50%', backgroundColor: '#eff6ff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '28px', margin: '0 auto 16px' }}>📚</div>

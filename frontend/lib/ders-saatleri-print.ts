@@ -345,13 +345,15 @@ export function buildDersSaatiSablonPrintHtml(
 </body></html>`;
 }
 
-export function openDersSaatiSablonPrintWindow(html: string): void {
+export function openDersSaatiSablonPrintWindow(html: string): boolean {
   const w = window.open('', '_blank');
-  if (!w) return;
-  w.document.write(html);
-  w.document.close();
-  w.focus();
+  if (!w) return false;
   w.onload = () => {
     w.print();
   };
+  w.document.open();
+  w.document.write(html);
+  w.document.close();
+  w.focus();
+  return true;
 }

@@ -67,10 +67,6 @@ from .views.scoring_settings_views import (
 from .views.oturum_ayar_views import (
     oturum_ayarlari_seviyeler, oturum_ayarlari_ogrenciler,
 )
-from .views.optik_form_views import (
-    optik_form_list, optik_form_detail, optik_form_alanlar, optik_form_onizleme,
-    exam_optik_yazdir,
-)
 from .views.optik_daire_views import (
     optik_daire_list, optik_daire_detail, optik_daire_belge, optik_daire_kopyala,
     optik_daire_layout,
@@ -141,11 +137,7 @@ urlpatterns = [
     path('puan-ayarlari/katsayilar/<int:year>/reset/', puan_ayarlari_reset, name='olcme-puan-katsayilar-reset'),
     path('oturum-ayarlari/seviyeler/', oturum_ayarlari_seviyeler, name='olcme-oturum-seviyeler'),
     path('oturum-ayarlari/ogrenciler/', oturum_ayarlari_ogrenciler, name='olcme-oturum-ogrenciler'),
-    path('optik-formlar/', optik_form_list, name='optik-form-list'),
-    path('optik-formlar/<int:form_pk>/', optik_form_detail, name='optik-form-detail'),
-    path('optik-formlar/<int:form_pk>/alanlar/', optik_form_alanlar, name='optik-form-alanlar'),
-    path('optik-formlar/<int:form_pk>/onizleme/', optik_form_onizleme, name='optik-form-onizleme'),
-    path('exams/<int:exam_pk>/optik-yazdir/', exam_optik_yazdir, name='exam-optik-yazdir'),
+    # Legacy optik_form_views rotaları kaldırıldı (yerine optik-daire-sablonlar kullanılıyor).
     path('optik-daire-sablonlar/veri-kaynaklari/', optik_daire_veri_kaynaklari, name='optik-daire-kaynaklar'),
     path('optik-yazici-profilleri/', optik_yazici_profilleri, name='optik-yazici-profilleri'),
     path('optik-yazici-profilleri/<int:profil_pk>/', optik_yazici_profili_detail, name='optik-yazici-profili-detail'),

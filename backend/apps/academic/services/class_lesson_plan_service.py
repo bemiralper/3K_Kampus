@@ -15,6 +15,7 @@ from apps.academic.services.active_academic_year import (
     MultipleActiveAcademicYearsError
 )
 from apps.academic.services.teacher_availability_service import (
+    get_contract_status_map,
     get_teacher_gorevlendirme,
     is_ogretmen_gorevlendirme,
 )
@@ -141,6 +142,26 @@ class ClassLessonPlanService:
             )
 
         if ogretmen_id:
+            from apps.personel.domain.models import Personel
+            from apps.personel.domain.sozlesme_models import SozlesmeDurumu
+
+            teacher = Personel.objects.filter(pk=ogretmen_id).first()
+            if not teacher or not teacher.aktif_mi:
+                raise ClassLessonPlanValidationError(
+                    'Pasif personele ders atanamaz. Aktif bir öğretmen seçin.',
+                    'ogretmen',
+                )
+            status_map = get_contract_status_map(
+                kurum_id=sinif.kurum_id,
+                sube_id=sinif.sube_id,
+                egitim_yili_id=active_year.id,
+                personel_ids=[ogretmen_id],
+            )
+            if status_map.get(ogretmen_id) == SozlesmeDurumu.FESHEDILDI:
+                raise ClassLessonPlanValidationError(
+                    'Sözleşmesi feshedilmiş öğretmene yeni ders atanamaz.',
+                    'ogretmen',
+                )
             gorev = get_teacher_gorevlendirme(
                 ogretmen_id,
                 kurum_id=sinif.kurum_id,
@@ -273,7 +294,7 @@ class ClassLessonPlanService:
 
         if 'ogretmen_id' in data:
             ogretmen_id = data.get('ogretmen_id')
-            if ogretmen_id:
+            if ogretmen_id and ogretmen_id != plan.ogretmen_id:
                 self._validate_relations(
                     term_id=plan.term_id,
                     sinif_id=plan.sinif_id,

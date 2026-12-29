@@ -1,11 +1,24 @@
+import fs from "node:fs";
+import path from "node:path";
 import "./globals.css";
 import type { ReactNode } from "react";
 import type { Metadata, Viewport } from "next";
 import { AuthProvider } from "@/lib/contexts/AuthContext";
 import AppShellWithAuth from "@/components/layout/AppShellWithAuth";
 import ChunkLoadRecovery from "@/components/ChunkLoadRecovery";
+import UpdateNotifier from "@/components/UpdateNotifier";
 import PublicMarketingIntegrations from "@/components/landing/PublicMarketingIntegrations";
 import { getLandingPageData } from "@/lib/landing-page-data";
+
+function readServerBuildId(): string {
+  try {
+    const id = fs.readFileSync(path.join(process.cwd(), ".next", "BUILD_ID"), "utf8").trim();
+    if (id) return id;
+  } catch {
+    /* dev or missing BUILD_ID */
+  }
+  return process.env.NEXT_PUBLIC_APP_VERSION || "dev";
+}
 
 /**
  * Meta Business domain verification (https://3kkampus.com/)
@@ -68,6 +81,7 @@ async function resolveFacebookAppId(): Promise<string> {
 
 export default async function RootLayout({ children }: { children: ReactNode }) {
   const facebookAppId = await resolveFacebookAppId();
+  const buildId = readServerBuildId();
 
   return (
     <html lang="tr">
@@ -87,6 +101,7 @@ export default async function RootLayout({ children }: { children: ReactNode }) 
       <body>
         <PublicMarketingIntegrations />
         <ChunkLoadRecovery />
+        <UpdateNotifier initialVersion={buildId} />
         <AuthProvider>
           <AppShellWithAuth>{children}</AppShellWithAuth>
         </AuthProvider>

@@ -30,7 +30,9 @@ export function useGoruntulemeContext() {
   const [booting, setBooting] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const ready = Boolean(initialized && activeKurum && activeSube);
+  const kurumId = activeKurum?.id ?? null;
+  const subeId = activeSube?.id ?? null;
+  const ready = Boolean(initialized && kurumId && subeId);
 
   const boot = useCallback(async () => {
     if (!ready) {
@@ -39,17 +41,20 @@ export function useGoruntulemeContext() {
     }
     setBooting(true);
     setError(null);
+    setTermId(null);
+    setCalendarId(null);
+    setCalendars([]);
     try {
       const ctx = await fetchClassLessonPlanContext();
       setContext(ctx);
-      setTermId((prev) => prev ?? ctx.active_term_id ?? ctx.terms[0]?.id ?? null);
+      setTermId(ctx.active_term_id ?? ctx.terms[0]?.id ?? null);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Bağlam yüklenemedi');
       setContext(null);
     } finally {
       setBooting(false);
     }
-  }, [ready]);
+  }, [ready, kurumId, subeId]);
 
   useEffect(() => {
     boot();

@@ -110,6 +110,7 @@ export default function GoruntulemeExportModal({
           await downloadScheduleExportFile({
             ...common,
             format: 'pdf',
+            layout,
             color_by: 'ders',
           });
         } catch {
@@ -144,7 +145,7 @@ export default function GoruntulemeExportModal({
       onOk={runExport}
       confirmLoading={exporting}
       okText="İndir"
-      destroyOnClose
+      destroyOnHidden
       centered
       width={560}
     >

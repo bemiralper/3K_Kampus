@@ -1,6 +1,7 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
+import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
 import { apiFetch } from '@/lib/api';
 import {
   fetchPremiumKota,
@@ -9,8 +10,9 @@ import {
   type PremiumKota,
 } from '@/lib/ozel-ders-api';
 import { useOzelDersMeta } from './useOzelDersMeta';
+import { useKurum } from '@/lib/contexts/KurumContext';
 import { useOzelDersToast } from './OzelDersToast';
-import { Badge, EmptyState, PageHeader } from './ozelDersUi';
+import { Badge, EmptyState } from './ozelDersUi';
 import { IconClock, IconPlus, IconStar, IconTrash, IconWand } from './icons';
 import './ozel-ders.css';
 
@@ -18,7 +20,10 @@ type PremiumPaketBrief = { id: number; ad: string; kod: string };
 
 export default function PremiumPaketlerClient() {
   const { meta, ready, error: metaError } = useOzelDersMeta();
+  const { activeKurum, activeSube } = useKurum();
+  const contextKey = `${activeKurum?.id ?? ''}:${activeSube?.id ?? ''}`;
   const { show, node: toastNode } = useOzelDersToast();
+  const uid = useId();
 
   const [paketler, setPaketler] = useState<PremiumPaketBrief[]>([]);
   const [paketId, setPaketId] = useState<number | null>(null);
@@ -33,6 +38,10 @@ export default function PremiumPaketlerClient() {
 
   const loadPaketler = useCallback(async () => {
     if (!ready) return;
+    setPaketler([]);
+    setPaketId(null);
+    setKotalar([]);
+    setSuggestions([]);
     const res = await apiFetch<{
       success?: boolean;
       data?: PremiumPaketBrief[] | { results?: PremiumPaketBrief[] };
@@ -45,8 +54,8 @@ export default function PremiumPaketlerClient() {
         ? (raw as { results: PremiumPaketBrief[] }).results
         : [];
     setPaketler(list as PremiumPaketBrief[]);
-    setPaketId((prev) => prev ?? (list[0] as PremiumPaketBrief)?.id ?? null);
-  }, [ready]);
+    setPaketId((list[0] as PremiumPaketBrief)?.id ?? null);
+  }, [ready, contextKey]);
 
   const paketRef = useRef<number | null>(null);
   paketRef.current = paketId;
@@ -83,7 +92,7 @@ export default function PremiumPaketlerClient() {
   }, [loadPaketler, show]);
 
   useEffect(() => {
-    loadKota();
+    void loadKota();
   }, [loadKota]);
 
   async function onSave(e: React.FormEvent) {
@@ -96,11 +105,29 @@ export default function PremiumPaketlerClient() {
         .filter((r) => r.ders_id)
         .map((r) => ({
           ders_id: Number(r.ders_id),
-          haftalik_adet: Number(r.haftalik_adet || 1),
-          varsayilan_sure_dk: Number(r.varsayilan_sure_dk || 60),
+          haftalik_adet: Math.max(1, Number(r.haftalik_adet || 1)),
+          varsayilan_sure_dk: Math.max(15, Number(r.varsayilan_sure_dk || 60)),
         }));
+      const seenDers = new Set<number>();
+      for (const item of payload) {
+        if (seenDers.has(item.ders_id)) {
+          show('Aynı ders birden fazla satırda seçilemez.', 'error');
+          setSaving(false);
+          return;
+        }
+        seenDers.add(item.ders_id);
+      }
       const data = await setPremiumKota(target, payload);
-      if (paketRef.current === target) setKotalar(data);
+      if (paketRef.current === target) {
+        setKotalar(data);
+        setRows(
+          data.map((k) => ({
+            ders_id: String(k.ders),
+            haftalik_adet: String(k.haftalik_adet),
+            varsayilan_sure_dk: String(k.varsayilan_sure_dk),
+          })),
+        );
+      }
       show('Kota kaydedildi.');
     } catch (err) {
       show(err instanceof Error ? err.message : 'Kayıt başarısız', 'error');
@@ -131,46 +158,36 @@ export default function PremiumPaketlerClient() {
     <div className="od-scope">
       {toastNode}
 
-      <PageHeader
-        icon={<IconStar size={19} />}
-        title="Premium Paketler"
-        description="Premium paketlerin haftalık ders kotalarını tanımlayın (örn. 2 Matematik, 1 Fizik). Satış fiyatı Eğitim Paketleri ekranından yönetilir."
-        actions={
-          <button type="button" className="od-btn od-btn-secondary" onClick={onSuggest} disabled={!paketId || suggesting}>
-            <IconWand size={15} /> {suggesting ? 'Öneri hazırlanıyor…' : 'Şablon Öner'}
-          </button>
-        }
-      />
-
       {metaError && <div className="od-banner-error">{metaError}</div>}
 
-      <div className="od-toolbar">
-        <div className="od-filter-field" style={{ minWidth: 260 }}>
-          <label>Premium Paket</label>
-          <select
-            className="od-select"
-            value={paketId ?? ''}
+      <div className="od-filters" style={{ justifyContent: 'space-between' }}>
+        <div className="od-filter-field" style={{ flex: '1 1 260px', maxWidth: 420, minWidth: 0 }}>
+          <label>Paket Kotaları (Premium Paket Seçimi)</label>
+          <AuraSelect
+            value={paketId != null ? String(paketId) : ''}
             disabled={saving}
-            onChange={(e) => setPaketId(e.target.value ? Number(e.target.value) : null)}
-          >
-            <option value="">Paket seçin</option>
-            {paketler.map((p) => (
-              <option key={p.id} value={p.id}>
-                {p.ad}
-              </option>
-            ))}
-          </select>
+            ariaLabel="Premium paket seçimi"
+            placeholder="Paket seçin"
+            onChange={(val) => setPaketId(val ? Number(val) : null)}
+            options={[
+              { value: '', label: 'Paket seçin' },
+              ...paketler.map((p) => ({ value: String(p.id), label: p.ad })),
+            ]}
+          />
         </div>
+        <button type="button" className="od-btn od-btn-secondary" onClick={onSuggest} disabled={!paketId || suggesting}>
+          <IconWand size={15} /> {suggesting ? 'Öneri hazırlanıyor…' : 'Şablon Öner'}
+        </button>
       </div>
 
       {activePaket && (
         <div className="od-card">
           <div className="od-card-body" style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
-            <div className="od-avatar" style={{ background: 'linear-gradient(135deg, #f59e0b, #d97706)' }}>
+            <div className="od-avatar" style={{ background: 'linear-gradient(135deg, #0061a6, #0284c7)' }}>
               <IconStar size={17} />
             </div>
             <div style={{ minWidth: 140 }}>
-              <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--od-text)' }}>{activePaket.ad}</div>
+              <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--od-text)' }}>{activePaket.ad}</div>
               <div className="od-cell-muted">{activePaket.kod}</div>
             </div>
             <div className="od-insight-bar" style={{ padding: 0, background: 'transparent', flex: 1 }}>
@@ -187,7 +204,7 @@ export default function PremiumPaketlerClient() {
             {kotalar.length > 0 && (
               <div className="od-entity-card-meta" style={{ width: '100%', marginTop: 2 }}>
                 {kotalar.map((k) => (
-                  <Badge key={k.id} tone="secondary">
+                  <Badge key={k.id} tone="info">
                     {k.ders_ad} ×{k.haftalik_adet}
                   </Badge>
                 ))}
@@ -197,86 +214,98 @@ export default function PremiumPaketlerClient() {
         </div>
       )}
 
-      <div className="od-card">
-        <div className="od-card-header">
-          <h3>
-            <IconClock size={17} /> Haftalık Ders Kotası
-          </h3>
-        </div>
-        <div className="od-card-body">
-          <form className="od-form" onSubmit={onSave}>
-            <div className="od-form-section-title">Ders satırları</div>
-            {rows.map((row, idx) => (
-              <div className="od-form-row" key={idx} style={{ gridTemplateColumns: '2fr 1fr 1fr auto', alignItems: 'end' }}>
-                <div className="od-form-group">
-                  <label>Ders</label>
-                  <select
-                    required
-                    value={row.ders_id}
-                    onChange={(e) =>
-                      setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ders_id: e.target.value } : r)))
-                    }
-                  >
-                    <option value="">Seçin</option>
-                    {(meta?.dersler || []).map((d) => (
-                      <option key={d.id} value={d.id}>
-                        {d.ad}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-                <div className="od-form-group">
-                  <label>Haftalık Adet</label>
-                  <input
-                    type="number"
-                    min={1}
-                    value={row.haftalik_adet}
-                    onChange={(e) =>
-                      setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, haftalik_adet: e.target.value } : r)))
-                    }
-                  />
-                </div>
-                <div className="od-form-group">
-                  <label>Süre (dk)</label>
-                  <input
-                    type="number"
-                    min={15}
-                    step={15}
-                    value={row.varsayilan_sure_dk}
-                    onChange={(e) =>
-                      setRows((prev) =>
-                        prev.map((r, i) => (i === idx ? { ...r, varsayilan_sure_dk: e.target.value } : r)),
-                      )
-                    }
-                  />
-                </div>
+      {paketId ? (
+        <div className="od-card">
+          <div className="od-card-header">
+            <h3>
+              <IconClock size={17} /> Haftalık Ders Kotası
+            </h3>
+          </div>
+          <div className="od-card-body">
+            <form className="od-form" onSubmit={onSave}>
+              <div className="od-form-section-title">Ders satırları</div>
+              {rows.map((row, idx) => {
+                const countId = `${uid}-count-${idx}`;
+                const minsId = `${uid}-mins-${idx}`;
+                return (
+                  <div className="od-form-row pp-quota-row" key={idx}>
+                    <div className="od-form-group">
+                      <label>Ders</label>
+                      <AuraSelect
+                        value={row.ders_id}
+                        ariaLabel={`${idx + 1}. satır dersi`}
+                        placeholder="Seçin"
+                        onChange={(val) =>
+                          setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, ders_id: val } : r)))
+                        }
+                        options={[
+                          { value: '', label: 'Seçin' },
+                          ...(meta?.dersler || []).map((d) => ({ value: String(d.id), label: d.ad })),
+                        ]}
+                      />
+                    </div>
+                    <div className="od-form-group">
+                      <label htmlFor={countId}>Haftalık Adet</label>
+                      <input
+                        id={countId}
+                        type="number"
+                        min={1}
+                        max={40}
+                        value={row.haftalik_adet}
+                        onChange={(e) =>
+                          setRows((prev) => prev.map((r, i) => (i === idx ? { ...r, haftalik_adet: e.target.value } : r)))
+                        }
+                      />
+                    </div>
+                    <div className="od-form-group">
+                      <label htmlFor={minsId}>Süre (dk)</label>
+                      <input
+                        id={minsId}
+                        type="number"
+                        min={15}
+                        max={240}
+                        step={5}
+                        value={row.varsayilan_sure_dk}
+                        onChange={(e) =>
+                          setRows((prev) =>
+                            prev.map((r, i) => (i === idx ? { ...r, varsayilan_sure_dk: e.target.value } : r)),
+                          )
+                        }
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="od-btn od-btn-ghost od-btn-icon"
+                      disabled={rows.length === 1}
+                      onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
+                      aria-label={`${idx + 1}. satırı kaldır`}
+                    >
+                      <IconTrash size={15} />
+                    </button>
+                  </div>
+                );
+              })}
+              <div style={{ display: 'flex', gap: 8 }}>
                 <button
                   type="button"
-                  className="od-btn od-btn-ghost od-btn-icon"
-                  disabled={rows.length === 1}
-                  onClick={() => setRows((prev) => prev.filter((_, i) => i !== idx))}
-                  aria-label="Satırı kaldır"
+                  className="od-btn od-btn-secondary od-btn-sm"
+                  onClick={() => setRows((prev) => [...prev, { ders_id: '', haftalik_adet: '1', varsayilan_sure_dk: '60' }])}
                 >
-                  <IconTrash size={15} />
+                  <IconPlus size={13} /> Satır Ekle
+                </button>
+                <div style={{ flex: 1 }} />
+                <button type="submit" className="od-btn od-btn-primary" disabled={!paketId || saving || kotaLoading}>
+                  {saving ? 'Kaydediliyor…' : 'Kotayı Kaydet'}
                 </button>
               </div>
-            ))}
-            <div style={{ display: 'flex', gap: 8 }}>
-              <button
-                type="button"
-                className="od-btn od-btn-secondary od-btn-sm"
-                onClick={() => setRows((prev) => [...prev, { ders_id: '', haftalik_adet: '1', varsayilan_sure_dk: '60' }])}
-              >
-                <IconPlus size={13} /> Satır Ekle
-              </button>
-              <div style={{ flex: 1 }} />
-              <button type="submit" className="od-btn od-btn-primary" disabled={!paketId || saving || kotaLoading}>
-                {saving ? 'Kaydediliyor…' : 'Kotayı Kaydet'}
-              </button>
-            </div>
-          </form>
+            </form>
+          </div>
         </div>
-      </div>
+      ) : (
+        <div className="od-card">
+          <EmptyState icon={<IconStar size={24} />} title="Bir premium paket seçin" description="Kota tanımlamak için yukarıdan bir premium paket seçin." />
+        </div>
+      )}
 
       {suggestions.length > 0 && (
         <div className="od-card">
@@ -287,7 +316,7 @@ export default function PremiumPaketlerClient() {
           </div>
           <div className="od-card-body no-pad">
             <p style={{ padding: '0 18px', margin: '2px 0 10px', fontSize: '0.8rem', color: 'var(--od-muted)' }}>
-              Öğretmen ve saatler Haftalık Program Şablonları ekranından doldurulur.
+              Öğretmen ve saatler Öğrenci Planları → Öğrenci Özel Ders ekranından doldurulur.
             </p>
             <div className="od-table-scroll">
               <table className="od-table">
@@ -310,12 +339,6 @@ export default function PremiumPaketlerClient() {
               </table>
             </div>
           </div>
-        </div>
-      )}
-
-      {!paketId && (
-        <div className="od-card">
-          <EmptyState icon={<IconStar size={24} />} title="Bir premium paket seçin" description="Kota tanımlamak için yukarıdan bir premium paket seçin." />
         </div>
       )}
     </div>

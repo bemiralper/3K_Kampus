@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { useAuth } from "@/lib/contexts/AuthContext";
+import AuraSelect from "./AuraSelect";
 import { canManageCoachAssignment } from "@/lib/auth-routes";
 import {
   assignmentCoachName,
@@ -251,7 +252,7 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
           style={{
             marginTop: "6px",
             fontSize: "11px",
-            color: "#92400e",
+            color: "var(--ogd-warn-text, #92400e)",
             textAlign: "left",
             lineHeight: 1.35,
           }}
@@ -273,35 +274,28 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
             width: "100%",
           }}
         >
-          <select
-            aria-label="Koç seçimi"
-            value={selectedCoachId}
-            onChange={e => setSelectedCoachId(e.target.value ? Number(e.target.value) : "")}
+          <AuraSelect
+            id="ogd-coach-select"
+            ariaLabel="Koç seçimi"
+            value={selectedCoachId ? String(selectedCoachId) : ""}
             disabled={submitting || selectableCoaches.length === 0}
-            className="ogd-coach-select"
-          >
-            <option value="">
-              {activeAssignment ? "Yeni koç seç..." : "Koç seç..."}
-            </option>
-            {selectableCoaches.map(coach => {
-              const hasCapacity = coach.available_capacity > 0;
-              return (
-                <option
-                  key={coach.id}
-                  value={coach.id}
-                  disabled={!hasCapacity}
-                >
-                  {coach.teacher_full_name}
-                  {hasCapacity
-                    ? ` (müsait: ${coach.available_capacity})`
-                    : " (kapasite dolu)"}
-                </option>
-              );
-            })}
-          </select>
+            placeholder={activeAssignment ? "Yeni koç seç..." : "Koç seç..."}
+            options={[
+              { value: "", label: activeAssignment ? "Yeni koç seç..." : "Koç seç..." },
+              ...selectableCoaches.map((coach) => {
+                const hasCapacity = coach.available_capacity > 0;
+                return {
+                  value: String(coach.id),
+                  label: `${coach.teacher_full_name}${hasCapacity ? ` (müsait: ${coach.available_capacity})` : " (kapasite dolu)"}`,
+                  disabled: !hasCapacity,
+                };
+              }),
+            ]}
+            onChange={(val) => setSelectedCoachId(val ? Number(val) : "")}
+          />
 
           {selectableCoaches.length === 0 && (
-            <span style={{ fontSize: "11px", color: "#92400e", textAlign: "center" }}>
+            <span style={{ fontSize: "11px", color: "var(--ogd-warn-text, #92400e)", textAlign: "center" }}>
               {coaches.length === 0
                 ? "Sistemde aktif koç bulunamadı."
                 : activeAssignment
@@ -348,12 +342,12 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
               style={{
                 padding: "5px 10px",
                 borderRadius: "8px",
-                border: "1px solid #fecaca",
+                border: "1px solid var(--ogd-danger-border, #fecaca)",
                 fontSize: "11.5px",
                 fontWeight: 600,
                 cursor: submitting ? "not-allowed" : "pointer",
-                background: "#fff",
-                color: "#b91c1c",
+                background: "var(--ogd-surface-solid, #fff)",
+                color: "var(--ogd-danger, #b91c1c)",
               }}
             >
               Koçu Kaldır
@@ -365,14 +359,14 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
               style={{
                 padding: "8px",
                 borderRadius: "8px",
-                background: "#fef2f2",
-                border: "1px solid #fecaca",
+                background: "var(--ogd-danger-soft, #fef2f2)",
+                border: "1px solid var(--ogd-danger-border, #fecaca)",
                 display: "flex",
                 flexDirection: "column",
                 gap: "6px",
               }}
             >
-              <span style={{ fontSize: "11px", color: "#991b1b", textAlign: "left", lineHeight: 1.35 }}>
+              <span style={{ fontSize: "11px", color: "var(--ogd-danger, #991b1b)", textAlign: "left", lineHeight: 1.35 }}>
                 <strong>{studentName}</strong> için koç ataması kaldırılsın mı? Önceki kayıtlar korunur.
               </span>
               <div style={{ display: "flex", gap: "6px" }}>
@@ -384,9 +378,9 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
                     flex: 1,
                     padding: "5px 8px",
                     borderRadius: "6px",
-                    border: "1px solid #cbd5e1",
-                    background: "#fff",
-                    color: "#475569",
+                    border: "1px solid var(--ogd-border-strong, #cbd5e1)",
+                    background: "var(--ogd-surface-solid, #fff)",
+                    color: "var(--ogd-text-2, #475569)",
                     fontSize: "11px",
                     fontWeight: 600,
                     cursor: "pointer",
@@ -419,10 +413,10 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
       )}
 
       {error && (
-        <div style={{ padding: "4px 12px 8px", fontSize: "11px", color: "#dc2626", textAlign: "left" }}>{error}</div>
+        <div role="alert" style={{ padding: "4px 12px 8px", fontSize: "11px", color: "var(--ogd-danger, #dc2626)", textAlign: "left" }}>{error}</div>
       )}
       {success && (
-        <div style={{ padding: "4px 12px 8px", fontSize: "11px", color: "#059669", textAlign: "left" }}>{success}</div>
+        <div role="status" style={{ padding: "4px 12px 8px", fontSize: "11px", color: "var(--ogd-good, #059669)", textAlign: "left" }}>{success}</div>
       )}
     </div>
   );

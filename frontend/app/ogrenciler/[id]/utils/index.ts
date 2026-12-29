@@ -16,7 +16,7 @@ export function getAvatarGradient(name: string): string {
 
 // Get initials from name
 export function getInitials(ad: string, soyad: string): string {
-  return `${ad.charAt(0)}${soyad.charAt(0)}`.toUpperCase();
+  return `${ad.charAt(0)}${soyad.charAt(0)}`.toLocaleUpperCase('tr-TR');
 }
 
 // Calculate age from birth date (DD.MM.YYYY format)
@@ -24,14 +24,26 @@ export function calculateAge(birthDate: string): number | null {
   if (!birthDate) return null;
   const parts = birthDate.split('.');
   if (parts.length !== 3) return null;
-  const birth = new Date(parseInt(parts[2]), parseInt(parts[1]) - 1, parseInt(parts[0]));
+  const day = parseInt(parts[0], 10);
+  const month = parseInt(parts[1], 10);
+  const year = parseInt(parts[2], 10);
+  if (!Number.isFinite(day) || !Number.isFinite(month) || !Number.isFinite(year)) return null;
+  const birth = new Date(year, month - 1, day);
+  if (
+    Number.isNaN(birth.getTime()) ||
+    birth.getFullYear() !== year ||
+    birth.getMonth() !== month - 1 ||
+    birth.getDate() !== day
+  ) {
+    return null;
+  }
   const today = new Date();
   let age = today.getFullYear() - birth.getFullYear();
   const monthDiff = today.getMonth() - birth.getMonth();
   if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
     age--;
   }
-  return age;
+  return age >= 0 ? age : null;
 }
 
 // Format phone number for WhatsApp link

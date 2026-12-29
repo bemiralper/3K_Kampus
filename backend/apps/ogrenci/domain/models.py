@@ -7,6 +7,19 @@ from django.db import models
 from django.core.validators import RegexValidator
 
 
+# Öğrenci ve OgrenciVeli için tek kaynak yakınlık/veli türü seçenekleri
+VELI_TURU_CHOICES = [
+    ('anne', 'Anne'),
+    ('baba', 'Baba'),
+    ('kiz_kardes', 'Kız Kardeş'),
+    ('erkek_kardes', 'Erkek Kardeş'),
+    ('dayi_amca', 'Dayı / Amca'),
+    ('hala_teyze', 'Hala / Teyze'),
+    ('egitim_masraf', 'Eğitim Masraflarını Karşılayan'),
+    ('diger', 'Diğer'),
+]
+
+
 class Ogrenci(models.Model):
     """
     Student (Persistent Entity - Year Independent)
@@ -105,20 +118,8 @@ class Ogrenci(models.Model):
     email = models.EmailField('E-posta', blank=True)
     adres = models.TextField('Adres', blank=True)
     
-    # Veli bilgileri
-    YAKINLIK_DERECESI_CHOICES = [
-        ('anne', 'Anne'),
-        ('baba', 'Baba'),
-        ('kardes', 'Kardeş'),
-        ('dede', 'Dede'),
-        ('nine', 'Nine'),
-        ('amca', 'Amca'),
-        ('dayi', 'Dayı'),
-        ('hala', 'Hala'),
-        ('teyze', 'Teyze'),
-        ('vasi', 'Vasi'),
-        ('diger', 'Diğer'),
-    ]
+    # Veli bilgileri (OgrenciVeli.VELI_TURU_CHOICES ile ortak tek sözlük)
+    YAKINLIK_DERECESI_CHOICES = VELI_TURU_CHOICES
     veli_ad_soyad = models.CharField('Veli Ad Soyad', max_length=200, blank=True)
     veli_telefon = models.CharField('Veli Telefon', max_length=20, blank=True)
     veli_yakinlik = models.CharField('Yakınlık Derecesi', max_length=20, choices=YAKINLIK_DERECESI_CHOICES, blank=True)
@@ -295,13 +296,12 @@ class OgrenciKayit(models.Model):
         indexes = [
             models.Index(fields=['kurum', 'sube', 'egitim_yili', 'aktif_mi']),
             models.Index(fields=['sinif', 'aktif_mi']),
-            models.Index(fields=['ogrenci', 'egitim_yili']),
-            models.Index(fields=['school'], name='ogrenci_kayit_school_idx'),
             models.Index(fields=['sube', 'school'], name='ogrenci_kayit_sube_school_idx'),
         ]
     
     def __str__(self):
-        return f"{self.ogrenci.tam_ad} - {self.sinif.ad} ({self.egitim_yili.yil_str})"
+        sinif_ad = self.sinif.ad if self.sinif_id and self.sinif else 'Sınıfsız'
+        return f"{self.ogrenci.tam_ad} - {sinif_ad} ({self.egitim_yili.yil_str})"
     
     def save(self, *args, **kwargs):
         # Denormalized tenant fields otomatik doldur
@@ -373,16 +373,7 @@ class OgrenciVeli(models.Model):
         verbose_name='Merkezi Kişi',
     )
     
-    VELI_TURU_CHOICES = [
-        ('anne', 'Anne'),
-        ('baba', 'Baba'),
-        ('kiz_kardes', 'Kız Kardeş'),
-        ('erkek_kardes', 'Erkek Kardeş'),
-        ('dayi_amca', 'Dayı / Amca'),
-        ('hala_teyze', 'Hala / Teyze'),
-        ('egitim_masraf', 'Eğitim Masraflarını Karşılayan'),
-        ('diger', 'Diğer'),
-    ]
+    VELI_TURU_CHOICES = VELI_TURU_CHOICES
     veli_turu = models.CharField(
         'Veli Türü',
         max_length=20,
@@ -440,6 +431,13 @@ class OgrenciVeli(models.Model):
         verbose_name = 'Öğrenci Velisi'
         verbose_name_plural = 'Öğrenci Velileri'
         ordering = ['-varsayilan', 'veli_turu']
+        constraints = [
+            models.UniqueConstraint(
+                fields=['ogrenci'],
+                condition=models.Q(varsayilan=True),
+                name='unique_varsayilan_veli_per_ogrenci',
+            )
+        ]
     
     def __str__(self):
         return f"{self.ad} {self.soyad} ({self.get_veli_turu_display()})"

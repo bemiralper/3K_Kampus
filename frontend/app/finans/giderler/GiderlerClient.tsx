@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { useAuth } from "@/lib/contexts/AuthContext";
 import { formatUserDisplayName } from "@/lib/format-user";
@@ -293,10 +294,7 @@ export default function GiderlerClient({ embedded, onCariHesapClick, onDataChang
       <div className={`${embedded ? "" : "card-modern"}`}>
         <div className="card-modern-body">
           {loading ? (
-            <div className="empty-state">
-              <div className="empty-state-icon">⏳</div>
-              <h4>Yükleniyor...</h4>
-            </div>
+            <PageLoadingCard variant="inline" label="Gider kayıtları yükleniyor…" />
           ) : giderler.length === 0 ? (
             <div className="empty-state">
               <div className="empty-state-icon">📋</div>

@@ -340,12 +340,25 @@ def api_sozlesme_detail(request, pk):
 
 
 @require_module_permission("personel", manage_only=True)
+@require_http_methods(['GET'])
+def api_sozlesme_fesih_etkisi(request, pk):
+    """Fesih öncesi ilgili görevlendirme ve ders planı etkisini salt-okunur döndürür."""
+    blocked = _guard_contract(request, pk)
+    if blocked:
+        return blocked
+    impact = SozlesmeService().fesih_etkisi(pk)
+    if not impact:
+        return JsonResponse({'success': False, 'error': 'Sözleşme bulunamadı.'}, status=404)
+    return JsonResponse({'success': True, 'data': impact})
+
+
+@require_module_permission("personel", manage_only=True)
 @require_http_methods(['POST'])
 def api_sozlesme_durum(request, pk):
     blocked = _guard_contract(request, pk)
     if blocked:
         return blocked
-    """Sözleşme durumunu değiştir. Fesih durumunda fesih_sebebi ve fesih_tarihi de alınır."""
+    """Sözleşme durumunu değiştir. Fesih durumunda fesih_sebebi, fesih_tarihi ve kapanış bayrakları alınır."""
     try:
         body = json.loads(request.body)
     except json.JSONDecodeError:
@@ -357,8 +370,24 @@ def api_sozlesme_durum(request, pk):
 
     fesih_sebebi = body.get('fesih_sebebi', '')
     fesih_tarihi = body.get('fesih_tarihi')
-
     svc = SozlesmeService()
+
+    if yeni_durum == SozlesmeDurumu.FESHEDILDI:
+        sozlesme, meta, err = svc.feshet_kontrollu(
+            pk,
+            fesih_sebebi=fesih_sebebi,
+            fesih_tarihi=fesih_tarihi,
+            gorevlendirmeyi_kapat=bool(body.get('gorevlendirmeyi_kapat')),
+            personeli_pasife_al=bool(body.get('personeli_pasife_al')),
+        )
+        if err:
+            return JsonResponse({'success': False, 'error': err}, status=400)
+        return JsonResponse({
+            'success': True,
+            'data': _serialize_sozlesme(sozlesme),
+            'meta': meta,
+        })
+
     sozlesme, err = svc.durum_degistir(pk, yeni_durum, fesih_sebebi=fesih_sebebi, fesih_tarihi=fesih_tarihi)
     if err:
         return JsonResponse({'success': False, 'error': err}, status=400)

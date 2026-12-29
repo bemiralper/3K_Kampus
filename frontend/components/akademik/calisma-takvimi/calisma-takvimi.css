@@ -10,7 +10,7 @@
 /* Kart görünümü */
 .ct-card-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr));
   gap: 14px;
 }
 
@@ -214,4 +214,83 @@
   .ct-card-grid {
     grid-template-columns: 1fr;
   }
+}
+
+/* Dark theme */
+html[data-admin-theme="dark"] .ct-loading,
+html[data-admin-theme="dark"] .ct-card-desc,
+html[data-admin-theme="dark"] .ct-preview-templates h4 {
+  color: #94a3b8;
+}
+
+html[data-admin-theme="dark"] .ct-card,
+html[data-admin-theme="dark"] .ct-panel,
+html[data-admin-theme="dark"] .ct-preview {
+  background: #131a2a;
+  border-color: rgba(148, 163, 184, 0.16);
+}
+
+html[data-admin-theme="dark"] .ct-card:hover {
+  border-color: rgba(56, 189, 248, 0.45);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.36);
+}
+
+html[data-admin-theme="dark"] .ct-card--selected {
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.24);
+}
+
+html[data-admin-theme="dark"] .ct-card-title,
+html[data-admin-theme="dark"] .ct-preview-stat strong {
+  color: #f1f5f9;
+}
+
+html[data-admin-theme="dark"] .ct-card-stat,
+html[data-admin-theme="dark"] .ct-preview-day-chip {
+  color: #cbd5e1;
+  background: #182134;
+  border-color: rgba(148, 163, 184, 0.18);
+}
+
+html[data-admin-theme="dark"] .ct-color-swatch--active {
+  border-color: #f1f5f9;
+  box-shadow: 0 0 0 2px #131a2a inset;
+}
+
+html[data-admin-theme="dark"] .ct-icon-btn {
+  border-color: rgba(148, 163, 184, 0.2);
+  background: #0f172a;
+  color: #cbd5e1;
+}
+
+html[data-admin-theme="dark"] .ct-icon-btn--active {
+  border-color: #38bdf8;
+  background: rgba(56, 189, 248, 0.16);
+}
+
+html[data-admin-theme="dark"] .ct-plan-grid .ant-table-thead > tr > th {
+  background: #182134 !important;
+  color: #cbd5e1;
+}
+
+html[data-admin-theme="dark"] .ct-plan-row--inactive td {
+  background: rgba(13, 19, 32, 0.65) !important;
+  color: #64748b;
+}
+
+html[data-admin-theme="dark"] .ct-plan-row--active td {
+  background: #131a2a;
+}
+
+html[data-admin-theme="dark"] .ct-plan-row--weekend.ct-plan-row--active td {
+  background: rgba(217, 119, 6, 0.12);
+}
+
+html[data-admin-theme="dark"] .ct-preview-head {
+  border-bottom-color: rgba(148, 163, 184, 0.14);
+}
+
+html[data-admin-theme="dark"] .ct-preview-stat {
+  border-bottom-color: rgba(148, 163, 184, 0.1);
+  color: #cbd5e1;
 }

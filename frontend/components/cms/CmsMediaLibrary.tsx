@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { websiteCmsV2Api, resolveMediaUrl, type CmsMediaAsset } from '@/lib/website-api';
 import { mediaKindLabel } from '@/lib/cms/cms-labels';
 
@@ -94,7 +95,7 @@ export default function CmsMediaLibrary({ onMessage }: Props) {
       </div>
       <div className="wam-panel-body">
         {loading ? (
-          <div className="wam-empty">Yükleniyor…</div>
+          <PageLoadingCard variant="inline" label="Medya kütüphanesi yükleniyor…" />
         ) : items.length === 0 ? (
           <div className="wam-empty">{query ? 'Aramayla eşleşen medya yok' : 'Henüz medya yok. Görsel yükleyerek başlayın.'}</div>
         ) : (

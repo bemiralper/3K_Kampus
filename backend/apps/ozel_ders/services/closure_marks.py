@@ -9,6 +9,7 @@ from __future__ import annotations
 PREFIX = 'kapatma:'
 OGRENCI_TATIL = f'{PREFIX}ogrenci_tatil'
 TATIL_KARARI = f'{PREFIX}tatil_karari'
+ERKEN_BITIR = f'{PREFIX}erken_bitir'
 
 
 def is_marked(oturum, mark: str | None = None) -> bool:

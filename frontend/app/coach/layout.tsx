@@ -14,6 +14,7 @@ import { useCoachSidebarCollapse } from "@/hooks/useCoachSidebarCollapse";
 import { useCoachTheme } from "@/hooks/useCoachTheme";
 import GorevEkranMesajiOverlay from "@/components/gorev/GorevEkranMesajiOverlay";
 import { ActiveKurumBranding } from "@/components/branding/KurumLogo";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import "./coach.css";
 import "./coach-theme.css";
 import "./coach-aura.css";
@@ -140,8 +141,8 @@ export default function CoachLayout({ children }: { children: ReactNode }) {
 
   if (isLoading || !isAuthenticated || !canStayOnCoachPortal(user) || !user) {
     return (
-      <div className="coach-auth-loading">
-        <div className="coach-auth-spinner" />
+      <div className="coach-auth-loading" style={{ padding: 24 }}>
+        <PageLoadingCard label="Koç portalı yükleniyor…" style={{ maxWidth: 420 }} />
       </div>
     );
   }

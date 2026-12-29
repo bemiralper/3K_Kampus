@@ -409,8 +409,6 @@ def ensure_version_classroom_grid(
     if version.term.egitim_yili_id != sinif.egitim_yili_id:
         raise ValueError('Sınıf ve dönem aynı eğitim yılında olmalıdır.')
 
-    _release_other_term_calendars(sinif_id=sinif.id, version=version)
-
     engine = GridEngine(
         version.weekly_cycle,
         template_fallback=version.schedule_template,
@@ -431,32 +429,37 @@ def ensure_version_classroom_grid(
             'Tanımlar → Ders Saatleri’nden bu şablona saat ekleyin veya üretin.'
         )
 
-    existing_qs = ProgramGridCell.objects.filter(
-        schedule_version_id=version.id,
-        sinif_id=sinif.id,
-        is_active=True,
-    )
-    existing_keys = {
-        (c.weekly_day_id, c.timeslot_id)
-        for c in existing_qs.only('weekly_day_id', 'timeslot_id')
-    }
-    existing_count = len(existing_keys)
-    created_count = 0
+    from django.db import transaction
 
-    for day, slot, template in day_slot_pairs:
-        key = (day.id, slot.id)
-        if key in existing_keys:
-            continue
-        ProgramGridCell.objects.create(
-            schedule_template=template or version.schedule_template,
-            weekly_cycle=version.weekly_cycle,
-            schedule_version=version,
-            weekly_day=day,
-            timeslot=slot,
-            sinif=sinif,
-            status=CellStatus.EMPTY,
+    with transaction.atomic():
+        _release_other_term_calendars(sinif_id=sinif.id, version=version)
+
+        existing_qs = ProgramGridCell.objects.filter(
+            schedule_version_id=version.id,
+            sinif_id=sinif.id,
+            is_active=True,
         )
-        created_count += 1
+        existing_keys = {
+            (c.weekly_day_id, c.timeslot_id)
+            for c in existing_qs.only('weekly_day_id', 'timeslot_id')
+        }
+        existing_count = len(existing_keys)
+        created_count = 0
+
+        for day, slot, template in day_slot_pairs:
+            key = (day.id, slot.id)
+            if key in existing_keys:
+                continue
+            ProgramGridCell.objects.create(
+                schedule_template=template or version.schedule_template,
+                weekly_cycle=version.weekly_cycle,
+                schedule_version=version,
+                weekly_day=day,
+                timeslot=slot,
+                sinif=sinif,
+                status=CellStatus.EMPTY,
+            )
+            created_count += 1
 
     return VersionGridEnsureResult(
         schedule_version_id=version.id,

@@ -10,7 +10,6 @@
 .prs-confirm-backdrop {
   --prs-brand: #0262a7;
   --prs-brand-strong: #0061a6;
-  --prs-brand-hover: #014e87;
   --prs-brand-soft: color-mix(in srgb, #0262a7 10%, transparent);
   --prs-brand-soft-2: color-mix(in srgb, #0262a7 16%, transparent);
   --prs-brand-ring: rgba(2, 98, 167, 0.24);
@@ -39,9 +38,9 @@
   --prs-danger-border: #fecaca;
   --prs-info-soft: #e8f3ff;
   --prs-info-border: #bfdbfe;
-  --prs-purple: #6d28d9;
-  --prs-purple-soft: #f3e8ff;
-  --prs-purple-border: #ddd6fe;
+  --prs-purple: #0e7490;
+  --prs-purple-soft: #ecfeff;
+  --prs-purple-border: #a5f3fc;
 
   --prs-shadow-glass:
     inset 0 1px 0 rgba(255, 255, 255, 0.98),
@@ -71,7 +70,6 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
   color-scheme: dark;
   --prs-brand: #38bdf8;
   --prs-brand-strong: #0284c7;
-  --prs-brand-hover: #7dd3fc;
   --prs-brand-soft: rgba(56, 189, 248, 0.14);
   --prs-brand-soft-2: rgba(56, 189, 248, 0.24);
   --prs-brand-ring: rgba(56, 189, 248, 0.3);
@@ -100,9 +98,9 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
   --prs-danger-border: rgba(248, 113, 113, 0.34);
   --prs-info-soft: rgba(56, 189, 248, 0.14);
   --prs-info-border: rgba(56, 189, 248, 0.3);
-  --prs-purple: #c4b5fd;
-  --prs-purple-soft: rgba(139, 92, 246, 0.2);
-  --prs-purple-border: rgba(196, 181, 253, 0.3);
+  --prs-purple: #22d3ee;
+  --prs-purple-soft: rgba(34, 211, 238, 0.16);
+  --prs-purple-border: rgba(103, 232, 249, 0.3);
 
   --prs-shadow-glass:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),
@@ -195,14 +193,16 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
 }
 
 .prs-btn-primary {
-  background: linear-gradient(135deg, #0061a6 0%, #0284c7 100%);
-  color: #ffffff;
-  box-shadow: 0 8px 18px -8px rgba(0, 97, 166, 0.55);
+  background: var(--ui-active-bg);
+  color: var(--ui-active-text);
+  box-shadow: var(--ui-active-shadow);
+  transition: background var(--ui-transition), box-shadow var(--ui-transition), transform var(--ui-transition);
 }
 
 .prs-btn-primary:hover:not(:disabled) {
+  background: var(--ui-active-bg-hover);
   transform: translateY(-1px);
-  box-shadow: 0 12px 22px -8px rgba(0, 97, 166, 0.65);
+  box-shadow: var(--ui-active-shadow-hover);
 }
 
 .prs-btn-ghost {
@@ -212,9 +212,9 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
 }
 
 .prs-btn-ghost:hover:not(:disabled) {
-  border-color: var(--prs-brand-ring);
-  color: var(--prs-brand);
-  background: var(--prs-tile-soft);
+  border-color: var(--ui-hover-border);
+  color: var(--ui-hover-text);
+  background: var(--ui-hover-bg);
 }
 
 .prs-btn-danger {
@@ -301,9 +301,9 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, #0061a6 0%, #0284c7 100%);
-  color: #ffffff;
-  box-shadow: 0 10px 22px -10px rgba(0, 97, 166, 0.55);
+  background: var(--ui-active-bg);
+  color: var(--ui-active-text);
+  box-shadow: var(--ui-active-shadow);
   flex-shrink: 0;
 }
 
@@ -721,11 +721,11 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
   justify-content: center;
   font-weight: 800;
   font-size: 15px;
-  color: #ffffff;
-  background: linear-gradient(135deg, #0061a6 0%, #0ea5e9 100%);
+  color: var(--ui-active-text);
+  background: var(--ui-active-bg);
   flex-shrink: 0;
   overflow: hidden;
-  box-shadow: 0 6px 14px -8px rgba(0, 97, 166, 0.45);
+  box-shadow: var(--ui-active-shadow);
 }
 
 .prs-avatar img {
@@ -738,7 +738,7 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
 .prs-avatar.is-sm { width: 38px; height: 38px; border-radius: 12px; font-size: 13px; }
 .prs-avatar.is-lg { width: 68px; height: 68px; border-radius: 20px; font-size: 24px; }
 .prs-avatar.tone-b { background: linear-gradient(135deg, #0f766e 0%, #14b8a6 100%); }
-.prs-avatar.tone-c { background: linear-gradient(135deg, #4338ca 0%, #6366f1 100%); }
+.prs-avatar.tone-c { background: linear-gradient(135deg, #0e7490 0%, #06b6d4 100%); }
 .prs-avatar.tone-d { background: linear-gradient(135deg, #b45309 0%, #f59e0b 100%); }
 .prs-avatar.tone-e { background: linear-gradient(135deg, #be123c 0%, #f43f5e 100%); }
 .prs-avatar.tone-f { background: linear-gradient(135deg, #1d4ed8 0%, #3b82f6 100%); }
@@ -1031,8 +1031,8 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
   width: 42px;
   height: 42px;
   border-radius: 13px;
-  background: linear-gradient(135deg, #0061a6 0%, #0284c7 100%);
-  color: #fff;
+  background: var(--ui-active-bg);
+  color: var(--ui-active-text);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1686,9 +1686,9 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
 }
 
 .prsd-tab-btn.is-active {
-  background: linear-gradient(135deg, #0061a6 0%, #0284c7 100%);
-  color: #ffffff;
-  box-shadow: 0 6px 14px -8px rgba(0, 97, 166, 0.55);
+  background: var(--ui-active-bg);
+  color: var(--ui-active-text);
+  box-shadow: var(--ui-active-shadow);
 }
 
 .prsd-tab-body {
@@ -2041,7 +2041,7 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
 
 .prsg-duty-row.tone-teacher { border-left-color: #0284c7; }
 .prsg-duty-row.tone-coach { border-left-color: #16a34a; }
-.prsg-duty-row.tone-lead { border-left-color: #7c3aed; }
+.prsg-duty-row.tone-lead { border-left-color: #0e7490; }
 .prsg-duty-row.is-duplicate {
   border-color: var(--prs-warn-border);
   background: var(--prs-warn-soft);

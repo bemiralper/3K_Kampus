@@ -127,3 +127,27 @@ def ensure_paketler(
     od = _as_int(ozel_ders_paket_id, 'ozel_ders_paket_id')
     if od is not None and not OzelDers.objects.filter(global_or_own, pk=od).exists():
         raise _deny('ozel_ders_paket_id')
+
+
+def ensure_egitim_yili(egitim_yili_id: Any, *, kurum_id: int) -> Optional[int]:
+    from apps.egitim_yili.domain.models import EgitimYili
+
+    del kurum_id  # EgitimYili globaldir (kurum alanı yok)
+    pk = _as_int(egitim_yili_id, 'egitim_yili_id')
+    if pk is not None and not EgitimYili.objects.filter(pk=pk).exists():
+        raise OzelDersError('Seçilen eğitim yılı bulunamadı.', 'egitim_yili_id', 404)
+    return pk
+
+
+def ensure_term(term_id: Any, *, kurum_id: int, sube_id: Optional[int] = None) -> Optional[int]:
+    from apps.term.domain.models import Term
+
+    pk = _as_int(term_id, 'term_id')
+    if pk is None:
+        return None
+    qs = Term.objects.filter(pk=pk, kurum_id=kurum_id)
+    if sube_id is not None:
+        qs = qs.filter(sube_id=sube_id)
+    if not qs.exists():
+        raise _deny('term_id')
+    return pk

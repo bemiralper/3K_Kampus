@@ -321,6 +321,183 @@ class SozlesmeService:
         HakedisRepository().reconcile_open_payrolls(updated)
         return self.repo.get_by_id(pk), None
 
+    def _matching_active_assignments(self, sozlesme):
+        from apps.personel.domain.models import PersonelGorevlendirme
+
+        if sozlesme.gorevlendirme_id:
+            linked = PersonelGorevlendirme.objects.filter(
+                pk=sozlesme.gorevlendirme_id,
+                personel_id=sozlesme.personel_id,
+                aktif_mi=True,
+            ).select_related('rol', 'brans', 'gorev_sube')
+            if linked.exists():
+                return linked
+        qs = PersonelGorevlendirme.objects.filter(
+            personel_id=sozlesme.personel_id,
+            kurum_id=sozlesme.kurum_id,
+            egitim_yili_id=sozlesme.egitim_yili_id,
+            aktif_mi=True,
+        ).select_related('rol', 'brans', 'gorev_sube')
+        if sozlesme.sube_id:
+            qs = qs.filter(gorev_sube_id=sozlesme.sube_id)
+        return qs
+
+    def fesih_etkisi(self, pk):
+        """Fesih öncesi ilgili görevlendirme, diğer aktif kayıtlar ve ders planı etkisini döndürür."""
+        from apps.academic.domain.class_lesson_plan import ClassLessonPlan
+        from apps.academic.domain.program_grid_cell import CellStatus, ProgramGridCell
+        from apps.personel.domain.models import PersonelGorevlendirme
+
+        sozlesme = (
+            PersonelSozlesme.objects.select_related('personel', 'sube', 'egitim_yili')
+            .filter(pk=pk)
+            .first()
+        )
+        if not sozlesme:
+            return None
+
+        matching_qs = self._matching_active_assignments(sozlesme)
+        matching_rows = list(matching_qs)
+        matching_ids = [g.id for g in matching_rows]
+
+        other_active_contracts = (
+            PersonelSozlesme.objects.filter(
+                personel_id=sozlesme.personel_id,
+                durum=SozlesmeDurumu.AKTIF,
+            )
+            .exclude(pk=sozlesme.pk)
+            .count()
+        )
+        other_active_assignments = (
+            PersonelGorevlendirme.objects.filter(
+                personel_id=sozlesme.personel_id,
+                aktif_mi=True,
+            )
+            .exclude(id__in=matching_ids)
+            .count()
+        )
+
+        plans_qs = ClassLessonPlan.objects.filter(
+            ogretmen_id=sozlesme.personel_id,
+            egitim_yili_id=sozlesme.egitim_yili_id,
+            sinif__kurum_id=sozlesme.kurum_id,
+            is_active=True,
+        ).select_related('sinif', 'ders')
+        grid_qs = ProgramGridCell.objects.filter(
+            ogretmen_id=sozlesme.personel_id,
+            sinif__kurum_id=sozlesme.kurum_id,
+            is_active=True,
+            status=CellStatus.FILLED,
+            schedule_version__is_active=True,
+        )
+        if sozlesme.sube_id:
+            plans_qs = plans_qs.filter(sinif__sube_id=sozlesme.sube_id)
+            grid_qs = grid_qs.filter(sinif__sube_id=sozlesme.sube_id)
+
+        plan_count = plans_qs.count()
+        plan_samples = [
+            {
+                'id': pl.id,
+                'sinif_ad': pl.sinif.ad,
+                'ders_ad': pl.display_name,
+                'weekly_hours': pl.weekly_hours,
+            }
+            for pl in plans_qs.order_by('sinif__ad', 'ders__ad')[:6]
+        ]
+
+        return {
+            'sozlesme_id': sozlesme.id,
+            'personel_id': sozlesme.personel_id,
+            'personel_aktif_mi': bool(sozlesme.personel.aktif_mi),
+            'has_user_account': bool(sozlesme.personel.user_id),
+            'matching_assignments': [
+                {
+                    'id': g.id,
+                    'rol_ad': g.rol.name if g.rol_id else '',
+                    'brans_ad': g.brans.ad if g.brans_id else '',
+                    'sube_ad': g.gorev_sube.ad if g.gorev_sube_id else '',
+                }
+                for g in matching_rows
+            ],
+            'other_active_contracts_count': other_active_contracts,
+            'other_active_assignments_count': other_active_assignments,
+            'can_deactivate_personel': bool(
+                sozlesme.personel.aktif_mi
+                and other_active_contracts == 0
+                and other_active_assignments == 0
+            ),
+            'active_lesson_plans_count': plan_count,
+            'active_lesson_plan_samples': plan_samples,
+            'active_grid_cells_count': grid_qs.count(),
+        }
+
+    @transaction.atomic
+    def feshet_kontrollu(
+        self,
+        pk,
+        *,
+        fesih_sebebi='',
+        fesih_tarihi=None,
+        gorevlendirmeyi_kapat=False,
+        personeli_pasife_al=False,
+    ):
+        """Sözleşmeyi fesheder; isteğe bağlı olarak ilgili görevlendirmeyi kapatır ve personeli pasife alır."""
+        from apps.personel.domain.models import Personel, PersonelGorevlendirme
+
+        impact = self.fesih_etkisi(pk)
+        if not impact:
+            return None, None, 'Sözleşme bulunamadı.'
+
+        updated, err = self.durum_degistir(
+            pk,
+            SozlesmeDurumu.FESHEDILDI,
+            fesih_sebebi=fesih_sebebi,
+            fesih_tarihi=fesih_tarihi,
+        )
+        if err:
+            return None, None, err
+
+        closed_assignment_count = 0
+        if gorevlendirmeyi_kapat:
+            matching_ids = [g['id'] for g in impact['matching_assignments']]
+            if matching_ids:
+                closed_assignment_count = PersonelGorevlendirme.objects.filter(
+                    id__in=matching_ids,
+                    aktif_mi=True,
+                ).update(aktif_mi=False)
+
+        deactivated_personel = False
+        warning = None
+        if personeli_pasife_al:
+            personel = Personel.objects.select_for_update().filter(pk=updated.personel_id).first()
+            if personel and personel.aktif_mi:
+                remaining_contracts = PersonelSozlesme.objects.filter(
+                    personel_id=personel.id,
+                    durum=SozlesmeDurumu.AKTIF,
+                ).exists()
+                remaining_assignments = PersonelGorevlendirme.objects.filter(
+                    personel_id=personel.id,
+                    aktif_mi=True,
+                ).exists()
+                if remaining_contracts or remaining_assignments:
+                    warning = (
+                        'Sözleşme feshedildi; ancak başka aktif sözleşme veya görevlendirme '
+                        'bulunduğu için personel aktif bırakıldı.'
+                    )
+                else:
+                    personel.aktif_mi = False
+                    personel.save()
+                    deactivated_personel = True
+
+        meta = {
+            'kapatilan_gorevlendirme_sayisi': closed_assignment_count,
+            'personel_pasife_alindi': deactivated_personel,
+            'aktif_ders_plani_sayisi': impact['active_lesson_plans_count'],
+            'aktif_program_hucresi_sayisi': impact['active_grid_cells_count'],
+            'uyari': warning,
+        }
+        return updated, meta, None
+
     def stats(self, kurum_id, egitim_yili_id, sube_id=None):
         return self.repo.get_stats(kurum_id, egitim_yili_id, sube_id=sube_id)
 

@@ -60,6 +60,17 @@ class StudentApiSecurityTests(TestCase):
             kurum=kurum or self.kurum,
             must_change_password=False,
         )
+        from apps.personel.domain.models import Personel
+        target_kurum = kurum or self.kurum
+        target_sube = self.other_sube if target_kurum == self.other_kurum else self.sube
+        Personel.objects.create(
+            user=user,
+            kurum=target_kurum,
+            sube=target_sube,
+            ad='Test',
+            soyad=username,
+            aktif_mi=True,
+        )
         return user
 
     def test_anonymous_rejected_on_all_student_list_and_option_endpoints(self):

@@ -1623,7 +1623,7 @@ html[data-coach-theme="dark"] .chat-bubble-quote {
   margin-top: 7px;
   padding: 5px 10px;
   border-radius: 9px;
-  background: rgba(0, 97, 166, 0.07);
+  background: var(--ui-hover-bg, rgba(0, 97, 166, 0.07));
   color: var(--cw-brand);
   font-size: 12px;
   font-weight: 600;

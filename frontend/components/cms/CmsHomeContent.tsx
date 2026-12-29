@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   websiteAdminApi,
   invalidateLandingCache,
@@ -100,7 +101,7 @@ export default function CmsHomeContent({ onMessage }: Props) {
   };
 
   if (loading) {
-    return <div className="wam-empty" style={{ padding: '2rem' }}>Yükleniyor…</div>;
+    return <PageLoadingCard label="Ana sayfa içerikleri yükleniyor…" />;
   }
 
   if (!settings) {

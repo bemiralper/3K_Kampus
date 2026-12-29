@@ -33,6 +33,10 @@ class Command(BaseCommand):
             '--limit', type=int, default=40,
             help='Raporda gösterilecek satır sayısı.',
         )
+        parser.add_argument(
+            '--purge-stubs', action='store_true',
+            help='Boş TYT/AYT/LGS kopya ders kayıtlarını da temizler.',
+        )
 
     def handle(self, *args, **options):
         kopyalar = karisan_kazanimlari_bul()
@@ -56,11 +60,16 @@ class Command(BaseCommand):
             f'{bagli} cevap anahtarı satırı bunlara bağlı.'
         )
 
-        if not options['uygula']:
-            self.stdout.write('Kuru çalışma — değişiklik yapılmadı (--uygula ile uygulayın).')
+        if options['uygula']:
+            pasif, bag = uygula_karisan_kazanim_temizligi()
+            self.stdout.write(
+                f'{pasif} kazanım pasifleştirildi, {bag} satırın bağı koparıldı.'
+            )
+            if options['purge_stubs']:
+                from apps.coaching.olcme_degerlendirme.services.exam_templates import (
+                    purge_empty_exam_type_stubs,
+                )
+                removed = purge_empty_exam_type_stubs()
+                self.stdout.write(f'{removed} boş sınav-türü kopya ders temizlendi.')
             return
-
-        pasif, bag = uygula_karisan_kazanim_temizligi()
-        self.stdout.write(
-            f'{pasif} kazanım pasifleştirildi, {bag} satırın bağı koparıldı.'
-        )
+        self.stdout.write('Kuru çalışma — değişiklik yapılmadı (--uygula ile uygulayın).')

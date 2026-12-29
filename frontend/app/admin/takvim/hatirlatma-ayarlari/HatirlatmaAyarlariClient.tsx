@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchReminderSettings, createReminderSetting, updateReminderSetting, deleteReminderSetting,
   fetchEventTypes,
@@ -75,7 +76,7 @@ export default function HatirlatmaAyarlariClient() {
       </div>
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: 40, color: '#9ca3af' }}>Yükleniyor...</div>
+        <PageLoadingCard label="Hatırlatma ayarları yükleniyor…" />
       ) : settings.length === 0 ? (
         <div style={{ textAlign: 'center', padding: 60, background: '#f9fafb', borderRadius: 12, color: '#9ca3af' }}>
           <p style={{ fontSize: 36 }}>🔔</p>

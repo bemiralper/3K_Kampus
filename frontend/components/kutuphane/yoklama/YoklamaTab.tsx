@@ -1,6 +1,7 @@
 'use client';
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import '@/app/admin/kutuphane/salonlar/[id]/salon-detail-polish.css';
 import { CalendarRange, Bell, ClipboardList, LayoutGrid, Plus } from 'lucide-react';
 import {
@@ -670,7 +671,7 @@ export default function YoklamaTab({
           <button type="button" className={styles.btn} onClick={() => void loadSessions()}>Tekrar dene</button>
         </div>
       ) : loading ? (
-        <div className={styles.state} role="status">Yoklamalar yükleniyor…</div>
+        <PageLoadingCard variant="inline" label="Yoklamalar yükleniyor…" />
       ) : sessions.length === 0 ? (
         <div className={styles.state}>
           <h3>Bu tarihte yoklama oturumu yok</h3>

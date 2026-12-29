@@ -3,6 +3,7 @@
 import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { GitBranch, Inbox } from "lucide-react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { CommConfirmDialog, CommConfirmState, CommunicationPageShell } from "@/components/communication";
 import { useSheetChrome } from "@/components/communication/useSheetChrome";
 import UnsavedChangesModal from "@/components/UnsavedChangesModal";
@@ -384,7 +385,7 @@ export default function YonlendirmePage() {
       </div>
 
       {loading ? (
-        <p className="comm-route-fallback">Yükleniyor…</p>
+        <PageLoadingCard label="Yönlendirme kuralları yükleniyor…" />
       ) : sortedRules.length === 0 ? (
         <div className="comm-card" style={{ textAlign: "center", padding: "2.5rem" }}>
           <Inbox size={36} strokeWidth={1.5} style={{ opacity: 0.55, marginBottom: "0.75rem" }} aria-hidden="true" />

@@ -3,7 +3,10 @@
 import { useEffect, useState, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
+import { useAuth } from "@/lib/contexts/AuthContext";
+import { ModulePermissions, PermissionChecks } from "@/app/roles/role.permissions";
 import { useOgrenciPath } from "@/components/ogrenci/OgrenciPathProvider";
 import { apiGet, apiDelete } from "@/lib/api";
 import { ERISIM_OLAYI } from "@/lib/erisim-olay";
@@ -100,6 +103,15 @@ export default function OgrenciListesiPage() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const { activeKurum, activeSube, activeEgitimYili, loading: contextLoading, initialized, applyStoredContext } = useKurum();
+  const { user } = useAuth();
+  const canExportStudents = useMemo(() => {
+    if (!user) return false;
+    if (user.is_superuser) return true;
+    return PermissionChecks.hasAnyPermission(user.permissions || [], [
+      ModulePermissions.OGRENCI.EXPORT,
+      ModulePermissions.OGRENCI.MANAGE,
+    ]);
+  }, [user]);
   const {
     toggleableColumns,
     visibleColumns,
@@ -214,7 +226,10 @@ export default function OgrenciListesiPage() {
   );
 
 
+  const listRequestSeqRef = useRef(0);
+
   const fetchOgrenciler = useCallback(async (opts?: { silent?: boolean }) => {
+    const seq = ++listRequestSeqRef.current;
     if (!opts?.silent) {
       setLoading(true);
       setError(null);
@@ -226,6 +241,7 @@ export default function OgrenciListesiPage() {
         sort: apiSort,
       });
       const response = await apiGet<OgrenciResponse>(`/ogrenciler/api/list/${query}`);
+      if (seq !== listRequestSeqRef.current) return;
 
       if (response.success) {
         const data = (response.data || response) as OgrenciResponse;
@@ -240,9 +256,12 @@ export default function OgrenciListesiPage() {
         setError(response.error || "Veri yüklenemedi");
       }
     } catch {
+      if (seq !== listRequestSeqRef.current) return;
       setError("Öğrenci listesi yüklenirken hata oluştu");
     } finally {
-      setLoading(false);
+      if (seq === listRequestSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [filters, apiSort, activeKurum?.id, activeSube?.id, activeEgitimYili?.id]);
 
@@ -360,6 +379,7 @@ export default function OgrenciListesiPage() {
 
   const handleClearFilters = () => {
     setSearchInput("");
+    lastPushedSearchRef.current = "";
     setSelectedIds(new Set());
     const cleared: OgrenciListFilters = {
       q: "",
@@ -585,6 +605,7 @@ export default function OgrenciListesiPage() {
   const hasActiveFilters =
     Boolean(searchInput.trim()) ||
     statusFilter === "pasif" ||
+    statusFilter === "all" ||
     sortBy !== "created_at_desc" ||
     advancedFilterCount > 0;
 
@@ -615,7 +636,7 @@ export default function OgrenciListesiPage() {
   };
 
   const getInitials = (ad: string, soyad: string) => {
-    return `${ad.charAt(0)}${soyad.charAt(0)}`.toUpperCase();
+    return `${ad.charAt(0)}${soyad.charAt(0)}`.toLocaleUpperCase("tr-TR");
   };
 
   // Öğrenci silme fonksiyonu
@@ -650,10 +671,7 @@ export default function OgrenciListesiPage() {
   if (contextLoading) {
     return (
       <div className="section ogl-page">
-        <div className="ogl-loading">
-          <div className="ogl-spinner" aria-hidden />
-          <p>Yükleniyor…</p>
-        </div>
+        <PageLoadingCard label="Öğrenciler yükleniyor…" />
       </div>
     );
   }
@@ -769,15 +787,15 @@ export default function OgrenciListesiPage() {
           hasActiveFilters={hasActiveFilters}
           onClearFilters={handleClearFilters}
           onOpenFilters={() => setFilterDrawerOpen(true)}
-          onOpenExport={() => {
+          onOpenExport={canExportStudents ? () => {
             setExportMode("all");
             setExportModalOpen(true);
-          }}
+          } : undefined}
           selectedCount={selectedIds.size}
-          onExportSelected={() => {
+          onExportSelected={canExportStudents ? () => {
             setExportMode("selected");
             setExportModalOpen(true);
-          }}
+          } : undefined}
           advancedFilterCount={advancedFilterCount}
           activeFilterChips={activeFilterChips}
           onRemoveFilter={handleRemoveFilter}
@@ -843,17 +861,19 @@ export default function OgrenciListesiPage() {
         onRetryOptions={loadFilterOptions}
       />
 
-      <OgrenciExportModal
-        open={exportModalOpen}
-        onClose={() => setExportModalOpen(false)}
-        filters={filters}
-        mode={exportMode}
-        selectedIds={selectedIds}
-        filterDimensions={{
-          hasSinif: filterOptions.siniflar.length > 0,
-          hasSinifSeviyesi: filterOptions.sinif_seviyeleri.length > 0,
-        }}
-      />
+      {canExportStudents && (
+        <OgrenciExportModal
+          open={exportModalOpen}
+          onClose={() => setExportModalOpen(false)}
+          filters={filters}
+          mode={exportMode}
+          selectedIds={selectedIds}
+          filterDimensions={{
+            hasSinif: filterOptions.siniflar.length > 0,
+            hasSinifSeviyesi: filterOptions.sinif_seviyeleri.length > 0,
+          }}
+        />
+      )}
 
       {belgeTarget?.tip === 'ogrenci_belgesi' && (
         <OgrenciBelgesiModal

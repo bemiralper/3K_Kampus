@@ -120,17 +120,18 @@
   margin-top: 4px;
   padding: 9px 16px;
   border-radius: 10px;
-  background: linear-gradient(135deg, var(--primary, #0262a7) 0%, var(--primary-hover, #01518c) 100%);
-  color: #fff;
+  background: var(--ui-active-bg);
+  color: var(--ui-active-text);
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
-  box-shadow: 0 4px 12px rgba(2, 98, 167, 0.25);
-  transition: transform 0.12s, box-shadow 0.12s;
+  box-shadow: var(--ui-active-shadow);
+  transition: transform var(--ui-transition), box-shadow var(--ui-transition), background var(--ui-transition);
 }
 
 .cdf-pick-btn:hover {
-  box-shadow: 0 6px 16px rgba(2, 98, 167, 0.32);
+  background: var(--ui-active-bg-hover);
+  box-shadow: var(--ui-active-shadow-hover);
 }
 
 .cdf-pick-btn--sm {
@@ -276,8 +277,8 @@
 .cdf-input:focus,
 .cdf-textarea:focus {
   outline: none;
-  border-color: var(--primary, #0262a7);
-  box-shadow: 0 0 0 3px rgba(2, 98, 167, 0.12);
+  border-color: var(--ui-hover-border);
+  box-shadow: 0 0 0 3px var(--ui-row-hover-ring);
 }
 
 .cdf-textarea {
@@ -358,13 +359,14 @@
 }
 
 .cdf-btn--primary {
-  background: linear-gradient(135deg, var(--primary, #0262a7) 0%, var(--primary-hover, #01518c) 100%);
-  color: #fff;
-  box-shadow: 0 4px 14px rgba(2, 98, 167, 0.28);
+  background: var(--ui-active-bg);
+  color: var(--ui-active-text);
+  box-shadow: var(--ui-active-shadow);
 }
 
 .cdf-btn--primary:hover:not(:disabled) {
-  box-shadow: 0 6px 18px rgba(2, 98, 167, 0.35);
+  background: var(--ui-active-bg-hover);
+  box-shadow: var(--ui-active-shadow-hover);
 }
 
 /* Dosya listesi */
@@ -417,7 +419,7 @@
   font-size: 18px;
 }
 
-.cdf-file-card-icon--sozlesme { background: #ede9fe; }
+.cdf-file-card-icon--sozlesme { background: var(--ui-surface-muted); }
 .cdf-file-card-icon--fatura { background: #fef3c7; }
 .cdf-file-card-icon--teklif { background: #dbeafe; }
 .cdf-file-card-icon--dekont { background: #d1fae5; }

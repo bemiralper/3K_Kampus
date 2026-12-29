@@ -65,7 +65,11 @@ from .program_grid import (
     program_grid_cell_fill_api,
     program_grid_cell_clear_api,
     program_grid_clear_placements_api,
+    program_grid_restore_placements_api,
     program_grid_cells_swap_api,
+    program_grid_fill_summary_api,
+    program_grid_teacher_slot_preview_api,
+    program_grid_copy_placements_api,
 )
 from .class_lesson_plan import (
     active_academic_year_api,
@@ -165,7 +169,11 @@ __all__ = [
     'program_grid_cell_fill_api',
     'program_grid_cell_clear_api',
     'program_grid_clear_placements_api',
+    'program_grid_restore_placements_api',
     'program_grid_cells_swap_api',
+    'program_grid_fill_summary_api',
+    'program_grid_teacher_slot_preview_api',
+    'program_grid_copy_placements_api',
     # Class Lesson Plan
     'active_academic_year_api',
     'class_lesson_plan_list_api',

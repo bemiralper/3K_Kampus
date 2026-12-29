@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import {
   downloadCoachStudentsExport,
   fetchCoachStudents,
@@ -75,7 +76,7 @@ export default function CoachRaporlarPage() {
         </div>
       </header>
 
-      {loading && <div className="coach-loading">Raporlar yükleniyor…</div>}
+      {loading && <PageLoadingCard label="Raporlar yükleniyor…" />}
       {!loading && error && <div className="coach-error">{error}</div>}
 
       {!loading && !error && (

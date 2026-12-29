@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
+  App,
   Button,
   Checkbox,
   Input,
@@ -66,6 +67,7 @@ function planDisplayShown(row: ClassLessonPlan): string {
 }
 
 export default function SinifDersPlanlariClient() {
+  const { modal } = App.useApp();
   const { activeKurum, activeSube, initialized } = useKurum();
   const akademikBase = resolveAkademikBase(usePathname());
   const searchParams = useSearchParams();
@@ -216,7 +218,7 @@ export default function SinifDersPlanlariClient() {
       );
       return hay.includes(q);
     });
-  }, [classSearch, context?.classrooms, selectedTermId]);
+  }, [classSearch, context?.active_term_id, context?.classrooms, selectedTermId]);
 
   useEffect(() => {
     if (!filteredClassrooms.length) {
@@ -273,10 +275,10 @@ export default function SinifDersPlanlariClient() {
   const patchRow = async (
     row: ClassLessonPlan,
     patch: { weekly_hours?: number; ogretmen?: number | null; gorunen_ad?: string },
-  ) => {
+  ): Promise<boolean> => {
     if (scheduleLocked) {
       message.warning('Bu dönemin programı kilitli');
-      return;
+      return false;
     }
     setRowSavingId(row.id);
     try {
@@ -297,11 +299,17 @@ export default function SinifDersPlanlariClient() {
         termId: selectedTermId,
       });
       if (selectedClassroomId && selectedTermId) {
-        setSummary(await fetchClassLessonPlanSummary(selectedClassroomId, selectedTermId));
+        try {
+          setSummary(await fetchClassLessonPlanSummary(selectedClassroomId, selectedTermId));
+        } catch {
+          // Özet yenilenemedi; ana kayıt zaten kaydedildi.
+        }
       }
+      return true;
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Güncelleme başarısız');
       loadPlans();
+      return false;
     } finally {
       setRowSavingId(null);
     }
@@ -320,8 +328,10 @@ export default function SinifDersPlanlariClient() {
       });
       return;
     }
-    await patchRow(row, { gorunen_ad: toSave });
-    message.success('Görünen ad kaydedildi');
+    const ok = await patchRow(row, { gorunen_ad: toSave });
+    if (ok) {
+      message.success('Görünen ad kaydedildi');
+    }
   };
 
   const openAddModal = () => {
@@ -424,7 +434,7 @@ export default function SinifDersPlanlariClient() {
       message.warning('Silmek için ders seçin');
       return;
     }
-    Modal.confirm({
+    modal.confirm({
       title: `${selectedPlanIds.length} ders planı silinsin mi?`,
       content: 'Seçili satırlar plan listesinden kaldırılır.',
       okText: 'Sil',
@@ -452,7 +462,7 @@ export default function SinifDersPlanlariClient() {
       message.warning('Bu dönemin programı kilitli');
       return;
     }
-    Modal.confirm({
+    modal.confirm({
       title: 'Ders planı silinsin mi?',
       content: `${row.ders_ad} planı kaldırılır.`,
       okText: 'Sil',
@@ -613,7 +623,7 @@ export default function SinifDersPlanlariClient() {
   return (
     <PageShell>
       <PageHead
-        description="Sınıfın haftalık ders listesi, saatleri ve öğretmenleri. Ders Programı tablosu buradan beslenir."
+        description="Sınıfın haftalık ders listesi, saatleri ve öğretmenleri. Program Kurulumu tablosu buradan beslenir."
         actions={
           <>
             {context?.active_year ? <Badge tone="info">{context.active_year.yil_str}</Badge> : null}
@@ -710,7 +720,7 @@ export default function SinifDersPlanlariClient() {
             </div>
             <div className="sdp-card-head-actions">
               <Select
-                style={{ minWidth: 180 }}
+                style={{ minWidth: 150 }}
                 placeholder="Dönem"
                 value={selectedTermId ?? undefined}
                 onChange={(v) => setSelectedTermId(v)}
@@ -735,7 +745,7 @@ export default function SinifDersPlanlariClient() {
                   Alandan doldur
                 </Button>
               </Tooltip>
-              <Tooltip title="Bu sınıfın haftalık ders programını, seçili dönem önceçilenmiş olarak açar">
+              <Tooltip title="Bu sınıfın haftalık ders programını, seçili dönem önseçilmiş olarak açar">
                 <Button
                   icon={<CalendarOutlined />}
                   disabled={!selectedClassroomId || !selectedTermId}
@@ -898,7 +908,7 @@ export default function SinifDersPlanlariClient() {
         okText="Ekle"
         okButtonProps={{ disabled: !addDersId }}
         centered
-        destroyOnClose
+        destroyOnHidden
       >
         <Text type="secondary" style={{ display: 'block', marginBottom: 14 }}>
           {selectedClassroom?.ad} · {selectedTerm?.name}
@@ -942,7 +952,7 @@ export default function SinifDersPlanlariClient() {
         okText="Kopyala"
         okButtonProps={{ disabled: !copyTargets.length }}
         centered
-        destroyOnClose
+        destroyOnHidden
       >
         <Text type="secondary" style={{ display: 'block', marginBottom: 14 }}>
           Kaynak: <strong>{selectedClassroom?.ad}</strong> · {selectedTerm?.name}

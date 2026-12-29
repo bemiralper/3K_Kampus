@@ -10,6 +10,7 @@ import s from '../../../../components/olcme/daire-dizisi/daireDizisi.module.css'
 import TanimlarTabs from '@/components/olcme/TanimlarTabs';
 import TanimlarToast from '@/components/olcme/tanimlar/TanimlarToast';
 import { TanimConfirmModal, TanimPromptModal } from '@/components/olcme/tanimlar/TanimlarModal';
+import { useOlcmePermissions } from '@/components/olcme/useOlcmePath';
 import t from '@/components/olcme/tanimlar/tanimlar.module.css';
 import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
 import UnsavedChangesModal from '@/components/UnsavedChangesModal';
@@ -22,6 +23,7 @@ type PendingConfirm =
   | null;
 
 export default function DaireDizisiPage() {
+  const { canManageGlobal: canWrite } = useOlcmePermissions();
   const [forms, setForms] = useState<DaireSablonOzet[]>([]);
   const [current, setCurrent] = useState<DaireSablonDetay | null>(null);
   const [ad, setAd] = useState('');
@@ -67,6 +69,8 @@ export default function DaireDizisiPage() {
 
   const loadForm = useCallback(async (id: number) => {
     setError('');
+    setReplaceFile(null);
+    if (replaceFileRef.current) replaceFileRef.current.value = '';
     setCurrent(await daireSablonApi.detail(id));
     setDirty(false);
   }, []);
@@ -84,12 +88,21 @@ export default function DaireDizisiPage() {
     loadList()
       .catch(err => setError(err instanceof Error ? err.message : 'Şablonlar yüklenemedi.'))
       .finally(() => setLoading(false));
-    yaziciProfiliApi.list().then(setProfiles).catch(() => setProfiles([]));
+    yaziciProfiliApi.list()
+      .then(setProfiles)
+      .catch(err => {
+        setProfiles([]);
+        setError(prev => prev || (err instanceof Error ? err.message : 'Yazıcı profilleri yüklenemedi.'));
+      });
   }, [loadList]);
 
   const createForm = async () => {
     if (!ad.trim() || !file) {
       setError('Şablon adı ve form dosyası gerekli.');
+      return;
+    }
+    if (dirty && !confirmState) {
+      setConfirmState({ kind: 'switch', id: -1 });
       return;
     }
     setBusy(true);
@@ -133,6 +146,10 @@ export default function DaireDizisiPage() {
 
   const copyForm = async () => {
     if (!current) return;
+    if (dirty && !confirmState) {
+      setConfirmState({ kind: 'switch', id: -2 });
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -168,6 +185,16 @@ export default function DaireDizisiPage() {
     if (confirmState.kind === 'switch') {
       const targetId = confirmState.id;
       setConfirmState(null);
+      if (targetId === -1) {
+        setDirty(false);
+        await createForm();
+        return;
+      }
+      if (targetId === -2) {
+        setDirty(false);
+        await copyForm();
+        return;
+      }
       try {
         await loadForm(targetId);
       } catch (err) {
@@ -184,8 +211,12 @@ export default function DaireDizisiPage() {
         setCurrent(null);
         setDirty(false);
         setConfirmState(null);
-        if (rows[0]) await loadForm(rows[0].id);
         showToast('Şablon silindi.');
+        if (rows[0]) {
+          loadForm(rows[0].id).catch(err =>
+            setError(err instanceof Error ? err.message : 'Sonraki şablon açılamadı.'),
+          );
+        }
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Şablon silinemedi.');
       } finally {
@@ -199,6 +230,7 @@ export default function DaireDizisiPage() {
       try {
         const saved = await daireSablonApi.replaceSource(current.id, replaceFile, current.sayfa_no);
         setCurrent(saved);
+        await loadList();
         setReplaceFile(null);
         if (replaceFileRef.current) replaceFileRef.current.value = '';
         setConfirmState(null);
@@ -250,6 +282,7 @@ export default function DaireDizisiPage() {
           </div>
         </div>
         <div className={s.heroActions}>
+          {!canWrite && <span className={t.pill}>Salt okunur</span>}
           {dirty && <span className={`${t.pill} ${t.pillWarn}`}>Kaydedilmedi</span>}
           <button type="button" className={t.btnGhost} onClick={() => setHelpOpen(true)}>
             <HelpCircle size={14} />
@@ -287,20 +320,23 @@ export default function DaireDizisiPage() {
             ))}
           </div>
           <div className={s.stack}>
-            <label>
+            <label htmlFor="dd-new-name">
               Yeni şablon adı
-              <input value={ad} onChange={event => setAd(event.target.value)} placeholder="TYT optik" />
+              <input id="dd-new-name" aria-label="Yeni şablon adı" disabled={!canWrite || busy} value={ad} onChange={event => setAd(event.target.value)} placeholder="TYT optik" />
             </label>
-            <label>
+            <label htmlFor="dd-new-file">
               Form dosyası
               <input
+                id="dd-new-file"
+                aria-label="Form dosyası"
                 ref={newFileRef}
                 type="file"
+                disabled={!canWrite || busy}
                 accept="application/pdf,.pdf,image/png,.png,image/jpeg,.jpg,.jpeg"
                 onChange={event => setFile(event.target.files?.[0] || null)}
               />
             </label>
-            <button type="button" className={s.primary} onClick={() => void createForm()} disabled={busy}>
+            <button type="button" className={s.primary} onClick={() => void createForm()} disabled={!canWrite || busy}>
               {busy ? 'Yükleniyor…' : 'Yükle'}
             </button>
             {current && (
@@ -308,7 +344,7 @@ export default function DaireDizisiPage() {
                 <label className={s.check}>
                   <input
                     type="checkbox"
-                    disabled={busy}
+                    disabled={!canWrite || busy}
                     checked={current.aktif}
                     onChange={event => void patchCurrent({ aktif: event.target.checked })}
                   />
@@ -318,7 +354,7 @@ export default function DaireDizisiPage() {
                   <span>Yazıcı profili</span>
                   <AuraSelect
                     size="sm"
-                    disabled={busy}
+                    disabled={!canWrite || busy}
                     value={current.yazici_profili_id ? String(current.yazici_profili_id) : ''}
                     placeholder="Şablon kalibrasyonu"
                     ariaLabel="Yazıcı profili"
@@ -334,11 +370,14 @@ export default function DaireDizisiPage() {
                     onChange={val => void patchCurrent({ yazici_profili_id: val ? Number(val) : null })}
                   />
                 </div>
-                <label>
+                <label htmlFor="dd-replace-file">
                   Kaynak formu yenile
                   <input
+                    id="dd-replace-file"
+                    aria-label="Kaynak formu yenile"
                     ref={replaceFileRef}
                     type="file"
+                    disabled={!canWrite || busy}
                     accept=".pdf,.png,.jpg,.jpeg"
                     onChange={event => setReplaceFile(event.target.files?.[0] || null)}
                   />
@@ -347,22 +386,22 @@ export default function DaireDizisiPage() {
                   type="button"
                   className={s.ghost}
                   onClick={() => setConfirmState({ kind: 'replace' })}
-                  disabled={busy || !replaceFile}
+                  disabled={!canWrite || busy || !replaceFile}
                 >
                   Geometriyi koruyarak yenile
                 </button>
                 <div className={s.rowActions}>
-                  <button type="button" className={s.ghost} onClick={() => setRenameOpen(true)} disabled={busy}>
+                  <button type="button" className={s.ghost} onClick={() => setRenameOpen(true)} disabled={!canWrite || busy}>
                     Ad
                   </button>
-                  <button type="button" className={s.ghost} onClick={() => void copyForm()} disabled={busy}>
+                  <button type="button" className={s.ghost} onClick={() => void copyForm()} disabled={!canWrite || busy}>
                     Kopyala
                   </button>
                   <button
                     type="button"
                     className={s.danger}
                     onClick={() => setConfirmState({ kind: 'delete' })}
-                    disabled={busy}
+                    disabled={!canWrite || busy}
                   >
                     Sil
                   </button>
@@ -374,6 +413,7 @@ export default function DaireDizisiPage() {
         {current ? (
           <DaireDizisiEditor
             sablon={current}
+            readOnly={!canWrite}
             onChange={next => {
               setCurrent(next);
               setForms(rows => rows.map(row => (row.id === next.id ? { ...row, ...next } : row)));
@@ -381,6 +421,9 @@ export default function DaireDizisiPage() {
             onToast={msg => showToast(msg, 'success')}
             onError={setError}
             onDirty={setDirty}
+            onProfileCreated={profile => {
+              setProfiles(prev => [...prev.filter(p => p.id !== profile.id), profile]);
+            }}
           />
         ) : (
           <div className={s.card}>

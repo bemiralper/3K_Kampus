@@ -107,7 +107,7 @@ def gate_weekly_cycle(request, cycle_id, *, is_active=True):
     ctx, err = mandatory_academic_context(request)
     if err:
         return None, None, err
-    if cycle.kurum_id and cycle.kurum_id != ctx['kurum_id']:
+    if not kurum_id or kurum_id != ctx['kurum_id']:
         return None, None, JsonResponse({'success': False, 'error': 'Çalışma takvimi bulunamadı.'}, status=404)
 
     gate = assert_academic_sube_access(
@@ -133,7 +133,7 @@ def gate_weekly_cycle_drf(request, cycle_id, *, is_active=True):
     ctx, err = mandatory_academic_context_drf(request)
     if err:
         return None, None, err
-    if cycle.kurum_id and cycle.kurum_id != ctx['kurum_id']:
+    if not kurum_id or kurum_id != ctx['kurum_id']:
         return None, None, Response({'detail': 'Çalışma takvimi bulunamadı.'}, status=status.HTTP_404_NOT_FOUND)
 
     gate = assert_academic_sube_access_drf(

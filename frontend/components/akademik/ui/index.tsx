@@ -7,6 +7,7 @@
  * render eder; bu yüzden `PageHead` ikincil seviyededir.
  */
 import type { ReactNode } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { IconAlertTriangle, IconInbox } from './icons';
 import './akademik-ui.css';
 
@@ -115,7 +116,7 @@ export function Field({
   return (
     <div
       className={`ak-field${grow ? ' ak-field-grow' : ''}`}
-      style={width ? { width } : undefined}
+      style={width ? { width, maxWidth: '100%' } : undefined}
     >
       <label>{label}</label>
       {children}
@@ -206,13 +207,14 @@ export function EmptyState({
   );
 }
 
-export function LoadingState({ label = 'Yükleniyor…' }: { label?: string }) {
-  return (
-    <div className="ak-loading" role="status" aria-live="polite">
-      <div className="ak-spinner" />
-      <p>{label}</p>
-    </div>
-  );
+export function LoadingState({
+  label = 'Yükleniyor…',
+  inline = false,
+}: {
+  label?: string;
+  inline?: boolean;
+}) {
+  return <PageLoadingCard label={label} variant={inline ? 'inline' : 'card'} />;
 }
 
 /**

@@ -151,8 +151,24 @@ button.metric:hover, button.metric[aria-pressed='true'] { border-color: var(--pr
 .pager { display: flex; justify-content: flex-end; padding: 10px; border-top: 1px solid var(--prs-border, #e8eef5); }
 .pager > ul { justify-content: flex-end; row-gap: 5px; }
 .placeholder { padding: 18px 14px; }
-.dialogBody { display: grid; gap: 8px; margin-block: 12px; }
+.dialogBody { display: grid; gap: 10px; margin-block: 12px; }
 .dialogBody p { margin: 0; }
+.impactBox {
+  display: grid;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--prs-border, #e2e8f0);
+  background: var(--prs-tile-soft, #f8fafc);
+  font-size: .8125rem;
+}
+.impactMeta { margin: 0; color: var(--prs-text-2, #475569); }
+.impactPlans {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--prs-text-2, #475569);
+  font-size: .78rem;
+}
 .page :is(a, button, input, select):focus-visible { outline: 2px solid #0869aa; outline-offset: 2px; }
 
 @container contract-list (min-width: 580px) {

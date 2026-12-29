@@ -273,19 +273,61 @@ class PersonelService:
         """Aktif sözleşmesi veya görevlendirmesi olan personel pasife alınamaz."""
         from apps.personel.domain.sozlesme_models import PersonelSozlesme, SozlesmeDurumu
 
-        active_contracts = PersonelSozlesme.objects.filter(
-            personel=personel,
-            durum=SozlesmeDurumu.AKTIF,
+        active_contracts = list(
+            PersonelSozlesme.objects.filter(
+                personel=personel,
+                durum=SozlesmeDurumu.AKTIF,
+            ).select_related('sube')
         )
-        active_assignments = PersonelGorevlendirme.objects.filter(
-            personel=personel,
-            aktif_mi=True,
+        active_assignments = list(
+            PersonelGorevlendirme.objects.filter(
+                personel=personel,
+                aktif_mi=True,
+            ).select_related('rol', 'brans', 'gorev_sube')
         )
-        if active_contracts.exists() or active_assignments.exists():
-            raise ValueError(
-                'Personeli pasifleştirmeden önce aktif sözleşme ve görevlendirmelerini '
-                'kontrollü olarak kapatın.'
+        if not active_contracts and not active_assignments:
+            return
+
+        reasons = []
+        if active_contracts:
+            c_labels = [
+                ' · '.join(filter(None, [c.sozlesme_no or f'#{c.id}', c.sube.ad if c.sube_id else '']))
+                for c in active_contracts[:3]
+            ]
+            suffix = f' +{len(active_contracts) - 3}' if len(active_contracts) > 3 else ''
+            reasons.append(f'{len(active_contracts)} aktif sözleşme ({", ".join(c_labels)}{suffix})')
+
+        if active_assignments:
+            a_labels = [
+                ' · '.join(
+                    filter(
+                        None,
+                        [
+                            a.rol.name if a.rol_id else '',
+                            a.brans.ad if a.brans_id else '',
+                            a.gorev_sube.ad if a.gorev_sube_id else '',
+                        ],
+                    )
+                )
+                or f'#{a.id}'
+                for a in active_assignments[:3]
+            ]
+            suffix = f' +{len(active_assignments) - 3}' if len(active_assignments) > 3 else ''
+            reasons.append(
+                f'{len(active_assignments)} aktif görevlendirme ({", ".join(a_labels)}{suffix})'
             )
+
+        if active_contracts and active_assignments:
+            target = 'Sözleşmeler ve Görevlendirmeler'
+        elif active_contracts:
+            target = 'Sözleşmeler'
+        else:
+            target = 'Görevlendirmeler'
+
+        raise ValueError(
+            f'Personel pasife alınamadı: {" ve ".join(reasons)} var. '
+            f'Önce {target} ekranından kapatın.'
+        )
 
     def delete(self, pk):
         """Personel sil (soft delete)"""

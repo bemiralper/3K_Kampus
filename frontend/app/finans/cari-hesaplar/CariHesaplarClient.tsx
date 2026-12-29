@@ -1,5 +1,6 @@
 "use client";
 import React, { useRef, useState, useEffect, useCallback, useMemo } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { useFinansPath } from "@/components/finans/FinansPathProvider";
 import FloatingMenu from "@/components/finans/FloatingMenu";
@@ -26,13 +27,6 @@ import { exportCariRaporList } from "./components/cari-tab-export";
 import { useAuth } from "@/lib/contexts/AuthContext";
 import { formatUserDisplayName } from "@/lib/format-user";
 import "./components/cari-tab-toolbar.css";
-
-const Spin = () => (
-  <svg className="animate-spin" width="20" height="20" fill="none" viewBox="0 0 24 24">
-    <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-    <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-  </svg>
-);
 
 type ViewMode = "liste" | "rapor";
 
@@ -515,10 +509,7 @@ export default function CariHesaplarClient({ embedded }: CariHesaplarClientProps
           </div>
           <div className="card-modern-body">
             {loading ? (
-              <div className="empty-state">
-                <div className="empty-state-icon"><Spin /></div>
-                <h4>Yükleniyor...</h4>
-              </div>
+              <PageLoadingCard variant="inline" label="Cari hesaplar yükleniyor…" />
             ) : viewMode === "liste" ? (
               hesaplar.length === 0 ? (
                 <div className="empty-state">

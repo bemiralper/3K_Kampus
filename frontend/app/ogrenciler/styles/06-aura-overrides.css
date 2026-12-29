@@ -1,0 +1,1582 @@
+/* ============================================================
+   v2 Modern Aura Yeniden Tasarım — Dashboard uyumlu kabuk,
+   sakin tek satırlı liste, +N eğitim kalemi balonu,
+   Liste/Kart görünüm seçici ve telefon/tablet pencere düzeni
+   ============================================================ */
+
+/* 1. Modern Dashboard tarzı başlık */
+.ogl-head {
+  align-items: center;
+  padding: 2px 2px 4px;
+  gap: 16px;
+}
+
+.ogl-head-main {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  min-width: 0;
+}
+
+.ogl-head-badge {
+  width: 46px;
+  height: 46px;
+  border-radius: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  color: var(--ogl-brand);
+  background: var(--ogl-surface-solid);
+  border: 1px solid var(--ogl-glass-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.96),
+    0 10px 22px -12px rgba(2, 98, 167, 0.25),
+    0 2px 6px rgba(15, 23, 42, 0.05);
+}
+
+html[data-admin-theme="dark"] .ogl-head-badge {
+  background: var(--ogl-surface-3);
+  border-color: var(--ogl-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 10px 22px -12px rgba(0, 0, 0, 0.55);
+}
+
+.ogl-head-copy {
+  min-width: 0;
+}
+
+.ogl-title {
+  font-size: clamp(1.35rem, 1.8vw, 1.65rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.ogl-subtitle {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ogl-text-3);
+  white-space: normal;
+}
+
+.ogl-subtitle strong {
+  color: var(--ogl-text);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ogl-subtitle-dot {
+  color: var(--ogl-text-4);
+}
+
+/* 2. Tek satırlı ferah araç çubuğu + ince meta şeridi */
+.ogrenci-list-card {
+  container-type: inline-size;
+  container-name: ogl-card;
+  background: var(--aura-glass-bg, rgba(255, 255, 255, 0.86));
+  border: 1px solid var(--aura-glass-border, rgba(255, 255, 255, 0.95));
+  border-radius: 24px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.98),
+    inset 0 -2px 6px rgba(2, 98, 167, 0.02),
+    0 20px 42px -20px rgba(15, 35, 68, 0.16),
+    0 6px 16px -10px rgba(2, 98, 167, 0.09);
+}
+
+html[data-admin-theme="dark"] .ogrenci-list-card {
+  background: rgba(22, 27, 34, 0.86);
+  border-color: var(--ogl-border);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 24px 48px -20px rgba(0, 0, 0, 0.65);
+}
+
+.ogrenci-list-card-header {
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--ogl-border);
+}
+
+.ogrenci-search-shell {
+  flex: 1 1 200px;
+  min-width: 180px;
+  max-width: 380px;
+  height: 38px;
+}
+
+.ogrenci-header-tools {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: auto;
+  flex-wrap: wrap;
+}
+
+.ogrenci-view-toggle {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
+  gap: 2px;
+  border-radius: var(--ogl-pill);
+  border: 1px solid var(--ogl-border);
+  background: var(--ogl-surface-2);
+}
+
+.ogrenci-view-toggle-btn {
+  width: 30px;
+  height: 30px;
+  border: none;
+  border-radius: var(--ogl-pill);
+  background: transparent;
+  color: var(--ogl-text-3);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 0.12s ease-out, color 0.12s ease-out, box-shadow 0.12s ease-out;
+}
+
+.ogrenci-view-toggle-btn:hover {
+  color: var(--ogl-text);
+}
+
+.ogrenci-view-toggle-btn.is-active {
+  background: var(--ogl-surface-solid);
+  color: var(--ogl-brand);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.ogrenci-results-meta {
+  padding: 8px 18px;
+  background: transparent;
+  border-bottom: 1px solid var(--ogl-border);
+  min-height: 46px;
+}
+
+.ogrenci-results-meta-right {
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.ogrenci-sort-wrap--compact {
+  height: 32px;
+  background: transparent;
+  border-color: var(--ogl-border);
+}
+
+.ogrenci-sort-wrap--compact .ogrenci-sort-label {
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+
+.ogrenci-sort-wrap--compact .ogrenci-sort-select {
+  height: 30px;
+  line-height: 30px;
+  font-size: 12.5px;
+  padding: 0 26px 0 9px;
+}
+
+/* 3. Sakin, tek yükseklikli (~60px) modern liste satırları */
+.ogrenci-list-card .table-modern th {
+  padding: 10px 12px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--ogl-text-3);
+  background: var(--ogl-surface-2);
+  border-bottom: 1px solid var(--ogl-border);
+}
+
+.ogrenci-list-card .table-modern td {
+  padding: 11px 12px;
+  font-size: 13px;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--ogl-border);
+}
+
+.ogrenci-list-card .table-modern th:first-child,
+.ogrenci-list-card .table-modern td:first-child {
+  padding-left: 18px;
+}
+
+.ogrenci-list-card .table-modern th:last-child,
+.ogrenci-list-card .table-modern td:last-child {
+  padding-right: 16px;
+}
+
+.ogrenci-list-card .cell-with-icon {
+  gap: 11px;
+}
+
+.ogl-page .avatar-circle,
+.ogrenci-list-card .avatar-circle {
+  width: 36px;
+  height: 36px;
+  font-size: 12.5px;
+}
+
+.ogrenci-list-card .cell-primary {
+  font-size: 13.5px;
+  font-weight: 600;
+  max-width: 260px;
+  color: var(--ogl-text);
+}
+
+.ogrenci-list-card .cell-secondary {
+  font-size: 12px;
+  color: var(--ogl-text-3);
+  font-weight: 500;
+}
+
+.ogrenci-list-card .cell-secondary--muted {
+  color: var(--ogl-text-4);
+}
+
+/* Sakin nötr eğitim kalem çipleri + küçük tür noktası + +N açılır balon */
+.ogrenci-kalem-cell {
+  max-width: 270px;
+}
+
+.ogrenci-kalem-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ogrenci-kalem-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: 155px;
+  padding: 4px 10px;
+  border-radius: var(--ogl-pill);
+  border: 1px solid var(--ogl-border);
+  background: var(--ogl-surface-2);
+  color: var(--ogl-text-2);
+  font-size: 11.5px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+
+.ogrenci-kalem-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  flex-shrink: 0;
+  background: var(--ogl-text-4);
+}
+
+.ogrenci-kalem-dot--grup_dersi { background: #0262a7; }
+.ogrenci-kalem-dot--ozel_ders { background: #0284c7; }
+.ogrenci-kalem-dot--deneme { background: #d97706; }
+.ogrenci-kalem-dot--ek_hizmet { background: #16a34a; }
+
+html[data-admin-theme="dark"] .ogrenci-kalem-dot--grup_dersi { background: #38bdf8; }
+html[data-admin-theme="dark"] .ogrenci-kalem-dot--ozel_ders { background: #38bdf8; }
+html[data-admin-theme="dark"] .ogrenci-kalem-dot--deneme { background: #fbbf24; }
+html[data-admin-theme="dark"] .ogrenci-kalem-dot--ek_hizmet { background: #4ade80; }
+
+.ogrenci-kalem-more {
+  height: 24px;
+  padding: 0 8px;
+  border-radius: var(--ogl-pill);
+  border: 1px solid var(--ogl-border);
+  background: var(--ogl-surface-solid);
+  color: var(--ogl-brand);
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease-out, border-color 0.12s ease-out;
+}
+
+.ogrenci-kalem-more:hover,
+.ogrenci-kalem-more[aria-expanded='true'] {
+  background: var(--ogl-brand-soft);
+  border-color: var(--ogl-brand-soft-2);
+}
+
+.ogrenci-kalem-popover {
+  width: 260px;
+  background: var(--ogl-surface-solid);
+  border: 1px solid var(--ogl-border);
+  border-radius: 16px;
+  box-shadow: var(--ogl-shadow-3);
+  overflow: hidden;
+  padding: 0;
+}
+
+.ogrenci-kalem-popover-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--ogl-border);
+  background: var(--ogl-surface-2);
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ogl-text);
+}
+
+.ogrenci-kalem-popover-count {
+  padding: 1px 7px;
+  border-radius: var(--ogl-pill);
+  background: var(--ogl-brand-soft);
+  color: var(--ogl-brand);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.ogrenci-kalem-popover-list {
+  list-style: none;
+  margin: 0;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.ogrenci-kalem-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+}
+
+.ogrenci-kalem-popover-item:hover {
+  background: var(--ogl-surface-2);
+}
+
+.ogrenci-kalem-popover-copy {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.ogrenci-kalem-popover-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ogl-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ogrenci-kalem-popover-copy span {
+  font-size: 11px;
+  color: var(--ogl-text-3);
+}
+
+/* 4. Modern Aura Kart Görünümü (masaüstü Kart sekmesi + tablet/telefon) */
+.ogrenci-results-shell--cards .ogrenci-table-wrap {
+  display: none;
+}
+
+.ogrenci-results-shell--cards .ogrenci-mobile-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+  gap: 14px;
+  padding: 16px 18px 20px;
+}
+
+.ogrenci-mobile-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  padding: 16px;
+  border: 1px solid var(--ogl-border);
+  border-radius: 20px;
+  background: var(--ogl-surface-solid);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.9),
+    0 10px 24px -18px rgba(15, 35, 68, 0.16);
+  transition: transform 0.14s ease-out, border-color 0.14s ease-out, box-shadow 0.14s ease-out;
+}
+
+html[data-admin-theme="dark"] .ogrenci-results-shell--cards .ogrenci-mobile-card,
+html[data-admin-theme="dark"] .ogrenci-mobile-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    0 10px 24px -16px rgba(0, 0, 0, 0.5);
+}
+
+.ogrenci-results-shell--cards .ogrenci-mobile-card:hover {
+  transform: translateY(-2px);
+  border-color: var(--ogl-brand-soft-2);
+  box-shadow: 0 16px 32px -18px rgba(2, 98, 167, 0.24);
+}
+
+.ogrenci-mobile-card-top {
+  align-items: center;
+  gap: 10px;
+}
+
+.ogrenci-mobile-card-top .ogrenci-row-checkbox {
+  margin-top: 0;
+}
+
+.ogrenci-mobile-card-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ogrenci-mobile-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ogl-text);
+  text-decoration: none;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ogrenci-mobile-name:hover {
+  color: var(--ogl-brand);
+}
+
+.ogl-card-sinif {
+  padding: 3px 9px;
+  border-radius: var(--ogl-pill);
+  background: var(--ogl-brand-soft);
+  color: var(--ogl-brand);
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.ogrenci-mobile-kalemler {
+  margin-top: 0;
+}
+
+.ogrenci-mobile-kalemler .ogrenci-kalem-chips {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.ogrenci-mobile-kalemler .ogrenci-kalem-chip {
+  max-width: 100%;
+  min-width: 0;
+}
+
+.ogrenci-mobile-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--ogl-text-3);
+  padding-top: 4px;
+  border-top: 1px dashed var(--ogl-border);
+}
+
+.ogrenci-mobile-coach {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ogrenci-mobile-date {
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.ogrenci-mobile-card-actions {
+  margin-top: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  min-width: 0;
+}
+
+.ogrenci-mobile-card-actions .ogl-btn,
+.ogrenci-mobile-card-actions .ogrenci-belge-menu--button,
+.ogrenci-mobile-card-actions .ogrenci-belge-menu--button .ogl-btn {
+  width: 100%;
+  min-width: 0;
+  padding-left: 8px;
+  padding-right: 8px;
+}
+
+/* 5. TÜM PENCERELER: Telefon (<640px) & Tablet (640–1023px) tam duyarlı düzen */
+@media (max-width: 1023px) {
+  .ogrenci-search-shell {
+    max-width: none;
+    flex: 1 1 100%;
+    order: 1;
+  }
+
+  .ogrenci-filter-pills {
+    order: 2;
+  }
+
+  .ogrenci-header-tools {
+    order: 3;
+    margin-left: auto;
+  }
+
+  .ogrenci-view-toggle {
+    display: none;
+  }
+
+  .ogrenci-belge-modal--wide,
+  .ogrenci-export-modal--wide,
+  .ogrenci-filter-drawer--modern {
+    max-width: min(760px, calc(100vw - 24px));
+    max-height: calc(100dvh - 24px);
+  }
+
+  .ogrenci-export-layout {
+    grid-template-columns: 1fr;
+    gap: 16px;
+  }
+
+  .ogrenci-belge-preview-paper {
+    max-width: 100%;
+    padding: 28px 24px;
+    min-height: auto;
+  }
+}
+
+@media (max-width: 899px) {
+  .ogrenci-list-card .ogrenci-mobile-list {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 12px 14px 16px;
+  }
+
+  .ogrenci-results-meta {
+    gap: 8px;
+  }
+
+  .ogrenci-results-meta-right {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .ogrenci-sort-wrap--compact {
+    width: 100%;
+  }
+}
+
+@media (max-width: 639px) {
+  .ogl-head {
+    align-items: stretch;
+  }
+
+  .ogl-head-badge {
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+
+  .ogrenci-list-card {
+    border-radius: 20px;
+  }
+
+  .ogrenci-list-card-header {
+    padding: 12px;
+  }
+
+  .ogrenci-filter-pills {
+    width: 100%;
+  }
+
+  .ogrenci-header-tools {
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .ogrenci-header-tools > .ogrenci-toolbar-btn:not(.ogrenci-toolbar-btn--icon),
+  .ogrenci-header-tools > .ogrenci-col-picker-wrap {
+    flex: 1 1 auto;
+  }
+
+  .ogrenci-header-tools > .ogrenci-col-picker-wrap > .ogrenci-toolbar-btn {
+    width: 100%;
+    justify-content: center;
+  }
+
+  .ogrenci-list-card .ogrenci-mobile-list {
+    grid-template-columns: 1fr;
+    padding: 10px 12px 14px;
+    gap: 10px;
+  }
+
+  /* TÜM PENCERELER: Telefon bottom-sheet standardı */
+  .ogrenci-drawer-overlay,
+  .ogrenci-belge-overlay,
+  .oqim-overlay,
+  .ogl-dialog-overlay {
+    align-items: flex-end !important;
+    justify-content: center !important;
+    padding: 0 !important;
+    overflow: hidden;
+  }
+
+  .ogrenci-filter-drawer,
+  .ogrenci-filter-drawer--modern,
+  .ogrenci-export-modal,
+  .ogrenci-export-modal--wide,
+  .ogrenci-belge-modal,
+  .ogrenci-belge-modal--wide,
+  .oqim-panel,
+  .ogl-dialog {
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: 92dvh !important;
+    height: auto;
+    border-radius: 24px 24px 0 0 !important;
+    border-left: none !important;
+    border-right: none !important;
+    border-bottom: none !important;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    animation: ogl-sheet 0.22s var(--ogl-ease) !important;
+  }
+
+  .ogrenci-filter-drawer--modern {
+    height: 90dvh !important;
+  }
+
+  .ogrenci-belge-modal {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .ogrenci-belge-form,
+  .ogrenci-belge-preview-wrap {
+    overflow-y: auto;
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+
+  .ogrenci-belge-form {
+    padding: 16px 16px 20px;
+  }
+
+  .ogrenci-belge-modal-header {
+    padding: 16px;
+  }
+
+  .ogrenci-belge-preview-wrap {
+    padding: 12px;
+  }
+
+  .ogrenci-belge-preview-paper {
+    padding: 20px 16px;
+    border-radius: 12px;
+  }
+
+  .ogrenci-belge-preview-toolbar {
+    padding: 10px 16px;
+    flex-wrap: wrap;
+  }
+
+  .ogrenci-belge-form-actions {
+    flex-direction: column-reverse;
+  }
+
+  .ogrenci-belge-form-actions button,
+  .ogrenci-belge-preview-toolbar button,
+  .ogrenci-drawer-close,
+  .ogrenci-belge-close,
+  .oqim-close {
+    min-height: 44px;
+  }
+
+  .ogrenci-drawer-close,
+  .ogrenci-belge-close,
+  .oqim-close {
+    min-width: 44px;
+  }
+
+  /* Filtre çekmecesi: yatay kaydırılabilir kategori şeridi */
+  .ogrenci-filter-drawer-body {
+    flex-direction: column !important;
+  }
+
+  .ogrenci-filter-nav {
+    flex-direction: row !important;
+    overflow-x: auto;
+    width: 100% !important;
+    max-width: none !important;
+    border-right: none !important;
+    border-bottom: 1px solid var(--ogl-border);
+    padding: 8px 12px !important;
+    gap: 6px !important;
+    flex-shrink: 0;
+  }
+
+  .ogrenci-filter-nav-btn {
+    flex: 0 0 auto;
+    width: auto !important;
+    padding: 8px 12px !important;
+    border-radius: var(--ogl-pill) !important;
+    white-space: nowrap;
+  }
+
+  .ogrenci-filter-nav-text span {
+    display: none !important;
+  }
+
+  .ogrenci-filter-pane {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    padding: 14px 16px !important;
+  }
+
+  .ogrenci-filter-split {
+    grid-template-columns: 1fr !important;
+  }
+
+  /* Popover Sütunlar & +N: dar ekranda kenara taşmasın */
+  .ogrenci-col-picker-menu,
+  .ogrenci-kalem-popover {
+    max-width: calc(100vw - 24px) !important;
+  }
+
+  /* Hızlı iletişim & Onay kutusu */
+  .oqim-body {
+    padding: 14px 16px;
+    overflow-y: auto;
+  }
+
+  .oqim-footer {
+    padding: 12px 16px calc(14px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .ogl-dialog {
+    padding: 20px 18px calc(20px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .ogl-dialog-actions {
+    flex-direction: column-reverse;
+  }
+
+  .ogl-dialog-actions .ogl-btn {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .ogrenci-export-modal-body,
+  .ogrenci-export-footer,
+  .ogrenci-filter-drawer-footer {
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+
+  .ogrenci-export-footer,
+  .ogrenci-filter-drawer-footer {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .ogrenci-filter-footer-actions {
+    flex-direction: column-reverse;
+    width: 100%;
+    gap: 8px;
+  }
+
+  .ogrenci-export-footer .ogl-btn,
+  .ogrenci-filter-drawer-footer .ogl-btn,
+  .ogrenci-filter-footer-actions .ogl-btn {
+    width: 100%;
+    height: 44px;
+    min-height: 44px !important;
+  }
+
+  .ogrenci-mobile-card {
+    padding: 13px;
+  }
+}
+
+/* ============================================================
+   v3 Düzeltmeleri — Görsel QA (çip taşması, özel Sırala menüsü,
+   1023px kart geçişi, yumuşak Filtre rayı, 2 sütunlu Dışa Aktar)
+   ============================================================ */
+
+/* 1. Eğitim kalemleri: +N asla komşu SINIF sütununa taşmasın */
+.ogrenci-kalem-cell {
+  max-width: 340px;
+  overflow: hidden;
+}
+
+.ogrenci-kalem-chips {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ogrenci-kalem-chip {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 170px;
+}
+
+.ogrenci-kalem-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ogrenci-kalem-more {
+  flex: 0 0 auto;
+}
+
+/* 2. Sakin nötr etiketler (SINIF / ALAN / SEVİYE gökkuşağı olmasın) */
+.ogl-tag {
+  background: var(--ogl-surface-2);
+  color: var(--ogl-text-2);
+  border: 1px solid var(--ogl-border);
+  border-radius: var(--ogl-pill);
+  font-weight: 600;
+  font-size: 11.5px;
+  padding: 3px 9px;
+}
+
+.ogl-tag--level {
+  background: var(--ogl-brand-soft);
+  color: var(--ogl-brand);
+  border-color: transparent;
+}
+
+/* 3. Özel Aura Sırala menüsü (tarayıcı native kahverengi select kalktı) */
+.ogrenci-sort-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px 0 4px;
+  border-radius: var(--ogl-pill);
+  border: 1px solid var(--ogl-border);
+  background: var(--ogl-surface-solid);
+  color: var(--ogl-text);
+  font-size: 12.5px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.12s ease-out, box-shadow 0.12s ease-out;
+}
+
+.ogrenci-sort-trigger:hover,
+.ogrenci-sort-trigger.is-open {
+  border-color: var(--ogl-brand);
+  box-shadow: 0 0 0 3px var(--ogl-brand-ring);
+}
+
+.ogrenci-sort-trigger .ogrenci-sort-label {
+  padding: 0 8px 0 9px;
+  height: auto;
+  border-right: 1px solid var(--ogl-border);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ogl-text-3);
+}
+
+.ogrenci-sort-value {
+  font-weight: 600;
+  color: var(--ogl-text);
+}
+
+.ogrenci-sort-chevron-inline {
+  color: var(--ogl-text-3);
+  transition: transform 0.15s ease-out;
+}
+
+.ogrenci-sort-trigger.is-open .ogrenci-sort-chevron-inline {
+  transform: rotate(180deg);
+}
+
+.ogrenci-sort-menu {
+  padding: 6px;
+  background: var(--ogl-surface-solid);
+  border: 1px solid var(--ogl-border);
+  border-radius: 16px;
+  box-shadow: var(--ogl-shadow-3);
+}
+
+.ogrenci-sort-menu-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.ogrenci-sort-menu-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  min-height: 36px;
+  padding: 0 12px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--ogl-text-2);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background 0.12s ease-out, color 0.12s ease-out;
+}
+
+.ogrenci-sort-menu-item:hover {
+  background: var(--ogl-surface-2);
+  color: var(--ogl-text);
+}
+
+.ogrenci-sort-menu-item.is-active {
+  background: var(--ogl-brand-soft);
+  color: var(--ogl-brand);
+  font-weight: 600;
+}
+
+/* 4. AdminBottomNav ile hizalı kart geçişi (<= 1023px) */
+@media (max-width: 1023px) {
+  .ogrenci-table-wrap,
+  .ogrenci-desktop-table {
+    display: none !important;
+  }
+
+  .ogrenci-list-card .ogrenci-mobile-list {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px;
+  }
+
+  .ogl-page {
+    padding-bottom: 96px;
+  }
+}
+
+@media (max-width: 639px) {
+  .ogrenci-list-card .ogrenci-mobile-list {
+    grid-template-columns: 1fr !important;
+    padding: 10px 12px 14px !important;
+    gap: 10px !important;
+  }
+
+  .ogrenci-results-meta-right,
+  .ogrenci-sort-trigger {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .ogrenci-sort-value {
+    margin-right: auto;
+  }
+}
+
+/* 5. Filtreler çekmecesi: sert mavi çerçeve ve kavisli inset çizgi yerine
+   temiz Aura beyaz pill + düz dikey ::before gösterge çubuğu */
+.ogrenci-filter-nav-item,
+.ogrenci-filter-nav-item:focus {
+  position: relative;
+  border-color: transparent !important;
+  outline: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.ogrenci-filter-nav-item:hover {
+  background: var(--ogl-surface-2);
+}
+
+.ogrenci-filter-nav-item.active {
+  background: var(--ogl-surface-solid) !important;
+  border-color: transparent !important;
+  box-shadow:
+    0 6px 16px -8px rgba(2, 98, 167, 0.2),
+    0 1px 3px rgba(15, 23, 42, 0.05) !important;
+}
+
+.ogrenci-filter-nav-item.active::before {
+  content: '';
+  position: absolute;
+  left: 4px;
+  top: 10px;
+  bottom: 10px;
+  width: 3px;
+  border-radius: 999px;
+  background: var(--ogl-brand);
+}
+
+@media (max-width: 639px) {
+  .ogrenci-filter-nav-item.active::before {
+    display: none;
+  }
+
+  .ogrenci-filter-nav-item.active {
+    background: var(--ogl-brand-soft) !important;
+    color: var(--ogl-brand);
+    box-shadow: none !important;
+  }
+}
+
+.ogrenci-filter-nav-item:focus-visible {
+  outline: 2px solid var(--ogl-brand);
+  outline-offset: 1px;
+}
+
+.ogrenci-filter-pane-head--row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.ogrenci-filter-section-clear {
+  flex-shrink: 0;
+  border: none;
+  background: transparent;
+  color: var(--ogl-brand);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: var(--ogl-pill);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease-out;
+}
+
+.ogrenci-filter-section-clear:hover {
+  background: var(--ogl-brand-soft);
+}
+
+.ogrenci-filter-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(186, 26, 26, 0.28);
+  background: var(--ogl-danger-soft);
+  color: var(--ogl-danger);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+html[data-admin-theme="dark"] .ogrenci-filter-error {
+  border-color: rgba(255, 180, 171, 0.32);
+}
+
+.ogrenci-filter-date-input[aria-invalid='true'] {
+  border-color: var(--ogl-danger);
+  box-shadow: 0 0 0 3px var(--ogl-danger-soft);
+}
+
+/* ============================================================
+   v4 Filtre Çekmecesi: mobil footer wrap hatası + ogrenci-filter-shell
+   scroll kilidi + modern Kayıt & Demografi Aura kart düzeni
+   ============================================================ */
+
+.ogrenci-filter-demo-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.ogrenci-filter-block--card {
+  padding: 14px;
+  border-radius: 16px;
+  border: 1px solid var(--ogl-border);
+  background: var(--ogl-surface-2);
+}
+
+.ogrenci-filter-block--card .ogrenci-filter-option-btn {
+  background: var(--ogl-surface-solid);
+}
+
+.ogrenci-filter-block--card .ogrenci-filter-option-btn.active {
+  background: var(--ogl-brand);
+  border-color: var(--ogl-brand);
+}
+
+.ogrenci-filter-seg {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--ogl-pill);
+  background: var(--ogl-surface-3);
+}
+
+.ogrenci-filter-seg-btn {
+  min-height: 36px;
+  border: none;
+  border-radius: var(--ogl-pill);
+  background: transparent;
+  color: var(--ogl-text-2);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.12s ease-out, color 0.12s ease-out, box-shadow 0.12s ease-out;
+}
+
+.ogrenci-filter-seg-btn:hover {
+  color: var(--ogl-text);
+}
+
+.ogrenci-filter-seg-btn.active {
+  background: var(--ogl-surface-solid);
+  color: var(--ogl-brand);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+}
+
+.ogrenci-filter-date-input {
+  font-family: inherit !important;
+  font-variant-numeric: tabular-nums;
+  min-height: 40px;
+  border-radius: 12px;
+  background: var(--ogl-surface-solid);
+}
+
+.ogrenci-filter-toggle-card {
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border-radius: 16px;
+  border: 1px solid var(--ogl-border);
+  background: var(--ogl-surface-2);
+}
+
+.ogrenci-filter-toggle-card:has(.ogrenci-col-picker-input:focus-visible) {
+  outline: 2px solid var(--ogl-brand);
+  outline-offset: 2px;
+}
+
+@media (max-width: 639px) {
+  .ogrenci-filter-drawer--modern {
+    display: flex !important;
+    flex-direction: column !important;
+    height: 92dvh !important;
+    max-height: 92dvh !important;
+    overflow: hidden !important;
+  }
+
+  .ogrenci-filter-drawer--modern .ogrenci-filter-drawer-header,
+  .ogrenci-filter-drawer--modern .ogrenci-filter-chip-strip {
+    flex-shrink: 0 !important;
+    padding-left: 16px !important;
+    padding-right: 16px !important;
+  }
+
+  /* Kritik fix: Gerçek wrapper class'ı .ogrenci-filter-shell (body değil!) */
+  .ogrenci-filter-drawer--modern .ogrenci-filter-shell {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+
+  .ogrenci-filter-drawer--modern .ogrenci-filter-nav {
+    display: flex !important;
+    flex-direction: row !important;
+    flex-wrap: nowrap !important;
+    flex: 0 0 auto !important;
+    width: 100% !important;
+    overflow-x: auto !important;
+    overflow-y: hidden !important;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+    padding: 8px 14px !important;
+    gap: 6px !important;
+    border-right: none !important;
+    border-bottom: 1px solid var(--ogl-border) !important;
+    background: var(--ogl-surface-solid) !important;
+    -webkit-mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+    mask-image: linear-gradient(to right, #000 0, #000 calc(100% - 28px), transparent 100%);
+  }
+
+  .ogrenci-filter-drawer--modern .ogrenci-filter-nav::-webkit-scrollbar {
+    display: none;
+  }
+
+  .ogrenci-filter-drawer--modern .ogrenci-filter-nav-item {
+    flex: 0 0 auto !important;
+    width: auto !important;
+    min-height: 36px !important;
+    padding: 0 14px !important;
+    border-radius: var(--ogl-pill) !important;
+    background: var(--ogl-surface-2) !important;
+    white-space: nowrap !important;
+  }
+
+  .ogrenci-filter-drawer--modern .ogrenci-filter-nav-item.active {
+    background: var(--ogl-brand) !important;
+    box-shadow: none !important;
+  }
+
+  .ogrenci-filter-drawer--modern .ogrenci-filter-nav-item.active strong {
+    color: #fff !important;
+  }
+
+  html[data-admin-theme="dark"] .ogrenci-filter-drawer--modern .ogrenci-filter-nav-item.active strong {
+    color: #003259 !important;
+  }
+
+  .ogrenci-filter-drawer--modern .ogrenci-filter-nav-item.active .ogrenci-filter-nav-badge {
+    background: rgba(255, 255, 255, 0.25) !important;
+    color: #fff !important;
+  }
+
+  .ogrenci-filter-drawer--modern .ogrenci-filter-pane {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch;
+    padding: 14px 16px 20px !important;
+  }
+
+  /* Kritik fix: flex-wrap: nowrap + column → Uygula/Temizle asla sağa taşmaz! */
+  .ogrenci-filter-drawer--modern .ogrenci-filter-drawer-footer,
+  .ogrenci-export-modal--wide .ogrenci-filter-drawer-footer {
+    display: flex !important;
+    flex-direction: column !important;
+    flex-wrap: nowrap !important;
+    align-items: stretch !important;
+    flex-shrink: 0 !important;
+    gap: 8px !important;
+    padding: 10px 16px calc(12px + env(safe-area-inset-bottom, 0px)) !important;
+    width: 100% !important;
+    box-sizing: border-box !important;
+  }
+
+  .ogrenci-filter-drawer--modern .ogrenci-filter-footer-info,
+  .ogrenci-export-modal--wide .ogrenci-filter-footer-info {
+    margin: 0 !important;
+    text-align: center !important;
+    font-size: 12px !important;
+  }
+
+  .ogrenci-filter-drawer--modern .ogrenci-filter-footer-actions,
+  .ogrenci-export-modal--wide .ogrenci-filter-footer-actions {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 8px !important;
+    width: 100% !important;
+  }
+
+  .ogrenci-filter-drawer--modern .ogrenci-filter-footer-actions .ogl-btn,
+  .ogrenci-export-modal--wide .ogrenci-filter-footer-actions .ogl-btn {
+    width: 100% !important;
+    min-width: 0 !important;
+    height: 44px !important;
+    min-height: 44px !important;
+  }
+
+  .ogrenci-filter-date-grid {
+    grid-template-columns: 1fr !important;
+  }
+
+  .ogrenci-filter-block--card {
+    padding: 12px;
+  }
+
+  .ogrenci-filter-option-btn {
+    min-height: 38px;
+    padding: 0 12px;
+    font-size: 12.5px;
+  }
+}
+
+/* ============================================================
+   v5 Dışa Aktar: Hazır şablonlar, canlı sütun sırası şeridi,
+   Aura grup kartları ve kırılmayan dar ekran başlığı
+   ============================================================ */
+
+.ogrenci-export-presets {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ogrenci-export-preset-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ogrenci-export-preset-btn {
+  height: 34px;
+  padding: 0 14px;
+  border-radius: var(--ogl-pill);
+  border: 1px solid var(--ogl-border);
+  background: var(--ogl-surface-solid);
+  color: var(--ogl-text-2);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.12s ease-out, border-color 0.12s ease-out, color 0.12s ease-out;
+}
+
+.ogrenci-export-preset-btn:hover {
+  border-color: var(--ogl-brand-soft-2);
+  color: var(--ogl-brand);
+}
+
+.ogrenci-export-preset-btn.active {
+  background: var(--ogl-brand);
+  border-color: var(--ogl-brand);
+  color: #fff;
+}
+
+html[data-admin-theme="dark"] .ogrenci-export-preset-btn.active {
+  color: #003259;
+}
+
+.ogrenci-export-columns-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.ogrenci-export-columns-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.ogrenci-export-order-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  border: 1px solid var(--ogl-brand-soft-2);
+  background: var(--ogl-brand-soft);
+}
+
+.ogrenci-export-order-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 4px;
+  border-radius: var(--ogl-pill);
+  border: 1px solid var(--ogl-border);
+  background: var(--ogl-surface-solid);
+  color: var(--ogl-text);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.12s ease-out, color 0.12s ease-out;
+}
+
+.ogrenci-export-order-chip:hover {
+  border-color: var(--ogl-danger);
+  color: var(--ogl-danger);
+}
+
+.ogrenci-export-order-num {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--ogl-brand);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+html[data-admin-theme="dark"] .ogrenci-export-order-num {
+  color: #003259;
+}
+
+.ogrenci-export-order-x {
+  font-size: 14px;
+  line-height: 1;
+  color: var(--ogl-text-4);
+}
+
+.ogrenci-export-order-chip:hover .ogrenci-export-order-x {
+  color: var(--ogl-danger);
+}
+
+.ogrenci-export-column-group--card {
+  padding: 12px 14px;
+  border-radius: 16px;
+  border: 1px solid var(--ogl-border);
+  background: var(--ogl-surface-2);
+}
+
+.ogrenci-export-column-group--card .ogrenci-export-column-chip {
+  background: var(--ogl-surface-solid);
+}
+
+.ogrenci-export-column-group--card .ogrenci-export-column-chip.selected {
+  background: var(--ogl-brand-soft);
+  border-color: var(--ogl-brand-soft-2);
+}
+
+.ogrenci-export-modal--wide {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+@media (max-width: 639px) {
+  .ogrenci-export-modal--wide {
+    height: 92dvh !important;
+    max-height: 92dvh !important;
+  }
+
+  .ogrenci-export-modal--wide .ogrenci-filter-drawer-body {
+    flex: 1 1 auto !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    padding: 14px 16px 20px !important;
+  }
+}
+
+/* ============================================================
+   v6 Container Query: Sidebar açık/kapalı fark etmeksizin
+   kart genişliğine göre sıfır kesilmeli tablo ↔ kart geçişi
+   ============================================================ */
+
+.ogrenci-list-card .date-text {
+  white-space: nowrap;
+}
+
+.ogrenci-list-card .ogrenci-koc-name {
+  white-space: nowrap;
+}
+
+@container ogl-card (max-width: 1080px) {
+  .ogrenci-list-card .table-modern th,
+  .ogrenci-list-card .table-modern td {
+    padding: 10px 8px;
+  }
+
+  .ogrenci-list-card .table-modern th:first-child,
+  .ogrenci-list-card .table-modern td:first-child {
+    padding-left: 14px;
+  }
+
+  .ogrenci-list-card .table-modern th:last-child,
+  .ogrenci-list-card .table-modern td:last-child {
+    padding-right: 12px;
+  }
+
+  .ogrenci-list-card .cell-primary {
+    max-width: 180px;
+  }
+
+  .ogrenci-kalem-cell {
+    max-width: 240px;
+  }
+
+  .ogrenci-kalem-chip {
+    max-width: 120px;
+  }
+}
+
+@container ogl-card (max-width: 900px) {
+  .ogrenci-table-wrap,
+  .ogrenci-desktop-table {
+    display: none !important;
+  }
+
+  .ogrenci-list-card .ogrenci-mobile-list {
+    display: grid !important;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    padding: 14px;
+  }
+}
+
+@container ogl-card (max-width: 580px) {
+  .ogrenci-list-card .ogrenci-mobile-list {
+    grid-template-columns: 1fr !important;
+    padding: 10px 12px 14px !important;
+    gap: 10px !important;
+  }
+}
+
+/* 6. Listeyi Dışa Aktar: >=768px 2 sütunlu ferah düzen + tam pill kontroller */
+.ogrenci-export-modal--wide .ogrenci-filter-drawer-body {
+  display: block;
+  overflow-y: auto;
+  padding: 18px 22px 26px;
+}
+
+@media (min-width: 768px) {
+  .ogrenci-export-modal--wide {
+    max-width: min(920px, calc(100vw - 32px));
+  }
+
+  .ogrenci-export-layout {
+    grid-template-columns: 280px minmax(0, 1fr) !important;
+    gap: 20px !important;
+    align-items: start;
+  }
+}
+
+.ogrenci-export-section--options {
+  border-radius: 20px;
+  border: 1px solid var(--ogl-border);
+  background: var(--ogl-surface-2);
+}
+
+.ogrenci-export-seg {
+  border-radius: var(--ogl-pill);
+  padding: 3px;
+}
+
+.ogrenci-export-seg-btn {
+  border-radius: var(--ogl-pill);
+}
+
+.ogrenci-export-choice {
+  border-radius: 14px;
+}
+
+.ogrenci-export-columns-groups {
+  padding-bottom: 12px;
+}
+
+.ogrenci-export-modal--wide .ogrenci-filter-drawer-footer {
+  background: var(--ogl-surface-2);
+  border-top: 1px solid var(--ogl-border);
+}

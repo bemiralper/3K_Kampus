@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { OdevKontrolPathsProvider, ADMIN_ODEV_PATHS } from "@/components/odev/OdevKontrolPaths";
 import OdevKontrolListClient from "@/components/odev/OdevKontrolListClient";
 import "../admin-odev-tokens.css";
@@ -18,7 +19,7 @@ function OdevKontrolPageInner() {
 
 export default function OdevKontrolPage() {
   return (
-    <Suspense fallback={<div style={{ padding: 60, textAlign: "center" }}>Yükleniyor...</div>}>
+    <Suspense fallback={<PageLoadingCard label="Ödev kontrol listesi yükleniyor…" />}>
       <OdevKontrolPageInner />
     </Suspense>
   );

@@ -63,10 +63,35 @@ class WeeklyCycleSerializer(serializers.ModelSerializer):
         return obj.schedule_versions.count()
 
     def get_used_templates(self, obj):
-        return [
-            {'id': t.id, 'name': t.name, 'lesson_count': t.lesson_count}
-            for t in obj.used_schedule_templates()
-        ]
+        from apps.academic.domain.timeslot import SlotType
+
+        seen = {}
+        for day in obj.weekly_days.all():
+            if not day.is_active or not day.schedule_template_id:
+                continue
+            tpl = day.schedule_template
+            if not tpl or not tpl.is_active or tpl.id in seen:
+                continue
+            lessons = [
+                s for s in tpl.time_slots.all()
+                if s.is_active and s.slot_type == SlotType.LESSON and s.start_time and s.end_time
+            ]
+            if lessons:
+                first_start = min(s.start_time for s in lessons).strftime('%H:%M')
+                last_end = max(s.end_time for s in lessons).strftime('%H:%M')
+                lesson_count = len(lessons)
+            else:
+                first_start = None
+                last_end = None
+                lesson_count = 0
+            seen[tpl.id] = {
+                'id': tpl.id,
+                'name': tpl.name,
+                'lesson_count': lesson_count,
+                'start_time': first_start,
+                'end_time': last_end,
+            }
+        return sorted(seen.values(), key=lambda x: x['name'].lower())
 
     def get_total_lesson_count(self, obj):
         return obj.total_lesson_count()
@@ -99,9 +124,8 @@ class WeeklyCycleCreateSerializer(serializers.ModelSerializer):
             'name', 'description', 'is_active', 'is_default', 'color', 'icon', 'program_tipi',
             'kurum', 'sube', 'create_default_days',
         ]
+        read_only_fields = ['kurum', 'sube']
         extra_kwargs = {
-            'kurum': {'required': False},
-            'sube': {'required': False},
             'description': {'required': False, 'allow_blank': True},
             'color': {'required': False},
             'icon': {'required': False},
@@ -114,8 +138,8 @@ class WeeklyCycleCreateSerializer(serializers.ModelSerializer):
         return value.strip()
 
     def validate(self, attrs):
-        kurum = attrs.get('kurum')
-        sube = attrs.get('sube')
+        kurum = attrs.get('kurum') or self.context.get('kurum_id')
+        sube = attrs.get('sube') if 'sube' in attrs else self.context.get('sube_id')
         name = attrs.get('name')
         if kurum and sube and name:
             _validate_unique_calendar_name(kurum=kurum, sube=sube, name=name, instance=self.instance)
@@ -174,6 +198,16 @@ class WeeklyDayUpdateSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({
                 'schedule_template': 'Aktif günlerde ders saati şablonu zorunludur.',
             })
+        if is_active and schedule_template and self.instance:
+            cycle = self.instance.weekly_cycle
+            if cycle.kurum_id and schedule_template.kurum_id != cycle.kurum_id:
+                raise serializers.ValidationError({
+                    'schedule_template': 'Seçilen ders saati şablonu bu kuruma ait değil.',
+                })
+            if cycle.sube_id and schedule_template.sube_id not in (None, cycle.sube_id):
+                raise serializers.ValidationError({
+                    'schedule_template': 'Seçilen ders saati şablonu bu şubeye ait değil.',
+                })
         if not is_active:
             attrs['schedule_template'] = None
         return attrs
@@ -221,38 +255,41 @@ def validate_weekly_plan(days_data, *, sube_id):
 
 
 def save_weekly_plan(cycle, days_data, *, sube_id):
+    from django.db import transaction
+
     validate_weekly_plan(days_data, sube_id=sube_id)
 
-    existing = {d.day_of_week: d for d in cycle.weekly_days.all()}
-    touched_ids = []
+    with transaction.atomic():
+        existing = {d.day_of_week: d for d in cycle.weekly_days.select_for_update().all()}
+        touched_ids = []
 
-    for item in days_data:
-        day_of_week = item['day_of_week']
-        is_active = item.get('is_active', False)
-        tpl_id = item.get('schedule_template') if is_active else None
-        note = (item.get('note') or '').strip()
-        name = item.get('name') or DayOfWeek(day_of_week).label
-        order = item.get('order', day_of_week + 1)
+        for item in days_data:
+            day_of_week = item['day_of_week']
+            is_active = item.get('is_active', False)
+            tpl_id = item.get('schedule_template') if is_active else None
+            note = (item.get('note') or '').strip()
+            name = item.get('name') or DayOfWeek(day_of_week).label
+            order = item.get('order', day_of_week + 1)
 
-        if day_of_week in existing:
-            day = existing[day_of_week]
-            day.name = name
-            day.order = order
-            day.is_active = is_active
-            day.schedule_template_id = tpl_id
-            day.note = note
-            day.save()
-            touched_ids.append(day.id)
-        else:
-            day = WeeklyDay.objects.create(
-                weekly_cycle=cycle,
-                day_of_week=day_of_week,
-                name=name,
-                order=order,
-                is_active=is_active,
-                schedule_template_id=tpl_id,
-                note=note,
-            )
-            touched_ids.append(day.id)
+            if day_of_week in existing:
+                day = existing[day_of_week]
+                day.name = name
+                day.order = order
+                day.is_active = is_active
+                day.schedule_template_id = tpl_id
+                day.note = note
+                day.save()
+                touched_ids.append(day.id)
+            else:
+                day = WeeklyDay.objects.create(
+                    weekly_cycle=cycle,
+                    day_of_week=day_of_week,
+                    name=name,
+                    order=order,
+                    is_active=is_active,
+                    schedule_template_id=tpl_id,
+                    note=note,
+                )
+                touched_ids.append(day.id)
 
     return cycle.weekly_days.filter(id__in=touched_ids).order_by('order')

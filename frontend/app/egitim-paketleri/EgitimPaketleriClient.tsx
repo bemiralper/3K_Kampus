@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { getContextHeaders, resolveApiUrl } from "@/lib/api";
 
 function paketFetch(path: string, init?: RequestInit) {
@@ -640,12 +641,7 @@ export default function EgitimPaketleriClient() {
             <h2>Eğitim Paketleri</h2>
           </div>
         </div>
-        <div className="card-modern">
-          <div className="card-modern-body" style={{ textAlign: "center", padding: "60px" }}>
-            <div className="loading-spinner"></div>
-            <p style={{ marginTop: "16px", color: "#666" }}>Yükleniyor...</p>
-          </div>
-        </div>
+        <PageLoadingCard label="Eğitim paketleri yükleniyor…" />
       </div>
     );
   }

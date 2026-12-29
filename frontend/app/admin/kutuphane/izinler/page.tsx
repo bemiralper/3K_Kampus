@@ -1,11 +1,12 @@
 'use client';
 
 import { Suspense } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import KutuphaneIzinClient from '@/components/kutuphane/izin/KutuphaneIzinClient';
 
 export default function IzinlerPage() {
   return (
-    <Suspense fallback={<div style={{ padding: 24, color: '#64748b' }}>Yükleniyor…</div>}>
+    <Suspense fallback={<PageLoadingCard label="Kütüphane izinleri yükleniyor…" />}>
       <KutuphaneIzinClient />
     </Suspense>
   );

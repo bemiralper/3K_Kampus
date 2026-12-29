@@ -181,9 +181,9 @@ class OgrenciService:
             if not data.get('sube_id'):
                 errors['sube_id'] = 'Şube zorunludur'
         
-        if not data.get('ad'):
+        if not str(data.get('ad') or '').strip():
             errors['ad'] = 'Ad zorunludur'
-        if not data.get('soyad'):
+        if not str(data.get('soyad') or '').strip():
             errors['soyad'] = 'Soyad zorunludur'
         
         # TC validasyonu

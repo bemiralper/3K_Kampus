@@ -20,6 +20,7 @@ from ..application.gunu_birlik import (
     exam_options,
     excel_template,
     list_misafirler,
+    list_misafirler_page,
     load_seviyeler,
     misafir_durum_sayilari,
     parse_excel,
@@ -31,7 +32,23 @@ from ..application.services import get_active_context
 
 def _context(request):
     kurum_id, sube_id, yil_id = get_active_context(request)
-    if not kurum_id or not sube_id:
+    if request.headers.get('X-Kurum-ID'):
+        try:
+            int(request.headers.get('X-Kurum-ID'))
+        except (TypeError, ValueError):
+            return None, Response({'error': 'Geçersiz kurum başlığı.'}, status=400)
+    if request.headers.get('X-Sube-ID'):
+        try:
+            int(request.headers.get('X-Sube-ID'))
+        except (TypeError, ValueError):
+            return None, Response({'error': 'Geçersiz şube başlığı.'}, status=400)
+    if not kurum_id:
+        if getattr(request.user, 'is_authenticated', False) and not getattr(request.user, 'is_superuser', False):
+            return None, Response({'error': 'Bu kuruma erişim yetkiniz yok.'}, status=403)
+        return None, Response({'error': 'Kurum ve şube seçin.'}, status=400)
+    if not sube_id:
+        if getattr(request.user, 'is_authenticated', False) and not getattr(request.user, 'is_superuser', False):
+            return None, Response({'error': 'Bu şubeye erişim yetkiniz yok.'}, status=403)
         return None, Response({'error': 'Kurum ve şube seçin.'}, status=400)
     return (kurum_id, sube_id, yil_id), None
 
@@ -110,11 +127,25 @@ class GunuBirlikView(APIView):
         kurum_id, sube_id, _yil = ctx
         q = request.query_params.get('q') or ''
         durum = request.query_params.get('durum') or 'aktif'
-        rows = list_misafirler(kurum_id, sube_id, q=q, egitim_yili_id=_yil, durum=durum)
+        raw_page = request.query_params.get('page')
+        raw_size = request.query_params.get('page_size')
+        page = None
+        page_size = None
+        if raw_page not in (None, '') or raw_size not in (None, ''):
+            try:
+                page = max(1, int(raw_page or 1))
+                page_size = min(200, max(1, int(raw_size or 50)))
+            except (TypeError, ValueError):
+                return Response({'error': 'Sayfalama parametreleri sayısal olmalıdır.'}, status=400)
+        rows, page_meta = list_misafirler_page(
+            kurum_id, sube_id, q=q, egitim_yili_id=_yil, durum=durum,
+            page=page, page_size=page_size,
+        )
         sayilar = misafir_durum_sayilari(kurum_id, sube_id)
         return Response({
             'ogrenciler': rows,
             'count': len(rows),
+            **page_meta,
             'aktif_count': sayilar['aktif_count'],
             'pasif_count': sayilar['pasif_count'],
         })
@@ -308,12 +339,18 @@ class GunuBirlikExcelView(APIView):
         upload = request.FILES.get('file')
         if not upload:
             return Response({'error': 'Excel dosyası seçin.'}, status=400)
+        if not (getattr(upload, 'name', '') or '').lower().endswith('.xlsx'):
+            return Response({'error': 'Sadece .xlsx dosyası yüklenebilir.'}, status=400)
+        if getattr(upload, 'size', 0) > 5 * 1024 * 1024:
+            return Response({'error': 'Dosya boyutu 5MB sınırını aşıyor.'}, status=400)
         try:
             raw_rows = parse_excel(upload)
         except Exception:
             return Response({'error': 'Excel okunamadı. Şablonu kullanın.'}, status=400)
         if not raw_rows:
             return Response({'error': 'Dosyada öğrenci satırı yok.'}, status=400)
+        if len(raw_rows) > 5000:
+            return Response({'error': 'Tek seferde en fazla 5000 satır yüklenebilir.'}, status=400)
         kurum_id, sube_id, _yil = ctx
         seviyeler = load_seviyeler(kurum_id, sube_id)
         session_id = _session_id(request.data)

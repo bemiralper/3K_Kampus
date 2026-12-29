@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import {
   AlertTriangle,
   Ban,
@@ -691,10 +692,7 @@ export default function PersonelListesiPage() {
   if (!mounted) {
     return (
       <div className="prs-page">
-        <div className="prs-state-box">
-          <Loader2 size={28} className="prs-spin" />
-          <p>Yükleniyor…</p>
-        </div>
+        <PageLoadingCard label="Personel sayfası yükleniyor…" />
       </div>
     );
   }
@@ -896,10 +894,7 @@ export default function PersonelListesiPage() {
 
       {/* Content */}
       {loading ? (
-        <div className="prs-state-box">
-          <Loader2 size={28} className="prs-spin" />
-          <p>Personeller yükleniyor…</p>
-        </div>
+        <PageLoadingCard label="Personeller yükleniyor…" />
       ) : filteredPersoneller.length === 0 ? (
         <div className="prs-state-box">
           <div className="prs-state-icon" aria-hidden="true">

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import FloatingMenu from "@/components/finans/FloatingMenu";
+import { apiGet } from "@/lib/api";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { runSinifRosterExport, type SinifRosterExportFilters } from "@/lib/sinif-roster-export";
 import type { OgrenciListFilters } from "../lib/ogrenci-list-utils";
@@ -32,11 +33,20 @@ export default function OgrenciSinifRosterExportButton({
 
   useEffect(() => {
     if (!visible) return;
-    fetch("/api/siniflar/api/aktif-donem/", { credentials: "include" })
-      .then((r) => r.json())
-      .then((d) => setTermId(d.aktif_donem?.id ?? null))
-      .catch(() => setTermId(null));
-  }, [visible]);
+    let cancelled = false;
+    apiGet<{ aktif_donem?: { id: number } | null }>("/siniflar/api/aktif-donem/")
+      .then((res) => {
+        if (cancelled) return;
+        const payload = res.data || (res as { aktif_donem?: { id: number } | null });
+        setTermId(res.success ? (payload?.aktif_donem?.id ?? null) : null);
+      })
+      .catch(() => {
+        if (!cancelled) setTermId(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [visible, activeKurum?.id, activeSube?.id]);
 
   const buildFilters = useCallback((): SinifRosterExportFilters | null => {
     if (!termId) return null;

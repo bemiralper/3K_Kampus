@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
+  App,
   Button,
   DatePicker,
   Drawer,
@@ -64,6 +65,7 @@ import {
   ToolbarActions,
 } from '../ui';
 import { IconCalendar, IconCheckCircle, IconClock, IconXCircle } from '../ui/icons';
+import { useAkademikWrite } from '../AkademikAccessContext';
 import './ops-common.css';
 
 dayjs.locale('tr');
@@ -123,6 +125,8 @@ export default function SessionBrowserClient({
   allowCreate = false,
   attendanceFocus = false,
 }: Props) {
+  const { modal } = App.useApp();
+  const canWrite = useAkademikWrite();
   const { activeKurum, activeSube, initialized } = useKurum();
   const [context, setContext] = useState<ClassLessonPlanContext | null>(null);
   const [meta, setMeta] = useState<LessonOpsMeta | null>(null);
@@ -149,6 +153,8 @@ export default function SessionBrowserClient({
   const [studentSearching, setStudentSearching] = useState(false);
   const [substituteFor, setSubstituteFor] = useState<LessonSession | null>(null);
   const [substituteId, setSubstituteId] = useState<number | null>(null);
+  const [savingSubstitute, setSavingSubstitute] = useState(false);
+  const [busySessionId, setBusySessionId] = useState<number | null>(null);
   const [form] = Form.useForm();
   const [lastMaterializedKey, setLastMaterializedKey] = useState('');
   const [attendanceQuickFilter, setAttendanceQuickFilter] = useState<'PENDING' | 'ALL'>('PENDING');
@@ -356,44 +362,60 @@ export default function SessionBrowserClient({
     row: LessonSession,
     action: 'start' | 'complete' | 'cancel' | 'no_show',
   ) => {
+    if (busySessionId === row.id) return;
     if (action === 'cancel') {
-      Modal.confirm({
+      modal.confirm({
         title: 'Oturum iptal edilsin mi?',
         content: `${row.ders?.name || 'Ders'} · ${row.sinif?.name || 'Özel'}`,
         okText: 'İptal et',
         okButtonProps: { danger: true },
         onOk: async () => {
-          await lessonSessionAction(row.id, 'cancel');
-          message.success('Oturum iptal edildi');
-          load();
+          setBusySessionId(row.id);
+          try {
+            await lessonSessionAction(row.id, 'cancel');
+            message.success('Oturum iptal edildi');
+            load();
+          } catch (e) {
+            message.error(e instanceof Error ? e.message : 'İptal başarısız');
+          } finally {
+            setBusySessionId((prev) => (prev === row.id ? null : prev));
+          }
         },
       });
       return;
     }
+    setBusySessionId(row.id);
     try {
       await lessonSessionAction(row.id, action);
       message.success('Güncellendi');
       load();
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'İşlem başarısız');
+    } finally {
+      setBusySessionId((prev) => (prev === row.id ? null : prev));
     }
   };
 
   const markTeacher = async (row: LessonSession, teacherStatus: 'PRESENT' | 'ABSENT') => {
+    if (busySessionId === row.id) return;
+    setBusySessionId(row.id);
     try {
       await setLessonTeacherAttendance(row.id, { status: teacherStatus });
       message.success('Öğretmen yoklaması kaydedildi');
       load();
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Kayıt başarısız');
+    } finally {
+      setBusySessionId((prev) => (prev === row.id ? null : prev));
     }
   };
 
   const saveSubstitute = async () => {
-    if (!substituteFor || !substituteId) {
-      message.warning('Yedek öğretmen seçin');
+    if (!substituteFor || !substituteId || savingSubstitute) {
+      if (!substituteId) message.warning('Yedek öğretmen seçin');
       return;
     }
+    setSavingSubstitute(true);
     try {
       await setLessonTeacherAttendance(substituteFor.id, {
         status: 'SUBSTITUTE',
@@ -405,19 +427,26 @@ export default function SessionBrowserClient({
       load();
     } catch (e) {
       message.error(e instanceof Error ? e.message : 'Atama başarısız');
+    } finally {
+      setSavingSubstitute(false);
     }
   };
 
+  const studentSearchSeq = useRef(0);
   const searchStudents = async (q: string) => {
+    const seq = ++studentSearchSeq.current;
     if (q.trim().length < 2) {
       setStudentOptions([]);
       return;
     }
     setStudentSearching(true);
     try {
-      setStudentOptions(await searchKutuphaneStudents(q));
+      const results = await searchKutuphaneStudents(q);
+      if (seq === studentSearchSeq.current) setStudentOptions(results);
+    } catch {
+      if (seq === studentSearchSeq.current) setStudentOptions([]);
     } finally {
-      setStudentSearching(false);
+      if (seq === studentSearchSeq.current) setStudentSearching(false);
     }
   };
 
@@ -518,14 +547,15 @@ export default function SessionBrowserClient({
         key: 'actions',
         width: 280,
         render: (_, r) => {
-          const showLifecycle = !attendanceFocus && (r.status === 'SCHEDULED' || r.status === 'IN_PROGRESS');
-          const showAttendance = r.teacher_attendance === 'PENDING' && r.status !== 'CANCELLED';
+          const showLifecycle = canWrite && !attendanceFocus && (r.status === 'SCHEDULED' || r.status === 'IN_PROGRESS');
+          const showAttendance = canWrite && r.teacher_attendance === 'PENDING' && r.status !== 'CANCELLED';
+          const rowBusy = busySessionId === r.id;
           return (
             <div className="ops-actions">
               {showLifecycle ? (
                 <span className="ops-action-group">
                   {r.status === 'SCHEDULED' ? (
-                    <Button size="small" icon={<PlayCircleOutlined />} onClick={() => runAction(r, 'start')}>
+                    <Button size="small" icon={<PlayCircleOutlined />} disabled={rowBusy} loading={rowBusy} onClick={() => runAction(r, 'start')}>
                       Başlat
                     </Button>
                   ) : null}
@@ -533,11 +563,12 @@ export default function SessionBrowserClient({
                     size="small"
                     type="primary"
                     icon={<CheckOutlined />}
+                    disabled={rowBusy}
                     onClick={() => runAction(r, 'complete')}
                   >
                     Bitir
                   </Button>
-                  <Button size="small" danger icon={<CloseOutlined />} onClick={() => runAction(r, 'cancel')}>
+                  <Button size="small" danger icon={<CloseOutlined />} disabled={rowBusy} onClick={() => runAction(r, 'cancel')}>
                     İptal
                   </Button>
                 </span>
@@ -545,14 +576,15 @@ export default function SessionBrowserClient({
               {showLifecycle && showAttendance ? <span className="ops-action-divider" /> : null}
               {showAttendance ? (
                 <span className="ops-action-group">
-                  <Button size="small" onClick={() => markTeacher(r, 'PRESENT')}>
+                  <Button size="small" disabled={rowBusy} onClick={() => markTeacher(r, 'PRESENT')}>
                     Geldi
                   </Button>
-                  <Button size="small" danger onClick={() => markTeacher(r, 'ABSENT')}>
+                  <Button size="small" danger disabled={rowBusy} onClick={() => markTeacher(r, 'ABSENT')}>
                     Gelmedi
                   </Button>
                   <Button
                     size="small"
+                    disabled={rowBusy}
                     icon={<UserSwitchOutlined />}
                     onClick={() => {
                       setSubstituteFor(r);
@@ -571,7 +603,7 @@ export default function SessionBrowserClient({
 
     return cols;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- actions use latest load/runAction closures
-  }, [fixedKind, attendanceFocus]);
+  }, [fixedKind, attendanceFocus, busySessionId, canWrite]);
 
   const visibleSessions = useMemo(() => {
     if (!attendanceFocus || attendanceQuickFilter !== 'PENDING') return sessions;
@@ -636,6 +668,7 @@ export default function SessionBrowserClient({
                 type="primary"
                 icon={<ThunderboltOutlined />}
                 loading={materializing}
+                disabled={!canWrite}
                 onClick={runMaterialize}
               >
                 Programdan Üret
@@ -644,6 +677,7 @@ export default function SessionBrowserClient({
             {allowCreate ? (
               <Button
                 icon={<PlusOutlined />}
+                disabled={!canWrite}
                 onClick={() => {
                   form.setFieldsValue({
                     session_date: dailyMode ? date : dayjs(),
@@ -817,7 +851,8 @@ export default function SessionBrowserClient({
         open={createOpen}
         onClose={() => setCreateOpen(false)}
         width="min(460px, 100vw)"
-        destroyOnClose
+        styles={{ wrapper: { maxWidth: '100vw' } }}
+        destroyOnHidden
         extra={
           <Space>
             <Button onClick={() => setCreateOpen(false)}>Vazgeç</Button>
@@ -931,12 +966,17 @@ export default function SessionBrowserClient({
         title="Yedek öğretmen ata"
         open={Boolean(substituteFor)}
         onCancel={() => {
+          if (savingSubstitute) return;
           setSubstituteFor(null);
           setSubstituteId(null);
         }}
         onOk={saveSubstitute}
+        confirmLoading={savingSubstitute}
+        cancelButtonProps={{ disabled: savingSubstitute }}
+        maskClosable={!savingSubstitute}
+        closable={!savingSubstitute}
         okText="Ata"
-        destroyOnClose
+        destroyOnHidden
       >
         <Text type="secondary" style={{ display: 'block', marginBottom: 12 }}>
           {substituteFor
@@ -948,6 +988,7 @@ export default function SessionBrowserClient({
           showSearch
           optionFilterProp="label"
           placeholder="Yedek öğretmen"
+          disabled={savingSubstitute}
           value={substituteId ?? undefined}
           onChange={setSubstituteId}
           options={(meta?.teachers || [])

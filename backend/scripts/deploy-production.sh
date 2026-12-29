@@ -328,6 +328,10 @@ if [[ "$SKIP_FRONTEND" != true && -d "$FRONTEND_DIR" ]]; then
     fi
     exit 1
   fi
+  if [[ -d "$FRONTEND_DIR/.next.prev/static" ]]; then
+    log "önceki sürüm static chunk'ları korunuyor (açık sekmeler 404 almasın)"
+    run_as_app_user cp -rn "$FRONTEND_DIR/.next.prev/static/." "$FRONTEND_DIR/.next/static/" 2>/dev/null || true
+  fi
   rm -rf "$FRONTEND_DIR/.next.prev"
   log "frontend build OK: $(basename "$webpack_file"), BUILD_ID=${build_id}"
   fix_frontend_tree_permissions

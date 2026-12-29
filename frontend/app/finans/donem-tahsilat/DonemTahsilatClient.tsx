@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import {
   Button,
   Card,
@@ -12,7 +13,6 @@ import {
   Row,
   Segmented,
   Space,
-  Spin,
   Statistic,
   Table,
   Tag,
@@ -378,7 +378,7 @@ function DonemTahsilatInner({ embedded = false }: { embedded?: boolean }) {
       </Card>
 
       {loading ? (
-        <div style={{ padding: 80, textAlign: "center" }}><Spin size="large" /></div>
+        <PageLoadingCard label="Dönem tahsilat verileri yükleniyor…" />
       ) : error ? (
         <div style={{ padding: 48, textAlign: "center" }}>
           <p style={{ color: "#dc2626", fontWeight: 600, marginBottom: 12 }}>{error}</p>
@@ -433,7 +433,7 @@ function DonemTahsilatInner({ embedded = false }: { embedded?: boolean }) {
                           <Pie data={yontemPie} dataKey="value" nameKey="name" cx="50%" cy="50%" innerRadius={45} outerRadius={80} paddingAngle={2}>
                             {yontemPie.map((s, i) => <Cell key={i} fill={s.color} />)}
                           </Pie>
-                          <RTooltip formatter={(v?: number | string) => fmtTL(Number(v ?? 0))} />
+                          <RTooltip formatter={(v) => fmtTL(Number(Array.isArray(v) ? v[0] : v) || 0)} />
                         </PieChart>
                       </ResponsiveContainer>
                       <div style={{ flex: 1, minWidth: 180 }}>
@@ -459,7 +459,7 @@ function DonemTahsilatInner({ embedded = false }: { embedded?: boolean }) {
                       <BarChart data={kaynakBar} layout="vertical" margin={{ left: 8, right: 16 }}>
                         <XAxis type="number" tickFormatter={(v: number) => fmtTL(v)} tick={{ fontSize: 11 }} />
                         <YAxis type="category" dataKey="name" width={90} tick={{ fontSize: 11 }} />
-                        <RTooltip formatter={(v?: number | string) => fmtTL(Number(v ?? 0))} />
+                        <RTooltip formatter={(v) => fmtTL(Number(Array.isArray(v) ? v[0] : v) || 0)} />
                         <Bar dataKey="tutar" radius={[0, 4, 4, 0]}>
                           {kaynakBar.map((k, i) => <Cell key={i} fill={k.color} />)}
                         </Bar>

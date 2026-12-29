@@ -156,13 +156,13 @@
 .gs-hero--in::before { background: #059669; }
 .gs-hero--out::before { background: #dc2626; }
 .gs-hero--net::before { background: #0262a7; }
-.gs-hero--info::before { background: #7c3aed; }
+.gs-hero--info::before { background: #0284c7; }
 .gs-hero__label { font-size: 11.5px; font-weight: 700; color: var(--gs-muted); display: flex; align-items: center; gap: 6px; }
 .gs-hero__value { font-size: 21px; font-weight: 800; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: #0f172a; }
 .gs-hero--in .gs-hero__value { color: #059669; }
 .gs-hero--out .gs-hero__value { color: #dc2626; }
 .gs-hero--net .gs-hero__value { color: #0262a7; }
-.gs-hero--info .gs-hero__value { color: #7c3aed; }
+.gs-hero--info .gs-hero__value { color: #0284c7; }
 .gs-hero__hint { font-size: 11px; color: #94a3b8; line-height: 1.4; }
 
 /* ── Uyarı şeridi ───────────────────────── */

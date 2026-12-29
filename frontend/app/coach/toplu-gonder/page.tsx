@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import BulkSendStudio from "@/components/bulk-send/BulkSendStudio";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export const metadata = {
 
 export default function Page() {
   return (
-    <Suspense fallback={<p className="comm-route-fallback">Toplu gönderim yükleniyor…</p>}>
+    <Suspense fallback={<PageLoadingCard label="Toplu gönderim yükleniyor…" />}>
       <BulkSendStudio mode="coach" />
     </Suspense>
   );

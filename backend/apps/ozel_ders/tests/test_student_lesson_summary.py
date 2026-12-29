@@ -108,11 +108,19 @@ class StudentLessonSummaryTests(TestCase):
         self.assertEqual(data['ozet']['islenen_ders'], 0)
         self.assertEqual(data['ozet']['kalan_ders'], 12)
 
-    @patch('apps.ozel_ders.services.student_lesson_summary.is_holiday')
-    def test_holiday_reduces_planned(self, mock_holiday):
+    @patch('apps.ozel_ders.services.student_lesson_summary.list_holidays')
+    def test_holiday_reduces_planned(self, mock_holidays):
         """Senaryo 2: bir ders günü tatil → planlanan −1 ders."""
         holiday = date(2026, 9, 3)  # Thursday
-        mock_holiday.side_effect = lambda kurum_id, sube_id, day: day == holiday
+        mock_holidays.return_value = [
+            {
+                'date': holiday.isoformat(),
+                'title': 'Test Tatil',
+                'holiday_key': 'TR-TEST',
+                'source': 'resmi',
+                'ozel_ders_aktif': False,
+            }
+        ]
         data = self._summary()
         self.assertEqual(data['ozet']['planlanan_ders'], 11)
         self.assertEqual(data['ozet']['tatilden_dusulen_ders'], 1)
@@ -267,6 +275,48 @@ class StudentLessonSummaryTests(TestCase):
         mat = next(d for d in data['dersler'] if d['ders_ad'] == 'Matematik')
         self.assertEqual(mat['kullanilan_dakika'], 60)
         self.assertEqual(mat['kalan_dakika'], 120)
+
+    def test_windowed_quota_ignores_sessions_outside_slot_window_and_early_closed(self):
+        from apps.ozel_ders.services.slot_service import end_slot_early
+
+        # Pencere 10.09..28.09 olarak daraltıldığında 01.09 ve 03.09 dersleri dakika kotasını yemez
+        self.program.slots.update(
+            baslangic_tarihi=date(2026, 9, 10),
+            bitis_tarihi=date(2026, 9, 28),
+            hedef_dakika=180,
+        )
+        self._make_oturum(date(2026, 9, 1), durum=OturumDurumu.ISLENDI, sure=60)
+        self._make_oturum(date(2026, 9, 15), durum=OturumDurumu.ISLENDI, sure=60)
+
+        data = self._summary()
+        mat = next(d for d in data['dersler'] if d['ders_ad'] == 'Matematik')
+        self.assertEqual(mat['kullanilan_dakika'], 60)
+        self.assertEqual(mat['kalan_dakika'], 120)
+
+        # Erken bitirme ile kapatılan oturum tarihi (bitis_tarihi dahil gün) planlanan_ders sayımından düşmeli
+        self.program.slots.update(hedef_dakika=None)
+        sat_slot = self.program.slots.get(gun=6)
+        early_day = date(2026, 9, 26)
+        BirebirDersOturumu.objects.create(
+            program=self.program,
+            source_slot=sat_slot,
+            kurum=self.kurum,
+            sube=self.sube,
+            egitim_yili=self.ey,
+            session_date=early_day,
+            start_time=sat_slot.baslangic,
+            end_time=sat_slot.bitis,
+            ogrenci=self.ogrenci,
+            ders=self.ders,
+            ogretmen=self.ogretmen,
+            oturum_turu=OturumTuru.OZEL,
+            durum=OturumDurumu.PLANLANDI,
+            is_active=True,
+        )
+        before_early = self._summary()['ozet']['planlanan_ders']
+        end_slot_early(sat_slot.id, kurum_id=self.kurum.id, sube_id=self.sube.id, bitis_tarihi=early_day)
+        after_early = self._summary()['ozet']['planlanan_ders']
+        self.assertEqual(after_early, before_early - 1)
 
     def test_ders_ozet_and_timeline_pdf(self):
         from apps.ozel_ders.services.ders_rapor_pdf import (

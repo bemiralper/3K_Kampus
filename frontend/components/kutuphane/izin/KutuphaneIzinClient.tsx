@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   createBulkIzinler,
   createIzin,
@@ -384,7 +385,7 @@ export default function KutuphaneIzinClient() {
             </div>
           )}
           {loading ? (
-            <div className="ki-empty"><p>Yükleniyor…</p></div>
+            <PageLoadingCard label="İzin kayıtları yükleniyor…" />
           ) : groupedCards.length === 0 && pickerOpts.length === 0 ? (
             <div className="ki-empty">
               <h3>Aktif izin yok</h3>

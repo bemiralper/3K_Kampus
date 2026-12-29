@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import Link from 'next/link';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchGorevAnalitik,
   DURUM_LABELS,
@@ -52,7 +53,7 @@ export default function GorevAnalitikClient() {
   useEffect(() => { load(); }, [load]);
 
   if (loading && !data) {
-    return <p className="gorev-loading">Analitik yükleniyor…</p>;
+    return <PageLoadingCard label="Görev analitiği yükleniyor…" />;
   }
 
   const ozet = data?.ozet;

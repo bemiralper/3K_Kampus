@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  App,
   Button,
   Dropdown,
   Input,
@@ -68,6 +69,7 @@ const { Text } = Typography;
 type ViewMode = 'cards' | 'list';
 
 export default function CalismaTakvimiClient() {
+  const { modal } = App.useApp();
   const { activeKurum, activeSube, initialized } = useKurum();
   const [items, setItems] = useState<WorkCalendar[]>([]);
   const [loading, setLoading] = useState(true);
@@ -161,7 +163,7 @@ export default function CalismaTakvimiClient() {
       message.info('Takvim zaten pasif');
       return;
     }
-    Modal.confirm({
+    modal.confirm({
       title: 'Takvim pasife alınsın mı?',
       content: 'Pasif takvimler yeni programlarda seçilemez.',
       okText: 'Pasife Al',
@@ -192,13 +194,13 @@ export default function CalismaTakvimiClient() {
       return;
     }
     if (target.usage_count > 0) {
-      Modal.warning({
+      modal.warning({
         title: 'Kalıcı silinemez',
         content: `Bu takvim ${target.usage_count} programda kullanılıyor.`,
       });
       return;
     }
-    Modal.confirm({
+    modal.confirm({
       title: 'Takvim kalıcı silinsin mi?',
       content: 'Bu işlem geri alınamaz.',
       okText: 'Kalıcı Sil',
@@ -320,20 +322,21 @@ export default function CalismaTakvimiClient() {
     },
     { type: 'divider' },
     { key: 'export', icon: <ExportOutlined />, label: 'Dışa Aktar', onClick: () => handleExport(row) },
-    {
-      key: 'deactivate',
-      icon: <StopOutlined />,
-      label: 'Pasife Al',
-      disabled: !row.is_active,
-      onClick: () => handleDeactivate(row),
-    },
-    {
-      key: 'delete',
-      icon: <DeleteOutlined />,
-      label: row.is_active ? 'Pasife Al' : 'Kalıcı Sil',
-      danger: true,
-      onClick: () => handleDelete(row),
-    },
+    row.is_active
+      ? {
+          key: 'deactivate',
+          icon: <StopOutlined />,
+          label: 'Pasife Al',
+          danger: true,
+          onClick: () => handleDeactivate(row),
+        }
+      : {
+          key: 'delete',
+          icon: <DeleteOutlined />,
+          label: 'Kalıcı Sil',
+          danger: true,
+          onClick: () => handleDelete(row),
+        },
   ];
 
   const columns: ColumnsType<WorkCalendar> = [
@@ -434,7 +437,7 @@ export default function CalismaTakvimiClient() {
     <PageShell>
       <PageHead
         title="Çalışma Takvimi"
-        description="Haftanın hangi günlerinde ders olduğunu ve her günün hangi ders saati şablonunu kullandığını tanımlayın. Sınıflara atama Ders Programı’nda sınıf seçerek yapılır."
+        description="Haftanın hangi günlerinde ders olduğunu ve her günün hangi ders saati şablonunu kullandığını tanımlayın. Sınıflara atama Program Kurulumu’nda yapılır."
         actions={
           <>
             <Button icon={<ImportOutlined />} onClick={() => importRef.current?.click()}>
@@ -467,7 +470,7 @@ export default function CalismaTakvimiClient() {
 
       <Panel flush>
         <Toolbar>
-          <Field label="Ara" width={220}>
+          <Field label="Ara" width={290}>
             <Input.Search
               allowClear
               placeholder="Takvim adı veya açıklama…"
@@ -517,7 +520,7 @@ export default function CalismaTakvimiClient() {
         {error ? (
           <ErrorState description={error} onRetry={load} />
         ) : loading ? (
-          <LoadingState label="Takvimler yükleniyor…" />
+          <LoadingState inline label="Takvimler yükleniyor…" />
         ) : !items.length ? (
           <EmptyState
             icon={<CalendarOutlined />}

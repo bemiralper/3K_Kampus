@@ -187,11 +187,12 @@ def _check_template_conflicts(
             own_window, _slot_window(s),
         )
 
-    # Aynı öğrencinin diğer program slotları
+    # Aynı öğrencinin diğer program slotları (kurum kapsamı dahil)
     slot_with = ('program', 'program__ogrenci', 'program__sube', 'ders')
     other_slots = BirebirHaftalikSlot.objects.filter(
         aktif=True,
         gun=gun,
+        program__kurum_id=program.kurum_id,
         program__ogrenci_id=program.ogrenci_id,
         program__durum='AKTIF',
     ).exclude(program_id=program.id).select_related(*slot_with)
@@ -471,6 +472,22 @@ def update_slot(
     if slot.baslangic_tarihi and slot.bitis_tarihi and slot.bitis_tarihi < slot.baslangic_tarihi:
         raise OzelDersError('Bitiş tarihi başlangıçtan önce olamaz.', 'bitis_tarihi')
     slot.save()
+    if 'bitis_tarihi' in data:
+        from apps.ozel_ders.domain.models import BirebirDersOturumu, OturumDurumu
+        from apps.ozel_ders.services import closure_marks
+
+        reopen_qs = BirebirDersOturumu.objects.filter(
+            source_slot=slot,
+            is_active=False,
+            durum=OturumDurumu.PLANLANDI,
+            sebep_aciklama=closure_marks.ERKEN_BITIR,
+        )
+        if slot.bitis_tarihi:
+            reopen_qs = reopen_qs.filter(session_date__lte=slot.bitis_tarihi)
+        for closed_oturum in reopen_qs:
+            fields = closure_marks.clear_mark_fields(closed_oturum)
+            if fields:
+                closed_oturum.save(update_fields=[*fields, 'updated_at'])
     from apps.ozel_ders.services.materialize_service import sync_future_sessions_for_slot
     sync_future_sessions_for_slot(slot, previous_ogretmen_id=previous_ogretmen_id)
     if any(k in data for k in ('baslangic_tarihi', 'bitis_tarihi', 'hedef_dakika')):
@@ -513,7 +530,7 @@ def end_slot_early(
     )
     slot.bitis_tarihi = end_day
     if slot.hedef_dakika:
-        slot.hedef_dakika = consumed or None
+        slot.hedef_dakika = consumed
     slot.save(update_fields=['bitis_tarihi', 'hedef_dakika', 'updated_at'])
 
     from apps.ozel_ders.services.materialize_service import sync_future_sessions_for_slot

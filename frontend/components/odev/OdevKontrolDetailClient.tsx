@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Ban, BookOpen, Bookmark, Calendar, CalendarClock, CheckCircle2, ChevronLeft, FileText, FolderOpen, Lock, LockOpen, Send, Trash2, X, XCircle } from "lucide-react";
 import {
@@ -982,7 +983,7 @@ export default function OdevKontrolDetailClient({
   };
 
   // ─── Loading / Error ───
-  if (loading) return <div className="ok-loading" style={{ padding: 48, textAlign: "center" }}>Yükleniyor…</div>;
+  if (loading) return <PageLoadingCard label="Ödev detayı yükleniyor…" />;
   if (!assignment) return (
     <div className="ok-empty" style={{ padding: 48, textAlign: "center" }}>
       <h2 style={{ margin: "0 0 10px" }}>Ödev bulunamadı</h2>

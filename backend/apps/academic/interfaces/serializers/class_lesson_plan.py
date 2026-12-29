@@ -19,6 +19,9 @@ class ClassLessonPlanListSerializer(serializers.ModelSerializer):
     sinif_seviyesi_ad = serializers.SerializerMethodField()
     alan_ad = serializers.SerializerMethodField()
     ogretmen_ad = serializers.SerializerMethodField()
+    ogretmen_aktif_mi = serializers.SerializerMethodField()
+    ogretmen_sozlesme_durumu = serializers.SerializerMethodField()
+    ogretmen_uyari = serializers.SerializerMethodField()
     term_ad = serializers.CharField(source='term.name', read_only=True)
     schedule_locked = serializers.BooleanField(source='term.schedule_locked', read_only=True)
     egitim_yili_str = serializers.CharField(source='egitim_yili.yil_str', read_only=True)
@@ -46,6 +49,9 @@ class ClassLessonPlanListSerializer(serializers.ModelSerializer):
             'gorunen_ad',
             'ogretmen',
             'ogretmen_ad',
+            'ogretmen_aktif_mi',
+            'ogretmen_sozlesme_durumu',
+            'ogretmen_uyari',
             'weekly_hours',
             'credit',
             'is_mandatory',
@@ -64,6 +70,32 @@ class ClassLessonPlanListSerializer(serializers.ModelSerializer):
     def get_ogretmen_ad(self, obj):
         if obj.ogretmen:
             return f"{obj.ogretmen.ad} {obj.ogretmen.soyad}"
+        return None
+
+    def get_ogretmen_aktif_mi(self, obj):
+        if not obj.ogretmen:
+            return None
+        return bool(obj.ogretmen.aktif_mi)
+
+    def get_ogretmen_sozlesme_durumu(self, obj):
+        if not obj.ogretmen_id:
+            return None
+        status_map = self.context.get('contract_status_map') or {}
+        if obj.ogretmen_id in status_map:
+            return status_map[obj.ogretmen_id]
+        return 'YOK'
+
+    def get_ogretmen_uyari(self, obj):
+        if not obj.ogretmen:
+            return None
+        is_passive = not obj.ogretmen.aktif_mi
+        is_terminated = self.get_ogretmen_sozlesme_durumu(obj) == 'FESHEDILDI'
+        if is_passive and is_terminated:
+            return 'PASIF_FESHEDILDI'
+        if is_passive:
+            return 'PASIF'
+        if is_terminated:
+            return 'FESHEDILDI'
         return None
 
     def get_sinif_seviyesi_ad(self, obj):

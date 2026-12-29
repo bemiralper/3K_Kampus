@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { useFinansPath } from "@/components/finans/FinansPathProvider";
 import { cariV2Service } from "../services/cari-v2-api";
@@ -355,7 +356,7 @@ export default function CariV2ListClient() {
 
       {/* İçerik */}
       {loading ? (
-        <div className="cv2-loading"><div className="cv2-spinner" />Cari hesaplar yükleniyor…</div>
+        <PageLoadingCard label="Cari hesaplar yükleniyor…" />
       ) : items.length === 0 ? (
         <div className="cv2-empty">Kayıt bulunamadı. Filtreleri değiştirin veya yeni cari ekleyin.</div>
       ) : viewMode === "card" ? (

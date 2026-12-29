@@ -113,3 +113,24 @@ def preset_or_none(kod):
     if key in ('OPTIK-129', 'OPTİK-129', 'OPTIK129'):
         key = PRESET_OPTIK_129
     return PRESETS.get(key)
+
+
+def ensure_balon_alanlari(form):
+    """Eski kayıtta hiç balon yoksa hazır yerleşimdeki ızgaraları bir kez ekler.
+
+    Kullanıcı bir balonu sildiyse geri konmaz. Metin kutularının yeri değişmez.
+    """
+    from ..models import OptikFormAlani
+
+    preset = preset_or_none(form.preset_kod)
+    if preset is None:
+        return
+    if form.alanlar.filter(tur='balon').exists():
+        return
+    missing = [
+        OptikFormAlani(form=form, **row)
+        for row in preset['alanlar']()
+        if row.get('tur') == 'balon'
+    ]
+    if missing:
+        OptikFormAlani.objects.bulk_create(missing)

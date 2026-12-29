@@ -1,6 +1,14 @@
 'use client';
 
+import dayjs from 'dayjs';
+import { AppDatePicker } from '@/components/ui';
 import { addWeeksToDate, slotSureHint, type SlotSureForm } from './slotSure';
+
+function fmtTr(iso?: string | null): string {
+  if (!iso) return '';
+  const d = dayjs(iso);
+  return d.isValid() ? d.format('DD.MM.YYYY') : iso;
+}
 
 type Props = {
   value: SlotSureForm;
@@ -41,27 +49,25 @@ export default function SlotSureFields({
       <div className="od-form-section-title">Ders süresi</div>
       <p className="od-form-hint" style={{ marginTop: 0 }}>
         Boş bırakılırsa program dönemi kullanılır
-        {programStart ? ` (${programStart}${programEnd ? ` – ${programEnd}` : ' · süresiz'})` : ''}.
+        {programStart ? ` (${fmtTr(programStart)}${programEnd ? ` – ${fmtTr(programEnd)}` : ' · süresiz'})` : ''}.
         Aynı dersin diğer şablon saatleri bu tarih ve kotayı paylaşır.
       </p>
       <div className="od-form-row">
         <div className="od-form-group">
           <label>Başlangıç</label>
-          <input
-            type="date"
+          <AppDatePicker
             value={value.baslangic_tarihi}
-            max={programEnd || undefined}
-            onChange={(e) => onChange({ ...value, baslangic_tarihi: e.target.value })}
+            maxDate={programEnd || undefined}
+            onChange={(iso) => onChange({ ...value, baslangic_tarihi: iso })}
           />
         </div>
         <div className="od-form-group">
           <label>Bitiş</label>
-          <input
-            type="date"
+          <AppDatePicker
             value={value.bitis_tarihi}
-            min={value.baslangic_tarihi || undefined}
-            max={programEnd || undefined}
-            onChange={(e) => onChange({ ...value, bitis_tarihi: e.target.value })}
+            minDate={value.baslangic_tarihi || undefined}
+            maxDate={programEnd || undefined}
+            onChange={(iso) => onChange({ ...value, bitis_tarihi: iso })}
           />
         </div>
       </div>

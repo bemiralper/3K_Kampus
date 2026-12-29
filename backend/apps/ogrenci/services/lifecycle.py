@@ -28,7 +28,7 @@ def deactivate_student_links(ogrenci_id):
     seats = SeatAssignment.objects.filter(ogrenci_id=ogrenci_id, durum=AssignmentStatus.ACTIVE)
     seat_ids = list(seats.values_list('seat_id', flat=True))
     # Atama oluşturmayla aynı masa/dolap satırlarını kilitle.
-    list(Seat.objects.select_for_update().filter(pk__in=seat_ids))
+    list(Seat.objects.select_for_update().filter(pk__in=seat_ids).order_by('pk'))
     seats.update(durum=AssignmentStatus.ENDED, sonlanma_tarihi=timezone.now(),
                  sonlanma_sebebi='Öğrenci pasife alındı')
     occupied = SeatAssignment.objects.filter(seat_id__in=seat_ids, durum=AssignmentStatus.ACTIVE).values('seat_id')
@@ -36,7 +36,7 @@ def deactivate_student_links(ogrenci_id):
 
     lockers = LockerAssignment.objects.filter(ogrenci_id=ogrenci_id, durum=AssignmentStatus.ACTIVE)
     locker_ids = list(lockers.values_list('locker_id', flat=True))
-    list(Locker.objects.select_for_update().filter(pk__in=locker_ids))
+    list(Locker.objects.select_for_update().filter(pk__in=locker_ids).order_by('pk'))
     lockers.update(durum=AssignmentStatus.ENDED, bitis_tarihi=timezone.localdate())
     occupied = LockerAssignment.objects.filter(locker_id__in=locker_ids, durum=AssignmentStatus.ACTIVE).values('locker_id')
     Locker.objects.filter(pk__in=locker_ids, durum=LockerStatus.ASSIGNED).exclude(pk__in=occupied).update(durum=LockerStatus.AVAILABLE)

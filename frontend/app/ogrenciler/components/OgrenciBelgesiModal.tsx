@@ -1,13 +1,26 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { AlertCircle, FileText, RefreshCw, X } from 'lucide-react';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import { apiGet } from '@/lib/api';
 import { brandingFromKurum, getAppLogo } from '@/lib/kurum-branding';
 import { useVectorPrint } from '@/lib/useVectorPrint';
-import type { OgrenciDetay, OgrenciVeli } from '../[id]/types';
+import AppDatePicker from '@/components/ui/AppDatePicker';
+import type { OgrenciDetay } from '../[id]/types';
 import type { OgrenciRow } from './OgrenciListResults';
 import ResmiYaziMeta from './ResmiYaziMeta';
+import {
+  absoluteAssetUrl,
+  buildAlanBolum,
+  formatDotDate,
+  resolveParentNames,
+  studentDisplayName,
+  todayIso,
+  toIsoDate,
+  unwrapApiPayload,
+} from './belge-modal-utils';
 
 export interface OgrenciBelgesiForm {
   sayi: string;
@@ -17,9 +30,9 @@ export interface OgrenciBelgesiForm {
   baba_adi: string;
   anne_adi: string;
   dogum_yeri: string;
-  dogum_tarihi: string;
+  dogum_tarihi: string; // ISO YYYY-MM-DD
   alan_bolum: string;
-  belge_tarihi: string;
+  belge_tarihi: string; // ISO YYYY-MM-DD
   kurs_muduru: string;
 }
 
@@ -30,65 +43,6 @@ interface Props {
     dogum_tarihi?: string;
   };
   onClose: () => void;
-}
-
-function studentDisplayName(s: {
-  tam_ad?: string;
-  ad?: string;
-  soyad?: string;
-}): string {
-  if (s.tam_ad?.trim()) return s.tam_ad.trim();
-  const parts = [s.ad?.trim(), s.soyad?.trim()].filter(Boolean);
-  return parts.join(' ');
-}
-
-function veliAdi(veliler: OgrenciVeli[] | undefined, tur: 'baba' | 'anne'): string {
-  const v = veliler?.find((x) => x.veli_turu === tur);
-  if (!v) return '';
-  return v.tam_ad || `${v.ad || ''} ${v.soyad || ''}`.trim();
-}
-
-function resolveVeliAdlari(
-  veliler: OgrenciVeli[] | undefined,
-  fallback?: { veli_ad_soyad?: string; veli_yakinlik?: string },
-): { baba: string; anne: string } {
-  let baba = veliAdi(veliler, 'baba');
-  let anne = veliAdi(veliler, 'anne');
-
-  const fbAd = fallback?.veli_ad_soyad?.trim();
-  const fbTur = fallback?.veli_yakinlik?.trim();
-  if (fbAd && fbTur === 'baba' && !baba) baba = fbAd;
-  if (fbAd && fbTur === 'anne' && !anne) anne = fbAd;
-
-  return { baba, anne };
-}
-
-function unwrapApiPayload<T>(res: { data?: T; success?: boolean } & Partial<T>): T {
-  if (res.data !== undefined && res.data !== null) return res.data as T;
-  return res as T;
-}
-
-function formatDateTr(iso?: string | null): string {
-  if (!iso) return '';
-  const d = new Date(iso);
-  if (Number.isNaN(d.getTime())) {
-    if (/^\d{2}\/\d{2}\/\d{4}$/.test(iso)) return iso;
-    return iso;
-  }
-  const dd = String(d.getDate()).padStart(2, '0');
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const yyyy = d.getFullYear();
-  return `${dd}/${mm}/${yyyy}`;
-}
-
-function todayTr(): string {
-  return formatDateTr(new Date().toISOString());
-}
-
-function absoluteAssetUrl(path: string): string {
-  if (path.startsWith('http')) return path;
-  if (typeof window === 'undefined') return path;
-  return `${window.location.origin}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
 function fieldLine(label: string, value: string) {
@@ -108,31 +62,43 @@ export default function OgrenciBelgesiModal({ student, onClose }: Props) {
     [activeKurum],
   );
   const logoUrl = branding ? getAppLogo(branding) : '/img/3k-logo.png';
-  const kurumResmiAd = (activeSube?.resmi_ad || activeSube?.ad || activeKurum?.ad || 'KURUM').toUpperCase();
+  const kurumResmiAd = (activeSube?.resmi_ad || activeSube?.ad || activeKurum?.ad || 'KURUM').toLocaleUpperCase('tr-TR');
 
+  const [mounted, setMounted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadTick, setReloadTick] = useState(0);
   const [phase, setPhase] = useState<'form' | 'preview'>('form');
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [metaSinif, setMetaSinif] = useState<string>(student.sinif_ad || '');
 
-  const listVeli = resolveVeliAdlari(undefined, {
-    veli_ad_soyad: student.veli_ad_soyad,
-    veli_yakinlik: student.veli_yakinlik,
-  });
+  const listVeli = useMemo(
+    () =>
+      resolveParentNames({
+        listVeliler: student.veliler,
+        fallbackSummary: student.veli_ad_soyad,
+        fallbackYakinlik: student.veli_yakinlik,
+      }),
+    [student.veliler, student.veli_ad_soyad, student.veli_yakinlik],
+  );
 
   const [form, setForm] = useState<OgrenciBelgesiForm>({
     sayi: '',
-    konu: '',
+    konu: 'Öğrenci Durum Belgesi',
     tc_kimlik_no: student.tc_kimlik_no || '',
     adi_soyadi: studentDisplayName(student),
     baba_adi: listVeli.baba,
     anne_adi: listVeli.anne,
     dogum_yeri: '',
-    dogum_tarihi: formatDateTr(student.dogum_tarihi),
-    alan_bolum: student.sinif_seviyesi || '',
-    belge_tarihi: todayTr(),
+    dogum_tarihi: toIsoDate(student.dogum_tarihi),
+    alan_bolum: buildAlanBolum(student.sinif_seviyesi, student.alan_ad),
+    belge_tarihi: todayIso(),
     kurs_muduru: activeSube?.kurs_muduru || '',
   });
+
+  useEffect(() => {
+    setMounted(true);
+  }, []);
 
   const { contentRef, print } = useVectorPrint({
     title: 'Öğrenci Belgesi',
@@ -150,19 +116,25 @@ export default function OgrenciBelgesiModal({ student, onClose }: Props) {
 
   useEffect(() => {
     let cancelled = false;
+    setLoading(true);
+    setError(null);
     (async () => {
       try {
         const res = await apiGet<OgrenciDetay>(`/ogrenciler/api/${student.id}/`);
         if (!res.success) {
-          throw new Error(res.error || 'Detay alınamadı');
+          throw new Error(res.error || 'Öğrenci detayları alınamadı.');
         }
         const detay = unwrapApiPayload<OgrenciDetay>(res);
         if (cancelled) return;
 
-        const veli = resolveVeliAdlari(detay.veliler, {
-          veli_ad_soyad: detay.veli_ad_soyad || student.veli_ad_soyad,
-          veli_yakinlik: student.veli_yakinlik,
+        const veli = resolveParentNames({
+          detailVeliler: detay.veliler,
+          listVeliler: student.veliler,
+          fallbackSummary: detay.veli_ad_soyad || student.veli_ad_soyad,
+          fallbackYakinlik: student.veli_yakinlik,
         });
+
+        setMetaSinif(detay.donem_sinif?.ad || detay.sinif?.ad || student.sinif_ad || '');
 
         setForm((prev) => ({
           ...prev,
@@ -170,16 +142,18 @@ export default function OgrenciBelgesiModal({ student, onClose }: Props) {
           adi_soyadi: studentDisplayName(detay) || prev.adi_soyadi,
           baba_adi: veli.baba || prev.baba_adi,
           anne_adi: veli.anne || prev.anne_adi,
-          dogum_tarihi: formatDateTr(detay.dogum_tarihi_iso || detay.dogum_tarihi) || prev.dogum_tarihi,
+          dogum_tarihi: toIsoDate(detay.dogum_tarihi_iso || detay.dogum_tarihi) || prev.dogum_tarihi,
           alan_bolum:
-            detay.sinif_seviyesi?.ad ||
-            (typeof detay.sinif_seviyesi === 'string' ? detay.sinif_seviyesi : '') ||
-            student.sinif_seviyesi ||
+            buildAlanBolum(detay.sinif_seviyesi, detay.alan) ||
+            buildAlanBolum(student.sinif_seviyesi, student.alan_ad) ||
             prev.alan_bolum,
           kurs_muduru: activeSube?.kurs_muduru || prev.kurs_muduru,
         }));
-      } catch {
-        if (!cancelled) setError('Öğrenci detayları yüklenemedi. Alanları elle doldurabilirsiniz.');
+      } catch (err) {
+        if (!cancelled) {
+          const msg = err instanceof Error && err.message ? err.message : 'Öğrenci detayları yüklenemedi.';
+          setError(`${msg} Alanları elle doldurabilir veya tekrar deneyebilirsiniz.`);
+        }
       } finally {
         if (!cancelled) setLoading(false);
       }
@@ -187,7 +161,17 @@ export default function OgrenciBelgesiModal({ student, onClose }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [student.id, student.sinif_seviyesi, activeSube?.kurs_muduru]);
+  }, [
+    student.id,
+    student.veliler,
+    student.veli_ad_soyad,
+    student.veli_yakinlik,
+    student.sinif_seviyesi,
+    student.alan_ad,
+    student.sinif_ad,
+    activeSube?.kurs_muduru,
+    reloadTick,
+  ]);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -235,14 +219,14 @@ export default function OgrenciBelgesiModal({ student, onClose }: Props) {
       </div>
 
       <div style={{ marginBottom: 28 }}>
-        <ResmiYaziMeta sayi={form.sayi} konu={form.konu} tarih={form.belge_tarihi} />
+        <ResmiYaziMeta sayi={form.sayi} konu={form.konu} tarih={formatDotDate(form.belge_tarihi)} />
         <div style={{ height: '4.8em' }} aria-hidden="true" />
         {fieldLine('T.C. Kimlik No', form.tc_kimlik_no)}
         {fieldLine('Adı Soyadı', form.adi_soyadi)}
         {fieldLine('Baba Adı', form.baba_adi)}
         {fieldLine('Anne Adı', form.anne_adi)}
         {fieldLine('Doğum Yeri', form.dogum_yeri)}
-        {fieldLine('Doğum Tarihi', form.dogum_tarihi)}
+        {fieldLine('Doğum Tarihi', formatDotDate(form.dogum_tarihi))}
         {fieldLine('Alan / Bölüm', form.alan_bolum)}
       </div>
 
@@ -259,7 +243,9 @@ export default function OgrenciBelgesiModal({ student, onClose }: Props) {
     </div>
   );
 
-  return (
+  if (!mounted) return null;
+
+  return createPortal(
     <div className="ogrenci-belge-overlay" onClick={onClose}>
       <div
         role="dialog"
@@ -269,12 +255,20 @@ export default function OgrenciBelgesiModal({ student, onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         <div className="ogrenci-belge-modal-header">
-          <div>
-            <h3>Öğrenci Belgesi</h3>
-            <p>{form.adi_soyadi || studentDisplayName(student)}</p>
+          <div className="ogb-head-main">
+            <span className="ogb-head-ico is-blue" aria-hidden="true">
+              <FileText size={18} />
+            </span>
+            <div className="ogb-head-text">
+              <h3>Öğrenci Belgesi</h3>
+              <div className="ogb-head-meta">
+                <span>{form.adi_soyadi || studentDisplayName(student)}</span>
+                {metaSinif && <em className="ogb-meta-chip">{metaSinif}</em>}
+              </div>
+            </div>
           </div>
           <button type="button" className="ogrenci-belge-close" onClick={onClose} aria-label="Kapat">
-            ✕
+            <X size={16} />
           </button>
         </div>
 
@@ -282,67 +276,113 @@ export default function OgrenciBelgesiModal({ student, onClose }: Props) {
           <div className="ogrenci-belge-loading">Öğrenci bilgileri yükleniyor…</div>
         ) : phase === 'form' ? (
           <form className="ogrenci-belge-form" onSubmit={handleOlustur}>
-            {error && <div className="ogrenci-belge-error">{error}</div>}
-            <div className="ogrenci-belge-form-grid">
-              <label>
-                <span>Sayı</span>
-                <input value={form.sayi} onChange={(e) => setField('sayi', e.target.value)} placeholder="Örn. 25" />
-              </label>
-              <label>
-                <span>Konu</span>
-                <input value={form.konu} onChange={(e) => setField('konu', e.target.value)} />
-              </label>
-              <label>
-                <span>T.C. Kimlik No</span>
-                <input value={form.tc_kimlik_no} onChange={(e) => setField('tc_kimlik_no', e.target.value)} />
-              </label>
-              <label>
-                <span>Adı Soyadı *</span>
-                <input value={form.adi_soyadi} onChange={(e) => setField('adi_soyadi', e.target.value)} required />
-              </label>
-              <label>
-                <span>Baba Adı</span>
-                <input value={form.baba_adi} onChange={(e) => setField('baba_adi', e.target.value)} />
-              </label>
-              <label>
-                <span>Anne Adı</span>
-                <input value={form.anne_adi} onChange={(e) => setField('anne_adi', e.target.value)} />
-              </label>
-              <label>
-                <span>Doğum Yeri</span>
-                <input value={form.dogum_yeri} onChange={(e) => setField('dogum_yeri', e.target.value)} />
-              </label>
-              <label>
-                <span>Doğum Tarihi</span>
-                <input
-                  value={form.dogum_tarihi}
-                  onChange={(e) => setField('dogum_tarihi', e.target.value)}
-                  placeholder="GG/AA/YYYY"
-                />
-              </label>
-              <label>
-                <span>Alan / Bölüm</span>
-                <input value={form.alan_bolum} onChange={(e) => setField('alan_bolum', e.target.value)} />
-              </label>
-              <label>
-                <span>Belge Tarihi (Düzenlenme)</span>
-                <input
-                  value={form.belge_tarihi}
-                  onChange={(e) => setField('belge_tarihi', e.target.value)}
-                  placeholder="GG/AA/YYYY"
-                />
-              </label>
-              <label className="ogrenci-belge-form-full">
-                <span>Kurs Müdürü</span>
-                <input value={form.kurs_muduru} onChange={(e) => setField('kurs_muduru', e.target.value)} />
-              </label>
+            <div className="ogb-body">
+              {error && (
+                <div className="ogrenci-belge-error" role="alert">
+                  <AlertCircle size={16} />
+                  <span>{error}</span>
+                  <button
+                    type="button"
+                    className="ogb-retry-btn"
+                    onClick={() => setReloadTick((t) => t + 1)}
+                  >
+                    <RefreshCw size={13} />
+                    <span>Tekrar dene</span>
+                  </button>
+                </div>
+              )}
+
+              <section className="ogb-section">
+                <h4 className="ogb-section-title">Yazı Bilgileri</h4>
+                <div className="ogrenci-belge-form-grid">
+                  <label>
+                    <span>Sayı</span>
+                    <input value={form.sayi} onChange={(e) => setField('sayi', e.target.value)} placeholder="Örn. 25" />
+                  </label>
+                  <label>
+                    <span>Belge Tarihi</span>
+                    <AppDatePicker
+                      value={form.belge_tarihi}
+                      onChange={(iso) => setField('belge_tarihi', iso)}
+                      placeholder="GG.AA.YYYY"
+                    />
+                  </label>
+                  <label className="ogrenci-belge-form-full">
+                    <span>Konu</span>
+                    <input
+                      value={form.konu}
+                      onChange={(e) => setField('konu', e.target.value)}
+                      placeholder="Örn. Öğrenci Durum Belgesi"
+                    />
+                  </label>
+                </div>
+              </section>
+
+              <section className="ogb-section">
+                <h4 className="ogb-section-title">Öğrenci Kimlik Bilgileri</h4>
+                <div className="ogrenci-belge-form-grid">
+                  <label>
+                    <span>T.C. Kimlik No</span>
+                    <input
+                      value={form.tc_kimlik_no}
+                      onChange={(e) => setField('tc_kimlik_no', e.target.value.replace(/\D/g, '').slice(0, 11))}
+                      inputMode="numeric"
+                      placeholder="11 haneli T.C. No"
+                    />
+                  </label>
+                  <label>
+                    <span>Adı Soyadı *</span>
+                    <input value={form.adi_soyadi} onChange={(e) => setField('adi_soyadi', e.target.value)} required />
+                  </label>
+                  <label>
+                    <span>Baba Adı</span>
+                    <input value={form.baba_adi} onChange={(e) => setField('baba_adi', e.target.value)} placeholder="Baba adı" />
+                  </label>
+                  <label>
+                    <span>Anne Adı</span>
+                    <input value={form.anne_adi} onChange={(e) => setField('anne_adi', e.target.value)} placeholder="Anne adı" />
+                  </label>
+                  <label>
+                    <span>Doğum Yeri</span>
+                    <input value={form.dogum_yeri} onChange={(e) => setField('dogum_yeri', e.target.value)} placeholder="Örn. Erzurum" />
+                  </label>
+                  <label>
+                    <span>Doğum Tarihi</span>
+                    <AppDatePicker
+                      value={form.dogum_tarihi}
+                      onChange={(iso) => setField('dogum_tarihi', iso)}
+                      disableFuture
+                      placeholder="GG.AA.YYYY"
+                    />
+                  </label>
+                  <label className="ogrenci-belge-form-full">
+                    <span>Alan / Bölüm</span>
+                    <input
+                      value={form.alan_bolum}
+                      onChange={(e) => setField('alan_bolum', e.target.value)}
+                      placeholder="Örn. 12. Sınıf · Sayısal"
+                    />
+                  </label>
+                </div>
+              </section>
+
+              <section className="ogb-section">
+                <h4 className="ogb-section-title">Onay Bilgileri</h4>
+                <div className="ogrenci-belge-form-grid">
+                  <label className="ogrenci-belge-form-full">
+                    <span>Kurs Müdürü</span>
+                    <input value={form.kurs_muduru} onChange={(e) => setField('kurs_muduru', e.target.value)} placeholder="İmza yetkilisi adı" />
+                  </label>
+                </div>
+              </section>
             </div>
+
             <div className="ogrenci-belge-form-actions">
               <button type="button" className="btn-modern btn-secondary" onClick={onClose}>
                 İptal
               </button>
               <button type="submit" className="btn-modern btn-primary">
-                Oluştur
+                Önizle &amp; Oluştur
               </button>
             </div>
           </form>
@@ -367,6 +407,7 @@ export default function OgrenciBelgesiModal({ student, onClose }: Props) {
           </>
         )}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

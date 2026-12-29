@@ -58,7 +58,7 @@ def rescore_exam_results(exam) -> int:
         .select_related('session')
         .prefetch_related('section_scores')
     )
-    for sa in answers.iterator():
+    for sa in answers.iterator(chunk_size=500):
         answers_raw = ''
         for q in range(1, total_questions + 1):
             ch = (sa.answers or {}).get(str(q), '')

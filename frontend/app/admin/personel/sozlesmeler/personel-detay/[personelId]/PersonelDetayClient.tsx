@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Alert, Modal, Skeleton } from 'antd';
+import { Alert, Modal } from 'antd';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   ArrowLeftOutlined,
   CheckCircleOutlined,
@@ -36,7 +37,7 @@ const durumSiniflari = {
 export default function PersonelDetayClient({ personelId, backHref }: { personelId: number; backHref: string }) {
   const { activeKurum, activeSube, activeEgitimYili, loading } = useKurum();
   const back = <Link href={backHref} className={styles.back}><ArrowLeftOutlined aria-hidden="true" /> Geri</Link>;
-  if (loading) return <div className={styles.page}>{back}<Skeleton active /></div>;
+  if (loading) return <div className={styles.page}>{back}<PageLoadingCard label="Personel ödeme geçmişi yükleniyor…" /></div>;
   const yil = activeEgitimYili
     ? `${activeEgitimYili.baslangic_yil}–${activeEgitimYili.bitis_yil}`
     : null;
@@ -97,7 +98,7 @@ function OdemeGecmisi({ personelId, yil, back }: { personelId: number; yil: stri
           Tekrar dene
         </button>
       </section>
-    ) : <div className={styles.page}>{back}<Skeleton active paragraph={{ rows: 7 }} /></div>;
+    ) : <div className={styles.page}>{back}<PageLoadingCard label="Personel ödeme geçmişi yükleniyor…" /></div>;
   }
 
   const { personel, hakedisler, avanslar, ozet } = data;

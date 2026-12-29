@@ -1259,7 +1259,7 @@ class ExamRosterAPITest(RosterFixtureMixin, TestCase):
         conflict = self.client.patch(
             f'{url}{sid3}/', {'name': '3K VIZYON', 'capacity': 30}, format='json', **self.headers,
         )
-        self.assertEqual(conflict.status_code, 400)
+        self.assertEqual(conflict.status_code, 409)
 
         deleted = self.client.delete(f'{url}{sid3}/', **self.headers)
         self.assertEqual(deleted.status_code, 204)

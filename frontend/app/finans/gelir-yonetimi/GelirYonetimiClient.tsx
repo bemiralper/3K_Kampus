@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback, useRef } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { useFinansPath } from "@/components/finans/FinansPathProvider";
 import { gelirKategoriService } from "../services/gelir-api";
@@ -302,12 +303,7 @@ export default function GelirYonetimiClient({ embedded }: GelirYonetimiClientPro
   }
 
   if (loading) {
-    return (
-      <div className="empty-state" style={{ padding: "48px 20px" }}>
-        <div className="empty-state-icon"><Spin /></div>
-        <h4>Yükleniyor...</h4>
-      </div>
-    );
+    return <PageLoadingCard label="Gelir kategorileri yükleniyor…" />;
   }
 
   const toplamAna = tree.length;

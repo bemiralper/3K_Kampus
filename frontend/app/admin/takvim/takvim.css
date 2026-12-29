@@ -6,11 +6,11 @@
 :root {
   --tkv-deneme:    #EF4444;
   --tkv-ders:      #3B82F6;
-  --tkv-gorusme:   #8B5CF6;
+  --tkv-gorusme:   #0e7490;
   --tkv-etut:      #10B981;
   --tkv-toplanti:  #F59E0B;
   --tkv-tatil:     #6B7280;
-  --tkv-etkinlik:  #EC4899;
+  --tkv-etkinlik:  #ea580c;
   --tkv-diger:     #06B6D4;
 
   --tkv-bg:        #f8fafc;
@@ -18,8 +18,7 @@
   --tkv-border:    #e5e7eb;
   --tkv-text:      #111827;
   --tkv-text-sec:  #6b7280;
-  --tkv-primary:   #4f46e5;
-  --tkv-primary-h: #4338ca;
+  --tkv-primary:   var(--aura-primary, #0061a6);
 }
 
 /* ═══ LAYOUT ═══ */
@@ -225,8 +224,8 @@
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .tkv-search:focus {
-  border-color: var(--tkv-primary);
-  box-shadow: 0 0 0 3px rgba(79,70,229,0.1);
+  border-color: var(--ui-hover-border);
+  box-shadow: 0 0 0 3px var(--ui-row-hover-ring);
 }
 .tkv-search::placeholder { color: #9ca3af; }
 
@@ -267,21 +266,23 @@
   color: var(--tkv-text);
   white-space: nowrap;
 }
-.tkv-btn:hover { background: #f3f4f6; }
+.tkv-btn:hover { background: var(--ui-hover-bg); border-color: var(--ui-hover-border); color: var(--ui-hover-text); }
 .tkv-btn.active {
-  background: #eff6ff;
-  border-color: #93c5fd;
-  color: #1d4ed8;
+  background: var(--ui-hover-bg);
+  border-color: var(--ui-hover-border);
+  color: var(--ui-hover-text);
 }
 .tkv-btn-primary {
-  background: var(--tkv-primary);
-  color: #fff;
-  border-color: var(--tkv-primary);
+  background: var(--ui-active-bg);
+  color: var(--ui-active-text);
+  border-color: transparent;
+  box-shadow: var(--ui-active-shadow);
   font-weight: 600;
 }
 .tkv-btn-primary:hover {
-  background: var(--tkv-primary-h);
-  border-color: var(--tkv-primary-h);
+  background: var(--ui-active-bg-hover);
+  border-color: transparent;
+  box-shadow: var(--ui-active-shadow-hover);
 }
 .tkv-btn-icon {
   padding: 7px;
@@ -601,8 +602,8 @@
   transform: scale(1.02);
 }
 .tkv-calendar-wrap .fc .fc-highlight {
-  background: rgba(79, 70, 229, 0.08);
-  border: 2px dashed rgba(79, 70, 229, 0.3);
+  background: var(--ui-hover-bg);
+  border: 2px dashed var(--ui-hover-border);
   border-radius: 4px;
 }
 
@@ -675,8 +676,8 @@
   transition: border-color 0.15s, box-shadow 0.15s;
 }
 .tkv-input:focus {
-  border-color: var(--tkv-primary);
-  box-shadow: 0 0 0 3px rgba(79,70,229,0.1);
+  border-color: var(--ui-hover-border);
+  box-shadow: 0 0 0 3px var(--ui-row-hover-ring);
 }
 .tkv-label {
   font-size: 12px;
@@ -693,7 +694,7 @@
   align-items: center;
   gap: 8px;
   padding: 8px 16px;
-  background: linear-gradient(135deg, #f0f4ff 0%, #faf5ff 100%);
+  background: var(--ui-surface-subtle);
   border-bottom: 1px solid var(--tkv-border);
   flex-wrap: wrap;
 }
@@ -717,8 +718,9 @@
   white-space: nowrap;
 }
 .tkv-ctx-btn:hover:not(:disabled) {
-  border-color: var(--tkv-primary);
-  box-shadow: 0 2px 8px rgba(79,70,229,0.1);
+  border-color: var(--ui-hover-border);
+  background: var(--ui-hover-bg);
+  box-shadow: 0 2px 8px var(--ui-row-hover-ring);
 }
 .tkv-ctx-btn:disabled {
   opacity: 0.5;
@@ -779,11 +781,11 @@
   transition: background 0.1s;
 }
 .tkv-ctx-item:hover {
-  background: #f3f4f6;
+  background: var(--ui-row-hover-bg);
 }
 .tkv-ctx-item.active {
-  background: #ede9fe;
-  color: var(--tkv-primary);
+  background: var(--ui-hover-bg);
+  color: var(--ui-hover-text);
   font-weight: 600;
 }
 .tkv-ctx-item.disabled {

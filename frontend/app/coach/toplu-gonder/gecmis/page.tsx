@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import CampaignExplorer from "@/components/bulk-send/CampaignExplorer";
 
 export const dynamic = "force-dynamic";
@@ -10,7 +11,7 @@ export const metadata = {
 
 export default function Page() {
   return (
-    <Suspense fallback={<p className="comm-route-fallback">Gönderim geçmişi yükleniyor…</p>}>
+    <Suspense fallback={<PageLoadingCard label="Gönderim geçmişi yükleniyor…" />}>
       <CampaignExplorer mode="coach" />
     </Suspense>
   );

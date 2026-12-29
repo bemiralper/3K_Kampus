@@ -4,21 +4,18 @@
  * temasıyla (Açık & Koyu) hizalar. */
 
 .admin-odev-scope {
-  --coach-primary: #0262a7;
-  --coach-primary-dark: #014e87;
-  --coach-primary-soft: rgba(2, 98, 167, 0.1);
-  --coach-card: rgba(255, 255, 255, 0.9);
-  --coach-surface-subtle: rgba(241, 245, 251, 0.85);
-  --coach-surface-hover: rgba(226, 238, 250, 0.78);
-  --coach-border: rgba(100, 116, 139, 0.16);
-  --coach-border-subtle: rgba(100, 116, 139, 0.1);
-  --coach-border-strong: rgba(2, 98, 167, 0.28);
-  --coach-text: #0f172a;
-  --coach-muted: #64748b;
-  --coach-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.95),
-    0 14px 32px -20px rgba(15, 35, 68, 0.18),
-    0 4px 12px -8px rgba(2, 98, 167, 0.1);
+  --coach-primary: var(--aura-primary);
+  --coach-primary-dark: var(--aura-primary-dark);
+  --coach-primary-soft: var(--ui-hover-bg);
+  --coach-card: var(--aura-glass-bg);
+  --coach-surface-subtle: var(--ui-surface-subtle);
+  --coach-surface-hover: var(--ui-hover-bg);
+  --coach-border: var(--aura-border);
+  --coach-border-subtle: var(--aura-border-subtle);
+  --coach-border-strong: var(--ui-hover-border);
+  --coach-text: var(--aura-text);
+  --coach-muted: var(--aura-muted);
+  --coach-shadow: var(--aura-shadow-card);
   --coach-good-soft: rgba(16, 185, 129, 0.12);
   --coach-good-text: #047857;
   --coach-warn-soft: rgba(245, 158, 11, 0.14);
@@ -34,20 +31,6 @@
 }
 
 html[data-admin-theme="dark"] .admin-odev-scope {
-  --coach-primary: #38bdf8;
-  --coach-primary-dark: #0284c7;
-  --coach-primary-soft: rgba(56, 189, 248, 0.16);
-  --coach-card: rgba(15, 23, 42, 0.8);
-  --coach-surface-subtle: rgba(30, 41, 59, 0.65);
-  --coach-surface-hover: rgba(51, 65, 85, 0.65);
-  --coach-border: rgba(148, 163, 184, 0.18);
-  --coach-border-subtle: rgba(148, 163, 184, 0.12);
-  --coach-border-strong: rgba(56, 189, 248, 0.34);
-  --coach-text: #f1f5f9;
-  --coach-muted: #94a3b8;
-  --coach-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 18px 36px -22px rgba(2, 6, 23, 0.72);
   --coach-good-soft: rgba(52, 211, 153, 0.16);
   --coach-good-text: #6ee7b7;
   --coach-warn-soft: rgba(251, 191, 36, 0.16);

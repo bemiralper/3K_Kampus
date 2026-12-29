@@ -1375,6 +1375,8 @@ def _salon_usage_map(sube_id: int) -> dict[str, int]:
 def _validate_salon_capacity(raw, default: int | None = 30) -> tuple[int | None, str | None]:
     if raw in (None, ''):
         return (default, None) if default is not None else (None, 'Kapasite girin.')
+    if isinstance(raw, bool):
+        return None, 'Kapasite tam sayı olmalıdır.'
     try:
         cap = int(raw)
     except (TypeError, ValueError):
@@ -1437,6 +1439,7 @@ def deneme_salonlari(request):
     ctx, err = mandatory_olcme_context(request)
     if err:
         return err
+    from django.db import IntegrityError, transaction
     from ..models.roster import DenemeSalon
 
     if request.method == 'GET':
@@ -1447,11 +1450,16 @@ def deneme_salonlari(request):
     name = (request.data.get('name') or '').strip()
     if not name:
         return Response({'error': 'Salon adı yazın.'}, status=400)
+    if len(name) > 100:
+        return Response({'error': 'Salon adı en fazla 100 karakter olabilir.'}, status=400)
     capacity, cap_err = _validate_salon_capacity(request.data.get('capacity'), default=30)
     if cap_err:
         return Response({'error': cap_err}, status=400)
 
-    inactive = _salon_inactive(request.data, [])
+    existing = DenemeSalon.objects.filter(sube_id=ctx['sube_id'], name__iexact=name).first()
+    if existing and request.data.get('no_overwrite'):
+        return Response({'error': f'"{existing.name}" adlı salon zaten kayıtlı.'}, status=409)
+    inactive = _salon_inactive(request.data, existing.inactive_seats if existing else [])
     if request.data.get('strict_inactive'):
         over = [n for n in inactive if n > capacity]
         if over:
@@ -1459,22 +1467,23 @@ def deneme_salonlari(request):
         if len({n for n in inactive if 1 <= n <= capacity}) >= capacity:
             return Response({'error': 'Tüm sıralar pasif yapılamaz; en az 1 kullanılabilir yer kalmalıdır.'}, status=400)
 
-    existing = DenemeSalon.objects.filter(sube_id=ctx['sube_id'], name__iexact=name).first()
-    if existing and request.data.get('no_overwrite'):
-        return Response({'error': f'"{existing.name}" adlı salon zaten kayıtlı.'}, status=409)
-    if existing:
-        existing.name = name
-        existing.capacity = capacity
-        existing.inactive_seats = _salon_inactive(request.data, existing.inactive_seats)
-        existing.save(update_fields=['name', 'capacity', 'inactive_seats'])
-        row = existing
-    else:
-        row = DenemeSalon.objects.create(
-            sube_id=ctx['sube_id'],
-            name=name,
-            capacity=capacity,
-            inactive_seats=inactive,
-        )
+    try:
+        with transaction.atomic():
+            if existing:
+                existing.name = name
+                existing.capacity = capacity
+                existing.inactive_seats = inactive
+                existing.save(update_fields=['name', 'capacity', 'inactive_seats'])
+                row = existing
+            else:
+                row = DenemeSalon.objects.create(
+                    sube_id=ctx['sube_id'],
+                    name=name,
+                    capacity=capacity,
+                    inactive_seats=inactive,
+                )
+    except IntegrityError:
+        return Response({'error': 'Bu adla kayıtlı salon zaten var.'}, status=409)
     usage = _salon_usage_map(ctx['sube_id'])
     return Response(_salon_row(row, usage.get((row.name or '').strip().casefold(), 0)))
 
@@ -1487,6 +1496,7 @@ def deneme_salon_detail(request, salon_id):
     ctx, err = mandatory_olcme_context(request)
     if err:
         return err
+    from django.db import IntegrityError, transaction
     from ..models.roster import DenemeSalon
 
     row = DenemeSalon.objects.filter(pk=salon_id, sube_id=ctx['sube_id']).first()
@@ -1496,9 +1506,14 @@ def deneme_salon_detail(request, salon_id):
         row.delete()
         return Response(status=204)
 
-    name = (request.data.get('name') or '').strip()
-    if not name:
-        return Response({'error': 'Salon adı yazın.'}, status=400)
+    if 'name' in request.data:
+        name = (request.data.get('name') or '').strip()
+        if not name:
+            return Response({'error': 'Salon adı yazın.'}, status=400)
+        if len(name) > 100:
+            return Response({'error': 'Salon adı en fazla 100 karakter olabilir.'}, status=400)
+    else:
+        name = row.name
     capacity, cap_err = _validate_salon_capacity(request.data.get('capacity'), default=row.capacity)
     if cap_err:
         return Response({'error': cap_err}, status=400)
@@ -1511,10 +1526,14 @@ def deneme_salon_detail(request, salon_id):
             return Response({'error': 'Tüm sıralar pasif yapılamaz; en az 1 kullanılabilir yer kalmalıdır.'}, status=400)
     taken = DenemeSalon.objects.filter(sube_id=ctx['sube_id'], name__iexact=name).exclude(pk=row.pk)
     if taken.exists():
-        return Response({'error': 'Bu adla kayıtlı salon var.'}, status=400)
-    row.name = name
-    row.capacity = capacity
-    row.inactive_seats = inactive
-    row.save(update_fields=['name', 'capacity', 'inactive_seats'])
+        return Response({'error': 'Bu adla kayıtlı salon var.'}, status=409)
+    try:
+        with transaction.atomic():
+            row.name = name
+            row.capacity = capacity
+            row.inactive_seats = inactive
+            row.save(update_fields=['name', 'capacity', 'inactive_seats'])
+    except IntegrityError:
+        return Response({'error': 'Bu adla kayıtlı salon var.'}, status=409)
     usage = _salon_usage_map(ctx['sube_id'])
     return Response(_salon_row(row, usage.get((row.name or '').strip().casefold(), 0)))

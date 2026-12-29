@@ -55,3 +55,12 @@
     display: none;
   }
 }
+
+/* Dark theme */
+html[data-admin-theme="dark"] .ops-time {
+  color: var(--ak-text, #f1f5f9);
+}
+
+html[data-admin-theme="dark"] .ops-action-divider {
+  background: var(--ak-border, rgba(148, 163, 184, 0.2));
+}

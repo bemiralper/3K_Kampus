@@ -26,8 +26,6 @@ export const SLOT_TYPE_OPTIONS: SlotTypeOption[] = [
   { value: 'EVENING_BREAK', label: 'Serbest Saat', color: '#0f766e', bg: '#f0fdfa' },
 ];
 
-const DEFAULT_LUNCH = SLOT_TYPE_OPTIONS.find((o) => o.value === 'LUNCH_BREAK')!;
-
 export function slotTypeMeta(type: SlotTypeCode, subeThemeHex?: string | null): SlotTypeOption {
   if (type === 'LUNCH_BREAK' && subeThemeHex) {
     const lunch = lunchBreakColors(subeThemeHex);
@@ -49,8 +47,4 @@ export function displaySlotName(name: string, slotType: SlotTypeCode): string {
   if (slotType === 'CUSTOM_BREAK' && /^etüt/i.test(name.trim())) return name;
   if (slotType === 'CUSTOM_BREAK') return name || 'Etüt';
   return name;
-}
-
-export function lessonOnlyCount(slots: { slot_type: SlotTypeCode }[]): number {
-  return slots.filter((s) => s.slot_type === 'LESSON').length;
 }

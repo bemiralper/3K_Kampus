@@ -75,7 +75,7 @@ services:
       - backend
 
   nginx:
-    image: nginx:1.28-alpine
+    image: nginx:1.30-alpine
     restart: unless-stopped
     ports:
       # Host nginx (443) ile çakışmaması için 8080; cutover sonrası 80:80 yapılabilir
@@ -108,7 +108,7 @@ services:
 
   redis:
     profiles: ["workers"]
-    image: redis:7-alpine
+    image: redis:8-alpine
     restart: unless-stopped
 
   celery-worker:

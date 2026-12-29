@@ -452,8 +452,19 @@ class UcretKurali(models.Model):
         ordering = ['kurum_id', 'sube_id', 'oturum_turu', 'sozlesme_turu']
         constraints = [
             models.UniqueConstraint(
+                fields=['oturum_turu', 'sozlesme_turu'],
+                condition=models.Q(kurum__isnull=True, sube__isnull=True),
+                name='unique_ucret_kurali_global',
+            ),
+            models.UniqueConstraint(
+                fields=['kurum', 'oturum_turu', 'sozlesme_turu'],
+                condition=models.Q(kurum__isnull=False, sube__isnull=True),
+                name='unique_ucret_kurali_kurum',
+            ),
+            models.UniqueConstraint(
                 fields=['kurum', 'sube', 'oturum_turu', 'sozlesme_turu'],
-                name='unique_ucret_kurali_scope',
+                condition=models.Q(kurum__isnull=False, sube__isnull=False),
+                name='unique_ucret_kurali_sube',
             ),
         ]
 
@@ -492,8 +503,14 @@ class OzelDersTatilKarari(models.Model):
         ordering = ['tarih', 'holiday_key']
         constraints = [
             models.UniqueConstraint(
+                fields=['kurum', 'holiday_key', 'tarih'],
+                condition=models.Q(sube__isnull=True),
+                name='unique_ozel_ders_tatil_karari_kurum',
+            ),
+            models.UniqueConstraint(
                 fields=['kurum', 'sube', 'holiday_key', 'tarih'],
-                name='unique_ozel_ders_tatil_karari',
+                condition=models.Q(sube__isnull=False),
+                name='unique_ozel_ders_tatil_karari_sube',
             ),
         ]
 

@@ -29,6 +29,7 @@ export type AppDatePickerProps = {
   maxDate?: string;
   size?: "small" | "middle" | "large";
   id?: string;
+  ariaLabel?: string;
   getPopupContainer?: (trigger: HTMLElement) => HTMLElement;
 };
 
@@ -183,6 +184,7 @@ export default function AppDatePicker({
   maxDate,
   size = "middle",
   id,
+  ariaLabel,
   getPopupContainer,
 }: AppDatePickerProps) {
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -478,7 +480,7 @@ export default function AppDatePicker({
               top: popoverPos.top,
               left: popoverPos.left,
               width: popoverPos.width,
-              zIndex: 2200,
+              zIndex: 9980,
             }}
           >
             {/* Header */}
@@ -657,6 +659,7 @@ export default function AppDatePicker({
           ref={inputRef}
           id={id}
           type="text"
+          aria-label={ariaLabel}
           inputMode="numeric"
           autoComplete="off"
           maxLength={10}

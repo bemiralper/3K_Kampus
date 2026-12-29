@@ -27,7 +27,7 @@ const ADIMLAR: Adim[] = [
   {
     baslik: 'Kenar zaman izlerine hizalayın',
     paragraflar: [
-      'Sağ panelde Sol ize hizala’ya basın. Araç sol ve sağ kenardaki siyah dikdörtgenleri ölçer ve okuma için saklar. Dairelerin yeri bu adımda değişmez.',
+      'Sağ panelde Zamanlama izlerini yeniden tara’ya basın. Araç sol ve sağ kenardaki siyah dikdörtgenleri ölçer ve okuma için saklar. Dairelerin yeri bu adımda değişmez.',
       'Baskı, sağ panelde yazdığınız başlangıç ve aralığı kullanır. İz, dolu form taranınca sayfayı şablona çekmek içindir. Tuvalde dikdörtgenlerin üzerinde siyah çizgiler görünür.',
     ],
     dikkat: [
@@ -38,8 +38,7 @@ const ADIMLAR: Adim[] = [
   {
     baslik: 'Daire dizilerini yerleştirin',
     paragraflar: [
-      'Otomatik algıla daireleri bölgesel kümelere ayırır. Her kümenin merkezi ve aralığı formdaki halkalardan ölçülür. Türünü seçip Dizileri ekle ile şablona alın. Reddet vazgeçirir. Şablon kendiliğinden değişmez.',
-      'İsterseniz Daire dizisi ekle aracını seçip formun ilk dairesinden sürükleyin. Satır, sütun, çap ve yatay aralığı sağ panelden ayarlayın. Çap ile aralık birbirinden bağımsızdır; çapı büyütmek aralığı değiştirmez.',
+      'Üst araç çubuğundan + Daire Alanı aracını seçip formun ilk dairesinden sürükleyin. Satır, sütun, çap ve yatay aralığı sağ panelden ayarlayın. Çap ile aralık birbirinden bağımsızdır; çapı büyütmek aralığı değiştirmez.',
     ],
     maddeler: [
       'Alan türünü formdaki bölüme göre seçin: T.C. kimlik numarası, öğrenci numarası, kitapçık türü veya sayısal kodlama.',
@@ -50,7 +49,7 @@ const ADIMLAR: Adim[] = [
       'Sayı hizası sağ seçilirse kısa numara sağa yaslanır ve baştaki sıfırlar korunur.',
       'Daire çapı formdaki basılı halkanın ölçüsüdür. Siyah işaret çapı ise içine basılan dolgunun ölçüsüdür; 3,2 mm halka için yaklaşık 2,2 mm uygundur.',
       'Metin kutusu her daire diliminin yanına bir kutu koyar. On dilim varsa on kutu olur ve kutular birbirine yapışır. Daire boşluğu, kutular ile dairelerin arasını ayarlar.',
-      'Alanı çoğaltmak için Çoğalt’a basın, Cmd+D kullanın ya da Option (Alt) ile birlikte Cmd veya Ctrl basılıyken alanı sürükleyin.',
+      'Alanı çoğaltmak için Çoğalt’a basın, Ctrl+D / Cmd+D kullanın ya da Alt (Option) + Ctrl/Cmd basılıyken alanı sürükleyin.',
     ],
     dikkat: [
       'Yatay ve dikey aralığı yakınlaştırıp kontrol edin. Aralık, formdaki halkaların ölçüsüdür. Sol iz bu aralığın yerine geçmez. Geniş alanlarda, ad soyad gibi, küçük bir aralık hatası en sağdaki sütunda birikir.',
@@ -59,14 +58,14 @@ const ADIMLAR: Adim[] = [
   {
     baslik: 'Yazı alanlarını ekleyin',
     paragraflar: [
-      'İsim, sınıf, salon gibi düz yazılar için Metin alanı ekle’yi kullanın. Veri kaynağını seçin, punto ve hizalamayı ayarlayın.',
+      'İsim, sınıf, salon gibi düz yazılar için + Metin Alanı aracını kullanın. Veri kaynağını seçin, punto ve hizalamayı ayarlayın.',
       'Önizleme düğmesi örnek öğrenci verisiyle sonucu gösterir.',
     ],
   },
   {
     baslik: 'Kaydedin',
     paragraflar: [
-      'Kaydet’e basılmadan yapılanlar kalıcı olmaz. Geri almak için Geri al veya Cmd+Z, yinelemek için Cmd+Shift+Z.',
+      'Kaydet’e basılmadan yapılanlar kalıcı olmaz. Geri almak için Geri al veya Ctrl+Z / Cmd+Z, yinelemek için Ctrl+Shift+Z / Cmd+Shift+Z.',
     ],
   },
   {
@@ -111,6 +110,7 @@ const ADIMLAR: Adim[] = [
 
 export default function OptikTanimlaYardim({ onClose }: { onClose: () => void }) {
   useEffect(() => {
+    const prevFocus = document.activeElement as HTMLElement | null;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     const onKey = (event: KeyboardEvent) => {
@@ -120,6 +120,7 @@ export default function OptikTanimlaYardim({ onClose }: { onClose: () => void })
     return () => {
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', onKey);
+      prevFocus?.focus();
     };
   }, [onClose]);
 

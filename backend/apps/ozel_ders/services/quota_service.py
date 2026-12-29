@@ -24,12 +24,12 @@ _LOCKED_HAKEDIS = (HakedisDurumu.ONAYLANDI, HakedisDurumu.BORDOYA_ISLENDI)
 def parse_hedef_dakika(value) -> Optional[int]:
     if value in (None, '', False):
         return None
+    from apps.ozel_ders.services.errors import OzelDersError
     try:
         n = int(value)
     except (TypeError, ValueError):
-        return None
+        raise OzelDersError('Hedef süre geçerli bir sayı olmalıdır.', 'hedef_dakika')
     if n < 0:
-        from apps.ozel_ders.services.errors import OzelDersError
         raise OzelDersError('Hedef süre negatif olamaz.', 'hedef_dakika')
     return n or None
 
@@ -124,10 +124,11 @@ def close_future_planlandi(
     )
     if kurum_id:
         extras = extras.filter(kurum_id=kurum_id)
+    from apps.ozel_ders.services import closure_marks
+
     deactivated = 0
     for oturum in extras:
-        oturum.is_active = False
-        oturum.save(update_fields=['is_active', 'updated_at'])
+        closure_marks.close_with_mark(oturum, closure_marks.ERKEN_BITIR)
         deactivated += 1
     return deactivated
 

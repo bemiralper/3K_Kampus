@@ -12,17 +12,52 @@ type Props = {
   onClose: () => void;
 };
 
-const STYLES: Record<OzelDersToastType, { bg: string; border: string; color: string }> = {
+const LIGHT_STYLES: Record<OzelDersToastType, { bg: string; border: string; color: string }> = {
   success: { bg: 'linear-gradient(135deg, #f0fdf4, #dcfce7)', border: '#86efac', color: '#166534' },
   error: { bg: 'linear-gradient(135deg, #fef2f2, #fee2e2)', border: '#fca5a5', color: '#991b1b' },
   info: { bg: 'linear-gradient(135deg, #eff6ff, #dbeafe)', border: '#93c5fd', color: '#1e40af' },
 };
 
+const DARK_STYLES: Record<OzelDersToastType, { bg: string; border: string; color: string }> = {
+  success: {
+    bg: 'linear-gradient(135deg, rgba(16, 42, 34, 0.96), rgba(20, 56, 42, 0.96))',
+    border: 'rgba(74, 222, 128, 0.38)',
+    color: '#86efac',
+  },
+  error: {
+    bg: 'linear-gradient(135deg, rgba(54, 18, 24, 0.96), rgba(66, 20, 26, 0.96))',
+    border: 'rgba(248, 113, 113, 0.42)',
+    color: '#fca5a5',
+  },
+  info: {
+    bg: 'linear-gradient(135deg, rgba(15, 34, 56, 0.96), rgba(18, 46, 74, 0.96))',
+    border: 'rgba(56, 189, 248, 0.4)',
+    color: '#7dd3fc',
+  },
+};
+
+function readIsDarkTheme(): boolean {
+  if (typeof document === 'undefined') return false;
+  return document.documentElement.getAttribute('data-admin-theme') === 'dark';
+}
+
 export default function OzelDersToast({ message, type = 'success', onClose }: Props) {
   const [mounted, setMounted] = useState(false);
   const [visible, setVisible] = useState(false);
+  const [isDark, setIsDark] = useState(false);
 
-  useEffect(() => setMounted(true), []);
+  useEffect(() => {
+    setMounted(true);
+    setIsDark(readIsDarkTheme());
+    const observer = new MutationObserver(() => {
+      setIsDark(readIsDarkTheme());
+    });
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-admin-theme'],
+    });
+    return () => observer.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!message) return;
@@ -38,7 +73,7 @@ export default function OzelDersToast({ message, type = 'success', onClose }: Pr
   }, [message, type, onClose]);
 
   if (!mounted || !message) return null;
-  const s = STYLES[type];
+  const s = (isDark ? DARK_STYLES : LIGHT_STYLES)[type];
 
   return ReactDOM.createPortal(
     <div
@@ -58,7 +93,7 @@ export default function OzelDersToast({ message, type = 'success', onClose }: Pr
         fontSize: 13.5,
         fontWeight: 500,
         lineHeight: 1.4,
-        boxShadow: '0 12px 32px rgba(15, 23, 42, 0.16)',
+        boxShadow: isDark ? '0 16px 38px rgba(0, 0, 0, 0.52)' : '0 12px 32px rgba(15, 23, 42, 0.16)',
         background: s.bg,
         border: `1px solid ${s.border}`,
         color: s.color,

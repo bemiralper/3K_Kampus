@@ -4,7 +4,7 @@
 
 import json
 
-from django.views.decorators.csrf import csrf_exempt
+from django.db import transaction
 from django.views.decorators.http import require_http_methods
 from django.http import JsonResponse
 from rest_framework import status
@@ -15,9 +15,10 @@ from rest_framework.response import Response
 from apps.academic.domain import WeeklyCycle, WeeklyDay, DayOfWeek
 from apps.academic.interfaces.permissions import AcademicModulePermission, academic_view_permission
 from apps.academic.interfaces.sube_context import (
-    assert_academic_sube_access,
+    gate_weekly_cycle,
+    gate_weekly_cycle_drf,
+    gate_weekly_day_drf,
     mandatory_academic_context,
-    mandatory_academic_context_drf,
 )
 from apps.academic.interfaces.serializers.weekly_cycle import (
     WeeklyCycleListSerializer,
@@ -31,31 +32,10 @@ from apps.academic.interfaces.serializers.weekly_cycle import (
 )
 
 
-def _get_cycle_or_404(cycle_id, *, active_only=False):
-    qs = WeeklyCycle.objects.filter(pk=cycle_id)
-    if active_only:
-        qs = qs.filter(is_active=True)
-    return qs.first()
-
-
 def _gate_cycle(request, cycle_id, *, active_only=False):
-    ctx, err = mandatory_academic_context(request)
-    if err:
-        return None, None, err
-
-    cycle = _get_cycle_or_404(cycle_id, active_only=active_only)
-    if not cycle:
-        return None, None, JsonResponse({'success': False, 'error': 'Çalışma takvimi bulunamadı.'}, status=404)
-
-    kurum_id = cycle.kurum_id or (cycle.schedule_template.kurum_id if cycle.schedule_template_id else None)
-    sube_id = cycle.sube_id or (cycle.schedule_template.sube_id if cycle.schedule_template_id else None)
-    gate = assert_academic_sube_access(request, kurum_id, sube_id, allow_null_sube=True)
-    if gate:
-        return None, None, gate
-    return ctx, cycle, None
+    return gate_weekly_cycle(request, cycle_id, is_active=active_only)
 
 
-@csrf_exempt
 @require_http_methods(["GET"])
 @academic_view_permission
 def weekly_cycle_list_api(request):
@@ -68,14 +48,13 @@ def weekly_cycle_list_api(request):
         kurum_id=ctx['kurum_id'],
         sube_id=ctx['sube_id'],
     ).select_related('schedule_template').prefetch_related(
-        'weekly_days__schedule_template',
+        'weekly_days__schedule_template__time_slots',
     ).order_by('-is_active', '-is_default', 'name')
 
     data = WeeklyCycleListSerializer(queryset, many=True).data
     return JsonResponse({'success': True, 'data': data, 'count': len(data)})
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @academic_view_permission
 def weekly_cycle_create_api(request):
@@ -89,15 +68,18 @@ def weekly_cycle_create_api(request):
     except json.JSONDecodeError:
         return JsonResponse({'success': False, 'error': 'Geçersiz JSON.'}, status=400)
 
-    body.setdefault('kurum', ctx['kurum_id'])
-    body.setdefault('sube', ctx['sube_id'])
+    body.pop('kurum', None)
+    body.pop('sube', None)
 
-    serializer = WeeklyCycleCreateSerializer(data=body)
+    serializer = WeeklyCycleCreateSerializer(
+        data=body,
+        context={'kurum_id': ctx['kurum_id'], 'sube_id': ctx['sube_id']},
+    )
     if not serializer.is_valid():
         return JsonResponse({'success': False, 'errors': serializer.errors}, status=400)
 
     try:
-        cycle = serializer.save()
+        cycle = serializer.save(kurum_id=ctx['kurum_id'], sube_id=ctx['sube_id'])
     except Exception as e:
         from django.db import IntegrityError
         if isinstance(e, IntegrityError) and 'unique_work_calendar_name' in str(e):
@@ -113,7 +95,6 @@ def weekly_cycle_create_api(request):
     }, status=201)
 
 
-@csrf_exempt
 @require_http_methods(["GET"])
 @academic_view_permission
 def weekly_cycle_detail_api(request, pk):
@@ -132,7 +113,6 @@ def weekly_cycle_detail_api(request, pk):
     })
 
 
-@csrf_exempt
 @require_http_methods(["PUT", "PATCH"])
 @academic_view_permission
 def weekly_cycle_update_api(request, pk):
@@ -150,7 +130,16 @@ def weekly_cycle_update_api(request, pk):
     if not serializer.is_valid():
         return JsonResponse({'success': False, 'errors': serializer.errors}, status=400)
 
-    cycle = serializer.save()
+    try:
+        cycle = serializer.save()
+    except Exception as e:
+        from django.db import IntegrityError
+        if isinstance(e, IntegrityError) and 'unique_work_calendar_name' in str(e):
+            return JsonResponse({
+                'success': False,
+                'error': f'"{body.get("name", "")}" adında aktif bir çalışma takvimi zaten var.',
+            }, status=400)
+        raise
     return JsonResponse({
         'success': True,
         'message': 'Çalışma takvimi güncellendi.',
@@ -158,7 +147,6 @@ def weekly_cycle_update_api(request, pk):
     })
 
 
-@csrf_exempt
 @require_http_methods(["DELETE"])
 @academic_view_permission
 def weekly_cycle_delete_api(request, pk):
@@ -187,7 +175,6 @@ def weekly_cycle_delete_api(request, pk):
     })
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @academic_view_permission
 def weekly_cycle_copy_api(request, pk):
@@ -201,7 +188,8 @@ def weekly_cycle_copy_api(request, pk):
     except json.JSONDecodeError:
         body = {}
 
-    copy_name = (body.get('name') or f'{cycle.name} (Kopya)').strip()
+    raw_name = body.get('name')
+    copy_name = (raw_name.strip() if isinstance(raw_name, str) else '') or f'{cycle.name} (Kopya)'
     base_name = copy_name
     suffix = 2
     while WeeklyCycle.objects.filter(
@@ -213,28 +201,31 @@ def weekly_cycle_copy_api(request, pk):
         copy_name = f'{base_name} {suffix}'
         suffix += 1
 
-    new_cycle = WeeklyCycle.objects.create(
-        kurum_id=cycle.kurum_id,
-        sube_id=cycle.sube_id,
-        name=copy_name,
-        description=cycle.description,
-        is_active=True,
-        is_default=False,
-        color=cycle.color,
-        icon=cycle.icon,
-        program_tipi=cycle.program_tipi,
-    )
-
-    for day in cycle.weekly_days.all().order_by('order'):
-        WeeklyDay.objects.create(
-            weekly_cycle=new_cycle,
-            day_of_week=day.day_of_week,
-            name=day.name,
-            order=day.order,
-            is_active=day.is_active,
-            schedule_template_id=day.schedule_template_id if day.is_active else None,
-            note=day.note,
+    with transaction.atomic():
+        new_cycle = WeeklyCycle.objects.create(
+            kurum_id=cycle.kurum_id,
+            sube_id=cycle.sube_id,
+            name=copy_name,
+            description=cycle.description,
+            is_active=True,
+            is_default=False,
+            color=cycle.color,
+            icon=cycle.icon,
+            program_tipi=cycle.program_tipi,
         )
+
+        WeeklyDay.objects.bulk_create([
+            WeeklyDay(
+                weekly_cycle=new_cycle,
+                day_of_week=day.day_of_week,
+                name=day.name,
+                order=day.order,
+                is_active=day.is_active,
+                schedule_template_id=day.schedule_template_id if day.is_active else None,
+                note=day.note,
+            )
+            for day in cycle.weekly_days.all().order_by('order')
+        ])
 
     return JsonResponse({
         'success': True,
@@ -243,7 +234,6 @@ def weekly_cycle_copy_api(request, pk):
     }, status=201)
 
 
-@csrf_exempt
 @require_http_methods(["GET"])
 @academic_view_permission
 def weekly_cycle_usage_api(request, pk):
@@ -252,11 +242,14 @@ def weekly_cycle_usage_api(request, pk):
     if gate_err:
         return gate_err
 
+    from django.db.models import Count, Q
     from apps.academic.domain.schedule_version import ScheduleVersion
 
     versions = ScheduleVersion.objects.filter(
         weekly_cycle=cycle,
-    ).select_related('term', 'egitim_yili', 'schedule_template').order_by('-updated_at')
+    ).select_related('term', 'egitim_yili', 'schedule_template').annotate(
+        _filled_cell_count=Count('grid_cells', filter=Q(grid_cells__status='FILLED')),
+    ).order_by('-updated_at')
 
     # Takvimin kendisi zaten belli; kullanıcıya dönem ve kullanılan ders saati
     # şablonu gösterilir (versiyon adı değil).
@@ -265,14 +258,13 @@ def weekly_cycle_usage_api(request, pk):
         'term_name': v.term.name if v.term_id else None,
         'template_name': v.schedule_template.name if v.schedule_template_id else None,
         'egitim_yili_name': str(v.egitim_yili) if v.egitim_yili_id else None,
-        'filled_cell_count': v.filled_cell_count,
+        'filled_cell_count': v._filled_cell_count,
         'is_locked': v.is_locked,
     } for v in versions]
 
     return JsonResponse({'success': True, 'data': data, 'count': len(data)})
 
 
-@csrf_exempt
 @require_http_methods(["PUT", "PATCH"])
 @academic_view_permission
 def weekly_cycle_plan_save_api(request, pk):
@@ -311,9 +303,55 @@ def weekly_cycle_plan_save_api(request, pk):
     })
 
 
+@require_http_methods(["POST"])
+@academic_view_permission
+def weekly_cycle_sync_board_api(request):
+    """POST /api/academic/weekly-cycles/sync-board/
+
+    7 günlük saat tablosunu tek veritabanı işleminde (atomik) kaydeder;
+    hata durumunda hiçbir ara kayıt / yetim şablon bırakmaz.
+    """
+    from apps.academic.services.weekly_board_sync import BoardSyncError, sync_weekly_board
+
+    ctx, err = mandatory_academic_context(request)
+    if err:
+        return err
+
+    try:
+        body = json.loads(request.body or '{}')
+    except json.JSONDecodeError:
+        return JsonResponse({
+            'success': False,
+            'error_title': 'Geçersiz istek',
+            'error': 'Gönderilen veri okunamadı. Sayfayı yenileyip tekrar deneyin.',
+        }, status=400)
+
+    cycle = None
+    cycle_id = body.get('id')
+    if cycle_id is not None:
+        _, cycle, gate_err = _gate_cycle(request, cycle_id)
+        if gate_err:
+            return gate_err
+
+    try:
+        saved_cycle = sync_weekly_board(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            cycle=cycle,
+            body=body,
+        )
+    except BoardSyncError as exc:
+        return JsonResponse(exc.to_payload(), status=exc.status_code)
+
+    return JsonResponse({
+        'success': True,
+        'message': 'Haftalık saat programı kaydedildi.',
+        'data': WeeklyCycleDetailSerializer(saved_cycle).data,
+    }, status=200 if cycle is not None else 201)
+
+
 # ---- DRF endpoints (legacy weekly day CRUD) ----
 
-@csrf_exempt
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -331,24 +369,9 @@ def weekly_day_list_api(request):
 
 
 def _gate_cycle_drf(request, cycle_id, *, active_only=False):
-    ctx, err = mandatory_academic_context_drf(request)
-    if err:
-        return None, None, err
-
-    cycle = _get_cycle_or_404(cycle_id, active_only=active_only)
-    if not cycle:
-        return None, None, Response({'detail': 'Çalışma takvimi bulunamadı.'}, status=status.HTTP_404_NOT_FOUND)
-
-    kurum_id = cycle.kurum_id or (cycle.schedule_template.kurum_id if cycle.schedule_template_id else None)
-    sube_id = cycle.sube_id or (cycle.schedule_template.sube_id if cycle.schedule_template_id else None)
-    from apps.academic.interfaces.sube_context import assert_academic_sube_access_drf
-    gate = assert_academic_sube_access_drf(request, kurum_id, sube_id, allow_null_sube=True)
-    if gate:
-        return None, None, gate
-    return ctx, cycle, None
+    return gate_weekly_cycle_drf(request, cycle_id, is_active=active_only)
 
 
-@csrf_exempt
 @api_view(['PATCH', 'PUT'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -370,7 +393,6 @@ def weekly_day_update_api(request, pk):
     return Response(WeeklyDaySerializer(day).data)
 
 
-@csrf_exempt
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -386,7 +408,6 @@ def weekly_day_create_defaults_api(request, cycle_pk):
     return Response(WeeklyDaySerializer(created, many=True).data, status=status.HTTP_201_CREATED)
 
 
-@csrf_exempt
 @api_view(['POST'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
@@ -394,11 +415,13 @@ def weekly_day_create_api(request):
     return Response({'detail': 'Haftalık plan kaydı için /weekly-cycles/<id>/plan/ kullanın.'}, status=400)
 
 
-@csrf_exempt
 @api_view(['GET'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
 def weekly_day_detail_api(request, pk):
+    _, _, gate_err = gate_weekly_day_drf(request, pk)
+    if gate_err:
+        return gate_err
     try:
         day = WeeklyDay.objects.get(pk=pk)
     except WeeklyDay.DoesNotExist:
@@ -406,11 +429,13 @@ def weekly_day_detail_api(request, pk):
     return Response(WeeklyDaySerializer(day).data)
 
 
-@csrf_exempt
 @api_view(['DELETE'])
 @authentication_classes([SessionAuthentication])
 @permission_classes([AcademicModulePermission])
 def weekly_day_delete_api(request, pk):
+    _, _, gate_err = gate_weekly_day_drf(request, pk)
+    if gate_err:
+        return gate_err
     try:
         day = WeeklyDay.objects.get(pk=pk)
     except WeeklyDay.DoesNotExist:

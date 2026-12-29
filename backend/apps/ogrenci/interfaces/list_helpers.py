@@ -380,11 +380,20 @@ def parse_date_param(value):
     return None
 
 
+def _safe_int(raw, default=None):
+    if raw in (None, ''):
+        return default
+    try:
+        return int(raw)
+    except (TypeError, ValueError):
+        return default
+
+
 def parse_list_params(request):
     """URL query parametrelerini standart dict'e çevir."""
     p = request.GET
-    page = max(1, int(p.get('page', 1) or 1))
-    page_size = min(MAX_PAGE_SIZE, max(1, int(p.get('page_size', DEFAULT_PAGE_SIZE) or DEFAULT_PAGE_SIZE)))
+    page = max(1, _safe_int(p.get('page'), 1))
+    page_size = min(MAX_PAGE_SIZE, max(1, _safe_int(p.get('page_size'), DEFAULT_PAGE_SIZE)))
 
     kalemler = parse_kalem_filter_param(p.get('kalemler') or '')
     if not kalemler and p.get('kalem_turu') and p.get('kalem_id'):
@@ -406,7 +415,7 @@ def parse_list_params(request):
         'giris_turu': (p.get('giris_turu') or '').strip() or None,
         'kayit_turu': (p.get('kayit_turu') or '').strip() or None,
         'cinsiyet': (p.get('cinsiyet') or '').strip() or None,
-        'paket_id': int(p['paket_id']) if p.get('paket_id') else None,
+        'paket_id': _safe_int(p.get('paket_id'), None),
         'paket_turu': (p.get('paket_turu') or '').strip() or None,
         'kalemler': kalemler,
         'sinif_ids': sinif_ids,

@@ -130,10 +130,11 @@ class SlotGenerator:
         return self._template
 
     def _add_minutes(self, t: time, minutes: int) -> time:
-        """Zamana dakika ekle"""
-        dt = datetime.combine(datetime.today(), t)
-        dt += timedelta(minutes=minutes)
-        return dt.time()
+        """Zamana dakika ekle (gece yarısını aşarsa hata ver)."""
+        total = t.hour * 60 + t.minute + minutes
+        if total < 0 or total >= 24 * 60:
+            raise ValueError('Ders saatleri gün sınırını (00:00–23:59) aşıyor. Başlangıç saatini veya süreleri azaltın.')
+        return time(total // 60, total % 60)
 
     def _get_slot_type_display(self, slot_type: str) -> str:
         """Slot tipinin Türkçe karşılığını döndür"""
@@ -225,36 +226,39 @@ class SlotGenerator:
     def generate_create(self) -> List[TimeSlot]:
         """
         Slotları veritabanına kaydet
-        
+
         Returns:
             List[TimeSlot]: Oluşturulan slot nesneleri
         """
+        from django.db import transaction
+
         # Önce önizleme yapılmamışsa yap
         if not self._generated_slots:
             self.generate_preview()
 
         template = self._get_template()
 
-        # Üzerine yazma modundaysa mevcut slotları sil
-        if self.config.overwrite_existing:
-            TimeSlot.objects.filter(
-                schedule_template=template,
-                is_active=True
-            ).update(is_active=False)
+        with transaction.atomic():
+            # Üzerine yazma modundaysa mevcut slotları sil
+            if self.config.overwrite_existing:
+                TimeSlot.objects.filter(
+                    schedule_template=template,
+                    is_active=True
+                ).update(is_active=False)
 
-        # Yeni slotları oluştur
-        created_slots = []
-        for slot_data in self._generated_slots:
-            slot = TimeSlot.objects.create(
-                schedule_template=template,
-                order=slot_data.order,
-                name=slot_data.name,
-                start_time=slot_data.start_time,
-                end_time=slot_data.end_time,
-                slot_type=slot_data.slot_type,
-                is_active=True
-            )
-            created_slots.append(slot)
+            # Yeni slotları oluştur
+            created_slots = [
+                TimeSlot.objects.create(
+                    schedule_template=template,
+                    order=slot_data.order,
+                    name=slot_data.name,
+                    start_time=slot_data.start_time,
+                    end_time=slot_data.end_time,
+                    slot_type=slot_data.slot_type,
+                    is_active=True
+                )
+                for slot_data in self._generated_slots
+            ]
 
         return created_slots
 

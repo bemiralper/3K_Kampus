@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   websiteCmsV2Api,
   type CmsForm,
@@ -84,7 +85,7 @@ export default function CmsFormsPanel({ onMessage }: Props) {
             <button type="button" className="btn btn-primary btn-sm" onClick={create}>+ Form</button>
           </div>
           {loading ? (
-            <div className="wam-empty">Yükleniyor…</div>
+            <PageLoadingCard variant="inline" label="Formlar yükleniyor…" />
           ) : forms.length === 0 ? (
             <div className="wam-empty">Henüz form yok. Yukarıdan yeni form oluşturun.</div>
           ) : (

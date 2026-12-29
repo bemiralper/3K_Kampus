@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import dynamic from "next/dynamic";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { useFinansPath } from "@/components/finans/FinansPathProvider";
 import "@/components/finans/finans-list.css";
@@ -68,10 +69,7 @@ export default function FinansDashboard() {
   if (loading) {
     return (
       <div className="fdash-page">
-        <div className="fdash-state" style={{ minHeight: 360 }}>
-          <div className="fdash-spinner" />
-          <p>Dashboard yükleniyor…</p>
-        </div>
+        <PageLoadingCard label="Finans özeti yükleniyor…" />
       </div>
     );
   }

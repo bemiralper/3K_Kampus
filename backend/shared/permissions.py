@@ -230,22 +230,49 @@ class CoachAssignmentManagePermission(BasePermission):
 
 
 class OlcmeModulePermission(BasePermission):
-    """Ölçme & Değerlendirme — liste/okuma giriş yapmış kullanıcıya açık;
+    """Ölçme & Değerlendirme — okuma için olcme.read/write/manage;
     oluşturma/güncelleme/silme için olcme.write veya olcme.manage.
 
     `olcme` akademik tam yetki modüllerindedir: süper admin, sistem.admin
-    ve muhasebe rolü ek yetki satırı olmadan yazabilir.
+    ve muhasebe rolü ek yetki satırı olmadan erişebilir.
     """
 
     def has_permission(self, request, view):
         if not request.user.is_authenticated:
             return False
         if request.method in SAFE_METHODS:
-            return True
+            return user_has_any_permission(
+                request.user,
+                'olcme.read',
+                'olcme.write',
+                'olcme.manage',
+            )
         return user_has_any_permission(
             request.user,
             'olcme.write',
             'olcme.manage',
+        )
+
+
+class OlcmeManagePermission(BasePermission):
+    """Ölçme & Değerlendirme kurum-geneli / global ayarlar — okuma için olcme.read/write/manage;
+    değiştirme için olcme.manage veya sistem.admin.
+    """
+
+    def has_permission(self, request, view):
+        if not request.user or not request.user.is_authenticated:
+            return False
+        if request.method in SAFE_METHODS:
+            return user_has_any_permission(
+                request.user,
+                'olcme.read',
+                'olcme.write',
+                'olcme.manage',
+            )
+        return user_has_any_permission(
+            request.user,
+            'olcme.manage',
+            'sistem.admin',
         )
 
 
@@ -299,11 +326,11 @@ def _user_can_manage_student_photo(user) -> bool:
     """
     if not user or not user.is_authenticated:
         return False
-    if user.is_superuser or user.is_staff:
+    if user.is_superuser:
         return True
     try:
         role_code = (user.user_role.role.code or '').lower()
-        if role_code in ('ogrenci', 'veli', 'student', 'parent'):
+        if role_code in ('ogrenci', 'veli', 'student', 'parent', 'meta_wa_reviewer'):
             return False
     except Exception:
         role_code = ''
@@ -313,16 +340,13 @@ def _user_can_manage_student_photo(user) -> bool:
         return True
     return user_has_any_permission(
         user,
-        'ogrenci.read',
         'ogrenci.write',
         'ogrenci.manage',
-        'finans.read',
         'finans.write',
         'finans.manage',
-        'personel.read',
         'personel.write',
         'personel.manage',
-    ) or bool(role_code)
+    )
 
 
 def require_ogrenci_foto_api(view_func):
@@ -346,6 +370,10 @@ def require_ogrenci_foto_api(view_func):
 require_ogrenci_delete_api = api_permission_required(
     'ogrenci.delete', 'ogrenci.manage',
     write_codes=('ogrenci.delete', 'ogrenci.manage'),
+)
+require_ogrenci_export_api = api_permission_required(
+    'ogrenci.export', 'ogrenci.manage',
+    write_codes=('ogrenci.export', 'ogrenci.manage'),
 )
 require_kurum_api = api_permission_required(
     'kurum.read', 'kurum.write', 'kurum.manage',

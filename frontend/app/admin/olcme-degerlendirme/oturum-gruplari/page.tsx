@@ -11,6 +11,7 @@ import { trFold } from '@/lib/text-format';
 import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
 import UnsavedChangesModal from '@/components/UnsavedChangesModal';
 import { useUnsavedChangesGuard } from '@/lib/hooks/useUnsavedChangesGuard';
+import { useOlcmePermissions } from '@/components/olcme/useOlcmePath';
 import s from './oturumGruplari.module.css';
 
 type Pref = 'HAFTA_ICI' | 'HAFTA_SONU';
@@ -32,15 +33,18 @@ function Seg({
   value,
   onChange,
   label,
+  disabled,
 }: {
   value: Pref;
   onChange: (v: Pref) => void;
   label: string;
+  disabled?: boolean;
 }) {
   return (
-    <div className={s.seg} role="group" aria-label={label}>
+    <div className={s.seg} role="group" aria-label={label} aria-busy={disabled || undefined}>
       <button
         type="button"
+        disabled={disabled}
         aria-pressed={value === 'HAFTA_ICI'}
         className={`${s.segBtn} ${value === 'HAFTA_ICI' ? s.segOn : ''}`}
         onClick={() => onChange('HAFTA_ICI')}
@@ -49,6 +53,7 @@ function Seg({
       </button>
       <button
         type="button"
+        disabled={disabled}
         aria-pressed={value === 'HAFTA_SONU'}
         className={`${s.segBtn} ${value === 'HAFTA_SONU' ? s.segOn : ''}`}
         onClick={() => onChange('HAFTA_SONU')}
@@ -60,6 +65,7 @@ function Seg({
 }
 
 export default function OturumGruplariPage() {
+  const { canWrite } = useOlcmePermissions();
   const [seviyeler, setSeviyeler] = useState<OturumSeviyeAyar[]>([]);
   const [savedSeviyeler, setSavedSeviyeler] = useState<OturumSeviyeAyar[]>([]);
   const [students, setStudents] = useState<OturumOgrenciAyar[]>([]);
@@ -116,10 +122,11 @@ export default function OturumGruplariPage() {
     return map;
   }, [students]);
 
-  const visible = useMemo(
-    () => (q.trim() ? students.filter(row => matchesStudent(row, q)) : students),
-    [students, q],
-  );
+  const visible = useMemo(() => {
+    let rows = group ? students.filter(row => row.preference === group) : students;
+    if (q.trim()) rows = rows.filter(row => matchesStudent(row, q));
+    return rows;
+  }, [students, group, q]);
 
   const totalPages = Math.max(1, Math.ceil(visible.length / PAGE_SIZE));
   const safePage = Math.min(pageIdx, totalPages);
@@ -140,20 +147,23 @@ export default function OturumGruplariPage() {
     setSavedSeviyeler(data.items);
   }, []);
 
+  const studentReqRef = useRef(0);
+
   const loadStudents = useCallback(async () => {
+    const seq = ++studentReqRef.current;
     setListBusy(true);
     try {
       const data = await oturumAyarlariApi.ogrenciler({
         paket_id: paketId,
         seviye_id: seviyeId,
-        group,
       });
+      if (seq !== studentReqRef.current) return;
       setStudents(data.items);
       setPaketler(data.paketler);
     } finally {
-      setListBusy(false);
+      if (seq === studentReqRef.current) setListBusy(false);
     }
-  }, [paketId, seviyeId, group]);
+  }, [paketId, seviyeId]);
 
   useEffect(() => {
     setError('');
@@ -199,8 +209,8 @@ export default function OturumGruplariPage() {
   const patchStudent = async (id: number, preference: Pref | 'default') => {
     if (patchingIds.has(id)) return;
     setError('');
+    const prevRow = students.find(row => row.ogrenci_id === id);
     setPatchingIds(prev => new Set(prev).add(id));
-    const prev = students;
     setStudents(p =>
       p.map(row => {
         if (row.ogrenci_id !== id) return row;
@@ -213,7 +223,9 @@ export default function OturumGruplariPage() {
       showToast(preference === 'default' ? 'Varsayılana döndü' : 'Oturum grubu güncellendi');
       await loadStudents();
     } catch (e: unknown) {
-      setStudents(prev);
+      if (prevRow) {
+        setStudents(p => p.map(row => (row.ogrenci_id === id ? prevRow : row)));
+      }
       setError(e instanceof Error ? e.message : 'Öğrenci güncellenemedi.');
     } finally {
       setPatchingIds(prev => {
@@ -241,28 +253,31 @@ export default function OturumGruplariPage() {
             </div>
           </div>
           <div className={t.heroActions}>
-            <button
-              type="button"
-              className={t.btnPrimary}
-              disabled={saving || !dirty}
-              onClick={() => void saveSeviyeler()}
-            >
-              <Save size={14} />
-              {saving ? 'Kaydediliyor…' : 'Seviyeleri kaydet'}
-            </button>
+            {!canWrite && <span className={t.pill}>Salt okunur</span>}
+            {canWrite && (
+              <button
+                type="button"
+                className={t.btnPrimary}
+                disabled={saving || !dirty}
+                onClick={() => void saveSeviyeler()}
+              >
+                <Save size={14} />
+                {saving ? 'Kaydediliyor…' : 'Seviyeleri kaydet'}
+              </button>
+            )}
           </div>
         </div>
         <div className={t.metrics}>
           <div className={t.metric}>
-            <span className={t.metricValue}>{booting ? '—' : stats.weekday}</span>
+            <span className={t.metricValue}>{booting || (listBusy && students.length === 0) ? '—' : stats.weekday}</span>
             <span className={t.metricLabel}>Hafta içi</span>
           </div>
           <div className={t.metric}>
-            <span className={t.metricValue}>{booting ? '—' : stats.weekend}</span>
+            <span className={t.metricValue}>{booting || (listBusy && students.length === 0) ? '—' : stats.weekend}</span>
             <span className={t.metricLabel}>Hafta sonu</span>
           </div>
           <div className={t.metric}>
-            <span className={t.metricValue}>{booting ? '—' : stats.special}</span>
+            <span className={t.metricValue}>{booting || (listBusy && students.length === 0) ? '—' : stats.special}</span>
             <span className={t.metricLabel}>Özel istisna</span>
           </div>
         </div>
@@ -307,6 +322,7 @@ export default function OturumGruplariPage() {
                     <Seg
                       label={`${row.sinif_seviyesi} oturum grubu`}
                       value={row.preference}
+                      disabled={!canWrite}
                       onChange={pref => setSeviyePref(row.sinif_seviyesi_id, pref)}
                     />
                   </div>
@@ -435,7 +451,7 @@ export default function OturumGruplariPage() {
                         <th scope="col">Öğrenci</th>
                         <th scope="col">Sınıf</th>
                         <th scope="col">Gün</th>
-                        <th scope="col" className={s.actionCell} />
+                        <th scope="col" className={s.actionCell}>İşlem</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -458,14 +474,16 @@ export default function OturumGruplariPage() {
                             <Seg
                               label={`${row.full_name} oturum grubu`}
                               value={row.preference}
+                              disabled={!canWrite || patchingIds.has(row.ogrenci_id)}
                               onChange={pref => void patchStudent(row.ogrenci_id, pref)}
                             />
                           </td>
                           <td className={s.actionCell}>
-                            {row.is_override && (
+                            {row.is_override && canWrite && (
                               <button
                                 type="button"
                                 className={t.btnLink}
+                                disabled={patchingIds.has(row.ogrenci_id)}
                                 onClick={() => void patchStudent(row.ogrenci_id, 'default')}
                               >
                                 Sıfırla
@@ -500,12 +518,14 @@ export default function OturumGruplariPage() {
                         <Seg
                           label={`${row.full_name} oturum grubu`}
                           value={row.preference}
+                          disabled={!canWrite || patchingIds.has(row.ogrenci_id)}
                           onChange={pref => void patchStudent(row.ogrenci_id, pref)}
                         />
-                        {row.is_override && (
+                        {row.is_override && canWrite && (
                           <button
                             type="button"
                             className={t.btnGhost}
+                            disabled={patchingIds.has(row.ogrenci_id)}
                             onClick={() => void patchStudent(row.ogrenci_id, 'default')}
                           >
                             Sıfırla

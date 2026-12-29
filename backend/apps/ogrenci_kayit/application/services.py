@@ -33,46 +33,63 @@ from ..domain.models import (
     DraftGuardian,
     DraftPackageSelection,
     DraftStudent,
+    StudentNumberSequence,
     WizardDraft,
 )
 
 
 def get_active_context(request):
-    """Kurum/şube bağlamını header, session veya varsayılan kayıttan çöz."""
+    """Kurum/şube bağlamını yetki doğrulamalı header, session veya varsayılan kayıttan çöz."""
+    def _safe_int(raw):
+        if raw in (None, ""):
+            return None
+        try:
+            return int(raw)
+        except (TypeError, ValueError):
+            return None
+
+    user = getattr(request, "user", None)
+    is_auth = bool(user and getattr(user, "is_authenticated", False))
+    is_super = bool(is_auth and getattr(user, "is_superuser", False))
+
+    header_kurum = request.headers.get("X-Kurum-ID")
     kurum_id = (
-        request.headers.get("X-Kurum-ID")
-        or getattr(request.user, "kurum_id", None)
-        or request.session.get("kurum_id")
-        or request.session.get("active_kurum_id")
-        or getattr(request, "active_kurum_id", None)
+        _safe_int(header_kurum)
+        or _safe_int(getattr(user, "kurum_id", None))
+        or _safe_int(request.session.get("kurum_id") if hasattr(request, "session") else None)
+        or _safe_int(request.session.get("active_kurum_id") if hasattr(request, "session") else None)
+        or _safe_int(getattr(request, "active_kurum_id", None))
     )
+    header_sube = request.headers.get("X-Sube-ID")
     sube_id = (
-        request.headers.get("X-Sube-ID")
-        or getattr(request.user, "sube_id", None)
-        or request.session.get("sube_id")
-        or request.session.get("active_sube_id")
-        or getattr(request, "active_sube_id", None)
+        _safe_int(header_sube)
+        or _safe_int(getattr(user, "sube_id", None))
+        or _safe_int(request.session.get("sube_id") if hasattr(request, "session") else None)
+        or _safe_int(request.session.get("active_sube_id") if hasattr(request, "session") else None)
+        or _safe_int(getattr(request, "active_sube_id", None))
     )
     egitim_yili_id = (
-        request.headers.get("X-EgitimYili-ID")
-        or request.session.get("active_egitim_yili_id")
-        or getattr(request, "active_egitim_yili_id", None)
+        _safe_int(request.headers.get("X-EgitimYili-ID"))
+        or _safe_int(request.session.get("active_egitim_yili_id") if hasattr(request, "session") else None)
+        or _safe_int(getattr(request, "active_egitim_yili_id", None))
     )
 
-    if kurum_id:
-        kurum_id = int(kurum_id)
-    if sube_id:
-        sube_id = int(sube_id)
-    if egitim_yili_id:
-        egitim_yili_id = int(egitim_yili_id)
+    if is_auth and not is_super:
+        from shared.kurum_access import user_can_access_kurum
+        from shared.sube_access import get_allowed_subeler_for_user
 
-    if not kurum_id:
+        if kurum_id and not user_can_access_kurum(user, kurum_id):
+            return None, None, None
+        if sube_id and not get_allowed_subeler_for_user(user, kurum_id=kurum_id).filter(id=sube_id).exists():
+            return kurum_id, None, egitim_yili_id
+
+    if not kurum_id and (not is_auth or is_super):
         from apps.kurum.domain.models import Kurum
         kurum = Kurum.objects.filter(aktif_mi=True).first()
         kurum_id = kurum.id if kurum else None
 
-    if not sube_id:
-        sube = Sube.objects.filter(aktif_mi=True).first()
+    if not sube_id and kurum_id and (not is_auth or is_super):
+        sube = Sube.objects.filter(kurum_id=kurum_id, aktif_mi=True).first()
         sube_id = sube.id if sube else None
 
     return kurum_id, sube_id, egitim_yili_id
@@ -266,9 +283,13 @@ def _attach_dahil_denemeler(ogrenci, dahil_deneme_ids, kaynak_turu, kaynak_id, k
             aktif_mi=True,
         ).first()
         if not ek_hizmet:
+            base_kod = f"DNM_{deneme_paketi.kod}"[:40]
+            kod = base_kod
+            if EkHizmet.objects.filter(kurum_id=kurum_id, sube_id=sube_id, kod=kod).exists():
+                kod = f"{base_kod[:32]}_{deneme_paketi.id}"
             ek_hizmet = EkHizmet.objects.create(
                 ad=f"Deneme — {deneme_paketi.ad}",
-                kod=f"DNM_{deneme_paketi.kod}",
+                kod=kod,
                 hizmet_turu="deneme",
                 kurum_id=kurum_id,
                 sube_id=sube_id,
@@ -360,49 +381,70 @@ def attach_premium_paket_inclusions(ogrenci, premium_paket, egitim_yili, baslang
     )
 
 
-def generate_student_number(sinif_seviyesi: SinifSeviyesi = None) -> str:
+def _compute_existing_max_student_no(kurum_id: int, prefix: str) -> int:
+    draft_qs = DraftEnrollment.objects.filter(draft__kurum_id=kurum_id).exclude(ogrenci_no__isnull=True).exclude(ogrenci_no="")
+    kayit_qs = OgrenciKayit.objects.filter(kurum_id=kurum_id).exclude(okul_no__isnull=True).exclude(okul_no="")
+    max_number = 0
+    for val in list(draft_qs.values_list("ogrenci_no", flat=True)) + list(kayit_qs.values_list("okul_no", flat=True)):
+        raw = str(val or "").strip()
+        if prefix and raw.startswith(prefix):
+            tail = raw[len(prefix):]
+        else:
+            tail = raw
+        if tail.isdigit():
+            num = int(tail)
+            if num > max_number:
+                max_number = num
+    return max_number
+
+
+def generate_student_number(sinif_seviyesi: SinifSeviyesi = None, *, kurum_id: int | None = None) -> str:
     """
-    Öğrenci numarası oluşturur.
-    - Mevcut en büyük numaraya +1 ekler (TÜM kayıtlar arasından)
-    - Numara öğrenciye sabit kalır, değişmez
-    - Küçükten büyüğe doğru sıralı verilir
+    Eşzamanlı güvenli öğrenci numarası üretir.
+    - StudentNumberSequence üzerinde select_for_update() kilidiyle atomik artırır
+    - İlk kullanımda mevcut max OgrenciKayit/DraftEnrollment değerinden başlar
+    - Toplam uzunluk en fazla 5 hanedir
     """
-    from django.db.models import Max
-    
-    # Prefix varsa kullan (sınıf seviyesine göre)
+    from django.db import IntegrityError
+
     prefix = ""
     if sinif_seviyesi:
-        prefix = getattr(sinif_seviyesi, "ogrenci_no_prefix", "") or ""
-    
-    max_number = 0
-    
-    # TÜM DraftEnrollment'lardan en büyük numarayı bul
-    all_drafts = (
-        DraftEnrollment.objects
-        .exclude(ogrenci_no__isnull=True)
-        .exclude(ogrenci_no='')
-        .values_list('ogrenci_no', flat=True)
-    )
-    for ogrenci_no in all_drafts:
-        if ogrenci_no and ogrenci_no.isdigit():
-            num = int(ogrenci_no)
-            if num > max_number:
-                max_number = num
-    
-    # TÜM OgrenciKayit'lardan en büyük numarayı bul
-    all_kayitlar = (
-        OgrenciKayit.objects
-        .exclude(okul_no__isnull=True)
-        .exclude(okul_no='')
-        .values_list('okul_no', flat=True)
-    )
-    for okul_no in all_kayitlar:
-        if okul_no and okul_no.isdigit():
-            num = int(okul_no)
-            if num > max_number:
-                max_number = num
-    
-    next_number = max_number + 1
+        prefix = (getattr(sinif_seviyesi, "ogrenci_no_prefix", "") or "").strip()[:5]
+    resolved_kurum = kurum_id or getattr(sinif_seviyesi, "kurum_id", None)
+
+    if resolved_kurum:
+        with transaction.atomic():
+            seq = (
+                StudentNumberSequence.objects.select_for_update()
+                .filter(kurum_id=resolved_kurum, prefix=prefix)
+                .first()
+            )
+            if seq is None:
+                seed_max = _compute_existing_max_student_no(resolved_kurum, prefix)
+                try:
+                    with transaction.atomic():
+                        seq = StudentNumberSequence.objects.create(
+                            kurum_id=resolved_kurum, prefix=prefix, last_number=seed_max,
+                        )
+                except IntegrityError:
+                    pass
+                seq = StudentNumberSequence.objects.select_for_update().get(
+                    kurum_id=resolved_kurum, prefix=prefix,
+                )
+            else:
+                seed_max = _compute_existing_max_student_no(resolved_kurum, prefix)
+                if seed_max > seq.last_number:
+                    seq.last_number = seed_max
+            next_number = seq.last_number + 1
+            seq.last_number = next_number
+            seq.save(update_fields=["last_number", "updated_at"])
+    else:
+        next_number = 1
+
+    pad = max(0, 5 - len(prefix))
+    if prefix:
+        return f"{prefix}{next_number:0{pad}d}" if pad else f"{prefix}{next_number}"
+    return f"{next_number:05d}"
     return f"{prefix}{next_number:05d}"
 
 
@@ -717,6 +759,8 @@ def submit_draft(draft: WizardDraft, user):
         kayit = OgrenciKayit.objects.create(
             ogrenci=ogrenci,
             sinif=sinif,
+            sinif_seviyesi=enrollment.sinif_seviyesi,
+            alan=enrollment.alan,
             egitim_yili=enrollment.egitim_yili,
             kurum_id=draft.kurum_id,
             sube_id=draft.sube_id,
@@ -728,6 +772,9 @@ def submit_draft(draft: WizardDraft, user):
             referans=enrollment.referans,
             kaydi_alan=enrollment.kaydi_alan,
         )
+        from apps.kimlik.application.kisi_service import KisiService
+        if not ogrenci.kisi_id:
+            KisiService.link_ogrenci(ogrenci)
 
         for address in draft.addresses.all():
             OgrenciAdres.objects.create(
@@ -763,6 +810,7 @@ def submit_draft(draft: WizardDraft, user):
                 telefon=guardian.telefon,
             )
             veli.save()
+            KisiService.link_veli(veli)
 
         for paket in draft.packages.all():
             ep = OgrenciEgitimPaketi.objects.create(
@@ -783,17 +831,18 @@ def submit_draft(draft: WizardDraft, user):
 
             if paket_kod in ('ozel_ders', 'ozel_dersler', 'premium', 'premium_paketler'):
                 try:
-                    from apps.ozel_ders.services.sync_service import ensure_program_from_enrollment
-                    ensure_program_from_enrollment(
-                        ogrenci=ogrenci,
-                        egitim_yili_id=enrollment.egitim_yili_id,
-                        paket_turu=paket_kod,
-                        paket_id=paket.paket_id,
-                        ogrenci_egitim_paketi_id=ep.id,
-                        baslangic=getattr(enrollment, 'giris_tarihi', None),
-                        kurum_id=draft.kurum_id,
-                        sube_id=draft.sube_id,
-                    )
+                    with transaction.atomic():
+                        from apps.ozel_ders.services.sync_service import ensure_program_from_enrollment
+                        ensure_program_from_enrollment(
+                            ogrenci=ogrenci,
+                            egitim_yili_id=enrollment.egitim_yili_id,
+                            paket_turu=paket_kod,
+                            paket_id=paket.paket_id,
+                            ogrenci_egitim_paketi_id=ep.id,
+                            baslangic=getattr(enrollment, 'giris_tarihi', None),
+                            kurum_id=draft.kurum_id,
+                            sube_id=draft.sube_id,
+                        )
                 except Exception:
                     logger.exception(
                         'Özel ders program senkronu başarısız (ogrenci=%s paket=%s)',

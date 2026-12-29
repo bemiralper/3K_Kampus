@@ -27,6 +27,8 @@ class OlcmeRankingsExportAPITest(TestCase):
             baslangic_yil=2025, bitis_yil=2026, aktif_mi=True,
         )
         self.user = User.objects.create_user(username='olcmeexport', password='test')
+        from apps.coaching.tests.olcme_helpers import grant_olcme_write
+        grant_olcme_write(self.user, self.kurum)
         self.client.force_authenticate(user=self.user)
 
         self.exam = Exam.objects.create(

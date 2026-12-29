@@ -121,6 +121,7 @@ export default function DersUcretleriClient() {
       if (seq !== loadSeq.current) return;
       setError(e instanceof Error ? e.message : 'Ücret özeti yüklenemedi');
       setRows([]);
+      setTotals({ session_count: 0, total_minutes: 0, total_hours: 0 });
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }

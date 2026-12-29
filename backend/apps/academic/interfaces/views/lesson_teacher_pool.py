@@ -3,6 +3,8 @@ LessonTeacherPool API Views
 
 Branş Öğretmen Havuzu CRUD API'leri
 """
+import logging
+
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, authentication_classes
@@ -30,6 +32,8 @@ from apps.academic.interfaces.serializers.lesson_teacher_pool import (
     LessonTeacherPoolUpdateSerializer,
     LessonTeacherPoolDetailSerializer,
 )
+
+logger = logging.getLogger(__name__)
 
 
 # ==================== LİSTELEME ====================
@@ -85,9 +89,10 @@ def lesson_teacher_pool_list_api(request):
             {'error': str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('lesson_teacher_pool_list_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Öğretmen havuzu yüklenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -112,9 +117,10 @@ def lesson_teacher_pool_detail_api(request, pool_id):
         serializer = LessonTeacherPoolDetailSerializer(pool)
         return Response(serializer.data)
         
-    except Exception as e:
+    except Exception:
+        logger.exception('lesson_teacher_pool_detail_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Havuz kaydı yüklenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -174,9 +180,10 @@ def lesson_teacher_pool_create_api(request):
             {'error': str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('lesson_teacher_pool_create_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Havuz kaydı oluşturulurken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -229,9 +236,10 @@ def lesson_teacher_pool_update_api(request, pool_id):
             {'error': e.message, 'field': e.field},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('lesson_teacher_pool_update_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Havuz kaydı güncellenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -267,8 +275,9 @@ def lesson_teacher_pool_delete_api(request, pool_id):
             status=status.HTTP_200_OK
         )
         
-    except Exception as e:
+    except Exception:
+        logger.exception('lesson_teacher_pool_delete_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Havuz kaydı silinirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )

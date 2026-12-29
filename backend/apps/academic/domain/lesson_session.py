@@ -152,6 +152,11 @@ class LessonSession(models.Model):
         blank=True,
         verbose_name='Telafi Edilen Oturum',
     )
+    makeup_dismissed = models.BooleanField(
+        default=False,
+        verbose_name='Telafi gerekmiyor',
+        help_text='Gelmedi veya tatil dersinin telafi kuyruğundan çıkarıldığını belirtir',
+    )
 
     notes = models.TextField(blank=True, default='')
     cancel_reason = models.CharField(max_length=255, blank=True, default='')
@@ -187,6 +192,7 @@ class LessonSession(models.Model):
             models.Index(fields=['ogretmen', 'session_date'], name='idx_ls_teacher_date'),
             models.Index(fields=['sinif', 'session_date'], name='idx_ls_sinif_date'),
             models.Index(fields=['session_kind', 'session_date'], name='idx_ls_kind_date'),
+            models.Index(fields=['term', 'session_date'], name='idx_ls_term_date'),
         ]
         constraints = [
             models.UniqueConstraint(

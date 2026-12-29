@@ -652,11 +652,13 @@ html[data-admin-theme="dark"] .cmd-agenda__icon-wrap {
 
 .cmd-strip-item:hover {
   transform: translateY(-1.5px);
-  border-color: rgba(2, 98, 167, 0.24);
+  background: var(--ui-row-hover-bg, rgba(0, 97, 166, 0.08));
+  border-color: var(--ui-hover-border, rgba(2, 98, 167, 0.28));
 }
 
 html[data-admin-theme="dark"] .cmd-strip-item:hover {
-  border-color: rgba(56, 189, 248, 0.34);
+  background: var(--ui-row-hover-bg, rgba(56, 189, 248, 0.12));
+  border-color: var(--ui-hover-border, rgba(56, 189, 248, 0.34));
 }
 
 .cmd-strip-item:focus-visible {
@@ -777,11 +779,13 @@ html[data-admin-theme="dark"] .cmd-strip-item:hover {
 
 .cmd-hairline-row:hover {
   transform: translateY(-1px);
-  border-color: rgba(2, 98, 167, 0.24);
+  background: var(--ui-row-hover-bg, rgba(0, 97, 166, 0.08));
+  border-color: var(--ui-hover-border, rgba(2, 98, 167, 0.28));
 }
 
 html[data-admin-theme="dark"] .cmd-hairline-row:hover {
-  border-color: rgba(56, 189, 248, 0.34);
+  background: var(--ui-row-hover-bg, rgba(56, 189, 248, 0.12));
+  border-color: var(--ui-hover-border, rgba(56, 189, 248, 0.34));
 }
 
 .cmd-hairline-row:focus-visible {

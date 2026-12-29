@@ -1,0 +1,65 @@
+# 03 — Başlangıç Denetim Raporu ve Puan Tablosu (Değişiklik Öncesi)
+
+**Tarih:** 28 Aralık 2026  
+**Durum:** Değişiklik öncesi sabitlenen başlangıç ölçümü (MOD 2).
+
+## 1. Başlangıç Bulguları
+
+| ID | Öncelik | Tür | Kategori | Konum | Sorun ve Kök Neden | Kanıt | Planlanan Çözüm |
+|---|---|---|---|---|---|---|---|
+| **PLN-B01** | **P1** | Doğrulanmış hata (güvenlik/bütünlük) | API / Yetkilendirme / Veri Bütünlüğü | `backend/apps/academic/interfaces/views/program_grid.py` (`program_grid_cell_bulk_update_api`) | `cell_ids` tip doğrulaması yok (500 riski); `kurum_id` ve `is_active=True` filtresi eksik; kilitli `ScheduleVersion` / `Term` hücrelerini toplu değiştirebiliyor; `FILLED` durumunu `ders`/`ogretmen`/`class_lesson_plan` olmadan doğrudan atayarak veri bütünlüğünü bozabiliyor. | Kod inceleme (`program_grid.py:863-916`) | `cell_ids` int listesi doğrulama, `kurum_id` + `is_active=True` kapsamı, kilitli versiyon/dönem reddi ve `FILLED` durumunun toplu güncellemede engellenmesi. |
+| **PLN-B02** | **P1** | Doğrulanmış hata (güvenlik/kapsam) | Yetkilendirme / API | `backend/apps/academic/interfaces/views/program_grid.py` (`program_grid_copy_placements_api`, `program_grid_teacher_slot_preview_api`, `program_grid_fill_summary_api`) | `copy-placements` yalnız `weekly_cycle_id` doğruluyor; `source_classroom_id`, `target_classroom_id` ve `term_id` için `gate_sinif_drf`/`gate_term_drf` çağrılmıyor. `teacher-slot-preview` ve `fill-summary` uçlarında da `term_id`/`classroom_id`/`teacher_id` kurum-şube kapısı eksik (`teacher-slot-preview` başka şube öğretmeninin çakışma bilgisini sızdırabilir). | Kod inceleme (`program_grid.py:919-1027`) | Eksik `gate_term_drf`, `gate_sinif_drf` ve öğretmen kurum/şube kontrollerini eklemek. |
+| **PLN-B03** | **P1** | Doğrulanmış hata (iş kuralı) | Modül İş Kuralları | `backend/apps/academic/services/manual_placement_service.py` (`get_teacher_slot_preview:570-581`) | `virtual_cells` (`SimpleNamespace`) içine `sinif_id` ve `sinif` konulmuyor. Bu yüzden `evaluate_cells_teacher_warnings()` içinde `sube_id=None` kalıyor, `av_by_key.get((teacher_id, None))` **hiç eşleşmiyor** ve kapalı saat (`unavailable`) uyarıları önizlemede tamamen kayboluyor; sözleşme araması da kurum/şube kapsamını kaybediyor. | Kod inceleme (`manual_placement_service.py:570-581`, `teacher_availability_service.py:720-780`) | `select_related(..., 'sinif')` ekleyip `virtual_cells` içinde `sinif_id` ve `sinif` alanlarını geçirmek; regresyon testi eklemek. |
+| **PLN-B04** | **P2** | Doğrulanmış hata | API / Hata Yönetimi | `backend/apps/academic/interfaces/views/program_grid.py` (`grid_ensure_version_api`, `grid_unbind_classroom_api`, `program_grid_cell_fill_api`) | `int(classroom_id)`, `int(version_id)`, `int(term_id)`, `int(weekly_cycle_id)`, `int(plan_id)` için `(TypeError, ValueError)` yakalanmıyor → geçersiz girdi HTTP 500 üretiyor. `grid_unbind_classroom_api` ayrıca kapı kontrolünden önce nesne sorgusu yapıyor. | Kod inceleme (`program_grid.py:283-515`) | Güvenli `_parse_int` doğrulaması (400) ve önce yetki/kapsam kapısı sırası. |
+| **PLN-B05** | **P2** | Doğrulanmış hata | API / Hata Yönetimi | `backend/apps/academic/interfaces/views/teacher_availability.py` (`_parse_date`, `teacher_availability_save_api`) | Hatalı tarih formatı `strptime` `ValueError` → HTTP 500; `calendar_ids` liste ve `cells` dict tip doğrulaması yok; `valid_from > valid_until` reddedilmiyor. | Kod inceleme (`teacher_availability.py:24-27, 165-190`) | Güvenli tarih ayrıştırma, tip doğrulaması ve tarih sırası kontrolü (400). |
+| **PLN-B06** | **P2** | Doğrulanmış hata + performans | API / Performans | `backend/apps/academic/interfaces/views/schedule_version.py` | `version_list_api` ve `version_create_api` içinde `term_id` int doğrulaması ve `gate_term_drf` eksik. `serialize_version` her versiyon için `cell_count`, `filled_cell_count` ve `completion_rate` üzerinden **4 ayrı SQL COUNT sorgusu** atıyor (N+1). | Kod inceleme (`schedule_version.py:55-230`, `domain/schedule_version.py:211-227`) | `term_id` doğrulama + `gate_term_drf`; listede `annotate(Count(...))` ve tekil uçta tek aggregate sorgu. |
+| **PLN-B07** | **P2** | Doğrulanmış hata + performans | API / Performans | `backend/apps/academic/interfaces/views/schedule_template.py`, `weekly_cycle.py` | `copy` uçlarında yalnız boşluktan oluşan `name` boş stringe düşüyor. `usage` uçları döngüde `v.filled_cell_count` çağırarak N+1 üretiyor. `weekly_cycle_update_api` çift ad `IntegrityError` durumunu 400'e çevirmiyor. | Kod inceleme (`schedule_template.py:201-275`, `weekly_cycle.py:130-250`) | `.strip()` sonrası fallback ad; `annotate(filled_count=Count(...))`; `IntegrityError` → 400. |
+| **PLN-B08** | **P2** | Doğrulanmış hata | API / Yetkilendirme / Gözlemlenebilirlik | `backend/apps/academic/interfaces/views/scheduler.py`, `schedule_export.py` | `scheduler.list_runs` `limit` doğrulanmıyor/sınırlanmıyor; `run_preview`/`run_execute` `gate_term_drf` çağırmıyor. `schedule_export_api` PDF hatasını loglamadan yutuyor, `all=1` sorgusunda `kurum_id` filtresi eksik ve `teacher_id` kurum/şube doğrulaması yapılmıyor. | Kod inceleme (`scheduler.py:72-240`, `schedule_export.py:75-168`) | `limit` clamp (1–200), `gate_term_drf`, `logger.exception`, `kurum_id` ve öğretmen kapsam kontrolü. |
+| **PLN-B09** | **P2** | Doğrulanmış hata | API / Hata Yönetimi | `backend/apps/academic/interfaces/views/class_lesson_plan.py` | Ham `int(classroom_id)`, `int(term_id)`, `int(teacher_id)` geçersiz değerde 500 döndürüyor; `term_id` için `gate_term_drf` çağrılmıyor; çok yıllı listede `first_year_id = plan_list[0].egitim_yili_id` yalnız ilk yılın sözleşme durumunu kontrol ediyor. | Kod inceleme (`class_lesson_plan.py:154-240`) | Güvenli int ayrıştırma (400), `gate_term_drf` ve tekil yıl kontrolü (çok yıllı durumda `egitim_yili_id=None`). |
+| **PLN-B10** | **P2** | Doğrulanmış hata (test fixture) | Test Kapsamı | `backend/apps/academic/tests/test_schedule_notify.py:362`, `test_teacher_write_scope.py:42` | 3 test `403: Bu şubeye erişim yetkiniz yok.` ile başarısız oluyor. Kök neden `shared/sube_access.py` güvenlik politikasına uygun olmayan eski fixture'lar (`UserRole.kurum` ve `Personel(sube=...)` eksik). | `task-2438`: 157/160 geçti, 3 başarısız | Canlı güvenlik kuralını zayıflatmadan test fixture'larını düzeltmek. |
+| **PLN-B11** | **P2** | Doğrulanmış hata | Eş zamanlılık / Log | `backend/apps/academic/services/manual_placement_service.py:200-238` | `clear_cell` içinde `@transaction.atomic` + `select_for_update(of=('self',))` yok; log uyarısı yanlışlıkla `'fill_cell'` yazıyor. | Kod inceleme (`manual_placement_service.py:200-238`) | Atomik kilitli okuma ve doğru log etiketi (`'clear_cell'`). |
+| **PLN-B12** | **P2** | Doğrulanmış UX/mantık hatası | İşlevsellik / İçerik | `frontend/components/akademik/program-kurulumu/ProgramKurulumuClient.tsx:344-393` | (1) `allPlans` yüklenmeden `0/0 öğretmenli ders` yanıp sönüyor. (2) Üst özetteki sınıf rozeti, seçili programın sınıf sayısını (`linkedClassCount=2`) toplam sınıf (`15`) ve `"tamam"` metniyle birleştirip `2/15 bağlı sınıf · tamam` gibi yanıltıcı ifade üretiyor. | Tarayıcı denetimi + `ProgramKurulumuClient.tsx:344-393` | `plansLoaded` durumu eklemek; toplam bağlı sınıf sayısını (`classrooms.length - unassignedClasses.length`) göstermek. |
+| **PLN-B13** | **P2** | Doğrulanmış a11y hatası | Erişilebilirlik | `frontend/components/akademik/program-kurulumu/ZamanYapisiBoardDrawer.tsx:1016-1017` | `Varsayılan` AntD `Switch` bileşeni `<label htmlFor>` ile programatik olarak ilişkili değil / `aria-label` eksik (`drawerUnlabeledBtns: 1`). | Tarayıcı denetimi + kod inceleme | `aria-label="Varsayılan program"` eklemek. |
+| **PLN-B14** | **P3** | Gözlem (araştırılacak) | Modal / Klavye | `frontend/components/akademik/program-kurulumu/StepSinifOgretmen.tsx:1095` | Tarayıcı testinde `Planı Kopyala` modalı açıkken `Escape` kapatmadı (AntD default `keyboard={true}` olsa da odak yönetimi doğrulanacak). | Tarayıcı denetimi (`copyDialogsBefore: 1, copyDialogsAfter: 1`) | `keyboard` açıkça tanımlayıp yeniden doğrulamada odak + `Escape` test etmek. |
+| **PLN-B15** | **P3** | İyileştirme gözlemi | Performans | Canlı Docker / Tarayıcı ağı | `program-kurulumu` ilk yüklemesinde `context/`, `weekly-cycles/`, `teacher-availability/teachers/` ve `schedule/class/` istekleri 2× görünüyor (Next.js dev StrictMode etkisi olası; `StepProgramIzgara` tarafında çift tetikleme ihtimali incelenecek). | Docker logları (`18:06:24` / `18:06:25`) | İkinci denetimde production/mount davranışı gözlemlenecek; gereksiz çift istek varsa not düşülecek. |
+| **PLN-B16** | **P4** | Öneri (kapsam dışı) | Terminoloji / Tasarım / Mimari | `ProgramKurulumuClient`, `ders-saatleri`, `haftalik-gun-yapilari`, `StepProgramIzgara.tsx` (2.557 satır), `program-kurulumu.css` (6.944 satır) | Stepper adları ile klasik rota adları farklı (`Saat Programları` vs `Ders Saati Şablonları`); klasik arama kutusu yer tutucuları kısa genişlikte kırpılıyor; `Mezun Dİl` veri yazımı hatası; `StepProgramIzgara` ve CSS monolitleri büyük; `Otomatik Program` / `Çakışma Merkezi` / `Program Kuralları` henüz placeholder. | Tarayıcı & envanter | `11-oneriler.md` içine alınıp onay beklenecek. |
+
+## 2. Başlangıç Test ve Ölçüm Özeti
+- **Backend testleri (`test_lms_planlama_audit`):** `160` test — `157` geçti, `3` başarısız (`7.9s`).
+- **Migration:** `makemigrations academic --check --dry-run` → `No changes detected`. `0030` uygulanmış.
+- **TypeScript:** `npx tsc --noEmit` → **0 hata**.
+- **Tarayıcı (`http://localhost:3000`):** 0 konsol hatası, 0 4xx/5xx, 33/33 responsive kontrol `0 px` sayfa taşması, 0 mor/indigo renk.
+
+## 3. Sabitlenen Başlangıç Puan Tablosu (Önce)
+
+| Kategori | Önce | Gerekçe (Bulgu ID) |
+|---|---:|---|
+| İsimlendirme ve terminoloji | 82 | Stepper ile klasik rotalar arası ad farkı; `2/15 bağlı sınıf · tamam` belirsizliği (`PLN-B12`, `PLN-B16`). |
+| Metinler ve içerikler | 84 | `0/0 öğretmenli ders` geçici flash; yer tutucu kırpılması (`PLN-B12`, `PLN-B16`). |
+| Görsel tasarım | 90 | Kurumsal `#0061A6` / beyaz tema, koyu mod ve sıfır mor/indigo temiz. |
+| Modernlik | 90 | 3 adımlı Aura Soft Glass akış ve drawer/grid etkileşimleri modern. |
+| Tasarım sistemi | 86 | Ortak `AuraSelect`, `ProgramToast` iyi; klasik ve yeni ekranlarda hafif ayrışma var. |
+| Kullanıcı deneyimi | 82 | `2/15` rozet çelişkisi ve ilk yüklemede `0/0` flash (`PLN-B12`). |
+| Navigasyon | 88 | Yönlendirmeler ve aktif sekme çalışıyor; `ogretmen-uygunluklari` client redirect hafif gecikiyor. |
+| Butonlar ve ikonlar | 90 | Ana görünümlerde `0` etiketsiz buton; net birincil/ikincil ayrım. |
+| Filtreleme ve arama | 88 | Türkçe `trIncludes` araması, Aktif/Pasif, Sınıflar/Öğretmen Yükü çalışıyor. |
+| Formlar | 78 | Backend'de eksik int/tarih/tip doğrulamaları 500 riski üretiyor (`PLN-B04`, `PLN-B05`, `PLN-B09`). |
+| Tablolar ve listeler | 88 | Mobilde yatay kaydırma sarmalayıcısı kontrollü; tablet/masaüstü temiz. |
+| Pencereler | 82 | `Planı Kopyala` Escape davranışı doğrulama bekliyor (`PLN-B14`). |
+| Responsive tasarım | 94 | 33/33 `(adım × viewport)` kombinasyonunda `0 px` sayfa taşması (`320→2560px`). |
+| Mobil kullanım | 88 | `390×844` temiz; grid içi yatay kaydırma beklenen sınırda. |
+| Tablet kullanım | 92 | `768×1024` ve `1024×800` sıfır kırpılma. |
+| Erişilebilirlik | 82 | `Varsayılan` switch `aria-label` eksik (`PLN-B13`); `Planı Kopyala` Escape kontrolü (`PLN-B14`). |
+| İşlevsellik | 80 | `teacher-slot-preview` kapalı saat uyarısını atlıyor (`PLN-B03`). |
+| Modül iş kuralları | 76 | `PLN-B01`, `PLN-B03`, `PLN-B11` (toplu `FILLED` / kilit atlama, kapalı saat önizleme kaybı, `clear_cell` kilitsiz). |
+| Frontend kalitesi | 82 | `StepProgramIzgara.tsx` 2.557 satır monolit; `0/0` flash (`PLN-B12`, `PLN-B15`). |
+| Backend kalitesi | 72 | Eksik tip/tarih korumaları, sessiz PDF hatası ve `clear_cell` log hatası (`PLN-B04`–`PLN-B11`). |
+| API kalitesi | 70 | Eksik gate ve int/tip doğrulamaları; 400 yerine 500 riskleri (`PLN-B01`, `PLN-B02`, `PLN-B04`–`PLN-B09`). |
+| Veritabanı mimarisi | 88 | 18 tablo, temiz unique/check kısıtlar, bekleyen migration yok. |
+| Veri bütünlüğü | 78 | `bulk-update` kilitli/dolu hücreleri bozabiliyor (`PLN-B01`). |
+| Yetkilendirme | 70 | `copy-placements`, `teacher-slot-preview`, `fill-summary`, `version_*`, `scheduler`, `export` eksik gate (`PLN-B01`, `PLN-B02`, `PLN-B06`, `PLN-B08`, `PLN-B09`). |
+| Performans | 76 | `schedule_version.serialize_version` 4 COUNT N+1, `usage` N+1, çift istek gözlemi (`PLN-B06`, `PLN-B07`, `PLN-B15`). |
+| Kod temizliği | 80 | `clear_cell` log kopya hatası; büyük monolit dosyalar (`PLN-B11`, `PLN-B16`). |
+| Hata yönetimi | 74 | `schedule_export` PDF hatasını loglamıyor; ham `int`/`strptime` 500 riskleri (`PLN-B04`, `PLN-B05`, `PLN-B08`, `PLN-B09`). |
+| Test kapsamı | 80 | 157/160 geçiyor; 3 eski fixture kırık; `bulk-update` / `copy-placements` / `teacher-slot-preview` regresyon testleri eksik (`PLN-B10`). |
+| **GENEL PUAN (28 kategori ortalaması)** | **82.4 / 100** | *2.306 / 28 = 82.36 — Değişiklik öncesi sabitlenen taban.* |

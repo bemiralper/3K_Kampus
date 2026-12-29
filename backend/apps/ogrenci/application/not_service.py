@@ -175,7 +175,14 @@ def _actor_label(user) -> str:
     return name or 'Sistem'
 
 
+def _tr_fold(value: str) -> str:
+    table = str.maketrans('IİıiÇçĞğÖöŞşÜü', 'iiiiccggoossuu')
+    return (value or '').translate(table).casefold()
+
+
 def create_note(*, ogrenci, user, data: dict[str, Any]) -> OgrenciNot:
+    from django.db import transaction
+
     baslik = str(data.get('baslik') or '').strip()
     icerik = str(data.get('icerik') or '').strip()
     kategori = str(data.get('kategori') or OgrenciNotKategori.GENEL).strip()
@@ -187,26 +194,29 @@ def create_note(*, ogrenci, user, data: dict[str, Any]) -> OgrenciNot:
         raise ValueError('Geçersiz kategori.')
     not_zamani = parse_not_zamani(data.get('not_zamani'))
 
-    note = OgrenciNot.objects.create(
-        ogrenci=ogrenci,
-        baslik=baslik[:255],
-        icerik=icerik,
-        kategori=kategori,
-        not_zamani=not_zamani,
-        created_by=user if getattr(user, 'is_authenticated', False) else None,
-        updated_by=user if getattr(user, 'is_authenticated', False) else None,
-    )
-    write_audit(
-        note=note,
-        action=OgrenciNotAuditAction.CREATED,
-        user=user,
-        new_values=note_snapshot(note),
-        description=f'{_actor_label(user)} tarafından "{note.baslik}" notu oluşturuldu.',
-    )
+    with transaction.atomic():
+        note = OgrenciNot.objects.create(
+            ogrenci=ogrenci,
+            baslik=baslik[:255],
+            icerik=icerik,
+            kategori=kategori,
+            not_zamani=not_zamani,
+            created_by=user if getattr(user, 'is_authenticated', False) else None,
+            updated_by=user if getattr(user, 'is_authenticated', False) else None,
+        )
+        write_audit(
+            note=note,
+            action=OgrenciNotAuditAction.CREATED,
+            user=user,
+            new_values=note_snapshot(note),
+            description=f'{_actor_label(user)} tarafından "{note.baslik}" notu oluşturuldu.',
+        )
     return note
 
 
 def update_note(*, note: OgrenciNot, user, data: dict[str, Any]) -> OgrenciNot:
+    from django.db import transaction
+
     if note.is_deleted:
         raise ValueError('Silinmiş not düzenlenemez.')
     old = note_snapshot(note)
@@ -230,20 +240,23 @@ def update_note(*, note: OgrenciNot, user, data: dict[str, Any]) -> OgrenciNot:
         note.not_zamani = parse_not_zamani(data.get('not_zamani'), default=note.not_zamani)
 
     note.updated_by = user if getattr(user, 'is_authenticated', False) else None
-    note.save()
-    new = note_snapshot(note)
-    write_audit(
-        note=note,
-        action=OgrenciNotAuditAction.UPDATED,
-        user=user,
-        old_values=old,
-        new_values=new,
-        description=f'{_actor_label(user)} tarafından "{note.baslik}" notu düzenlendi.',
-    )
+    with transaction.atomic():
+        note.save()
+        new = note_snapshot(note)
+        write_audit(
+            note=note,
+            action=OgrenciNotAuditAction.UPDATED,
+            user=user,
+            old_values=old,
+            new_values=new,
+            description=f'{_actor_label(user)} tarafından "{note.baslik}" notu düzenlendi.',
+        )
     return note
 
 
 def soft_delete_note(*, note: OgrenciNot, user) -> OgrenciNot:
+    from django.db import transaction
+
     if note.is_deleted:
         raise ValueError('Not zaten silinmiş.')
     old = note_snapshot(note)
@@ -251,15 +264,16 @@ def soft_delete_note(*, note: OgrenciNot, user) -> OgrenciNot:
     note.deleted_by = user if getattr(user, 'is_authenticated', False) else None
     note.deleted_at = timezone.now()
     note.updated_by = note.deleted_by
-    note.save(update_fields=['is_deleted', 'deleted_by', 'deleted_at', 'updated_by', 'updated_at'])
-    write_audit(
-        note=note,
-        action=OgrenciNotAuditAction.DELETED,
-        user=user,
-        old_values=old,
-        new_values=None,
-        description=f'{_actor_label(user)} tarafından "{note.baslik}" notu silindi.',
-    )
+    with transaction.atomic():
+        note.save(update_fields=['is_deleted', 'deleted_by', 'deleted_at', 'updated_by', 'updated_at'])
+        write_audit(
+            note=note,
+            action=OgrenciNotAuditAction.DELETED,
+            user=user,
+            old_values=old,
+            new_values=None,
+            description=f'{_actor_label(user)} tarafından "{note.baslik}" notu silindi.',
+        )
     return note
 
 
@@ -303,8 +317,8 @@ def list_merged_notes(
                 if not item:
                     continue
                 if q:
-                    qq = q.lower()
-                    hay = f"{item['baslik']} {item['icerik']}".lower()
+                    qq = _tr_fold(q)
+                    hay = _tr_fold(f"{item['baslik']} {item['icerik']}")
                     if qq not in hay:
                         continue
                 if date_from or date_to:

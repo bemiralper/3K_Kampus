@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Building2, RefreshCw } from 'lucide-react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { useAuth } from '@/lib/contexts/AuthContext';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import {
@@ -34,24 +35,8 @@ function formatTodayLabel(iso?: string): string {
 
 function DashboardSkeleton() {
   return (
-    <div className="cmd-dash" aria-busy="true" aria-label="Panel yükleniyor">
-      <div className="cmd-head">
-        <div className="cmd-skel cmd-skel--title" />
-        <div className="cmd-skel cmd-skel--btn" />
-      </div>
-      <div className="cmd-kpi-grid">
-        {[0, 1, 2, 3].map((i) => (
-          <div key={i} className="cmd-skel cmd-skel--kpi" />
-        ))}
-      </div>
-      <div className="cmd-bento">
-        <div className="cmd-skel cmd-skel--focus" />
-        <div className="cmd-skel cmd-skel--agenda" />
-      </div>
-      <div className="cmd-charts">
-        <div className="cmd-skel cmd-skel--chart" />
-        <div className="cmd-skel cmd-skel--chart" />
-      </div>
+    <div className="cmd-dash">
+      <PageLoadingCard label="Komuta merkezi yükleniyor…" />
     </div>
   );
 }

@@ -52,7 +52,13 @@ def parse_deneme_ucreti(raw) -> int | None:
         if frac.strip('0') != '':
             raise ValueError('Deneme ücreti tam sayı olmalıdır.')
         text = whole
-    text = text.replace('.', '')
+    if '.' in text:
+        parts = text.split('.')
+        # Türkçe binlik ayraç: her grup tam 3 hane (örn. 1.500, 12.000).
+        # Tek/iki haneli ondalık (örn. 100.5, 100.50) reddedilir.
+        if not parts[0].isdigit() or any(not (len(p) == 3 and p.isdigit()) for p in parts[1:]):
+            raise ValueError('Deneme ücreti tam sayı olmalıdır.')
+        text = ''.join(parts)
     if not text.isdigit():
         raise ValueError('Deneme ücreti tam sayı olmalıdır.')
     return int(text)

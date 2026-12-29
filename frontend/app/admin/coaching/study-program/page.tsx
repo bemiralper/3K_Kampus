@@ -2,6 +2,7 @@
 
 import { Suspense, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import StudyProgramEditor from '@/components/coaching/study-program/StudyProgramEditor';
 
 function StudyProgramPageInner() {
@@ -33,7 +34,7 @@ function StudyProgramPageInner() {
 
 export default function StudyProgramPage() {
   return (
-    <Suspense fallback={<div style={{ padding: 24 }}>Yükleniyor…</div>}>
+    <Suspense fallback={<PageLoadingCard label="Çalışma programı yükleniyor…" />}>
       <StudyProgramPageInner />
     </Suspense>
   );

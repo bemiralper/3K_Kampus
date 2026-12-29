@@ -10,6 +10,23 @@ export type PaketDersi = {
   varsayilan_sure_dk?: number;
 };
 
+export type BirebirProgramSlotOzet = {
+  id: number;
+  gun: number;
+  baslangic: string;
+  bitis: string;
+  ders_id: number;
+  ders_ad: string;
+  ders_kisa_ad?: string;
+  ogretmen_id: number;
+  ogretmen_ad: string;
+};
+
+export type BirebirProgramOgretmen = {
+  id: number;
+  ad: string;
+};
+
 export type BirebirProgram = {
   id: number;
   kurum: number;
@@ -18,6 +35,7 @@ export type BirebirProgram = {
   term: number | null;
   ogrenci: number;
   ogrenci_ad: string;
+  ogrenci_sinif_ad?: string | null;
   ogrenci_egitim_paketi: number | null;
   premium_paket: number | null;
   premium_paket_ad: string | null;
@@ -33,8 +51,13 @@ export type BirebirProgram = {
   durum_display: string;
   notlar: string;
   slot_count: number;
+  islenen_ders?: number;
+  islenen_dakika?: number;
+  hedef_dakika_toplam?: number;
   /** Süresi dolmamış aktif slot sayısı, ders_id → adet. */
   guncel_slot_dersleri?: Record<string, number>;
+  slot_ozeti?: BirebirProgramSlotOzet[];
+  ogretmenler?: BirebirProgramOgretmen[];
   paket_dersleri?: PaketDersi[];
 };
 
@@ -239,8 +262,15 @@ function withQuery(path: string, params?: Record<string, string | number | undef
   return q ? `${path}?${q}` : path;
 }
 
+export type OzelDersTeacher = {
+  id: number;
+  name: string;
+  brans_ad?: string;
+  ders_ids?: number[];
+};
+
 export type OzelDersMeta = {
-  teachers: { id: number; name: string }[];
+  teachers: OzelDersTeacher[];
   dersler: { id: number; ad: string; kod: string; kisa_ad?: string }[];
 };
 
@@ -1000,3 +1030,66 @@ export const TELAFI_DURUMLARI = [
 ] as const;
 
 export const GUN_LABELS = ['', 'Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz'];
+
+export type TeacherOccupancyBlock = {
+  start_time: string;
+  end_time: string;
+  kind: 'ozel' | 'sinif';
+  title: string;
+};
+
+export type BulkRecalculateGap = {
+  ogretmen_id: number;
+  ogretmen_ad: string;
+  reason: string;
+  count: number;
+};
+
+export type BulkRecalculateResult = {
+  total_checked: number;
+  resolved_count: number;
+  still_review_count: number;
+  free_count: number;
+  gap_summary: BulkRecalculateGap[];
+};
+
+export async function topluSetOturumDurum(
+  ids: number[],
+  durum: 'ISLENDI' | 'ONLINE' = 'ISLENDI',
+  notes?: string,
+) {
+  const res = await apiFetch<{ updated_count: number; sessions: BirebirOturum[] }>(
+    `${BASE}/oturumlar/toplu-durum/`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ ids, durum, ...(notes ? { notes } : {}) }),
+    },
+  );
+  return unwrap(res);
+}
+
+export async function fetchTeacherDayOccupancy(params: {
+  ogretmen_id: number;
+  gun?: number;
+  date?: string;
+}) {
+  const res = await apiFetch<TeacherOccupancyBlock[]>(
+    withQuery(`${BASE}/ogretmen-gunluk/`, params),
+  );
+  return unwrap(res);
+}
+
+export async function bulkRecalculateHakedis(params: {
+  yil: number;
+  ay: number;
+  ogretmen_id?: number;
+}) {
+  const res = await apiFetch<BulkRecalculateResult>(
+    `${BASE}/hakedis/toplu-hesapla/`,
+    {
+      method: 'POST',
+      body: JSON.stringify(params),
+    },
+  );
+  return unwrap(res);
+}

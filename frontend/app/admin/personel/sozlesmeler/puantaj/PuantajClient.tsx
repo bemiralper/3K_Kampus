@@ -6,6 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { ArrowLeft, Wallet } from 'lucide-react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import '@/app/personel/personel-aura.css';
 import {
   fetchHakedisler, topluHakedisOlustur, updateHakedis,
@@ -822,7 +823,7 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
       )}
 
       {loading && hakedisler.length === 0 ? (
-        <div className={styles.empty}>Bordro hazırlanıyor…</div>
+        <PageLoadingCard label="Bordro hazırlanıyor…" />
       ) : loadError ? (
         <Alert type="error" showIcon message={loadError} action={
           <button type="button" className={styles.ghost} onClick={load}>Tekrar dene</button>

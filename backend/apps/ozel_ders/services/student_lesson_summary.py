@@ -16,6 +16,8 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Optional
 
+from django.utils import timezone
+
 from apps.ozel_ders.domain.models import (
     BirebirDersOturumu,
     BirebirHaftalikSlot,
@@ -24,12 +26,18 @@ from apps.ozel_ders.domain.models import (
     OturumTuru,
     ProgramDurumu,
 )
-from apps.ozel_ders.services.conflict_service import is_holiday, iter_dates_for_weekday, list_holidays
+from apps.ozel_ders.services.conflict_service import (
+    blocked_holiday_dates,
+    iter_dates_for_weekday,
+    list_holidays,
+)
 from apps.ozel_ders.services.ders_tatil_service import build_tatil_hits
+from apps.ozel_ders.services.closure_marks import ERKEN_BITIR
 from apps.ozel_ders.services.errors import OzelDersError
 from apps.ozel_ders.services.quota_service import (
     QUOTA_STATUSES,
     resolve_ders_hedef_dakika,
+    resolve_ders_quota_window,
 )
 
 ATTENDED = {OturumDurumu.ISLENDI, OturumDurumu.ONLINE}
@@ -95,12 +103,14 @@ def calculate_student_private_lesson_summary(
         start = _parse_date(start_date)
         end = _parse_date(end_date)
     elif programs:
+        today = timezone.localdate()
         start = min(p.baslangic_tarihi for p in programs)
         ends = [p.bitis_tarihi for p in programs if p.bitis_tarihi]
-        end = max(ends) if ends else date.today().replace(month=12, day=31)
+        end = max(ends) if ends else today.replace(month=12, day=31)
     else:
-        start = date.today().replace(month=1, day=1)
-        end = date.today().replace(month=12, day=31)
+        today = timezone.localdate()
+        start = today.replace(month=1, day=1)
+        end = today.replace(month=12, day=31)
 
     if end < start:
         raise OzelDersError('Bitiş tarihi başlangıçtan önce olamaz.', 'date_range')
@@ -144,6 +154,8 @@ def calculate_student_private_lesson_summary(
 
     # Planlanan: şablonun dönem içindeki her tekrarı 1 "ders" — tatiller hariç.
     # Saat kotası varsa pencere tekrarları kota dolana kadar sayılır.
+    holidays = list_holidays(kurum_id, sube_id, start, end)
+    blocked_dates = blocked_holiday_dates(kurum_id, sube_id, start, end, holidays=holidays)
     planlanan_ders = 0
     tatilden_dusulen_ders = 0
     holiday_dates: set[date] = set()
@@ -167,9 +179,24 @@ def calculate_student_private_lesson_summary(
             candidates.append((day, slot))
     candidates.sort(key=lambda item: (item[0], item[1].id))
 
+    early_closed_pairs: set[tuple[int, date]] = set()
+    if slots:
+        early_closed_pairs = set(
+            BirebirDersOturumu.objects.filter(
+                source_slot_id__in=[s.id for s in slots],
+                is_active=False,
+                durum=OturumDurumu.PLANLANDI,
+                sebep_aciklama=ERKEN_BITIR,
+                session_date__gte=start,
+                session_date__lte=end,
+            ).values_list('source_slot_id', 'session_date')
+        )
+
     for day, slot in candidates:
         entry = _ders_entry(slot.ders_id, slot.ders)
-        if is_holiday(kurum_id, sube_id, day):
+        if (slot.id, day) in early_closed_pairs:
+            continue
+        if day in blocked_dates:
             holiday_dates.add(day)
             tatilden_dusulen_ders += 1
             continue
@@ -209,8 +236,22 @@ def calculate_student_private_lesson_summary(
                 ders_kisa_ad=d.get('kisa_ad', ''),
             )
 
+    quota_windows_by_ders: dict[int, tuple[Optional[date], Optional[date]]] = {}
+
+    def _in_quota_window(ders_id: int, day: date) -> bool:
+        if ders_id not in quota_windows_by_ders:
+            quota_windows_by_ders[ders_id] = resolve_ders_quota_window(
+                ogrenci_id=ogrenci_id, ders_id=ders_id,
+            )
+        w_start, w_end = quota_windows_by_ders[ders_id]
+        if w_start and day < w_start:
+            return False
+        if w_end and day > w_end:
+            return False
+        return True
+
     for o in oturum_qs.only(
-        'durum', 'oturum_turu', 'ders_id', 'start_time', 'end_time',
+        'durum', 'oturum_turu', 'ders_id', 'session_date', 'start_time', 'end_time',
         'ders__ad', 'ders__kisa_ad',
     ):
         entry = _ders_entry(o.ders_id, o.ders)
@@ -227,7 +268,8 @@ def calculate_student_private_lesson_summary(
             islenen_ders += 1
             entry['islenen_ders'] += 1
         if o.durum in QUOTA_STATUSES and o.oturum_turu in QUOTA_TURU:
-            entry['kullanilan_dakika'] += o.duration_minutes()
+            if _in_quota_window(o.ders_id, o.session_date):
+                entry['kullanilan_dakika'] += o.duration_minutes()
 
     kalan_ders = max(planlanan_ders - islenen_ders, 0)
     for entry in ders_breakdown.values():
@@ -280,13 +322,14 @@ def calculate_student_private_lesson_summary(
             'tatilden_dusulen_ders': tatilden_dusulen_ders,
         },
         'dersler': dersler_list,
-        'tatiller': list_holidays(kurum_id, sube_id, start, end),
+        'tatiller': holidays,
         'tatil_carpmalari': build_tatil_hits(
             ogrenci_id=ogrenci.id,
             kurum_id=kurum_id,
             sube_id=sube_id,
             start=start,
             end=end,
+            holidays=holidays,
         ),
         'paketler': paketler,
         'paket': {

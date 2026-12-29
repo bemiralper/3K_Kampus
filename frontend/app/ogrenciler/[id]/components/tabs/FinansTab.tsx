@@ -102,6 +102,8 @@ function formatMoney(val: string | number | null | undefined): string {
 
 function formatDate(d: string | null): string {
   if (!d) return "—";
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(d.trim());
+  if (m) return `${m[3]}.${m[2]}.${m[1]}`;
   const date = new Date(d);
   if (Number.isNaN(date.getTime())) return d;
   return date.toLocaleDateString("tr-TR", { day: "2-digit", month: "2-digit", year: "numeric" });

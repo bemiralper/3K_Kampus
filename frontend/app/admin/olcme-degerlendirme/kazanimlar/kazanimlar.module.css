@@ -1,20 +1,20 @@
 /* ═══════════════════════════════════════════════════════════════════════════ */
-/*  Kazanım Yönetimi — Aura Soft Glass (3K Kampüs #0262a7, Light & Dark)      */
+/*  Kazanım Yönetimi — Aura Soft Glass (3K Kampüs #0061a6, Light & Dark)      */
 /* ═══════════════════════════════════════════════════════════════════════════ */
 
 .container,
 .modalOverlay {
-  --kz-primary: #0262a7;
+  --kz-primary: var(--aura-primary, #0061a6);
   --kz-primary-hover: #014f88;
-  --kz-primary-soft: #e3f0fa;
-  --kz-primary-ring: rgba(2, 98, 167, 0.18);
-  --kz-card: #ffffff;
-  --kz-subtle: #f8fafc;
-  --kz-hover: #f1f5f9;
-  --kz-border: #e2e8f0;
-  --kz-border-strong: #cbd5e1;
-  --kz-text: #0f1b2d;
-  --kz-muted: #5b6b82;
+  --kz-primary-soft: rgba(0, 97, 166, 0.1);
+  --kz-primary-ring: rgba(0, 97, 166, 0.18);
+  --kz-card: var(--aura-glass-strong, #ffffff);
+  --kz-subtle: var(--aura-subtle, #f8fafc);
+  --kz-hover: var(--aura-hover, #f1f5f9);
+  --kz-border: var(--aura-border, #e2e8f0);
+  --kz-border-strong: var(--aura-border-strong, #cbd5e1);
+  --kz-text: var(--aura-text, #0f1b2d);
+  --kz-muted: var(--aura-muted, #5b6b82);
   --kz-warn-soft: rgba(245, 158, 11, 0.12);
   --kz-warn-text: #b45309;
   --kz-warn-border: rgba(245, 158, 11, 0.34);
@@ -164,8 +164,8 @@
 }
 
 .programOn {
-  background: #0262a7;
-  border-color: #0262a7;
+  background: #0061a6;
+  border-color: #0061a6;
   color: #fff;
 }
 
@@ -571,6 +571,8 @@
 .topicNode {
   margin-bottom: 6px;
   min-width: 0;
+  content-visibility: auto;
+  contain-intrinsic-size: 0 42px;
 }
 
 .topicNode.dragging {
@@ -806,7 +808,7 @@
   opacity: 1;
 }
 
-/* ── Buttons (Logo Mavisi #0262a7) ── */
+/* ── Buttons (Logo Mavisi #0061a6) ── */
 .btnPrimary,
 .btnSecondary,
 .btnOutline {
@@ -826,7 +828,7 @@
 
 .btnPrimary {
   border: 0;
-  background: #0262a7;
+  background: #0061a6;
   color: #fff;
 }
 
@@ -899,7 +901,7 @@
 
 .btnSmPrimary {
   border: 0;
-  background: #0262a7;
+  background: #0061a6;
   color: #fff;
 }
 

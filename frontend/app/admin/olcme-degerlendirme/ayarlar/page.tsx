@@ -11,6 +11,7 @@ import t from '@/components/olcme/tanimlar/tanimlar.module.css';
 import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
 import UnsavedChangesModal from '@/components/UnsavedChangesModal';
 import { useUnsavedChangesGuard } from '@/lib/hooks/useUnsavedChangesGuard';
+import { useOlcmePermissions } from '@/components/olcme/useOlcmePath';
 import s from './ayarlar.module.css';
 
 const KIND_ORDER: KatsayiKind[] = ['TYT', 'TYT_11', 'AYT_SAY', 'AYT_EA', 'AYT_SOZ', 'LGS', 'LGS_7'];
@@ -47,6 +48,7 @@ function serializeSet(set: PuanYilSeti | null): string {
 }
 
 export default function PuanKatsayilariPage() {
+  const { canManageGlobal: canWrite } = useOlcmePermissions();
   const [data, setData] = useState<PuanAyarlari | null>(null);
   const [defaultYear, setDefaultYear] = useState(2025);
   const [activeYear, setActiveYear] = useState(2025);
@@ -129,7 +131,8 @@ export default function PuanKatsayilariPage() {
     setSavingDefault(true);
     try {
       const payload = await puanAyarlariApi.updateDefault(defaultYear);
-      applyPayload(payload, activeYear);
+      setData(prev => (prev ? { ...prev, default_puan_yili: payload.default_puan_yili } : payload));
+      setDefaultYear(payload.default_puan_yili);
       showToast('Varsayılan puan yılı kaydedildi');
     } catch (e: unknown) {
       showToast(e instanceof Error ? e.message : 'Kaydedilemedi', 'error');
@@ -143,7 +146,7 @@ export default function PuanKatsayilariPage() {
     setYearSet(prev => {
       if (!prev) return prev;
       const next = structuredClone(prev);
-      next.sets[kind].coefficients[key] = Number.isFinite(num) && num >= 0 ? num : 0;
+      next.sets[kind].coefficients[key] = Number.isFinite(num) ? Math.min(1000, Math.max(0, num)) : 0;
       return next;
     });
   };
@@ -207,7 +210,7 @@ export default function PuanKatsayilariPage() {
               <p className={t.heroSub}>Yıl bazlı TYT, AYT ve LGS tabloları.</p>
             </div>
           </div>
-          {!loading && data && (
+          {!loading && data && (canWrite ? (
             <div className={t.heroActions}>
               <button
                 type="button"
@@ -228,7 +231,9 @@ export default function PuanKatsayilariPage() {
                 {savingYear ? 'Kaydediliyor…' : `${activeYear} kaydet`}
               </button>
             </div>
-          )}
+          ) : (
+            <span className={t.pill}>Salt okunur</span>
+          ))}
         </div>
         <div className={t.metrics}>
           <div className={t.metric}>
@@ -284,7 +289,7 @@ export default function PuanKatsayilariPage() {
                   type="button"
                   className={t.btnPrimary}
                   onClick={() => void handleSaveDefault()}
-                  disabled={savingDefault || !defaultDirty}
+                  disabled={!canWrite || savingDefault || !defaultDirty}
                 >
                   <Save size={14} />
                   {savingDefault ? 'Kaydediliyor…' : 'Kaydet'}
@@ -343,10 +348,12 @@ export default function PuanKatsayilariPage() {
                                     <span className={s.coeffLabel}>{labelForKey(key)}</span>
                                     <input
                                       type="number"
+                                      aria-label={`${set.kind_display} ${labelForKey(key)}`}
                                       min={0}
                                       max={1000}
                                       step="0.01"
                                       value={val}
+                                      disabled={!canWrite}
                                       onChange={e => updateCoeff(kind, key, e.target.value)}
                                       className={`${t.input} ${s.coeffInput}`}
                                     />
@@ -359,10 +366,12 @@ export default function PuanKatsayilariPage() {
                                     <span className={s.coeffLabel}>{labelForKey(key)}</span>
                                     <input
                                       type="number"
+                                      aria-label={`${set.kind_display} ${labelForKey(key)}`}
                                       min={0}
                                       max={1000}
                                       step="0.01"
                                       value={val}
+                                      disabled={!canWrite}
                                       onChange={e => updateCoeff(kind, key, e.target.value)}
                                       className={`${t.input} ${s.coeffInput}`}
                                     />

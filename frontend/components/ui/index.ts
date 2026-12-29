@@ -4,3 +4,5 @@
  */
 export { default as AppDatePicker } from "./AppDatePicker";
 export type { AppDatePickerProps } from "./AppDatePicker";
+export { default as PageLoadingCard, PageLoadingCard as PageLoading } from "./PageLoadingCard";
+export type { PageLoadingCardProps } from "./PageLoadingCard";

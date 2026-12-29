@@ -10,7 +10,10 @@ from reportlab.pdfgen import canvas
 from apps.coaching.olcme_degerlendirme.models import (
     Exam, ExamParticipant, ExamRoom, OptikForm, OptikFormAlani,
 )
-from apps.coaching.olcme_degerlendirme.services.optik_preset import optik_129_alanlar
+from apps.coaching.olcme_degerlendirme.services.optik_preset import (
+    ensure_balon_alanlari,
+    optik_129_alanlar,
+)
 from apps.coaching.olcme_degerlendirme.services.optik_print import (
     SAMPLE_VALUES,
     bubble_cells,
@@ -22,7 +25,6 @@ from apps.coaching.olcme_degerlendirme.services.optik_print import (
     tr_upper,
 )
 from apps.coaching.olcme_degerlendirme.services.optik_values import participant_value_rows
-from apps.coaching.olcme_degerlendirme.views.optik_form_views import ensure_balon_alanlari
 from apps.egitim_yili.domain.models import EgitimYili
 from apps.kurum.domain.models import Kurum
 from apps.ogrenci.domain.models import Ogrenci, OgrenciAdres, OgrenciKayit

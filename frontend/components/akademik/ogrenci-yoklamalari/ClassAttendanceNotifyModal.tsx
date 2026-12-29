@@ -45,7 +45,12 @@ export default function ClassAttendanceNotifyModal({
   }, [sendVeli, sendOgrenci]);
 
   useEffect(() => {
-    if (!open || !sourceId || recipientTypes.length === 0) return;
+    if (!open || !sourceId) return;
+    if (recipientTypes.length === 0) {
+      setRecipients([]);
+      setError('');
+      return;
+    }
     let cancelled = false;
     (async () => {
       setLoading(true);

@@ -139,4 +139,7 @@ class CsvExportService:
         if column.type == "bool":
             return "Evet" if value else "Hayır"
         text = str(value).replace("\r", " ").replace("\n", " ")
-        return " ".join(text.split())
+        cleaned = " ".join(text.split())
+        if cleaned and cleaned[0] in ("=", "+", "-", "@", "\t", "\r"):
+            return f"'{cleaned}"
+        return cleaned

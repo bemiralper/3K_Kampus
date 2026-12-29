@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import Link from "next/link";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useParams } from "next/navigation";
 import { AlertTriangle, Award, Ban, BarChart3, BookOpen, CalendarClock, ChevronLeft, FileText, FolderOpen, MessageSquare, ThumbsUp, XCircle } from "lucide-react";
 import { useVectorPrint } from "@/lib/useVectorPrint";
@@ -630,12 +631,7 @@ export default function OdevKontrolReportClient({
     }
   }, [assignmentId, orientation]);
 
-  if (loading) return (
-    <div style={{ padding: printMode ? 24 : 60, textAlign: "center", fontFamily: "'Poppins', sans-serif", color: "#64748b" }}>
-      {!printMode && <div style={{ fontSize: 32, marginBottom: 12 }}>⏳</div>}
-      Rapor yükleniyor...
-    </div>
-  );
+  if (loading) return <PageLoadingCard label="Ödev raporu yükleniyor…" />;
 
   if (!fullReport) return (
     <div style={{ padding: printMode ? 24 : 60, textAlign: "center", fontFamily: "'Poppins', sans-serif" }}>

@@ -44,7 +44,7 @@ from apps.coaching.olcme_degerlendirme.services.daire_dizisi_schema import (
 
 FMT_129 = Path(__file__).resolve().parent / 'fixtures' / 'optik129.fmt'
 from apps.coaching.olcme_degerlendirme.services.daire_dizisi_values import SAMPLE_DAIRE, daire_value_rows
-from apps.coaching.tests.olcme_helpers import grant_olcme_write
+from apps.coaching.tests.olcme_helpers import grant_olcme_manage
 from apps.coaching.tests.test_olcme_optik_form import _blank_pdf
 from apps.egitim_yili.domain.models import EgitimYili
 from apps.kurum.domain.models import Kurum
@@ -635,7 +635,7 @@ class DaireApiTest(TestCase):
         self.diger_sube = Sube.objects.create(kurum=self.diger, ad='Diger', kod='DIG-M')
         self.yil = EgitimYili.objects.create(baslangic_yil=2025, bitis_yil=2026, aktif_mi=True)
         self.user = User.objects.create_user(username='daire', password='test')
-        grant_olcme_write(self.user, self.kurum)
+        grant_olcme_manage(self.user, self.kurum)
         self.client.force_authenticate(user=self.user)
         self.exam = Exam.objects.create(
             name='TYT Deneme', exam_type='YKS_TYT',
@@ -817,7 +817,7 @@ class DaireApiTest(TestCase):
         created = self._upload()
         pk = created.json()['id']
         other = User.objects.create_user(username='diger', password='test')
-        grant_olcme_write(other, self.diger)
+        grant_olcme_manage(other, self.diger)
         client = APIClient()
         client.force_authenticate(user=other)
         headers = {

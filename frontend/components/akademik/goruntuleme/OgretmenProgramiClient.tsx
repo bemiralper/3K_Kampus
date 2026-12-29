@@ -81,7 +81,7 @@ export default function OgretmenProgramiClient() {
   return (
     <>
       <ScheduleViewer
-        description="Gün sütunlarında ders kartları saat sırasındadır. Sınıf grupları farklı renklerdedir."
+        description="Gün sütunlarında dersler gerçek başlangıç ve bitiş saatlerine göre sıralanır. Özel dersler turuncu kesikli çerçeveyle vurgulanır."
         grid={grid}
         loading={loading}
         error={error || contextError}

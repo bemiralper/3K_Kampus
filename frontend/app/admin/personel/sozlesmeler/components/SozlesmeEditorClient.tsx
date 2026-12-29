@@ -1,5 +1,6 @@
 'use client';
 
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import SozlesmePdfPreview from './SozlesmePdfPreview';
 import PersonelConfirmModal from '@/components/personel/PersonelConfirmModal';
 import { formatTrIban, validateTrIbanClient } from './tr-iban';
@@ -827,7 +828,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
   };
 
   if (loading) {
-    return <div className="se-loading">Yükleniyor...</div>;
+    return <PageLoadingCard label="Sözleşme düzenleyici yükleniyor…" />;
   }
 
   return (

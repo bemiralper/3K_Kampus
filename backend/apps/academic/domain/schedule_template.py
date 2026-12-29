@@ -98,8 +98,13 @@ class ScheduleTemplate(models.Model):
         ordering = ['name']
         constraints = [
             models.UniqueConstraint(
+                fields=['kurum', 'name'],
+                condition=models.Q(is_active=True, sube__isnull=True),
+                name='unique_active_template_name_per_kurum',
+            ),
+            models.UniqueConstraint(
                 fields=['kurum', 'sube', 'name'],
-                condition=models.Q(is_active=True),
+                condition=models.Q(is_active=True, sube__isnull=False),
                 name='unique_active_template_name_per_branch',
             ),
         ]

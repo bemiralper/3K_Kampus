@@ -44,6 +44,10 @@ class TeacherAcademicWriteScopeTests(TestCase):
             kurum=self.kurum, sube=self.sube, ad='Ayşe', soyad='Öğretmen',
             user=self.teacher_user, aktif_mi=True,
         )
+        self.manager_personel = Personel.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Murat', soyad='Yönetici',
+            user=self.manager_user, aktif_mi=True,
+        )
         self.other = Personel.objects.create(
             kurum=self.kurum, sube=self.sube, ad='Kemal', soyad='Diğer', aktif_mi=True,
         )

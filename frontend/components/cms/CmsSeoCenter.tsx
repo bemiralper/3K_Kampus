@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { websiteCmsV2Api, type CmsPage, type CmsRedirect } from '@/lib/website-api';
 
 type Props = {
@@ -59,7 +60,7 @@ export default function CmsSeoCenter({ onOpenBuilder, onMessage }: Props) {
     } else onMessage(res.error || 'Skor alınamadı', 'error');
   };
 
-  if (loading) return <div className="wam-empty">SEO merkezi yükleniyor…</div>;
+  if (loading) return <PageLoadingCard label="SEO merkezi yükleniyor…" />;
 
   return (
     <div>

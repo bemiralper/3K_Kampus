@@ -1,9 +1,10 @@
 import { Suspense } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import SozlesmeOlusturClient from "./SozlesmeOlusturClient";
 
 export default function SozlesmeOlusturPage() {
   return (
-    <Suspense fallback={<div style={{ padding: 32, textAlign: "center", color: "#6b7280" }}>Yükleniyor…</div>}>
+    <Suspense fallback={<PageLoadingCard label="Sözleşme oluşturma yükleniyor…" />}>
       <SozlesmeOlusturClient />
     </Suspense>
   );

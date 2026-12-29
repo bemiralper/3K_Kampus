@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   BarChart3,
   BookOpen,
@@ -192,7 +193,7 @@ export default function StudentAreaLeague() {
   }
 
   if (!league) {
-    return <div className="sp-skeleton" style={{ height: 340 }} role="status" aria-label="Alan ligi yükleniyor" />;
+    return <PageLoadingCard label="Alan ligi yükleniyor…" />;
   }
 
   if (!league.track_label) {

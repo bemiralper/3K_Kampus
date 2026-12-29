@@ -52,9 +52,6 @@ class UcretSonuc:
 def seed_default_rules(*, kurum_id: Optional[int] = None, sube_id: Optional[int] = None) -> int:
     created = 0
     for oturum_turu, sozlesme_turu, mesai_modu in DEFAULT_RULES:
-        if kurum_id and _resolve_rule(kurum_id=kurum_id, sube_id=sube_id,
-                                       oturum_turu=oturum_turu, sozlesme_turu=sozlesme_turu):
-            continue
         _, was_created = UcretKurali.objects.get_or_create(
             kurum_id=kurum_id,
             sube_id=sube_id,
@@ -101,14 +98,29 @@ def _resolve_rule(
 
 
 def _outside_mesai_minutes(sozlesme, day: date, start: time, end: time, duration: int) -> int:
-    """Ders aralığının mesai ile çakışmayan kısmı."""
-    mesai = next((row for row in sozlesme.mesai_saatleri.all() if row.gun == day.isoweekday()), None)
-    if not mesai or not mesai.aktif or not mesai.bitis:
+    """Ders aralığının aktif mesai dilimleriyle (çoklu vardiya dahil) çakışmayan kısmı."""
+    intervals = []
+    for row in sozlesme.mesai_saatleri.all():
+        if row.gun == day.isoweekday() and row.aktif and row.bitis:
+            s = max(start, row.baslangic or time.min)
+            e = min(end, row.bitis)
+            if e > s:
+                intervals.append((s, e))
+    if not intervals:
         return duration
-    overlap_start = max(start, mesai.baslangic or time.min)
-    overlap_end = min(end, mesai.bitis)
-    overlap = (datetime.combine(day, overlap_end) - datetime.combine(day, overlap_start)).total_seconds()
-    return max(0, duration - max(0, int(overlap // 60)))
+    intervals.sort()
+    merged = [intervals[0]]
+    for s, e in intervals[1:]:
+        prev_s, prev_e = merged[-1]
+        if s <= prev_e:
+            merged[-1] = (prev_s, max(prev_e, e))
+        else:
+            merged.append((s, e))
+    overlap_minutes = sum(
+        int((datetime.combine(day, e) - datetime.combine(day, s)).total_seconds() // 60)
+        for s, e in merged
+    )
+    return max(0, duration - max(0, overlap_minutes))
 
 
 def _norm(value) -> str:
@@ -177,9 +189,8 @@ def _calc_amount(sozlesme, birim: Decimal, sure_dk: int, ders=None) -> Decimal:
     from apps.personel.domain.sozlesme_models import DersUcretTipi
 
     if _ucret_tipi(sozlesme, ders) == DersUcretTipi.DERS_BASI:
-        return birim
-    hours = Decimal(sure_dk) / Decimal('60')
-    return (birim * hours).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        return birim.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    return ((birim * Decimal(sure_dk)) / Decimal('60')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
 
 
 def evaluate(oturum: BirebirDersOturumu) -> UcretSonuc:
@@ -296,7 +307,27 @@ def evaluate(oturum: BirebirDersOturumu) -> UcretSonuc:
     if sure_dk <= 0:
         return UcretSonuc(False, Decimal('0'), birim, sure_dk,
                          'Ders süresi geçersiz', mesai_modu, sozlesme_turu, inceleme=True)
-    tutar = _calc_amount(soz, birim, payable_minutes, ders)
+    from apps.personel.domain.sozlesme_models import DersUcretTipi
+
+    ucret_tipi = _ucret_tipi(soz, ders)
+    if (
+        mesai_modu == MesaiModu.MESAI_DISI_SADECE
+        and ucret_tipi == DersUcretTipi.DERS_BASI
+        and payable_minutes < sure_dk
+    ):
+        if payable_minutes * 2 < sure_dk:
+            return UcretSonuc(
+                payable=False,
+                tutar=Decimal('0.00'),
+                birim_ucret=birim,
+                sure_dk=sure_dk,
+                reason='Dersin yarısından azı mesai dışında — ders başı ücret yok',
+                mesai_modu=mesai_modu,
+                sozlesme_turu=sozlesme_turu,
+            )
+        tutar = birim.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    else:
+        tutar = _calc_amount(soz, birim, payable_minutes, ders)
     rate_row = None if soz.ders_birim_ucret and soz.ders_birim_ucret > 0 else _rate_row(soz, ders)
     return UcretSonuc(
         payable=True,
@@ -308,7 +339,7 @@ def evaluate(oturum: BirebirDersOturumu) -> UcretSonuc:
             'sozlesme_id': soz.pk if isinstance(getattr(soz, 'pk', None), int) else None,
             'tarife_id': getattr(rate_row, 'pk', None),
             'kural_id': getattr(rule, 'pk', None),
-            'ucret_tipi': _ucret_tipi(soz, ders),
+            'ucret_tipi': ucret_tipi,
             'ucretli_dakika': payable_minutes,
             'mesai_modu': str(mesai_modu),
             'sozlesme_turu': str(sozlesme_turu),

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { useFinansPath } from "@/components/finans/FinansPathProvider";
 import { todayIsoLocal, dateToIsoLocal } from "@/lib/date-utils";
@@ -248,10 +249,7 @@ export default function ParaHareketleriClient({ embedded = false }: { embedded?:
 
       {/* Hareket Listesi */}
       {loading ? (
-        <div className="flex flex-col items-center justify-center py-24">
-          <div className="w-10 h-10 border-[3px] border-gray-200 border-t-blue-600 rounded-full animate-spin mb-4" />
-          <p className="text-sm text-gray-400">Yükleniyor…</p>
-        </div>
+        <PageLoadingCard label="Para hareketleri yükleniyor…" />
       ) : error ? (
         <div className="flex flex-col items-center justify-center py-20">
           <p className="text-sm font-semibold text-red-600 mb-3">{error}</p>

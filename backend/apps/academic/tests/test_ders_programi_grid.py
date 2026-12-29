@@ -325,6 +325,70 @@ class DersProgramiGridApiTest(TestCase):
         self.assertEqual(cell1.ders_id, ders2.id)
         self.assertEqual(cell2.ders_id, self.ders.id)
 
+    def test_swap_moves_filled_cell_to_empty_cell(self):
+        from apps.academic.domain.timeslot import SlotType, TimeSlot
+
+        slot2 = TimeSlot.objects.create(
+            schedule_template=self.template,
+            name='2. Ders',
+            start_time=time(8, 50),
+            end_time=time(9, 30),
+            order=2,
+            slot_type=SlotType.LESSON,
+            is_active=True,
+        )
+        ensure = self.client.post(
+            '/api/academic/program-grid/ensure-version/',
+            data={'version_id': self.version.id, 'classroom_id': self.sinif.id},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertIn(ensure.status_code, (200, 201), ensure.content)
+
+        cell1 = ProgramGridCell.objects.get(
+            schedule_version=self.version, sinif=self.sinif, timeslot=self.slot,
+        )
+        cell2 = ProgramGridCell.objects.get(
+            schedule_version=self.version, sinif=self.sinif, timeslot=slot2,
+        )
+        self.assertEqual(
+            self.client.post(
+                f'/api/academic/program-grid/cells/{cell1.id}/fill/',
+                data={'class_lesson_plan_id': self.plan.id},
+                content_type='application/json',
+                **self.headers,
+            ).status_code,
+            200,
+        )
+        cell1.notes = 'Taşınan not'
+        cell1.save(update_fields=['notes'])
+
+        # Boş kaynaktan taşıma reddedilmeli
+        bad = self.client.post(
+            '/api/academic/program-grid/cells/swap/',
+            data={'source_cell_id': cell2.id, 'target_cell_id': cell1.id},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(bad.status_code, 400)
+
+        # Dolu -> boş atomik taşıma başarılı olmalı
+        move = self.client.post(
+            '/api/academic/program-grid/cells/swap/',
+            data={'source_cell_id': cell1.id, 'target_cell_id': cell2.id},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(move.status_code, 200, move.content)
+        cell1.refresh_from_db()
+        cell2.refresh_from_db()
+        self.assertEqual(cell1.status, 'EMPTY')
+        self.assertIsNone(cell1.class_lesson_plan_id)
+        self.assertEqual(cell2.status, 'FILLED')
+        self.assertEqual(cell2.class_lesson_plan_id, self.plan.id)
+        self.assertEqual(cell2.ogretmen_id, self.teacher.id)
+        self.assertEqual(cell2.notes, 'Taşınan not')
+
     def test_fill_and_clear_cell(self):
         ensure = self.client.post(
             '/api/academic/program-grid/ensure-version/',
@@ -1570,3 +1634,404 @@ class DersProgramiGridApiTest(TestCase):
         self.assertIn('08:00', starts)
         self.assertIn('18:00', starts)
         self.assertLess(starts.index('08:00'), starts.index('18:00'))
+
+    def test_fill_summary_teacher_preview_copy_and_export_suffix_toggle(self):
+        # İkinci sınıf + aynı ders için plan
+        sinif2 = Sinif.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.year, ad='11/B',
+        )
+        ders_num = Ders.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Biyoloji-1', kod='BYL1', aktif_mi=True,
+        )
+        plan1 = ClassLessonPlan.objects.create(
+            egitim_yili=self.year, term=self.term, sinif=self.sinif,
+            ders=ders_num, weekly_hours=2, ogretmen=self.teacher,
+        )
+        plan2 = ClassLessonPlan.objects.create(
+            egitim_yili=self.year, term=self.term, sinif=sinif2,
+            ders=ders_num, weekly_hours=2, ogretmen=self.teacher,
+        )
+
+        for cid in (self.sinif.id, sinif2.id):
+            r = self.client.post(
+                '/api/academic/program-grid/ensure-version/',
+                data={'version_id': self.version.id, 'classroom_id': cid},
+                content_type='application/json',
+                **self.headers,
+            )
+            self.assertIn(r.status_code, (200, 201), r.content)
+
+        c1 = ProgramGridCell.objects.get(
+            schedule_version=self.version, sinif=self.sinif, timeslot=self.slot,
+        )
+        c2 = ProgramGridCell.objects.get(
+            schedule_version=self.version, sinif=sinif2, timeslot=self.slot,
+        )
+        self.assertEqual(
+            self.client.post(
+                f'/api/academic/program-grid/cells/{c1.id}/fill/',
+                data={'class_lesson_plan_id': plan1.id},
+                content_type='application/json',
+                **self.headers,
+            ).status_code,
+            200,
+        )
+
+        # Fill summary
+        fs_res = self.client.get(
+            f'/api/academic/program-grid/fill-summary/?term_id={self.term.id}&weekly_cycle_id={self.cycle.id}',
+            **self.headers,
+        )
+        self.assertEqual(fs_res.status_code, 200, fs_res.content)
+        counts = fs_res.json()['counts']
+        self.assertEqual(counts[str(self.sinif.id)]['filled'], 1)
+        self.assertEqual(counts[str(sinif2.id)]['filled'], 0)
+
+        # Teacher live conflict preview on sinif2 (same teacher busy in self.sinif!)
+        pv_res = self.client.get(
+            f'/api/academic/program-grid/teacher-slot-preview/?term_id={self.term.id}'
+            f'&weekly_cycle_id={self.cycle.id}&classroom_id={sinif2.id}&teacher_id={self.teacher.id}',
+            **self.headers,
+        )
+        self.assertEqual(pv_res.status_code, 200, pv_res.content)
+        hints = pv_res.json()['cell_hints']
+        self.assertEqual(hints[str(c2.id)]['level'], 'conflict')
+
+        # Copy placements should skip teacher conflict cleanly
+        cp_conflict = self.client.post(
+            '/api/academic/program-grid/copy-placements/',
+            data={
+                'source_classroom_id': self.sinif.id,
+                'target_classroom_id': sinif2.id,
+                'term_id': self.term.id,
+                'weekly_cycle_id': self.cycle.id,
+                'mode': 'fill_empty',
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(cp_conflict.status_code, 200, cp_conflict.content)
+        self.assertEqual(cp_conflict.json()['copied'], 0)
+        self.assertEqual(len(cp_conflict.json()['skipped_conflicts']), 1)
+
+        # Different teacher on plan2 -> copy succeeds!
+        other_teacher = Personel.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Ece', soyad='Yılmaz', aktif_mi=True,
+        )
+        plan2.ogretmen = other_teacher
+        plan2.save(update_fields=['ogretmen'])
+        cp_ok = self.client.post(
+            '/api/academic/program-grid/copy-placements/',
+            data={
+                'source_classroom_id': self.sinif.id,
+                'target_classroom_id': sinif2.id,
+                'term_id': self.term.id,
+                'weekly_cycle_id': self.cycle.id,
+                'mode': 'fill_empty',
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(cp_ok.status_code, 200, cp_ok.content)
+        self.assertEqual(cp_ok.json()['copied'], 1)
+
+        # Export JSON with hide_lesson_numbers=1 strips -1 suffix without changing DB
+        exp_res = self.client.get(
+            f'/api/academic/schedule/export/?term_id={self.term.id}&version_id={self.version.id}'
+            f'&classroom_ids={self.sinif.id}&export_format=json&hide_lesson_numbers=1',
+            **self.headers,
+        )
+        self.assertEqual(exp_res.status_code, 200, exp_res.content)
+        group = exp_res.json()['groups'][0]
+        cell_data = group['rows'][0]['cells'][0]
+        self.assertEqual(cell_data['lesson'], 'Biyoloji')
+        ders_num.refresh_from_db()
+        self.assertEqual(ders_num.ad, 'Biyoloji-1')
+
+    def test_bulk_clear_selected_and_all_classrooms_and_atomic_restore(self):
+        sinif2 = Sinif.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.year,
+            ad='9-B', sinif_seviyesi=self.seviye, aktif_mi=True,
+        )
+        other_teacher = Personel.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Deniz', soyad='Arslan', aktif_mi=True,
+        )
+        plan2 = ClassLessonPlan.objects.create(
+            egitim_yili=self.year, term=self.term, sinif=sinif2,
+            ders=self.ders, weekly_hours=2, ogretmen=other_teacher,
+        )
+        for cid in (self.sinif.id, sinif2.id):
+            r = self.client.post(
+                '/api/academic/program-grid/ensure-version/',
+                data={'version_id': self.version.id, 'classroom_id': cid},
+                content_type='application/json',
+                **self.headers,
+            )
+            self.assertIn(r.status_code, (200, 201), r.content)
+
+        c1 = ProgramGridCell.objects.get(schedule_version=self.version, sinif=self.sinif, timeslot=self.slot)
+        c2 = ProgramGridCell.objects.get(schedule_version=self.version, sinif=sinif2, timeslot=self.slot)
+        self.assertEqual(
+            self.client.post(
+                f'/api/academic/program-grid/cells/{c1.id}/fill/',
+                data={'class_lesson_plan_id': self.plan.id},
+                content_type='application/json',
+                **self.headers,
+            ).status_code,
+            200,
+        )
+        self.assertEqual(
+            self.client.post(
+                f'/api/academic/program-grid/cells/{c2.id}/fill/',
+                data={'class_lesson_plan_id': plan2.id},
+                content_type='application/json',
+                **self.headers,
+            ).status_code,
+            200,
+        )
+
+        # Clear only selected classroom [self.sinif.id]
+        partial = self.client.post(
+            '/api/academic/program-grid/clear-placements/',
+            data={
+                'term_id': self.term.id,
+                'weekly_cycle_id': self.cycle.id,
+                'classroom_ids': [self.sinif.id],
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(partial.status_code, 200, partial.content)
+        p_body = partial.json()
+        self.assertEqual(p_body['cleared'], 1)
+        self.assertEqual(p_body['cleared_classrooms'], 1)
+        self.assertEqual(len(p_body['previous_placements']), 1)
+
+        c1.refresh_from_db()
+        c2.refresh_from_db()
+        self.assertEqual(c1.status, CellStatus.EMPTY)
+        self.assertEqual(c2.status, CellStatus.FILLED)
+
+        # Atomic restore of c1
+        restore_one = self.client.post(
+            '/api/academic/program-grid/restore-placements/',
+            data={
+                'term_id': self.term.id,
+                'items': p_body['previous_placements'],
+                'clear_version_id': self.version.id,
+                'clear_classroom_ids': [self.sinif.id],
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(restore_one.status_code, 200, restore_one.content)
+        self.assertEqual(restore_one.json()['restored'], 1)
+        c1.refresh_from_db()
+        self.assertEqual(c1.status, CellStatus.FILLED)
+
+        # Clear ALL classrooms in the version (no classroom_id / classroom_ids)
+        clear_all = self.client.post(
+            '/api/academic/program-grid/clear-placements/',
+            data={'term_id': self.term.id, 'weekly_cycle_id': self.cycle.id},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(clear_all.status_code, 200, clear_all.content)
+        all_body = clear_all.json()
+        self.assertEqual(all_body['cleared'], 2)
+        self.assertEqual(all_body['cleared_classrooms'], 2)
+        self.assertEqual(len(all_body['previous_placements']), 2)
+
+        # Restore ALL atomically
+        restore_all = self.client.post(
+            '/api/academic/program-grid/restore-placements/',
+            data={
+                'term_id': self.term.id,
+                'items': all_body['previous_placements'],
+                'clear_version_id': self.version.id,
+                'clear_all_in_version': True,
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(restore_all.status_code, 200, restore_all.content)
+        self.assertEqual(restore_all.json()['restored'], 2)
+        c1.refresh_from_db()
+        c2.refresh_from_db()
+        self.assertEqual(c1.status, CellStatus.FILLED)
+        self.assertEqual(c2.status, CellStatus.FILLED)
+
+    def test_conflict_quick_resolve_on_fill_and_swap_and_blocks_locked_conflict(self):
+        from datetime import time as dtime
+
+        slot2 = TimeSlot.objects.create(
+            schedule_template=self.template, name='2. Ders',
+            start_time=dtime(8, 50), end_time=dtime(9, 30),
+            order=2, slot_type=SlotType.LESSON, is_active=True,
+        )
+        sinif2 = Sinif.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.year,
+            ad='9-B', sinif_seviyesi=self.seviye, aktif_mi=True,
+        )
+        plan2 = ClassLessonPlan.objects.create(
+            egitim_yili=self.year, term=self.term, sinif=sinif2,
+            ders=self.ders, weekly_hours=2, ogretmen=self.teacher,
+        )
+        for cid in (self.sinif.id, sinif2.id):
+            r = self.client.post(
+                '/api/academic/program-grid/ensure-version/',
+                data={'version_id': self.version.id, 'classroom_id': cid},
+                content_type='application/json',
+                **self.headers,
+            )
+            self.assertIn(r.status_code, (200, 201), r.content)
+
+        c1_s1 = ProgramGridCell.objects.get(schedule_version=self.version, sinif=self.sinif, timeslot=self.slot)
+        c2_s1 = ProgramGridCell.objects.get(schedule_version=self.version, sinif=sinif2, timeslot=self.slot)
+        c2_s2 = ProgramGridCell.objects.get(schedule_version=self.version, sinif=sinif2, timeslot=slot2)
+
+        # Fill 9-A slot 1 with self.teacher
+        self.assertEqual(
+            self.client.post(
+                f'/api/academic/program-grid/cells/{c1_s1.id}/fill/',
+                data={'class_lesson_plan_id': self.plan.id},
+                content_type='application/json',
+                **self.headers,
+            ).status_code,
+            200,
+        )
+
+        # Preview on 9-B returns structured conflicts
+        pv = self.client.get(
+            f'/api/academic/program-grid/teacher-slot-preview/?term_id={self.term.id}'
+            f'&weekly_cycle_id={self.cycle.id}&classroom_id={sinif2.id}&teacher_id={self.teacher.id}',
+            **self.headers,
+        )
+        self.assertEqual(pv.status_code, 200, pv.content)
+        hint = pv.json()['cell_hints'][str(c2_s1.id)]
+        self.assertEqual(hint['level'], 'conflict')
+        self.assertEqual(hint['conflicts'][0]['cell_id'], c1_s1.id)
+        self.assertEqual(hint['conflicts'][0]['classroom_name'], '9-A')
+        self.assertFalse(hint['conflicts'][0]['is_locked'])
+
+        # Fill 9-B slot 1 without resolve_conflicts returns 400 with structured conflicts
+        fail = self.client.post(
+            f'/api/academic/program-grid/cells/{c2_s1.id}/fill/',
+            data={'class_lesson_plan_id': plan2.id},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(fail.status_code, 400)
+        self.assertEqual(fail.json()['conflicts'][0]['cell_id'], c1_s1.id)
+
+        # Fill 9-B slot 1 WITH resolve_conflicts=True clears 9-A and fills 9-B
+        resolved = self.client.post(
+            f'/api/academic/program-grid/cells/{c2_s1.id}/fill/',
+            data={'class_lesson_plan_id': plan2.id, 'resolve_conflicts': True},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(resolved.status_code, 200, resolved.content)
+        self.assertEqual(resolved.json()['cleared_conflicts'][0]['cell_id'], c1_s1.id)
+        c1_s1.refresh_from_db()
+        c2_s1.refresh_from_db()
+        self.assertEqual(c1_s1.status, CellStatus.EMPTY)
+        self.assertEqual(c2_s1.status, CellStatus.FILLED)
+
+        # Undo via restore-placements: clears c2_s1 and restores c1_s1
+        undone = self.client.post(
+            '/api/academic/program-grid/restore-placements/',
+            data={
+                'term_id': self.term.id,
+                'clear_cell_ids': [c2_s1.id],
+                'items': [{'cell_id': c1_s1.id, 'class_lesson_plan_id': self.plan.id}],
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(undone.status_code, 200, undone.content)
+        c1_s1.refresh_from_db()
+        c2_s1.refresh_from_db()
+        self.assertEqual(c1_s1.status, CellStatus.FILLED)
+        self.assertEqual(c2_s1.status, CellStatus.EMPTY)
+
+        # Swap move in 9-B (c2_s2 -> c2_s1) WITH resolve_conflicts=True clears 9-A c1_s1
+        self.assertEqual(
+            self.client.post(
+                f'/api/academic/program-grid/cells/{c2_s2.id}/fill/',
+                data={'class_lesson_plan_id': plan2.id},
+                content_type='application/json',
+                **self.headers,
+            ).status_code,
+            200,
+        )
+        swap_res = self.client.post(
+            '/api/academic/program-grid/cells/swap/',
+            data={
+                'source_cell_id': c2_s2.id,
+                'target_cell_id': c2_s1.id,
+                'resolve_conflicts': True,
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(swap_res.status_code, 200, swap_res.content)
+        self.assertEqual(swap_res.json()['cleared_conflicts'][0]['cell_id'], c1_s1.id)
+        c1_s1.refresh_from_db()
+        c2_s1.refresh_from_db()
+        c2_s2.refresh_from_db()
+        self.assertEqual(c1_s1.status, CellStatus.EMPTY)
+        self.assertEqual(c2_s1.status, CellStatus.FILLED)
+        self.assertEqual(c2_s2.status, CellStatus.EMPTY)
+
+        # Locked conflicting version in another calendar (same Monday slot2) cannot be auto-cleared
+        cycle2 = WeeklyCycle.objects.create(
+            kurum=self.kurum, sube=self.sube, schedule_template=self.template,
+            name='Kilitli Takvim', is_active=True,
+        )
+        WeeklyDay.objects.create(
+            weekly_cycle=cycle2, day_of_week=DayOfWeek.MONDAY,
+            name='Pazartesi', order=1, is_active=True, schedule_template=self.template,
+        )
+        ver2 = ScheduleVersion.objects.create(
+            egitim_yili=self.year, term=self.term,
+            schedule_template=self.template, weekly_cycle=cycle2,
+            name='V2', is_active=True, is_locked=False,
+        )
+        sinif3 = Sinif.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.year,
+            ad='10-A', sinif_seviyesi=self.seviye, aktif_mi=True,
+        )
+        plan3 = ClassLessonPlan.objects.create(
+            egitim_yili=self.year, term=self.term, sinif=sinif3,
+            ders=self.ders, weekly_hours=2, ogretmen=self.teacher,
+        )
+        self.client.post(
+            '/api/academic/program-grid/ensure-version/',
+            data={'version_id': ver2.id, 'classroom_id': sinif3.id},
+            content_type='application/json',
+            **self.headers,
+        )
+        c3_s2 = ProgramGridCell.objects.get(schedule_version=ver2, sinif=sinif3, timeslot=slot2)
+        self.assertEqual(
+            self.client.post(
+                f'/api/academic/program-grid/cells/{c3_s2.id}/fill/',
+                data={'class_lesson_plan_id': plan3.id},
+                content_type='application/json',
+                **self.headers,
+            ).status_code,
+            200,
+        )
+        ver2.is_locked = True
+        ver2.save(update_fields=['is_locked'])
+
+        blocked = self.client.post(
+            f'/api/academic/program-grid/cells/{c2_s2.id}/fill/',
+            data={'class_lesson_plan_id': plan2.id, 'resolve_conflicts': True},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(blocked.status_code, 400)
+        self.assertIn('kilitli', blocked.json()['error'].lower())
+        c3_s2.refresh_from_db()
+        self.assertEqual(c3_s2.status, CellStatus.FILLED)

@@ -37,9 +37,9 @@
   --oyk-danger: #e5484d;
   --oyk-danger-soft: #fde8e8;
   --oyk-danger-border: #fecaca;
-  --oyk-purple: #7c3aed;
-  --oyk-purple-soft: rgba(124, 58, 237, 0.11);
-  --oyk-purple-border: rgba(124, 58, 237, 0.28);
+  --oyk-purple: #0284c7;
+  --oyk-purple-soft: rgba(2, 132, 199, 0.11);
+  --oyk-purple-border: rgba(2, 132, 199, 0.28);
 
   --oyk-shadow-glass:
     inset 0 1px 0 rgba(255, 255, 255, 0.98),
@@ -113,9 +113,9 @@ html[data-admin-theme="dark"] .oyk-modal-backdrop {
   --oyk-danger: #f87171;
   --oyk-danger-soft: rgba(239, 68, 68, 0.2);
   --oyk-danger-border: rgba(248, 113, 113, 0.34);
-  --oyk-purple: #c4b5fd;
-  --oyk-purple-soft: rgba(139, 92, 246, 0.2);
-  --oyk-purple-border: rgba(196, 181, 253, 0.3);
+  --oyk-purple: #7dd3fc;
+  --oyk-purple-soft: rgba(56, 189, 248, 0.2);
+  --oyk-purple-border: rgba(125, 211, 252, 0.32);
 
   --oyk-shadow-glass:
     inset 0 1px 0 rgba(255, 255, 255, 0.08),

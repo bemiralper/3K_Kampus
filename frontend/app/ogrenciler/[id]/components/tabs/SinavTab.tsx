@@ -82,7 +82,7 @@ const SECTION_SHORT: Record<string, string> = {
   ingilizce: "İng",
 };
 
-const SERIES_COLORS = ["#0262a7", "#0f766e", "#b45309", "#7c3aed", "#e11d48", "#0369a1", "#4d7c0f", "#be185d"];
+const SERIES_COLORS = ["#0262a7", "#0f766e", "#b45309", "#0284c7", "#e11d48", "#0e7490", "#4d7c0f", "#be185d"];
 
 const KIND_LABEL: Record<string, string> = {
   current: "Son sınav",
@@ -780,14 +780,14 @@ function ExamTable({
           <table className={s.table} data-no-cards="1">
             <thead>
               <tr>
-                <th style={{ width: 36 }} />
+                <th style={{ width: 36 }}><span className="sr-only">Detay</span></th>
                 <th>Sınav</th>
                 <th className={s.num}>Net</th>
                 <th className={s.num}>Puan</th>
                 <th>Ders netleri</th>
                 <th className={s.num}>Kurum sırası</th>
                 <th className={s.num}>İlk %</th>
-                <th />
+                <th><span className="sr-only">İşlem</span></th>
               </tr>
             </thead>
             <tbody>
@@ -905,6 +905,7 @@ function ExamTable({
                     fill="none"
                     stroke="currentColor"
                     strokeWidth="2.4"
+                    aria-hidden="true"
                     style={{ transform: open ? "rotate(180deg)" : "none", transition: "transform 0.16s ease" }}
                   >
                     <path d="m6 9 6 6 6-6" />
@@ -1249,9 +1250,9 @@ function Gelisim({
                     type="monotone"
                     dataKey="puan"
                     name="Puan"
-                    stroke="#7c3aed"
+                    stroke="#0284c7"
                     strokeWidth={2}
-                    dot={{ r: 3, fill: "#fff", stroke: "#7c3aed", strokeWidth: 2 }}
+                    dot={{ r: 3, fill: "#fff", stroke: "#0284c7", strokeWidth: 2 }}
                     connectNulls={false}
                     isAnimationActive={false}
                   />

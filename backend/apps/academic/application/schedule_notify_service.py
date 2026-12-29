@@ -274,9 +274,10 @@ def _schedule_gap_label(prev_end: str, next_start: str) -> str | None:
     start = minutes(next_start)
     if end is None or start is None or start - end < 40:
         return None
+    diff = start - end
     if end <= 13 * 60 and start >= 13 * 60:
-        return 'Öğle arası'
-    return 'Ara'
+        return f'Öğle Arası · {diff} dk'
+    return f'Ara · {diff} dk'
 
 
 def _logo_data_uri() -> str:
@@ -296,16 +297,54 @@ def _logo_data_uri() -> str:
     return ''
 
 
+def _embedded_font_css() -> str:
+    """Yerel Türkçe fontları (Inter / Roboto) PDF HTML içine base64 olarak gömer."""
+    import base64
+    from pathlib import Path
+    from django.conf import settings
+
+    cached = getattr(_embedded_font_css, '_cache', None)
+    if cached is not None:
+        return cached
+
+    base = Path(settings.BASE_DIR)
+    candidates = [
+        ('Inter', 400, base / 'static' / 'fonts' / 'karne' / 'Inter-Regular.ttf'),
+        ('Inter', 600, base / 'static' / 'fonts' / 'karne' / 'Inter-SemiBold.ttf'),
+        ('Inter', 700, base / 'static' / 'fonts' / 'karne' / 'Inter-Bold.ttf'),
+    ]
+    if not all(p.is_file() for _, _, p in candidates):
+        candidates = [
+            ('Roboto', 400, base / 'static' / 'fonts' / 'Roboto-Regular.ttf'),
+            ('Roboto', 700, base / 'static' / 'fonts' / 'Roboto-Bold.ttf'),
+        ]
+    rules = []
+    for family, weight, path in candidates:
+        if not path.is_file():
+            continue
+        encoded = base64.b64encode(path.read_bytes()).decode('ascii')
+        rules.append(
+            f"@font-face {{ font-family: '{family}'; font-style: normal; "
+            f"font-weight: {weight}; src: url(data:font/ttf;base64,{encoded}) format('truetype'); }}"
+        )
+    result = '\n'.join(rules)
+    _embedded_font_css._cache = result  # type: ignore[attr-defined]
+    return result
+
+
 def _card_palette(card: dict[str, Any], *, subject_kind: str, color_by: str) -> dict[str, str] | None:
     if color_by == 'none':
         return None
     if subject_kind == 'teacher' or color_by == 'classroom':
         entity = card.get('classroom_id') or card.get('teacher_id') or card.get('lesson_id')
+        lname = None
     elif color_by == 'ogretmen':
         entity = card.get('teacher_id') or card.get('lesson_id') or card.get('classroom_id')
+        lname = None
     else:
         entity = card.get('lesson_id') or card.get('teacher_id') or card.get('classroom_id')
-    return schedule_cell_palette(entity)
+        lname = card.get('lesson') or None
+    return schedule_cell_palette(entity, lesson_name=lname)
 
 
 def _card_who(card: dict[str, Any], *, subject_kind: str) -> str:
@@ -331,21 +370,27 @@ def _html_schedule_card(
     table_like: bool = True,
 ) -> str:
     pal = _card_palette(card, subject_kind=subject_kind, color_by=color_by)
-    bg = f"#{pal['bg']}" if pal else '#eff6ff'
-    border = f"#{pal['border']}" if pal else '#93c5fd'
-    ink = f"#{pal['text']}" if pal else '#1e3a8a'
+    if pal:
+        accent = f"#{pal['accent']}"
+        card_style = f"border-left-color:{accent}"
+        dot_html = (
+            f'<i class="who-dot" style="background:{accent}"></i>'
+            if color_by == 'ogretmen'
+            else ''
+        )
+    else:
+        card_style = 'border-left-color:#94a3b8'
+        dot_html = ''
     start = html.escape((card.get('start') or '').strip())
     end = html.escape((card.get('end') or '').strip())
     lesson = html.escape((card.get('lesson') or '').strip())
     who = html.escape(_card_who(card, subject_kind=subject_kind))
-    who_html = f'<span class="who">{who}</span>' if who else ''
+    who_html = f'<span class="who">{dot_html}<span>{who}</span></span>' if who else ''
     return (
-        '<div class="card is-table" style="'
-        f'background:{bg};border-color:{border};color:{ink}">'
-        f'<div class="rail"><em>{start}</em><i></i><em>{end}</em></div>'
+        f'<div class="card{" is-neutral" if not pal else ""}" style="{card_style}">'
+        f'<div class="rail"><em>{start}</em><em class="end">{end}</em></div>'
         '<div class="main">'
-        f'<em class="badge">{order}. Ders</em>'
-        f'<strong>{lesson}</strong>'
+        f'<div class="main-top"><strong>{lesson}</strong><span class="badge">{order}. Ders</span></div>'
         f'{who_html}'
         '</div></div>'
     )
@@ -360,35 +405,49 @@ def _program_label(payload: dict[str, Any]) -> str:
     return payload.get('report_title') or 'SINIF PROGRAMI'
 
 
-def build_schedule_pdf_html(payload: dict[str, Any], *, color_by: str = 'ders') -> str:
-    """Sınıf, öğretmen ve birebir: ekrandaki kart + marka şeridi."""
+def build_schedule_pdf_html(
+    payload: dict[str, Any],
+    *,
+    color_by: str = 'ders',
+    layout: str = 'per_class_sheet',
+) -> str:
+    """Sınıf, öğretmen ve birebir: kurumsal sol şeritli 3K Kampüs A4 yatay şablonu."""
+    body_class = ' class="is-stacked"' if layout == 'stacked' else ''
     days = payload.get('days') or []
+    groups = payload.get('groups') or []
     subject_kind = payload.get('subject_kind') or (
         'teacher' if payload.get('layout_kind') == 'day_cards' else 'class'
     )
     show_gaps = subject_kind == 'class'
     program_label = html.escape(_program_label(payload))
+    kurum_ad = html.escape((payload.get('kurum_ad') or '').strip())
+    sube_ad = html.escape((payload.get('sube_ad') or '').strip())
     term = html.escape((payload.get('term') or {}).get('name') or '')
     year = html.escape(payload.get('egitim_yili') or '')
     today = timezone.localdate().strftime('%d.%m.%Y')
-    meta = ' · '.join(p for p in (year, term, today) if p)
+    meta_parts = [p for p in (sube_ad, year, term, today) if p]
+    meta = ' · '.join(meta_parts)
+    foot_left = ' · '.join(p for p in (kurum_ad or '3K Kampüs', sube_ad, today) if p)
     logo = _logo_data_uri()
     logo_html = f'<img class="logo" src="{logo}" alt="">' if logo else '<div class="logo-fallback">3K</div>'
+    font_css = _embedded_font_css()
     week_cols = 1
-    for group in payload.get('groups') or []:
+    for group in groups:
         week_cols = max(week_cols, len(occupied_day_columns(days, group)))
 
+    total_pages = len(groups) or 1
     sections = []
-    stack_gap = 1.0
-    gap_row = 3.2
-    for group in payload.get('groups') or []:
+    stack_gap = 1.2
+    gap_row = 4.2
+    for g_idx, group in enumerate(groups, 1):
         cname = html.escape(pretty_class_label(group.get('classroom_name') or ''))
         visible = occupied_day_columns(days, group)
+        total_lessons = sum(len(cards) for _, cards in visible)
         cols_html = []
         page_cards = 1
         page_gaps = 0
         for day, cards in visible:
-            day_name = html.escape(day.get('short_name') or day.get('name') or '')
+            day_name = html.escape(day.get('name') or day.get('short_name') or '')
             items = []
             gap_rows = 0
             for order, card in enumerate(cards, 1):
@@ -397,7 +456,7 @@ def build_schedule_pdf_html(payload: dict[str, Any], *, color_by: str = 'ders') 
                     gap = _schedule_gap_label(prev.get('end') or '', card.get('start') or '')
                     if gap:
                         gap_rows += 1
-                        items.append(f'<div class="gap">{html.escape(gap)}</div>')
+                        items.append(f'<div class="gap"><span>{html.escape(gap)}</span></div>')
                 items.append(
                     _html_schedule_card(
                         card, order, subject_kind=subject_kind, color_by=color_by,
@@ -405,9 +464,10 @@ def build_schedule_pdf_html(payload: dict[str, Any], *, color_by: str = 'ders') 
                 )
             page_cards = max(page_cards, len(cards) or 1)
             page_gaps = max(page_gaps, gap_rows)
+            count_txt = f'{len(cards)} ders' if cards else ''
             cols_html.append(
                 f'<section class="day-col">'
-                f'<header><i></i><strong>{day_name}</strong></header>'
+                f'<header><strong>{day_name}</strong><em>{count_txt}</em></header>'
                 f'<div class="day-stack">{"".join(items)}</div>'
                 f'</section>'
             )
@@ -418,130 +478,216 @@ def build_schedule_pdf_html(payload: dict[str, Any], *, color_by: str = 'ders') 
         board = (
             f'<div class="week-board">{"".join(cols_html)}</div>'
             if cols_html
-            else '<div class="empty">Bu programda ders yok</div>'
+            else '<div class="empty">Bu programda ders bulunmuyor.</div>'
         )
-        printable = 210 - 26
-        chrome = 14 + 7 + 3 + 4
+        printable = 210 - 30
+        chrome = 20 + 8 + 8 + 5
         between = max(0, page_cards - 1) * stack_gap + page_gaps * (gap_row + stack_gap)
         card_mm = (printable - chrome - between) / max(page_cards, 1)
-        card_mm = max(7.2, min(16, card_mm))
-        title_px = 11 if card_mm >= 11 else 9
-        who_px = 10 if card_mm >= 11 else 8
+        card_mm = max(9.5, min(17.5, card_mm))
+        title_px = 11 if card_mm >= 12.5 else 9.5
+        who_px = 9 if card_mm >= 12.5 else 8
+        page_meta = f'Sayfa {g_idx} / {total_pages}' if layout != 'stacked' else ''
+        foot_html = (
+            f'<footer class="pdf-foot">'
+            f'<span>{foot_left}</span>'
+            f'<strong>{page_meta}</strong>'
+            f'</footer>'
+        )
         sections.append(
             f'<section class="{page_class}" style="--card-h:{card_mm:.2f}mm;--title-px:{title_px}px;--who-px:{who_px}px">'
             f'<header class="brand">'
+            f'<div class="brand-left">'
             f'{logo_html}'
+            f'<div class="brand-div"></div>'
             f'<div class="brand-text">'
             f'<em>{program_label}</em>'
             f'<h1>{cname}</h1>'
             f'<span>{meta}</span>'
+            f'</div></div>'
+            f'<div class="brand-stat">'
+            f'<strong>{total_lessons}</strong>'
+            f'<span>saat / hafta</span>'
             f'</div></header>'
             f'{board}'
+            f'{foot_html}'
             f'</section>'
         )
 
     return f"""<!DOCTYPE html>
-<html><head><meta charset="utf-8">
+<html lang="tr"><head><meta charset="utf-8">
 <style>
+  {font_css}
   @page {{ size: A4 landscape; margin: 0; }}
   * {{ box-sizing: border-box; }}
   html, body {{ margin: 0; padding: 0; }}
   body {{
-    font-family: Arial, Helvetica, sans-serif;
+    font-family: 'Inter', 'Roboto', Arial, Helvetica, sans-serif;
     color: #0f172a;
-    background: #f8fafc;
+    background: #f4f7fb;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }}
   .teacher-page, .class-page, .student-page {{
-    padding: 0 8mm 4mm;
+    display: flex;
+    flex-direction: column;
+    min-height: 210mm;
+    padding: 0 9mm 5mm;
     break-after: page;
     page-break-after: always;
   }}
   .teacher-page:last-child, .class-page:last-child, .student-page:last-child {{
     break-after: auto; page-break-after: auto;
   }}
+  body.is-stacked .teacher-page,
+  body.is-stacked .class-page,
+  body.is-stacked .student-page {{
+    min-height: 0;
+    padding-bottom: 7mm;
+    break-after: auto; page-break-after: auto;
+    break-inside: avoid; page-break-inside: avoid;
+  }}
   .brand {{
-    display: flex; align-items: center; gap: 10px;
-    margin: 0 -8mm 3mm; padding: 6px 8mm;
-    background: #0262a7; color: #fff;
+    display: flex; align-items: center; justify-content: space-between; gap: 14px;
+    margin: 0 -9mm 4mm; padding: 10px 9mm;
+    background: linear-gradient(135deg, #004e87 0%, #0061a6 58%, #0284c7 100%);
+    color: #fff;
   }}
-  .logo {{ height: 28px; width: auto; display: block; }}
+  .brand-left {{ display: flex; align-items: center; gap: 12px; min-width: 0; }}
+  .logo {{ height: 30px; width: auto; display: block; }}
   .logo-fallback {{
-    width: 36px; height: 36px; border: 1px solid rgba(255,255,255,.4);
+    width: 34px; height: 34px; border-radius: 9px;
+    border: 1.5px solid rgba(255,255,255,.45);
     display: flex; align-items: center; justify-content: center;
-    font-weight: 800; font-size: 12px;
+    font-weight: 700; font-size: 12px;
   }}
-  .brand-text {{ min-width: 0; flex: 1; }}
+  .brand-div {{ width: 1px; height: 30px; background: rgba(255,255,255,.28); }}
+  .brand-text {{ min-width: 0; }}
   .brand-text em {{
-    display: block; font-style: normal; font-size: 9px; font-weight: 800;
-    letter-spacing: .08em; opacity: .82;
+    display: block; font-style: normal; font-size: 8px; font-weight: 700;
+    letter-spacing: .1em; opacity: .82;
   }}
   .brand-text h1 {{
-    margin: 1px 0 0; font-size: 14px; line-height: 1.15; color: #fff;
+    margin: 1px 0 0; font-size: 15px; font-weight: 700; line-height: 1.15; color: #fff;
   }}
-  .brand-text span {{ display: block; margin-top: 2px; font-size: 10px; opacity: .88; }}
+  .brand-text span {{ display: block; margin-top: 2px; font-size: 8.5px; opacity: .86; }}
+  .brand-stat {{
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    min-width: 72px; padding: 5px 11px;
+    border-radius: 10px;
+    background: rgba(255,255,255,.16);
+    border: 1px solid rgba(255,255,255,.24);
+    text-align: center;
+    flex-shrink: 0;
+  }}
+  .brand-stat strong {{ font-size: 15px; font-weight: 700; line-height: 1.05; }}
+  .brand-stat span {{ font-size: 7.5px; font-weight: 600; opacity: .88; letter-spacing: .02em; }}
   .week-board {{
     display: grid;
     grid-template-columns: repeat({week_cols}, minmax(0, 1fr));
     gap: 8px;
-    background: #fff;
-    border: 1px solid #e2e8f0;
-    border-radius: 10px;
-    padding: 4px;
+    background: #ffffff;
+    border: 1px solid #dbe4ef;
+    border-radius: 12px;
+    padding: 8px;
+    flex: 1 0 auto;
   }}
+  body.is-stacked .week-board {{ flex: 0 0 auto; }}
   .day-col header {{
-    position: relative;
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
     background: #f1f5f9;
-    border: 1px solid #cbd5e1;
+    border: 1px solid #dce5f0;
+    border-top: 3px solid #0061a6;
     border-radius: 8px;
-    text-align: center;
-    padding: 4px 4px 3px;
-    margin-bottom: 4px;
-    color: #334155;
+    padding: 5px 8px;
+    margin-bottom: 5px;
+    color: #0f172a;
   }}
-  .day-col header i {{
-    position: absolute; left: 0; right: 0; top: 0; height: 3px;
-    background: #0262a7; border-radius: 8px 8px 0 0;
+  .day-col header strong {{ font-size: 10.5px; font-weight: 700; }}
+  .day-col header em {{
+    font-style: normal; font-size: 8px; font-weight: 600; color: #64748b;
+    font-variant-numeric: tabular-nums;
   }}
-  .day-col header strong {{ font-size: 11px; font-weight: 800; }}
   .day-stack {{ display: flex; flex-direction: column; gap: {stack_gap}mm; }}
   .card {{
-    display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 6px;
+    display: grid; grid-template-columns: 36px minmax(0, 1fr); gap: 7px;
     align-items: stretch;
-    height: var(--card-h, 14mm); min-height: 0; padding: 3px 6px 3px 4px;
-    border: 1px solid #dbeafe; border-radius: 8px;
-    overflow: hidden;
+    min-height: var(--card-h, 13mm);
+    padding: 4px 7px 4px 6px;
+    background: #ffffff;
+    border: 1px solid #e2e8f0;
+    border-left: 3.5px solid #0061a6;
+    border-radius: 8px;
   }}
-  .badge {{
-    font-size: 9px; font-weight: 800; letter-spacing: .06em;
-    text-transform: uppercase; opacity: .8; font-style: normal;
+  .card.is-neutral {{
+    border-color: #cbd5e1;
+    border-left-width: 1px;
   }}
   .rail {{
     display: flex; flex-direction: column; align-items: flex-end;
-    justify-content: space-between; padding: 1px 7px 1px 0;
-    border-right: 2px solid currentColor; opacity: .72;
+    justify-content: center; gap: 2px;
+    padding-right: 6px;
+    border-right: 1px solid #e2e8f0;
   }}
   .rail em {{
-    font-style: normal; font-size: 10px; font-weight: 800;
-    font-variant-numeric: tabular-nums; line-height: 1;
+    font-style: normal; font-size: 8.5px; font-weight: 700; color: #0f172a;
+    font-variant-numeric: tabular-nums; line-height: 1.05;
   }}
-  .rail i {{
-    flex: 1; width: 2px; margin: 4px 5px 4px 0;
-    background: currentColor; opacity: .22; border-radius: 99px;
+  .rail em.end {{
+    font-weight: 600; color: #64748b; font-size: 7.8px;
   }}
-  .main {{ display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; }}
-  .main strong {{ font-size: var(--title-px, 11px); line-height: 1.15; }}
-  .who {{ font-size: var(--who-px, 10px); font-weight: 600; }}
+  .main {{
+    display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0;
+  }}
+  .main-top {{
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 5px;
+    min-width: 0;
+  }}
+  .main strong {{
+    font-size: var(--title-px, 10.5px); font-weight: 700; color: #0f172a;
+    line-height: 1.18; overflow-wrap: break-word;
+  }}
+  .badge {{
+    flex-shrink: 0;
+    min-width: 14px; height: 14px; padding: 0 4.5px;
+    border-radius: 999px;
+    background: #f1f5f9; color: #64748b;
+    font-size: 6.8px; font-weight: 700;
+    white-space: nowrap;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-variant-numeric: tabular-nums;
+  }}
+  .who {{
+    display: inline-flex; align-items: center; gap: 4px;
+    font-size: var(--who-px, 8.5px); font-weight: 600; color: #475569;
+    line-height: 1.15;
+  }}
+  .who-dot {{
+    width: 6px; height: 6px; border-radius: 999px; flex-shrink: 0;
+  }}
   .gap {{
     display: flex; align-items: center; gap: 6px;
     height: {gap_row}mm;
-    text-align: center; font-size: 8px; font-weight: 800;
-    letter-spacing: .04em; text-transform: uppercase; color: #94a3b8;
+    font-size: 7.5px; font-weight: 700;
+    letter-spacing: .04em; text-transform: uppercase; color: #0061a6;
+  }}
+  .gap span {{
+    padding: 1px 7px; border-radius: 999px; background: #eff6fc;
+    white-space: nowrap;
   }}
   .gap::before, .gap::after {{
-    content: ''; height: 1px; flex: 1; background: #e2e8f0;
+    content: ''; height: 1px; flex: 1; background: #dbeafe;
   }}
-  .empty {{ color: #94a3b8; text-align: center; padding: 28px 0; }}
-</style></head><body>
+  .pdf-foot {{
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    margin-top: auto; padding-top: 3mm;
+    font-size: 7.8px; color: #64748b;
+    border-top: 1px solid #e2e8f0;
+  }}
+  body.is-stacked .pdf-foot {{ margin-top: 2.5mm; }}
+  .pdf-foot strong {{ font-weight: 700; color: #475569; font-variant-numeric: tabular-nums; }}
+  .empty {{ color: #94a3b8; text-align: center; padding: 28px 0; font-size: 11px; }}
+</style></head><body{body_class}>
   {''.join(sections)}
 </body></html>"""
 

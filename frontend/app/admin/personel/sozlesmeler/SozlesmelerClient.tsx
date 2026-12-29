@@ -3,7 +3,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Alert, Button, Dropdown, Empty, Input, Modal, Pagination, Skeleton } from 'antd';
+import { Alert, Button, Checkbox, Dropdown, Empty, Input, Modal, Pagination } from 'antd';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import type { MenuProps } from 'antd';
 import {
   CheckCircleOutlined, CloseCircleOutlined,
@@ -16,8 +17,8 @@ import { useKurum } from '@/lib/contexts/KurumContext';
 import AppDatePicker from '@/components/ui/AppDatePicker';
 import PortalSelect from '@/components/ui/PortalSelect';
 import SozlesmePdfPreview from './components/SozlesmePdfPreview';
-import { changeSozlesmeDurum, deleteSozlesme, downloadSozlesmePdf, fetchSozlesmeler, fetchSozlesmeStats } from './services/api';
-import type { SozlesmeDurumu, SozlesmeListItem, SozlesmeStats, SozlesmeTuru } from './types';
+import { changeSozlesmeDurum, deleteSozlesme, downloadSozlesmePdf, fetchSozlesmeFesihEtkisi, fetchSozlesmeler, fetchSozlesmeStats } from './services/api';
+import type { FesihEtkisi, FesihMeta, SozlesmeDurumu, SozlesmeListItem, SozlesmeStats, SozlesmeTuru } from './types';
 import { DURUM_LABELS, SOZLESME_TURU_LABELS } from './types';
 import { calcCalisilanGun, fmtTarih } from './lib/contractCalc';
 import styles from './sozlesmeler.module.css';
@@ -39,7 +40,7 @@ const targetStatus = { activate: 'AKTIF', pause: 'PASIF', terminate: 'FESHEDILDI
 
 export default function SozlesmelerClient() {
   const { activeKurum, activeSube, activeEgitimYili, initialized, loading, error } = useKurum();
-  if (!initialized || loading) return <Skeleton active />;
+  if (!initialized || loading) return <PageLoadingCard label="Sözleşmeler yükleniyor…" />;
   if (error) return <Alert type="error" showIcon message={error} />;
   if (!activeKurum || !activeSube) return <Alert type="info" showIcon message="Sözleşmeleri görmek için kurum ve şube seçin." />;
 
@@ -66,7 +67,7 @@ function ContractList({ branch, year }: { branch: string; year: string }) {
   const [previewId, setPreviewId] = useState<number | null>(null);
   const [downloadingId, setDownloadingId] = useState<number | null>(null);
   const [action, setAction] = useState<ContractAction | null>(null);
-  const [notice, setNotice] = useState<{ type: 'error' | 'success'; text: string } | null>(null);
+  const [notice, setNotice] = useState<{ type: 'error' | 'success' | 'warning'; text: string } | null>(null);
 
   useEffect(() => {
     const timeout = window.setTimeout(() => {
@@ -268,7 +269,7 @@ function ContractList({ branch, year }: { branch: string; year: string }) {
           </div>
         )}
         {loading ? (
-          <div className={styles.placeholder} role="status" aria-label="Sözleşmeler yükleniyor"><Skeleton active paragraph={{ rows: 5 }} /></div>
+          <PageLoadingCard variant="inline" label="Sözleşmeler yükleniyor…" />
         ) : loadError ? (
           <div className={styles.placeholder}>
             <Alert type="error" showIcon message={loadError} action={<Button onClick={() => setRefresh((n) => n + 1)}>Tekrar dene</Button>} />
@@ -331,9 +332,9 @@ function ContractList({ branch, year }: { branch: string; year: string }) {
       </section>
 
       {previewId !== null && <SozlesmePdfPreview id={previewId} onClose={() => setPreviewId(null)} />}
-      {action && <ContractActionDialog action={action} today={today} onClose={() => setAction(null)} onSuccess={(text) => {
+      {action && <ContractActionDialog action={action} today={today} onClose={() => setAction(null)} onSuccess={(text, noticeType = 'success') => {
         setAction(null);
-        setNotice({ type: 'success', text });
+        setNotice({ type: noticeType, text });
         setRefresh((n) => n + 1);
       }} />}
     </div>
@@ -363,17 +364,46 @@ function ContractActionDialog({ action, today, onClose, onSuccess }: {
   action: ContractAction;
   today: string;
   onClose: () => void;
-  onSuccess: (message: string) => void;
+  onSuccess: (message: string, noticeType?: 'success' | 'warning') => void;
 }) {
   const { item, type } = action;
   const [terminationDate, setTerminationDate] = useState(item.bitis_tarihi && item.bitis_tarihi < today ? item.bitis_tarihi : today);
   const [reason, setReason] = useState('');
+  const [impact, setImpact] = useState<FesihEtkisi | null>(null);
+  const [impactLoading, setImpactLoading] = useState(false);
+  const [closeAssignment, setCloseAssignment] = useState(true);
+  const [deactivatePersonel, setDeactivatePersonel] = useState(false);
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const dangerous = type === 'delete' || type === 'terminate';
   const invalidDate = !terminationDate || terminationDate > today
     || (item.baslangic_tarihi && terminationDate < item.baslangic_tarihi)
     || (item.bitis_tarihi && terminationDate > item.bitis_tarihi);
+
+  useEffect(() => {
+    if (type !== 'terminate') return;
+    const ctrl = new AbortController();
+    setImpactLoading(true);
+    fetchSozlesmeFesihEtkisi(item.id, ctrl.signal)
+      .then((res) => {
+        if (ctrl.signal.aborted) return;
+        if (res.success && res.data) {
+          setImpact(res.data);
+          setCloseAssignment(res.data.matching_assignments.length > 0);
+          setDeactivatePersonel(false);
+        }
+      })
+      .catch(() => {
+        // Etki özeti yüklenemese de temel fesih işlemi çalışabilir.
+      })
+      .finally(() => {
+        if (!ctrl.signal.aborted) setImpactLoading(false);
+      });
+    return () => ctrl.abort();
+  }, [item.id, type]);
+
+  const hasMatchingAssignment = Boolean(impact && impact.matching_assignments.length > 0);
+  const deactivateDisabled = saving || !impact?.can_deactivate_personel || (hasMatchingAssignment && !closeAssignment);
 
   async function save() {
     if (saving) return;
@@ -384,17 +414,53 @@ function ContractActionDialog({ action, today, onClose, onSuccess }: {
     setSaving(true);
     setError('');
     try {
-      const result = type === 'delete' ? await deleteSozlesme(item.id)
-        : await changeSozlesmeDurum(item.id, targetStatus[type], type === 'terminate' ? {
-          fesih_tarihi: terminationDate, fesih_sebebi: reason.trim(),
-        } : undefined);
+      if (type === 'delete') {
+        const result = await deleteSozlesme(item.id);
+        if (!result.success) {
+          setError(result.error || 'İşlem tamamlanamadı.');
+          return;
+        }
+        onSuccess('Sözleşme silindi.');
+        return;
+      }
+      const result = await changeSozlesmeDurum(
+        item.id,
+        targetStatus[type],
+        type === 'terminate'
+          ? {
+              fesih_tarihi: terminationDate,
+              fesih_sebebi: reason.trim(),
+              gorevlendirmeyi_kapat: hasMatchingAssignment ? closeAssignment : false,
+              personeli_pasife_al: !deactivateDisabled && deactivatePersonel,
+            }
+          : undefined,
+      );
       if (!result.success) {
         setError(result.error || 'İşlem tamamlanamadı.');
         return;
       }
+      if (type === 'terminate') {
+        const meta: FesihMeta | undefined = result.meta;
+        if (meta?.uyari) {
+          onSuccess(meta.uyari, 'warning');
+          return;
+        }
+        const parts = ['Sözleşme feshedildi'];
+        if (meta?.kapatilan_gorevlendirme_sayisi) {
+          parts.push(`${meta.kapatilan_gorevlendirme_sayisi} görevlendirme kapatıldı`);
+        }
+        if (meta?.personel_pasife_alindi) {
+          parts.push('personel pasife alındı');
+        }
+        const academicNote = meta && (meta.aktif_ders_plani_sayisi > 0 || meta.aktif_program_hucresi_sayisi > 0)
+          ? ` (${meta.aktif_ders_plani_sayisi} ders planı ve ${meta.aktif_program_hucresi_sayisi} program hücresi mevcut; öğretmen atamalarını güncelleyin.)`
+          : '.';
+        onSuccess(`${parts.join(', ')}${academicNote}`, academicNote.length > 1 ? 'warning' : 'success');
+        return;
+      }
       const messages = {
-        delete: 'Sözleşme silindi.', activate: 'Sözleşme aktifleştirildi.',
-        pause: 'Sözleşme pasife alındı.', terminate: 'Sözleşme feshedildi.',
+        activate: 'Sözleşme aktifleştirildi.',
+        pause: 'Sözleşme pasife alındı.',
       };
       onSuccess(messages[type]);
     } catch {
@@ -421,6 +487,60 @@ function ContractActionDialog({ action, today, onClose, onSuccess }: {
             <label htmlFor="contract-termination-reason">Fesih gerekçesi</label>
             <Input.TextArea id="contract-termination-reason" value={reason} onChange={(event) => setReason(event.target.value)} rows={3} disabled={saving} />
             {invalidDate && <p className={styles.warning}>Sözleşme aralığında bir tarih seçin.</p>}
+            {impactLoading ? (
+              <p className={styles.impactMeta}>Bağlı görevlendirme ve ders planları kontrol ediliyor…</p>
+            ) : impact && (
+              <div className={styles.impactBox}>
+                {hasMatchingAssignment && (
+                  <Checkbox
+                    checked={closeAssignment}
+                    disabled={saving}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setCloseAssignment(checked);
+                      if (!checked) setDeactivatePersonel(false);
+                    }}
+                  >
+                    İlgili görevlendirmeyi de kapat ({impact.matching_assignments.map((g) => [g.rol_ad, g.brans_ad].filter(Boolean).join(' · ') || 'Görevlendirme').join(', ')})
+                  </Checkbox>
+                )}
+                {impact.personel_aktif_mi ? (
+                  <Checkbox
+                    checked={!deactivateDisabled && deactivatePersonel}
+                    disabled={deactivateDisabled}
+                    onChange={(e) => setDeactivatePersonel(e.target.checked)}
+                  >
+                    Personeli pasife al{impact.has_user_account ? ' (giriş hesabı da kapanır)' : ''}
+                  </Checkbox>
+                ) : (
+                  <p className={styles.impactMeta}>Bu personel zaten pasif durumda.</p>
+                )}
+                {impact.personel_aktif_mi && !impact.can_deactivate_personel && (
+                  <p className={styles.impactMeta}>
+                    Diğer aktif kayıtlar nedeniyle personel otomatik pasife alınamaz ({impact.other_active_contracts_count} diğer sözleşme, {impact.other_active_assignments_count} diğer görevlendirme).
+                  </p>
+                )}
+                {(impact.active_lesson_plans_count > 0 || impact.active_grid_cells_count > 0) && (
+                  <Alert
+                    type="warning"
+                    showIcon
+                    message={`${impact.active_lesson_plans_count} aktif ders planı ve ${impact.active_grid_cells_count} program hücresi bağlı`}
+                    description={(
+                      <>
+                        <span>Mevcut dersler silinmez; Akademik ekranda pasif/feshedilmiş uyarısıyla görünür ve yeni öğretmen atayabilirsiniz.</span>
+                        {impact.active_lesson_plan_samples.length > 0 && (
+                          <ul className={styles.impactPlans}>
+                            {impact.active_lesson_plan_samples.map((pl) => (
+                              <li key={pl.id}>{pl.sinif_ad} · {pl.ders_ad} ({pl.weekly_hours}s)</li>
+                            ))}
+                          </ul>
+                        )}
+                      </>
+                    )}
+                  />
+                )}
+              </div>
+            )}
           </>
         )}
         {error && <Alert type="error" showIcon message={error} />}

@@ -1187,9 +1187,9 @@ html[data-coach-theme="dark"] .bs-pop-row.is-on .bs-pop-check {
   border-color: #fde68a;
 }
 .bss-cat-badge.is-authentication {
-  background: #ede9fe;
-  color: #5b21b6;
-  border-color: #ddd6fe;
+  background: #ecfeff;
+  color: #0e7490;
+  border-color: #a5f3fc;
 }
 
 /* 2. Preview sample recipient switcher */
@@ -1381,9 +1381,9 @@ html[data-coach-theme="dark"] .bss-cat-badge {
 }
 html[data-admin-theme="dark"] .bss-cat-badge.is-authentication,
 html[data-coach-theme="dark"] .bss-cat-badge.is-authentication {
-  background: rgba(167, 139, 250, 0.18);
-  border-color: rgba(167, 139, 250, 0.36);
-  color: #ddd6fe;
+  background: rgba(34, 211, 238, 0.16);
+  border-color: rgba(103, 232, 249, 0.34);
+  color: #a5f3fc;
 }
 html[data-admin-theme="dark"] .bss-sample-switcher,
 html[data-coach-theme="dark"] .bss-sample-switcher {

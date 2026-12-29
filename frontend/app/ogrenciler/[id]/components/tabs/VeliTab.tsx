@@ -560,7 +560,7 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
 
   const renderDrawer = () => {
     if (!isDrawerOpen || typeof document === 'undefined') return null;
-    const initials = `${(formData.ad || '').charAt(0)}${(formData.soyad || '').charAt(0)}`.toUpperCase();
+    const initials = `${(formData.ad || '').charAt(0)}${(formData.soyad || '').charAt(0)}`.toLocaleUpperCase('tr-TR');
     const roleLabel = VELI_TURU_OPTIONS.find((o) => o.value === formData.veli_turu)?.label || '';
     const isAnne = formData.veli_turu === 'anne';
     return createPortal(
@@ -617,7 +617,7 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
   };
 
   const renderVeliCard = (veli: OgrenciVeli) => {
-    const initials = `${(veli.ad || '').charAt(0)}${(veli.soyad || '').charAt(0)}`.toUpperCase() || '?';
+    const initials = `${(veli.ad || '').charAt(0)}${(veli.soyad || '').charAt(0)}`.toLocaleUpperCase('tr-TR') || '?';
     const isAnne = veli.veli_turu === 'anne';
     const telefonlar = ensureTelefonlar(veli.telefonlar, veli.telefon);
     const etkin = Array.isArray(veli.sms_bildirimleri_etkin)

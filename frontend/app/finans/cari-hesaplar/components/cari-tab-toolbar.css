@@ -55,8 +55,8 @@
 .cari-tab-toolbar-search input:focus,
 .cari-tab-toolbar-select:focus,
 .cari-tab-toolbar-date:focus {
-  border-color: #6366f1;
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.12);
+  border-color: var(--ui-hover-border);
+  box-shadow: 0 0 0 3px var(--ui-row-hover-ring);
 }
 
 .cari-tab-toolbar-clear {
@@ -92,12 +92,13 @@
    (CariTabToolbar, CariHesaplarClient, CariDetayClient, CariDosyaPanel).
    Renkler globals.css'teki --primary tonuyla hizalıdır. */
 .btn-modern.btn-primary-sm {
-  background: linear-gradient(135deg, var(--primary, #0262a7) 0%, var(--primary-hover, #01518c) 100%);
-  color: #fff;
+  background: var(--ui-active-bg);
+  color: var(--ui-active-text);
   padding: 7px 14px;
   font-size: 12px;
   border-radius: 8px;
-  box-shadow: 0 3px 10px rgba(0, 82, 167, 0.22);
+  box-shadow: var(--ui-active-shadow);
+  transition: background var(--ui-transition), box-shadow var(--ui-transition), transform var(--ui-transition);
 }
 
 .btn-modern.btn-outline-sm {
@@ -166,9 +167,9 @@
 }
 
 .cari-export-orient button.active {
-  border-color: #6366f1;
-  background: #eef2ff;
-  color: #4338ca;
+  border-color: var(--ui-hover-border);
+  background: var(--ui-hover-bg);
+  color: var(--ui-hover-text);
 }
 
 .cari-export-menu > button {
@@ -238,8 +239,8 @@
   padding: 16px;
   margin-bottom: 16px;
   border-radius: 14px;
-  background: linear-gradient(135deg, #f8fafc 0%, #eef2ff 100%);
-  border: 1px solid #e2e8f0;
+  background: linear-gradient(135deg, var(--ui-surface-subtle) 0%, var(--ui-surface-muted) 100%);
+  border: 1px solid var(--ui-border-neutral);
 }
 
 .virman-modal-account {
@@ -272,7 +273,7 @@
 .virman-modal-arrow {
   font-size: 22px;
   text-align: center;
-  color: #6366f1;
+  color: var(--aura-primary);
 }
 
 .virman-modal-tutar-wrap {
@@ -293,8 +294,8 @@
 }
 
 .virman-modal-tutar-wrap input:focus {
-  border-color: #6366f1;
-  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.12);
+  border-color: var(--ui-hover-border);
+  box-shadow: 0 0 0 4px var(--ui-row-hover-ring);
 }
 
 .virman-modal-tutar-prefix {

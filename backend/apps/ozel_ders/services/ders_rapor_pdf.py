@@ -533,11 +533,13 @@ def preview_ders_ozet(
     sube_id: int,
     start_date: str | None = None,
     end_date: str | None = None,
+    payload: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    payload = collect_ders_ozet(
-        ogrenci_id=ogrenci_id, kurum_id=kurum_id, sube_id=sube_id,
-        start_date=start_date, end_date=end_date,
-    )
+    if payload is None:
+        payload = collect_ders_ozet(
+            ogrenci_id=ogrenci_id, kurum_id=kurum_id, sube_id=sube_id,
+            start_date=start_date, end_date=end_date,
+        )
     ogrenci = payload['ogrenci']
     recipients: list[dict[str, Any]] = []
     veliler = list(OgrenciVeli.objects.filter(ogrenci=ogrenci).order_by('-varsayilan', '-id'))
@@ -626,7 +628,7 @@ def send_ders_ozet(
     sent_by = getattr(user, 'id', None)
     preview = preview_ders_ozet(
         ogrenci_id=ogrenci_id, kurum_id=kurum_id, sube_id=sube_id,
-        start_date=start_date, end_date=end_date,
+        start_date=start_date, end_date=end_date, payload=payload,
     )
     selected_veli = set(veli_ids) if veli_ids is not None else None
     if include_student is None:
@@ -707,12 +709,14 @@ def preview_ders_timeline(
     sube_id: int,
     start_date: str | None = None,
     end_date: str | None = None,
+    payload: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    payload = collect_ders_timeline(
-        ogrenci_id=ogrenci_id, ders_id=ders_id,
-        kurum_id=kurum_id, sube_id=sube_id,
-        start_date=start_date, end_date=end_date,
-    )
+    if payload is None:
+        payload = collect_ders_timeline(
+            ogrenci_id=ogrenci_id, ders_id=ders_id,
+            kurum_id=kurum_id, sube_id=sube_id,
+            start_date=start_date, end_date=end_date,
+        )
     ogrenci = payload['ogrenci']
     recipients: list[dict[str, Any]] = []
     veliler = list(OgrenciVeli.objects.filter(ogrenci=ogrenci).order_by('-varsayilan', '-id'))
@@ -807,7 +811,7 @@ def send_ders_timeline(
     preview = preview_ders_timeline(
         ogrenci_id=ogrenci_id, ders_id=ders_id,
         kurum_id=kurum_id, sube_id=sube_id,
-        start_date=start_date, end_date=end_date,
+        start_date=start_date, end_date=end_date, payload=payload,
     )
     selected_veli = set(veli_ids) if veli_ids is not None else None
     if include_student is None:

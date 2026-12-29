@@ -10,6 +10,7 @@ PERMISSIONS_DATA = [
     {'code': 'ogrenci.write', 'name': 'Öğrenci Düzenleme', 'module': 'ogrenci', 'permission_type': 'write', 'description': 'Öğrenci bilgilerini ekleyebilir ve düzenleyebilir'},
     {'code': 'ogrenci.delete', 'name': 'Öğrenci Silme', 'module': 'ogrenci', 'permission_type': 'delete', 'description': 'Öğrenci kayıtlarını silebilir'},
     {'code': 'ogrenci.notes', 'name': 'Öğrenci Notları', 'module': 'ogrenci', 'permission_type': 'write', 'description': 'Öğrenci detayındaki Notlar sekmesini görüntüleyebilir ve yönetebilir'},
+    {'code': 'ogrenci.export', 'name': 'Öğrenci Dışa Aktarma', 'module': 'ogrenci', 'permission_type': 'write', 'description': 'Öğrenci listesini toplu CSV/XLSX/JSON olarak dışa aktarabilir'},
     {'code': 'ogrenci.manage', 'name': 'Öğrenci Yönetimi', 'module': 'ogrenci', 'permission_type': 'manage', 'description': 'Öğrenci modülünün tüm yetkilerine sahip'},
     {'code': 'personel.read', 'name': 'Personel Görüntüleme', 'module': 'personel', 'permission_type': 'read', 'description': 'Personel listesi ve detaylarını görüntüleyebilir'},
     {'code': 'personel.write', 'name': 'Personel Düzenleme', 'module': 'personel', 'permission_type': 'write', 'description': 'Personel bilgilerini ekleyebilir ve düzenleyebilir'},
@@ -89,7 +90,7 @@ ROLES_DATA = [
         'is_system_role': True,
         'permissions': [
             'kurum.manage', 'sube.manage', 'personel.manage',
-            'ogrenci.manage', 'ogrenci.notes', 'finans.manage', 'egitim_tanimlari.manage',
+            'ogrenci.manage', 'ogrenci.notes', 'ogrenci.export', 'finans.manage', 'egitim_tanimlari.manage',
             'egitim_paketleri.manage', 'sinif.manage', 'rapor.manage',
             'communication.manage', 'communication.config', 'communication.bulk',
             'gorev.manage', 'gorev.analytics',
@@ -106,7 +107,7 @@ ROLES_DATA = [
         'level': 20,
         'is_system_role': True,
         'permissions': [
-            'sube.read', 'personel.manage', 'ogrenci.manage', 'ogrenci.notes',
+            'sube.read', 'personel.manage', 'ogrenci.manage', 'ogrenci.notes', 'ogrenci.export',
             'finans.read', 'egitim_tanimlari.read', 'egitim_paketleri.read',
             'ozel_ders.manage', 'ozel_ders.hakedis_approve',
             'sinif.manage', 'rapor.read',
@@ -177,7 +178,7 @@ ROLES_DATA = [
         'is_system_role': True,
         'permissions': [
             'finans.manage',
-            'ogrenci.read', 'ogrenci.write', 'ogrenci.delete', 'ogrenci.notes', 'ogrenci.manage',
+            'ogrenci.read', 'ogrenci.write', 'ogrenci.delete', 'ogrenci.notes', 'ogrenci.export', 'ogrenci.manage',
             'personel.read', 'personel.write',
             # Akademik Operasyon — admin ile aynı tam yetki
             'sinif.manage',

@@ -1,9 +1,10 @@
 import { Suspense } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import BildirimSablonlariClient from "@/app/admin/iletisim/bildirim-sablonlari/BildirimSablonlariClient";
 
 export default function CoachBildirimSablonlariPage() {
   return (
-    <Suspense fallback={<div style={{ padding: 24 }}>Yükleniyor…</div>}>
+    <Suspense fallback={<PageLoadingCard label="Bildirim şablonları yükleniyor…" />}>
       <BildirimSablonlariClient portal="coach" />
     </Suspense>
   );

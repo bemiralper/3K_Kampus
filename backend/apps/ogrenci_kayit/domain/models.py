@@ -297,3 +297,30 @@ class DraftPackageSelection(models.Model):
         db_table = "wizard_draft_package"
         verbose_name = "Wizard Paket"
         verbose_name_plural = "Wizard Paketler"
+
+
+class StudentNumberSequence(models.Model):
+    """Kurum ve önek (prefix) bazlı eşzamanlı güvenli öğrenci numarası sayacı."""
+
+    kurum = models.ForeignKey(
+        "kurum.Kurum",
+        on_delete=models.CASCADE,
+        related_name="student_number_sequences",
+    )
+    prefix = models.CharField(max_length=5, blank=True, default="")
+    last_number = models.PositiveIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "wizard_student_number_seq"
+        verbose_name = "Öğrenci Numarası Sayacı"
+        verbose_name_plural = "Öğrenci Numarası Sayaçları"
+        constraints = [
+            models.UniqueConstraint(
+                fields=["kurum", "prefix"],
+                name="unique_student_no_seq_per_kurum_prefix",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.kurum_id}:{self.prefix or '_'} -> {self.last_number}"

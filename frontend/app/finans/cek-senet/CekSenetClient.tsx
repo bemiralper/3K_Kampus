@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import FinansToast, { type FinansToastType } from "@/components/finans/FinansToast";
 import { fmtDate, fmtTL } from "@/components/finans/FinansFilterBar";
@@ -269,7 +270,7 @@ export default function CekSenetClient() {
 
       <div className="cs-card">
         {loading ? (
-          <div className="cs-empty">Yükleniyor…</div>
+          <PageLoadingCard variant="inline" label="Çek ve senet kayıtları yükleniyor…" />
         ) : items.length === 0 ? (
           <div className="cs-empty">Kayıt bulunamadı</div>
         ) : (

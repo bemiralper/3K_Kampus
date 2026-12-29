@@ -1,7 +1,8 @@
-"""Günü birlik deneme kaydı.
+"""Günü birlik (tek deneme) kaydı.
 
-Öğrenci açılır, yıllık kayıt / sözleşme / paket açılmaz.
-Katılım yalnız seçilen sınava yazılır.
+Öğrenci tekrar geldiğinde yeniden bilgi girilmemesi için kurum/şube/yıl bağlamıyla
+kayıt altına alınır (`kayit_turu='gunu_birlik'`); eğitim sözleşmesi / paket açılmaz.
+Katılım seçilen sınava yazılır.
 """
 from __future__ import annotations
 
@@ -268,13 +269,13 @@ def classify_rows(exam, raw_rows, seviyeler, *, exam_session_id=None) -> list[Ro
             row.status = 'yeni'
             row.message = 'Yeni tek deneme kaydı açılacak.'
             continue
-        row.ogrenci_id = ogrenci.id
-        row.ad = ogrenci.ad
-        row.soyad = ogrenci.soyad
         if ogrenci.sube_id != exam.sube_id:
             row.status = 'hata'
             row.message = 'Bu TC başka şubede kayıtlı.'
             continue
+        row.ogrenci_id = ogrenci.id
+        row.ad = ogrenci.ad
+        row.soyad = ogrenci.soyad
         if not ogrenci.aktif_mi:
             row.status = 'hata'
             row.message = 'Öğrenci pasif.'
@@ -458,6 +459,9 @@ def summarize(rows: list[RowOutcome]) -> dict:
 
 
 def assert_no_yearly_enrollment(ogrenci_id: int) -> bool:
+    """Eski yardımcı: güncel kurum politikasına göre günü birlik öğrenciler
+    tekrar denemeye geldiklerinde yeniden girilmemesi için `OgrenciKayit`
+    altında `kayit_turu='gunu_birlik'` olarak saklanır."""
     return not OgrenciKayit.objects.filter(ogrenci_id=ogrenci_id).exists()
 
 
@@ -516,7 +520,27 @@ def list_misafirler(
     q: str = '',
     egitim_yili_id=None,
     durum: str = 'aktif',
+    page: int | None = None,
+    page_size: int | None = None,
 ) -> list[dict]:
+    items, _meta = list_misafirler_page(
+        kurum_id, sube_id, q=q, egitim_yili_id=egitim_yili_id, durum=durum,
+        page=page, page_size=page_size,
+    )
+    return items
+
+
+def list_misafirler_page(
+    kurum_id: int,
+    sube_id: int,
+    *,
+    q: str = '',
+    egitim_yili_id=None,
+    durum: str = 'aktif',
+    page: int | None = None,
+    page_size: int | None = None,
+) -> tuple[list[dict], dict]:
+    from math import ceil
     from django.db.models import Exists, OuterRef, Q
 
     from apps.coaching.olcme_degerlendirme.models import ExamParticipant
@@ -567,7 +591,23 @@ def list_misafirler(
             names | Q(tc_kimlik_no__icontains=text)
             | _phone_search_q(text) | number_q
         )
-    ogrenciler = list(qs)
+    total_count = qs.count()
+    resolved_page = max(1, int(page)) if page else 1
+    if page_size:
+        resolved_size = min(200, max(1, int(page_size)))
+        offset = (resolved_page - 1) * resolved_size
+        ogrenciler = list(qs[offset:offset + resolved_size])
+        total_pages = max(1, ceil(total_count / resolved_size))
+    else:
+        resolved_size = total_count or 1
+        ogrenciler = list(qs)
+        total_pages = 1
+    page_meta = {
+        'total_count': total_count,
+        'page': resolved_page,
+        'page_size': resolved_size if page_size else total_count,
+        'total_pages': total_pages,
+    }
     ids = [o.id for o in ogrenciler]
     numaralar: dict[int, str] = {}
     seviye_ids: dict[int, int] = {}
@@ -657,7 +697,7 @@ def list_misafirler(
             'sinavlar': sinavlar.get(ogrenci.id, []),
         }
         for ogrenci in ogrenciler
-    ]
+    ], page_meta
 
 
 def _student_has_exam_result(exam, ogrenci) -> bool:

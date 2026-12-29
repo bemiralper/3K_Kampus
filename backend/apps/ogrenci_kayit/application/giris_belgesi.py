@@ -52,7 +52,7 @@ def load_giris_context(kurum_id: int, sube_id: int, exam_id, ogrenci_id, partici
     )
     if exam is None:
         return None, 'Sınav bulunamadı.'
-    ogrenci = Ogrenci.objects.filter(pk=ogrenci_id, kurum_id=kurum_id).first()
+    ogrenci = Ogrenci.objects.filter(pk=ogrenci_id, kurum_id=kurum_id, sube_id=sube_id).first()
     if ogrenci is None:
         return None, 'Öğrenci bulunamadı.'
     participants = list(

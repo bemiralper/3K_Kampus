@@ -2,6 +2,7 @@
 
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -1243,7 +1244,7 @@ function StudentExamsAndHeatmapInner() {
       ) : null}
 
       {loading ? (
-        <div className="sp-skeleton" style={{ height: 360 }} />
+        <PageLoadingCard label="Sınav sonuçları yükleniyor…" />
       ) : overviewError ? (
         <div className="sp-card sp-empty-box" role="alert">
           <BarChart3 size={34} />
@@ -2142,7 +2143,7 @@ function StudentExamsAndHeatmapInner() {
 
 export default function StudentExamsAndHeatmapPage() {
   return (
-    <Suspense fallback={<div className="sp-skeleton" style={{ height: 360 }} />}>
+    <Suspense fallback={<PageLoadingCard label="Sınavlar yükleniyor…" />}>
       <StudentExamsAndHeatmapInner />
     </Suspense>
   );

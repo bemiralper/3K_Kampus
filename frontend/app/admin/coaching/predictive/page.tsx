@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchPredictiveDashboard,
   fetchHighRiskStudents,
@@ -241,9 +242,7 @@ export default function PredictiveDashboardPage() {
   if (loading) {
     return (
       <div style={styles.container}>
-        <div style={{ textAlign: 'center', padding: '60px' }}>
-          <div style={{ fontSize: '18px', color: '#64748b' }}>Yükleniyor...</div>
-        </div>
+        <PageLoadingCard label="Tahmin paneli yükleniyor…" />
       </div>
     );
   }

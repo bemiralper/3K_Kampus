@@ -71,30 +71,49 @@ export default function GoruntulemeNotifyHistory({ open, onClose, termId, target
         });
     };
     load(false);
+  }, [open, termId, target]);
+
+  const hasRunningBatch = useMemo(
+    () => items.some((item) => item.status === 'RUNNING'),
+    [items],
+  );
+
+  useEffect(() => {
+    if (!open || !termId || !hasRunningBatch) return;
+    let cancelled = false;
     const timer = window.setInterval(() => {
       if (cancelled) return;
-      load(true);
-    }, 2000);
+      fetchScheduleNotifyHistory({ term_id: termId, target })
+        .then((res) => {
+          if (!cancelled) setItems(res.items || []);
+        })
+        .catch(() => {
+          /* sessiz arka plan yenileme */
+        });
+    }, 2500);
     return () => {
       cancelled = true;
       window.clearInterval(timer);
     };
-  }, [open, termId, target]);
+  }, [open, termId, target, hasRunningBatch]);
 
   const batches = useMemo(() => {
-    const groups: Array<{
-      key: string;
-      sent_at: string | null;
-      sent_by: string;
-      items: ScheduleNotifyHistoryItem[];
-    }> = [];
+    const map = new Map<
+      string,
+      {
+        key: string;
+        sent_at: string | null;
+        sent_by: string;
+        items: ScheduleNotifyHistoryItem[];
+      }
+    >();
     for (const item of items) {
       const key = item.batch_id || `tek-${item.id}`;
-      const last = groups[groups.length - 1];
-      if (last && last.key === key) last.items.push(item);
-      else groups.push({ key, sent_at: item.sent_at, sent_by: item.sent_by, items: [item] });
+      const existing = map.get(key);
+      if (existing) existing.items.push(item);
+      else map.set(key, { key, sent_at: item.sent_at, sent_by: item.sent_by, items: [item] });
     }
-    return groups;
+    return Array.from(map.values());
   }, [items]);
 
   return (
@@ -104,7 +123,7 @@ export default function GoruntulemeNotifyHistory({ open, onClose, termId, target
       onCancel={onClose}
       width={680}
       centered
-      destroyOnClose
+      destroyOnHidden
       footer={[
         <Button key="close" type="primary" onClick={onClose}>
           Kapat

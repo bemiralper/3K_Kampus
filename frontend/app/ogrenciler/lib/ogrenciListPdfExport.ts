@@ -73,7 +73,10 @@ async function loadFonts() {
       fetchFontBuffer('/fonts/Roboto-Bold.ttf'),
     ]);
     return { regular: arrayBufferToBase64(regularBuf), bold: arrayBufferToBase64(boldBuf) };
-  })();
+  })().catch((err) => {
+    fontPromise = null;
+    throw err;
+  });
   return fontPromise;
 }
 

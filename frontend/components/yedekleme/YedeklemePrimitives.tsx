@@ -2,7 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AlertTriangle, ChevronLeft, ChevronRight, ShieldAlert } from 'lucide-react';
+import { AlertTriangle, Check, ChevronLeft, ChevronRight, Copy, ShieldAlert } from 'lucide-react';
 import type { BackupJob } from '@/lib/yedekleme-api';
 
 export type ConfirmOptions = {
@@ -109,31 +109,31 @@ export function ConfirmDialog({
   if (!mounted) return null;
 
   return createPortal(
-    <div className="yedekleme-dialog-backdrop" role="presentation" onClick={() => onClose(false)}>
+    <div className="bv-dialog-backdrop" role="presentation" onClick={() => onClose(false)}>
       <div
         ref={dialogRef}
-        className="yedekleme-dialog"
+        className="bv-dialog"
         role="alertdialog"
         aria-modal="true"
-        aria-labelledby="yedekleme-dialog-title"
+        aria-labelledby="bv-dialog-title"
         onClick={(event) => event.stopPropagation()}
       >
-        <div className="yedekleme-dialog-head">
-          <div className={cls('yedekleme-dialog-icon', danger && 'is-danger')} aria-hidden="true">
+        <div className="bv-dialog-head">
+          <div className={cls('bv-dialog-icon', danger && 'is-danger')} aria-hidden="true">
             {danger ? <ShieldAlert size={20} /> : <AlertTriangle size={20} />}
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
-            <h3 id="yedekleme-dialog-title">{title}</h3>
+            <h3 id="bv-dialog-title">{title}</h3>
             <p>{message}</p>
           </div>
         </div>
-        <div className="yedekleme-dialog-actions">
-          <button type="button" className="yedekleme-btn" onClick={() => onClose(false)}>
+        <div className="bv-dialog-actions">
+          <button type="button" className="bv-btn" onClick={() => onClose(false)}>
             Vazgeç
           </button>
           <button
             type="button"
-            className={cls('yedekleme-btn', danger ? 'yedekleme-btn--danger' : 'yedekleme-btn--primary')}
+            className={cls('bv-btn', danger ? 'bv-btn--danger' : 'bv-btn--primary')}
             onClick={() => onClose(true)}
             autoFocus
           >
@@ -146,44 +146,32 @@ export function ConfirmDialog({
   );
 }
 
-export function MetricCard({
-  label,
-  value,
-  detail,
-  tone = 'default',
-}: {
-  label: string;
-  value: string;
-  detail?: string;
-  tone?: 'default' | 'success' | 'danger' | 'muted';
-}) {
-  return (
-    <article className={cls('yedekleme-metric', `yedekleme-metric--${tone}`)}>
-      <span>{label}</span>
-      <strong title={value}>{value}</strong>
-      {detail && <small title={detail}>{detail}</small>}
-    </article>
-  );
-}
-
 export function Panel({
   title,
   description,
+  icon,
+  action,
   children,
 }: {
   title: string;
   description?: string;
+  icon?: React.ReactNode;
+  action?: React.ReactNode;
   children: React.ReactNode;
 }) {
   return (
-    <section className="yedekleme-card">
-      <header className="yedekleme-card-header">
-        <div>
-          <h2>{title}</h2>
+    <section className="bv-card">
+      <header className="bv-card-head">
+        <div style={{ minWidth: 0 }}>
+          <div className="bv-card-head-title">
+            {icon}
+            <h2>{title}</h2>
+          </div>
           {description && <p>{description}</p>}
         </div>
+        {action}
       </header>
-      <div className="yedekleme-card-body">{children}</div>
+      <div className="bv-card-body">{children}</div>
     </section>
   );
 }
@@ -197,26 +185,112 @@ export function StatusBadge({ status }: { status: string }) {
         : status === 'running'
           ? 'warning'
           : 'neutral';
-  return <span className={cls('yedekleme-badge', `yedekleme-badge--${tone}`)}>{STATUS_LABELS[status] || status}</span>;
+  return (
+    <span className={cls('bv-badge', `bv-badge--${tone}`)}>
+      <span className="bv-badge-dot" aria-hidden="true" />
+      {STATUS_LABELS[status] || status}
+    </span>
+  );
 }
 
 export function KeyValue({ label, value, mono = false }: { label: string; value: string; mono?: boolean }) {
   return (
-    <div className="yedekleme-key-value">
-      <span>{label}</span>
-      <strong className={mono ? 'yedekleme-mono' : undefined}>{value}</strong>
+    <div className="bv-kv">
+      <span className="bv-kv-label">{label}</span>
+      <span className={cls('bv-kv-value', mono && 'bv-mono')}>{value}</span>
     </div>
   );
 }
 
+export function CopyChip({ value, label }: { value: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+
+  const handleCopy = async () => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 1600);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  return (
+    <div className="bv-copy-row" title={value}>
+      <span className="bv-copy-text">{label ? `${label}: ${value}` : value}</span>
+      <button type="button" className={cls('bv-copy-btn', copied && 'is-copied')} onClick={() => void handleCopy()}>
+        {copied ? <Check size={12} /> : <Copy size={12} />}
+        <span>{copied ? 'Kopyalandı' : 'Kopyala'}</span>
+      </button>
+    </div>
+  );
+}
+
+export function ToggleRow({
+  label,
+  description,
+  checked,
+  disabled = false,
+  onChange,
+}: {
+  label: string;
+  description?: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className={cls('bv-toggle-row', disabled && 'is-disabled')}>
+      <div className="bv-toggle-copy">
+        <strong>{label}</strong>
+        {description && <small>{description}</small>}
+      </div>
+      <span className="bv-switch">
+        <input
+          type="checkbox"
+          checked={checked}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.checked)}
+        />
+        <span className="bv-switch-track" aria-hidden="true" />
+      </span>
+    </label>
+  );
+}
+
+export function InlineSwitch({
+  ariaLabel,
+  checked,
+  disabled = false,
+  onChange,
+}: {
+  ariaLabel: string;
+  checked: boolean;
+  disabled?: boolean;
+  onChange: (checked: boolean) => void;
+}) {
+  return (
+    <label className="bv-switch bv-switch--sm">
+      <input
+        type="checkbox"
+        aria-label={ariaLabel}
+        checked={checked}
+        disabled={disabled}
+        onChange={(event) => onChange(event.target.checked)}
+      />
+      <span className="bv-switch-track" aria-hidden="true" />
+    </label>
+  );
+}
+
 export function EmptyState({ text }: { text: string }) {
-  return <div className="yedekleme-empty">{text}</div>;
+  return <div className="bv-empty">{text}</div>;
 }
 
 export function TableEmpty({ colSpan, text }: { colSpan: number; text: string }) {
   return (
     <tr>
-      <td colSpan={colSpan} className="yedekleme-table-empty">{text}</td>
+      <td colSpan={colSpan} className="bv-table-empty">{text}</td>
     </tr>
   );
 }
@@ -224,9 +298,9 @@ export function TableEmpty({ colSpan, text }: { colSpan: number; text: string })
 export function ProgressBar({ value }: { value: number }) {
   const safeValue = Math.max(0, Math.min(100, value));
   return (
-    <div className="yedekleme-progress" aria-label={`İlerleme yüzde ${safeValue}`}>
-      <div style={{ width: `${safeValue}%` }} />
-      <span>{safeValue}%</span>
+    <div className="bv-progress" aria-label={`İlerleme yüzde ${safeValue}`}>
+      <div className="bv-progress-fill" style={{ width: `${safeValue}%` }} />
+      <span className="bv-progress-label">{safeValue}%</span>
     </div>
   );
 }
@@ -247,28 +321,32 @@ export function JobProgress({
       ? 'pg_dump uzun sürebilir; 15 dk hareketsiz kalırsa otomatik iptal edilir veya aşağıdan iptal edin.'
       : null;
   return (
-    <div className="yedekleme-stack">
-      <div className="yedekleme-title-row">
+    <div className="bv-stack">
+      <div className="bv-title-row">
         <strong>{job.message || 'Yedekleme işi'}</strong>
         <StatusBadge status={job.status} />
       </div>
       <ProgressBar value={job.progress || (job.status === 'completed' ? 100 : 15)} />
-      <KeyValue label="Faz" value={job.phase || '-'} />
-      <KeyValue label="Başlangıç" value={formatDate(job.started_at)} />
-      {stuckHint && <div className="yedekleme-callout">{stuckHint}</div>}
+      <div className="bv-kv-list">
+        <KeyValue label="Faz" value={job.phase || '-'} />
+        <KeyValue label="Başlangıç" value={formatDate(job.started_at)} />
+      </div>
+      {stuckHint && <div className="bv-callout bv-callout--info">{stuckHint}</div>}
       {job.status === 'running' && onCancel && (
-        <button type="button" className="yedekleme-btn yedekleme-btn--danger" onClick={() => onCancel(job)} disabled={busy}>
-          {busy ? 'İptal ediliyor…' : 'Bu işi iptal et'}
-        </button>
+        <div>
+          <button type="button" className="bv-btn bv-btn--danger bv-btn--sm" onClick={() => onCancel(job)} disabled={busy}>
+            {busy ? 'İptal ediliyor…' : 'Bu işi iptal et'}
+          </button>
+        </div>
       )}
-      {job.error_message && <div className="yedekleme-callout yedekleme-callout--danger">{job.error_message}</div>}
+      {job.error_message && <div className="bv-callout bv-callout--danger">{job.error_message}</div>}
       {visibleResult && <JsonPreview data={visibleResult} />}
     </div>
   );
 }
 
 export function JsonPreview({ data }: { data: Record<string, unknown> }) {
-  return <pre className="yedekleme-json">{JSON.stringify(data, null, 2)}</pre>;
+  return <pre className="bv-json">{JSON.stringify(data, null, 2)}</pre>;
 }
 
 export function PaginationBar({
@@ -288,16 +366,16 @@ export function PaginationBar({
   const end = Math.min(total, page * pageSize);
 
   return (
-    <div className="yedekleme-pager">
+    <div className="bv-pager">
       <span>
-        {start}–{end} / {total} kayıt (Sayfa {page}/{totalPages})
+        {start}–{end} / {total} kayıt · Sayfa {page}/{totalPages}
       </span>
-      <div className="yedekleme-pager-actions">
-        <button type="button" className="yedekleme-btn" disabled={page <= 1} onClick={() => onChange(Math.max(1, page - 1))}>
+      <div className="bv-pager-btns">
+        <button type="button" className="bv-btn bv-btn--sm" disabled={page <= 1} onClick={() => onChange(Math.max(1, page - 1))}>
           <ChevronLeft size={14} />
           <span>Önceki</span>
         </button>
-        <button type="button" className="yedekleme-btn" disabled={page >= totalPages} onClick={() => onChange(Math.min(totalPages, page + 1))}>
+        <button type="button" className="bv-btn bv-btn--sm" disabled={page >= totalPages} onClick={() => onChange(Math.min(totalPages, page + 1))}>
           <span>Sonraki</span>
           <ChevronRight size={14} />
         </button>

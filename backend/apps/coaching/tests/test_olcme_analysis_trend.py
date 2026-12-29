@@ -27,6 +27,8 @@ class AnalysisTrendBase(TestCase):
         self.sube = Sube.objects.create(kurum=self.kurum, ad='Merkez', kod='TRND-A')
         self.other_sube = Sube.objects.create(kurum=self.kurum, ad='Diğer', kod='TRND-B')
         self.user = User.objects.create_user(username='olcmetrend', password='test')
+        from apps.coaching.tests.olcme_helpers import grant_olcme_write
+        grant_olcme_write(self.user, self.kurum)
         self.client.force_authenticate(user=self.user)
         self.headers = {
             'HTTP_X_KURUM_ID': str(self.kurum.id),

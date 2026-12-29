@@ -56,8 +56,6 @@ export const daireSablonApi = {
 
   detail: (id: number) => request<DaireSablonDetay>(`${BASE}/${id}/`),
 
-  veriKaynaklari: () => request<{ kaynaklar: VeriKaynagi[] }>(`${BASE}/veri-kaynaklari/`),
-
   create: async (ad: string, dosya: File) => {
     const form = new FormData();
     form.append('ad', ad);
@@ -107,7 +105,7 @@ export const daireSablonApi = {
     }),
 
   sayfa: async (id: number, no: number) => {
-    const res = await fetch(`${BASE}/${id}/sayfa/?no=${no}`, {
+    const res = await fetch(`${BASE}/${id}/sayfa/?no=${no}&preview=1`, {
       credentials: 'include',
       headers: getContextHeaders(),
     });

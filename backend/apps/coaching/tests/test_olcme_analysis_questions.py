@@ -27,6 +27,8 @@ class OlcmeAnalysisQuestionsTest(TestCase):
         self.kurum = Kurum.objects.create(ad='Soru Analiz Kurum', kod='SANK')
         self.sube = Sube.objects.create(kurum=self.kurum, ad='Merkez', kod='SANK-A')
         self.user = User.objects.create_user(username='olcmesoru', password='test')
+        from apps.coaching.tests.olcme_helpers import grant_olcme_write
+        grant_olcme_write(self.user, self.kurum)
         self.client.force_authenticate(user=self.user)
         self.headers = {
             'HTTP_X_KURUM_ID': str(self.kurum.id),

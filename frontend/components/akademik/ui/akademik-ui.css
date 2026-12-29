@@ -29,8 +29,8 @@
   --ak-danger-soft: #fee2e2;
   --ak-info: #0369a1;
   --ak-info-soft: #e0f2fe;
-  --ak-purple: #7c3aed;
-  --ak-purple-soft: #f3e8ff;
+  --ak-purple: #0e7490;
+  --ak-purple-soft: #ecfeff;
 
   --ak-radius: 12px;
   --ak-radius-sm: 8px;
@@ -305,10 +305,34 @@
 .ak-stat-label {
   font-size: 0.74rem;
   font-weight: 500;
+  line-height: 1.25;
   color: var(--ak-text-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  overflow-wrap: break-word;
+}
+
+/* AntD Drawer dar ekran koruması (320px'de taşmayı engeller) */
+.ant-drawer .ant-drawer-content-wrapper {
+  max-width: 100vw !important;
+}
+
+@media (max-width: 640px) {
+  .ant-drawer .ant-drawer-header {
+    flex-wrap: wrap;
+    gap: 8px;
+    padding: 12px 14px;
+  }
+
+  .ant-drawer .ant-drawer-header-title {
+    min-width: 0;
+  }
+
+  .ant-drawer .ant-drawer-extra {
+    margin-inline-start: 0;
+  }
+
+  .ant-drawer .ant-drawer-body {
+    padding: 12px 14px;
+  }
 }
 
 /* --------------------------------------------------------------------------
@@ -504,6 +528,8 @@
   /* Mobilde filtreler tam genişlik — yarım kalan alanlar olmasın */
   .ak-field {
     flex: 1 1 100%;
+    width: 100% !important;
+    max-width: 100%;
   }
 
   .ak-toolbar-actions {
@@ -565,4 +591,53 @@
     border-color: #999;
     box-shadow: none;
   }
+}
+
+/* Dark theme */
+html[data-admin-theme="dark"] .ak-scope {
+  --ak-primary: #38bdf8;
+  --ak-primary-hover: #7dd3fc;
+  --ak-primary-soft: rgba(56, 189, 248, 0.16);
+  --ak-primary-ring: rgba(56, 189, 248, 0.28);
+
+  --ak-surface: #131a2a;
+  --ak-surface-alt: #182134;
+  --ak-border: rgba(148, 163, 184, 0.16);
+  --ak-border-strong: rgba(148, 163, 184, 0.28);
+  --ak-text: #f1f5f9;
+  --ak-text-muted: #94a3b8;
+
+  --ak-success: #4ade80;
+  --ak-success-soft: rgba(22, 163, 74, 0.2);
+  --ak-warning: #fcd34d;
+  --ak-warning-soft: rgba(217, 119, 6, 0.2);
+  --ak-danger: #f87171;
+  --ak-danger-soft: rgba(239, 68, 68, 0.2);
+  --ak-info: #7dd3fc;
+  --ak-info-soft: rgba(56, 189, 248, 0.16);
+  --ak-purple: #c4b5fd;
+  --ak-purple-soft: rgba(139, 92, 246, 0.2);
+
+  --ak-shadow: 0 1px 3px rgba(0, 0, 0, 0.3);
+  --ak-shadow-lift: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+html[data-admin-theme="dark"] .ak-stat-icon.slate,
+html[data-admin-theme="dark"] .ak-badge.secondary {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+
+html[data-admin-theme="dark"] .ak-skeleton {
+  background: linear-gradient(90deg, #182134 25%, #243047 50%, #182134 75%);
+  background-size: 200% 100%;
+}
+
+html[data-admin-theme="dark"] .ak-segmented {
+  background: #0f172a;
+}
+
+html[data-admin-theme="dark"] .ak-segmented button.active {
+  background: #182134;
+  color: #38bdf8;
 }

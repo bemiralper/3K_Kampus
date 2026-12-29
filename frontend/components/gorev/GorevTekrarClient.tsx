@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchTekrarSablonlari, createTekrarSablonu, deleteTekrarSablonu,
   fetchGorevTipleri, seedGorevTipleri,
@@ -135,7 +136,7 @@ export default function GorevTekrarClient() {
       )}
 
       {loading ? (
-        <p className="gorev-loading">Yükleniyor…</p>
+        <PageLoadingCard label="Görev şablonları yükleniyor…" />
       ) : sablonlar.length === 0 ? (
         <p className="gorev-empty">Henüz tekrarlayan görev şablonu yok.</p>
       ) : (

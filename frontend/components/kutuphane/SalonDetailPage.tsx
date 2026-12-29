@@ -3,6 +3,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchLibrary, peekLibrary, rememberLibrary, updateLibrary, changeLibraryStatus, deleteLibrary,
   fetchSeats, bulkCreateSeats, changeSeatStatus,
@@ -287,7 +288,7 @@ export default function SalonDetayPage() {
     if (loading) {
       return (
         <div className="kutuphane-salon-detail">
-          <p className="sd-loading">Salon yükleniyor…</p>
+          <PageLoadingCard label="Salon yükleniyor…" />
         </div>
       );
     }

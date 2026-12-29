@@ -296,6 +296,7 @@ export default function NotlarTab({ ogrenciId }: NotlarTabProps) {
     const res = await deleteOgrenciNot(ogrenciId, deleteTarget.id);
     setDeleting(false);
     if (!res.success) {
+      setDeleteTarget(null);
       setError(res.error || "Silme başarısız.");
       return;
     }
@@ -366,6 +367,7 @@ export default function NotlarTab({ ogrenciId }: NotlarTabProps) {
               <Search size={16} strokeWidth={2.1} />
               <input
                 type="search"
+                aria-label="Notlarda ara"
                 placeholder="Notlarda ara…"
                 value={qDraft}
                 onChange={(e) => setQDraft(e.target.value)}

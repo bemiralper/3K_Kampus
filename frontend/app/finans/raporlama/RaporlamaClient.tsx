@@ -2,6 +2,7 @@
 
 import type { ReactElement, ReactNode } from "react";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import {
   App as AntApp,
   Button,
@@ -10,7 +11,6 @@ import {
   Empty,
   Row,
   Space,
-  Spin,
   Statistic,
   Table,
   Tabs,
@@ -158,11 +158,7 @@ function ChartCard({ title, children, span = 12 }: { title: string; children: Re
 }
 
 function Loading() {
-  return (
-    <div style={{ padding: 80, textAlign: "center" }}>
-      <Spin size="large" />
-    </div>
-  );
+  return <PageLoadingCard label="Mali rapor yükleniyor…" />;
 }
 
 /* ─── Gelir-Gider ─────────────────────────────────────────── */

@@ -1,5 +1,6 @@
 "use client";
 import { useState, useEffect, useCallback, useMemo } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import { useAuth } from "@/lib/contexts/AuthContext";
 import { useFinansPath } from "@/components/finans/FinansPathProvider";
@@ -249,12 +250,7 @@ export default function BorcOdemeClient({ embedded }: BorcOdemeClientProps = {})
       {/* Tab Content */}
       <div className={`${embedded ? "px-5 pb-5" : ""}`}>
       {loading ? (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm">
-          <div className="flex flex-col items-center justify-center py-16">
-            <div className="w-8 h-8 border-[3px] border-blue-200 border-t-blue-600 rounded-full animate-spin" />
-            <p className="mt-3 text-sm text-gray-400">Yükleniyor...</p>
-          </div>
-        </div>
+        <PageLoadingCard label="Borç ve ödeme planı yükleniyor…" />
       ) : (
         <>
           {tab === "geciken" && (

@@ -372,6 +372,7 @@ body {
   font-size: 14px;
   line-height: 1.5;
   overflow-x: hidden;
+  overflow-x: clip;
 }
 
 a {
@@ -400,6 +401,7 @@ a {
   flex-direction: column;
   min-width: 0;
   overflow-x: hidden;
+  overflow-x: clip;
   transition: margin-left 0.45s var(--sidebar-ease),
               width 0.45s var(--sidebar-ease);
 }
@@ -606,6 +608,7 @@ a {
   min-width: 0;
   max-width: 100%;
   overflow-x: hidden;
+  overflow-x: clip;
   width: 100%;
 }
 
@@ -1433,8 +1436,8 @@ a {
 }
 
 .cell-icon.purple {
-  background: linear-gradient(135deg, #f3e8ff 0%, #e4d0ff 100%);
-  color: #7c3aed;
+  background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%);
+  color: #0369a1;
 }
 
 .cell-icon.orange {
@@ -1745,8 +1748,8 @@ a {
 }
 
 .quick-stat-icon.purple {
-  background: linear-gradient(135deg, #f3e8ff 0%, #e4d0ff 100%);
-  color: #7c3aed;
+  background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%);
+  color: #0369a1;
 }
 
 .quick-stat-icon.orange {
@@ -2106,8 +2109,8 @@ a {
 }
 
 .cell-icon.purple {
-  background: linear-gradient(135deg, #f3e8ff 0%, #e4d0ff 100%);
-  color: #7c3aed;
+  background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%);
+  color: #0369a1;
 }
 
 .cell-icon.orange {
@@ -2179,8 +2182,8 @@ a {
 }
 
 .badge-modern.purple {
-  background: linear-gradient(135deg, #f3e8ff 0%, #e4d0ff 100%);
-  color: #7c3aed;
+  background: linear-gradient(135deg, #e0f2fe 0%, #bae6fd 100%);
+  color: #0369a1;
 }
 
 .badge-modern.secondary {
@@ -2447,7 +2450,7 @@ a {
 }
 
 .avatar-circle.purple {
-  background: linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%);
+  background: linear-gradient(135deg, #0061a6 0%, #0284c7 100%);
 }
 
 .avatar-circle.orange {
@@ -2455,7 +2458,7 @@ a {
 }
 
 .avatar-circle.pink {
-  background: linear-gradient(135deg, #ec4899 0%, #db2777 100%);
+  background: linear-gradient(135deg, #1e4e79 0%, #334155 100%);
 }
 
 .avatar-circle.teal {
@@ -2662,7 +2665,7 @@ a {
 }
 
 .profile-avatar-large.blue {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(135deg, #0061a6 0%, #0284c7 100%);
 }
 
 .profile-avatar-large.green {
@@ -2670,7 +2673,7 @@ a {
 }
 
 .profile-avatar-large.purple {
-  background: linear-gradient(135deg, #8E2DE2 0%, #4A00E0 100%);
+  background: linear-gradient(135deg, #0369a1 0%, #0ea5e9 100%);
 }
 
 .profile-avatar-large.orange {
@@ -3364,8 +3367,8 @@ a {
 }
 
 .detail-icon.purple {
-  background: linear-gradient(135deg, rgba(139, 92, 246, 0.15) 0%, rgba(139, 92, 246, 0.08) 100%);
-  color: #8b5cf6;
+  background: linear-gradient(135deg, rgba(2, 132, 199, 0.15) 0%, rgba(2, 132, 199, 0.08) 100%);
+  color: #0284c7;
 }
 
 .detail-icon.orange {
@@ -3394,8 +3397,8 @@ a {
 }
 
 .detail-icon.indigo {
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.15) 0%, rgba(99, 102, 241, 0.08) 100%);
-  color: #6366f1;
+  background: linear-gradient(135deg, rgba(0, 97, 166, 0.15) 0%, rgba(2, 132, 199, 0.08) 100%);
+  color: #0061a6;
 }
 
 /* Detail Content */
@@ -3946,7 +3949,7 @@ a {
 }
 
 .step-icon.purple {
-  background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+  background: linear-gradient(135deg, #0061a6, #0284c7);
   color: white;
 }
 
@@ -4915,7 +4918,7 @@ a {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: linear-gradient(135deg, #e0e7ff, #c7d2fe);
+  background: linear-gradient(135deg, #e0f2fe, #bae6fd);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4923,7 +4926,7 @@ a {
 }
 
 .veli-avatar-sm svg {
-  color: #6366f1;
+  color: #0061a6;
 }
 
 .veli-name {
@@ -6277,8 +6280,8 @@ textarea.ktp-form-input {
 }
 
 .detail-section-icon.purple {
-  background: linear-gradient(135deg, #f5f3ff, #ede9fe);
-  color: #7c3aed;
+  background: linear-gradient(135deg, #e0f2fe, #bae6fd);
+  color: #0369a1;
 }
 
 .detail-section-icon.green {
@@ -6317,8 +6320,8 @@ textarea.ktp-form-input {
   align-items: center;
   gap: 14px;
   padding: 14px 18px;
-  background: linear-gradient(135deg, #faf5ff, #f3e8ff);
-  border: 1px solid #e9d5ff;
+  background: linear-gradient(135deg, #f0f9ff, #e0f2fe);
+  border: 1px solid #bae6fd;
   border-radius: 14px;
 }
 
@@ -6326,7 +6329,7 @@ textarea.ktp-form-input {
   width: 42px;
   height: 42px;
   border-radius: 12px;
-  background: linear-gradient(135deg, #8b5cf6, #7c3aed);
+  background: linear-gradient(135deg, #0061a6, #0284c7);
   color: #fff;
   display: flex;
   align-items: center;
@@ -6525,4 +6528,182 @@ textarea.ktp-form-input {
   margin-top: 4px;
   font-size: 12px;
   color: #dc2626;
+}
+
+/* ==========================================================================
+   Ortak Aura Soft Glass Yükleme Kartı & 4-Nokta Spinner
+   (Tüm portallar: Admin, Muhasebe, Koç, Öğretmen, Öğrenci · Açık & Koyu tema)
+   ========================================================================== */
+.aura-loading-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 48px;
+  text-align: center;
+  border-radius: 20px;
+  background: rgba(255, 255, 255, 0.88);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+  box-shadow: 0 12px 32px -20px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  overflow: hidden;
+}
+
+.aura-loading-card--compact {
+  width: auto;
+  min-width: 220px;
+  max-width: min(340px, 100%);
+  padding: 22px 28px;
+  gap: 12px;
+  border-radius: 16px;
+}
+
+.aura-loading-label {
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: #475569;
+  line-height: 1.35;
+}
+
+html[data-admin-theme="dark"] .aura-loading-label,
+[data-admin-theme="dark"] .aura-loading-label,
+html[data-coach-theme="dark"] .aura-loading-label,
+.sp-root[data-sp-theme="dark"] .aura-loading-label,
+[data-theme="dark"] .aura-loading-label {
+  color: #cbd5e1;
+}
+
+.aura-loading-inline {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 36px 16px;
+  text-align: center;
+}
+
+html[data-admin-theme="dark"] .aura-loading-card,
+[data-admin-theme="dark"] .aura-loading-card,
+html[data-coach-theme="dark"] .aura-loading-card,
+.sp-root[data-sp-theme="dark"] .aura-loading-card,
+[data-theme="dark"] .aura-loading-card {
+  background: rgba(19, 26, 42, 0.86);
+  border-color: rgba(148, 163, 184, 0.18);
+  box-shadow: 0 14px 36px -22px rgba(0, 0, 0, 0.55);
+}
+
+@media (max-width: 640px) {
+  .aura-loading-card {
+    padding: 36px 20px;
+  }
+}
+
+.aura-spin-progress {
+  position: absolute !important;
+  clip-path: inset(50%) !important;
+  overflow: hidden !important;
+  width: 1px !important;
+  height: 1px !important;
+  margin: -1px !important;
+  padding: 0 !important;
+  border: 0 !important;
+  white-space: nowrap !important;
+  pointer-events: none;
+}
+
+.aura-spin-dots {
+  --aura-spin-color: var(--aura-primary, var(--coach-primary, var(--sp-primary, var(--primary, #0061a6))));
+  --aura-spin-duration: 1.2s;
+  position: relative;
+  display: inline-block;
+  width: 32px;
+  height: 32px;
+  transform: rotate(45deg);
+  animation: auraSpinRotate var(--aura-spin-duration) infinite linear;
+}
+
+.aura-spin-dots.is-default {
+  width: 22px;
+  height: 22px;
+}
+
+.aura-spin-dots.is-small {
+  width: 16px;
+  height: 16px;
+}
+
+html[data-admin-theme="dark"] .aura-spin-dots,
+[data-admin-theme="dark"] .aura-spin-dots,
+html[data-coach-theme="dark"] .aura-spin-dots,
+.sp-root[data-sp-theme="dark"] .aura-spin-dots,
+[data-theme="dark"] .aura-spin-dots {
+  --aura-spin-color: #38bdf8;
+}
+
+.aura-spin-dot {
+  position: absolute;
+  display: block;
+  width: 14px;
+  height: 14px;
+  border-radius: 100%;
+  background-color: var(--aura-spin-color);
+  transform: scale(0.75);
+  transform-origin: 50% 50%;
+  opacity: 0.3;
+  animation: auraSpinDot 1s infinite linear alternate;
+}
+
+.aura-spin-dots.is-default .aura-spin-dot {
+  width: 9px;
+  height: 9px;
+}
+
+.aura-spin-dots.is-small .aura-spin-dot {
+  width: 6px;
+  height: 6px;
+}
+
+.aura-spin-dot:nth-child(1) { top: 0; inset-inline-start: 0; }
+.aura-spin-dot:nth-child(2) { top: 0; inset-inline-end: 0; animation-delay: 0.4s; }
+.aura-spin-dot:nth-child(3) { inset-inline-end: 0; bottom: 0; animation-delay: 0.8s; }
+.aura-spin-dot:nth-child(4) { bottom: 0; inset-inline-start: 0; animation-delay: 1.2s; }
+
+@keyframes auraSpinRotate {
+  to {
+    transform: rotate(405deg);
+  }
+}
+
+@keyframes auraSpinDot {
+  to {
+    opacity: 1;
+  }
+}
+
+@media (forced-colors: active) {
+  .aura-spin-dots {
+    forced-color-adjust: none;
+    --aura-spin-color: CanvasText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .aura-spin-dots {
+    --aura-spin-duration: 6s;
+  }
+  .aura-spin-dot {
+    animation: none;
+  }
+  .aura-spin-dot:nth-child(1) { opacity: 1; }
+  .aura-spin-dot:nth-child(2) { opacity: 0.72; }
+  .aura-spin-dot:nth-child(3) { opacity: 0.5; }
+  .aura-spin-dot:nth-child(4) { opacity: 0.32; }
 }

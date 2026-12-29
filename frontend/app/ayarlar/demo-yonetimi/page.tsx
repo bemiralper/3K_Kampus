@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchDemoStatus,
   purgeDemoData,
@@ -250,7 +251,7 @@ export default function DemoYonetimiPage() {
       )}
 
       {loading ? (
-        <div style={{ padding: 32, textAlign: 'center', color: '#94a3b8' }}>Yükleniyor...</div>
+        <PageLoadingCard label="Demo ortam durumu yükleniyor…" />
       ) : status && (
         <>
           <div style={{ fontSize: 13, color: '#64748b', marginBottom: 10 }}>

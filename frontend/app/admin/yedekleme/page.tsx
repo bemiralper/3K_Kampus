@@ -1,5 +1,6 @@
 import type { Metadata } from 'next';
 import { Suspense } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import YedeklemeClient from '@/components/yedekleme/YedeklemeClient';
 
 export const metadata: Metadata = {
@@ -8,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function YedeklemePage() {
   return (
-    <Suspense fallback={<div style={{ padding: 24 }}>Yedekleme yükleniyor…</div>}>
+    <Suspense fallback={<PageLoadingCard label="Yedekleme yükleniyor…" />}>
       <YedeklemeClient />
     </Suspense>
   );

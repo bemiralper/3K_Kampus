@@ -216,72 +216,90 @@
   color: #94a3b8;
 }
 
-/* ─── Koç Portalı Koyu Mod ─── */
-:global(html[data-coach-theme="dark"]) .trigger {
+/* ─── Koç ve Admin Portalı Koyu Mod ─── */
+:global(html[data-coach-theme="dark"]) .trigger,
+:global(html[data-admin-theme="dark"]) .trigger {
   background: rgba(30, 41, 59, 0.82);
   border-color: rgba(148, 163, 184, 0.22);
   color: #f1f5f9;
 }
 
-:global(html[data-coach-theme="dark"]) .trigger:hover:not(:disabled) {
+:global(html[data-coach-theme="dark"]) .trigger:hover:not(:disabled),
+:global(html[data-admin-theme="dark"]) .trigger:hover:not(:disabled) {
   background: rgba(30, 41, 59, 0.96);
   border-color: rgba(56, 189, 248, 0.4);
 }
 
 :global(html[data-coach-theme="dark"]) .trigger:focus,
 :global(html[data-coach-theme="dark"]) .trigger:focus-visible,
-:global(html[data-coach-theme="dark"]) .open {
+:global(html[data-coach-theme="dark"]) .open,
+:global(html[data-admin-theme="dark"]) .trigger:focus,
+:global(html[data-admin-theme="dark"]) .trigger:focus-visible,
+:global(html[data-admin-theme="dark"]) .open {
   border-color: #38bdf8;
   box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.18);
 }
 
 :global(html[data-coach-theme="dark"]) .placeholder,
-:global(html[data-coach-theme="dark"]) .chevron {
+:global(html[data-coach-theme="dark"]) .chevron,
+:global(html[data-admin-theme="dark"]) .placeholder,
+:global(html[data-admin-theme="dark"]) .chevron {
   color: #94a3b8;
 }
 
-:global(html[data-coach-theme="dark"]) .open .chevron {
+:global(html[data-coach-theme="dark"]) .open .chevron,
+:global(html[data-admin-theme="dark"]) .open .chevron {
   color: #38bdf8;
 }
 
-:global(html[data-coach-theme="dark"]) .menu {
+:global(html[data-coach-theme="dark"]) .menu,
+:global(html[data-admin-theme="dark"]) .menu {
   background: rgba(15, 23, 42, 0.98);
   border-color: rgba(148, 163, 184, 0.24);
   color: #f1f5f9;
   box-shadow: 0 20px 44px -10px rgba(0, 0, 0, 0.7);
 }
 
-:global(html[data-coach-theme="dark"]) .searchWrap {
+:global(html[data-coach-theme="dark"]) .searchWrap,
+:global(html[data-admin-theme="dark"]) .searchWrap {
   border-bottom-color: rgba(148, 163, 184, 0.16);
 }
 
-:global(html[data-coach-theme="dark"]) .searchInput {
+:global(html[data-coach-theme="dark"]) .searchInput,
+:global(html[data-admin-theme="dark"]) .searchInput {
   background: rgba(30, 41, 59, 0.85);
   border-color: rgba(148, 163, 184, 0.22);
   color: #f1f5f9;
 }
 
-:global(html[data-coach-theme="dark"]) .searchInput:focus {
+:global(html[data-coach-theme="dark"]) .searchInput:focus,
+:global(html[data-admin-theme="dark"]) .searchInput:focus {
   border-color: #38bdf8;
 }
 
-:global(html[data-coach-theme="dark"]) .opt {
+:global(html[data-coach-theme="dark"]) .opt,
+:global(html[data-admin-theme="dark"]) .opt {
   color: #cbd5e1;
 }
 
 :global(html[data-coach-theme="dark"]) .opt:hover:not(:disabled),
-:global(html[data-coach-theme="dark"]) .optActive:not(:disabled) {
+:global(html[data-coach-theme="dark"]) .optActive:not(:disabled),
+:global(html[data-admin-theme="dark"]) .opt:hover:not(:disabled),
+:global(html[data-admin-theme="dark"]) .optActive:not(:disabled) {
   background: rgba(56, 189, 248, 0.12);
   color: #f8fafc;
 }
 
-:global(html[data-coach-theme="dark"]) .optSelected {
+:global(html[data-coach-theme="dark"]) .optSelected,
+:global(html[data-admin-theme="dark"]) .optSelected {
   background: rgba(56, 189, 248, 0.18);
   color: #7dd3fc;
 }
 
 :global(html[data-coach-theme="dark"]) .optSelected:hover:not(:disabled),
-:global(html[data-coach-theme="dark"]) .optSelected.optActive:not(:disabled) {
+:global(html[data-coach-theme="dark"]) .optSelected.optActive:not(:disabled),
+:global(html[data-admin-theme="dark"]) .optSelected:hover:not(:disabled),
+:global(html[data-admin-theme="dark"]) .optSelected.optActive:not(:disabled) {
   background: rgba(56, 189, 248, 0.25);
   color: #bae6fd;
 }

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from datetime import date
+from decimal import Decimal, ROUND_HALF_UP
 from typing import Optional
 
 from django.db import transaction
@@ -30,8 +31,8 @@ def serialize_hakedis(h: BirebirHakedis, *, include_history=True) -> dict:
         'ders_kisa_ad': (getattr(h.ders, 'kisa_ad', None) or '').strip(),
         'tarih': h.tarih.isoformat(),
         'sure_dk': h.sure_dk,
-        'birim_ucret': float(h.birim_ucret),
-        'tutar': float(h.tutar),
+        'birim_ucret': Decimal(h.birim_ucret or 0).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP),
+        'tutar': Decimal(h.tutar or 0).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP),
         'aciklama': h.aciklama,
         'durum': h.durum,
         'durum_display': h.get_durum_display(),
@@ -253,3 +254,83 @@ def list_hakedis(
                 durum=HakedisDurumu.INCELEME, aciklama='Geçmiş oturum için kayıt yok. Tarife doğrulanmalı.',
             )))
     return sorted(rows, key=lambda row: (row['tarih'], row['start_time'] or '', row['id']), reverse=True)
+
+
+@transaction.atomic
+def bulk_recalculate_month(
+    *,
+    kurum_id: int,
+    sube_id: int,
+    yil: int,
+    ay: int,
+    ogretmen_id: Optional[int] = None,
+    egitim_yili_id=None,
+    user_id=None,
+) -> dict:
+    """Seçili ayda INCELEME durumunda veya hakediş kaydı eksik olan tüm işlenmiş oturumları yeniden hesaplar."""
+    from collections import defaultdict
+    from django.db.models import Q
+
+    start = date(yil, ay, 1)
+    end = date(yil + (ay == 12), 1 if ay == 12 else ay + 1, 1)
+
+    oturum_qs = (
+        BirebirDersOturumu.objects.select_for_update(of=('self',))
+        .filter(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            session_date__gte=start,
+            session_date__lt=end,
+            is_active=True,
+            durum__in=(OturumDurumu.ISLENDI, OturumDurumu.ONLINE),
+        )
+        .filter(Q(hakedis__isnull=True) | Q(hakedis__durum=HakedisDurumu.INCELEME))
+        .select_related('ogretmen', 'ders')
+        .order_by('session_date', 'start_time')
+    )
+    if egitim_yili_id:
+        oturum_qs = oturum_qs.filter(egitim_yili_id=egitim_yili_id)
+    if ogretmen_id:
+        oturum_qs = oturum_qs.filter(ogretmen_id=ogretmen_id)
+
+    oturumlar = list(oturum_qs)
+    resolved_count = 0
+    still_review_count = 0
+    free_count = 0
+    gap_buckets: dict[tuple[int, str, str], int] = defaultdict(int)
+
+    for oturum in oturumlar:
+        row = sync_hakedis_for_oturum(oturum)
+        if not row:
+            continue
+        record_action(row, 'Toplu yeniden hesaplandı', user_id=user_id)
+        row.save(update_fields=['islem_gecmisi', 'updated_at'])
+        if row.durum == HakedisDurumu.TASLAK:
+            resolved_count += 1
+        elif row.durum == HakedisDurumu.UCRETSIZ:
+            free_count += 1
+        elif row.durum == HakedisDurumu.INCELEME:
+            still_review_count += 1
+            t_name = getattr(oturum.ogretmen, 'tam_ad', None) or f'Öğretmen #{oturum.ogretmen_id}'
+            gap_buckets[(oturum.ogretmen_id, t_name, row.aciklama or 'Tarife / sözleşme eksik')] += 1
+
+    gap_summary = sorted(
+        [
+            {
+                'ogretmen_id': tid,
+                'ogretmen_ad': tname,
+                'reason': reason,
+                'count': cnt,
+            }
+            for (tid, tname, reason), cnt in gap_buckets.items()
+        ],
+        key=lambda x: (-x['count'], x['ogretmen_ad']),
+    )
+
+    return {
+        'total_checked': len(oturumlar),
+        'resolved_count': resolved_count,
+        'still_review_count': still_review_count,
+        'free_count': free_count,
+        'gap_summary': gap_summary,
+    }

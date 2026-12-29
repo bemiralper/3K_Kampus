@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { websiteAdminApi, invalidateLandingCache, type SiteSettings } from '@/lib/website-api';
 import SiteSettingsPanel from '@/components/website-admin/SiteSettingsPanel';
 import CmsSocialLinks from './CmsSocialLinks';
@@ -46,7 +47,7 @@ export default function CmsSiteSettings({ onMessage }: Props) {
     }
   };
 
-  if (loading) return <div className="wam-empty" style={{ padding: '2rem' }}>Yükleniyor…</div>;
+  if (loading) return <PageLoadingCard label="Site ayarları yükleniyor…" />;
   if (!settings) return <div className="wam-empty" style={{ padding: '2rem' }}>Ayarlar bulunamadı</div>;
 
   return (

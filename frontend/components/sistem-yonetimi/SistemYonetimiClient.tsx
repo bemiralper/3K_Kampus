@@ -1,5 +1,6 @@
 'use client';
 
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
@@ -627,7 +628,7 @@ export default function SistemYonetimiClient() {
       </nav>
 
       {loading ? (
-        <div className="sistem-card sistem-empty">Yükleniyor…</div>
+        <PageLoadingCard label="Sistem verileri yükleniyor…" />
       ) : (
         <>
           {activeTab === 'overview' && dashboard && (

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Plus, Search } from "lucide-react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import {
   clearPublisherLogo,
   createPublisher,
@@ -324,7 +325,7 @@ export default function YayinevleriPanel({ refreshKey = 0 }: { refreshKey?: numb
       )}
 
       {loading ? (
-        <div className="ka-muted">Yükleniyor…</div>
+        <PageLoadingCard label="Yayınevleri yükleniyor…" />
       ) : (
         <div className="ka-card ka-card-flush">
         <SortableTable

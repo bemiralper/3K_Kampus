@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Alert, Button, Modal, Select, Table, Tag, message } from 'antd';
+import { Alert, App, Button, Select, Table, Tag, message } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { LockOutlined, ReloadOutlined, UnlockOutlined } from '@ant-design/icons';
 import dayjs from 'dayjs';
@@ -52,6 +52,7 @@ type ProgramOption = {
 };
 
 export default function ProgramRevizyonlariClient() {
+  const { modal } = App.useApp();
   const { activeKurum, activeSube, initialized } = useKurum();
   const [context, setContext] = useState<ClassLessonPlanContext | null>(null);
   const [termId, setTermId] = useState<number | null>(null);
@@ -113,7 +114,10 @@ export default function ProgramRevizyonlariClient() {
   }, [termId]);
 
   useEffect(() => {
-    loadVersions().catch(() => setVersions([]));
+    loadVersions().catch((e) => {
+      setVersions([]);
+      setError(e instanceof Error ? e.message : 'Program sürümleri yüklenemedi');
+    });
   }, [loadVersions]);
 
   const loadLogs = useCallback(async () => {
@@ -193,7 +197,7 @@ export default function ProgramRevizyonlariClient() {
       toggleLock();
       return;
     }
-    Modal.confirm({
+    modal.confirm({
       title: 'Program kilitlensin mi?',
       content: `"${selected.calendarName}" takviminin ders programı düzenlemeye kapatılacak. Kilit açılana kadar planlama ekranında değişiklik yapılamaz.`,
       okText: 'Kilitle',

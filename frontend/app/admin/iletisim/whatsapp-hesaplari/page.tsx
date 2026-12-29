@@ -1,5 +1,6 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import CommSettingsHubClient from "@/components/communication/CommSettingsHubClient";
 
 export const metadata: Metadata = {
@@ -8,7 +9,7 @@ export const metadata: Metadata = {
 
 export default function WhatsAppHesaplariPage() {
   return (
-    <Suspense fallback={<p className="comm-route-fallback">Ayarlar yükleniyor…</p>}>
+    <Suspense fallback={<PageLoadingCard label="Ayarlar yükleniyor…" />}>
       <CommSettingsHubClient />
     </Suspense>
   );

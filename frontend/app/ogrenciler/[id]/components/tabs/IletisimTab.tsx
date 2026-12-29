@@ -17,20 +17,22 @@ interface IletisimTabProps {
   ogrenciId: number;
   ogrenciAd?: string;
   ogrenciTelefon?: string | null;
+  ogrenciWhatsappUygun?: boolean;
   veliler?: OgrenciVeli[];
 }
 
 function getInitials(label: string) {
   const parts = label.trim().split(/\s+/).filter(Boolean);
   if (parts.length === 0) return "?";
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  if (parts.length === 1) return parts[0].slice(0, 2).toLocaleUpperCase("tr-TR");
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toLocaleUpperCase("tr-TR");
 }
 
 export default function IletisimTab({
   ogrenciId,
   ogrenciAd,
   ogrenciTelefon,
+  ogrenciWhatsappUygun = true,
   veliler = [],
 }: IletisimTabProps) {
   const pathname = usePathname();
@@ -89,7 +91,7 @@ export default function IletisimTab({
           >
             <RefreshCw size={15} strokeWidth={2.1} />
           </button>
-          {ogrenciTelefon && (
+          {ogrenciTelefon && ogrenciWhatsappUygun !== false && (
             <WhatsAppChatButton
               phone={ogrenciTelefon}
               ogrenciId={ogrenciId}

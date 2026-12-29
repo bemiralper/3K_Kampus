@@ -5,6 +5,8 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Optional
 
+from django.utils import timezone
+
 from apps.ozel_ders.domain.models import (
     BirebirDersOturumu,
     BirebirHaftalikSlot,
@@ -69,11 +71,6 @@ def build_dashboard(
     except Ogrenci.DoesNotExist:
         raise OzelDersError('Öğrenci bulunamadı.', 'not_found', 404)
 
-    # Şube erişimi: öğrencinin şubesi veya aktif bağlam
-    if ogrenci.sube_id and ogrenci.sube_id != sube_id:
-        # Farklı şube bağlamında yine kendi şube programlarını göster
-        pass
-
     programs_qs = BirebirOgrenciProgrami.objects.filter(
         kurum_id=kurum_id,
         ogrenci_id=ogrenci_id,
@@ -101,7 +98,7 @@ def build_dashboard(
         oturum_qs = oturum_qs.filter(egitim_yili_id=egitim_yili_id)
 
     oturumlar = list(oturum_qs)
-    today = date.today()
+    today = timezone.localdate()
 
     # ── KPI ──
     total_oturum = len(oturumlar)
@@ -327,6 +324,7 @@ def build_dashboard(
 
     # ── Paket ──
     satin_alinan = 0
+    has_ozel_ders_paket = False
     for p in programs:
         if p.premium_paket_id:
             from apps.ozel_ders.domain.models import PremiumPaketDersKota
@@ -335,9 +333,8 @@ def build_dashboard(
                 # haftalık × ~16 hafta tahmini yoksa kota adedi
                 satin_alinan += max(k.haftalik_adet or 0, 0) * 16
         elif p.ozel_ders_paket_id:
-            # paket ders sayısı bilinmiyorsa planlanan toplam
-            satin_alinan += sum(d['planlanan'] for d in dersler) or 0
-    if not satin_alinan:
+            has_ozel_ders_paket = True
+    if has_ozel_ders_paket or not satin_alinan:
         satin_alinan = sum(d['planlanan'] for d in dersler)
     kullanilan = islendi
     kalan_paket = max(satin_alinan - kullanilan, 0)
@@ -359,10 +356,8 @@ def build_dashboard(
     for p in programs:
         if p.bitis_tarihi and (bitis is None or p.bitis_tarihi > bitis):
             bitis = p.bitis_tarihi
-    # tahmini bitiş: kalan planlanan / haftalık yoğunluk
-    weekly = max(sum(s.gun and 1 for s in slots) or len(slots), 1)
-    # better: count unique weekdays with slots
-    weekly = max(len({s.gun for s in slots}) or 1, 1)
+    # tahmini bitiş: kalan planlanan / haftalık slot sayısı
+    weekly = max(len(slots), 1)
     remaining_sessions = max(sum(d['kalan'] for d in dersler), 0)
     weeks_left = (remaining_sessions / weekly) if weekly else 0
     tahmini = today + timedelta(days=int(weeks_left * 7)) if remaining_sessions else bitis

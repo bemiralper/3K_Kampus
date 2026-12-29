@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   websiteAdminApi,
   websiteCmsV2Api,
@@ -128,7 +129,7 @@ export default function CmsContentPanel({ onMessage }: Props) {
 
       <div className="wam-panel-body">
         {loading ? (
-          <div className="wam-empty">Yükleniyor…</div>
+          <PageLoadingCard variant="inline" label="İçerikler yükleniyor…" />
         ) : (
           <SortableList
             items={items}

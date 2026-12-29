@@ -3,6 +3,7 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import {
   AlertTriangle,
   Briefcase,
@@ -504,10 +505,7 @@ export default function GorevlendirmelerClient() {
       ) : null}
 
       {loading ? (
-        <div className="prs-state-box">
-          <Loader2 size={28} className="prs-spin" />
-          <p>Görevlendirmeler yükleniyor…</p>
-        </div>
+        <PageLoadingCard label="Görevlendirmeler yükleniyor…" />
       ) : !selectedYilId ? (
         <div className="prs-state-box">
           <div className="prs-state-icon" aria-hidden="true">

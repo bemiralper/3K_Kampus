@@ -2,7 +2,37 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { usePathname, useRouter, useSearchParams } from 'next/navigation';
-import { Database, Download, RefreshCw, Search } from 'lucide-react';
+import {
+  Activity,
+  Archive,
+  CalendarClock,
+  CheckCircle2,
+  ChevronUp,
+  Clock,
+  Database,
+  Download,
+  FileArchive,
+  FolderArchive,
+  HardDrive,
+  History,
+  Info,
+  Layers,
+  Lock,
+  Mail,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ScrollText,
+  Search,
+  Settings,
+  ShieldAlert,
+  ShieldCheck,
+  SlidersHorizontal,
+  Trash2,
+  Upload,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import PortalSelect from '@/components/ui/PortalSelect';
 import {
   analyzeBackup,
@@ -46,19 +76,21 @@ import {
 import {
   ACTION_LABELS,
   ConfirmDialog,
+  CopyChip,
   EmptyState,
   FREQUENCY_LABELS,
+  InlineSwitch,
   JobProgress,
   JsonPreview,
   KeyValue,
   KIND_LABELS,
-  MetricCard,
   PaginationBar,
   Panel,
   ProgressBar,
   STATUS_LABELS,
   StatusBadge,
   TableEmpty,
+  ToggleRow,
   cls,
   formatDate,
   type ConfirmOptions,
@@ -79,15 +111,42 @@ type Notice = { type: 'success' | 'error' | 'info'; text: string } | null;
 type ConfirmState = (ConfirmOptions & { resolve: (ok: boolean) => void }) | null;
 type ResourceTypes = Array<{ value: string; label: string }>;
 
-const TABS: Array<{ key: TabKey; label: string }> = [
-  { key: 'dashboard', label: 'Genel Durum' },
-  { key: 'manual', label: 'Manuel Yedek' },
-  { key: 'schedule', label: 'Otomatik Yedekleme' },
-  { key: 'resources', label: 'Kaynaklar' },
-  { key: 'history', label: 'Yedek Geçmişi' },
-  { key: 'restore', label: 'Geri Yükleme' },
-  { key: 'logs', label: 'Günlükler' },
-  { key: 'settings', label: 'Ayarlar' },
+type TabDef = {
+  key: TabKey;
+  label: string;
+  shortLabel: string;
+  icon: LucideIcon;
+  group: 'vault' | 'archive' | 'system';
+};
+
+const TABS: TabDef[] = [
+  { key: 'dashboard', label: 'Genel Durum', shortLabel: 'Özet', icon: ShieldCheck, group: 'vault' },
+  { key: 'manual', label: 'Manuel Yedek', shortLabel: 'Manuel', icon: Plus, group: 'vault' },
+  { key: 'schedule', label: 'Otomatik Yedek', shortLabel: 'Otomatik', icon: CalendarClock, group: 'vault' },
+  { key: 'history', label: 'Yedek Geçmişi', shortLabel: 'Geçmiş', icon: History, group: 'archive' },
+  { key: 'restore', label: 'Geri Yükleme', shortLabel: 'Kurtar', icon: RotateCcw, group: 'archive' },
+  { key: 'resources', label: 'Kaynaklar', shortLabel: 'Kaynaklar', icon: Layers, group: 'system' },
+  { key: 'logs', label: 'Günlükler', shortLabel: 'Günlükler', icon: ScrollText, group: 'system' },
+  { key: 'settings', label: 'Ayarlar', shortLabel: 'Ayarlar', icon: Settings, group: 'system' },
+];
+
+const NAV_GROUPS: Array<{ id: TabDef['group']; label: string }> = [
+  { id: 'vault', label: 'Kasa' },
+  { id: 'archive', label: 'Arşiv ve Kurtarma' },
+  { id: 'system', label: 'Sistem' },
+];
+
+const BACKUP_TYPE_CARDS: Array<{
+  key: string;
+  title: string;
+  description: string;
+  icon: LucideIcon;
+}> = [
+  { key: 'full', title: 'Tam yedek', description: 'Veritabanı, medya ve ayarlar', icon: Archive },
+  { key: 'database', title: 'Veritabanı', description: 'Yalnızca PostgreSQL verisi', icon: Database },
+  { key: 'files', title: 'Dosyalar', description: 'Medya ve yüklenen ekler', icon: FolderArchive },
+  { key: 'settings', title: 'Ayarlar', description: 'Sistem yapılandırmaları', icon: SlidersHorizontal },
+  { key: 'selected', title: 'Seçili kaynaklar', description: 'Özel kapsam belirle', icon: Layers },
 ];
 
 const LOG_PAGE_SIZE = 25;
@@ -145,10 +204,10 @@ function errorText(fallback: string, error?: string) {
 }
 
 function formatAge(seconds: number | null | undefined): string {
-  if (seconds == null) return 'hiç sinyal yok';
+  if (seconds == null) return 'sinyal yok';
   if (seconds < 90) return 'az önce';
   if (seconds < 3600) return `${Math.round(seconds / 60)} dk önce`;
-  if (seconds < 86400) return `${Math.round(seconds / 3600)} saat önce`;
+  if (seconds < 86400) return `${Math.round(seconds / 3600)} sa önce`;
   return `${Math.round(seconds / 86400)} gün önce`;
 }
 
@@ -190,7 +249,9 @@ export default function YedeklemeClient() {
   const [logsCount, setLogsCount] = useState(0);
 
   const [manualForm, setManualForm] = useState(emptyManual);
+  const [manualPickerQuery, setManualPickerQuery] = useState('');
   const [manualResource, setManualResource] = useState(emptyManualResource);
+  const [showAddResource, setShowAddResource] = useState(false);
   const [activeJob, setActiveJob] = useState<BackupJob | null>(null);
 
   const [resourceQuery, setResourceQuery] = useState('');
@@ -227,6 +288,7 @@ export default function YedeklemeClient() {
   const loadedTabs = useRef<Set<TabKey>>(new Set());
   const tabLoadSeq = useRef(0);
   const hydratedRef = useRef(false);
+  const mobileTabRefs = useRef<Partial<Record<TabKey, HTMLButtonElement | null>>>({});
 
   const askConfirm = useCallback(
     (options: ConfirmOptions) =>
@@ -251,6 +313,14 @@ export default function YedeklemeClient() {
     },
     [pathname, router, searchParams],
   );
+
+  // Scroll active mobile pill smoothly into view
+  useEffect(() => {
+    const el = mobileTabRefs.current[activeTab];
+    if (el && typeof el.scrollIntoView === 'function') {
+      el.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'center' });
+    }
+  }, [activeTab]);
 
   const encryptionUsable = Boolean(
     dashboard?.config.encryption_key_available && settings?.encryption_enabled !== false,
@@ -353,7 +423,6 @@ export default function YedeklemeClient() {
     return errorText('Günlükler yüklenemedi.', res.error);
   }, [logsAction, logsPage, logsQuery, logsSuccess]);
 
-  // Lazy per-tab loader: only fetches what the given tab needs
   const loadTab = useCallback(
     async (tab: TabKey) => {
       const loaders: Array<() => Promise<string | null>> = [];
@@ -372,7 +441,6 @@ export default function YedeklemeClient() {
     [loadArtifacts, loadDashboard, loadLogs, loadResources, loadRestoreCandidates, loadSchedule, loadSettings],
   );
 
-  // Initial lightweight load: dashboard + settings + active tab (not all 7 APIs at once)
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -398,7 +466,6 @@ export default function YedeklemeClient() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Load tab data lazily on first visit (race-safe: never strands tabLoading=true)
   useEffect(() => {
     if (!hydratedRef.current) return;
     if (loadedTabs.current.has(activeTab)) {
@@ -430,7 +497,6 @@ export default function YedeklemeClient() {
     if (errors.length > 0) setNotice({ type: 'error', text: errors[0] });
   }, [activeTab, loadDashboard, loadTab]);
 
-  // Debounced reactive filters (only when that tab has already been opened)
   useEffect(() => {
     if (!hydratedRef.current || !loadedTabs.current.has('resources')) return;
     const t = window.setTimeout(() => {
@@ -461,7 +527,6 @@ export default function YedeklemeClient() {
     return () => window.clearTimeout(t);
   }, [loadLogs]);
 
-  // Poll active job
   useEffect(() => {
     if (!activeJob || ['completed', 'failed', 'cancelled'].includes(activeJob.status)) return;
     const interval = window.setInterval(async () => {
@@ -593,7 +658,7 @@ export default function YedeklemeClient() {
 
     const payload = {
       kind: manualForm.kind,
-      resource_codes: manualForm.kind === 'selected' ? manualForm.resource_codes : undefined,
+      resource_codes: manualForm.resource_codes.length > 0 ? manualForm.resource_codes : undefined,
       encrypt: Boolean(manualForm.encrypt && encryptionUsable),
       compress: manualForm.compress,
     };
@@ -809,6 +874,7 @@ export default function YedeklemeClient() {
     if (res.success) {
       setNotice({ type: 'success', text: 'Manuel kaynak eklendi.' });
       setManualResource(emptyManualResource);
+      setShowAddResource(false);
       void loadResources();
       void loadDashboard();
     } else setNotice({ type: 'error', text: errorText('Kaynak eklenemedi.', res.error) });
@@ -1000,14 +1066,56 @@ export default function YedeklemeClient() {
     } else setNotice({ type: 'error', text: errorText('İş iptal edilemedi.', res.error) });
   };
 
+  // Computed helpers
+  const diskInfo = dashboard?.disk ?? null;
+  const diskUsedPct = useMemo(() => {
+    if (!diskInfo || !diskInfo.total_bytes) return 0;
+    return Math.min(100, Math.round((diskInfo.used_bytes / diskInfo.total_bytes) * 100));
+  }, [diskInfo]);
+  const diskTone: 'ok' | 'warn' | 'bad' = diskUsedPct >= 88 ? 'bad' : diskUsedPct >= 75 ? 'warn' : 'ok';
+
+  const activeJobsCount = dashboard?.active_jobs?.length ?? 0;
+  const schedulerEnabled = Boolean(dashboard?.automation?.enabled);
+  const schedulerOk = Boolean(dashboard?.automation?.scheduler_ok && !dashboard?.automation?.overdue);
+
   const selectedRestoreArtifact = useMemo(
     () => restoreCandidates.find((a) => a.id === restoreArtifactId) || artifacts.find((a) => a.id === restoreArtifactId),
     [artifacts, restoreArtifactId, restoreCandidates],
   );
-
   const schemaCompat = (analyzeData?.schema_compatibility || null) as SchemaCompat | null;
 
-  const kindOptions = useMemo(() => Object.entries(KIND_LABELS).map(([value, label]) => ({ value, label })), []);
+  const activeResources = useMemo(() => resources.filter((r) => r.is_active), [resources]);
+  const filteredManualResources = useMemo(() => {
+    const q = manualPickerQuery.trim().toLocaleLowerCase('tr-TR');
+    if (!q) return activeResources;
+    return activeResources.filter(
+      (r) =>
+        r.name.toLocaleLowerCase('tr-TR').includes(q) ||
+        r.code.toLocaleLowerCase('tr-TR').includes(q) ||
+        r.resource_type.toLocaleLowerCase('tr-TR').includes(q),
+    );
+  }, [activeResources, manualPickerQuery]);
+
+  const toggleManualResource = (code: string) => {
+    setManualForm((form) => {
+      const exists = form.resource_codes.includes(code);
+      return {
+        ...form,
+        resource_codes: exists
+          ? form.resource_codes.filter((c) => c !== code)
+          : [...form.resource_codes, code],
+      };
+    });
+  };
+
+  const tabCountBadge = (key: TabKey): number | null => {
+    if (key === 'history') return dashboard?.total_backups ?? (artifactCount || null);
+    if (key === 'resources') return dashboard?.resources.active ?? (activeResources.length || null);
+    if (key === 'logs') return logsCount > 0 ? logsCount : null;
+    if (key === 'dashboard' && activeJobsCount > 0) return activeJobsCount;
+    return null;
+  };
+
   const scheduleKindOptions = useMemo(
     () =>
       Object.entries(KIND_LABELS)
@@ -1015,7 +1123,6 @@ export default function YedeklemeClient() {
         .map(([value, label]) => ({ value, label })),
     [schedule?.kind],
   );
-  const frequencyOptions = useMemo(() => Object.entries(FREQUENCY_LABELS).map(([value, label]) => ({ value, label })), []);
   const resourceTypeFilterOptions = useMemo(
     () => [{ value: '', label: 'Tüm türler' }, ...resourceTypes.map((t) => ({ value: t.value, label: t.label }))],
     [resourceTypes],
@@ -1045,7 +1152,7 @@ export default function YedeklemeClient() {
   );
   const restoreSelectOptions = useMemo(
     () => [
-      { value: '', label: 'Yedek seçin' },
+      { value: '', label: 'Tamamlanmış bir arşiv seçin' },
       ...restoreCandidates.map((artifact) => ({
         value: String(artifact.id),
         label: `${artifact.filename} · ${formatDate(artifact.started_at)}`,
@@ -1057,1028 +1164,1543 @@ export default function YedeklemeClient() {
     () => [{ value: '', label: 'Tüm işlemler' }, ...Object.entries(ACTION_LABELS).map(([value, label]) => ({ value, label }))],
     [],
   );
-  const logsSuccessOptions = useMemo(
-    () => [
-      { value: '', label: 'Tüm sonuçlar' },
-      { value: 'success', label: 'Başarılı' },
-      { value: 'error', label: 'Hatalı' },
-    ],
-    [],
-  );
 
   const exportLogsHref = useMemo(
     () => logsExportUrl({ action: logsAction, success: logsSuccess, q: logsQuery.trim() }),
     [logsAction, logsQuery, logsSuccess],
   );
 
+  const restoreStep = !restoreArtifactId ? 1 : analyzeData || dryRunData ? 3 : 2;
+  const resourceInactiveCount = useMemo(() => resources.filter((r) => !r.is_active).length, [resources]);
+  const resourceDefaultCount = useMemo(() => resources.filter((r) => r.is_default).length, [resources]);
+
+  const lastRunStatus = dashboard?.schedule.last_run_status;
+  const lastRunLabel =
+    lastRunStatus === 'completed'
+      ? 'Son çalışma başarılı'
+      : lastRunStatus === 'failed'
+        ? 'Son çalışma başarısız'
+        : dashboard?.schedule.last_run_at
+          ? (STATUS_LABELS[lastRunStatus || ''] || lastRunStatus || 'Beklemede')
+          : 'Henüz çalışma yok';
+
+  const latestErrorOpen = Boolean(dashboard?.last_error.error_message && !dashboard?.last_error.resolved);
+
   return (
-    <div className="yedekleme-page">
-      <header className="yedekleme-hero">
-        <div className="yedekleme-hero-left">
-          <div className="yedekleme-hero-icon" aria-hidden="true">
-            <Database size={24} />
+    <div className="bv-root">
+      {/* ── Split Command Masthead ── */}
+      <header className="bv-masthead">
+        <div className="bv-masthead-main">
+          <div className="bv-masthead-brand">
+            <div className="bv-vault-mark" aria-hidden="true">
+              <ShieldCheck size={22} strokeWidth={2.1} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <h1 className="bv-masthead-title">Yedekleme ve Kurtarma</h1>
+              <p className="bv-masthead-sub">Veritabanı, medya ve yapılandırma arşivi</p>
+            </div>
           </div>
-          <div>
-            <h1>Platform Yedekleme</h1>
-            <p>Veritabanı, medya ve yapılandırma arşiv yönetimi</p>
+
+          <div className="bv-masthead-actions">
+            <button
+              type="button"
+              className="bv-vault-btn-primary"
+              onClick={() => switchTab('manual')}
+            >
+              <Plus size={15} strokeWidth={2.4} />
+              <span>Yeni Yedek</span>
+            </button>
+            <button
+              type="button"
+              className="bv-vault-btn-ghost"
+              onClick={() => void handleRefresh()}
+              disabled={loading || tabLoading || Boolean(busyKey)}
+              aria-label="Yenile"
+              title="Verileri yenile"
+            >
+              <RefreshCw size={15} className={cls((loading || tabLoading) && 'bv-spin')} />
+            </button>
           </div>
         </div>
-        <button
-          type="button"
-          className="yedekleme-btn"
-          onClick={() => void handleRefresh()}
-          disabled={loading || tabLoading || Boolean(busyKey)}
-        >
-          <RefreshCw size={14} />
-          <span>Yenile</span>
-        </button>
+
+        <div className="bv-telemetry" aria-label="Canlı kasa durumu">
+          <span className="bv-tchip">
+            <span className={cls('bv-tchip-dot', dashboard?.schedule.enabled ? 'is-ok' : '')} aria-hidden="true" />
+            <span>
+              Otomatik: {dashboard?.schedule.enabled ? `Aktif · ${formatScheduleClock(dashboard.schedule.hour, dashboard.schedule.minute)}` : 'Kapalı'}
+            </span>
+          </span>
+
+          {schedulerEnabled && (
+            <span className="bv-tchip">
+              <span className={cls('bv-tchip-dot', schedulerOk ? 'is-ok' : 'is-bad')} aria-hidden="true" />
+              <span>Zamanlayıcı: {dashboard?.automation?.scheduler_ok ? 'Çalışıyor' : 'Sinyal yok'}</span>
+            </span>
+          )}
+
+          {diskInfo && (
+            <span className="bv-tchip" title={`${formatBytes(diskInfo.used_bytes)} / ${formatBytes(diskInfo.total_bytes)} dolu`}>
+              <HardDrive size={12} aria-hidden="true" />
+              <span>{formatBytes(diskInfo.free_bytes)} boş</span>
+              <span className="bv-tchip-meter" aria-hidden="true">
+                <span
+                  className={cls(diskTone === 'bad' && 'is-bad', diskTone === 'warn' && 'is-warn')}
+                  style={{ width: `${diskUsedPct}%` }}
+                />
+              </span>
+            </span>
+          )}
+
+          <span className="bv-tchip">
+            <Lock size={12} aria-hidden="true" />
+            <span>Şifreleme: {encryptionUsable ? 'Hazır' : 'Kapalı'}</span>
+          </span>
+
+          {activeJobsCount > 0 && (
+            <span className="bv-tchip">
+              <span className="bv-tchip-dot is-warn" aria-hidden="true" />
+              <span>{activeJobsCount} iş sürüyor</span>
+            </span>
+          )}
+        </div>
       </header>
 
+      {/* ── Notice Banner ── */}
       {notice && (
-        <div className={cls('yedekleme-notice', `yedekleme-notice--${notice.type}`)} role={notice.type === 'error' ? 'alert' : 'status'}>
-          <span>{notice.text}</span>
-          <button type="button" onClick={() => setNotice(null)} aria-label="Mesajı kapat">×</button>
+        <div
+          className={cls('bv-notice', `bv-notice--${notice.type}`)}
+          role={notice.type === 'error' ? 'alert' : 'status'}
+        >
+          <div className="bv-notice-body">
+            {notice.type === 'success' ? (
+              <CheckCircle2 size={16} aria-hidden="true" />
+            ) : notice.type === 'error' ? (
+              <ShieldAlert size={16} aria-hidden="true" />
+            ) : (
+              <Info size={16} aria-hidden="true" />
+            )}
+            <span>{notice.text}</span>
+          </div>
+          <button type="button" className="bv-notice-close" onClick={() => setNotice(null)} aria-label="Mesajı kapat">
+            <X size={15} />
+          </button>
         </div>
       )}
 
-      <nav className="yedekleme-tabs" role="tablist" aria-label="Yedekleme sekmeleri">
-        {TABS.map((tab) => (
-          <button
-            key={tab.key}
-            type="button"
-            role="tab"
-            aria-selected={activeTab === tab.key}
-            className={cls('yedekleme-tab', activeTab === tab.key && 'is-active')}
-            onClick={() => switchTab(tab.key)}
-          >
-            {tab.label}
-          </button>
-        ))}
-      </nav>
+      {/* ── Workspace Console Shell ── */}
+      <div className="bv-shell">
+        {/* Mobile / Tablet Scrollable Pill Strip */}
+        <nav className="bv-nav-mobile" role="tablist" aria-label="Yedekleme sekmeleri">
+          {TABS.map((tab) => {
+            const Icon = tab.icon;
+            const count = tabCountBadge(tab.key);
+            const active = activeTab === tab.key;
+            return (
+              <button
+                key={tab.key}
+                ref={(el) => { mobileTabRefs.current[tab.key] = el; }}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={cls('bv-nav-pill', active && 'is-active')}
+                onClick={() => switchTab(tab.key)}
+              >
+                <Icon size={14} strokeWidth={2} />
+                <span>{tab.shortLabel}</span>
+                {count != null && <span className="bv-nav-pill-count">{count}</span>}
+              </button>
+            );
+          })}
+        </nav>
 
-      {loading || tabLoading ? (
-        <section className="yedekleme-card yedekleme-empty" role="status" aria-live="polite">
-          Yedekleme verileri yükleniyor…
-        </section>
-      ) : (
-        <>
-          {activeTab === 'dashboard' && (
-            <section className="yedekleme-section">
-              <div className="yedekleme-grid yedekleme-grid--metrics">
-                <MetricCard label="Toplam yedek" value={String(dashboard?.total_backups ?? 0)} detail="Tamamlanmış arşiv" />
-                <MetricCard label="Toplam boyut" value={formatBytes(dashboard?.total_size_bytes ?? 0)} detail={dashboard?.config.local_root || 'Yerel depolama'} />
-                <MetricCard
-                  label="Otomatik durum"
-                  value={dashboard?.schedule.enabled ? 'Aktif' : 'Kapalı'}
-                  detail={
-                    dashboard?.schedule.enabled
-                      ? `${FREQUENCY_LABELS[dashboard.schedule.frequency] || dashboard.schedule.frequency} ${formatScheduleTime(dashboard.schedule.hour, dashboard.schedule.minute)}`
-                      : 'Zamanlama yok'
-                  }
-                  tone={dashboard?.schedule.enabled ? 'success' : 'muted'}
-                />
-                <MetricCard
-                  label="Son otomatik çalışma"
-                  value={
-                    dashboard?.schedule.last_run_status === 'completed'
-                      ? 'Başarılı'
-                      : dashboard?.schedule.last_run_status === 'failed'
-                        ? 'Başarısız'
-                        : dashboard?.schedule.last_run_at
-                          ? (STATUS_LABELS[dashboard.schedule.last_run_status || ''] || dashboard.schedule.last_run_status || '—')
-                          : 'Henüz yok'
-                  }
-                  detail={
-                    dashboard?.schedule.last_run_at
-                      ? formatDate(dashboard.schedule.last_run_at)
-                      : 'Şimdi Çalıştır veya cron sonrası görünür'
-                  }
-                  tone={
-                    dashboard?.schedule.last_run_status === 'completed'
-                      ? 'success'
-                      : dashboard?.schedule.last_run_status === 'failed'
-                        ? 'danger'
-                        : 'muted'
-                  }
-                />
-                <MetricCard
-                  label="Son başarılı işlem"
-                  value={ACTION_LABELS[dashboard?.last_success.action || ''] || dashboard?.last_success.action || '-'}
-                  detail={formatDate(dashboard?.last_success.created_at)}
-                  tone="success"
-                />
-                {dashboard?.disk && (
-                  <MetricCard
-                    label="Yedek diski"
-                    value={`${formatBytes(dashboard.disk.free_bytes)} boş`}
-                    detail={`${formatBytes(dashboard.disk.used_bytes)} / ${formatBytes(dashboard.disk.total_bytes)} dolu`}
-                    tone={dashboard.disk.free_bytes < dashboard.disk.total_bytes * 0.1 ? 'danger' : 'default'}
-                  />
-                )}
-                {dashboard?.automation?.enabled && (
-                  <MetricCard
-                    label="Zamanlayıcı"
-                    value={dashboard.automation.scheduler_ok ? 'Çalışıyor' : 'Sinyal yok'}
-                    detail={`Son kontrol: ${formatAge(dashboard.automation.scheduler_age_seconds)}`}
-                    tone={dashboard.automation.scheduler_ok && !dashboard.automation.overdue ? 'success' : 'danger'}
-                  />
-                )}
-              </div>
-
-              <div className="yedekleme-grid yedekleme-grid--two">
-                <article className="yedekleme-summary-card">
-                  <div className="yedekleme-summary-head">
-                    <span className="yedekleme-summary-label">Son Yedek</span>
-                    {dashboard?.latest_backup && <StatusBadge status={dashboard.latest_backup.status} />}
-                  </div>
-                  <div className="yedekleme-summary-value">
-                    {dashboard?.latest_backup?.filename || 'Henüz tamamlanmış yedek yok'}
-                  </div>
-                  <p className="yedekleme-summary-detail">
-                    {dashboard?.latest_backup
-                      ? `${formatDate(dashboard.latest_backup.started_at)} · ${formatBytes(dashboard.latest_backup.size_bytes)}`
-                      : 'İlk yedeği Manuel Yedek sekmesinden oluşturabilirsiniz.'}
-                  </p>
-                </article>
-
-                <article
-                  className={cls(
-                    'yedekleme-summary-card',
-                    Boolean(dashboard?.last_error.error_message && !dashboard.last_error.resolved) && 'is-danger',
-                  )}
-                >
-                  <div className="yedekleme-summary-head">
-                    <span className="yedekleme-summary-label">
-                      {dashboard?.last_error.resolved ? 'Son Hata (Giderildi)' : 'Son Hata'}
-                    </span>
-                    {dashboard?.last_error.error_message ? (
-                      <span className={cls('yedekleme-badge', dashboard.last_error.resolved ? 'yedekleme-badge--neutral' : 'yedekleme-badge--danger')}>
-                        {dashboard.last_error.resolved ? 'Giderildi' : 'Açık'}
-                      </span>
-                    ) : (
-                      <span className="yedekleme-badge yedekleme-badge--success">Temiz</span>
-                    )}
-                  </div>
-                  <div className="yedekleme-summary-value">
-                    {dashboard?.last_error.error_message || 'Kayıtlı hata yok'}
-                  </div>
-                  <p className="yedekleme-summary-detail">
-                    {dashboard?.last_error.created_at
-                      ? `${formatDate(dashboard.last_error.created_at)}${dashboard.last_error.resolved ? ' · sonrasında başarılı işlem var' : ''}`
-                      : 'Tüm yedekleme işlemleri sorunsuz.'}
-                  </p>
-                </article>
-              </div>
-
-              {(dashboard?.automation?.warnings?.length ?? 0) > 0 && (
-                <div className="yedekleme-callout yedekleme-callout--danger" role="alert">
-                  <strong>Otomatik yedek uyarısı</strong>
-                  {dashboard!.automation!.warnings.map((warning) => (
-                    <p key={warning}>{warning}</p>
-                  ))}
-                </div>
-              )}
-
-              {(dashboard?.active_jobs?.length ?? 0) > 0 && (
-                <Panel title="Devam Eden İşler" description="Yedekleme veya geri yükleme sürüyorsa ilerleme burada görünür">
-                  <div className="yedekleme-stack">
-                    {dashboard!.active_jobs!.map((job) => (
-                      <JobProgress key={job.id} job={job} onCancel={handleCancelJob} busy={busyKey === `cancel-job-${job.id}`} />
-                    ))}
-                    <button type="button" className="yedekleme-btn" onClick={handleCleanupStaleJobs} disabled={busyKey === 'cleanup-jobs'}>
-                      Takılı işleri temizle
-                    </button>
-                  </div>
-                </Panel>
-              )}
-
-              <div className="yedekleme-grid yedekleme-grid--two">
-                <Panel title="Son Yedek Detayı" description="En güncel tamamlanmış arşiv">
-                  {dashboard?.latest_backup ? (
-                    <div className="yedekleme-stack">
-                      <div className="yedekleme-title-row">
-                        <strong>{dashboard.latest_backup.filename}</strong>
-                        <StatusBadge status={dashboard.latest_backup.status} />
-                      </div>
-                      <KeyValue label="Tür" value={KIND_LABELS[dashboard.latest_backup.kind] || dashboard.latest_backup.kind} />
-                      <KeyValue label="Boyut" value={formatBytes(dashboard.latest_backup.size_bytes)} />
-                      <KeyValue label="Şifreli" value={dashboard.latest_backup.encrypted ? 'Evet' : 'Hayır'} />
-                      <KeyValue label="Doğrulama Kodu (SHA-256)" value={dashboard.latest_backup.checksum || '-'} mono />
-                      <button
-                        type="button"
-                        className="yedekleme-btn yedekleme-btn--primary"
-                        onClick={() => handleDownload(dashboard.latest_backup!)}
-                        disabled={busyKey === `download-${dashboard.latest_backup.id}`}
-                      >
-                        Son Yedeği İndir
-                      </button>
-                    </div>
-                  ) : (
-                    <EmptyState text="Henüz tamamlanmış yedek yok." />
-                  )}
-                </Panel>
-
-                <Panel title="Sistem Özeti" description="Kaynak ve ayar durumu">
-                  <div className="yedekleme-stack">
-                    <KeyValue label="Aktif kaynak" value={`${dashboard?.resources.active ?? 0} / ${dashboard?.resources.total ?? 0}`} />
-                    <KeyValue label="Format" value={dashboard?.config.format_version || '2.0'} />
-                    <KeyValue label="Şifreleme anahtarı" value={dashboard?.config.encryption_key_available ? 'Hazır' : 'Eksik'} />
-                    <KeyValue label="Anahtar izi" value={dashboard?.config.key_fingerprint || '-'} mono />
-                    <KeyValue
-                      label="Uzak depo (S3)"
-                      value={
-                        dashboard?.remote?.enabled
-                          ? `Etkin${dashboard.remote.bucket ? ` (${dashboard.remote.bucket})` : ''}`
-                          : 'Kapalı (yalnız yerel disk)'
-                      }
-                    />
-                    <KeyValue
-                      label="Korunan en az yedek"
-                      value={dashboard?.retention?.min_keep ? `${dashboard.retention.min_keep} başarılı veritabanı yedeği` : 'Kapalı'}
-                    />
-                    <div className="yedekleme-actions">
-                      <button className="yedekleme-btn yedekleme-btn--primary" type="button" onClick={() => switchTab('manual')}>
-                        Manuel Yedek Oluştur
-                      </button>
-                      <button className="yedekleme-btn" type="button" onClick={handlePurge} disabled={busyKey === 'purge'}>
-                        {busyKey === 'purge' ? 'Uygulanıyor…' : 'Saklama kuralını uygula'}
-                      </button>
-                    </div>
-                  </div>
-                </Panel>
-              </div>
-            </section>
-          )}
-
-          {activeTab === 'manual' && (
-            <section className="yedekleme-grid yedekleme-grid--two">
-              <Panel title="Manuel Yedek" description="İstediğiniz yedek türünü ve kaynakları seçin">
-                <div className="yedekleme-stack">
-                  <div className="yedekleme-form-grid">
-                    <div className="yedekleme-field">
-                      <span>Yedek türü</span>
-                      <PortalSelect
-                        ariaLabel="Yedek türü"
-                        value={manualForm.kind}
-                        onChange={(value) => setManualForm((form) => ({ ...form, kind: value }))}
-                        options={kindOptions}
-                      />
-                    </div>
-                    <label className="yedekleme-check">
-                      <input
-                        type="checkbox"
-                        checked={manualForm.encrypt && encryptionUsable}
-                        disabled={!encryptionUsable}
-                        onChange={(event) => setManualForm((form) => ({ ...form, encrypt: event.target.checked }))}
-                      />
-                      Şifrele (AES-256)
-                    </label>
-                    <label className="yedekleme-check">
-                      <input
-                        type="checkbox"
-                        checked={manualForm.compress}
-                        onChange={(event) => setManualForm((form) => ({ ...form, compress: event.target.checked }))}
-                      />
-                      Sıkıştır
-                    </label>
-                  </div>
-                  {!dashboard?.config.encryption_key_available ? (
-                    <p className="yedekleme-help">
-                      Şifreleme için sunucuda <code>BACKUP_ENCRYPTION_KEY</code> tanımlı olmalı.
-                    </p>
-                  ) : settings?.encryption_enabled === false ? (
-                    <p className="yedekleme-help">Şifreleme Ayarlar sekmesinde kapalı.</p>
-                  ) : null}
-
-                  <label className="yedekleme-field">
-                    <span>Kaynaklar</span>
-                    <select
-                      className="yedekleme-multiselect"
-                      multiple
-                      value={manualForm.resource_codes}
-                      onChange={(event) => {
-                        const selected = Array.from(event.target.selectedOptions).map((option) => option.value);
-                        setManualForm((form) => ({ ...form, resource_codes: selected }));
-                      }}
-                    >
-                      {resources.filter((resource) => resource.is_active).map((resource) => (
-                        <option key={resource.code} value={resource.code}>
-                          {resource.name} ({resource.code})
-                        </option>
-                      ))}
-                    </select>
-                    <small>Seçili kaynaklar türünde zorunludur; diğer türlerde kapsamı daraltmak için kullanılabilir.</small>
-                  </label>
-
-                  <div className="yedekleme-actions">
-                    <button
-                      className="yedekleme-btn yedekleme-btn--primary"
-                      type="button"
-                      onClick={handleCreateBackup}
-                      disabled={busyKey === 'create' || (manualForm.kind === 'selected' && manualForm.resource_codes.length === 0)}
-                    >
-                      {busyKey === 'create' ? 'Başlatılıyor…' : 'Yedek Oluştur'}
-                    </button>
-                  </div>
-                  <p className="yedekleme-help">Büyük yedekler arka planda sürer; sayfadan ayrılsanız da tamamlanır.</p>
-                </div>
-              </Panel>
-
-              <Panel title="İş Durumu" description="Oluşturma ilerlemesi">
-                {activeJob ? (
-                  <JobProgress job={activeJob} onCancel={handleCancelJob} busy={busyKey === `cancel-job-${activeJob.id}`} />
-                ) : (
-                  <EmptyState text="Henüz çalışan yedekleme işi yok." />
-                )}
-              </Panel>
-            </section>
-          )}
-
-          {activeTab === 'schedule' && (
-            <section className="yedekleme-grid yedekleme-grid--two">
-              <Panel title="Otomatik Yedekleme" description="Zamanlama ve saklama ayarları">
-                {schedule ? (
-                  <div className="yedekleme-form-grid">
-                    <div className="yedekleme-field">
-                      <span>Sıklık</span>
-                      <PortalSelect
-                        ariaLabel="Sıklık"
-                        value={schedule.frequency}
-                        onChange={(value) =>
-                          setSchedule((current) =>
-                            current ? { ...current, frequency: value, enabled: value !== 'off' } : current,
-                          )
-                        }
-                        options={frequencyOptions}
-                      />
-                    </div>
-                    <div className="yedekleme-field">
-                      <span>Yedek türü</span>
-                      <PortalSelect
-                        ariaLabel="Zamanlanmış yedek türü"
-                        value={schedule.kind}
-                        onChange={(value) => setSchedule({ ...schedule, kind: value })}
-                        options={scheduleKindOptions}
-                      />
-                    </div>
-                    <label className="yedekleme-field yedekleme-field--full">
-                      <span>Çalışma saati (24 saat)</span>
-                      <input
-                        type="time"
-                        step={60}
-                        value={formatScheduleClock(schedule.hour, schedule.minute)}
-                        onChange={(event) => {
-                          const parsed = parseTimeInputValue(event.target.value);
-                          if (!parsed) return;
-                          setSchedule({ ...schedule, hour: parsed.hour, minute: parsed.minute });
-                        }}
-                      />
-                      <small>
-                        Sunucu yerel saati · seçili: {formatScheduleTime(schedule.hour, schedule.minute)} — örn. 03:00 gece, 15:00 öğleden sonra
-                      </small>
-                    </label>
-                    <label className="yedekleme-field">
-                      <span>En fazla arşiv</span>
-                      <input
-                        type="number"
-                        min={1}
-                        max={500}
-                        aria-invalid={Boolean(formErrors.max_artifacts)}
-                        value={schedule.max_artifacts}
-                        onChange={(event) => {
-                          setSchedule({ ...schedule, max_artifacts: Number(event.target.value) });
-                          if (formErrors.max_artifacts) setFormErrors((prev) => ({ ...prev, max_artifacts: '' }));
-                        }}
-                      />
-                      {formErrors.max_artifacts && <span className="yedekleme-field-error">{formErrors.max_artifacts}</span>}
-                    </label>
-                    <label className="yedekleme-check">
-                      <input
-                        type="checkbox"
-                        checked={schedule.auto_delete_old}
-                        onChange={(event) => setSchedule({ ...schedule, auto_delete_old: event.target.checked })}
-                      />
-                      {schedule.max_age_days
-                        ? `${schedule.max_age_days} gün içindeki fazla kopyaları da sil`
-                        : 'Eski arşivleri otomatik sil'}
-                    </label>
-                    <label className="yedekleme-check yedekleme-field--full">
-                      <input
-                        type="checkbox"
-                        checked={schedule.encrypt && encryptionUsable}
-                        disabled={!encryptionUsable}
-                        onChange={(event) => setSchedule({ ...schedule, encrypt: event.target.checked })}
-                      />
-                      Otomatik yedekleri şifrele{!encryptionUsable && ' (anahtar veya ayar kapalı)'}
-                    </label>
-                    <div className="yedekleme-actions yedekleme-field--full">
-                      <button type="button" className="yedekleme-btn yedekleme-btn--primary" onClick={handleSaveSchedule} disabled={busyKey === 'schedule'}>
-                        {busyKey === 'schedule' ? 'Kaydediliyor…' : 'Zamanlamayı Kaydet'}
-                      </button>
-                      <button type="button" className="yedekleme-btn" onClick={handleRunScheduleNow} disabled={busyKey === 'schedule-run'}>
-                        {busyKey === 'schedule-run' ? 'Başlatılıyor…' : 'Şimdi Çalıştır'}
-                      </button>
-                      {schedule.frequency !== 'off' && schedule.enabled && (
-                        <button type="button" className="yedekleme-btn yedekleme-btn--danger" onClick={handleStopSchedule} disabled={busyKey === 'schedule-stop'}>
-                          {busyKey === 'schedule-stop' ? 'Durduruluyor…' : 'Otomatiği Durdur'}
-                        </button>
-                      )}
-                    </div>
-                    <p className="yedekleme-help yedekleme-field--full">
-                      {schedule.max_age_days
-                        ? `${schedule.max_age_days} günden eski günlük yedekler her gece 04:00’te ve her başarılı otomatik yedekten sonra silinir.${dashboard?.retention?.min_keep ? ` Yedekler art arda başarısız olsa da en yeni ${dashboard.retention.min_keep} başarılı veritabanı yedeği korunur.` : ''} Haftalık medya yedeği bu süreye girmez; son 2 kopya, en fazla 21 gün tutulur. Aynı turda eski sistem logları, hata kayıtları ve ${schedule.chat_attachment_days || 30} günden eski sohbet eki dosyaları da temizlenir. Sohbet metni kalır.`
-                        : 'Yaş sınırı kapalı; yedekler yalnızca sayı sınırına göre silinir.'}
-                      {' '}Gelecekteki otomatik çalıştırmaları durdurmak için <strong>Otomatiği Durdur</strong> veya sıklığı <strong>Kapalı</strong> yapıp kaydedin.
-                    </p>
-                  </div>
-                ) : (
-                  <EmptyState text="Zamanlama bilgisi yüklenemedi." />
-                )}
-              </Panel>
-              <Panel title="Çalışma Bilgisi" description="Son sonuç ve cron">
-                <div className="yedekleme-stack">
-                  <div
-                    className={cls(
-                      'yedekleme-callout',
-                      schedule?.last_run_status === 'completed' && 'yedekleme-callout--success',
-                      schedule?.last_run_status === 'failed' && 'yedekleme-callout--danger',
-                      !schedule?.last_run_at && 'yedekleme-callout--muted',
-                    )}
+        {/* Desktop Vertical Navigation Rail */}
+        <aside className="bv-rail" aria-label="Yedekleme bölümleri">
+          {NAV_GROUPS.map((group) => (
+            <div key={group.id} className="bv-rail-group">
+              <p className="bv-rail-group-label">{group.label}</p>
+              {TABS.filter((t) => t.group === group.id).map((tab) => {
+                const Icon = tab.icon;
+                const count = tabCountBadge(tab.key);
+                const active = activeTab === tab.key;
+                return (
+                  <button
+                    key={tab.key}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    className={cls('bv-rail-item', active && 'is-active')}
+                    onClick={() => switchTab(tab.key)}
                   >
-                    <strong>Son çalışma sonucu</strong>
-                    {!schedule?.last_run_at ? (
-                      <p>Henüz otomatik veya “Şimdi Çalıştır” ile bir çalışma yok.</p>
-                    ) : (
-                      <>
-                        <p>
-                          <StatusBadge status={schedule.last_run_status || 'pending'} /> {formatDate(schedule.last_run_at)}
-                        </p>
-                        <p>{schedule.last_run_message || '-'}</p>
-                        {schedule.last_run_artifact && (
-                          <p>
-                            Dosya: <code>{schedule.last_run_artifact.filename}</code> ({formatBytes(schedule.last_run_artifact.size_bytes || 0)})
-                          </p>
-                        )}
-                      </>
-                    )}
+                    <span className="bv-rail-item-left">
+                      <Icon size={16} strokeWidth={2} />
+                      <span>{tab.label}</span>
+                    </span>
+                    {count != null && <span className="bv-rail-count">{count}</span>}
+                  </button>
+                );
+              })}
+            </div>
+          ))}
+        </aside>
+
+        {/* Main Content Stage */}
+        <main className="bv-stage">
+          {loading || tabLoading ? (
+            <div className="bv-skeleton" role="status" aria-live="polite">
+              Yedekleme verileri yükleniyor…
+            </div>
+          ) : (
+            <>
+              {/* ── TAB 1: GENEL DURUM ── */}
+              {activeTab === 'dashboard' && (
+                <div className="bv-stack-lg">
+                  {/* Balanced 4-Column Health Strip (no orphan card) */}
+                  <div className="bv-kpi-row">
+                    <article className="bv-stat">
+                      <div className="bv-stat-top">
+                        <span className="bv-stat-label">Toplam Arşiv</span>
+                        <span className="bv-stat-icon" aria-hidden="true"><Archive size={16} /></span>
+                      </div>
+                      <div className="bv-stat-value">
+                        {dashboard?.total_backups ?? 0} · {formatBytes(dashboard?.total_size_bytes ?? 0)}
+                      </div>
+                      <div className="bv-stat-meta">
+                        <span className="bv-stat-truncate" title={dashboard?.config.local_root || 'Yerel depolama'}>
+                          {dashboard?.config.local_root || 'Yerel depolama'}
+                        </span>
+                      </div>
+                    </article>
+
+                    <article className="bv-stat">
+                      <div className="bv-stat-top">
+                        <span className="bv-stat-label">Otomatik Plan</span>
+                        <span className={cls('bv-stat-icon', dashboard?.schedule.enabled ? 'is-ok' : '')} aria-hidden="true">
+                          <CalendarClock size={16} />
+                        </span>
+                      </div>
+                      <div className="bv-stat-value">
+                        {dashboard?.schedule.enabled
+                          ? `${FREQUENCY_LABELS[dashboard.schedule.frequency] || dashboard.schedule.frequency} ${formatScheduleClock(dashboard.schedule.hour, dashboard.schedule.minute)}`
+                          : 'Kapalı'}
+                      </div>
+                      <div className="bv-stat-meta">
+                        <span className="bv-stat-truncate">{lastRunLabel}</span>
+                      </div>
+                    </article>
+
+                    <article className="bv-stat">
+                      <div className="bv-stat-top">
+                        <span className="bv-stat-label">Zamanlayıcı</span>
+                        <span
+                          className={cls(
+                            'bv-stat-icon',
+                            !schedulerEnabled ? '' : schedulerOk ? 'is-ok' : 'is-bad',
+                          )}
+                          aria-hidden="true"
+                        >
+                          <Activity size={16} />
+                        </span>
+                      </div>
+                      <div className="bv-stat-value">
+                        {!schedulerEnabled
+                          ? 'Devre dışı'
+                          : dashboard?.automation?.scheduler_ok
+                            ? 'Çalışıyor'
+                            : 'Sinyal yok'}
+                      </div>
+                      <div className="bv-stat-meta">
+                        <span className="bv-stat-truncate">
+                          {schedulerEnabled
+                            ? `Kontrol: ${formatAge(dashboard?.automation?.scheduler_age_seconds)}`
+                            : `Son işlem: ${ACTION_LABELS[dashboard?.last_success.action || ''] || '-'}`}
+                        </span>
+                      </div>
+                    </article>
+
+                    <article className="bv-stat">
+                      <div className="bv-stat-top">
+                        <span className="bv-stat-label">Disk Kapasitesi</span>
+                        <span
+                          className={cls(
+                            'bv-stat-icon',
+                            diskTone === 'bad' ? 'is-bad' : diskTone === 'warn' ? 'is-warn' : 'is-ok',
+                          )}
+                          aria-hidden="true"
+                        >
+                          <HardDrive size={16} />
+                        </span>
+                      </div>
+                      <div className="bv-stat-value">
+                        {diskInfo ? `${formatBytes(diskInfo.free_bytes)} boş` : 'Ölçülmedi'}
+                      </div>
+                      {diskInfo ? (
+                        <div className="bv-stack" style={{ gap: 5 }}>
+                          <div className="bv-disk-bar" aria-label={`Disk doluluk yüzde ${diskUsedPct}`}>
+                            <span
+                              className={cls(diskTone === 'bad' && 'is-bad', diskTone === 'warn' && 'is-warn')}
+                              style={{ width: `${diskUsedPct}%` }}
+                            />
+                          </div>
+                          <div className="bv-stat-meta">
+                            <span>{formatBytes(diskInfo.used_bytes)} / {formatBytes(diskInfo.total_bytes)}</span>
+                            <span>%{diskUsedPct}</span>
+                          </div>
+                        </div>
+                      ) : (
+                        <div className="bv-stat-meta"><span>Bilgi yok</span></div>
+                      )}
+                    </article>
                   </div>
-                  {activeJob && (
-                    <div className="yedekleme-callout">
-                      <strong>Bu oturumdaki iş</strong>
-                      <JobProgress job={activeJob} onCancel={handleCancelJob} busy={busyKey === `cancel-job-${activeJob.id}`} />
-                    </div>
-                  )}
-                  <KeyValue label="Plan durumu" value={schedule?.enabled && schedule.frequency !== 'off' ? 'Aktif' : 'Kapalı'} />
-                  <KeyValue label="Zamanlayıcı son kontrol" value={formatAge(dashboard?.automation?.scheduler_age_seconds)} />
-                  <KeyValue label="Sonraki çalışma" value={formatDate(dashboard?.automation?.next_run_at)} />
-                  <KeyValue
-                    label="Plan"
-                    value={
-                      schedule && schedule.frequency !== 'off'
-                        ? `${FREQUENCY_LABELS[schedule.frequency] || schedule.frequency} ${formatScheduleTime(schedule.hour, schedule.minute)}`
-                        : '-'
-                    }
-                  />
+
+                  {/* Automation Warnings */}
                   {(dashboard?.automation?.warnings?.length ?? 0) > 0 && (
-                    <div className="yedekleme-callout yedekleme-callout--danger">
+                    <div className="bv-callout bv-callout--danger" role="alert">
+                      <strong>Otomatik yedek uyarısı</strong>
                       {dashboard!.automation!.warnings.map((warning) => (
                         <p key={warning}>{warning}</p>
                       ))}
                     </div>
                   )}
-                  <p className="yedekleme-help">
-                    Saat 24 saat formatındadır (00–23), sunucu saati Europe/Istanbul. Zamanlayıcı 5 dakikada bir kontrol eder; başarısız deneme 15 dakika sonra yeniden denenir.
-                  </p>
-                  <KeyValue label="Sunucu (systemd)" value="sudo ./backend/scripts/install-backup-cron.sh" mono />
-                  <KeyValue label="Docker production" value="communication-cron servisi (otomatik)" />
-                  <KeyValue label="Docker geliştirme" value="docker compose -f docker-compose.dev.yml --profile backup up -d backup-scheduler" mono />
-                </div>
-              </Panel>
-            </section>
-          )}
 
-          {activeTab === 'resources' && (
-            <section className="yedekleme-section">
-              <Panel title="Kaynaklar" description="Yedeklenecek sistem kaynakları">
-                <div className="yedekleme-toolbar">
-                  <div className="yedekleme-search-wrap">
-                    <Search size={15} aria-hidden="true" />
-                    <input
-                      className="yedekleme-input"
-                      aria-label="Kaynak ara"
-                      value={resourceQuery}
-                      onChange={(event) => setResourceQuery(event.target.value)}
-                      placeholder="Kaynak ara…"
-                    />
+                  {/* Active Jobs */}
+                  {activeJobsCount > 0 && (
+                    <Panel
+                      title="Devam Eden İşler"
+                      description="Çalışan yedekleme veya geri yükleme ilerlemesi"
+                      icon={<Activity size={17} />}
+                      action={
+                        <button type="button" className="bv-btn bv-btn--sm" onClick={handleCleanupStaleJobs} disabled={busyKey === 'cleanup-jobs'}>
+                          Takılı işleri temizle
+                        </button>
+                      }
+                    >
+                      <div className="bv-stack">
+                        {dashboard!.active_jobs!.map((job) => (
+                          <JobProgress key={job.id} job={job} onCancel={handleCancelJob} busy={busyKey === `cancel-job-${job.id}`} />
+                        ))}
+                      </div>
+                    </Panel>
+                  )}
+
+                  {/* Asymmetric 7fr / 5fr Workspace */}
+                  <div className="bv-asymmetric">
+                    <div className="bv-stack-lg">
+                      <Panel
+                        title="Son Yedek Kasası"
+                        description="En güncel tamamlanmış arşiv ve hızlı işlemler"
+                        icon={<FileArchive size={17} />}
+                        action={dashboard?.latest_backup && <StatusBadge status={dashboard.latest_backup.status} />}
+                      >
+                        {dashboard?.latest_backup ? (
+                          <div className="bv-archive-hero">
+                            <div className="bv-archive-file">
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <p className="bv-archive-name">{dashboard.latest_backup.filename}</p>
+                                <div className="bv-archive-tags">
+                                  <span className="bv-chip">
+                                    {KIND_LABELS[dashboard.latest_backup.kind] || dashboard.latest_backup.kind}
+                                  </span>
+                                  <span className="bv-chip">{formatBytes(dashboard.latest_backup.size_bytes)}</span>
+                                  <span className="bv-chip">
+                                    <Clock size={12} aria-hidden="true" />
+                                    {formatDate(dashboard.latest_backup.started_at)}
+                                  </span>
+                                  <span className="bv-chip">
+                                    <Lock size={12} aria-hidden="true" />
+                                    {dashboard.latest_backup.encrypted ? 'Şifreli' : 'Şifresiz'}
+                                  </span>
+                                </div>
+                              </div>
+                            </div>
+
+                            {dashboard.latest_backup.checksum && (
+                              <CopyChip label="SHA-256" value={dashboard.latest_backup.checksum} />
+                            )}
+
+                            <div className="bv-actions">
+                              <button
+                                type="button"
+                                className="bv-btn bv-btn--primary"
+                                onClick={() => handleDownload(dashboard.latest_backup!)}
+                                disabled={busyKey === `download-${dashboard.latest_backup.id}`}
+                              >
+                                <Download size={14} />
+                                <span>{busyKey === `download-${dashboard.latest_backup.id}` ? 'İndiriliyor…' : 'İndir'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="bv-btn"
+                                onClick={() => handleVerify(dashboard.latest_backup!)}
+                                disabled={busyKey === `verify-${dashboard.latest_backup.id}`}
+                              >
+                                <ShieldCheck size={14} />
+                                <span>{busyKey === `verify-${dashboard.latest_backup.id}` ? 'Doğrulanıyor…' : 'Doğrula'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                className="bv-btn"
+                                onClick={() => selectForRestore(dashboard.latest_backup!)}
+                              >
+                                <RotateCcw size={14} />
+                                <span>Geri Yükle</span>
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <EmptyState text="Henüz tamamlanmış yedek yok. İlk yedeği Manuel Yedek bölümünden oluşturabilirsiniz." />
+                        )}
+                      </Panel>
+
+                      {/* Slim Diagnostic Strip (Son Hata) */}
+                      <div className={cls('bv-diag-strip', latestErrorOpen ? 'is-bad' : !dashboard?.last_error.error_message && 'is-ok')}>
+                        <div className="bv-diag-copy">
+                          <p className="bv-diag-title">
+                            {dashboard?.last_error.error_message
+                              ? dashboard.last_error.resolved
+                                ? 'Son hata (giderildi)'
+                                : 'Açık hata kaydı'
+                              : 'Hata kaydı yok'}
+                          </p>
+                          <p className="bv-diag-msg">
+                            {dashboard?.last_error.error_message || 'Tüm yedekleme işlemleri sorunsuz tamamlandı.'}
+                          </p>
+                          {dashboard?.last_error.created_at && (
+                            <p className="bv-diag-msg" style={{ opacity: 0.8 }}>
+                              {formatDate(dashboard.last_error.created_at)}
+                              {dashboard.last_error.resolved ? ' · sonrasında başarılı işlem var' : ''}
+                            </p>
+                          )}
+                        </div>
+                        <span
+                          className={cls(
+                            'bv-badge',
+                            latestErrorOpen
+                              ? 'bv-badge--danger'
+                              : dashboard?.last_error.error_message
+                                ? 'bv-badge--neutral'
+                                : 'bv-badge--success',
+                          )}
+                        >
+                          <span className="bv-badge-dot" aria-hidden="true" />
+                          {latestErrorOpen ? 'Açık' : dashboard?.last_error.error_message ? 'Giderildi' : 'Temiz'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Right Column: System Ledger */}
+                    <Panel title="Kasa Özellikleri" description="Kaynak, şifreleme ve saklama özeti" icon={<Database size={17} />}>
+                      <div className="bv-stack">
+                        <div className="bv-kv-list">
+                          <KeyValue
+                            label="Son başarılı işlem"
+                            value={ACTION_LABELS[dashboard?.last_success.action || ''] || dashboard?.last_success.action || '-'}
+                          />
+                          <KeyValue label="İşlem tarihi" value={formatDate(dashboard?.last_success.created_at)} />
+                          <KeyValue label="Aktif kaynak" value={`${dashboard?.resources.active ?? 0} / ${dashboard?.resources.total ?? 0}`} />
+                          <KeyValue label="Format sürümü" value={dashboard?.config.format_version || '2.0'} />
+                          <KeyValue label="Şifreleme anahtarı" value={dashboard?.config.encryption_key_available ? 'Hazır' : 'Eksik'} />
+                          <KeyValue
+                            label="Uzak depo (S3)"
+                            value={
+                              dashboard?.remote?.enabled
+                                ? `Etkin${dashboard.remote.bucket ? ` (${dashboard.remote.bucket})` : ''}`
+                                : 'Kapalı (yalnız yerel)'
+                            }
+                          />
+                          <KeyValue
+                            label="En az korunan"
+                            value={dashboard?.retention?.min_keep ? `${dashboard.retention.min_keep} veritabanı yedeği` : 'Kapalı'}
+                          />
+                        </div>
+
+                        {dashboard?.config.key_fingerprint && (
+                          <CopyChip label="Anahtar izi" value={dashboard.config.key_fingerprint} />
+                        )}
+
+                        <div className="bv-actions" style={{ marginTop: 4 }}>
+                          <button type="button" className="bv-btn bv-btn--primary" onClick={() => switchTab('manual')}>
+                            <Plus size={14} />
+                            <span>Manuel Yedek</span>
+                          </button>
+                          <button type="button" className="bv-btn" onClick={handlePurge} disabled={busyKey === 'purge'}>
+                            {busyKey === 'purge' ? 'Uygulanıyor…' : 'Saklama Uygula'}
+                          </button>
+                        </div>
+                      </div>
+                    </Panel>
                   </div>
-                  <PortalSelect
-                    ariaLabel="Kaynak türü filtresi"
-                    size="sm"
-                    value={resourceType}
-                    onChange={setResourceType}
-                    options={resourceTypeFilterOptions}
-                  />
-                  <PortalSelect
-                    ariaLabel="Kaynak durum filtresi"
-                    size="sm"
-                    value={resourceActive}
-                    onChange={setResourceActive}
-                    options={resourceActiveOptions}
-                  />
-                  <button type="button" className="yedekleme-btn yedekleme-btn--primary" onClick={handleSyncResources} disabled={busyKey === 'sync-resources'}>
-                    {busyKey === 'sync-resources' ? 'Eşitleniyor…' : 'Kaynakları Eşitle'}
-                  </button>
                 </div>
-                <div className="yedekleme-table-wrap yedekleme-table-wrap--resources">
-                  <table className="yedekleme-table yedekleme-rtable">
-                    <thead>
-                      <tr>
-                        <th>Ad</th>
-                        <th>Tür</th>
-                        <th>Açıklama</th>
-                        <th>Aktif</th>
-                        <th>Varsayılan</th>
-                        <th>Şifrele</th>
-                        <th>Sıkıştır</th>
-                        <th>Öncelik</th>
-                        <th>Geri yüklenir</th>
-                        <th>İşlem</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {resources.map((resource) => (
-                        <tr key={resource.id}>
-                          <td className="is-primary" data-label="Ad">
-                            <strong>{resource.name}</strong>
-                            <small>{resource.code}</small>
-                          </td>
-                          <td data-label="Tür"><span className="yedekleme-badge yedekleme-badge--neutral">{resource.resource_type}</span></td>
-                          <td className="is-block yedekleme-table-description" data-label="Açıklama">{resource.description || '-'}</td>
-                          {([
-                            ['is_active', 'Aktif'],
-                            ['is_default', 'Varsayılan'],
-                            ['encrypt', 'Şifrele'],
-                            ['compress', 'Sıkıştır'],
-                          ] as const).map(([field, label]) => (
-                            <td key={field} data-label={label}>
-                              <input
-                                type="checkbox"
-                                aria-label={`${resource.name} — ${label}`}
-                                checked={resource[field]}
-                                disabled={busyKey === `resource-${resource.id}`}
-                                onChange={(event) => handleResourcePatch(resource, { [field]: event.target.checked })}
-                              />
-                            </td>
-                          ))}
-                          <td data-label="Öncelik">
-                            <input
-                              className="yedekleme-number-input"
-                              type="number"
-                              aria-label={`${resource.name} — Öncelik`}
-                              value={resource.priority}
-                              disabled={busyKey === `resource-${resource.id}`}
-                              onChange={(event) => handleResourcePatch(resource, { priority: Number(event.target.value) })}
-                            />
-                          </td>
-                          <td data-label="Geri yüklenir">
-                            <input
-                              type="checkbox"
-                              aria-label={`${resource.name} — Geri yüklenir`}
-                              checked={resource.is_restorable}
-                              disabled={busyKey === `resource-${resource.id}`}
-                              onChange={(event) => handleResourcePatch(resource, { is_restorable: event.target.checked })}
-                            />
-                          </td>
-                          <td className="is-actions" data-label="İşlem">
+              )}
+
+              {/* ── TAB 2: MANUEL YEDEK ── */}
+              {activeTab === 'manual' && (
+                <div className="bv-asymmetric">
+                  <Panel
+                    title="Yeni Manuel Yedek"
+                    description="Yedek kapsamını seçin, gerekirse belirli kaynaklarla daraltın"
+                    icon={<Plus size={17} />}
+                  >
+                    <div className="bv-stack-lg">
+                      <div className="bv-field">
+                        <span className="bv-field-label">Yedek türü</span>
+                        <div className="bv-type-grid" role="radiogroup" aria-label="Yedek türü">
+                          {BACKUP_TYPE_CARDS.map((card) => {
+                            const Icon = card.icon;
+                            const selected = manualForm.kind === card.key;
+                            return (
+                              <button
+                                key={card.key}
+                                type="button"
+                                role="radio"
+                                aria-checked={selected}
+                                className={cls('bv-type-card', selected && 'is-selected')}
+                                onClick={() => setManualForm((form) => ({ ...form, kind: card.key }))}
+                              >
+                                <span className="bv-type-card-icon" aria-hidden="true">
+                                  <Icon size={16} />
+                                </span>
+                                <span style={{ minWidth: 0 }}>
+                                  <strong>{card.title}</strong>
+                                  <small>{card.description}</small>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+
+                      <div className="bv-form-grid">
+                        <ToggleRow
+                          label="Şifrele (AES-256)"
+                          description={
+                            !dashboard?.config.encryption_key_available
+                              ? 'BACKUP_ENCRYPTION_KEY eksik'
+                              : settings?.encryption_enabled === false
+                                ? 'Ayarlarda kapalı'
+                                : 'Arşiv şifrelenerek saklanır'
+                          }
+                          checked={manualForm.encrypt && encryptionUsable}
+                          disabled={!encryptionUsable}
+                          onChange={(checked) => setManualForm((form) => ({ ...form, encrypt: checked }))}
+                        />
+                        <ToggleRow
+                          label="Sıkıştır (ZIP)"
+                          description="Disk alanından tasarruf sağlar"
+                          checked={manualForm.compress}
+                          onChange={(checked) => setManualForm((form) => ({ ...form, compress: checked }))}
+                        />
+                      </div>
+
+                      <div className="bv-field">
+                        <div className="bv-title-row">
+                          <span className="bv-field-label">
+                            Kaynak seçimi ({manualForm.resource_codes.length} seçili)
+                          </span>
+                          <div className="bv-actions">
                             <button
                               type="button"
-                              className="yedekleme-link-btn yedekleme-link-btn--danger"
-                              onClick={() => handleDeactivateResource(resource)}
-                              disabled={!resource.is_active || busyKey === `resource-${resource.id}`}
+                              className="bv-link-btn"
+                              onClick={() =>
+                                setManualForm((form) => ({
+                                  ...form,
+                                  resource_codes: activeResources.map((r) => r.code),
+                                }))
+                              }
                             >
-                              Pasifleştir
+                              Tümünü seç
                             </button>
-                          </td>
-                        </tr>
-                      ))}
-                      {resources.length === 0 && <TableEmpty colSpan={10} text="Kaynak bulunamadı." />}
-                    </tbody>
-                  </table>
-                </div>
-              </Panel>
-
-              <Panel title="Manuel Kaynak Ekle" description="Silme yoktur; gerekirse kaynak pasifleştirilir">
-                <div className="yedekleme-form-grid yedekleme-form-grid--wide">
-                  <label className="yedekleme-field">
-                    <span>Kod</span>
-                    <input
-                      aria-invalid={Boolean(formErrors.resource_code)}
-                      value={manualResource.code}
-                      onChange={(event) => {
-                        setManualResource((form) => ({ ...form, code: event.target.value }));
-                        if (formErrors.resource_code) setFormErrors((prev) => ({ ...prev, resource_code: '' }));
-                      }}
-                      placeholder="manual_resource"
-                    />
-                    {formErrors.resource_code && <span className="yedekleme-field-error">{formErrors.resource_code}</span>}
-                  </label>
-                  <label className="yedekleme-field">
-                    <span>Ad</span>
-                    <input
-                      aria-invalid={Boolean(formErrors.resource_name)}
-                      value={manualResource.name}
-                      onChange={(event) => {
-                        setManualResource((form) => ({ ...form, name: event.target.value }));
-                        if (formErrors.resource_name) setFormErrors((prev) => ({ ...prev, resource_name: '' }));
-                      }}
-                    />
-                    {formErrors.resource_name && <span className="yedekleme-field-error">{formErrors.resource_name}</span>}
-                  </label>
-                  <div className="yedekleme-field">
-                    <span>Tür</span>
-                    <PortalSelect
-                      ariaLabel="Yeni kaynak türü"
-                      value={manualResource.resource_type}
-                      onChange={(value) => setManualResource((form) => ({ ...form, resource_type: value }))}
-                      options={resourceCreateTypeOptions}
-                    />
-                  </div>
-                  <label className="yedekleme-field">
-                    <span>Öncelik</span>
-                    <input type="number" value={manualResource.priority} onChange={(event) => setManualResource((form) => ({ ...form, priority: Number(event.target.value) }))} />
-                  </label>
-                  <label className="yedekleme-field yedekleme-field--full">
-                    <span>Açıklama</span>
-                    <textarea value={manualResource.description} onChange={(event) => setManualResource((form) => ({ ...form, description: event.target.value }))} rows={3} />
-                  </label>
-                  <label className="yedekleme-check"><input type="checkbox" checked={manualResource.encrypt} onChange={(event) => setManualResource((form) => ({ ...form, encrypt: event.target.checked }))} /> Şifrele</label>
-                  <label className="yedekleme-check"><input type="checkbox" checked={manualResource.compress} onChange={(event) => setManualResource((form) => ({ ...form, compress: event.target.checked }))} /> Sıkıştır</label>
-                  <label className="yedekleme-check"><input type="checkbox" checked={manualResource.is_restorable} onChange={(event) => setManualResource((form) => ({ ...form, is_restorable: event.target.checked }))} /> Geri yüklenebilir</label>
-                </div>
-                <button type="button" className="yedekleme-btn yedekleme-btn--primary" onClick={handleCreateResource} disabled={busyKey === 'create-resource'}>
-                  {busyKey === 'create-resource' ? 'Ekleniyor…' : 'Kaynak Ekle'}
-                </button>
-              </Panel>
-            </section>
-          )}
-
-          {activeTab === 'history' && (
-            <section className="yedekleme-section">
-              <Panel title="Yedek Geçmişi" description={`${artifactCount} kayıt · arşivleri arayın, doğrulayın, indirin veya geri yüklemeye hazırlayın`}>
-                <div className="yedekleme-toolbar">
-                  <div className="yedekleme-search-wrap">
-                    <Search size={15} aria-hidden="true" />
-                    <input
-                      className="yedekleme-input"
-                      aria-label="Yedek ara"
-                      value={historyQuery}
-                      onChange={(event) => {
-                        setHistoryQuery(event.target.value);
-                        setHistoryPage(1);
-                      }}
-                      placeholder="Dosya veya doğrulama kodu ara…"
-                    />
-                  </div>
-                  <PortalSelect
-                    ariaLabel="Yedek durum filtresi"
-                    size="sm"
-                    value={historyStatus}
-                    onChange={(value) => {
-                      setHistoryStatus(value);
-                      setHistoryPage(1);
-                    }}
-                    options={historyStatusOptions}
-                  />
-                  <PortalSelect
-                    ariaLabel="Yedek tür filtresi"
-                    size="sm"
-                    value={historyKind}
-                    onChange={(value) => {
-                      setHistoryKind(value);
-                      setHistoryPage(1);
-                    }}
-                    options={historyKindOptions}
-                  />
-                </div>
-                <div className="yedekleme-table-wrap yedekleme-table-wrap--history">
-                  <table className="yedekleme-table yedekleme-rtable">
-                    <thead>
-                      <tr>
-                        <th>Dosya</th>
-                        <th>Durum</th>
-                        <th>Tür</th>
-                        <th>Boyut</th>
-                        <th>Tarih</th>
-                        <th>İşlemler</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {artifacts.map((artifact) => (
-                        <tr key={artifact.id}>
-                          <td className="is-primary" data-label="Dosya">
-                            <strong>{artifact.filename}</strong>
-                            <small>{artifact.checksum || '-'}</small>
-                            {artifact.remote_replicated === true && (
-                              <span className="yedekleme-badge yedekleme-badge--success" style={{ marginTop: 4 }}>Uzak (S3) kopyalı</span>
+                            {manualForm.resource_codes.length > 0 && (
+                              <button
+                                type="button"
+                                className="bv-link-btn bv-link-btn--danger"
+                                onClick={() => setManualForm((form) => ({ ...form, resource_codes: [] }))}
+                              >
+                                Temizle
+                              </button>
                             )}
-                            {artifact.remote_replicated === false && (
-                              <span className="yedekleme-badge yedekleme-badge--warning" style={{ marginTop: 4 }}>S3 kopya başarısız</span>
-                            )}
-                          </td>
-                          <td className="yedekleme-nowrap" data-label="Durum"><StatusBadge status={artifact.status} /></td>
-                          <td className="yedekleme-nowrap" data-label="Tür">{KIND_LABELS[artifact.kind] || artifact.kind}</td>
-                          <td className="yedekleme-nowrap" data-label="Boyut">{formatBytes(artifact.size_bytes)}</td>
-                          <td className="yedekleme-nowrap" data-label="Tarih">{formatDate(artifact.started_at)}</td>
-                          <td className="is-actions" data-label="İşlemler">
-                            <div className="yedekleme-actions">
-                              <button type="button" className="yedekleme-link-btn" onClick={() => handlePreview(artifact)} disabled={artifact.status !== 'completed' || busyKey === `preview-${artifact.id}`}>Ön izleme</button>
-                              <button type="button" className="yedekleme-link-btn" onClick={() => handleDownload(artifact)} disabled={artifact.status !== 'completed'}>İndir</button>
-                              <button type="button" className="yedekleme-link-btn" onClick={() => handleVerify(artifact)} disabled={artifact.status !== 'completed'}>Doğrula</button>
-                              <button type="button" className="yedekleme-link-btn" onClick={() => selectForRestore(artifact)} disabled={artifact.status !== 'completed'}>Geri yükle</button>
-                              {(artifact.status === 'failed' || artifact.status === 'cancelled') && (
-                                <button type="button" className="yedekleme-link-btn" onClick={() => handleRetryBackup(artifact)} disabled={busyKey === 'create'}>Yeniden dene</button>
-                              )}
-                              <button type="button" className="yedekleme-link-btn yedekleme-link-btn--danger" onClick={() => handleDeleteBackup(artifact)}>Sil</button>
+                          </div>
+                        </div>
+
+                        <div className="bv-picker-box">
+                          <div className="bv-picker-head">
+                            <div className="bv-search" style={{ flex: '1 1 180px' }}>
+                              <Search size={14} aria-hidden="true" />
+                              <input
+                                className="bv-input"
+                                style={{ height: 34 }}
+                                value={manualPickerQuery}
+                                onChange={(e) => setManualPickerQuery(e.target.value)}
+                                placeholder="Kaynak ara…"
+                                aria-label="Kaynak listesinde ara"
+                              />
                             </div>
-                          </td>
-                        </tr>
-                      ))}
-                      {artifacts.length === 0 && <TableEmpty colSpan={6} text="Yedek kaydı bulunamadı." />}
-                    </tbody>
-                  </table>
-                </div>
-                <PaginationBar page={historyPage} pageSize={HISTORY_PAGE_SIZE} total={artifactCount} onChange={setHistoryPage} />
-              </Panel>
+                          </div>
+                          <div className="bv-picker-list">
+                            {filteredManualResources.map((resource) => {
+                              const checked = manualForm.resource_codes.includes(resource.code);
+                              return (
+                                <label
+                                  key={resource.code}
+                                  className={cls('bv-picker-item', checked && 'is-checked')}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={checked}
+                                    onChange={() => toggleManualResource(resource.code)}
+                                  />
+                                  <span className="bv-picker-item-copy">
+                                    <strong>{resource.name}</strong>
+                                    <small>{resource.code}</small>
+                                  </span>
+                                </label>
+                              );
+                            })}
+                            {filteredManualResources.length === 0 && (
+                              <div className="bv-field-help" style={{ gridColumn: '1 / -1', padding: 12, textAlign: 'center' }}>
+                                Eşleşen aktif kaynak yok.
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <p className="bv-field-help">
+                          “Seçili kaynaklar” türünde en az bir seçim zorunludur; diğer türlerde boş bırakırsanız tüm varsayılan kaynaklar yedeklenir.
+                        </p>
+                      </div>
 
-              {previewData && (
-                <Panel title={`Ön İzleme: ${previewArtifact?.filename || ''}`} description="Manifest ve içerik özeti">
-                  <JsonPreview data={previewData} />
-                </Panel>
+                      <div className="bv-actions">
+                        <button
+                          className="bv-btn bv-btn--primary"
+                          type="button"
+                          onClick={handleCreateBackup}
+                          disabled={busyKey === 'create' || (manualForm.kind === 'selected' && manualForm.resource_codes.length === 0)}
+                        >
+                          <Archive size={15} />
+                          <span>{busyKey === 'create' ? 'Başlatılıyor…' : 'Yedek Oluştur'}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </Panel>
+
+                  <Panel title="Canlı İş Durumu" description="Büyük yedekler arka planda tamamlanır" icon={<Activity size={17} />}>
+                    {activeJob ? (
+                      <JobProgress job={activeJob} onCancel={handleCancelJob} busy={busyKey === `cancel-job-${activeJob.id}`} />
+                    ) : (
+                      <EmptyState text="Şu anda çalışan yedekleme işi yok. Başlattığınızda canlı ilerleme yüzdesi ve aşaması burada görünür." />
+                    )}
+                  </Panel>
+                </div>
               )}
-            </section>
-          )}
 
-          {activeTab === 'restore' && (
-            <section className="yedekleme-grid yedekleme-grid--two">
-              <Panel title="Geri Yükleme" description="Önce analiz ve deneme çalıştırın, sonra açık onay verin">
-                <div className="yedekleme-stack">
-                  <label className="yedekleme-field">
-                    <span>İndirilmiş yedeği yükle (.zip / .zip.enc)</span>
-                    <input
-                      type="file"
-                      accept=".zip,.enc,application/zip"
-                      disabled={busyKey === 'upload'}
-                      onChange={(event) => {
-                        const file = event.target.files?.[0] || null;
-                        void handleUploadBackup(file);
-                        event.target.value = '';
-                      }}
-                    />
-                    <small>Bilgisayara indirdiğiniz v2 yedeği buradan sisteme kaydedilir; ardından analiz, ön kontrol ve geri yükleme yapılır.</small>
-                  </label>
-                  <div className="yedekleme-field">
-                    <span>Yedek seçin ({restoreCandidates.length} tamamlanmış arşiv)</span>
-                    <PortalSelect
-                      ariaLabel="Geri yüklenecek yedek"
-                      value={restoreArtifactId ? String(restoreArtifactId) : ''}
-                      onChange={(val) => {
-                        setRestoreArtifactId(val ? Number(val) : '');
-                        setAnalyzeData(null);
-                        setDryRunData(null);
-                      }}
-                      options={restoreSelectOptions}
-                    />
-                  </div>
-                  {selectedRestoreArtifact && (
-                    <div className="yedekleme-inline-summary">
-                      <StatusBadge status={selectedRestoreArtifact.status} />
-                      <span>{formatBytes(selectedRestoreArtifact.size_bytes)}</span>
-                      <span>{KIND_LABELS[selectedRestoreArtifact.kind] || selectedRestoreArtifact.kind}</span>
-                    </div>
-                  )}
-                  <div className="yedekleme-actions">
-                    <button type="button" className="yedekleme-btn" onClick={handleAnalyze} disabled={!restoreArtifactId || busyKey === 'analyze'}>
-                      {busyKey === 'analyze' ? 'Analiz ediliyor…' : 'Analiz Et'}
-                    </button>
-                    <button type="button" className="yedekleme-btn" onClick={handleDryRun} disabled={!restoreArtifactId || busyKey === 'dry-run'}>
-                      {busyKey === 'dry-run' ? 'Kontrol ediliyor…' : 'Ön Kontrol (Deneme)'}
-                    </button>
-                  </div>
-                  <label className="yedekleme-field">
-                    <span>Güvenlik onayı için büyük harfle RESTORE yazın</span>
-                    <input value={restoreConfirm} onChange={(event) => setRestoreConfirm(event.target.value)} placeholder="RESTORE" autoComplete="off" />
-                    <small>Yanlışlıkla geri yüklemeyi önlemek için sabit onay metnidir.</small>
-                  </label>
-                  {activeJob?.action === 'restore' && activeJob.status === 'running' ? (
-                    <JobProgress job={activeJob} onCancel={handleCancelJob} busy={busyKey === `cancel-job-${activeJob.id}`} />
-                  ) : busyKey === 'restore' || restoreProgress > 0 ? (
-                    <ProgressBar value={restoreProgress || 10} />
-                  ) : null}
-                  <button
-                    type="button"
-                    className="yedekleme-btn yedekleme-btn--danger"
-                    onClick={handleRestore}
-                    disabled={!restoreArtifactId || restoreConfirm !== 'RESTORE' || busyKey === 'restore'}
-                  >
-                    Geri Yüklemeyi Başlat
-                  </button>
-                </div>
-              </Panel>
-              <div className="yedekleme-stack">
-                <Panel title="Geri Yükleme İş Durumu" description="Aşama, yüzde ve hata mesajı">
-                  {activeJob?.action === 'restore' ? (
-                    <JobProgress job={activeJob} onCancel={handleCancelJob} busy={busyKey === `cancel-job-${activeJob.id}`} />
-                  ) : (
-                    <EmptyState text="Geri yükleme başlatıldığında ilerleme burada görünür. Günlükler sekmesinde adım adım kayıt tutulur." />
-                  )}
-                </Panel>
-                <Panel title="Analiz Paneli" description="Yedek içeriği, şema uyumu ve risk özeti">
-                  {schemaCompat && (
-                    <div
-                      className={cls(
-                        'yedekleme-callout',
-                        schemaCompat.status === 'match' && 'yedekleme-callout--success',
-                        schemaCompat.status === 'mismatch' && 'yedekleme-callout--warning',
-                        schemaCompat.status === 'unknown' && 'yedekleme-callout--muted',
-                      )}
-                      style={{ marginBottom: 12 }}
-                    >
+              {/* ── TAB 3: OTOMATİK YEDEKLEME ── */}
+              {activeTab === 'schedule' && (
+                <div className="bv-stack-lg">
+                  <div className={cls('bv-schedule-banner', schedule?.enabled && schedule.frequency !== 'off' && 'is-on')}>
+                    <div className="bv-schedule-banner-copy">
                       <strong>
-                        {schemaCompat.status === 'match'
-                          ? 'Şema / Migration uyumlu'
-                          : schemaCompat.status === 'mismatch'
-                            ? 'Şema / Migration farkı tespit edildi'
-                            : 'Migration imzası yok (eski arşiv)'}
+                        {schedule?.enabled && schedule.frequency !== 'off'
+                          ? `Plan aktif · ${FREQUENCY_LABELS[schedule.frequency] || schedule.frequency} ${formatScheduleTime(schedule.hour, schedule.minute)}`
+                          : 'Otomatik yedekleme kapalı'}
                       </strong>
-                      {schemaCompat.warnings && schemaCompat.warnings.length > 0 ? (
-                        schemaCompat.warnings.map((w) => <p key={w}>{w}</p>)
-                      ) : schemaCompat.status === 'match' ? (
-                        <p>Yedek ve mevcut sistem aynı migration seviyesinde ({schemaCompat.current_migrations?.count ?? '-'} migration).</p>
-                      ) : (
-                        <p>Django sürümü: yedek {schemaCompat.backup_django_version || '-'} / mevcut {schemaCompat.current_django_version || '-'}.</p>
+                      <small>
+                        Sonraki çalışma: {formatDate(dashboard?.automation?.next_run_at)} · Kontrol: {formatAge(dashboard?.automation?.scheduler_age_seconds)}
+                      </small>
+                    </div>
+                    <div className="bv-actions">
+                      <button type="button" className="bv-btn" onClick={handleRunScheduleNow} disabled={busyKey === 'schedule-run'}>
+                        {busyKey === 'schedule-run' ? 'Başlatılıyor…' : 'Şimdi Çalıştır'}
+                      </button>
+                      {schedule && schedule.frequency !== 'off' && schedule.enabled && (
+                        <button type="button" className="bv-btn bv-btn--danger" onClick={handleStopSchedule} disabled={busyKey === 'schedule-stop'}>
+                          {busyKey === 'schedule-stop' ? 'Durduruluyor…' : 'Durdur'}
+                        </button>
                       )}
                     </div>
-                  )}
-                  {analyzeData ? <JsonPreview data={analyzeData} /> : <EmptyState text="Analiz sonucu henüz yok." />}
-                </Panel>
-                <Panel title="Ön Kontrol Sonucu" description="Geri yükleme öncesi deneme kontrolü (veriler değişmez)">
-                  {dryRunData ? <JsonPreview data={dryRunData} /> : <EmptyState text="Ön kontrol sonucu henüz yok." />}
-                </Panel>
-              </div>
-            </section>
-          )}
+                  </div>
 
-          {activeTab === 'logs' && (
-            <section className="yedekleme-section">
-              <Panel title="Günlükler" description={`${logsCount} işlem kaydı`}>
-                <div className="yedekleme-toolbar">
-                  <div className="yedekleme-search-wrap">
-                    <Search size={15} aria-hidden="true" />
-                    <input
-                      className="yedekleme-input"
-                      aria-label="Günlük içinde ara"
-                      value={logsQuery}
-                      onChange={(event) => {
-                        setLogsQuery(event.target.value);
+                  <div className="bv-asymmetric">
+                    <Panel title="Zamanlama Ayarları" description="Plan sıklığı, saat ve saklama sınırları" icon={<CalendarClock size={17} />}>
+                      {schedule ? (
+                        <div className="bv-stack-lg">
+                          <div className="bv-field">
+                            <span className="bv-field-label">Çalışma sıklığı</span>
+                            <div className="bv-seg" role="radiogroup" aria-label="Sıklık">
+                              {Object.entries(FREQUENCY_LABELS).map(([value, label]) => (
+                                <button
+                                  key={value}
+                                  type="button"
+                                  role="radio"
+                                  aria-checked={schedule.frequency === value}
+                                  className={cls('bv-seg-btn', schedule.frequency === value && 'is-active')}
+                                  onClick={() =>
+                                    setSchedule((current) =>
+                                      current ? { ...current, frequency: value, enabled: value !== 'off' } : current,
+                                    )
+                                  }
+                                >
+                                  {label}
+                                </button>
+                              ))}
+                            </div>
+                          </div>
+
+                          <div className="bv-form-grid">
+                            <div className="bv-field">
+                              <span className="bv-field-label">Yedek türü</span>
+                              <PortalSelect
+                                ariaLabel="Zamanlanmış yedek türü"
+                                value={schedule.kind}
+                                onChange={(value) => setSchedule({ ...schedule, kind: value })}
+                                options={scheduleKindOptions}
+                              />
+                            </div>
+                            <label className="bv-field">
+                              <span className="bv-field-label">Çalışma saati (24s)</span>
+                              <input
+                                className="bv-input"
+                                type="time"
+                                step={60}
+                                value={formatScheduleClock(schedule.hour, schedule.minute)}
+                                onChange={(event) => {
+                                  const parsed = parseTimeInputValue(event.target.value);
+                                  if (!parsed) return;
+                                  setSchedule({ ...schedule, hour: parsed.hour, minute: parsed.minute });
+                                }}
+                              />
+                              <small className="bv-field-help">Europe/Istanbul · {formatScheduleTime(schedule.hour, schedule.minute)}</small>
+                            </label>
+                            <label className="bv-field">
+                              <span className="bv-field-label">En fazla arşiv</span>
+                              <input
+                                className="bv-input"
+                                type="number"
+                                min={1}
+                                max={500}
+                                aria-invalid={Boolean(formErrors.max_artifacts)}
+                                value={schedule.max_artifacts}
+                                onChange={(event) => {
+                                  setSchedule({ ...schedule, max_artifacts: Number(event.target.value) });
+                                  if (formErrors.max_artifacts) setFormErrors((prev) => ({ ...prev, max_artifacts: '' }));
+                                }}
+                              />
+                              {formErrors.max_artifacts && <span className="bv-field-error">{formErrors.max_artifacts}</span>}
+                            </label>
+                          </div>
+
+                          <div className="bv-stack">
+                            <ToggleRow
+                              label={
+                                schedule.max_age_days
+                                  ? `${schedule.max_age_days} gün içindeki fazla kopyaları otomatik sil`
+                                  : 'Eski arşivleri otomatik sil'
+                              }
+                              description="Sayı sınırı aşıldığında en eski arşivler temizlenir"
+                              checked={schedule.auto_delete_old}
+                              onChange={(checked) => setSchedule({ ...schedule, auto_delete_old: checked })}
+                            />
+                            <ToggleRow
+                              label="Otomatik yedekleri şifrele"
+                              description={!encryptionUsable ? 'Anahtar eksik veya ayarlarda kapalı' : 'AES-256 şifreleme uygular'}
+                              checked={schedule.encrypt && encryptionUsable}
+                              disabled={!encryptionUsable}
+                              onChange={(checked) => setSchedule({ ...schedule, encrypt: checked })}
+                            />
+                          </div>
+
+                          <div className="bv-actions">
+                            <button type="button" className="bv-btn bv-btn--primary" onClick={handleSaveSchedule} disabled={busyKey === 'schedule'}>
+                              {busyKey === 'schedule' ? 'Kaydediliyor…' : 'Zamanlamayı Kaydet'}
+                            </button>
+                          </div>
+
+                          <div className="bv-callout bv-callout--info">
+                            {schedule.max_age_days
+                              ? `${schedule.max_age_days} günden eski günlük yedekler her gece 04:00’te ve her başarılı otomatik yedekten sonra silinir.${dashboard?.retention?.min_keep ? ` En yeni ${dashboard.retention.min_keep} başarılı veritabanı yedeği her durumda korunur.` : ''} Haftalık medya yedeği son 2 kopya / 21 gün tutulur. Aynı turda ${schedule.chat_attachment_days || 30} günden eski sohbet eki dosyaları temizlenir (metin kalır).`
+                              : 'Yaş sınırı kapalı; yedekler yalnızca sayı sınırına göre silinir.'}
+                          </div>
+                        </div>
+                      ) : (
+                        <EmptyState text="Zamanlama bilgisi yüklenemedi." />
+                      )}
+                    </Panel>
+
+                    <div className="bv-stack-lg">
+                      <Panel title="Son Çalışma" description="Otomatik veya manuel tetikleme sonucu" icon={<Activity size={17} />}>
+                        <div className="bv-stack">
+                          <div
+                            className={cls(
+                              'bv-callout',
+                              schedule?.last_run_status === 'completed' && 'bv-callout--success',
+                              schedule?.last_run_status === 'failed' && 'bv-callout--danger',
+                            )}
+                          >
+                            <strong>{lastRunLabel}</strong>
+                            {schedule?.last_run_at ? (
+                              <>
+                                <p>{formatDate(schedule.last_run_at)}</p>
+                                <p>{schedule.last_run_message || '-'}</p>
+                                {schedule.last_run_artifact && (
+                                  <p className="bv-mono" style={{ fontSize: 11.5 }}>
+                                    {schedule.last_run_artifact.filename} ({formatBytes(schedule.last_run_artifact.size_bytes || 0)})
+                                  </p>
+                                )}
+                              </>
+                            ) : (
+                              <p>Henüz otomatik veya “Şimdi Çalıştır” ile bir çalışma yok.</p>
+                            )}
+                          </div>
+
+                          {activeJob && (
+                            <JobProgress job={activeJob} onCancel={handleCancelJob} busy={busyKey === `cancel-job-${activeJob.id}`} />
+                          )}
+
+                          {(dashboard?.automation?.warnings?.length ?? 0) > 0 && (
+                            <div className="bv-callout bv-callout--danger">
+                              {dashboard!.automation!.warnings.map((warning) => (
+                                <p key={warning}>{warning}</p>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      </Panel>
+
+                      <Panel title="Zamanlayıcı Komutları" description="Cron 5 dakikada bir kontrol eder" icon={<ScrollText size={17} />}>
+                        <div className="bv-stack">
+                          <span className="bv-field-label">Sunucu (systemd)</span>
+                          <CopyChip value="sudo ./backend/scripts/install-backup-cron.sh" />
+                          <span className="bv-field-label" style={{ marginTop: 4 }}>Docker geliştirme</span>
+                          <CopyChip value="docker compose -f docker-compose.dev.yml --profile backup up -d backup-scheduler" />
+                        </div>
+                      </Panel>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ── TAB 4: KAYNAKLAR ── */}
+              {activeTab === 'resources' && (
+                <div className="bv-stack-lg">
+                  <Panel
+                    title="Yedekleme Kaynakları"
+                    description={`${activeResources.length} aktif · ${resourceInactiveCount} pasif · ${resourceDefaultCount} varsayılan`}
+                    icon={<Layers size={17} />}
+                    action={
+                      <div className="bv-actions">
+                        <button
+                          type="button"
+                          className="bv-btn bv-btn--sm"
+                          onClick={() => setShowAddResource((v) => !v)}
+                        >
+                          {showAddResource ? <ChevronUp size={14} /> : <Plus size={14} />}
+                          <span>{showAddResource ? 'Formu Gizle' : 'Kaynak Ekle'}</span>
+                        </button>
+                        <button
+                          type="button"
+                          className="bv-btn bv-btn--primary bv-btn--sm"
+                          onClick={handleSyncResources}
+                          disabled={busyKey === 'sync-resources'}
+                        >
+                          <RefreshCw size={13} className={cls(busyKey === 'sync-resources' && 'bv-spin')} />
+                          <span>{busyKey === 'sync-resources' ? 'Eşitleniyor…' : 'Eşitle'}</span>
+                        </button>
+                      </div>
+                    }
+                  >
+                    {showAddResource && (
+                      <div className="bv-callout" style={{ marginBottom: 16 }}>
+                        <strong style={{ marginBottom: 10 }}>Manuel Kaynak Ekle (silme yoktur; gerekirse pasifleştirilir)</strong>
+                        <div className="bv-form-grid">
+                          <label className="bv-field">
+                            <span className="bv-field-label">Kod</span>
+                            <input
+                              className="bv-input"
+                              aria-invalid={Boolean(formErrors.resource_code)}
+                              value={manualResource.code}
+                              onChange={(event) => {
+                                setManualResource((form) => ({ ...form, code: event.target.value }));
+                                if (formErrors.resource_code) setFormErrors((prev) => ({ ...prev, resource_code: '' }));
+                              }}
+                              placeholder="manual_resource"
+                            />
+                            {formErrors.resource_code && <span className="bv-field-error">{formErrors.resource_code}</span>}
+                          </label>
+                          <label className="bv-field">
+                            <span className="bv-field-label">Ad</span>
+                            <input
+                              className="bv-input"
+                              aria-invalid={Boolean(formErrors.resource_name)}
+                              value={manualResource.name}
+                              onChange={(event) => {
+                                setManualResource((form) => ({ ...form, name: event.target.value }));
+                                if (formErrors.resource_name) setFormErrors((prev) => ({ ...prev, resource_name: '' }));
+                              }}
+                            />
+                            {formErrors.resource_name && <span className="bv-field-error">{formErrors.resource_name}</span>}
+                          </label>
+                          <div className="bv-field">
+                            <span className="bv-field-label">Tür</span>
+                            <PortalSelect
+                              ariaLabel="Yeni kaynak türü"
+                              value={manualResource.resource_type}
+                              onChange={(value) => setManualResource((form) => ({ ...form, resource_type: value }))}
+                              options={resourceCreateTypeOptions}
+                            />
+                          </div>
+                          <label className="bv-field">
+                            <span className="bv-field-label">Öncelik</span>
+                            <input
+                              className="bv-input"
+                              type="number"
+                              value={manualResource.priority}
+                              onChange={(event) => setManualResource((form) => ({ ...form, priority: Number(event.target.value) }))}
+                            />
+                          </label>
+                          <label className="bv-field bv-field--full">
+                            <span className="bv-field-label">Açıklama</span>
+                            <textarea
+                              className="bv-textarea"
+                              value={manualResource.description}
+                              onChange={(event) => setManualResource((form) => ({ ...form, description: event.target.value }))}
+                              rows={2}
+                            />
+                          </label>
+                        </div>
+                        <div className="bv-form-grid" style={{ marginTop: 10 }}>
+                          <ToggleRow label="Şifrele" checked={manualResource.encrypt} onChange={(v) => setManualResource((f) => ({ ...f, encrypt: v }))} />
+                          <ToggleRow label="Sıkıştır" checked={manualResource.compress} onChange={(v) => setManualResource((f) => ({ ...f, compress: v }))} />
+                          <ToggleRow label="Geri yüklenebilir" checked={manualResource.is_restorable} onChange={(v) => setManualResource((f) => ({ ...f, is_restorable: v }))} />
+                        </div>
+                        <div className="bv-actions" style={{ marginTop: 12 }}>
+                          <button type="button" className="bv-btn bv-btn--primary" onClick={handleCreateResource} disabled={busyKey === 'create-resource'}>
+                            {busyKey === 'create-resource' ? 'Ekleniyor…' : 'Kaynağı Kaydet'}
+                          </button>
+                          <button type="button" className="bv-btn" onClick={() => setShowAddResource(false)}>Vazgeç</button>
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="bv-toolbar">
+                      <div className="bv-search">
+                        <Search size={15} aria-hidden="true" />
+                        <input
+                          className="bv-input"
+                          aria-label="Kaynak ara"
+                          value={resourceQuery}
+                          onChange={(event) => setResourceQuery(event.target.value)}
+                          placeholder="Kaynak adı veya kodu ara…"
+                        />
+                      </div>
+                      <PortalSelect
+                        ariaLabel="Kaynak türü filtresi"
+                        size="sm"
+                        value={resourceType}
+                        onChange={setResourceType}
+                        options={resourceTypeFilterOptions}
+                      />
+                      <PortalSelect
+                        ariaLabel="Kaynak durum filtresi"
+                        size="sm"
+                        value={resourceActive}
+                        onChange={setResourceActive}
+                        options={resourceActiveOptions}
+                      />
+                    </div>
+
+                    <div className="bv-table-wrap bv-table-wrap--resources">
+                      <table className="bv-table bv-rtable">
+                        <thead>
+                          <tr>
+                            <th>Kaynak</th>
+                            <th>Tür</th>
+                            <th>Açıklama</th>
+                            <th>Aktif</th>
+                            <th>Varsayılan</th>
+                            <th>Şifrele</th>
+                            <th>Sıkıştır</th>
+                            <th>Geri yük.</th>
+                            <th>Öncelik</th>
+                            <th>İşlem</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {resources.map((resource) => (
+                            <tr key={resource.id}>
+                              <td className="is-primary" data-label="Kaynak">
+                                <strong>{resource.name}</strong>
+                                <small className="bv-mono">{resource.code}</small>
+                              </td>
+                              <td data-label="Tür">
+                                <span className="bv-badge bv-badge--neutral">{resource.resource_type}</span>
+                              </td>
+                              <td className="is-block bv-desc-cell" data-label="Açıklama">
+                                {resource.description || '-'}
+                              </td>
+                              {([
+                                ['is_active', 'Aktif'],
+                                ['is_default', 'Varsayılan'],
+                                ['encrypt', 'Şifrele'],
+                                ['compress', 'Sıkıştır'],
+                                ['is_restorable', 'Geri yüklenir'],
+                              ] as const).map(([field, label]) => (
+                                <td key={field} data-label={label}>
+                                  <InlineSwitch
+                                    ariaLabel={`${resource.name} — ${label}`}
+                                    checked={resource[field]}
+                                    disabled={busyKey === `resource-${resource.id}`}
+                                    onChange={(val) => handleResourcePatch(resource, { [field]: val })}
+                                  />
+                                </td>
+                              ))}
+                              <td data-label="Öncelik">
+                                <input
+                                  className="bv-number-input"
+                                  type="number"
+                                  aria-label={`${resource.name} — Öncelik`}
+                                  value={resource.priority}
+                                  disabled={busyKey === `resource-${resource.id}`}
+                                  onChange={(event) => handleResourcePatch(resource, { priority: Number(event.target.value) })}
+                                />
+                              </td>
+                              <td className="is-actions" data-label="İşlem">
+                                <button
+                                  type="button"
+                                  className="bv-link-btn bv-link-btn--danger"
+                                  onClick={() => handleDeactivateResource(resource)}
+                                  disabled={!resource.is_active || busyKey === `resource-${resource.id}`}
+                                >
+                                  Pasifleştir
+                                </button>
+                              </td>
+                            </tr>
+                          ))}
+                          {resources.length === 0 && <TableEmpty colSpan={10} text="Kaynak bulunamadı." />}
+                        </tbody>
+                      </table>
+                    </div>
+                  </Panel>
+                </div>
+              )}
+
+              {/* ── TAB 5: YEDEK GEÇMİŞİ ── */}
+              {activeTab === 'history' && (
+                <div className="bv-stack-lg">
+                  <Panel
+                    title="Yedek Geçmişi"
+                    description={`${artifactCount} arşiv · ara, doğrula, indir veya geri yüklemeye gönder`}
+                    icon={<History size={17} />}
+                  >
+                    <div className="bv-toolbar">
+                      <div className="bv-search">
+                        <Search size={15} aria-hidden="true" />
+                        <input
+                          className="bv-input"
+                          aria-label="Yedek ara"
+                          value={historyQuery}
+                          onChange={(event) => {
+                            setHistoryQuery(event.target.value);
+                            setHistoryPage(1);
+                          }}
+                          placeholder="Dosya adı veya SHA-256 ara…"
+                        />
+                      </div>
+                      <PortalSelect
+                        ariaLabel="Yedek durum filtresi"
+                        size="sm"
+                        value={historyStatus}
+                        onChange={(value) => {
+                          setHistoryStatus(value);
+                          setHistoryPage(1);
+                        }}
+                        options={historyStatusOptions}
+                      />
+                      <PortalSelect
+                        ariaLabel="Yedek tür filtresi"
+                        size="sm"
+                        value={historyKind}
+                        onChange={(value) => {
+                          setHistoryKind(value);
+                          setHistoryPage(1);
+                        }}
+                        options={historyKindOptions}
+                      />
+                    </div>
+
+                    <div className="bv-table-wrap bv-table-wrap--history">
+                      <table className="bv-table bv-rtable">
+                        <thead>
+                          <tr>
+                            <th>Arşiv</th>
+                            <th>Durum</th>
+                            <th>Tür</th>
+                            <th>Boyut</th>
+                            <th>Tarih</th>
+                            <th>İşlemler</th>
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {artifacts.map((artifact) => (
+                            <tr key={artifact.id}>
+                              <td className="is-primary" data-label="Arşiv">
+                                <strong>{artifact.filename}</strong>
+                                <small className="bv-mono">{artifact.checksum || '-'}</small>
+                                {artifact.remote_replicated === true && (
+                                  <span className="bv-badge bv-badge--success" style={{ marginTop: 4 }}>Uzak (S3) kopyalı</span>
+                                )}
+                                {artifact.remote_replicated === false && (
+                                  <span className="bv-badge bv-badge--warning" style={{ marginTop: 4 }}>S3 kopya başarısız</span>
+                                )}
+                              </td>
+                              <td className="bv-nowrap" data-label="Durum"><StatusBadge status={artifact.status} /></td>
+                              <td className="bv-nowrap" data-label="Tür">{KIND_LABELS[artifact.kind] || artifact.kind}</td>
+                              <td className="bv-nowrap" data-label="Boyut">{formatBytes(artifact.size_bytes)}</td>
+                              <td className="bv-nowrap" data-label="Tarih">{formatDate(artifact.started_at)}</td>
+                              <td className="is-actions" data-label="İşlemler">
+                                <div className="bv-actions" style={{ gap: 2 }}>
+                                  <button type="button" className="bv-link-btn" onClick={() => handlePreview(artifact)} disabled={artifact.status !== 'completed' || busyKey === `preview-${artifact.id}`}>
+                                    Ön izle
+                                  </button>
+                                  <button type="button" className="bv-link-btn" onClick={() => handleDownload(artifact)} disabled={artifact.status !== 'completed'}>
+                                    <Download size={13} />
+                                    <span>İndir</span>
+                                  </button>
+                                  <button type="button" className="bv-link-btn" onClick={() => handleVerify(artifact)} disabled={artifact.status !== 'completed'}>
+                                    Doğrula
+                                  </button>
+                                  <button type="button" className="bv-link-btn" onClick={() => selectForRestore(artifact)} disabled={artifact.status !== 'completed'}>
+                                    Geri yükle
+                                  </button>
+                                  {(artifact.status === 'failed' || artifact.status === 'cancelled') && (
+                                    <button type="button" className="bv-link-btn" onClick={() => handleRetryBackup(artifact)} disabled={busyKey === 'create'}>
+                                      Tekrar dene
+                                    </button>
+                                  )}
+                                  <button type="button" className="bv-link-btn bv-link-btn--danger" onClick={() => handleDeleteBackup(artifact)}>
+                                    <Trash2 size={13} />
+                                    <span>Sil</span>
+                                  </button>
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                          {artifacts.length === 0 && <TableEmpty colSpan={6} text="Yedek kaydı bulunamadı." />}
+                        </tbody>
+                      </table>
+                    </div>
+
+                    <PaginationBar page={historyPage} pageSize={HISTORY_PAGE_SIZE} total={artifactCount} onChange={setHistoryPage} />
+                  </Panel>
+
+                  {previewData && (
+                    <Panel
+                      title={`Ön İzleme: ${previewArtifact?.filename || ''}`}
+                      description="Manifest ve içerik özeti"
+                      icon={<FileArchive size={17} />}
+                      action={
+                        <button type="button" className="bv-btn bv-btn--sm" onClick={() => { setPreviewData(null); setPreviewArtifact(null); }}>
+                          <X size={13} />
+                          <span>Kapat</span>
+                        </button>
+                      }
+                    >
+                      <JsonPreview data={previewData} />
+                    </Panel>
+                  )}
+                </div>
+              )}
+
+              {/* ── TAB 6: GERİ YÜKLEME ── */}
+              {activeTab === 'restore' && (
+                <div className="bv-stack-lg">
+                  {/* Guided 3-step workflow */}
+                  <div className="bv-stepper" aria-label="Geri yükleme adımları">
+                    <div className={cls('bv-step', restoreStep === 1 ? 'is-active' : 'is-done')}>
+                      <span className="bv-step-num">1</span>
+                      <div>
+                        <strong>Arşiv seç veya yükle</strong>
+                        <small>{selectedRestoreArtifact ? selectedRestoreArtifact.kind : 'Tamamlanmış v2 arşiv'}</small>
+                      </div>
+                    </div>
+                    <div className={cls('bv-step', restoreStep === 2 ? 'is-active' : restoreStep > 2 && 'is-done')}>
+                      <span className="bv-step-num">2</span>
+                      <div>
+                        <strong>Analiz ve ön kontrol</strong>
+                        <small>Şema uyumu ve risk denemesi</small>
+                      </div>
+                    </div>
+                    <div className={cls('bv-step', restoreStep === 3 && 'is-active')}>
+                      <span className="bv-step-num">3</span>
+                      <div>
+                        <strong>Onayla ve geri yükle</strong>
+                        <small>Otomatik güvenlik yedeği alınır</small>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="bv-asymmetric">
+                    <Panel title="Kurtarma Merkezi" description="Veriler değişmeden önce analiz ve deneme çalıştırın" icon={<RotateCcw size={17} />}>
+                      <div className="bv-stack-lg">
+                        <label className="bv-dropzone">
+                          <input
+                            type="file"
+                            accept=".zip,.enc,application/zip"
+                            disabled={busyKey === 'upload'}
+                            onChange={(event) => {
+                              const file = event.target.files?.[0] || null;
+                              void handleUploadBackup(file);
+                              event.target.value = '';
+                            }}
+                          />
+                          <span className="bv-dropzone-icon" aria-hidden="true">
+                            <Upload size={18} />
+                          </span>
+                          <div style={{ minWidth: 0 }}>
+                            <strong>{busyKey === 'upload' ? 'Dosya yükleniyor…' : 'İndirilmiş yedek yükle (.zip / .zip.enc)'}</strong>
+                            <small>Dosyayı sürükleyin veya seçin; sisteme eklendikten sonra analiz edilir.</small>
+                          </div>
+                        </label>
+
+                        <div className="bv-field">
+                          <span className="bv-field-label">Kayıtlı arşiv seç ({restoreCandidates.length} tamamlanmış)</span>
+                          <PortalSelect
+                            ariaLabel="Geri yüklenecek yedek"
+                            value={restoreArtifactId ? String(restoreArtifactId) : ''}
+                            onChange={(val) => {
+                              setRestoreArtifactId(val ? Number(val) : '');
+                              setAnalyzeData(null);
+                              setDryRunData(null);
+                            }}
+                            options={restoreSelectOptions}
+                          />
+                        </div>
+
+                        {selectedRestoreArtifact && (
+                          <div className="bv-inline-summary">
+                            <StatusBadge status={selectedRestoreArtifact.status} />
+                            <span>{formatBytes(selectedRestoreArtifact.size_bytes)}</span>
+                            <span>{KIND_LABELS[selectedRestoreArtifact.kind] || selectedRestoreArtifact.kind}</span>
+                            <span>{formatDate(selectedRestoreArtifact.started_at)}</span>
+                          </div>
+                        )}
+
+                        <div className="bv-actions">
+                          <button type="button" className="bv-btn" onClick={handleAnalyze} disabled={!restoreArtifactId || busyKey === 'analyze'}>
+                            {busyKey === 'analyze' ? 'Analiz ediliyor…' : 'Analiz Et'}
+                          </button>
+                          <button type="button" className="bv-btn" onClick={handleDryRun} disabled={!restoreArtifactId || busyKey === 'dry-run'}>
+                            {busyKey === 'dry-run' ? 'Kontrol ediliyor…' : 'Ön Kontrol (Deneme)'}
+                          </button>
+                        </div>
+
+                        <div className="bv-danger-zone">
+                          <div className="bv-danger-zone-title">
+                            <ShieldAlert size={16} aria-hidden="true" />
+                            <span>Kritik işlem onayı</span>
+                          </div>
+                          <p className="bv-field-help" style={{ color: 'inherit' }}>
+                            Devam etmek için büyük harfle <strong>RESTORE</strong> yazın. Başlamadan önce otomatik güvenlik yedeği alınır.
+                          </p>
+                          <input
+                            className="bv-input"
+                            value={restoreConfirm}
+                            onChange={(event) => setRestoreConfirm(event.target.value)}
+                            placeholder="RESTORE"
+                            autoComplete="off"
+                            aria-label="Güvenlik onay metni"
+                          />
+                          {activeJob?.action === 'restore' && activeJob.status === 'running' ? (
+                            <JobProgress job={activeJob} onCancel={handleCancelJob} busy={busyKey === `cancel-job-${activeJob.id}`} />
+                          ) : busyKey === 'restore' || restoreProgress > 0 ? (
+                            <ProgressBar value={restoreProgress || 10} />
+                          ) : null}
+                          <div>
+                            <button
+                              type="button"
+                              className="bv-btn bv-btn--danger"
+                              onClick={handleRestore}
+                              disabled={!restoreArtifactId || restoreConfirm !== 'RESTORE' || busyKey === 'restore'}
+                            >
+                              <RotateCcw size={14} />
+                              <span>Geri Yüklemeyi Başlat</span>
+                            </button>
+                          </div>
+                        </div>
+                      </div>
+                    </Panel>
+
+                    <div className="bv-stack-lg">
+                      <Panel title="Geri Yükleme İş Durumu" description="Canlı aşama ve yüzde" icon={<Activity size={17} />}>
+                        {activeJob?.action === 'restore' ? (
+                          <JobProgress job={activeJob} onCancel={handleCancelJob} busy={busyKey === `cancel-job-${activeJob.id}`} />
+                        ) : (
+                          <EmptyState text="Geri yükleme başlatıldığında ilerleme burada görünür." />
+                        )}
+                      </Panel>
+
+                      <Panel title="Analiz ve Şema Uyumu" description="Migration karşılaştırması ve arşiv özeti" icon={<Database size={17} />}>
+                        <div className="bv-stack">
+                          {schemaCompat && (
+                            <div
+                              className={cls(
+                                'bv-callout',
+                                schemaCompat.status === 'match' && 'bv-callout--success',
+                                schemaCompat.status === 'mismatch' && 'bv-callout--warning',
+                              )}
+                            >
+                              <strong>
+                                {schemaCompat.status === 'match'
+                                  ? 'Şema / Migration uyumlu'
+                                  : schemaCompat.status === 'mismatch'
+                                    ? 'Şema / Migration farkı tespit edildi'
+                                    : 'Migration imzası yok (eski arşiv)'}
+                              </strong>
+                              {schemaCompat.warnings && schemaCompat.warnings.length > 0 ? (
+                                schemaCompat.warnings.map((w) => <p key={w}>{w}</p>)
+                              ) : schemaCompat.status === 'match' ? (
+                                <p>Yedek ve mevcut sistem aynı seviyede ({schemaCompat.current_migrations?.count ?? '-'} migration).</p>
+                              ) : (
+                                <p>Django: yedek {schemaCompat.backup_django_version || '-'} / mevcut {schemaCompat.current_django_version || '-'}.</p>
+                              )}
+                            </div>
+                          )}
+                          {analyzeData ? <JsonPreview data={analyzeData} /> : <EmptyState text="Analiz sonucu henüz yok." />}
+                        </div>
+                      </Panel>
+
+                      <Panel title="Ön Kontrol Sonucu" description="Deneme çalıştırması (veri değişmez)" icon={<ShieldCheck size={17} />}>
+                        {dryRunData ? <JsonPreview data={dryRunData} /> : <EmptyState text="Ön kontrol sonucu henüz yok." />}
+                      </Panel>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* ── TAB 7: GÜNLÜKLER ── */}
+              {activeTab === 'logs' && (
+                <Panel
+                  title="İşlem Günlükleri"
+                  description={`${logsCount} kayıt`}
+                  icon={<ScrollText size={17} />}
+                  action={
+                    <a className="bv-btn bv-btn--sm" href={exportLogsHref} download="yedekleme-gunlukleri.csv">
+                      <Download size={13} />
+                      <span>CSV İndir</span>
+                    </a>
+                  }
+                >
+                  <div className="bv-toolbar">
+                    <div className="bv-search">
+                      <Search size={15} aria-hidden="true" />
+                      <input
+                        className="bv-input"
+                        aria-label="Günlük içinde ara"
+                        value={logsQuery}
+                        onChange={(event) => {
+                          setLogsQuery(event.target.value);
+                          setLogsPage(1);
+                        }}
+                        placeholder="Adım, hata, dosya veya IP ara…"
+                      />
+                    </div>
+                    <div className="bv-seg" role="radiogroup" aria-label="Sonuç filtresi">
+                      {([
+                        ['', 'Tümü'],
+                        ['success', 'Başarılı'],
+                        ['error', 'Hatalı'],
+                      ] as const).map(([val, label]) => (
+                        <button
+                          key={val || 'all'}
+                          type="button"
+                          role="radio"
+                          aria-checked={logsSuccess === val}
+                          className={cls('bv-seg-btn', logsSuccess === val && 'is-active')}
+                          onClick={() => {
+                            setLogsSuccess(val);
+                            setLogsPage(1);
+                          }}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+                    <PortalSelect
+                      ariaLabel="İşlem türü filtresi"
+                      size="sm"
+                      value={logsAction}
+                      onChange={(value) => {
+                        setLogsAction(value);
                         setLogsPage(1);
                       }}
-                      placeholder="Adım, hata, dosya veya IP ara…"
+                      options={logsActionOptions}
                     />
                   </div>
-                  <PortalSelect
-                    ariaLabel="İşlem türü filtresi"
-                    size="sm"
-                    value={logsAction}
-                    onChange={(value) => {
-                      setLogsAction(value);
-                      setLogsPage(1);
-                    }}
-                    options={logsActionOptions}
-                  />
-                  <PortalSelect
-                    ariaLabel="Başarı durumu filtresi"
-                    size="sm"
-                    value={logsSuccess}
-                    onChange={(value) => {
-                      setLogsSuccess(value);
-                      setLogsPage(1);
-                    }}
-                    options={logsSuccessOptions}
-                  />
-                  <a className="yedekleme-btn" href={exportLogsHref} download="yedekleme-gunlukleri.csv">
-                    <Download size={14} />
-                    <span>CSV İndir</span>
-                  </a>
-                </div>
-                <div className="yedekleme-table-wrap yedekleme-table-wrap--logs">
-                  <table className="yedekleme-table yedekleme-rtable">
-                    <thead>
-                      <tr>
-                        <th>Tarih</th>
-                        <th>İşlem</th>
-                        <th>Adım</th>
-                        <th>Sonuç</th>
-                        <th>Süre</th>
-                        <th>IP</th>
-                        <th>Hata</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {logs.map((log) => (
-                        <tr key={log.id}>
-                          <td className="yedekleme-nowrap" data-label="Tarih">{formatDate(log.created_at)}</td>
-                          <td className="is-primary yedekleme-nowrap" data-label="İşlem"><strong>{ACTION_LABELS[log.action] || log.action}</strong></td>
-                          <td data-label="Adım">{log.step || '-'}</td>
-                          <td className="yedekleme-nowrap" data-label="Sonuç">
-                            <span className={cls('yedekleme-badge', log.success ? 'yedekleme-badge--success' : 'yedekleme-badge--danger')}>
-                              {log.success ? 'Başarılı' : 'Hatalı'}
-                            </span>
-                          </td>
-                          <td className="yedekleme-nowrap" data-label="Süre">{log.duration_ms != null ? `${log.duration_ms} ms` : '-'}</td>
-                          <td className="yedekleme-nowrap" data-label="IP">{log.ip_address || '-'}</td>
-                          <td className="is-block yedekleme-table-description" data-label="Hata">{log.error_message || '-'}</td>
-                        </tr>
-                      ))}
-                      {logs.length === 0 && <TableEmpty colSpan={7} text="Günlük kaydı bulunamadı." />}
-                    </tbody>
-                  </table>
-                </div>
-                <PaginationBar page={logsPage} pageSize={LOG_PAGE_SIZE} total={logsCount} onChange={setLogsPage} />
-              </Panel>
-            </section>
-          )}
 
-          {activeTab === 'settings' && (
-            <section className="yedekleme-grid yedekleme-grid--two">
-              <Panel title="Ayarlar" description="Varsayılan şifreleme, sıkıştırma ve e-posta bildirimleri">
-                {settings ? (
-                  <div className="yedekleme-stack">
-                    <label className="yedekleme-check"><input type="checkbox" checked={settings.encryption_enabled} onChange={(event) => setSettings({ ...settings, encryption_enabled: event.target.checked })} /> Şifreleme özelliği aktif</label>
-                    <label className="yedekleme-check"><input type="checkbox" checked={settings.encryption_enabled && settings.default_encrypt} disabled={!settings.encryption_enabled || !settings.encryption_key_available} onChange={(event) => setSettings({ ...settings, default_encrypt: event.target.checked })} /> Varsayılan olarak şifrele (manuel ve otomatik yedek)</label>
-                    <label className="yedekleme-check"><input type="checkbox" checked={settings.default_compress} onChange={(event) => setSettings({ ...settings, default_compress: event.target.checked })} /> Varsayılan olarak sıkıştır</label>
-                    {!settings.encryption_enabled && (
-                      <p className="yedekleme-help">Şifreleme kapalıyken otomatik yedeğin şifreleme seçeneği de kapatılır.</p>
-                    )}
-                    <label className="yedekleme-check"><input type="checkbox" checked={settings.notify_enabled} onChange={(event) => setSettings({ ...settings, notify_enabled: event.target.checked })} /> E-posta bildirimleri aktif</label>
-                    <label className="yedekleme-check"><input type="checkbox" checked={settings.notify_on_success} disabled={!settings.notify_enabled} onChange={(event) => setSettings({ ...settings, notify_on_success: event.target.checked })} /> Başarılı yedek/geri yüklemede bildir</label>
-                    <label className="yedekleme-check"><input type="checkbox" checked={settings.notify_on_failure} disabled={!settings.notify_enabled} onChange={(event) => setSettings({ ...settings, notify_on_failure: event.target.checked })} /> Hatada bildir</label>
-                    <label className="yedekleme-field">
-                      <span>Bildirim e-postaları (virgülle ayır)</span>
-                      <input
-                        type="text"
-                        aria-invalid={Boolean(formErrors.notify_emails)}
-                        value={settings.notify_emails}
-                        disabled={!settings.notify_enabled}
-                        onChange={(event) => {
-                          setSettings({ ...settings, notify_emails: event.target.value });
-                          if (formErrors.notify_emails) setFormErrors((prev) => ({ ...prev, notify_emails: '' }));
-                        }}
-                        placeholder="admin@ornek.com, bt@ornek.com"
-                      />
-                      {formErrors.notify_emails && <span className="yedekleme-field-error">{formErrors.notify_emails}</span>}
-                    </label>
-                    {settings.notify_enabled && settings.email_configured === false && (
-                      <div className="yedekleme-callout yedekleme-callout--danger">
-                        SMTP yapılandırılmadı. Sunucuda <code>/etc/lms/env</code> içine EMAIL_HOST, EMAIL_HOST_USER ve EMAIL_HOST_PASSWORD ekleyin; ardından backend servisini yeniden başlatın.
+                  <div className="bv-table-wrap bv-table-wrap--logs">
+                    <table className="bv-table bv-rtable">
+                      <thead>
+                        <tr>
+                          <th>Tarih</th>
+                          <th>İşlem</th>
+                          <th>Adım</th>
+                          <th>Sonuç</th>
+                          <th>Süre</th>
+                          <th>IP</th>
+                          <th>Hata</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {logs.map((log) => (
+                          <tr key={log.id}>
+                            <td className="bv-nowrap" data-label="Tarih">{formatDate(log.created_at)}</td>
+                            <td className="is-primary bv-nowrap" data-label="İşlem">
+                              <strong>{ACTION_LABELS[log.action] || log.action}</strong>
+                            </td>
+                            <td data-label="Adım">{log.step || '-'}</td>
+                            <td className="bv-nowrap" data-label="Sonuç">
+                              <span className={cls('bv-badge', log.success ? 'bv-badge--success' : 'bv-badge--danger')}>
+                                <span className="bv-badge-dot" aria-hidden="true" />
+                                {log.success ? 'Başarılı' : 'Hatalı'}
+                              </span>
+                            </td>
+                            <td className="bv-nowrap" data-label="Süre">{log.duration_ms != null ? `${log.duration_ms} ms` : '-'}</td>
+                            <td className="bv-nowrap bv-mono" data-label="IP">{log.ip_address || '-'}</td>
+                            <td className="is-block bv-desc-cell" data-label="Hata">{log.error_message || '-'}</td>
+                          </tr>
+                        ))}
+                        {logs.length === 0 && <TableEmpty colSpan={7} text="Günlük kaydı bulunamadı." />}
+                      </tbody>
+                    </table>
+                  </div>
+
+                  <PaginationBar page={logsPage} pageSize={LOG_PAGE_SIZE} total={logsCount} onChange={setLogsPage} />
+                </Panel>
+              )}
+
+              {/* ── TAB 8: AYARLAR ── */}
+              {activeTab === 'settings' && (
+                <div className="bv-asymmetric">
+                  <div className="bv-stack-lg">
+                    <Panel title="Şifreleme ve Sıkıştırma" description="Varsayılan arşiv oluşturma tercihleri" icon={<Lock size={17} />}>
+                      {settings ? (
+                        <div className="bv-stack">
+                          <ToggleRow
+                            label="Şifreleme özelliği aktif"
+                            description="Kapatılırsa otomatik yedeklerin şifrelemesi de kapanır"
+                            checked={settings.encryption_enabled}
+                            onChange={(val) => setSettings({ ...settings, encryption_enabled: val })}
+                          />
+                          <ToggleRow
+                            label="Varsayılan olarak şifrele"
+                            description="Yeni manuel ve otomatik yedekler şifreli başlar"
+                            checked={settings.encryption_enabled && settings.default_encrypt}
+                            disabled={!settings.encryption_enabled || !settings.encryption_key_available}
+                            onChange={(val) => setSettings({ ...settings, default_encrypt: val })}
+                          />
+                          <ToggleRow
+                            label="Varsayılan olarak sıkıştır"
+                            description="Arşivler ZIP sıkıştırmasıyla oluşturulur"
+                            checked={settings.default_compress}
+                            onChange={(val) => setSettings({ ...settings, default_compress: val })}
+                          />
+                        </div>
+                      ) : (
+                        <EmptyState text="Ayarlar yüklenemedi." />
+                      )}
+                    </Panel>
+
+                    <Panel title="E-posta Bildirimleri ve Notlar" description="Başarı ve hata uyarılarının gideceği adresler" icon={<Mail size={17} />}>
+                      {settings ? (
+                        <div className="bv-stack">
+                          <ToggleRow
+                            label="E-posta bildirimleri aktif"
+                            checked={settings.notify_enabled}
+                            onChange={(val) => setSettings({ ...settings, notify_enabled: val })}
+                          />
+                          <div className="bv-form-grid">
+                            <ToggleRow
+                              label="Başarılı işlemde bildir"
+                              checked={settings.notify_on_success}
+                              disabled={!settings.notify_enabled}
+                              onChange={(val) => setSettings({ ...settings, notify_on_success: val })}
+                            />
+                            <ToggleRow
+                              label="Hatada bildir"
+                              checked={settings.notify_on_failure}
+                              disabled={!settings.notify_enabled}
+                              onChange={(val) => setSettings({ ...settings, notify_on_failure: val })}
+                            />
+                          </div>
+                          <label className="bv-field">
+                            <span className="bv-field-label">Bildirim e-postaları (virgülle ayırın)</span>
+                            <input
+                              className="bv-input"
+                              type="text"
+                              aria-invalid={Boolean(formErrors.notify_emails)}
+                              value={settings.notify_emails}
+                              disabled={!settings.notify_enabled}
+                              onChange={(event) => {
+                                setSettings({ ...settings, notify_emails: event.target.value });
+                                if (formErrors.notify_emails) setFormErrors((prev) => ({ ...prev, notify_emails: '' }));
+                              }}
+                              placeholder="admin@ornek.com, bt@ornek.com"
+                            />
+                            {formErrors.notify_emails && <span className="bv-field-error">{formErrors.notify_emails}</span>}
+                          </label>
+                          {settings.notify_enabled && settings.email_configured === false && (
+                            <div className="bv-callout bv-callout--danger">
+                              SMTP yapılandırılmadı. <code>/etc/lms/env</code> içine EMAIL_HOST, EMAIL_HOST_USER ve EMAIL_HOST_PASSWORD ekleyip backend servisini yeniden başlatın.
+                            </div>
+                          )}
+                          {settings.notify_enabled && settings.email_configured && (
+                            <div className="bv-callout bv-callout--success">
+                              Gönderen: <strong>{settings.default_from_email || '-'}</strong>
+                            </div>
+                          )}
+                          <label className="bv-field">
+                            <span className="bv-field-label">Notlar</span>
+                            <textarea
+                              className="bv-textarea"
+                              value={settings.notes}
+                              onChange={(event) => setSettings({ ...settings, notes: event.target.value })}
+                              rows={4}
+                              placeholder="Saklama politikası veya operasyon notları…"
+                            />
+                          </label>
+                          <div className="bv-actions">
+                            <button type="button" className="bv-btn bv-btn--primary" onClick={handleSaveSettings} disabled={busyKey === 'settings'}>
+                              {busyKey === 'settings' ? 'Kaydediliyor…' : 'Ayarları Kaydet'}
+                            </button>
+                            <button type="button" className="bv-btn" onClick={handleTestNotificationEmail} disabled={!settings.notify_enabled || busyKey === 'settings-test-email'}>
+                              <Mail size={14} />
+                              <span>{busyKey === 'settings-test-email' ? 'Gönderiliyor…' : 'Test maili gönder'}</span>
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <EmptyState text="Ayarlar yüklenemedi." />
+                      )}
+                    </Panel>
+                  </div>
+
+                  <Panel title="Format ve Anahtar" description="Depolama yolu ve arşiv sürümü" icon={<ShieldCheck size={17} />}>
+                    <div className="bv-stack">
+                      <div className="bv-kv-list">
+                        <KeyValue label="Yerel depo" value={settings?.local_root || '-'} mono />
+                        <KeyValue label="Format sürümü" value={settings?.format_version || '2.0'} />
+                        <KeyValue label="Anahtar durumu" value={settings?.encryption_key_available ? 'Hazır' : 'Eksik'} />
                       </div>
-                    )}
-                    {settings.notify_enabled && settings.email_configured && (
-                      <div className="yedekleme-callout yedekleme-callout--muted">
-                        Gönderen: {settings.default_from_email || '-'}
+                      {settings?.key_fingerprint && (
+                        <CopyChip label="Anahtar izi" value={settings.key_fingerprint} />
+                      )}
+                      <div className="bv-callout bv-callout--info">
+                        Yalnızca format v2.0 arşivleri desteklenir; eski (legacy) formatlar işlenmez.
                       </div>
-                    )}
-                    <label className="yedekleme-field">
-                      <span>Notlar</span>
-                      <textarea value={settings.notes} onChange={(event) => setSettings({ ...settings, notes: event.target.value })} rows={5} />
-                    </label>
-                    <div className="yedekleme-actions">
-                      <button type="button" className="yedekleme-btn yedekleme-btn--primary" onClick={handleSaveSettings} disabled={busyKey === 'settings'}>
-                        {busyKey === 'settings' ? 'Kaydediliyor…' : 'Ayarları Kaydet'}
-                      </button>
-                      <button type="button" className="yedekleme-btn" onClick={handleTestNotificationEmail} disabled={!settings.notify_enabled || busyKey === 'settings-test-email'}>
-                        {busyKey === 'settings-test-email' ? 'Gönderiliyor…' : 'Test maili gönder'}
-                      </button>
                     </div>
-                  </div>
-                ) : (
-                  <EmptyState text="Ayarlar yüklenemedi." />
-                )}
-              </Panel>
-              <Panel title="Format ve Anahtar" description="Sistem bilgileri">
-                <div className="yedekleme-stack">
-                  <KeyValue label="Yerel depo" value={settings?.local_root || '-'} />
-                  <KeyValue label="Format sürümü" value={settings?.format_version || '2.0'} />
-                  <KeyValue label="Anahtar durumu" value={settings?.encryption_key_available ? 'Hazır' : 'Eksik'} />
-                  <KeyValue label="Anahtar İzi" value={settings?.key_fingerprint || '-'} mono />
-                  <div className="yedekleme-callout">
-                    Legacy yedek formatı desteklenmez. Bu panel yalnızca format v2.0 arşivlerini yönetir.
-                  </div>
+                  </Panel>
                 </div>
-              </Panel>
-            </section>
+              )}
+            </>
           )}
-        </>
-      )}
+        </main>
+      </div>
 
       {confirmState && (
         <ConfirmDialog

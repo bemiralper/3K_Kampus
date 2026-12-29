@@ -17,7 +17,7 @@ class CariSerbestOdemeSerializer(IslemMasrafiInputSerializer):
     """Serbest ödeme oluşturma validasyonu."""
     cari_hesap_id = serializers.IntegerField()
     kurum_id = serializers.IntegerField()
-    tutar = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=0.01)
+    tutar = serializers.DecimalField(max_digits=12, decimal_places=2, min_value=Decimal('0.01'))
     odeme_tarihi = serializers.DateField()
     mali_hesap_id = serializers.IntegerField(required=False, allow_null=True)
     odeme_yontemi_id = serializers.IntegerField(required=False, allow_null=True)

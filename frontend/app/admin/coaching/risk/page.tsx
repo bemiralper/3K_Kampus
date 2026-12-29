@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchCoachRiskReports,
   patchCoachRiskReport,
@@ -197,7 +198,7 @@ function RiskCenterInner() {
         )}
 
         {loading ? (
-          <div style={{ padding: 40, textAlign: 'center', color: '#64748b' }}>Yükleniyor…</div>
+          <PageLoadingCard label="Risk kayıtları yükleniyor…" />
         ) : items.length === 0 ? (
           <div
             style={{
@@ -346,7 +347,7 @@ function RiskCenterInner() {
 
 export default function RiskPage() {
   return (
-    <Suspense fallback={<div style={{ padding: 40, color: '#64748b' }}>Yükleniyor…</div>}>
+    <Suspense fallback={<PageLoadingCard label="Risk merkezi yükleniyor…" />}>
       <RiskCenterInner />
     </Suspense>
   );

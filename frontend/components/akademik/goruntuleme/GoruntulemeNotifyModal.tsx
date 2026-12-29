@@ -129,8 +129,10 @@ export default function GoruntulemeNotifyModal({
           });
           if (cancelled) return;
           setPreview(res.classes);
-          setExcludedStudents(new Set());
-          setExcludedVeliler(new Set());
+          const validStudentIds = new Set(res.classes.flatMap((c) => (c.students || []).map((s) => s.id)));
+          const validVeliIds = new Set(res.classes.flatMap((c) => (c.veliler || []).map((v) => v.id)));
+          setExcludedStudents((prev) => new Set(Array.from(prev).filter((id) => validStudentIds.has(id))));
+          setExcludedVeliler((prev) => new Set(Array.from(prev).filter((id) => validVeliIds.has(id))));
         }
       } catch (err) {
         if (cancelled) return;
@@ -182,7 +184,10 @@ export default function GoruntulemeNotifyModal({
         applyProgress(res);
         setError(null);
       } catch (err) {
-        if (!cancelled) setError(err instanceof Error ? err.message : 'İlerleme alınamadı');
+        if (!cancelled) {
+          setError(err instanceof Error ? err.message : 'İlerleme alınamadı');
+          window.clearInterval(timer);
+        }
       }
     };
     tick();
@@ -308,7 +313,7 @@ export default function GoruntulemeNotifyModal({
   const awaitingPreview = Boolean(
     open
       && !error
-      && (loading || (mode === 'teacher' ? !teacherPreview : !preview)),
+      && (loading || (mode === 'teacher' ? allTeacherIds.length > 0 && !teacherPreview : selectedClassIds.length > 0 && !preview)),
   );
 
   const teacherRows = (teacherPreview || [])
@@ -376,7 +381,7 @@ export default function GoruntulemeNotifyModal({
       open={open}
       onCancel={handleClose}
       width={680}
-      destroyOnClose
+      destroyOnHidden
       centered
       maskClosable
       footer={

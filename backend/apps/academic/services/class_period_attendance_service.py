@@ -489,6 +489,9 @@ def save_period_attendance(
     except ClassPeriodAttendanceSession.DoesNotExist as exc:
         raise LessonSessionError('Günlük yoklama oturumu bulunamadı.') from exc
 
+    if session.session_date > timezone.localdate():
+        raise LessonSessionError('Gelecek tarihli güne yoklama girilemez.', 'session_date')
+
     allowed_students = set(
         active_student_placements(
             classroom_id=session.sinif_id,
@@ -586,44 +589,6 @@ def list_period_sessions_for_date(
         'info': info,
         'yoklama_kapali': not available,
     }
-
-
-def _classroom_attendance_snapshot(
-    *,
-    classroom_id: int,
-    term_id: int | None,
-    session_date: date,
-    taken_keys: set[tuple[int, str]],
-) -> dict[str, Any]:
-    periods: list[dict[str, Any]] = []
-    if term_id:
-        try:
-            available = periods_available_for_date(
-                term_id=term_id,
-                session_date=session_date,
-                classroom_id=classroom_id,
-            )
-        except LessonSessionError:
-            available = []
-        except Exception:
-            logger.exception('_classroom_attendance_snapshot failed for classroom_id=%s date=%s', classroom_id, session_date)
-            available = []
-        for row in available:
-            periods.append({
-                'period': row['period'],
-                'period_label': row['period_label'],
-                'has_lessons': True,
-                'taken': (classroom_id, row['period']) in taken_keys,
-            })
-    if not periods:
-        state = 'no_lesson'
-    elif all(item['taken'] for item in periods):
-        state = 'done'
-    elif any(item['taken'] for item in periods):
-        state = 'partial'
-    else:
-        state = 'pending'
-    return {'periods': periods, 'attendance_state': state}
 
 
 def _coach_list_year(egitim_yili_id: int | None):

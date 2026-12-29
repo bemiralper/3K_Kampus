@@ -427,12 +427,12 @@ html[data-coach-theme="dark"] .ao-rule.is-active {
   flex-shrink: 0;
 }
 .ao-media-tag.is-img {
-  background: rgba(168, 85, 247, 0.14);
-  color: #9333ea;
+  background: rgba(8, 145, 178, 0.12);
+  color: #0e7490;
 }
 html[data-admin-theme="dark"] .ao-media-tag.is-img,
 html[data-coach-theme="dark"] .ao-media-tag.is-img {
-  color: #d8b4fe;
+  color: #67e8f9;
 }
 
 /* ── Right Rule Detail Canvas ── */

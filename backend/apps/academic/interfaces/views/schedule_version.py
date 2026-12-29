@@ -18,23 +18,20 @@ from rest_framework.authentication import SessionAuthentication
 from apps.academic.interfaces.permissions import AcademicModulePermission
 from rest_framework.response import Response
 
+from django.db.models import Count, Q
 from apps.academic.domain import ScheduleVersion, ScheduleTemplate, WeeklyCycle
 from apps.academic.interfaces.sube_context import (
     filter_by_sube_id,
     gate_schedule_template_drf,
+    gate_term_drf,
     gate_weekly_cycle_drf,
     mandatory_academic_context_drf,
 )
-from apps.egitim_yili.domain.models import EgitimYili
+from apps.academic.services.active_academic_year import (
+    ActiveAcademicYearError,
+    get_active_academic_year,
+)
 from apps.term.domain.models import Term
-
-
-def get_active_egitim_yili():
-    """Aktif eğitim yılını getir"""
-    try:
-        return EgitimYili.objects.get(aktif_mi=True)
-    except EgitimYili.DoesNotExist:
-        return None
 
 
 def _gate_version_drf(request, version):
@@ -57,8 +54,18 @@ def _program_label(version) -> str:
     return label or version.name
 
 
-def serialize_version(version):
-    """ScheduleVersion serialize"""
+def serialize_version(version, *, cell_count=None, filled_cell_count=None):
+    """ScheduleVersion serialize — annotated counts prevent 4 COUNT queries per version."""
+    total = cell_count if cell_count is not None else getattr(version, '_cell_count', None)
+    filled = filled_cell_count if filled_cell_count is not None else getattr(version, '_filled_cell_count', None)
+    if total is None or filled is None:
+        agg = version.grid_cells.aggregate(
+            total=Count('id'),
+            filled=Count('id', filter=Q(status='FILLED')),
+        )
+        total = int(agg['total'] or 0)
+        filled = int(agg['filled'] or 0)
+    completion_rate = round(filled / total * 100, 1) if total > 0 else 0
     return {
         "id": version.id,
         "name": version.name,
@@ -85,9 +92,9 @@ def serialize_version(version):
             "id": version.created_by.id,
             "username": version.created_by.username
         } if version.created_by else None,
-        "cell_count": version.cell_count,
-        "filled_cell_count": version.filled_cell_count,
-        "completion_rate": version.completion_rate,
+        "cell_count": total,
+        "filled_cell_count": filled,
+        "completion_rate": completion_rate,
         "created_at": version.created_at.isoformat() if version.created_at else None,
         "updated_at": version.updated_at.isoformat() if version.updated_at else None
     }
@@ -118,30 +125,49 @@ def version_list_api(request):
     if err:
         return err
     
-    egitim_yili = get_active_egitim_yili()
-    if not egitim_yili:
-        return Response({"error": "Aktif eğitim yılı bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+    try:
+        egitim_yili = get_active_academic_year()
+    except ActiveAcademicYearError as e:
+        return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
     
     versions = ScheduleVersion.objects.filter(
         egitim_yili=egitim_yili
     ).select_related('term', 'schedule_template', 'weekly_cycle', 'created_by')
     versions = filter_by_sube_id(versions, ctx['sube_id'], field_path='schedule_template__sube_id')
-    
+
     if term_id:
-        versions = versions.filter(term_id=term_id)
+        try:
+            term_id_int = int(term_id)
+        except (TypeError, ValueError):
+            return Response({"error": "Geçersiz term_id"}, status=status.HTTP_400_BAD_REQUEST)
+        _, _, gate_err = gate_term_drf(request, term_id_int)
+        if gate_err:
+            return gate_err
+        versions = versions.filter(term_id=term_id_int)
     if schedule_template_id:
-        _, _, gate_err = gate_schedule_template_drf(request, schedule_template_id)
+        try:
+            template_id_int = int(schedule_template_id)
+        except (TypeError, ValueError):
+            return Response({"error": "Geçersiz schedule_template_id"}, status=status.HTTP_400_BAD_REQUEST)
+        _, _, gate_err = gate_schedule_template_drf(request, template_id_int)
         if gate_err:
             return gate_err
-        versions = versions.filter(schedule_template_id=schedule_template_id)
+        versions = versions.filter(schedule_template_id=template_id_int)
     if weekly_cycle_id:
-        _, _, gate_err = gate_weekly_cycle_drf(request, weekly_cycle_id)
+        try:
+            cycle_id_int = int(weekly_cycle_id)
+        except (TypeError, ValueError):
+            return Response({"error": "Geçersiz weekly_cycle_id"}, status=status.HTTP_400_BAD_REQUEST)
+        _, _, gate_err = gate_weekly_cycle_drf(request, cycle_id_int)
         if gate_err:
             return gate_err
-        versions = versions.filter(weekly_cycle_id=weekly_cycle_id)
-    
-    versions = versions.order_by('-created_at')
-    
+        versions = versions.filter(weekly_cycle_id=cycle_id_int)
+
+    versions = versions.annotate(
+        _cell_count=Count('grid_cells'),
+        _filled_cell_count=Count('grid_cells', filter=Q(grid_cells__status='FILLED')),
+    ).order_by('-created_at')
+
     data = [serialize_version(v) for v in versions]
     
     return Response({
@@ -189,27 +215,27 @@ def version_create_api(request):
     if not weekly_cycle_id:
         return Response({"error": "weekly_cycle_id zorunludur"}, status=status.HTTP_400_BAD_REQUEST)
 
-    _, _, gate_err = gate_schedule_template_drf(request, schedule_template_id)
+    try:
+        term_id = int(term_id)
+        schedule_template_id = int(schedule_template_id)
+        weekly_cycle_id = int(weekly_cycle_id)
+    except (TypeError, ValueError):
+        return Response({"error": "term_id, schedule_template_id ve weekly_cycle_id geçerli sayı olmalıdır"}, status=status.HTTP_400_BAD_REQUEST)
+
+    _, term, gate_err = gate_term_drf(request, term_id)
     if gate_err:
         return gate_err
-    _, _, gate_err = gate_weekly_cycle_drf(request, weekly_cycle_id)
+    _, template, gate_err = gate_schedule_template_drf(request, schedule_template_id)
+    if gate_err:
+        return gate_err
+    _, cycle, gate_err = gate_weekly_cycle_drf(request, weekly_cycle_id)
     if gate_err:
         return gate_err
     
-    egitim_yili = get_active_egitim_yili()
-    if not egitim_yili:
-        return Response({"error": "Aktif eğitim yılı bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
-    
-    # Validasyon
     try:
-        term = Term.objects.get(id=term_id)
-    except Term.DoesNotExist:
-        return Response({"error": "Dönem bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
-    
-    try:
-        template = ScheduleTemplate.objects.get(id=schedule_template_id)
-    except ScheduleTemplate.DoesNotExist:
-        return Response({"error": "Zaman şablonu bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
+        egitim_yili = get_active_academic_year()
+    except ActiveAcademicYearError as e:
+        return Response({"error": str(e)}, status=status.HTTP_400_BAD_REQUEST)
 
     if template.lesson_count < 1:
         return Response(
@@ -221,11 +247,6 @@ def version_create_api(request):
             },
             status=status.HTTP_400_BAD_REQUEST,
         )
-
-    try:
-        cycle = WeeklyCycle.objects.get(id=weekly_cycle_id)
-    except WeeklyCycle.DoesNotExist:
-        return Response({"error": "Haftalık döngü bulunamadı"}, status=status.HTTP_400_BAD_REQUEST)
 
     # Oluştur
     version = ScheduleVersion.objects.create(

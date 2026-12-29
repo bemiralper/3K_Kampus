@@ -221,14 +221,7 @@ def _send_to_veliler(
                 'ozel_ders notify failed oturum=%s event=%s veli=%s',
                 oturum.id, event_key, veli.id,
             )
-            try:
-                BirebirOturumBildirimLog.objects.get_or_create(
-                    oturum_id=log_id,
-                    event_key=event_key,
-                    veli_id=veli.id,
-                )
-            except Exception:
-                pass
+            # Kalıcı unique log satırı oluşturma: yeniden deneme kilitlenmesin.
     return sent
 
 
@@ -319,7 +312,7 @@ def serialize_bildirimler(oturum: BirebirDersOturumu) -> list[dict]:
     for log in rows:
         event = get_event(log.event_key)
         msg = log.message
-        status = getattr(msg, 'status', None) or 'PENDING'
+        status = getattr(msg, 'status', None) or 'FAILED'
         from apps.communication.application.delivery_error import explain_delivery_failure
 
         failed = explain_delivery_failure(getattr(msg, 'failed_reason', '') or '')
@@ -332,10 +325,10 @@ def serialize_bildirimler(oturum: BirebirDersOturumu) -> list[dict]:
             'status': status,
             'status_display': (
                 dict(getattr(msg, '_meta').get_field('status').choices).get(status, status)
-                if msg else status
+                if msg else 'Başarısız'
             ),
             'provider_message_id': getattr(msg, 'provider_message_id', '') or '',
             'failed_reason': failed,
-            'gonderildi': status in ('SENT', 'DELIVERED', 'READ', 'PENDING', 'SENDING'),
+            'gonderildi': bool(msg) and status in ('SENT', 'DELIVERED', 'READ', 'PENDING', 'SENDING'),
         })
     return out

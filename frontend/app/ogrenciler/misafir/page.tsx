@@ -3,6 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useSearchParams } from "next/navigation";
 import { apiGet, apiPost, getContextHeaders } from "@/lib/api";
 import { useAuth } from "@/lib/contexts/AuthContext";
@@ -106,17 +107,19 @@ type BelgeModalState = {
 type ExcelRow = {
   ad: string;
   soyad: string;
-  sinif: string;
+  sinif_seviyesi?: string;
+  sinif?: string;
   sinif_seviyesi_id: number | null;
   tc_kimlik_no: string;
   telefon: string;
   status: string;
-  detail: string;
+  message?: string;
+  detail?: string;
   ogrenci_id: number | null;
 };
 
 type ExcelOzet = {
-  toplam: number;
+  toplam?: number;
   yeni: number;
   mevcut_misafir: number;
   kayitli_ogrenci: number;
@@ -153,7 +156,7 @@ function formatDate(iso?: string | null) {
 }
 
 function initials(ad: string, soyad: string) {
-  return `${ad.charAt(0)}${soyad.charAt(0)}`.toUpperCase();
+  return `${ad.charAt(0)}${soyad.charAt(0)}`.toLocaleUpperCase("tr-TR");
 }
 
 export default function DenemeOgrencileriPage() {
@@ -161,9 +164,7 @@ export default function DenemeOgrencileriPage() {
     <Suspense
       fallback={
         <div className="section ogl-page deneme-page">
-          <div className="ogrenci-list-card">
-            <div className="ogrenci-empty"><p>Yükleniyor…</p></div>
-          </div>
+          <PageLoadingCard label="Deneme öğrencileri yükleniyor…" />
         </div>
       }
     >
@@ -264,11 +265,10 @@ function DenemeOgrencileriContent() {
 
   const { canWrite, canDeactivate, canReactivate } = useMemo(() => {
     if (!user) {
-      return { canWrite: true, canDeactivate: true, canReactivate: true };
+      return { canWrite: false, canDeactivate: false, canReactivate: false };
     }
     const isAdminLike = Boolean(
       user.is_superuser ||
-        user.is_staff ||
         user.role_code === "super_admin" ||
         user.role_code === "kurum_yoneticisi" ||
         user.role_code === "muhasebe",
@@ -292,17 +292,25 @@ function DenemeOgrencileriContent() {
   }, [user]);
 
   const loadVersion = useRef(0);
+  const [page, setPage] = useState(1);
+  const [pageMeta, setPageMeta] = useState({ total_count: 0, page_size: 50, total_pages: 1 });
 
-  const load = useCallback(async (query: string, durum: "aktif" | "pasif" = "aktif") => {
+  const load = useCallback(async (query: string, durum: "aktif" | "pasif" = "aktif", targetPage = 1) => {
     const version = ++loadVersion.current;
     setLoading(true);
     setError("");
     const params = new URLSearchParams();
     if (query.trim()) params.set("q", query.trim());
     if (durum !== "aktif") params.set("durum", durum);
+    params.set("page", String(targetPage));
+    params.set("page_size", "50");
     const qs = params.toString();
     const res = await apiGet<{
       ogrenciler: DenemeOgrenci[];
+      total_count?: number;
+      page?: number;
+      page_size?: number;
+      total_pages?: number;
       aktif_count?: number;
       pasif_count?: number;
     }>(`/api/ogrenci-kayit/gunu-birlik/${qs ? `?${qs}` : ""}`);
@@ -311,7 +319,14 @@ function DenemeOgrencileriContent() {
       setError(res.error || "Liste alınamadı.");
       setRows([]);
     } else {
-      setRows(res.data.ogrenciler || []);
+      const incoming = res.data.ogrenciler || [];
+      setRows(incoming);
+      setPage(res.data.page ?? targetPage);
+      setPageMeta({
+        total_count: res.data.total_count ?? incoming.length,
+        page_size: res.data.page_size ?? 50,
+        total_pages: res.data.total_pages ?? 1,
+      });
       if (res.data.aktif_count != null || res.data.pasif_count != null) {
         setCounts({
           aktif: res.data.aktif_count,
@@ -323,14 +338,18 @@ function DenemeOgrencileriContent() {
   }, []);
 
   useEffect(() => {
+    setPage(1);
+  }, [q, durumFilter, activeKurum?.id, activeSube?.id, activeEgitimYili?.id]);
+
+  useEffect(() => {
     const invalidate = () => { ++loadVersion.current; };
     setLoading(true);
-    const timer = window.setTimeout(() => { load(q, durumFilter); }, 250);
+    const timer = window.setTimeout(() => { load(q, durumFilter, page); }, 250);
     return () => {
       window.clearTimeout(timer);
       invalidate();
     };
-  }, [q, durumFilter, activeKurum?.id, activeSube?.id, activeEgitimYili?.id, load]);
+  }, [q, durumFilter, page, activeKurum?.id, activeSube?.id, activeEgitimYili?.id, load]);
 
   const fetchBelgeBlob = async (target: BelgeModalState) => {
     const qs = new URLSearchParams({
@@ -865,7 +884,7 @@ function DenemeOgrencileriContent() {
           ogrenciler: validRows.map((r) => ({
             ad: r.ad,
             soyad: r.soyad,
-            sinif: r.sinif,
+            sinif_seviyesi: r.sinif_seviyesi || r.sinif || "",
             sinif_seviyesi_id: r.sinif_seviyesi_id,
             tc_kimlik_no: r.tc_kimlik_no,
             telefon: r.telefon,
@@ -1014,7 +1033,7 @@ function DenemeOgrencileriContent() {
         </div>
 
         {loading ? (
-          <div className="ogrenci-empty"><p>Yükleniyor…</p></div>
+          <PageLoadingCard variant="inline" label="Öğrenciler yükleniyor…" />
         ) : error ? (
           <div className="ogrenci-empty">
             <h4>Liste yüklenemedi</h4>
@@ -1172,6 +1191,31 @@ function DenemeOgrencileriContent() {
                 </tbody>
               </table>
             </div>
+            {pageMeta.total_pages > 1 && (
+              <div className="deneme-pagination" role="navigation" aria-label="Sayfalama" style={{ display: "flex", justifyContent: "space-between", alignItems: "center", gap: 12, padding: "12px 16px" }}>
+                <span className="date-text">
+                  Toplam {pageMeta.total_count} kayıt · Sayfa {page} / {pageMeta.total_pages}
+                </span>
+                <div style={{ display: "flex", gap: 8 }}>
+                  <button
+                    type="button"
+                    className="ogl-btn ogl-btn--ghost ogl-btn--sm"
+                    disabled={page <= 1 || loading}
+                    onClick={() => setPage((p) => Math.max(1, p - 1))}
+                  >
+                    Önceki
+                  </button>
+                  <button
+                    type="button"
+                    className="ogl-btn ogl-btn--ghost ogl-btn--sm"
+                    disabled={page >= pageMeta.total_pages || loading}
+                    onClick={() => setPage((p) => Math.min(pageMeta.total_pages, p + 1))}
+                  >
+                    Sonraki
+                  </button>
+                </div>
+              </div>
+            )}
           </>
         )}
       </div>
@@ -1482,7 +1526,11 @@ function DenemeOgrencileriContent() {
                   accept=".xlsx"
                   className="deneme-select deneme-file-input"
                   disabled={excelModal.uploading || excelModal.committing}
-                  onChange={(event) => handleExcelUpload(event.target.files?.[0] || null)}
+                  onChange={(event) => {
+                    const file = event.target.files?.[0] || null;
+                    event.target.value = "";
+                    void handleExcelUpload(file);
+                  }}
                 />
               </label>
             </div>
@@ -1491,7 +1539,15 @@ function DenemeOgrencileriContent() {
 
             {excelModal.ozet && (
               <div className="deneme-excel-summary">
-                <span className="gb-badge">Toplam: {excelModal.ozet.toplam}</span>
+                <span className="gb-badge">
+                  Toplam: {excelModal.ozet.toplam ?? (
+                    (excelModal.ozet.yeni || 0) +
+                    (excelModal.ozet.mevcut_misafir || 0) +
+                    (excelModal.ozet.kayitli_ogrenci || 0) +
+                    (excelModal.ozet.zaten_sinavda || 0) +
+                    (excelModal.ozet.hata || 0)
+                  )}
+                </span>
                 <span className="gb-badge gb-badge--yeni">Yeni: {excelModal.ozet.yeni}</span>
                 <span className="gb-badge gb-badge--mevcut_misafir">Mevcut deneme: {excelModal.ozet.mevcut_misafir}</span>
                 <span className="gb-badge gb-badge--kayitli_ogrenci">Kurum öğrencisi: {excelModal.ozet.kayitli_ogrenci}</span>
@@ -1522,7 +1578,7 @@ function DenemeOgrencileriContent() {
                     {excelModal.rows.map((r, idx) => (
                       <tr key={idx}>
                         <td>{r.ad} {r.soyad}</td>
-                        <td>{r.sinif || "—"}</td>
+                        <td>{r.sinif_seviyesi || r.sinif || "—"}</td>
                         <td>
                           {r.tc_kimlik_no || "—"}
                           {r.telefon ? ` · ${formatPhone(r.telefon)}` : ""}
@@ -1532,7 +1588,7 @@ function DenemeOgrencileriContent() {
                             {EXCEL_STATUS_LABELS[r.status] || r.status}
                           </span>
                         </td>
-                        <td>{r.detail || "—"}</td>
+                        <td>{r.message || r.detail || "—"}</td>
                       </tr>
                     ))}
                   </tbody>

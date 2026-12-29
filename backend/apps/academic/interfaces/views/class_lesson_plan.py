@@ -3,6 +3,8 @@ ClassLessonPlan API Views
 
 Sınıf Ders Planı CRUD API'leri
 """
+import logging
+
 from django.views.decorators.csrf import csrf_exempt
 from rest_framework import status
 from rest_framework.decorators import api_view, permission_classes, authentication_classes
@@ -33,6 +35,8 @@ from apps.academic.services.active_academic_year import (
 )
 from apps.academic.services.lesson_session_service import log_schedule_change
 from apps.academic.domain.schedule_change_log import ScheduleChangeAction
+
+logger = logging.getLogger(__name__)
 
 
 def _log_plan_change(*, action, summary, detail=None, term_id=None, user=None):
@@ -120,8 +124,9 @@ def class_lesson_plan_context_api(request):
         return Response(data)
     except ActiveAcademicYearError as e:
         return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-    except Exception as e:
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except Exception:
+        logger.exception('class_lesson_plan_context_api failed')
+        return Response({'error': 'Planlama bağlamı yüklenirken bir hata oluştu.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @csrf_exempt
@@ -139,20 +144,27 @@ def class_lesson_plan_ders_options_api(request):
         if err:
             return err
 
-        classroom_id = request.query_params.get('classroom_id')
-        if not classroom_id:
+        classroom_id_raw = request.query_params.get('classroom_id')
+        if not classroom_id_raw:
             return Response(
                 {'error': 'classroom_id zorunludur.'},
                 status=status.HTTP_400_BAD_REQUEST,
             )
+        try:
+            classroom_id = int(classroom_id_raw)
+        except (TypeError, ValueError):
+            return Response(
+                {'error': 'Geçersiz classroom_id.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
-        _, _, gate_err = gate_sinif_drf(request, int(classroom_id))
+        _, _, gate_err = gate_sinif_drf(request, classroom_id)
         if gate_err:
             return gate_err
 
         service = ClassLessonPlanService()
         rows = service.list_ders_options_for_classroom(
-            classroom_id=int(classroom_id),
+            classroom_id=classroom_id,
             sube_id=ctx['sube_id'],
         )
         return Response({'count': len(rows), 'results': rows})
@@ -163,8 +175,9 @@ def class_lesson_plan_ders_options_api(request):
         )
     except ActiveAcademicYearError as e:
         return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-    except Exception as e:
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except Exception:
+        logger.exception('class_lesson_plan_ders_options_api failed')
+        return Response({'error': 'Ders seçenekleri yüklenirken bir hata oluştu.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 # ==================== LİSTELEME ====================
@@ -192,28 +205,39 @@ def class_lesson_plan_list_api(request):
 
         service = ClassLessonPlanService()
         
-        classroom_id = request.query_params.get('classroom_id')
-        term_id = request.query_params.get('term_id')
-        teacher_id = request.query_params.get('teacher_id')
+        classroom_id_raw = request.query_params.get('classroom_id')
+        term_id_raw = request.query_params.get('term_id')
+        teacher_id_raw = request.query_params.get('teacher_id')
         fetch_all = request.query_params.get('all', '').lower() == 'true'
 
+        try:
+            classroom_id = int(classroom_id_raw) if classroom_id_raw else None
+            term_id = int(term_id_raw) if term_id_raw else None
+            teacher_id = int(teacher_id_raw) if teacher_id_raw else None
+        except (TypeError, ValueError):
+            return Response(
+                {'error': 'classroom_id, term_id ve teacher_id geçerli sayı olmalıdır.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
         if classroom_id:
-            _, _, gate_err = gate_sinif_drf(request, int(classroom_id))
+            _, _, gate_err = gate_sinif_drf(request, classroom_id)
             if gate_err:
                 return gate_err
-        
+        if term_id:
+            _, _, gate_err = gate_term_drf(request, term_id)
+            if gate_err:
+                return gate_err
+
         # Filtreleme
         if classroom_id and term_id:
-            plans = service.list_by_classroom_and_term(
-                int(classroom_id), 
-                int(term_id)
-            )
+            plans = service.list_by_classroom_and_term(classroom_id, term_id)
         elif classroom_id:
-            plans = service.list_by_classroom(int(classroom_id))
+            plans = service.list_by_classroom(classroom_id)
         elif term_id:
-            plans = service.list_by_term(int(term_id))
+            plans = service.list_by_term(term_id)
         elif teacher_id:
-            plans = service.list_by_teacher(int(teacher_id))
+            plans = service.list_by_teacher(teacher_id)
         elif fetch_all:
             # Tüm planları çek (aktif eğitim yılı için)
             plans = service.list_all()
@@ -225,10 +249,24 @@ def class_lesson_plan_list_api(request):
             )
 
         plans = filter_by_sube_id(plans, ctx['sube_id'], field_path='sinif__sube_id')
-        
-        serializer = ClassLessonPlanListSerializer(plans, many=True)
+        plan_list = list(plans)
+        from apps.academic.services.teacher_availability_service import get_contract_status_map
+
+        year_ids = {p.egitim_yili_id for p in plan_list if p.egitim_yili_id}
+        contract_year_id = next(iter(year_ids)) if len(year_ids) == 1 else None
+        contract_status_map = get_contract_status_map(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            egitim_yili_id=contract_year_id,
+            personel_ids={p.ogretmen_id for p in plan_list if p.ogretmen_id},
+        )
+        serializer = ClassLessonPlanListSerializer(
+            plan_list,
+            many=True,
+            context={'contract_status_map': contract_status_map},
+        )
         return Response({
-            'count': plans.count(),
+            'count': len(plan_list),
             'results': serializer.data
         })
         
@@ -237,9 +275,10 @@ def class_lesson_plan_list_api(request):
             {'error': str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('class_lesson_plan_list_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Ders planları yüklenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -264,9 +303,10 @@ def class_lesson_plan_detail_api(request, plan_id):
         serializer = ClassLessonPlanDetailSerializer(plan)
         return Response(serializer.data)
         
-    except Exception as e:
+    except Exception:
+        logger.exception('class_lesson_plan_detail_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Ders planı yüklenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -364,9 +404,10 @@ def class_lesson_plan_create_api(request):
             {'error': str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('class_lesson_plan_create_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Ders planı oluşturulurken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -424,7 +465,18 @@ def class_lesson_plan_update_api(request, plan_id):
         updated_plan = service.get_by_id(plan_id)
         
         # Liste alanlarıyla dön (ders_gorunen_ad vb.) — FE satırı yerinde günceller
-        response_serializer = ClassLessonPlanListSerializer(updated_plan)
+        from apps.academic.services.teacher_availability_service import get_contract_status_map
+
+        contract_status_map = get_contract_status_map(
+            kurum_id=updated_plan.sinif.kurum_id,
+            sube_id=updated_plan.sinif.sube_id,
+            egitim_yili_id=updated_plan.egitim_yili_id,
+            personel_ids=[updated_plan.ogretmen_id] if updated_plan.ogretmen_id else [],
+        )
+        response_serializer = ClassLessonPlanListSerializer(
+            updated_plan,
+            context={'contract_status_map': contract_status_map},
+        )
         return Response(response_serializer.data)
         
     except ClassLessonPlanValidationError as e:
@@ -432,9 +484,10 @@ def class_lesson_plan_update_api(request, plan_id):
             {'error': e.message, 'field': e.field},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('class_lesson_plan_update_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Ders planı güncellenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -478,8 +531,9 @@ def class_lesson_plan_bulk_delete_api(request):
             {'error': e.message, 'field': e.field},
             status=status.HTTP_400_BAD_REQUEST,
         )
-    except Exception as e:
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except Exception:
+        logger.exception('class_lesson_plan_bulk_delete_api failed')
+        return Response({'error': 'Ders planları silinirken bir hata oluştu.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 @csrf_exempt
@@ -520,9 +574,10 @@ def class_lesson_plan_delete_api(request, plan_id):
             {'error': e.message},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('class_lesson_plan_delete_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Ders planı silinirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
@@ -602,8 +657,9 @@ def class_lesson_plan_seed_from_alan_api(request):
         )
     except ActiveAcademicYearError as e:
         return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-    except Exception as e:
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except Exception:
+        logger.exception('class_lesson_plan_seed_from_alan_api failed')
+        return Response({'error': 'Alandan ders planları oluşturulurken bir hata oluştu.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 # ==================== SINIFA KOPYALA ====================
@@ -695,8 +751,9 @@ def class_lesson_plan_copy_api(request):
         )
     except ActiveAcademicYearError as e:
         return Response({'error': str(e)}, status=status.HTTP_400_BAD_REQUEST)
-    except Exception as e:
-        return Response({'error': str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+    except Exception:
+        logger.exception('class_lesson_plan_copy_api failed')
+        return Response({'error': 'Ders planları kopyalanırken bir hata oluştu.'}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 
 # ==================== ÖZET ====================
@@ -761,8 +818,9 @@ def class_lesson_plan_summary_api(request, classroom_id, term_id):
             {'error': str(e)},
             status=status.HTTP_400_BAD_REQUEST
         )
-    except Exception as e:
+    except Exception:
+        logger.exception('class_lesson_plan_summary_api failed')
         return Response(
-            {'error': str(e)},
+            {'error': 'Ders planı özeti yüklenirken bir hata oluştu.'},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )

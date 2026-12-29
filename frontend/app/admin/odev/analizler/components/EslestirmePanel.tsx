@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, ListChecks, RefreshCw, Sparkles } from "lucide-react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import {
   confirmPublisherMatch,
   fetchBooks,
@@ -213,7 +214,7 @@ export default function EslestirmePanel({ refreshKey = 0 }: { refreshKey?: numbe
             </button>
           </div>
           {loading ? (
-            <div className="ka-muted">Yükleniyor…</div>
+            <PageLoadingCard label="Eşleştirmeler yükleniyor…" />
           ) : (
             <div className="ka-card ka-card-flush">
             <SortableTable

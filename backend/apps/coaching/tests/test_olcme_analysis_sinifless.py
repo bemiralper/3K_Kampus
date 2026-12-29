@@ -27,6 +27,8 @@ class OlcmeAnalysisSiniflessKayitTest(TestCase):
             baslangic_yil=2025, bitis_yil=2026, aktif_mi=True,
         )
         self.user = User.objects.create_user(username='olcmesinifless', password='test')
+        from apps.coaching.tests.olcme_helpers import grant_olcme_write
+        grant_olcme_write(self.user, self.kurum)
         self.client.force_authenticate(user=self.user)
 
         self.exam = Exam.objects.create(
@@ -272,6 +274,8 @@ class OlcmeKarneRankMatchesListTest(TestCase):
             baslangic_yil=2025, bitis_yil=2026, aktif_mi=True,
         )
         self.user = User.objects.create_user(username='olcmesira', password='test')
+        from apps.coaching.tests.olcme_helpers import grant_olcme_write
+        grant_olcme_write(self.user, self.kurum)
         self.client.force_authenticate(user=self.user)
         self.exam = Exam.objects.create(
             name='Etap Süreç Takip',

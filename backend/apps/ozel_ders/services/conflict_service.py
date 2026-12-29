@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 from datetime import date, datetime, time, timedelta
+import logging
 from typing import Optional
 
 from django.db.models import F, Q
 
 from apps.ozel_ders.domain.models import BirebirDersOturumu, OturumDurumu
 from apps.ozel_ders.services.errors import OzelDersError
+
+logger = logging.getLogger(__name__)
 
 
 INACTIVE_STATUSES = {OturumDurumu.IPTAL}
@@ -176,6 +179,10 @@ def _ozel_ders_aktif_on(kurum_id: int, sube_id: Optional[int], day: date) -> boo
                 return any(sube_kararlari)
         return qs.filter(sube_id__isnull=True, ozel_ders_aktif=True).exists()
     except Exception:
+        logger.exception(
+            'OzelDersTatilKarari sorgusu başarısız (kurum_id=%s, sube_id=%s, day=%s)',
+            kurum_id, sube_id, day,
+        )
         return False
 
 
@@ -184,7 +191,10 @@ def _catalog_covers(day: date) -> bool:
         from apps.takvim.data.resmi_tatiller_tr import holidays_for_year
 
         return any(h.start <= day <= h.end for h in holidays_for_year(day.year))
+    except ImportError:
+        return False
     except Exception:
+        logger.exception('Resmi tatil kataloğu okunamadı (day=%s)', day)
         return False
 
 
@@ -221,7 +231,13 @@ def is_holiday(kurum_id: int, sube_id: Optional[int], day: date) -> bool:
         if _ozel_ders_aktif_on(kurum_id, sube_id, day):
             return False
         return True
+    except ImportError:
+        return False
     except Exception:
+        logger.exception(
+            'is_holiday kontrolü başarısız (kurum_id=%s, sube_id=%s, day=%s)',
+            kurum_id, sube_id, day,
+        )
         return False
 
 
@@ -244,7 +260,14 @@ def list_holidays(
             .order_by('baslangic')
         )
         resmi_modul = KaynakModul.RESMI_TATIL
+    except ImportError:
+        events = []
+        resmi_modul = 'resmi_tatil'
     except Exception:
+        logger.exception(
+            'list_holidays etkinlik sorgusu başarısız (kurum_id=%s, sube_id=%s, start=%s, end=%s)',
+            kurum_id, sube_id, start_date, end_date,
+        )
         events = []
         resmi_modul = 'resmi_tatil'
 
@@ -290,8 +313,13 @@ def list_holidays(
                     'source': 'katalog',
                     'ozel_ders_aktif': False,
                 }
-    except Exception:
+    except ImportError:
         pass
+    except Exception:
+        logger.exception(
+            'Resmi tatil kataloğu aralık sorgusu başarısız (start=%s, end=%s)',
+            start_date, end_date,
+        )
 
     # Override kararları
     try:
@@ -319,65 +347,175 @@ def list_holidays(
                 if k.holiday_key and not row.get('holiday_key'):
                     row['holiday_key'] = k.holiday_key
     except Exception:
-        pass
+        logger.exception(
+            'OzelDersTatilKarari aralık sorgusu başarısız (kurum_id=%s, sube_id=%s, start=%s, end=%s)',
+            kurum_id, sube_id, start_date, end_date,
+        )
 
     return [by_day[d] for d in sorted(by_day.keys())]
 
 
-def check_teacher_off_day(ogretmen_id: int, day: date) -> list[dict]:
-    """Sözleşme haftalık izin günü + availability UNAVAILABLE uyarısı."""
+def blocked_holiday_dates(
+    kurum_id: int,
+    sube_id: Optional[int],
+    start_date: date,
+    end_date: date,
+    *,
+    holidays: Optional[list[dict]] = None,
+) -> set[date]:
+    """Aralıktaki özel dersin tatil olduğu (ozel_ders_aktif=False) tarih kümesi — tek geçiş."""
+    rows = holidays if holidays is not None else list_holidays(kurum_id, sube_id, start_date, end_date)
+    return {
+        date.fromisoformat(row['date'])
+        for row in rows
+        if row.get('date') and not row.get('ozel_ders_aktif')
+    }
+
+
+def check_teacher_off_day(
+    ogretmen_id: int,
+    day: date,
+    *,
+    start: Optional[time] = None,
+    end: Optional[time] = None,
+    sube_id: Optional[int] = None,
+) -> list[dict]:
+    """
+    Sözleşme (haftalık izin günü, çalışma günü, mesai saati) ve öğretmen uygunluğu
+    (eksik = kapalı kuralına uygun) yumuşak uyarıları.
+    """
     warnings: list[dict] = []
     weekday = day.isoweekday()  # 1=Mon … 7=Sun
+    dow = weekday - 1  # akademik: 0=Pzt … 6=Paz
+    gun_labels = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar']
+    day_label = gun_labels[dow]
 
     try:
         from apps.personel.domain.sozlesme_models import PersonelSozlesme, SozlesmeDurumu
-        soz = (
-            PersonelSozlesme.objects.filter(
-                personel_id=ogretmen_id,
-                durum=SozlesmeDurumu.AKTIF,
-                baslangic_tarihi__lte=day,
-                bitis_tarihi__gte=day,
-            )
-            .order_by('-id')
-            .first()
-        )
-        if soz and soz.haftalik_izin_gunleri and weekday in soz.haftalik_izin_gunleri:
-            warnings.append({
-                'type': 'weekly_off',
-                'message': f'Öğretmenin sözleşmede izin günü (gün={weekday})',
-            })
-    except Exception:
+        soz_qs = PersonelSozlesme.objects.filter(
+            personel_id=ogretmen_id,
+            durum=SozlesmeDurumu.AKTIF,
+            baslangic_tarihi__lte=day,
+            bitis_tarihi__gte=day,
+        ).prefetch_related('mesai_saatleri')
+        if sube_id:
+            soz_qs = soz_qs.filter(Q(sube_id=sube_id) | Q(sube__isnull=True))
+        soz = soz_qs.order_by('-id').first()
+        if soz:
+            if soz.haftalik_izin_gunleri and weekday in soz.haftalik_izin_gunleri:
+                warnings.append({
+                    'type': 'weekly_off',
+                    'message': f'{day_label} öğretmenin sözleşmede haftalık izin günü.',
+                })
+            else:
+                mesai_by_gun = {m.gun: m for m in soz.mesai_saatleri.all()}
+                if mesai_by_gun:
+                    row = mesai_by_gun.get(weekday)
+                    if row is None or not row.aktif:
+                        warnings.append({
+                            'type': 'contract_day',
+                            'message': f'{day_label} öğretmenin sözleşmede çalışma günü değil.',
+                        })
+                    elif start and end and row.baslangic and row.bitis:
+                        if start < row.baslangic or end > row.bitis:
+                            warnings.append({
+                                'type': 'contract_hours',
+                                'message': (
+                                    f'{day_label} sözleşme mesai saati '
+                                    f'({row.baslangic.strftime("%H:%M")}–{row.bitis.strftime("%H:%M")}) dışında.'
+                                ),
+                            })
+    except ImportError:
         pass
+    except Exception:
+        logger.exception(
+            'Sözleşme mesai/izin sorgusu başarısız (ogretmen_id=%s, day=%s)',
+            ogretmen_id, day,
+        )
 
     try:
         from apps.academic.domain.teacher_availability import (
+            AvailabilityKind,
             SlotAvailabilityStatus,
             TeacherAvailabilityCell,
             TeacherAvailabilitySet,
         )
-        sets = TeacherAvailabilitySet.objects.filter(
+        from apps.academic.domain.timeslot import SlotType
+        from apps.academic.domain.weekly_day import WeeklyDay
+
+        sets_qs = TeacherAvailabilitySet.objects.filter(
             personel_id=ogretmen_id,
             is_active=True,
+        ).prefetch_related('calendar_links', 'calendar_links__weekly_cycle')
+        if sube_id:
+            sets_qs = sets_qs.filter(sube_id=sube_id)
+
+        temp_set = (
+            sets_qs.filter(
+                kind=AvailabilityKind.TEMPORARY,
+                valid_from__lte=day,
+                valid_until__gte=day,
+            )
+            .order_by('-valid_from', '-id')
+            .first()
         )
-        dow = weekday - 1  # model: 0=Pazartesi … 6=Pazar
-        for aset in sets:
-            if aset.valid_from and day < aset.valid_from:
-                continue
-            if aset.valid_until and day > aset.valid_until:
-                continue
-            cell = TeacherAvailabilityCell.objects.filter(
-                availability_set=aset,
-                day_of_week=dow,
-                status=SlotAvailabilityStatus.UNAVAILABLE,
-            ).first()
-            if cell:
-                warnings.append({
-                    'type': 'unavailable',
-                    'message': f'Öğretmen uygunlukta müsait değil (gün={weekday})',
-                })
-                break
-    except Exception:
+        chosen_set = temp_set or sets_qs.filter(kind=AvailabilityKind.DEFAULT).first()
+
+        if chosen_set:
+            links = list(chosen_set.calendar_links.all())
+            birebir_links = [
+                ln.weekly_cycle_id
+                for ln in links
+                if getattr(ln.weekly_cycle, 'program_tipi', None) == 'BIREBIR'
+            ]
+            target_cycle_ids = birebir_links or [ln.weekly_cycle_id for ln in links]
+
+            if target_cycle_ids:
+                wd_qs = WeeklyDay.objects.filter(
+                    weekly_cycle_id__in=target_cycle_ids,
+                    day_of_week=dow,
+                    is_active=True,
+                ).select_related('schedule_template').prefetch_related('schedule_template__time_slots')
+
+                matching_slots: list[tuple[int, int]] = []
+                for wd in wd_qs:
+                    if not wd.schedule_template_id:
+                        continue
+                    for ts in wd.schedule_template.time_slots.all():
+                        if not ts.is_active or ts.slot_type != SlotType.LESSON:
+                            continue
+                        if start and end:
+                            if not (ts.start_time < end and ts.end_time > start):
+                                continue
+                        matching_slots.append((wd.weekly_cycle_id, ts.id))
+
+                if matching_slots:
+                    # save_availability_set UNAVAILABLE hücreleri sildiği için,
+                    # eşleşen slotların hiçbiri AVAILABLE/PREFERRED değilse öğretmen kapalıdır.
+                    open_pairs = set(
+                        TeacherAvailabilityCell.objects.filter(
+                            availability_set=chosen_set,
+                            day_of_week=dow,
+                            status__in=(
+                                SlotAvailabilityStatus.AVAILABLE,
+                                SlotAvailabilityStatus.PREFERRED,
+                            ),
+                            weekly_cycle_id__in={p[0] for p in matching_slots},
+                            timeslot_id__in={p[1] for p in matching_slots},
+                        ).values_list('weekly_cycle_id', 'timeslot_id')
+                    )
+                    if not any(pair in open_pairs for pair in matching_slots):
+                        warnings.append({
+                            'type': 'unavailable',
+                            'message': f'Öğretmen uygunlukta {day_label} bu saatte kapalı.',
+                        })
+    except ImportError:
         pass
+    except Exception:
+        logger.exception(
+            'Öğretmen uygunluk sorgusu başarısız (ogretmen_id=%s, day=%s)',
+            ogretmen_id, day,
+        )
 
     return warnings
 
@@ -430,7 +568,7 @@ def check_all_for_occurrence(
         end=end,
         exclude_id=exclude_id,
     )
-    warnings.extend(check_teacher_off_day(ogretmen_id, session_date))
+    warnings.extend(check_teacher_off_day(ogretmen_id, session_date, start=start, end=end))
     return warnings
 
 

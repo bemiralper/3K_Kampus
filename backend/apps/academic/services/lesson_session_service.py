@@ -120,8 +120,64 @@ def _check_teacher_slot_conflict(
         )
 
 
+def _serialize_makeup_info(session: LessonSession) -> Optional[dict[str, Any]]:
+    if session.session_kind == SessionKind.MAKEUP:
+        return None
+    if hasattr(session, '_active_makeups'):
+        makeups = list(session._active_makeups)
+    elif session.teacher_attendance == TeacherAttendanceStatus.ABSENT or session.status == SessionStatus.POSTPONED:
+        makeups = list(
+            session.makeup_sessions.filter(
+                is_active=True,
+                session_kind=SessionKind.MAKEUP,
+            )
+            .exclude(status=SessionStatus.CANCELLED)
+            .order_by('session_date', 'start_time', 'id')
+        )
+    else:
+        return None
+    if not makeups:
+        return None
+    done_any = any(
+        m.teacher_attendance in (TeacherAttendanceStatus.PRESENT, TeacherAttendanceStatus.SUBSTITUTE)
+        or m.status == SessionStatus.COMPLETED
+        for m in makeups
+    )
+    missed_all = all(m.teacher_attendance == TeacherAttendanceStatus.ABSENT for m in makeups)
+    if done_any:
+        agg_status = 'done'
+    elif missed_all:
+        agg_status = 'missed'
+    else:
+        agg_status = 'planned'
+    return {
+        'status': agg_status,
+        'count': len(makeups),
+        'sessions': [
+            {
+                'id': m.id,
+                'session_date': m.session_date.isoformat(),
+                'start_time': m.start_time.strftime('%H:%M') if m.start_time else None,
+                'end_time': m.end_time.strftime('%H:%M') if m.end_time else None,
+                'teacher_attendance': m.teacher_attendance,
+                'status': m.status,
+            }
+            for m in makeups
+        ],
+    }
+
+
 def serialize_session(session: LessonSession) -> dict[str, Any]:
     teacher = session.effective_teacher
+    replaces_info = None
+    if session.replaces_session_id:
+        rep = session.replaces_session
+        replaces_info = {
+            'id': rep.id,
+            'session_date': rep.session_date.isoformat(),
+            'start_time': rep.start_time.strftime('%H:%M') if rep.start_time else None,
+            'end_time': rep.end_time.strftime('%H:%M') if rep.end_time else None,
+        }
     return {
         'id': session.id,
         'session_date': session.session_date.isoformat(),
@@ -181,6 +237,9 @@ def serialize_session(session: LessonSession) -> dict[str, Any]:
             if session.private_student_id else None
         ),
         'replaces_session_id': session.replaces_session_id,
+        'replaces_info': replaces_info,
+        'makeup_info': _serialize_makeup_info(session),
+        'makeup_dismissed': bool(session.makeup_dismissed),
         'attendance_count': getattr(session, '_attendance_count', None),
         'created_at': session.created_at.isoformat() if session.created_at else None,
         'updated_at': session.updated_at.isoformat() if session.updated_at else None,
@@ -416,8 +475,31 @@ def list_sessions(
     status: Optional[str] = None,
     sube_id: Optional[int] = None,
 ) -> list[dict[str, Any]]:
-    qs = LessonSession.objects.filter(is_active=True, term_id=term_id).select_related(
-        'ders', 'ogretmen', 'sinif', 'timeslot', 'substitute_ogretmen', 'private_student',
+    from django.db.models import Prefetch
+
+    qs = (
+        LessonSession.objects.filter(is_active=True, term_id=term_id)
+        .select_related(
+            'ders',
+            'ogretmen',
+            'sinif',
+            'timeslot',
+            'substitute_ogretmen',
+            'private_student',
+            'replaces_session',
+        )
+        .prefetch_related(
+            Prefetch(
+                'makeup_sessions',
+                queryset=LessonSession.objects.filter(
+                    is_active=True,
+                    session_kind=SessionKind.MAKEUP,
+                )
+                .exclude(status=SessionStatus.CANCELLED)
+                .order_by('session_date', 'start_time', 'id'),
+                to_attr='_active_makeups',
+            )
+        )
     )
     if session_date:
         qs = qs.filter(session_date=session_date)
@@ -477,10 +559,37 @@ def create_session(*, data: dict[str, Any], user=None) -> LessonSession:
         raise LessonSessionError('Geçerli tarih gerekli (YYYY-MM-DD).', 'session_date')
 
     try:
-        from apps.academic.domain.timeslot import TimeSlot
-        timeslot = TimeSlot.objects.select_related('schedule_template').get(
-            pk=data['timeslot_id'], is_active=True,
-        )
+        from apps.academic.domain.timeslot import SlotType, TimeSlot
+        if data.get('timeslot_id'):
+            timeslot = TimeSlot.objects.select_related('schedule_template').get(
+                pk=data['timeslot_id'], is_active=True,
+            )
+        else:
+            if not data.get('start_time') or not data.get('end_time'):
+                raise LessonSessionError('Başlangıç ve bitiş saati zorunludur.', 'start_time')
+            try:
+                req_start = time.fromisoformat(str(data['start_time']))
+            except ValueError:
+                raise LessonSessionError('Geçerli başlangıç saati girin (SS:DD).', 'start_time')
+            req_mins = req_start.hour * 60 + req_start.minute
+            candidates_qs = TimeSlot.objects.select_related('schedule_template').filter(
+                is_active=True,
+                slot_type=SlotType.LESSON,
+                schedule_template__kurum_id=term.kurum_id,
+                schedule_template__sube_id=term.sube_id,
+                schedule_template__is_active=True,
+            )
+            timeslot = candidates_qs.filter(start_time=req_start).first()
+            if timeslot is None:
+                all_slots = list(candidates_qs)
+                if not all_slots:
+                    raise LessonSessionError('Şubede aktif ders saati şablonu bulunamadı.', 'start_time')
+                timeslot = min(
+                    all_slots,
+                    key=lambda ts: abs((ts.start_time.hour * 60 + ts.start_time.minute) - req_mins),
+                )
+    except LessonSessionError:
+        raise
     except Exception:
         raise LessonSessionError('Ders saati bulunamadı.', 'timeslot_id')
 
@@ -529,9 +638,7 @@ def create_session(*, data: dict[str, Any], user=None) -> LessonSession:
         _require_same_branch(term, private_student, 'Öğrenci', 'private_student_id')
 
     replaces = None
-    if kind == SessionKind.MAKEUP:
-        if not data.get('replaces_session_id'):
-            raise LessonSessionError('Telafi için kaynak oturum seçin.', 'replaces_session_id')
+    if data.get('replaces_session_id'):
         try:
             replaces = LessonSession.objects.select_related('sinif', 'term').get(
                 pk=data['replaces_session_id'], is_active=True,
@@ -546,10 +653,24 @@ def create_session(*, data: dict[str, Any], user=None) -> LessonSession:
 
     start_time = timeslot.start_time
     end_time = timeslot.end_time
+    custom_times_supplied = bool(data.get('start_time') or data.get('end_time'))
     if data.get('start_time'):
-        start_time = time.fromisoformat(data['start_time'])
+        try:
+            start_time = time.fromisoformat(str(data['start_time']))
+        except ValueError:
+            raise LessonSessionError('Geçerli başlangıç saati girin (SS:DD).', 'start_time')
     if data.get('end_time'):
-        end_time = time.fromisoformat(data['end_time'])
+        try:
+            end_time = time.fromisoformat(str(data['end_time']))
+        except ValueError:
+            raise LessonSessionError('Geçerli bitiş saati girin (SS:DD).', 'end_time')
+    start_mins = start_time.hour * 60 + start_time.minute
+    end_mins = end_time.hour * 60 + end_time.minute
+    if end_mins <= start_mins:
+        raise LessonSessionError('Bitiş saati başlangıç saatinden sonra olmalıdır.', 'end_time')
+    resolved_dur = int(data.get('duration_minutes') or 0)
+    if resolved_dur <= 0 and custom_times_supplied:
+        resolved_dur = end_mins - start_mins
 
     _check_teacher_slot_conflict(
         ogretmen_id=ogretmen.id,
@@ -581,7 +702,7 @@ def create_session(*, data: dict[str, Any], user=None) -> LessonSession:
         replaces_session=replaces,
         notes=data.get('notes') or '',
         payable=bool(data.get('payable', True)),
-        duration_minutes=int(data.get('duration_minutes') or 0),
+        duration_minutes=resolved_dur,
         created_by=user if getattr(user, 'is_authenticated', False) else None,
     )
 
@@ -648,6 +769,17 @@ def transition_session(
         session.cancel_reason = cancel_reason or session.cancel_reason
         session.payable = False
         session.save(update_fields=['status', 'cancel_reason', 'payable', 'updated_at'])
+        # Bu telafi iptal edildiyse ve kaynak derse bağlı başka aktif telafi kalmadıysa kaynak durumu geri alınsın
+        if session.session_kind == SessionKind.MAKEUP and session.replaces_session_id:
+            rep = session.replaces_session
+            still_linked = LessonSession.objects.filter(
+                is_active=True,
+                session_kind=SessionKind.MAKEUP,
+                replaces_session_id=rep.id,
+            ).exclude(status=SessionStatus.CANCELLED).exists()
+            if not still_linked and rep.status == SessionStatus.POSTPONED:
+                rep.status = SessionStatus.SCHEDULED
+                rep.save(update_fields=['status', 'updated_at'])
         log_schedule_change(
             action=ScheduleChangeAction.SESSION_CANCEL,
             summary=f'Oturum iptal · {session.session_date} {session.ders.ad}',
@@ -658,10 +790,20 @@ def transition_session(
             user=user,
         )
     elif action == 'no_show':
+        if session.status in (SessionStatus.COMPLETED, SessionStatus.CANCELLED):
+            raise LessonSessionError('Tamamlanmış veya iptal edilmiş oturum gerçekleşmedi olarak işaretlenemez.')
         session.status = SessionStatus.NO_SHOW
         session.teacher_attendance = TeacherAttendanceStatus.ABSENT
         session.payable = False
         session.save(update_fields=['status', 'teacher_attendance', 'payable', 'updated_at'])
+        log_schedule_change(
+            action=ScheduleChangeAction.SESSION_CANCEL,
+            summary=f'Oturum gerçekleşmedi · {session.session_date} {session.ders.ad}',
+            term=session.term,
+            schedule_version=session.schedule_version,
+            lesson_session=session,
+            user=user,
+        )
     else:
         raise LessonSessionError('Geçersiz işlem.', 'action')
 
@@ -674,6 +816,7 @@ def set_teacher_attendance(
     session_id: int,
     status: str,
     substitute_ogretmen_id: Optional[int] = None,
+    notes: Optional[str] = None,
     user=None,
 ) -> LessonSession:
     try:
@@ -685,6 +828,8 @@ def set_teacher_attendance(
 
     if status not in TeacherAttendanceStatus.values:
         raise LessonSessionError('Geçersiz öğretmen yoklama durumu.', 'status')
+    if session.status == SessionStatus.CANCELLED:
+        raise LessonSessionError('İptal edilmiş oturuma öğretmen yoklaması girilemez.')
     if session.session_date > timezone.localdate():
         raise LessonSessionError('Gelecek tarihli derse yoklama girilemez.', 'session_date')
 
@@ -717,11 +862,305 @@ def set_teacher_attendance(
     elif status == TeacherAttendanceStatus.PRESENT and session.status == SessionStatus.NO_SHOW:
         session.status = SessionStatus.SCHEDULED
         session.payable = True
+    elif status == TeacherAttendanceStatus.SUBSTITUTE and session.status == SessionStatus.NO_SHOW:
+        session.status = SessionStatus.SCHEDULED
+        session.payable = True
 
-    session.save(update_fields=[
-        'teacher_attendance', 'substitute_ogretmen', 'status', 'payable', 'updated_at',
-    ])
+    update_fields = ['teacher_attendance', 'substitute_ogretmen', 'status', 'payable', 'updated_at']
+    if notes is not None:
+        session.notes = str(notes).strip()[:500]
+        update_fields.append('notes')
+
+    session.save(update_fields=update_fields)
     return session
+
+
+def get_holiday_name_map(
+    *,
+    kurum_id: int,
+    sube_id: Optional[int],
+    date_from: date,
+    date_to: date,
+) -> dict[date, str]:
+    """Takvim resmi tatil günlerini {tarih: ad} olarak döndürür.
+
+    `OzelDersTatilKarari.ozel_ders_aktif=True` olan günler tatil olarak işaretlenmez
+    (kurum o gün "Devam" kararı vermiştir).
+    """
+    try:
+        from apps.ozel_ders.domain.models import OzelDersTatilKarari
+        from apps.takvim.application.integration_service import KaynakModul
+        from apps.takvim.domain.models import Event
+    except ImportError:
+        return {}
+
+    active_override_dates = set(
+        OzelDersTatilKarari.objects.filter(
+            kurum_id=kurum_id,
+            tarih__gte=date_from,
+            tarih__lte=date_to,
+            ozel_ders_aktif=True,
+        )
+        .filter(Q(sube_id=sube_id) | Q(sube_id__isnull=True) if sube_id else Q(sube_id__isnull=True))
+        .values_list('tarih', flat=True)
+    )
+
+    events = (
+        Event.objects.filter(
+            kurum_id=kurum_id,
+            kaynak_modul=KaynakModul.RESMI_TATIL,
+            is_deleted=False,
+            baslangic__date__lte=date_to,
+            bitis__date__gte=date_from,
+        )
+        .values_list('baslangic', 'bitis', 'baslik')
+    )
+    out: dict[date, str] = {}
+    for start_dt, end_dt, title in events:
+        if not start_dt:
+            continue
+        cur = max(start_dt.date(), date_from)
+        last = min((end_dt.date() if end_dt else start_dt.date()), date_to)
+        while cur <= last:
+            if cur not in active_override_dates and cur not in out:
+                out[cur] = title or 'Resmi Tatil'
+            cur = cur + timedelta(days=1)
+    return out
+
+
+def teacher_attendance_summary(
+    *,
+    term_id: int,
+    date_from: date,
+    date_to: date,
+    teacher_id: Optional[int] = None,
+    sube_id: Optional[int] = None,
+) -> dict[str, Any]:
+    """İstisna odaklı öğretmen yoklama, tatil, telafi ve ek ders özeti.
+
+    Net (Ücretli) = Planlanan (tatil hariç) - Gelmedi - Yedeğe Devretti
+                    + Yedek Girdi + Telafi Yaptı + Ek Ders
+    """
+    today = timezone.localdate()
+    effective_to = min(date_to, today)
+
+    term = Term.objects.filter(pk=term_id).only('id', 'kurum_id', 'sube_id').first()
+    holiday_map = (
+        get_holiday_name_map(
+            kurum_id=term.kurum_id,
+            sube_id=sube_id or term.sube_id,
+            date_from=date_from,
+            date_to=effective_to,
+        )
+        if term
+        else {}
+    )
+
+    qs = LessonSession.objects.filter(
+        is_active=True,
+        term_id=term_id,
+        session_date__gte=date_from,
+        session_date__lte=effective_to,
+    ).exclude(
+        status=SessionStatus.CANCELLED,
+    ).exclude(
+        session_kind=SessionKind.PRIVATE,
+    ).select_related(
+        'ogretmen', 'substitute_ogretmen', 'ders', 'sinif', 'timeslot',
+    ).order_by('session_date', 'start_time', 'id')
+
+    if sube_id:
+        qs = qs.filter(Q(sinif__sube_id=sube_id) | Q(sinif__isnull=True, term__sube_id=sube_id))
+    if teacher_id:
+        qs = qs.filter(Q(ogretmen_id=teacher_id) | Q(substitute_ogretmen_id=teacher_id))
+
+    by_teacher: dict[int, dict[str, Any]] = {}
+
+    def _bucket(person) -> dict[str, Any]:
+        return by_teacher.setdefault(person.id, {
+            'teacher_id': person.id,
+            'teacher_name': f'{person.ad} {person.soyad}'.strip(),
+            'planned_count': 0,
+            'planned_minutes': 0,
+            'holiday_count': 0,
+            'holiday_minutes': 0,
+            'absent_count': 0,
+            'absent_minutes': 0,
+            'substitute_out_count': 0,
+            'substitute_out_minutes': 0,
+            'substitute_given_count': 0,
+            'substitute_given_minutes': 0,
+            'makeup_count': 0,
+            'makeup_minutes': 0,
+            'extra_count': 0,
+            'extra_minutes': 0,
+            'present_confirmed_count': 0,
+            'pending_count': 0,
+            'absent_sessions': [],
+            'substitute_sessions': [],
+            'makeup_sessions': [],
+            'extra_sessions': [],
+            'holiday_sessions': [],
+        })
+
+    for s in qs:
+        mins = s.resolved_duration_minutes()
+        owner = s.ogretmen
+        sub = s.substitute_ogretmen if s.teacher_attendance == TeacherAttendanceStatus.SUBSTITUTE else None
+        holiday_name = holiday_map.get(s.session_date)
+        payload = {
+            'id': s.id,
+            'date': s.session_date.isoformat(),
+            'start_time': s.start_time.strftime('%H:%M') if s.start_time else None,
+            'end_time': s.end_time.strftime('%H:%M') if s.end_time else None,
+            'minutes': mins,
+            'ders': s.ders.ad if s.ders_id else None,
+            'sinif': s.sinif.ad if s.sinif_id else None,
+            'notes': s.notes or '',
+            'status': s.teacher_attendance,
+            'session_kind': s.session_kind,
+            'holiday_name': holiday_name,
+        }
+
+        is_regular = s.session_kind == SessionKind.REGULAR
+        is_makeup = s.session_kind == SessionKind.MAKEUP
+        is_extra = s.session_kind == SessionKind.EXTRA
+
+        # Tatil gününde işaretlenmemiş normal ders devamsızlık veya ücretli sayılmaz.
+        if is_regular and holiday_name and s.teacher_attendance == TeacherAttendanceStatus.PENDING:
+            if owner and (not teacher_id or owner.id == teacher_id):
+                b = _bucket(owner)
+                b['holiday_count'] += 1
+                b['holiday_minutes'] += mins
+                b['holiday_sessions'].append(payload)
+            continue
+
+        if owner and (not teacher_id or owner.id == teacher_id):
+            b = _bucket(owner)
+            if is_regular:
+                b['planned_count'] += 1
+                b['planned_minutes'] += mins
+                if s.teacher_attendance == TeacherAttendanceStatus.ABSENT:
+                    b['absent_count'] += 1
+                    b['absent_minutes'] += mins
+                    b['absent_sessions'].append(payload)
+                elif s.teacher_attendance == TeacherAttendanceStatus.SUBSTITUTE and sub:
+                    b['substitute_out_count'] += 1
+                    b['substitute_out_minutes'] += mins
+                    b['absent_sessions'].append({
+                        **payload,
+                        'substitute_name': f'{sub.ad} {sub.soyad}'.strip(),
+                    })
+                elif s.teacher_attendance == TeacherAttendanceStatus.PRESENT:
+                    b['present_confirmed_count'] += 1
+                else:
+                    b['pending_count'] += 1
+            elif is_makeup:
+                if s.teacher_attendance == TeacherAttendanceStatus.ABSENT:
+                    b['absent_count'] += 1
+                    b['absent_minutes'] += mins
+                    b['absent_sessions'].append(payload)
+                elif s.teacher_attendance == TeacherAttendanceStatus.SUBSTITUTE and sub:
+                    pass
+                else:
+                    b['makeup_count'] += 1
+                    b['makeup_minutes'] += mins
+                    b['makeup_sessions'].append(payload)
+            elif is_extra:
+                if s.teacher_attendance == TeacherAttendanceStatus.ABSENT:
+                    b['absent_count'] += 1
+                    b['absent_minutes'] += mins
+                    b['absent_sessions'].append(payload)
+                elif s.teacher_attendance == TeacherAttendanceStatus.SUBSTITUTE and sub:
+                    pass
+                else:
+                    b['extra_count'] += 1
+                    b['extra_minutes'] += mins
+                    b['extra_sessions'].append(payload)
+
+        if sub and (not teacher_id or sub.id == teacher_id):
+            sb = _bucket(sub)
+            sb['substitute_given_count'] += 1
+            sb['substitute_given_minutes'] += mins
+            sb['substitute_sessions'].append({
+                **payload,
+                'original_teacher_name': f'{owner.ad} {owner.soyad}'.strip() if owner else None,
+            })
+
+    teachers: list[dict[str, Any]] = []
+    totals = {
+        'planned_count': 0,
+        'planned_minutes': 0,
+        'holiday_count': 0,
+        'holiday_minutes': 0,
+        'absent_count': 0,
+        'absent_minutes': 0,
+        'substitute_given_count': 0,
+        'substitute_given_minutes': 0,
+        'makeup_count': 0,
+        'makeup_minutes': 0,
+        'extra_count': 0,
+        'extra_minutes': 0,
+        'net_taught_count': 0,
+        'net_taught_minutes': 0,
+    }
+
+    for b in by_teacher.values():
+        net_count = (
+            b['planned_count']
+            - b['absent_count']
+            - b['substitute_out_count']
+            + b['substitute_given_count']
+            + b['makeup_count']
+            + b['extra_count']
+        )
+        net_minutes = (
+            b['planned_minutes']
+            - b['absent_minutes']
+            - b['substitute_out_minutes']
+            + b['substitute_given_minutes']
+            + b['makeup_minutes']
+            + b['extra_minutes']
+        )
+        b['net_taught_count'] = max(0, net_count)
+        b['net_taught_minutes'] = max(0, net_minutes)
+        b['planned_hours'] = round(b['planned_minutes'] / 60, 2)
+        b['absent_hours'] = round(b['absent_minutes'] / 60, 2)
+        b['substitute_out_hours'] = round(b['substitute_out_minutes'] / 60, 2)
+        b['substitute_given_hours'] = round(b['substitute_given_minutes'] / 60, 2)
+        b['makeup_hours'] = round(b['makeup_minutes'] / 60, 2)
+        b['extra_hours'] = round(b['extra_minutes'] / 60, 2)
+        b['net_taught_hours'] = round(b['net_taught_minutes'] / 60, 2)
+        teachers.append(b)
+
+        for key in (
+            'planned_count', 'planned_minutes',
+            'holiday_count', 'holiday_minutes',
+            'absent_count', 'absent_minutes',
+            'substitute_given_count', 'substitute_given_minutes',
+            'makeup_count', 'makeup_minutes',
+            'extra_count', 'extra_minutes',
+            'net_taught_count', 'net_taught_minutes',
+        ):
+            totals[key] += b[key]
+
+    teachers.sort(key=lambda x: (-x['absent_minutes'], x['teacher_name']))
+    totals['planned_hours'] = round(totals['planned_minutes'] / 60, 2)
+    totals['absent_hours'] = round(totals['absent_minutes'] / 60, 2)
+    totals['substitute_given_hours'] = round(totals['substitute_given_minutes'] / 60, 2)
+    totals['makeup_hours'] = round(totals['makeup_minutes'] / 60, 2)
+    totals['extra_hours'] = round(totals['extra_minutes'] / 60, 2)
+    totals['net_taught_hours'] = round(totals['net_taught_minutes'] / 60, 2)
+
+    return {
+        'term_id': term_id,
+        'date_from': date_from.isoformat(),
+        'date_to': date_to.isoformat(),
+        'effective_to': effective_to.isoformat(),
+        'holiday_dates': {d.isoformat(): name for d, name in sorted(holiday_map.items())},
+        'teachers': teachers,
+        'totals': totals,
+    }
 
 
 def get_or_build_student_roster(session: LessonSession) -> list[dict[str, Any]]:
@@ -792,13 +1231,16 @@ def save_student_attendance(
     user=None,
 ) -> list[dict[str, Any]]:
     try:
-        session = LessonSession.objects.get(pk=session_id, is_active=True)
+        session = LessonSession.objects.select_for_update(of=('self',)).get(pk=session_id, is_active=True)
     except LessonSession.DoesNotExist:
         raise LessonSessionError('Oturum bulunamadı.')
 
     if session.status == SessionStatus.CANCELLED:
         raise LessonSessionError('İptal oturuma yoklama girilemez.')
+    if session.session_date > timezone.localdate():
+        raise LessonSessionError('Gelecek tarihli derse yoklama girilemez.', 'session_date')
 
+    allowed_student_ids = _session_roster_student_ids(session)
     for item in records:
         sid = item.get('student_id')
         status = item.get('status') or StudentAttendanceStatus.PRESENT
@@ -806,7 +1248,7 @@ def save_student_attendance(
             raise LessonSessionError(f'Geçersiz yoklama durumu: {status}', 'status')
         if not sid:
             continue
-        if int(sid) not in _session_roster_student_ids(session):
+        if int(sid) not in allowed_student_ids:
             raise LessonSessionError('Öğrenci bu oturumun sınıfında değil.', 'student_id')
         late_time = None
         if status == StudentAttendanceStatus.LATE:
@@ -870,7 +1312,7 @@ def pay_summary(
             )
         )
     if sube_id:
-        qs = qs.filter(Q(sinif__sube_id=sube_id) | Q(term__sube_id=sube_id))
+        qs = qs.filter(Q(sinif__sube_id=sube_id) | Q(sinif__isnull=True, term__sube_id=sube_id))
 
     by_teacher: dict[int, dict[str, Any]] = {}
     for s in qs:

@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import { websiteCmsV2Api, resolveMediaUrl, type CmsTheme } from '@/lib/website-api';
 
 type Props = {
@@ -53,7 +54,7 @@ export default function CmsThemePanel({ onMessage }: Props) {
     }
   };
 
-  if (loading) return <div className="wam-empty">Yükleniyor…</div>;
+  if (loading) return <PageLoadingCard label="Tema ayarları yükleniyor…" />;
 
   const colorFields: Array<{ key: keyof CmsTheme; label: string }> = [
     { key: 'primary_color', label: 'Ana Renk' },

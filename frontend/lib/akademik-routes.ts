@@ -6,8 +6,8 @@ export const AKADEMIK_MODULE_LABEL = 'Akademik Operasyon';
 export type AkademikNavGroup =
   | 'Tanımlar'
   | 'Planlama'
-  | 'Ders Operasyonları'
-  | 'Özel Ders Yönetimi'
+  | 'Ders Takip & Telafi'
+  | 'Özel Dersler'
   | 'Görüntüleme'
   | 'Analiz';
 
@@ -30,49 +30,40 @@ export const AKADEMIK_GROUPS: AkademikGroupDef[] = [
   {
     slug: 'tanimlar',
     label: 'Tanımlar',
+    // Program Kurulumu (3 adım) tüm bu tanımları tek akışta yönetir; rotalar çalışmaya devam eder.
+    hidden: true,
     tabs: [
-      { segment: 'ders-saatleri', label: 'Ders Saatleri' },
-      { segment: 'haftalik-gun-yapilari', label: 'Çalışma Takvimi' },
-      { segment: 'ogretmen-uygunluklari', label: 'Öğretmen Uygunlukları' },
-      { segment: 'program-kurallari', label: 'Program Kuralları' },
+      { segment: 'ders-saatleri', label: 'Ders Saatleri', hidden: true },
+      { segment: 'haftalik-gun-yapilari', label: 'Çalışma Takvimi', hidden: true },
     ],
   },
   {
     slug: 'planlama',
     label: 'Planlama',
     tabs: [
-      { segment: 'sinif-ders-planlari', label: 'Sınıf Ders Planları' },
-      { segment: 'ders-programi', label: 'Ders Programı' },
-      { segment: 'otomatik-program-olusturucu', label: 'Otomatik Program Oluşturucu' },
-      { segment: 'cakisma-merkezi', label: 'Çakışma Merkezi' },
+      { segment: 'program-kurulumu', label: 'Program Kurulumu' },
+      { segment: 'sinif-ders-planlari', label: 'Sınıf Ders Planları', hidden: true },
+      { segment: 'ders-programi', label: 'Ders Programı', hidden: true },
     ],
   },
   {
     slug: 'ders-operasyonlari',
-    label: 'Ders Operasyonları',
+    label: 'Ders Takip & Telafi',
     tabs: [
-      { segment: 'bugunku-dersler', label: 'Bugünkü Dersler' },
-      { segment: 'ders-oturumlari', label: 'Ders Oturumları' },
-      { segment: 'ogretmen-yoklamalari', label: 'Öğretmen Yoklamaları' },
-      { segment: 'ogrenci-yoklamalari', label: 'Öğrenci Yoklamaları' },
-      { segment: 'ozel-dersler', label: 'Özel Dersler' },
-      { segment: 'telafi-dersleri', label: 'Telafi Dersleri' },
-      { segment: 'ek-dersler', label: 'Ek Dersler' },
-      { segment: 'ders-ucretleri', label: 'Ders Ücretleri' },
-      { segment: 'program-revizyonlari', label: 'Program Revizyonları' },
+      { segment: 'ogretmen-yoklamalari', label: 'Ders Takip & Telafi' },
+      { segment: 'program-revizyonlari', label: 'Program Revizyonları', hidden: true },
     ],
   },
   {
     slug: 'ozel-ders-yonetimi',
-    label: 'Özel Ders Yönetimi',
+    label: 'Özel Dersler',
     tabs: [
-      { segment: 'ogrenci-programlari', label: 'Öğrenci Programları' },
+      { segment: 'ogrenci-programlari', label: 'Öğrenci Planları' },
       { segment: 'ogrenci-ozel-ders', label: 'Öğrenci Özel Ders', hidden: true },
-      { segment: 'haftalik-program-sablonlari', label: 'Haftalık Program Şablonları', hidden: true },
-      { segment: 'birebir-ders-oturumlari', label: 'Birebir Ders Oturumları' },
-      { segment: 'birebir-telafi-dersleri', label: 'Birebir Telafi Dersleri' },
-      { segment: 'premium-paketler', label: 'Premium Paketler' },
-      { segment: 'hakedis-takibi', label: 'Hakediş Takibi' },
+      { segment: 'birebir-ders-oturumlari', label: 'Oturum & Yoklama' },
+      { segment: 'birebir-telafi-dersleri', label: 'Telafiler' },
+      { segment: 'premium-paketler', label: 'Paket Kotaları', hidden: true },
+      { segment: 'hakedis-takibi', label: 'Hakediş & Bordro' },
     ],
   },
   {
@@ -160,10 +151,14 @@ export function akademikVisibleGroups(): AkademikGroupDef[] {
   return AKADEMIK_GROUPS.filter((group) => !group.hidden);
 }
 
+export function akademikFirstVisibleTab(group: AkademikGroupDef): AkademikTabItem {
+  return group.tabs.find((tab) => !tab.hidden) ?? group.tabs[0];
+}
+
 export function akademikSidebarChildren(basePath: string = AKADEMIK_BASE) {
   return akademikVisibleGroups().map((group) => ({
     label: group.label,
-    href: akademikTabHref(group.slug, group.tabs[0].segment, basePath),
+    href: akademikTabHref(group.slug, akademikFirstVisibleTab(group).segment, basePath),
     /** Aktif menü eşlemesi — grup altındaki tüm sekmeler */
     matchPrefix: akademikGroupHref(group.slug, basePath),
   }));

@@ -268,7 +268,13 @@ export type WorkCalendar = {
   program_tipi_display: string;
   active_day_count: number;
   usage_count: number;
-  used_templates: { id: number; name: string; lesson_count?: number }[];
+  used_templates: {
+    id: number;
+    name: string;
+    lesson_count?: number;
+    start_time?: string | null;
+    end_time?: string | null;
+  }[];
   total_lesson_count: number;
   days: WorkCalendarDay[];
   created_at: string;
@@ -317,6 +323,60 @@ export async function saveWorkCalendarPlan(id: number, days: WorkCalendarDayInpu
     body: JSON.stringify({ days }),
   });
   return unwrap(res);
+}
+
+export type WorkCalendarBoardSlotInput = {
+  id?: number;
+  start: string;
+  end: string;
+};
+
+export type WorkCalendarBoardDayInput = {
+  day_of_week: number;
+  is_active: boolean;
+  slots: WorkCalendarBoardSlotInput[];
+};
+
+export type WorkCalendarBoardSyncPayload = {
+  id?: number | null;
+  name: string;
+  program_tipi: ProgramTipi;
+  is_default: boolean;
+  days: WorkCalendarBoardDayInput[];
+};
+
+export class WorkCalendarBoardSyncError extends Error {
+  title: string;
+  field: string | null;
+  dayOfWeek: number | null;
+
+  constructor(
+    message: string,
+    opts?: { title?: string; field?: string | null; dayOfWeek?: number | null },
+  ) {
+    super(message);
+    this.name = 'WorkCalendarBoardSyncError';
+    this.title = opts?.title || 'Kaydedilemedi';
+    this.field = opts?.field ?? null;
+    this.dayOfWeek = opts?.dayOfWeek ?? null;
+  }
+}
+
+export async function syncWorkCalendarBoard(
+  payload: WorkCalendarBoardSyncPayload,
+): Promise<WorkCalendar> {
+  const res = await apiFetch<WorkCalendar>('/api/academic/weekly-cycles/sync-board/', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  });
+  if (!res.success || res.data === undefined) {
+    throw new WorkCalendarBoardSyncError(res.error || 'Saat programı kaydedilemedi.', {
+      title: typeof res.error_title === 'string' ? res.error_title : 'Kaydedilemedi',
+      field: typeof res.field === 'string' ? res.field : null,
+      dayOfWeek: typeof res.day_of_week === 'number' ? res.day_of_week : null,
+    });
+  }
+  return res.data;
 }
 
 export async function deleteWorkCalendar(id: number): Promise<'deactivated' | 'deleted'> {
@@ -391,6 +451,9 @@ export type TeacherListItem = {
   fotograf_url: string | null;
   sozlesme_turu: string | null;
   sozlesme_id: number | null;
+  gorev_aktif_mi?: boolean;
+  sozlesme_durumu?: 'AKTIF' | 'FESHEDILDI' | 'PASIF' | 'TASLAK' | 'SURESI_DOLMU' | 'YOK';
+  feshedildi?: boolean;
   /** Öğretmenin varsayılan uygunluğunda tanımlı çalışma takvimleri */
   calendar_ids: number[];
 };
@@ -569,12 +632,16 @@ export async function fetchTeachersForAvailability(params?: {
   brans?: string;
   sozlesme_turu?: string;
   aktif_only?: boolean;
+  include_inactive_gorev?: boolean;
 }): Promise<TeacherListItem[]> {
   const q = new URLSearchParams();
   if (params?.search) q.set('search', params.search);
   if (params?.brans) q.set('brans', params.brans);
   if (params?.sozlesme_turu) q.set('sozlesme_turu', params.sozlesme_turu);
-  if (params?.aktif_only === false) q.set('aktif_only', 'false');
+  if (params?.aktif_only === false) {
+    q.set('aktif_only', 'false');
+    if (params.include_inactive_gorev) q.set('include_inactive_gorev', 'true');
+  }
   const res = await apiFetch<TeacherListItem[]>(`/api/academic/teacher-availability/teachers/?${q}`);
   return unwrap(res);
 }
@@ -699,6 +766,9 @@ export type ClassLessonPlan = {
   gorunen_ad?: string;
   ogretmen: number | null;
   ogretmen_ad: string | null;
+  ogretmen_aktif_mi?: boolean | null;
+  ogretmen_sozlesme_durumu?: string | null;
+  ogretmen_uyari?: 'PASIF' | 'FESHEDILDI' | 'PASIF_FESHEDILDI' | null;
   weekly_hours: number;
   credit: number;
   is_mandatory: boolean;
@@ -1091,6 +1161,9 @@ export type ScheduleGridCell = {
   is_double_block_start: boolean;
   notes: string | null;
   calendar_name?: string | null;
+  warnings?: { type: string; message: string }[];
+  schedule_warnings?: { type: string; message: string }[];
+  cleared_conflicts?: TeacherConflictItem[];
   start?: string | null;
   end?: string | null;
 };
@@ -1354,30 +1427,161 @@ export async function fetchDailyScheduleFlow(params: {
   return unwrap(res);
 }
 
+export type ClassroomFillCount = {
+  filled: number;
+  total: number;
+};
+
+export async function fetchProgramGridFillSummary(params: {
+  term_id: number;
+  weekly_cycle_id: number;
+}): Promise<Record<string, ClassroomFillCount>> {
+  const q = new URLSearchParams({
+    term_id: String(params.term_id),
+    weekly_cycle_id: String(params.weekly_cycle_id),
+  });
+  const res = await apiFetch<{ counts: Record<string, ClassroomFillCount> }>(
+    `/api/academic/program-grid/fill-summary/?${q}`,
+  );
+  return unwrap(res).counts || {};
+}
+
+export type TeacherConflictItem = {
+  cell_id: number;
+  classroom_id: number | null;
+  classroom_name: string;
+  class_lesson_plan_id: number | null;
+  lesson_name: string;
+  time_range: string;
+  calendar_name?: string | null;
+  is_locked: boolean;
+};
+
+export type TeacherSlotHint = {
+  level: 'conflict' | 'warning';
+  reasons: string[];
+  conflicts?: TeacherConflictItem[];
+};
+
+export class PlacementConflictError extends Error {
+  conflicts: TeacherConflictItem[];
+
+  constructor(message: string, conflicts: TeacherConflictItem[]) {
+    super(message);
+    this.name = 'PlacementConflictError';
+    this.conflicts = conflicts;
+  }
+}
+
+export function isPlacementConflictError(err: unknown): err is PlacementConflictError {
+  return err instanceof PlacementConflictError && err.conflicts.length > 0;
+}
+
+export async function fetchTeacherSlotPreview(params: {
+  term_id: number;
+  weekly_cycle_id: number;
+  classroom_id: number;
+  teacher_id: number;
+}): Promise<Record<string, TeacherSlotHint>> {
+  const q = new URLSearchParams({
+    term_id: String(params.term_id),
+    weekly_cycle_id: String(params.weekly_cycle_id),
+    classroom_id: String(params.classroom_id),
+    teacher_id: String(params.teacher_id),
+  });
+  const res = await apiFetch<{ cell_hints: Record<string, TeacherSlotHint> }>(
+    `/api/academic/program-grid/teacher-slot-preview/?${q}`,
+  );
+  return unwrap(res).cell_hints || {};
+}
+
+export type CopyClassroomPlacementsResult = {
+  copied: number;
+  skipped_occupied: number;
+  skipped_no_plan: string[];
+  skipped_conflicts: string[];
+  skipped_limit: string[];
+  previous_placements: { cell_id: number; class_lesson_plan_id: number }[];
+};
+
+export async function copyClassroomPlacements(body: {
+  source_classroom_id: number;
+  target_classroom_id: number;
+  term_id: number;
+  weekly_cycle_id: number;
+  mode: 'fill_empty' | 'replace';
+}): Promise<CopyClassroomPlacementsResult> {
+  const res = await apiFetch<CopyClassroomPlacementsResult>(
+    '/api/academic/program-grid/copy-placements/',
+    {
+      method: 'POST',
+      body: JSON.stringify(body),
+    },
+  );
+  return unwrap(res);
+}
+
+function throwIfPlacementConflict(res: Awaited<ReturnType<typeof apiFetch<unknown>>>) {
+  if (!res.success && res.data && typeof res.data === 'object') {
+    const conflicts = (res.data as { conflicts?: unknown }).conflicts;
+    if (Array.isArray(conflicts) && conflicts.length > 0) {
+      throw new PlacementConflictError(
+        res.error || 'Öğretmen başka bir sınıfta dolu.',
+        conflicts as TeacherConflictItem[],
+      );
+    }
+  }
+}
+
 export async function fillScheduleCell(
   cellId: number,
   body: {
     class_lesson_plan_id: number;
     ogretmen_id?: number | null;
     notes?: string | null;
+    resolve_conflicts?: boolean;
   },
 ): Promise<ScheduleGridCell> {
   const res = await apiFetch<ScheduleGridCell>(`/api/academic/program-grid/cells/${cellId}/fill/`, {
     method: 'POST',
     body: JSON.stringify(body),
   });
+  throwIfPlacementConflict(res);
   return unwrap(res);
 }
+
+export type ClearPlacementsResult = {
+  cleared: number;
+  skipped_locked: number;
+  cleared_classrooms: number;
+  previous_placements: { cell_id: number; class_lesson_plan_id: number }[];
+};
 
 export async function clearSchedulePlacements(params: {
   term_id?: number;
   weekly_cycle_id?: number;
   version_id?: number;
   classroom_id?: number;
-}): Promise<{ cleared: number; skipped_locked: number }> {
-  const res = await apiFetch<{ cleared: number; skipped_locked: number }>(
+  classroom_ids?: number[];
+}): Promise<ClearPlacementsResult> {
+  const res = await apiFetch<ClearPlacementsResult>(
     '/api/academic/program-grid/clear-placements/',
     { method: 'POST', body: JSON.stringify(params) },
+  );
+  return unwrap(res);
+}
+
+export async function restoreSchedulePlacements(body: {
+  term_id: number;
+  items: { cell_id: number; class_lesson_plan_id: number }[];
+  clear_cell_ids?: number[];
+  clear_version_id?: number;
+  clear_classroom_ids?: number[];
+  clear_all_in_version?: boolean;
+}): Promise<{ restored: number }> {
+  const res = await apiFetch<{ restored: number }>(
+    '/api/academic/program-grid/restore-placements/',
+    { method: 'POST', body: JSON.stringify(body) },
   );
   return unwrap(res);
 }
@@ -1392,17 +1596,30 @@ export async function clearScheduleCell(cellId: number): Promise<ScheduleGridCel
 export async function swapScheduleCells(
   sourceCellId: number,
   targetCellId: number,
-): Promise<{ source: ScheduleGridCell; target: ScheduleGridCell }> {
-  const res = await apiFetch<{ source: ScheduleGridCell; target: ScheduleGridCell }>(
+  opts?: { resolve_conflicts?: boolean },
+): Promise<{
+  source: ScheduleGridCell;
+  target: ScheduleGridCell;
+  warnings?: { type: string; message: string }[];
+  cleared_conflicts?: TeacherConflictItem[];
+}> {
+  const res = await apiFetch<{
+    source: ScheduleGridCell;
+    target: ScheduleGridCell;
+    warnings?: { type: string; message: string }[];
+    cleared_conflicts?: TeacherConflictItem[];
+  }>(
     '/api/academic/program-grid/cells/swap/',
     {
       method: 'POST',
       body: JSON.stringify({
         source_cell_id: sourceCellId,
         target_cell_id: targetCellId,
+        ...(opts?.resolve_conflicts ? { resolve_conflicts: true } : {}),
       }),
     },
   );
+  throwIfPlacementConflict(res);
   return unwrap(res);
 }
 
@@ -1465,6 +1682,25 @@ export type LessonSession = {
   substitute_ogretmen: { id: number; name: string } | null;
   private_student: { id: number; name: string } | null;
   replaces_session_id: number | null;
+  replaces_info?: {
+    id: number;
+    session_date: string;
+    start_time: string | null;
+    end_time: string | null;
+  } | null;
+  makeup_info?: {
+    status: 'planned' | 'done' | 'missed';
+    count: number;
+    sessions: {
+      id: number;
+      session_date: string;
+      start_time: string | null;
+      end_time: string | null;
+      teacher_attendance: string;
+      status: string;
+    }[];
+  } | null;
+  makeup_dismissed?: boolean;
   created_at?: string | null;
   updated_at?: string | null;
 };
@@ -1496,12 +1732,26 @@ export type AttendanceRosterRow = {
   canli_ders?: LiveLessonInfo | null;
 };
 
+export type LessonOpsTimeslot = {
+  id: number;
+  name: string;
+  order?: number;
+  start_time: string;
+  end_time: string;
+  template_id?: number | null;
+  template_name?: string;
+};
+
 export type LessonOpsMeta = {
   session_kinds: { value: string; label: string }[];
   session_statuses: { value: string; label: string }[];
   student_attendance_statuses: { value: string; label: string }[];
   teachers: { id: number; name: string }[];
   dersler?: { id: number; ad: string; kod: string; kisa_ad?: string }[];
+  timeslots?: LessonOpsTimeslot[];
+  default_lesson_minutes?: number;
+  default_break_minutes?: number;
+  holiday_dates?: Record<string, string>;
 };
 
 export type PaySummaryTeacher = {
@@ -1603,6 +1853,96 @@ export async function createLessonSession(body: Record<string, unknown>): Promis
   return unwrap(res);
 }
 
+export type LessonBatchEntry = {
+  session_date: string;
+  start_time: string;
+  end_time: string;
+  timeslot_id?: number;
+};
+
+export async function createLessonSessionsBatch(
+  body: Record<string, unknown> & (
+    | { entries: LessonBatchEntry[]; timeslot_ids?: never }
+    | { timeslot_ids: number[]; entries?: never }
+  ),
+): Promise<{ sessions: LessonSession[]; count: number }> {
+  const res = await apiFetch<{ sessions: LessonSession[]; count: number }>(
+    '/api/academic/lesson-sessions/create-batch/',
+    {
+      method: 'POST',
+      body: JSON.stringify(body),
+    },
+  );
+  return unwrap(res);
+}
+
+export type MakeupCandidate = {
+  id: number;
+  session_date: string;
+  start_time: string | null;
+  end_time: string | null;
+  timeslot_id: number;
+  ders_id: number;
+  ders_name: string;
+  ogretmen_id: number;
+  ogretmen_name: string;
+  sinif_id: number;
+  sinif_name: string;
+  reason_code?: 'absent' | 'substitute' | 'holiday';
+  reason: string;
+  notes: string;
+  makeup_dismissed?: boolean;
+};
+
+export type MakeupCandidatesResponse = {
+  candidates: MakeupCandidate[];
+  count: number;
+  total_count: number;
+  absent_count: number;
+  substitute_count?: number;
+  holiday_count: number;
+  dismissed_count?: number;
+  has_more: boolean;
+};
+
+export async function fetchMakeupCandidates(params: {
+  term_id: number;
+  sinif_id: number;
+  q?: string;
+  reason?: 'absent' | 'substitute' | 'holiday' | '';
+  ders_id?: number;
+  limit?: number;
+  only_dismissed?: boolean;
+}): Promise<MakeupCandidatesResponse> {
+  const q = new URLSearchParams({
+    term_id: String(params.term_id),
+    sinif_id: String(params.sinif_id),
+  });
+  if (params.q?.trim()) q.set('q', params.q.trim());
+  if (params.reason) q.set('reason', params.reason);
+  if (params.ders_id) q.set('ders_id', String(params.ders_id));
+  if (params.limit) q.set('limit', String(params.limit));
+  if (params.only_dismissed) q.set('only_dismissed', '1');
+  const res = await apiFetch<MakeupCandidatesResponse>(
+    `/api/academic/lesson-sessions/makeup-candidates/?${q}`,
+  );
+  return unwrap(res);
+}
+
+export async function setLessonMakeupDismissed(
+  sessionId: number,
+  dismissed: boolean,
+): Promise<LessonSession> {
+  const res = await apiFetch<LessonSession>(
+    `/api/academic/lesson-sessions/${sessionId}/makeup-dismiss/`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ dismissed }),
+    },
+  );
+  return unwrap(res);
+}
+
 export async function fetchLessonSessionDetail(
   id: number,
 ): Promise<LessonSession & { roster: AttendanceRosterRow[] }> {
@@ -1626,12 +1966,132 @@ export async function lessonSessionAction(
 
 export async function setLessonTeacherAttendance(
   id: number,
-  body: { status: TeacherAttendanceStatus; substitute_ogretmen_id?: number | null },
+  body: {
+    status: TeacherAttendanceStatus;
+    substitute_ogretmen_id?: number | null;
+    notes?: string;
+  },
 ): Promise<LessonSession> {
   const res = await apiFetch<LessonSession>(`/api/academic/lesson-sessions/${id}/teacher-attendance/`, {
     method: 'POST',
     body: JSON.stringify(body),
   });
+  return unwrap(res);
+}
+
+export async function bulkSetLessonTeacherAttendance(body: {
+  session_ids: number[];
+  status: TeacherAttendanceStatus;
+  substitute_ogretmen_id?: number | null;
+  notes?: string;
+}): Promise<{ sessions: LessonSession[]; updated_count: number }> {
+  const res = await apiFetch<{ sessions: LessonSession[]; updated_count: number }>(
+    '/api/academic/lesson-sessions/bulk-teacher-attendance/',
+    {
+      method: 'POST',
+      body: JSON.stringify(body),
+    },
+  );
+  return unwrap(res);
+}
+
+export type TeacherAttendanceDetailItem = {
+  id: number;
+  date: string;
+  start_time: string | null;
+  end_time: string | null;
+  minutes: number;
+  ders: string | null;
+  sinif: string | null;
+  notes: string;
+  status: TeacherAttendanceStatus;
+  session_kind?: SessionKind;
+  holiday_name?: string | null;
+  substitute_name?: string | null;
+  original_teacher_name?: string | null;
+};
+
+export type TeacherAttendanceSummaryRow = {
+  teacher_id: number;
+  teacher_name: string;
+  planned_count: number;
+  planned_minutes: number;
+  planned_hours: number;
+  holiday_count: number;
+  holiday_minutes: number;
+  absent_count: number;
+  absent_minutes: number;
+  absent_hours: number;
+  substitute_out_count: number;
+  substitute_out_minutes: number;
+  substitute_out_hours: number;
+  substitute_given_count: number;
+  substitute_given_minutes: number;
+  substitute_given_hours: number;
+  makeup_count: number;
+  makeup_minutes: number;
+  makeup_hours: number;
+  extra_count: number;
+  extra_minutes: number;
+  extra_hours: number;
+  present_confirmed_count: number;
+  pending_count: number;
+  net_taught_count: number;
+  net_taught_minutes: number;
+  net_taught_hours: number;
+  absent_sessions: TeacherAttendanceDetailItem[];
+  substitute_sessions: TeacherAttendanceDetailItem[];
+  makeup_sessions: TeacherAttendanceDetailItem[];
+  extra_sessions: TeacherAttendanceDetailItem[];
+  holiday_sessions: TeacherAttendanceDetailItem[];
+};
+
+export type TeacherAttendanceSummaryResponse = {
+  term_id: number;
+  date_from: string;
+  date_to: string;
+  effective_to: string;
+  holiday_dates?: Record<string, string>;
+  teachers: TeacherAttendanceSummaryRow[];
+  totals: {
+    planned_count: number;
+    planned_minutes: number;
+    planned_hours: number;
+    holiday_count: number;
+    holiday_minutes: number;
+    absent_count: number;
+    absent_minutes: number;
+    absent_hours: number;
+    substitute_given_count: number;
+    substitute_given_minutes: number;
+    substitute_given_hours: number;
+    makeup_count: number;
+    makeup_minutes: number;
+    makeup_hours: number;
+    extra_count: number;
+    extra_minutes: number;
+    extra_hours: number;
+    net_taught_count: number;
+    net_taught_minutes: number;
+    net_taught_hours: number;
+  };
+};
+
+export async function fetchTeacherAttendanceSummary(params: {
+  term_id: number;
+  date_from: string;
+  date_to: string;
+  teacher_id?: number;
+}): Promise<TeacherAttendanceSummaryResponse> {
+  const q = new URLSearchParams({
+    term_id: String(params.term_id),
+    date_from: params.date_from,
+    date_to: params.date_to,
+  });
+  if (params.teacher_id) q.set('teacher_id', String(params.teacher_id));
+  const res = await apiFetch<TeacherAttendanceSummaryResponse>(
+    `/api/academic/teacher-attendance/summary/?${q}`,
+  );
   return unwrap(res);
 }
 

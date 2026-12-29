@@ -1,6 +1,7 @@
 import { notFound, redirect } from 'next/navigation';
 import {
   MUHASEBE_AKADEMIK_BASE,
+  akademikFirstVisibleTab,
   akademikTabHref,
   findAkademikGroup,
 } from '@/lib/akademik-routes';
@@ -15,5 +16,5 @@ export default function MuhasebeAkademikGroupIndexPage({ params }: PageProps) {
     notFound();
   }
 
-  redirect(akademikTabHref(group.slug, group.tabs[0].segment, MUHASEBE_AKADEMIK_BASE));
+  redirect(akademikTabHref(group.slug, akademikFirstVisibleTab(group).segment, MUHASEBE_AKADEMIK_BASE));
 }

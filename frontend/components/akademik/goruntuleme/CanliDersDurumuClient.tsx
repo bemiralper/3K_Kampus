@@ -223,7 +223,7 @@ export default function CanliDersDurumuClient() {
       <Panel flush>
         <div className={`gv-body${loading ? ' is-loading' : ''}`}>
           {loading && !items.length ? (
-            <LoadingState label="Günlük akış yükleniyor…" />
+            <LoadingState inline label="Günlük akış yükleniyor…" />
           ) : shownError && !items.length ? (
             <ErrorState description={shownError} onRetry={() => setReloadKey((k) => k + 1)} />
           ) : !items.length ? (

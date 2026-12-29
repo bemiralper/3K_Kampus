@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { OdevKontrolPathsProvider, COACH_ODEV_PATHS } from "@/components/odev/OdevKontrolPaths";
 import OdevKontrolListClient from "@/components/odev/OdevKontrolListClient";
 import "./odev-kontrol-coach.css";
@@ -15,7 +16,7 @@ function CoachOdevKontrolPageInner() {
 
 export default function CoachOdevKontrolPage() {
   return (
-    <Suspense fallback={<div className="coach-empty-state"><p>Yükleniyor...</p></div>}>
+    <Suspense fallback={<PageLoadingCard label="Ödev kontrol listesi yükleniyor…" />}>
       <CoachOdevKontrolPageInner />
     </Suspense>
   );

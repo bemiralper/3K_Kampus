@@ -214,8 +214,10 @@ export default function OgrenciYoklamalariClient() {
   }, [mode, loadLessonSessions, loadPeriodSessions]);
 
   const activeSourceId = mode === 'lesson' ? sessionId : periodSessionId;
+  const rosterSeq = useRef(0);
 
   const loadRoster = useCallback(async () => {
+    const seq = ++rosterSeq.current;
     if (!activeSourceId) {
       setRoster([]);
       return;
@@ -225,10 +227,12 @@ export default function OgrenciYoklamalariClient() {
         mode === 'lesson'
           ? await fetchLessonStudentAttendance(activeSourceId)
           : await fetchClassPeriodStudentAttendance(activeSourceId);
+      if (seq !== rosterSeq.current) return;
       setRoster(data.roster);
       setStatusOptions(data.status_options || []);
       setDirty(false);
     } catch (e) {
+      if (seq !== rosterSeq.current) return;
       setError(e instanceof Error ? e.message : 'Yoklama listesi yüklenemedi');
       setRoster([]);
     }

@@ -2,10 +2,12 @@
 ScheduleTemplate Views
 """
 
-from django.views.decorators.csrf import csrf_exempt
 from django.views.decorators.http import require_http_methods
 from django.http import JsonResponse
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 
 from apps.academic.interfaces.sube_context import (
     assert_academic_sube_access,
@@ -22,7 +24,6 @@ from apps.academic.interfaces.serializers.schedule_template import (
 )
 
 
-@csrf_exempt
 @require_http_methods(["GET"])
 @academic_view_permission
 def schedule_template_list_api(request):
@@ -41,12 +42,12 @@ def schedule_template_list_api(request):
         ).prefetch_related('weekly_cycles', 'time_slots', 'schedule_versions').order_by('-is_active', 'name')
 
         serializer = ScheduleTemplateListSerializer(queryset, many=True)
-        return JsonResponse({'success': True, 'data': serializer.data, 'count': queryset.count()})
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+        return JsonResponse({'success': True, 'data': serializer.data, 'count': len(serializer.data)})
+    except Exception:
+        logger.exception("schedule_template_list_api failed")
+        return JsonResponse({'success': False, 'error': 'Zaman şablonları yüklenirken bir hata oluştu.'}, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @academic_view_permission
 def schedule_template_create_api(request):
@@ -56,13 +57,16 @@ def schedule_template_create_api(request):
         if err:
             return err
 
-        data = json.loads(request.body)
-        data.setdefault('kurum', ctx['kurum_id'])
-        data.setdefault('sube', ctx['sube_id'])
+        data = json.loads(request.body or '{}')
+        data.pop('kurum', None)
+        data.pop('sube', None)
 
-        serializer = ScheduleTemplateCreateSerializer(data=data)
+        serializer = ScheduleTemplateCreateSerializer(
+            data=data,
+            context={'kurum_id': ctx['kurum_id'], 'sube_id': ctx['sube_id']},
+        )
         if serializer.is_valid():
-            template = serializer.save()
+            template = serializer.save(kurum_id=ctx['kurum_id'], sube_id=ctx['sube_id'])
             return JsonResponse({
                 'success': True,
                 'message': 'Zaman şablonu başarıyla oluşturuldu.',
@@ -72,11 +76,11 @@ def schedule_template_create_api(request):
         return JsonResponse({'success': False, 'errors': serializer.errors}, status=400)
     except json.JSONDecodeError:
         return JsonResponse({'success': False, 'error': 'Geçersiz JSON formatı.'}, status=400)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Exception:
+        logger.exception("schedule_template_create_api failed")
+        return JsonResponse({'success': False, 'error': 'Zaman şablonu oluşturulurken bir hata oluştu.'}, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["GET"])
 @academic_view_permission
 def schedule_template_detail_api(request, template_id):
@@ -96,11 +100,11 @@ def schedule_template_detail_api(request, template_id):
         })
     except ScheduleTemplate.DoesNotExist:
         return JsonResponse({'success': False, 'error': 'Zaman şablonu bulunamadı.'}, status=404)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Exception:
+        logger.exception("schedule_template_detail_api failed")
+        return JsonResponse({'success': False, 'error': 'Zaman şablonu yüklenirken bir hata oluştu.'}, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["PUT", "PATCH"])
 @academic_view_permission
 def schedule_template_update_api(request, template_id):
@@ -111,7 +115,9 @@ def schedule_template_update_api(request, template_id):
         if gate:
             return gate
 
-        data = json.loads(request.body)
+        data = json.loads(request.body or '{}')
+        data.pop('kurum', None)
+        data.pop('sube', None)
         serializer = ScheduleTemplateUpdateSerializer(
             template, data=data, partial=(request.method == 'PATCH'),
         )
@@ -128,11 +134,11 @@ def schedule_template_update_api(request, template_id):
         return JsonResponse({'success': False, 'error': 'Zaman şablonu bulunamadı.'}, status=404)
     except json.JSONDecodeError:
         return JsonResponse({'success': False, 'error': 'Geçersiz JSON formatı.'}, status=400)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Exception:
+        logger.exception("schedule_template_update_api failed")
+        return JsonResponse({'success': False, 'error': 'Zaman şablonu güncellenirken bir hata oluştu.'}, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["DELETE"])
 @academic_view_permission
 def schedule_template_delete_api(request, template_id):
@@ -167,11 +173,11 @@ def schedule_template_delete_api(request, template_id):
         })
     except ScheduleTemplate.DoesNotExist:
         return JsonResponse({'success': False, 'error': 'Zaman şablonu bulunamadı.'}, status=404)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Exception:
+        logger.exception("schedule_template_delete_api failed")
+        return JsonResponse({'success': False, 'error': 'Zaman şablonu silinirken bir hata oluştu.'}, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["POST"])
 @academic_view_permission
 def schedule_template_copy_api(request, template_id):
@@ -188,7 +194,8 @@ def schedule_template_copy_api(request, template_id):
             return gate
 
         data = json.loads(request.body or '{}')
-        copy_name = (data.get('name') or f'{source.name} (Kopya)').strip()
+        raw_name = data.get('name')
+        copy_name = (raw_name.strip() if isinstance(raw_name, str) else '') or f'{source.name} (Kopya)'
         base_name = copy_name
         suffix = 2
         while ScheduleTemplate.objects.filter(
@@ -200,26 +207,31 @@ def schedule_template_copy_api(request, template_id):
             copy_name = f'{base_name} {suffix}'
             suffix += 1
 
-        new_template = ScheduleTemplate.objects.create(
-            kurum_id=source.kurum_id,
-            sube_id=source.sube_id,
-            name=copy_name,
-            description=source.description,
-            gun_yapisi_label=source.gun_yapisi_label or '',
-            is_active=True,
-            is_default=False,
-        )
+        from django.db import transaction
 
-        for slot in source.time_slots.filter(is_active=True).order_by('order'):
-            TimeSlot.objects.create(
-                schedule_template=new_template,
-                slot_type=slot.slot_type,
-                name=slot.name,
-                start_time=slot.start_time,
-                end_time=slot.end_time,
-                order=slot.order,
+        with transaction.atomic():
+            new_template = ScheduleTemplate.objects.create(
+                kurum_id=source.kurum_id,
+                sube_id=source.sube_id,
+                name=copy_name,
+                description=source.description,
+                gun_yapisi_label=source.gun_yapisi_label or '',
                 is_active=True,
+                is_default=False,
             )
+
+            TimeSlot.objects.bulk_create([
+                TimeSlot(
+                    schedule_template=new_template,
+                    slot_type=slot.slot_type,
+                    name=slot.name,
+                    start_time=slot.start_time,
+                    end_time=slot.end_time,
+                    order=slot.order,
+                    is_active=True,
+                )
+                for slot in source.time_slots.filter(is_active=True).order_by('order')
+            ])
 
         return JsonResponse({
             'success': True,
@@ -230,16 +242,17 @@ def schedule_template_copy_api(request, template_id):
         return JsonResponse({'success': False, 'error': 'Zaman şablonu bulunamadı.'}, status=404)
     except json.JSONDecodeError:
         return JsonResponse({'success': False, 'error': 'Geçersiz JSON formatı.'}, status=400)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Exception:
+        logger.exception("schedule_template_copy_api failed")
+        return JsonResponse({'success': False, 'error': 'Zaman şablonu kopyalanırken bir hata oluştu.'}, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["GET"])
 @academic_view_permission
 def schedule_template_usage_api(request, template_id):
     """GET /api/academic/schedule-templates/<id>/usage/"""
     try:
+        from django.db.models import Count, Q
         from apps.academic.domain.schedule_version import ScheduleVersion
 
         template = ScheduleTemplate.objects.get(pk=template_id)
@@ -249,7 +262,9 @@ def schedule_template_usage_api(request, template_id):
 
         versions = ScheduleVersion.objects.filter(
             schedule_template=template,
-        ).select_related('term', 'egitim_yili', 'weekly_cycle').order_by('-updated_at')
+        ).select_related('term', 'egitim_yili', 'weekly_cycle').annotate(
+            _filled_cell_count=Count('grid_cells', filter=Q(grid_cells__status='FILLED')),
+        ).order_by('-updated_at')
 
         # Program = (dönem, çalışma takvimi) çifti; kullanıcıya versiyon adı değil
         # bu çift gösterilir.
@@ -258,18 +273,18 @@ def schedule_template_usage_api(request, template_id):
             'term_name': v.term.name if v.term_id else None,
             'calendar_name': v.weekly_cycle.name if v.weekly_cycle_id else None,
             'egitim_yili_name': str(v.egitim_yili) if v.egitim_yili_id else None,
-            'filled_cell_count': v.filled_cell_count,
+            'filled_cell_count': v._filled_cell_count,
             'is_locked': v.is_locked,
         } for v in versions]
 
         return JsonResponse({'success': True, 'data': data, 'count': len(data)})
     except ScheduleTemplate.DoesNotExist:
         return JsonResponse({'success': False, 'error': 'Zaman şablonu bulunamadı.'}, status=404)
-    except Exception as e:
-        return JsonResponse({'success': False, 'error': str(e)}, status=500)
+    except Exception:
+        logger.exception("schedule_template_usage_api failed")
+        return JsonResponse({'success': False, 'error': 'Kullanım bilgisi yüklenirken bir hata oluştu.'}, status=500)
 
 
-@csrf_exempt
 @require_http_methods(["GET"])
 @academic_view_permission
 def schedule_template_export_api(request, template_id):

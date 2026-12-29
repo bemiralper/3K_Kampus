@@ -81,9 +81,25 @@ def ensure_legacy_veli_record(ogrenci):
     ad = ad_soyad[0] if ad_soyad else 'Veli'
     soyad = ' '.join(ad_soyad[1:]) if len(ad_soyad) > 1 else ''
 
+    LEGACY_YAKINLIK_MAP = {
+        'kardes': 'kiz_kardes',
+        'amca': 'dayi_amca',
+        'dayi': 'dayi_amca',
+        'hala': 'hala_teyze',
+        'teyze': 'hala_teyze',
+        'dede': 'diger',
+        'nine': 'diger',
+        'vasi': 'diger',
+    }
+    valid_types = {code for code, _ in OgrenciVeli.VELI_TURU_CHOICES}
+    raw_tur = (getattr(ogrenci, 'veli_yakinlik', None) or 'diger').strip()
+    mapped_tur = LEGACY_YAKINLIK_MAP.get(raw_tur, raw_tur)
+    if mapped_tur not in valid_types:
+        mapped_tur = 'diger'
+
     return OgrenciVeli.objects.create(
         ogrenci=ogrenci,
-        veli_turu=getattr(ogrenci, 'veli_yakinlik', None) or 'diger',
+        veli_turu=mapped_tur,
         ad=ad,
         soyad=soyad,
         telefon=phone,

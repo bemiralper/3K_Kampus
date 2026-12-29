@@ -40,6 +40,15 @@ class CoachingSubeIsolationAPITest(TestCase):
         self.user = User.objects.create_user(
             username='kociso', password='test', is_staff=True,
         )
+        from apps.roller.models import Role, UserRole
+        role, _ = Role.objects.get_or_create(
+            code='kurum_yoneticisi',
+            defaults={'name': 'Kurum Yöneticisi', 'level': 100, 'is_system_role': True},
+        )
+        UserRole.objects.update_or_create(
+            user=self.user,
+            defaults={'role': role, 'kurum': self.kurum},
+        )
         self.client.force_authenticate(user=self.user)
 
         self.student_a = Ogrenci.objects.create(

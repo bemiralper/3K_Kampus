@@ -20,7 +20,7 @@ def normalize_tr_phone_digits(value: str) -> str:
 
 
 def _clean_numara(value) -> str:
-    return (value or '').strip()
+    return str(value or '').strip()
 
 
 def normalize_telefonlar(raw, *, fallback_telefon: str = '') -> list[dict]:

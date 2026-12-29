@@ -115,6 +115,8 @@ class MatchingApiCollisionTest(TestCase):
         )
         RolePermission.objects.get_or_create(role=role, permission=perm)
         UserRole.objects.update_or_create(user=self.user, defaults={'role': role, 'kurum': self.kurum})
+        from apps.coaching.tests.olcme_helpers import attach_personel
+        attach_personel(self.user, self.kurum, sube=self.sube)
         self.client.force_authenticate(user=self.user)
         self.client.defaults['HTTP_X_KURUM_ID'] = str(self.kurum.id)
         self.client.defaults['HTTP_X_SUBE_ID'] = str(self.sube.id)

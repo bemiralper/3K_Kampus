@@ -578,11 +578,13 @@ def _user_model():
 REPORT_DEAD_STATUSES = ('FAILED', 'CANCELLED')
 
 
-def _report_messages(start, end, student_id=None):
+def _report_messages(start, end, student_id=None, *, kurum_id=None):
     from apps.communication.application.integration_hooks import SOURCE_DEVAMSIZLIK
     from apps.communication.domain.models import Message
 
     messages = Message.objects.filter(source_module=SOURCE_DEVAMSIZLIK).exclude(status__in=REPORT_DEAD_STATUSES)
+    if kurum_id is not None:
+        messages = messages.filter(conversation__kurum_id=kurum_id)
     if student_id is not None:
         return messages.filter(source_ref_id__startswith=f'takvim:{student_id}:{start.isoformat()}:{end.isoformat()}:')
     return messages.filter(
@@ -590,13 +592,13 @@ def _report_messages(start, end, student_id=None):
     )
 
 
-def pdf_sent_student_ids(start, end):
+def pdf_sent_student_ids(start, end, *, kurum_id=None):
     """Aynı aralığın takvim PDF'i elle ya da otomatik gönderilmiş öğrenciler; başarısız gönderim sayılmaz."""
     ids = set()
-    for ref in _report_messages(start, end).values_list('source_ref_id', flat=True):
-        student_id = ref.split(':')[1]
-        if student_id.isdigit():
-            ids.add(int(student_id))
+    for ref in _report_messages(start, end, kurum_id=kurum_id).values_list('source_ref_id', flat=True):
+        parts = (ref or '').split(':')
+        if len(parts) > 1 and parts[1].isdigit():
+            ids.add(int(parts[1]))
     return ids
 
 
@@ -629,7 +631,7 @@ def send_parent_reports(students, start, end, *, kurum_id, sube_id, scope, inclu
         students, kurum_id=kurum_id, sube_id=sube_id, on_date=end, scope=scope,
     )
     flagged = flagged_student_ids(payload['students'])
-    already_sent = pdf_sent_student_ids(start, end) if flagged else set()
+    already_sent = pdf_sent_student_ids(start, end, kurum_id=kurum_id) if flagged else set()
     queued = skipped = failed = duplicate = 0
     rows = []
     for student in students:

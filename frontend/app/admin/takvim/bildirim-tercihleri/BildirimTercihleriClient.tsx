@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   fetchNotificationPreferences, upsertNotificationPreference, deleteNotificationPreference,
   fetchEventTypes,
@@ -92,7 +93,7 @@ export default function BildirimTercihleriClient() {
       </div>
 
       {loading ? (
-        <div style={{ textAlign: 'center', padding: 40, color: '#9CA3AF' }}>Yükleniyor...</div>
+        <PageLoadingCard label="Bildirim tercihleri yükleniyor…" />
       ) : prefs.length === 0 ? (
         <div style={{ textAlign: 'center', padding: 60, background: '#f9fafb', borderRadius: 12, color: '#9CA3AF' }}>
           <div style={{ fontSize: 48, marginBottom: 12 }}>⚙️</div>

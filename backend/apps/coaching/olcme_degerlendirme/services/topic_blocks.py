@@ -80,7 +80,7 @@ def outcome_texts_for_codes(codes: set[str], subject=None) -> dict[str, str]:
                 .first()
             )
             if child and child.topic_id:
-                from ..views.curriculum_views import topic_is_bulk_dump
+                from .curriculum_text import topic_is_bulk_dump
                 if topic_is_bulk_dump(child.topic):
                     continue
                 title = topic_display_name(child.topic.name or '')
@@ -102,7 +102,7 @@ def topic_block_label(item, code_texts: dict[str, str] | None = None) -> str:
         return code_texts[key]
     if item.outcome_id and getattr(item.outcome, 'topic_id', None):
         from .curriculum_band import topic_display_name
-        from ..views.curriculum_views import topic_is_bulk_dump
+        from .curriculum_text import topic_is_bulk_dump
         if not topic_is_bulk_dump(item.outcome.topic):
             topic = topic_display_name(item.outcome.topic.name or '')
             if topic:
@@ -119,7 +119,7 @@ def row_hierarchy(item, label: str, code_texts: dict[str, str] | None = None) ->
     topic_obj = getattr(outcome_obj, 'topic', None) if outcome_obj is not None else None
     if topic_obj is not None:
         from .curriculum_band import topic_display_name
-        from ..views.curriculum_views import topic_is_bulk_dump
+        from .curriculum_text import topic_is_bulk_dump
         if not topic_is_bulk_dump(topic_obj):
             topic = topic_display_name(topic_obj.name or '') or ''
 

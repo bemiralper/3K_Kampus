@@ -52,6 +52,7 @@ def export_catalog(*, subject_codes: list[str] | None = None) -> dict:
                 'code': topic.code or '',
                 'name': topic.name or '',
                 'order': topic.order,
+                'program': topic.program or Topic.Program.PROGRAM_2018,
                 'outcomes': outcomes,
             })
         subjects.append({
@@ -168,10 +169,13 @@ def _clean_topic(raw, idx: int) -> dict:
     outcomes = raw.get('outcomes') or []
     if not isinstance(outcomes, list):
         raise ValueError(f'{name}: outcomes liste olmalı.')
+    raw_program = (raw.get('program') or '').strip()
+    program = raw_program if raw_program in Topic.Program.values else Topic.Program.PROGRAM_2018
     return {
         'code': (raw.get('code') or '').strip(),
         'name': name,
         'order': _int(raw.get('order'), idx),
+        'program': program,
         'outcomes': [_clean_outcome(o, i) for i, o in enumerate(outcomes)],
     }
 
@@ -235,8 +239,11 @@ def _import_subject(raw: dict, *, mode: str, stats: dict) -> None:
 
 
 def _create_topic(subject: Subject, topic_data: dict, stats: dict) -> Topic:
+    raw_program = topic_data.get('program')
+    program = raw_program if raw_program in Topic.Program.values else Topic.Program.PROGRAM_2018
     topic = Topic.objects.create(
         subject=subject,
+        program=program,
         code=topic_data['code'],
         name=topic_data['name'],
         order=topic_data['order'],

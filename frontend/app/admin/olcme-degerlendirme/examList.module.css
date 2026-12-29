@@ -8,11 +8,11 @@
   --el-soft: var(--coach-surface, #f4f7fb);
   --el-card: var(--coach-card, #ffffff);
   --el-hover: #f8fafd;
-  --el-brand: #0061a6;
-  --el-brand-dark: #004c83;
-  --el-brand-soft: rgba(0, 97, 166, 0.08);
-  --el-brand-soft-hover: rgba(0, 97, 166, 0.14);
-  --el-brand-border: rgba(0, 97, 166, 0.22);
+  --el-brand: var(--aura-primary, #0061a6);
+  --el-brand-dark: var(--aura-primary-dark, #004c83);
+  --el-brand-soft: var(--ui-hover-bg, rgba(0, 97, 166, 0.08));
+  --el-brand-soft-hover: var(--ui-row-hover-ring, rgba(0, 97, 166, 0.14));
+  --el-brand-border: var(--ui-hover-border, rgba(0, 97, 166, 0.22));
   --el-good: #15803d;
   --el-good-dot: #16a34a;
   --el-good-soft: rgba(22, 163, 74, 0.1);
@@ -1820,8 +1820,7 @@ a.linkChip:hover {
 
 :global([data-coach-theme="dark"]) .page,
 :global([data-admin-theme="dark"]) .page,
-:global([data-theme="dark"]) .page,
-:global([data-admin-theme="dark"]) .page {
+:global([data-theme="dark"]) .page {
   --el-ink: #f1f5f9;
   --el-mute: #94a3b8;
   --el-line: #273549;
@@ -1829,11 +1828,11 @@ a.linkChip:hover {
   --el-soft: #0f172a;
   --el-card: #131c2b;
   --el-hover: #1a2638;
-  --el-brand: #38bdf8;
-  --el-brand-dark: #0ea5e9;
-  --el-brand-soft: rgba(56, 189, 248, 0.12);
-  --el-brand-soft-hover: rgba(56, 189, 248, 0.2);
-  --el-brand-border: rgba(56, 189, 248, 0.3);
+  --el-brand: var(--aura-primary, #38bdf8);
+  --el-brand-dark: var(--aura-primary-dark, #0ea5e9);
+  --el-brand-soft: var(--ui-hover-bg, rgba(56, 189, 248, 0.12));
+  --el-brand-soft-hover: var(--ui-row-hover-ring, rgba(56, 189, 248, 0.2));
+  --el-brand-border: var(--ui-hover-border, rgba(56, 189, 248, 0.3));
   --el-good: #4ade80;
   --el-good-dot: #22c55e;
   --el-good-soft: rgba(34, 197, 94, 0.15);

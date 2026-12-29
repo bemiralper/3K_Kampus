@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, Search, Upload, X } from "lucide-react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useKurum } from "@/lib/contexts/KurumContext";
 import {
   createOkul,
@@ -295,7 +296,7 @@ export default function OkullarClient() {
 
       <section className="min-w-0 overflow-hidden rounded-lg border border-[#e6ebf2] bg-white" aria-busy={loading}>
         {loading ? (
-          <p className="m-0 px-4 py-10 text-center text-sm text-[#5c6b80]">Yükleniyor…</p>
+          <PageLoadingCard variant="inline" label="Okullar yükleniyor…" />
         ) : items.length === 0 ? (
           <p className="m-0 px-4 py-10 text-center text-sm text-[#5c6b80]">Kayıt bulunamadı</p>
         ) : (

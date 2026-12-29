@@ -119,16 +119,11 @@ class SubjectListSerializer(serializers.ModelSerializer):
         return Outcome.objects.filter(topic__subject=obj, is_active=True).count()
 
     def get_linked_sections(self, obj):
-        """Bu derse bağlı sınav bölümlerini döndürür."""
+        """Bu derse bağlı (yetkili şubeye filtrelenmiş) sınav bölümlerini döndürür."""
         cache = getattr(obj, '_prefetched_objects_cache', None)
-        if cache and 'exam_sections' in cache:
-            sections = list(obj.exam_sections.all())[:5]
-        else:
-            from ..models.exam import ExamSection
-            sections = list(
-                ExamSection.objects.filter(subject=obj)
-                .select_related('exam').order_by('-exam__exam_date')[:5]
-            )
+        if not cache or 'exam_sections' not in cache:
+            return []
+        sections = list(obj.exam_sections.all())[:5]
         return [
             {
                 'id': s.id,
@@ -187,16 +182,11 @@ class SubjectDetailSerializer(serializers.ModelSerializer):
         ).count()
 
     def get_linked_sections(self, obj):
-        """Bu derse bağlı sınav bölümlerini döndürür."""
+        """Bu derse bağlı (yetkili şubeye filtrelenmiş) sınav bölümlerini döndürür."""
         cache = getattr(obj, '_prefetched_objects_cache', None)
-        if cache and 'exam_sections' in cache:
-            sections = list(obj.exam_sections.all())[:5]
-        else:
-            from ..models.exam import ExamSection
-            sections = list(
-                ExamSection.objects.filter(subject=obj)
-                .select_related('exam').order_by('-exam__exam_date')[:5]
-            )
+        if not cache or 'exam_sections' not in cache:
+            return []
+        sections = list(obj.exam_sections.all())[:5]
         return [
             {
                 'id': s.id,

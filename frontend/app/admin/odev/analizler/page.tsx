@@ -1,6 +1,7 @@
 "use client";
 
 import React, { Suspense, useEffect, useState } from "react";
+import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { useRouter, useSearchParams } from "next/navigation";
 import { BarChart3, Building2, Link2 } from "lucide-react";
 import { subscribeResourcesChanged } from "@/lib/resources-events";
@@ -90,7 +91,7 @@ function HubInner() {
 
 export default function KaynakYonetimHubPage() {
   return (
-    <Suspense fallback={<div className="ka-scope ka-muted">Yükleniyor…</div>}>
+    <Suspense fallback={<PageLoadingCard label="Kaynak analizleri yükleniyor…" />}>
       <HubInner />
     </Suspense>
   );
