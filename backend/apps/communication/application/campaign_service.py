@@ -1756,6 +1756,11 @@ class CampaignService:
         OutboundQueueRepository.cancel_pending_for_campaign(locked)
         locked.status = CampaignStatus.CANCELLED
         locked.save(update_fields=['status', 'updated_at'])
+        opts = locked.send_options_json if isinstance(locked.send_options_json, dict) else {}
+        if opts.get('source') == 'olcme_publish':
+            from apps.coaching.application.olcme_publish import cancel_dispatches_for_campaign
+
+            cancel_dispatches_for_campaign(locked.id)
         transaction.on_commit(lambda: CampaignStatsService.refresh_campaign_stats(locked.id))
         locked.refresh_from_db()
         return locked

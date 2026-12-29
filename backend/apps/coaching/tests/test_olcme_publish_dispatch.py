@@ -663,3 +663,137 @@ class OlcmePublishDispatchTest(TestCase):
         self.assertEqual(res.status_code, 200, res.content[:400])
         self.assertTrue(res.json()['async'])
         self.assertEqual(res.json()['queued'], KARNE_CHUNK + 1)
+
+    def test_publish_status_get_after_send_now_preserves_background_karne_job(self):
+        """Banner yenilemesi (GET publish-dispatch) kuyruktaki karne işini sıfırlamamalı."""
+        answer = self._grade()
+        with patch('apps.coaching.application.olcme_publish._send_karnes') as sync_send:
+            res = self.client.post(
+                f'{EXAMS_URL}{self.exam.id}/publish-dispatch/send-now/',
+                {
+                    'kind': 'karne',
+                    'background': True,
+                    'expected_recipients': 2,
+                    'include_veli': True,
+                    'include_student': True,
+                    'answer_ids': [answer.id],
+                },
+                format='json', **self.headers,
+            )
+            sync_send.assert_not_called()
+        self.assertEqual(res.status_code, 200, res.content[:400])
+
+        # Frontend gönderim sonrası hemen GET /publish-dispatch/ ve exam PATCH atabilir
+        status_res = self.client.get(f'{EXAMS_URL}{self.exam.id}/publish-dispatch/', **self.headers)
+        self.assertEqual(status_res.status_code, 200)
+        row = ExamScheduledDispatch.objects.get(exam=self.exam, kind=KIND_KARNE)
+        self.assertTrue(row.is_enabled)
+        self.assertIsNotNone(row.scheduled_at)
+        self.assertEqual(row.send_options.get('answer_ids'), [answer.id])
+
+        # Gelecek tarih kayıtlıyken de senkronizasyon scheduled_at=now değerini ezmemeli
+        self.exam.result_publish_date = timezone.now() + timedelta(days=2)
+        self.exam.save(update_fields=['result_publish_date'])
+        sync_dispatches_from_exam(self.exam)
+        row.refresh_from_db()
+        self.assertTrue(row.is_enabled)
+        self.assertLessEqual(row.scheduled_at, timezone.now())
+
+        with patch(
+            'apps.coaching.application.olcme_karne_pdf.render_karne_pdf',
+            return_value=b'%PDF-1.4 x',
+        ), patch(
+            'apps.coaching.application.olcme_karne_notify.dispatch_event',
+        ) as dispatch:
+            dispatch.return_value = type(
+                'R', (), {'success': True, 'errors': [], 'message_status': 'QUEUED', 'message_id': None},
+            )()
+            summary = process_due(exam_id=self.exam.id)
+
+        self.assertEqual(summary['sent'], 1, summary)
+        row.refresh_from_db()
+        self.assertEqual(row.status, ST_SENT)
+
+    def test_queue_karne_send_overrides_future_schedule_without_blocking(self):
+        """Planlı zamanlama varken Hemen gönder (background) 'already' diye bloklanmamalı."""
+        answer = self._grade()
+        self._save_recipients(KIND_KARNE, {'include_veli': True, 'include_student': False})
+        res = self.client.post(
+            f'{EXAMS_URL}{self.exam.id}/publish-dispatch/send-now/',
+            {
+                'kind': 'karne',
+                'background': True,
+                'include_veli': True,
+                'include_student': True,
+                'answer_ids': [answer.id],
+            },
+            format='json', **self.headers,
+        )
+        self.assertEqual(res.status_code, 200, res.content[:400])
+        body = res.json()
+        self.assertFalse(body.get('already'))
+        self.assertEqual(body.get('queued'), 1)
+
+    def test_cancelling_campaign_cancels_queued_karne_dispatch_and_allows_resend(self):
+        """Toplu gönderim iptal edilince bağlı kuyruk işi durmalı ve yeniden gönderilebilmeli."""
+        from apps.communication.application.campaign_service import CampaignService
+        from apps.communication.domain.enums import CampaignStatus
+        from apps.communication.domain.models import OutboundCampaign
+
+        answer = self._grade()
+        res = self.client.post(
+            f'{EXAMS_URL}{self.exam.id}/publish-dispatch/send-now/',
+            {
+                'kind': 'karne',
+                'background': True,
+                'answer_ids': [answer.id],
+            },
+            format='json', **self.headers,
+        )
+        self.assertEqual(res.status_code, 200)
+        campaign_id = res.json()['campaign_id']
+        campaign = OutboundCampaign.objects.get(pk=campaign_id)
+        CampaignService().cancel(campaign)
+
+        row = ExamScheduledDispatch.objects.get(exam=self.exam, kind=KIND_KARNE)
+        self.assertEqual(row.status, ExamScheduledDispatch.Status.CANCELLED)
+        self.assertFalse(row.is_enabled)
+        self.assertNotIn('answer_ids', row.send_options or {})
+
+        with patch('apps.coaching.application.olcme_publish._send_karnes') as send:
+            summary = process_due(exam_id=self.exam.id)
+            send.assert_not_called()
+        self.assertEqual(summary['processed'], 0)
+
+        campaign.refresh_from_db()
+        self.assertEqual(campaign.status, CampaignStatus.CANCELLED)
+
+        # İptal sonrası tekrar gönderim yapılabilmeli
+        again = self.client.post(
+            f'{EXAMS_URL}{self.exam.id}/publish-dispatch/send-now/',
+            {'kind': 'karne', 'background': True, 'answer_ids': [answer.id]},
+            format='json', **self.headers,
+        )
+        self.assertEqual(again.status_code, 200)
+        self.assertFalse(again.json().get('already'))
+        self.assertEqual(again.json().get('queued'), 1)
+        self.assertNotEqual(again.json().get('campaign_id'), campaign_id)
+
+    def test_process_communication_queue_skips_publish_when_olcme_publish_recent(self):
+        """process_olcme_publish yakın zamanda çalıştıysa comm-queue PDF üretimine girmez."""
+        from django.core.management import call_command
+
+        with patch('apps.coaching.application.olcme_publish.process_due', return_value={
+            'processed': 0, 'sent': 0, 'overdue': 0, 'errors': [], 'dry_run': False,
+        }):
+            call_command('process_olcme_publish')
+
+        with patch(
+            'apps.communication.application.outbound_processor.drain_pending_queue',
+            return_value={'processed': 0, 'sent': 0, 'failed': 0, 'pending_left': 0},
+        ), patch(
+            'apps.academic.application.schedule_notify_service.resume_stale_schedule_notify_jobs',
+            return_value=0,
+        ), patch('apps.coaching.application.olcme_publish.process_due') as publish_due:
+            call_command('process_communication_queue')
+            publish_due.assert_not_called()

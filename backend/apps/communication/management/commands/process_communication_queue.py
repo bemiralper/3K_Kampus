@@ -70,8 +70,6 @@ class Command(BaseCommand):
             self._publish_due(dry_run=True)
             return
 
-        self._publish_due(dry_run=False)
-
         if options['once']:
             result = process_pending_batch(limit=batch_size)
             result['pending_left'] = OutboundQueueRepository.count_pending()
@@ -95,10 +93,29 @@ class Command(BaseCommand):
             'failed': int(result.get('failed') or 0),
             'pending_left': int(result.get('pending_left') or 0),
         })
+        self._publish_due(dry_run=False)
         self._resume_schedule_notify()
 
     def _publish_due(self, *, dry_run: bool) -> None:
-        """Zamanlı kutusu açık sınav karne / cevap anahtarı gönderimlerini kuyruğa alır."""
+        """Zamanlı kutusu açık sınav karne / cevap anahtarı gönderimlerini kuyruğa alır.
+
+        Üretimde `process_olcme_publish` kendi kilidiyle çalışır; son 3 dakikada
+        çalıştıysa PDF üretiminin kuyruk kilidini tutmaması için burada atlanır.
+        """
+        if not dry_run:
+            try:
+                from datetime import timedelta
+                from apps.communication.application.worker_heartbeat import HEARTBEAT_PREFIX
+                from apps.communication.domain.models import CommunicationLog
+
+                cutoff = timezone.now() - timedelta(minutes=3)
+                if CommunicationLog.objects.filter(
+                    endpoint=f'{HEARTBEAT_PREFIX}olcme_publish',
+                    created_at__gte=cutoff,
+                ).exists():
+                    return
+            except Exception:
+                pass
         try:
             from apps.coaching.application.olcme_publish import process_due
             result = process_due(dry_run=dry_run)

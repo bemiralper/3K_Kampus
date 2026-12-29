@@ -104,8 +104,65 @@ def publish_status(exam: Exam) -> dict:
     }
 
 
+def _has_active_background_karne_job(row: ExamScheduledDispatch | None) -> bool:
+    """Kuyruğa alınmış veya çalışan arka plan karne gönderimi var mı."""
+    if row is None or row.kind != KIND_KARNE or row.status != ST_PENDING:
+        return False
+    opts = row.send_options if isinstance(row.send_options, dict) else {}
+    return bool(opts.get('answer_ids') and (row.is_enabled or opts.get('running_since')))
+
+
+def _linked_campaign_cancelled_by_id(campaign_id) -> bool:
+    if not campaign_id:
+        return False
+    from apps.communication.domain.enums import CampaignStatus
+    from apps.communication.domain.models import OutboundCampaign
+
+    row = (
+        OutboundCampaign.objects.filter(pk=campaign_id)
+        .values_list('status', 'cancel_requested_at')
+        .first()
+    )
+    if not row:
+        return False
+    return row[0] == CampaignStatus.CANCELLED or row[1] is not None
+
+
+def _linked_campaign_cancelled(row: ExamScheduledDispatch | None) -> bool:
+    if row is None or not getattr(row, 'campaign_id', None):
+        return False
+    return _linked_campaign_cancelled_by_id(row.campaign_id)
+
+
+def cancel_dispatches_for_campaign(campaign_id, *, reason: str = 'Toplu gönderim iptal edildi.') -> int:
+    """Toplu gönderim iptal edildiğinde bağlı bekleyen yayın işini durdurur."""
+    if not campaign_id:
+        return 0
+    rows = list(ExamScheduledDispatch.objects.filter(campaign_id=campaign_id, status=ST_PENDING))
+    updated = 0
+    for row in rows:
+        opts = dict(row.send_options) if isinstance(row.send_options, dict) else {}
+        recipient_opts = opts.get('recipient_options')
+        next_opts = {'recipient_options': recipient_opts} if recipient_opts else {}
+        if opts.get('students_total') is not None:
+            next_opts['students_total'] = int(opts.get('students_total') or 0)
+        if opts.get('students_done') is not None:
+            next_opts['students_done'] = int(opts.get('students_done') or 0)
+        row.status = ST_CANCELLED
+        row.is_enabled = False
+        row.last_error = reason[:500]
+        row.send_options = next_opts
+        row.save(update_fields=['status', 'is_enabled', 'last_error', 'send_options', 'updated_at'])
+        updated += 1
+    return updated
+
+
 def _upsert(exam: Exam, kind: str, when: datetime | None) -> ExamScheduledDispatch | None:
     row = ExamScheduledDispatch.objects.filter(exam=exam, kind=kind).first()
+    # Arka plan karne işi kuyruktayken/çalışırken exam.result_publish_date (genelde None)
+    # senkronizasyonu is_enabled ve scheduled_at değerlerini sıfırlamamalı.
+    if _has_active_background_karne_job(row):
+        return row
     if when is None:
         if row and row.status != ST_SENT:
             row.scheduled_at = None
@@ -157,7 +214,9 @@ def set_schedule(
         exam=exam, kind=kind,
         defaults={'status': ST_PENDING, 'is_enabled': False},
     )
-    if (row.send_options or {}).get('running_since') and row.status == ST_PENDING:
+    if _has_active_background_karne_job(row) or (
+        (row.send_options or {}).get('running_since') and row.status == ST_PENDING
+    ):
         raise ValueError('Gönderim devam ediyor; zamanlama şu anda değiştirilemez.')
 
     if kind == KIND_KARNE:
@@ -420,6 +479,7 @@ def _send_karnes(
     excluded_veli_ids: list[int] | None = None,
     ranking_year: int | None = None,
     on_chunk=None,
+    should_stop=None,
 ) -> dict:
     from apps.coaching.application.olcme_karne_notify import send_karne_notify_bulk
     from apps.coaching.application.olcme_karne_pdf import karne_filename, render_karne_pdf
@@ -453,6 +513,14 @@ def _send_karnes(
     errors: list[str] = []
     message_ids: list[str] = []
     for i in range(0, len(answers), KARNE_CHUNK):
+        if should_stop and should_stop():
+            return {
+                'sent': sent,
+                'skipped': skipped,
+                'errors': errors,
+                'message_ids': message_ids,
+                'cancelled': True,
+            }
         chunk = answers[i:i + KARNE_CHUNK]
         items = []
         for answer in chunk:
@@ -614,6 +682,8 @@ def fire_dispatch(
         send_kwargs['answer_ids'] = answer_ids
         send_kwargs['ranking_year'] = ranking_year
         send_kwargs['on_chunk'] = lambda chunk, row=row, exam=exam: _record_karne_chunk(row, exam, chunk)
+        if use_schedule_recipients and row.campaign_id:
+            send_kwargs['should_stop'] = lambda cid=row.campaign_id: _linked_campaign_cancelled_by_id(cid)
         sender = _send_karnes
     else:
         ready = answer_key_ready(exam)
@@ -637,6 +707,10 @@ def fire_dispatch(
     if dry_run:
         return {'ok': True, 'status': ST_PENDING, 'dry_run': True, 'ready': True}
 
+    if use_schedule_recipients and _linked_campaign_cancelled(row):
+        cancel_dispatches_for_campaign(row.campaign_id)
+        return {'ok': False, 'status': ST_CANCELLED, 'error': 'Toplu gönderim iptal edildi.'}
+
     try:
         result = sender(exam, **send_kwargs)
     except Exception as exc:
@@ -652,6 +726,20 @@ def fire_dispatch(
         row.last_error = str(exc)
         row.save(update_fields=['status', 'last_error', 'updated_at'])
         return {'ok': False, 'status': ST_OVERDUE, 'error': str(exc)}
+
+    if (isinstance(result, dict) and result.get('cancelled')) or (
+        use_schedule_recipients and _linked_campaign_cancelled(row)
+    ):
+        campaign = load_publish_campaign(exam, str(row.campaign_id) if row.campaign_id else None)
+        if campaign is not None:
+            opts = dict(campaign.send_options_json or {})
+            opts['finalize_totals'] = True
+            campaign.send_options_json = opts
+            campaign.save(update_fields=['send_options_json', 'updated_at'])
+            from apps.communication.application.campaign_service import CampaignStatsService
+            CampaignStatsService.refresh_campaign_stats(campaign.id)
+        cancel_dispatches_for_campaign(row.campaign_id)
+        return {'ok': False, 'status': ST_CANCELLED, 'error': 'Toplu gönderim iptal edildi.', **(result or {})}
 
     campaign = load_publish_campaign(exam, str(row.campaign_id) if row.campaign_id else None)
     if campaign is not None:
@@ -721,9 +809,8 @@ def queue_karne_send(
         defaults={'status': ST_PENDING, 'is_enabled': False},
     )
     opts = row.send_options if isinstance(row.send_options, dict) else {}
-    # Cron işi üstlenince is_enabled kapanır; çalışan işin seçimi ezilirse aynı karneler iki kez gider.
-    running = row.status == ST_PENDING and bool(opts.get('running_since'))
-    if running or (row.status == ST_PENDING and row.is_enabled and row.send_options):
+    # Aktif arka plan karne işi sürüyorsa seçimi ezme (zamanlı plan varsa yeni istek üzerine yazar).
+    if _has_active_background_karne_job(row) and not _linked_campaign_cancelled(row):
         return {
             'queued': 0,
             'already': True,
@@ -895,6 +982,9 @@ def _reclaim_stale_karne_jobs(now) -> None:
     for row in ExamScheduledDispatch.objects.filter(status=ST_PENDING, is_enabled=False):
         opts = row.send_options if isinstance(row.send_options, dict) else {}
         if not opts.get('running_since') or not opts.get('answer_ids'):
+            continue
+        if _linked_campaign_cancelled(row):
+            cancel_dispatches_for_campaign(row.campaign_id)
             continue
         if row.updated_at and row.updated_at > cutoff:
             continue

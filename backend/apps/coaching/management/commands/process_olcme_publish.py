@@ -42,3 +42,15 @@ class Command(BaseCommand):
         )
         for err in result.get('errors') or []:
             self.stdout.write(self.style.WARNING(f'  {err}'))
+        if not options.get('dry_run'):
+            from apps.communication.application.worker_heartbeat import record_worker_heartbeat
+
+            record_worker_heartbeat(
+                'olcme_publish',
+                summary={
+                    'processed': int(result.get('processed') or 0),
+                    'sent': int(result.get('sent') or 0),
+                    'overdue': int(result.get('overdue') or 0),
+                },
+                error='; '.join(result.get('errors') or []),
+            )
