@@ -1,19 +1,10 @@
-html.ysd-lock,
-html.ysd-lock body,
-html.ysd-lock .app-main,
-html.ysd-lock .app-content,
-html.ysd-lock .coach-main,
-html.ysd-lock .coach-content {
-  overflow: hidden !important;
-  overscroll-behavior: none;
-}
-
 .ysd {
   position: fixed;
   inset: 0;
   z-index: 240;
   display: flex;
   justify-content: flex-end;
+  overscroll-behavior: contain;
 }
 
 .ysd-back {

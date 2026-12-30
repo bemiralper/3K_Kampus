@@ -821,10 +821,12 @@ def oturum_telafi_onerileri(request, oturum_id):
     try:
         limit = _int_or_none(request.GET.get('limit')) or 5
         limit = max(1, min(limit, 10))
+        ogretmen_id = _int_or_none(request.GET.get('ogretmen_id'))
         data = oturum_service.suggest_telafi_slots(
             oturum_id,
             kurum_id=ctx['kurum_id'],
             sube_id=ctx['sube_id'],
+            ogretmen_id=ogretmen_id,
             limit=limit,
         )
         return JsonResponse({'success': True, 'data': data})
@@ -978,7 +980,26 @@ def oturum_telafi_vazgec(request, oturum_id):
     if err:
         return err
     try:
+        body = json_body(request)
         o = oturum_service.vazgec_telafi(
+            oturum_id,
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            gerekce=str(body.get('gerekce') or ''),
+            user=request.user,
+        )
+        return JsonResponse({'success': True, 'data': oturum_service.serialize_oturum(o)})
+    except OzelDersError as exc:
+        return error_response(exc)
+
+
+@ozel_ders_api(methods=['POST'])
+def oturum_telafi_geri_al(request, oturum_id):
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    try:
+        o = oturum_service.geri_al_telafi_vazgec(
             oturum_id,
             kurum_id=ctx['kurum_id'],
             sube_id=ctx['sube_id'],
@@ -1000,6 +1021,7 @@ def oturum_telafi_vazgec_toplu(request):
             body.get('ids') or [],
             kurum_id=ctx['kurum_id'],
             sube_id=ctx['sube_id'],
+            gerekce=str(body.get('gerekce') or ''),
             user=request.user,
         )
         return JsonResponse({
@@ -1140,7 +1162,11 @@ def hakedis_list(request):
         ]
         if kind:
             from apps.ozel_ders.services.hakedis_report import build_report
-            return build_report(filtered, yil, ay, kind)
+            from apps.kurum.domain.models import Kurum
+            from apps.sube.domain.models import Sube
+            kurum_ad = Kurum.objects.filter(pk=ctx['kurum_id']).values_list('ad', flat=True).first() or '3K Kampüs'
+            sube_ad = Sube.objects.filter(pk=ctx['sube_id']).values_list('ad', flat=True).first() or ''
+            return build_report(filtered, yil, ay, kind, kurum_ad=kurum_ad, sube_ad=sube_ad)
         start = (page_number - 1) * 25
         page_rows = filtered[start:start + 25]
         from apps.ozel_ders.domain.models import BirebirHakedis
@@ -1149,6 +1175,7 @@ def hakedis_list(request):
         ).values_list('pk', 'islem_gecmisi'))
         for row in page_rows:
             row['islem_gecmisi'] = histories.get(row['id'], [])
+        hakedis_service.resolve_history_actors(page_rows)
         counts = {key: 0 for key in HakedisDurumu.values}
         teachers, students, lessons = {}, {}, {}
         approved_for_transfer = 0
@@ -1261,7 +1288,9 @@ def hakedis_approve(request, hakedis_id):
         return err
     try:
         row = hakedis_service.approve_hakedis(hakedis_id, **ctx, user_id=request.user.pk)
-        return JsonResponse({'success': True, 'data': _hakedis_json_row(hakedis_service.serialize_hakedis(row))})
+        serialized = hakedis_service.serialize_hakedis(row)
+        hakedis_service.resolve_history_actors([serialized])
+        return JsonResponse({'success': True, 'data': _hakedis_json_row(serialized)})
     except OzelDersError as exc:
         return error_response(exc)
 
@@ -1302,7 +1331,9 @@ def hakedis_cancel(request, hakedis_id, undo=False, restore=False):
             hakedis_id, **ctx, user_id=request.user.pk, reason=json_body(request).get('gerekce', ''),
             undo=undo, restore=restore,
         )
-        return JsonResponse({'success': True, 'data': _hakedis_json_row(hakedis_service.serialize_hakedis(row))})
+        serialized = hakedis_service.serialize_hakedis(row)
+        hakedis_service.resolve_history_actors([serialized])
+        return JsonResponse({'success': True, 'data': _hakedis_json_row(serialized)})
     except OzelDersError as exc:
         return error_response(exc)
 
@@ -1316,7 +1347,9 @@ def hakedis_recalculate(request, oturum_id):
         return err
     try:
         row = hakedis_service.recalculate_for_session(oturum_id, **ctx, user_id=request.user.pk)
-        return JsonResponse({'success': True, 'data': _hakedis_json_row(hakedis_service.serialize_hakedis(row))})
+        serialized = hakedis_service.serialize_hakedis(row)
+        hakedis_service.resolve_history_actors([serialized])
+        return JsonResponse({'success': True, 'data': _hakedis_json_row(serialized)})
     except OzelDersError as exc:
         return error_response(exc)
 
@@ -1393,8 +1426,44 @@ def hakedis_for_bordro(request, aylik_hakedis_id):
         return JsonResponse({'success': False, 'error': 'Aylık hakediş bulunamadı.'}, status=404)
     return JsonResponse({
         'success': True,
-        'data': [_hakedis_json_row(row) for row in bordro_bridge.list_for_bordro(aylik_hakedis_id)],
+        'data': [_hakedis_json_row(row) for row in hakedis_service.resolve_history_actors(bordro_bridge.list_for_bordro(aylik_hakedis_id))],
     })
+
+
+@require_api_login
+@require_http_methods(['GET'])
+@guard_bad_input
+def hakedis_open_periods(request):
+    access = _hakedis_access(request.user)
+    if not _can_view_hakedis(request.user, access):
+        return JsonResponse({'success': False, 'error': 'Hakediş görüntüleme yetkisi yok.'}, status=403)
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    exclude_yil = _int_or_none(request.GET.get('exclude_yil'))
+    exclude_ay = _int_or_none(request.GET.get('exclude_ay'))
+    data = hakedis_service.open_periods_summary(
+        **ctx, exclude_yil=exclude_yil, exclude_ay=exclude_ay,
+    )
+    response = JsonResponse({'success': True, 'data': data})
+    response['Cache-Control'] = 'private, no-store'
+    return response
+
+
+@require_module_permission('ozel_ders', manage_only=True)
+@require_http_methods(['POST'])
+@guard_bad_input
+def hakedis_bordro_geri_al(request, aylik_hakedis_id):
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    try:
+        result = bordro_bridge.unapply_from_open_bordro(
+            aylik_hakedis_id=aylik_hakedis_id, **ctx, user_id=request.user.pk,
+        )
+        return JsonResponse({'success': True, 'data': result})
+    except OzelDersError as exc:
+        return error_response(exc)
 
 
 # ─── Premium kota ───────────────────────────────────────────

@@ -175,7 +175,7 @@ test('misafir Excel önizleme sözleşmesi sinif_seviyesi, message ve hesaplanan
   await page.getByRole('button', { name: /Excel/i }).click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
-  await dialog.locator('button[aria-label="Deneme sınavı"]').click();
+  await dialog.locator('button[aria-label$="Deneme sınavı"]').click();
   await page.getByRole('option', { name: /LGS Deneme/i }).click();
   const buf = Buffer.from('PK\x03\x04dummy');
   await dialog.locator('input[type="file"]').setInputFiles({ name: 'test.xlsx', mimeType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', buffer: buf });

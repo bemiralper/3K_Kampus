@@ -26,10 +26,8 @@ import { useAkademikWrite } from '../AkademikAccessContext';
 import ManuelProgramModal from './ManuelProgramModal';
 import {
   ActionMenu,
-  Badge,
   ConfirmDialog,
   EmptyState,
-  avatarGradient,
   initials,
 } from './ozelDersUi';
 import {
@@ -276,6 +274,225 @@ function formatHours(minutes: number): string {
   if (!minutes) return '0 sa';
   const hrs = Math.round((minutes / 60) * 10) / 10;
   return `${hrs} sa`;
+}
+
+function getGroupMeta(group: StudentProgramGroup, useKisaAd: boolean) {
+  const tags = buildSubjectTags(group, useKisaAd);
+  const courseTags = tags.filter((t) => t.kind === 'ders');
+  const packTags = tags.filter((t) => t.kind === 'pack');
+  // Avoid repeating lesson names inside the subtitle when course chips are already displayed.
+  const subMeta = [
+    group.ogrenci_sinif_ad,
+    packTags.length > 0
+      ? packTags[0].label
+      : courseTags.length === 0
+        ? 'Paketsiz / Manuel'
+        : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  const isOverQuota = group.expectedHaftalik > 0 && group.slotCount > group.expectedHaftalik;
+  const quotaText =
+    group.expectedHaftalik > 0
+      ? isOverQuota
+        ? `${group.slotCount}/${group.expectedHaftalik} (+${group.slotCount - group.expectedHaftalik})`
+        : `${group.slotCount}/${group.expectedHaftalik}`
+      : `${group.slotCount} slot`;
+  const pct =
+    group.hedefDakikaToplam > 0
+      ? Math.min(100, Math.round((group.islenenDakika / group.hedefDakikaToplam) * 100))
+      : 0;
+  const statusKind: 'passive' | 'pending' | 'partial' | 'ready' =
+    group.durum !== 'AKTIF'
+      ? 'passive'
+      : group.slotCount === 0
+        ? 'pending'
+        : group.eksikAtama > 0
+          ? 'partial'
+          : 'ready';
+  const statusLabel =
+    statusKind === 'passive'
+      ? 'Pasif'
+      : statusKind === 'pending'
+        ? 'Bekliyor'
+        : statusKind === 'partial'
+          ? `${group.eksikAtama} eksik`
+          : 'Hazır';
+  const fullStatusLabel =
+    statusKind === 'pending'
+      ? 'Atama bekliyor'
+      : statusKind === 'partial'
+        ? `${group.eksikAtama} ders eksik`
+        : statusLabel;
+  return {
+    courseTags,
+    packTags,
+    subMeta,
+    isOverQuota,
+    quotaText,
+    pct,
+    statusKind,
+    statusLabel,
+    fullStatusLabel,
+  };
+}
+
+function StudentPlanCard({
+  group,
+  href,
+  useKisaAd,
+  canWrite,
+  closingId,
+  onOpen,
+  onCloseRequest,
+}: {
+  group: StudentProgramGroup;
+  href: string;
+  useKisaAd: boolean;
+  canWrite: boolean;
+  closingId: number | null;
+  onOpen: () => void;
+  onCloseRequest: () => void;
+}) {
+  const { courseTags, subMeta, isOverQuota, quotaText, pct, statusKind, statusLabel } =
+    getGroupMeta(group, useKisaAd);
+  const displayName = group.ogrenci_ad || `Öğrenci #${group.ogrenci}`;
+  const visibleCourses = courseTags.slice(0, 3);
+  const extraCourses = courseTags.length - visibleCourses.length;
+  const teacherInfo = formatTeachersSummary(group.ogretmenler);
+  const visibleSlots = group.slotOzeti.slice(0, 2);
+  const extraSlots = group.slotOzeti.length - visibleSlots.length;
+  const tone = Math.abs(group.ogrenci) % 6;
+
+  const menuItems = [
+    {
+      key: 'open',
+      label: 'Programı Aç & Düzenle',
+      icon: <IconCalendar size={14} />,
+      tone: 'primary' as const,
+      onSelect: onOpen,
+    },
+    ...(group.durum === 'AKTIF' && canWrite
+      ? [
+          {
+            key: 'close',
+            label: closingId === group.ogrenci ? 'Kapatılıyor…' : 'Programı Kapat',
+            icon: <IconXCircle size={14} />,
+            tone: 'danger' as const,
+            disabled: closingId === group.ogrenci,
+            onSelect: onCloseRequest,
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <article
+      className={`op-card${group.durum !== 'AKTIF' ? ' is-passive' : ''}`}
+      data-status={statusKind}
+    >
+      <div className="op-card-main">
+        <div className="op-card-top">
+          <span className={`op-avatar-soft is-tone-${tone}`} aria-hidden="true">
+            {initials(group.ogrenci_ad)}
+          </span>
+          <div className="op-card-ident">
+            <Link href={href} className="op-card-name" title={displayName}>
+              {displayName}
+            </Link>
+            {subMeta ? (
+              <span className="op-card-sub" title={subMeta}>
+                {subMeta}
+              </span>
+            ) : (
+              <span className="op-card-sub is-muted">Sınıf belirtilmemiş</span>
+            )}
+          </div>
+          <div className="op-card-top-end">
+            <span className={`op-pill is-${statusKind}`}>
+              <i className="op-pill-dot" aria-hidden="true" />
+              {statusLabel}
+            </span>
+            <ActionMenu
+              label={`${displayName} plan seçenekleri`}
+              items={menuItems}
+              buttonClassName="op-icon-more"
+            />
+          </div>
+        </div>
+
+        <div className="op-card-lessons">
+          {visibleCourses.length > 0 ? (
+            <>
+              {visibleCourses.map((tag) => (
+                <span key={tag.key} className="op-lesson-chip">
+                  {tag.label}
+                </span>
+              ))}
+              {extraCourses > 0 && (
+                <span className="op-lesson-chip is-count">+{extraCourses}</span>
+              )}
+            </>
+          ) : (
+            <span className="op-card-empty">Ders tanımlı değil</span>
+          )}
+        </div>
+
+        <div className="op-card-meta">
+          <span
+            className={`op-meta-item${teacherInfo.text ? ' is-set' : ''}`}
+            title={teacherInfo.title || undefined}
+          >
+            <IconUser size={12.5} aria-hidden="true" />
+            <span>{teacherInfo.text || 'Öğretmen yok'}</span>
+          </span>
+
+          <span className="op-meta-slots">
+            {visibleSlots.length > 0 ? (
+              <>
+                {visibleSlots.map((s) => (
+                  <span key={s.id} className="op-slot-tag">
+                    {formatSlotLabel(s)}
+                  </span>
+                ))}
+                {extraSlots > 0 && <span className="op-slot-tag is-count">+{extraSlots}</span>}
+              </>
+            ) : (
+              <span className="op-meta-item">
+                <IconClock size={12} aria-hidden="true" />
+                <span>Saat yok</span>
+              </span>
+            )}
+          </span>
+        </div>
+      </div>
+
+      <div className="op-card-bar">
+        <div className="op-card-prog">
+          <span
+            className={`op-quota-pill${isOverQuota ? ' is-over' : group.needsSablon ? ' is-gap' : ''}`}
+          >
+            {quotaText}
+          </span>
+          {group.islenenDers > 0 || group.hedefDakikaToplam > 0 ? (
+            <span className="op-prog-summary">
+              <strong>{group.islenenDers}</strong> ders · {formatHours(group.islenenDakika)}
+              {group.hedefDakikaToplam > 0 ? ` · %${pct}` : ''}
+            </span>
+          ) : (
+            <span className="op-prog-summary is-muted">
+              {group.durum !== 'AKTIF' ? 'Pasif kayıt' : 'Henüz işlenmedi'}
+            </span>
+          )}
+        </div>
+
+        <Link href={href} className="op-card-open">
+          <span>Planı aç</span>
+          <IconChevronRight size={14} aria-hidden="true" />
+        </Link>
+      </div>
+    </article>
+  );
 }
 
 export default function OgrenciProgramlariClient() {
@@ -640,69 +857,96 @@ export default function OgrenciProgramlariClient() {
       {/* 2. Modern Tek Katmanlı Komut & Filtre Barı */}
       <section className="op-bar" aria-label="Arama, filtre ve görünüm kontrolleri">
         <div className="op-command-row">
-          <div className="op-search">
-            <IconSearch size={16} aria-hidden="true" />
-            <input
-              id={searchInputId}
-              type="search"
-              placeholder="Öğrenci, öğretmen, ders veya paket ara…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              aria-label="Öğrenci, öğretmen, ders veya paket ara"
-            />
-            {search && (
-              <button type="button" onClick={() => setSearch('')} aria-label="Aramayı temizle">
-                <IconClose size={14} />
-              </button>
-            )}
-          </div>
+          <div className="op-bar-row-top">
+            <div className="op-search">
+              <IconSearch size={15} aria-hidden="true" />
+              <input
+                id={searchInputId}
+                type="search"
+                placeholder="Öğrenci, öğretmen veya ders ara…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                aria-label="Öğrenci, öğretmen veya ders ara"
+              />
+              {search && (
+                <button type="button" onClick={() => setSearch('')} aria-label="Aramayı temizle">
+                  <IconClose size={14} />
+                </button>
+              )}
+            </div>
 
-          <div className="op-segmented" role="tablist" aria-label="Program durumu">
-            {(
-              [
-                { v: 'AKTIF', l: 'Aktif' },
-                { v: 'PASIF', l: 'Pasif' },
-                { v: '', l: 'Tümü' },
-              ] as const
-            ).map((o) => (
+            <div className="op-bar-cta">
               <button
-                key={o.l}
                 type="button"
-                role="tab"
-                aria-selected={durumFilter === o.v}
-                className={durumFilter === o.v ? 'is-on' : ''}
-                onClick={() => setDurumFilter(o.v)}
+                className="op-btn op-btn-primary"
+                onClick={() => setCreateOpen(true)}
+                disabled={!canWrite}
+                title={
+                  !canWrite
+                    ? 'Salt okuma yetkisi'
+                    : 'Sözleşme/paket dışında manuel birebir program oluştur'
+                }
               >
-                {o.l}
+                <IconPlus size={15} />
+                <span>Manuel Plan</span>
               </button>
-            ))}
+
+              <ActionMenu
+                label="Plan araçları"
+                items={toolMenuItems}
+                buttonClassName="op-icon-more is-bordered"
+              />
+            </div>
           </div>
 
-          <div className="op-filter-select">
-            <AuraSelect
-              ariaLabel="Öğretmen filtresi"
-              size="sm"
-              value={teacherFilter}
-              options={teacherOptions}
-              onChange={setTeacherFilter}
-            />
-          </div>
+          <div className="op-bar-row-controls">
+            <div className="op-segmented op-status-seg" role="tablist" aria-label="Program durumu">
+              {(
+                [
+                  { v: 'AKTIF', l: 'Aktif' },
+                  { v: 'PASIF', l: 'Pasif' },
+                  { v: '', l: 'Tümü' },
+                ] as const
+              ).map((o) => (
+                <button
+                  key={o.l}
+                  type="button"
+                  role="tab"
+                  aria-selected={durumFilter === o.v}
+                  className={durumFilter === o.v ? 'is-on' : ''}
+                  onClick={() => setDurumFilter(o.v)}
+                >
+                  {o.l}
+                </button>
+              ))}
+            </div>
 
-          <div className="op-sort-select">
-            <AuraSelect
-              ariaLabel="Sıralama"
-              size="sm"
-              value={sortMode}
-              options={[
-                { value: 'gap_first', label: 'Eksikler Önce' },
-                { value: 'name_asc', label: 'Ad Soyad (A–Z)' },
-                { value: 'done_desc', label: 'İşlenen (Çoktan Aza)' },
-              ]}
-              onChange={(v) => setSortMode(v as SortMode)}
-            />
-          </div>
+            <div className="op-filter-pair">
+              <div className="op-filter-select">
+                <AuraSelect
+                  ariaLabel="Öğretmen filtresi"
+                  size="sm"
+                  value={teacherFilter}
+                  options={teacherOptions}
+                  onChange={setTeacherFilter}
+                />
+              </div>
 
-          <div className="op-actions">
+              <div className="op-sort-select">
+                <AuraSelect
+                  ariaLabel="Sıralama"
+                  size="sm"
+                  value={sortMode}
+                  options={[
+                    { value: 'gap_first', label: 'Eksikler Önce' },
+                    { value: 'name_asc', label: 'Ad Soyad (A–Z)' },
+                    { value: 'done_desc', label: 'İşlenen (Çoktan Aza)' },
+                  ]}
+                  onChange={(v) => setSortMode(v as SortMode)}
+                />
+              </div>
+            </div>
+
             <div className="op-segmented op-view-switch" role="group" aria-label="Görünüm seçimi">
               <button
                 type="button"
@@ -723,23 +967,6 @@ export default function OgrenciProgramlariClient() {
                 <span>Kart</span>
               </button>
             </div>
-
-            <button
-              type="button"
-              className="op-btn"
-              onClick={() => setCreateOpen(true)}
-              disabled={!canWrite}
-              title={
-                !canWrite
-                  ? 'Salt okuma yetkisi'
-                  : 'Sözleşme/paket dışında manuel birebir program oluştur'
-              }
-            >
-              <IconPlus size={15} />
-              <span>Manuel Plan</span>
-            </button>
-
-            <ActionMenu label="Plan araçları" items={toolMenuItems} />
           </div>
         </div>
 
@@ -808,375 +1035,211 @@ export default function OgrenciProgramlariClient() {
             )
           }
         />
-      ) : viewMode === 'table' ? (
-        <div className="op-table-card">
-          <div className="op-table-scroll">
-            <table className="op-table">
-              <thead>
-                <tr>
-                  <th>Öğrenci</th>
-                  <th>Dersler &amp; Öğretmen</th>
-                  <th>Haftalık Plan</th>
-                  <th>İlerleme</th>
-                  <th>Durum</th>
-                  <th className="is-right">İşlem</th>
-                </tr>
-              </thead>
-              <tbody>
-                {studentGroups.map((g) => {
-                  const href = studentProgramHref(g.ogrenci);
-                  const displayName = g.ogrenci_ad || `Öğrenci #${g.ogrenci}`;
-                  const tags = buildSubjectTags(g, useKisaAd);
-                  const courseTags = tags.filter((t) => t.kind === 'ders');
-                  const packTags = tags.filter((t) => t.kind === 'pack');
-                  const visibleCourses = courseTags.slice(0, 3);
-                  const extraCourses = courseTags.length - visibleCourses.length;
-                  const teacherInfo = formatTeachersSummary(g.ogretmenler);
-                  const visibleSlots = g.slotOzeti.slice(0, 2);
-                  const extraSlots = g.slotOzeti.length - visibleSlots.length;
-                  const slotsTitle = g.slotOzeti
-                    .map(
-                      (s) =>
-                        `${formatSlotLabel(s)} · ${resolveDersLabel({ ders_ad: s.ders_ad, ders_kisa_ad: s.ders_kisa_ad }, useKisaAd)} (${s.ogretmen_ad})`,
-                    )
-                    .join('\n');
-                  const isOverQuota = g.expectedHaftalik > 0 && g.slotCount > g.expectedHaftalik;
-                  const pct =
-                    g.hedefDakikaToplam > 0
-                      ? Math.min(100, Math.round((g.islenenDakika / g.hedefDakikaToplam) * 100))
-                      : 0;
-                  const subMeta = [
-                    g.ogrenci_sinif_ad,
-                    g.paketAds.length > 0
-                      ? g.paketAds.slice(0, 2).join(', ')
-                      : packTags.length > 0
-                        ? packTags[0].label
-                        : 'Paketsiz / Manuel',
-                  ]
-                    .filter(Boolean)
-                    .join(' · ');
-
-                  const menuItems = [
-                    {
-                      key: 'open',
-                      label: 'Programı Aç & Düzenle',
-                      icon: <IconCalendar size={14} />,
-                      tone: 'primary' as const,
-                      onSelect: () => router.push(href),
-                    },
-                    ...(g.durum === 'AKTIF' && canWrite
-                      ? [
-                          {
-                            key: 'close',
-                            label: closingId === g.ogrenci ? 'Kapatılıyor…' : 'Programı Kapat',
-                            icon: <IconXCircle size={14} />,
-                            tone: 'danger' as const,
-                            disabled: closingId === g.ogrenci,
-                            onSelect: () => setCloseTarget(g),
-                          },
-                        ]
-                      : []),
-                  ];
-
-                  return (
-                    <tr
-                      key={g.ogrenci}
-                      className={`op-row${g.needsSablon ? ' is-gap' : ''}${g.durum !== 'AKTIF' ? ' is-passive' : ''}`}
-                      onClick={() => router.push(href)}
-                    >
-                      <td className="op-cell-student">
-                        <div className="op-cell-who">
-                          <span
-                            className="op-avatar"
-                            style={{ background: avatarGradient(g.ogrenci) }}
-                            aria-hidden="true"
-                          >
-                            {initials(g.ogrenci_ad)}
-                          </span>
-                          <div className="op-who-text">
-                            <Link
-                              href={href}
-                              className="op-row-link"
-                              onClick={(e) => e.stopPropagation()}
-                            >
-                              {displayName}
-                            </Link>
-                            <span className="op-row-sub" title={subMeta}>
-                              {subMeta}
-                            </span>
-                          </div>
-                        </div>
-                      </td>
-
-                      <td className="op-cell-subjects">
-                        <div className="op-cell-stack">
-                          <div className="op-chip-row">
-                            {visibleCourses.length > 0 ? (
-                              <>
-                                {visibleCourses.map((tag) => (
-                                  <span key={tag.key} className="op-tag-ders">
-                                    {tag.label}
-                                  </span>
-                                ))}
-                                {extraCourses > 0 && <span className="op-tag-ders">+{extraCourses}</span>}
-                              </>
-                            ) : (
-                              <span className="op-muted-text">Henüz ders tanımlı değil</span>
-                            )}
-                          </div>
-                          {teacherInfo.text ? (
-                            <span className="op-teacher-line" title={teacherInfo.title}>
-                              <IconUser size={12} aria-hidden="true" />
-                              <span>{teacherInfo.text}</span>
-                            </span>
-                          ) : (
-                            <span className="op-teacher-missing">Öğretmen atanmadı</span>
-                          )}
-                        </div>
-                      </td>
-
-                      <td className="op-cell-schedule">
-                        <div className="op-schedule-wrap" title={slotsTitle || undefined}>
-                          {visibleSlots.length > 0 ? (
-                            <div className="op-slot-chips">
-                              {visibleSlots.map((s) => (
-                                <span key={s.id} className="op-slot-chip">
-                                  {formatSlotLabel(s)}
-                                </span>
-                              ))}
-                              {extraSlots > 0 && <span className="op-slot-more">+{extraSlots}</span>}
-                            </div>
-                          ) : (
-                            <span className="op-slot-empty">Saat atanmadı</span>
-                          )}
-                          <span
-                            className={`op-quota-badge${isOverQuota ? ' is-over' : g.needsSablon ? ' is-gap' : ''}`}
-                          >
-                            {g.expectedHaftalik > 0
-                              ? isOverQuota
-                                ? `${g.slotCount}/${g.expectedHaftalik} (+${g.slotCount - g.expectedHaftalik})`
-                                : `${g.slotCount}/${g.expectedHaftalik}`
-                              : `${g.slotCount} slot`}
-                          </span>
-                        </div>
-                      </td>
-
-                      <td className="op-cell-progress">
-                        {g.islenenDers > 0 || g.hedefDakikaToplam > 0 ? (
-                          <div className="op-tbl-prog">
-                            <div className="op-tbl-prog-text">
-                              <strong>{g.islenenDers} ders</strong>
-                              <span>{formatHours(g.islenenDakika)}</span>
-                              {g.hedefDakikaToplam > 0 && <span>· %{pct}</span>}
-                            </div>
-                            {g.hedefDakikaToplam > 0 && (
-                              <div className="op-progress-track" aria-hidden="true">
-                                <div
-                                  className={`op-progress-fill${g.islenenDakika >= g.hedefDakikaToplam ? ' is-done' : ''}`}
-                                  style={{ width: `${pct}%` }}
-                                />
-                              </div>
-                            )}
-                          </div>
-                        ) : (
-                          <span className="op-muted-text">Henüz işlenmedi</span>
-                        )}
-                      </td>
-
-                      <td className="op-cell-status">
-                        {g.durum !== 'AKTIF' ? (
-                          <Badge tone="secondary">Pasif</Badge>
-                        ) : g.slotCount === 0 ? (
-                          <span className="op-status-pill is-pending">
-                            <i className="op-status-dot is-pending" aria-hidden="true" />
-                            Atama bekliyor
-                          </span>
-                        ) : g.eksikAtama > 0 ? (
-                          <span className="op-status-pill is-partial">
-                            <i className="op-status-dot is-partial" aria-hidden="true" />
-                            {g.eksikAtama} ders eksik
-                          </span>
-                        ) : (
-                          <Badge tone="success">Hazır</Badge>
-                        )}
-                      </td>
-
-                      <td className="op-cell-action is-right" onClick={(e) => e.stopPropagation()}>
-                        <div className="op-row-actions">
-                          <Link
-                            href={href}
-                            className="op-row-open-icon"
-                            aria-label={`${displayName} programını aç`}
-                            title="Programı aç"
-                          >
-                            <IconChevronRight size={16} />
-                          </Link>
-                          <ActionMenu label={`${displayName} plan seçenekleri`} items={menuItems} />
-                        </div>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
-        </div>
       ) : (
-        <div className="op-grid">
-          {studentGroups.map((g) => {
-            const tags = buildSubjectTags(g, useKisaAd);
-            const courseTags = tags.filter((t) => t.kind === 'ders');
-            const visibleCourses = courseTags.slice(0, 3);
-            const extraCourses = courseTags.length - visibleCourses.length;
-            const teacherInfo = formatTeachersSummary(g.ogretmenler);
-            const visibleSlots = g.slotOzeti.slice(0, 3);
-            const extraSlots = g.slotOzeti.length - visibleSlots.length;
-            const isOverQuota = g.expectedHaftalik > 0 && g.slotCount > g.expectedHaftalik;
-            const pct =
-              g.hedefDakikaToplam > 0
-                ? Math.min(100, Math.round((g.islenenDakika / g.hedefDakikaToplam) * 100))
-                : 0;
-            const href = studentProgramHref(g.ogrenci);
-            const displayName = g.ogrenci_ad || `Öğrenci #${g.ogrenci}`;
-            const subMeta = [
-              g.ogrenci_sinif_ad,
-              g.paketAds.length > 0 ? g.paketAds[0] : 'Paketsiz / Manuel',
-            ]
-              .filter(Boolean)
-              .join(' · ');
+        <div className={`op-results is-${viewMode}`}>
+          {viewMode === 'table' && (
+            <div className="op-table-card op-desktop-only">
+              <div className="op-table-scroll">
+                <table className="op-table" data-no-cards>
+                  <thead>
+                    <tr>
+                      <th>Öğrenci</th>
+                      <th>Dersler &amp; Öğretmen</th>
+                      <th>Haftalık Plan</th>
+                      <th>İlerleme</th>
+                      <th>Durum</th>
+                      <th className="is-right">İşlem</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {studentGroups.map((g) => {
+                      const href = studentProgramHref(g.ogrenci);
+                      const displayName = g.ogrenci_ad || `Öğrenci #${g.ogrenci}`;
+                      const { courseTags, subMeta, isOverQuota, quotaText, pct, statusKind, fullStatusLabel } =
+                        getGroupMeta(g, useKisaAd);
+                      const visibleCourses = courseTags.slice(0, 3);
+                      const extraCourses = courseTags.length - visibleCourses.length;
+                      const teacherInfo = formatTeachersSummary(g.ogretmenler);
+                      const visibleSlots = g.slotOzeti.slice(0, 2);
+                      const extraSlots = g.slotOzeti.length - visibleSlots.length;
+                      const slotsTitle = g.slotOzeti
+                        .map(
+                          (s) =>
+                            `${formatSlotLabel(s)} · ${resolveDersLabel({ ders_ad: s.ders_ad, ders_kisa_ad: s.ders_kisa_ad }, useKisaAd)} (${s.ogretmen_ad})`,
+                        )
+                        .join('\n');
+                      const tone = Math.abs(g.ogrenci) % 6;
 
-            const menuItems = [
-              {
-                key: 'open',
-                label: 'Programı Aç & Düzenle',
-                icon: <IconCalendar size={14} />,
-                tone: 'primary' as const,
-                onSelect: () => router.push(href),
-              },
-              ...(g.durum === 'AKTIF' && canWrite
-                ? [
-                    {
-                      key: 'close',
-                      label: closingId === g.ogrenci ? 'Kapatılıyor…' : 'Programı Kapat',
-                      icon: <IconXCircle size={14} />,
-                      tone: 'danger' as const,
-                      disabled: closingId === g.ogrenci,
-                      onSelect: () => setCloseTarget(g),
-                    },
-                  ]
-                : []),
-            ];
+                      const menuItems = [
+                        {
+                          key: 'open',
+                          label: 'Programı Aç & Düzenle',
+                          icon: <IconCalendar size={14} />,
+                          tone: 'primary' as const,
+                          onSelect: () => router.push(href),
+                        },
+                        ...(g.durum === 'AKTIF' && canWrite
+                          ? [
+                              {
+                                key: 'close',
+                                label: closingId === g.ogrenci ? 'Kapatılıyor…' : 'Programı Kapat',
+                                icon: <IconXCircle size={14} />,
+                                tone: 'danger' as const,
+                                disabled: closingId === g.ogrenci,
+                                onSelect: () => setCloseTarget(g),
+                              },
+                            ]
+                          : []),
+                      ];
 
-            return (
-              <article
+                      return (
+                        <tr
+                          key={g.ogrenci}
+                          className={`op-row${g.needsSablon ? ' is-gap' : ''}${g.durum !== 'AKTIF' ? ' is-passive' : ''}`}
+                          onClick={() => router.push(href)}
+                        >
+                          <td className="op-cell-student">
+                            <div className="op-cell-who">
+                              <span className={`op-avatar-soft is-tone-${tone}`} aria-hidden="true">
+                                {initials(g.ogrenci_ad)}
+                              </span>
+                              <div className="op-who-text">
+                                <Link
+                                  href={href}
+                                  className="op-row-link"
+                                  onClick={(e) => e.stopPropagation()}
+                                >
+                                  {displayName}
+                                </Link>
+                                <span className="op-row-sub" title={subMeta || undefined}>
+                                  {subMeta || 'Sınıf belirtilmemiş'}
+                                </span>
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="op-cell-subjects">
+                            <div className="op-cell-stack">
+                              <div className="op-chip-row">
+                                {visibleCourses.length > 0 ? (
+                                  <>
+                                    {visibleCourses.map((tag) => (
+                                      <span key={tag.key} className="op-lesson-chip">
+                                        {tag.label}
+                                      </span>
+                                    ))}
+                                    {extraCourses > 0 && (
+                                      <span className="op-lesson-chip is-count">+{extraCourses}</span>
+                                    )}
+                                  </>
+                                ) : (
+                                  <span className="op-muted-text">Ders tanımlı değil</span>
+                                )}
+                              </div>
+                              {teacherInfo.text ? (
+                                <span className="op-teacher-line" title={teacherInfo.title}>
+                                  <IconUser size={12} aria-hidden="true" />
+                                  <span>{teacherInfo.text}</span>
+                                </span>
+                              ) : (
+                                <span className="op-teacher-missing">Öğretmen atanmadı</span>
+                              )}
+                            </div>
+                          </td>
+
+                          <td className="op-cell-schedule">
+                            <div className="op-schedule-wrap" title={slotsTitle || undefined}>
+                              {visibleSlots.length > 0 ? (
+                                <div className="op-slot-chips">
+                                  {visibleSlots.map((s) => (
+                                    <span key={s.id} className="op-slot-tag">
+                                      {formatSlotLabel(s)}
+                                    </span>
+                                  ))}
+                                  {extraSlots > 0 && (
+                                    <span className="op-slot-tag is-count">+{extraSlots}</span>
+                                  )}
+                                </div>
+                              ) : (
+                                <span className="op-slot-empty">Saat yok</span>
+                              )}
+                              <span
+                                className={`op-quota-pill${isOverQuota ? ' is-over' : g.needsSablon ? ' is-gap' : ''}`}
+                              >
+                                {quotaText}
+                              </span>
+                            </div>
+                          </td>
+
+                          <td className="op-cell-progress">
+                            {g.islenenDers > 0 || g.hedefDakikaToplam > 0 ? (
+                              <div className="op-tbl-prog">
+                                <div className="op-tbl-prog-text">
+                                  <strong>{g.islenenDers} ders</strong>
+                                  <span>{formatHours(g.islenenDakika)}</span>
+                                  {g.hedefDakikaToplam > 0 && <span>· %{pct}</span>}
+                                </div>
+                                {g.hedefDakikaToplam > 0 && (
+                                  <div className="op-progress-track" aria-hidden="true">
+                                    <div
+                                      className={`op-progress-fill${g.islenenDakika >= g.hedefDakikaToplam ? ' is-done' : ''}`}
+                                      style={{ width: `${pct}%` }}
+                                    />
+                                  </div>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="op-muted-text">Henüz işlenmedi</span>
+                            )}
+                          </td>
+
+                          <td className="op-cell-status">
+                            <span className={`op-pill is-${statusKind}`}>
+                              <i className="op-pill-dot" aria-hidden="true" />
+                              {fullStatusLabel}
+                            </span>
+                          </td>
+
+                          <td className="op-cell-action is-right" onClick={(e) => e.stopPropagation()}>
+                            <div className="op-row-actions">
+                              <Link
+                                href={href}
+                                className="op-row-open-icon"
+                                aria-label={`${displayName} programını aç`}
+                                title="Programı aç"
+                              >
+                                <IconChevronRight size={16} />
+                              </Link>
+                              <ActionMenu
+                                label={`${displayName} plan seçenekleri`}
+                                items={menuItems}
+                                buttonClassName="op-icon-more"
+                              />
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
+
+          <div className={`op-cards-grid${viewMode === 'table' ? ' op-narrow-only' : ''}`}>
+            {studentGroups.map((g) => (
+              <StudentPlanCard
                 key={g.ogrenci}
-                className={`op-student-card${g.needsSablon ? ' is-gap' : ''}${g.durum !== 'AKTIF' ? ' is-passive' : ''}`}
-              >
-                <div className="op-card-head">
-                  <Link href={href} className="op-card-who op-card-link">
-                    <span
-                      className="op-avatar"
-                      style={{ background: avatarGradient(g.ogrenci) }}
-                      aria-hidden="true"
-                    >
-                      {initials(g.ogrenci_ad)}
-                    </span>
-                    <span className="op-who-text">
-                      <span className="op-name" title={displayName}>
-                        {displayName}
-                      </span>
-                      <span className="op-sub" title={subMeta}>
-                        {subMeta}
-                      </span>
-                    </span>
-                  </Link>
-
-                  <div className="op-card-head-right">
-                    <span
-                      className={`op-quota-badge${isOverQuota ? ' is-over' : g.needsSablon ? ' is-gap' : ''}`}
-                    >
-                      {g.expectedHaftalik > 0
-                        ? isOverQuota
-                          ? `${g.slotCount}/${g.expectedHaftalik} (+${g.slotCount - g.expectedHaftalik})`
-                          : `${g.slotCount}/${g.expectedHaftalik}`
-                        : `${g.slotCount} slot`}
-                    </span>
-                    <ActionMenu label={`${displayName} plan seçenekleri`} items={menuItems} />
-                  </div>
-                </div>
-
-                <div className="op-card-tags">
-                  {visibleCourses.length > 0 ? (
-                    <>
-                      {visibleCourses.map((tag) => (
-                        <span key={tag.key} className="op-tag-ders">
-                          {tag.label}
-                        </span>
-                      ))}
-                      {extraCourses > 0 && <span className="op-tag-ders">+{extraCourses}</span>}
-                    </>
-                  ) : (
-                    <span className="op-tag-empty">Ders tanımlı değil</span>
-                  )}
-                </div>
-
-                <div className="op-card-schedule-box">
-                  <div className="op-card-teacher">
-                    <IconUser size={13} aria-hidden="true" />
-                    <span className={teacherInfo.text ? '' : 'is-warn'} title={teacherInfo.title || undefined}>
-                      {teacherInfo.text || 'Öğretmen atanmadı'}
-                    </span>
-                  </div>
-                  <div className="op-slot-chips">
-                    {visibleSlots.length > 0 ? (
-                      <>
-                        {visibleSlots.map((s) => (
-                          <span key={s.id} className="op-slot-chip">
-                            {formatSlotLabel(s)}
-                          </span>
-                        ))}
-                        {extraSlots > 0 && <span className="op-slot-more">+{extraSlots}</span>}
-                      </>
-                    ) : (
-                      <span className="op-slot-empty">Haftalık gün ve saat belirlenmedi</span>
-                    )}
-                  </div>
-                </div>
-
-                <div className="op-card-foot">
-                  <div className="op-card-foot-left">
-                    {g.islenenDers > 0 || g.hedefDakikaToplam > 0 ? (
-                      <>
-                        <span className="op-card-prog-label">
-                          <strong>{g.islenenDers}</strong> ders · {formatHours(g.islenenDakika)}
-                          {g.hedefDakikaToplam > 0 ? ` · %${pct}` : ''}
-                        </span>
-                        {g.hedefDakikaToplam > 0 && (
-                          <div className="op-progress-track" aria-hidden="true">
-                            <div
-                              className={`op-progress-fill${g.islenenDakika >= g.hedefDakikaToplam ? ' is-done' : ''}`}
-                              style={{ width: `${pct}%` }}
-                            />
-                          </div>
-                        )}
-                      </>
-                    ) : (
-                      <span className="op-card-prog-label">
-                        {g.durum !== 'AKTIF'
-                          ? 'Pasif kayıt'
-                          : g.needsSablon
-                            ? `${g.eksikAtama > 0 ? `${g.eksikAtama} ders ataması eksik` : 'Atama bekliyor'}`
-                            : 'Henüz ders işlenmedi'}
-                      </span>
-                    )}
-                  </div>
-                  <span className="op-card-chevron" aria-hidden="true">
-                    <IconChevronRight size={16} />
-                  </span>
-                </div>
-              </article>
-            );
-          })}
+                group={g}
+                href={studentProgramHref(g.ogrenci)}
+                useKisaAd={useKisaAd}
+                canWrite={canWrite}
+                closingId={closingId}
+                onOpen={() => router.push(studentProgramHref(g.ogrenci))}
+                onCloseRequest={() => setCloseTarget(g)}
+              />
+            ))}
+          </div>
         </div>
       )}
 

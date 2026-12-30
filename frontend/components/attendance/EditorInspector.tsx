@@ -62,6 +62,7 @@ export default function EditorInspector({
     <aside
       className={`${styles.ckInspect} ${isNarrow ? styles.ckInspectSheet : ''} ${isNarrow && sheetOpen ? styles.ckInspectOpen : ''}`}
       aria-label="Öğrenci detayı"
+      aria-hidden={isNarrow && !sheetOpen}
     >
       {isNarrow && (
         <div className={styles.ckSheetTop}>

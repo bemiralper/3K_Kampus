@@ -93,6 +93,85 @@ class EntitlementWorkflowTests(TestCase):
         self.assertEqual(ws.page_setup.fitToWidth, 1)
         self.assertTrue(build_report([row], 2025, 9, 'pdf').content.startswith(b'%PDF'))
 
+    def test_open_periods_summary_aggregates_drafts_and_missing_sessions(self):
+        from apps.ozel_ders.services.hakedis_service import open_periods_summary
+
+        row = self.approved_individual()  # 2025-09 ONAYLANDI (300)
+        row.durum = 'TASLAK'
+        row.save(update_fields=['durum'])
+        summary = open_periods_summary(**self.scope())
+        self.assertEqual(len(summary), 1)
+        self.assertEqual(summary[0]['yil'], 2025)
+        self.assertEqual(summary[0]['ay'], 9)
+        self.assertEqual(summary[0]['taslak_count'], 1)
+        self.assertEqual(summary[0]['taslak_total'], 300.0)
+        self.assertEqual(summary[0]['missing_count'], 0)
+
+        # exclude_yil / exclude_ay aktif ayı gizler
+        self.assertEqual(open_periods_summary(**self.scope(), exclude_yil=2025, exclude_ay=9), [])
+
+        # Hakediş kaydı silinirse kayıtsız (missing_count) olarak sayılır
+        row.delete()
+        summary2 = open_periods_summary(**self.scope())
+        self.assertEqual(summary2[0]['missing_count'], 1)
+
+    def test_resolve_history_actors_batches_user_lookup(self):
+        from django.contrib.auth import get_user_model
+        from apps.ozel_ders.services.hakedis_service import resolve_history_actors
+
+        User = get_user_model()
+        actor = User.objects.create_user(
+            username='hk_actor', password='x', first_name='Zeynep', last_name='Arslan',
+        )
+        row = self.approved_individual()
+        cancel_hakedis(row.pk, **self.scope(), reason='Test gerekçesi', user_id=actor.pk)
+        row.refresh_from_db()
+        serialized = serialize_hakedis(row)
+        with self.assertNumQueries(1):
+            resolve_history_actors([serialized])
+        self.assertEqual(serialized['islem_gecmisi'][-1]['kullanici_ad'], 'Zeynep Arslan')
+        # Orijinal JSONField verisi bozulmaz
+        self.assertNotIn('kullanici_ad', row.islem_gecmisi[-1])
+
+    def test_hakedis_bordro_geri_al_endpoint_unapplies_open_bordro(self):
+        contract = self.contract()
+        row = self.approved_individual()
+        res = apply_approved_to_bordro(**self.scope(), yil=2025, ay=9)
+        self.assertEqual(res['hakedis_linked'], 1)
+        row.refresh_from_db()
+        self.assertEqual(row.durum, 'BORDOYA_ISLENDI')
+        bordro_id = row.aylik_hakedis_id
+        self.assertIsNotNone(bordro_id)
+
+        headers = {
+            'HTTP_X_KURUM_ID': str(self.kurum.pk),
+            'HTTP_X_SUBE_ID': str(self.sube.pk),
+            'HTTP_X_EGITIMYILI_ID': str(self.year.pk),
+        }
+        resp = self.client.post(f'/api/ozel-ders/hakedis/bordro/{bordro_id}/geri-al/', {}, **headers)
+        self.assertEqual(resp.status_code, 200, resp.content)
+        self.assertEqual(resp.json()['data']['geri_alinan'], 1)
+        row.refresh_from_db()
+        self.assertEqual(row.durum, 'ONAYLANDI')
+        self.assertIsNone(row.aylik_hakedis_id)
+
+    def test_serialize_hakedis_includes_session_type_and_end_time(self):
+        row = serialize_hakedis(self.approved_individual())
+        self.assertIn('end_time', row)
+        self.assertIn('oturum_turu', row)
+        self.assertIn('oturum_durumu', row)
+        self.assertIn('aylik_hakedis_durum', row)
+        self.assertIn('aylik_hakedis_durum_display', row)
+        self.assertTrue(row['oturum_durumu_display'])
+
+    def test_serialize_hakedis_includes_bordro_status_when_linked(self):
+        self.contract()
+        row = self.approved_individual()
+        apply_approved_to_bordro(**self.scope(), yil=2025, ay=9)
+        rows = list_hakedis(**self.scope(), yil=2025, ay=9)
+        self.assertEqual(rows[0]['aylik_hakedis_durum'], 'HESAPLANDI')
+        self.assertTrue(rows[0]['aylik_hakedis_durum_display'])
+
 
 class WorkHoursBoundaryTests(SimpleTestCase):
     @patch('apps.ozel_ders.services.ucret_engine._resolve_rule', return_value=None)

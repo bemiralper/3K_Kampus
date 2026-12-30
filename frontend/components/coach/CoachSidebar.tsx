@@ -211,14 +211,36 @@ export default function CoachSidebar({
     if (isOpen) return;
     const item = event.currentTarget;
     const rect = item.getBoundingClientRect();
-    const asideRight = asideRef.current?.getBoundingClientRect().right ?? rect.right;
+    const aside = asideRef.current;
+    const asideRect = aside?.getBoundingClientRect();
+    const asideRight = asideRect?.right ?? rect.right;
+    const asideStyle = aside ? window.getComputedStyle(aside) : null;
+    const webkitBlur = asideStyle
+      ? (asideStyle as CSSStyleDeclaration & { webkitBackdropFilter?: string }).webkitBackdropFilter
+      : undefined;
+    // backdrop-filter / transform / filter on .coach-sidebar makes it the containing block for position: fixed descendants.
+    const isContainingBlock = Boolean(
+      asideStyle &&
+        asideRect &&
+        ((asideStyle.transform && asideStyle.transform !== "none") ||
+          (asideStyle.filter && asideStyle.filter !== "none") ||
+          (asideStyle.backdropFilter && asideStyle.backdropFilter !== "none") ||
+          (webkitBlur && webkitBlur !== "none")),
+    );
+    const borderTop = isContainingBlock && aside ? aside.clientTop : 0;
+    const borderLeft = isContainingBlock && aside ? aside.clientLeft : 0;
+    const originLeft = isContainingBlock && asideRect ? asideRect.left + borderLeft : 0;
+    const originTop = isContainingBlock && asideRect ? asideRect.top + borderTop : 0;
+    const originBottom = isContainingBlock && asideRect ? asideRect.bottom - borderTop : window.innerHeight;
     const gap = 8;
     const bridge = Math.max(24, Math.ceil(asideRight - rect.right + gap + 12));
-    item.style.setProperty("--coach-tip-x", `${asideRight + gap}px`);
+    const safeTop = Math.max(8, rect.top);
+    const safeBottom = Math.max(8, window.innerHeight - rect.bottom);
+    item.style.setProperty("--coach-tip-x", `${asideRight + gap - originLeft}px`);
     item.style.setProperty("--coach-tip-bridge", `${bridge}px`);
-    item.style.setProperty("--coach-tip-y", `${rect.top + rect.height / 2}px`);
-    item.style.setProperty("--coach-tip-top", `${rect.top}px`);
-    item.style.setProperty("--coach-tip-bottom", `${window.innerHeight - rect.bottom}px`);
+    item.style.setProperty("--coach-tip-y", `${rect.top + rect.height / 2 - originTop}px`);
+    item.style.setProperty("--coach-tip-top", `${safeTop - originTop}px`);
+    item.style.setProperty("--coach-tip-bottom", `${safeBottom - (window.innerHeight - originBottom)}px`);
     item.toggleAttribute("data-tip-up", rect.top > window.innerHeight / 2);
   };
 

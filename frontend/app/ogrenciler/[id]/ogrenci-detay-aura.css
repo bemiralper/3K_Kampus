@@ -2011,8 +2011,8 @@ html[data-admin-theme="dark"] .ogd-conv-unread-badge {
 .ogd-portal-root .drawer.drawer-right,
 .obd-drawer {
   background: var(--ogd-glass-strong) !important;
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-left: 1px solid var(--ogd-glass-border) !important;
   box-shadow: var(--ogd-shadow-float) !important;
   color: var(--ogd-text) !important;

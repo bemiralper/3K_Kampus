@@ -984,7 +984,11 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
 
       {ozelDetayId != null && (
         <Modal open title="Özel ders satırları" width={560} footer={null} onCancel={closeOzel}>
-            <a href="/akademik-planlama/ozel-ders-yonetimi/hakedis-takibi">Hakediş Takibi</a>
+            <Link
+              href={`/akademik-planlama/ozel-ders-yonetimi/hakedis-takibi?yil=${yil}&ay=${ay}${ozelDetayRows[0]?.ogretmen ? `&ogretmen_id=${ozelDetayRows[0].ogretmen}` : ''}`}
+            >
+              Hakediş Takibi
+            </Link>
             {ozelDetayLoading ? <p className={styles.hint} role="status">Yükleniyor…</p> : ozelError ? (
               <Alert type="error" showIcon message={ozelError} action={
                 <button type="button" className={styles.ghost} onClick={() => openOzel(ozelDetayId)}>Tekrar dene</button>

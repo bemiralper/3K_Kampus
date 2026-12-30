@@ -132,7 +132,7 @@ def list_for_bordro(aylik_hakedis_id: int) -> list[dict]:
 
     qs = BirebirHakedis.objects.filter(
         aylik_hakedis_id=aylik_hakedis_id,
-    ).select_related('ogretmen', 'ders', 'oturum', 'oturum__ogrenci')
+    ).select_related('ogretmen', 'ders', 'oturum', 'oturum__ogrenci', 'aylik_hakedis')
     return [serialize_hakedis(h) for h in qs]
 
 

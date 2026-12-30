@@ -95,10 +95,15 @@ html[data-admin-theme="dark"] {
   --ogl-shadow-3: 0 28px 64px -14px rgba(0, 0, 0, 0.78);
 }
 
-@media (max-width: 1023px) {
-  :root,
+@media (max-width: 1023px), (hover: none) and (pointer: coarse) {
+  :root {
+    --ogl-scrim-blur: 0px;
+    --ogl-scrim: rgba(15, 23, 42, 0.48);
+  }
+
   html[data-admin-theme="dark"] {
     --ogl-scrim-blur: 0px;
+    --ogl-scrim: rgba(11, 14, 19, 0.76);
   }
 }
 

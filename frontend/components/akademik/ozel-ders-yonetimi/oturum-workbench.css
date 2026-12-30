@@ -2214,7 +2214,7 @@ html[data-admin-theme="dark"] .owb-link-btn:hover {
 
 .owb-field-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   gap: 8px;
 }
 
@@ -2222,6 +2222,21 @@ html[data-admin-theme="dark"] .owb-link-btn:hover {
   display: flex;
   flex-direction: column;
   gap: 4px;
+  min-width: 0;
+}
+
+.owb-insp .od-time-picker {
+  width: 100%;
+  min-width: 0;
+  height: 34px;
+  border-radius: 7px;
+  padding: 0 4px 0 10px;
+}
+
+.owb-insp .od-time-picker .od-time-btn {
+  flex-shrink: 0;
+  width: 26px;
+  height: 26px;
 }
 
 .owb-field label,

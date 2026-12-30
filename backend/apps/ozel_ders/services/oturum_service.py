@@ -4,7 +4,7 @@ from datetime import date, datetime, time
 from typing import Any, Optional
 
 from django.db import transaction
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q
 from django.utils import timezone
 
 from apps.ozel_ders.domain.models import (
@@ -179,9 +179,38 @@ def serialize_oturum(o: BirebirDersOturumu, *, include_bildirimler: bool = True)
     if include_bildirimler:
         from apps.ozel_ders.services.notify_service import serialize_bildirimler
         data['bildirimler'] = serialize_bildirimler(o)
+        data['veli_iletisim'] = _serialize_veli_iletisim(o.ogrenci)
+        data['ogrenci_tel'] = (getattr(o.ogrenci, 'telefon', '') or '').strip()
     else:
         data['bildirimler'] = []
     return data
+
+
+def _serialize_veli_iletisim(ogrenci) -> list[dict]:
+    """Detay panelinde doğrudan arama / kopyalama için veli telefonları (liste yanıtına girmez)."""
+    if ogrenci is None:
+        return []
+    try:
+        from apps.ogrenci.application.veli_contact import list_outbound_veliler
+        pairs = list_outbound_veliler(ogrenci)
+    except Exception:
+        return []
+    out: list[dict] = []
+    for veli, phone in pairs:
+        ad = (getattr(veli, 'tam_ad', '') or f'{getattr(veli, "ad", "")} {getattr(veli, "soyad", "")}').strip()
+        yakinlik = ''
+        if hasattr(veli, 'get_veli_turu_display'):
+            try:
+                yakinlik = veli.get_veli_turu_display()
+            except Exception:
+                yakinlik = ''
+        out.append({
+            'id': veli.id,
+            'ad': ad or 'Veli',
+            'yakinlik': yakinlik,
+            'phone': phone,
+        })
+    return out
 
 
 def _hakedis_or_none(o: BirebirDersOturumu):
@@ -639,10 +668,13 @@ def vazgec_telafi(
     *,
     kurum_id: int,
     sube_id: int,
+    gerekce: str = '',
     user=None,
 ) -> BirebirDersOturumu:
     """Bekleyen telafi borcunu kapatır. Yoklama, sebep ve hakediş durur; çocuk oturum açılmaz."""
-    del user
+    import logging
+
+    audit_logger = logging.getLogger(__name__)
     lock_oturum(oturum_id)
     oturum = get_oturum(oturum_id, kurum_id=kurum_id, sube_id=sube_id)
     if oturum.telafi_durumu != TelafiDurumu.BEKLENIYOR:
@@ -656,10 +688,73 @@ def vazgec_telafi(
             'telafi_oturum',
         )
 
-    stamp = timezone.localdate().strftime('%d.%m.%Y')
+    reason = (gerekce or '').strip()[:240]
+    if oturum.durum == OturumDurumu.OGRETMEN_GELMEDI and not reason:
+        raise OzelDersError(
+            'Öğretmen kaynaklı telafiden vazgeçmek için kısa gerekçe zorunludur.',
+            'gerekce',
+        )
+
+    actor_id = getattr(user, 'id', None) if user and getattr(user, 'is_authenticated', False) else None
+    actor_label = (
+        (getattr(user, 'get_full_name', lambda: '')() or getattr(user, 'username', '') or f'user#{actor_id}').strip()
+        if actor_id
+        else 'sistem'
+    )
+    stamp = timezone.localtime().strftime('%d.%m.%Y %H:%M')
+    detail = f'Telafiden vazgeçildi ({actor_label} · {stamp})'
+    if reason:
+        detail = f'{detail}: {reason}'
+
     oturum.telafi_durumu = TelafiDurumu.VAZGECILDI
-    oturum.notes = _append_note(oturum.notes, f'Telafiden vazgeçildi ({stamp}).')
+    oturum.notes = _append_note(oturum.notes, detail)
     oturum.save(update_fields=['telafi_durumu', 'notes', 'updated_at'])
+    audit_logger.info(
+        'ozel_ders.vazgec_telafi oturum=%s durum=%s kurum=%s sube=%s actor_id=%s has_reason=%s',
+        oturum.id, oturum.durum, kurum_id, sube_id, actor_id, bool(reason),
+    )
+    return get_oturum(oturum.id, kurum_id=kurum_id, sube_id=sube_id)
+
+
+@transaction.atomic
+def geri_al_telafi_vazgec(
+    oturum_id: int,
+    *,
+    kurum_id: int,
+    sube_id: int,
+    user=None,
+) -> BirebirDersOturumu:
+    """Vazgeçilmiş telafi borcunu yeniden BEKLENIYOR kuyruğuna döndürür."""
+    import logging
+
+    audit_logger = logging.getLogger(__name__)
+    lock_oturum(oturum_id)
+    oturum = get_oturum(oturum_id, kurum_id=kurum_id, sube_id=sube_id)
+    if oturum.telafi_durumu != TelafiDurumu.VAZGECILDI:
+        raise OzelDersError(
+            'Yalnızca vazgeçilmiş telafi borçları geri alınabilir.',
+            'telafi_durumu',
+        )
+    if _active_telafi_child(oturum) is not None:
+        raise OzelDersError(
+            'Bu ders için zaten planlanmış bir telafi var.',
+            'telafi_oturum',
+        )
+
+    actor_id = getattr(user, 'id', None) if user and getattr(user, 'is_authenticated', False) else None
+    actor_label = (
+        (getattr(user, 'get_full_name', lambda: '')() or getattr(user, 'username', '') or f'user#{actor_id}').strip()
+        if actor_id
+        else 'sistem'
+    )
+    stamp = timezone.localtime().strftime('%d.%m.%Y %H:%M')
+    oturum.telafi_durumu = TelafiDurumu.BEKLENIYOR
+    oturum.notes = _append_note(oturum.notes, f'Telafi borcu yeniden açıldı ({actor_label} · {stamp})')
+    oturum.save(update_fields=['telafi_durumu', 'notes', 'updated_at'])
+    audit_logger.info(
+        'ozel_ders.geri_al_telafi_vazgec oturum=%s kurum=%s sube=%s actor_id=%s',
+        oturum.id, kurum_id, sube_id, actor_id,
+    )
     return get_oturum(oturum.id, kurum_id=kurum_id, sube_id=sube_id)
 
 
@@ -669,6 +764,7 @@ def vazgec_telafi_toplu(
     *,
     kurum_id: int,
     sube_id: int,
+    gerekce: str = '',
     user=None,
 ) -> list[BirebirDersOturumu]:
     clean = []
@@ -680,7 +776,7 @@ def vazgec_telafi_toplu(
     if not clean:
         raise OzelDersError('Vazgeçilecek kayıt yok.', 'ids')
     return [
-        vazgec_telafi(oturum_id, kurum_id=kurum_id, sube_id=sube_id, user=user)
+        vazgec_telafi(oturum_id, kurum_id=kurum_id, sube_id=sube_id, gerekce=gerekce, user=user)
         for oturum_id in clean
     ]
 
@@ -1004,14 +1100,21 @@ def suggest_telafi_slots(
     *,
     kurum_id: int,
     sube_id: int,
+    ogretmen_id: Optional[int] = None,
     limit: int = 5,
     days_ahead: int = 10,
 ) -> list[dict[str, str]]:
-    """Kaynak dersin öğretmeni ve öğrencisi için önümüzdeki günlerde çakışmasız boş saat önerileri."""
+    """Seçilen (veya kaynak) öğretmen ve öğrenci için çakışma, izin, mesai ve uygunluk kontrollü boş saat önerileri."""
+    from collections import defaultdict
     from datetime import timedelta
+    from apps.ozel_ders.services import scope_guard
     from apps.ozel_ders.services.conflict_service import blocked_holiday_dates
 
     oturum = get_oturum(oturum_id, kurum_id=kurum_id, sube_id=sube_id)
+    target_teacher_id = oturum.ogretmen_id
+    if ogretmen_id is not None and int(ogretmen_id) != oturum.ogretmen_id:
+        target_teacher_id = scope_guard.ensure_ogretmen(ogretmen_id, kurum_id=kurum_id) or oturum.ogretmen_id
+
     duration_min = max(oturum.duration_minutes() or 50, 30)
     today = timezone.localdate()
     now_min = timezone.localtime().hour * 60 + timezone.localtime().minute
@@ -1026,8 +1129,9 @@ def suggest_telafi_slots(
     def _overlaps(a0: int, a1: int, b0: int, b1: int) -> bool:
         return a0 < b1 and a1 > b0
 
-    student_busy_by_day: dict[date, list[tuple[int, int]]] = {}
-    for row in (
+    # 1) Öğrencinin birebir dersleri
+    student_busy_by_day: dict[date, list[tuple[int, int]]] = defaultdict(list)
+    for s_date, s_start, s_end in (
         BirebirDersOturumu.objects.filter(
             kurum_id=kurum_id,
             sube_id=sube_id,
@@ -1039,15 +1143,52 @@ def suggest_telafi_slots(
         .exclude(durum=OturumDurumu.IPTAL)
         .values_list('session_date', 'start_time', 'end_time')
     ):
-        student_busy_by_day.setdefault(row[0], []).append((_to_min(row[1]), _to_min(row[2])))
+        student_busy_by_day[s_date].append((_to_min(s_start), _to_min(s_end)))
 
-    # Öğretmen doluluklarını gün başına sorgulamak yerine tek aralık sorgularıyla önceden yükle
-    teacher_busy_by_day: dict[date, list[tuple[int, int]]] = {}
-    for row in (
+    # 2) Öğrencinin sınıf/grup dersleri (StudentClassPlacement → yoksa OgrenciKayit.sinif) + özel LessonSession
+    placement_rows: list[tuple[int, Optional[date], Optional[date]]] = []
+    fallback_sinif_ids: set[int] = set()
+    try:
+        from apps.academic.domain.student_class_placement import StudentClassPlacement
+
+        placement_rows = list(
+            StudentClassPlacement.objects.filter(
+                student_id=oturum.ogrenci_id,
+                is_active=True,
+                academic_year_id=oturum.egitim_yili_id,
+                classroom__kurum_id=kurum_id,
+                classroom__sube_id=sube_id,
+            ).values_list('classroom_id', 'start_date', 'end_date')
+        )
+    except ImportError:
+        pass
+
+    if not placement_rows:
+        try:
+            from apps.ogrenci.domain.models import OgrenciKayit
+
+            fallback_sinif_ids = set(
+                OgrenciKayit.objects.filter(
+                    ogrenci_id=oturum.ogrenci_id,
+                    kurum_id=kurum_id,
+                    sube_id=sube_id,
+                    egitim_yili_id=oturum.egitim_yili_id,
+                    aktif_mi=True,
+                    sinif__isnull=False,
+                ).values_list('sinif_id', flat=True)
+            )
+        except ImportError:
+            pass
+
+    student_sinif_ids = {cid for cid, _, _ in placement_rows} | fallback_sinif_ids
+
+    # 3) Hedef öğretmenin birebir dersleri
+    teacher_busy_by_day: dict[date, list[tuple[int, int]]] = defaultdict(list)
+    for t_date, t_start, t_end in (
         BirebirDersOturumu.objects.filter(
             kurum_id=kurum_id,
             sube_id=sube_id,
-            ogretmen_id=oturum.ogretmen_id,
+            ogretmen_id=target_teacher_id,
             session_date__gte=start_day,
             session_date__lte=end_day,
             is_active=True,
@@ -1055,24 +1196,131 @@ def suggest_telafi_slots(
         .exclude(durum=OturumDurumu.IPTAL)
         .values_list('session_date', 'start_time', 'end_time')
     ):
-        teacher_busy_by_day.setdefault(row[0], []).append((_to_min(row[1]), _to_min(row[2])))
+        teacher_busy_by_day[t_date].append((_to_min(t_start), _to_min(t_end)))
 
+    # 4) Sınıf/grup LessonSession kayıtları (hem hedef öğretmen hem öğrenci için)
     try:
         from apps.academic.domain.lesson_session import LessonSession, SessionStatus
 
-        for row in (
+        ls_base = (
             LessonSession.objects.filter(
                 is_active=True,
-                ogretmen_id=oturum.ogretmen_id,
                 session_date__gte=start_day,
                 session_date__lte=end_day,
-                sinif__kurum_id=kurum_id,
-                sinif__sube_id=sube_id,
+            )
+            .filter(
+                Q(sinif__kurum_id=kurum_id, sinif__sube_id=sube_id)
+                | Q(sinif__isnull=True, term__kurum_id=kurum_id, term__sube_id=sube_id)
             )
             .exclude(status__in=[SessionStatus.CANCELLED, SessionStatus.POSTPONED])
-            .values_list('session_date', 'start_time', 'end_time')
+        )
+
+        # Öğretmenin asıl (yedeksiz) veya yedek olarak girdiği sınıf dersleri
+        for ls_date, ls_start, ls_end in (
+            ls_base.filter(
+                Q(ogretmen_id=target_teacher_id, substitute_ogretmen__isnull=True)
+                | Q(substitute_ogretmen_id=target_teacher_id)
+            ).values_list('session_date', 'start_time', 'end_time')
         ):
-            teacher_busy_by_day.setdefault(row[0], []).append((_to_min(row[1]), _to_min(row[2])))
+            teacher_busy_by_day[ls_date].append((_to_min(ls_start), _to_min(ls_end)))
+
+        student_ls_q = Q(private_student_id=oturum.ogrenci_id)
+        if student_sinif_ids:
+            student_ls_q |= Q(sinif_id__in=student_sinif_ids)
+
+        for ls_date, ls_start, ls_end, ls_sinif_id, ls_private_id in (
+            ls_base.filter(student_ls_q).values_list(
+                'session_date', 'start_time', 'end_time', 'sinif_id', 'private_student_id',
+            )
+        ):
+            if ls_private_id == oturum.ogrenci_id:
+                student_busy_by_day[ls_date].append((_to_min(ls_start), _to_min(ls_end)))
+            elif placement_rows:
+                if any(
+                    cid == ls_sinif_id
+                    and (p_start is None or p_start <= ls_date)
+                    and (p_end is None or p_end >= ls_date)
+                    for cid, p_start, p_end in placement_rows
+                ):
+                    student_busy_by_day[ls_date].append((_to_min(ls_start), _to_min(ls_end)))
+            elif ls_sinif_id in fallback_sinif_ids:
+                student_busy_by_day[ls_date].append((_to_min(ls_start), _to_min(ls_end)))
+    except ImportError:
+        pass
+
+    # 5) Öğretmenin aktif sözleşmeleri (haftalık izin günü, çalışma günü, mesai saati)
+    contracts: list = []
+    try:
+        from apps.personel.domain.sozlesme_models import PersonelSozlesme, SozlesmeDurumu
+
+        soz_qs = (
+            PersonelSozlesme.objects.filter(
+                personel_id=target_teacher_id,
+                durum=SozlesmeDurumu.AKTIF,
+                baslangic_tarihi__lte=end_day,
+                bitis_tarihi__gte=start_day,
+            )
+            .filter(Q(sube_id=sube_id) | Q(sube__isnull=True))
+            .prefetch_related('mesai_saatleri')
+            .order_by('-id')
+        )
+        for soz in soz_qs:
+            soz._mesai_by_gun = {m.gun: m for m in soz.mesai_saatleri.all()}
+            contracts.append(soz)
+    except ImportError:
+        pass
+
+    # 6) Öğretmenin uygunluk seti (TeacherAvailabilitySet / Cell — eksik = kapalı kuralı)
+    avail_sets: list = []
+    wd_by_cycle_dow: dict[tuple[int, int], list] = defaultdict(list)
+    open_cells: set[tuple[int, int, int, int]] = set()
+    AvailabilityKind = None
+    SlotType = None
+    try:
+        from apps.academic.domain.teacher_availability import (
+            AvailabilityKind as _AvailabilityKind,
+            SlotAvailabilityStatus,
+            TeacherAvailabilityCell,
+            TeacherAvailabilitySet,
+        )
+        from apps.academic.domain.timeslot import SlotType as _SlotType
+        from apps.academic.domain.weekly_day import WeeklyDay
+
+        AvailabilityKind = _AvailabilityKind
+        SlotType = _SlotType
+        avail_sets = list(
+            TeacherAvailabilitySet.objects.filter(
+                personel_id=target_teacher_id,
+                is_active=True,
+                sube_id=sube_id,
+            )
+            .prefetch_related('calendar_links', 'calendar_links__weekly_cycle')
+            .order_by('-valid_from', '-id')
+        )
+        if avail_sets:
+            cycle_ids = {
+                ln.weekly_cycle_id
+                for av_set in avail_sets
+                for ln in av_set.calendar_links.all()
+            }
+            if cycle_ids:
+                for wd in (
+                    WeeklyDay.objects.filter(weekly_cycle_id__in=cycle_ids, is_active=True)
+                    .select_related('schedule_template')
+                    .prefetch_related('schedule_template__time_slots')
+                ):
+                    wd_by_cycle_dow[(wd.weekly_cycle_id, wd.day_of_week)].append(wd)
+
+            for row in (
+                TeacherAvailabilityCell.objects.filter(
+                    availability_set_id__in=[s.id for s in avail_sets],
+                    status__in=(
+                        SlotAvailabilityStatus.AVAILABLE,
+                        SlotAvailabilityStatus.PREFERRED,
+                    ),
+                ).values_list('availability_set_id', 'day_of_week', 'weekly_cycle_id', 'timeslot_id')
+            ):
+                open_cells.add((row[0], row[1], row[2], row[3]))
     except ImportError:
         pass
 
@@ -1080,14 +1328,59 @@ def suggest_telafi_slots(
     base_candidates = [10 * 60, 11 * 60, 13 * 60, 14 * 60, 15 * 60, 16 * 60, 17 * 60, 18 * 60, 19 * 60, 20 * 60]
     if preferred_start not in base_candidates and 9 * 60 <= preferred_start <= 20 * 60:
         base_candidates.append(preferred_start)
-    # Kaynak saatle aynı saati önceliklendir, sonra öğleden sonrayı öne al
+    # Kaynak saatle aynı saati önceliklendir, sonra en yakın saati seç
     candidate_mins = sorted(set(base_candidates), key=lambda m: (0 if m == preferred_start else 1, abs(m - preferred_start)))
+
+    def _day_contract_row(d: date):
+        soz = next((s for s in contracts if s.baslangic_tarihi <= d <= s.bitis_tarihi), None)
+        if soz is None:
+            return False, None
+        weekday = d.isoweekday()
+        if soz.haftalik_izin_gunleri and weekday in soz.haftalik_izin_gunleri:
+            return True, None
+        if soz._mesai_by_gun:
+            row = soz._mesai_by_gun.get(weekday)
+            if row is None or not row.aktif:
+                return True, None
+            return False, row
+        return False, None
+
+    def _day_avail_set(d: date):
+        if not avail_sets or AvailabilityKind is None:
+            return None
+        temp_set = next(
+            (
+                s for s in avail_sets
+                if s.kind == AvailabilityKind.TEMPORARY
+                and s.valid_from and s.valid_until
+                and s.valid_from <= d <= s.valid_until
+            ),
+            None,
+        )
+        return temp_set or next((s for s in avail_sets if s.kind == AvailabilityKind.DEFAULT), None)
 
     suggestions: list[dict[str, str]] = []
     for offset in range(days_ahead + 1):
         d = start_day + timedelta(days=offset)
         if d in blocked:
             continue
+
+        day_blocked, mesai_row = _day_contract_row(d)
+        if day_blocked:
+            continue
+
+        chosen_set = _day_avail_set(d)
+        target_cycle_ids: list[int] = []
+        if chosen_set is not None:
+            links = list(chosen_set.calendar_links.all())
+            birebir_links = [
+                ln.weekly_cycle_id
+                for ln in links
+                if getattr(ln.weekly_cycle, 'program_tipi', None) == 'BIREBIR'
+            ]
+            target_cycle_ids = birebir_links or [ln.weekly_cycle_id for ln in links]
+
+        dow = d.isoweekday() - 1
         iso = d.isoformat()
         teacher_ranges = teacher_busy_by_day.get(d, [])
         student_ranges = student_busy_by_day.get(d, [])
@@ -1099,6 +1392,33 @@ def suggest_telafi_slots(
                 continue
             if d == today and sm <= now_min + 30:
                 continue
+
+            start_t = time(sm // 60, sm % 60)
+            end_t = time(em // 60, em % 60)
+
+            # Sözleşme mesai saati aralığı kontrolü
+            if mesai_row and mesai_row.baslangic and mesai_row.bitis:
+                if start_t < mesai_row.baslangic or end_t > mesai_row.bitis:
+                    continue
+
+            # Öğretmen uygunluk ızgarası kontrolü
+            if chosen_set is not None and target_cycle_ids and SlotType is not None:
+                matching_slots: list[tuple[int, int]] = []
+                for cycle_id in target_cycle_ids:
+                    for wd in wd_by_cycle_dow.get((cycle_id, dow), []):
+                        if not wd.schedule_template_id:
+                            continue
+                        for ts in wd.schedule_template.time_slots.all():
+                            if not ts.is_active or ts.slot_type != SlotType.LESSON:
+                                continue
+                            if not (ts.start_time < end_t and ts.end_time > start_t):
+                                continue
+                            matching_slots.append((wd.weekly_cycle_id, ts.id))
+                if matching_slots and not any(
+                    (chosen_set.id, dow, cid, tid) in open_cells for cid, tid in matching_slots
+                ):
+                    continue
+
             if any(_overlaps(sm, em, b0, b1) for b0, b1 in teacher_ranges):
                 continue
             if any(_overlaps(sm, em, b0, b1) for b0, b1 in student_ranges):

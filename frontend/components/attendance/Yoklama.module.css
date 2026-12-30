@@ -1632,10 +1632,11 @@ span.ckBigAvatar { cursor: default; }
     max-height: 86dvh; border-left: 0; border-top: 1px solid var(--y-line);
     border-radius: 22px 22px 0 0; box-shadow: 0 -16px 40px rgba(11, 18, 32, 0.25);
     background: #ffffff;
-    transform: translateY(105%); transition: transform .2s ease;
+    transform: translateY(105%); visibility: hidden; pointer-events: none;
+    transition: transform .2s ease, visibility .2s ease;
     padding: 8px 16px max(16px, env(safe-area-inset-bottom));
   }
-  .ckInspectOpen { transform: translateY(0); }
+  .ckInspectOpen { transform: translateY(0); visibility: visible; pointer-events: auto; }
 }
 
 /* Dark Mode for Card Cockpit */

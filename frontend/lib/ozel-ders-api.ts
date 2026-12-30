@@ -109,6 +109,13 @@ export type OturumBildirim = {
   gonderildi: boolean;
 };
 
+export type OturumVeliIletisim = {
+  id: number;
+  ad: string;
+  yakinlik: string;
+  phone: string;
+};
+
 export type BirebirOturum = {
   id: number;
   program: number | null;
@@ -139,6 +146,8 @@ export type BirebirOturum = {
   kaynak_oturum?: OturumLinkOzet | null;
   telafi_oturum?: OturumLinkOzet | null;
   bildirimler?: OturumBildirim[];
+  veli_iletisim?: OturumVeliIletisim[];
+  ogrenci_tel?: string;
   bildirim_ozeti?: {
     count: number;
     sent_count: number;
@@ -182,12 +191,31 @@ export type BirebirHakedis = {
   durum: string;
   durum_display: string;
   aylik_hakedis: number | null;
+  aylik_hakedis_durum?: string | null;
+  aylik_hakedis_durum_display?: string;
   hesap_detayi?: { ucret_tipi?: string; ucretli_dakika?: number; sozlesme_id?: number; tarife_id?: number; kural_id?: number; mesai_modu?: string };
-  islem_gecmisi?: { islem: string; kullanici_id: number | null; zaman: string; gerekce: string }[];
+  islem_gecmisi?: { islem: string; kullanici_id: number | null; kullanici_ad?: string; zaman: string; gerekce: string }[];
   manuel_iptal?: boolean;
+  session_date?: string | null;
   start_time?: string;
+  end_time?: string | null;
+  oturum_turu?: string | null;
+  oturum_turu_display?: string;
+  oturum_durumu?: string | null;
+  oturum_durumu_display?: string;
   ogrenci?: number;
   ogrenci_ad?: string;
+};
+
+export type HakedisAcikDonem = {
+  yil: number;
+  ay: number;
+  taslak_count: number;
+  taslak_total: number;
+  inceleme_count: number;
+  onayli_count: number;
+  onayli_total: number;
+  missing_count: number;
 };
 
 export type PremiumKota = {
@@ -913,18 +941,26 @@ export async function createTelafi(id: number, body: Record<string, unknown>) {
   return unwrapWithWarnings(res);
 }
 
-export async function vazgecTelafi(id: number) {
+export async function vazgecTelafi(id: number, gerekce?: string) {
   const res = await apiFetch<BirebirOturum>(`${BASE}/oturumlar/${id}/telafi-vazgec/`, {
+    method: 'POST',
+    body: JSON.stringify(gerekce ? { gerekce } : {}),
+  });
+  return unwrap(res);
+}
+
+export async function geriAlTelafiVazgec(id: number) {
+  const res = await apiFetch<BirebirOturum>(`${BASE}/oturumlar/${id}/telafi-geri-al/`, {
     method: 'POST',
     body: '{}',
   });
   return unwrap(res);
 }
 
-export async function vazgecTelafiToplu(ids: number[]) {
+export async function vazgecTelafiToplu(ids: number[], gerekce?: string) {
   const res = await apiFetch<{ count: number; ids: number[] }>(`${BASE}/oturumlar/telafi-vazgec/`, {
     method: 'POST',
-    body: JSON.stringify({ ids }),
+    body: JSON.stringify(gerekce ? { ids, gerekce } : { ids }),
   });
   return unwrap(res);
 }
@@ -1004,6 +1040,24 @@ export function downloadHakedisReport(params: HakedisQuery, format: 'pdf' | 'xls
 
 export async function fetchHakedisForBordro(aylikHakedisId: number) {
   const res = await apiFetch<BirebirHakedis[]>(`${BASE}/hakedis/bordro/${aylikHakedisId}/`);
+  return unwrap(res);
+}
+
+export async function fetchHakedisAcikDonemler(excludeYil?: number, excludeAy?: number) {
+  const res = await apiFetch<HakedisAcikDonem[]>(
+    withQuery(`${BASE}/hakedis/acik-donemler/`, {
+      exclude_yil: excludeYil,
+      exclude_ay: excludeAy,
+    }),
+  );
+  return unwrap(res);
+}
+
+export async function unapplyBordroHakedis(aylikHakedisId: number) {
+  const res = await apiFetch<{ geri_alinan: number; aylik_hakedis_id: number }>(
+    `${BASE}/hakedis/bordro/${aylikHakedisId}/geri-al/`,
+    { method: 'POST', body: JSON.stringify({}) },
+  );
   return unwrap(res);
 }
 
@@ -1143,9 +1197,16 @@ export async function topluChangeOturumOgretmen(ids: number[], ogretmen_id: numb
   return { ...data, warnings };
 }
 
-export async function fetchTelafiOnerileri(id: number, limit = 5) {
+export async function fetchTelafiOnerileri(
+  id: number,
+  limit = 5,
+  ogretmenId?: number | null,
+) {
   const res = await apiFetch<TelafiSlotOneri[]>(
-    withQuery(`${BASE}/oturumlar/${id}/telafi-onerileri/`, { limit }),
+    withQuery(`${BASE}/oturumlar/${id}/telafi-onerileri/`, {
+      limit,
+      ...(ogretmenId ? { ogretmen_id: ogretmenId } : {}),
+    }),
   );
   return unwrap(res);
 }

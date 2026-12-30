@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Alert, Result } from "antd";
@@ -32,6 +33,14 @@ export default function AkademikGroupLayout({ group, children }: Props) {
   const basePath = resolveAkademikBase(pathname);
   const homeHref = akademikPortalHomeHref(basePath);
   const { user } = useAuth();
+  const tabScrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const active = tabScrollRef.current?.querySelector('.akademik-tab.is-active');
+    if (active instanceof HTMLElement) {
+      active.scrollIntoView({ inline: 'center', block: 'nearest' });
+    }
+  }, [pathname]);
 
   const perms = user?.permissions || [];
   const isOzelDersGroup = group.slug === 'ozel-ders-yonetimi';
@@ -147,7 +156,7 @@ export default function AkademikGroupLayout({ group, children }: Props) {
             className={`akademik-tab-nav${isOzelDersGroup ? " akademik-tab-nav--aura" : ""}`}
             aria-label={`${group.label} sekmeleri`}
           >
-            <div className="akademik-tab-nav-scroll">
+            <div className="akademik-tab-nav-scroll" ref={tabScrollRef}>
               {visibleTabs.map((tab) => {
                 const href = akademikTabHref(group.slug, tab.segment, basePath);
                 const isMergedStudentTab =

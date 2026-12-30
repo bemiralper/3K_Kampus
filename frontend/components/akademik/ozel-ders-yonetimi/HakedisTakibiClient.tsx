@@ -1,11 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import dayjs from 'dayjs';
-import 'dayjs/locale/tr';
+import { createPortal } from 'react-dom';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
+import dayjs from 'dayjs';
+import 'dayjs/locale/tr';
+import {
+  AlertTriangle,
+  Check,
+  ChevronDown,
+  RefreshCw,
+  Send,
+  Wallet,
+  X,
+} from 'lucide-react';
 import {
   bordroAktar,
   bulkApproveHakedis,
@@ -13,59 +22,65 @@ import {
   changeHakedisDecision,
   downloadHakedisReport,
   fetchEffectiveUcretRules,
+  fetchHakedisAcikDonemler,
   fetchHakedisPage,
   previewHakedisTransfer,
   recalculateHakedis,
   resolveDersLabel,
   seedUcretKurallari,
+  unapplyBordroHakedis,
   type BirebirHakedis,
   type BulkRecalculateResult,
+  type HakedisAcikDonem,
   type HakedisTransferPreview,
 } from '@/lib/ozel-ders-api';
+import { trIncludes } from '@/lib/text-format';
+import { akademikTabHref } from '@/lib/akademik-routes';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import { useDersDisplayPref } from './useDersDisplayPref';
-import { useOzelDersToast } from './OzelDersToast';
-import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
+import { AppModal, Drawer, avatarGradient, initials } from './ozelDersUi';
+import HakedisToolbar from './HakedisToolbar';
+import HakedisInspector from './HakedisInspector';
 import {
-  AppModal,
-  Badge,
-  Drawer,
-  EmptyState,
-  Segmented,
-  avatarGradient,
-  hakedisDurumTone,
-  initials,
-} from './ozelDersUi';
-import {
-  IconAlertTriangle,
-  IconCheckCircle,
-  IconChevronLeft,
-  IconChevronRight,
-  IconClose,
-  IconDownload,
-  IconRefresh,
-  IconSearch,
-  IconWallet,
-} from './icons';
+  STATUS_GROUP_META,
+  STATUS_ORDER,
+  aggregateTeachers,
+  computeHakedisDistribution,
+  formatHours,
+  matchesHakedisTab,
+  moneyFmt,
+  monthShortLabel,
+  partialMesaiLabel,
+  readHakedisGroup,
+  saveHakedisGroup,
+  shortReviewLabel,
+  statusDotTone,
+  statusTagTone,
+  sumHakedisMoney,
+  type HakedisGroupBy,
+  type HakedisRailFilter,
+  type HakedisTab,
+} from './hakedisUtils';
 import './ozel-ders.css';
+import './oturum-workbench.css';
+import './hakedis.css';
 
-const statusOptions = [
-  ['', 'Tüm durumlar'],
-  ['INCELEME', 'İnceleme gerekli'],
-  ['TASLAK', 'Taslak'],
-  ['ONAYLANDI', 'Onaylandı'],
-  ['BORDOYA_ISLENDI', 'Bordroya işlendi'],
-  ['UCRETSIZ', 'Ücretsiz'],
-  ['IPTAL', 'İptal'],
-] as const;
+dayjs.locale('tr');
 
-const pageSize = 25;
-const money = new Intl.NumberFormat('tr-TR', { style: 'currency', currency: 'TRY' });
-const unitNames: Record<string, string> = { SAAT_BASI: 'saat', DERS_BASI: 'ders' };
-const ruleNames: Record<string, string> = {
-  MESAI_DISI_SADECE: 'Sadece mesai dışında',
-  HER_ZAMAN: 'Her zaman',
-  HICBIR_ZAMAN: 'Ücretsiz',
+const SECTION_STEP = 25;
+
+type ToastState = {
+  id: number;
+  message: string;
+  tone: 'info' | 'error';
+  durationMs: number;
+};
+
+type SectionGroup = {
+  key: string;
+  title: string;
+  tone: 'overdue' | 'today' | 'normal';
+  rows: BirebirHakedis[];
 };
 
 type Dialog =
@@ -74,434 +89,607 @@ type Dialog =
   | { type: 'seed' }
   | { type: 'approve'; rows: BirebirHakedis[] }
   | { type: 'transfer'; preview: HakedisTransferPreview; teacher?: number }
+  | { type: 'unapply'; aylikHakedisId: number }
+  | { type: 'multiRecalc'; months: HakedisAcikDonem[] }
   | { type: 'result'; failures: { row: BirebirHakedis; error: string }[] };
 
-function distinctOptions(entries: [number | undefined, string][], allLabel: string) {
-  const labels = new Map<number, string>();
-  entries.forEach(([id, label]) => {
-    if (id && label) labels.set(id, label);
-  });
-  const repeated = new Map<string, number>();
-  labels.forEach((label) => repeated.set(label, (repeated.get(label) || 0) + 1));
-  return [
-    { value: '', label: allLabel },
-    ...[...labels]
-      .sort((a, b) => a[1].localeCompare(b[1], 'tr'))
-      .map(([id, label]) => ({
-        value: String(id),
-        label: `${label}${(repeated.get(label) || 0) > 1 ? ` (#${id})` : ''}`,
-      })),
-  ];
-}
-
-function rowTitle(row: BirebirHakedis) {
-  return `${row.ogretmen_ad} · ${row.ders_ad} · ${dayjs(row.tarih).format('DD.MM.YYYY')}`;
-}
-
-function sumMoney(rows: BirebirHakedis[]) {
-  return rows.reduce((total, row) => total + Math.round(row.tutar * 100), 0) / 100;
-}
-
 export default function HakedisTakibiClient() {
-  const { activeKurum, activeSube, activeEgitimYili, initialized } = useKurum();
-  const contextKey = `${activeKurum?.id ?? ''}:${activeSube?.id ?? ''}:${activeEgitimYili?.id ?? ''}`;
-  const ready = Boolean(initialized && activeKurum && activeSube);
-  const { show, node: toastNode } = useOzelDersToast();
-  const pathname = usePathname();
-  const { useKisaAd, setUseKisaAd } = useDersDisplayPref();
+  const pathname = usePathname() || '/akademik-planlama/ozel-ders-yonetimi/hakedis-takibi';
+  const isMuhasebe = pathname.startsWith('/muhasebe');
+  const basePath = isMuhasebe ? '/muhasebe/akademik-planlama' : '/akademik-planlama';
+  const oturumHrefBase = akademikTabHref('ozel-ders-yonetimi', 'birebir-ders-oturumlari', basePath);
 
+  const { activeKurum, activeSube, activeEgitimYili, initialized } = useKurum();
+  const ready = Boolean(initialized && activeKurum && activeSube);
+  const { useKisaAd, setUseKisaAd } = useDersDisplayPref();
   const uid = useId();
-  const searchId = `${uid}-search`;
   const reasonId = `${uid}-reason`;
 
   const [period, setPeriod] = useState(() => dayjs().startOf('month'));
   const yil = period.year();
   const ay = period.month() + 1;
-  const scope = `${contextKey}:${yil}:${ay}`;
+  const scopeKey = `${activeKurum?.id ?? ''}:${activeSube?.id ?? ''}:${activeEgitimYili?.id ?? ''}:${yil}:${ay}`;
 
-  const [viewMode, setViewMode] = useState<'defter' | 'ogretmen'>('defter');
-  const [forceUnpaginated, setForceUnpaginated] = useState(false);
-  const [data, setData] = useState<Awaited<ReturnType<typeof fetchHakedisPage>> & { scope: string; requestKey: string }>();
+  const [tab, setTab] = useState<HakedisTab>('kuyruk');
+  const [groupBy, setGroupBy] = useState<HakedisGroupBy>('durum');
+  const [railFilter, setRailFilter] = useState<HakedisRailFilter>('');
+  const [search, setSearch] = useState('');
+  const [teacherFilter, setTeacherFilter] = useState('');
+  const [studentFilter, setStudentFilter] = useState('');
+  const [dersFilter, setDersFilter] = useState('');
+  const [typeFilter, setTypeFilter] = useState('');
+  const [multiSelectedKeys, setMultiSelectedKeys] = useState<Set<string>>(() => new Set());
+  const urlHydratedRef = useRef(false);
+
+  const [rows, setRows] = useState<BirebirHakedis[]>([]);
+  const [caps, setCaps] = useState<{ can_manage: boolean; can_approve: boolean }>({
+    can_manage: false,
+    can_approve: false,
+  });
+  const [openPeriods, setOpenPeriods] = useState<HakedisAcikDonem[]>([]);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [status, setStatus] = useState('');
-  const [query, setQuery] = useState('');
-  const [teacher, setTeacher] = useState('');
-  const [student, setStudent] = useState('');
-  const [lesson, setLesson] = useState('');
-  const [page, setPage] = useState(1);
-  const [selected, setSelected] = useState<number[]>([]);
+  const [bulkRecalcResult, setBulkRecalcResult] = useState<BulkRecalculateResult | null>(null);
+
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [limits, setLimits] = useState<Record<string, number>>({});
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedTeacherId, setSelectedTeacherId] = useState<number | null>(null);
+  const [focusedId, setFocusedId] = useState<number | null>(null);
+  const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
+
   const [busy, setBusy] = useState(false);
   const [bulkRecalcBusy, setBulkRecalcBusy] = useState(false);
-  const [bulkRecalcResult, setBulkRecalcResult] = useState<BulkRecalculateResult | null>(null);
-  const [detailRow, setDetailRow] = useState<BirebirHakedis | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [dialogError, setDialogError] = useState('');
   const [reason, setReason] = useState('');
 
-  useEffect(() => {
-    setBulkRecalcResult(null);
-  }, [scope]);
+  const [isNarrow, setIsNarrow] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [toastMounted, setToastMounted] = useState(false);
 
-  const requestSequence = useRef(0);
-  const activeScope = useRef(scope);
-  activeScope.current = scope;
-  const useUnpaginated = viewMode === 'ogretmen' && forceUnpaginated;
-  const requestKey = JSON.stringify([scope, useUnpaginated ? 0 : page, status, query.trim(), teacher, student, lesson]);
-  const latestRequest = useRef(requestKey);
-  latestRequest.current = requestKey;
-  const loaded = data?.scope === scope;
-  const currentData = loaded && data.requestKey === requestKey;
-  const pagination = loaded ? data.pagination : undefined;
-  const rows = useMemo(() => (loaded ? data.rows : []), [loaded, data]);
-  const caps = loaded ? data.capabilities : undefined;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inspectorColRef = useRef<HTMLDivElement>(null);
+  const loadSeq = useRef(0);
+  const activeMonthRef = useRef(`${yil}-${ay}`);
+  activeMonthRef.current = `${yil}-${ay}`;
+  const toastSeq = useRef(0);
+  const toastTimer = useRef<number | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    setGroupBy(readHakedisGroup());
+    setToastMounted(true);
+    // Read deep-link query params (?yil=&ay=&ogretmen_id=&durum=&tab=) without requiring Suspense
+    if (typeof window !== 'undefined' && !urlHydratedRef.current) {
+      urlHydratedRef.current = true;
+      const sp = new URLSearchParams(window.location.search);
+      const qYil = Number(sp.get('yil') || 0);
+      const qAy = Number(sp.get('ay') || 0);
+      if (qYil >= 2000 && qYil <= 2100 && qAy >= 1 && qAy <= 12) {
+        setPeriod(dayjs().year(qYil).month(qAy - 1).startOf('month'));
+      }
+      const qTeacher = sp.get('ogretmen_id');
+      if (qTeacher && /^\d+$/.test(qTeacher)) setTeacherFilter(qTeacher);
+      const qDurum = sp.get('durum');
+      if (
+        qDurum === 'INCELEME' ||
+        qDurum === 'TASLAK' ||
+        qDurum === 'ONAYLANDI' ||
+        qDurum === 'BORDOYA_ISLENDI' ||
+        qDurum === 'UCRETSIZ' ||
+        qDurum === 'IPTAL'
+      ) {
+        setRailFilter(qDurum);
+      }
+      const qTab = sp.get('tab');
+      if (qTab === 'kuyruk' || qTab === 'ogretmenler' || qTab === 'bordro' || qTab === 'ucretsiz' || qTab === 'tumu') {
+        setTab(qTab);
+      }
+    }
+    const mq = window.matchMedia('(max-width: 1119px)');
+    const sync = () => {
+      const containerW = rootRef.current?.getBoundingClientRect().width ?? window.innerWidth;
+      const colHidden = inspectorColRef.current
+        ? getComputedStyle(inspectorColRef.current).display === 'none'
+        : false;
+      setIsNarrow(mq.matches || containerW <= 960 || colHidden);
+    };
+    sync();
+    mq.addEventListener('change', sync);
+    const ro =
+      typeof ResizeObserver !== 'undefined' && rootRef.current ? new ResizeObserver(sync) : null;
+    if (ro && rootRef.current) ro.observe(rootRef.current);
+    return () => {
+      mq.removeEventListener('change', sync);
+      ro?.disconnect();
+    };
+  }, []);
+
+  const showToast = useCallback((message: string, tone: 'info' | 'error' = 'info') => {
+    if (toastTimer.current) window.clearTimeout(toastTimer.current);
+    const id = ++toastSeq.current;
+    const durationMs = tone === 'error' ? 5600 : 3800;
+    setToast({ id, message, tone, durationMs });
+    toastTimer.current = window.setTimeout(() => {
+      setToast((cur) => (cur?.id === id ? null : cur));
+    }, durationMs);
+  }, []);
 
   const load = useCallback(async () => {
-    if (!ready || latestRequest.current !== requestKey) return;
-    const sequence = ++requestSequence.current;
+    if (!ready) return;
+    const reqMonth = `${yil}-${ay}`;
+    const seq = ++loadSeq.current;
     setLoading(true);
     setLoadError('');
-    setSelected([]);
     try {
-      const payload = await fetchHakedisPage({
-        yil,
-        ay,
-        page: useUnpaginated ? undefined : page,
-        durum: status || undefined,
-        q: query.trim() || undefined,
-        ogretmen_id: teacher || undefined,
-        ogrenci_id: student || undefined,
-        ders_id: lesson || undefined,
-      });
-      if (
-        !useUnpaginated &&
-        viewMode === 'ogretmen' &&
-        payload.pagination &&
-        !payload.pagination.teacher_summary &&
-        payload.pagination.filtered_count > payload.rows.length
-      ) {
-        if (sequence === requestSequence.current && latestRequest.current === requestKey) {
-          setForceUnpaginated(true);
-        }
-        return;
-      }
-      if (payload.pagination && page > 1 && payload.pagination.filtered_count <= (page - 1) * pageSize) {
-        if (sequence === requestSequence.current && latestRequest.current === requestKey) {
-          setPage(Math.max(1, Math.ceil(payload.pagination.filtered_count / pageSize)));
-        }
-        return;
-      }
-      if (sequence === requestSequence.current && latestRequest.current === requestKey) {
-        setData({ ...payload, scope, requestKey });
-        setDetailRow((cur) => (cur ? payload.rows.find((r) => r.id === cur.id) || cur : null));
-      }
-    } catch (error) {
-      if (sequence !== requestSequence.current || latestRequest.current !== requestKey) return;
-      setData(undefined);
-      setLoadError(error instanceof Error ? error.message : 'Hakedişler yüklenemedi.');
+      const [pageRes, openList] = await Promise.all([
+        fetchHakedisPage({ yil, ay }),
+        fetchHakedisAcikDonemler(yil, ay).catch(() => [] as HakedisAcikDonem[]),
+      ]);
+      if (seq !== loadSeq.current || activeMonthRef.current !== reqMonth) return;
+      setRows(pageRes.rows);
+      setCaps(pageRes.capabilities || { can_manage: false, can_approve: false });
+      setOpenPeriods(openList);
+    } catch (err) {
+      if (seq !== loadSeq.current || activeMonthRef.current !== reqMonth) return;
+      setRows([]);
+      setLoadError(err instanceof Error ? err.message : 'Hakedişler yüklenemedi.');
     } finally {
-      if (sequence === requestSequence.current && latestRequest.current === requestKey) setLoading(false);
+      if (seq === loadSeq.current && activeMonthRef.current === reqMonth) setLoading(false);
     }
-  }, [ready, scope, useUnpaginated, viewMode, yil, ay, page, status, query, teacher, student, lesson, requestKey]);
+  }, [ready, yil, ay]);
 
-  const currentLoad = useRef(load);
-  currentLoad.current = load;
   useEffect(() => {
-    void load();
-  }, [load]);
-  useEffect(() => {
+    setRows([]);
+    setSelectedId(null);
+    setSelectedTeacherId(null);
+    setCheckedIds(new Set());
+    setBulkRecalcResult(null);
+    setDrawerOpen(false);
     setDialog(null);
-    setDetailRow(null);
-    setBusy(false);
-  }, [scope]);
+    void load();
+  }, [scopeKey, load]);
 
-  const keyword = query.trim().toLocaleLowerCase('tr');
-  const filtered = pagination
-    ? rows
-    : rows.filter(
-        (row) =>
-          (!status || row.durum === status) &&
-          (!teacher || String(row.ogretmen) === teacher) &&
-          (!student || String(row.ogrenci) === student) &&
-          (!lesson || String(row.ders) === lesson) &&
-          (!keyword ||
-            [row.ogretmen_ad, row.ogrenci_ad, row.ders_ad, row.ders_kisa_ad, row.aciklama, row.durum_display]
-              .join(' ')
-              .toLocaleLowerCase('tr')
-              .includes(keyword)),
-      );
-  const filteredCount = pagination?.filtered_count ?? filtered.length;
-  const periodCount = pagination?.period_count ?? rows.length;
-  const pageCount = Math.max(1, Math.ceil(filteredCount / pageSize));
-  const currentPage = Math.min(page, pageCount);
-  const visibleRows = pagination ? rows : filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
-  const selectedRows = filtered.filter((row) => row.durum === 'TASLAK' && selected.includes(row.id));
-  const selectable = visibleRows.filter((row) => row.durum === 'TASLAK');
-  const checked = selectable.length > 0 && selectable.every((row) => selected.includes(row.id));
-  const partlyChecked = selectable.some((row) => selected.includes(row.id)) && !checked;
-  const transferTeacher = teacher ? Number(teacher) : undefined;
-  const approvedCount =
-    pagination?.approved_for_transfer ??
-    rows.filter((row) => row.durum === 'ONAYLANDI' && (!transferTeacher || row.ogretmen === transferTeacher)).length;
-  const controlsLocked = !currentData || loading || busy;
-  const filteredByUser = Boolean(status || query || teacher || student || lesson);
-
-  const teacherSummary = useMemo(() => {
-    if (pagination?.teacher_summary) {
-      return pagination.teacher_summary.map((item) => ({
-        ogretmen: item.ogretmen,
-        ogretmen_ad: item.ogretmen_ad,
-        dersler: new Set(
-          item.dersler.map((d) =>
-            resolveDersLabel({ ders_ad: d.ad, ders_kisa_ad: d.kisa_ad }, useKisaAd),
-          ),
-        ),
-        count: item.count,
-        sureDk: item.sure_dk,
-        taslak: item.taslak,
-        inceleme: item.inceleme,
-        onayli: item.onayli,
-        bordro: item.bordro,
-        tutar: Math.round(item.tutar * 100),
-      }));
+  useEffect(() => {
+    if (!urlHydratedRef.current || typeof window === 'undefined') return;
+    const sp = new URLSearchParams(window.location.search);
+    sp.set('yil', String(yil));
+    sp.set('ay', String(ay));
+    if (teacherFilter) sp.set('ogretmen_id', teacherFilter);
+    else sp.delete('ogretmen_id');
+    if (railFilter) sp.set('durum', railFilter);
+    else sp.delete('durum');
+    if (tab !== 'kuyruk') sp.set('tab', tab);
+    else sp.delete('tab');
+    const qs = sp.toString();
+    const nextUrl = `${window.location.pathname}${qs ? `?${qs}` : ''}`;
+    if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+      window.history.replaceState(null, '', nextUrl);
     }
-    const map = new Map<
-      number,
-      {
-        ogretmen: number;
-        ogretmen_ad: string;
-        dersler: Set<string>;
-        count: number;
-        sureDk: number;
-        taslak: number;
-        inceleme: number;
-        onayli: number;
-        bordro: number;
-        tutar: number;
-      }
-    >();
-    for (const r of filtered) {
-      let entry = map.get(r.ogretmen);
-      if (!entry) {
-        entry = {
-          ogretmen: r.ogretmen,
-          ogretmen_ad: r.ogretmen_ad,
-          dersler: new Set<string>(),
-          count: 0,
-          sureDk: 0,
-          taslak: 0,
-          inceleme: 0,
-          onayli: 0,
-          bordro: 0,
-          tutar: 0,
-        };
-        map.set(r.ogretmen, entry);
-      }
-      entry.dersler.add(resolveDersLabel(r, useKisaAd));
-      entry.count += 1;
-      entry.sureDk += r.sure_dk || 0;
-      if (r.durum === 'TASLAK') entry.taslak += 1;
-      if (r.durum === 'INCELEME') entry.inceleme += 1;
-      if (r.durum === 'ONAYLANDI') entry.onayli += 1;
-      if (r.durum === 'BORDOYA_ISLENDI') entry.bordro += 1;
-      if (r.durum !== 'IPTAL') entry.tutar += Math.round(r.tutar * 100);
-    }
-    return [...map.values()].sort((a, b) => b.tutar - a.tutar || a.ogretmen_ad.localeCompare(b.ogretmen_ad, 'tr'));
-  }, [pagination, filtered, useKisaAd]);
+  }, [yil, ay, teacherFilter, railFilter, tab]);
 
-  function resetSelection() {
-    setSelected([]);
-    setPage(1);
-  }
-  function changePeriod(next: dayjs.Dayjs) {
-    if (next.year() < 2000 || next.year() > 2100) return;
-    setPeriod(next);
-    setTeacher('');
-    setStudent('');
-    setLesson('');
-    resetSelection();
-  }
-  function openModal(next: Dialog) {
+  const distribution = useMemo(() => computeHakedisDistribution(rows), [rows]);
+  const currentMonthMissingCount = useMemo(
+    () => rows.filter((r) => r.id < 0).length,
+    [rows],
+  );
+
+  const availableTeachers = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const r of rows) if (r.ogretmen && r.ogretmen_ad) map.set(r.ogretmen, r.ogretmen_ad);
+    return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  }, [rows]);
+
+  const availableStudents = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const r of rows) if (r.ogrenci && r.ogrenci_ad) map.set(r.ogrenci, r.ogrenci_ad);
+    return [...map.entries()].map(([id, name]) => ({ id, name })).sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  }, [rows]);
+
+  const availableDersler = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const r of rows) if (r.ders) map.set(r.ders, resolveDersLabel(r, useKisaAd) || r.ders_ad);
+    return [...map.entries()].map(([id, label]) => ({ id, label })).sort((a, b) => a.label.localeCompare(b.label, 'tr'));
+  }, [rows, useKisaAd]);
+
+  const baseFiltered = useMemo(() => {
+    const q = search.trim();
+    return rows.filter((r) => {
+      if (teacherFilter && String(r.ogretmen) !== teacherFilter) return false;
+      if (studentFilter && String(r.ogrenci) !== studentFilter) return false;
+      if (dersFilter && String(r.ders) !== dersFilter) return false;
+      if (typeFilter && (r.oturum_turu || '') !== typeFilter) return false;
+      if (railFilter && r.durum !== railFilter) return false;
+      if (q) {
+        const hit = [r.ogretmen_ad, r.ogrenci_ad, r.ders_ad, r.ders_kisa_ad, r.aciklama, r.durum_display]
+          .filter(Boolean)
+          .some((v) => trIncludes(v, q));
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [rows, teacherFilter, studentFilter, dersFilter, typeFilter, railFilter, search]);
+
+  const visibleRows = useMemo(
+    () => baseFiltered.filter((r) => (railFilter ? true : matchesHakedisTab(r, tab))),
+    [baseFiltered, railFilter, tab],
+  );
+
+  const teacherAggregates = useMemo(
+    () => aggregateTeachers(tab === 'ogretmenler' ? baseFiltered : rows, (r) => resolveDersLabel(r, useKisaAd)),
+    [tab, baseFiltered, rows, useKisaAd],
+  );
+
+  const allTeachersFull = useMemo(
+    () => aggregateTeachers(rows, (r) => resolveDersLabel(r, useKisaAd)),
+    [rows, useKisaAd],
+  );
+
+  const tabCounts = useMemo<Record<HakedisTab, number>>(
+    () => ({
+      kuyruk: distribution.inceleme + distribution.taslak + distribution.onayli,
+      ogretmenler: allTeachersFull.length,
+      bordro: distribution.bordro,
+      ucretsiz: distribution.ucretsiz + distribution.iptal,
+      tumu: distribution.total,
+    }),
+    [distribution, allTeachersFull.length],
+  );
+
+  const sections = useMemo<SectionGroup[]>(() => {
+    if (groupBy === 'ogretmen') {
+      const map = new Map<string, BirebirHakedis[]>();
+      for (const r of visibleRows) {
+        const k = r.ogretmen_ad || 'Öğretmen';
+        const list = map.get(k);
+        if (list) list.push(r);
+        else map.set(k, [r]);
+      }
+      return [...map.entries()]
+        .sort((a, b) => sumHakedisMoney(b[1]) - sumHakedisMoney(a[1]) || a[0].localeCompare(b[0], 'tr'))
+        .map(([k, list]) => ({ key: `t-${k}`, title: k, tone: 'normal', rows: list }));
+    }
+    if (groupBy === 'tarih') {
+      const map = new Map<string, BirebirHakedis[]>();
+      for (const r of visibleRows) {
+        const k = r.tarih.slice(0, 10);
+        const list = map.get(k);
+        if (list) list.push(r);
+        else map.set(k, [r]);
+      }
+      return [...map.entries()]
+        .sort((a, b) => b[0].localeCompare(a[0]))
+        .map(([k, list]) => ({
+          key: `d-${k}`,
+          title: dayjs(k).format('D MMMM dddd'),
+          tone: 'normal',
+          rows: list,
+        }));
+    }
+    if (groupBy === 'ders') {
+      const map = new Map<string, BirebirHakedis[]>();
+      for (const r of visibleRows) {
+        const k = resolveDersLabel(r, useKisaAd) || r.ders_ad;
+        const list = map.get(k);
+        if (list) list.push(r);
+        else map.set(k, [r]);
+      }
+      return [...map.entries()]
+        .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0], 'tr'))
+        .map(([k, list]) => ({ key: `l-${k}`, title: k, tone: 'normal', rows: list }));
+    }
+
+    // Default: group by status workflow order
+    const buckets = new Map<string, BirebirHakedis[]>();
+    for (const r of visibleRows) {
+      const list = buckets.get(r.durum);
+      if (list) list.push(r);
+      else buckets.set(r.durum, [r]);
+    }
+    return [...buckets.entries()]
+      .sort((a, b) => (STATUS_ORDER[a[0]] ?? 99) - (STATUS_ORDER[b[0]] ?? 99))
+      .map(([durum, list]) => {
+        const m = STATUS_GROUP_META[durum] || { title: durum, tone: 'normal' as const };
+        return { key: `s-${durum}`, title: m.title, tone: m.tone, rows: list };
+      });
+  }, [visibleRows, groupBy, useKisaAd]);
+
+  const selectedDetail = useMemo(
+    () => (selectedId != null ? rows.find((r) => r.id === selectedId) || null : null),
+    [rows, selectedId],
+  );
+  const selectedTeacher = useMemo(
+    () =>
+      selectedTeacherId != null
+        ? teacherAggregates.find((t) => t.ogretmen === selectedTeacherId) || null
+        : null,
+    [teacherAggregates, selectedTeacherId],
+  );
+  const selectedDrafts = useMemo(
+    () => rows.filter((r) => r.durum === 'TASLAK' && checkedIds.has(r.id)),
+    [rows, checkedIds],
+  );
+
+  const openModal = (next: Dialog) => {
     setReason('');
     setDialogError('');
     setDialog(next);
-  }
+  };
 
-  async function onBulkRecalculate() {
-    if (bulkRecalcBusy || controlsLocked) return;
-    setBulkRecalcBusy(true);
-    try {
-      const res = await bulkRecalculateHakedis({
-        yil,
-        ay,
-        ogretmen_id: teacher ? Number(teacher) : undefined,
-      });
-      setBulkRecalcResult(res);
-      await currentLoad.current();
-      if (res.still_review_count > 0) {
-        show(
-          `${res.resolved_count} kayıt taslağa geçti; ${res.still_review_count} kayıt için sözleşme veya tarife eksiği devam ediyor.`,
-          'info',
-        );
-      } else if (res.resolved_count > 0 || res.free_count > 0) {
-        show(`${res.resolved_count + res.free_count} inceleme kaydı yeniden hesaplandı.`);
-      } else {
-        show('Bu dönemde yeniden hesaplanacak inceleme kaydı bulunamadı.', 'info');
+  const openRow = useCallback((id: number) => {
+    setSelectedId(id);
+    setFocusedId(id);
+    setSelectedTeacherId(null);
+    const colHidden =
+      !inspectorColRef.current || getComputedStyle(inspectorColRef.current).display === 'none';
+    if (colHidden) {
+      setIsNarrow(true);
+      setDrawerOpen(true);
+    }
+  }, []);
+
+  const openTeacher = useCallback((teacherId: number) => {
+    setSelectedTeacherId(teacherId);
+    setSelectedId(null);
+    const colHidden =
+      !inspectorColRef.current || getComputedStyle(inspectorColRef.current).display === 'none';
+    if (colHidden) {
+      setIsNarrow(true);
+      setDrawerOpen(true);
+    }
+  }, []);
+
+  const changePeriod = (next: dayjs.Dayjs) => {
+    if (next.year() < 2000 || next.year() > 2100) return;
+    setPeriod(next);
+    setTeacherFilter('');
+    setStudentFilter('');
+    setDersFilter('');
+  };
+
+  const handleBulkRecalculate = useCallback(
+    async (overrideTeacherId?: number) => {
+      if (bulkRecalcBusy || busy) return;
+      setBulkRecalcBusy(true);
+      try {
+        const res = await bulkRecalculateHakedis({
+          yil,
+          ay,
+          ogretmen_id: overrideTeacherId ?? (teacherFilter ? Number(teacherFilter) : undefined),
+        });
+        setBulkRecalcResult(res);
+        await load();
+        if (res.still_review_count > 0) {
+          showToast(
+            `${res.resolved_count} kayıt taslağa geçti; ${res.still_review_count} kayıtta sözleşme veya tarife eksiği sürüyor.`,
+          );
+        } else if (res.resolved_count > 0 || res.free_count > 0) {
+          showToast(`${res.resolved_count + res.free_count} kayıt yeniden hesaplandı.`);
+        } else {
+          showToast('Yeniden hesaplanacak inceleme veya eksik kayıt bulunamadı.');
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Toplu hesaplama başarısız.', 'error');
+      } finally {
+        setBulkRecalcBusy(false);
       }
-    } catch (error) {
-      show(error instanceof Error ? error.message : 'Toplu yeniden hesaplama başarısız.', 'error');
-    } finally {
-      setBulkRecalcBusy(false);
-    }
-  }
+    },
+    [bulkRecalcBusy, busy, yil, ay, teacherFilter, load, showToast],
+  );
 
-  async function prepareTransfer() {
-    setBusy(true);
-    try {
-      const preview = await previewHakedisTransfer(yil, ay, transferTeacher);
-      if (activeScope.current === scope) openModal({ type: 'transfer', preview, teacher: transferTeacher });
-    } catch (error) {
-      show(error instanceof Error ? error.message : 'Aktarım önizlemesi yüklenemedi.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
+  const handlePrepareTransfer = useCallback(
+    async (teacherId?: number) => {
+      setBusy(true);
+      try {
+        const preview = await previewHakedisTransfer(yil, ay, teacherId);
+        openModal({ type: 'transfer', preview, teacher: teacherId });
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Aktarım önizlemesi yüklenemedi.', 'error');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [yil, ay, showToast],
+  );
 
-  async function openRules() {
+  const handleOpenRules = useCallback(async () => {
     setBusy(true);
     try {
       const rules = await fetchEffectiveUcretRules();
-      if (activeScope.current === scope) openModal({ type: 'rules', rows: rules });
-    } catch (error) {
-      show(error instanceof Error ? error.message : 'Ücret kuralları yüklenemedi.', 'error');
+      openModal({ type: 'rules', rows: rules });
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Ücret kuralları yüklenemedi.', 'error');
     } finally {
       setBusy(false);
     }
-  }
+  }, [showToast]);
 
-  async function exportReport(format: 'pdf' | 'xlsx') {
-    setBusy(true);
-    try {
-      await downloadHakedisReport(
-        {
-          yil,
-          ay,
-          durum: status || undefined,
-          q: query || undefined,
-          ogretmen_id: teacher || undefined,
-          ogrenci_id: student || undefined,
-          ders_id: lesson || undefined,
-        },
-        format,
-      );
-    } catch (error) {
-      show(error instanceof Error ? error.message : 'Rapor indirilemedi.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  }
+  const handleExport = useCallback(
+    async (format: 'xlsx' | 'pdf') => {
+      setBusy(true);
+      try {
+        await downloadHakedisReport(
+          {
+            yil,
+            ay,
+            durum: railFilter || undefined,
+            q: search.trim() || undefined,
+            ogretmen_id: teacherFilter || undefined,
+            ogrenci_id: studentFilter || undefined,
+            ders_id: dersFilter || undefined,
+          },
+          format,
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Rapor indirilemedi.', 'error');
+      } finally {
+        setBusy(false);
+      }
+    },
+    [yil, ay, railFilter, search, teacherFilter, studentFilter, dersFilter, showToast],
+  );
 
-  async function execute() {
-    if (!dialog || busy || !currentData || activeScope.current !== scope) return;
+  const executeDialog = async () => {
+    if (!dialog || busy) return;
     setBusy(true);
     setDialogError('');
     try {
       switch (dialog.type) {
         case 'approve': {
-          const result = await bulkApproveHakedis(dialog.rows.map((row) => row.id));
+          const result = await bulkApproveHakedis(dialog.rows.map((r) => r.id));
           const failures = dialog.rows.flatMap((row) => {
-            const outcome = result.find((item) => item.id === row.id);
-            return outcome?.ok ? [] : [{ row, error: outcome?.error || 'İşlem sonucu alınamadı.' }];
+            const outcome = result.find((x) => x.id === row.id);
+            return outcome?.ok ? [] : [{ row, error: outcome?.error || 'Sonuç alınamadı.' }];
           });
+          setCheckedIds(new Set());
           if (failures.length) setDialog({ type: 'result', failures });
           else setDialog(null);
-          const okCount = result.filter((item) => item.ok).length;
-          if (okCount === 0 && failures.length > 0) {
-            show('Hiçbir hakediş onaylanamadı.', 'error');
-          } else if (failures.length > 0) {
-            show(`${okCount} hakediş onaylandı, ${failures.length} işlem başarısız.`, 'info');
-          } else {
-            show(`${okCount} hakediş onaylandı.`);
-          }
+          const okCount = result.filter((x) => x.ok).length;
+          if (okCount === 0 && failures.length > 0) showToast('Hiçbir hakediş onaylanamadı.', 'error');
+          else if (failures.length > 0) showToast(`${okCount} onaylandı, ${failures.length} hata oluştu.`);
+          else showToast(`${okCount} hakediş onaylandı.`);
           break;
         }
         case 'cancel':
         case 'undo':
         case 'restore':
           await changeHakedisDecision(dialog.row.id, reason.trim(), dialog.type);
-          show(
-            { cancel: 'Hakediş iptal edildi.', undo: 'Onay geri alındı.', restore: 'İptal geri alındı.' }[
-              dialog.type
-            ],
+          showToast(
+            {
+              cancel: 'Hakediş iptal edildi.',
+              undo: 'Onay geri alındı.',
+              restore: 'İptal geri alındı.',
+            }[dialog.type],
           );
           setDialog(null);
           break;
         case 'recalculate': {
           const row = await recalculateHakedis(dialog.row.oturum);
-          show(`${row.durum_display} · ${row.aciklama}`);
+          showToast(`${row.durum_display} · ${row.aciklama}`);
           setDialog(null);
           break;
         }
         case 'seed': {
           const result = await seedUcretKurallari('kurum');
-          show(`${result.created} kurum varsayılanı oluşturuldu.`);
-          openModal({ type: 'rules', rows: await fetchEffectiveUcretRules() });
+          showToast(`${result.created} kurum varsayılanı oluşturuldu.`);
+          const rules = await fetchEffectiveUcretRules();
+          openModal({ type: 'rules', rows: rules });
           break;
         }
         case 'transfer': {
           const result = await bordroAktar(yil, ay, dialog.teacher);
-          show(`${result.hakedis_linked} hakediş, ${result.bordro_updated} bordroya aktarıldı.`);
+          showToast(`${result.hakedis_linked} hakediş, ${result.bordro_updated} bordroya aktarıldı.`);
           setDialog(null);
+          break;
+        }
+        case 'unapply': {
+          const result = await unapplyBordroHakedis(dialog.aylikHakedisId);
+          showToast(`${result.geri_alinan} hakediş bordrodan geri alındı (Onaylandı durumuna döndü).`);
+          setDialog(null);
+          break;
+        }
+        case 'multiRecalc': {
+          const targets = dialog.months.filter((m) => multiSelectedKeys.has(`${m.yil}-${m.ay}`));
+          if (!targets.length) return;
+          let resolved = 0;
+          let review = 0;
+          let free = 0;
+          for (const m of targets) {
+            const res = await bulkRecalculateHakedis({ yil: m.yil, ay: m.ay });
+            resolved += res.resolved_count;
+            review += res.still_review_count;
+            free += res.free_count;
+          }
+          setDialog(null);
+          showToast(
+            `${targets.length} ay tarandı: ${resolved} taslağa geçti, ${free} ücretsiz, ${review} inceleme kaldı.`,
+          );
           break;
         }
         default:
           return;
       }
-      await currentLoad.current();
-    } catch (error) {
-      setDialogError(error instanceof Error ? error.message : 'İşlem tamamlanamadı.');
+      await load();
+    } catch (err) {
+      setDialogError(err instanceof Error ? err.message : 'İşlem tamamlanamadı.');
     } finally {
       setBusy(false);
     }
-  }
+  };
 
-  const modalTargetRow = dialog && 'row' in dialog ? dialog.row : null;
-  const countInceleme = pagination?.counts?.INCELEME ?? rows.filter((r) => r.durum === 'INCELEME').length;
-  const countTaslak = pagination?.counts?.TASLAK ?? rows.filter((r) => r.durum === 'TASLAK').length;
-  const countOnayli = pagination?.counts?.ONAYLANDI ?? rows.filter((r) => r.durum === 'ONAYLANDI').length;
-  const countBordro =
-    pagination?.counts?.BORDOYA_ISLENDI ?? rows.filter((r) => r.durum === 'BORDOYA_ISLENDI').length;
+  // Keyboard shortcuts
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
 
-  const kpiCards = [
-    {
-      label: 'Dönem Toplamı',
-      value: money.format(pagination?.period_total ?? sumMoney(rows.filter((row) => row.durum !== 'IPTAL'))),
-      sub: `${periodCount} kayıt`,
-      filter: '',
-      active: status === '',
-    },
-    {
-      label: 'İnceleme Gerekli',
-      value: countInceleme,
-      sub: 'Sözleşme / tarife kontrolü',
-      filter: 'INCELEME',
-      active: status === 'INCELEME',
-    },
-    {
-      label: 'Onay Bekleyen (Taslak)',
-      value: countTaslak,
-      sub: 'Onaya hazır',
-      filter: 'TASLAK',
-      active: status === 'TASLAK',
-    },
-    {
-      label: 'Onaylı / Bordroda',
-      value: countOnayli + countBordro,
-      sub: `${countOnayli} onaylı · ${countBordro} bordroda`,
-      filter: status === 'BORDOYA_ISLENDI' ? 'BORDOYA_ISLENDI' : 'ONAYLANDI',
-      active: status === 'ONAYLANDI' || status === 'BORDOYA_ISLENDI',
-    },
-  ];
+      if (e.key === '/' && !inEditable) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+      if (inEditable || dialog) return;
+      if (e.key === 'Escape') {
+        if (drawerOpen) setDrawerOpen(false);
+        else if (checkedIds.size > 0) setCheckedIds(new Set());
+        else {
+          setSelectedId(null);
+          setSelectedTeacherId(null);
+        }
+        return;
+      }
+      if (tab === 'ogretmenler' || visibleRows.length === 0) return;
+      if (e.key === 'j' || e.key === 'k') {
+        e.preventDefault();
+        const dir = e.key === 'j' ? 1 : -1;
+        const idx = visibleRows.findIndex((r) => r.id === (focusedId ?? selectedId));
+        const nextIdx =
+          idx === -1
+            ? dir === 1
+              ? 0
+              : visibleRows.length - 1
+            : Math.max(0, Math.min(visibleRows.length - 1, idx + dir));
+        const row = visibleRows[nextIdx];
+        if (row) {
+          setFocusedId(row.id);
+          document.querySelector(`[data-hkw-row-id="${row.id}"]`)?.scrollIntoView({ block: 'nearest' });
+        }
+      } else if ((e.key === 'o' || e.key === 'O') && caps.can_approve) {
+        const hit = visibleRows.find((r) => r.id === (focusedId ?? selectedId));
+        if (hit && hit.durum === 'TASLAK') {
+          e.preventDefault();
+          openModal({ type: 'approve', rows: [hit] });
+        }
+      } else if ((e.key === 'h' || e.key === 'H') && caps.can_manage) {
+        const hit = visibleRows.find((r) => r.id === (focusedId ?? selectedId));
+        if (hit && ['INCELEME', 'UCRETSIZ'].includes(hit.durum)) {
+          e.preventDefault();
+          openModal({ type: 'recalculate', row: hit });
+        }
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [dialog, drawerOpen, checkedIds.size, tab, visibleRows, focusedId, selectedId, caps]);
+
+  const hasActiveFilters = Boolean(
+    search || teacherFilter || studentFilter || dersFilter || typeFilter || railFilter,
+  );
+  const clearFilters = () => {
+    setSearch('');
+    setTeacherFilter('');
+    setStudentFilter('');
+    setDersFilter('');
+    setTypeFilter('');
+    setRailFilter('');
+  };
 
   const reasonRequired = dialog?.type === 'cancel' || dialog?.type === 'undo' || dialog?.type === 'restore';
   const viewOnly = dialog?.type === 'result' || dialog?.type === 'rules';
@@ -510,695 +698,588 @@ export default function HakedisTakibiClient() {
     {
       cancel: 'Hakedişi iptal et',
       undo: 'Hakediş onayını geri al',
-      recalculate: 'Hakedişi hesapla',
+      recalculate: 'Hakedişi yeniden hesapla',
       approve: 'Hakedişleri onayla',
       transfer: 'Bordro aktarım önizlemesi',
+      unapply: 'Bordrodan geri al',
+      multiRecalc: 'Açık ayları toplu hesapla',
       result: 'Onaylanamayan hakedişler',
       restore: 'Hakediş iptalini geri al',
       rules: 'Etkin ücret kuralları',
       seed: 'Kurum varsayılanlarını oluştur',
     }[dialog.type];
 
-  return (
-    <div className="od-scope od-hakedis">
-      {toastNode}
-
-      {/* 1. Yüksek Netlikli 4 KPI Özet Kartı */}
-      <div className="od-hk-cards">
-        {kpiCards.map((card) => (
-          <button
-            type="button"
-            key={card.label}
-            aria-pressed={card.active}
-            className={`od-hk-card${card.active ? ' is-active' : ''}`}
-            onClick={() => {
-              setStatus(card.active && card.filter !== '' ? '' : card.filter);
-              resetSelection();
-            }}
-          >
-            <span className="od-hk-kpi-label">{card.label}</span>
-            <strong className="od-hk-kpi-value">{card.value}</strong>
-            <span className="od-hk-kpi-sub">{card.sub}</span>
-          </button>
-        ))}
-      </div>
-
-      {/* 2. Tek Komut & Filtre Paneli */}
-      <section className="od-hk-panel" aria-label="Dönem ve filtreler">
-        <div className="od-hk-period">
-          <div className="od-hk-period-nav">
-            <button
-              type="button"
-              className="od-btn od-btn-secondary od-btn-icon"
-              aria-label="Önceki ay"
-              disabled={busy || (yil === 2000 && ay === 1)}
-              onClick={() => changePeriod(period.subtract(1, 'month'))}
-            >
-              <IconChevronLeft size={16} />
-            </button>
-            <strong className="od-hk-period-label">
-              {period.locale('tr').format('MMMM YYYY')}
-              {activeEgitimYili && (
-                <span className="od-hk-period-year">
-                  {activeEgitimYili.baslangic_yil}–{activeEgitimYili.bitis_yil}
-                </span>
-              )}
-            </strong>
-            <button
-              type="button"
-              className="od-btn od-btn-secondary od-btn-icon"
-              aria-label="Sonraki ay"
-              disabled={busy || (yil === 2100 && ay === 12)}
-              onClick={() => changePeriod(period.add(1, 'month'))}
-            >
-              <IconChevronRight size={16} />
-            </button>
-            <button
-              type="button"
-              className="od-btn od-btn-secondary od-btn-icon"
-              onClick={() => void load()}
-              disabled={!ready || busy || loading}
-              aria-label="Yenile"
-            >
-              <IconRefresh size={16} />
-            </button>
-          </div>
-
-          <Segmented
-            value={viewMode}
-            onChange={(next) => {
-              setViewMode(next);
-              if (
-                next === 'ogretmen' &&
-                pagination &&
-                !pagination.teacher_summary &&
-                pagination.filtered_count > rows.length
-              ) {
-                setForceUnpaginated(true);
-              } else if (next === 'defter' && forceUnpaginated) {
-                setForceUnpaginated(false);
-              }
-            }}
-            options={[
-              { value: 'defter', label: 'Oturum Defteri' },
-              {
-                value: 'ogretmen',
-                label:
-                  pagination?.teacher_summary ||
-                  !pagination ||
-                  pagination.filtered_count <= rows.length
-                    ? `Öğretmen Özeti (${teacherSummary.length})`
-                    : !filteredByUser && pagination.teachers
-                      ? `Öğretmen Özeti (${pagination.teachers.length})`
-                      : 'Öğretmen Özeti',
-              },
-            ]}
-          />
-
-          <div className="od-toolbar-spacer" />
-
-          <div className="od-hk-period-actions">
-            {caps?.can_manage && (
-              <button
-                type="button"
-                className="od-btn od-btn-secondary od-btn-sm"
-                disabled={controlsLocked || bulkRecalcBusy || !countInceleme}
-                onClick={() => void onBulkRecalculate()}
-                title="İnceleme gerekli bekleyen kayıtları güncel sözleşme ve ücret kurallarıyla yeniden hesaplar"
-              >
-                <IconRefresh size={14} /> {bulkRecalcBusy ? 'Hesaplanıyor…' : 'İncelemeleri Hesapla'}
-              </button>
-            )}
-            {caps?.can_manage && (
-              <button
-                type="button"
-                className="od-btn od-btn-secondary od-btn-sm"
-                onClick={() => void openRules()}
-                disabled={controlsLocked}
-              >
-                Ücret kuralları
-              </button>
-            )}
-            <button
-              type="button"
-              className="od-btn od-btn-secondary od-btn-sm"
-              onClick={() => void exportReport('xlsx')}
-              disabled={controlsLocked || !filtered.length}
-            >
-              <IconDownload size={14} /> Excel
-            </button>
-            <button
-              type="button"
-              className="od-btn od-btn-secondary od-btn-sm"
-              onClick={() => void exportReport('pdf')}
-              disabled={controlsLocked || !filtered.length}
-            >
-              <IconDownload size={14} /> PDF
-            </button>
-            {caps?.can_manage && (
-              <button
-                type="button"
-                className="od-btn od-btn-primary od-btn-sm"
-                onClick={() => void prepareTransfer()}
-                disabled={controlsLocked || !approvedCount}
-              >
-                {teacher ? 'Öğretmeni Bordroya Aktar' : 'Bordroya Aktar'} ({approvedCount})
-              </button>
-            )}
-          </div>
-        </div>
-
-        <div className="od-hk-filters">
-          <div className="od-search od-hk-search">
-            <IconSearch size={16} aria-hidden="true" />
-            <input
-              id={searchId}
-              aria-label="Hakediş ara"
-              placeholder="Öğretmen, öğrenci, ders veya açıklama ara…"
-              value={query}
-              onChange={(e) => {
-                setQuery(e.target.value);
-                resetSelection();
-              }}
-            />
-            {query && (
-              <button
-                type="button"
-                className="od-hk-clear-x"
-                aria-label="Aramayı temizle"
-                onClick={() => {
-                  setQuery('');
-                  resetSelection();
-                }}
-              >
-                <IconClose size={14} />
-              </button>
-            )}
-          </div>
-          <AuraSelect
-            size="sm"
-            ariaLabel="Öğretmen"
-            value={teacher}
-            onChange={(val) => {
-              setTeacher(val);
-              resetSelection();
-            }}
-            options={distinctOptions(
-              pagination?.teachers ?? rows.map((row) => [row.ogretmen, row.ogretmen_ad]),
-              'Tüm öğretmenler',
-            )}
-          />
-          <AuraSelect
-            size="sm"
-            ariaLabel="Öğrenci"
-            value={student}
-            onChange={(val) => {
-              setStudent(val);
-              resetSelection();
-            }}
-            options={distinctOptions(
-              pagination?.students ?? rows.map((row) => [row.ogrenci, row.ogrenci_ad || '']),
-              'Tüm öğrenciler',
-            )}
-          />
-          <AuraSelect
-            size="sm"
-            ariaLabel="Ders"
-            value={lesson}
-            onChange={(val) => {
-              setLesson(val);
-              resetSelection();
-            }}
-            options={distinctOptions(
-              pagination?.lessons.map(([id, name]) => [
-                id,
-                useKisaAd && name.kisa_ad ? name.kisa_ad : name.ad,
-              ]) ?? rows.map((row) => [row.ders, resolveDersLabel(row, useKisaAd)]),
-              'Tüm dersler',
-            )}
-          />
-          <AuraSelect
-            size="sm"
-            ariaLabel="Durum"
-            value={status}
-            onChange={(val) => {
-              setStatus(val);
-              resetSelection();
-            }}
-            options={statusOptions.map(([value, label]) => ({ value, label }))}
-          />
-          <div className="od-hk-filter-tail">
-            <button
-              type="button"
-              className={`od-btn od-btn-secondary od-btn-sm${useKisaAd ? ' is-active-pref' : ''}`}
-              aria-pressed={useKisaAd}
-              onClick={() => setUseKisaAd(!useKisaAd)}
-            >
-              {useKisaAd ? 'Kısa ad' : 'Uzun ad'}
-            </button>
-            {filteredByUser && (
-              <button
-                type="button"
-                className="od-btn od-btn-ghost od-btn-sm"
-                onClick={() => {
-                  setStatus('');
-                  setTeacher('');
-                  setStudent('');
-                  setLesson('');
-                  setQuery('');
-                  resetSelection();
-                }}
-              >
-                Temizle
-              </button>
-            )}
-          </div>
-        </div>
-      </section>
-
-      {bulkRecalcResult && bulkRecalcResult.gap_summary.length > 0 && (
-        <div className="od-hk-gap-banner" role="status">
-          <div className="od-hk-gap-head">
-            <strong>
-              Sözleşme / Tarife Eksiği Özeti ({bulkRecalcResult.still_review_count} inceleme kaydı)
-            </strong>
-            {!pathname?.startsWith('/muhasebe') && (
-              <Link
-                href={`/admin/personel/sozlesmeler/puantaj?yil=${yil}&ay=${ay}`}
-                className="od-btn od-btn-secondary od-btn-sm"
-              >
-                Personel Sözleşmeleri &amp; Puantaj →
-              </Link>
-            )}
-          </div>
-          <div className="od-hk-gap-list">
-            {bulkRecalcResult.gap_summary.map((gap) => (
-              <button
-                key={`${gap.ogretmen_id}:${gap.reason}`}
-                type="button"
-                className="od-hk-gap-pill"
-                title={gap.reason}
-                onClick={() => {
-                  setTeacher(String(gap.ogretmen_id));
-                  setStatus('INCELEME');
-                  resetSelection();
-                }}
-              >
-                <strong>{gap.ogretmen_ad}</strong> · {gap.count} ders ({gap.reason})
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
-
-      {caps?.can_approve && selectedRows.length > 0 && viewMode === 'defter' && (
-        <div className="od-bulk-bar">
-          <strong>
-            {selectedRows.length} seçili · {money.format(sumMoney(selectedRows))}
-          </strong>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button type="button" className="od-btn od-btn-secondary od-btn-sm" onClick={() => setSelected([])}>
-              Seçimi kaldır
-            </button>
-            <button
-              type="button"
-              className="od-btn od-btn-success od-btn-sm"
-              disabled={controlsLocked}
-              onClick={() => openModal({ type: 'approve', rows: selectedRows })}
-            >
-              Seçilenleri onayla
-            </button>
-          </div>
-        </div>
-      )}
-
-      {loadError ? (
-        <div className="od-banner-error" role="alert">
-          <IconAlertTriangle size={16} />
-          <span style={{ flex: 1 }}>{loadError}</span>
-          <button type="button" className="od-btn od-btn-secondary od-btn-sm" onClick={() => void load()}>
-            Tekrar dene
-          </button>
-        </div>
-      ) : (
-        <section className="od-card od-hk-table-card" aria-busy={loading} aria-label="Hakediş kayıtları">
-          <div className="od-card-header">
-            <h3>
-              {viewMode === 'ogretmen'
-                ? `${period.locale('tr').format('MMMM')} öğretmen özeti`
-                : `${period.locale('tr').format('MMMM')} oturum defteri`}
-            </h3>
-            {currentData && (
-              <span className="od-hk-count-meta" aria-live="polite">
-                {filteredCount} / {periodCount} kayıt ·{' '}
-                {money.format(
-                  pagination?.filtered_total ?? sumMoney(filtered.filter((row) => row.durum !== 'IPTAL')),
-                )}
-              </span>
-            )}
-          </div>
-
-          {loading || (!currentData && ready) ? (
-            <PageLoadingCard variant="inline" label="Hakediş kayıtları yükleniyor…" />
-          ) : !ready || !filtered.length ? (
-            <EmptyState
-              icon={<IconWallet size={24} />}
-              title={ready ? 'Kayıt bulunamadı' : 'Kurum ve şube seçin'}
-              description={
-                ready && periodCount
-                  ? 'Bu filtrelere uyan hakediş kaydı yok.'
-                  : 'Hakedişler seçili kurum, şube ve dönem için gösterilir.'
-              }
-            />
-          ) : viewMode === 'ogretmen' ? (
-            <div className="od-hk-table">
-              <table className="od-table">
-                <thead>
-                  <tr>
-                    <th scope="col">Öğretmen</th>
-                    <th scope="col" className="od-hk-desktop">Branş / Dersler</th>
-                    <th scope="col">Oturum &amp; Süre</th>
-                    <th scope="col" className="od-hk-desktop">Dağılım</th>
-                    <th scope="col">Toplam Hakediş</th>
-                    <th scope="col">İşlem</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {teacherSummary.map((t) => (
-                    <tr key={t.ogretmen}>
-                      <td>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                          <span
-                            className="od-avatar"
-                            style={{ width: 32, height: 32, fontSize: '0.72rem', background: avatarGradient(t.ogretmen) }}
-                            aria-hidden="true"
-                          >
-                            {initials(t.ogretmen_ad)}
-                          </span>
-                          <button
-                            type="button"
-                            className="od-hk-detail-link"
-                            onClick={() => {
-                              setTeacher(String(t.ogretmen));
-                              setViewMode('defter');
-                              resetSelection();
-                            }}
-                          >
-                            {t.ogretmen_ad}
-                          </button>
-                        </div>
-                      </td>
-                      <td className="od-hk-desktop">
-                        <span className="od-cell-muted">{Array.from(t.dersler).slice(0, 3).join(', ')}</span>
-                      </td>
-                      <td className="od-hk-num">
-                        <strong>{t.count}</strong> ders · {Math.round((t.sureDk / 60) * 10) / 10} sa
-                      </td>
-                      <td className="od-hk-desktop">
-                        <div className="od-hk-row-tools">
-                          {t.inceleme > 0 && <Badge tone="warning">{t.inceleme} inceleme</Badge>}
-                          {t.taslak > 0 && <Badge tone="info">{t.taslak} taslak</Badge>}
-                          {t.onayli > 0 && <Badge tone="success">{t.onayli} onaylı</Badge>}
-                          {t.bordro > 0 && <Badge tone="primary">{t.bordro} bordro</Badge>}
-                        </div>
-                      </td>
-                      <td className="od-price">{money.format(t.tutar / 100)}</td>
-                      <td>
-                        <button
-                          type="button"
-                          className="od-btn od-btn-secondary od-btn-sm"
-                          onClick={() => {
-                            setTeacher(String(t.ogretmen));
-                            setViewMode('defter');
-                            resetSelection();
-                          }}
-                        >
-                          Deftere Git
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : (
-            <>
-              <div className="od-hk-table">
-                <table className="od-table">
-                  <thead>
-                    <tr>
-                      {caps?.can_approve && (
-                        <th scope="col">
-                          <input
-                            type="checkbox"
-                            aria-label="Bu sayfadaki taslakları seç"
-                            checked={checked}
-                            ref={(element) => {
-                              if (element) element.indeterminate = partlyChecked;
-                            }}
-                            disabled={!selectable.length || controlsLocked}
-                            onChange={() => {
-                              const ids = selectable.map((row) => row.id);
-                              setSelected((previous) =>
-                                checked ? previous.filter((id) => !ids.includes(id)) : [...new Set([...previous, ...ids])],
-                              );
-                            }}
-                          />
-                        </th>
-                      )}
-                      <th scope="col">Ders ve öğretmen</th>
-                      <th scope="col" className="od-hk-desktop">Öğrenci</th>
-                      <th scope="col" className="od-hk-desktop">Birim ücret</th>
-                      <th scope="col">Tutar</th>
-                      <th scope="col">Durum ve işlemler</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {visibleRows.map((row) => {
-                      const unit = unitNames[row.hesap_detayi?.ucret_tipi || ''];
-                      return (
-                        <tr key={row.id}>
-                          {caps?.can_approve && (
-                            <td className="od-hk-check">
-                              {row.durum === 'TASLAK' && (
-                                <input
-                                  type="checkbox"
-                                  aria-label={`${rowTitle(row)} hakedişini seç`}
-                                  disabled={controlsLocked}
-                                  checked={selected.includes(row.id)}
-                                  onChange={() =>
-                                    setSelected((previous) =>
-                                      previous.includes(row.id)
-                                        ? previous.filter((id) => id !== row.id)
-                                        : [...previous, row.id],
-                                    )
-                                  }
-                                />
-                              )}
-                            </td>
-                          )}
-                          <td>
-                            <button
-                              type="button"
-                              className="od-hk-detail-link"
-                              onClick={() => setDetailRow(row)}
-                            >
-                              {row.ogretmen_ad}
-                            </button>
-                            <span className="od-hk-row-meta">
-                              {resolveDersLabel(row, useKisaAd)} · {dayjs(row.tarih).format('DD.MM')} {row.start_time} ·{' '}
-                              {row.sure_dk} dk
-                            </span>
-                          </td>
-                          <td className="od-hk-desktop">{row.ogrenci_ad || '—'}</td>
-                          <td className="od-hk-desktop od-hk-num">
-                            {money.format(row.birim_ucret)}
-                            {unit ? ` / ${unit}` : ''}
-                          </td>
-                          <td className="od-price">{money.format(row.tutar)}</td>
-                          <td>
-                            <div className="od-hk-row-tools">
-                              <Badge tone={hakedisDurumTone(row.durum)}>{row.durum_display}</Badge>
-                              {caps?.can_approve && row.durum === 'TASLAK' && (
-                                <button
-                                  type="button"
-                                  className="od-btn od-btn-success od-btn-sm"
-                                  disabled={controlsLocked}
-                                  onClick={() => openModal({ type: 'approve', rows: [row] })}
-                                >
-                                  Onayla
-                                </button>
-                              )}
-                              <button
-                                type="button"
-                                className="od-btn od-btn-secondary od-btn-sm"
-                                onClick={() => setDetailRow(row)}
-                              >
-                                Ayrıntı
-                              </button>
-                            </div>
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-              <div className="od-hk-pagination">
-                <button
-                  type="button"
-                  className="od-btn od-btn-secondary od-btn-sm"
-                  disabled={currentPage <= 1}
-                  onClick={() => setPage(currentPage - 1)}
-                >
-                  Önceki
-                </button>
-                <span className="od-hk-num">
-                  {currentPage} / {pageCount}
-                </span>
-                <button
-                  type="button"
-                  className="od-btn od-btn-secondary od-btn-sm"
-                  disabled={currentPage >= pageCount}
-                  onClick={() => setPage(currentPage + 1)}
-                >
-                  Sonraki
-                </button>
-              </div>
-            </>
-          )}
-        </section>
-      )}
-
-      {/* Slide-Over Hakediş Detay Çekmecesi */}
-      <Drawer
-        open={Boolean(detailRow)}
-        onClose={() => setDetailRow(null)}
-        wide
-        title={detailRow ? detailRow.ogretmen_ad : 'Hakediş Ayrıntısı'}
-        description={detailRow ? `${resolveDersLabel(detailRow, useKisaAd)} · ${dayjs(detailRow.tarih).format('DD.MM.YYYY')} ${detailRow.start_time}` : ''}
-        footer={
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, width: '100%', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-              {detailRow && caps?.can_manage && ['INCELEME', 'UCRETSIZ'].includes(detailRow.durum) && (
-                <button
-                  type="button"
-                  className="od-btn od-btn-secondary"
-                  onClick={() => openModal({ type: 'recalculate', row: detailRow })}
-                >
-                  Yeniden Hesapla
-                </button>
-              )}
-              {detailRow && caps?.can_approve && detailRow.manuel_iptal && (
-                <button
-                  type="button"
-                  className="od-btn od-btn-secondary"
-                  onClick={() => openModal({ type: 'restore', row: detailRow })}
-                >
-                  İptali Geri Al
-                </button>
-              )}
-              {detailRow && caps?.can_approve && detailRow.durum === 'ONAYLANDI' && (
-                <button
-                  type="button"
-                  className="od-btn od-btn-secondary"
-                  onClick={() => openModal({ type: 'undo', row: detailRow })}
-                >
-                  Onayı Geri Al
-                </button>
-              )}
-              {detailRow && caps?.can_approve && ['TASLAK', 'ONAYLANDI'].includes(detailRow.durum) && (
-                <button
-                  type="button"
-                  className="od-btn od-btn-danger"
-                  onClick={() => openModal({ type: 'cancel', row: detailRow })}
-                >
-                  Hakedişi İptal Et
-                </button>
-              )}
-            </div>
-            <button type="button" className="od-btn od-btn-primary" onClick={() => setDetailRow(null)}>
-              Kapat
-            </button>
-          </div>
+  const inspectorNode = (
+    <HakedisInspector
+      tab={tab}
+      inDrawer={isNarrow && drawerOpen}
+      yil={yil}
+      ay={ay}
+      isMuhasebe={isMuhasebe}
+      oturumHrefBase={oturumHrefBase}
+      detail={selectedDetail}
+      selectedTeacher={selectedTeacher}
+      selectedDrafts={selectedDrafts}
+      allRows={rows}
+      teacherAggregates={allTeachersFull}
+      distribution={distribution}
+      useKisaAd={useKisaAd}
+      canManage={caps.can_manage}
+      canApprove={caps.can_approve}
+      busy={busy}
+      bulkRecalcBusy={bulkRecalcBusy}
+      onCloseFocus={() => {
+        setSelectedId(null);
+        setSelectedTeacherId(null);
+        setDrawerOpen(false);
+      }}
+      onUncheckOne={(id) =>
+        setCheckedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        })
+      }
+      onClearChecked={() => setCheckedIds(new Set())}
+      onApproveRows={(list) => openModal({ type: 'approve', rows: list })}
+      onRecalculateOne={(row) => openModal({ type: 'recalculate', row })}
+      onBulkRecalculate={(tid) => void handleBulkRecalculate(tid)}
+      onDecision={(action, row) => openModal({ type: action, row })}
+      onPrepareTransfer={(tid) => void handlePrepareTransfer(tid)}
+      onUnapplyBordro={(bid) => openModal({ type: 'unapply', aylikHakedisId: bid })}
+      onPickTeacherFilter={(tid, st) => {
+        setTeacherFilter(String(tid));
+        if (st) {
+          setRailFilter(st as HakedisRailFilter);
+          setTab('kuyruk');
         }
-      >
-        {detailRow && (
-          <div className="od-form">
-            <div className="od-hk-drawer-kpis">
-              <div className="od-hk-drawer-kpi">
-                <span>Tutar</span>
-                <strong>{money.format(detailRow.tutar)}</strong>
-              </div>
-              <div className="od-hk-drawer-kpi">
-                <span>Ücretli Süre</span>
-                <strong>{detailRow.hesap_detayi?.ucretli_dakika ?? detailRow.sure_dk} dk</strong>
-              </div>
-              <div className="od-hk-drawer-kpi">
-                <span>Durum</span>
-                <div>
-                  <Badge tone={hakedisDurumTone(detailRow.durum)}>{detailRow.durum_display}</Badge>
-                </div>
+        setSelectedId(null);
+        setSelectedTeacherId(null);
+        setDrawerOpen(false);
+      }}
+      onOpenTeacherLedger={(tid) => {
+        setTeacherFilter(String(tid));
+        setTab('tumu');
+        setSelectedTeacherId(null);
+        setDrawerOpen(false);
+      }}
+    />
+  );
+
+  return (
+    <div ref={rootRef} className="od-scope owb-root">
+      <div className="owb-shell">
+        <HakedisToolbar
+          period={period}
+          onChangePeriod={changePeriod}
+          onJumpToPeriod={(y, m) => changePeriod(dayjs().year(y).month(m - 1).startOf('month'))}
+          openPeriods={openPeriods}
+          currentMonthMissingCount={currentMonthMissingCount}
+          tab={tab}
+          onTabChange={(next) => {
+            setTab(next);
+            setRailFilter('');
+            setCheckedIds(new Set());
+            setSelectedId(null);
+            setSelectedTeacherId(null);
+            setDrawerOpen(false);
+          }}
+          tabCounts={tabCounts}
+          distribution={distribution}
+          railFilter={railFilter}
+          onRailFilterChange={(f) => {
+            setRailFilter(f);
+            if (f && tab === 'ogretmenler') setTab('tumu');
+          }}
+          search={search}
+          onSearchChange={setSearch}
+          searchInputRef={searchInputRef}
+          teacherFilter={teacherFilter}
+          onTeacherFilterChange={setTeacherFilter}
+          studentFilter={studentFilter}
+          onStudentFilterChange={setStudentFilter}
+          dersFilter={dersFilter}
+          onDersFilterChange={setDersFilter}
+          typeFilter={typeFilter}
+          onTypeFilterChange={setTypeFilter}
+          availableTeachers={availableTeachers}
+          availableStudents={availableStudents}
+          availableDersler={availableDersler}
+          groupBy={groupBy}
+          onGroupByChange={(g) => {
+            setGroupBy(g);
+            saveHakedisGroup(g);
+          }}
+          useKisaAd={useKisaAd}
+          onToggleKisaAd={() => setUseKisaAd(!useKisaAd)}
+          canManage={caps.can_manage}
+          loading={loading}
+          busy={busy}
+          bulkRecalcBusy={bulkRecalcBusy}
+          hasRows={rows.length > 0}
+          hasActiveFilters={hasActiveFilters}
+          onClearFilters={clearFilters}
+          onBulkRecalculate={() => void handleBulkRecalculate()}
+          onOpenMultiRecalc={() => {
+            const months = openPeriods.filter((p) => p.missing_count > 0 || p.inceleme_count > 0);
+            setMultiSelectedKeys(new Set(months.map((m) => `${m.yil}-${m.ay}`)));
+            openModal({ type: 'multiRecalc', months });
+          }}
+          onOpenRules={() => void handleOpenRules()}
+          onExport={(fmt) => void handleExport(fmt)}
+          onRefresh={() => void load()}
+          onOpenMobileSummary={() => {
+            setSelectedId(null);
+            setSelectedTeacherId(null);
+            setDrawerOpen(true);
+          }}
+        />
+
+        {bulkRecalcResult && bulkRecalcResult.gap_summary.length > 0 && (
+          <div className="hkw-gap-box" role="status">
+            <div className="hkw-gap-head">
+              <strong>
+                Sözleşme / tarife eksiği sürüyor ({bulkRecalcResult.still_review_count} inceleme)
+              </strong>
+              <div style={{ display: 'inline-flex', gap: 6 }}>
+                {!isMuhasebe && (
+                  <Link href={`/admin/personel/sozlesmeler/puantaj?yil=${yil}&ay=${ay}`} className="owb-btn owb-btn-sm">
+                    Sözleşmeler &amp; Puantaj →
+                  </Link>
+                )}
+                <button
+                  type="button"
+                  className="owb-btn owb-btn-sm owb-btn-ghost"
+                  aria-label="Eksik özetini kapat"
+                  onClick={() => setBulkRecalcResult(null)}
+                >
+                  <X size={13} />
+                </button>
               </div>
             </div>
-
-            <dl className="od-hk-details">
-              <dt>Öğrenci</dt>
-              <dd>{detailRow.ogrenci_ad || '—'}</dd>
-              <dt>Hesaplama</dt>
-              <dd>
-                {money.format(detailRow.birim_ucret)}
-                {unitNames[detailRow.hesap_detayi?.ucret_tipi || ''] &&
-                  ` / ${unitNames[detailRow.hesap_detayi?.ucret_tipi || '']}`}{' '}
-                · {detailRow.hesap_detayi?.ucretli_dakika ?? detailRow.sure_dk} ücretli dakika
-              </dd>
-              <dt>Ücret kuralı</dt>
-              <dd>{ruleNames[detailRow.hesap_detayi?.mesai_modu || ''] || 'Kural bilgisi yok'}</dd>
-              <dt>Açıklama</dt>
-              <dd>{detailRow.aciklama || '—'}</dd>
-              {detailRow.hesap_detayi?.sozlesme_id && (
-                <>
-                  <dt>Sözleşme</dt>
-                  <dd>#{detailRow.hesap_detayi.sozlesme_id}</dd>
-                </>
-              )}
-              {detailRow.aylik_hakedis && (
-                <>
-                  <dt>Bordro</dt>
-                  <dd>
-                    {pathname?.startsWith('/muhasebe') ? (
-                      `Bordro #${detailRow.aylik_hakedis}`
-                    ) : (
-                      <Link
-                        href={`/admin/personel/sozlesmeler/puantaj?yil=${yil}&ay=${ay}&bordro=${detailRow.aylik_hakedis}`}
-                      >
-                        Bordro #{detailRow.aylik_hakedis}
-                      </Link>
-                    )}
-                  </dd>
-                </>
-              )}
-            </dl>
-
-            {Boolean(detailRow.islem_gecmisi?.length) && (
-              <div className="od-panel-section">
-                <div className="od-panel-section-title">İşlem Geçmişi</div>
-                <ul className="od-hk-dialog-list">
-                  {detailRow.islem_gecmisi?.map((event, index) => (
-                    <li key={index}>
-                      <strong>{event.islem}</strong> · {dayjs(event.zaman).format('DD.MM.YYYY HH:mm')}
-                      {event.kullanici_id && ` · Kullanıcı #${event.kullanici_id}`}
-                      {event.gerekce && ` · ${event.gerekce}`}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
+            <div className="hkw-open-chips">
+              {bulkRecalcResult.gap_summary.map((gap) => (
+                <button
+                  key={`${gap.ogretmen_id}:${gap.reason}`}
+                  type="button"
+                  className="hkw-period-chip"
+                  onClick={() => {
+                    setTeacherFilter(String(gap.ogretmen_id));
+                    setRailFilter('INCELEME');
+                    setTab('kuyruk');
+                  }}
+                >
+                  <strong>{gap.ogretmen_ad}</strong>
+                  <span>{gap.count} ders · {gap.reason}</span>
+                </button>
+              ))}
+            </div>
           </div>
         )}
+
+        <div className="owb-workspace">
+          <section id="hkw-workspace-panel" role="tabpanel" className="owb-main" aria-label="Hakediş listesi">
+            {isNarrow && tab !== 'ogretmenler' && selectedDrafts.length > 0 && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '8px 12px',
+                  borderBottom: '1px solid var(--owb-line-strong)',
+                  background: 'var(--owb-accent-soft)',
+                  fontSize: '0.79rem',
+                  fontWeight: 620,
+                  color: 'var(--owb-accent-ink)',
+                }}
+              >
+                <span>
+                  {selectedDrafts.length} taslak · {moneyFmt.format(sumHakedisMoney(selectedDrafts))}
+                </span>
+                <div style={{ display: 'inline-flex', gap: 6 }}>
+                  <button type="button" className="owb-btn owb-btn-sm owb-btn-ghost" onClick={() => setCheckedIds(new Set())}>
+                    Temizle
+                  </button>
+                  <button type="button" className="owb-btn owb-btn-sm owb-btn-done" onClick={() => openModal({ type: 'approve', rows: selectedDrafts })}>
+                    Onayla
+                  </button>
+                </div>
+              </div>
+            )}
+
+            {loadError ? (
+              <div className="owb-empty" role="alert">
+                <AlertTriangle size={24} strokeWidth={1.8} />
+                <h2>Hakedişler yüklenemedi</h2>
+                <p>{loadError}</p>
+                <button type="button" className="owb-btn owb-btn-sm" onClick={() => void load()}>
+                  Tekrar dene
+                </button>
+              </div>
+            ) : loading ? (
+              <div>
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <div key={i} className="owb-skel-row">
+                    <div className="owb-skel" style={{ width: 52 }} />
+                    <div className="owb-skel" style={{ width: `${55 + (i % 3) * 12}%` }} />
+                    <div className="owb-skel" />
+                  </div>
+                ))}
+              </div>
+            ) : tab === 'ogretmenler' ? (
+              teacherAggregates.length === 0 ? (
+                <div className="owb-empty">
+                  <Wallet size={24} strokeWidth={1.7} />
+                  <h2>Öğretmen kaydı bulunamadı</h2>
+                  <p>Seçili dönemde veya filtrede hakedişi bulunan öğretmen yok.</p>
+                  {hasActiveFilters && (
+                    <button type="button" className="owb-btn owb-btn-sm" onClick={clearFilters}>
+                      Filtreleri temizle
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <div>
+                  {teacherAggregates.map((t) => {
+                    const totalC = Math.max(t.count, 1);
+                    const isSel = selectedTeacherId === t.ogretmen;
+                    return (
+                      <div
+                        key={t.ogretmen}
+                        tabIndex={0}
+                        className={`hkw-teacher-row${isSel ? ' is-selected' : ''}`}
+                        onClick={() => openTeacher(t.ogretmen)}
+                        onKeyDown={(e) => {
+                          if (e.key === 'Enter' && e.target === e.currentTarget) {
+                            e.preventDefault();
+                            openTeacher(t.ogretmen);
+                          }
+                        }}
+                      >
+                        <span
+                          className="hkw-avatar"
+                          style={{ background: avatarGradient(t.ogretmen) }}
+                          aria-hidden="true"
+                        >
+                          {initials(t.ogretmen_ad)}
+                        </span>
+                        <div className="owb-row-main">
+                          <span className="owb-row-student">{t.ogretmen_ad}</span>
+                          <span className="owb-row-meta">
+                            <span className="owb-row-meta-item hkw-meta-ellipsis">
+                              {t.count} ders · {formatHours(t.sureDk)} · {t.dersler.slice(0, 3).join(', ')}
+                            </span>
+                          </span>
+                        </div>
+                        <div className="hkw-teacher-bar-col" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                          <div className="hkw-bar" aria-hidden="true">
+                            {t.inceleme > 0 && <span className="is-miss" style={{ width: `${(t.inceleme / totalC) * 100}%` }} />}
+                            {t.taslak > 0 && <span className="is-overdue" style={{ width: `${(t.taslak / totalC) * 100}%` }} />}
+                            {t.onayli > 0 && <span className="is-done" style={{ width: `${(t.onayli / totalC) * 100}%` }} />}
+                            {t.bordro > 0 && <span className="is-live" style={{ width: `${(t.bordro / totalC) * 100}%` }} />}
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.68rem', color: 'var(--owb-muted)' }}>
+                            {t.inceleme > 0 && <span>{t.inceleme} inc</span>}
+                            {t.taslak > 0 && <span>{t.taslak} taslak</span>}
+                            {t.onayli > 0 && <span>{t.onayli} onaylı</span>}
+                            {t.bordro > 0 && <span>{t.bordro} bordro</span>}
+                          </div>
+                        </div>
+                        <div className={`hkw-amount${t.tutar <= 0 ? ' is-zero' : ''}`}>
+                          {moneyFmt.format(t.tutar)}
+                        </div>
+                        <div className="owb-row-actions" onClick={(e) => e.stopPropagation()}>
+                          {caps.can_approve && t.draftRows.length > 0 && (
+                            <button
+                              type="button"
+                              className="owb-act is-approve"
+                              aria-label={`${t.ogretmen_ad} taslaklarını onayla`}
+                              onClick={() => openModal({ type: 'approve', rows: t.draftRows })}
+                            >
+                              <Check size={13} strokeWidth={2.3} /> Onayla ({t.draftRows.length})
+                            </button>
+                          )}
+                          {caps.can_manage && t.onayli > 0 && (
+                            <button
+                              type="button"
+                              className="owb-act"
+                              aria-label={`${t.ogretmen_ad} bordroya aktar`}
+                              onClick={() => void handlePrepareTransfer(t.ogretmen)}
+                            >
+                              <Send size={12} strokeWidth={2} /> Aktar
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )
+            ) : visibleRows.length === 0 ? (
+              <div className="owb-empty">
+                <Wallet size={24} strokeWidth={1.7} />
+                <h2>
+                  {hasActiveFilters
+                    ? 'Filtreye uygun hakediş kaydı yok'
+                    : tab === 'kuyruk'
+                      ? 'Bu ayda işlem bekleyen hakediş yok'
+                      : tab === 'bordro'
+                        ? 'Bordroya işlenmiş kayıt yok'
+                        : 'Kayıt bulunamadı'}
+                </h2>
+                <p>
+                  {hasActiveFilters
+                    ? 'Filtreleri temizleyerek tüm kayıtları görebilirsiniz.'
+                    : tab === 'kuyruk' && distribution.ucretsiz > 0
+                      ? `Bu dönemde ${distribution.ucretsiz} ücretsiz (mesai içi) kayıt Ücretsiz sekmesinde listeleniyor.`
+                      : 'Seçili dönemde hakediş kaydı bulunmuyor.'}
+                </p>
+                {hasActiveFilters && (
+                  <button type="button" className="owb-btn owb-btn-sm" onClick={clearFilters}>
+                    Filtreleri temizle
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div>
+                {sections.map((section) => {
+                  const draftIds = section.rows.filter((r) => r.durum === 'TASLAK').map((r) => r.id);
+                  const allDraftsChecked =
+                    caps.can_approve && draftIds.length > 0 && draftIds.every((id) => checkedIds.has(id));
+                  const isCollapsed = collapsed.has(section.key);
+                  const limit =
+                    limits[section.key] ?? (section.rows.length > 35 ? SECTION_STEP : section.rows.length);
+                  const visibleSectionRows = isCollapsed ? [] : section.rows.slice(0, limit);
+                  const remaining = section.rows.length - visibleSectionRows.length;
+
+                  return (
+                    <section className="owb-group" key={section.key}>
+                      <div
+                        className={`owb-group-head${section.tone === 'overdue' ? ' is-overdue' : section.tone === 'today' ? ' is-today' : ''}`}
+                      >
+                        <div className="owb-group-title-wrap">
+                          {caps.can_approve && draftIds.length > 0 && (
+                            <input
+                              type="checkbox"
+                              className="owb-check"
+                              checked={allDraftsChecked}
+                              aria-label={`${section.title} grubundaki tüm taslakları seç`}
+                              onChange={(e) =>
+                                setCheckedIds((prev) => {
+                                  const next = new Set(prev);
+                                  draftIds.forEach((id) =>
+                                    e.target.checked ? next.add(id) : next.delete(id),
+                                  );
+                                  return next;
+                                })
+                              }
+                            />
+                          )}
+                          <button
+                            type="button"
+                            className="owb-link-btn"
+                            style={{ padding: '2px 4px', gap: 5 }}
+                            aria-expanded={!isCollapsed}
+                            onClick={() =>
+                              setCollapsed((prev) => {
+                                const next = new Set(prev);
+                                if (next.has(section.key)) next.delete(section.key);
+                                else next.add(section.key);
+                                return next;
+                              })
+                            }
+                          >
+                            <span className={`owb-chevron${isCollapsed ? ' is-collapsed' : ''}`}>
+                              <ChevronDown size={14} strokeWidth={2.2} />
+                            </span>
+                            <h2 className="owb-group-title">{section.title}</h2>
+                          </button>
+                          <span className="owb-group-count">
+                            {section.rows.length} kayıt · {moneyFmt.format(sumHakedisMoney(section.rows.filter((r) => r.durum !== 'IPTAL')))}
+                          </span>
+                        </div>
+                      </div>
+
+                      {visibleSectionRows.map((r) => {
+                        const isSelected = selectedId === r.id;
+                        const isFocused = focusedId === r.id;
+                        const isChecked = checkedIds.has(r.id);
+
+                        return (
+                          <div
+                            key={r.id}
+                            data-hkw-row-id={r.id}
+                            tabIndex={0}
+                            className={`owb-row hkw-row${isSelected ? ' is-selected' : ''}${isFocused ? ' is-focused' : ''}`}
+                            onClick={() => openRow(r.id)}
+                            onKeyDown={(e) => {
+                              if (e.key === 'Enter' && e.target === e.currentTarget) {
+                                e.preventDefault();
+                                openRow(r.id);
+                              }
+                            }}
+                          >
+                            {caps.can_approve && r.durum === 'TASLAK' ? (
+                              <input
+                                type="checkbox"
+                                className="owb-check"
+                                checked={isChecked}
+                                aria-label={`${r.ogretmen_ad} ${r.tarih} taslağını seç`}
+                                onClick={(e) => e.stopPropagation()}
+                                onChange={() =>
+                                  setCheckedIds((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(r.id)) next.delete(r.id);
+                                    else next.add(r.id);
+                                    if (isNarrow && next.size >= 2) setDrawerOpen(true);
+                                    return next;
+                                  })
+                                }
+                              />
+                            ) : (
+                              <span aria-hidden="true" />
+                            )}
+
+                            <div className="owb-row-time">
+                              <span className="owb-row-date-sub">{dayjs(r.tarih).format('D MMM')}</span>
+                              <strong>{(r.start_time || '').slice(0, 5)}</strong>
+                              <span>{r.sure_dk} dk</span>
+                            </div>
+
+                            <span className={`owb-dot ${statusDotTone(r.durum)}`} aria-hidden="true" />
+
+                            <div className="owb-row-main">
+                              <span className="owb-row-student">{r.ogretmen_ad}</span>
+                              <span className="owb-row-meta">
+                                <span className="owb-row-meta-item">{resolveDersLabel(r, useKisaAd)}</span>
+                                {r.ogrenci_ad && (
+                                  <span className="owb-row-meta-item">· {r.ogrenci_ad}</span>
+                                )}
+                                {r.aciklama && r.durum !== 'TASLAK' && r.durum !== 'INCELEME' && (
+                                  <span
+                                    className="owb-row-meta-item hkw-meta-ellipsis"
+                                    title={r.aciklama}
+                                  >
+                                    · {r.aciklama}
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+
+                            <div className="owb-row-tags">
+                              <span
+                                className={`owb-tag ${statusTagTone(r.durum)}`}
+                                title={r.aciklama || r.durum_display}
+                              >
+                                {r.durum === 'INCELEME' ? shortReviewLabel(r) : r.durum_display}
+                              </span>
+                              {(() => {
+                                const partial = partialMesaiLabel(r);
+                                return partial ? (
+                                  <span className="owb-tag is-cancel">{partial}</span>
+                                ) : null;
+                              })()}
+                            </div>
+
+                            <div className={`hkw-amount${r.tutar <= 0 ? ' is-zero' : ''}`}>
+                              {moneyFmt.format(r.tutar)}
+                            </div>
+
+                            <div className="owb-row-actions" onClick={(e) => e.stopPropagation()}>
+                              {caps.can_approve && r.durum === 'TASLAK' && (
+                                <button
+                                  type="button"
+                                  className="owb-act is-approve"
+                                  aria-label={`Onayla — ${r.ogretmen_ad}`}
+                                  onClick={() => openModal({ type: 'approve', rows: [r] })}
+                                >
+                                  <Check size={13} strokeWidth={2.3} /> Onayla
+                                </button>
+                              )}
+                              {caps.can_manage && r.durum === 'INCELEME' && (
+                                <button
+                                  type="button"
+                                  className="owb-act"
+                                  aria-label={`Hesapla — ${r.ogretmen_ad}`}
+                                  onClick={() => openModal({ type: 'recalculate', row: r })}
+                                >
+                                  <RefreshCw size={12} strokeWidth={2.2} /> Hesapla
+                                </button>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+
+                      {!isCollapsed && section.rows.length > SECTION_STEP && (
+                        <div className="owb-more-bar">
+                          <span className="owb-tnum">
+                            {visibleSectionRows.length} / {section.rows.length} kayıt gösteriliyor
+                          </span>
+                          <div style={{ display: 'inline-flex', gap: 6 }}>
+                            {remaining > 0 && (
+                              <button
+                                type="button"
+                                className="owb-btn owb-btn-sm"
+                                onClick={() =>
+                                  setLimits((prev) => ({ ...prev, [section.key]: section.rows.length }))
+                                }
+                              >
+                                Tümünü aç ({section.rows.length})
+                              </button>
+                            )}
+                            {visibleSectionRows.length > SECTION_STEP && (
+                              <button
+                                type="button"
+                                className="owb-btn owb-btn-sm owb-btn-ghost"
+                                onClick={() => setLimits((prev) => ({ ...prev, [section.key]: SECTION_STEP }))}
+                              >
+                                Daralt
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )}
+                    </section>
+                  );
+                })}
+              </div>
+            )}
+          </section>
+
+          <div ref={inspectorColRef} className="owb-inspector-col">
+            <div className="owb-inspector-sticky">{inspectorNode}</div>
+          </div>
+        </div>
+
+        <footer className="owb-shortcut-strip" aria-label="Klavye kısayolları">
+          <span className="owb-shortcut-item"><kbd className="owb-kbd">J</kbd><kbd className="owb-kbd">K</kbd> Gez</span>
+          <span className="owb-shortcut-item"><kbd className="owb-kbd">O</kbd> Onayla</span>
+          <span className="owb-shortcut-item"><kbd className="owb-kbd">H</kbd> Hesapla</span>
+          <span className="owb-shortcut-item"><kbd className="owb-kbd">/</kbd> Ara</span>
+          <span className="owb-shortcut-item"><kbd className="owb-kbd">Esc</kbd> Kapat</span>
+        </footer>
+      </div>
+
+      {/* Responsive Drawer */}
+      <Drawer
+        open={isNarrow && drawerOpen}
+        onClose={() => setDrawerOpen(false)}
+        title={
+          tab !== 'ogretmenler' && selectedDrafts.length >= 2
+            ? `${selectedDrafts.length} taslak seçili`
+            : tab === 'ogretmenler' && selectedTeacher
+              ? selectedTeacher.ogretmen_ad
+              : selectedDetail
+                ? selectedDetail.ogretmen_ad
+                : 'Hakediş Özeti'
+        }
+      >
+        <div className="owb-root is-in-drawer">{inspectorNode}</div>
       </Drawer>
 
-      {/* Aura Pearl Glass Aksiyon / Onay Modalı (AntD Modal yerine) */}
+      {/* Modals for financial confirmations & rules */}
       <AppModal
         open={Boolean(dialog)}
         onClose={() => {
@@ -1226,12 +1307,12 @@ export default function HakedisTakibiClient() {
                 className={`od-btn ${dialog?.type === 'cancel' ? 'od-btn-danger-solid' : 'od-btn-primary'}`}
                 disabled={
                   busy ||
-                  !currentData ||
                   (reasonRequired && !reason.trim()) ||
+                  (dialog?.type === 'multiRecalc' && multiSelectedKeys.size === 0) ||
                   (dialog?.type === 'transfer' &&
                     (Boolean(dialog.preview.engeller.length) || !dialog.preview.satirlar.length))
                 }
-                onClick={() => void execute()}
+                onClick={() => void executeDialog()}
               >
                 {busy
                   ? 'İşleniyor…'
@@ -1239,7 +1320,11 @@ export default function HakedisTakibiClient() {
                     ? 'Bordroya Aktar'
                     : dialog?.type === 'approve'
                       ? 'Onayla'
-                      : 'Uygula'}
+                      : dialog?.type === 'unapply'
+                        ? 'Geri Al'
+                        : dialog?.type === 'multiRecalc'
+                          ? `Seçilen Ayları Hesapla (${multiSelectedKeys.size})`
+                          : 'Uygula'}
               </button>
             </>
           )
@@ -1247,12 +1332,14 @@ export default function HakedisTakibiClient() {
       >
         {dialogError && (
           <div className="od-banner-error" role="alert" style={{ marginBottom: 12 }}>
-            <IconAlertTriangle size={15} /> {dialogError}
+            <AlertTriangle size={15} /> {dialogError}
           </div>
         )}
-        {modalTargetRow && (
+        {dialog && 'row' in dialog && (
           <p style={{ marginTop: 0 }}>
-            <strong>{rowTitle(modalTargetRow)}</strong>
+            <strong>
+              {dialog.row.ogretmen_ad} · {resolveDersLabel(dialog.row, useKisaAd)} · {dayjs(dialog.row.tarih).format('DD.MM.YYYY')}
+            </strong>
           </p>
         )}
         {dialog?.type === 'rules' && (
@@ -1260,9 +1347,7 @@ export default function HakedisTakibiClient() {
             <ul className="od-hk-dialog-list">
               {dialog.rows.map((rule) => (
                 <li key={`${rule.oturum}:${rule.sozlesme}`}>
-                  <b>
-                    {rule.oturum} · {rule.sozlesme}
-                  </b>
+                  <b>{rule.oturum} · {rule.sozlesme}</b>
                   <br />
                   {rule.mesai} · {rule.kaynak} · Çevrimiçi {rule.online ? 'ücretli' : 'ücretsiz'}
                 </li>
@@ -1292,30 +1377,92 @@ export default function HakedisTakibiClient() {
             </label>
             <textarea
               id={reasonId}
+              name="hakedis-gerekce"
               rows={3}
               maxLength={500}
               value={reason}
               onChange={(e) => setReason(e.target.value)}
-              placeholder="Gerekçe yazın…"
+              placeholder="Gerekçe yazın (1–500 karakter)…"
             />
           </div>
         )}
         {dialog?.type === 'recalculate' && (
           <p>
-            Ders, bu tarihe uygun mevcut sözleşme ve ücret kurallarıyla hesaplanır. Geçmiş bir ders için tarifeyi doğrulayın.
+            Ders, bu tarihe uygun mevcut sözleşme ve ücret kurallarıyla yeniden hesaplanır.
           </p>
+        )}
+        {dialog?.type === 'unapply' && (() => {
+          const linked = rows.filter(
+            (r) => r.aylik_hakedis === dialog.aylikHakedisId && r.durum === 'BORDOYA_ISLENDI',
+          );
+          return (
+            <p>
+              <strong>Bordro #{dialog.aylikHakedisId}</strong> içindeki{' '}
+              {linked.length > 0 ? (
+                <>
+                  <strong>{linked.length} özel ders hakedişi ({moneyFmt.format(sumHakedisMoney(linked))})</strong>
+                </>
+              ) : (
+                'özel ders hakedişleri'
+              )}{' '}
+              geri alınarak <strong>Onaylandı</strong> durumuna döndürülür ve bordro toplamı yeniden hesaplanır.
+              Yalnızca henüz onaylanmamış/ödenmemiş bordrolarda çalışır.
+            </p>
+          );
+        })()}
+        {dialog?.type === 'multiRecalc' && (
+          <div className="od-form">
+            <p style={{ margin: 0 }}>
+              Seçili aylardaki kayıtsız <strong>İşlendi/Online</strong> oturumlar ve <strong>İnceleme</strong> kayıtları
+              mevcut sözleşme/ücret kurallarıyla hesaplanır. Onay adımı size aittir; otomatik onay yapılmaz.
+            </p>
+            <div className="hkw-multi-list">
+              {dialog.months.map((m) => {
+                const k = `${m.yil}-${m.ay}`;
+                const checked = multiSelectedKeys.has(k);
+                return (
+                  <label key={k} className="hkw-multi-item">
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        onChange={(e) =>
+                          setMultiSelectedKeys((prev) => {
+                            const next = new Set(prev);
+                            if (e.target.checked) next.add(k);
+                            else next.delete(k);
+                            return next;
+                          })
+                        }
+                      />
+                      <strong>{monthShortLabel(m.yil, m.ay)}</strong>
+                    </span>
+                    <span style={{ fontSize: '0.78rem', color: 'var(--owb-muted)', fontVariantNumeric: 'tabular-nums' }}>
+                      {[
+                        m.missing_count > 0 ? `${m.missing_count} kayıtsız` : '',
+                        m.inceleme_count > 0 ? `${m.inceleme_count} inceleme` : '',
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </span>
+                  </label>
+                );
+              })}
+            </div>
+          </div>
         )}
         {dialog?.type === 'approve' && (
           <>
             <p>
               <strong>
-                {dialog.rows.length} kayıt · {money.format(sumMoney(dialog.rows))}
+                {dialog.rows.length} kayıt · {moneyFmt.format(sumHakedisMoney(dialog.rows))}
               </strong>
             </p>
             <ul className="od-hk-dialog-list">
-              {dialog.rows.map((row) => (
-                <li key={row.id}>
-                  {rowTitle(row)} · {money.format(row.tutar)}
+              {dialog.rows.map((r) => (
+                <li key={r.id}>
+                  {r.ogretmen_ad} · {resolveDersLabel(r, useKisaAd)} · {dayjs(r.tarih).format('DD.MM.YYYY')} ·{' '}
+                  {moneyFmt.format(r.tutar)}
                 </li>
               ))}
             </ul>
@@ -1325,7 +1472,7 @@ export default function HakedisTakibiClient() {
           <ul className="od-hk-dialog-list">
             {dialog.failures.map(({ row, error }) => (
               <li key={row.id}>
-                <b>{rowTitle(row)}</b>
+                <b>{row.ogretmen_ad} · {dayjs(row.tarih).format('DD.MM.YYYY')}</b>
                 <br />
                 {error}
               </li>
@@ -1337,30 +1484,57 @@ export default function HakedisTakibiClient() {
             <p style={{ margin: 0 }}>
               {period.locale('tr').format('MMMM YYYY')} · {dialog.teacher ? 'Seçili öğretmen' : 'Tüm öğretmenler'} ·{' '}
               <strong>
-                {money.format(dialog.preview.satirlar.reduce((total, row) => total + Number(row.tutar), 0))}
+                {moneyFmt.format(dialog.preview.satirlar.reduce((s, r) => s + Number(r.tutar), 0))}
               </strong>
             </p>
             {dialog.preview.satirlar.length > 0 && (
               <ul className="od-hk-dialog-list">
-                {dialog.preview.satirlar.map((row) => (
-                  <li key={row.sozlesme_id}>
-                    <strong>{row.ogretmen}</strong> · {row.adet} kayıt · {money.format(Number(row.tutar))} ·{' '}
-                    {row.bordro_id ? `Bordro #${row.bordro_id}` : 'Yeni bordro'}
+                {dialog.preview.satirlar.map((r) => (
+                  <li key={r.sozlesme_id}>
+                    <strong>{r.ogretmen}</strong> · {r.adet} kayıt · {moneyFmt.format(Number(r.tutar))} ·{' '}
+                    {r.bordro_id ? `Bordro #${r.bordro_id}` : 'Yeni bordro'}
                   </li>
                 ))}
               </ul>
             )}
-            {dialog.preview.engeller.map((row, index) => (
-              <div key={index} className="od-banner-error" role="alert">
-                <IconAlertTriangle size={15} /> {row.ogretmen} · {row.neden}
+            {dialog.preview.engeller.map((e, i) => (
+              <div key={i} className="od-banner-error" role="alert">
+                <AlertTriangle size={15} /> {e.ogretmen} · {e.neden}
               </div>
             ))}
             {!dialog.preview.satirlar.length && !dialog.preview.engeller.length && (
-              <p className="od-cell-muted">Aktarılabilir kayıt bulunamadı.</p>
+              <p className="od-cell-muted">Aktarılabilir onaylı kayıt bulunamadı.</p>
             )}
           </div>
         )}
       </AppModal>
+
+      {/* Toast */}
+      {toastMounted &&
+        toast &&
+        createPortal(
+          <div
+            key={toast.id}
+            role="status"
+            aria-live="polite"
+            className={`owb-toast${toast.tone === 'error' ? ' is-error' : ''}`}
+            style={{ ['--owb-toast-ms' as string]: `${toast.durationMs}ms` }}
+          >
+            <div className="owb-toast-body">
+              <span className="owb-toast-msg">{toast.message}</span>
+              <button
+                type="button"
+                className="owb-toast-close"
+                aria-label="Bildirimi kapat"
+                onClick={() => setToast(null)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+            {toast.tone !== 'error' && <div className="owb-toast-bar" />}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

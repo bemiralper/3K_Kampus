@@ -246,7 +246,7 @@ class OturumWorkbenchTests(TestCase):
             telafi_durumu=TelafiDurumu.BEKLENIYOR,
         )
         with patch('apps.ozel_ders.services.conflict_service.blocked_holiday_dates', return_value=set()):
-            with self.assertNumQueries(5):
+            with self.assertNumQueries(10):
                 suggestions = oturum_service.suggest_telafi_slots(
                     missed.id, kurum_id=self.kurum.id, sube_id=self.sube.id, limit=5,
                 )
@@ -373,6 +373,296 @@ class OturumWorkbenchTests(TestCase):
         with override_settings(DEBUG=False, CSRF_TRUSTED_ORIGINS=['http://localhost:3000']):
             req_ipad_prod = rf.post('/api/test/', HTTP_ORIGIN='http://192.168.0.15:3000')
             self.assertFalse(mw._origin_verified(req_ipad_prod))
+
+    def test_vazgec_telafi_requires_gerekce_for_ogretmen_gelmedi(self):
+        o = self._oturum(
+            session_date=date.today() - timedelta(days=3),
+            durum=OturumDurumu.OGRETMEN_GELMEDI,
+            telafi_durumu=TelafiDurumu.BEKLENIYOR,
+        )
+        with self.assertRaises(OzelDersError) as ctx:
+            oturum_service.vazgec_telafi(
+                o.id, kurum_id=self.kurum.id, sube_id=self.sube.id, gerekce='   ',
+            )
+        self.assertEqual(ctx.exception.code, 'gerekce')
+        o.refresh_from_db()
+        self.assertEqual(o.telafi_durumu, TelafiDurumu.BEKLENIYOR)
+
+        # Gerekçe ile kabul edilir ve aktör + gerekçe audit notuna yazılır
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        actor = User.objects.create_user(username='telafi_admin', password='x', first_name='Ece', last_name='Yılmaz')
+        updated = oturum_service.vazgec_telafi(
+            o.id, kurum_id=self.kurum.id, sube_id=self.sube.id,
+            gerekce='Öğrenci taşınacağı için kapatıldı', user=actor,
+        )
+        self.assertEqual(updated.telafi_durumu, TelafiDurumu.VAZGECILDI)
+        self.assertIn('Telafiden vazgeçildi (Ece Yılmaz', updated.notes)
+        self.assertIn('Öğrenci taşınacağı için kapatıldı', updated.notes)
+
+    def test_vazgec_telafi_toplu_mixed_atomic_rollback_without_gerekce(self):
+        o_ogr = self._oturum(
+            session_date=date.today() - timedelta(days=10),
+            start_time=time(10, 0),
+            end_time=time(11, 0),
+            durum=OturumDurumu.OGRENCI_GELMEDI,
+            telafi_durumu=TelafiDurumu.BEKLENIYOR,
+        )
+        o_ogrt = self._oturum(
+            session_date=date.today() - timedelta(days=10),
+            start_time=time(12, 0),
+            end_time=time(13, 0),
+            durum=OturumDurumu.OGRETMEN_GELMEDI,
+            telafi_durumu=TelafiDurumu.BEKLENIYOR,
+        )
+        with self.assertRaises(OzelDersError) as ctx:
+            oturum_service.vazgec_telafi_toplu(
+                [o_ogr.id, o_ogrt.id], kurum_id=self.kurum.id, sube_id=self.sube.id, gerekce='',
+            )
+        self.assertEqual(ctx.exception.code, 'gerekce')
+        o_ogr.refresh_from_db()
+        o_ogrt.refresh_from_db()
+        self.assertEqual(o_ogr.telafi_durumu, TelafiDurumu.BEKLENIYOR)
+        self.assertEqual(o_ogrt.telafi_durumu, TelafiDurumu.BEKLENIYOR)
+
+    def test_geri_al_telafi_vazgec_restores_and_validates_state(self):
+        from django.contrib.auth import get_user_model
+        User = get_user_model()
+        actor = User.objects.create_user(username='restore_admin', password='x', first_name='Can', last_name='Demir')
+        o = self._oturum(
+            session_date=date.today() - timedelta(days=7),
+            durum=OturumDurumu.OGRENCI_GELMEDI,
+            telafi_durumu=TelafiDurumu.VAZGECILDI,
+            notes='İlk kayıt',
+        )
+        restored = oturum_service.geri_al_telafi_vazgec(
+            o.id, kurum_id=self.kurum.id, sube_id=self.sube.id, user=actor,
+        )
+        self.assertEqual(restored.telafi_durumu, TelafiDurumu.BEKLENIYOR)
+        self.assertIn('İlk kayıt', restored.notes)
+        self.assertIn('Telafi borcu yeniden açıldı (Can Demir', restored.notes)
+
+        # BEKLENIYOR kaydı tekrar geri alınamaz
+        with self.assertRaises(OzelDersError) as ctx:
+            oturum_service.geri_al_telafi_vazgec(
+                o.id, kurum_id=self.kurum.id, sube_id=self.sube.id, user=actor,
+            )
+        self.assertEqual(ctx.exception.code, 'telafi_durumu')
+
+    def test_serialize_oturum_contact_fields_detail_only(self):
+        o = self._oturum(
+            session_date=date.today() - timedelta(days=2),
+            durum=OturumDurumu.OGRENCI_GELMEDI,
+            telafi_durumu=TelafiDurumu.BEKLENIYOR,
+        )
+        list_payload = oturum_service.serialize_oturum(o, include_bildirimler=False)
+        self.assertNotIn('veli_iletisim', list_payload)
+        self.assertNotIn('ogrenci_tel', list_payload)
+
+        fake_veli = type('V', (), {
+            'id': 99,
+            'tam_ad': 'Ayşe Kaya',
+            'get_veli_turu_display': lambda self: 'Anne',
+        })()
+        with patch(
+            'apps.ogrenci.application.veli_contact.list_outbound_veliler',
+            return_value=[(fake_veli, '05551112233')],
+        ):
+            detail_payload = oturum_service.serialize_oturum(o, include_bildirimler=True)
+        self.assertEqual(detail_payload['veli_iletisim'], [{
+            'id': 99, 'ad': 'Ayşe Kaya', 'yakinlik': 'Anne', 'phone': '05551112233',
+        }])
+        self.assertIn('ogrenci_tel', detail_payload)
+
+    def _academic_fixture(self):
+        from apps.academic.domain.schedule_template import ScheduleTemplate
+        from apps.academic.domain.timeslot import SlotType, TimeSlot
+        from apps.egitim_tanimlari.models import SinifSeviyesi
+        from apps.sinif.domain.models import Sinif
+        from apps.term.domain.models import Term
+
+        seviye = SinifSeviyesi.objects.create(kurum=self.kurum, sube=self.sube, ad='11', kod='11-WB', sira=1, aktif_mi=True)
+        sinif = Sinif.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.ey, ad='11-A', sinif_seviyesi=seviye, aktif_mi=True,
+        )
+        term = Term.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.ey,
+            name='Güz', code='GUZ-WB', start_date=date(2026, 9, 1), end_date=date(2027, 6, 30), is_active=True,
+        )
+        tpl = ScheduleTemplate.objects.create(kurum=self.kurum, sube=self.sube, name='WB TPL')
+        slot_15 = TimeSlot.objects.create(
+            schedule_template=tpl, slot_type=SlotType.LESSON, name='15',
+            start_time=time(15, 0), end_time=time(16, 0), order=1,
+        )
+        slot_16 = TimeSlot.objects.create(
+            schedule_template=tpl, slot_type=SlotType.LESSON, name='16',
+            start_time=time(16, 0), end_time=time(17, 0), order=2,
+        )
+        return sinif, term, tpl, slot_15, slot_16
+
+    def test_suggest_telafi_slots_skips_student_class_lessons(self):
+        from apps.academic.domain.lesson_session import LessonSession
+        from apps.academic.domain.student_class_placement import StudentClassPlacement
+
+        sinif, term, _tpl, slot_15, _slot_16 = self._academic_fixture()
+        StudentClassPlacement.objects.create(
+            academic_year=self.ey, term=term, student=self.ogrenci, classroom=sinif, is_active=True,
+        )
+        tomorrow = date.today() + timedelta(days=1)
+        missed = self._oturum(
+            session_date=date.today() - timedelta(days=1),
+            start_time=time(15, 0), end_time=time(16, 0),
+            durum=OturumDurumu.OGRENCI_GELMEDI, telafi_durumu=TelafiDurumu.BEKLENIYOR,
+        )
+        # Öğrencinin sınıf dersi yarın 15:00–16:00 (başka öğretmen t2 giriyor)
+        LessonSession.objects.create(
+            egitim_yili=self.ey, term=term, timeslot=slot_15, sinif=sinif,
+            ders=self.ders, ogretmen=self.t2, session_date=tomorrow,
+            start_time=time(15, 0), end_time=time(16, 0), status='SCHEDULED',
+        )
+        with patch('apps.ozel_ders.services.conflict_service.blocked_holiday_dates', return_value=set()):
+            suggestions = oturum_service.suggest_telafi_slots(
+                missed.id, kurum_id=self.kurum.id, sube_id=self.sube.id, limit=5,
+            )
+        tomorrow_pick = next((s for s in suggestions if s['session_date'] == tomorrow.isoformat()), None)
+        self.assertIsNotNone(tomorrow_pick)
+        self.assertNotEqual(tomorrow_pick['start_time'], '15:00')
+
+    def test_suggest_telafi_slots_respects_substitute_teacher_and_scope(self):
+        from apps.kurum.domain.models import Kurum
+        from apps.ogrenci.domain.models import Ogrenci
+        from apps.personel.domain.models import Personel
+
+        other_student = Ogrenci.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Ece', soyad='Yıldız', aktif_mi=True,
+        )
+        tomorrow = date.today() + timedelta(days=1)
+        missed = self._oturum(
+            session_date=date.today() - timedelta(days=1),
+            start_time=time(15, 0), end_time=time(16, 0),
+            ogretmen=self.t1,
+            durum=OturumDurumu.OGRETMEN_GELMEDI, telafi_durumu=TelafiDurumu.BEKLENIYOR,
+        )
+        # t1 yarın 15:00'te BAŞKA öğrenciyle dolu; t2 ise 15:00'te boş!
+        self._oturum(
+            session_date=tomorrow, start_time=time(15, 0), end_time=time(16, 0),
+            ogretmen=self.t1, ogrenci=other_student,
+        )
+        with patch('apps.ozel_ders.services.conflict_service.blocked_holiday_dates', return_value=set()):
+            s_t1 = oturum_service.suggest_telafi_slots(
+                missed.id, kurum_id=self.kurum.id, sube_id=self.sube.id, ogretmen_id=self.t1.id, limit=5,
+            )
+            s_t2 = oturum_service.suggest_telafi_slots(
+                missed.id, kurum_id=self.kurum.id, sube_id=self.sube.id, ogretmen_id=self.t2.id, limit=5,
+            )
+        self.assertNotEqual(
+            next(s['start_time'] for s in s_t1 if s['session_date'] == tomorrow.isoformat()), '15:00',
+        )
+        self.assertEqual(
+            next(s['start_time'] for s in s_t2 if s['session_date'] == tomorrow.isoformat()), '15:00',
+        )
+
+        # Başka kurumdaki öğretmen reddedilir
+        from apps.sube.domain.models import Sube
+        other_kurum = Kurum.objects.create(ad='Başka Kurum', kod='BSK-WB')
+        other_sube = Sube.objects.create(kurum=other_kurum, ad='Başka Şube', kod='BSKS-WB')
+        foreign_teacher = Personel.objects.create(
+            kurum=other_kurum, sube=other_sube, ad='Yabancı', soyad='Öğrt', aktif_mi=True,
+        )
+        with self.assertRaises(OzelDersError):
+            oturum_service.suggest_telafi_slots(
+                missed.id, kurum_id=self.kurum.id, sube_id=self.sube.id, ogretmen_id=foreign_teacher.id,
+            )
+
+    def test_suggest_telafi_slots_respects_contract_off_day_and_hours(self):
+        from decimal import Decimal
+        from apps.personel.domain.sozlesme_models import (
+            PersonelSozlesme,
+            SozlesmeDurumu,
+            SozlesmeMesaiSaati,
+            SozlesmeTuru,
+        )
+
+        tomorrow = date.today() + timedelta(days=1)
+        day2 = date.today() + timedelta(days=2)
+        soz = PersonelSozlesme.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.ey, personel=self.t1,
+            sozlesme_turu=SozlesmeTuru.TAM_ZAMANLI, durum=SozlesmeDurumu.AKTIF,
+            baslangic_tarihi=date.today() - timedelta(days=30),
+            bitis_tarihi=date.today() + timedelta(days=30),
+            haftalik_izin_gunleri=[tomorrow.isoweekday()],
+            net_maas=Decimal('30000'),
+        )
+        # day2 yalnızca 09:00–13:00 arası çalışma saati
+        SozlesmeMesaiSaati.objects.create(
+            sozlesme=soz, gun=day2.isoweekday(), baslangic=time(9, 0), bitis=time(13, 0), aktif=True,
+        )
+        # Diğer günler açık olsun (09:00–21:00)
+        for g in range(1, 8):
+            if g != day2.isoweekday():
+                SozlesmeMesaiSaati.objects.create(
+                    sozlesme=soz, gun=g, baslangic=time(9, 0), bitis=time(21, 0), aktif=True,
+                )
+
+        missed = self._oturum(
+            session_date=date.today() - timedelta(days=1),
+            start_time=time(16, 0), end_time=time(17, 0),
+            durum=OturumDurumu.OGRETMEN_GELMEDI, telafi_durumu=TelafiDurumu.BEKLENIYOR,
+        )
+        with patch('apps.ozel_ders.services.conflict_service.blocked_holiday_dates', return_value=set()):
+            suggestions = oturum_service.suggest_telafi_slots(
+                missed.id, kurum_id=self.kurum.id, sube_id=self.sube.id, limit=5,
+            )
+        dates = [s['session_date'] for s in suggestions]
+        self.assertNotIn(tomorrow.isoformat(), dates)
+        day2_pick = next((s for s in suggestions if s['session_date'] == day2.isoformat()), None)
+        self.assertIsNotNone(day2_pick)
+        self.assertLessEqual(day2_pick['end_time'], '13:00')
+
+    def test_suggest_telafi_slots_respects_teacher_availability_set(self):
+        from apps.academic.domain.teacher_availability import (
+            AvailabilityKind,
+            SlotAvailabilityStatus,
+            TeacherAvailabilityCalendar,
+            TeacherAvailabilityCell,
+            TeacherAvailabilitySet,
+        )
+        from apps.academic.domain.weekly_cycle import ProgramTipi, WeeklyCycle
+        from apps.academic.domain.weekly_day import WeeklyDay
+
+        _sinif, _term, tpl, slot_15, slot_16 = self._academic_fixture()
+        cycle = WeeklyCycle.objects.create(
+            kurum=self.kurum, sube=self.sube, schedule_template=tpl,
+            name='WB Birebir', program_tipi=ProgramTipi.BIREBIR, is_active=True,
+        )
+        tomorrow = date.today() + timedelta(days=1)
+        dow = tomorrow.isoweekday() - 1
+        WeeklyDay.objects.create(
+            weekly_cycle=cycle, schedule_template=tpl, day_of_week=dow, name='Gün', order=1,
+        )
+        av_set = TeacherAvailabilitySet.objects.create(
+            kurum=self.kurum, sube=self.sube, personel=self.t1,
+            kind=AvailabilityKind.DEFAULT, is_active=True,
+        )
+        TeacherAvailabilityCalendar.objects.create(availability_set=av_set, weekly_cycle=cycle)
+        # Sadece 16:00–17:00 müsait; 15:00–16:00 kapalı (kayıt yok = kapalı)
+        TeacherAvailabilityCell.objects.create(
+            availability_set=av_set, weekly_cycle=cycle, day_of_week=dow,
+            timeslot=slot_16, status=SlotAvailabilityStatus.AVAILABLE,
+        )
+
+        missed = self._oturum(
+            session_date=date.today() - timedelta(days=1),
+            start_time=time(15, 0), end_time=time(16, 0),
+            durum=OturumDurumu.OGRETMEN_GELMEDI, telafi_durumu=TelafiDurumu.BEKLENIYOR,
+        )
+        with patch('apps.ozel_ders.services.conflict_service.blocked_holiday_dates', return_value=set()):
+            suggestions = oturum_service.suggest_telafi_slots(
+                missed.id, kurum_id=self.kurum.id, sube_id=self.sube.id, limit=5,
+            )
+        tomorrow_pick = next((s for s in suggestions if s['session_date'] == tomorrow.isoformat()), None)
+        self.assertIsNotNone(tomorrow_pick)
+        self.assertEqual(tomorrow_pick['start_time'], '16:00')
 
 
 

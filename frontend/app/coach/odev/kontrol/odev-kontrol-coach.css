@@ -3675,8 +3675,8 @@
   border-radius: 24px !important;
   border: 1px solid var(--aura-glass-border) !important;
   background: var(--aura-glass-strong) !important;
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: 0 28px 64px -20px rgba(15, 23, 42, 0.34) !important;
   max-width: calc(100vw - 24px) !important;
 }

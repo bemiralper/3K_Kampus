@@ -2537,8 +2537,8 @@ html[data-coach-theme="dark"] .coach-shell .coach-topbar .uad-panel {
 .coach-action-sheet-overlay,
 .coach-drawer-overlay {
   background: rgba(5, 10, 20, 0.55) !important;
-  backdrop-filter: blur(8px) !important;
-  -webkit-backdrop-filter: blur(8px) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .coach-action-sheet,
@@ -2738,8 +2738,8 @@ html[data-coach-theme="dark"] .coach-action-sheet [class*="degerlendirme"] butto
 
 .chat-drawer-overlay {
   background: rgba(5, 10, 20, 0.5) !important;
-  backdrop-filter: blur(6px) !important;
-  -webkit-backdrop-filter: blur(6px) !important;
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
 }
 
 @media (min-width: 768px) {

@@ -317,11 +317,6 @@
   .bs-badge.is-live::before{ animation: none; }}
 
 /* ---------- portal açılır panel (filtre seçenekleri / filtre ekle) ---------- */
-html.bs-pop-lock, html.bs-pop-lock body, html.bs-pop-lock .app-main, html.bs-pop-lock .app-content, html.bs-pop-lock .coach-main, html.bs-pop-lock .coach-content{
-  overflow: hidden !important;
-  overscroll-behavior: none;
-}
-
 .bs-pop{
   z-index: 1000;
   background: #fff;
@@ -457,11 +452,6 @@ html.bs-pop-lock, html.bs-pop-lock body, html.bs-pop-lock .app-main, html.bs-pop
 .is-sheet .bs-pop-row, .is-sheet .bs-pop-opt{ padding-top: 12px; padding-bottom: 12px; }
 
 /* Alıcılar penceresi — arka plan kilitli, yalnızca liste kayar */
-html.bs-rcpt-lock, html.bs-rcpt-lock body, html.bs-rcpt-lock .app-main, html.bs-rcpt-lock .app-content, html.bs-rcpt-lock .coach-main, html.bs-rcpt-lock .coach-content{
-  overflow: hidden !important;
-  overscroll-behavior: none;
-}
-
 .bs-rcpt-back{
   position: fixed;
   inset: 0;
@@ -580,6 +570,7 @@ html.bs-rcpt-lock, html.bs-rcpt-lock body, html.bs-rcpt-lock .app-main, html.bs-
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 .bs-rcpt-empty{
   margin: 0;

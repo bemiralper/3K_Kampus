@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatPhone } from "@/lib/phone-format";
+import { useModalScrollLock } from "@/hooks/useModalScrollLock";
 import { createPortal } from "react-dom";
 import {
   AudienceDeliverabilityFilter,
@@ -90,16 +91,10 @@ export default function RecipientsModal({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
+  useModalScrollLock(true);
+
   useEffect(() => {
     prevFocusRef.current = document.activeElement as HTMLElement | null;
-    const html = document.documentElement;
-    const locked: HTMLElement[] = [html, document.body];
-    document.querySelectorAll(".app-main, .app-content, .coach-main, .coach-content, .muhasebe-main, .muhasebe-content").forEach((el) => {
-      locked.push(el as HTMLElement);
-    });
-    const previous = locked.map((el) => el.style.overflow);
-    html.classList.add("bs-rcpt-lock");
-    locked.forEach((el) => { el.style.overflow = "hidden"; });
 
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented) return;
@@ -114,33 +109,11 @@ export default function RecipientsModal({
       event.preventDefault();
       onCloseRef.current();
     };
-    const stopBackgroundScroll = (event: WheelEvent | TouchEvent) => {
-      const node = event.target instanceof Element
-        ? event.target
-        : event.target instanceof Node
-          ? event.target.parentElement
-          : null;
-      const scroller = node?.closest(".bs-rcpt-list, .tg-people-list");
-      if (!(scroller instanceof HTMLElement)) {
-        event.preventDefault();
-        return;
-      }
-      if (!(event instanceof WheelEvent)) return;
-      const atTop = scroller.scrollTop <= 0 && event.deltaY < 0;
-      const atBottom = scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 1 && event.deltaY > 0;
-      if (atTop || atBottom || scroller.scrollHeight <= scroller.clientHeight) event.preventDefault();
-    };
     window.addEventListener("keydown", onKey);
-    document.addEventListener("wheel", stopBackgroundScroll, { passive: false, capture: true });
-    document.addEventListener("touchmove", stopBackgroundScroll, { passive: false, capture: true });
     dialogRef.current?.focus();
 
     return () => {
-      html.classList.remove("bs-rcpt-lock");
-      locked.forEach((el, index) => { el.style.overflow = previous[index]; });
       window.removeEventListener("keydown", onKey);
-      document.removeEventListener("wheel", stopBackgroundScroll, true);
-      document.removeEventListener("touchmove", stopBackgroundScroll, true);
       prevFocusRef.current?.focus?.();
     };
   }, []);

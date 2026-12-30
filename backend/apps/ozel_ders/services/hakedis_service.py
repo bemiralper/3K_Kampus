@@ -37,8 +37,19 @@ def serialize_hakedis(h: BirebirHakedis, *, include_history=True) -> dict:
         'durum': h.durum,
         'durum_display': h.get_durum_display(),
         'aylik_hakedis': h.aylik_hakedis_id,
+        'aylik_hakedis_durum': h.aylik_hakedis.durum if h.aylik_hakedis_id and getattr(h, 'aylik_hakedis', None) else None,
+        'aylik_hakedis_durum_display': (
+            h.aylik_hakedis.get_durum_display()
+            if h.aylik_hakedis_id and getattr(h, 'aylik_hakedis', None)
+            else ''
+        ),
         'session_date': h.oturum.session_date.isoformat() if h.oturum_id else None,
         'start_time': h.oturum.start_time.strftime('%H:%M') if h.oturum_id else None,
+        'end_time': h.oturum.end_time.strftime('%H:%M') if h.oturum_id and h.oturum.end_time else None,
+        'oturum_turu': h.oturum.oturum_turu if h.oturum_id else None,
+        'oturum_turu_display': h.oturum.get_oturum_turu_display() if h.oturum_id else '',
+        'oturum_durumu': h.oturum.durum if h.oturum_id else None,
+        'oturum_durumu_display': h.oturum.get_durum_display() if h.oturum_id else '',
         'ogrenci': h.oturum.ogrenci_id if h.oturum_id else None,
         'ogrenci_ad': (
             getattr(h.oturum.ogrenci, 'tam_ad', '') or ''
@@ -46,6 +57,138 @@ def serialize_hakedis(h: BirebirHakedis, *, include_history=True) -> dict:
             else ''
         ),
     }
+
+
+def resolve_history_actors(rows: list[dict]) -> list[dict]:
+    """islem_gecmisi satırlarındaki kullanici_id değerlerini tek sorguyla kullanici_ad olarak çözer."""
+    ids = {
+        ev.get('kullanici_id')
+        for row in rows
+        for ev in (row.get('islem_gecmisi') or [])
+        if isinstance(ev, dict) and ev.get('kullanici_id')
+    }
+    if not ids:
+        return rows
+    from django.contrib.auth import get_user_model
+
+    User = get_user_model()
+    names: dict[int, str] = {}
+    for u in User.objects.filter(pk__in=ids).only('id', 'first_name', 'last_name', 'username'):
+        full = f'{u.first_name or ""} {u.last_name or ""}'.strip()
+        names[u.id] = full or u.username or f'Kullanıcı #{u.id}'
+
+    for row in rows:
+        hist = row.get('islem_gecmisi')
+        if not hist:
+            continue
+        row['islem_gecmisi'] = [
+            {
+                **ev,
+                'kullanici_ad': names.get(ev.get('kullanici_id'), f'Kullanıcı #{ev.get("kullanici_id")}')
+                if ev.get('kullanici_id')
+                else 'Sistem',
+            }
+            if isinstance(ev, dict)
+            else ev
+            for ev in hist
+        ]
+    return rows
+
+
+def open_periods_summary(
+    *,
+    kurum_id: int,
+    sube_id: int,
+    egitim_yili_id=None,
+    exclude_yil: Optional[int] = None,
+    exclude_ay: Optional[int] = None,
+) -> list[dict]:
+    """Tüm aylardaki açık TASLAK / INCELEME / ONAYLANDI ve kayıtsız İşlendi/Online oturum özetini döndürür."""
+    from django.db.models import Count, Q, Sum
+    from django.db.models.functions import TruncMonth
+
+    hk_qs = BirebirHakedis.objects.filter(
+        oturum__kurum_id=kurum_id,
+        oturum__sube_id=sube_id,
+        durum__in=(HakedisDurumu.INCELEME, HakedisDurumu.TASLAK, HakedisDurumu.ONAYLANDI),
+    )
+    missing_qs = BirebirDersOturumu.objects.filter(
+        kurum_id=kurum_id,
+        sube_id=sube_id,
+        is_active=True,
+        durum__in=(OturumDurumu.ISLENDI, OturumDurumu.ONLINE),
+        hakedis__isnull=True,
+    )
+    if egitim_yili_id:
+        hk_qs = hk_qs.filter(oturum__egitim_yili_id=egitim_yili_id)
+        missing_qs = missing_qs.filter(egitim_yili_id=egitim_yili_id)
+
+    buckets: dict[tuple[int, int], dict] = {}
+
+    def _slot(y: int, m: int) -> dict:
+        key = (y, m)
+        if key not in buckets:
+            buckets[key] = {
+                'yil': y,
+                'ay': m,
+                'taslak_count': 0,
+                'taslak_total': Decimal('0.00'),
+                'inceleme_count': 0,
+                'onayli_count': 0,
+                'onayli_total': Decimal('0.00'),
+                'missing_count': 0,
+            }
+        return buckets[key]
+
+    for row in (
+        hk_qs.annotate(ym=TruncMonth('tarih'))
+        .values('ym')
+        .annotate(
+            taslak_count=Count('id', filter=Q(durum=HakedisDurumu.TASLAK)),
+            taslak_total=Sum('tutar', filter=Q(durum=HakedisDurumu.TASLAK)),
+            inceleme_count=Count('id', filter=Q(durum=HakedisDurumu.INCELEME)),
+            onayli_count=Count('id', filter=Q(durum=HakedisDurumu.ONAYLANDI)),
+            onayli_total=Sum('tutar', filter=Q(durum=HakedisDurumu.ONAYLANDI)),
+        )
+    ):
+        ym = row['ym']
+        if not ym:
+            continue
+        s = _slot(ym.year, ym.month)
+        s['taslak_count'] = int(row['taslak_count'] or 0)
+        s['taslak_total'] = Decimal(row['taslak_total'] or 0).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+        s['inceleme_count'] = int(row['inceleme_count'] or 0)
+        s['onayli_count'] = int(row['onayli_count'] or 0)
+        s['onayli_total'] = Decimal(row['onayli_total'] or 0).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+
+    for row in (
+        missing_qs.annotate(ym=TruncMonth('session_date'))
+        .values('ym')
+        .annotate(c=Count('id'))
+    ):
+        ym = row['ym']
+        if not ym:
+            continue
+        _slot(ym.year, ym.month)['missing_count'] = int(row['c'] or 0)
+
+    out = []
+    for (y, m), item in sorted(buckets.items(), reverse=True):
+        if exclude_yil and exclude_ay and y == exclude_yil and m == exclude_ay:
+            continue
+        action_total = (
+            item['taslak_count']
+            + item['inceleme_count']
+            + item['onayli_count']
+            + item['missing_count']
+        )
+        if action_total <= 0:
+            continue
+        out.append({
+            **item,
+            'taslak_total': float(item['taslak_total']),
+            'onayli_total': float(item['onayli_total']),
+        })
+    return out
 
 
 @transaction.atomic
@@ -220,7 +363,7 @@ def list_hakedis(
     qs = BirebirHakedis.objects.filter(
         oturum__kurum_id=kurum_id,
         oturum__sube_id=sube_id,
-    ).select_related('ogretmen', 'ders', 'oturum', 'oturum__ogrenci')
+    ).select_related('ogretmen', 'ders', 'oturum', 'oturum__ogrenci', 'aylik_hakedis')
     if egitim_yili_id:
         qs = qs.filter(oturum__egitim_yili_id=egitim_yili_id)
     if durum:
@@ -253,7 +396,10 @@ def list_hakedis(
                 tarih=oturum.session_date, sure_dk=oturum.duration_minutes(),
                 durum=HakedisDurumu.INCELEME, aciklama='Geçmiş oturum için kayıt yok. Tarife doğrulanmalı.',
             )))
-    return sorted(rows, key=lambda row: (row['tarih'], row['start_time'] or '', row['id']), reverse=True)
+    sorted_rows = sorted(rows, key=lambda row: (row['tarih'], row['start_time'] or '', row['id']), reverse=True)
+    if include_history:
+        resolve_history_actors(sorted_rows)
+    return sorted_rows
 
 
 @transaction.atomic

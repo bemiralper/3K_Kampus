@@ -375,18 +375,11 @@ body {
   overflow-x: clip;
 }
 
-/* Ref-counted modal/drawer scroll lock — avoids inline style races with manual overflow writers */
+/* Ref-counted modal/drawer scroll lock — avoids inline style races and body position:fixed bugs */
 html.lms-scroll-locked,
 body.lms-scroll-locked {
   overflow: hidden !important;
   overscroll-behavior: none !important;
-}
-
-body.lms-scroll-locked.lms-body-fixed {
-  position: fixed;
-  left: 0;
-  right: 0;
-  width: 100%;
 }
 
 .lms-container-scroll-locked {
@@ -6728,10 +6721,14 @@ html[data-coach-theme="dark"] .aura-spin-dots,
 }
 
 /* ==================== GLOBAL MOBİL MODAL & MENÜ GÜVENCESİ ==================== */
-:has(> [role="dialog"][aria-modal="true"]),
-:has(> [role="alertdialog"][aria-modal="true"]),
 [role="dialog"][aria-modal="true"],
-[role="alertdialog"][aria-modal="true"] {
+[role="alertdialog"][aria-modal="true"],
+.ant-modal-wrap,
+.ant-drawer-body,
+.drawer-body,
+.bs-rcpt-list,
+.bs-pop-list,
+.tg-people-list {
   overscroll-behavior: contain;
 }
 
@@ -6751,5 +6748,44 @@ html[data-coach-theme="dark"] .aura-spin-dots,
   [role="alertdialog"][aria-modal="true"] select,
   [role="alertdialog"][aria-modal="true"] textarea {
     font-size: 16px;
+  }
+}
+
+/* Mobil & tablet GPU koruması: tam ekran modal/çekmece/filtre blur katmanlarını kapat */
+@media (max-width: 1023px), (hover: none) and (pointer: coarse) {
+  .gv-drawer-overlay,
+  .cmd-overlay,
+  .adp-popover,
+  .bs-rcpt-back,
+  .ogrenci-drawer-overlay,
+  .gorev-ekran-backdrop,
+  .coach-cmd-backdrop,
+  .coach-action-sheet-overlay,
+  .coach-drawer-overlay,
+  .chat-drawer-overlay,
+  .wa-modal-backdrop,
+  .pp-backdrop,
+  .ok-postpone-modal,
+  .ok-report-overlay,
+  .sp-cmd-backdrop,
+  .sp-modal-backdrop,
+  .sp-zen-overlay,
+  .ogd-page .drawer.drawer-right,
+  .ogd-portal-root .drawer.drawer-right,
+  .obd-drawer,
+  .app-container .admin-coach-sidebar,
+  .app-container .app-topbar,
+  .coach-shell .coach-topbar,
+  .coach-shell .coach-sidebar {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+
+  .bs-rcpt-back,
+  .coach-action-sheet-overlay,
+  .coach-drawer-overlay,
+  .chat-drawer-overlay,
+  .ok-report-overlay {
+    background-color: rgba(15, 23, 42, 0.56);
   }
 }

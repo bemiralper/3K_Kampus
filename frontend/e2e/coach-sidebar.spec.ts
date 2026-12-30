@@ -38,28 +38,28 @@ test('koç menüsü gruplu: aktif grup açılır, rozet ve yetki doğru', async 
 
   const topLevel = await nav.locator('.coach-nav-list > li > :is(a, button) .coach-nav-label').allTextContents();
   expect(topLevel).toEqual([
-    'Bugün', 'Öğrencilerim', 'Haftalık Program', 'Takvim', 'Görevler',
-    'Ödevler', 'Yoklama', 'Ölçme & Değerlendirme', 'Kütüphane', 'İletişim', 'Raporlar',
+    'Bugün', 'Öğrencilerim', 'Takvim', 'Ödevler', 'Görevler',
+    'Devam Takibi', 'Ölçme & Sınav', 'Kütüphane', 'Etüt Merkezi', 'Raporlar', 'İletişim',
   ]);
 
-  await expect(nav.getByRole('button', { name: 'Yoklama' })).toHaveAttribute('aria-expanded', 'true');
-  await expect(nav.getByRole('link', { name: 'Devamsızlık Takibi' })).toHaveAttribute('aria-current', 'page');
-  await expect(nav.getByRole('link', { name: 'Yoklama Al' })).not.toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('button', { name: 'Devam Takibi' })).toHaveAttribute('aria-expanded', 'true');
+  await expect(nav.getByRole('link', { name: 'Devam Analizi' })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', { name: 'Günlük Yoklama' })).not.toHaveAttribute('aria-current', 'page');
 
   await expect(nav.getByRole('button', { name: /Ödevler/ }).locator('.coach-nav-badge')).toHaveText('44');
   await nav.getByRole('button', { name: /Ödevler/ }).click();
   await expect(nav.getByRole('link', { name: /Ödev Kontrol/ }).locator('.coach-nav-badge')).toHaveText('44');
-  await expect(nav.getByRole('button', { name: 'Yoklama' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(nav.getByRole('button', { name: 'Devam Takibi' })).toHaveAttribute('aria-expanded', 'false');
 
   await nav.getByRole('button', { name: 'İletişim' }).click();
   await expect(nav.getByRole('link', { name: 'Toplu Gönder' })).toBeVisible();
   await expect(nav.getByRole('link', { name: 'Bildirim Şablonları' })).toHaveCount(0);
 
-  await nav.getByRole('link', { name: 'Yoklama Al' }).waitFor({ state: 'detached' });
-  await nav.getByRole('button', { name: 'Yoklama' }).click();
-  await nav.getByRole('link', { name: 'Yoklama Al' }).click();
+  await nav.getByRole('link', { name: 'Günlük Yoklama' }).waitFor({ state: 'detached' });
+  await nav.getByRole('button', { name: 'Devam Takibi' }).click();
+  await nav.getByRole('link', { name: 'Günlük Yoklama' }).click();
   await expect(page).toHaveURL(/\/coach\/yoklama$/);
-  await expect(nav.getByRole('link', { name: 'Yoklama Al' })).toHaveAttribute('aria-current', 'page');
+  await expect(nav.getByRole('link', { name: 'Günlük Yoklama' })).toHaveAttribute('aria-current', 'page');
 });
 
 test('yetkili koç bildirim şablonlarını İletişim altında görür', async ({ page }) => {
@@ -104,10 +104,13 @@ for (const viewport of [{ width: 1024, height: 560 }, { width: 820, height: 600 
     const geo = await page.evaluate(() => {
       const items = [...document.querySelectorAll('.coach-nav-sidebar .coach-nav-item')];
       const last = items[items.length - 1].getBoundingClientRect();
-      const footer = document.querySelector('.coach-sidebar-footer')!.getBoundingClientRect();
-      return { lastBottom: last.bottom, footerTop: footer.top };
+      const boundaryEl =
+        document.querySelector('.coach-sidebar-footer') ??
+        document.querySelector('#coach-sidebar')!;
+      const boundary = boundaryEl.getBoundingClientRect();
+      return { lastBottom: last.bottom, boundaryBottom: boundaryEl.classList.contains('coach-sidebar-footer') ? boundary.top : boundary.bottom };
     });
-    expect(geo.lastBottom).toBeLessThanOrEqual(geo.footerTop + 1);
+    expect(geo.lastBottom).toBeLessThanOrEqual(geo.boundaryBottom + 1);
 
     for (const label of ['Kütüphane', 'İletişim']) {
       const group = page.locator('.coach-nav-group').filter({ has: page.locator(`[aria-label="${label}"]`) });

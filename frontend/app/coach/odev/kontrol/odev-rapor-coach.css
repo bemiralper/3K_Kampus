@@ -7,8 +7,8 @@
 @media screen {
   :is(.coach-shell, .admin-odev-scope) .ok-report-overlay {
     background: rgba(15, 23, 42, 0.34) !important;
-    backdrop-filter: blur(8px) !important;
-    -webkit-backdrop-filter: blur(8px) !important;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     padding: 20px 16px !important;
   }
 

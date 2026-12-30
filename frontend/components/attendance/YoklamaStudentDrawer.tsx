@@ -18,6 +18,7 @@ import {
 import { deleteIzin, fetchIzinler, type OgrenciIzin } from '@/lib/kutuphane-api';
 import DevamIzinModal from '@/components/attendance/devam/DevamIzinModal';
 import { studentMeta } from '@/components/attendance/devam/devamUtils';
+import { useModalScrollLock } from '@/hooks/useModalScrollLock';
 import StudentDayLog from './StudentDayLog';
 import './yoklama-student-drawer.css';
 
@@ -186,17 +187,9 @@ export default function YoklamaStudentDrawer({
     }
   };
 
+  useModalScrollLock(true);
+
   useEffect(() => {
-    const html = document.documentElement;
-    const locked = [html, document.body];
-    document.querySelectorAll('.app-main, .app-content, .coach-main, .coach-content').forEach((el) => {
-      locked.push(el as HTMLElement);
-    });
-    const prev = locked.map((el) => (el as HTMLElement).style.overflow);
-    html.classList.add('ysd-lock');
-    locked.forEach((el) => {
-      (el as HTMLElement).style.overflow = 'hidden';
-    });
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (izinOpenRef.current) return;
@@ -208,10 +201,6 @@ export default function YoklamaStudentDrawer({
     };
     window.addEventListener('keydown', onKey);
     return () => {
-      html.classList.remove('ysd-lock');
-      locked.forEach((el, i) => {
-        (el as HTMLElement).style.overflow = prev[i];
-      });
       window.removeEventListener('keydown', onKey);
     };
   }, [onClose]);

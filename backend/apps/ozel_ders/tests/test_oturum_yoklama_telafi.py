@@ -493,7 +493,7 @@ class YoklamaTelafiTests(TestCase):
             notes='Mevcut not',
         )
         result = oturum_service.vazgec_telafi(
-            o.id, kurum_id=self.kurum.id, sube_id=self.sube.id,
+            o.id, kurum_id=self.kurum.id, sube_id=self.sube.id, gerekce='Kurum kararı',
         )
         self.assertEqual(result.telafi_durumu, TelafiDurumu.VAZGECILDI)
         self.assertEqual(result.durum, OturumDurumu.OGRETMEN_GELMEDI)
@@ -509,7 +509,9 @@ class YoklamaTelafiTests(TestCase):
             telafi_durumu=TelafiDurumu.BEKLENIYOR,
             sebep_kodu=SebepKodu.HASTALIK,
         )
-        oturum_service.vazgec_telafi(o.id, kurum_id=self.kurum.id, sube_id=self.sube.id)
+        oturum_service.vazgec_telafi(
+            o.id, kurum_id=self.kurum.id, sube_id=self.sube.id, gerekce='Kurum kararı',
+        )
         again = oturum_service.set_durum(
             o.id, OturumDurumu.OGRETMEN_GELMEDI,
             kurum_id=self.kurum.id, sube_id=self.sube.id,

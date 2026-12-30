@@ -26,9 +26,11 @@ urlpatterns = [
     path('oturumlar/telafi-vazgec/', views.oturum_telafi_vazgec_toplu, name='ozel-ders-oturum-telafi-vazgec-toplu'),
     path('oturumlar/<int:oturum_id>/telafi/', views.oturum_telafi, name='ozel-ders-oturum-telafi'),
     path('oturumlar/<int:oturum_id>/telafi-vazgec/', views.oturum_telafi_vazgec, name='ozel-ders-oturum-telafi-vazgec'),
+    path('oturumlar/<int:oturum_id>/telafi-geri-al/', views.oturum_telafi_geri_al, name='ozel-ders-oturum-telafi-geri-al'),
     path('oturumlar/<int:oturum_id>/ogretmen/', views.oturum_change_teacher, name='ozel-ders-oturum-ogretmen'),
 
     path('hakedis/', views.hakedis_list, name='ozel-ders-hakedis'),
+    path('hakedis/acik-donemler/', views.hakedis_open_periods, name='ozel-ders-hakedis-acik-donemler'),
     path('hakedis/<int:hakedis_id>/onayla/', views.hakedis_approve, name='ozel-ders-hakedis-onayla'),
     path('hakedis/<int:hakedis_id>/iptal/', views.hakedis_cancel, name='ozel-ders-hakedis-iptal'),
     path('hakedis/toplu-onayla/', views.hakedis_bulk_approve),
@@ -38,6 +40,7 @@ urlpatterns = [
     path('hakedis/toplu-hesapla/', views.hakedis_bulk_recalculate, name='ozel-ders-hakedis-toplu-hesapla'),
     path('hakedis/bordro-onizleme/', views.hakedis_bordro_aktar, {'preview': True}),
     path('hakedis/bordro-aktar/', views.hakedis_bordro_aktar, name='ozel-ders-hakedis-bordro'),
+    path('hakedis/bordro/<int:aylik_hakedis_id>/geri-al/', views.hakedis_bordro_geri_al, name='ozel-ders-hakedis-bordro-geri-al'),
     path('hakedis/bordro/<int:aylik_hakedis_id>/', views.hakedis_for_bordro, name='ozel-ders-hakedis-bordro-list'),
 
     path('premium-paketler/<int:premium_paket_id>/kota/', views.premium_kota, name='ozel-ders-premium-kota'),
