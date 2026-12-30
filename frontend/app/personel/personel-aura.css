@@ -145,8 +145,8 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
   border: 1px solid var(--prs-glass-border);
   border-radius: var(--prs-radius);
   box-shadow: var(--prs-shadow-glass);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 /* ── Buttons ── */
@@ -255,8 +255,8 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
   border-radius: var(--prs-pill);
   border: 1px solid var(--prs-glass-border);
   background: var(--prs-glass);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--prs-shadow-tile);
   color: var(--prs-text-2);
   font-size: 13px;
@@ -283,8 +283,8 @@ html[data-admin-theme="dark"] .prs-confirm-backdrop {
   border: 1px solid var(--prs-glass-border);
   border-radius: var(--prs-radius);
   box-shadow: var(--prs-shadow-glass);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .prs-hero-left {

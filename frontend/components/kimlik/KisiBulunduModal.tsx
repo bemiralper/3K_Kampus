@@ -1,5 +1,6 @@
 "use client";
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useEffect, useState, type ReactNode } from "react";
 import ReactDOM from "react-dom";
 import { AlertTriangle, ShieldAlert, UserCheck, X } from "lucide-react";
@@ -56,8 +57,7 @@ export default function KisiBulunduModal({
 
   useEffect(() => {
     if (!open || !result?.found) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+        acquireScrollLock();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         e.preventDefault();
@@ -67,7 +67,7 @@ export default function KisiBulunduModal({
     };
     document.addEventListener("keydown", onKey, true);
     return () => {
-      document.body.style.overflow = prevOverflow || "";
+      releaseScrollLock();
       document.removeEventListener("keydown", onKey, true);
     };
   }, [open, result?.found, handleClose]);

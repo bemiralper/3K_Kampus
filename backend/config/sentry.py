@@ -36,7 +36,8 @@ def init_sentry(*, environment: str, is_production: bool = False) -> None:
     ):
         return
 
-    if not _env_bool('SENTRY_ENABLED', True):
+    # Geliştirmede varsayılan kapalı (SENTRY_ENABLED=1 ile açılır); canlıda varsayılan açık.
+    if not _env_bool('SENTRY_ENABLED', is_production):
         return
 
     if 'SENTRY_DSN' in os.environ:

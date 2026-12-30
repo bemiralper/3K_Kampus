@@ -82,9 +82,15 @@ function decorate(root: ParentNode) {
       (label) => !!label && !ACTION_LABELS.has(label.toLocaleLowerCase("tr")),
     );
 
+    const bodyList = bodyRows(table);
+    const rowCount = String(bodyList.length);
+    if (table.getAttribute("data-cards") === "1" && table.getAttribute("data-cards-rows") === rowCount) {
+      return;
+    }
+
     let decorated = false;
 
-    bodyRows(table).forEach((row) => {
+    bodyList.forEach((row) => {
       const cells = Array.from(row.children).filter(
         (c) => c.tagName === "TD",
       ) as HTMLElement[];
@@ -127,6 +133,7 @@ function decorate(root: ParentNode) {
     if (!decorated) return;
 
     table.setAttribute("data-cards", "1");
+    table.setAttribute("data-cards-rows", rowCount);
     table.parentElement?.classList.add("mobile-cards-host");
     // Yatay kaydırma sarmalayıcısı tablonun doğrudan ebeveyni olmayabilir;
     // kart modunda kaydırmayı kapatmak için onu da işaretle.
@@ -158,7 +165,28 @@ export default function MobileTableCards() {
 
     schedule();
 
-    const observer = new MutationObserver(schedule);
+    const TABLE_TAGS = new Set(["TABLE", "THEAD", "TBODY", "TFOOT", "TR", "TH", "TD"]);
+    const touchesTable = (node: Node): boolean => {
+      if (!(node instanceof Element)) return false;
+      if (TABLE_TAGS.has(node.tagName)) return true;
+      return node.firstElementChild !== null && Boolean(node.querySelector("table, tbody, tr"));
+    };
+
+    const observer = new MutationObserver((mutations) => {
+      for (let i = 0; i < mutations.length; i += 1) {
+        const m = mutations[i];
+        if (m.target instanceof Element && TABLE_TAGS.has(m.target.tagName)) {
+          schedule();
+          return;
+        }
+        for (let j = 0; j < m.addedNodes.length; j += 1) {
+          if (touchesTable(m.addedNodes[j])) {
+            schedule();
+            return;
+          }
+        }
+      }
+    });
     observer.observe(document.body, { childList: true, subtree: true });
 
     return () => {

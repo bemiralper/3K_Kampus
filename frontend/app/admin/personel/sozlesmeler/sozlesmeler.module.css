@@ -63,8 +63,8 @@
   border-radius: var(--prs-radius-md, 18px);
   background: var(--prs-glass, rgba(255, 255, 255, 0.86));
   box-shadow: var(--prs-shadow-tile, 0 10px 24px -14px rgba(15, 35, 68, 0.14));
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   text-align: left;
   color: var(--prs-text, inherit);
   font: inherit;
@@ -82,8 +82,8 @@ button.metric:hover, button.metric[aria-pressed='true'] { border-color: var(--pr
   border-radius: var(--prs-radius, 24px);
   background: var(--prs-glass, rgba(255, 255, 255, 0.86));
   box-shadow: var(--prs-shadow-glass, 0 20px 42px -22px rgba(15, 35, 68, 0.16));
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   overflow: hidden;
 }
 .toolbar { flex-wrap: wrap; padding: 14px; border-bottom: 1px solid var(--prs-border, #e8eef5); }

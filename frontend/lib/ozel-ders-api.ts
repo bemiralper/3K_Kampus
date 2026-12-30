@@ -105,6 +105,7 @@ export type OturumBildirim = {
   status_display: string;
   provider_message_id: string;
   failed_reason: string;
+  body?: string;
   gonderildi: boolean;
 };
 
@@ -138,6 +139,15 @@ export type BirebirOturum = {
   kaynak_oturum?: OturumLinkOzet | null;
   telafi_oturum?: OturumLinkOzet | null;
   bildirimler?: OturumBildirim[];
+  bildirim_ozeti?: {
+    count: number;
+    sent_count: number;
+    pending_count?: number;
+    delivered_count?: number;
+    read_count?: number;
+    failed_count: number;
+    last_status?: string;
+  } | null;
   notes: string;
   has_hakedis: boolean;
   hakedis_durum?: string | null;
@@ -269,9 +279,17 @@ export type OzelDersTeacher = {
   ders_ids?: number[];
 };
 
+export type OzelDersOda = {
+  id: number;
+  ad: string;
+  kapasite?: number | null;
+  oda_turu?: string;
+};
+
 export type OzelDersMeta = {
   teachers: OzelDersTeacher[];
   dersler: { id: number; ad: string; kod: string; kisa_ad?: string }[];
+  odalar?: OzelDersOda[];
 };
 
 export async function fetchOzelDersMeta() {
@@ -1067,16 +1085,100 @@ export type BulkRecalculateResult = {
   gap_summary: BulkRecalculateGap[];
 };
 
+export type OturumOzetSayac = {
+  overdue_pending_count: number;
+  past_day_overdue_count: number;
+  today_past_pending_count: number;
+  oldest_overdue_date: string | null;
+  today_total: number;
+  today_pending_count: number;
+  today_done_count: number;
+  telafi_pending_count: number;
+};
+
+export type TelafiSlotOneri = {
+  session_date: string;
+  start_time: string;
+  end_time: string;
+  sure_dk: string;
+};
+
+export type UpdateOturumPayload = {
+  session_date?: string;
+  start_time?: string;
+  end_time?: string;
+  ogretmen_id?: number;
+  oda_id?: number | null;
+  notes?: string;
+};
+
+export async function fetchOturumOzet(egitim_yili_id?: number | null) {
+  const res = await apiFetch<OturumOzetSayac>(
+    withQuery(`${BASE}/oturumlar/ozet/`, { egitim_yili_id: egitim_yili_id ?? undefined }),
+  );
+  return unwrap(res);
+}
+
+export async function updateOturum(id: number, body: UpdateOturumPayload) {
+  const res = await apiFetch<BirebirOturum>(`${BASE}/oturumlar/${id}/`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+  });
+  return unwrapWithWarnings(res);
+}
+
+export async function topluChangeOturumOgretmen(ids: number[], ogretmen_id: number) {
+  const res = await apiFetch<{ updated_count: number; sessions: BirebirOturum[] }>(
+    `${BASE}/oturumlar/toplu-ogretmen/`,
+    {
+      method: 'POST',
+      body: JSON.stringify({ ids, ogretmen_id }),
+    },
+  );
+  const data = await unwrap(res);
+  const rawWarnings = Array.isArray(res.warnings) ? (res.warnings as unknown[]) : [];
+  const warnings = rawWarnings
+    .map((w) => (w && typeof w === 'object' ? String((w as { message?: unknown }).message || '') : String(w || '')))
+    .filter(Boolean);
+  return { ...data, warnings };
+}
+
+export async function fetchTelafiOnerileri(id: number, limit = 5) {
+  const res = await apiFetch<TelafiSlotOneri[]>(
+    withQuery(`${BASE}/oturumlar/${id}/telafi-onerileri/`, { limit }),
+  );
+  return unwrap(res);
+}
+
+export async function eskiOturumlariKapat(params: {
+  before_date: string;
+  egitim_yili_id?: number | null;
+  reason_note?: string;
+  dry_run?: boolean;
+}) {
+  const res = await apiFetch<{
+    count: number;
+    closed_count: number;
+    before_date: string;
+    dry_run: boolean;
+  }>(`${BASE}/oturumlar/eski-kapat/`, {
+    method: 'POST',
+    body: JSON.stringify(params),
+  });
+  return unwrap(res);
+}
+
 export async function topluSetOturumDurum(
   ids: number[],
   durum: 'ISLENDI' | 'ONLINE' = 'ISLENDI',
   notes?: string,
+  send_whatsapp = false,
 ) {
   const res = await apiFetch<{ updated_count: number; sessions: BirebirOturum[] }>(
     `${BASE}/oturumlar/toplu-durum/`,
     {
       method: 'POST',
-      body: JSON.stringify({ ids, durum, ...(notes ? { notes } : {}) }),
+      body: JSON.stringify({ ids, durum, send_whatsapp, ...(notes ? { notes } : {}) }),
     },
   );
   return unwrap(res);

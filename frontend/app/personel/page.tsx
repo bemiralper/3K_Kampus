@@ -1,5 +1,6 @@
 "use client";
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useState, useEffect, useCallback, useRef, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
@@ -234,8 +235,7 @@ export default function PersonelListesiPage() {
   useEffect(() => {
     if (!showDrawer) return;
     initialFormRef.current = JSON.stringify(formRef.current);
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+        acquireScrollLock();
     const previous = document.activeElement as HTMLElement | null;
     const root = drawerRef.current;
     const focusable = () =>
@@ -265,7 +265,7 @@ export default function PersonelListesiPage() {
     };
     root?.addEventListener("keydown", handleKey);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       root?.removeEventListener("keydown", handleKey);
       previous?.focus();
     };

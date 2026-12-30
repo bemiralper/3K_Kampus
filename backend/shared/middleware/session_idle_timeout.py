@@ -94,9 +94,11 @@ class SessionIdleTimeoutMiddleware:
             request.user.is_authenticated
             and not _is_exempt_path(request.path)
         ):
+            # Hayalet modda öğrenci hesabına girildiğinde yöneticinin 30 dk kilidi korunur.
+            is_impersonating = bool(request.session.get('_impersonator'))
             # Öğrenci PWA hesapları çıkış yapmadıkça açık kalır (kayan 180 gün);
             # yönetici/personel hesapları için 30 dk hareketsizlik kilidi korunur.
-            if ensure_student_persistent_session(request):
+            if not is_impersonating and ensure_student_persistent_session(request):
                 return self.get_response(request)
 
             now = time.time()

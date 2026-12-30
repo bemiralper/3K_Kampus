@@ -1259,8 +1259,8 @@
   .ok-empty
 ) {
   background: rgba(255, 255, 255, 0.74) !important;
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border: 1px solid rgba(255, 255, 255, 0.94) !important;
   border-radius: 20px;
   box-shadow:
@@ -1283,8 +1283,8 @@
   .ok-empty
 ) {
   background: rgba(15, 23, 42, 0.7) !important;
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border: 1px solid rgba(255, 255, 255, 0.09) !important;
   border-radius: 20px;
   box-shadow:
@@ -1462,8 +1462,8 @@
 
   :is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-lessons-wrap.ok-mode-focus .ok-focus-tabs {
     background: rgba(255, 255, 255, 0.78);
-    backdrop-filter: blur(20px);
-    -webkit-backdrop-filter: blur(20px);
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
     border: 1px solid rgba(255, 255, 255, 0.94);
     box-shadow: 0 12px 28px -20px rgba(15, 27, 45, 0.2);
   }
@@ -2257,8 +2257,8 @@
   overflow: hidden;
   border: 1px solid rgba(229, 72, 77, 0.24);
   background: rgba(229, 72, 77, 0.06);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 :is(html[data-coach-theme="dark"] .coach-shell, html[data-admin-theme="dark"] .admin-odev-scope) .ok-alert-card {
@@ -2660,8 +2660,8 @@
 
 :is(.coach-shell, .admin-odev-scope) .ok-select-menu {
   background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-color: rgba(15, 23, 42, 0.09);
   border-radius: 13px;
   box-shadow: 0 18px 40px -12px rgba(2, 98, 167, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
@@ -3069,8 +3069,8 @@
   box-shadow:
     0 1px 2px rgba(15, 23, 42, 0.04),
     0 6px 16px -10px rgba(2, 98, 167, 0.12) !important;
-  backdrop-filter: saturate(1.3) blur(10px);
-  -webkit-backdrop-filter: saturate(1.3) blur(10px);
+  backdrop-filter: saturate(1.15) blur(8px);
+  -webkit-backdrop-filter: saturate(1.15) blur(8px);
 }
 
 :is(html:not([data-coach-theme="dark"]) :is(.coach-shell, .admin-odev-scope), html:not([data-admin-theme="dark"]) .admin-odev-scope) .ok-filter-chip:not(.is-active):not(.active):hover {
@@ -3209,8 +3209,8 @@
   border-radius: 22px !important;
   border: 1px solid var(--aura-glass-border) !important;
   background: var(--aura-glass-bg) !important;
-  backdrop-filter: saturate(1.4) blur(14px);
-  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  backdrop-filter: saturate(1.15) blur(8px);
+  -webkit-backdrop-filter: saturate(1.15) blur(8px);
   box-shadow: var(--aura-shadow-card) !important;
 }
 
@@ -3317,8 +3317,8 @@
     radial-gradient(ellipse 46% 30% at 0% 0%, rgba(2, 98, 167, 0.045), transparent 70%),
     radial-gradient(ellipse 40% 26% at 100% 0%, rgba(56, 189, 248, 0.06), transparent 68%),
     var(--aura-glass-bg) !important;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--aura-shadow-card) !important;
   overflow: hidden;
 }
@@ -3384,8 +3384,8 @@
   border-radius: 20px !important;
   border: 1px solid var(--aura-glass-border) !important;
   background: var(--aura-glass-bg) !important;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--aura-shadow-card) !important;
 }
 
@@ -3466,8 +3466,8 @@
   border-radius: 22px;
   border: 1px solid var(--aura-glass-border);
   background: var(--aura-glass-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--aura-shadow-card);
 }
 
@@ -3541,8 +3541,8 @@
     radial-gradient(ellipse 46% 30% at 0% 0%, rgba(2, 98, 167, 0.045), transparent 70%),
     radial-gradient(ellipse 40% 26% at 100% 0%, rgba(56, 189, 248, 0.06), transparent 68%),
     var(--aura-glass-bg) !important;
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--aura-shadow-card) !important;
 }
 
@@ -3675,8 +3675,8 @@
   border-radius: 24px !important;
   border: 1px solid var(--aura-glass-border) !important;
   background: var(--aura-glass-strong) !important;
-  backdrop-filter: blur(22px) !important;
-  -webkit-backdrop-filter: blur(22px) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
   box-shadow: 0 28px 64px -20px rgba(15, 23, 42, 0.34) !important;
   max-width: calc(100vw - 24px) !important;
 }

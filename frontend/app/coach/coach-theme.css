@@ -94,8 +94,8 @@ html:has(.coach-shell) {
   min-height: var(--coach-header-h);
   padding: 12px 28px;
   background: rgba(245, 247, 251, 0.88);
-  backdrop-filter: saturate(1.4) blur(14px);
-  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  backdrop-filter: saturate(1.15) blur(8px);
+  -webkit-backdrop-filter: saturate(1.15) blur(8px);
   border-bottom: 1px solid transparent;
   box-shadow: none;
 }
@@ -1351,7 +1351,7 @@ html[data-coach-theme="dark"] .coach-drawer {
 
   html[data-coach-theme="dark"] .coach-shell .coach-sidebar {
     background: rgba(15, 23, 42, 0.92);
-    backdrop-filter: blur(18px);
+    backdrop-filter: blur(8px);
     box-shadow: 0 12px 36px rgba(0, 0, 0, 0.42);
   }
 }
@@ -1694,8 +1694,8 @@ html[data-coach-theme="dark"] .coach-shell .coach-nav-active-pill {
     border: 1px solid var(--coach-border);
     border-radius: 22px;
     background: var(--coach-topbar-bg);
-    backdrop-filter: saturate(1.4) blur(16px);
-    -webkit-backdrop-filter: saturate(1.4) blur(16px);
+    backdrop-filter: saturate(1.15) blur(8px);
+    -webkit-backdrop-filter: saturate(1.15) blur(8px);
     box-shadow: 0 12px 32px rgba(15, 27, 45, 0.14);
   }
 }
@@ -2389,8 +2389,8 @@ html[data-coach-theme="dark"] .coach-shell .uad-menu-item-danger:hover {
   border-radius: 18px !important;
   border: 1px solid var(--coach-border) !important;
   box-shadow: 0 18px 48px rgba(15, 27, 45, 0.14), 0 2px 8px rgba(15, 27, 45, 0.06) !important;
-  backdrop-filter: blur(18px) saturate(1.35);
-  -webkit-backdrop-filter: blur(18px) saturate(1.35);
+  backdrop-filter: blur(8px) saturate(1.15);
+  -webkit-backdrop-filter: blur(8px) saturate(1.15);
   transform-origin: top right;
   animation: coachPopoverIn 0.16s cubic-bezier(0.16, 1, 0.3, 1);
   overflow: hidden;
@@ -3070,24 +3070,24 @@ html[data-coach-theme="dark"] .coach-shell:has([data-yoklama-bento]) {
 /* Header: buzlu cam kapsül */
 html:not([data-coach-theme="dark"]) .coach-shell .coach-topbar {
   background: rgba(255, 255, 255, 0.66);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border-bottom: 1px solid rgba(255, 255, 255, 0.85);
   box-shadow: 0 8px 28px -18px rgba(15, 27, 45, 0.22);
 }
 
 html[data-coach-theme="dark"] .coach-shell .coach-topbar {
   background: rgba(15, 23, 42, 0.66);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border-bottom: 1px solid rgba(255, 255, 255, 0.08);
 }
 
 /* Sol Sidebar: yüzen buzlu cam panel */
 html:not([data-coach-theme="dark"]) .coach-shell .coach-sidebar {
   background: rgba(255, 255, 255, 0.68);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border: 1px solid rgba(255, 255, 255, 0.9);
   box-shadow:
     0 16px 40px -22px rgba(15, 27, 45, 0.24),
@@ -3096,8 +3096,8 @@ html:not([data-coach-theme="dark"]) .coach-shell .coach-sidebar {
 
 html[data-coach-theme="dark"] .coach-shell .coach-sidebar {
   background: rgba(15, 23, 42, 0.68);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border: 1px solid rgba(255, 255, 255, 0.09);
   box-shadow:
     0 18px 44px -22px rgba(0, 0, 0, 0.55),

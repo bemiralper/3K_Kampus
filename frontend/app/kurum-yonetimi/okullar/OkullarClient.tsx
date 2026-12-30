@@ -1,5 +1,6 @@
 "use client";
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useCallback, useEffect, useState } from "react";
 import { ChevronDown, ChevronLeft, ChevronRight, Plus, Search, Upload, X } from "lucide-react";
 import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
@@ -121,11 +122,10 @@ export default function OkullarClient() {
       if (event.key === "Escape" && !saving) setDrawerOpen(false);
     };
     window.addEventListener("keydown", onKey);
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+        acquireScrollLock();
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = previous;
+      releaseScrollLock();
     };
   }, [drawerOpen, saving]);
 

@@ -329,6 +329,7 @@ def serialize_bildirimler(oturum: BirebirDersOturumu) -> list[dict]:
             ),
             'provider_message_id': getattr(msg, 'provider_message_id', '') or '',
             'failed_reason': failed,
+            'body': getattr(msg, 'body', '') or '',
             'gonderildi': bool(msg) and status in ('SENT', 'DELIVERED', 'READ', 'PENDING', 'SENDING'),
         })
     return out

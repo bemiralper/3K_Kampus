@@ -107,6 +107,8 @@ export default function CoachTopbar({
             onLogout={onLogout}
             roleLabel={user.role_code === "koc" ? "Koç" : user.role_code || "Personel"}
             avatarSrc={user.personel_fotograf}
+            theme={theme}
+            onToggleTheme={onToggleTheme}
             extraLinks={[
               {
                 href: "/coach/profil/istatistikler",

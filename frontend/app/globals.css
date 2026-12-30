@@ -375,6 +375,25 @@ body {
   overflow-x: clip;
 }
 
+/* Ref-counted modal/drawer scroll lock — avoids inline style races with manual overflow writers */
+html.lms-scroll-locked,
+body.lms-scroll-locked {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
+body.lms-scroll-locked.lms-body-fixed {
+  position: fixed;
+  left: 0;
+  right: 0;
+  width: 100%;
+}
+
+.lms-container-scroll-locked {
+  overflow: hidden !important;
+  overscroll-behavior: none !important;
+}
+
 a {
   text-decoration: none;
   color: inherit;
@@ -402,8 +421,8 @@ a {
   min-width: 0;
   overflow-x: hidden;
   overflow-x: clip;
-  transition: margin-left 0.45s var(--sidebar-ease),
-              width 0.45s var(--sidebar-ease);
+  transition: margin-left 0.24s cubic-bezier(0.2, 0, 0, 1),
+              width 0.24s cubic-bezier(0.2, 0, 0, 1);
 }
 
 /* ==================== TOPBAR - EduAdmin Style ==================== */
@@ -635,7 +654,7 @@ a {
   width: 64px;
   height: 64px;
   background: rgba(255, 255, 255, 0.2);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
   border-radius: 16px;
   display: flex;
   align-items: center;
@@ -6548,8 +6567,8 @@ textarea.ktp-form-input {
   border-radius: 20px;
   background: rgba(255, 255, 255, 0.88);
   border: 1px solid rgba(255, 255, 255, 0.94);
-  -webkit-backdrop-filter: blur(18px);
-  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
   box-shadow: 0 12px 32px -20px rgba(15, 23, 42, 0.18), inset 0 1px 0 rgba(255, 255, 255, 0.95);
   overflow: hidden;
 }

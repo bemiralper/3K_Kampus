@@ -2657,7 +2657,7 @@ html[data-coach-theme="dark"] .comm-breadcrumbs a {
   border: 1px solid var(--tplx-line);
   border-radius: 14px;
   background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
   box-shadow: 0 1px 2px rgba(11, 20, 26, 0.04);
 }
 

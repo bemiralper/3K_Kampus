@@ -1,5 +1,6 @@
 'use client';
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, Bell, Check, CheckCheck, Info, Search, X } from 'lucide-react';
 import {
@@ -168,9 +169,8 @@ export default function ClassAttendanceEditor({
   }, [date, sessionId]);
 
   useEffect(() => {
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = previous; };
+        acquireScrollLock();
+    return () => { releaseScrollLock(); };
   }, []);
 
   useEffect(() => {

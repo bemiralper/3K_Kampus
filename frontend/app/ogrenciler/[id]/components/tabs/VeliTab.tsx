@@ -7,6 +7,7 @@ import { OgrenciDetay, OgrenciVeli } from "../../types";
 import { formatPhoneDisplay } from "../../utils";
 import { formatPhone, normalizeTrPhoneDigits, validateTcKimlik, isValidEmail } from "../../../yeni-kayit/utils";
 import { useKimlikLookup } from "@/hooks/useKimlikLookup";
+import { useModalScrollLock } from "@/hooks/useModalScrollLock";
 import KisiBulunduModal from "@/components/kimlik/KisiBulunduModal";
 import { pickVeliRol } from "@/lib/kimlik-api";
 import { resolveConflictResetField } from "@/lib/kimlik-form-utils";
@@ -95,7 +96,7 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
   const [saveError, setSaveError] = useState<string | null>(null);
   const [makingPrimaryId, setMakingPrimaryId] = useState<number | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
+  const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<OgrenciVeli | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
@@ -173,17 +174,7 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
     return () => window.removeEventListener('keydown', handleEsc);
   }, [isDrawerOpen, deleteTarget, deleting, confirmDiscardOpen]);
 
-  // Body scroll'u engelle drawer veya modal açıkken
-  useEffect(() => {
-    if (isDrawerOpen || deleteTarget) {
-      document.body.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-    };
-  }, [isDrawerOpen, deleteTarget]);
+  useModalScrollLock(isDrawerOpen || Boolean(deleteTarget));
 
   const handleEdit = (veli: OgrenciVeli) => {
     const next = toFormData(veli);
@@ -324,13 +315,13 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
     }
   };
 
-  const handleCopyPhone = async (numara: string) => {
+  const handleCopyValue = async (value: string, key: string) => {
     try {
       if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(numara);
+        await navigator.clipboard.writeText(value);
       } else {
         const el = document.createElement('textarea');
-        el.value = numara;
+        el.value = value;
         el.style.position = 'fixed';
         el.style.opacity = '0';
         document.body.appendChild(el);
@@ -338,8 +329,8 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
         document.execCommand('copy');
         document.body.removeChild(el);
       }
-      setCopiedPhone(numara);
-      setTimeout(() => setCopiedPhone((cur) => (cur === numara ? null : cur)), 1800);
+      setCopiedKey(key);
+      setTimeout(() => setCopiedKey((cur) => (cur === key ? null : cur)), 1800);
     } catch {
       // Clipboard izin verilmezse sessizce geç
     }
@@ -618,180 +609,222 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
 
   const renderVeliCard = (veli: OgrenciVeli) => {
     const initials = `${(veli.ad || '').charAt(0)}${(veli.soyad || '').charAt(0)}`.toLocaleUpperCase('tr-TR') || '?';
-    const isAnne = veli.veli_turu === 'anne';
     const telefonlar = ensureTelefonlar(veli.telefonlar, veli.telefon);
+    const hasPhone = telefonlar.length > 0 && Boolean(whatsappDefaultPhone(telefonlar));
     const etkin = Array.isArray(veli.sms_bildirimleri_etkin)
       ? veli.sms_bildirimleri_etkin
       : (veli.sms_bildirimleri?.length ? veli.sms_bildirimleri : DEFAULT_SMS_BILDIRIMLERI);
+    const tcCopyKey = `tc-${veli.id}`;
+    const isTcCopied = copiedKey === tcCopyKey;
+
     return (
       <article
         key={veli.id}
-        className={`ogd-veli-card${veli.varsayilan ? ' is-primary' : ''}`}
+        className={`ogd-vp-card${veli.varsayilan ? ' is-primary' : ''}`}
       >
-        <div className="ogd-veli-top">
-          <div className="ogd-veli-person">
-            <div className={`ogd-veli-avatar${isAnne ? ' is-anne' : ''}`} aria-hidden>
+        <div className="ogd-vp-card-head">
+          <div className="ogd-vp-person">
+            <div className={`ogd-vp-avatar${veli.varsayilan ? ' is-primary' : ''}`} aria-hidden>
               {initials}
             </div>
-            <div style={{ minWidth: 0 }}>
-              <h4 className="ogd-veli-name">{veli.tam_ad || 'İsimsiz'}</h4>
-              <div className="ogd-veli-badges">
+            <div className="ogd-vp-identity">
+              <h4 className="ogd-vp-name">{veli.tam_ad || 'İsimsiz'}</h4>
+              <div className="ogd-vp-badges">
                 {veli.varsayilan && (
-                  <span className="ogd-star-pill">
-                    <Star size={11} fill="currentColor" strokeWidth={2} />
-                    Birincil Veli
+                  <span className="ogd-vp-star">
+                    <Star size={10.5} fill="currentColor" strokeWidth={2} aria-hidden />
+                    Birincil
                   </span>
                 )}
-                <span className="ogd-role-pill">{veli.veli_turu_display}</span>
+                <span className="ogd-vp-role">{veli.veli_turu_display}</span>
               </div>
             </div>
           </div>
 
           {canEdit && (
-            <div className="ogd-veli-actions">
+            <div className="ogd-vp-actions">
               {!veli.varsayilan && (
                 <button
                   type="button"
                   onClick={() => handleMakePrimary(veli.id)}
                   disabled={makingPrimaryId === veli.id}
                   title="Birincil veli yap"
-                  className="ogd-icon-copy"
+                  className="ogd-vp-promote"
                 >
                   {makingPrimaryId === veli.id ? '…' : 'Birincil Yap'}
                 </button>
               )}
               <button
                 type="button"
-                className="ogd-circle-icon"
+                className="ogd-col-edit-btn"
                 onClick={() => handleEdit(veli)}
                 title="Düzenle"
-                aria-label="Veliyi düzenle"
+                aria-label={`${veli.tam_ad || 'Veli'} — düzenle`}
               >
-                <Pencil size={14} strokeWidth={2.1} />
+                <Pencil size={13} strokeWidth={2} aria-hidden />
               </button>
               <button
                 type="button"
-                className="ogd-circle-icon is-danger"
+                className="ogd-col-edit-btn is-danger"
                 onClick={() => { setDeleteError(null); setDeleteTarget(veli); }}
                 title="Sil"
-                aria-label="Veliyi sil"
+                aria-label={`${veli.tam_ad || 'Veli'} — sil`}
               >
-                <Trash2 size={14} strokeWidth={2.1} />
+                <Trash2 size={13} strokeWidth={2} aria-hidden />
               </button>
             </div>
           )}
         </div>
 
-        <div className="ogd-phone-pill-row">
-          {telefonlar.length > 0 && whatsappDefaultPhone(telefonlar) ? (
+        <dl className="ogd-kv-table ogd-vp-table">
+          {hasPhone ? (
             telefonlar.map((p, idx) => {
               const displayPhone = formatPhoneDisplay(p.numara);
               const telHref = `tel:${p.numara.replace(/[^+\d]/g, '')}`;
-              const isCopied = copiedPhone === displayPhone;
+              const phoneCopyKey = `tel-${veli.id}-${idx}`;
+              const isCopied = copiedKey === phoneCopyKey;
               return (
-                <div key={`${veli.id}-${p.numara}-${idx}`} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                  <a href={telHref} className="ogd-phone-pill" title={`${displayPhone} ara`}>
-                    <Phone size={14} strokeWidth={2.1} color="var(--ogd-brand)" />
-                    <span className="ogd-mono">{displayPhone}</span>
-                    {p.etiket ? <span style={{ fontSize: 11.5, color: 'var(--ogd-text-3)', fontWeight: 500 }}>· {p.etiket}</span> : null}
-                  </a>
-                  <button
-                    type="button"
-                    onClick={() => handleCopyPhone(displayPhone)}
-                    title="Numarayı kopyala"
-                    className="ogd-circle-icon"
-                    style={isCopied ? { color: 'var(--ogd-good)', borderColor: 'var(--ogd-good-border)', background: 'var(--ogd-good-soft)' } : undefined}
-                  >
-                    {isCopied ? <Check size={13} strokeWidth={2.5} /> : <Copy size={13} strokeWidth={2.1} />}
-                  </button>
-                  <WhatsAppChatButton
-                    phone={p.numara}
-                    ogrenciId={data.id}
-                    veliId={veli.id}
-                    contactLabel={`${veli.ad} ${veli.soyad}`.trim()}
-                    className="ogd-btn ogd-btn-sm"
-                    title={`${p.numara} numarasına WhatsApp mesajı`}
-                    size={14}
-                    variant="pill"
-                    label="WA"
-                  />
+                <div key={`${veli.id}-${p.numara}-${idx}`} className="ogd-kv-row">
+                  <dt className="ogd-kv-key">
+                    Telefon
+                    {p.etiket ? <span className="ogd-kv-key-sub">{p.etiket}</span> : null}
+                  </dt>
+                  <dd className="ogd-kv-val">
+                    <span className="ogd-val-inline ogd-vp-phone-group">
+                      <a href={telHref} className="ogd-info-link ogd-mono" title={`${displayPhone} ara`}>
+                        {displayPhone}
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => handleCopyValue(displayPhone, phoneCopyKey)}
+                        title={isCopied ? 'Kopyalandı' : 'Numarayı kopyala'}
+                        aria-label={isCopied ? 'Numara kopyalandı' : 'Numarayı kopyala'}
+                        className={`ogd-copy-btn${isCopied ? ' is-copied' : ''}`}
+                      >
+                        {isCopied ? <Check size={12.5} strokeWidth={2.5} /> : <Copy size={12.5} strokeWidth={2} />}
+                      </button>
+                      <WhatsAppChatButton
+                        phone={p.numara}
+                        ogrenciId={data.id}
+                        veliId={veli.id}
+                        contactLabel={`${veli.ad} ${veli.soyad}`.trim()}
+                        className="ogd-vp-wa-btn"
+                        title={`${displayPhone} numarasına WhatsApp mesajı`}
+                        size={12.5}
+                        variant="pill"
+                        label="WA"
+                      />
+                    </span>
+                  </dd>
                 </div>
               );
             })
           ) : (
-            <span className="ogd-kv-muted">Telefon eklenmemiş</span>
+            <div className="ogd-kv-row">
+              <dt className="ogd-kv-key">Telefon</dt>
+              <dd className="ogd-kv-val">
+                <span className="ogd-info-muted">Eklenmemiş</span>
+              </dd>
+            </div>
           )}
-        </div>
 
-        <div className="ogd-veli-meta-grid">
-          <div className="ogd-kv">
-            <span className="ogd-kv-label">TC Kimlik No</span>
-            <span className="ogd-kv-value ogd-mono">{veli.tc_kimlik_no || <span className="ogd-kv-muted">—</span>}</span>
-          </div>
-          {veli.email ? (
-            <div className="ogd-kv">
-              <span className="ogd-kv-label">E-posta</span>
-              <a href={`mailto:${veli.email}`} className="ogd-phone-link" style={{ fontSize: 13 }}>
-                <Mail size={12} style={{ display: 'inline', marginRight: 4, verticalAlign: '-1px' }} />
-                {veli.email}
-              </a>
-            </div>
-          ) : veli.meslek ? (
-            <div className="ogd-kv">
-              <span className="ogd-kv-label">Meslek</span>
-              <span className="ogd-kv-value">{veli.meslek}</span>
-            </div>
-          ) : null}
-        </div>
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <span className="ogd-kv-label">Otomatik Bildirimler</span>
-          <div className="ogd-perm-row">
-            {BILDIRIM_OPTIONS.map((opt) => {
-              const on = etkin.includes(opt.code);
-              return (
-                <span key={opt.code} className={`ogd-perm-chip${on ? '' : ' is-off'}`}>
-                  {on ? <Check size={12} strokeWidth={2.5} /> : <Minus size={12} strokeWidth={2.4} />}
-                  {opt.label}
+          <div className="ogd-kv-row">
+            <dt className="ogd-kv-key">TC Kimlik No</dt>
+            <dd className="ogd-kv-val ogd-mono">
+              {veli.tc_kimlik_no ? (
+                <span className="ogd-val-inline">
+                  <span className="ogd-tc-num">{veli.tc_kimlik_no}</span>
+                  <button
+                    type="button"
+                    onClick={() => handleCopyValue(veli.tc_kimlik_no!, tcCopyKey)}
+                    className={`ogd-copy-btn${isTcCopied ? ' is-copied' : ''}`}
+                    title={isTcCopied ? 'Kopyalandı' : 'TC Kimlik No kopyala'}
+                    aria-label={isTcCopied ? 'TC Kimlik No kopyalandı' : 'TC Kimlik No kopyala'}
+                  >
+                    {isTcCopied ? <Check size={12.5} strokeWidth={2.5} /> : <Copy size={12.5} strokeWidth={2} />}
+                  </button>
                 </span>
-              );
-            })}
+              ) : (
+                <span className="ogd-info-muted">—</span>
+              )}
+            </dd>
           </div>
-        </div>
+
+          {veli.email && (
+            <div className="ogd-kv-row">
+              <dt className="ogd-kv-key">E-posta</dt>
+              <dd className="ogd-kv-val">
+                <a href={`mailto:${veli.email}`} className="ogd-info-link ogd-info-email">
+                  <Mail size={12.5} strokeWidth={1.9} aria-hidden />
+                  <span>{veli.email}</span>
+                </a>
+              </dd>
+            </div>
+          )}
+
+          {veli.meslek && (
+            <div className="ogd-kv-row">
+              <dt className="ogd-kv-key">Meslek</dt>
+              <dd className="ogd-kv-val">{veli.meslek}</dd>
+            </div>
+          )}
+
+          <div className="ogd-kv-row ogd-vp-perm-row">
+            <dt className="ogd-kv-key">Bildirimler</dt>
+            <dd className="ogd-kv-val">
+              <div className="ogd-vp-perms">
+                {BILDIRIM_OPTIONS.map((opt) => {
+                  const on = etkin.includes(opt.code);
+                  return (
+                    <span
+                      key={opt.code}
+                      className={`ogd-vp-perm${on ? ' is-on' : ' is-off'}`}
+                      title={`${opt.label}: ${on ? 'Açık' : 'Kapalı'}`}
+                    >
+                      <span className="ogd-vp-perm-dot" aria-hidden />
+                      {opt.label}
+                    </span>
+                  );
+                })}
+              </div>
+            </dd>
+          </div>
+        </dl>
       </article>
     );
   };
 
   return (
-    <section className="ogd-panel-card" aria-label="Veli bilgileri">
-      <div className="ogd-panel-head">
-        <div className="ogd-panel-title-wrap">
-          <span className="ogd-panel-icon">
-            <Users size={18} strokeWidth={2.1} />
+    <section className="ogd-vp-panel" aria-label="Veli bilgileri">
+      <div className="ogd-vp-head">
+        <div className="ogd-vp-title-wrap">
+          <span className="ogd-info-ico ogd-vp-head-ico" aria-hidden>
+            <Users size={14} strokeWidth={2} />
           </span>
-          <div>
-            <h3 className="ogd-panel-title">
-              Veli Bilgileri
-              <span className="ogd-count-badge">{veliler.length}</span>
+          <div className="ogd-vp-title-copy">
+            <h3 className="ogd-vp-title">
+              <span>Veli Bilgileri</span>
+              <span className="ogd-vp-count">{veliler.length}</span>
             </h3>
-            <p className="ogd-panel-sub">İletişim numaraları, birincil veli ve WhatsApp/SMS izinleri</p>
+            <p className="ogd-vp-sub">İletişim numaraları, birincil veli ve WhatsApp/SMS izinleri</p>
           </div>
         </div>
         {canEdit && (
-          <button type="button" className="ogd-btn ogd-btn-primary" onClick={handleAddNew}>
-            <Plus size={15} strokeWidth={2.4} />
+          <button type="button" className="ogd-btn ogd-btn-primary ogd-vp-add-btn" onClick={handleAddNew}>
+            <Plus size={14} strokeWidth={2.3} />
             Veli Ekle
           </button>
         )}
       </div>
 
-      <div className="ogd-panel-body">
-        {actionError && (
-          <div className="ogd-alert-banner is-danger" style={{ marginBottom: 14 }}>
-            {actionError}
-          </div>
-        )}
-        {veliler.length === 0 ? (
+      {actionError && (
+        <div className="ogd-alert-banner is-danger ogd-vp-alert">
+          {actionError}
+        </div>
+      )}
+
+      {veliler.length === 0 ? (
+        <div className="ogd-vp-body-empty">
           <div className="empty-state">
             <span className="ogd-panel-icon" style={{ width: 52, height: 52, borderRadius: 18 }}>
               <UserPlus size={22} strokeWidth={1.8} />
@@ -804,12 +837,12 @@ export default function VeliTab({ data, canEdit = true, onChanged }: VeliTabProp
               </button>
             )}
           </div>
-        ) : (
-          <div className="ogd-veli-grid">
-            {veliler.map(renderVeliCard)}
-          </div>
-        )}
-      </div>
+        </div>
+      ) : (
+        <div className={`ogd-vp-grid${veliler.length === 1 ? ' is-single' : ''}`}>
+          {veliler.map(renderVeliCard)}
+        </div>
+      )}
 
       {renderDrawer()}
 

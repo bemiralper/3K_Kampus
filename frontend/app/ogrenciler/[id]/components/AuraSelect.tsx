@@ -119,6 +119,14 @@ export default function AuraSelect({
     }
   };
 
+  const visibleText = selectedOption ? selectedOption.label : placeholder;
+  const computedAriaLabel = ariaLabel
+    ? visibleText &&
+      !ariaLabel.toLocaleLowerCase("tr").includes(visibleText.toLocaleLowerCase("tr"))
+      ? `${visibleText} — ${ariaLabel}`
+      : ariaLabel
+    : undefined;
+
   return (
     <div
       className={`ogd-aselect${size === "sm" ? " is-sm" : ""}${open ? " is-open" : ""}${className ? ` ${className}` : ""}`}
@@ -132,7 +140,7 @@ export default function AuraSelect({
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={listboxId}
-        aria-label={ariaLabel}
+        aria-label={computedAriaLabel}
         disabled={disabled}
         onClick={handleToggle}
         onKeyDown={handleKeyDown}

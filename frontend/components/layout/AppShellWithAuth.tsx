@@ -20,6 +20,7 @@ import { toMuhasebeAkademikPath } from "@/lib/akademik-routes";
 import { clearContextGate, getContextGate, STORAGE_POST_LOGIN_ROUTING } from "@/lib/post-login-routing";
 import AppShell from "@/components/layout/AppShell";
 import ForcePasswordChangeModal from "@/components/auth/ForcePasswordChangeModal";
+import GhostModeBanner from "@/components/profile/GhostModeBanner";
 import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import "@/components/auth/context-picker.css";
 
@@ -269,7 +270,12 @@ export default function AppShellWithAuth({ children }: { children: ReactNode }) 
     if (isLoading || !isAuthenticated) {
       return <AuthLoadingSpinner />;
     }
-    return <>{children}</>;
+    return (
+      <>
+        <GhostModeBanner />
+        {children}
+      </>
+    );
   }
 
   // For public routes (like login), render without AppShell
@@ -281,12 +287,21 @@ export default function AppShellWithAuth({ children }: { children: ReactNode }) 
     if (isLoading || !isAuthenticated) {
       return <AuthLoadingSpinner />;
     }
-    return <>{children}</>;
+    return (
+      <>
+        <GhostModeBanner />
+        {children}
+      </>
+    );
   }
 
-  // Personel / yönetici / koç / muhasebe / öğretmen için zorunlu şifre yenileme kapısı
+  // Personel / yönetici / koç / muhasebe / öğretmen için zorunlu şifre yenileme kapısı.
+  // Hayalet modunda yöneticinin hedef personelin şifresini değiştirmeden ekranı görebilmesi
+  // ve geri dönebilmesi için bu kapı atlanır.
+  const isImpersonating = Boolean(user?.impersonation?.active);
   const mustForcePasswordChange = Boolean(
     isAuthenticated &&
+      !isImpersonating &&
       !isPublicRoute &&
       !isPrintRoute &&
       !isStudentRoute &&
@@ -294,7 +309,12 @@ export default function AppShellWithAuth({ children }: { children: ReactNode }) 
       user?.must_change_password,
   );
   if (mustForcePasswordChange) {
-    return <ForcePasswordChangeModal />;
+    return (
+      <>
+        <GhostModeBanner />
+        <ForcePasswordChangeModal />
+      </>
+    );
   }
 
   // Portal rotaları kendi layout'larını kullanır (app/coach, app/muhasebe)
@@ -305,7 +325,12 @@ export default function AppShellWithAuth({ children }: { children: ReactNode }) 
     if (!isAuthenticated) {
       return <AuthLoadingSpinner />;
     }
-    return <>{children}</>;
+    return (
+      <>
+        <GhostModeBanner />
+        {children}
+      </>
+    );
   }
 
   // For protected routes, show loading while redirecting if not authenticated
@@ -314,5 +339,10 @@ export default function AppShellWithAuth({ children }: { children: ReactNode }) 
   }
 
   // Render protected content with AppShell
-  return <AppShell>{children}</AppShell>;
+  return (
+    <>
+      <GhostModeBanner />
+      <AppShell>{children}</AppShell>
+    </>
+  );
 }

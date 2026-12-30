@@ -34,6 +34,20 @@ function getApiBaseUrl(): string {
 }
 
 // Types
+export interface ImpersonationState {
+  active: boolean;
+  target_type?: "personel" | "student";
+  original_user_id: number;
+  original_username: string;
+  original_name: string;
+  target_personel_id?: number | null;
+  target_ogrenci_id?: number | null;
+  target_name: string;
+  target_role?: string;
+  return_portal?: string;
+  started_at?: string;
+}
+
 export interface User {
   id: number;
   username: string;
@@ -43,16 +57,21 @@ export interface User {
   is_staff: boolean;
   is_superuser: boolean;
   role_code?: string | null;
+  role_name?: string | null;
   personel_id?: number | null;
   coach_profile_id?: number | null;
   personel_fotograf?: string | null;
   personel_telefon?: string | null;
+  personel_sabit_telefon?: string | null;
   personel_email?: string | null;
   must_change_password?: boolean;
   permissions?: string[];
   portals?: { code: "admin" | "coach" | "muhasebe"; label: string; role_code?: string | null }[];
   teacher_portal?: boolean;
   active_portal?: "admin" | "coach" | "muhasebe" | null;
+  is_admin_operator?: boolean;
+  can_impersonate?: boolean;
+  impersonation?: ImpersonationState | null;
 }
 
 interface AuthContextData {
@@ -131,9 +150,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Check authentication status
   const checkAuth = useCallback(async () => {
+    const authDebug = process.env.NEXT_PUBLIC_AUTH_DEBUG === "1";
+
     // Prevent concurrent auth checks
     if (isCheckingRef.current) {
-      console.log("[Auth] Auth check already in progress, skipping");
+      if (authDebug) console.log("[Auth] Auth check already in progress, skipping");
       return;
     }
     
@@ -142,7 +163,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     
     try {
       const url = `${apiBaseUrl}/auth/api/me/`;
-      console.log("[Auth] Checking auth, URL:", url);
+      if (authDebug) console.log("[Auth] Checking auth, URL:", url);
 
       let response: Response | null = null;
       let lastError: unknown = null;
@@ -185,12 +206,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      console.log("[Auth] Response status:", response.status);
+      if (authDebug) console.log("[Auth] Response status:", response.status);
 
       if (response.ok) {
         const data = await response.json();
         if (authEpochRef.current !== epoch) return;
-        console.log("[Auth] Response data:", data);
+        if (authDebug) console.log("[Auth] Response data:", data);
         if (data.authenticated && data.user) {
           setUser(data.user);
           writeCachedUser(data.user);
@@ -199,14 +220,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           if (data.session_expired) {
             window.dispatchEvent(new CustomEvent("3k:session-expired"));
           }
-          console.log("[Auth] Not authenticated. Cookies visible to JS:", document.cookie);
+          if (authDebug) console.log("[Auth] Not authenticated. Cookies visible to JS:", document.cookie);
           setUser(null);
           writeCachedUser(null);
         }
         return;
       }
 
-      console.log("[Auth] Auth failed with status", response.status);
+      if (authDebug) console.log("[Auth] Auth failed with status", response.status);
       if (response.status === 401) {
         let idle = false;
         try {

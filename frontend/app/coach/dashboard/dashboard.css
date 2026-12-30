@@ -1587,8 +1587,8 @@ html:not([data-coach-theme="dark"]) .ckp-momentum,
 html:not([data-coach-theme="dark"]) .ckp-kpi-card,
 html:not([data-coach-theme="dark"]) .ckp-panel {
   background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow:
     0 14px 34px -20px rgba(15, 27, 45, 0.22),
@@ -1600,8 +1600,8 @@ html[data-coach-theme="dark"] .ckp-momentum,
 html[data-coach-theme="dark"] .ckp-kpi-card,
 html[data-coach-theme="dark"] .ckp-panel {
   background: rgba(19, 28, 46, 0.72);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border: 1px solid rgba(255, 255, 255, 0.09);
   box-shadow:
     0 16px 38px -20px rgba(0, 0, 0, 0.55),
@@ -1733,8 +1733,8 @@ html[data-coach-theme="dark"] .ckp-mini-stat {
   padding: 16px 18px;
   border-radius: 22px;
   background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow:
     0 14px 34px -20px rgba(15, 27, 45, 0.22),

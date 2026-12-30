@@ -2,6 +2,15 @@
 
 import React, { useRef, useState } from 'react';
 import Link from 'next/link';
+import {
+  ArrowUpRight,
+  Ban,
+  Calendar,
+  ChevronRight,
+  MoreHorizontal,
+  Phone,
+  UserRound,
+} from 'lucide-react';
 import { useOgrenciPath } from '@/components/ogrenci/OgrenciPathProvider';
 import CoachPhotoLightbox from '@/components/coach/CoachPhotoLightbox';
 import FloatingMenu from '@/components/finans/FloatingMenu';
@@ -14,17 +23,19 @@ function OgrenciListPhoto({
   src,
   name,
   small = false,
+  className,
 }: {
   src: string;
   name: string;
   small?: boolean;
+  className?: string;
 }) {
   const [open, setOpen] = useState(false);
   return (
     <>
       <button
         type="button"
-        className={`avatar-circle avatar-photo${small ? ' small' : ''} is-zoomable`}
+        className={className || `avatar-circle avatar-photo${small ? ' small' : ''} is-zoomable`}
         onClick={() => setOpen(true)}
         title="Fotoğrafı büyüt"
         aria-label={`${name} — fotoğrafı büyüt`}
@@ -215,6 +226,223 @@ export function highlightText(text: string, query: string): React.ReactNode {
 function columnLabel(id: OgrenciListColumnId, hasKalemFilter: boolean): string {
   if (id === 'kalemler') return hasKalemFilter ? 'Eşleşen Kalemler' : 'Eğitim Kalemleri';
   return LIST_COLUMNS.find((c) => c.id === id)?.label || id;
+}
+
+function SkeletonCards({ count = 6 }: { count?: number }) {
+  return (
+    <div className="ogrenci-mobile-list" aria-label="Öğrenci kartları yükleniyor">
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className="ogc-card ogc-card--skeleton" aria-hidden="true">
+          <div className="ogc-head">
+            <div className="ogrenci-skeleton ogc-skel-avatar" />
+            <div className="ogc-identity">
+              <div className="ogrenci-skeleton line medium" />
+              <div className="ogrenci-skeleton line short" />
+            </div>
+          </div>
+          <div className="ogc-body">
+            <div className="ogrenci-skeleton ogc-skel-chip" />
+          </div>
+          <div className="ogc-meta">
+            <div className="ogrenci-skeleton line short" />
+          </div>
+          <div className="ogc-foot">
+            <div className="ogrenci-skeleton ogc-skel-btn" />
+            <div className="ogrenci-skeleton ogc-skel-btn" />
+          </div>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function OgrenciCard({
+  ogrenci,
+  index,
+  selected,
+  showKalemler,
+  searchQuery,
+  getAvatarColor,
+  getInitials,
+  detailHref,
+  onQuickInfo,
+  onDelete,
+  onBelge,
+  onToggleSelect,
+}: {
+  ogrenci: OgrenciRow;
+  index: number;
+  selected: boolean;
+  showKalemler: boolean;
+  searchQuery: string;
+  getAvatarColor: (index: number) => string;
+  getInitials: (ad: string, soyad: string) => string;
+  detailHref: string;
+  onQuickInfo: (student: OgrenciRow) => void;
+  onDelete: (student: OgrenciRow) => void;
+  onBelge?: (student: OgrenciRow, tip: OgrenciBelgeTipi) => void;
+  onToggleSelect?: (id: number) => void;
+}) {
+  const [menuOpen, setMenuOpen] = useState(false);
+  const moreRef = useRef<HTMLButtonElement>(null);
+  const fullName = `${ogrenci.ad} ${ogrenci.soyad}`;
+  const sub = studentSubtitle(ogrenci, false);
+  const hasKalemler = (ogrenci.egitim_kalemleri?.length || 0) > 0 || Boolean(ogrenci.kalem_ozet);
+
+  return (
+    <article
+      className={`ogc-card${selected ? ' is-selected' : ''}${!ogrenci.aktif_mi ? ' is-passive' : ''}`}
+    >
+      <div className="ogc-top">
+        <div className="ogc-head">
+          {ogrenci.profil_foto ? (
+            <OgrenciListPhoto
+              src={ogrenci.profil_foto}
+              name={fullName}
+              className="ogc-avatar ogc-avatar--photo"
+            />
+          ) : (
+            <div className={`ogc-avatar ${getAvatarColor(index)}`} aria-hidden="true">
+              {getInitials(ogrenci.ad, ogrenci.soyad)}
+            </div>
+          )}
+
+          <div className="ogc-identity">
+            <div className="ogc-name-row">
+              <Link href={detailHref} className="ogc-name">
+                {highlightText(fullName, searchQuery)}
+              </Link>
+              {!ogrenci.aktif_mi && <span className="ogc-passive-tag">Pasif</span>}
+            </div>
+            <span className={`ogc-sub${sub ? '' : ' is-muted'}`}>
+              {sub || 'Seviye belirtilmemiş'}
+            </span>
+          </div>
+
+          <div className="ogc-head-end">
+            {ogrenci.sinif_ad && <span className="ogc-sinif">{ogrenci.sinif_ad}</span>}
+            {onToggleSelect && (
+              <label className="ogc-check-wrap" title={`${fullName} seç`}>
+                <input
+                  type="checkbox"
+                  className="ogc-check"
+                  checked={selected}
+                  onChange={() => onToggleSelect(ogrenci.id)}
+                  aria-label={`${fullName} seç`}
+                />
+              </label>
+            )}
+          </div>
+        </div>
+
+        {showKalemler && (
+          <div className="ogc-body">
+            {hasKalemler ? (
+              renderKalemChips(ogrenci)
+            ) : (
+              <span className="ogc-empty-program">Program tanımlı değil</span>
+            )}
+          </div>
+        )}
+
+        <div className="ogc-meta">
+          <span className={`ogc-meta-item${ogrenci.koc_adi ? ' is-assigned' : ''}`}>
+            <UserRound size={12.5} strokeWidth={1.9} aria-hidden />
+            <span>{ogrenci.koc_adi || 'Koç yok'}</span>
+          </span>
+          {ogrenci.kayit_tarihi && (
+            <span className="ogc-meta-item ogc-meta-date" title={`Kayıt tarihi: ${ogrenci.kayit_tarihi}`}>
+              <Calendar size={12} strokeWidth={1.9} aria-hidden />
+              <span>{ogrenci.kayit_tarihi}</span>
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="ogc-foot">
+        <div className="ogc-foot-left">
+          <button
+            type="button"
+            className="ogc-action-btn"
+            onClick={() => onQuickInfo(ogrenci)}
+            title="İletişim bilgileri"
+            aria-label={`${fullName} — iletişim bilgileri`}
+          >
+            <Phone size={13.5} strokeWidth={1.9} aria-hidden />
+            <span className="ogc-action-label">İletişim</span>
+          </button>
+          {onBelge && (
+            <OgrenciBelgeMenu student={ogrenci} onSelect={onBelge} variant="card" />
+          )}
+        </div>
+
+        <div className="ogc-foot-right">
+          <Link href={detailHref} className="ogc-detail-link">
+            <span>Detay</span>
+            <ChevronRight size={13.5} strokeWidth={2.2} aria-hidden />
+          </Link>
+          <button
+            ref={moreRef}
+            type="button"
+            className="ogc-more-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              setMenuOpen((v) => !v);
+            }}
+            aria-expanded={menuOpen}
+            aria-haspopup="menu"
+            aria-label={`${fullName} — diğer işlemler`}
+            title="Diğer işlemler"
+          >
+            <MoreHorizontal size={15} strokeWidth={2} aria-hidden />
+          </button>
+          <FloatingMenu
+            open={menuOpen}
+            anchorRef={moreRef}
+            onClose={() => setMenuOpen(false)}
+            className="ogc-action-menu"
+            minWidth={176}
+            align="end"
+          >
+            <Link
+              href={detailHref}
+              role="menuitem"
+              className="ogc-action-menu-item"
+              onClick={() => setMenuOpen(false)}
+            >
+              <ArrowUpRight size={14} strokeWidth={2} aria-hidden />
+              <span>Profili aç</span>
+            </Link>
+            <button
+              type="button"
+              role="menuitem"
+              className="ogc-action-menu-item"
+              onClick={() => {
+                setMenuOpen(false);
+                onQuickInfo(ogrenci);
+              }}
+            >
+              <Phone size={14} strokeWidth={2} aria-hidden />
+              <span>İletişim bilgileri</span>
+            </button>
+            <div className="ogc-action-menu-sep" role="separator" />
+            <button
+              type="button"
+              role="menuitem"
+              className="ogc-action-menu-item is-danger"
+              onClick={() => {
+                setMenuOpen(false);
+                onDelete(ogrenci);
+              }}
+            >
+              <Ban size={14} strokeWidth={2} aria-hidden />
+              <span>Pasife al</span>
+            </button>
+          </FloatingMenu>
+        </div>
+      </div>
+    </article>
+  );
 }
 
 function SkeletonRows({
@@ -448,6 +676,13 @@ export default function OgrenciListResults({
   const orderedVisible = LIST_COLUMNS.map((c) => c.id).filter((id) => visibleSet.has(id));
 
   if (loading) {
+    if (viewMode === 'cards') {
+      return (
+        <div className="ogrenci-results-shell ogrenci-results-shell--cards">
+          <SkeletonCards />
+        </div>
+      );
+    }
     return (
       <div
         className="ogrenci-table-wrap"
@@ -541,70 +776,23 @@ export default function OgrenciListResults({
   return (
     <div className={`ogrenci-results-shell ogrenci-results-shell--${viewMode}`}>
       <div className="ogrenci-mobile-list">
-        {students.map((ogrenci, index) => {
-          const sub = studentSubtitle(ogrenci, false);
-          return (
-            <article
-              key={ogrenci.kayit_id || ogrenci.id}
-              className={`ogrenci-mobile-card${selectedIds?.has(ogrenci.id) ? ' is-selected' : ''}`}
-            >
-              <div className="ogrenci-mobile-card-top">
-                {onToggleSelect && (
-                  <input
-                    type="checkbox"
-                    className="ogrenci-row-checkbox"
-                    checked={selectedIds?.has(ogrenci.id) || false}
-                    onChange={() => onToggleSelect(ogrenci.id)}
-                    aria-label={`${ogrenci.ad} ${ogrenci.soyad} seç`}
-                  />
-                )}
-                {ogrenci.profil_foto ? (
-                  <OgrenciListPhoto src={ogrenci.profil_foto} name={`${ogrenci.ad} ${ogrenci.soyad}`} small />
-                ) : (
-                  <div className={`avatar-circle small ${getAvatarColor(index)}`}>
-                    {getInitials(ogrenci.ad, ogrenci.soyad)}
-                  </div>
-                )}
-                <div className="ogrenci-mobile-card-info">
-                  <Link href={href(String(ogrenci.id))} className="ogrenci-mobile-name">
-                    {ogrenci.ad} {ogrenci.soyad}
-                  </Link>
-                  {sub && <span className="ogrenci-mobile-meta">{sub}</span>}
-                </div>
-                {ogrenci.sinif_ad && (
-                  <span className="ogl-card-sinif">{ogrenci.sinif_ad}</span>
-                )}
-              </div>
-              {visibleSet.has('kalemler') && (
-                <div className="ogrenci-mobile-kalemler">{renderKalemChips(ogrenci)}</div>
-              )}
-              <div className="ogrenci-mobile-foot">
-                <span className="ogrenci-mobile-coach">
-                  {ogrenci.koc_adi ? `Koç · ${ogrenci.koc_adi}` : 'Koç atanmamış'}
-                </span>
-                {ogrenci.kayit_tarihi && (
-                  <span className="ogrenci-mobile-date">{ogrenci.kayit_tarihi}</span>
-                )}
-              </div>
-              <div className="ogrenci-mobile-card-actions">
-                <button type="button" className="ogl-btn ogl-btn--ghost ogl-btn--sm" onClick={() => onQuickInfo(ogrenci)}>
-                  İletişim
-                </button>
-                {onBelge && (
-                  <OgrenciBelgeMenu student={ogrenci} onSelect={onBelge} variant="button" />
-                )}
-                <Link href={href(String(ogrenci.id))} className="ogl-btn ogl-btn--soft ogl-btn--sm">Detay</Link>
-                <button
-                  type="button"
-                  className="ogl-btn ogl-btn--ghost ogl-btn--sm ogl-btn--danger-text"
-                  onClick={() => onDelete(ogrenci)}
-                >
-                  Pasife al
-                </button>
-              </div>
-            </article>
-          );
-        })}
+        {students.map((ogrenci, index) => (
+          <OgrenciCard
+            key={ogrenci.kayit_id || ogrenci.id}
+            ogrenci={ogrenci}
+            index={index}
+            selected={selectedIds?.has(ogrenci.id) || false}
+            showKalemler={visibleSet.has('kalemler')}
+            searchQuery={searchQuery}
+            getAvatarColor={getAvatarColor}
+            getInitials={getInitials}
+            detailHref={href(String(ogrenci.id))}
+            onQuickInfo={onQuickInfo}
+            onDelete={onDelete}
+            onBelge={onBelge}
+            onToggleSelect={onToggleSelect}
+          />
+        ))}
       </div>
 
       <div

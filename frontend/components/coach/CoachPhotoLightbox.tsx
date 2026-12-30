@@ -1,5 +1,6 @@
 'use client';
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -14,11 +15,10 @@ export default function CoachPhotoLightbox({ photoUrl, alt, onClose }: CoachPhot
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+        acquireScrollLock();
     window.addEventListener('keydown', onKey);
     return () => {
-      document.body.style.overflow = previousOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', onKey);
     };
   }, [onClose]);

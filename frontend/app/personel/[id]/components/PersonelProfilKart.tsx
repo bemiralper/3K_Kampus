@@ -7,11 +7,15 @@ import {
   Check,
   Copy,
   CreditCard,
+  Ghost,
   IdCard,
+  Loader2,
   Phone,
   ShieldCheck,
 } from "lucide-react";
 import { useState } from "react";
+import { useAuth } from "@/lib/contexts/AuthContext";
+import { startImpersonation } from "@/lib/profile-api";
 import { PersonelDetay } from "../types";
 import { formatPhoneNumber, getInitials } from "../utils";
 import { resolveMediaUrl } from "@/lib/resolve-media-url";
@@ -34,8 +38,17 @@ export default function PersonelProfilKart({
   data,
   activeDutyCount = 0,
 }: PersonelProfilKartProps) {
+  const { user, checkAuth } = useAuth();
   const { href } = usePersonelPath();
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [ghostBusy, setGhostBusy] = useState(false);
+  const [ghostError, setGhostError] = useState<string | null>(null);
+  const canGhost = Boolean(
+    user?.can_impersonate &&
+      data.has_user_account &&
+      data.aktif_mi &&
+      data.user?.id !== user.id,
+  );
   const whatsappPhone = (data.cep_telefon || data.telefon || "").trim();
   const photoUrl = resolveMediaUrl(data.fotograf);
   const differentIbanOwner =
@@ -112,7 +125,36 @@ export default function PersonelProfilKart({
             <Building2 size={14} />
             <span>Görev Ekle</span>
           </Link>
+          {canGhost ? (
+            <button
+              type="button"
+              className="prs-btn prs-btn-ghost prs-btn-sm"
+              disabled={ghostBusy}
+              title={`${data.tam_ad} hesabına hayalet kullanıcı olarak gir`}
+              onClick={() => {
+                setGhostBusy(true);
+                setGhostError(null);
+                void startImpersonation(data.id).then(async (res) => {
+                  if (!res.success) {
+                    setGhostError(res.error || "Hayalet giriş başlatılamadı.");
+                    setGhostBusy(false);
+                    return;
+                  }
+                  await checkAuth();
+                  window.location.assign(res.redirect_path || "/dashboard");
+                });
+              }}
+            >
+              {ghostBusy ? <Loader2 size={14} className="animate-spin" /> : <Ghost size={14} />}
+              <span>{ghostBusy ? "Giriliyor…" : "Hayalet Giriş"}</span>
+            </button>
+          ) : null}
         </div>
+        {ghostError ? (
+          <p style={{ margin: "6px 0 0", fontSize: 12, color: "#dc2626" }} role="alert">
+            {ghostError}
+          </p>
+        ) : null}
       </div>
 
       {/* Right: 4-Card Bento Info Grid */}

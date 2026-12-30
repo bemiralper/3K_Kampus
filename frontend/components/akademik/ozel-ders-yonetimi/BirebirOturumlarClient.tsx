@@ -1,238 +1,215 @@
 'use client';
 
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'next/navigation';
-import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
-import { AppDatePicker } from '@/components/ui';
 import dayjs from 'dayjs';
 import 'dayjs/locale/tr';
+import { AlertTriangle, Calendar, Undo2, X } from 'lucide-react';
 import {
-  changeOturumOgretmen,
-  createOturum,
   createTelafi,
   ensureOturumlar,
   fetchOturum,
-  withWarningText,
   fetchOturumlar,
-  fetchProgramlar,
+  fetchOturumOzet,
   fetchTatiller,
-  fetchTeacherDayOccupancy,
   resolveDersLabel,
   setOturumDurum,
+  topluChangeOturumOgretmen,
   topluSetOturumDurum,
+  updateOturum,
+  withWarningText,
   type BirebirOturum,
+  type OturumOzetSayac,
   type OzelDersTatil,
-  type PaketDersi,
   type SetOturumDurumPayload,
-  type TeacherOccupancyBlock,
+  type UpdateOturumPayload,
 } from '@/lib/ozel-ders-api';
 import { trIncludes } from '@/lib/text-format';
-import { formatOzelDersSaati, formatOzelDersTarihi } from '@/lib/ozel-ders-whatsapp-templates';
-import { exportOzelDersYoklamaPdf } from '@/lib/ozel-ders-yoklama-pdf';
+import { exportOzelDersYoklamaPdf, type YoklamaPdfGroupBy, type YoklamaPdfOrientation } from '@/lib/ozel-ders-yoklama-pdf';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import { brandingFromContext, getPdfHeaderLogo } from '@/lib/kurum-branding';
 import { fetchEtkilenenDersler } from '@/lib/takvim-api';
-import { searchKutuphaneStudents, type KutuphaneStudentOption } from '@/lib/kutuphane-student-search';
 import { useOzelDersMeta } from './useOzelDersMeta';
-import { useOzelDersToast } from './OzelDersToast';
 import { useDersDisplayPref } from './useDersDisplayPref';
 import { useAkademikWrite } from '../AkademikAccessContext';
+import { OTURUM_DURUM_LABELS } from './oturumDurum';
+import { Drawer } from './ozelDersUi';
+import OturumToolbar from './OturumToolbar';
+import OturumAgendaView from './OturumAgendaView';
+import OturumTimelineView from './OturumTimelineView';
+import OturumTeacherMatrixView from './OturumTeacherMatrixView';
+import OturumInspector from './OturumInspector';
+import OturumQuickCloseView, { type QuickCloseDecision } from './OturumQuickCloseView';
+import OturumCreateDrawer, { type CreatePrefill } from './OturumCreateDrawer';
+import OturumPdfModal from './OturumPdfModal';
 import {
-  OTURUM_DURUM_LABELS,
-  TELAFI_DURUM_LABEL,
-  yoklamaActionButtons,
-  yoklamaNeedsDrawer,
-} from './oturumDurum';
-import EtkilenenDerslerDrawer from './EtkilenenDerslerDrawer';
-import YoklamaDurumDrawer from './YoklamaDurumDrawer';
-import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
-import {
-  ActionMenu,
-  Badge,
-  ConfirmDialog,
-  Drawer,
-  EmptyState,
-  QuickTimePicker,
-  Segmented,
-  feeStatus,
-  oturumDurumTone,
-  telafiDurumTone,
-  type ActionMenuItem,
-  type BadgeTone,
-} from './ozelDersUi';
-import {
-  IconAlertTriangle,
-  IconCalendar,
-  IconCheckCircle,
-  IconChevronRight,
-  IconClipboard,
-  IconClock,
-  IconClose,
-  IconFileText,
-  IconPlus,
-  IconRefresh,
-  IconRotateCcw,
-  IconSearch,
-  IconUser,
-  IconUsers,
-  IconXCircle,
-} from './icons';
+  computeDistribution,
+  getSessionPhase,
+  isAttendanceAllowedNow,
+  matchesRailFilter,
+  readWaOnIslendi,
+  readWorkbenchGroup,
+  readWorkbenchView,
+  saveWaOnIslendi,
+  saveWorkbenchGroup,
+  saveWorkbenchView,
+  stepDateRange,
+  type DatePreset,
+  type GroupByMode,
+  type RailFilter,
+  type WorkbenchView,
+} from './oturumUtils';
 import './ozel-ders.css';
-import './oturum-listesi.css';
+import './oturum-workbench.css';
 
 dayjs.locale('tr');
 
-const ACTION_META: Record<
-  string,
-  { label: string; icon: (s: number) => React.ReactNode; tone: 'default' | 'primary' | 'danger' }
-> = {
-  ISLENDI: { label: 'İşlendi', icon: (s) => <IconCheckCircle size={s} />, tone: 'primary' },
-  OGRENCI_GELMEDI: { label: 'Öğrenci gelmedi', icon: (s) => <IconUser size={s} />, tone: 'default' },
-  OGRETMEN_GELMEDI: { label: 'Öğretmen gelmedi', icon: (s) => <IconUsers size={s} />, tone: 'default' },
-  IPTAL: { label: 'İptal', icon: (s) => <IconXCircle size={s} />, tone: 'danger' },
-  PLANLANDI: { label: 'Planlandıya al', icon: (s) => <IconClock size={s} />, tone: 'default' },
+type ToastState = {
+  id: number;
+  message: string;
+  tone: 'info' | 'error';
+  undo?: () => void;
+  durationMs: number;
 };
-
-const DATE_PRESETS: { key: string; label: string; start: () => string; end: () => string }[] = [
-  { key: 'today', label: 'Bugün', start: () => dayjs().format('YYYY-MM-DD'), end: () => dayjs().format('YYYY-MM-DD') },
-  {
-    key: 'week',
-    label: 'Bu Hafta',
-    start: () => dayjs().startOf('week').format('YYYY-MM-DD'),
-    end: () => dayjs().endOf('week').format('YYYY-MM-DD'),
-  },
-  {
-    key: 'month',
-    label: 'Bu Ay',
-    start: () => dayjs().startOf('month').format('YYYY-MM-DD'),
-    end: () => dayjs().endOf('month').format('YYYY-MM-DD'),
-  },
-];
-
-function emptyCreateForm() {
-  return {
-    ders_turu: 'NORMAL' as 'NORMAL' | 'TELAFI',
-    telafi_kaynak_id: '',
-    session_date: dayjs().format('YYYY-MM-DD'),
-    start_time: '18:00',
-    end_time: '19:00',
-    ogrenci_id: '',
-    ogrenci_ad: '',
-    ders_id: '',
-    ogretmen_id: '',
-    oturum_turu: 'OZEL',
-    notes: '',
-  };
-}
 
 export default function BirebirOturumlarClient() {
   const searchParams = useSearchParams();
   const canWrite = useAkademikWrite();
   const { meta, ready, egitimYiliId, error: metaError } = useOzelDersMeta();
   const { activeKurum, activeSube } = useKurum();
-  const { show, node: toastNode } = useOzelDersToast();
   const { useKisaAd, setUseKisaAd } = useDersDisplayPref();
-
-  const uid = useId();
-  const filterStartId = `${uid}-f-start`;
-  const filterEndId = `${uid}-f-end`;
-  const filterSearchId = `${uid}-f-search`;
-  const createDateId = `${uid}-c-date`;
-  const createStartId = `${uid}-c-start`;
-  const createEndId = `${uid}-c-end`;
-  const createStudentId = `${uid}-c-student`;
-  const createNotesId = `${uid}-c-notes`;
-  const detailNotesId = `${uid}-d-notes`;
 
   const urlDate = searchParams.get('date') || '';
   const urlOturumId = Number(searchParams.get('oturum_id') || 0) || null;
   const urlProgramId = Number(searchParams.get('program_id') || 0) || null;
   const urlOgrenciId = Number(searchParams.get('ogrenci_id') || 0) || null;
 
-  const [rows, setRows] = useState<BirebirOturum[]>([]);
-  const [holidays, setHolidays] = useState<OzelDersTatil[]>([]);
-  const [holidayCounts, setHolidayCounts] = useState<Record<string, number>>({});
-  const [loading, setLoading] = useState(false);
+  // Date & view state
   const [start, setStart] = useState(() =>
     urlDate || dayjs().startOf('week').format('YYYY-MM-DD'),
   );
   const [end, setEnd] = useState(() =>
     urlDate || dayjs().endOf('week').format('YYYY-MM-DD'),
   );
-  const [activePreset, setActivePreset] = useState(urlDate ? 'custom' : 'week');
-  const [durumFilter, setDurumFilter] = useState('');
-  const [telafiFilter, setTelafiFilter] = useState('');
+  const [preset, setPreset] = useState<DatePreset>(urlDate ? 'custom' : 'week');
+  const [activeDay, setActiveDay] = useState(() => urlDate || dayjs().format('YYYY-MM-DD'));
+  const [view, setView] = useState<WorkbenchView>('akis');
+  const [groupBy, setGroupBy] = useState<GroupByMode>('gun');
+  const [waOnIslendi, setWaOnIslendi] = useState(false);
+
+  // Filter state
+  const [railFilter, setRailFilter] = useState<RailFilter>('');
   const [search, setSearch] = useState('');
-  const [createHoliday, setCreateHoliday] = useState<OzelDersTatil | null>(null);
-  const [etkilenenDay, setEtkilenenDay] = useState<OzelDersTatil | null>(null);
-  const [deeplinkApplied, setDeeplinkApplied] = useState(false);
+  const [teacherFilter, setTeacherFilter] = useState('');
+  const [dersFilter, setDersFilter] = useState('');
+  const [turFilter, setTurFilter] = useState('');
+
+  // Data state
+  const [rows, setRows] = useState<BirebirOturum[]>([]);
+  const [holidays, setHolidays] = useState<OzelDersTatil[]>([]);
+  const [holidayCounts, setHolidayCounts] = useState<Record<string, number>>({});
+  const [ozet, setOzet] = useState<OturumOzetSayac | null>(null);
+  const [loading, setLoading] = useState(false);
   const [listLoaded, setListLoaded] = useState(false);
 
-  const [createOpen, setCreateOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [studentQ, setStudentQ] = useState('');
-  const [students, setStudents] = useState<KutuphaneStudentOption[]>([]);
-  const [studentDersler, setStudentDersler] = useState<PaketDersi[]>([]);
-  const [telafiCandidates, setTelafiCandidates] = useState<BirebirOturum[]>([]);
-  const [form, setForm] = useState(emptyCreateForm);
+  // Selection & inspector state
+  const [selectedId, setSelectedId] = useState<number | null>(null);
+  const [selectedDetail, setSelectedDetail] = useState<BirebirOturum | null>(null);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [pendingDurumHint, setPendingDurumHint] = useState<string | null>(null);
+  const [focusedId, setFocusedId] = useState<number | null>(null);
+  const [checkedIds, setCheckedIds] = useState<Set<number>>(new Set());
+  const [holidayFocus, setHolidayFocus] = useState<OzelDersTatil | null>(null);
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
 
-  const [yoklamaTarget, setYoklamaTarget] = useState<{
-    oturumId: number;
-    durum: string;
-    notes?: string;
-    description?: string;
-    oturum?: BirebirOturum;
-    onDone?: (updated: BirebirOturum) => void;
-  } | null>(null);
+  // Quick Close Mode
+  const [quickCloseOpen, setQuickCloseOpen] = useState(false);
+  const [quickCloseSessions, setQuickCloseSessions] = useState<BirebirOturum[]>([]);
+  const [quickCloseLoading, setQuickCloseLoading] = useState(false);
 
-  const [detail, setDetail] = useState<BirebirOturum | null>(null);
-  const [detailBusy, setDetailBusy] = useState(false);
-  const [detailTeacher, setDetailTeacher] = useState('');
-  const [detailNotes, setDetailNotes] = useState('');
-
-  const [todayOpen, setTodayOpen] = useState(false);
-  const [todayRows, setTodayRows] = useState<BirebirOturum[]>([]);
-  const [todayHoliday, setTodayHoliday] = useState<OzelDersTatil | null>(null);
-  const [todayLoading, setTodayLoading] = useState(false);
-  const [todayBusyId, setTodayBusyId] = useState<number | null>(null);
-  const [bulkModalOpen, setBulkModalOpen] = useState(false);
-  const [bulkBusy, setBulkBusy] = useState(false);
-  const [teacherBusy, setTeacherBusy] = useState<TeacherOccupancyBlock[]>([]);
-  const [teacherBusyLoading, setTeacherBusyLoading] = useState(false);
+  // Action busy & create drawer
+  const [busyId, setBusyId] = useState<number | null>(null);
+  const [panelBusy, setPanelBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
+  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+  const [createOpen, setCreateOpen] = useState(false);
+  const [createPrefill, setCreatePrefill] = useState<CreatePrefill | null>(null);
+
+  // Responsive check: hem 1119px medya kuralını hem @container (max-width: 960px) kuralını izler
+  // (örn. iPad Air 4 yatay 1180×820 açıkken yan menü yüzünden owbW ≈ 850px olur ve sağ sütun gizlenir).
+  const [isNarrow, setIsNarrow] = useState(false);
+  const [toast, setToast] = useState<ToastState | null>(null);
+  const [toastMounted, setToastMounted] = useState(false);
+  const [deeplinkApplied, setDeeplinkApplied] = useState(false);
+
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inspectorColRef = useRef<HTMLDivElement>(null);
+  const detailFetchRef = useRef<number | null>(null);
   const loadSeq = useRef(0);
+  const toastSeq = useRef(0);
+  const toastTimer = useRef<number | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!createOpen || !form.ogretmen_id || !form.session_date) {
-      setTeacherBusy([]);
-      return;
-    }
-    let cancelled = false;
-    setTeacherBusyLoading(true);
-    fetchTeacherDayOccupancy({
-      ogretmen_id: Number(form.ogretmen_id),
-      date: form.session_date,
-    })
-      .then((blocks) => {
-        if (!cancelled) setTeacherBusy(blocks);
-      })
-      .catch(() => {
-        if (!cancelled) setTeacherBusy([]);
-      })
-      .finally(() => {
-        if (!cancelled) setTeacherBusyLoading(false);
-      });
-    return () => {
-      cancelled = true;
+    setView(readWorkbenchView());
+    setGroupBy(readWorkbenchGroup());
+    setWaOnIslendi(readWaOnIslendi());
+    setToastMounted(true);
+    const mq = window.matchMedia('(max-width: 1119px)');
+    const sync = () => {
+      const containerW = rootRef.current?.getBoundingClientRect().width ?? window.innerWidth;
+      setIsNarrow(mq.matches || containerW <= 960);
     };
-  }, [createOpen, form.ogretmen_id, form.session_date]);
+    sync();
+    mq.addEventListener('change', sync);
+    const ro = typeof ResizeObserver !== 'undefined' && rootRef.current
+      ? new ResizeObserver(sync)
+      : null;
+    if (ro && rootRef.current) ro.observe(rootRef.current);
+    return () => {
+      mq.removeEventListener('change', sync);
+      ro?.disconnect();
+    };
+  }, []);
 
   useEffect(() => {
     if (!urlDate) return;
     setStart(urlDate);
     setEnd(urlDate);
-    setActivePreset('custom');
+    setActiveDay(urlDate);
+    setPreset('custom');
   }, [urlDate]);
+
+  // Keep activeDay inside [start, end]
+  useEffect(() => {
+    if (activeDay < start || activeDay > end) {
+      const today = dayjs().format('YYYY-MM-DD');
+      setActiveDay(today >= start && today <= end ? today : start);
+    }
+  }, [start, end, activeDay]);
+
+  const showToast = useCallback(
+    (message: string, opts?: { tone?: 'info' | 'error'; undo?: () => void; durationMs?: number }) => {
+      if (toastTimer.current) window.clearTimeout(toastTimer.current);
+      const id = ++toastSeq.current;
+      const durationMs = opts?.durationMs ?? (opts?.tone === 'error' ? 5600 : opts?.undo ? 5200 : 3200);
+      setToast({ id, message, tone: opts?.tone || 'info', undo: opts?.undo, durationMs });
+      toastTimer.current = window.setTimeout(() => {
+        setToast((cur) => (cur?.id === id ? null : cur));
+      }, durationMs);
+    },
+    [],
+  );
+
+  const refreshOzet = useCallback(() => {
+    if (!ready) return;
+    fetchOturumOzet(egitimYiliId)
+      .then((d) => setOzet(d))
+      .catch(() => {
+        /* opsiyonel özet */
+      });
+  }, [ready, egitimYiliId]);
 
   const load = useCallback(async () => {
     if (!ready) return;
@@ -240,8 +217,6 @@ export default function BirebirOturumlarClient() {
     const listParams = {
       start_date: start,
       end_date: end,
-      durum: durumFilter || undefined,
-      telafi_durumu: telafiFilter || undefined,
       program_id: urlProgramId || undefined,
       ogrenci_id: urlOgrenciId || undefined,
       skip_materialize: 1,
@@ -257,8 +232,10 @@ export default function BirebirOturumlarClient() {
       setHolidays(tatiller);
       setLoading(false);
       setListLoaded(true);
+      refreshOzet();
+
       if (tatiller.length) {
-        const entries = await Promise.all(
+        Promise.all(
           tatiller.map(async (h) => {
             try {
               const res = await fetchEtkilenenDersler(h.date);
@@ -267,1366 +244,1130 @@ export default function BirebirOturumlarClient() {
               return [h.date, 0] as const;
             }
           }),
-        );
-        if (seq === loadSeq.current) setHolidayCounts(Object.fromEntries(entries));
+        ).then((entries) => {
+          if (seq === loadSeq.current) setHolidayCounts(Object.fromEntries(entries));
+        });
       } else {
         setHolidayCounts({});
       }
-      if (canWrite && !durumFilter && !telafiFilter) {
+
+      if (canWrite) {
         try {
           const ensured = await ensureOturumlar(start, end, urlOgrenciId || undefined);
           if (seq !== loadSeq.current) return;
           if ((ensured.created || 0) + (ensured.updated || 0) > 0) {
             const fresh = await fetchOturumlar(listParams);
-            if (seq === loadSeq.current) setRows(fresh);
+            if (seq === loadSeq.current) {
+              setRows(fresh);
+              refreshOzet();
+            }
           }
         } catch {
           /* opsiyonel */
         }
       }
     } catch (e) {
-      if (seq === loadSeq.current) show(e instanceof Error ? e.message : 'Yüklenemedi', 'error');
+      if (seq === loadSeq.current) {
+        showToast(e instanceof Error ? e.message : 'Oturumlar yüklenemedi', { tone: 'error' });
+      }
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [ready, canWrite, start, end, durumFilter, telafiFilter, urlProgramId, urlOgrenciId, show]);
+  }, [ready, canWrite, start, end, urlProgramId, urlOgrenciId, showToast, refreshOzet]);
 
   useEffect(() => {
     void load();
   }, [load]);
 
-  const loadToday = useCallback(async () => {
-    if (!ready) return;
-    const today = dayjs().format('YYYY-MM-DD');
-    setTodayLoading(true);
-    try {
-      const [data, tatiller] = await Promise.all([
-        fetchOturumlar({ start_date: today, end_date: today, skip_materialize: 1 }),
-        fetchTatiller(today, today).catch(() => [] as OzelDersTatil[]),
-      ]);
-      setTodayRows(data.sort((a, b) => a.start_time.localeCompare(b.start_time)));
-      setTodayHoliday(tatiller[0] || null);
-    } catch (e) {
-      show(e instanceof Error ? e.message : 'Bugünün dersleri yüklenemedi', 'error');
-    } finally {
-      setTodayLoading(false);
-    }
-  }, [ready, show]);
-
-  useEffect(() => {
-    if (!form.ogrenci_id) {
-      setStudentDersler([]);
-      return;
-    }
-    let cancelled = false;
-    fetchProgramlar({ ogrenci_id: Number(form.ogrenci_id), durum: 'AKTIF' })
-      .then((progs) => {
-        if (cancelled) return;
-        const map = new Map<number, PaketDersi>();
-        for (const p of progs) {
-          for (const d of p.paket_dersleri || []) map.set(d.id, d);
-        }
-        setStudentDersler(Array.from(map.values()));
-      })
-      .catch(() => {
-        if (!cancelled) setStudentDersler([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [form.ogrenci_id]);
-
-  const createDersOptions = useMemo(() => {
-    if (studentDersler.length) {
-      return studentDersler.map((d) => ({
-        id: d.id,
-        ad: d.ad,
-        kisa_ad: d.kisa_ad,
-      }));
-    }
-    return meta?.dersler || [];
-  }, [studentDersler, meta?.dersler]);
-
-  useEffect(() => {
-    if (studentQ.trim().length < 2 || (form.ogrenci_id && studentQ === form.ogrenci_ad)) {
-      setStudents([]);
-      return;
-    }
-    let cancelled = false;
-    const t = setTimeout(() => {
-      searchKutuphaneStudents(studentQ)
-        .then((list) => {
-          if (!cancelled) setStudents(list);
-        })
-        .catch(() => {
-          if (!cancelled) setStudents([]);
-        });
-    }, 250);
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [studentQ, form.ogrenci_id, form.ogrenci_ad]);
-
-  useEffect(() => {
-    if (!createOpen || !ready || !form.session_date) {
-      setCreateHoliday(null);
-      return;
-    }
-    let cancelled = false;
-    fetchTatiller(form.session_date, form.session_date)
-      .then((list) => {
-        if (!cancelled) setCreateHoliday(list[0] || null);
-      })
-      .catch(() => {
-        if (!cancelled) setCreateHoliday(null);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [createOpen, ready, form.session_date]);
-
-  useEffect(() => {
-    if (!createOpen || !ready || form.ders_turu !== 'TELAFI') {
-      setTelafiCandidates([]);
-      return;
-    }
-    let cancelled = false;
-    fetchOturumlar({
-      telafi_durumu: 'BEKLENIYOR',
-      start_date: dayjs().subtract(90, 'day').format('YYYY-MM-DD'),
-      end_date: dayjs().add(30, 'day').format('YYYY-MM-DD'),
-      ogrenci_id: urlOgrenciId || undefined,
-    })
-      .then((list) => {
-        if (!cancelled) setTelafiCandidates(list);
-      })
-      .catch(() => {
-        if (!cancelled) setTelafiCandidates([]);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [createOpen, ready, form.ders_turu, urlOgrenciId]);
-
-  const filteredRows = useMemo(() => {
-    const q = search.trim();
-    if (!q) return rows;
-    return rows.filter((r) =>
-      [r.ogrenci_ad, resolveDersLabel(r, useKisaAd), r.ders_ad, r.ogretmen_ad]
-        .filter(Boolean)
-        .some((v) => trIncludes(v, q)),
-    );
-  }, [rows, search, useKisaAd]);
-
-  const summary = useMemo(() => {
-    const islendi = rows.filter((r) => ['ISLENDI', 'ONLINE'].includes(r.durum)).length;
-    const planlandi = rows.filter((r) => r.durum === 'PLANLANDI').length;
-    const hakedisli = rows.filter((r) => r.has_hakedis).length;
-    return { total: rows.length, islendi, planlandi, hakedisli };
-  }, [rows]);
-
-  const dayGroups = useMemo(() => {
-    const groups: { date: string; rows: BirebirOturum[] }[] = [];
-    for (const r of filteredRows) {
-      const last = groups[groups.length - 1];
-      if (last && last.date === r.session_date) {
-        last.rows.push(r);
-      } else {
-        groups.push({ date: r.session_date, rows: [r] });
+  // Derive teacher & subject dropdown options strictly from sessions in the loaded range
+  const availableTeachers = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const r of rows) {
+      if (r.ogretmen && r.ogretmen_ad && !map.has(r.ogretmen)) {
+        map.set(r.ogretmen, r.ogretmen_ad);
       }
     }
-    return groups;
-  }, [filteredRows]);
+    return [...map.entries()]
+      .map(([id, name]) => ({ id, name }))
+      .sort((a, b) => a.name.localeCompare(b.name, 'tr'));
+  }, [rows]);
 
-  function applyPreset(preset: (typeof DATE_PRESETS)[number]) {
-    setActivePreset(preset.key);
-    setStart(preset.start());
-    setEnd(preset.end());
-  }
-
-  async function exportYoklamaPdf(sessions: BirebirOturum[]) {
-    if (pdfBusy) return;
-    if (!sessions.length) {
-      show('Yoklama listesi için oturum yok.', 'error');
-      return;
+  const availableDersler = useMemo(() => {
+    const map = new Map<number, string>();
+    for (const r of rows) {
+      if (r.ders && !map.has(r.ders)) {
+        map.set(r.ders, resolveDersLabel(r, useKisaAd) || r.ders_ad);
+      }
     }
-    setPdfBusy(true);
-    try {
-      const branding = brandingFromContext(activeKurum, activeSube);
-      await exportOzelDersYoklamaPdf({
-        sessions,
-        useKisaAd,
-        branding: {
-          kurumAd: branding.gorunen_ad || activeKurum?.ad || 'Kurum',
-          subeAd: activeSube?.ad,
-          logoUrl: getPdfHeaderLogo(branding),
-          temaRengi: branding.tema_rengi,
-        },
-      });
-    } catch (e) {
-      show(e instanceof Error ? e.message : 'PDF oluşturulamadı', 'error');
-    } finally {
-      setPdfBusy(false);
+    return [...map.entries()]
+      .map(([id, label]) => ({ id, label }))
+      .sort((a, b) => a.label.localeCompare(b.label, 'tr'));
+  }, [rows, useKisaAd]);
+
+  // Clear stale teacher / ders selection when switching to a date range where they don't exist
+  useEffect(() => {
+    if (!listLoaded || loading) return;
+    if (teacherFilter && !rows.some((r) => String(r.ogretmen) === teacherFilter)) {
+      setTeacherFilter('');
     }
-  }
+    if (dersFilter && !rows.some((r) => String(r.ders) === dersFilter)) {
+      setDersFilter('');
+    }
+  }, [listLoaded, loading, rows, teacherFilter, dersFilter]);
 
-  function openDetail(r: BirebirOturum) {
-    setDetail(r);
-    setDetailTeacher(String(r.ogretmen));
-    setDetailNotes(r.notes || '');
-  }
+  // Client-side filters (öğretmen, ders, tür, search, rail)
+  const baseFilteredRows = useMemo(() => {
+    const q = search.trim();
+    return rows.filter((r) => {
+      if (teacherFilter && String(r.ogretmen) !== teacherFilter) return false;
+      if (turFilter && r.oturum_turu !== turFilter) return false;
+      if (dersFilter && String(r.ders) !== dersFilter) return false;
+      if (q) {
+        const hit = [r.ogrenci_ad, resolveDersLabel(r, useKisaAd), r.ders_ad, r.ogretmen_ad, r.oda_ad]
+          .filter(Boolean)
+          .some((v) => trIncludes(v, q));
+        if (!hit) return false;
+      }
+      return true;
+    });
+  }, [rows, teacherFilter, turFilter, dersFilter, search, useKisaAd]);
 
+  const distribution = useMemo(() => computeDistribution(baseFilteredRows), [baseFilteredRows]);
+
+  const visibleRows = useMemo(
+    () => baseFilteredRows.filter((r) => matchesRailFilter(r, railFilter)),
+    [baseFilteredRows, railFilter],
+  );
+
+  // Sync full detail from backend when selecting a session
+  const openSession = useCallback(
+    async (id: number, opts?: { initialDurum?: string }) => {
+      setHolidayFocus(null);
+      setSelectedId(id);
+      setFocusedId(id);
+      setPendingDurumHint(opts?.initialDurum || null);
+      const colHidden =
+        !inspectorColRef.current || getComputedStyle(inspectorColRef.current).display === 'none';
+      if (isNarrow || colHidden) {
+        setIsNarrow(true);
+        setMobileInspectorOpen(true);
+      }
+
+      const local = rows.find((r) => r.id === id) || null;
+      if (local) setSelectedDetail(local);
+
+      if (detailFetchRef.current === id) return;
+      detailFetchRef.current = id;
+      setDetailLoading(true);
+      try {
+        const fresh = await fetchOturum(id);
+        setSelectedDetail(fresh);
+        setRows((prev) => prev.map((r) => (r.id === fresh.id ? { ...r, ...fresh } : r)));
+      } catch {
+        /* keep local snapshot */
+      } finally {
+        if (detailFetchRef.current === id) detailFetchRef.current = null;
+        setDetailLoading(false);
+      }
+    },
+    [rows, isNarrow],
+  );
+
+  // Deep link support (?oturum_id=...)
   useEffect(() => {
     if (!ready || deeplinkApplied || !urlOturumId || loading || !listLoaded) return;
     setDeeplinkApplied(true);
-    const hit = rows.find((r) => r.id === urlOturumId);
-    if (hit) {
-      openDetail(hit);
-      return;
-    }
-    fetchOturum(urlOturumId)
-      .then((o) => openDetail(o))
-      .catch(() => show('Bağlantıdaki ders bulunamadı.', 'error'));
-  }, [ready, deeplinkApplied, urlOturumId, rows, loading, listLoaded, show]);
+    void openSession(urlOturumId);
+  }, [ready, deeplinkApplied, urlOturumId, loading, listLoaded, openSession]);
 
-  async function onCreate(e: React.FormEvent) {
-    e.preventDefault();
-    if (!form.session_date) {
-      show('Tarih seçin.', 'error');
-      return;
-    }
-    if (form.start_time && form.end_time && form.end_time <= form.start_time) {
-      show('Bitiş saati başlangıçtan sonra olmalıdır.', 'error');
-      return;
-    }
-    if (createHoliday && !createHoliday.ozel_ders_aktif) {
-      show(
-        `Seçilen tarih tatil günü (${createHoliday.title}). Devam için Resmi Tatiller’den karar verin veya başka tarih seçin.`,
-        'error',
-      );
-      return;
-    }
-    setSaving(true);
-    try {
-      if (form.ders_turu === 'TELAFI') {
-        if (!form.telafi_kaynak_id) {
-          show('Telafi için kaynak ders seçin.', 'error');
-          return;
-        }
-        const created = await createTelafi(Number(form.telafi_kaynak_id), {
-          session_date: form.session_date,
-          start_time: form.start_time,
-          end_time: form.end_time,
-        });
-        show(withWarningText('Telafi dersi oluşturuldu.', created));
-      } else {
-        const created = await createOturum({
-          session_date: form.session_date,
-          start_time: form.start_time,
-          end_time: form.end_time,
-          ogrenci_id: Number(form.ogrenci_id),
-          ders_id: Number(form.ders_id),
-          ogretmen_id: Number(form.ogretmen_id),
-          oturum_turu: form.oturum_turu,
-          notes: form.notes || undefined,
-          egitim_yili_id: egitimYiliId,
-        });
-        show(withWarningText('Tek seferlik ders oluşturuldu.', created));
-      }
-      setCreateOpen(false);
-      setForm(emptyCreateForm());
-      setStudentQ('');
-      setStudents([]);
-      await load();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Kayıt başarısız';
-      show(msg, 'error');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  function requestDurumChange(
-    oturumId: number,
-    durum: string,
-    opts?: {
-      notes?: string;
-      description?: string;
-      oturum?: BirebirOturum;
-      onDone?: (updated: BirebirOturum) => void;
-    },
-  ) {
-    if (yoklamaNeedsDrawer(durum)) {
-      setYoklamaTarget({
-        oturumId,
-        durum,
-        notes: opts?.notes,
-        description: opts?.description,
-        oturum: opts?.oturum,
-        onDone: opts?.onDone,
-      });
-      return;
-    }
-    void applyDurumChange(oturumId, { durum, notes: opts?.notes }, opts?.onDone);
-  }
-
-  async function applyDurumChange(
-    oturumId: number,
-    payload: SetOturumDurumPayload,
-    onDone?: (updated: BirebirOturum) => void,
-  ) {
-    setDetailBusy(true);
-    setTodayBusyId(oturumId);
-    try {
-      const updated = await setOturumDurum(oturumId, payload);
-      if (detail?.id === updated.id) setDetail(updated);
-      setRows((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
-      setTodayRows((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
-      onDone?.(updated);
-      show(`Durum: ${OTURUM_DURUM_LABELS[payload.durum] || payload.durum}`);
-      setYoklamaTarget(null);
-    } catch (e) {
-      show(e instanceof Error ? e.message : 'Durum güncellenemedi', 'error');
-    } finally {
-      setDetailBusy(false);
-      setTodayBusyId(null);
-    }
-  }
-
-  async function onSetDurum(durum: string) {
-    if (!detail) return;
-    requestDurumChange(detail.id, durum, { notes: detailNotes || undefined, oturum: detail });
-  }
-
-  async function onChangeTeacher() {
-    if (!detail || !detailTeacher) return;
-    setDetailBusy(true);
-    try {
-      const updated = await changeOturumOgretmen(detail.id, Number(detailTeacher));
-      setDetail(updated);
-      setRows((prev) => prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r)));
-      show(withWarningText('Öğretmen güncellendi.', updated));
-    } catch (e) {
-      show(e instanceof Error ? e.message : 'Öğretmen değiştirilemedi', 'error');
-    } finally {
-      setDetailBusy(false);
-    }
-  }
-
-  const { todayPending, todayDone } = useMemo(() => {
-    const pending = todayRows.filter((r) => r.durum === 'PLANLANDI');
-    const done = todayRows.filter((r) => r.durum !== 'PLANLANDI');
-    return { todayPending: pending, todayDone: done };
-  }, [todayRows]);
-
-  function buildRowMenuItems(r: BirebirOturum, secondaryActions: string[]): ActionMenuItem[] {
-    const items: ActionMenuItem[] = (canWrite ? secondaryActions : [])
-      .filter((durum) => ACTION_META[durum])
-      .map((durum) => {
-        const metaAction = ACTION_META[durum];
-        return {
-          key: durum,
-          label: OTURUM_DURUM_LABELS[durum] || metaAction.label,
-          icon: metaAction.icon(14),
-          tone: metaAction.tone,
-          disabled: todayBusyId === r.id,
-          onSelect: () =>
-            requestDurumChange(r.id, durum, {
-              description: `${r.ogrenci_ad} · ${resolveDersLabel(r, useKisaAd)}`,
-              oturum: r,
-            }),
-        };
-      });
-    items.push({
-      key: 'detail',
-      label: 'Detay & Öğretmen',
-      icon: <IconChevronRight size={14} />,
-      onSelect: () => openDetail(r),
+  const applyRowUpdate = useCallback((updated: BirebirOturum) => {
+    setRows((prev) => {
+      const exists = prev.some((r) => r.id === updated.id);
+      if (!exists) return prev;
+      return prev.map((r) => (r.id === updated.id ? { ...r, ...updated } : r));
     });
-    return items;
-  }
+    setSelectedDetail((cur) => (cur?.id === updated.id ? { ...cur, ...updated } : cur));
+  }, []);
 
-  function renderTodayCard(r: BirebirOturum) {
-    const fee = feeStatus(r);
-    const actions = yoklamaActionButtons(r);
-    const hasPrimaryApprove = r.durum === 'PLANLANDI' && actions.includes('ISLENDI');
-    const menuActions = hasPrimaryApprove ? actions.filter((a) => a !== 'ISLENDI') : actions;
-    return (
-      <div className="od-attend-card" key={r.id}>
-        <div className="od-attend-time">
-          {r.start_time.slice(0, 5)}
-          <span>{r.end_time.slice(0, 5)}</span>
-        </div>
-        <div className="od-attend-info">
-          <strong>{r.ogrenci_ad}</strong>
-          <span>
-            {resolveDersLabel(r, useKisaAd)} · {r.ogretmen_ad}
-            {r.oda_ad ? ` · ${r.oda_ad}` : ''}
-          </span>
-          <div className="od-attend-tags">
-            <Badge tone={fee.tone}>{fee.label}</Badge>
-            {r.durum !== 'PLANLANDI' && <Badge tone="secondary">{r.durum_display}</Badge>}
-            {r.telafi_durumu && r.telafi_durumu !== 'GEREKMIYOR' && (
-              <Badge tone={telafiDurumTone(r.telafi_durumu)}>
-                {r.telafi_durumu_display || TELAFI_DURUM_LABEL[r.telafi_durumu]}
-              </Badge>
-            )}
-            {r.oturum_turu === 'TELAFI' && <Badge tone="warning">Telafi</Badge>}
-          </div>
-        </div>
-        <div className="os-row-controls">
-          {hasPrimaryApprove && (
-            <button
-              type="button"
-              className="os-approve-btn"
-              disabled={todayBusyId === r.id}
-              onClick={() =>
-                requestDurumChange(r.id, 'ISLENDI', {
-                  description: `${r.ogrenci_ad} · ${resolveDersLabel(r, useKisaAd)}`,
-                  oturum: r,
-                })
+  // True 1-click approve with 5s Undo! Respects waOnIslendi toggle.
+  const handleQuickApprove = useCallback(
+    async (r: BirebirOturum) => {
+      if (!canWrite || busyId === r.id) return;
+      setBusyId(r.id);
+      try {
+        const updated = await setOturumDurum(r.id, { durum: 'ISLENDI', send_whatsapp: waOnIslendi });
+        applyRowUpdate(updated);
+        refreshOzet();
+        if (waOnIslendi) {
+          window.setTimeout(() => {
+            void fetchOturum(r.id)
+              .then((fresh) => applyRowUpdate(fresh))
+              .catch(() => {});
+          }, 450);
+        }
+        showToast(
+          waOnIslendi
+            ? `${r.ogrenci_ad} — İşlendi onaylandı ve WhatsApp kuyruğa alındı`
+            : `${r.ogrenci_ad} — İşlendi olarak onaylandı`,
+          {
+            undo: waOnIslendi
+              ? undefined
+              : async () => {
+                  try {
+                    const reverted = await setOturumDurum(r.id, { durum: 'PLANLANDI' });
+                    applyRowUpdate(reverted);
+                    refreshOzet();
+                    showToast(`${r.ogrenci_ad} — Planlandı durumuna geri alındı`);
+                  } catch (err) {
+                    showToast(err instanceof Error ? err.message : 'Geri alınamadı', { tone: 'error' });
+                  }
+                },
+          },
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Onaylanamadı', { tone: 'error' });
+      } finally {
+        setBusyId(null);
+      }
+    },
+    [canWrite, busyId, waOnIslendi, applyRowUpdate, refreshOzet, showToast],
+  );
+
+  const handleSendWhatsappNow = useCallback(
+    async (oturum: BirebirOturum, veliNotu?: string) => {
+      setPanelBusy(true);
+      try {
+        const prevCount = oturum.bildirimler?.length || 0;
+        const updated = await setOturumDurum(oturum.id, {
+          durum: oturum.durum,
+          send_whatsapp: true,
+          ...(veliNotu ? { veli_notu: veliNotu } : {}),
+        });
+        applyRowUpdate(updated);
+        // on_commit sonrası oluşan BirebirOturumBildirimLog kaydını yakalamak için kısa yenileme
+        let fresh = updated;
+        if ((fresh.bildirimler?.length || 0) <= prevCount) {
+          await new Promise((res) => window.setTimeout(res, 450));
+          try {
+            fresh = await fetchOturum(oturum.id);
+            applyRowUpdate(fresh);
+          } catch {
+            /* ignore */
+          }
+        }
+        const nextCount = fresh.bildirimler?.length || 0;
+        if (nextCount > prevCount) {
+          showToast('WhatsApp mesajı veliye gönderilmek üzere kuyruğa alındı.');
+        } else {
+          showToast(
+            'Mesaj oluşturulamadı: öğrencinin veli telefonu eksik veya WhatsApp izni kapalı olabilir.',
+            { tone: 'error' },
+          );
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'WhatsApp mesajı gönderilemedi', {
+          tone: 'error',
+        });
+      } finally {
+        setPanelBusy(false);
+      }
+    },
+    [applyRowUpdate, showToast],
+  );
+
+  const handleSetDurum = useCallback(
+    async (id: number, payload: SetOturumDurumPayload) => {
+      setPanelBusy(true);
+      try {
+      const updated = await setOturumDurum(id, payload);
+      applyRowUpdate(updated);
+      refreshOzet();
+      if (payload.send_whatsapp) {
+        window.setTimeout(() => {
+          void fetchOturum(id)
+            .then((fresh) => applyRowUpdate(fresh))
+            .catch(() => {});
+        }, 450);
+      }
+      const isOneClickApprove = payload.durum === 'ISLENDI' && !payload.send_whatsapp;
+      showToast(
+        payload.send_whatsapp
+          ? `Durum: ${OTURUM_DURUM_LABELS[payload.durum] || payload.durum} · WhatsApp kuyruğa alındı`
+          : `Durum: ${OTURUM_DURUM_LABELS[payload.durum] || payload.durum}`,
+        {
+          undo: isOneClickApprove
+            ? async () => {
+                try {
+                  const reverted = await setOturumDurum(id, { durum: 'PLANLANDI' });
+                  applyRowUpdate(reverted);
+                  refreshOzet();
+                  showToast('Planlandı durumuna geri alındı');
+                } catch (err) {
+                  showToast(err instanceof Error ? err.message : 'Geri alınamadı', { tone: 'error' });
+                }
               }
-            >
-              <IconCheckCircle size={14} /> İşlendi
-            </button>
-          )}
-          <ActionMenu
-            label={`${r.ogrenci_ad} bugünkü oturum seçenekleri`}
-            items={buildRowMenuItems(r, menuActions)}
-          />
-        </div>
-      </div>
-    );
-  }
+            : undefined,
+        },
+      );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Durum güncellenemedi', { tone: 'error' });
+      } finally {
+        setPanelBusy(false);
+      }
+    },
+    [applyRowUpdate, refreshOzet, showToast],
+  );
 
-  function sessionChips(r: BirebirOturum): { key: string; label: string; tone: BadgeTone }[] {
-    const chips: { key: string; label: string; tone: BadgeTone }[] = [];
-    if (r.oturum_turu === 'TELAFI') chips.push({ key: 'tur', label: 'Telafi dersi', tone: 'warning' });
-    if (r.durum === 'ONLINE') chips.push({ key: 'online', label: 'Online', tone: 'info' });
-    if (r.telafi_durumu && r.telafi_durumu !== 'GEREKMIYOR') {
-      chips.push({
-        key: 'telafi',
-        label: r.telafi_durumu_display || TELAFI_DURUM_LABEL[r.telafi_durumu] || 'Telafi',
-        tone: telafiDurumTone(r.telafi_durumu),
-      });
+  const handleUpdateOturum = useCallback(
+    async (id: number, payload: UpdateOturumPayload) => {
+      setPanelBusy(true);
+      try {
+        const updated = await updateOturum(id, payload);
+        applyRowUpdate(updated);
+        refreshOzet();
+        showToast(withWarningText('Oturum güncellendi.', updated));
+        if (payload.session_date && (payload.session_date < start || payload.session_date > end)) {
+          await load();
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Güncellenemedi', { tone: 'error' });
+      } finally {
+        setPanelBusy(false);
+      }
+    },
+    [applyRowUpdate, refreshOzet, showToast, start, end, load],
+  );
+
+  const handleQuickCreateTelafi = useCallback(
+    async (
+      kaynakId: number,
+      slot: { session_date: string; start_time: string; end_time: string; send_whatsapp: boolean },
+    ) => {
+      setPanelBusy(true);
+      try {
+        const created = await createTelafi(kaynakId, slot);
+        showToast(withWarningText('Telafi dersi planlandı.', created));
+        const freshSource = await fetchOturum(kaynakId);
+        applyRowUpdate(freshSource);
+        refreshOzet();
+        await load();
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Telafi planlanamadı', { tone: 'error' });
+      } finally {
+        setPanelBusy(false);
+      }
+    },
+    [applyRowUpdate, refreshOzet, showToast, load],
+  );
+
+  const handleBulkApprove = useCallback(
+    async (ids: number[], sendWhatsapp: boolean) => {
+      setPanelBusy(true);
+      try {
+        const res = await topluSetOturumDurum(ids, 'ISLENDI', undefined, sendWhatsapp);
+        const byId = new Map(res.sessions.map((s) => [s.id, s]));
+        setRows((prev) => prev.map((r) => (byId.has(r.id) ? { ...r, ...byId.get(r.id)! } : r)));
+        setCheckedIds(new Set());
+        refreshOzet();
+        showToast(`${res.updated_count} oturum işlendi olarak onaylandı.`);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Toplu onay başarısız', { tone: 'error' });
+      } finally {
+        setPanelBusy(false);
+      }
+    },
+    [refreshOzet, showToast],
+  );
+
+  const handleBulkTeacher = useCallback(
+    async (ids: number[], teacherId: number) => {
+      setPanelBusy(true);
+      try {
+        const res = await topluChangeOturumOgretmen(ids, teacherId);
+        const byId = new Map(res.sessions.map((s) => [s.id, s]));
+        setRows((prev) => prev.map((r) => (byId.has(r.id) ? { ...r, ...byId.get(r.id)! } : r)));
+        setCheckedIds(new Set());
+        showToast(
+          res.warnings.length
+            ? `${res.updated_count} ders devredildi. Uyarı: ${res.warnings.join(' · ')}`
+            : `${res.updated_count} ders yeni öğretmene devredildi.`,
+        );
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Öğretmen devri başarısız', { tone: 'error' });
+      } finally {
+        setPanelBusy(false);
+      }
+    },
+    [showToast],
+  );
+
+  // Quick Close Mode loader (pulls real past-due sessions even if user is on another date range)
+  const openQuickClose = useCallback(async () => {
+    if (quickCloseOpen) {
+      setQuickCloseOpen(false);
+      return;
     }
-    const fee = feeStatus(r);
-    if (!(r.durum === 'PLANLANDI' && fee.label === 'Planlandı')) {
-      chips.push({ key: 'fee', label: fee.label, tone: fee.tone });
-    }
-    return chips;
-  }
-
-  const nextDurumlar = detail ? yoklamaActionButtons(detail) : [];
-  const canChangeTeacher = detail ? detail.durum === 'PLANLANDI' : false;
-  const telafiKaynak = telafiCandidates.find((c) => String(c.id) === form.telafi_kaynak_id) || null;
-
-  const bulkEligibleSessions = useMemo(() => {
-    const today = dayjs().format('YYYY-MM-DD');
-    const nowHm = dayjs().format('HH:mm');
-    return filteredRows.filter(
-      (r) =>
-        r.durum === 'PLANLANDI' &&
-        (r.session_date < today ||
-          (r.session_date === today && (r.end_time || '').slice(0, 5) <= nowHm)),
-    );
-  }, [filteredRows]);
-
-  async function executeBulkConfirmPresent() {
-    if (!bulkEligibleSessions.length || bulkBusy) return;
-    setBulkBusy(true);
+    setQuickCloseOpen(true);
+    setQuickCloseLoading(true);
     try {
-      const res = await topluSetOturumDurum(
-        bulkEligibleSessions.map((r) => r.id),
-        'ISLENDI',
+      const today = dayjs().format('YYYY-MM-DD');
+      const nowHm = dayjs().format('HH:mm');
+      const defaultStart = dayjs().subtract(90, 'day').format('YYYY-MM-DD');
+      const startFrom =
+        ozet?.oldest_overdue_date && ozet.oldest_overdue_date < defaultStart
+          ? ozet.oldest_overdue_date
+          : defaultStart;
+      const past = await fetchOturumlar({
+        start_date: startFrom,
+        end_date: today,
+        durum: 'PLANLANDI',
+        ogretmen_id: teacherFilter ? Number(teacherFilter) : undefined,
+        skip_materialize: 1,
+      });
+      const eligible = past.filter(
+        (r) =>
+          r.session_date.slice(0, 10) < today ||
+          (r.session_date.slice(0, 10) === today && (r.end_time || '').slice(0, 5) <= nowHm),
       );
-      const byId = new Map(res.sessions.map((s) => [s.id, s]));
-      setRows((prev) => prev.map((r) => (byId.has(r.id) ? { ...r, ...byId.get(r.id)! } : r)));
-      setTodayRows((prev) =>
-        prev.map((r) => (byId.has(r.id) ? { ...r, ...byId.get(r.id)! } : r)),
-      );
-      setBulkModalOpen(false);
-      show(`${res.updated_count} oturum işlendi olarak onaylandı.`);
-    } catch (e) {
-      show(e instanceof Error ? e.message : 'Toplu onay başarısız', 'error');
+      setQuickCloseSessions(eligible);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Gecikmiş oturumlar yüklenemedi', { tone: 'error' });
+      setQuickCloseOpen(false);
     } finally {
-      setBulkBusy(false);
+      setQuickCloseLoading(false);
     }
-  }
+  }, [quickCloseOpen, teacherFilter, ozet?.oldest_overdue_date, showToast]);
+
+  const commitQuickClose = useCallback(
+    async (
+      items: { oturum: BirebirOturum; decision: QuickCloseDecision }[],
+      sendWhatsappForDone: boolean,
+    ) => {
+      setPanelBusy(true);
+      try {
+        const doneIds = items
+          .filter((x) => x.decision.action === 'ISLENDI')
+          .map((x) => x.oturum.id);
+        const exceptions = items.filter((x) => x.decision.action !== 'ISLENDI');
+
+        let doneCount = 0;
+        let missCount = 0;
+        const failures: string[] = [];
+        // Backend toplu-durum uç noktası tek istekte en fazla 200 id kabul eder.
+        const CHUNK_SIZE = 150;
+        for (let i = 0; i < doneIds.length; i += CHUNK_SIZE) {
+          const chunk = doneIds.slice(i, i + CHUNK_SIZE);
+          try {
+            const res = await topluSetOturumDurum(chunk, 'ISLENDI', undefined, sendWhatsappForDone);
+            doneCount += res.updated_count;
+          } catch (err) {
+            failures.push(
+              `Toplu onay (${chunk.length} ders): ${err instanceof Error ? err.message : 'Hata'}`,
+            );
+          }
+        }
+        for (const ex of exceptions) {
+          try {
+            await setOturumDurum(ex.oturum.id, {
+              durum: ex.decision.action,
+              sebep_kodu: ex.decision.sebep_kodu,
+              sebep_aciklama: ex.decision.sebep_aciklama.trim() || undefined,
+              telafi_durumu:
+                ex.decision.action === 'OGRENCI_GELMEDI' || ex.decision.action === 'IPTAL'
+                  ? ex.decision.telafi_durumu
+                  : undefined,
+              send_whatsapp: ex.decision.send_whatsapp,
+            });
+            missCount += 1;
+          } catch (err) {
+            failures.push(`${ex.oturum.ogrenci_ad}: ${err instanceof Error ? err.message : 'Hata'}`);
+          }
+        }
+        setQuickCloseOpen(false);
+        await load();
+        if (failures.length > 0) {
+          showToast(
+            `${doneCount} işlendi, ${missCount} istisna kaydedildi. ${failures.length} hata: ${failures[0]}`,
+            { tone: 'error' },
+          );
+        } else {
+          showToast(`${doneCount} işlendi, ${missCount} istisna kaydedildi.`);
+        }
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'Toplu kapatma başarısız', { tone: 'error' });
+      } finally {
+        setPanelBusy(false);
+      }
+    },
+    [load, showToast],
+  );
+
+  const exportPdf = useCallback(
+    async (
+      sessions: BirebirOturum[],
+      opts?: {
+        groupBy?: YoklamaPdfGroupBy;
+        orientation?: YoklamaPdfOrientation;
+        includeSignature?: boolean;
+        includeNotes?: boolean;
+      },
+    ) => {
+      if (pdfBusy) return;
+      if (!sessions.length) {
+        showToast('Yoklama listesi için oturum yok.', { tone: 'error' });
+        return;
+      }
+      setPdfBusy(true);
+      try {
+        const branding = brandingFromContext(activeKurum, activeSube);
+        await exportOzelDersYoklamaPdf({
+          sessions,
+          useKisaAd,
+          groupBy: opts?.groupBy ?? 'gun',
+          orientation: opts?.orientation ?? 'landscape',
+          includeSignature: opts?.includeSignature ?? true,
+          includeNotes: opts?.includeNotes ?? true,
+          branding: {
+            kurumAd: branding.gorunen_ad || activeKurum?.ad || 'Kurum',
+            subeAd: activeSube?.ad,
+            logoUrl: getPdfHeaderLogo(branding),
+            temaRengi: branding.tema_rengi,
+          },
+        });
+        setPdfModalOpen(false);
+      } catch (err) {
+        showToast(err instanceof Error ? err.message : 'PDF oluşturulamadı', { tone: 'error' });
+      } finally {
+        setPdfBusy(false);
+      }
+    },
+    [pdfBusy, activeKurum, activeSube, useKisaAd, showToast],
+  );
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      const target = e.target as HTMLElement | null;
+      const inEditable =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+
+      if (e.key === '/' && !inEditable && !createOpen) {
+        e.preventDefault();
+        searchInputRef.current?.focus();
+        return;
+      }
+      if (inEditable || createOpen) return;
+
+      if (e.key === 'Escape') {
+        if (quickCloseOpen) setQuickCloseOpen(false);
+        else if (holidayFocus) setHolidayFocus(null);
+        else if (checkedIds.size > 0) setCheckedIds(new Set());
+        else if (selectedId != null) {
+          setSelectedId(null);
+          setSelectedDetail(null);
+          setMobileInspectorOpen(false);
+        }
+        return;
+      }
+      if ((e.key === 'n' || e.key === 'N') && canWrite && !e.metaKey && !e.ctrlKey) {
+        e.preventDefault();
+        setCreatePrefill({ session_date: activeDay });
+        setCreateOpen(true);
+        return;
+      }
+      if (quickCloseOpen || visibleRows.length === 0) return;
+
+      if (e.key === 'j' || e.key === 'k') {
+        e.preventDefault();
+        const dir = e.key === 'j' ? 1 : -1;
+        const curIdx = visibleRows.findIndex((r) => r.id === (focusedId ?? selectedId));
+        const nextIdx =
+          curIdx === -1
+            ? dir === 1
+              ? 0
+              : visibleRows.length - 1
+            : Math.max(0, Math.min(visibleRows.length - 1, curIdx + dir));
+        const targetRow = visibleRows[nextIdx];
+        if (targetRow) {
+          setFocusedId(targetRow.id);
+          const el = document.querySelector(`[data-owb-row-id="${targetRow.id}"]`);
+          el?.scrollIntoView({ block: 'nearest' });
+        }
+        return;
+      }
+      if ((e.key === 'i' || e.key === 'I') && canWrite) {
+        const hit = visibleRows.find((r) => r.id === (focusedId ?? selectedId));
+        if (hit && isAttendanceAllowedNow(hit)) {
+          e.preventDefault();
+          void handleQuickApprove(hit);
+        }
+        return;
+      }
+      if ((e.key === 'g' || e.key === 'G') && canWrite) {
+        const hit = visibleRows.find((r) => r.id === (focusedId ?? selectedId));
+        if (hit && isAttendanceAllowedNow(hit)) {
+          e.preventDefault();
+          void openSession(hit.id, { initialDurum: 'OGRENCI_GELMEDI' });
+        }
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [
+    createOpen,
+    quickCloseOpen,
+    holidayFocus,
+    checkedIds.size,
+    selectedId,
+    focusedId,
+    visibleRows,
+    canWrite,
+    activeDay,
+    handleQuickApprove,
+    openSession,
+  ]);
+
+  // Preset & step handlers
+  const applyPreset = (p: Exclude<DatePreset, 'custom'>) => {
+    setPreset(p);
+    if (p === 'today') {
+      const t = dayjs().format('YYYY-MM-DD');
+      setStart(t);
+      setEnd(t);
+      setActiveDay(t);
+    } else if (p === 'week') {
+      setStart(dayjs().startOf('week').format('YYYY-MM-DD'));
+      setEnd(dayjs().endOf('week').format('YYYY-MM-DD'));
+    } else {
+      setStart(dayjs().startOf('month').format('YYYY-MM-DD'));
+      setEnd(dayjs().endOf('month').format('YYYY-MM-DD'));
+    }
+    setRailFilter('');
+  };
+
+  const handleStep = (dir: -1 | 1) => {
+    const next = stepDateRange(start, end, preset, dir);
+    setStart(next.start);
+    setEnd(next.end);
+    setActiveDay(next.start);
+  };
+
+  const handleJumpOverdue = () => {
+    if (ozet?.oldest_overdue_date) {
+      setStart(ozet.oldest_overdue_date);
+      setEnd(dayjs().format('YYYY-MM-DD'));
+      setPreset('custom');
+    }
+    setRailFilter('overdue');
+    setView('akis');
+    setGroupBy('gun');
+    setMobileInspectorOpen(false);
+  };
+
+  const handleJumpToday = () => {
+    applyPreset('today');
+    setMobileInspectorOpen(false);
+  };
+
+  const handleOpenTelafiFilter = () => {
+    setStart(dayjs().subtract(90, 'day').format('YYYY-MM-DD'));
+    setEnd(dayjs().add(30, 'day').format('YYYY-MM-DD'));
+    setPreset('custom');
+    setRailFilter('telafi_pending');
+    setView('akis');
+    setMobileInspectorOpen(false);
+  };
+
+  const checkedSessions = useMemo(
+    () => rows.filter((r) => checkedIds.has(r.id)),
+    [rows, checkedIds],
+  );
+
+  const inspectorMode: 'overview' | 'detail' | 'bulk' | 'holiday' = holidayFocus
+    ? 'holiday'
+    : checkedIds.size >= 2
+      ? 'bulk'
+      : selectedDetail && selectedId != null
+        ? 'detail'
+        : 'overview';
+
+  // Öğretmen görünümü tam genişlik ister; sağdaki özet/detay paneli gerektiğinde Drawer olarak açılır.
+  const fullWidthMain = view === 'ogretmen' && !quickCloseOpen;
+  const useDrawerInspector = isNarrow || fullWidthMain;
+
+  // Sync full detail from backend when selecting a session
+  const openSessionForView = useCallback(
+    (id: number, opts?: { initialDurum?: string }) => {
+      if (fullWidthMain) setMobileInspectorOpen(true);
+      void openSession(id, opts);
+    },
+    [fullWidthMain, openSession],
+  );
+
+  const hasActiveFilters = Boolean(search || teacherFilter || dersFilter || turFilter || railFilter);
+  const globalOverdue = ozet?.overdue_pending_count ?? 0;
+  const overdueOutsideCurrentView = globalOverdue > 0 && distribution.overdue === 0 && !railFilter;
+
+  const inspectorContent = (
+    <OturumInspector
+      mode={inspectorMode}
+      inDrawer={useDrawerInspector && mobileInspectorOpen}
+      detail={selectedDetail}
+      detailLoading={detailLoading}
+      initialPendingDurum={pendingDurumHint}
+      onClearPendingDurum={() => setPendingDurumHint(null)}
+      checkedSessions={checkedSessions}
+      onUncheckOne={(id) =>
+        setCheckedIds((prev) => {
+          const next = new Set(prev);
+          next.delete(id);
+          return next;
+        })
+      }
+      onClearChecked={() => setCheckedIds(new Set())}
+      holiday={holidayFocus}
+      onCloseFocus={() => {
+        setHolidayFocus(null);
+        setSelectedId(null);
+        setSelectedDetail(null);
+        setMobileInspectorOpen(false);
+      }}
+      ozet={ozet}
+      rows={rows}
+      meta={meta}
+      useKisaAd={useKisaAd}
+      waOnIslendi={waOnIslendi}
+      onToggleWaOnIslendi={() => {
+        const next = !waOnIslendi;
+        setWaOnIslendi(next);
+        saveWaOnIslendi(next);
+        showToast(
+          next
+            ? 'İşlendi onaylarında veliye otomatik WhatsApp gönderilecek.'
+            : 'İşlendi onayları sessiz moda alındı.',
+        );
+      }}
+      canWrite={canWrite}
+      busy={panelBusy}
+      pdfBusy={pdfBusy}
+      onSetDurum={handleSetDurum}
+      onSendWhatsappNow={handleSendWhatsappNow}
+      onUpdateOturum={handleUpdateOturum}
+      onQuickCreateTelafi={handleQuickCreateTelafi}
+      onBulkApprove={handleBulkApprove}
+      onBulkTeacher={handleBulkTeacher}
+      onExportSelectedPdf={(list) => void exportPdf(list)}
+      onJumpOturum={(id) => void openSession(id)}
+      onJumpOverdue={handleJumpOverdue}
+      onJumpToday={handleJumpToday}
+      onOpenQuickClose={() => {
+        setMobileInspectorOpen(false);
+        void openQuickClose();
+      }}
+      onOpenTelafiFilter={handleOpenTelafiFilter}
+    />
+  );
 
   return (
-    <div className="od-scope">
-      {toastNode}
-
+    <div ref={rootRef} className="od-scope owb-root">
       {metaError && <div className="od-banner-error">{metaError}</div>}
 
-      <section className="os-command-bar" aria-label="Oturum özeti ve filtreler">
-        <div className="os-command-top">
-          <div className="os-summary" aria-label="Aralık özeti">
-            <span><strong>{summary.total}</strong> oturum</span>
-            <span><strong>{summary.planlandi}</strong> planlandı</span>
-            <span><strong>{summary.islendi}</strong> işlendi</span>
-            <span><strong>{summary.hakedisli}</strong> hakediş</span>
-          </div>
-
-          <div className="os-command-actions">
-            <button
-              type="button"
-              className="od-btn od-btn-secondary od-btn-sm"
-              onClick={() => {
-                setTodayOpen(true);
-                void loadToday();
-              }}
-            >
-              <IconClipboard size={15} /> Bugünün Yoklaması
-              {todayPending.length > 0 ? ` (${todayPending.length})` : ''}
-            </button>
-            <button
-              type="button"
-              className="od-btn od-btn-secondary od-btn-sm"
-              disabled={pdfBusy || filteredRows.length === 0}
-              title={
-                filteredRows.length === 0
-                  ? 'Filtrelenen aralıkta oturum yok'
-                  : 'Filtrelenen aralıktaki dersler için imzalı yoklama PDF listesini indirir'
-              }
-              onClick={() => void exportYoklamaPdf(filteredRows)}
-            >
-              <IconFileText size={15} /> {pdfBusy ? 'PDF hazırlanıyor…' : 'Yoklama Listesi'}
-            </button>
-            <button
-              type="button"
-              className="od-btn od-btn-primary od-btn-sm"
-              disabled={!canWrite}
-              title={!canWrite ? 'Salt okuma yetkisi' : undefined}
-              onClick={() => setCreateOpen(true)}
-            >
-              <IconPlus size={15} /> Tek Seferlik Ders
-            </button>
-          </div>
-        </div>
-
-        <div className="os-filters">
-          <Segmented
-            value={activePreset}
-            onChange={(k) => {
-              const preset = DATE_PRESETS.find((p) => p.key === k);
-              if (preset) applyPreset(preset);
-            }}
-            options={DATE_PRESETS.map((p) => ({ value: p.key, label: p.label }))}
-          />
-          <div className="od-filter-field">
-            <label htmlFor={filterStartId}>Başlangıç</label>
-            <AppDatePicker
-              id={filterStartId}
-              ariaLabel="Başlangıç tarihi"
-              allowClear={false}
-              value={start}
-              onChange={(iso) => {
-                setActivePreset('');
-                setStart(iso);
-              }}
-            />
-          </div>
-          <div className="od-filter-field">
-            <label htmlFor={filterEndId}>Bitiş</label>
-            <AppDatePicker
-              id={filterEndId}
-              ariaLabel="Bitiş tarihi"
-              allowClear={false}
-              value={end}
-              minDate={start || undefined}
-              onChange={(iso) => {
-                setActivePreset('');
-                setEnd(iso);
-              }}
-            />
-          </div>
-          <div className="od-filter-field">
-            <label>Durum</label>
-            <AuraSelect
-              size="sm"
-              ariaLabel="Durum filtresi"
-              value={durumFilter}
-              onChange={setDurumFilter}
-              options={[
-                { value: '', label: 'Tüm durumlar' },
-                ...Object.entries(OTURUM_DURUM_LABELS)
-                  .filter(
-                    ([k]) =>
-                      k !== 'ONLINE' ||
-                      durumFilter === 'ONLINE' ||
-                      rows.some((r) => r.durum === 'ONLINE'),
-                  )
-                  .map(([k, v]) => ({ value: k, label: v })),
-              ]}
-            />
-          </div>
-          <div className="od-filter-field">
-            <label>Telafi</label>
-            <AuraSelect
-              size="sm"
-              ariaLabel="Telafi durumu filtresi"
-              value={telafiFilter}
-              onChange={setTelafiFilter}
-              options={[
-                { value: '', label: 'Tümü' },
-                ...Object.entries(TELAFI_DURUM_LABEL).map(([k, v]) => ({ value: k, label: v })),
-              ]}
-            />
-          </div>
-          <button
-            type="button"
-            className={`od-btn od-btn-secondary od-btn-sm${telafiFilter === 'BEKLENIYOR' ? ' is-active-pref' : ''}`}
-            onClick={() => setTelafiFilter((v) => (v === 'BEKLENIYOR' ? '' : 'BEKLENIYOR'))}
-          >
-            <IconRotateCcw size={14} /> Telafi Bekleyenler
-          </button>
-          <div className="od-search os-search">
-            <IconSearch size={16} aria-hidden="true" />
-            <input
-              id={filterSearchId}
-              aria-label="Oturum listesinde öğrenci, ders veya öğretmen ara"
-              placeholder="Öğrenci, ders, öğretmen…"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-            />
-            {search && (
-              <button
-                type="button"
-                className="os-search-clear"
-                aria-label="Aramayı temizle"
-                onClick={() => setSearch('')}
-              >
-                <IconClose size={14} />
-              </button>
-            )}
-          </div>
-          <button
-            type="button"
-            className={`od-btn od-btn-secondary od-btn-sm${useKisaAd ? ' is-active-pref' : ''}`}
-            onClick={() => setUseKisaAd(!useKisaAd)}
-            aria-pressed={useKisaAd}
-            title="Kısa ad göster (Fizik-1 → Fizik)"
-          >
-            {useKisaAd ? 'Kısa ad' : 'Uzun ad'}
-          </button>
-          <button
-            type="button"
-            className="od-btn od-btn-secondary od-btn-icon"
-            onClick={load}
-            disabled={loading}
-            aria-label="Listeyi yenile"
-            title="Yenile"
-          >
-            <IconRefresh size={15} />
-          </button>
-        </div>
-      </section>
-
-      {holidays.length > 0 && (
-        <div className="od-holiday-strip" role="status">
-          <span className="od-holiday-strip-label">
-            <IconCalendar size={14} /> Tatiller
-          </span>
-          <div className="od-holiday-chips">
-            {holidays.map((h) => {
-              const count = holidayCounts[h.date] ?? 0;
-              return (
-                <button
-                  key={h.date}
-                  type="button"
-                  className="od-holiday-chip"
-                  title={`${h.title} — ${count} etkilenen ders`}
-                  onClick={() => {
-                    setStart(h.date);
-                    setEnd(h.date);
-                    setActivePreset('custom');
-                    setEtkilenenDay(h);
-                  }}
-                >
-                  <Badge tone={h.ozel_ders_aktif ? 'success' : 'secondary'}>
-                    {h.ozel_ders_aktif ? 'Devam' : 'Tatil'}
-                  </Badge>
-                  <strong>{dayjs(h.date).format('DD.MM')}</strong>
-                  <span>{h.title}</span>
-                  <Badge tone={count > 0 && !h.ozel_ders_aktif ? 'warning' : 'secondary'}>
-                    {count} ders
-                  </Badge>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {loading ? (
-        <PageLoadingCard label="Oturumlar yükleniyor…" />
-      ) : filteredRows.length === 0 ? (
-        <div className="od-card">
-          <EmptyState
-            icon={<IconCalendar size={24} />}
-            title="Bu aralıkta oturum yok"
-            description={
-              holidays.length
-                ? `Aralıkta ${holidays.length} tatil günü var. Haftalık planı olan programların dersleri otomatik üretilir; planı olmayanlar için tek seferlik ders ekleyin.`
-                : 'Haftalık planı olan programların dersleri bu aralıkta otomatik üretilir. Planı yoksa Öğrenci Planları’ndan saat/öğretmen atayın veya tek seferlik ders ekleyin.'
-            }
-          />
-        </div>
-      ) : (
-        <div className="os-list">
-          {canWrite && bulkEligibleSessions.length > 0 && (
-            <section className="os-bulk-bar" aria-label="Toplu Yoklama Onay Çubuğu">
-              <div className="os-bulk-copy">
-                <span className="os-bulk-ico" aria-hidden="true">
-                  <IconCheckCircle size={17} />
-                </span>
-                <div>
-                  <strong>Saati geçmiş {bulkEligibleSessions.length} bekleyen oturum</strong>
-                  <span>Tek tıkla tüm bekleyen dersleri işlendi olarak onaylayabilirsiniz.</span>
-                </div>
-              </div>
-              <button
-                type="button"
-                className="od-btn od-btn-primary od-btn-sm"
-                onClick={() => setBulkModalOpen(true)}
-              >
-                <IconCheckCircle size={14} /> Kalanları Onayla ({bulkEligibleSessions.length})
-              </button>
-            </section>
-          )}
-
-          {dayGroups.map(({ date, rows: dayRows }) => {
-            const dayHoliday = holidays.find((h) => h.date === date);
-            return (
-              <section className="os-day" key={date}>
-                <div className="os-day-head">
-                  <h3>{dayjs(date).format('D MMMM YYYY, dddd')}</h3>
-                  {dayHoliday && (
-                    <Badge tone={dayHoliday.ozel_ders_aktif ? 'success' : 'warning'}>
-                      {dayHoliday.title}
-                    </Badge>
-                  )}
-                  <span className="os-day-count">{dayRows.length} oturum</span>
-                </div>
-                <div className="os-rows">
-                  {dayRows.map((r) => {
-                    const rowActions = yoklamaActionButtons(r);
-                    const hasPrimaryApprove = canWrite && r.durum === 'PLANLANDI' && rowActions.includes('ISLENDI');
-                    const overflowActions = hasPrimaryApprove
-                      ? rowActions.filter((a) => a !== 'ISLENDI')
-                      : rowActions;
-                    const menuItems = buildRowMenuItems(r, overflowActions);
-
-                    return (
-                      <div className="os-row-wrap" key={r.id}>
-                        <button
-                          type="button"
-                          className="os-row-body"
-                          onClick={() => openDetail(r)}
-                        >
-                          <span className="os-time">
-                            {r.start_time.slice(0, 5)}
-                            <span>{r.end_time.slice(0, 5)}</span>
-                          </span>
-                          <span className="os-main">
-                            <span className="os-name">{r.ogrenci_ad}</span>
-                            <span className="os-sub">
-                              {resolveDersLabel(r, useKisaAd)}
-                              {r.ogretmen_ad ? ` · ${r.ogretmen_ad}` : ''}
-                              {r.oda_ad ? ` · ${r.oda_ad}` : ''}
-                            </span>
-                          </span>
-                          <span className="os-badges">
-                            <Badge tone={oturumDurumTone(r.durum)}>{r.durum_display}</Badge>
-                            {sessionChips(r).map((chip) => (
-                              <Badge key={chip.key} tone={chip.tone}>{chip.label}</Badge>
-                            ))}
-                          </span>
-                        </button>
-
-                        <div className="os-row-controls">
-                          {hasPrimaryApprove && (
-                            <button
-                              type="button"
-                              className="os-approve-btn"
-                              disabled={todayBusyId === r.id}
-                              aria-label={`${r.ogrenci_ad} ${r.start_time.slice(0, 5)} dersini işlendi onayla`}
-                              onClick={() =>
-                                requestDurumChange(r.id, 'ISLENDI', {
-                                  description: `${r.ogrenci_ad} · ${resolveDersLabel(r, useKisaAd)}`,
-                                  oturum: r,
-                                })
-                              }
-                            >
-                              <IconCheckCircle size={14} /> İşlendi
-                            </button>
-                          )}
-                          <ActionMenu
-                            label={`${r.ogrenci_ad} oturum seçenekleri`}
-                            items={menuItems}
-                          />
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </section>
+      <div className="owb-shell">
+        <OturumToolbar
+          start={start}
+          end={end}
+          preset={preset}
+          onStep={handleStep}
+          onPreset={applyPreset}
+          onCustomRange={(s, e) => {
+            setStart(s);
+            setEnd(e);
+            setPreset('custom');
+          }}
+          view={view}
+          onViewChange={(v) => {
+            setView(v);
+            saveWorkbenchView(v);
+            setQuickCloseOpen(false);
+          }}
+          groupBy={groupBy}
+          onGroupByChange={(g) => {
+            setGroupBy(g);
+            saveWorkbenchGroup(g);
+          }}
+          distribution={distribution}
+          railFilter={railFilter}
+          onRailFilterChange={setRailFilter}
+          holidays={holidays}
+          holidayCounts={holidayCounts}
+          onOpenHoliday={(h) => {
+            setHolidayFocus(h);
+            if (useDrawerInspector) setMobileInspectorOpen(true);
+          }}
+          search={search}
+          onSearchChange={setSearch}
+          searchInputRef={searchInputRef}
+          teacherFilter={teacherFilter}
+          onTeacherFilterChange={setTeacherFilter}
+          dersFilter={dersFilter}
+          onDersFilterChange={setDersFilter}
+          turFilter={turFilter}
+          onTurFilterChange={setTurFilter}
+          availableTeachers={availableTeachers}
+          availableDersler={availableDersler}
+          useKisaAd={useKisaAd}
+          onToggleKisaAd={() => setUseKisaAd(!useKisaAd)}
+          waOnIslendi={waOnIslendi}
+          onToggleWaOnIslendi={() => {
+            const next = !waOnIslendi;
+            setWaOnIslendi(next);
+            saveWaOnIslendi(next);
+            showToast(
+              next
+                ? 'İşlendi onaylarında veliye otomatik WhatsApp gönderilecek.'
+                : 'İşlendi onayları sessiz moda alındı.',
             );
-          })}
-        </div>
-      )}
+          }}
+          canWrite={canWrite}
+          loading={loading}
+          pdfBusy={pdfBusy}
+          hasRows={visibleRows.length > 0}
+          overdueCount={Math.max(globalOverdue, distribution.overdue)}
+          quickCloseOpen={quickCloseOpen}
+          onToggleQuickClose={() => void openQuickClose()}
+          onOpenCreate={() => {
+            setCreatePrefill({ session_date: activeDay });
+            setCreateOpen(true);
+          }}
+          onExportPdf={() => setPdfModalOpen(true)}
+          onRefresh={() => void load()}
+          onOpenMobileSummary={() => {
+            setHolidayFocus(null);
+            setSelectedId(null);
+            setSelectedDetail(null);
+            setMobileInspectorOpen(true);
+          }}
+          hasActiveFilters={hasActiveFilters}
+          onClearFilters={() => {
+            setSearch('');
+            setTeacherFilter('');
+            setDersFilter('');
+            setTurFilter('');
+            setRailFilter('');
+          }}
+        />
 
-      <Drawer
-        open={createOpen}
-        onClose={() => setCreateOpen(false)}
-        title="Tek Seferlik Ders"
-        description="Haftalık şablona bağlı olmayan tek seferlik birebir ders oluşturun."
-        footer={
-          <>
-            <button type="button" className="od-btn od-btn-secondary" onClick={() => setCreateOpen(false)}>
-              Vazgeç
-            </button>
-            <button
-              type="submit"
-              form="od-oturum-create-form"
-              className="od-btn od-btn-primary"
-              disabled={
-                saving ||
-                Boolean(createHoliday && !createHoliday.ozel_ders_aktif) ||
-                (form.ders_turu === 'TELAFI'
-                  ? !form.telafi_kaynak_id
-                  : !form.ogrenci_id || !form.ders_id || !form.ogretmen_id)
-              }
-            >
-              {saving ? 'Kaydediliyor…' : 'Dersi Oluştur'}
-            </button>
-          </>
-        }
-      >
-        <form id="od-oturum-create-form" className="od-form" onSubmit={onCreate}>
-          <div className="od-form-row">
-            <div className="od-form-group">
-              <label htmlFor={createDateId}>
-                Tarih <span className="req">*</span>
-              </label>
-              <AppDatePicker
-                id={createDateId}
-                ariaLabel="Ders tarihi"
-                value={form.session_date}
-                onChange={(iso) => setForm((f) => ({ ...f, session_date: iso }))}
-              />
-            </div>
-            <div className="od-form-group">
-              <label>Ders Türü</label>
-              <AuraSelect
-                ariaLabel="Ders Türü"
-                value={form.ders_turu}
-                onChange={(val) => {
-                  const ders_turu = val as 'NORMAL' | 'TELAFI';
-                  setForm((f) => ({
-                    ...f,
-                    ders_turu,
-                    telafi_kaynak_id: '',
-                    ogrenci_id: '',
-                    ogrenci_ad: '',
-                    ders_id: '',
-                    ogretmen_id: '',
-                  }));
-                  setStudentQ('');
+        <div className={`owb-workspace${fullWidthMain ? ' is-full' : ''}`}>
+          <section id="owb-workspace-panel" role="tabpanel" className="owb-main" aria-label="Oturum listesi">
+            {useDrawerInspector && checkedIds.size > 0 && !quickCloseOpen && (
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  padding: '8px 12px',
+                  borderBottom: '1px solid var(--owb-line-strong)',
+                  background: 'var(--owb-accent-soft)',
+                  fontSize: '0.79rem',
+                  fontWeight: 620,
+                  color: 'var(--owb-accent-ink)',
                 }}
-                options={[
-                  { value: 'NORMAL', label: 'Normal' },
-                  { value: 'TELAFI', label: 'Telafi' },
-                ]}
-              />
-            </div>
-            {form.ders_turu === 'NORMAL' ? (
-              <div className="od-form-group">
-                <label>Tür</label>
-                <AuraSelect
-                  ariaLabel="Tür"
-                  value={form.oturum_turu}
-                  onChange={(val) => setForm((f) => ({ ...f, oturum_turu: val }))}
-                  options={[
-                    { value: 'OZEL', label: 'Özel Ders' },
-                    { value: 'EK', label: 'Ek Ders' },
-                    { value: 'ETUT', label: 'Etüt' },
-                  ]}
-                />
-              </div>
-            ) : null}
-          </div>
-          {createHoliday && !createHoliday.ozel_ders_aktif && (
-            <div className="od-banner-warning">
-              <IconAlertTriangle size={15} />
-              Bu gün tatil: <strong>{createHoliday.title}</strong>. Tatil gününe tek seferlik ders
-              eklenemez — Resmi Tatiller’den “Devam” seçin veya başka tarih kullanın.
-            </div>
-          )}
-          {createHoliday?.ozel_ders_aktif && (
-            <div className="od-banner-success">
-              <IconCheckCircle size={15} />
-              Resmi tatil ({createHoliday.title}) — kurum kararıyla özel ders devam ediyor.
-            </div>
-          )}
-
-          <div className="od-form-row">
-            <div className="od-form-group">
-              <label htmlFor={createStartId}>
-                Başlangıç <span className="req">*</span>
-              </label>
-              <QuickTimePicker
-                id={createStartId}
-                ariaLabel="Ders başlangıç saati"
-                required
-                value={form.start_time}
-                onChange={(val) => setForm((f) => ({ ...f, start_time: val }))}
-              />
-            </div>
-            <div className="od-form-group">
-              <label htmlFor={createEndId}>
-                Bitiş <span className="req">*</span>
-              </label>
-              <QuickTimePicker
-                id={createEndId}
-                ariaLabel="Ders bitiş saati"
-                required
-                value={form.end_time}
-                onChange={(val) => setForm((f) => ({ ...f, end_time: val }))}
-              />
-            </div>
-          </div>
-
-          <div className="od-form-group">
-            {form.ders_turu === 'TELAFI' ? (
-              <>
-                <label>
-                  Telafi Kaynağı <span className="req">*</span>
-                </label>
-                <AuraSelect
-                  ariaLabel="Telafi Kaynağı"
-                  placeholder="Telafi bekleyen ders seçin"
-                  value={form.telafi_kaynak_id}
-                  onChange={(val) => {
-                    const src = telafiCandidates.find((c) => String(c.id) === val);
-                    setForm((f) => ({
-                      ...f,
-                      telafi_kaynak_id: val,
-                      ogrenci_id: src ? String(src.ogrenci) : '',
-                      ogrenci_ad: src?.ogrenci_ad || '',
-                      ders_id: src ? String(src.ders) : '',
-                      ogretmen_id: src ? String(src.ogretmen) : '',
-                      start_time: src?.start_time.slice(0, 5) || f.start_time,
-                      end_time: src?.end_time.slice(0, 5) || f.end_time,
-                    }));
-                  }}
-                  options={[
-                    { value: '', label: 'Telafi bekleyen ders seçin' },
-                    ...telafiCandidates.map((c) => ({
-                      value: String(c.id),
-                      label: `${dayjs(c.session_date).format('DD.MM.YYYY')} · ${c.ogrenci_ad} · ${resolveDersLabel(c, useKisaAd)}`,
-                    })),
-                  ]}
-                />
-                {telafiKaynak && (
-                  <span className="od-form-hint">
-                    {telafiKaynak.ogrenci_ad} · {resolveDersLabel(telafiKaynak, useKisaAd)} ·{' '}
-                    {telafiKaynak.ogretmen_ad}
-                  </span>
-                )}
-              </>
-            ) : (
-              <>
-                <label htmlFor={createStudentId}>
-                  Öğrenci <span className="req">*</span>
-                </label>
-                <input
-                  id={createStudentId}
-                  data-autofocus
-                  placeholder="Ad soyad ile arayın"
-                  value={studentQ}
-                  onChange={(e) => {
-                    setStudentQ(e.target.value);
-                    setForm((f) =>
-                      f.ogrenci_id ? { ...f, ogrenci_id: '', ogrenci_ad: '', ders_id: '' } : f,
-                    );
-                  }}
-                />
-              </>
-            )}
-          </div>
-          {form.ders_turu === 'NORMAL' && students.length > 0 && (
-            <div className="od-panel-list" role="listbox" aria-label="Öğrenci sonuçları">
-              {students.map((s) => (
-                <button
-                  type="button"
-                  key={s.id}
-                  className="od-panel-list-item"
-                  style={{ width: '100%', textAlign: 'left', border: 'none', cursor: 'pointer' }}
-                  onClick={() => {
-                    const name = s.tam_ad || `${s.ad} ${s.soyad}`;
-                    setForm((f) => ({
-                      ...f,
-                      ogrenci_id: String(s.id),
-                      ogrenci_ad: name,
-                    }));
-                    setStudentQ(name);
-                    setStudents([]);
-                  }}
-                >
-                  <span>{s.tam_ad || `${s.ad} ${s.soyad}`}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {form.ders_turu === 'NORMAL' && form.ogrenci_id && (
-            <div className="od-banner-success">
-              <IconCheckCircle size={15} /> Seçildi: {form.ogrenci_ad}
-            </div>
-          )}
-
-          {form.ders_turu === 'NORMAL' && (
-            <>
-              <div className="od-form-group">
-                <label>
-                  Ders <span className="req">*</span>
-                </label>
-                <AuraSelect
-                  ariaLabel="Ders"
-                  placeholder="Seçin"
-                  value={form.ders_id}
-                  onChange={(val) => setForm((f) => ({ ...f, ders_id: val }))}
-                  options={[
-                    { value: '', label: 'Seçin' },
-                    ...createDersOptions.map((d) => ({
-                      value: String(d.id),
-                      label: resolveDersLabel({ ders_ad: d.ad, ders_kisa_ad: d.kisa_ad }, useKisaAd),
-                    })),
-                  ]}
-                />
-              </div>
-              <div className="od-form-group">
-                <label>
-                  Öğretmen <span className="req">*</span>
-                </label>
-                <AuraSelect
-                  ariaLabel="Öğretmen"
-                  placeholder="Seçin"
-                  value={form.ogretmen_id}
-                  onChange={(val) => setForm((f) => ({ ...f, ogretmen_id: val }))}
-                  options={[
-                    { value: '', label: 'Seçin' },
-                    ...(meta?.teachers || []).map((t) => ({ value: String(t.id), label: t.name })),
-                  ]}
-                />
-                {form.ogretmen_id && form.session_date && (
-                  <div className="os-occupancy-strip">
-                    <strong>
-                      {dayjs(form.session_date).format('DD.MM.YYYY')} Öğretmen Programı
-                    </strong>
-                    {teacherBusyLoading ? (
-                      <span className="od-cell-muted">Doluluk kontrol ediliyor…</span>
-                    ) : teacherBusy.length === 0 ? (
-                      <span className="od-cell-muted">Bu gün için kayıtlı özel/sınıf dersi yok (müsait).</span>
-                    ) : (
-                      <div className="os-occupancy-pills">
-                        {teacherBusy.map((blk, i) => (
-                          <span
-                            key={`${blk.start_time}-${i}`}
-                            className={`os-occupancy-pill${blk.kind === 'sinif' ? ' is-sinif' : ''}`}
-                          >
-                            {blk.start_time}–{blk.end_time} · {blk.kind === 'sinif' ? 'Sınıf' : 'Özel'}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </>
-          )}
-          {form.ders_turu === 'NORMAL' && (
-            <div className="od-form-group">
-              <label htmlFor={createNotesId}>Not</label>
-              <textarea
-                id={createNotesId}
-                rows={2}
-                value={form.notes}
-                onChange={(e) => setForm((f) => ({ ...f, notes: e.target.value }))}
-                placeholder="Opsiyonel"
-              />
-            </div>
-          )}
-        </form>
-      </Drawer>
-
-      <Drawer
-        open={Boolean(detail)}
-        onClose={() => setDetail(null)}
-        title={detail ? `${detail.ogrenci_ad} · ${resolveDersLabel(detail, useKisaAd)}` : ''}
-        description={
-          detail
-            ? `${dayjs(detail.session_date).format('DD.MM.YYYY')} ${detail.start_time.slice(0, 5)}–${detail.end_time.slice(0, 5)}`
-            : ''
-        }
-        footer={
-          <button type="button" className="od-btn od-btn-primary" onClick={() => setDetail(null)}>
-            Kapat
-          </button>
-        }
-      >
-        {detail && (
-          <div className="od-form">
-            <div className="od-entity-card-meta">
-              <Badge tone={oturumDurumTone(detail.durum)}>{detail.durum_display}</Badge>
-              {detail.telafi_durumu && detail.telafi_durumu !== 'GEREKMIYOR' && (
-                <Badge tone={telafiDurumTone(detail.telafi_durumu)}>
-                  {detail.telafi_durumu_display || TELAFI_DURUM_LABEL[detail.telafi_durumu]}
-                </Badge>
-              )}
-              <Badge tone={detail.oturum_turu === 'TELAFI' ? 'warning' : 'secondary'}>
-                {detail.oturum_turu_display}
-              </Badge>
-              <Badge tone={feeStatus(detail).tone}>{feeStatus(detail).label}</Badge>
-            </div>
-
-            {(detail.sebep_display || detail.sebep_aciklama) && (
-              <dl className="od-panel-kv">
-                <dt>Sebep</dt>
-                <dd>{detail.sebep_display || detail.sebep_aciklama || '—'}</dd>
-              </dl>
-            )}
-
-            {detail.kaynak_oturum && (
-              <dl className="od-panel-kv">
-                <dt>Kaynak ders</dt>
-                <dd>
-                  Bu ders, {dayjs(detail.kaynak_oturum.session_date).format('DD.MM.YYYY')}{' '}
-                  {detail.kaynak_oturum.start_time.slice(0, 5)} tarihli dersin telafisidir (
-                  {detail.kaynak_oturum.ders_ad})
-                </dd>
-              </dl>
-            )}
-
-            {detail.telafi_oturum && (
-              <dl className="od-panel-kv">
-                <dt>Planlanan telafi</dt>
-                <dd>
-                  {dayjs(detail.telafi_oturum.session_date).format('DD.MM.YYYY')}{' '}
-                  {detail.telafi_oturum.start_time.slice(0, 5)} · {detail.telafi_oturum.durum_display}
-                </dd>
-              </dl>
-            )}
-
-            {detail.bildirimler && detail.bildirimler.length > 0 && (
-              <div className="od-panel-section">
-                <div className="od-panel-section-title">Bildirimler</div>
-                <div className="od-panel-list">
-                  {detail.bildirimler.map((b) => (
-                    <div key={b.id} className="od-panel-list-item">
-                      <strong>{b.event_label}</strong>
-                      <span className="od-cell-muted">
-                        {b.gonderim_tarihi
-                          ? dayjs(b.gonderim_tarihi).format('DD.MM.YYYY HH:mm')
-                          : '—'}{' '}
-                        · {b.status_display}
-                        {b.failed_reason ? ` · ${b.failed_reason}` : ''}
-                      </span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div className="od-panel-section">
-              <div className="od-panel-section-title">Durum değiştir</div>
-              {nextDurumlar.length === 0 ? (
-                <span className="od-cell-muted">Bu durumdan geçiş yok.</span>
-              ) : (
-                <div className="od-attend-actions">
-                  {nextDurumlar.map((d) => {
-                    const m = ACTION_META[d];
-                    const toneCls =
-                      d === 'ISLENDI'
-                        ? 'tone-success'
-                        : d === 'IPTAL'
-                          ? 'tone-danger'
-                          : d === 'OGRETMEN_GELMEDI' || d === 'OGRENCI_GELMEDI'
-                            ? 'tone-orange'
-                            : 'tone-slate';
-                    return (
-                      <button
-                        key={d}
-                        type="button"
-                        title={!canWrite ? 'Salt okuma yetkisi' : (OTURUM_DURUM_LABELS[d] || m?.label || d)}
-                        className={`od-attend-btn ${toneCls}${detail.durum === d ? ' is-current' : ''}`}
-                        disabled={!canWrite || detailBusy}
-                        onClick={() => onSetDurum(d)}
-                      >
-                        {m?.icon(12)} {m?.label || OTURUM_DURUM_LABELS[d] || d}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-
-            {canWrite && canChangeTeacher && (
-              <div className="od-panel-section">
-                <div className="od-panel-section-title">Öğretmen</div>
-                <div className="od-form-row">
-                  <div className="od-form-group" style={{ flex: 1 }}>
-                    <AuraSelect
-                      ariaLabel="Öğretmen"
-                      value={detailTeacher}
-                      onChange={setDetailTeacher}
-                      options={(meta?.teachers || []).map((t) => ({ value: String(t.id), label: t.name }))}
-                    />
-                  </div>
+              >
+                <span>{checkedIds.size} oturum seçili</span>
+                <div style={{ display: 'inline-flex', gap: 6 }}>
                   <button
                     type="button"
-                    className="od-btn od-btn-primary od-btn-sm"
-                    disabled={detailBusy || detailTeacher === String(detail.ogretmen)}
-                    onClick={onChangeTeacher}
+                    className="owb-btn owb-btn-sm owb-btn-ghost"
+                    onClick={() => setCheckedIds(new Set())}
                   >
-                    Kaydet
+                    Temizle
+                  </button>
+                  <button
+                    type="button"
+                    className="owb-btn owb-btn-sm owb-btn-primary"
+                    onClick={() => setMobileInspectorOpen(true)}
+                  >
+                    Toplu İşlem
                   </button>
                 </div>
               </div>
             )}
 
-            <div className="od-form-group">
-              <label htmlFor={detailNotesId}>Not</label>
-              <textarea
-                id={detailNotesId}
-                rows={2}
-                value={detailNotes}
-                onChange={(e) => setDetailNotes(e.target.value)}
-                placeholder="Durum değişiminde kaydedilir"
+            {overdueOutsideCurrentView && !quickCloseOpen && (
+              <div className="owb-global-nudge">
+                <span className="owb-global-nudge-left">
+                  <AlertTriangle size={14} strokeWidth={2} />
+                  Bu aralık dışında saati geçmiş <strong>{globalOverdue}</strong> bekleyen oturum var.
+                </span>
+                <button type="button" className="owb-link-btn" onClick={handleJumpOverdue}>
+                  Gecikmişleri göster
+                </button>
+              </div>
+            )}
+
+            {quickCloseOpen ? (
+              quickCloseLoading ? (
+                <div>
+                  {[0, 1, 2, 3, 4].map((i) => (
+                    <div key={i} className="owb-skel-row">
+                      <div className="owb-skel" style={{ width: 48 }} />
+                      <div className="owb-skel" style={{ width: '65%' }} />
+                      <div className="owb-skel" />
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <OturumQuickCloseView
+                  sessions={quickCloseSessions}
+                  egitimYiliId={egitimYiliId}
+                  useKisaAd={useKisaAd}
+                  busy={panelBusy}
+                  onCancel={() => setQuickCloseOpen(false)}
+                  onCommit={commitQuickClose}
+                  onError={(msg) => showToast(msg, { tone: 'error' })}
+                  onBacklogClosed={async (closedCount, beforeDate) => {
+                    setQuickCloseOpen(false);
+                    await load();
+                    showToast(
+                      `${dayjs(beforeDate).format('DD.MM.YYYY')} öncesi ${closedCount} eski oturum sessizce kapatıldı (0 hakediş, 0 WhatsApp).`,
+                    );
+                  }}
+                />
+              )
+            ) : loading ? (
+              <div>
+                {[0, 1, 2, 3, 4, 5].map((i) => (
+                  <div key={i} className="owb-skel-row">
+                    <div className="owb-skel" style={{ width: 48 }} />
+                    <div className="owb-skel" style={{ width: `${55 + (i % 3) * 14}%` }} />
+                    <div className="owb-skel" />
+                  </div>
+                ))}
+              </div>
+            ) : visibleRows.length === 0 ? (
+              <div className="owb-empty">
+                <Calendar size={24} strokeWidth={1.7} />
+                <h4>Bu görünümde oturum yok</h4>
+                <p>
+                  {hasActiveFilters
+                    ? 'Seçili filtrelerle eşleşen ders bulunamadı. Filtreleri temizleyerek tüm oturumları görebilirsiniz.'
+                    : 'Haftalık planı olan öğrencilerin oturumları otomatik üretilir. İsterseniz yeni birebir ders ekleyebilirsiniz.'}
+                </p>
+                <div style={{ display: 'inline-flex', gap: 8, marginTop: 4 }}>
+                  {hasActiveFilters && (
+                    <button
+                      type="button"
+                      className="owb-btn owb-btn-sm"
+                      onClick={() => {
+                        setSearch('');
+                        setTeacherFilter('');
+                        setDersFilter('');
+                        setTurFilter('');
+                        setRailFilter('');
+                      }}
+                    >
+                      Filtreleri temizle
+                    </button>
+                  )}
+                  {canWrite && (
+                    <button
+                      type="button"
+                      className="owb-btn owb-btn-sm owb-btn-primary"
+                      onClick={() => {
+                        setCreatePrefill({ session_date: activeDay });
+                        setCreateOpen(true);
+                      }}
+                    >
+                      Ders Ekle
+                    </button>
+                  )}
+                </div>
+              </div>
+            ) : view === 'akis' ? (
+              <OturumAgendaView
+                rows={visibleRows}
+                groupBy={groupBy}
+                useKisaAd={useKisaAd}
+                holidays={holidays}
+                selectedId={selectedId}
+                focusedId={focusedId}
+                checkedIds={checkedIds}
+                canWrite={canWrite}
+                busyId={busyId}
+                onSelect={(r) => void openSession(r.id)}
+                onToggleCheck={(id) =>
+                  setCheckedIds((prev) => {
+                    const next = new Set(prev);
+                    if (next.has(id)) next.delete(id);
+                    else next.add(id);
+                    if (isNarrow && next.size >= 2) setMobileInspectorOpen(true);
+                    return next;
+                  })
+                }
+                onCheckMany={(ids, checked) =>
+                  setCheckedIds((prev) => {
+                    const next = new Set(prev);
+                    ids.forEach((id) => (checked ? next.add(id) : next.delete(id)));
+                    return next;
+                  })
+                }
+                onQuickApprove={(r) => void handleQuickApprove(r)}
+                onQuickAbsent={(r) => void openSession(r.id, { initialDurum: 'OGRENCI_GELMEDI' })}
+                onOpenQuickClose={() => void openQuickClose()}
               />
-            </div>
-            {detail.oda_ad && (
-              <dl className="od-panel-kv">
-                <dt>Derslik</dt>
-                <dd>{detail.oda_ad}</dd>
-              </dl>
+            ) : view === 'saat' ? (
+              <OturumTimelineView
+                start={start}
+                end={end}
+                activeDate={activeDay}
+                onActiveDateChange={setActiveDay}
+                rows={visibleRows}
+                holidays={holidays}
+                useKisaAd={useKisaAd}
+                selectedId={selectedId}
+                canWrite={canWrite}
+                onSelect={(r) => void openSession(r.id)}
+                onCreateAt={(prefill) => {
+                  setCreatePrefill(prefill);
+                  setCreateOpen(true);
+                }}
+              />
+            ) : (
+              <OturumTeacherMatrixView
+                start={start}
+                end={end}
+                activeDate={activeDay}
+                onActiveDateChange={setActiveDay}
+                rows={visibleRows}
+                rangeTeachers={availableTeachers}
+                holidays={holidays}
+                useKisaAd={useKisaAd}
+                selectedId={selectedId}
+                canWrite={canWrite}
+                onSelect={(r) => openSessionForView(r.id)}
+                onSelectMany={(ids) => {
+                  setCheckedIds(new Set(ids));
+                  if (useDrawerInspector && ids.length >= 1) setMobileInspectorOpen(true);
+                }}
+                onCreateAt={(prefill) => {
+                  setCreatePrefill(prefill);
+                  setCreateOpen(true);
+                }}
+              />
             )}
-          </div>
-        )}
-      </Drawer>
+          </section>
 
+          <div ref={inspectorColRef} className="owb-inspector-col">
+            <div className="owb-inspector-sticky">{inspectorContent}</div>
+          </div>
+        </div>
+
+        <footer className="owb-shortcut-strip" aria-label="Klavye kısayolları">
+          <span className="owb-shortcut-item"><kbd className="owb-kbd">J</kbd><kbd className="owb-kbd">K</kbd> Gez</span>
+          <span className="owb-shortcut-item"><kbd className="owb-kbd">I</kbd> İşlendi onayla</span>
+          <span className="owb-shortcut-item"><kbd className="owb-kbd">G</kbd> Gelmedi gir</span>
+          <span className="owb-shortcut-item"><kbd className="owb-kbd">N</kbd> Yeni ders</span>
+          <span className="owb-shortcut-item"><kbd className="owb-kbd">/</kbd> Ara</span>
+          <span className="owb-shortcut-item"><kbd className="owb-kbd">Esc</kbd> Kapat</span>
+        </footer>
+      </div>
+
+      {/* Narrow / Mobile / Full-width Teacher Matrix slide-over inspector */}
       <Drawer
-        open={todayOpen}
-        onClose={() => setTodayOpen(false)}
-        wide
-        title="Bugünün Yoklaması"
-        description={dayjs().locale('tr').format('D MMMM YYYY, dddd')}
-        footer={
-          <>
-            <button
-              type="button"
-              className="od-btn od-btn-secondary"
-              disabled={pdfBusy || todayRows.length === 0}
-              onClick={() => void exportYoklamaPdf(todayRows)}
-            >
-              <IconFileText size={15} /> {pdfBusy ? 'PDF hazırlanıyor…' : 'Yoklama listesi'}
-            </button>
-            <button type="button" className="od-btn od-btn-primary" onClick={() => setTodayOpen(false)}>
-              Kapat
-            </button>
-          </>
+        open={useDrawerInspector && mobileInspectorOpen}
+        onClose={() => setMobileInspectorOpen(false)}
+        title={
+          inspectorMode === 'bulk'
+            ? `${checkedIds.size} oturum seçili`
+            : inspectorMode === 'holiday' && holidayFocus
+              ? holidayFocus.title
+              : inspectorMode === 'detail' && selectedDetail
+                ? selectedDetail.ogrenci_ad
+                : 'Günlük Özet'
         }
       >
-        {todayHoliday && !todayHoliday.ozel_ders_aktif && (
-          <div className="od-banner-warning" role="status">
-            <IconAlertTriangle size={15} />
-            Bugün tatil: <strong>{todayHoliday.title}</strong>. Yoklama beklenmeyebilir.
-          </div>
-        )}
-        {todayHoliday?.ozel_ders_aktif && (
-          <div className="od-banner-success" role="status">
-            Resmi tatil ({todayHoliday.title}) — kurum kararıyla özel ders devam ediyor.
-          </div>
-        )}
-
-        {todayLoading ? (
-          <PageLoadingCard variant="inline" label="Günün oturumları yükleniyor…" />
-        ) : todayRows.length === 0 ? (
-          <EmptyState
-            icon={<IconCalendar size={24} />}
-            title="Bugün oturum yok"
-            description="Önce şablondan oturum üretin veya tek seferlik ders oluşturun."
-          />
-        ) : (
-          <>
-            {todayPending.length > 0 && (
-              <div className="od-attend-group">
-                <span className="od-attend-group-label">Bekleyen Yoklama ({todayPending.length})</span>
-                {todayPending.map(renderTodayCard)}
-              </div>
-            )}
-            {todayDone.length > 0 && (
-              <div className="od-attend-group">
-                <span className="od-attend-group-label">İşlenmiş ({todayDone.length})</span>
-                {todayDone.map(renderTodayCard)}
-              </div>
-            )}
-          </>
-        )}
+        <div className="owb-root is-in-drawer">{inspectorContent}</div>
       </Drawer>
 
-      <YoklamaDurumDrawer
-        open={Boolean(yoklamaTarget)}
-        onClose={() => setYoklamaTarget(null)}
-        durum={yoklamaTarget?.durum || ''}
-        description={yoklamaTarget?.description}
-        notes={yoklamaTarget?.notes}
-        preview={
-          yoklamaTarget?.oturum
-            ? {
-                ogrenci_ad: yoklamaTarget.oturum.ogrenci_ad,
-                ders_tarihi: formatOzelDersTarihi(yoklamaTarget.oturum.session_date),
-                ders_saati: formatOzelDersSaati(yoklamaTarget.oturum.start_time),
-                ders_adi: resolveDersLabel(yoklamaTarget.oturum, useKisaAd),
-                ogretmen_ad: yoklamaTarget.oturum.ogretmen_ad,
-              }
-            : undefined
-        }
-        busy={detailBusy || todayBusyId != null}
-        onConfirm={(payload) =>
-          yoklamaTarget
-            ? applyDurumChange(yoklamaTarget.oturumId, payload, yoklamaTarget.onDone)
-            : Promise.resolve()
-        }
-      />
-
-      <EtkilenenDerslerDrawer
-        open={Boolean(etkilenenDay)}
-        date={etkilenenDay?.date || null}
-        title={etkilenenDay?.title}
-        ozelDersAktif={etkilenenDay?.ozel_ders_aktif}
-        onClose={() => setEtkilenenDay(null)}
-      />
-
-      <ConfirmDialog
-        open={Boolean(bulkModalOpen)}
-        busy={bulkBusy}
-        title="Bekleyen oturumları toplu onayla"
-        confirmLabel={`İşlendi Onayla (${bulkEligibleSessions.length})`}
-        cancelLabel="Vazgeç"
-        description={`Seçili aralıkta saati geçmiş ${bulkEligibleSessions.length} bekleyen oturum toplu olarak İşlendi durumuna alınacaktır.`}
-        onCancel={() => {
-          if (!bulkBusy) setBulkModalOpen(false);
+      {/* Create Drawer */}
+      <OturumCreateDrawer
+        open={createOpen}
+        prefill={createPrefill}
+        ready={ready}
+        egitimYiliId={egitimYiliId}
+        urlOgrenciId={urlOgrenciId}
+        meta={meta}
+        useKisaAd={useKisaAd}
+        onClose={() => setCreateOpen(false)}
+        onCreated={(msg) => {
+          showToast(msg);
+          void load();
         }}
-        onConfirm={() => void executeBulkConfirmPresent()}
-      >
-        <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--od-muted)' }}>
-          Gelmedi veya iptal olan dersler varsa işlemden sonra ilgili satırdan tekil olarak güncelleyebilirsiniz.
-        </p>
-      </ConfirmDialog>
+        onError={(msg) => showToast(msg, { tone: 'error' })}
+      />
+
+      {/* Modern Yoklama PDF Export Modal */}
+      <OturumPdfModal
+        open={pdfModalOpen}
+        busy={pdfBusy}
+        visibleCount={visibleRows.length}
+        selectedCount={checkedSessions.length}
+        onClose={() => setPdfModalOpen(false)}
+        onConfirm={(opts) => {
+          const targets = opts.scope === 'selected' && checkedSessions.length > 0 ? checkedSessions : visibleRows;
+          void exportPdf(targets, {
+            groupBy: opts.groupBy,
+            orientation: opts.orientation,
+            includeSignature: opts.includeSignature,
+            includeNotes: opts.includeNotes,
+          });
+        }}
+      />
+
+      {/* Undo-capable floating toast */}
+      {toastMounted &&
+        toast &&
+        createPortal(
+          <div
+            key={toast.id}
+            role="status"
+            aria-live="polite"
+            className={`owb-toast${toast.tone === 'error' ? ' is-error' : ''}`}
+            style={{ ['--owb-toast-ms' as string]: `${toast.durationMs}ms` }}
+          >
+            <div className="owb-toast-body">
+              <span className="owb-toast-msg">{toast.message}</span>
+              {toast.undo && (
+                <button
+                  type="button"
+                  className="owb-toast-undo"
+                  onClick={() => {
+                    const fn = toast.undo;
+                    setToast(null);
+                    fn?.();
+                  }}
+                >
+                  <Undo2 size={12} strokeWidth={2.2} /> Geri Al
+                </button>
+              )}
+              <button
+                type="button"
+                className="owb-toast-close"
+                aria-label="Bildirimi kapat"
+                onClick={() => setToast(null)}
+              >
+                <X size={14} />
+              </button>
+            </div>
+            {toast.tone !== 'error' && <div className="owb-toast-bar" />}
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

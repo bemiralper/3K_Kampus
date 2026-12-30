@@ -71,9 +71,9 @@ CSRF_TRUSTED_ORIGINS = [
 _extra_csrf = [o.strip() for o in os.environ.get('CSRF_TRUSTED_ORIGINS_EXTRA', '').split(',') if o.strip()]
 CSRF_TRUSTED_ORIGINS.extend(_extra_csrf)
 
-# Farklı LAN IP'lerinden erişim (192.168.x.x:3000 vb.)
+# Farklı LAN IP'lerinden erişim (192.168.x.x:3000, 10.x.x.x:3000, 172.16-31.x.x:3000 vb.)
 _csrf_idx = MIDDLEWARE.index('django.middleware.csrf.CsrfViewMiddleware')
-MIDDLEWARE.insert(_csrf_idx, 'shared.middleware.dev_lan_csrf.DevLanCsrfMiddleware')
+MIDDLEWARE[_csrf_idx] = 'shared.middleware.dev_lan_csrf.DevLanCsrfViewMiddleware'
 
 # CSRF and Session cookies for development
 # Use Lax on plain http://localhost — SameSite=None requires Secure, which Chrome

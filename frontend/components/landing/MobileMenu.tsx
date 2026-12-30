@@ -1,5 +1,6 @@
 'use client';
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useEffect, type ReactNode } from 'react';
 import { LANDING_COLORS } from '@/lib/landing-theme';
 import { NAV_ITEMS } from '@/lib/landing-nav';
@@ -50,9 +51,8 @@ const NAV_ICONS: Record<string, ReactNode> = {
 export default function MobileMenu({ open, onClose, onLoginClick, activeId, onNavClick }: MobileMenuProps) {
   useEffect(() => {
     if (!open) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = prev; };
+        acquireScrollLock();
+    return () => { releaseScrollLock(); };
   }, [open]);
 
   useEffect(() => {

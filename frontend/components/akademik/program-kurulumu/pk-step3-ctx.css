@@ -1151,8 +1151,8 @@ html[data-admin-theme="dark"] .pk-s3-cell-empty-label.is-warn {
   border: 1px solid var(--aura-glass-border, var(--pk-border));
   background: var(--aura-glass-bg, rgba(255, 255, 255, 0.96));
   box-shadow: 0 18px 42px rgba(15, 23, 42, 0.18), 0 4px 12px rgba(15, 23, 42, 0.08);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: var(--pk-text);
 }
 
@@ -1606,8 +1606,8 @@ button.pk-row-classes-more:hover {
   border: 1px solid rgba(15, 23, 42, 0.08) !important;
   background: rgba(255, 255, 255, 0.96) !important;
   box-shadow: 0 18px 44px rgba(15, 23, 42, 0.14), 0 4px 12px rgba(15, 23, 42, 0.06) !important;
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 html[data-admin-theme="dark"] .pk-actions-popover .ant-popover-inner {

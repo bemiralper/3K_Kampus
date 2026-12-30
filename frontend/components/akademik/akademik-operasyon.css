@@ -44,8 +44,8 @@
   background: var(--aura-glass, rgba(255, 255, 255, 0.84));
   border: 1px solid var(--aura-glass-border, rgba(255, 255, 255, 0.94));
   box-shadow: 0 12px 32px -20px rgba(15, 23, 42, 0.2), inset 0 1px 0 rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .akademik-hero-aura-left {
@@ -174,12 +174,33 @@
     border-radius: 13px;
   }
 
+  .akademik-tab-nav--aura {
+    position: relative;
+  }
+
+  .akademik-tab-nav--aura::after {
+    content: "";
+    position: absolute;
+    top: 1px;
+    right: 1px;
+    bottom: 1px;
+    width: 34px;
+    border-radius: 0 15px 15px 0;
+    background: linear-gradient(to right, rgba(255, 255, 255, 0), rgba(255, 255, 255, 0.94) 85%);
+    pointer-events: none;
+  }
+
+  html[data-admin-theme="dark"] .akademik-tab-nav--aura::after {
+    background: linear-gradient(to right, rgba(15, 22, 35, 0), rgba(15, 22, 35, 0.94) 85%);
+  }
+
   .akademik-tab-nav--aura .akademik-tab-nav-scroll {
     display: flex;
     flex-wrap: nowrap;
     overflow-x: auto;
     scrollbar-width: none;
     max-width: 100%;
+    padding-right: 28px;
   }
 
   .akademik-tab-nav--aura .akademik-tab-nav-scroll::-webkit-scrollbar {

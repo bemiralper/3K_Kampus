@@ -12,6 +12,7 @@ import {
 // Doğrudan dosyadan içe aktarılır; `components/communication` barrel'ı bu sağlayıcıyı
 // dışa aktardığı için barrel üzerinden gitmek döngüsel içe aktarma yaratır.
 import { ChatWorkspace } from "@/components/chat/ChatWorkspace";
+import { useModalScrollLock } from "@/hooks/useModalScrollLock";
 import type { InboxPortal } from "@/lib/communication-api";
 
 export interface ChatOpenParams {
@@ -73,17 +74,7 @@ export function CommunicationChatProvider({
   }, [open, close]);
 
   // Arka plandaki sayfa kaymasın.
-  useEffect(() => {
-    if (!open) return;
-    const prevBody = document.body.style.overflow;
-    const prevHtml = document.documentElement.style.overflow;
-    document.body.style.overflow = "hidden";
-    document.documentElement.style.overflow = "hidden";
-    return () => {
-      document.body.style.overflow = prevBody;
-      document.documentElement.style.overflow = prevHtml;
-    };
-  }, [open]);
+  useModalScrollLock(open);
 
   return (
     <CommunicationChatContext.Provider value={{ openChat }}>

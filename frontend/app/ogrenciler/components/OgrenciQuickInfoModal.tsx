@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
 import { useOgrenciPath } from '@/components/ogrenci/OgrenciPathProvider';
+import { useModalScrollLock } from '@/hooks/useModalScrollLock';
 import WhatsAppChatButton from '@/components/communication/WhatsAppChatButton';
 import { formatPhoneDisplay, phoneDigits } from '@/lib/phone-format';
 
@@ -405,15 +406,15 @@ export default function OgrenciQuickInfoModal({ ogrenci, avatarColorClass, initi
     ? ogrenci.veliler
     : fallbackParents(ogrenci);
 
+  useModalScrollLock(true);
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     document.addEventListener('keydown', onKey);
-    document.body.style.overflow = 'hidden';
     return () => {
       document.removeEventListener('keydown', onKey);
-      document.body.style.overflow = '';
     };
   }, [onClose]);
 

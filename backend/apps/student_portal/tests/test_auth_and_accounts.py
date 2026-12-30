@@ -7,6 +7,7 @@ from django.test import TestCase, override_settings
 from apps.egitim_yili.domain.models import EgitimYili
 from apps.kurum.domain.models import Kurum
 from apps.ogrenci.domain.models import Ogrenci, OgrenciKayit
+from apps.personel.domain.models import Personel, PersonelGorevlendirme
 from apps.roller.models import Permission, Role, RolePermission, UserRole
 from apps.sube.domain.models import Sube
 from apps.term.domain.models import Term
@@ -54,6 +55,22 @@ class StudentPortalAuthTests(TestCase):
             role=self.staff_role,
             kurum=self.kurum,
             must_change_password=False,
+        )
+        self.staff_personel = Personel.objects.create(
+            kurum=self.kurum,
+            sube=self.sube,
+            ad='Müdür',
+            soyad='Bir',
+            user=self.staff_user,
+            aktif_mi=True,
+        )
+        PersonelGorevlendirme.objects.create(
+            kurum=self.kurum,
+            personel=self.staff_personel,
+            egitim_yili=self.year,
+            gorev_sube=self.sube,
+            rol=self.staff_role,
+            aktif_mi=True,
         )
 
         self.ogrenci = Ogrenci.objects.create(

@@ -1,5 +1,6 @@
 "use client";
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useCallback, useEffect, useRef, useState } from "react";
 import { X } from "lucide-react";
 import {
@@ -69,11 +70,10 @@ export default function TopluOkulEkleModal({ open, onClose, onComplete }: TopluO
       if (event.key === "Escape") handleClose();
     };
     window.addEventListener("keydown", onKey);
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+        acquireScrollLock();
     return () => {
       window.removeEventListener("keydown", onKey);
-      document.body.style.overflow = previous;
+      releaseScrollLock();
     };
   }, [open, handleClose]);
 

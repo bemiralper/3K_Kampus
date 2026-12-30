@@ -23,8 +23,8 @@
   border-radius: 22px;
   border: 1px solid var(--aura-glass-border);
   background: var(--aura-glass-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--aura-shadow-card);
 }
 
@@ -352,8 +352,8 @@ html[data-coach-theme="dark"] .ctk-search {
     radial-gradient(ellipse 46% 28% at 0% 0%, rgba(2, 98, 167, 0.045), transparent 70%),
     radial-gradient(ellipse 40% 24% at 100% 0%, rgba(56, 189, 248, 0.06), transparent 68%),
     var(--aura-glass-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--aura-shadow-card);
   padding: 12px;
   min-width: 0;
@@ -573,8 +573,8 @@ html[data-coach-theme="dark"] .ctk-cal-card .fc .fc-list-day-cushion {
     radial-gradient(ellipse 65% 28% at 0% 0%, rgba(2, 98, 167, 0.05), transparent 70%),
     radial-gradient(ellipse 55% 24% at 100% 0%, rgba(56, 189, 248, 0.065), transparent 68%),
     var(--aura-glass-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--aura-shadow-card);
   max-height: calc(100vh - 110px);
   overflow-y: auto;

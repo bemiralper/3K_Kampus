@@ -1,5 +1,6 @@
 'use client';
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import type { CoachStudentProfileStudent } from '@/lib/coach-api';
@@ -19,10 +20,9 @@ export default function CoachStudentInfoDrawer({
   onPhotoUpdate,
 }: CoachStudentInfoDrawerProps) {
   useEffect(() => {
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+        acquireScrollLock();
     return () => {
-      document.body.style.overflow = previousOverflow;
+      releaseScrollLock();
     };
   }, []);
 

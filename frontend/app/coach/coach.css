@@ -379,7 +379,7 @@
   top: var(--coach-header-h);
   z-index: 25;
   background: rgba(241, 245, 249, 0.94);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--coach-border-soft);
   /* coach-content padding’i telafi — kenardan kenara sticky şerit */
   margin: -16px -16px 0;
@@ -1041,7 +1041,7 @@
   gap: 4px;
   padding: 8px;
   background: rgba(255, 255, 255, 0.95);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(8px);
   border-top: 1px solid var(--coach-border);
 }
 
@@ -1759,7 +1759,7 @@
   padding: 12px 16px;
   min-height: var(--coach-header-h);
   background: rgba(255, 255, 255, 0.88);
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--coach-border-soft);
   position: sticky;
   top: 0;
@@ -2016,7 +2016,7 @@
   z-index: var(--coach-z-bottom-nav);
   padding: 8px 12px calc(10px + env(safe-area-inset-bottom, 0px));
   background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(20px);
+  backdrop-filter: blur(8px);
   border-top: 1px solid var(--coach-border-soft);
   box-shadow: 0 -8px 32px rgba(15, 23, 42, 0.08);
 }
@@ -7793,7 +7793,7 @@
   padding: 8px 12px 9px;
   background: rgba(246, 248, 251, 0.94);
   border-bottom: 1px solid rgba(226, 232, 240, 0.82);
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(8px);
 }
 
 .s360-nav-title {
@@ -8291,7 +8291,7 @@
     border-radius: 0;
     background: rgba(255, 255, 255, 0.96);
     box-shadow: 0 -8px 24px rgba(16, 24, 40, 0.07);
-    backdrop-filter: blur(16px);
+    backdrop-filter: blur(8px);
   }
 
   .student360-page .student360-quick-bar-inner {

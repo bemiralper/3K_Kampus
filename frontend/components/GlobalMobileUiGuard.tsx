@@ -5,6 +5,35 @@ import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock
 
 const DIALOG_SELECTOR = '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]';
 const MENU_SELECTOR = '[role="menu"]';
+const GUARD_WATCH_SELECTOR = `${DIALOG_SELECTOR}, ${MENU_SELECTOR}, .ant-modal-wrap, .ant-drawer`;
+
+function nodeMightAffectGuard(node: Node): boolean {
+  if (!(node instanceof Element)) return false;
+  if (node.matches(GUARD_WATCH_SELECTOR)) return true;
+  return node.firstElementChild !== null && Boolean(node.querySelector(GUARD_WATCH_SELECTOR));
+}
+
+function isRelevantMutation(mutation: MutationRecord, holdingLock: boolean): boolean {
+  if (mutation.type === 'childList') {
+    if (holdingLock && mutation.removedNodes.length > 0) return true;
+    for (let i = 0; i < mutation.addedNodes.length; i += 1) {
+      if (nodeMightAffectGuard(mutation.addedNodes[i])) return true;
+    }
+    if (!holdingLock) {
+      for (let i = 0; i < mutation.removedNodes.length; i += 1) {
+        if (nodeMightAffectGuard(mutation.removedNodes[i])) return true;
+      }
+    }
+    return false;
+  }
+
+  // Attribute mutation: ignore unrelated style/class ticks across the whole page
+  const target = mutation.target;
+  if (!(target instanceof Element)) return false;
+  if (mutation.attributeName === 'aria-modal' || mutation.attributeName === 'open') return true;
+  if (holdingLock) return target.matches(GUARD_WATCH_SELECTOR);
+  return target.matches(GUARD_WATCH_SELECTOR);
+}
 
 function isElementVisible(el: HTMLElement): boolean {
   if (!el.isConnected) return false;
@@ -116,7 +145,14 @@ export default function GlobalMobileUiGuard() {
     let rafId = 0;
     let pendingResize = false;
 
-    const observer = new MutationObserver(() => scheduleSync(false));
+    const observer = new MutationObserver((mutations) => {
+      for (let i = 0; i < mutations.length; i += 1) {
+        if (isRelevantMutation(mutations[i], holdingLock)) {
+          scheduleSync(false);
+          return;
+        }
+      }
+    });
 
     const syncUi = () => {
       rafId = 0;

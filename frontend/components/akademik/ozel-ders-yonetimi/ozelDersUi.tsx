@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import {
   IconAlertTriangle,
   IconChevronDown,
@@ -263,7 +264,6 @@ type StackEntry = {
 };
 
 let bodyLockCount = 0;
-let bodyOverflowBackup = '';
 const closeStack: StackEntry[] = [];
 let keydownBound = false;
 
@@ -310,10 +310,7 @@ function onDocumentKeydown(e: KeyboardEvent) {
 
 function lockBodyScroll(entry: StackEntry) {
   if (typeof document === 'undefined') return;
-  if (bodyLockCount === 0) {
-    bodyOverflowBackup = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-  }
+  acquireScrollLock();
   bodyLockCount += 1;
   closeStack.push(entry);
   if (!keydownBound) {
@@ -325,11 +322,11 @@ function lockBodyScroll(entry: StackEntry) {
 function unlockBodyScroll(entry: StackEntry) {
   if (typeof document === 'undefined') return;
   const idx = closeStack.lastIndexOf(entry);
-  if (idx >= 0) closeStack.splice(idx, 1);
+  if (idx < 0) return;
+  closeStack.splice(idx, 1);
   bodyLockCount = Math.max(0, bodyLockCount - 1);
+  releaseScrollLock();
   if (bodyLockCount === 0) {
-    document.body.style.overflow = bodyOverflowBackup;
-    bodyOverflowBackup = '';
     if (keydownBound) {
       document.removeEventListener('keydown', onDocumentKeydown);
       keydownBound = false;

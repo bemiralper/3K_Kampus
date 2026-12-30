@@ -1,5 +1,6 @@
 "use client";
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useEffect, useState } from "react";
 import { BookOpen } from "lucide-react";
 import { resolveMediaUrl } from "@/lib/resolve-media-url";
@@ -88,11 +89,10 @@ function BookCoverLightbox({
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") onClose();
     };
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+        acquireScrollLock();
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prev;
+      releaseScrollLock();
       window.removeEventListener("keydown", onKey);
     };
   }, [onClose]);

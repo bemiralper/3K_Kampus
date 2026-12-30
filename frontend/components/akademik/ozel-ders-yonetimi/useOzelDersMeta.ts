@@ -4,6 +4,19 @@ import { useEffect, useState } from 'react';
 import { fetchOzelDersMeta, type OzelDersMeta } from '@/lib/ozel-ders-api';
 import { useKurum } from '@/lib/contexts/KurumContext';
 
+// Aynı kurum/şube için eşzamanlı istekleri (örn. StrictMode çift mount) tek ağ çağrısında birleştir.
+const inflightMetaRequests = new Map<string, Promise<OzelDersMeta>>();
+
+function fetchMetaDeduped(key: string): Promise<OzelDersMeta> {
+  const existing = inflightMetaRequests.get(key);
+  if (existing) return existing;
+  const req = fetchOzelDersMeta().finally(() => {
+    inflightMetaRequests.delete(key);
+  });
+  inflightMetaRequests.set(key, req);
+  return req;
+}
+
 export function useOzelDersMeta() {
   const { activeKurum, activeSube, activeEgitimYili, initialized } = useKurum();
   const [meta, setMeta] = useState<OzelDersMeta | null>(null);
@@ -13,7 +26,7 @@ export function useOzelDersMeta() {
     if (!initialized || !activeKurum || !activeSube) return;
     let cancelled = false;
     setError('');
-    fetchOzelDersMeta()
+    fetchMetaDeduped(`${activeKurum.id}:${activeSube.id}`)
       .then((m) => {
         if (!cancelled) setMeta(m);
       })

@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { FileText } from 'lucide-react';
 import type { OgrenciRow } from './OgrenciListResults';
 
 export type OgrenciBelgeTipi = 'ogrenci_belgesi' | 'ogrenci_izin_belgesi';
@@ -9,8 +10,8 @@ export type OgrenciBelgeTipi = 'ogrenci_belgesi' | 'ogrenci_izin_belgesi';
 interface OgrenciBelgeMenuProps {
   student: OgrenciRow;
   onSelect: (student: OgrenciRow, tip: OgrenciBelgeTipi) => void;
-  /** icon: tablo satırı; button: telefon/tablet kartındaki metin düğmesi */
-  variant?: 'icon' | 'button';
+  /** icon: tablo satırı; button: telefon/tablet eski kart; card: modern kart aksiyon çubuğu */
+  variant?: 'icon' | 'button' | 'card';
 }
 
 type DropdownPos = {
@@ -180,15 +181,26 @@ export default function OgrenciBelgeMenu({
         )
       : null;
 
+  const wrapperClass =
+    variant === 'button'
+      ? 'ogrenci-belge-menu ogrenci-belge-menu--button'
+      : variant === 'card'
+        ? 'ogrenci-belge-menu ogrenci-belge-menu--card'
+        : 'ogrenci-belge-menu';
+
+  const triggerClass =
+    variant === 'button'
+      ? 'ogl-btn ogl-btn--ghost ogl-btn--sm'
+      : variant === 'card'
+        ? 'ogc-action-btn'
+        : 'row-action-btn';
+
   return (
-    <div
-      className={`ogrenci-belge-menu${variant === 'button' ? ' ogrenci-belge-menu--button' : ''}`}
-      ref={rootRef}
-    >
+    <div className={wrapperClass} ref={rootRef}>
       <button
         ref={btnRef}
         type="button"
-        className={variant === 'button' ? 'ogl-btn ogl-btn--ghost ogl-btn--sm' : 'row-action-btn'}
+        className={triggerClass}
         title="Belgeler"
         aria-label={`${student.ad} ${student.soyad} — belgeler`}
         aria-expanded={open}
@@ -197,6 +209,11 @@ export default function OgrenciBelgeMenu({
       >
         {variant === 'button' ? (
           'Belge'
+        ) : variant === 'card' ? (
+          <>
+            <FileText size={13.5} strokeWidth={1.9} aria-hidden />
+            <span className="ogc-action-label">Belge</span>
+          </>
         ) : (
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
             <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />

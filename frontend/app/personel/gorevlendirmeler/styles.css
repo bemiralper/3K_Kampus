@@ -108,7 +108,7 @@
   align-items: center;
   justify-content: center;
   color: white;
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
 }
 
 .gv-hero-text h1 {

@@ -139,9 +139,32 @@ def list_teachers(
     return out
 
 
+def list_odalar(*, kurum_id: int, sube_id: int | None = None) -> list[dict]:
+    """Aktif derslikler — önce şube, şubede yoksa kurum geneli."""
+    try:
+        from apps.oda.domain.models import Oda
+    except ImportError:
+        return []
+    qs = Oda.objects.filter(aktif_mi=True, kurum_id=kurum_id)
+    scoped = qs.filter(sube_id=sube_id) if sube_id else qs
+    rows = list(scoped.order_by('ad').values('id', 'ad', 'kapasite', 'oda_turu')[:300])
+    if not rows and sube_id:
+        rows = list(qs.order_by('ad').values('id', 'ad', 'kapasite', 'oda_turu')[:300])
+    return [
+        {
+            'id': r['id'],
+            'ad': r['ad'],
+            'kapasite': r.get('kapasite'),
+            'oda_turu': r.get('oda_turu') or '',
+        }
+        for r in rows
+    ]
+
+
 def build_meta(*, kurum_id: int, sube_id: int | None = None) -> dict:
     dersler = list_dersler(kurum_id=kurum_id, sube_id=sube_id)
     return {
         'teachers': list_teachers(kurum_id=kurum_id, sube_id=sube_id, dersler=dersler),
         'dersler': dersler,
+        'odalar': list_odalar(kurum_id=kurum_id, sube_id=sube_id),
     }

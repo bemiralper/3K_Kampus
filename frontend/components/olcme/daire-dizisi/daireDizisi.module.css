@@ -64,7 +64,7 @@
 
 .hero {
   background: var(--dd-card-bg);
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
   border: 1px solid var(--dd-card-border);
   border-radius: 18px;
   box-shadow: var(--dd-shadow);

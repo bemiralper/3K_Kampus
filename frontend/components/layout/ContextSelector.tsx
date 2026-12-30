@@ -94,7 +94,7 @@ export default function ContextSelector({ layout = "inline" }: ContextSelectorPr
         type="button"
         onClick={() => setShowPopover(!showPopover)}
         title="Kurum / Şube / Eğitim Yılı Seçimi"
-        aria-label="Kurum, şube ve eğitim yılı seç"
+        aria-label={`${summaryText} — Kurum, şube ve eğitim yılı seç`}
         aria-expanded={showPopover}
         aria-haspopup="dialog"
       >

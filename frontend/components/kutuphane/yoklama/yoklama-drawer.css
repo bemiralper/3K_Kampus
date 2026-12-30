@@ -398,7 +398,7 @@
   gap: 14px;
   padding: 24px;
   background: rgba(10, 12, 16, 0.78);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
 }
 
 .yc-photo img {

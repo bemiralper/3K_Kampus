@@ -1,5 +1,6 @@
 'use client';
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import {
   useEffect,
   useId,
@@ -56,8 +57,7 @@ export default function StudentDialog({
 
   useEffect(() => {
     const previouslyFocused = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+        acquireScrollLock();
 
     const dialog = dialogRef.current;
     const firstFocusable = dialog?.querySelector<HTMLElement>(FOCUSABLE);
@@ -93,7 +93,7 @@ export default function StudentDialog({
     document.addEventListener('keydown', onKeyDown);
     return () => {
       document.removeEventListener('keydown', onKeyDown);
-      document.body.style.overflow = previousOverflow;
+      releaseScrollLock();
       previouslyFocused?.focus();
     };
   }, [onClose]);

@@ -9,6 +9,7 @@ import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { usePathname, useRouter } from "next/navigation";
 
 import { useAuth } from "@/lib/contexts/AuthContext";
+import { acquireScrollLock, releaseScrollLock } from "@/hooks/useModalScrollLock";
 import { isTeacherPortalUser } from "@/lib/auth-routes";
 import { activatePortal, portalHomePath } from "@/lib/profile-api";
 import { TeacherProvider, useTeacher } from "@/lib/teacher-web";
@@ -44,20 +45,7 @@ function Frame({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!navOpen) return;
-    const scrollY = window.scrollY;
-    const body = document.body;
-    const previous = {
-      position: body.style.position,
-      top: body.style.top,
-      left: body.style.left,
-      right: body.style.right,
-      width: body.style.width,
-    };
-    body.style.position = "fixed";
-    body.style.top = `-${scrollY}px`;
-    body.style.left = "0";
-    body.style.right = "0";
-    body.style.width = "100%";
+    acquireScrollLock();
     closeRef.current?.focus();
     const rail = document.getElementById("ogretmen-menu");
     const onKey = (event: KeyboardEvent) => {
@@ -84,12 +72,7 @@ function Frame({ children }: { children: ReactNode }) {
     window.addEventListener("keydown", onKey);
     window.addEventListener("resize", onResize);
     return () => {
-      body.style.position = previous.position;
-      body.style.top = previous.top;
-      body.style.left = previous.left;
-      body.style.right = previous.right;
-      body.style.width = previous.width;
-      window.scrollTo(0, scrollY);
+      releaseScrollLock();
       window.removeEventListener("keydown", onKey);
       window.removeEventListener("resize", onResize);
       menuRef.current?.focus();

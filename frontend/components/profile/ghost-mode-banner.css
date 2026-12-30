@@ -1,0 +1,133 @@
+.gmb-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1150;
+  width: 100%;
+  background: linear-gradient(90deg, #431407 0%, #7c2d12 48%, #9a3412 100%);
+  color: #fff7ed;
+  border-bottom: 1px solid rgba(251, 146, 60, 0.38);
+  box-shadow: 0 6px 20px rgba(67, 20, 7, 0.25);
+}
+
+.gmb-inner {
+  max-width: 1680px;
+  margin: 0 auto;
+  padding: 8px 16px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+}
+
+.gmb-left {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.gmb-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(251, 146, 60, 0.22);
+  border: 1px solid rgba(253, 186, 116, 0.45);
+  color: #fed7aa;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  flex-shrink: 0;
+}
+
+.gmb-copy {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+
+.gmb-username {
+  color: #fdba74;
+  font-size: 12px;
+}
+
+.gmb-sep {
+  opacity: 0.55;
+}
+
+.gmb-origin {
+  color: #ffedd5;
+  font-size: 12.5px;
+}
+
+.gmb-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-shrink: 0;
+}
+
+.gmb-error {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 12px;
+  color: #fecaca;
+}
+
+.gmb-exit-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  background: #ffffff;
+  color: #7c2d12;
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
+}
+
+.gmb-exit-btn:hover:not(:disabled) {
+  background: #fff7ed;
+  transform: translateY(-1px);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.18);
+}
+
+.gmb-exit-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .gmb-inner {
+    padding: 8px 12px;
+  }
+
+  .gmb-origin,
+  .gmb-sep {
+    display: none;
+  }
+
+  .gmb-exit-btn {
+    min-height: 30px;
+    padding: 0 12px;
+    font-size: 12px;
+  }
+}
+
+@media print {
+  .gmb-bar {
+    display: none !important;
+  }
+}

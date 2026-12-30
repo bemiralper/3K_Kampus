@@ -287,11 +287,65 @@ def list_oturumlar(
         qs = qs.filter(program_id=program_id)
     if egitim_yili_id:
         qs = qs.filter(egitim_yili_id=egitim_yili_id)
-    # Liste için bildirimleri tek tek sorgulamamak — boş bırak, detayda dolu gelir
-    return [
-        serialize_oturum(o, include_bildirimler=False)
-        for o in qs.order_by('session_date', 'start_time')
-    ]
+    # Liste için bildirimleri tek sorguda özetle (detayda tam liste gelir)
+    objs = list(qs.order_by('session_date', 'start_time'))
+    summary_by_id: dict[int, dict] = {}
+    if objs:
+        from apps.ozel_ders.domain.models import BirebirOturumBildirimLog
+
+        ids = [o.id for o in objs]
+        sent_ok_statuses = {'SENT', 'DELIVERED', 'READ', 'PENDING', 'SENDING'}
+        pending_statuses = {'PENDING', 'SENDING'}
+        rank_map = {
+            'FAILED': 6,
+            'PENDING': 2,
+            'SENDING': 3,
+            'SENT': 4,
+            'DELIVERED': 5,
+            'READ': 5,
+        }
+        for oid, msg_status in (
+            BirebirOturumBildirimLog.objects
+            .filter(oturum_id__in=ids)
+            .values_list('oturum_id', 'message__status')
+        ):
+            st = (msg_status or 'FAILED').upper()
+            bucket = summary_by_id.setdefault(oid, {
+                'count': 0,
+                'sent_count': 0,
+                'pending_count': 0,
+                'delivered_count': 0,
+                'read_count': 0,
+                'failed_count': 0,
+                'last_status': '',
+            })
+            bucket['count'] += 1
+            if st in sent_ok_statuses:
+                bucket['sent_count'] += 1
+            if st in pending_statuses:
+                bucket['pending_count'] += 1
+            elif st == 'DELIVERED':
+                bucket['delivered_count'] += 1
+            elif st == 'READ':
+                bucket['read_count'] += 1
+            elif st not in sent_ok_statuses:
+                bucket['failed_count'] += 1
+
+            # En önemli durumu koru (READ > DELIVERED > SENT > PENDING; FAILED varsa öncelikli)
+            cur = bucket['last_status']
+            if not cur:
+                bucket['last_status'] = st
+            elif st == 'FAILED' or (cur != 'FAILED' and rank_map.get(st, 0) >= rank_map.get(cur, 0)):
+                # DELIVERED vs READ aynı rank=5; READ kazansın
+                if not (cur == 'READ' and st == 'DELIVERED'):
+                    bucket['last_status'] = st
+
+    out = []
+    for o in objs:
+        row = serialize_oturum(o, include_bildirimler=False)
+        row['bildirim_ozeti'] = summary_by_id.get(o.id)
+        out.append(row)
+    return out
 
 
 def _resolve_program_id(data: dict[str, Any], *, kurum_id: int, sube_id: int) -> Optional[int]:
@@ -753,6 +807,398 @@ def change_teacher(
 
 
 @transaction.atomic
+def update_oturum(
+    oturum_id: int,
+    data: dict[str, Any],
+    *,
+    kurum_id: int,
+    sube_id: int,
+) -> tuple[BirebirDersOturumu, list[dict]]:
+    """Oturum tarih/saat/derslik/öğretmen/not güncelleme (not her durumda, zaman/oda/öğrt yalnızca PLANLANDI)."""
+    from django.db import IntegrityError
+
+    lock_oturum(oturum_id)
+    oturum = get_oturum(oturum_id, kurum_id=kurum_id, sube_id=sube_id)
+
+    schedule_keys = {'session_date', 'start_time', 'end_time', 'ogretmen_id', 'oda_id'}
+    has_schedule_change = any(k in data for k in schedule_keys)
+    has_notes_change = 'notes' in data
+
+    if not has_schedule_change and not has_notes_change:
+        return oturum, []
+
+    warnings: list[dict] = []
+    update_fields: list[str] = ['updated_at']
+
+    if has_notes_change:
+        oturum.notes = str(data.get('notes') or '')
+        update_fields.append('notes')
+
+    if has_schedule_change:
+        new_date = _parse_date(data['session_date']) if 'session_date' in data and data['session_date'] else oturum.session_date
+        new_start = _parse_time(data['start_time']) if 'start_time' in data and data['start_time'] else oturum.start_time
+        new_end = _parse_time(data['end_time']) if 'end_time' in data and data['end_time'] else oturum.end_time
+        new_teacher = (
+            ensure_ogretmen(data['ogretmen_id'], kurum_id=kurum_id)
+            if 'ogretmen_id' in data and data['ogretmen_id'] not in (None, '')
+            else oturum.ogretmen_id
+        )
+        if 'oda_id' in data:
+            raw_oda = data.get('oda_id')
+            new_oda = None if raw_oda in (None, '', 0, '0') else ensure_oda(raw_oda, kurum_id=kurum_id)
+        else:
+            new_oda = oturum.oda_id
+
+        actually_changed = (
+            new_date != oturum.session_date
+            or new_start != oturum.start_time
+            or new_end != oturum.end_time
+            or new_teacher != oturum.ogretmen_id
+            or new_oda != oturum.oda_id
+        )
+        if actually_changed:
+            if oturum.durum != OturumDurumu.PLANLANDI:
+                raise OzelDersError(
+                    'Tarih, saat, derslik veya öğretmen yalnızca Planlandı durumundaki oturumlarda değiştirilebilir.',
+                    'status',
+                )
+            h = _hakedis_or_none(oturum)
+            if h and h.durum in (HakedisDurumu.ONAYLANDI, HakedisDurumu.BORDOYA_ISLENDI):
+                raise OzelDersError('Hakedişi onaylı veya bordroya işlenmiş oturum düzenlenemez.', 'hakedis_locked')
+            if new_end <= new_start:
+                raise OzelDersError('Bitiş saati başlangıçtan sonra olmalıdır.', 'time')
+
+            warnings = check_all_for_occurrence(
+                ogretmen_id=new_teacher,
+                ogrenci_id=oturum.ogrenci_id,
+                oda_id=new_oda,
+                kurum_id=kurum_id,
+                sube_id=sube_id,
+                session_date=new_date,
+                start=new_start,
+                end=new_end,
+                exclude_id=oturum.id,
+            )
+            oturum.session_date = new_date
+            oturum.start_time = new_start
+            oturum.end_time = new_end
+            oturum.ogretmen_id = new_teacher
+            oturum.oda_id = new_oda
+            update_fields.extend(['session_date', 'start_time', 'end_time', 'ogretmen_id', 'oda_id'])
+
+    try:
+        oturum.save(update_fields=list(dict.fromkeys(update_fields)))
+    except IntegrityError:
+        raise OzelDersError('Bu tarih için aynı şablon slotuna ait başka bir oturum zaten mevcut.', 'duplicate')
+
+    return get_oturum(oturum.id, kurum_id=kurum_id, sube_id=sube_id), warnings
+
+
+@transaction.atomic
+def toplu_change_teacher(
+    ids: list[int],
+    ogretmen_id: int,
+    *,
+    kurum_id: int,
+    sube_id: int,
+) -> tuple[list[BirebirDersOturumu], list[dict]]:
+    """Birden fazla planlı oturumu atomik biçimde başka öğretmene devreder."""
+    if not ogretmen_id:
+        raise OzelDersError('Öğretmen seçimi zorunlu.', 'ogretmen_id')
+    clean_ids: list[int] = []
+    seen: set[int] = set()
+    for raw in ids or []:
+        try:
+            oid = int(raw)
+        except (TypeError, ValueError):
+            raise OzelDersError('Geçersiz oturum kimliği.', 'ids')
+        if oid not in seen:
+            seen.add(oid)
+            clean_ids.append(oid)
+    if not clean_ids:
+        raise OzelDersError('Devredilecek oturum seçin.', 'ids')
+    if len(clean_ids) > 100:
+        raise OzelDersError('Tek seferde en fazla 100 oturum devredilebilir.', 'ids')
+
+    results: list[BirebirDersOturumu] = []
+    all_warnings: list[dict] = []
+    for oid in clean_ids:
+        updated, w = change_teacher(
+            oid, ogretmen_id, kurum_id=kurum_id, sube_id=sube_id,
+        )
+        results.append(updated)
+        all_warnings.extend(w)
+    return results, all_warnings
+
+
+def summary_counts(
+    *,
+    kurum_id: int,
+    sube_id: int,
+    egitim_yili_id: Optional[int] = None,
+) -> dict[str, Any]:
+    """Tarih filtresinden bağımsız güncel operasyon sayaçları (tek toplu SQL sorgusu)."""
+    from django.db.models import Count, Min, Q
+
+    today = timezone.localdate()
+    now_t = timezone.localtime().time().replace(second=0, microsecond=0)
+
+    base = BirebirDersOturumu.objects.filter(
+        kurum_id=kurum_id,
+        sube_id=sube_id,
+        is_active=True,
+    )
+    if egitim_yili_id:
+        base = base.filter(egitim_yili_id=egitim_yili_id)
+
+    agg = base.aggregate(
+        past_day_overdue=Count(
+            'id',
+            filter=Q(durum=OturumDurumu.PLANLANDI, session_date__lt=today),
+        ),
+        today_past_pending=Count(
+            'id',
+            filter=Q(
+                durum=OturumDurumu.PLANLANDI,
+                session_date=today,
+                end_time__lte=now_t,
+            ),
+        ),
+        oldest=Min(
+            'session_date',
+            filter=Q(durum=OturumDurumu.PLANLANDI, session_date__lt=today),
+        ),
+        today_total=Count('id', filter=Q(session_date=today)),
+        today_pending=Count(
+            'id',
+            filter=Q(session_date=today, durum=OturumDurumu.PLANLANDI),
+        ),
+        today_done=Count(
+            'id',
+            filter=Q(session_date=today) & ~Q(durum=OturumDurumu.PLANLANDI),
+        ),
+        telafi_pending=Count(
+            'id',
+            filter=Q(telafi_durumu=TelafiDurumu.BEKLENIYOR),
+        ),
+    )
+
+    past_day_overdue = agg['past_day_overdue'] or 0
+    today_past_pending = agg['today_past_pending'] or 0
+    oldest = agg['oldest']
+
+    return {
+        'overdue_pending_count': past_day_overdue + today_past_pending,
+        'past_day_overdue_count': past_day_overdue,
+        'today_past_pending_count': today_past_pending,
+        'oldest_overdue_date': oldest.isoformat() if oldest else None,
+        'today_total': agg['today_total'] or 0,
+        'today_pending_count': agg['today_pending'] or 0,
+        'today_done_count': agg['today_done'] or 0,
+        'telafi_pending_count': agg['telafi_pending'] or 0,
+    }
+
+
+def suggest_telafi_slots(
+    oturum_id: int,
+    *,
+    kurum_id: int,
+    sube_id: int,
+    limit: int = 5,
+    days_ahead: int = 10,
+) -> list[dict[str, str]]:
+    """Kaynak dersin öğretmeni ve öğrencisi için önümüzdeki günlerde çakışmasız boş saat önerileri."""
+    from datetime import timedelta
+    from apps.ozel_ders.services.conflict_service import blocked_holiday_dates
+
+    oturum = get_oturum(oturum_id, kurum_id=kurum_id, sube_id=sube_id)
+    duration_min = max(oturum.duration_minutes() or 50, 30)
+    today = timezone.localdate()
+    now_min = timezone.localtime().hour * 60 + timezone.localtime().minute
+    start_day = today
+    end_day = today + timedelta(days=days_ahead)
+
+    blocked = blocked_holiday_dates(kurum_id, sube_id, start_day, end_day)
+
+    def _to_min(t: time) -> int:
+        return t.hour * 60 + t.minute
+
+    def _overlaps(a0: int, a1: int, b0: int, b1: int) -> bool:
+        return a0 < b1 and a1 > b0
+
+    student_busy_by_day: dict[date, list[tuple[int, int]]] = {}
+    for row in (
+        BirebirDersOturumu.objects.filter(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            ogrenci_id=oturum.ogrenci_id,
+            session_date__gte=start_day,
+            session_date__lte=end_day,
+            is_active=True,
+        )
+        .exclude(durum=OturumDurumu.IPTAL)
+        .values_list('session_date', 'start_time', 'end_time')
+    ):
+        student_busy_by_day.setdefault(row[0], []).append((_to_min(row[1]), _to_min(row[2])))
+
+    # Öğretmen doluluklarını gün başına sorgulamak yerine tek aralık sorgularıyla önceden yükle
+    teacher_busy_by_day: dict[date, list[tuple[int, int]]] = {}
+    for row in (
+        BirebirDersOturumu.objects.filter(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            ogretmen_id=oturum.ogretmen_id,
+            session_date__gte=start_day,
+            session_date__lte=end_day,
+            is_active=True,
+        )
+        .exclude(durum=OturumDurumu.IPTAL)
+        .values_list('session_date', 'start_time', 'end_time')
+    ):
+        teacher_busy_by_day.setdefault(row[0], []).append((_to_min(row[1]), _to_min(row[2])))
+
+    try:
+        from apps.academic.domain.lesson_session import LessonSession, SessionStatus
+
+        for row in (
+            LessonSession.objects.filter(
+                is_active=True,
+                ogretmen_id=oturum.ogretmen_id,
+                session_date__gte=start_day,
+                session_date__lte=end_day,
+                sinif__kurum_id=kurum_id,
+                sinif__sube_id=sube_id,
+            )
+            .exclude(status__in=[SessionStatus.CANCELLED, SessionStatus.POSTPONED])
+            .values_list('session_date', 'start_time', 'end_time')
+        ):
+            teacher_busy_by_day.setdefault(row[0], []).append((_to_min(row[1]), _to_min(row[2])))
+    except ImportError:
+        pass
+
+    preferred_start = _to_min(oturum.start_time)
+    base_candidates = [10 * 60, 11 * 60, 13 * 60, 14 * 60, 15 * 60, 16 * 60, 17 * 60, 18 * 60, 19 * 60, 20 * 60]
+    if preferred_start not in base_candidates and 9 * 60 <= preferred_start <= 20 * 60:
+        base_candidates.append(preferred_start)
+    # Kaynak saatle aynı saati önceliklendir, sonra öğleden sonrayı öne al
+    candidate_mins = sorted(set(base_candidates), key=lambda m: (0 if m == preferred_start else 1, abs(m - preferred_start)))
+
+    suggestions: list[dict[str, str]] = []
+    for offset in range(days_ahead + 1):
+        d = start_day + timedelta(days=offset)
+        if d in blocked:
+            continue
+        iso = d.isoformat()
+        teacher_ranges = teacher_busy_by_day.get(d, [])
+        student_ranges = student_busy_by_day.get(d, [])
+
+        picked_for_day = False
+        for sm in candidate_mins:
+            em = sm + duration_min
+            if em > 22 * 60:
+                continue
+            if d == today and sm <= now_min + 30:
+                continue
+            if any(_overlaps(sm, em, b0, b1) for b0, b1 in teacher_ranges):
+                continue
+            if any(_overlaps(sm, em, b0, b1) for b0, b1 in student_ranges):
+                continue
+            suggestions.append({
+                'session_date': iso,
+                'start_time': f'{sm // 60:02d}:{sm % 60:02d}',
+                'end_time': f'{em // 60:02d}:{em % 60:02d}',
+                'sure_dk': str(duration_min),
+            })
+            picked_for_day = True
+            break
+        if picked_for_day and len(suggestions) >= limit:
+            break
+
+    return suggestions
+
+
+@transaction.atomic
+def toplu_eski_kapat(
+    *,
+    before_date: str,
+    kurum_id: int,
+    sube_id: int,
+    egitim_yili_id: Optional[int] = None,
+    reason_note: str = '',
+    dry_run: bool = False,
+    user=None,
+) -> dict[str, Any]:
+    """Belirtilen tarihten önceki eski Planlandı oturumları sessizce İptal (Telafisiz) olarak kapatır.
+
+    - Hiçbir satır silinmez (is_active=True korunur; istenirse tek tek Planlandıya Al ile geri açılabilir).
+    - Veliye WhatsApp mesajı gönderilmez.
+    - Öğretmen hakedişi veya telafi borcu oluşturulmaz.
+    - Kapatma aktörü, zamanı ve açıklaması her satırın `notes` alanına tek SQL ile eklenir ve loglanır.
+    """
+    import logging
+    from django.db.models import Case, Exists, OuterRef, TextField, Value, When
+    from django.db.models.functions import Concat
+
+    audit_logger = logging.getLogger(__name__)
+    cutoff = _parse_date(before_date)
+    today = timezone.localdate()
+    if cutoff > today:
+        raise OzelDersError('Kapatma tarihi bugünden ileri olamaz.', 'before_date')
+
+    active_telafi_exists = BirebirDersOturumu.objects.filter(
+        replaces_oturum_id=OuterRef('pk'),
+        is_active=True,
+    ).exclude(durum=OturumDurumu.IPTAL)
+
+    qs = (
+        BirebirDersOturumu.objects.filter(
+            kurum_id=kurum_id,
+            sube_id=sube_id,
+            is_active=True,
+            durum=OturumDurumu.PLANLANDI,
+            session_date__lt=cutoff,
+        )
+        .exclude(hakedis__durum__in=[HakedisDurumu.ONAYLANDI, HakedisDurumu.BORDOYA_ISLENDI])
+        .annotate(has_active_telafi=Exists(active_telafi_exists))
+        .filter(has_active_telafi=False)
+    )
+    if egitim_yili_id:
+        qs = qs.filter(egitim_yili_id=egitim_yili_id)
+
+    count = qs.count()
+    if dry_run:
+        return {'count': count, 'closed_count': 0, 'before_date': cutoff.isoformat(), 'dry_run': True}
+
+    note = (reason_note or '').strip()[:240] or 'Eski dönem toplu kapatıldı'
+    actor_id = getattr(user, 'id', None) if user and getattr(user, 'is_authenticated', False) else None
+    actor_label = (
+        (getattr(user, 'get_full_name', lambda: '')() or getattr(user, 'username', '') or f'user#{actor_id}').strip()
+        if actor_id
+        else 'sistem'
+    )
+    stamp = timezone.localtime().strftime('%d.%m.%Y %H:%M')
+    audit_line = f'[Eski dönem kapatma · {actor_label} · {stamp}] {note}'
+
+    updated = qs.update(
+        durum=OturumDurumu.IPTAL,
+        telafi_durumu=TelafiDurumu.GEREKMIYOR,
+        sebep_kodu=SebepKodu.DIGER,
+        sebep_aciklama=note,
+        notes=Case(
+            When(notes='', then=Value(audit_line)),
+            default=Concat('notes', Value('\n' + audit_line)),
+            output_field=TextField(),
+        ),
+        updated_at=timezone.now(),
+    )
+    audit_logger.info(
+        'ozel_ders.toplu_eski_kapat closed=%s kurum=%s sube=%s before=%s actor_id=%s',
+        updated, kurum_id, sube_id, cutoff.isoformat(), actor_id,
+    )
+    return {'count': count, 'closed_count': updated, 'before_date': cutoff.isoformat(), 'dry_run': False}
+
+
+@transaction.atomic
 def toplu_set_durum(
     ids: list[int],
     new_durum: str = OturumDurumu.ISLENDI,
@@ -760,9 +1206,10 @@ def toplu_set_durum(
     kurum_id: int,
     sube_id: int,
     notes: str | None = None,
+    send_whatsapp: bool = False,
     user=None,
 ) -> list[BirebirDersOturumu]:
-    """Birden fazla planlı oturumu atomik biçimde İşlendi/Online olarak onaylar (WhatsApp sessiz)."""
+    """Birden fazla planlı oturumu atomik biçimde İşlendi/Online olarak onaylar."""
     if new_durum not in PAYABLE_STATUSES:
         raise OzelDersError(
             'Toplu onay yalnızca İşlendi veya Online durumları için kullanılabilir.',
@@ -791,7 +1238,7 @@ def toplu_set_durum(
             kurum_id=kurum_id,
             sube_id=sube_id,
             notes=notes,
-            send_whatsapp=False,
+            send_whatsapp=bool(send_whatsapp),
             user=user,
         )
         results.append(updated)

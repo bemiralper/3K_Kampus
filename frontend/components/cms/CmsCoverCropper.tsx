@@ -1,5 +1,6 @@
 'use client';
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 
@@ -91,10 +92,9 @@ export default function CmsCoverCropper({
   }, []);
 
   useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+        acquireScrollLock();
     return () => {
-      document.body.style.overflow = prev;
+      releaseScrollLock();
     };
   }, []);
 

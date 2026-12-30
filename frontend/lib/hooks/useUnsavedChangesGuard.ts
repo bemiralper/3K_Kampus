@@ -108,9 +108,6 @@ export function useUnsavedChangesGuard({
     bypassRef.current = true;
     isDirtyRef.current = false;
     setPendingNavigation(null);
-    if (typeof document !== "undefined") {
-      document.body.style.overflow = "";
-    }
     if (navigation.kind === "href" && navigation.href) {
       // Soft router.push, onay diyaloğu kapanırken geçişi yarıda bırakıp
       // sayfayı kilitliyor. Ayrılma tam sayfa yüklemesiyle tamamlanır.

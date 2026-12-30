@@ -1,5 +1,6 @@
 'use client';
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import type { SinavTakvim } from '@/lib/website-api';
@@ -19,8 +20,7 @@ export default function SinavDetailModal({ sinav, onClose, kurumAdi, front = fal
   useEffect(() => {
     if (!sinav) return undefined;
     const previousFocus = document.activeElement as HTMLElement | null;
-    const previousOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+        acquireScrollLock();
     closeRef.current?.focus();
     const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -28,7 +28,7 @@ export default function SinavDetailModal({ sinav, onClose, kurumAdi, front = fal
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = previousOverflow;
+      releaseScrollLock();
       previousFocus?.focus();
     };
   }, [sinav, onClose]);

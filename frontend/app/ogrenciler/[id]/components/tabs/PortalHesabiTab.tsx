@@ -4,7 +4,9 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Check,
   Copy,
+  Ghost,
   KeyRound,
+  Loader2,
   Lock,
   ShieldCheck,
   Smartphone,
@@ -13,6 +15,8 @@ import {
 } from "lucide-react";
 import { apiGet, apiPatch, apiPost } from "@/lib/api";
 import { useAuth } from "@/lib/contexts/AuthContext";
+import { startStudentImpersonation } from "@/lib/profile-api";
+import { clearPortalCache } from "@/lib/student-portal-cache";
 import { PermissionChecks } from "@/app/roles/role.permissions";
 import type { OgrenciDetay } from "../../types";
 import ConfirmModal from "../ConfirmModal";
@@ -59,14 +63,16 @@ function unwrapPortalAccount(raw: unknown): PortalAccountInfo | null {
 }
 
 export default function PortalHesabiTab({ data }: { data: OgrenciDetay }) {
-  const { user } = useAuth();
+  const { user, checkAuth } = useAuth();
   const canManage =
     Boolean(user?.is_superuser) ||
     PermissionChecks.canWrite(user?.permissions || [], "ogrenci");
+  const canGhost = Boolean(user?.can_impersonate);
 
   const [info, setInfo] = useState<PortalAccountInfo | null>(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [ghostBusy, setGhostBusy] = useState(false);
   const [customUsername, setCustomUsername] = useState("");
   const [credentials, setCredentials] = useState<{ username: string; password: string } | null>(null);
   const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
@@ -436,6 +442,37 @@ export default function PortalHesabiTab({ data }: { data: OgrenciDetay }) {
                 >
                   {info.is_enabled ? "Portal Erişimini Durdur" : "Portal Erişimini Aç"}
                 </button>
+                {canGhost && info.can_login ? (
+                  <button
+                    type="button"
+                    className="ogd-btn"
+                    disabled={ghostBusy || submitting}
+                    onClick={() => {
+                      setGhostBusy(true);
+                      setNotice(null);
+                      clearPortalCache();
+                      void startStudentImpersonation(data.id).then(async (res) => {
+                        if (!res.success) {
+                          setNotice({
+                            kind: "err",
+                            text: res.error || "Öğrenci hayalet giriş başlatılamadı.",
+                          });
+                          setGhostBusy(false);
+                          return;
+                        }
+                        await checkAuth();
+                        window.location.assign(res.redirect_path || "/ogrenci");
+                      });
+                    }}
+                  >
+                    {ghostBusy ? (
+                      <Loader2 size={15} className="animate-spin" />
+                    ) : (
+                      <Ghost size={15} strokeWidth={2.1} />
+                    )}
+                    {ghostBusy ? "Giriliyor…" : "Hayalet Giriş"}
+                  </button>
+                ) : null}
               </div>
             )}
           </div>

@@ -1,5 +1,6 @@
 "use client";
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import type { ReactNode } from "react";
 import { Suspense, useEffect, useMemo } from "react";
 import { usePathname, useRouter } from "next/navigation";
@@ -141,10 +142,9 @@ export default function MuhasebeLayout({ children }: { children: ReactNode }) {
   // Çekmece açıkken arkadaki sayfa kaydırılmasın
   useEffect(() => {
     if (isDesktop || !mobileDrawerOpen) return;
-    const previous = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+        acquireScrollLock();
     return () => {
-      document.body.style.overflow = previous;
+      releaseScrollLock();
     };
   }, [isDesktop, mobileDrawerOpen]);
 

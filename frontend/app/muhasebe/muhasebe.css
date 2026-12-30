@@ -81,7 +81,7 @@
   padding: 12px 16px;
   min-height: var(--muhasebe-header-h);
   background: rgba(255, 255, 255, 0.92);
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--muhasebe-border-soft);
   position: sticky;
   top: 0;
@@ -251,7 +251,7 @@
      üstünde kalabilsin */
   z-index: 120;
   background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(8px);
   border-top: 1px solid var(--muhasebe-border-soft);
   padding-bottom: env(safe-area-inset-bottom, 0px);
 }

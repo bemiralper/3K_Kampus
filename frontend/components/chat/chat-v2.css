@@ -230,7 +230,7 @@ html[data-coach-theme="dark"] .chat-drawer .chat-workspace {
   border: 1px solid var(--cw-pane-border);
   border-radius: var(--cw-radius-panel);
   box-shadow: var(--cw-pane-shadow);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
   min-height: 0;
   z-index: 6;
 }
@@ -427,7 +427,7 @@ html[data-coach-theme="dark"] .cw-rail-tooltip {
   border: 1px solid var(--cw-pane-border);
   border-radius: var(--cw-radius-panel);
   box-shadow: var(--cw-pane-shadow);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
   overflow: hidden;
 }
 
@@ -965,7 +965,7 @@ html[data-coach-theme="dark"] .chat-unread-badge {
   border: 1px solid var(--cw-pane-border);
   border-radius: var(--cw-radius-panel);
   box-shadow: var(--cw-pane-shadow);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
   overflow: hidden;
 }
 .chat-workspace--drawer .chat-main {
@@ -2147,7 +2147,7 @@ html[data-coach-theme="dark"] .chat-send-btn {
   border: 1px solid var(--cw-pane-border);
   border-radius: var(--cw-radius-panel);
   box-shadow: var(--cw-pane-shadow);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
   overflow: hidden;
 }
 .chat-workspace--drawer .chat-info {

@@ -1,5 +1,6 @@
 "use client";
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -122,10 +123,9 @@ export default function CampaignInspector({
   // Açılışta odak kapatma düğmesine gider; gövde kaydırmasını kilitle
   useEffect(() => {
     closeBtnRef.current?.focus();
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+        acquireScrollLock();
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
     };
   }, []);
 

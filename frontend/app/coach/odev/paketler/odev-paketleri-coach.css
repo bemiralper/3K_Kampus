@@ -22,7 +22,7 @@
   background: var(--coach-card, rgba(255, 255, 255, 0.9));
   border: 1px solid var(--coach-border, rgba(15, 23, 42, 0.08));
   box-shadow: 0 10px 28px -18px rgba(15, 23, 42, 0.24);
-  backdrop-filter: blur(16px);
+  backdrop-filter: blur(8px);
 }
 
 :is(html[data-coach-theme="dark"] .coach-paketler-page, html[data-admin-theme="dark"] .admin-paketler-page) .opk-hero {

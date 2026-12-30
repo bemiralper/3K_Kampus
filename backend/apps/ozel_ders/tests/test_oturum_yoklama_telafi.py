@@ -311,16 +311,17 @@ class YoklamaTelafiTests(TestCase):
             sebep_kodu=SebepKodu.HASTALIK,
             send_whatsapp=False,
         )
-        telafi, _ = oturum_service.create_telafi(
-            kaynak.id,
-            {
-                'session_date': (date.today() + timedelta(days=2)).isoformat(),
-                'start_time': '14:00',
-                'end_time': '15:00',
-            },
-            kurum_id=self.kurum.id,
-            sube_id=self.sube.id,
-        )
+        with patch('apps.ozel_ders.services.conflict_service.is_holiday', return_value=False):
+            telafi, _ = oturum_service.create_telafi(
+                kaynak.id,
+                {
+                    'session_date': (date.today() + timedelta(days=2)).isoformat(),
+                    'start_time': '14:00',
+                    'end_time': '15:00',
+                },
+                kurum_id=self.kurum.id,
+                sube_id=self.sube.id,
+            )
         src = oturum_service.serialize_oturum(
             oturum_service.get_oturum(kaynak.id, kurum_id=self.kurum.id, sube_id=self.sube.id)
         )
@@ -523,16 +524,17 @@ class YoklamaTelafiTests(TestCase):
             telafi_durumu=TelafiDurumu.BEKLENIYOR,
             sebep_kodu=SebepKodu.HASTALIK,
         )
-        oturum_service.create_telafi(
-            kaynak.id,
-            {
-                'session_date': (date.today() + timedelta(days=2)).isoformat(),
-                'start_time': '14:00',
-                'end_time': '15:00',
-            },
-            kurum_id=self.kurum.id,
-            sube_id=self.sube.id,
-        )
+        with patch('apps.ozel_ders.services.conflict_service.is_holiday', return_value=False):
+            oturum_service.create_telafi(
+                kaynak.id,
+                {
+                    'session_date': (date.today() + timedelta(days=2)).isoformat(),
+                    'start_time': '14:00',
+                    'end_time': '15:00',
+                },
+                kurum_id=self.kurum.id,
+                sube_id=self.sube.id,
+            )
         kaynak.refresh_from_db()
         with self.assertRaises(OzelDersError):
             oturum_service.vazgec_telafi(

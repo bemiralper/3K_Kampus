@@ -1,12 +1,34 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { usePathname } from "next/navigation";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import {
+  ArrowLeftRight,
+  BookOpen,
+  Check,
+  ChevronDown,
+  Ghost,
+  GraduationCap,
+  Loader2,
+  LogOut,
+  Moon,
+  ShieldCheck,
+  Sun,
+  Target,
+  User as UserIcon,
+  Wallet,
+} from "lucide-react";
 import { useAuth, type User } from "@/lib/contexts/AuthContext";
 import { resolveActivePortal } from "@/lib/auth-routes";
 import CoachAvatar from "@/components/coach/CoachAvatar";
-import AdminPortalReturn from "@/components/profile/AdminPortalReturn";
-import { activatePortal, portalHomePath, type PortalView } from "@/lib/profile-api";
+import { isAdminOperatorUser } from "@/components/profile/AdminPortalReturn";
+import {
+  activatePortal,
+  portalHomePath,
+  stopImpersonation,
+  type PortalView,
+} from "@/lib/profile-api";
 import { clearContextGate } from "@/lib/post-login-routing";
 import "./user-account-dropdown.css";
 
@@ -24,90 +46,63 @@ type UserAccountDropdownProps = {
   roleLabel?: string;
   avatarSrc?: string | null;
   extraLinks?: AccountMenuLink[];
+  theme?: "light" | "dark";
+  onToggleTheme?: () => void;
 };
 
 function getInitials(user: User | null): string {
   if (user?.first_name && user?.last_name) {
-    return `${user.first_name[0]}${user.last_name[0]}`.toUpperCase();
+    return `${user.first_name[0]}${user.last_name[0]}`.toLocaleUpperCase("tr-TR");
   }
-  if (user?.username) return user.username.slice(0, 2).toUpperCase();
+  if (user?.username) return user.username.slice(0, 2).toLocaleUpperCase("tr-TR");
   return "U";
 }
 
 function getDisplayName(user: User | null): string {
-  if (user?.first_name && user?.last_name) {
-    return `${user.first_name} ${user.last_name}`;
+  if (user?.first_name || user?.last_name) {
+    return `${user.first_name || ""} ${user.last_name || ""}`.trim();
   }
   return user?.username || "Kullanıcı";
 }
 
 function defaultRoleLabel(user: User | null): string {
   if (!user) return "Kullanıcı";
-  if ((user.portals?.length ?? 0) > 1) {
-    const active = resolveActivePortal(user);
-    const portal = user.portals?.find((item) => item.code === active);
-    if (portal?.label) return portal.label.replace(/ Paneli$/, "");
-  }
   if (user.is_superuser) return "Süper Admin";
-  if (user.is_staff) return "Yönetici";
+  if (user.role_name) return user.role_name;
+  if (user.is_staff || user.is_admin_operator) return "Yönetici";
   if (user.role_code === "muhasebe") return "Muhasebe";
   if (user.role_code === "koc") return "Koç";
+  if (user.role_code === "ogretmen") return "Öğretmen";
   return user.role_code || "Kullanıcı";
 }
 
-const ProfileIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-    <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2" />
-    <circle cx="12" cy="7" r="4" />
-  </svg>
-);
+type PortalOption = {
+  code: PortalView | "teacher";
+  label: string;
+  description: string;
+  icon: typeof ShieldCheck;
+};
 
-function PortalSwitchItems({ user, onNavigate }: { user: User | null; onNavigate: () => void }) {
-  const { checkAuth } = useAuth();
-  const portals = user?.portals ?? [];
-  if (portals.length < 2) return null;
-  const current = resolveActivePortal(user);
-  const others = portals.filter((portal) => portal.code !== current);
-
-  const openPortal = async (code: PortalView) => {
-    onNavigate();
-    const res = await activatePortal(code);
-    if (!res.success) return;
-    await checkAuth();
-    window.location.assign(portalHomePath(code));
-  };
-
-  return (
-    <>
-      {others.map((portal) => (
-        <button
-          key={portal.code}
-          type="button"
-          className="uad-menu-item uad-menu-item-portal"
-          onClick={() => void openPortal(portal.code)}
-        >
-          <span className="uad-menu-icon">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-              <path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
-            </svg>
-          </span>
-          <span className="uad-menu-copy">
-            <span className="uad-menu-label">{portal.label}</span>
-            <span className="uad-menu-desc">Bu panele geç, çıkış gerekmez</span>
-          </span>
-        </button>
-      ))}
-    </>
-  );
-}
-
-const LogoutIcon = () => (
-  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-    <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
-    <polyline points="16 17 21 12 16 7" />
-    <line x1="21" y1="12" x2="9" y2="12" />
-  </svg>
-);
+const ALL_PORTALS: PortalOption[] = [
+  {
+    code: "admin",
+    label: "Yönetici Paneli",
+    description: "Kurum, personel ve tüm yönetim",
+    icon: ShieldCheck,
+  },
+  {
+    code: "coach",
+    label: "Koç Portalı",
+    description: "Öğrenciler, ödev ve görüşmeler",
+    icon: Target,
+  },
+  {
+    code: "muhasebe",
+    label: "Muhasebe Portalı",
+    description: "Finans, sözleşme ve tahsilat",
+    icon: Wallet,
+  },
+];
 
 export default function UserAccountDropdown({
   user,
@@ -116,11 +111,54 @@ export default function UserAccountDropdown({
   roleLabel,
   avatarSrc,
   extraLinks = [],
+  theme,
+  onToggleTheme,
 }: UserAccountDropdownProps) {
+  const { checkAuth } = useAuth();
+  const pathname = usePathname() || "";
   const [open, setOpen] = useState(false);
+  const [switchingPortal, setSwitchingPortal] = useState<string | null>(null);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const [exitingGhost, setExitingGhost] = useState(false);
   const wrapRef = useRef<HTMLDivElement>(null);
+
   const displayName = getDisplayName(user);
   const badge = roleLabel || defaultRoleLabel(user);
+  const effectiveAvatar = avatarSrc !== undefined ? avatarSrc : user?.personel_fotograf;
+  const isImpersonating = Boolean(user?.impersonation?.active);
+  const isAdminOp = isAdminOperatorUser(user);
+
+  const currentPortal: PortalView | "teacher" = useMemo(() => {
+    if (pathname.startsWith("/coach")) return "coach";
+    if (pathname.startsWith("/muhasebe")) return "muhasebe";
+    if (pathname === "/ogretmen" || pathname.startsWith("/ogretmen/")) return "teacher";
+    return resolveActivePortal(user) || "admin";
+  }, [pathname, user]);
+
+  const portalOptions = useMemo(() => {
+    const items: PortalOption[] = [];
+    if (isAdminOp) {
+      items.push(...ALL_PORTALS);
+    } else {
+      const assigned = new Set((user?.portals ?? []).map((p) => p.code));
+      for (const opt of ALL_PORTALS) {
+        if (opt.code !== "teacher" && assigned.has(opt.code)) {
+          items.push(opt);
+        }
+      }
+    }
+    if (user?.teacher_portal) {
+      items.push({
+        code: "teacher",
+        label: "Öğretmen Portalı",
+        description: "Ders programı, sınıflar ve notlar",
+        icon: BookOpen,
+      });
+    }
+    return items;
+  }, [isAdminOp, user?.portals, user?.teacher_portal]);
+
+  const showPortalSection = portalOptions.length > 1;
 
   useEffect(() => {
     if (!open) return;
@@ -140,99 +178,301 @@ export default function UserAccountDropdown({
     };
   }, [open]);
 
-  const close = () => setOpen(false);
+  const close = () => {
+    setOpen(false);
+    setSwitchError(null);
+  };
+
+  const handlePortalSwitch = async (code: PortalView | "teacher") => {
+    if (code === currentPortal) {
+      close();
+      return;
+    }
+    setSwitchError(null);
+    if (code === "teacher") {
+      clearContextGate();
+      close();
+      window.location.assign("/ogretmen");
+      return;
+    }
+    setSwitchingPortal(code);
+    const res = await activatePortal(code);
+    if (!res.success) {
+      setSwitchError(res.error || "Portal açılamadı.");
+      setSwitchingPortal(null);
+      return;
+    }
+    await checkAuth();
+    window.location.assign(portalHomePath(code));
+  };
+
+  const handleExitGhost = async () => {
+    setExitingGhost(true);
+    setSwitchError(null);
+    const res = await stopImpersonation();
+    if (!res.success) {
+      setSwitchError(res.error || "Yönetici oturumuna dönülemedi.");
+      setExitingGhost(false);
+      return;
+    }
+    await checkAuth();
+    window.location.assign(res.redirect_path || "/dashboard");
+  };
 
   return (
     <div className="uad-wrap" ref={wrapRef}>
       <button
         type="button"
-        className={`uad-trigger${open ? " is-open" : ""}`}
+        className={`uad-trigger${open ? " is-open" : ""}${isImpersonating ? " is-ghost" : ""}`}
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
         aria-haspopup="menu"
+        aria-label={`${getInitials(user)} ${displayName} ${isImpersonating ? `Hayalet · ${badge}` : badge} — hesap menüsü`}
       >
-        {avatarSrc !== undefined ? (
-          <CoachAvatar src={avatarSrc} name={displayName} size="md" />
-        ) : (
-          <span className="uad-avatar-fallback">{getInitials(user)}</span>
-        )}
+        <span className="uad-avatar-wrap" aria-hidden>
+          {effectiveAvatar ? (
+            <CoachAvatar src={effectiveAvatar} name={displayName} size="md" />
+          ) : (
+            <span className="uad-avatar-fallback">{getInitials(user)}</span>
+          )}
+          <span
+            className={`uad-status-dot${isImpersonating ? " is-ghost" : ""}`}
+            aria-hidden
+          />
+        </span>
         <span className="uad-trigger-text">
           <span className="uad-trigger-name">{displayName}</span>
-          <span className="uad-trigger-role">{badge}</span>
+          <span className="uad-trigger-role">
+            {isImpersonating ? `Hayalet · ${badge}` : badge}
+          </span>
         </span>
-        <svg className="uad-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-          <polyline points="6 9 12 15 18 9" />
-        </svg>
+        <ChevronDown size={14} strokeWidth={2.2} className="uad-chevron" aria-hidden />
       </button>
 
       {open && (
         <div className="uad-panel" role="menu">
+          {/* Kimlik Başlığı */}
           <div className="uad-panel-head">
             <div className="uad-panel-avatar">
-              {avatarSrc !== undefined ? (
-                <CoachAvatar src={avatarSrc} name={displayName} size="lg" />
+              {effectiveAvatar ? (
+                <CoachAvatar src={effectiveAvatar} name={displayName} size="lg" />
               ) : (
-                <span className="uad-avatar-fallback uad-avatar-fallback-lg">{getInitials(user)}</span>
+                <span className="uad-avatar-fallback uad-avatar-fallback-lg">
+                  {getInitials(user)}
+                </span>
               )}
             </div>
             <div className="uad-panel-meta">
               <strong>{displayName}</strong>
-              <span className="uad-panel-email">{user?.email || "—"}</span>
-              <span className="uad-panel-badge">{badge}</span>
+              <span className="uad-panel-email">
+                {user?.username ? `@${user.username}` : ""}
+                {user?.username && user?.email ? " · " : ""}
+                {user?.email || (!user?.username ? "—" : "")}
+              </span>
+              <div className="uad-panel-badges">
+                <span className="uad-panel-badge">{badge}</span>
+                {currentPortal !== "admin" && (
+                  <span className="uad-panel-portal-chip">
+                    {currentPortal === "coach"
+                      ? "Koç Görünümü"
+                      : currentPortal === "muhasebe"
+                        ? "Muhasebe Görünümü"
+                        : "Öğretmen Görünümü"}
+                  </span>
+                )}
+              </div>
             </div>
           </div>
 
-          <div className="uad-panel-body">
-            <Link href={profileHref} className="uad-menu-item uad-menu-item-primary" role="menuitem" onClick={close}>
-              <span className="uad-menu-icon"><ProfileIcon /></span>
+          {/* Hayalet Modu Uyarı Kartı */}
+          {isImpersonating && user?.impersonation && (
+            <div className="uad-ghost-card">
+              <div className="uad-ghost-info">
+                <Ghost size={15} aria-hidden />
+                <span>
+                  Hayalet Modu · Asıl:{" "}
+                  <strong>
+                    {user.impersonation.original_name || user.impersonation.original_username}
+                  </strong>
+                </span>
+              </div>
+              <button
+                type="button"
+                className="uad-ghost-exit-btn"
+                disabled={exitingGhost}
+                onClick={() => void handleExitGhost()}
+              >
+                {exitingGhost ? (
+                  <Loader2 size={13} className="animate-spin" aria-hidden />
+                ) : null}
+                <span>{exitingGhost ? "Dönülüyor…" : "Yöneticiye Dön"}</span>
+              </button>
+            </div>
+          )}
+
+          {switchError ? (
+            <div className="uad-error-banner" role="alert">
+              {switchError}
+            </div>
+          ) : null}
+
+          {/* Hesap & Tercihler */}
+          <div className="uad-panel-section">
+            <div className="uad-section-title">Hesap & Tercihler</div>
+            <Link
+              href={profileHref}
+              className="uad-menu-item uad-menu-item-primary"
+              role="menuitem"
+              onClick={close}
+            >
+              <span className="uad-menu-icon">
+                <UserIcon size={17} strokeWidth={2} aria-hidden />
+              </span>
               <span className="uad-menu-copy">
                 <span className="uad-menu-label">Profil & Hesap Ayarları</span>
-                <span className="uad-menu-desc">Kişisel bilgiler, şifre ve tercihler</span>
+                <span className="uad-menu-desc">
+                  Kimlik, güvenlik, oturum ve yetkiler
+                </span>
               </span>
             </Link>
 
             {extraLinks.map((link) => (
-              <Link key={link.href} href={link.href} className="uad-menu-item" role="menuitem" onClick={close}>
-                <span className="uad-menu-icon">{link.icon || <ProfileIcon />}</span>
+              <Link
+                key={link.href}
+                href={link.href}
+                className="uad-menu-item"
+                role="menuitem"
+                onClick={close}
+              >
+                <span className="uad-menu-icon">
+                  {link.icon || <UserIcon size={17} strokeWidth={2} aria-hidden />}
+                </span>
                 <span className="uad-menu-copy">
                   <span className="uad-menu-label">{link.label}</span>
-                  {link.description && <span className="uad-menu-desc">{link.description}</span>}
+                  {link.description && (
+                    <span className="uad-menu-desc">{link.description}</span>
+                  )}
                 </span>
               </Link>
             ))}
 
-            <PortalSwitchItems user={user} onNavigate={close} />
-            {user?.teacher_portal ? (
-              <Link
-                href="/ogretmen"
-                className="uad-menu-item uad-menu-item-portal"
+            {onToggleTheme && (
+              <button
+                type="button"
+                className="uad-menu-item uad-theme-row"
                 role="menuitem"
-                onClick={() => {
-                  clearContextGate();
-                  close();
-                }}
+                onClick={onToggleTheme}
               >
                 <span className="uad-menu-icon">
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden>
-                    <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
-                    <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
-                  </svg>
+                  {theme === "dark" ? (
+                    <Sun size={17} strokeWidth={2} aria-hidden />
+                  ) : (
+                    <Moon size={17} strokeWidth={2} aria-hidden />
+                  )}
                 </span>
                 <span className="uad-menu-copy">
-                  <span className="uad-menu-label">Öğretmen Portalı</span>
-                  <span className="uad-menu-desc">Ders, sınıf ve program</span>
+                  <span className="uad-menu-label">Görünüm Teması</span>
+                  <span className="uad-menu-desc">
+                    {theme === "dark"
+                      ? "Koyu tema aktif · Açık temaya geç"
+                      : "Açık tema aktif · Koyu temaya geç"}
+                  </span>
                 </span>
-              </Link>
-            ) : null}
-            {(user?.portals?.length ?? 0) < 2 && (
-              <AdminPortalReturn
-                variant="dropdown-item"
-                dropdownItemClassName="uad-menu-item uad-menu-item-portal"
-                onNavigate={close}
-              />
+                <span
+                  className={`uad-theme-pill${theme === "dark" ? " is-dark" : ""}`}
+                  aria-hidden
+                >
+                  {theme === "dark" ? "Koyu" : "Açık"}
+                </span>
+              </button>
             )}
           </div>
 
+          {/* Portal Geçişi */}
+          {showPortalSection && (
+            <div className="uad-panel-section uad-panel-section--bordered">
+              <div className="uad-section-title">
+                <span>Portal Geçişi</span>
+                <ArrowLeftRight size={12} aria-hidden />
+              </div>
+              <div className="uad-portal-grid">
+                {portalOptions.map((portal) => {
+                  const Icon = portal.icon;
+                  const isActive = portal.code === currentPortal;
+                  const isBusy = switchingPortal === portal.code;
+                  return (
+                    <button
+                      key={portal.code}
+                      type="button"
+                      role="menuitem"
+                      disabled={switchingPortal !== null}
+                      className={`uad-portal-item${isActive ? " is-active" : ""}`}
+                      onClick={() => void handlePortalSwitch(portal.code)}
+                    >
+                      <span className="uad-portal-icon">
+                        {isBusy ? (
+                          <Loader2 size={16} className="animate-spin" aria-hidden />
+                        ) : (
+                          <Icon size={16} strokeWidth={2} aria-hidden />
+                        )}
+                      </span>
+                      <span className="uad-portal-copy">
+                        <span className="uad-portal-label">{portal.label}</span>
+                        <span className="uad-portal-desc">{portal.description}</span>
+                      </span>
+                      {isActive ? (
+                        <span className="uad-portal-active-tag">
+                          <Check size={11} strokeWidth={2.5} aria-hidden />
+                          <span>Aktif</span>
+                        </span>
+                      ) : null}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Hayalet Kullanıcı Araçları */}
+          {user?.can_impersonate && !isImpersonating && (
+            <div className="uad-panel-section uad-panel-section--bordered">
+              <div className="uad-section-title">Yönetici Araçları</div>
+              <Link
+                href="/admin/profil?tab=ghost&target=student"
+                className="uad-menu-item uad-menu-item-student"
+                role="menuitem"
+                onClick={close}
+              >
+                <span className="uad-menu-icon">
+                  <GraduationCap size={17} strokeWidth={2} aria-hidden />
+                </span>
+                <span className="uad-menu-copy">
+                  <span className="uad-menu-label">Öğrenci Portalına Gir (Hayalet)</span>
+                  <span className="uad-menu-desc">
+                    Öğrenci seç ve portalı onun gözünden gör
+                  </span>
+                </span>
+              </Link>
+              <Link
+                href="/admin/profil?tab=ghost&target=personel"
+                className="uad-menu-item uad-menu-item-ghost"
+                role="menuitem"
+                onClick={close}
+              >
+                <span className="uad-menu-icon">
+                  <Ghost size={17} strokeWidth={2} aria-hidden />
+                </span>
+                <span className="uad-menu-copy">
+                  <span className="uad-menu-label">Personel Gözünden Gir (Hayalet)</span>
+                  <span className="uad-menu-desc">
+                    Koç, muhasebe, öğretmen veya yönetici
+                  </span>
+                </span>
+              </Link>
+            </div>
+          )}
+
+          {/* Çıkış */}
           <div className="uad-panel-foot">
             <button
               type="button"
@@ -243,7 +483,9 @@ export default function UserAccountDropdown({
                 void onLogout();
               }}
             >
-              <span className="uad-menu-icon"><LogoutIcon /></span>
+              <span className="uad-menu-icon">
+                <LogOut size={17} strokeWidth={2} aria-hidden />
+              </span>
               <span className="uad-menu-copy">
                 <span className="uad-menu-label">Çıkış Yap</span>
                 <span className="uad-menu-desc">Oturumu güvenle kapat</span>

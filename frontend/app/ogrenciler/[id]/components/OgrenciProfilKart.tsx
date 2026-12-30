@@ -5,6 +5,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { getOdemeTakipBasePath } from "@/lib/muhasebe-routes";
 import {
+  ArrowUpRight,
   Check,
   Copy,
   GraduationCap,
@@ -340,235 +341,306 @@ export default function OgrenciProfilKart({
           </div>
         </article>
 
-        {/* RIGHT (7 cols): 4 Floating Pearl Clay Mini-Bento Tiles */}
-        <div className="ogd-bento-tiles">
-          {/* Tile 1: Kimlik */}
-          <article className="ogd-tile">
-            <div className="ogd-tile-head">
-              <h2 className="ogd-tile-title">
-                <span className="ogd-tile-icon"><IdCard size={16} strokeWidth={2} /></span>
-                Kimlik
+        {/* RIGHT / BOTTOM: Unified Architectural Info Panel (4 structured property-ledger columns) */}
+        <div className="ogd-info-panel">
+          {/* Column 1: Kimlik */}
+          <section className="ogd-info-col" aria-labelledby="ogd-col-kimlik">
+            <div className="ogd-info-head-row">
+              <h2 id="ogd-col-kimlik" className="ogd-info-head">
+                <span className="ogd-info-ico" aria-hidden>
+                  <IdCard size={13} strokeWidth={2} />
+                </span>
+                <span>Kimlik</span>
               </h2>
+              {onEditClick && (
+                <button
+                  type="button"
+                  className="ogd-col-edit-btn"
+                  onClick={() => onEditClick('kisisel')}
+                  title="Kimlik bilgilerini düzenle"
+                  aria-label="Kimlik bilgilerini düzenle"
+                >
+                  <Pencil size={12.5} strokeWidth={2} aria-hidden />
+                </button>
+              )}
             </div>
-            <div className="ogd-tile-body">
-              <div className="ogd-kv">
-                <span className="ogd-kv-label">TC Kimlik No</span>
-                <span className="ogd-kv-value ogd-mono">
+            <dl className="ogd-kv-table">
+              <div className="ogd-kv-row">
+                <dt className="ogd-kv-key">TC Kimlik No</dt>
+                <dd className="ogd-kv-val ogd-mono">
                   {data.tc_kimlik_no ? (
-                    <>
-                      <span>{data.tc_kimlik_no}</span>
+                    <span className="ogd-val-inline">
+                      <span className="ogd-tc-num">{data.tc_kimlik_no}</span>
                       <button
                         type="button"
                         onClick={() => handleCopy(data.tc_kimlik_no!, 'tc')}
-                        className={`ogd-icon-copy${copiedField === 'tc' ? ' is-copied' : ''}`}
-                        title="TC Kimlik No kopyala"
-                        aria-label="TC Kimlik No kopyala"
+                        className={`ogd-copy-btn${copiedField === 'tc' ? ' is-copied' : ''}`}
+                        title={copiedField === 'tc' ? 'Kopyalandı' : 'TC Kimlik No kopyala'}
+                        aria-label={copiedField === 'tc' ? 'TC Kimlik No kopyalandı' : 'TC Kimlik No kopyala'}
                       >
-                        {copiedField === 'tc' ? <Check size={12} strokeWidth={2.6} /> : <Copy size={12} strokeWidth={2.2} />}
-                        {copiedField === 'tc' ? 'Kopyalandı' : 'Kopyala'}
+                        {copiedField === 'tc' ? <Check size={12.5} strokeWidth={2.5} /> : <Copy size={12.5} strokeWidth={2} />}
                       </button>
-                    </>
+                    </span>
                   ) : (
-                    <span className="ogd-kv-muted">—</span>
+                    <span className="ogd-info-muted">—</span>
                   )}
-                </span>
+                </dd>
               </div>
-              <div className="ogd-kv">
-                <span className="ogd-kv-label">Doğum Tarihi &amp; Cinsiyet</span>
-                <span className="ogd-kv-value ogd-mono">
-                  {data.dogum_tarihi || <span className="ogd-kv-muted">—</span>}
-                  {data.cinsiyet_display ? <span className="ogd-kv-muted">· {data.cinsiyet_display}</span> : null}
-                </span>
+              <div className="ogd-kv-row">
+                <dt className="ogd-kv-key">Doğum Tarihi</dt>
+                <dd className="ogd-kv-val ogd-mono">
+                  {data.dogum_tarihi || <span className="ogd-info-muted">—</span>}
+                </dd>
               </div>
-              <div className="ogd-kv">
-                <span className="ogd-kv-label">Kayıt Tarihi{data.giris_turu_display ? ' & Giriş Türü' : ''}</span>
-                <span className="ogd-kv-value ogd-mono">
-                  {data.kayit_tarihi || <span className="ogd-kv-muted">—</span>}
-                  {data.giris_turu_display ? <span className="ogd-kv-muted">· {data.giris_turu_display}</span> : null}
-                </span>
+              {data.cinsiyet_display && (
+                <div className="ogd-kv-row">
+                  <dt className="ogd-kv-key">Cinsiyet</dt>
+                  <dd className="ogd-kv-val">{data.cinsiyet_display}</dd>
+                </div>
+              )}
+              <div className="ogd-kv-row">
+                <dt className="ogd-kv-key">Kayıt Tarihi</dt>
+                <dd className="ogd-kv-val ogd-mono">
+                  {data.kayit_tarihi || <span className="ogd-info-muted">—</span>}
+                </dd>
               </div>
-            </div>
-          </article>
+              {data.giris_turu_display && (
+                <div className="ogd-kv-row">
+                  <dt className="ogd-kv-key">Giriş Türü</dt>
+                  <dd className="ogd-kv-val">
+                    <span className="ogd-soft-badge">{data.giris_turu_display}</span>
+                  </dd>
+                </div>
+              )}
+            </dl>
+          </section>
 
-          {/* Tile 2: Akademik */}
-          <article className="ogd-tile">
-            <div className="ogd-tile-head">
-              <h2 className="ogd-tile-title">
-                <span className="ogd-tile-icon is-good"><GraduationCap size={16} strokeWidth={2} /></span>
-                Akademik
-              </h2>
-            </div>
-            <div className="ogd-tile-body">
-              <div className="ogd-kv">
-                <span className="ogd-kv-label">{schoolLabel}</span>
-                <span className="ogd-kv-value">
-                  {schoolDisplay || <span className="ogd-kv-muted">—</span>}
+          {/* Column 2: Akademik */}
+          <section className="ogd-info-col" aria-labelledby="ogd-col-akademik">
+            <div className="ogd-info-head-row">
+              <h2 id="ogd-col-akademik" className="ogd-info-head">
+                <span className="ogd-info-ico is-good" aria-hidden>
+                  <GraduationCap size={13} strokeWidth={2} />
                 </span>
+                <span>Akademik</span>
+              </h2>
+              {onEditClick && (
+                <button
+                  type="button"
+                  className="ogd-col-edit-btn"
+                  onClick={() => onEditClick('egitim')}
+                  title="Akademik bilgileri düzenle"
+                  aria-label="Akademik bilgileri düzenle"
+                >
+                  <Pencil size={12.5} strokeWidth={2} aria-hidden />
+                </button>
+              )}
+            </div>
+            <dl className="ogd-kv-table">
+              <div className="ogd-kv-row is-stack">
+                <dt className="ogd-kv-key">{schoolLabel}</dt>
+                <dd className="ogd-kv-val is-left">
+                  {schoolDisplay || <span className="ogd-info-muted">—</span>}
+                </dd>
               </div>
               {data.sube?.ad && (
-                <div className="ogd-kv">
-                  <span className="ogd-kv-label">Şube</span>
-                  <span className="ogd-kv-value">{data.sube.ad}</span>
+                <div className="ogd-kv-row">
+                  <dt className="ogd-kv-key">Şube</dt>
+                  <dd className="ogd-kv-val">{data.sube.ad}</dd>
                 </div>
               )}
               {isDenemeOgrencisi ? (
-                <div className="ogd-kv">
-                  <span className="ogd-kv-label">Toplam Deneme</span>
-                  <span className="ogd-kv-value ogd-mono">{data.deneme_sayisi ?? 0}</span>
+                <div className="ogd-kv-row">
+                  <dt className="ogd-kv-key">Toplam Deneme</dt>
+                  <dd className="ogd-kv-val ogd-mono">{data.deneme_sayisi ?? 0}</dd>
                 </div>
               ) : (
-                <div className="ogd-kv">
-                  <span className="ogd-kv-label">
-                    Sınıfı{data.aktif_donem?.name ? ` (${data.aktif_donem.name})` : ''}
-                  </span>
-                  <span className="ogd-kv-value">
+                <div className="ogd-kv-row">
+                  <dt className="ogd-kv-key">
+                    Sınıfı
+                    {data.aktif_donem?.name ? (
+                      <span className="ogd-kv-key-sub">{data.aktif_donem.name}</span>
+                    ) : null}
+                  </dt>
+                  <dd className="ogd-kv-val">
                     {sinifDisplay ? (
-                      <span className="ogd-tag-pill">
-                        <span className="ogd-tag-dot" aria-hidden />
-                        {sinifDisplay}
+                      <span className="ogd-inline-chip">
+                        <span className="ogd-service-dot" aria-hidden />
+                        <span>{sinifDisplay}</span>
                       </span>
                     ) : onEditClick ? (
                       <button
                         type="button"
-                        className="ogd-add-inline"
+                        className="ogd-inline-action"
                         onClick={() => onEditClick('egitim')}
                       >
-                        <Plus size={13} strokeWidth={2.4} />
-                        Sınıf ata
+                        <Plus size={12.5} strokeWidth={2.3} aria-hidden />
+                        <span>Sınıf ata</span>
                       </button>
                     ) : (
-                      <span className="ogd-kv-muted">Atanmamış</span>
+                      <span className="ogd-info-muted">Atanmamış</span>
                     )}
-                  </span>
+                  </dd>
                 </div>
               )}
-            </div>
-          </article>
+            </dl>
+          </section>
 
-          {/* Tile 3: İletişim & Adres (graceful + Ekle affordances) */}
-          <article className="ogd-tile">
-            <div className="ogd-tile-head">
-              <h2 className="ogd-tile-title">
-                <span className="ogd-tile-icon"><MapPin size={16} strokeWidth={2} /></span>
-                İletişim &amp; Adres
+          {/* Column 3: İletişim & Adres */}
+          <section className="ogd-info-col" aria-labelledby="ogd-col-iletisim">
+            <div className="ogd-info-head-row">
+              <h2 id="ogd-col-iletisim" className="ogd-info-head">
+                <span className="ogd-info-ico" aria-hidden>
+                  <MapPin size={13} strokeWidth={2} />
+                </span>
+                <span>İletişim &amp; Adres</span>
               </h2>
+              {onEditClick && (
+                <button
+                  type="button"
+                  className="ogd-col-edit-btn"
+                  onClick={() => onEditClick('iletisim')}
+                  title="İletişim bilgilerini düzenle"
+                  aria-label="İletişim bilgilerini düzenle"
+                >
+                  <Pencil size={12.5} strokeWidth={2} aria-hidden />
+                </button>
+              )}
             </div>
-            <div className="ogd-tile-body">
-              <div className="ogd-kv">
-                <span className="ogd-kv-label">Telefon &amp; E-posta</span>
-                <div className="ogd-kv-value">
+            <dl className="ogd-kv-table">
+              <div className="ogd-kv-row">
+                <dt className="ogd-kv-key">Telefon</dt>
+                <dd className="ogd-kv-val">
                   {data.telefon ? (
-                    <>
-                      <a href={`tel:${data.telefon.replace(/[^+\d]/g, '')}`} className="ogd-phone-link ogd-mono">
+                    <span className="ogd-val-inline">
+                      <a href={`tel:${data.telefon.replace(/[^+\d]/g, '')}`} className="ogd-info-link ogd-mono">
                         {formatPhoneDisplay(data.telefon)}
                       </a>
                       <button
                         type="button"
                         onClick={() => handleCopy(data.telefon!, 'phone')}
-                        className={`ogd-icon-copy${copiedField === 'phone' ? ' is-copied' : ''}`}
-                        title="Telefon numarasını kopyala"
-                        aria-label="Telefon numarasını kopyala"
+                        className={`ogd-copy-btn${copiedField === 'phone' ? ' is-copied' : ''}`}
+                        title={copiedField === 'phone' ? 'Kopyalandı' : 'Telefon numarasını kopyala'}
+                        aria-label={copiedField === 'phone' ? 'Telefon numarası kopyalandı' : 'Telefon numarasını kopyala'}
                       >
-                        {copiedField === 'phone' ? <Check size={12} strokeWidth={2.6} /> : <Copy size={12} strokeWidth={2.2} />}
+                        {copiedField === 'phone' ? <Check size={12.5} strokeWidth={2.5} /> : <Copy size={12.5} strokeWidth={2} />}
                       </button>
-                    </>
+                    </span>
                   ) : onEditClick ? (
-                    <button type="button" className="ogd-add-inline" onClick={() => onEditClick('iletisim')}>
-                      <Plus size={13} strokeWidth={2.4} />
-                      Telefon ekle
+                    <button type="button" className="ogd-inline-action" onClick={() => onEditClick('iletisim')}>
+                      <Plus size={12.5} strokeWidth={2.3} aria-hidden />
+                      <span>Telefon ekle</span>
                     </button>
                   ) : (
-                    <span className="ogd-kv-muted">—</span>
+                    <span className="ogd-info-muted">—</span>
                   )}
-
+                </dd>
+              </div>
+              <div className="ogd-kv-row">
+                <dt className="ogd-kv-key">E-posta</dt>
+                <dd className="ogd-kv-val">
                   {data.email ? (
-                    <a href={`mailto:${data.email}`} className="ogd-phone-link" style={{ fontSize: 12.5 }}>
-                      <Mail size={13} style={{ display: 'inline', marginRight: 4, verticalAlign: '-2px' }} />
-                      {data.email}
+                    <a href={`mailto:${data.email}`} className="ogd-info-link ogd-info-email">
+                      <Mail size={12.5} strokeWidth={1.9} aria-hidden />
+                      <span>{data.email}</span>
                     </a>
                   ) : onEditClick ? (
-                    <button type="button" className="ogd-add-inline" onClick={() => onEditClick('iletisim')}>
-                      <Plus size={13} strokeWidth={2.4} />
-                      E-posta ekle
+                    <button type="button" className="ogd-inline-action" onClick={() => onEditClick('iletisim')}>
+                      <Plus size={12.5} strokeWidth={2.3} aria-hidden />
+                      <span>E-posta ekle</span>
                     </button>
-                  ) : null}
-                </div>
+                  ) : (
+                    <span className="ogd-info-muted">—</span>
+                  )}
+                </dd>
               </div>
-              <div className="ogd-kv">
-                <span className="ogd-kv-label">Adres</span>
-                <span className="ogd-kv-value is-address">
-                  {data.adres || <span className="ogd-kv-muted">—</span>}
-                </span>
+              <div className="ogd-kv-row is-stack">
+                <dt className="ogd-kv-key">Adres</dt>
+                <dd className="ogd-kv-val is-left is-address">
+                  {data.adres || <span className="ogd-info-muted">—</span>}
+                </dd>
               </div>
-            </div>
-          </article>
+            </dl>
+          </section>
 
-          {/* Tile 4: Program & Hizmetler */}
-          <article className="ogd-tile">
-            <div className="ogd-tile-head">
-              <h2 className="ogd-tile-title">
-                <span className="ogd-tile-icon is-warn"><Sparkles size={16} strokeWidth={2} /></span>
-                Program &amp; Hizmetler
+          {/* Column 4: Program & Hizmetler */}
+          <section className="ogd-info-col" aria-labelledby="ogd-col-program">
+            <div className="ogd-info-head-row">
+              <h2 id="ogd-col-program" className="ogd-info-head">
+                <span className="ogd-info-ico is-warn" aria-hidden>
+                  <Sparkles size={13} strokeWidth={2} />
+                </span>
+                <span>Program &amp; Hizmetler</span>
               </h2>
             </div>
-            <div className="ogd-tile-body">
-              <div className="ogd-kv">
-                <span className="ogd-kv-label">Kayıt Türü</span>
-                <span className="ogd-kv-value">
-                  <span className="ogd-tag-pill">
-                    <span className="ogd-tag-dot" aria-hidden />
-                    {data.kayit_turu_display || data.kayit_turu || '—'}
+            <dl className="ogd-kv-table">
+              <div className="ogd-kv-row">
+                <dt className="ogd-kv-key">Kayıt Türü</dt>
+                <dd className="ogd-kv-val">
+                  <span className="ogd-inline-chip">
+                    <span className="ogd-service-dot" aria-hidden />
+                    <span>{data.kayit_turu_display || data.kayit_turu || '—'}</span>
                   </span>
-                </span>
+                </dd>
               </div>
               {data.egitim_kalemleri && data.egitim_kalemleri.length > 0 && (
-                <div className="ogd-kv">
-                  <span className="ogd-kv-label">Eğitim Kalemleri</span>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
-                    {data.egitim_kalemleri.map((kalem, idx) =>
-                      kalem.sozlesme_id ? (
-                        <Link
-                          key={`${kalem.sozlesme_id}-${kalem.kalem_adi}-${idx}`}
-                          href={`${odemeBase}?sozlesme=${kalem.sozlesme_id}`}
-                          className="ogd-tag-pill"
-                          title={`${kalem.kalem_turu_display} — ${kalem.sozlesme_no} sözleşmesini aç`}
-                          style={{ textDecoration: 'none' }}
-                        >
-                          <span className="ogd-tag-dot" aria-hidden />
-                          {kalem.kalem_adi}
-                        </Link>
-                      ) : (
-                        <span key={`${kalem.kalem_adi}-${idx}`} className="ogd-tag-pill" title={kalem.kalem_turu_display}>
-                          <span className="ogd-tag-dot" aria-hidden />
-                          {kalem.kalem_adi}
-                        </span>
-                      )
-                    )}
-                  </div>
+                <div className="ogd-kv-row is-stack">
+                  <dt className="ogd-kv-key">Eğitim Kalemleri</dt>
+                  <dd className="ogd-kv-val is-left">
+                    <div className="ogd-service-list">
+                      {data.egitim_kalemleri.map((kalem, idx) =>
+                        kalem.sozlesme_id ? (
+                          <Link
+                            key={`${kalem.sozlesme_id}-${kalem.kalem_adi}-${idx}`}
+                            href={`${odemeBase}?sozlesme=${kalem.sozlesme_id}`}
+                            className="ogd-service-item is-link"
+                            title={`${kalem.kalem_turu_display} — ${kalem.sozlesme_no} sözleşmesini aç`}
+                          >
+                            <span className="ogd-service-dot" aria-hidden />
+                            <span className="ogd-service-name">{kalem.kalem_adi}</span>
+                            <ArrowUpRight size={12.5} strokeWidth={2} className="ogd-service-arrow" aria-hidden />
+                          </Link>
+                        ) : (
+                          <div
+                            key={`${kalem.kalem_adi}-${idx}`}
+                            className="ogd-service-item"
+                            title={kalem.kalem_turu_display}
+                          >
+                            <span className="ogd-service-dot" aria-hidden />
+                            <span className="ogd-service-name">{kalem.kalem_adi}</span>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  </dd>
                 </div>
               )}
               {showEkHizmetler && (
-                <div className="ogd-kv">
-                  <span className="ogd-kv-label">Ek Hizmetler</span>
-                  {data.ek_hizmetler && data.ek_hizmetler.length > 0 ? (
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
-                      {data.ek_hizmetler.map((h) => (
-                        <span key={h.id} className="ogd-tag-pill" data-kind={h.hizmet_turu}>
-                          <span className="ogd-tag-dot" aria-hidden />
-                          <span>
-                            {h.ad}
-                            {h.dahil_mi ? <span className="ogd-kv-muted"> · dahil</span> : null}
-                          </span>
-                        </span>
-                      ))}
-                    </div>
-                  ) : (
-                    <span className="ogd-kv-value ogd-kv-muted">Yok</span>
-                  )}
+                <div className="ogd-kv-row is-stack">
+                  <dt className="ogd-kv-key">Ek Hizmetler</dt>
+                  <dd className="ogd-kv-val is-left">
+                    {data.ek_hizmetler && data.ek_hizmetler.length > 0 ? (
+                      <div className="ogd-service-list">
+                        {data.ek_hizmetler.map((h) => (
+                          <div
+                            key={h.id}
+                            className="ogd-service-item"
+                            data-kind={h.hizmet_turu}
+                          >
+                            <span className="ogd-service-dot" aria-hidden />
+                            <span className="ogd-service-name">{h.ad}</span>
+                            {h.dahil_mi ? <span className="ogd-service-tag">Dahil</span> : null}
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <span className="ogd-info-muted">Yok</span>
+                    )}
+                  </dd>
                 </div>
               )}
-            </div>
-          </article>
+            </dl>
+          </section>
         </div>
       </section>
     </>

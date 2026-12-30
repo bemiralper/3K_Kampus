@@ -161,7 +161,21 @@ html[data-admin-theme="dark"] .app-container {
 }
 
 /* ───────────── 3. Serin İnci-Buz Mavisi Ambiyans Tuvali (coach-aura birebir) ───────────── */
+/* background-attachment: fixed yerine tek kez boyanan sabit ::before katmanı
+   (scroll, sidebar ve çekmece açılışlarında tam ekran repaint donmasını önler) */
 .app-container {
+  position: relative;
+  isolation: isolate;
+  background-color: var(--aura-surface);
+  color: var(--aura-text);
+}
+
+.app-container::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
   background-color: var(--aura-surface);
   background-image:
     radial-gradient(ellipse 56% 44% at 6% 0%, color-mix(in srgb, var(--primary, #0262a7) 11%, transparent), transparent 62%),
@@ -169,11 +183,14 @@ html[data-admin-theme="dark"] .app-container {
     radial-gradient(ellipse 42% 38% at 50% 100%, rgba(99, 102, 241, 0.055), transparent 64%),
     radial-gradient(ellipse 44% 40% at 86% 90%, rgba(14, 165, 233, 0.08), transparent 62%),
     linear-gradient(155deg, #eaf0f8 0%, #e4ecf6 48%, #edf1f8 100%);
-  background-attachment: fixed;
-  color: var(--aura-text);
+  transform: translateZ(0);
 }
 
 html[data-admin-theme="dark"] .app-container {
+  background-color: #0b1120;
+}
+
+html[data-admin-theme="dark"] .app-container::before {
   background-color: #0b1120;
   background-image:
     radial-gradient(ellipse 58% 46% at 8% 0%, rgba(2, 98, 167, 0.22), transparent 60%),
@@ -215,14 +232,36 @@ html[data-admin-theme="dark"] .app-container {
 .app-container .admin-coach-sidebar {
   display: flex;
   flex-direction: column;
-  background: rgba(255, 255, 255, 0.68);
-  backdrop-filter: blur(22px) saturate(160%);
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
+  background: rgba(255, 255, 255, 0.84);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-right: 1px solid rgba(255, 255, 255, 0.9);
   box-shadow:
     0 16px 40px -22px rgba(15, 27, 45, 0.24),
     inset 0 1px 0 rgba(255, 255, 255, 0.95);
-  transition: width 0.32s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: width 0.24s cubic-bezier(0.2, 0, 0, 1);
+}
+
+@media (max-width: 1023px) {
+  .app-container .admin-coach-sidebar {
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  html[data-admin-theme="dark"] .app-container .admin-coach-sidebar {
+    background: rgba(15, 23, 42, 0.97);
+  }
+
+  .app-container .app-topbar {
+    background: rgba(244, 248, 253, 0.95);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  html[data-admin-theme="dark"] .app-container .app-topbar {
+    background: rgba(15, 23, 42, 0.95);
+  }
 }
 
 html[data-admin-theme="dark"] .app-container .admin-coach-sidebar {
@@ -827,8 +866,8 @@ html[data-admin-theme="dark"] .app-container .submenu-tooltip {
 /* ───────────── 5. Yüzen Üst Çubuk (Koç portalı birebir) ───────────── */
 .app-container .app-topbar {
   background: var(--aura-topbar-bg);
-  backdrop-filter: saturate(1.5) blur(18px);
-  -webkit-backdrop-filter: saturate(1.5) blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-bottom: 1px solid var(--aura-border-subtle);
   box-shadow: none;
 }
@@ -1391,8 +1430,8 @@ html[data-admin-theme="dark"] .admin-bottom-nav-link:active {
 
 .app-container .adm-dash--state {
   background: var(--aura-glass-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--aura-glass-border);
   border-radius: var(--aura-radius);
   box-shadow: var(--aura-shadow-card);
@@ -1456,8 +1495,8 @@ html[data-admin-theme="dark"] .admin-bottom-nav-link:active {
   padding: 15px 16px;
   gap: 13px;
   background: var(--aura-glass-bg);
-  backdrop-filter: saturate(1.4) blur(14px);
-  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  backdrop-filter: saturate(1.15) blur(8px);
+  -webkit-backdrop-filter: saturate(1.15) blur(8px);
   box-shadow: var(--aura-shadow-card);
   transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
@@ -1502,8 +1541,8 @@ html[data-admin-theme="dark"] .admin-bottom-nav-link:active {
   gap: 5px;
   border-radius: 999px;
   background: var(--aura-glass-bg);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--aura-glass-border);
   box-shadow: var(--aura-shadow-card);
 }
@@ -1535,8 +1574,8 @@ html[data-admin-theme="dark"] .admin-bottom-nav-link:active {
   border: 1px solid var(--aura-glass-border);
   border-radius: var(--aura-radius);
   background: var(--aura-glass-bg);
-  backdrop-filter: saturate(1.4) blur(14px);
-  -webkit-backdrop-filter: saturate(1.4) blur(14px);
+  backdrop-filter: saturate(1.15) blur(8px);
+  -webkit-backdrop-filter: saturate(1.15) blur(8px);
   box-shadow: var(--aura-shadow-card);
   transition: box-shadow 0.16s ease, border-color 0.16s ease, background 0.16s ease;
 }
@@ -1638,8 +1677,8 @@ html[data-admin-theme="dark"] .app-container .adm-skel {
   border-radius: 16px;
   border: 1px solid rgba(15, 23, 42, 0.08);
   background: rgba(255, 255, 255, 0.96);
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   box-shadow:
     0 20px 44px -14px rgba(15, 23, 42, 0.2),
     0 4px 12px -4px rgba(15, 23, 42, 0.08),

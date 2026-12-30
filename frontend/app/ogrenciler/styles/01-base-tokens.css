@@ -35,7 +35,7 @@
   --ogl-warn-soft: #fef3c7;
 
   --ogl-scrim: rgba(25, 28, 32, 0.28);
-  --ogl-scrim-blur: 6px;
+  --ogl-scrim-blur: 4px;
 
   --ogl-radius: 18px;
   --ogl-radius-lg: 24px;
@@ -85,7 +85,7 @@ html[data-admin-theme="dark"] {
   --ogl-warn-soft: #78350f;
 
   --ogl-scrim: rgba(11, 14, 19, 0.72);
-  --ogl-scrim-blur: 8px;
+  --ogl-scrim-blur: 4px;
 
   --ogl-shadow-1:
     inset 0 1px 0 rgba(255, 255, 255, 0.06),
@@ -93,6 +93,13 @@ html[data-admin-theme="dark"] {
     0 6px 16px -8px rgba(0, 0, 0, 0.4);
   --ogl-shadow-2: 0 12px 26px -10px rgba(0, 0, 0, 0.56);
   --ogl-shadow-3: 0 28px 64px -14px rgba(0, 0, 0, 0.78);
+}
+
+@media (max-width: 1023px) {
+  :root,
+  html[data-admin-theme="dark"] {
+    --ogl-scrim-blur: 0px;
+  }
 }
 
 /* ------------------------------------------------------------

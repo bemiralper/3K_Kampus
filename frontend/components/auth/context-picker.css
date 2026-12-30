@@ -65,8 +65,8 @@ html[data-admin-theme="dark"] .auth-picker-page {
   background: var(--ap-glass);
   border: 1px solid var(--ap-glass-border);
   box-shadow: var(--ap-shadow);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   overflow: hidden;
 }
 

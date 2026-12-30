@@ -8,7 +8,8 @@ const isProd = process.env.NODE_ENV === "production";
 
 Sentry.init({
   dsn,
-  enabled: Boolean(dsn),
+  // Geliştirmede varsayılan kapalı (NEXT_PUBLIC_SENTRY_ENABLED=1 ile açılır); canlıda açık.
+  enabled: Boolean(dsn) && (isProd || process.env.NEXT_PUBLIC_SENTRY_ENABLED === "1"),
   environment: process.env.NEXT_PUBLIC_SENTRY_ENVIRONMENT || process.env.NODE_ENV || "development",
   // KVKK uyumu için kullanıcı bilgisi / IP toplama varsayılan kapalı
   dataCollection: {

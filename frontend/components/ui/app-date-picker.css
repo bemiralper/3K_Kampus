@@ -51,8 +51,8 @@
   background: var(--adp-surface);
   border: 1px solid var(--adp-border);
   box-shadow: var(--adp-shadow);
-  backdrop-filter: blur(22px);
-  -webkit-backdrop-filter: blur(22px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: var(--adp-text);
   box-sizing: border-box;
   animation: adpPopIn 0.16s cubic-bezier(0.22, 1, 0.36, 1);

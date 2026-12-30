@@ -205,8 +205,8 @@ html[data-admin-theme="dark"] .oyk-modal-backdrop {
   background: var(--oyk-glass);
   border: 1px solid var(--oyk-glass-border);
   box-shadow: var(--oyk-shadow-glass);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   overflow: visible;
   margin: 0;
   min-width: 0;
@@ -367,8 +367,8 @@ html[data-admin-theme="dark"] .oyk-page .wizard-step-item.active .step-indicator
   background: var(--oyk-glass);
   border: 1px solid var(--oyk-glass-border);
   box-shadow: var(--oyk-shadow-glass);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   min-width: 0;
   margin: 0;
 }
@@ -1060,8 +1060,8 @@ html[data-admin-theme="dark"] .oyk-pkg-check {
   background: var(--oyk-glass);
   border: 1px solid var(--oyk-glass-border);
   box-shadow: var(--oyk-shadow-glass);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   margin: 0;
 }
 
@@ -1171,8 +1171,8 @@ html[data-admin-theme="dark"] .oyk-page .wizard-btn-primary {
     var(--oyk-glass-strong);
   border: 1px solid var(--oyk-glass-border);
   box-shadow: var(--oyk-shadow-float);
-  backdrop-filter: blur(28px);
-  -webkit-backdrop-filter: blur(28px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   color: var(--oyk-text);
   margin: auto;
   animation: modalSlideIn 0.24s cubic-bezier(0.22, 1, 0.36, 1);
@@ -2010,8 +2010,8 @@ html[data-admin-theme="dark"] .ant-picker-dropdown .ant-picker-header button {
   background: var(--oyk-glass);
   border: 1px solid var(--oyk-glass-border);
   box-shadow: var(--oyk-shadow-glass);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   display: flex;
   flex-direction: column;
   gap: 14px;

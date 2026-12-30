@@ -770,16 +770,90 @@ def oturum_list_create(request):
         return error_response(exc)
 
 
-@ozel_ders_api(methods=['GET'])
+@ozel_ders_api(methods=['GET', 'PATCH'])
 def oturum_detail(request, oturum_id):
     ctx, err = mandatory_ozel_ders_context(request)
     if err:
         return err
     try:
+        if request.method == 'PATCH':
+            body = json_body(request)
+            o, warnings = oturum_service.update_oturum(
+                oturum_id,
+                body,
+                kurum_id=ctx['kurum_id'],
+                sube_id=ctx['sube_id'],
+            )
+            return JsonResponse({
+                'success': True,
+                'data': oturum_service.serialize_oturum(o),
+                'warnings': warnings,
+            })
         o = oturum_service.get_oturum(
             oturum_id, kurum_id=ctx['kurum_id'], sube_id=ctx['sube_id'],
         )
         return JsonResponse({'success': True, 'data': oturum_service.serialize_oturum(o)})
+    except OzelDersError as exc:
+        return error_response(exc)
+
+
+@ozel_ders_api(methods=['GET'])
+def oturum_ozet_sayac(request):
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    try:
+        data = oturum_service.summary_counts(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            egitim_yili_id=_int_or_none(request.GET.get('egitim_yili_id')),
+        )
+        return JsonResponse({'success': True, 'data': data})
+    except OzelDersError as exc:
+        return error_response(exc)
+
+
+@ozel_ders_api(methods=['GET'])
+def oturum_telafi_onerileri(request, oturum_id):
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    try:
+        limit = _int_or_none(request.GET.get('limit')) or 5
+        limit = max(1, min(limit, 10))
+        data = oturum_service.suggest_telafi_slots(
+            oturum_id,
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            limit=limit,
+        )
+        return JsonResponse({'success': True, 'data': data})
+    except OzelDersError as exc:
+        return error_response(exc)
+
+
+@ozel_ders_api(methods=['POST'])
+def oturum_toplu_ogretmen(request):
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    try:
+        body = json_body(request)
+        ogretmen_id = _int_or_none(body.get('ogretmen_id'))
+        rows, warnings = oturum_service.toplu_change_teacher(
+            body.get('ids') or [],
+            ogretmen_id,
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+        )
+        return JsonResponse({
+            'success': True,
+            'data': {
+                'updated_count': len(rows),
+                'sessions': [oturum_service.serialize_oturum(o, include_bildirimler=False) for o in rows],
+            },
+            'warnings': warnings,
+        })
     except OzelDersError as exc:
         return error_response(exc)
 
@@ -813,18 +887,49 @@ def oturum_set_durum(request, oturum_id):
 
 
 @ozel_ders_api(methods=['POST'])
+def oturum_eski_kapat(request):
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    try:
+        body = json_body(request)
+        before_date = body.get('before_date')
+        if not before_date:
+            return JsonResponse({'success': False, 'error': 'before_date zorunludur.'}, status=400)
+        dry_run = body.get('dry_run', False)
+        if not isinstance(dry_run, bool):
+            dry_run = str(dry_run).lower() in ('1', 'true', 'yes', 'on')
+        data = oturum_service.toplu_eski_kapat(
+            before_date=before_date,
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            egitim_yili_id=_int_or_none(body.get('egitim_yili_id')),
+            reason_note=str(body.get('reason_note') or ''),
+            dry_run=dry_run,
+            user=request.user,
+        )
+        return JsonResponse({'success': True, 'data': data})
+    except OzelDersError as exc:
+        return error_response(exc)
+
+
+@ozel_ders_api(methods=['POST'])
 def oturum_toplu_durum(request):
     ctx, err = mandatory_ozel_ders_context(request)
     if err:
         return err
     try:
         body = json_body(request)
+        send_wa = body.get('send_whatsapp', False)
+        if not isinstance(send_wa, bool):
+            send_wa = str(send_wa).lower() in ('1', 'true', 'yes', 'on')
         rows = oturum_service.toplu_set_durum(
             body.get('ids') or [],
             body.get('durum') or 'ISLENDI',
             kurum_id=ctx['kurum_id'],
             sube_id=ctx['sube_id'],
             notes=body.get('notes'),
+            send_whatsapp=send_wa,
             user=request.user,
         )
         return JsonResponse({

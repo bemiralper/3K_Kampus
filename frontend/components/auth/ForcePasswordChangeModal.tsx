@@ -1,12 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { Eye, EyeOff, KeyRound, Loader2, LogOut } from 'lucide-react';
+import { ArrowLeft, Eye, EyeOff, KeyRound, Loader2, LogOut } from 'lucide-react';
 import { useAuth } from '@/lib/contexts/AuthContext';
+import { stopImpersonation } from '@/lib/profile-api';
 import './context-picker.css';
 
 export default function ForcePasswordChangeModal() {
   const { user, checkAuth, logout } = useAuth();
+  const [exitingGhost, setExitingGhost] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -127,18 +129,42 @@ export default function ForcePasswordChangeModal() {
 
         <div className="auth-picker-foot">
           <span>{user?.username}</span>
-          <button
-            type="button"
-            className="auth-picker-logout"
-            onClick={() => {
-              void logout().then(() => {
-                window.location.href = '/?giris=1';
-              });
-            }}
-          >
-            <LogOut size={14} />
-            <span>Çıkış Yap</span>
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            {user?.impersonation?.active ? (
+              <button
+                type="button"
+                className="auth-picker-logout"
+                disabled={exitingGhost}
+                onClick={() => {
+                  setExitingGhost(true);
+                  void stopImpersonation().then(async (res) => {
+                    if (res.success) {
+                      await checkAuth();
+                      window.location.assign(res.redirect_path || '/dashboard');
+                    } else {
+                      setError(res.error || 'Yönetici oturumuna dönülemedi.');
+                      setExitingGhost(false);
+                    }
+                  });
+                }}
+              >
+                {exitingGhost ? <Loader2 size={14} className="animate-spin" /> : <ArrowLeft size={14} />}
+                <span>Yöneticiye Dön</span>
+              </button>
+            ) : null}
+            <button
+              type="button"
+              className="auth-picker-logout"
+              onClick={() => {
+                void logout().then(() => {
+                  window.location.href = '/?giris=1';
+                });
+              }}
+            >
+              <LogOut size={14} />
+              <span>Çıkış Yap</span>
+            </button>
+          </div>
         </div>
       </div>
     </div>

@@ -211,6 +211,8 @@ export default function CoachDashboardPage() {
       }
     };
 
+    const hasCoachProfile = Boolean(user?.coach_profile_id);
+
     await Promise.allSettled([
       run("Ödev sayıları", fetchKontrolBadge, (data) => {
         setDueTodayCount(data.due_today ?? data.count ?? 0);
@@ -223,7 +225,9 @@ export default function CoachDashboardPage() {
         () => fetchAssignments({ status: "OVERDUE", page: 1, page_size: 5 }),
         setOverdueItems,
       ),
-      run("Görüşme özeti", fetchCoachMeStats, setCoachStats),
+      ...(hasCoachProfile
+        ? [run("Görüşme özeti", fetchCoachMeStats, setCoachStats)]
+        : [Promise.resolve(setCoachStats(null))]),
       run("Doğum günleri", () => fetchCoachBirthdays(), setBirthdays),
     ]);
 
@@ -231,7 +235,7 @@ export default function CoachDashboardPage() {
       setOpsErrors(errors);
       setOpsLoading(false);
     }
-  }, []);
+  }, [user?.coach_profile_id]);
 
   useEffect(() => {
     void loadProgram();

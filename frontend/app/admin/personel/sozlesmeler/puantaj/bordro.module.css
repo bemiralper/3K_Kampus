@@ -90,8 +90,8 @@
   gap: 10px;
   flex-wrap: wrap;
   box-shadow: var(--prs-shadow-tile, 0 10px 30px -24px rgba(15, 40, 70, 0.5));
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .stepper {

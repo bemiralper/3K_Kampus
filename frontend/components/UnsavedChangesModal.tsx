@@ -1,5 +1,6 @@
 "use client";
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useEffect, useId, useRef, useState } from "react";
 import ReactDOM from "react-dom";
 import { AlertCircle, X } from "lucide-react";
@@ -46,13 +47,11 @@ export default function UnsavedChangesModal({
 
   useEffect(() => {
     if (!open) {
-      document.body.style.overflow = "";
       return;
     }
 
     const prevFocus = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+    acquireScrollLock();
 
     const raf = window.requestAnimationFrame(() => {
       cancelRef.current?.focus();
@@ -90,17 +89,11 @@ export default function UnsavedChangesModal({
     document.addEventListener("keydown", onKey, true);
     return () => {
       window.cancelAnimationFrame(raf);
-      document.body.style.overflow = prevOverflow || "";
+      releaseScrollLock();
       document.removeEventListener("keydown", onKey, true);
       prevFocus?.focus?.();
     };
   }, [open, onCancel]);
-
-  useEffect(() => {
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, []);
 
   if (!open || !mounted) return null;
 

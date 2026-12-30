@@ -1,5 +1,6 @@
 'use client';
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -145,9 +146,8 @@ export default function ExamYoklamaScreen({
   }, [activeId]);
 
   useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => { document.body.style.overflow = prev; };
+        acquireScrollLock();
+    return () => { releaseScrollLock(); };
   }, []);
 
   const counts = useMemo(() => {

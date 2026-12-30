@@ -1,5 +1,6 @@
 'use client';
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, Pencil } from 'lucide-react';
@@ -33,8 +34,7 @@ export function TanimConfirmModal({
   useEffect(() => {
     if (!open) return undefined;
     const prevFocus = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+        acquireScrollLock();
     cancelRef.current?.focus();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !loading) {
@@ -45,7 +45,7 @@ export function TanimConfirmModal({
     window.addEventListener('keydown', onKey);
     return () => {
       window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       prevFocus?.focus();
     };
   }, [open, loading, onCancel]);
@@ -138,8 +138,7 @@ export function TanimPromptModal({
   useEffect(() => {
     if (!open) return undefined;
     const prevFocus = document.activeElement as HTMLElement | null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+        acquireScrollLock();
     const id = window.setTimeout(() => inputRef.current?.select(), 30);
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !loadingRef.current) {
@@ -151,7 +150,7 @@ export function TanimPromptModal({
     return () => {
       window.clearTimeout(id);
       window.removeEventListener('keydown', onKey);
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       prevFocus?.focus();
     };
   }, [open]);

@@ -95,6 +95,19 @@ def _prefer_role(current, candidate):
     return current
 
 
+def is_admin_portal_operator(user) -> bool:
+    """Yönetici, süper admin veya sistem.admin yetkili kullanıcı."""
+    if not user or not getattr(user, 'is_authenticated', False):
+        return False
+    if getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False):
+        return True
+    try:
+        from shared.permissions import user_has_permission
+        return user_has_permission(user, 'sistem.admin')
+    except Exception:
+        return False
+
+
 def portal_roles(user) -> dict:
     """Panel kodu → o panelde uygulanacak rol (yoksa None)."""
     chosen: dict = {}
@@ -110,7 +123,7 @@ def portal_roles(user) -> dict:
         koc = Role.objects.filter(code__iexact='koc', is_active=True).first()
         chosen[PORTAL_COACH] = koc
 
-    if getattr(user, 'is_superuser', False) and PORTAL_ADMIN not in chosen:
+    if is_admin_portal_operator(user) and PORTAL_ADMIN not in chosen:
         login_role = _user_role_obj(user)
         if login_role is not None and portal_for_role_code(login_role.code) == PORTAL_ADMIN:
             chosen[PORTAL_ADMIN] = login_role
@@ -159,7 +172,7 @@ def portal_is_selectable(user, portal: str) -> bool:
         return False
     if portal in portal_roles(user):
         return True
-    return bool(getattr(user, 'is_staff', False) or getattr(user, 'is_superuser', False))
+    return is_admin_portal_operator(user)
 
 
 def role_for_portal(user, portal: str):

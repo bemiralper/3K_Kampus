@@ -185,13 +185,17 @@ def resolve_student_scope(request, *, allow_password_gate: bool = False) -> dict
     if account is None:
         raise StudentPortalError('forbidden', 'Öğrenci portalı kaydı bulunamadı.', 403)
 
+    is_impersonating = bool(
+        getattr(request, 'session', None) and request.session.get('_impersonator')
+    )
     must_change_password = False
-    try:
-        ur = user.user_role
-        if ur and ur.must_change_password:
-            must_change_password = True
-    except Exception:
-        pass
+    if not is_impersonating:
+        try:
+            ur = user.user_role
+            if ur and ur.must_change_password:
+                must_change_password = True
+        except Exception:
+            pass
 
     if must_change_password and not allow_password_gate:
         raise StudentPortalError(
@@ -242,7 +246,9 @@ def resolve_student_scope(request, *, allow_password_gate: bool = False) -> dict
     )
 
     now = timezone.now()
-    if account.last_seen_at is None or (now - account.last_seen_at) > timedelta(minutes=5):
+    if not is_impersonating and (
+        account.last_seen_at is None or (now - account.last_seen_at) > timedelta(minutes=5)
+    ):
         StudentPortalAccount.objects.filter(pk=account.pk).update(last_seen_at=now)
         account.last_seen_at = now
 

@@ -17,7 +17,13 @@ function hasActiveCoachProfile(user: User | null): boolean {
 }
 
 function isAdminUser(user: User | null): boolean {
-  return !!user && (user.is_staff || user.is_superuser);
+  if (!user) return false;
+  return !!(
+    user.is_staff ||
+    user.is_superuser ||
+    user.is_admin_operator ||
+    hasPermission(user, "sistem.admin")
+  );
 }
 
 export function assignedPortalCodes(user: User | null): PortalCode[] {

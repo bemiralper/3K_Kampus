@@ -27,6 +27,7 @@ import { apiFetch, apiGet, apiPut } from "@/lib/api";
 import { bildirErisimDegisti } from "@/lib/erisim-olay";
 import KisiBulunduModal from "@/components/kimlik/KisiBulunduModal";
 import { useKimlikLookup } from "@/hooks/useKimlikLookup";
+import { useModalScrollLock } from "@/hooks/useModalScrollLock";
 import { pickOgrenciRol } from "@/lib/kimlik-api";
 import { isValidEmail, resolveConflictResetField, validateTcKimlik } from "@/lib/kimlik-form-utils";
 import { formatPhone, normalizeTrPhoneDigits } from "@/lib/phone-format";
@@ -194,14 +195,7 @@ export default function OgrenciBilgiDrawer({
     };
   }, [isOpen, data.adresler]);
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = prev;
-    };
-  }, [isOpen]);
+  useModalScrollLock(isOpen);
 
   useEffect(() => {
     if (isOpen && data) {

@@ -1,5 +1,6 @@
 'use client';
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useEffect, useId, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AlertTriangle, CheckCircle2, Info, Loader2, Trash2, X } from 'lucide-react';
@@ -43,8 +44,7 @@ export default function PersonelConfirmModal({
 
   useEffect(() => {
     if (!open) return;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
+        acquireScrollLock();
     const prevActive = document.activeElement as HTMLElement | null;
     requestAnimationFrame(() => cancelBtnRef.current?.focus());
 
@@ -56,7 +56,7 @@ export default function PersonelConfirmModal({
     };
     window.addEventListener('keydown', handleKeyDown, true);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       window.removeEventListener('keydown', handleKeyDown, true);
       prevActive?.focus?.();
     };

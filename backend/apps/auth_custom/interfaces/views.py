@@ -31,16 +31,45 @@ def _login_throttle_key(request, username: str) -> str:
     digest = hashlib.sha256(raw.encode('utf-8')).hexdigest()
     return f"auth:login_fail:{digest}"
 
+from apps.auth_custom.application.impersonation import (
+    ImpersonationError,
+    can_impersonate_user,
+    get_impersonation_info,
+    list_impersonation_candidates,
+    list_student_impersonation_candidates,
+    start_impersonation,
+    start_student_impersonation,
+    stop_impersonation,
+)
 from apps.auth_custom.application.portals import (
+    is_admin_portal_operator,
     portal_is_selectable,
     has_teacher_assignment,
     portals_payload,
     session_portal,
     set_session_portal,
 )
+from apps.auth_custom.application.profile_summary import build_profile_summary
+from apps.auth_custom.models import UserAccountProfile
 from apps.personel.application.activity_log import log_personel_activity
 from apps.personel.domain.user_account import personel_user_login_allowed
+from apps.sistem_yonetimi.services.audit import write_audit
 from shared.permissions import user_permission_codes
+
+
+def _write_auth_audit(*, user, action: str, description: str, request=None) -> None:
+    try:
+        if user is None or not getattr(user, 'pk', None):
+            return
+        write_audit(
+            user=user,
+            module='auth',
+            action=action,
+            description=description,
+            request=request,
+        )
+    except Exception:
+        logger.debug('auth audit write skipped', exc_info=True)
 
 User = get_user_model()
 
@@ -198,6 +227,12 @@ def login_api(request):
                     request=request,
                     detay='Sisteme giriş yapıldı',
                 )
+                _write_auth_audit(
+                    user=user,
+                    action='LOGIN',
+                    description='Sisteme giriş yapıldı',
+                    request=request,
+                )
                 return JsonResponse({
                     'success': True,
                     'user': _build_user_data(user, request),
@@ -221,6 +256,12 @@ def login_api(request):
                     eylem='LOGIN_FAILED',
                     request=request,
                     detay='Hatalı şifre',
+                )
+                _write_auth_audit(
+                    user=candidate,
+                    action='LOGIN_FAILED',
+                    description='Hatalı şifre denemesi',
+                    request=request,
                 )
             return JsonResponse({
                 'success': False,
@@ -254,6 +295,12 @@ def logout_api(request):
             request=request,
             detay='Sistemden çıkış yapıldı',
         )
+        _write_auth_audit(
+            user=user,
+            action='LOGOUT',
+            description='Sistemden çıkış yapıldı',
+            request=request,
+        )
         logout(request)
         return JsonResponse({
             'success': True,
@@ -283,10 +330,12 @@ def _build_user_data(user, request=None):
         'is_staff': user.is_staff,
         'is_superuser': user.is_superuser,
         'role_code': None,
+        'role_name': None,
         'personel_id': None,
         'coach_profile_id': None,
         'personel_fotograf': None,
         'personel_telefon': None,
+        'personel_sabit_telefon': None,
         'personel_email': None,
         'must_change_password': False,
         'permissions': [],
@@ -297,6 +346,7 @@ def _build_user_data(user, request=None):
         user_role = user.user_role  # related_name='user_role'
         if user_role and user_role.role:
             data['role_code'] = user_role.role.code
+            data['role_name'] = user_role.role.name
             data['must_change_password'] = user_role.must_change_password
     except Exception:
         pass
@@ -304,6 +354,7 @@ def _build_user_data(user, request=None):
     portal_role = getattr(user, '_portal_role', None)
     if portal_role is not None:
         data['role_code'] = portal_role.code
+        data['role_name'] = portal_role.name
 
     # Personel bilgisi (personel.Personel.user → OneToOne, related_name='personel')
     try:
@@ -313,6 +364,7 @@ def _build_user_data(user, request=None):
             if personel.fotograf:
                 data['personel_fotograf'] = personel.fotograf.url
             data['personel_telefon'] = personel.cep_telefon or personel.telefon or ''
+            data['personel_sabit_telefon'] = personel.telefon or ''
             data['personel_email'] = personel.email or user.email or ''
             # Koç profili (coaching.CoachProfile.teacher → OneToOne, related_name='coach_profile')
             try:
@@ -324,10 +376,27 @@ def _build_user_data(user, request=None):
     except Exception:
         pass
 
+    # Personel kaydı olmayan kullanıcılar için ek profil bilgisi fallback'i
+    try:
+        acc_profile = user.account_profile
+        if acc_profile:
+            if not data['personel_fotograf'] and acc_profile.avatar:
+                data['personel_fotograf'] = acc_profile.avatar.url
+            if not data['personel_telefon']:
+                data['personel_telefon'] = acc_profile.cep_telefon or acc_profile.telefon or ''
+            if not data['personel_sabit_telefon']:
+                data['personel_sabit_telefon'] = acc_profile.telefon or ''
+    except Exception:
+        pass
+
     data['permissions'] = sorted(user_permission_codes(user))
     data['portals'] = portals_payload(user)
     data['teacher_portal'] = has_teacher_assignment(user)
     data['active_portal'] = session_portal(request)
+    data['is_admin_operator'] = is_admin_portal_operator(user)
+    imp = get_impersonation_info(request)
+    data['impersonation'] = imp
+    data['can_impersonate'] = bool(not imp and can_impersonate_user(user))
     try:
         spa = user.student_portal_account
         if spa:
@@ -433,14 +502,27 @@ def _update_profile(request):
         personel_fields['email'] = (data.get('personel_email') or '').strip()
 
     if personel_fields:
+        saved_on_personel = False
         try:
             personel = user.personel
             if personel:
                 for k, v in personel_fields.items():
                     setattr(personel, k, v)
                 personel.save(update_fields=list(personel_fields.keys()))
+                saved_on_personel = True
         except Exception:
             pass
+        if not saved_on_personel:
+            profile_obj, _ = UserAccountProfile.objects.get_or_create(user=user)
+            profile_fields = []
+            if 'telefon' in personel_fields:
+                profile_obj.telefon = personel_fields['telefon']
+                profile_fields.append('telefon')
+            if 'cep_telefon' in personel_fields:
+                profile_obj.cep_telefon = personel_fields['cep_telefon']
+                profile_fields.append('cep_telefon')
+            if profile_fields:
+                profile_obj.save(update_fields=[*profile_fields, 'updated_at'])
 
     if update_user_fields or personel_fields:
         log_personel_activity(
@@ -448,6 +530,12 @@ def _update_profile(request):
             eylem='PROFILE_UPDATE',
             request=request,
             detay='Profil bilgileri güncellendi',
+        )
+        _write_auth_audit(
+            user=user,
+            action='PROFILE_UPDATE',
+            description='Profil bilgileri güncellendi',
+            request=request,
         )
 
     return JsonResponse({
@@ -528,9 +616,205 @@ def change_password_api(request):
         request=request,
         detay='Şifre değiştirildi',
     )
+    _write_auth_audit(
+        user=user,
+        action='PASSWORD_CHANGE',
+        description='Hesap şifresi değiştirildi',
+        request=request,
+    )
 
     return JsonResponse({
         'success': True,
         'message': 'Şifreniz güncellendi.',
         'user': _build_user_data(user, request),
+    })
+
+
+@require_http_methods(["POST", "DELETE"])
+def my_avatar_api(request):
+    """Oturum açmış kullanıcının kendi profil fotoğrafını yükler veya siler."""
+    if not request.user.is_authenticated:
+        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
+
+    user = request.user
+    personel = None
+    try:
+        personel = user.personel
+    except Exception:
+        personel = None
+
+    if request.method == 'DELETE':
+        if personel is not None:
+            if personel.fotograf:
+                personel.fotograf.delete(save=True)
+        else:
+            try:
+                acc = user.account_profile
+                if acc and acc.avatar:
+                    acc.avatar.delete(save=True)
+            except UserAccountProfile.DoesNotExist:
+                pass
+        _write_auth_audit(
+            user=user,
+            action='AVATAR_UPDATE',
+            description='Profil fotoğrafı kaldırıldı',
+            request=request,
+        )
+        return JsonResponse({
+            'success': True,
+            'message': 'Profil fotoğrafı kaldırıldı.',
+            'user': _build_user_data(user, request),
+        })
+
+    if 'fotograf' not in request.FILES:
+        return JsonResponse({'success': False, 'error': 'Fotoğraf dosyası bulunamadı.'}, status=400)
+
+    fotograf = request.FILES['fotograf']
+    if fotograf.size > 5 * 1024 * 1024:
+        return JsonResponse({'success': False, 'error': 'Dosya boyutu 5MB\'dan küçük olmalıdır.'}, status=400)
+
+    allowed_types = ['image/jpeg', 'image/png', 'image/gif', 'image/webp']
+    if fotograf.content_type not in allowed_types:
+        return JsonResponse({'success': False, 'error': 'Sadece JPEG, PNG, GIF veya WebP dosyaları kabul edilir.'}, status=400)
+
+    try:
+        from PIL import Image
+        with Image.open(fotograf) as img:
+            img.verify()
+        fotograf.seek(0)
+    except Exception:
+        return JsonResponse({'success': False, 'error': 'Geçersiz veya bozuk görsel dosyası.'}, status=400)
+
+    if personel is not None:
+        if personel.fotograf:
+            personel.fotograf.delete(save=False)
+        personel.fotograf = fotograf
+        personel.save(update_fields=['fotograf'])
+    else:
+        acc, _ = UserAccountProfile.objects.get_or_create(user=user)
+        if acc.avatar:
+            acc.avatar.delete(save=False)
+        acc.avatar = fotograf
+        acc.save(update_fields=['avatar', 'updated_at'])
+
+    _write_auth_audit(
+        user=user,
+        action='AVATAR_UPDATE',
+        description='Profil fotoğrafı güncellendi',
+        request=request,
+    )
+
+    return JsonResponse({
+        'success': True,
+        'message': 'Profil fotoğrafı güncellendi.',
+        'user': _build_user_data(user, request),
+    })
+
+
+@require_http_methods(["GET"])
+def profile_summary_api(request):
+    """Yönetici / kullanıcı profil özeti: rol, yetkiler, kapsam, oturum ve güvenlik logları."""
+    if not request.user.is_authenticated:
+        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
+    return JsonResponse({
+        'success': True,
+        'summary': build_profile_summary(request.user, request),
+    })
+
+
+@require_http_methods(["GET"])
+def impersonate_candidates_api(request):
+    """Hayalet giriş yapılabilecek aktif personel veya öğrenci listesi."""
+    if not request.user.is_authenticated:
+        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
+    if get_impersonation_info(request):
+        return JsonResponse({'success': False, 'error': 'Önce mevcut hayalet oturumdan çıkın.'}, status=400)
+    if not can_impersonate_user(request.user):
+        return JsonResponse({'success': False, 'error': 'Bu işlem için yetkiniz yok.'}, status=403)
+
+    q = request.GET.get('q', '')
+    try:
+        limit = int(request.GET.get('limit') or (12 if q.strip() else 6))
+    except (TypeError, ValueError):
+        limit = 6
+    try:
+        offset = int(request.GET.get('offset') or 0)
+    except (TypeError, ValueError):
+        offset = 0
+
+    target_type = (request.GET.get('type') or 'personel').strip().lower()
+    if target_type in ('student', 'ogrenci'):
+        page = list_student_impersonation_candidates(
+            request.user, query=q, limit=limit, offset=offset,
+        )
+    else:
+        portal_filter = request.GET.get('portal', '')
+        page = list_impersonation_candidates(
+            request.user, query=q, portal_filter=portal_filter, limit=limit, offset=offset,
+        )
+    return JsonResponse({
+        'success': True,
+        'target_type': 'student' if target_type in ('student', 'ogrenci') else 'personel',
+        'candidates': page['candidates'],
+        'total': page['total'],
+        'has_more': page['has_more'],
+    })
+
+
+@require_http_methods(["POST"])
+def impersonate_start_api(request):
+    """Yönetici olarak seçilen personelin veya öğrencinin oturumuna hayalet geçiş yapar."""
+    if not request.user.is_authenticated:
+        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
+
+    try:
+        body = json.loads(request.body or '{}')
+    except json.JSONDecodeError:
+        return JsonResponse({'success': False, 'error': 'Geçersiz JSON formatı'}, status=400)
+
+    raw_ogrenci_id = body.get('ogrenci_id')
+    raw_personel_id = body.get('personel_id')
+
+    try:
+        if raw_ogrenci_id is not None:
+            ogrenci_id = int(raw_ogrenci_id)
+            result = start_student_impersonation(request, ogrenci_id=ogrenci_id)
+        else:
+            personel_id = int(raw_personel_id)
+            target_portal = body.get('portal')
+            result = start_impersonation(request, personel_id=personel_id, target_portal=target_portal)
+    except (TypeError, ValueError):
+        return JsonResponse({'success': False, 'error': 'Geçerli bir personel veya öğrenci seçin.'}, status=400)
+    except ImpersonationError as exc:
+        return JsonResponse({'success': False, 'error': exc.message}, status=exc.status)
+
+    get_token(request)
+    return JsonResponse({
+        'success': True,
+        'user': _build_user_data(result['user'], request),
+        'redirect_path': result['redirect_path'],
+        'portal': result['portal'],
+        'kurum_id': result['kurum_id'],
+        'sube_id': result['sube_id'],
+    })
+
+
+@require_http_methods(["POST"])
+def impersonate_stop_api(request):
+    """Hayalet oturumu sonlandırıp asıl yönetici hesabına geri döner."""
+    if not request.user.is_authenticated:
+        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
+
+    try:
+        result = stop_impersonation(request)
+    except ImpersonationError as exc:
+        return JsonResponse({'success': False, 'error': exc.message}, status=exc.status)
+
+    get_token(request)
+    return JsonResponse({
+        'success': True,
+        'user': _build_user_data(result['user'], request),
+        'redirect_path': result['redirect_path'],
+        'kurum_id': result['kurum_id'],
+        'sube_id': result['sube_id'],
     })

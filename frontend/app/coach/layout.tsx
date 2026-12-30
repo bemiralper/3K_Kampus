@@ -90,15 +90,18 @@ export default function CoachLayout({ children }: { children: ReactNode }) {
 
   const pageTitle = useMemo(() => resolvePageTitle(pathname), [pathname]);
 
-  // Global klavye kısayolları: ⌘K / Ctrl+K (komut paleti) ve [ (sidebar aç/kapat)
+  // Global klavye kısayolları: ⌘K / Ctrl+K (komut paleti) ve [ (Türkçe Q: ⌥8 / AltGr+8 — sidebar aç/kapat)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      const isK = e.key.toLowerCase() === "k" || e.code === "KeyK";
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && isK) {
         e.preventDefault();
+        e.stopPropagation();
         setCommandOpen((prev) => !prev);
         return;
       }
-      if (e.key === "[" && isDesktop && !commandOpen) {
+      const isBracketLeft = e.key === "[" && !e.metaKey && (!e.ctrlKey || e.altKey);
+      if (isBracketLeft && isDesktop && !commandOpen) {
         const target = e.target as HTMLElement | null;
         const tag = target?.tagName?.toLowerCase();
         if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
@@ -108,8 +111,8 @@ export default function CoachLayout({ children }: { children: ReactNode }) {
         toggleSidebar();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [isDesktop, commandOpen, toggleSidebar]);
 
   useEffect(() => {

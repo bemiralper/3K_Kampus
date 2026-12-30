@@ -88,7 +88,7 @@
 /* ── Aura Soft Glass Hero Card ──────────────────────────────────────────── */
 .hero {
   background: var(--tm-card-bg);
-  backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
   border: 1px solid var(--tm-card-border);
   border-radius: 20px;
   box-shadow: var(--tm-card-shadow);
@@ -187,7 +187,7 @@
 /* ── Glass Card ─────────────────────────────────────────────────────────── */
 .card {
   background: var(--tm-card-bg);
-  backdrop-filter: blur(12px);
+  backdrop-filter: blur(8px);
   border: 1px solid var(--tm-card-border);
   border-radius: 18px;
   box-shadow: var(--tm-card-shadow);

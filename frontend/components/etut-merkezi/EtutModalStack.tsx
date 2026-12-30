@@ -1,5 +1,6 @@
 'use client';
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 /**
  * Tek global portal-tabanlı Modal/Drawer katmanı:
  * - LIFO Escape stack (çift Escape çakışması imkânsız!)
@@ -53,9 +54,8 @@ export function EtutOverlay({
       window.addEventListener('keydown', handleGlobalEscape, true);
       keyBound = true;
     }
-    const prevOverflow = document.body.style.overflow;
-    const prevFocused = document.activeElement as HTMLElement | null;
-    document.body.style.overflow = 'hidden';
+        const prevFocused = document.activeElement as HTMLElement | null;
+    acquireScrollLock();
 
     const focusTimer = window.setTimeout(() => {
       const root = dialogRef.current;
@@ -98,7 +98,7 @@ export function EtutOverlay({
         window.removeEventListener('keydown', handleGlobalEscape, true);
         keyBound = false;
       }
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       if (prevFocused && typeof prevFocused.focus === 'function') {
         prevFocused.focus();
       }

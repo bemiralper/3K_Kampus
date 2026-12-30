@@ -1,9 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-
-let openSheetCount = 0;
-let savedBodyOverflow = "";
+import { acquireScrollLock, releaseScrollLock } from "@/hooks/useModalScrollLock";
 
 /**
  * Tam ekran / yan panel çekmeceler için referans sayaçlı gövde kaydırma kilidi,
@@ -16,12 +14,7 @@ export function useSheetChrome(open: boolean, onClose: () => void) {
   useEffect(() => {
     if (!open) return;
     const prevFocus = document.activeElement as HTMLElement | null;
-    const { body } = document;
-    if (openSheetCount === 0) {
-      savedBodyOverflow = body.style.overflow;
-      body.style.overflow = "hidden";
-    }
-    openSheetCount += 1;
+    acquireScrollLock();
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !e.defaultPrevented) {
@@ -31,10 +24,7 @@ export function useSheetChrome(open: boolean, onClose: () => void) {
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
-      openSheetCount = Math.max(0, openSheetCount - 1);
-      if (openSheetCount === 0) {
-        body.style.overflow = savedBodyOverflow;
-      }
+      releaseScrollLock();
       prevFocus?.focus?.();
     };
   }, [open]);

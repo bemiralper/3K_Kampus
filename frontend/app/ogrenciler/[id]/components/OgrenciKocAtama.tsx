@@ -1,9 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Loader2, Search, UserMinus, X } from "lucide-react";
 import { useAuth } from "@/lib/contexts/AuthContext";
-import AuraSelect from "./AuraSelect";
+import FloatingMenu from "@/components/finans/FloatingMenu";
 import { canManageCoachAssignment } from "@/lib/auth-routes";
+import { getInitials } from "../utils";
+import { trFold } from "@/lib/text-format";
 import {
   assignmentCoachName,
   changeCoach,
@@ -29,6 +32,12 @@ function coachingActionError(res: ApiResponse<unknown>, fallback: string): strin
   return fallback;
 }
 
+function capacityTone(available: number, total: number): "ok" | "low" | "full" {
+  if (available <= 0) return "full";
+  if (available <= 3 || (total > 0 && available / total <= 0.2)) return "low";
+  return "ok";
+}
+
 interface OgrenciKocAtamaProps {
   studentId: number;
   studentName: string;
@@ -41,13 +50,16 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
   const [activeAssignment, setActiveAssignment] = useState<Assignment | null>(null);
   const [closedNote, setClosedNote] = useState<string | null>(null);
   const [coaches, setCoaches] = useState<Coach[]>([]);
-  const [selectedCoachId, setSelectedCoachId] = useState<number | "">("");
   const [loading, setLoading] = useState(true);
-  const [submitting, setSubmitting] = useState(false);
+  const [assigningCoachId, setAssigningCoachId] = useState<number | null>(null);
+  const [removing, setRemoving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [isEditing, setIsEditing] = useState(false);
+  const [isOpen, setIsOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const [confirmingRemove, setConfirmingRemove] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
 
   const loadAssignment = useCallback(async () => {
     const res = await fetchActiveCoachForStudent(studentId);
@@ -94,19 +106,45 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
     };
   }, [loadAssignment, loadCoaches, canManage, authLoading]);
 
-  const handleAssign = async () => {
-    if (!selectedCoachId) return;
+  useEffect(() => {
+    if (!success) return;
+    const t = window.setTimeout(() => setSuccess(null), 3600);
+    return () => window.clearTimeout(t);
+  }, [success]);
 
-    setSubmitting(true);
+  useEffect(() => {
+    if (!isOpen) return;
+    const timer = window.setTimeout(() => {
+      // Only auto-focus search on fine pointers so iPad/phone doesn't force the virtual keyboard open.
+      if (window.matchMedia?.("(pointer: fine)").matches) {
+        searchRef.current?.focus();
+      }
+    }, 40);
+    return () => window.clearTimeout(timer);
+  }, [isOpen]);
+
+  const busy = assigningCoachId !== null || removing;
+
+  const closePicker = useCallback(() => {
+    if (busy) return;
+    setIsOpen(false);
+    setSearch("");
+    setConfirmingRemove(false);
+  }, [busy]);
+
+  const handleAssignCoach = async (coach: Coach) => {
+    if (busy || coach.available_capacity <= 0) return;
+
+    setAssigningCoachId(coach.id);
     setError(null);
     setSuccess(null);
 
     try {
-      const coachId = Number(selectedCoachId);
+      const coachId = coach.id;
 
       if (activeAssignment) {
         if (activeAssignment.coach_id === coachId) {
-          setError("Seçilen koç zaten atanmış.");
+          setIsOpen(false);
           return;
         }
         const res = await changeCoach({
@@ -114,10 +152,10 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
           new_coach_id: coachId,
         });
         if (res.success) {
-          setSuccess(res.message || "Koç değiştirildi. Önceki koçun kayıtları korundu.");
-          await loadAssignment();
-          setSelectedCoachId("");
-          setIsEditing(false);
+          setSuccess(res.message || "Koç değiştirildi.");
+          await Promise.all([loadAssignment(), loadCoaches()]);
+          setIsOpen(false);
+          setSearch("");
           setConfirmingRemove(false);
         } else {
           setError(coachingActionError(res, "Koç değiştirilemedi."));
@@ -133,9 +171,9 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
 
       if (res.success) {
         setSuccess(res.message || "Koç atandı.");
-        await loadAssignment();
-        setSelectedCoachId("");
-        setIsEditing(false);
+        await Promise.all([loadAssignment(), loadCoaches()]);
+        setIsOpen(false);
+        setSearch("");
         setConfirmingRemove(false);
         return;
       }
@@ -155,9 +193,9 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
         });
         if (changeRes.success) {
           setSuccess(changeRes.message || "Koç güncellendi.");
-          await loadAssignment();
-          setSelectedCoachId("");
-          setIsEditing(false);
+          await Promise.all([loadAssignment(), loadCoaches()]);
+          setIsOpen(false);
+          setSearch("");
           setConfirmingRemove(false);
           return;
         }
@@ -169,43 +207,56 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
     } catch {
       setError("Bir hata oluştu.");
     } finally {
-      setSubmitting(false);
+      setAssigningCoachId(null);
     }
   };
 
   const handleConfirmRemove = async () => {
-    if (!activeAssignment?.id) return;
-    setSubmitting(true);
+    if (!activeAssignment?.id || busy) return;
+    setRemoving(true);
     setError(null);
     setSuccess(null);
     try {
       const res = await removeAssignment(activeAssignment.id);
       if (res.success) {
         setActiveAssignment(null);
-        setSelectedCoachId("");
-        setIsEditing(false);
+        setIsOpen(false);
+        setSearch("");
         setConfirmingRemove(false);
         setSuccess(res.message || "Koç ataması kaldırıldı.");
-        await loadAssignment();
+        await Promise.all([loadAssignment(), loadCoaches()]);
       } else {
         setError(coachingActionError(res, "Koç kaldırılamadı."));
       }
     } catch {
       setError("Koç kaldırılırken bir hata oluştu.");
     } finally {
-      setSubmitting(false);
+      setRemoving(false);
     }
   };
 
   const coachName = assignmentCoachName(activeAssignment);
 
-  const selectableCoaches = coaches.filter(c => {
-    if (activeAssignment && c.id === activeAssignment.coach_id) return false;
-    return true;
-  });
+  const selectableCoaches = useMemo(() => {
+    const filtered = coaches.filter((c) => {
+      if (activeAssignment && c.id === activeAssignment.coach_id) return false;
+      return true;
+    });
+    return [...filtered].sort((a, b) => {
+      const aAvail = a.available_capacity > 0 ? 1 : 0;
+      const bAvail = b.available_capacity > 0 ? 1 : 0;
+      if (aAvail !== bAvail) return bAvail - aAvail;
+      return a.teacher_full_name.localeCompare(b.teacher_full_name, "tr");
+    });
+  }, [coaches, activeAssignment]);
 
-  const selectedCoach = coaches.find(c => c.id === selectedCoachId);
-  const canSubmitSelection = !!selectedCoach && selectedCoach.available_capacity > 0;
+  const visibleCoaches = useMemo(() => {
+    const q = trFold(search.trim());
+    if (!q) return selectableCoaches;
+    return selectableCoaches.filter((c) => trFold(c.teacher_full_name).includes(q));
+  }, [selectableCoaches, search]);
+
+  const showSearch = selectableCoaches.length >= 4;
 
   return (
     <div className="student-coach-section detail-item student-identity-item student-coach-item">
@@ -220,16 +271,23 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
         <div className="detail-content" style={{ flex: 1, minWidth: 0 }}>
           <div className="student-coach-label-row">
             <span className="detail-label">Koç</span>
-            {canManage && !loading && !isEditing && (
+            {canManage && !loading && (
               <button
+                ref={triggerRef}
                 type="button"
+                aria-haspopup="dialog"
+                aria-expanded={isOpen}
                 onClick={() => {
-                  setIsEditing(true);
+                  if (isOpen) {
+                    closePicker();
+                    return;
+                  }
+                  setIsOpen(true);
                   setConfirmingRemove(false);
                   setError(null);
                   setSuccess(null);
                 }}
-                className="student-coach-action-btn"
+                className={`student-coach-action-btn${isOpen ? " is-open" : ""}`}
               >
                 {activeAssignment ? "Değiştir" : "Ata"}
               </button>
@@ -248,175 +306,179 @@ export default function OgrenciKocAtama({ studentId, studentName }: OgrenciKocAt
       </div>
 
       {!loading && !activeAssignment && closedNote ? (
-        <div
-          style={{
-            marginTop: "6px",
-            fontSize: "11px",
-            color: "var(--ogd-warn-text, #92400e)",
-            textAlign: "left",
-            lineHeight: 1.35,
-          }}
-        >
-          {closedNote}
-        </div>
+        <div className="ogd-kp-note">{closedNote}</div>
       ) : null}
 
-      {canManage && !loading && isEditing && (
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            alignItems: "stretch",
-            gap: "6px",
-            marginTop: "8px",
-            paddingTop: "8px",
-            borderTop: "1px solid var(--ogd-border, #e2e8f0)",
-            width: "100%",
-          }}
+      {error && !isOpen && (
+        <div role="alert" className="ogd-kp-feedback is-err">
+          {error}
+        </div>
+      )}
+      {success && (
+        <div role="status" className="ogd-kp-feedback is-ok">
+          {success}
+        </div>
+      )}
+
+      {canManage && (
+        <FloatingMenu
+          open={isOpen}
+          anchorRef={triggerRef}
+          onClose={closePicker}
+          className="ogd-kp-menu"
+          minWidth={280}
+          align="end"
         >
-          <AuraSelect
-            id="ogd-coach-select"
-            ariaLabel="Koç seçimi"
-            value={selectedCoachId ? String(selectedCoachId) : ""}
-            disabled={submitting || selectableCoaches.length === 0}
-            placeholder={activeAssignment ? "Yeni koç seç..." : "Koç seç..."}
-            options={[
-              { value: "", label: activeAssignment ? "Yeni koç seç..." : "Koç seç..." },
-              ...selectableCoaches.map((coach) => {
-                const hasCapacity = coach.available_capacity > 0;
-                return {
-                  value: String(coach.id),
-                  label: `${coach.teacher_full_name}${hasCapacity ? ` (müsait: ${coach.available_capacity})` : " (kapasite dolu)"}`,
-                  disabled: !hasCapacity,
-                };
-              }),
-            ]}
-            onChange={(val) => setSelectedCoachId(val ? Number(val) : "")}
-          />
-
-          {selectableCoaches.length === 0 && (
-            <span style={{ fontSize: "11px", color: "var(--ogd-warn-text, #92400e)", textAlign: "center" }}>
-              {coaches.length === 0
-                ? "Sistemde aktif koç bulunamadı."
-                : activeAssignment
-                  ? "Değiştirilebilecek başka koç yok."
-                  : "Atanabilecek koç bulunamadı."}
-            </span>
-          )}
-
-          <div style={{ display: "flex", gap: "6px" }}>
-          <button
-              type="button"
-              onClick={handleAssign}
-              disabled={submitting || !canSubmitSelection}
-              className="ogd-btn ogd-btn-primary"
-              style={{ flex: 1, height: 32, padding: "0 10px", fontSize: 12 }}
-            >
-              {submitting
-                ? "..."
-                : activeAssignment
-                  ? "Değiştir"
-                  : "Ata"}
-            </button>
+          <div className="ogd-kp-head">
+            <div className="ogd-kp-head-copy">
+              <span className="ogd-kp-title">
+                {activeAssignment ? "Koç Değiştir" : "Koç Ata"}
+              </span>
+              <span className="ogd-kp-count">{selectableCoaches.length}</span>
+            </div>
             <button
               type="button"
-              onClick={() => {
-                setIsEditing(false);
-                setConfirmingRemove(false);
-                setSelectedCoachId("");
-                setError(null);
-              }}
-              disabled={submitting}
-              className="ogd-btn"
-              style={{ height: 32, padding: "0 10px", fontSize: 12 }}
+              className="ogd-kp-close"
+              onClick={closePicker}
+              disabled={busy}
+              aria-label="Kapat"
             >
-              Vazgeç
+              <X size={15} strokeWidth={2.2} />
             </button>
           </div>
 
-          {activeAssignment && !confirmingRemove && (
-            <button
-              type="button"
-              onClick={() => setConfirmingRemove(true)}
-              disabled={submitting}
-              style={{
-                padding: "5px 10px",
-                borderRadius: "8px",
-                border: "1px solid var(--ogd-danger-border, #fecaca)",
-                fontSize: "11.5px",
-                fontWeight: 600,
-                cursor: submitting ? "not-allowed" : "pointer",
-                background: "var(--ogd-surface-solid, #fff)",
-                color: "var(--ogd-danger, #b91c1c)",
-              }}
-            >
-              Koçu Kaldır
-            </button>
-          )}
-
-          {activeAssignment && confirmingRemove && (
-            <div
-              style={{
-                padding: "8px",
-                borderRadius: "8px",
-                background: "var(--ogd-danger-soft, #fef2f2)",
-                border: "1px solid var(--ogd-danger-border, #fecaca)",
-                display: "flex",
-                flexDirection: "column",
-                gap: "6px",
-              }}
-            >
-              <span style={{ fontSize: "11px", color: "var(--ogd-danger, #991b1b)", textAlign: "left", lineHeight: 1.35 }}>
-                <strong>{studentName}</strong> için koç ataması kaldırılsın mı? Önceki kayıtlar korunur.
-              </span>
-              <div style={{ display: "flex", gap: "6px" }}>
-                <button
-                  type="button"
-                  onClick={() => setConfirmingRemove(false)}
-                  disabled={submitting}
-                  style={{
-                    flex: 1,
-                    padding: "5px 8px",
-                    borderRadius: "6px",
-                    border: "1px solid var(--ogd-border-strong, #cbd5e1)",
-                    background: "var(--ogd-surface-solid, #fff)",
-                    color: "var(--ogd-text-2, #475569)",
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  İptal
-                </button>
-                <button
-                  type="button"
-                  onClick={handleConfirmRemove}
-                  disabled={submitting}
-                  style={{
-                    flex: 1,
-                    padding: "5px 8px",
-                    borderRadius: "6px",
-                    border: "none",
-                    background: "#dc2626",
-                    color: "#fff",
-                    fontSize: "11px",
-                    fontWeight: 600,
-                    cursor: "pointer",
-                  }}
-                >
-                  {submitting ? "..." : "Evet, Kaldır"}
-                </button>
-              </div>
+          {showSearch && (
+            <div className="ogd-kp-search-wrap">
+              <Search size={14} strokeWidth={2} className="ogd-kp-search-ico" aria-hidden />
+              <input
+                ref={searchRef}
+                type="search"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Koç ara..."
+                className="ogd-kp-search"
+                aria-label="Koç listesinde ara"
+              />
             </div>
           )}
-        </div>
-      )}
 
-      {error && (
-        <div role="alert" style={{ padding: "4px 12px 8px", fontSize: "11px", color: "var(--ogd-danger, #dc2626)", textAlign: "left" }}>{error}</div>
-      )}
-      {success && (
-        <div role="status" style={{ padding: "4px 12px 8px", fontSize: "11px", color: "var(--ogd-good, #059669)", textAlign: "left" }}>{success}</div>
+          {error && isOpen && (
+            <div role="alert" className="ogd-kp-inline-err">
+              {error}
+            </div>
+          )}
+
+          <div className="ogd-kp-list" role="listbox" aria-label="Koç listesi">
+            {visibleCoaches.length === 0 ? (
+              <div className="ogd-kp-empty">
+                {search.trim()
+                  ? `"${search.trim()}" ile eşleşen koç yok.`
+                  : coaches.length === 0
+                    ? "Sistemde aktif koç bulunamadı."
+                    : activeAssignment
+                      ? "Değiştirilebilecek başka koç yok."
+                      : "Atanabilecek koç bulunamadı."}
+              </div>
+            ) : (
+              visibleCoaches.map((coach) => {
+                const capacity = Math.max(0, coach.capacity || 0);
+                const used = Math.max(0, coach.current_student_count || 0);
+                const available = coach.available_capacity;
+                const hasCapacity = available > 0;
+                const tone = capacityTone(available, capacity);
+                const fillPct = capacity > 0 ? Math.min(100, Math.round((used / capacity) * 100)) : 0;
+                const isAssigning = assigningCoachId === coach.id;
+                const initials = getInitials(coach.teacher_ad || "", coach.teacher_soyad || "") || "?";
+
+                return (
+                  <button
+                    key={coach.id}
+                    type="button"
+                    role="option"
+                    aria-selected={false}
+                    aria-disabled={!hasCapacity || busy}
+                    disabled={!hasCapacity || busy}
+                    onClick={() => handleAssignCoach(coach)}
+                    className={`ogd-kp-row${!hasCapacity ? " is-full" : ""}${isAssigning ? " is-busy" : ""}`}
+                  >
+                    <span className={`ogd-kp-avatar${tone === "full" ? " is-full" : ""}`} aria-hidden>
+                      {coach.teacher_fotograf ? (
+                        <img src={coach.teacher_fotograf} alt="" />
+                      ) : (
+                        initials
+                      )}
+                    </span>
+
+                    <span className="ogd-kp-info">
+                      <span className="ogd-kp-name">{coach.teacher_full_name}</span>
+                      <span className="ogd-kp-cap-meta">
+                        <span>{capacity > 0 ? `${used}/${capacity} öğrenci` : `${used} öğrenci`}</span>
+                        {capacity > 0 && (
+                          <span className="ogd-kp-bar" aria-hidden>
+                            <span
+                              className={`ogd-kp-bar-fill is-${tone}`}
+                              style={{ width: `${fillPct}%` }}
+                            />
+                          </span>
+                        )}
+                      </span>
+                    </span>
+
+                    <span className={`ogd-kp-badge is-${tone}`}>
+                      {isAssigning ? (
+                        <Loader2 size={13} strokeWidth={2.4} className="ogd-kp-spin" aria-hidden />
+                      ) : hasCapacity ? (
+                        `${available} boş`
+                      ) : (
+                        "Dolu"
+                      )}
+                    </span>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {activeAssignment && (
+            <div className="ogd-kp-foot">
+              {!confirmingRemove ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmingRemove(true)}
+                  disabled={busy}
+                  className="ogd-kp-remove-btn"
+                >
+                  <UserMinus size={13.5} strokeWidth={2} aria-hidden />
+                  <span>Mevcut koçu kaldır ({coachName})</span>
+                </button>
+              ) : (
+                <div className="ogd-kp-confirm">
+                  <p>
+                    <strong>{studentName}</strong> için koç ataması kaldırılsın mı? Önceki kayıtlar korunur.
+                  </p>
+                  <div className="ogd-kp-confirm-actions">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingRemove(false)}
+                      disabled={busy}
+                      className="ogd-kp-confirm-btn"
+                    >
+                      İptal
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleConfirmRemove}
+                      disabled={busy}
+                      className="ogd-kp-confirm-btn is-danger"
+                    >
+                      {removing ? "Kaldırılıyor…" : "Evet, Kaldır"}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </FloatingMenu>
       )}
     </div>
   );

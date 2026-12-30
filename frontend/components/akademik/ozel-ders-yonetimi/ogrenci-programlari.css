@@ -65,8 +65,8 @@ html[data-admin-theme="dark"] .op-hub a:focus-visible {
   border-radius: 18px;
   border: 1px solid rgba(255, 255, 255, 0.95);
   background: var(--op-surface);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--op-shadow);
   color: inherit;
   font: inherit;
@@ -156,8 +156,8 @@ button.op-kpi-card.is-has-gap {
   gap: 10px;
   padding: 12px 14px;
   background: var(--op-surface);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.94);
   border-radius: 18px;
   box-shadow: var(--op-shadow);
@@ -367,8 +367,8 @@ button.op-kpi-card.is-has-gap {
 /* ----- 3. Varsayılan Görünüm: Modern Aura Liste (Tablo) ----- */
 .op-table-card {
   background: var(--op-surface);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.94);
   border-radius: 20px;
   box-shadow: var(--op-shadow);
@@ -730,8 +730,8 @@ button.op-kpi-card.is-has-gap {
   border-radius: 18px;
   border: 1px solid rgba(255, 255, 255, 0.94);
   background: var(--op-surface);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--op-shadow);
   min-width: 0;
   transition:

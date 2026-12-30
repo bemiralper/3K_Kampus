@@ -1000,16 +1000,16 @@ html[data-coach-theme="dark"] .scrm-insp-cta { background: #0284c7; }
 
 html:not([data-coach-theme="dark"]) .scrm-dock {
   background: var(--aura-glass-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--aura-glass-border);
   box-shadow: var(--aura-shadow-card);
 }
 
 html[data-coach-theme="dark"] .scrm-dock {
   background: var(--aura-glass-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--aura-glass-border);
   box-shadow: var(--aura-shadow-card);
 }
@@ -1233,8 +1233,8 @@ html:not([data-coach-theme="dark"]) .scrm-gcard {
   border-radius: 22px;
   border: 1px solid var(--aura-glass-border);
   background: var(--aura-glass-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--aura-shadow-card);
   cursor: pointer;
   overflow: hidden;
@@ -1253,8 +1253,8 @@ html[data-coach-theme="dark"] .scrm-gcard {
   border-radius: 22px;
   border: 1px solid var(--aura-glass-border);
   background: var(--aura-glass-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   box-shadow: var(--aura-shadow-card);
   cursor: pointer;
   overflow: hidden;
@@ -1458,8 +1458,8 @@ html[data-coach-theme="dark"] .scrm-gact-open:hover {
 /* Liste Satırları & Inspector — aynı cam aile */
 html:not([data-coach-theme="dark"]) .scrm-row {
   background: rgba(255, 255, 255, 0.84);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border-color: rgba(255, 255, 255, 0.92);
   box-shadow: 0 6px 20px -14px rgba(15, 27, 45, 0.18);
 }
@@ -1471,8 +1471,8 @@ html[data-coach-theme="dark"] .scrm-row {
 
 html:not([data-coach-theme="dark"]) .scrm-inspector {
   background: rgba(255, 255, 255, 0.86);
-  backdrop-filter: blur(22px) saturate(155%);
-  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border: 1px solid rgba(255, 255, 255, 0.95);
   box-shadow:
     0 20px 48px -26px rgba(15, 27, 45, 0.26),
@@ -1481,8 +1481,8 @@ html:not([data-coach-theme="dark"]) .scrm-inspector {
 
 html[data-coach-theme="dark"] .scrm-inspector {
   background: rgba(15, 23, 42, 0.78);
-  backdrop-filter: blur(22px) saturate(155%);
-  -webkit-backdrop-filter: blur(22px) saturate(155%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border: 1px solid rgba(255, 255, 255, 0.1);
   box-shadow: 0 24px 52px -24px rgba(0, 0, 0, 0.65);
 }
@@ -1586,8 +1586,8 @@ html[data-coach-theme="dark"] .scrm-reminder-pill {
 
 html:not([data-coach-theme="dark"]) .scrm-feed-shell {
   background: rgba(255, 255, 255, 0.72);
-  backdrop-filter: blur(20px) saturate(160%);
-  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border: 1px solid rgba(255, 255, 255, 0.94);
   box-shadow:
     0 14px 36px -22px rgba(15, 27, 45, 0.22),
@@ -1596,8 +1596,8 @@ html:not([data-coach-theme="dark"]) .scrm-feed-shell {
 
 html[data-coach-theme="dark"] .scrm-feed-shell {
   background: rgba(15, 23, 42, 0.68);
-  backdrop-filter: blur(20px) saturate(150%);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
+  backdrop-filter: blur(8px) saturate(115%);
+  -webkit-backdrop-filter: blur(8px) saturate(115%);
   border: 1px solid rgba(255, 255, 255, 0.09);
   box-shadow:
     0 16px 40px -22px rgba(0, 0, 0, 0.58),
@@ -2279,8 +2279,8 @@ html:not([data-coach-theme="dark"]) .scrm-tab {
     radial-gradient(ellipse 65% 28% at 0% 0%, rgba(2, 98, 167, 0.055), transparent 70%),
     radial-gradient(ellipse 55% 24% at 100% 0%, rgba(56, 189, 248, 0.07), transparent 68%),
     var(--aura-glass-bg);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--aura-glass-border);
   box-shadow: var(--aura-shadow-card);
 }
@@ -2454,8 +2454,8 @@ html[data-coach-theme="dark"] .scrm-inspector--compact .scrm-insp-cta {
     radial-gradient(ellipse 46% 30% at 0% 0%, rgba(2, 98, 167, 0.045), transparent 70%),
     radial-gradient(ellipse 40% 26% at 100% 0%, rgba(56, 189, 248, 0.06), transparent 68%),
     var(--aura-glass-bg) !important;
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid var(--aura-glass-border) !important;
   border-radius: 22px !important;
   box-shadow: var(--aura-shadow-card) !important;

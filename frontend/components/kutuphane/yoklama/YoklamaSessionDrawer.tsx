@@ -1,5 +1,6 @@
 "use client";
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useEffect, useMemo, useState } from "react";
 import {
   ArrowLeft,
@@ -214,8 +215,7 @@ export default function YoklamaSessionDrawer({
   }, [photoOpen, active?.profil_foto]);
 
   useEffect(() => {
-    const prev = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+        acquireScrollLock();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (confirmState) { setConfirmState(null); return; }
@@ -249,7 +249,7 @@ export default function YoklamaSessionDrawer({
     };
     window.addEventListener("keydown", onKey);
     return () => {
-      document.body.style.overflow = prev;
+      releaseScrollLock();
       window.removeEventListener("keydown", onKey);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -135,7 +135,7 @@ function resolvePortalLogoUrl(
 function AdaptiveStudentShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [railCollapsed, setRailCollapsed] = useState(false);
-  const { logout } = useAuth();
+  const { logout, user } = useAuth();
   const {
     identity,
     loading,
@@ -259,7 +259,7 @@ function AdaptiveStudentShell({ children }: { children: ReactNode }) {
     );
   }
 
-  if (identity.must_change_password) {
+  if (identity.must_change_password && !user?.impersonation?.active) {
     return (
       <div className="sp-root" data-sp-theme={resolvedTheme}>
         <FirstPasswordGate />

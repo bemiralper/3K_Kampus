@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AlertCircle, Calendar, Clock, FileText, Pencil, Plus, Save, Search, Tag, Trash2, X } from "lucide-react";
 import AppDatePicker from "@/components/ui/AppDatePicker";
+import { useModalScrollLock } from "@/hooks/useModalScrollLock";
 import "../../ogrenci-drawers-aura.css";
 import {
   DEFAULT_NOT_KATEGORILER,
@@ -207,16 +208,7 @@ export default function NotlarTab({ ogrenciId }: NotlarTabProps) {
     return () => window.removeEventListener("keydown", onKey);
   }, [deleteTarget, deleting, formOpen, historyNote, closeForm, closeHistory]);
 
-  useEffect(() => {
-    if (drawerOpen || deleteTarget) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [drawerOpen, deleteTarget]);
+  useModalScrollLock(drawerOpen || Boolean(deleteTarget));
 
   const grouped = useMemo(() => {
     const map = new Map<string, OgrenciNotItem[]>();

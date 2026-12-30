@@ -24,8 +24,8 @@
   border-radius: var(--prs-radius-md, 18px);
   background: var(--prs-glass, rgba(255, 255, 255, 0.86));
   box-shadow: var(--prs-shadow-tile, 0 10px 24px -14px rgba(15, 35, 68, 0.14));
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 .period { justify-content: space-between; padding: 12px 14px; color: var(--prs-text, #192f47); }
 .period strong { font-size: .9375rem; }

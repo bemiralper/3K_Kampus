@@ -11,6 +11,7 @@ import { ActiveKurumBranding } from "@/components/branding/KurumLogo";
 import { KurumProvider } from "@/lib/contexts/KurumContext";
 import { useAdminSidebarCollapse } from "@/hooks/useAdminSidebarCollapse";
 import { useAdminTheme } from "@/hooks/useAdminTheme";
+import { useModalScrollLock } from "@/hooks/useModalScrollLock";
 import "@/app/admin-aura-clay.css";
 
 export default function AppShell({ children }: { children: ReactNode }) {
@@ -41,10 +42,11 @@ export default function AppShell({ children }: { children: ReactNode }) {
     closeMobileDrawer();
   }, [pathname, closeMobileDrawer]);
 
-  // Global klavye kısayolu: [ (masaüstünde sidebar aç/kapat — Koç portalıyla aynı)
+  // Global klavye kısayolu: [ (Türkçe Q: ⌥8 / AltGr+8 — masaüstünde sidebar aç/kapat)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== "[" || !isDesktop || e.metaKey || e.ctrlKey || e.altKey) return;
+      const isBracketLeft = e.key === "[" && !e.metaKey && (!e.ctrlKey || e.altKey);
+      if (!isBracketLeft || !isDesktop) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase();
       if (tag === "input" || tag === "textarea" || tag === "select" || target?.isContentEditable) {
@@ -53,8 +55,8 @@ export default function AppShell({ children }: { children: ReactNode }) {
       e.preventDefault();
       toggleSidebar();
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("keydown", onKeyDown, true);
+    return () => window.removeEventListener("keydown", onKeyDown, true);
   }, [isDesktop, toggleSidebar]);
 
   useEffect(() => {
@@ -66,28 +68,7 @@ export default function AppShell({ children }: { children: ReactNode }) {
     return () => window.removeEventListener("keydown", onKey);
   }, [mobileDrawerOpen, closeMobileDrawer]);
 
-  useEffect(() => {
-    if (isDesktop || !mobileDrawerOpen) return;
-    const scrollY = window.scrollY;
-    const body = document.body;
-    const prev = {
-      overflow: body.style.overflow,
-      position: body.style.position,
-      top: body.style.top,
-      width: body.style.width,
-    };
-    body.style.overflow = "hidden";
-    body.style.position = "fixed";
-    body.style.top = `-${scrollY}px`;
-    body.style.width = "100%";
-    return () => {
-      body.style.overflow = prev.overflow;
-      body.style.position = prev.position;
-      body.style.top = prev.top;
-      body.style.width = prev.width;
-      window.scrollTo(0, scrollY);
-    };
-  }, [isDesktop, mobileDrawerOpen]);
+  useModalScrollLock(!isDesktop && mobileDrawerOpen);
 
   const shellClass = [
     "app-container",

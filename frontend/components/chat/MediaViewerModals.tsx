@@ -1,5 +1,6 @@
 "use client";
 
+import { acquireScrollLock, releaseScrollLock } from '@/hooks/useModalScrollLock';
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import {
@@ -92,11 +93,10 @@ export function PdfViewerModal({
         onClose();
       }
     };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+        acquireScrollLock();
     window.addEventListener("keydown", onKey, true);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       window.removeEventListener("keydown", onKey, true);
     };
   }, [onClose]);
@@ -239,11 +239,10 @@ export function ImageLightboxModal({
         reset();
       }
     };
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
+        acquireScrollLock();
     window.addEventListener("keydown", onKey, true);
     return () => {
-      document.body.style.overflow = prevOverflow;
+      releaseScrollLock();
       window.removeEventListener("keydown", onKey, true);
     };
   }, [onClose]);

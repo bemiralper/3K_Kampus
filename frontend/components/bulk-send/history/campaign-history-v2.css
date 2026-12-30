@@ -253,7 +253,7 @@ html[data-coach-theme="dark"] .cdl-drawer-root {
 .cdl-head-actions .cdl-btn:not(.cdl-btn-primary) {
   background: var(--cdl-glass-bg);
   border-color: var(--cdl-glass-border);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
 }
 
 .cdl-mode-switch {
@@ -265,7 +265,7 @@ html[data-coach-theme="dark"] .cdl-drawer-root {
   background: var(--cdl-glass-bg);
   border: 1px solid var(--cdl-glass-border);
   box-shadow: var(--cdl-glass-shadow);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
   align-self: flex-start;
   width: fit-content;
   max-width: 100%;
@@ -528,7 +528,7 @@ html[data-coach-theme="dark"] .cdl-btn-primary:hover:not(:disabled) {
   border: 1px solid var(--cdl-glass-border);
   border-radius: 18px;
   box-shadow: var(--cdl-glass-shadow);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
   overflow: hidden;
 }
 
@@ -611,7 +611,7 @@ button.cdl-metric:focus-visible {
   border: 1px solid var(--cdl-glass-border);
   border-radius: 18px;
   box-shadow: var(--cdl-glass-shadow);
-  backdrop-filter: blur(10px);
+  backdrop-filter: blur(8px);
   display: flex;
   flex-direction: column;
   min-width: 0;

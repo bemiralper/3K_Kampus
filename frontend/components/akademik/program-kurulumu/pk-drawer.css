@@ -49,8 +49,8 @@ html[data-admin-theme="dark"] .pk-board-drawer .ant-drawer-body {
   padding: 16px 20px;
   background: var(--aura-glass-strong, rgba(255, 255, 255, 0.94));
   border-bottom: 1px solid var(--aura-border, var(--pk-border));
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   flex-shrink: 0;
 }
 
@@ -163,8 +163,8 @@ html[data-admin-theme="dark"] .pk-board-drawer .ant-drawer-body {
   background: var(--aura-glass-bg, rgba(255, 255, 255, 0.88));
   border: 1px solid var(--aura-glass-border, rgba(255, 255, 255, 0.96));
   box-shadow: var(--aura-shadow-card);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   min-width: 0;
 }
 
@@ -303,8 +303,8 @@ html[data-admin-theme="dark"] .pk-board-drawer .ant-drawer-body {
   background: var(--aura-glass-bg, rgba(255, 255, 255, 0.9));
   border: 1px solid var(--aura-glass-border, rgba(255, 255, 255, 0.96));
   box-shadow: var(--aura-shadow-card);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .pk-bd-day-card.is-error {
@@ -542,8 +542,8 @@ html[data-admin-theme="dark"] .pk-board-drawer .ant-drawer-body {
   border: 1px solid var(--aura-glass-border, rgba(255, 255, 255, 0.96));
   border-radius: 24px;
   box-shadow: var(--aura-shadow-card);
-  backdrop-filter: blur(18px);
-  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   overflow: hidden;
 }
 
@@ -1020,8 +1020,8 @@ html[data-admin-theme="dark"] .pk-menu-ico.is-danger {
   border: 1px solid var(--aura-glass-border, var(--pk-border));
   border-radius: 18px;
   box-shadow: var(--aura-shadow-card);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .pk-footer-hint {

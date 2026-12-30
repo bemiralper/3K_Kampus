@@ -581,19 +581,21 @@ export default function Topbar({
     setShowCommandPalette(true);
   }, []);
 
-  // ⌘K / Ctrl+K (büyük/küçük harf duyarsız) + mobil alt nav "Ara"
+  // ⌘K / Ctrl+K (klavye düzeni & Caps Lock duyarsız, capture phase) + mobil alt nav "Ara"
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+      const isK = e.key.toLowerCase() === "k" || e.code === "KeyK";
+      if ((e.metaKey || e.ctrlKey) && !e.altKey && isK) {
         e.preventDefault();
+        e.stopPropagation();
         setShowCommandPalette((prev) => !prev);
       }
     };
     const handleAdminSearch = () => openCommandPalette();
-    document.addEventListener("keydown", handleKeyDown);
+    window.addEventListener("keydown", handleKeyDown, true);
     window.addEventListener("admin-open-command-palette", handleAdminSearch);
     return () => {
-      document.removeEventListener("keydown", handleKeyDown);
+      window.removeEventListener("keydown", handleKeyDown, true);
       window.removeEventListener("admin-open-command-palette", handleAdminSearch);
     };
   }, [openCommandPalette]);
@@ -637,7 +639,7 @@ export default function Topbar({
                 type="button"
                 onClick={openCommandPalette}
                 title={`Öğrenci veya sayfa ara (${shortcutLabel})`}
-                aria-label="Hızlı arama ve komut paletini aç"
+                aria-label={`Öğrenci veya sayfa ara ${shortcutLabel} — komut paletini aç`}
               >
                 <Search size={15} strokeWidth={2} aria-hidden />
                 <span className="cmd-trigger-text">Öğrenci veya sayfa ara…</span>
@@ -681,6 +683,8 @@ export default function Topbar({
               user={user}
               profileHref="/admin/profil"
               onLogout={handleLogout}
+              theme={theme}
+              onToggleTheme={onToggleTheme}
             />
           </div>
         </div>

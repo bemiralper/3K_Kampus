@@ -332,6 +332,11 @@ class BirebirDersOturumu(models.Model):
             models.Index(fields=['ogrenci', 'session_date']),
             models.Index(fields=['kurum', 'sube', 'session_date']),
             models.Index(fields=['telafi_durumu', 'session_date']),
+            models.Index(
+                fields=['kurum', 'sube', 'durum', 'session_date'],
+                condition=models.Q(is_active=True),
+                name='od_oturum_act_k_s_d_dt_idx',
+            ),
         ]
         constraints = [
             models.UniqueConstraint(
