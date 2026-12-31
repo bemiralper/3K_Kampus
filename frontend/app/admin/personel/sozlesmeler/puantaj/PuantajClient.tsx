@@ -908,7 +908,7 @@ export default function MaasBordrosuClient({
           </div>
         </article>
         <article className={styles.kpi}>
-          <div className={styles.kpiLabel}>Ders Saati</div>
+          <div className={styles.kpiLabel}>Ders Adedi</div>
           <div className={styles.kpiValue}>{stats ? stats.toplam_ders_saat : '—'}</div>
           <div className={styles.kpiFoot}>Ücretli yoklama · manuel düzeltilebilir</div>
         </article>
@@ -1065,8 +1065,9 @@ export default function MaasBordrosuClient({
                   </div>
                   <p className={styles.metaLine}>
                     Sabit {fmtPara(h.sabit_maas)}
-                    {h.ders_basi_ucret > 0 ? ` · ${h.toplam_ders_saati || 0} sa × ${fmtKurus(h.ders_basi_ucret)}` : ''}
-                    {eklerToplam(h) > 0 ? ` · Ek ${fmtPara(eklerToplam(h))}` : ''}
+                    {h.ders_basi_ucret > 0 ? ` · ${h.toplam_ders_saati || 0} ders × ${fmtKurus(h.ders_basi_ucret)}` : ''}
+                    {(h.ozel_ders_hakedis_toplam || 0) > 0 ? ` · Özel ders ${fmtPara(h.ozel_ders_hakedis_toplam || 0)}` : ''}
+                    {(eklerToplam(h) - (h.ozel_ders_hakedis_toplam || 0)) > 0 ? ` · Ek ${fmtPara(eklerToplam(h) - (h.ozel_ders_hakedis_toplam || 0))}` : ''}
                     {h.avans > 0 ? ` · Avans ${fmtPara(h.avans)}` : ''}
                     {h.kesintiler > 0 ? ` · Kesinti ${fmtPara(h.kesintiler)}` : ''}
                   </p>
@@ -1143,17 +1144,39 @@ export default function MaasBordrosuClient({
                           {h.ders_ucreti_toplam > 0 ? (
                             <>
                               <div>{fmtPara(h.ders_ucreti_toplam)}</div>
-                              <small className={styles.subNum}>{h.toplam_ders_saati} sa</small>
+                              <small className={styles.subNum}>
+                                {h.toplam_ders_saati} ders × {fmtPara(h.ders_basi_ucret)}
+                              </small>
                             </>
-                          ) : (h.yoklama_ders_saati || 0) > 0 && h.ders_basi_ucret > 0 ? (
-                            <small className={styles.suggestHint}>Yoklama: {h.yoklama_ders_saati} sa</small>
-                          ) : (h.planlanan_ders_saati || 0) > 0 && h.ders_basi_ucret > 0 ? (
-                            <small className={styles.suggestHint}>Prog: {h.planlanan_ders_saati} sa</small>
+                          ) : h.ders_basi_ucret > 0 ? (
+                            <>
+                              <small className={styles.subNum}>{fmtPara(h.ders_basi_ucret)}/ders</small>
+                              {(h.yoklama_ders_saati || 0) > 0 ? (
+                                <small className={styles.suggestHint}>Yoklama: {h.yoklama_ders_saati} ders</small>
+                              ) : (h.planlanan_ders_saati || 0) > 0 ? (
+                                <small className={styles.suggestHint}>Prog: {h.planlanan_ders_saati} ders</small>
+                              ) : (
+                                <small className={styles.muted}>0 ders</small>
+                              )}
+                            </>
+                          ) : h.sozlesme_turu === 'KARMA' || h.sozlesme_turu === 'DERS_UCRETLI' ? (
+                            <small className={styles.miniTagBad}>Ücret tanımsız</small>
                           ) : (
                             <span className={styles.muted}>—</span>
                           )}
                         </td>
-                        <td className={styles.numCol}>{eklerToplam(h) > 0 ? fmtPara(eklerToplam(h)) : <span className={styles.muted}>—</span>}</td>
+                        <td className={styles.numCol}>
+                          {eklerToplam(h) > 0 ? (
+                            <>
+                              <div>{fmtPara(eklerToplam(h))}</div>
+                              {(h.ozel_ders_hakedis_toplam || 0) > 0 && (
+                                <small className={styles.subNum}>Özel: {fmtPara(h.ozel_ders_hakedis_toplam || 0)}</small>
+                              )}
+                            </>
+                          ) : (
+                            <span className={styles.muted}>—</span>
+                          )}
+                        </td>
                         <td className={`${styles.numCol} ${totalDed > 0 ? styles.neg : ''}`}>{totalDed > 0 ? `−${fmtPara(totalDed)}` : <span className={styles.muted}>—</span>}</td>
                         <td className={`${styles.numCol} ${styles.net}`}>{fmtPara(h.net_hakedis)}</td>
                         <td>

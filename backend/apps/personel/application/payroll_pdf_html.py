@@ -118,7 +118,7 @@ def _bordro_detail_body(hakedis, hesaplar: list[dict[str, Any]]) -> str:
         hours = f'{Decimal(str(hakedis.toplam_ders_saati)).normalize():f}'.replace('.', ',')
         rows.append(
             f'<tr><td>Ders Ücreti</td>'
-            f'<td class="m">{esc(hours)} saat × {fmt_tl(hakedis.ders_basi_ucret, fixed=True, suffix="TL")}</td>'
+            f'<td class="m">{esc(hours)} ders × {fmt_tl(hakedis.ders_basi_ucret, fixed=True, suffix="TL")}</td>'
             f'<td class="n">{fmt_tl(hakedis.ders_ucreti_toplam, fixed=True, suffix="TL")}</td></tr>'
         )
     if hakedis.prim != 0:
@@ -134,7 +134,7 @@ def _bordro_detail_body(hakedis, hesaplar: list[dict[str, Any]]) -> str:
         )
 
     for row in hakedis.birebir_hakedisler.filter(durum='BORDOYA_ISLENDI').select_related('ders'):
-        unit = {'SAAT_BASI': ' / saat', 'DERS_BASI': ' / ders'}.get(row.hesap_detayi.get('ucret_tipi'), '')
+        unit = {'SAAT_BASI': ' / ders', 'DERS_BASI': ' / ders'}.get(row.hesap_detayi.get('ucret_tipi'), '')
         paid_minutes = row.hesap_detayi.get('ucretli_dakika', row.sure_dk)
         duration = f'{row.sure_dk} dk' if paid_minutes == row.sure_dk else f'{row.sure_dk} dk ({paid_minutes} dk ücretli)'
         desc = f'{row.tarih:%d.%m.%Y} · {row.ders.ad} · {duration} · {fmt_tl(row.birim_ucret, fixed=True, suffix="TL")}{unit}'

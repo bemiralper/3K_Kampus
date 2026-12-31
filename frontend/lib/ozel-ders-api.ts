@@ -1260,6 +1260,7 @@ export async function bulkRecalculateHakedis(params: {
   yil: number;
   ay: number;
   ogretmen_id?: number;
+  include_all_open?: boolean;
 }) {
   const res = await apiFetch<BulkRecalculateResult>(
     `${BASE}/hakedis/toplu-hesapla/`,

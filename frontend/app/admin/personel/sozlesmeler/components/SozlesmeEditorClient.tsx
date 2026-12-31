@@ -251,10 +251,6 @@ function SozlesmeOzetiPanel({
               <span className="sozlesme-editor__ozet-value">{fmtTLDec(ozet.gunluk_ucret)}</span>
             </div>
             <div className="sozlesme-editor__ozet-row">
-              <span className="sozlesme-editor__ozet-label">Saatlik Ücret</span>
-              <span className="sozlesme-editor__ozet-value">{fmtTLDec(ozet.saatlik_ucret)}</span>
-            </div>
-            <div className="sozlesme-editor__ozet-row">
               <span className="sozlesme-editor__ozet-label">Plan dönemi ortalaması</span>
               <span className="sozlesme-editor__ozet-value">{fmtTL(ozet.tahmini_aylik_maliyet)}</span>
             </div>
@@ -845,7 +841,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
   const addDersUcret = () => {
     const row: DersUcret = {
       brans_id: null,
-      ucret_tipi: 'SAAT_BASI' as UcretTipi,
+      ucret_tipi: 'DERS_BASI' as UcretTipi,
       birim_ucret: 0,
       haftalik_saat: 0,
       min_saat: null,
@@ -1263,12 +1259,11 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                           id="se-ders-ucret-tipi"
                           ariaLabel="Ders Ücret Tipi"
                           fullWidth
-                          value={form.ders_ucret_tipi || ''}
-                          placeholder="Seçiniz..."
+                          value={form.ders_ucret_tipi === 'SAAT_BASI' ? 'DERS_BASI' : (form.ders_ucret_tipi || 'DERS_BASI')}
+                          placeholder="Ders Başı"
                           onChange={(val) => patchForm({ ders_ucret_tipi: val })}
                           options={[
-                            { value: '', label: 'Seçiniz...' },
-                            ...((helper?.ders_ucret_tipleri || helper?.ucret_tipleri || []).map((t) => ({
+                            ...((helper?.ders_ucret_tipleri || [{ value: 'DERS_BASI', label: 'Ders Başı' }]).map((t) => ({
                               value: t.value,
                               label: t.label,
                             }))),

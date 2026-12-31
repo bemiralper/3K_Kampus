@@ -9,12 +9,12 @@ from django.db import transaction
 
 from django.db.models import Q, Sum, Count, Exists, Max, Min, OuterRef, Prefetch, Value
 from django.db.models.functions import Concat
-from decimal import Decimal
+from decimal import Decimal, ROUND_HALF_UP
 
 from apps.personel.domain.sozlesme_models import (
-    PersonelSozlesme, DersUcretTanim, AylikHakedis, AvansKaydi,
+    PersonelSozlesme, DersUcretTanim, DersUcretTipi, AylikHakedis, AvansKaydi,
     UcretDonemi, MaasPlaniSatiri, SozlesmeMesaiSaati, SozlesmeMadde,
-    SozlesmeDurumu, HakedisDurumu,
+    SozlesmeDurumu, SozlesmeTuru, HakedisDurumu,
 )
 from apps.personel.application.contract_calc_service import (
     apply_computed_totals,
@@ -58,12 +58,51 @@ def _parse_time(val):
     return dt_time(int(parts[0]), int(parts[1]))
 
 
-def load_payable_attended_lesson_counts(rows):
-    """İşlenen ve hakedişe dahil (payable=True) ders oturumu sayısını hesaplar.
+def _resolve_contract_lesson_rate(sozlesme) -> Decimal:
+    """Sözleşmeden sınıf/ders birim ücretini güvenli biçimde çözer.
+
+    - ders_ucreti_aktif=False ve TAM_ZAMANLI ise 0 döner (bayat tarife satırı yanlış uygulanmaz).
+    - Ana ders_birim_ucret > 0 ise önceliklidir.
+    - Değilse branşsız genel satır veya tekil benzersiz ücret kullanılır.
+    """
+    if not sozlesme.ders_ucreti_aktif and sozlesme.sozlesme_turu == SozlesmeTuru.TAM_ZAMANLI:
+        return Decimal('0.00')
+    if sozlesme.ders_birim_ucret and sozlesme.ders_birim_ucret > 0:
+        return Decimal(str(sozlesme.ders_birim_ucret))
+    if not sozlesme.ders_ucreti_aktif:
+        return Decimal('0.00')
+    rows = [r for r in sozlesme.ders_ucretleri.order_by('id') if r.birim_ucret and r.birim_ucret > 0]
+    if not rows:
+        return Decimal('0.00')
+    generic = [r for r in rows if r.brans_id is None]
+    if generic:
+        return Decimal(str(generic[0].birim_ucret))
+    unique_rates = {Decimal(str(r.birim_ucret)) for r in rows}
+    if len(unique_rates) == 1:
+        return next(iter(unique_rates))
+    return Decimal('0.00')
+
+
+def _session_duration_minutes(start_time, end_time, duration_minutes) -> int:
+    if duration_minutes:
+        return int(duration_minutes)
+    if start_time and end_time:
+        from datetime import datetime
+        s = datetime.combine(date.today(), start_time)
+        e = datetime.combine(date.today(), end_time)
+        return max(int((e - s).total_seconds() // 60), 0)
+    return 0
+
+
+def load_payable_attended_lesson_stats(rows):
+    """İşlenen ve hakedişe dahil (payable=True) ders saati ve yoklama takip bilgisini döner.
 
     - PRIVATE oturumlar hariçtir (birebir özel dersler ozel_ders modülünden gelir).
     - PRESENT durumunda ogretmen_id, SUBSTITUTE durumunda substitute_ogretmen_id sayılır.
-    - PENDING/ABSENT ve CANCELLED/POSTPONED/NO_SHOW oturumlar sayılmaz.
+    - Tüm sözleşmeler ders başı (1 oturum = 1 ders) esasıyla sayılır; KARMA/TAM_ZAMANLI için
+      dersin en az yarısı mesai saati dışındaysa sayılır.
+    - has_marked: o ay bu öğretmen için en az bir yoklama kararı (PRESENT/SUBSTITUTE/ABSENT/payable=False)
+      bulunup bulunmadığını gösterir; 2→0 düzeltmesinde bayat adedi güvenle sıfırlamak için kullanılır.
     """
     from apps.academic.domain.lesson_session import (
         LessonSession, SessionKind, SessionStatus, TeacherAttendanceStatus,
@@ -78,7 +117,7 @@ def load_payable_attended_lesson_counts(rows):
     sube_ids = {h.sozlesme.sube_id for h in items if h.sozlesme.sube_id}
     teacher_ids = {h.sozlesme.personel_id for h in items if h.sozlesme.personel_id}
     if not (periods and ey_ids and teacher_ids):
-        return {h.pk: 0 for h in items}
+        return {h.pk: {'units': Decimal('0.0'), 'has_marked': False} for h in items}
 
     date_q = Q()
     for yil, ay in periods:
@@ -88,51 +127,94 @@ def load_payable_attended_lesson_counts(rows):
 
     qs = LessonSession.objects.filter(
         is_active=True,
-        payable=True,
         egitim_yili_id__in=ey_ids,
-        status__in=(SessionStatus.SCHEDULED, SessionStatus.IN_PROGRESS, SessionStatus.COMPLETED),
         session_kind__in=(SessionKind.REGULAR, SessionKind.MAKEUP, SessionKind.EXTRA),
     ).filter(date_q).filter(
-        Q(teacher_attendance=TeacherAttendanceStatus.PRESENT, ogretmen_id__in=teacher_ids)
-        | Q(
-            teacher_attendance=TeacherAttendanceStatus.SUBSTITUTE,
-            substitute_ogretmen_id__in=teacher_ids,
-        )
+        Q(ogretmen_id__in=teacher_ids) | Q(substitute_ogretmen_id__in=teacher_ids)
     )
     if sube_ids:
         qs = qs.filter(Q(sinif__sube_id__in=sube_ids) | Q(sinif__isnull=True, term__sube_id__in=sube_ids))
 
-    # (sube_id, egitim_yili_id, teacher_id, yil, ay) -> list[session_date]
-    sessions_by_key = {}
+    payable_by_key = {}
+    marked_by_key = {}
+    payable_statuses = {SessionStatus.SCHEDULED, SessionStatus.IN_PROGRESS, SessionStatus.COMPLETED}
     for (
         sinif_sube_id, term_sube_id, ey_id, s_date,
-        t_att, ogretmen_id, sub_id,
+        status, payable, t_att, ogretmen_id, sub_id,
+        start_time, end_time, dur_min,
     ) in qs.values_list(
         'sinif__sube_id', 'term__sube_id', 'egitim_yili_id', 'session_date',
-        'teacher_attendance', 'ogretmen_id', 'substitute_ogretmen_id',
+        'status', 'payable', 'teacher_attendance', 'ogretmen_id', 'substitute_ogretmen_id',
+        'start_time', 'end_time', 'duration_minutes',
     ):
-        credit_teacher = (
-            sub_id if t_att == TeacherAttendanceStatus.SUBSTITUTE and sub_id else ogretmen_id
-        )
         eff_sube = sinif_sube_id if sinif_sube_id is not None else term_sube_id
+        # Yoklama kararı işlenmiş mi? (2→0 geri çekilmelerini yakalamak için)
+        if t_att in (
+            TeacherAttendanceStatus.PRESENT,
+            TeacherAttendanceStatus.SUBSTITUTE,
+            TeacherAttendanceStatus.ABSENT,
+        ) or not payable:
+            if ogretmen_id:
+                mkey = (eff_sube, ey_id, ogretmen_id, s_date.year, s_date.month)
+                marked_by_key.setdefault(mkey, []).append(s_date)
+            if t_att == TeacherAttendanceStatus.SUBSTITUTE and sub_id:
+                skey = (eff_sube, ey_id, sub_id, s_date.year, s_date.month)
+                marked_by_key.setdefault(skey, []).append(s_date)
+
+        if not payable or status not in payable_statuses:
+            continue
+        if t_att == TeacherAttendanceStatus.PRESENT and ogretmen_id:
+            credit_teacher = ogretmen_id
+        elif t_att == TeacherAttendanceStatus.SUBSTITUTE and sub_id:
+            credit_teacher = sub_id
+        else:
+            continue
         key = (eff_sube, ey_id, credit_teacher, s_date.year, s_date.month)
-        sessions_by_key.setdefault(key, []).append(s_date)
+        mins = _session_duration_minutes(start_time, end_time, dur_min)
+        payable_by_key.setdefault(key, []).append((s_date, start_time, end_time, mins))
+
+    from apps.ozel_ders.services.ucret_engine import _outside_mesai_minutes
+
+    contract_ids = {h.sozlesme_id for h in items if h.sozlesme_id}
+    contracts_by_id = {
+        obj.pk: obj
+        for obj in PersonelSozlesme.objects.filter(pk__in=contract_ids).prefetch_related('mesai_saatleri')
+    } if contract_ids else {}
 
     result = {}
     for h in items:
-        c = h.sozlesme
+        c = contracts_by_id.get(h.sozlesme_id, h.sozlesme)
         key = (c.sube_id, c.egitim_yili_id, c.personel_id, h.yil, h.ay)
-        dates = sessions_by_key.get(key)
-        if not dates:
-            result[h.pk] = 0
-            continue
         m_start = date(h.yil, h.ay, 1)
         m_end = date(h.yil, h.ay, calendar.monthrange(h.yil, h.ay)[1])
         eff_start = max(m_start, c.baslangic_tarihi) if c.baslangic_tarihi else m_start
         eff_end = c.fesih_tarihi or c.bitis_tarihi
         eff_end = min(m_end, eff_end) if eff_end else m_end
-        result[h.pk] = sum(1 for d in dates if eff_start <= d <= eff_end)
+
+        has_marked = any(eff_start <= d <= eff_end for d in marked_by_key.get(key, ()))
+        entries = [e for e in payable_by_key.get(key, ()) if eff_start <= e[0] <= eff_end]
+        if not entries:
+            result[h.pk] = {'units': Decimal('0.0'), 'has_marked': has_marked}
+            continue
+
+        check_mesai = c.sozlesme_turu != SozlesmeTuru.DERS_UCRETLI
+        payable_sessions = 0
+        for s_date, s_start, s_end, mins in entries:
+            if check_mesai and s_start and s_end and mins > 0:
+                outside = _outside_mesai_minutes(c, s_date, s_start, s_end, mins)
+                if outside > 0 and outside * 2 >= mins:
+                    payable_sessions += 1
+            else:
+                payable_sessions += 1
+
+        units = Decimal(str(payable_sessions)).quantize(Decimal('0.1'), rounding=ROUND_HALF_UP)
+        result[h.pk] = {'units': units, 'has_marked': has_marked}
     return result
+
+
+def load_payable_attended_lesson_counts(rows):
+    """Geriye uyumlu yardımcı: bordro satırı -> ücretli işlenen ders/saat (float)."""
+    return {pk: float(stat['units']) for pk, stat in load_payable_attended_lesson_stats(rows).items()}
 
 
 class SozlesmeRepository:
@@ -390,14 +472,18 @@ class HakedisRepository:
         return self.get_by_id(hakedis.pk)
 
     @classmethod
-    def validate_contract_month(cls, sozlesme, yil, ay, *, require_active_personel=True):
+    def validate_contract_month(
+        cls, sozlesme, yil, ay, *, require_active_personel=True, allow_terminated_within_period=False,
+    ):
         """Bordro/avans için sözleşme ve takvim ayı bütünlüğünü tek noktada doğrula."""
         start, end = cls.month_bounds(int(yil), int(ay))
-        if sozlesme.durum != SozlesmeDurumu.AKTIF:
+        allowed = (SozlesmeDurumu.AKTIF, SozlesmeDurumu.FESHEDILDI) if allow_terminated_within_period else (SozlesmeDurumu.AKTIF,)
+        if sozlesme.durum not in allowed:
             raise ValueError('Sözleşme aktif olmadığı için bu ayda işlem yapılamaz.')
         if require_active_personel and not sozlesme.personel.aktif_mi:
             raise ValueError('Personel pasif olduğu için bordro veya avans işlemi yapılamaz.')
-        if sozlesme.baslangic_tarihi > end or sozlesme.bitis_tarihi < start:
+        eff_end = sozlesme.fesih_tarihi or sozlesme.bitis_tarihi if sozlesme.durum == SozlesmeDurumu.FESHEDILDI else sozlesme.bitis_tarihi
+        if sozlesme.baslangic_tarihi > end or eff_end < start:
             raise ValueError('Sözleşme bu ay için aktif değil.')
         return start, end
 
@@ -521,16 +607,17 @@ class HakedisRepository:
         return date(yil, ay, 1), date(yil, ay, calendar.monthrange(yil, ay)[1])
 
     @transaction.atomic
-    def prepare_month(self, sozlesme, yil, ay):
+    def prepare_month(self, sozlesme, yil, ay, *, allow_terminated_within_period=False):
         """Tek hesap yolu. Sözleşme kilidi, ilk bordro oluşumunu da serileştirir."""
         self.month_bounds(yil, ay)
         s = PersonelSozlesme.objects.select_for_update().select_related('personel').get(pk=sozlesme.pk)
-        self.validate_contract_month(s, yil, ay)
+        self.validate_contract_month(
+            s, yil, ay, allow_terminated_within_period=allow_terminated_within_period,
+        )
         h = AylikHakedis.objects.select_for_update().filter(sozlesme=s, yil=yil, ay=ay).first()
         if h and h.durum != HakedisDurumu.HESAPLANDI:
             return h, False
-        row = s.ders_ucretleri.first()
-        rate = s.ders_birim_ucret if s.ders_birim_ucret > 0 else (row.birim_ucret if row else Decimal('0'))
+        rate = _resolve_contract_lesson_rate(s)
         salary = self._get_donemsel_maas(s, yil, ay)
         changed = h is None
         if h is None:
@@ -540,11 +627,11 @@ class HakedisRepository:
                 setattr(h, key, value)
                 changed = True
         if rate > 0:
-            attended = load_payable_attended_lesson_counts([h]).get(h.pk, 0)
-            if attended > 0:
-                attended_dec = Decimal(str(attended))
-                if h.toplam_ders_saati != attended_dec:
-                    h.toplam_ders_saati = attended_dec
+            stat = load_payable_attended_lesson_stats([h]).get(h.pk, {'units': Decimal('0.0'), 'has_marked': False})
+            units = stat['units']
+            if units > 0 or stat['has_marked']:
+                if h.toplam_ders_saati != units:
+                    h.toplam_ders_saati = units
                     changed = True
         if changed:
             h.hesapla()

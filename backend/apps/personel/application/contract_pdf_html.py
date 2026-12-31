@@ -160,11 +160,11 @@ def build_personel_sozlesme_html(data: dict) -> str:
             f'<div class="kpi-val">{fmt_tl(data.get("toplam_sozlesme_bedeli") or 0)}</div></div>'
         )
     else:
-        fee_labels = {'SAAT_BASI': 'Saat başı', 'DERS_BASI': 'Ders başı', 'AYLIK_PAKET': 'Aylık paket'}
+        fee_labels = {'SAAT_BASI': 'Ders başı', 'DERS_BASI': 'Ders başı', 'AYLIK_PAKET': 'Aylık paket'}
         rate = data.get('ders_birim_ucret')
         kpi_cards.append(
             f'<div class="kpi"><div class="kpi-lbl">Ücret Tipi</div>'
-            f'<div class="kpi-val" style="font-size:8.6pt;">{esc(fee_labels.get(data.get("ders_ucret_tipi")))}</div></div>'
+            f'<div class="kpi-val" style="font-size:8.6pt;">{esc(fee_labels.get(data.get("ders_ucret_tipi"), "Ders başı"))}</div></div>'
         )
         kpi_cards.append(
             f'<div class="kpi is-accent"><div class="kpi-lbl">Birim Ücret</div>'
@@ -224,10 +224,10 @@ def build_personel_sozlesme_html(data: dict) -> str:
     # Ders ücreti
     ders_html = ''
     if tur_raw in ('DERS_UCRETLI', 'KARMA') or data.get('ders_ucreti_aktif') or data.get('ders_ucretleri'):
-        fee_labels = {'SAAT_BASI': 'Saat başı', 'DERS_BASI': 'Ders başı', 'AYLIK_PAKET': 'Aylık paket'}
+        fee_labels = {'SAAT_BASI': 'Ders başı', 'DERS_BASI': 'Ders başı', 'AYLIK_PAKET': 'Aylık paket'}
         rate = data.get('ders_birim_ucret')
         fee_items = [
-            f'<tr><td><strong>Genel tarife</strong></td><td>{esc(fee_labels.get(data.get("ders_ucret_tipi")))}</td>'
+            f'<tr><td><strong>Genel tarife</strong></td><td>{esc(fee_labels.get(data.get("ders_ucret_tipi"), "Ders başı"))}</td>'
             f'<td class="n">{fmt_tl(rate, fixed=True) if rate else "Tanımlı değil"}</td><td class="m">—</td></tr>'
         ]
         for fee in data.get('ders_ucretleri') or []:

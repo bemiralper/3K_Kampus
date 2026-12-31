@@ -376,3 +376,182 @@ class BordroCommandCenterTests(TestCase):
         from pathlib import Path
         prod_text = (Path(__file__).resolve().parents[3] / 'config' / 'settings' / 'production.py').read_text()
         self.assertIn("'PERSONEL_BORDRO_FINANS_MODELA_ENABLED', '1'", prod_text)
+
+    def test_hourly_lesson_pay_resets_when_revoked_and_ignores_inactive_rate(self):
+        from apps.academic.domain.lesson_session import (
+            LessonSession, SessionKind, SessionStatus, TeacherAttendanceStatus,
+        )
+        from apps.personel.domain.sozlesme_models import DersUcretTanim, DersUcretTipi
+        from apps.personel.infrastructure.sozlesme_repository import HakedisRepository
+
+        self.c1.ders_birim_ucret = Decimal('600.00')
+        self.c1.ders_ucreti_aktif = True
+        self.c1.ders_ucret_tipi = DersUcretTipi.SAAT_BASI
+        self.c1.save(update_fields=['ders_birim_ucret', 'ders_ucreti_aktif', 'ders_ucret_tipi'])
+
+        term = Term.objects.filter(kurum=self.kurum).first()
+        slot = TimeSlot.objects.filter(schedule_template__kurum=self.kurum).first()
+        sinif = Sinif.objects.filter(kurum=self.kurum).first()
+        ders = Ders.objects.filter(kurum=self.kurum).first()
+
+        # Legacy SAAT_BASI contract is now evaluated strictly as DERS_BASI (1 session = 1 ders)
+        sess = LessonSession.objects.create(
+            egitim_yili=self.ey, term=term, timeslot=slot,
+            session_date=date(2026, 12, 14), start_time=time(9, 0), end_time=time(9, 40),
+            sinif=sinif, ders=ders, ogretmen=self.p1,
+            session_kind=SessionKind.REGULAR, status=SessionStatus.SCHEDULED,
+            teacher_attendance=TeacherAttendanceStatus.PRESENT, payable=True,
+        )
+        repo = HakedisRepository()
+        h1, _ = repo.prepare_month(self.c1, 2026, 12)
+        self.assertEqual(h1.toplam_ders_saati, Decimal('1.0'))
+        self.assertEqual(h1.ders_ucreti_toplam, Decimal('600.00'))
+
+        # Flip to ABSENT / payable=False -> attended drops 1.0 -> 0.0 and MUST reset!
+        sess.teacher_attendance = TeacherAttendanceStatus.ABSENT
+        sess.status = SessionStatus.NO_SHOW
+        sess.payable = False
+        sess.save(update_fields=['teacher_attendance', 'status', 'payable'])
+        h1, changed = repo.prepare_month(self.c1, 2026, 12)
+        self.assertTrue(changed)
+        self.assertEqual(h1.toplam_ders_saati, Decimal('0.0'))
+        self.assertEqual(h1.ders_ucreti_toplam, Decimal('0.00'))
+
+        # TAM_ZAMANLI with ders_ucreti_aktif=False ignores stale DersUcretTanim rows
+        DersUcretTanim.objects.create(sozlesme=self.c2, birim_ucret=Decimal('500.00'))
+        self.assertFalse(self.c2.ders_ucreti_aktif)
+        h2, _ = repo.prepare_month(self.c2, 2026, 12)
+        self.assertEqual(h2.ders_basi_ucret, Decimal('0.00'))
+
+    def test_terminated_contract_lookup_and_taslak_recalculate(self):
+        from apps.ozel_ders.services.bordro_bridge import apply_approved_to_bordro
+        from apps.ozel_ders.services.hakedis_service import recalculate_for_session
+        from apps.personel.application.lesson_pay_service import active_lesson_contract
+
+        # p1 has pending TASLAK BirebirHakedis on Dec 16 with tutar=400
+        self.c1.ders_birim_ucret = Decimal('750.00')
+        self.c1.ders_ucreti_aktif = True
+        self.c1.ders_ucret_tipi = 'SAAT_BASI'
+        self.c1.save(update_fields=['ders_birim_ucret', 'ders_ucreti_aktif', 'ders_ucret_tipi'])
+        taslak = BirebirHakedis.objects.get(durum=BirebirDurum.TASLAK)
+        recalculated = recalculate_for_session(
+            taslak.oturum_id, kurum_id=self.kurum.id, sube_id=self.sube.id, egitim_yili_id=self.ey.id,
+        )
+        self.assertEqual(recalculated.tutar, Decimal('750.00'))
+
+        # Terminate c1 mid-month on Dec 20
+        self.c1.durum = SozlesmeDurumu.FESHEDILDI
+        self.c1.fesih_tarihi = date(2026, 12, 20)
+        self.c1.fesih_sebebi = 'Karma gecis'
+        self.c1.save(update_fields=['durum', 'fesih_tarihi', 'fesih_sebebi'])
+
+        # Pre-termination lookup succeeds; post-termination returns None
+        self.assertEqual(
+            active_lesson_contract(self.p1.id, date(2026, 12, 15), self.kurum.id, self.sube.id, self.ey.id).pk,
+            self.c1.pk,
+        )
+        self.assertIsNone(
+            active_lesson_contract(self.p1.id, date(2026, 12, 21), self.kurum.id, self.sube.id, self.ey.id),
+        )
+
+        # Transfer pre-termination ONAYLANDI lesson (Dec 15) cleanly to final payroll
+        res = apply_approved_to_bordro(
+            kurum_id=self.kurum.id, sube_id=self.sube.id, yil=2026, ay=12,
+            ogretmen_id=self.p1.id, egitim_yili_id=self.ey.id,
+        )
+        self.assertEqual(res['hakedis_linked'], 1)
+
+    def test_karma_class_lessons_inside_mesai_are_excluded_outside_are_paid(self):
+        from apps.academic.domain.lesson_session import (
+            LessonSession, SessionKind, SessionStatus, TeacherAttendanceStatus,
+        )
+        from apps.personel.domain.sozlesme_models import SozlesmeMesaiSaati
+        from apps.personel.infrastructure.sozlesme_repository import HakedisRepository
+
+        self.c1.ders_birim_ucret = Decimal('550.00')
+        self.c1.ders_ucreti_aktif = True
+        self.c1.ders_ucret_tipi = 'DERS_BASI'
+        self.c1.save(update_fields=['ders_birim_ucret', 'ders_ucreti_aktif', 'ders_ucret_tipi'])
+        # Shift: Monday 09:00–17:00
+        SozlesmeMesaiSaati.objects.create(
+            sozlesme=self.c1, gun=1, baslangic=time(9, 0), bitis=time(17, 0), aktif=True,
+        )
+
+        # Pre-populate stale 3.0 hours to prove inside-shift lessons reset it
+        self.h1.toplam_ders_saati = Decimal('3.0')
+        self.h1.hesapla()
+        self.h1.save()
+
+        term = Term.objects.filter(kurum=self.kurum).first()
+        slot = TimeSlot.objects.filter(schedule_template__kurum=self.kurum).first()
+        sinif = Sinif.objects.filter(kurum=self.kurum).first()
+        ders = Ders.objects.filter(kurum=self.kurum).first()
+
+        # Inside shift (Mon Dec 14, 09:00–09:40) -> included in salary (0 extra)
+        LessonSession.objects.create(
+            egitim_yili=self.ey, term=term, timeslot=slot,
+            session_date=date(2026, 12, 14), start_time=time(9, 0), end_time=time(9, 40),
+            sinif=sinif, ders=ders, ogretmen=self.p1,
+            session_kind=SessionKind.REGULAR, status=SessionStatus.SCHEDULED,
+            teacher_attendance=TeacherAttendanceStatus.PRESENT, payable=True,
+        )
+        repo = HakedisRepository()
+        h1, changed = repo.prepare_month(self.c1, 2026, 12)
+        self.assertTrue(changed)
+        self.assertEqual(h1.toplam_ders_saati, Decimal('0.0'))
+        self.assertEqual(h1.ders_ucreti_toplam, Decimal('0.00'))
+
+        # Outside shift (Mon Dec 14, 17:30–18:10) -> paid (+1 lesson)
+        LessonSession.objects.create(
+            egitim_yili=self.ey, term=term, timeslot=slot,
+            session_date=date(2026, 12, 14), start_time=time(17, 30), end_time=time(18, 10),
+            sinif=sinif, ders=ders, ogretmen=self.p1,
+            session_kind=SessionKind.EXTRA, status=SessionStatus.COMPLETED,
+            teacher_attendance=TeacherAttendanceStatus.PRESENT, payable=True,
+        )
+        h1, changed = repo.prepare_month(self.c1, 2026, 12)
+        self.assertTrue(changed)
+        self.assertEqual(h1.toplam_ders_saati, Decimal('1.0'))
+        self.assertEqual(h1.ders_ucreti_toplam, Decimal('550.00'))
+
+    def test_bulk_recalculate_include_all_open_updates_draft_and_free_skips_approved(self):
+        from apps.ozel_ders.services.hakedis_service import bulk_recalculate_month
+
+        # Update c1 rate so TASLAK (400 -> 800) and missing row both resolve cleanly
+        self.c1.ders_birim_ucret = Decimal('800.00')
+        self.c1.ders_ucreti_aktif = True
+        self.c1.ders_ucret_tipi = 'SAAT_BASI'
+        self.c1.save(update_fields=['ders_birim_ucret', 'ders_ucreti_aktif', 'ders_ucret_tipi'])
+
+        # Add a UCRETSIZ row that should also recalculate when include_all_open=True
+        ders = Ders.objects.filter(kurum=self.kurum).first()
+        ogrenci = Ogrenci.objects.filter(kurum=self.kurum).first()
+        s_free = BirebirDersOturumu.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.ey,
+            session_date=date(2026, 12, 18), start_time=time(16, 0), end_time=time(17, 0),
+            ogrenci=ogrenci, ders=ders, ogretmen=self.p1, durum=OturumDurumu.ISLENDI, is_active=True,
+        )
+        h_free = BirebirHakedis.objects.create(
+            oturum=s_free, ogretmen=self.p1, ders=ders, tarih=date(2026, 12, 18),
+            sure_dk=60, birim_ucret=Decimal('0.00'), tutar=Decimal('0.00'), durum=BirebirDurum.UCRETSIZ,
+        )
+
+        # Default (include_all_open=False) only touches missing + INCELEME -> leaves TASLAK=400 and UCRETSIZ untouched
+        res_default = bulk_recalculate_month(
+            kurum_id=self.kurum.id, sube_id=self.sube.id, yil=2026, ay=12, egitim_yili_id=self.ey.id,
+        )
+        self.assertEqual(res_default['total_checked'], 1)
+        h_free.refresh_from_db()
+        self.assertEqual(h_free.durum, BirebirDurum.UCRETSIZ)
+
+        # include_all_open=True recalculates TASLAK + UCRETSIZ, while preserving ONAYLANDI (500.00)
+        res_all = bulk_recalculate_month(
+            kurum_id=self.kurum.id, sube_id=self.sube.id, yil=2026, ay=12,
+            egitim_yili_id=self.ey.id, include_all_open=True,
+        )
+        self.assertEqual(res_all['resolved_count'], 3)
+        h_free.refresh_from_db()
+        self.assertEqual(h_free.durum, BirebirDurum.TASLAK)
+        self.assertEqual(h_free.tutar, Decimal('800.00'))
+        approved = BirebirHakedis.objects.get(durum=BirebirDurum.ONAYLANDI)
+        self.assertEqual(approved.tutar, Decimal('500.00'))

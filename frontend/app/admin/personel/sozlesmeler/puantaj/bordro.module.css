@@ -1427,7 +1427,7 @@ button.desktopOnly[aria-pressed="true"] { border-color: #0262a7; background: #ed
 .miniTagInfo { background: rgba(2, 132, 199, 0.12); color: #0369a1; }
 .numCol { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .subNum { display: block; font-size: 11px; color: var(--prs-text-3, #64748b); }
-.suggestHint { font-size: 11px; font-weight: 600; color: var(--prs-brand, #0061a6); }
+.suggestHint { display: block; font-size: 11px; font-weight: 600; color: var(--prs-brand, #0061a6); }
 .rowSelected td { background: color-mix(in srgb, var(--prs-brand, #0061a6) 7%, transparent); }
 .iconActionBtn {
   width: 30px; height: 30px; border-radius: 8px; border: 1px solid var(--prs-border-strong, rgba(15,35,68,0.14));

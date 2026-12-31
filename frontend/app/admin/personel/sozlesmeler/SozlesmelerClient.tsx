@@ -38,7 +38,7 @@ const money = new Intl.NumberFormat('tr-TR', {
   style: 'currency', currency: 'TRY', minimumFractionDigits: 0, maximumFractionDigits: 2,
 });
 const isoToday = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' });
-const units: Record<string, string> = { SAAT_BASI: 'saat başı', DERS_BASI: 'ders başı', AYLIK_PAKET: 'aylık paket' };
+const units: Record<string, string> = { SAAT_BASI: 'ders başı', DERS_BASI: 'ders başı', AYLIK_PAKET: 'aylık paket' };
 const briefTypes: Record<SozlesmeTuru, string> = { KARMA: 'Karma', TAM_ZAMANLI: 'Tam zamanlı', DERS_UCRETLI: 'Ders ücretli' };
 const MIX_ORDER: SozlesmeTuru[] = ['TAM_ZAMANLI', 'KARMA', 'DERS_UCRETLI'];
 

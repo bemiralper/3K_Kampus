@@ -112,7 +112,8 @@ class ContractPdfHtmlTests(SimpleTestCase):
         self.assertNotIn('09:00', html)
         self.assertNotIn('Haftalık izin', html)
         self.assertIn('Ders Ücreti', html)
-        self.assertIn('Saat başı', html)
+        self.assertNotIn('Saat başı', html)
+        self.assertIn('Ders başı', html)
         self.assertIn('Matematik', html)
         self.assertIn('625,50 ₺', html)
 

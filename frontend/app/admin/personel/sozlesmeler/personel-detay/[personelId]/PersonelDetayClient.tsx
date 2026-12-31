@@ -151,7 +151,7 @@ function OdemeGecmisi({ personelId, yil, back }: { personelId: number; yil: stri
           <div><dt>Toplam brüt</dt><dd>{para.format(ozet.toplam_brut)}</dd></div>
           <div><dt>Toplam net</dt><dd>{para.format(ozet.toplam_net)}</dd></div>
           <div><dt>Mahsup edilen avans</dt><dd>{para.format(ozet.toplam_avans)}</dd></div>
-          <div><dt>Toplam ders saati</dt><dd>{saat.format(ozet.toplam_ders_saat)}</dd></div>
+          <div><dt>Toplam ders</dt><dd>{saat.format(ozet.toplam_ders_saat)}</dd></div>
         </dl>
       </details>
 
@@ -295,7 +295,7 @@ function BordroDokum({ h, onPdf }: { h: Hakedis; onPdf: () => void }) {
       <div className={styles.detailGrid}>
         <Breakdown title="Kazançlar" rows={earnings} empty="Kazanç kaydı yok.">
           {h.toplam_ders_saati > 0 && (
-            <p>{saat.format(h.toplam_ders_saati)} saat{h.ders_basi_ucret > 0 && ` · ${para.format(h.ders_basi_ucret)} / saat`}</p>
+            <p>{saat.format(h.toplam_ders_saati)} ders{h.ders_basi_ucret > 0 && ` · ${para.format(h.ders_basi_ucret)} / ders`}</p>
           )}
         </Breakdown>
         <Breakdown title="Kesintiler" rows={deductions} empty="Kesinti kaydı yok." />

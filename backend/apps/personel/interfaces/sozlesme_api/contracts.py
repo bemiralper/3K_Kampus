@@ -536,8 +536,16 @@ def api_sozlesme_helper_data(request):
                 for v, l in SozlesmeDurumu.choices
                 if v not in ('ASKIDA', 'SONA_ERDI')
             ],
-            'ucret_tipleri': [{'value': v, 'label': l} for v, l in UcretTipi.choices],
-            'ders_ucret_tipleri': [{'value': v, 'label': l} for v, l in DersUcretTipi.choices],
+            'ucret_tipleri': [
+                {'value': v, 'label': l}
+                for v, l in UcretTipi.choices
+                if v != 'SAAT_BASI'
+            ],
+            'ders_ucret_tipleri': [
+                {'value': v, 'label': l}
+                for v, l in DersUcretTipi.choices
+                if v != 'SAAT_BASI'
+            ],
         },
     })
 

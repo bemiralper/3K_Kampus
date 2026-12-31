@@ -6,7 +6,7 @@ from xml.sax.saxutils import escape
 
 from django.http import HttpResponse
 
-UNIT_NAMES = {'SAAT_BASI': 'Saat başı', 'DERS_BASI': 'Ders başı'}
+UNIT_NAMES = {'SAAT_BASI': 'Ders başı', 'DERS_BASI': 'Ders başı'}
 HEADERS = ('Tarih', 'Saat', 'Öğretmen', 'Öğrenci', 'Ders', 'Dakika', 'Ücret tipi',
            'Birim (₺)', 'Tutar (₺)', 'Durum', 'Bordro', 'Açıklama')
 

@@ -371,7 +371,10 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
             parse_haftalik_calisma_gun(body.get('haftalik_calisma_gun_sayisi', 5)),
         ),
         'haftalik_izin_gunleri': ('haftalik_izin_gunleri', body.get('haftalik_izin_gunleri', [])),
-        'ders_ucret_tipi': ('ders_ucret_tipi', body.get('ders_ucret_tipi', '')),
+        'ders_ucret_tipi': (
+            'ders_ucret_tipi',
+            'DERS_BASI' if body.get('ders_ucret_tipi') == 'SAAT_BASI' else body.get('ders_ucret_tipi', ''),
+        ),
         'ders_birim_ucret': ('ders_birim_ucret', _dec(body.get('ders_birim_ucret'))),
         'auto_save_rev': ('auto_save_rev', _int(body.get('auto_save_rev'), 'Revizyon', default=0)),
     }
@@ -404,7 +407,11 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
                 raise ValueError('Ders ücreti minimum saati maksimum saatten büyük olamaz.')
             ders_ucretleri.append({
                 'brans_id': du.get('brans_id') or None,
-                'ucret_tipi': du.get('ucret_tipi', UcretTipi.SAAT_BASI),
+                'ucret_tipi': (
+                    UcretTipi.DERS_BASI
+                    if du.get('ucret_tipi') in (None, '', 'SAAT_BASI')
+                    else du.get('ucret_tipi')
+                ),
                 'birim_ucret': _dec(du.get('birim_ucret'), '0.01'),
                 'haftalik_saat': _dec(du.get('haftalik_saat'), '0.0'),
                 'min_saat': min_saat,

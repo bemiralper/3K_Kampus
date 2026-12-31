@@ -214,6 +214,20 @@ export default function HakedisToolbar(props: Props) {
         </div>
 
         <div className="owb-topbar-right">
+          {canManage && (currentMonthMissingCount + distribution.inceleme + distribution.ucretsiz + distribution.taslak) > 0 && (
+            <button
+              type="button"
+              className="owb-btn owb-btn-primary"
+              disabled={busy || bulkRecalcBusy}
+              onClick={onBulkRecalculate}
+              title="Seçili aydaki eksik, inceleme, ücretsiz ve taslak kayıtları tek tıkla yeniden hesaplar (onaylı ve bordroya işlenmiş satırlara dokunmaz)."
+            >
+              <RefreshCw size={14} strokeWidth={2.1} />
+              {bulkRecalcBusy
+                ? 'Hesaplanıyor…'
+                : `Tümünü Hesapla (${currentMonthMissingCount + distribution.inceleme + distribution.ucretsiz + distribution.taslak})`}
+            </button>
+          )}
           <button
             type="button"
             className="owb-btn owb-mobile-summary-btn"

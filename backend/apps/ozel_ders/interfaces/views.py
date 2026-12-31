@@ -1376,7 +1376,12 @@ def hakedis_bulk_recalculate(request):
         if teacher:
             scope_guard.ensure_ogretmen(teacher, kurum_id=ctx['kurum_id'])
         result = hakedis_service.bulk_recalculate_month(
-            **ctx, yil=yil, ay=ay, ogretmen_id=teacher, user_id=request.user.pk,
+            **ctx,
+            yil=yil,
+            ay=ay,
+            ogretmen_id=teacher,
+            user_id=request.user.pk,
+            include_all_open=bool(body.get('include_all_open')),
         )
         return JsonResponse({'success': True, 'data': result})
     except OzelDersError as exc:

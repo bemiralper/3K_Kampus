@@ -10,7 +10,7 @@ export const moneyFmt = new Intl.NumberFormat('tr-TR', {
 });
 
 export const UNIT_LABELS: Record<string, string> = {
-  SAAT_BASI: 'saat',
+  SAAT_BASI: 'ders',
   DERS_BASI: 'ders',
 };
 

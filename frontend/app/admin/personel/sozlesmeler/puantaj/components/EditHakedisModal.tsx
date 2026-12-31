@@ -72,7 +72,7 @@ export default function EditSheet({
         <Alert
           type="error"
           showIcon
-          message="Tüm alanlar 0 veya pozitif olmalıdır. Ders saatini en fazla bir, tutarları en fazla iki ondalık basamakla girin."
+          message="Tüm alanlar 0 veya pozitif olmalıdır. Ders adedini en fazla bir, tutarları en fazla iki ondalık basamakla girin."
         />
       )}
       {valid && net < 0 && (
@@ -95,14 +95,14 @@ export default function EditSheet({
           </div>
           <div className={styles.field}>
             <div className={styles.fieldLabelRow}>
-              <label htmlFor="payroll-edit-dersSaati">Ders saati</label>
+              <label htmlFor="payroll-edit-dersSaati">Ders adedi</label>
               {attended > 0 && values.toplam_ders_saati !== attended ? (
                 <button
                   type="button"
                   className={styles.suggestChip}
                   onClick={() => setDersSaati(String(attended))}
                 >
-                  <Sparkles size={12} aria-hidden /> Yoklama (ücretli): {attended} sa uygula
+                  <Sparkles size={12} aria-hidden /> Yoklama (ücretli): {attended} ders uygula
                 </button>
               ) : planned > 0 && values.toplam_ders_saati !== planned ? (
                 <button
@@ -110,7 +110,7 @@ export default function EditSheet({
                   className={styles.suggestChip}
                   onClick={() => setDersSaati(String(planned))}
                 >
-                  <Sparkles size={12} aria-hidden /> Program: {planned} sa uygula
+                  <Sparkles size={12} aria-hidden /> Program: {planned} ders uygula
                 </button>
               ) : null}
             </div>
@@ -149,7 +149,7 @@ export default function EditSheet({
           </div>
         </div>
         <p className={styles.hint}>
-          Ders ücreti, girilen saat ile sözleşmedeki birim ücretin çarpımıdır. «Güncelle» çalıştırıldığında işlenen ve ücrete dahil (hakediş) işaretli yoklama saatleri otomatik yazılır.
+          Ders ücreti, girilen ders adedi ile sözleşmedeki birim ücretin çarpımıdır. «Güncelle» çalıştırıldığında işlenen ve ücrete dahil (hakediş) işaretli mesai dışı yoklama dersleri otomatik yazılır.
         </p>
       </div>
     </Modal>

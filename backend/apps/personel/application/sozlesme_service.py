@@ -187,7 +187,7 @@ class SozlesmeService:
                     label = _KILITLI_ALAN.get(field, field)
                     raise ValueError(
                         f'Ödenmiş/onaylanmış bordro geçmişi bulunduğu için {label} değiştirilemez. '
-                        'Gelecek dönem için yeni sözleşme veya zeyilname oluşturun.'
+                        'Geçiş yapmak için mevcut sözleşmeyi geçiş tarihinden önceki güne feshedip yeni sözleşme oluşturun; ödenmiş aylar korunur.'
                     )
         if 'bitis_tarihi' in data:
             new_end = self._as_date(data['bitis_tarihi'])
@@ -610,11 +610,12 @@ class HakedisService:
             )
         from apps.ozel_ders.domain.models import BirebirDersOturumu, HakedisDurumu as BirebirDurum
         contract = hakedis.sozlesme
+        eff_end = contract.fesih_tarihi or contract.bitis_tarihi
         sessions = BirebirDersOturumu.objects.filter(
             kurum_id=contract.kurum_id, sube_id=contract.sube_id,
             egitim_yili_id=contract.egitim_yili_id, ogretmen_id=contract.personel_id,
             session_date__year=hakedis.yil, session_date__month=hakedis.ay,
-            session_date__range=(contract.baslangic_tarihi, contract.bitis_tarihi),
+            session_date__range=(contract.baslangic_tarihi, eff_end),
             is_active=True, durum__in=('ISLENDI', 'ONLINE'),
         )
         from django.db.models import Q, Sum

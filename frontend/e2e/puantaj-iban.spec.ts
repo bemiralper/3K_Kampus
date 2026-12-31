@@ -40,7 +40,7 @@ for (const width of [390, 820, 1440]) {
       return route.fulfill({ json: { success: true, data } });
     });
 
-    await page.goto('/admin/personel/sozlesmeler/puantaj');
+    await page.goto('/admin/personel/sozlesmeler/puantaj?yil=2026&ay=12');
     await expect(page.getByRole('heading', { name: 'Maaş Bordrosu' })).toBeVisible();
     const filter = page.getByRole('textbox', { name: 'Personel ara' });
     await filter.fill('Deneme');

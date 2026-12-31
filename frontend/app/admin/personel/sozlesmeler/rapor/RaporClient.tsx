@@ -425,7 +425,7 @@ export default function RaporClient() {
               <div className={styles.kpiHint}>Brüt ile net arasındaki fark</div>
             </article>
             <article className={styles.kpi}>
-              <div className={styles.kpiLabel}>Ders saati</div>
+              <div className={styles.kpiLabel}>Ders adedi</div>
               <div className={styles.kpiValue}>{fmtSayi(rapor.genel_ders_saat)}</div>
               <div className={styles.kpiHint}>Seçilen aralıktaki toplam saat</div>
             </article>

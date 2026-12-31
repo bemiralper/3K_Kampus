@@ -269,7 +269,7 @@ export default function HakedisInspector(props: Props) {
               Tüm Taslaklarını Onayla ({t.draftRows.length})
             </button>
           )}
-          {canManage && t.inceleme > 0 && (
+          {canManage && t.count > t.onayli + t.bordro && (
             <button
               type="button"
               className="owb-btn"
@@ -277,7 +277,7 @@ export default function HakedisInspector(props: Props) {
               onClick={() => onBulkRecalculate(t.ogretmen)}
             >
               <RefreshCw size={14} strokeWidth={2} />
-              {bulkRecalcBusy ? 'Hesaplanıyor…' : `İncelemelerini Hesapla (${t.inceleme})`}
+              {bulkRecalcBusy ? 'Hesaplanıyor…' : `Açık Kayıtlarını Hesapla (${t.count - t.onayli - t.bordro})`}
             </button>
           )}
           {canManage && t.onayli > 0 && (
@@ -487,7 +487,7 @@ export default function HakedisInspector(props: Props) {
                   <Send size={14} strokeWidth={2} /> Bordroya Aktar
                 </button>
               )}
-              {canManage && ['INCELEME', 'UCRETSIZ'].includes(detail.durum) && (
+              {canManage && ['INCELEME', 'UCRETSIZ', 'TASLAK'].includes(detail.durum) && (
                 <button
                   type="button"
                   className="owb-btn owb-btn-primary"
@@ -631,7 +631,7 @@ export default function HakedisInspector(props: Props) {
               Bordroya Aktar ({distribution.onayli})
             </button>
           )}
-          {distribution.inceleme > 0 && (
+          {distribution.inceleme + distribution.taslak > 0 && (
             <button
               type="button"
               className="owb-btn"
@@ -639,7 +639,7 @@ export default function HakedisInspector(props: Props) {
               onClick={() => onBulkRecalculate(undefined)}
             >
               <RefreshCw size={14} strokeWidth={2} />
-              {bulkRecalcBusy ? 'Hesaplanıyor…' : `İncelemeleri Hesapla (${distribution.inceleme})`}
+              {bulkRecalcBusy ? 'Hesaplanıyor…' : `Açıkları Hesapla (${distribution.inceleme + distribution.taslak})`}
             </button>
           )}
         </div>

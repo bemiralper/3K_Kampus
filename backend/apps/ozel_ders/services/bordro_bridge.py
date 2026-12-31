@@ -54,10 +54,15 @@ def _transfer_plan(*, kurum_id, sube_id, yil, ay, ogretmen_id=None, egitim_yili_
         scope = (row.ogretmen_id, row.oturum.egitim_yili_id)
         saved_contract = row.hesap_detayi.get('sozlesme_id')
         if saved_contract:
+            from django.db.models import Q
             contract = PersonelSozlesme.objects.filter(
                 pk=saved_contract, personel_id=scope[0], egitim_yili_id=scope[1],
                 kurum_id=kurum_id, sube_id=sube_id,
-                baslangic_tarihi__lte=row.tarih, bitis_tarihi__gte=row.tarih,
+                durum__in=('AKTIF', 'FESHEDILDI'),
+                baslangic_tarihi__lte=row.tarih,
+            ).filter(
+                Q(fesih_tarihi__isnull=True, bitis_tarihi__gte=row.tarih)
+                | Q(fesih_tarihi__isnull=False, fesih_tarihi__gte=row.tarih)
             ).first()
         else:
             contract = active_lesson_contract(scope[0], row.tarih, kurum_id, sube_id, scope[1])
@@ -74,7 +79,9 @@ def _transfer_plan(*, kurum_id, sube_id, yil, ay, ogretmen_id=None, egitim_yili_
         payroll = AylikHakedis.objects.filter(sozlesme_id=contract_id, yil=yil, ay=ay).first()
         reason = ''
         try:
-            HakedisRepository.validate_contract_month(contract, yil, ay)
+            HakedisRepository.validate_contract_month(
+                contract, yil, ay, allow_terminated_within_period=True,
+            )
         except ValueError as exc:
             reason = str(exc)
         if payroll and payroll.durum != 'HESAPLANDI':
@@ -106,7 +113,9 @@ def apply_approved_to_bordro(
 
     for _, (contract, name, rows) in sorted(groups.items()):
         try:
-            payroll, _ = HakedisRepository().prepare_month(contract, yil, ay)
+            payroll, _ = HakedisRepository().prepare_month(
+                contract, yil, ay, allow_terminated_within_period=True,
+            )
         except ValueError as exc:
             raise OzelDersError(f'{name} — {exc}', 'payroll_invalid') from exc
         if payroll.durum != 'HESAPLANDI':

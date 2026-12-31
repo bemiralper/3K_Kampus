@@ -192,7 +192,7 @@ def open_periods_summary(
 
 
 @transaction.atomic
-def sync_hakedis_for_oturum(oturum: BirebirDersOturumu) -> Optional[BirebirHakedis]:
+def sync_hakedis_for_oturum(oturum: BirebirDersOturumu, *, force: bool = False) -> Optional[BirebirHakedis]:
     """
     Yoklama sonrası çağrılır.
     Ücretlenebilir durumdaysa TASLAK hakediş oluştur/güncelle;
@@ -213,7 +213,7 @@ def sync_hakedis_for_oturum(oturum: BirebirDersOturumu) -> Optional[BirebirHaked
         return existing
     # Olağan yoklama tekrarında tarihsel tarife kaydını koru. Durum değişince
     # (örneğin yüz yüze dersten çevrimiçi derse) kural yeniden değerlendirilir.
-    if existing and existing.durum == HakedisDurumu.TASLAK and (
+    if not force and existing and existing.durum == HakedisDurumu.TASLAK and (
         not existing.hesap_detayi or existing.hesap_detayi.get('oturum_durumu') == oturum.durum
     ):
         return existing
@@ -255,9 +255,9 @@ def recalculate_for_session(oturum_id, *, kurum_id, sube_id, egitim_yili_id=None
     if not oturum:
         raise OzelDersError('Tamamlanmış ders bulunamadı.', 'not_found', 404)
     existing = BirebirHakedis.objects.filter(oturum=oturum).first()
-    if existing and existing.durum not in (HakedisDurumu.INCELEME, HakedisDurumu.UCRETSIZ):
+    if existing and existing.durum not in (HakedisDurumu.INCELEME, HakedisDurumu.UCRETSIZ, HakedisDurumu.TASLAK):
         raise OzelDersError('Bu kayıt yeniden hesaplamaya açık değil.', 'locked')
-    row = sync_hakedis_for_oturum(oturum)
+    row = sync_hakedis_for_oturum(oturum, force=True)
     record_action(row, 'Yeniden hesaplandı', user_id=user_id)
     row.save(update_fields=['islem_gecmisi', 'updated_at'])
     return row
@@ -412,14 +412,24 @@ def bulk_recalculate_month(
     ogretmen_id: Optional[int] = None,
     egitim_yili_id=None,
     user_id=None,
+    include_all_open: bool = False,
 ) -> dict:
-    """Seçili ayda INCELEME durumunda veya hakediş kaydı eksik olan tüm işlenmiş oturumları yeniden hesaplar."""
+    """Seçili ayda açık hakediş oturumlarını topluca yeniden hesaplar.
+
+    - include_all_open=False (varsayılan): eksik ve INCELEME oturumlar.
+    - include_all_open=True: eksik, INCELEME, UCRETSIZ ve TASLAK oturumlar (ONAYLANDI/BORDOYA_ISLENDI/IPTAL kilitlidir).
+    """
     from collections import defaultdict
     from django.db.models import Q
 
     start = date(yil, ay, 1)
     end = date(yil + (ay == 12), 1 if ay == 12 else ay + 1, 1)
 
+    target_statuses = (
+        (HakedisDurumu.INCELEME, HakedisDurumu.UCRETSIZ, HakedisDurumu.TASLAK)
+        if include_all_open
+        else (HakedisDurumu.INCELEME,)
+    )
     oturum_qs = (
         BirebirDersOturumu.objects.select_for_update(of=('self',))
         .filter(
@@ -430,7 +440,7 @@ def bulk_recalculate_month(
             is_active=True,
             durum__in=(OturumDurumu.ISLENDI, OturumDurumu.ONLINE),
         )
-        .filter(Q(hakedis__isnull=True) | Q(hakedis__durum=HakedisDurumu.INCELEME))
+        .filter(Q(hakedis__isnull=True) | Q(hakedis__durum__in=target_statuses))
         .select_related('ogretmen', 'ders')
         .order_by('session_date', 'start_time')
     )
@@ -446,7 +456,7 @@ def bulk_recalculate_month(
     gap_buckets: dict[tuple[int, str, str], int] = defaultdict(int)
 
     for oturum in oturumlar:
-        row = sync_hakedis_for_oturum(oturum)
+        row = sync_hakedis_for_oturum(oturum, force=include_all_open)
         if not row:
             continue
         record_action(row, 'Toplu yeniden hesaplandı', user_id=user_id)

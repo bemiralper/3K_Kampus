@@ -80,15 +80,16 @@ export default function BordroDetailDrawer({
   const ozelToplam = h.ozel_ders_hakedis_toplam || 0;
   const hakedisTakibiHref = `/akademik-planlama/ozel-ders-yonetimi/hakedis-takibi?yil=${h.yil}&ay=${h.ay}&ogretmen_id=${h.personel_id}`;
 
+  const classLessonLabel = h.sozlesme_turu === 'DERS_UCRETLI' ? 'Sınıf / ek ders' : 'Sınıf / ek ders (mesai dışı)';
   const earnings = [
     { label: 'Sabit maaş', value: h.sabit_maas },
     {
       label: h.ders_basi_ucret > 0
-        ? `Ders ücreti (${h.toplam_ders_saati || 0} sa × ${fmtKurus(h.ders_basi_ucret)})`
-        : 'Ders ücreti',
+        ? `${classLessonLabel} (${h.toplam_ders_saati || 0} ders × ${fmtKurus(h.ders_basi_ucret)})`
+        : classLessonLabel,
       value: h.ders_ucreti_toplam,
     },
-    { label: 'Özel ders hakedişi', value: ozelToplam },
+    { label: 'Birebir özel ders (aktarılan)', value: ozelToplam },
     { label: 'Prim', value: h.prim },
     { label: 'Fazla mesai', value: h.fazla_mesai },
     { label: 'Ek ödeme', value: h.ek_odeme },
@@ -185,17 +186,19 @@ export default function BordroDetailDrawer({
           <div className={styles.infoStrip}>
             <Sparkles size={15} aria-hidden />
             <div>
-              <strong>İşlenen (ücretli) yoklama: {h.yoklama_ders_saati} sa</strong>
-              <span>Bordroda {h.toplam_ders_saati || 0} sa kayıtlı. «Güncelle» ile otomatik aktarılır veya «Düzenle» ile tek tıkla uygulayabilirsiniz.</span>
+              <strong>
+                {h.sozlesme_turu === 'DERS_UCRETLI' ? 'İşlenen sınıf yoklaması' : 'Mesai dışı sınıf yoklaması'}: {h.yoklama_ders_saati} ders
+              </strong>
+              <span>Bordroda {h.toplam_ders_saati || 0} ders kayıtlı. «Güncelle» ile otomatik eşitlenir veya «Düzenle» ile değiştirebilirsiniz.</span>
             </div>
-            <button type="button" className={styles.textBtn} disabled={busy} onClick={onEdit}>Uygula</button>
+            <button type="button" className={styles.textBtn} disabled={busy} onClick={onEdit}>Düzenle</button>
           </div>
         ) : h.durum === 'HESAPLANDI' && (h.planlanan_ders_saati || 0) > 0 && h.toplam_ders_saati !== h.planlanan_ders_saati ? (
           <div className={styles.infoStrip}>
             <Sparkles size={15} aria-hidden />
             <div>
-              <strong>Planlanan program saati: {h.planlanan_ders_saati} sa</strong>
-              <span>Mevcut bordroda {h.toplam_ders_saati || 0} sa kayıtlı (işlenen ücretli yoklama henüz yok).</span>
+              <strong>Planlanan program: {h.planlanan_ders_saati} ders</strong>
+              <span>Mevcut bordroda {h.toplam_ders_saati || 0} ders kayıtlı (işlenen ücretli yoklama henüz yok).</span>
             </div>
             <button type="button" className={styles.textBtn} disabled={busy} onClick={onEdit}>Düzenle</button>
           </div>

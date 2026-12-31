@@ -458,17 +458,18 @@ export default function HakedisTakibiClient() {
           yil,
           ay,
           ogretmen_id: overrideTeacherId ?? (teacherFilter ? Number(teacherFilter) : undefined),
+          include_all_open: true,
         });
         setBulkRecalcResult(res);
         await load();
         if (res.still_review_count > 0) {
           showToast(
-            `${res.resolved_count} kayıt taslağa geçti; ${res.still_review_count} kayıtta sözleşme veya tarife eksiği sürüyor.`,
+            `${res.resolved_count} ücretli, ${res.free_count} ücretsiz; ${res.still_review_count} kayıtta sözleşme veya tarife eksiği sürüyor.`,
           );
         } else if (res.resolved_count > 0 || res.free_count > 0) {
-          showToast(`${res.resolved_count + res.free_count} kayıt yeniden hesaplandı.`);
+          showToast(`${res.resolved_count} ücretli ve ${res.free_count} ücretsiz kayıt yeniden hesaplandı.`);
         } else {
-          showToast('Yeniden hesaplanacak inceleme veya eksik kayıt bulunamadı.');
+          showToast('Yeniden hesaplanacak açık kayıt bulunamadı.');
         }
       } catch (err) {
         showToast(err instanceof Error ? err.message : 'Toplu hesaplama başarısız.', 'error');
@@ -669,7 +670,7 @@ export default function HakedisTakibiClient() {
         }
       } else if ((e.key === 'h' || e.key === 'H') && caps.can_manage) {
         const hit = visibleRows.find((r) => r.id === (focusedId ?? selectedId));
-        if (hit && ['INCELEME', 'UCRETSIZ'].includes(hit.durum)) {
+        if (hit && ['INCELEME', 'UCRETSIZ', 'TASLAK'].includes(hit.durum)) {
           e.preventDefault();
           openModal({ type: 'recalculate', row: hit });
         }
@@ -1197,7 +1198,7 @@ export default function HakedisTakibiClient() {
                                   <Check size={13} strokeWidth={2.3} /> Onayla
                                 </button>
                               )}
-                              {caps.can_manage && r.durum === 'INCELEME' && (
+                              {caps.can_manage && ['INCELEME', 'UCRETSIZ', 'TASLAK'].includes(r.durum) && (
                                 <button
                                   type="button"
                                   className="owb-act"

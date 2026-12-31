@@ -176,13 +176,10 @@ def _unit_rate(sozlesme, ders=None) -> Decimal:
 
 
 def _ucret_tipi(sozlesme, ders=None) -> str:
+    """Sistemde yalnız ders başı ücret uygulanır (eski SAAT_BASI kayıtları dahil)."""
     from apps.personel.domain.sozlesme_models import DersUcretTipi
 
-    if not (sozlesme.ders_birim_ucret and sozlesme.ders_birim_ucret > 0):
-        row = _rate_row(sozlesme, ders)
-        if row is not None and row.ucret_tipi in (DersUcretTipi.SAAT_BASI, DersUcretTipi.DERS_BASI):
-            return row.ucret_tipi
-    return sozlesme.ders_ucret_tipi or DersUcretTipi.SAAT_BASI
+    return DersUcretTipi.DERS_BASI
 
 
 def _calc_amount(sozlesme, birim: Decimal, sure_dk: int, ders=None) -> Decimal:

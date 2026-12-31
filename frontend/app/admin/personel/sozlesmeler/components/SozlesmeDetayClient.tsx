@@ -30,7 +30,7 @@ import styles from './sozlesme-detay.module.css';
 const listUrl = '/admin/personel/sozlesmeler';
 const isoToday = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' });
 const feeLabels: Record<string, string> = {
-  SAAT_BASI: 'Saat başı',
+  SAAT_BASI: 'Ders başı',
   DERS_BASI: 'Ders başı',
   AYLIK_PAKET: 'Aylık paket',
 };
@@ -218,7 +218,7 @@ function ContractDetails({ id, activationPending }: { id: number; activationPend
   const historyHref = `${listUrl}/personel-detay/${s.personel_id}?sozlesme=${s.id}`;
   const hasCostBreakdown = Boolean(
     usesSalary && s.ozet && (
-      s.ozet.gunluk_ucret > 0 || s.ozet.saatlik_ucret > 0 || s.ozet.tahmini_aylik_maliyet > 0
+      s.ozet.gunluk_ucret > 0 || s.ozet.tahmini_aylik_maliyet > 0
     ),
   );
   const maxPlanAmount = Math.max(1, ...plan.map((row) => row.maas));
@@ -590,12 +590,6 @@ function ContractDetails({ id, activationPending }: { id: number; activationPend
                   <div>
                     <span>Günlük</span>
                     <strong>{money(s.ozet.gunluk_ucret)}</strong>
-                  </div>
-                )}
-                {s.ozet.saatlik_ucret > 0 && (
-                  <div>
-                    <span>Saatlik</span>
-                    <strong>{money(s.ozet.saatlik_ucret)}</strong>
                   </div>
                 )}
                 {s.ozet.tahmini_aylik_maliyet > 0 && (
