@@ -468,7 +468,7 @@ export default function HakedisTakibiClient() {
           yil,
           ay,
           ogretmen_id: overrideTeacherId ?? (teacherFilter ? Number(teacherFilter) : undefined),
-          include_all_open: true,
+          include_all_open: Boolean(overrideTeacherId),
         });
         setBulkRecalcResult(res);
         await load();
@@ -1252,7 +1252,7 @@ export default function HakedisTakibiClient() {
                                   <Check size={13} strokeWidth={2.3} /> Onayla
                                 </button>
                               )}
-                              {caps.can_manage && ['INCELEME', 'UCRETSIZ', 'TASLAK'].includes(r.durum) && (
+                              {caps.can_manage && r.durum === 'INCELEME' && (
                                 <button
                                   type="button"
                                   className="owb-act"

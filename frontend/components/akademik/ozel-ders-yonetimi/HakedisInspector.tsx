@@ -490,7 +490,7 @@ export default function HakedisInspector(props: Props) {
               {canManage && ['INCELEME', 'UCRETSIZ', 'TASLAK'].includes(detail.durum) && (
                 <button
                   type="button"
-                  className="owb-btn owb-btn-primary"
+                  className={detail.durum === 'INCELEME' ? 'owb-btn owb-btn-primary' : 'owb-btn'}
                   disabled={busy}
                   onClick={() => onRecalculateOne(detail)}
                 >
