@@ -69,7 +69,8 @@ export function phoneDigits(phone: string): string {
 export function parsePhoneList(raw: string | null | undefined): string[] {
   if (!raw?.trim()) return [];
   const parts = raw
-    .split(/[\n,;|]+|(?<=\d)\s*[-–—]\s*(?=\d)/)
+    .replace(/(\d)\s*[-–—]\s*(?=\d)/g, "$1\n")
+    .split(/[\n,;|]+/)
     .map((p) => p.trim())
     .filter(Boolean);
   const seen = new Set<string>();

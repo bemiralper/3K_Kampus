@@ -39,7 +39,7 @@ function normalizeIncomingText(raw: string): string {
 }
 
 const INLINE_TOKEN_RE =
-  /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|(?<!\w)_[^_\n]+_(?!\w)|~[^~\n]+~|`[^`\n]+`|https?:\/\/[^\s<]+)/g;
+  /(\*\*[^*\n]+\*\*|\*[^*\n]+\*|_[^_\n]+_(?!\w)|~[^~\n]+~|`[^`\n]+`|https?:\/\/[^\s<]+)/g;
 
 function renderInlineSegments(line: string, lineKey: string): ReactNode[] {
   const parts: ReactNode[] = [];
@@ -48,10 +48,17 @@ function renderInlineSegments(line: string, lineKey: string): ReactNode[] {
   INLINE_TOKEN_RE.lastIndex = 0;
 
   while ((match = INLINE_TOKEN_RE.exec(line)) !== null) {
+    const token = match[0];
+    // Eski WebKit/iOS <16.4 lookbehind desteklemediği için (?<!\w) kontrolünü burada yapıyoruz.
+    if (token.startsWith('_') && match.index > 0 && /\w/.test(line[match.index - 1])) {
+      parts.push(line.slice(lastIndex, match.index + 1));
+      lastIndex = match.index + 1;
+      INLINE_TOKEN_RE.lastIndex = lastIndex;
+      continue;
+    }
     if (match.index > lastIndex) {
       parts.push(line.slice(lastIndex, match.index));
     }
-    const token = match[0];
     const key = `${lineKey}-${match.index}`;
 
     if (token.startsWith('**') && token.endsWith('**') && token.length > 4) {

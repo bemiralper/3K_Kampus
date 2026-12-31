@@ -348,24 +348,24 @@ def normalize_schedule(raw):
             clean = {'enabled': enabled, 'time': _parse_hhmm(slot.get('time') or base['time'])}
             if kind == 'daily':
                 days = slot.get('days', base['days'])
-                if not isinstance(days, list) or any(not isinstance(d, int) or d not in range(7) for d in days):
+                if not isinstance(days, list) or any(isinstance(d, bool) or not isinstance(d, int) or d not in range(7) for d in days):
                     raise ValueError('Gün seçimi geçersiz.')
                 if enabled and not days:
                     raise ValueError(f'{_audience_label(audience)} günlük raporu için en az bir gün seçin.')
                 clean['days'] = sorted(set(days))
             elif kind == 'weekly':
                 weekday = slot.get('weekday', base['weekday'])
-                if not isinstance(weekday, int) or weekday not in range(7):
+                if isinstance(weekday, bool) or not isinstance(weekday, int) or weekday not in range(7):
                     raise ValueError('Haftalık rapor günü geçersiz.')
                 clean['weekday'] = weekday
             else:
                 month_day = slot.get('month_day', base['month_day'])
-                if month_day != 'last' and (not isinstance(month_day, int) or not 1 <= month_day <= 28):
+                if month_day != 'last' and (isinstance(month_day, bool) or not isinstance(month_day, int) or not 1 <= month_day <= 28):
                     raise ValueError('Aylık rapor günü 1–28 arası ya da ayın son günü olmalı.')
                 clean['month_day'] = month_day
             plan[audience][kind] = clean
     recipients = (raw.get('manager') or {}).get('recipients', [])
-    if not isinstance(recipients, list) or any(not isinstance(r, int) for r in recipients):
+    if not isinstance(recipients, list) or any(isinstance(r, bool) or not isinstance(r, int) for r in recipients):
         raise ValueError('Yönetici alıcıları geçersiz.')
     plan['manager']['recipients'] = sorted(set(recipients))
     include_student = (raw.get('parent') or {}).get('include_student', False)
@@ -668,15 +668,26 @@ def send_parent_reports(students, start, end, *, kurum_id, sube_id, scope, inclu
             skipped += 1
             continue
         try:
+            # Ağır Chromium PDF render işlemini DB transaction / advisory lock dışında çalıştır.
+            from apps.coaching.services.attendance_calendar_notify import _history
+            from apps.coaching.services.attendance_calendar_pdf import render_attendance_calendar_pdf
+
+            hist_payload, norm_start, norm_end, _absent, _late = _history(
+                student, start, end, kurum_id=kurum_id, egitim_yili_id=scope.year_id,
+            )
+            pdf_bytes = render_attendance_calendar_pdf(hist_payload, norm_start, norm_end)
+            if not pdf_bytes or not pdf_bytes.startswith(b'%PDF'):
+                raise ValueError('PDF oluşturulamadı.')
+
             with transaction.atomic():
                 _lock_student_report(student.pk, start, end)
-                if _report_messages(start, end, student.pk).exists():
+                if _report_messages(start, end, student.pk, kurum_id=kurum_id).exists():
                     duplicate += 1
                     continue
                 result = send_attendance_calendar_notify(
                     student, start=start, end=end, kurum_id=kurum_id, egitim_yili_id=scope.year_id,
                     veli_ids=veli_ids, include_student=student_ok, require_meta=require_meta,
-                    sent_by_user_id=sent_by_user_id,
+                    sent_by_user_id=sent_by_user_id, pdf_bytes=pdf_bytes,
                 )
         except Exception:
             logger.exception('Devamsızlık PDF raporu gönderilemedi. Öğrenci %s', student.pk)

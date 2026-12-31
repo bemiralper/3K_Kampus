@@ -584,3 +584,122 @@
     grid-template-columns: 1fr;
   }
 }
+
+:global(html[data-admin-theme="dark"]) .page {
+  color-scheme: dark;
+  color: var(--prs-text, #eef3f9);
+}
+
+:global(html[data-admin-theme="dark"]) .select,
+:global(html[data-admin-theme="dark"]) .back {
+  background: var(--prs-tile, #1c263a);
+  border-color: var(--prs-border-strong, rgba(255, 255, 255, 0.16));
+  color: var(--prs-text, #eef3f9);
+}
+
+:global(html[data-admin-theme="dark"]) .modes {
+  background: var(--prs-tile-soft, rgba(15, 23, 42, 0.72));
+}
+
+:global(html[data-admin-theme="dark"]) .mode {
+  color: var(--prs-text-3, #94a3b8);
+}
+
+:global(html[data-admin-theme="dark"]) .modeOn {
+  background: var(--prs-tile, #1c263a);
+  color: var(--prs-brand, #38bdf8);
+}
+
+:global(html[data-admin-theme="dark"]) .donem,
+:global(html[data-admin-theme="dark"]) .month {
+  background: var(--prs-tile, #1c263a);
+  border-color: var(--prs-border-strong, rgba(255, 255, 255, 0.14));
+  color: var(--prs-text-2, #cbd5e1);
+}
+
+:global(html[data-admin-theme="dark"]) .donem span,
+:global(html[data-admin-theme="dark"]) .monthsHead p,
+:global(html[data-admin-theme="dark"]) .kpiLabel,
+:global(html[data-admin-theme="dark"]) .kpiHint,
+:global(html[data-admin-theme="dark"]) .cardSub,
+:global(html[data-admin-theme="dark"]) .donutCenter span,
+:global(html[data-admin-theme="dark"]) .legendMeta {
+  color: var(--prs-text-3, #94a3b8);
+}
+
+:global(html[data-admin-theme="dark"]) .donemOn {
+  border-color: var(--prs-brand, #38bdf8);
+  background: var(--prs-brand-soft, rgba(56, 189, 248, 0.16));
+  box-shadow: inset 0 0 0 1px var(--prs-brand, #38bdf8);
+  color: var(--prs-text, #eef3f9);
+}
+
+:global(html[data-admin-theme="dark"]) .monthOn {
+  background: var(--prs-brand-strong, #0284c7);
+  border-color: var(--prs-brand-strong, #0284c7);
+  color: #fff;
+}
+
+:global(html[data-admin-theme="dark"]) .linkBtn {
+  color: var(--prs-brand, #38bdf8);
+}
+
+:global(html[data-admin-theme="dark"]) .kpi,
+:global(html[data-admin-theme="dark"]) .card,
+:global(html[data-admin-theme="dark"]) .tableWrap,
+:global(html[data-admin-theme="dark"]) .empty,
+:global(html[data-admin-theme="dark"]) .loading {
+  background: var(--prs-glass, rgba(19, 26, 42, 0.88));
+  border-color: var(--prs-glass-border, rgba(255, 255, 255, 0.1));
+  color: var(--prs-text, #eef3f9);
+}
+
+:global(html[data-admin-theme="dark"]) .legendItem,
+:global(html[data-admin-theme="dark"]) .statusTop {
+  color: var(--prs-text-2, #cbd5e1);
+}
+
+:global(html[data-admin-theme="dark"]) .track {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+:global(html[data-admin-theme="dark"]) .tableWrap th,
+:global(html[data-admin-theme="dark"]) .tableWrap th:first-child,
+:global(html[data-admin-theme="dark"]) .tableWrap tfoot td,
+:global(html[data-admin-theme="dark"]) .tableWrap tfoot td:first-child {
+  background: #1a2538;
+  color: var(--prs-text-2, #cbd5e1);
+}
+
+:global(html[data-admin-theme="dark"]) .tableWrap td {
+  color: var(--prs-text-2, #cbd5e1);
+  border-top-color: rgba(255, 255, 255, 0.08);
+}
+
+:global(html[data-admin-theme="dark"]) .tableWrap td:first-child {
+  background: #141d2e;
+}
+
+:global(html[data-admin-theme="dark"]) .tableWrap tbody tr:hover td,
+:global(html[data-admin-theme="dark"]) .tableWrap tbody tr:hover td:first-child {
+  background: rgba(56, 189, 248, 0.08);
+}
+
+:global(html[data-admin-theme="dark"]) .net,
+:global(html[data-admin-theme="dark"]) .up {
+  color: var(--prs-good, #4ade80);
+}
+
+:global(html[data-admin-theme="dark"]) .neg,
+:global(html[data-admin-theme="dark"]) .down {
+  color: var(--prs-danger, #f87171);
+}
+
+:global(html[data-admin-theme="dark"]) .muted {
+  color: #64748b;
+}
+
+:global(html[data-admin-theme="dark"]) .error {
+  background: var(--prs-danger-soft, rgba(239, 68, 68, 0.2));
+  color: #fca5a5;
+}

@@ -654,7 +654,7 @@ def compute_analytics(ctx: dict, start_date: date, end_date: date, hall_id=None)
         status_counts[row['durum']] = row['c']
 
     total_records = sum(status_counts.values())
-    present_like = status_counts['PRESENT'] + status_counts['LATE']
+    present_like = status_counts['PRESENT'] + status_counts['LATE'] + status_counts['NOT_AT_DESK']
     katilim_orani = round((present_like / total_records) * 100) if total_records else 0
     izinli_orani = round((status_counts['EXCUSED'] / total_records) * 100) if total_records else 0
 
@@ -665,7 +665,7 @@ def compute_analytics(ctx: dict, start_date: date, end_date: date, hall_id=None)
     ):
         d_str = row['session__tarih'].isoformat()
         trend_buckets[d_str]['total'] += row['c']
-        if row['durum'] in (AttendanceStatus.PRESENT, AttendanceStatus.LATE):
+        if row['durum'] in (AttendanceStatus.PRESENT, AttendanceStatus.LATE, AttendanceStatus.NOT_AT_DESK):
             trend_buckets[d_str]['present'] += row['c']
 
     trend = []
@@ -683,7 +683,7 @@ def compute_analytics(ctx: dict, start_date: date, end_date: date, hall_id=None)
     # En Yoğun Saatler ısı haritası (weekday 0..6 × saat dilimi)
     peak_map = defaultdict(int)
     for row in (
-        rec_qs.filter(durum__in=[AttendanceStatus.PRESENT, AttendanceStatus.LATE])
+        rec_qs.filter(durum__in=[AttendanceStatus.PRESENT, AttendanceStatus.LATE, AttendanceStatus.NOT_AT_DESK])
         .values('session__tarih', 'session__baslangic_saati')
         .annotate(c=Count('id'))
     ):
@@ -699,7 +699,7 @@ def compute_analytics(ctx: dict, start_date: date, end_date: date, hall_id=None)
     hall_att = defaultdict(lambda: {'present': 0, 'total': 0})
     for row in rec_qs.values('session__hall_id', 'durum').annotate(c=Count('id')):
         hall_att[row['session__hall_id']]['total'] += row['c']
-        if row['durum'] in (AttendanceStatus.PRESENT, AttendanceStatus.LATE):
+        if row['durum'] in (AttendanceStatus.PRESENT, AttendanceStatus.LATE, AttendanceStatus.NOT_AT_DESK):
             hall_att[row['session__hall_id']]['present'] += row['c']
 
     salon_karsilastirma = []

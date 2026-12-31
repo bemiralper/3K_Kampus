@@ -482,6 +482,74 @@ class CalendarUnbindNeedsConfirm(Exception):
         )
 
 
+def class_schedule_version_ids_batch(
+    pairs: list[tuple[int, int]] | set[tuple[int, int]],
+) -> dict[tuple[int, int], int]:
+    """Birden çok (term_id, sinif_id) çifti için toplu takvim sürümü seçimi.
+
+    class_schedule_version_id ile aynı öncelik: en çok dolu dersi olan (eşitlikte
+    en yeni) sürüm kazanır; dolu ders yoksa en son bağlanan aktif iskelet seçilir.
+    """
+    from collections import defaultdict
+    from django.db.models import Count, Q
+
+    unique_pairs = {(int(tid), int(sid)) for tid, sid in pairs if tid and sid}
+    if not unique_pairs:
+        return {}
+
+    def _pair_filter(target_pairs: set[tuple[int, int]]) -> Q:
+        by_term: dict[int, list[int]] = defaultdict(list)
+        for tid, sid in target_pairs:
+            by_term[tid].append(sid)
+        q = Q()
+        for tid, sids in by_term.items():
+            q |= Q(schedule_version__term_id=tid, sinif_id__in=sids)
+        return q
+
+    result: dict[tuple[int, int], int] = {}
+    filled_rows = (
+        ProgramGridCell.objects.filter(
+            _pair_filter(unique_pairs),
+            is_active=True,
+            status=CellStatus.FILLED,
+        )
+        .values('schedule_version__term_id', 'sinif_id', 'schedule_version_id')
+        .annotate(n=Count('id'))
+        .order_by(
+            'schedule_version__term_id',
+            'sinif_id',
+            '-n',
+            '-schedule_version_id',
+        )
+    )
+    for row in filled_rows:
+        key = (row['schedule_version__term_id'], row['sinif_id'])
+        if key not in result:
+            result[key] = row['schedule_version_id']
+
+    missing_pairs = unique_pairs - result.keys()
+    if missing_pairs:
+        skeleton_rows = (
+            ProgramGridCell.objects.filter(
+                _pair_filter(missing_pairs),
+                is_active=True,
+            )
+            .values('schedule_version__term_id', 'sinif_id', 'schedule_version_id')
+            .distinct()
+            .order_by(
+                'schedule_version__term_id',
+                'sinif_id',
+                '-schedule_version_id',
+            )
+        )
+        for row in skeleton_rows:
+            key = (row['schedule_version__term_id'], row['sinif_id'])
+            if key not in result:
+                result[key] = row['schedule_version_id']
+
+    return result
+
+
 def class_schedule_version_id(term_id: int, sinif_id: int) -> int | None:
     """Sınıfın bu dönemdeki tek takvimi.
 

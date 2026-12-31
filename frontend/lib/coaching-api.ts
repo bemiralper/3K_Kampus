@@ -662,6 +662,7 @@ export interface AttendanceThresholds {
   recommended_action_attention: string;
   recommended_action_alarm: string;
   updated_at?: string | null;
+  can_edit?: boolean;
 }
 
 export interface AttendanceFollowupStudent {

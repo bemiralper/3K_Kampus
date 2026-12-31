@@ -197,7 +197,18 @@ class AttendanceFollowupAnalyticsView(APIView):
             term_qs = term_qs.filter(egitim_yili_id=ctx['egitim_yili_id'])
         active_term = term_qs.order_by('-start_date', '-id').first()
 
-        if preset in {'term', 'all'}:
+        if preset == 'all':
+            scope = resolve_followup_scope(
+                kurum_id=ctx['kurum_id'],
+                sube_id=ctx['sube_id'],
+                on_date=on_date,
+                egitim_yili_id=ctx.get('egitim_yili_id'),
+                term=None,
+                start_date=None,
+                end_date=end,
+                all_time=True,
+            )
+        elif preset == 'term':
             scope = resolve_followup_scope(
                 kurum_id=ctx['kurum_id'],
                 sube_id=ctx['sube_id'],
@@ -470,20 +481,31 @@ class AttendanceParentReportView(APIView):
         ]
         from apps.academic.application.attendance_automation import send_parent_reports
 
-        with transaction.atomic():
+        if dry_run:
+            with transaction.atomic():
+                result = send_parent_reports(
+                    students, start, end,
+                    kurum_id=ctx['kurum_id'],
+                    sube_id=ctx['sube_id'],
+                    scope=scope,
+                    include_student=include_student,
+                    dry_run=True,
+                    sent_by_user_id=request.user.id,
+                    require_meta=False,
+                )
+                # Ortak yoklama okuyucusu eski izin kayıtlarını normalleştirebilir.
+                transaction.set_rollback(True)
+        else:
             result = send_parent_reports(
                 students, start, end,
                 kurum_id=ctx['kurum_id'],
                 sube_id=ctx['sube_id'],
                 scope=scope,
                 include_student=include_student,
-                dry_run=dry_run,
+                dry_run=False,
                 sent_by_user_id=request.user.id,
                 require_meta=False,
             )
-            if dry_run:
-                # Ortak yoklama okuyucusu eski izin kayıtlarını normalleştirebilir.
-                transaction.set_rollback(True)
         return Response({'success': True, 'data': {
             'start_date': start.isoformat(),
             'end_date': end.isoformat(),
@@ -494,6 +516,21 @@ class AttendanceParentReportView(APIView):
 
 def _bad(message):
     return Response({'success': False, 'error': message}, status=status.HTTP_400_BAD_REQUEST)
+
+
+_KURUM_THRESHOLD_ADMIN_ROLES = ('super_admin', 'kurum_yoneticisi', 'admin')
+
+
+def user_can_edit_attendance_thresholds(user) -> bool:
+    """Kurum geneli yoklama eşiklerini yalnız kurum yöneticisi / süper admin günceller."""
+    if not user or not user.is_authenticated:
+        return False
+    if user.is_superuser:
+        return True
+    try:
+        return user.user_role.role.code in _KURUM_THRESHOLD_ADMIN_ROLES
+    except Exception:
+        return False
 
 
 class AttendanceThresholdView(APIView):
@@ -524,26 +561,36 @@ class AttendanceThresholdView(APIView):
         if err:
             return err
         setting = get_or_create_thresholds(ctx['kurum_id'])
-        return Response({'success': True, 'data': serialize_thresholds(setting)})
+        data = serialize_thresholds(setting)
+        data['can_edit'] = user_can_edit_attendance_thresholds(request.user)
+        return Response({'success': True, 'data': data})
 
     def put(self, request):
-        if not user_can_manage_risk_reports(request.user):
+        if not user_can_edit_attendance_thresholds(request.user):
             return Response(
-                {'success': False, 'error': 'Bu işlem için yetkiniz yok.'},
+                {'success': False, 'error': 'Kurum geneli yoklama eşiklerini yalnızca kurum yöneticisi veya süper admin güncelleyebilir.'},
                 status=status.HTTP_403_FORBIDDEN,
             )
         ctx, err = mandatory_coaching_context(request)
         if err:
             return err
 
-        setting = get_or_create_thresholds(ctx['kurum_id'])
+        from django.db import transaction
+        from apps.coaching.models import AttendanceThresholdSetting
+
         data = request.data or {}
         updates = {}
         for field in self.INT_FIELDS:
             if field not in data:
                 continue
+            raw_val = data[field]
+            if isinstance(raw_val, bool):
+                return Response(
+                    {'success': False, 'error': f'Geçersiz değer: {field}'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
             try:
-                value = int(data[field])
+                value = int(raw_val)
             except (TypeError, ValueError):
                 return Response(
                     {'success': False, 'error': f'Geçersiz değer: {field}'},
@@ -566,20 +613,23 @@ class AttendanceThresholdView(APIView):
                 )
             updates[field] = text
 
-        absence_attention = updates.get('absence_attention', setting.absence_attention)
-        absence_alarm = updates.get('absence_alarm', setting.absence_alarm)
-        late_attention = updates.get('late_attention', setting.late_attention)
-        late_alarm = updates.get('late_alarm', setting.late_alarm)
-        if absence_alarm < absence_attention or late_alarm < late_attention:
-            return Response(
-                {'success': False, 'error': 'Alarm eşiği dikkat eşiğinden küçük olamaz.'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
+        with transaction.atomic():
+            get_or_create_thresholds(ctx['kurum_id'])
+            setting = AttendanceThresholdSetting.objects.select_for_update().get(kurum_id=ctx['kurum_id'])
+            absence_attention = updates.get('absence_attention', setting.absence_attention)
+            absence_alarm = updates.get('absence_alarm', setting.absence_alarm)
+            late_attention = updates.get('late_attention', setting.late_attention)
+            late_alarm = updates.get('late_alarm', setting.late_alarm)
+            if absence_alarm < absence_attention or late_alarm < late_attention:
+                return Response(
+                    {'success': False, 'error': 'Alarm eşiği dikkat eşiğinden küçük olamaz.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
 
-        for key, value in updates.items():
-            setattr(setting, key, value)
-        setting.updated_by = request.user
-        setting.save()
+            for key, value in updates.items():
+                setattr(setting, key, value)
+            setting.updated_by = request.user
+            setting.save()
         return Response({
             'success': True,
             'data': serialize_thresholds(setting),

@@ -16,8 +16,11 @@ import {
   type StudentParent,
 } from '@/lib/coaching-api';
 import { deleteIzin, fetchIzinler, type OgrenciIzin } from '@/lib/kutuphane-api';
+import AppDatePicker from '@/components/ui/AppDatePicker';
+import { useRestoreFocus } from '@/components/attendance/AttendanceNotifySheet';
 import DevamIzinModal from '@/components/attendance/devam/DevamIzinModal';
 import { studentMeta } from '@/components/attendance/devam/devamUtils';
+import { istanbulToday } from './attendance-utils';
 import { useModalScrollLock } from '@/hooks/useModalScrollLock';
 import StudentDayLog from './StudentDayLog';
 import './yoklama-student-drawer.css';
@@ -122,12 +125,15 @@ export default function YoklamaStudentDrawer({
   const [confirmDeleteIzin, setConfirmDeleteIzin] = useState<OgrenciIzin | null>(null);
   const [izinAll, setIzinAll] = useState(false);
   const [info, setInfo] = useState('');
+  const [izinError, setIzinError] = useState('');
   const pathname = usePathname() || '';
   const profileHref = pathname.startsWith('/coach') ? `/coach/ogrenciler/${studentId}` : `/ogrenciler/${studentId}`;
   const notifyOpenRef = useRef(false);
   notifyOpenRef.current = notifyOpen;
   const izinOpenRef = useRef(false);
   izinOpenRef.current = izinOpen;
+  const confirmDeleteRef = useRef(false);
+  confirmDeleteRef.current = Boolean(confirmDeleteIzin);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,23 +181,29 @@ export default function YoklamaStudentDrawer({
     setConfirmDeleteIzin(null);
     setIzinBusy(izin.id);
     setInfo('');
+    setIzinError('');
     try {
       const res = await deleteIzin(izin.id);
       if (!res.success) throw new Error(res.error || 'İzin silinemedi.');
       setInfo('İzin silindi.');
       refreshAll();
     } catch (err) {
-      setInfo(err instanceof Error ? err.message : 'İzin silinemedi.');
+      setIzinError(err instanceof Error ? err.message : 'İzin silinemedi.');
     } finally {
       setIzinBusy('');
     }
   };
 
   useModalScrollLock(true);
+  useRestoreFocus();
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
+      if (confirmDeleteRef.current) {
+        setConfirmDeleteIzin(null);
+        return;
+      }
       if (izinOpenRef.current) return;
       if (notifyOpenRef.current) {
         setNotifyOpen(false);
@@ -246,7 +258,7 @@ export default function YoklamaStudentDrawer({
   const pickPreset = (key: string) => {
     const item = RANGE_PRESETS.find((p) => p.key === key);
     if (!item) return;
-    const today = localISO(new Date());
+    const today = istanbulToday();
     setRangeError('');
     setPreset(key);
     setQuery(item.make(date && date < today ? date : today));
@@ -348,7 +360,7 @@ export default function YoklamaStudentDrawer({
 
   return (
     <div className="ysd" role="dialog" aria-modal="true" aria-labelledby="ysd-title">
-      <button type="button" className="ysd-back" aria-label="Kapat" onClick={onClose} />
+      <button type="button" tabIndex={-1} className="ysd-back" aria-label="Kapat" onClick={onClose} />
       <aside
         className="ysd-panel"
         onWheel={(e: WheelEvent<HTMLElement>) => e.stopPropagation()}
@@ -410,9 +422,23 @@ export default function YoklamaStudentDrawer({
               ))}
             </div>
             <div className="ysd-pdf-range">
-              <input type="date" value={pdfStart} max={pdfEnd || undefined} aria-label="Başlangıç tarihi" onChange={(e) => applyRange(e.target.value, pdfEnd)} />
+              <AppDatePicker
+                size="small"
+                ariaLabel="Başlangıç tarihi"
+                allowClear={false}
+                maxDate={pdfEnd || undefined}
+                value={pdfStart}
+                onChange={(iso) => { if (iso) applyRange(iso, pdfEnd); }}
+              />
               <span>—</span>
-              <input type="date" value={pdfEnd} min={pdfStart || undefined} aria-label="Bitiş tarihi" onChange={(e) => applyRange(pdfStart, e.target.value)} />
+              <AppDatePicker
+                size="small"
+                ariaLabel="Bitiş tarihi"
+                allowClear={false}
+                minDate={pdfStart || undefined}
+                value={pdfEnd}
+                onChange={(iso) => { if (iso) applyRange(pdfStart, iso); }}
+              />
             </div>
             {rangeError ? <p className="ysd-pdf-error">{rangeError}</p> : null}
           </section>
@@ -420,13 +446,17 @@ export default function YoklamaStudentDrawer({
             <p className="ysd-hint">Yükleniyor…</p>
           ) : !history ? (
             <p className="ysd-hint">Öğrenci geçmişi bulunamadı.</p>
-          ) : (
+          ) : (() => {
+            const safeDays = Array.isArray(history.days) ? history.days : [];
+            const absentSources = Array.isArray(history.absent_sources) ? history.absent_sources : [];
+            return (
             <div className="ysd-content" aria-busy={loading}>
               {info ? <p className="ysd-info" role="status">{info}</p> : null}
+              {izinError ? <p className="ysd-pdf-error" role="alert">{izinError}</p> : null}
               <div className="ysd-meters">
                 <div className="rate">
-                  <b>{history.days.length ? `%${Math.max(0, Math.round(((history.days.length - history.absent_days) / history.days.length) * 100))}` : '–'}</b>
-                  <span>Devam · {history.days.length} gün</span>
+                  <b>{safeDays.length ? `%${Math.max(0, Math.round(((safeDays.length - (history.absent_days || 0)) / safeDays.length) * 100))}` : '–'}</b>
+                  <span>Devam · {safeDays.length} gün</span>
                 </div>
                 <div className="absent"><b>{history.absent_days}</b><span>Gelmedi</span></div>
                 {history.partial_absent_days ? (
@@ -550,13 +580,14 @@ export default function YoklamaStudentDrawer({
               <div className="ysd-meta">
                 <span className={`ysd-pill ysd-pill--${history.severity}`}>{severityLabel(history.severity)}</span>
                 {history.last_absent_date ? <span>Son devamsızlık: {dayParts(history.last_absent_date).date}</span> : null}
-                {history.absent_sources?.length ? <span>{history.absent_sources.join(', ')}</span> : null}
+                {absentSources.length ? <span>{absentSources.join(', ')}</span> : null}
                 {history.threshold_label ? <span>{history.threshold_label}</span> : null}
                 {history.recommended_action ? <span>{history.recommended_action}</span> : null}
               </div>
-              <StudentDayLog key={`${pdfStart}:${pdfEnd}`} days={history.days} />
+              <StudentDayLog key={`${pdfStart}:${pdfEnd}`} days={safeDays} />
             </div>
-          )}
+            );
+          })()}
         </div>
       </aside>
       {confirmDeleteIzin ? (
@@ -576,7 +607,7 @@ export default function YoklamaStudentDrawer({
         <DevamIzinModal
           students={[{ id: studentId, name: history?.student_name || 'Öğrenci', sinif: history?.sinif_name || history?.library_name || undefined }]}
           initialStudentId={studentId}
-          initialDate={localISO(new Date())}
+          initialDate={istanbulToday()}
           onClose={() => setIzinOpen(false)}
           onSaved={(message) => {
             setIzinOpen(false);

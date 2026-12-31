@@ -108,6 +108,8 @@ class PersonelIbanExportAPITest(TestCase):
         Personel.objects.create(
             kurum=self.kurum, sube=self.sube, ad='Pasif', soyad='Kayıt', aktif_mi=False,
         )
+        from apps.personel.domain.models import PersonelGorevlendirme
+
         self.user = User.objects.create_user(username='ibanexport', password='test')
         _assign_personel_read(self.user, self.kurum)
         role = UserRole.objects.get(user=self.user).role
@@ -116,6 +118,16 @@ class PersonelIbanExportAPITest(TestCase):
             defaults={'name': 'personel.write', 'module': 'personel', 'permission_type': 'write'},
         )
         RolePermission.objects.get_or_create(role=role, permission=write)
+        self.actor_personel = Personel.objects.create(
+            user=self.user, kurum=self.kurum, sube=self.sube, ad='Export', soyad='Admin', aktif_mi=True,
+        )
+        PersonelGorevlendirme.objects.create(
+            personel=self.actor_personel,
+            kurum=self.kurum,
+            gorev_sube=self.sube,
+            egitim_yili=self.yil,
+            aktif_mi=True,
+        )
         self.client.force_login(self.user)
         self.headers = {
             'HTTP_X_KURUM_ID': str(self.kurum.id),

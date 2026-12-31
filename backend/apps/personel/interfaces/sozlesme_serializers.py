@@ -317,7 +317,22 @@ def _iso_time(val, label):
         raise ValueError(f'{label} geçerli bir saat olmalıdır.') from exc
 
 
+def _int(val, label: str, *, default=None):
+    if val in (None, ''):
+        if default is not None:
+            return default
+        raise ValueError(f'{label} zorunludur.')
+    if isinstance(val, bool):
+        raise ValueError(f'{label} geçerli bir tam sayı olmalıdır.')
+    try:
+        return int(val)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f'{label} geçerli bir tam sayı olmalıdır.') from exc
+
+
 def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
+    if not isinstance(body, dict):
+        raise ValueError('Geçersiz istek gövdesi.')
     all_data = {}
     if not partial or 'personel_id' in body:
         all_data['personel_id'] = body.get('personel_id')
@@ -326,7 +341,7 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
     if ey_id is not None:
         all_data['egitim_yili_id'] = ey_id
 
-    sgk_gun = int(body.get('sgk_gun', 30))
+    sgk_gun = _int(body.get('sgk_gun'), 'SGK gün sayısı', default=30) if (not partial or 'sgk_gun' in body) else 30
     if not 0 <= sgk_gun <= 30:
         raise ValueError('SGK gün sayısı 0 ile 30 arasında olmalıdır.')
     baslangic = _iso_date(body.get('baslangic_tarihi'), 'Başlangıç tarihi')
@@ -358,7 +373,7 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
         'haftalik_izin_gunleri': ('haftalik_izin_gunleri', body.get('haftalik_izin_gunleri', [])),
         'ders_ucret_tipi': ('ders_ucret_tipi', body.get('ders_ucret_tipi', '')),
         'ders_birim_ucret': ('ders_birim_ucret', _dec(body.get('ders_birim_ucret'))),
-        'auto_save_rev': ('auto_save_rev', int(body.get('auto_save_rev', 0))),
+        'auto_save_rev': ('auto_save_rev', _int(body.get('auto_save_rev'), 'Revizyon', default=0)),
     }
     for key, (field, val) in scalar_fields.items():
         if not partial or key in body:
@@ -401,9 +416,9 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
     if not partial or 'ucret_donemleri' in body:
         ucret_donemleri = []
         for ud in body.get('ucret_donemleri', []):
-            baslangic_ay = int(ud.get('baslangic_ay', 1))
-            bitis_ay = int(ud.get('bitis_ay', 0))
-            if baslangic_ay < 1 or bitis_ay < baslangic_ay:
+            baslangic_ay = _int(ud.get('baslangic_ay'), 'Başlangıç ayı', default=1)
+            bitis_ay = _int(ud.get('bitis_ay'), 'Bitiş ayı', default=0)
+            if baslangic_ay < 1 or bitis_ay < 0 or (bitis_ay != 0 and bitis_ay < baslangic_ay):
                 raise ValueError('Ücret dönemi başlangıç/bitiş ayları geçersizdir.')
             ucret_donemleri.append({
                 'baslangic_ay': baslangic_ay,

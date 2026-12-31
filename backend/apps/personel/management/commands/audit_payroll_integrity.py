@@ -85,6 +85,7 @@ class Command(BaseCommand):
                     expected_method = {
                         'kasa': 'nakit',
                         'banka': 'havale_eft',
+                        'pos': 'pos',
                     }.get(payment.mali_hesap.tip)
                     if not expected_method or payment.odeme_yontemi.tip != expected_method:
                         invalid_payment_accounts.append({

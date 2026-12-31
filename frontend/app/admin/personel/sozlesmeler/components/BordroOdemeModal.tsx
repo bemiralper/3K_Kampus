@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useId, useMemo, useState } from 'react';
 import { Alert, Button, Modal } from 'antd';
 import { BordroIbanLine } from './BordroIbanLine';
 import dayjs from 'dayjs';
@@ -172,6 +172,8 @@ export function PaymentLinesEditor({
   disabled,
   subeId,
   projectedBalanceByAccount,
+  amountLabel = 'Maaş',
+  compact = false,
 }: {
   expectedTotal: number;
   lines: PaymentLineDraft[];
@@ -180,7 +182,10 @@ export function PaymentLinesEditor({
   disabled?: boolean;
   subeId?: number | null;
   projectedBalanceByAccount?: Record<number, number>;
+  amountLabel?: string;
+  compact?: boolean;
 }) {
+  const fieldPrefix = useId();
   const masrafTurleri = secenekler.masraf_turleri || [];
   const sum = useMemo(
     () => round2(lines.reduce((acc, l) => acc + parseAmount(l.tutar), 0)),
@@ -286,16 +291,17 @@ export function PaymentLinesEditor({
         return (
           <div
             key={line.key}
-            className="rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 space-y-2.5"
+            className="prs-finans-card rounded-xl border border-slate-200/90 bg-slate-50/70 p-3 space-y-2.5"
           >
             <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end">
-              <div className="sm:col-span-5">
-                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+              <div className={compact ? (lines.length > 1 ? 'sm:col-span-10 min-w-0' : 'sm:col-span-12 min-w-0') : (lines.length > 1 ? 'sm:col-span-4 min-w-0' : 'sm:col-span-5 min-w-0')}>
+                <label htmlFor={`${fieldPrefix}-${line.key}-hesap`} className="prs-finans-label block text-[11px] font-medium text-slate-500 mb-1">
                   Mali Hesap
                 </label>
                 <select
+                  id={`${fieldPrefix}-${line.key}-hesap`}
                   disabled={disabled}
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 disabled:bg-slate-100"
+                  className="prs-finans-input w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-[13px] text-slate-800 outline-none focus:border-[#0061a6] focus:ring-2 focus:ring-[#0061a6]/15 disabled:bg-slate-100"
                   value={line.mali_hesap_id}
                   onChange={(e) =>
                     updateLine(idx, {
@@ -312,13 +318,29 @@ export function PaymentLinesEditor({
                 </select>
               </div>
 
-              <div className="sm:col-span-3">
-                <label className="block text-[11px] font-medium text-slate-500 mb-1">
+              {compact && lines.length > 1 && (
+                <div className="sm:col-span-2 flex justify-end">
+                  <button
+                    type="button"
+                    disabled={disabled}
+                    onClick={() => removeLine(idx)}
+                    className="prs-finans-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition-colors"
+                    title="Satırı kaldır"
+                    aria-label={`${idx + 1}. ödeme satırını kaldır`}
+                  >
+                    ×
+                  </button>
+                </div>
+              )}
+
+              <div className={compact ? 'sm:col-span-7 min-w-0' : 'sm:col-span-4 min-w-0'}>
+                <label htmlFor={`${fieldPrefix}-${line.key}-yontem`} className="prs-finans-label block text-[11px] font-medium text-slate-500 mb-1">
                   Ödeme Yöntemi
                 </label>
                 <select
+                  id={`${fieldPrefix}-${line.key}-yontem`}
                   disabled={disabled || !line.mali_hesap_id}
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 disabled:bg-slate-100"
+                  className="prs-finans-input w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-[13px] text-slate-800 outline-none focus:border-[#0061a6] focus:ring-2 focus:ring-[#0061a6]/15 disabled:bg-slate-100"
                   value={line.odeme_yontemi_id}
                   onChange={(e) =>
                     updateLine(idx, {
@@ -337,30 +359,32 @@ export function PaymentLinesEditor({
                 </select>
               </div>
 
-              <div className={lines.length > 1 ? 'sm:col-span-3' : 'sm:col-span-4'}>
-                <label className="block text-[11px] font-medium text-slate-500 mb-1">
-                  Maaş Tutarı (₺)
+              <div className={compact ? 'sm:col-span-5 min-w-0' : 'sm:col-span-3 min-w-0'}>
+                <label htmlFor={`${fieldPrefix}-${line.key}-tutar`} className="prs-finans-label block text-[11px] font-medium text-slate-500 mb-1">
+                  {amountLabel} Tutarı (₺)
                 </label>
                 <input
+                  id={`${fieldPrefix}-${line.key}-tutar`}
                   type="number"
                   step="0.01"
                   min="0.01"
                   disabled={disabled}
-                  className="w-full h-9 px-3 rounded-lg border border-slate-200 bg-white text-[13px] text-right font-mono tabular-nums text-slate-900 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15 disabled:bg-slate-100"
+                  className="prs-finans-input prs-finans-num w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-[13px] text-right font-mono tabular-nums text-slate-900 outline-none focus:border-[#0061a6] focus:ring-2 focus:ring-[#0061a6]/15 disabled:bg-slate-100"
                   value={line.tutar}
                   onChange={(e) => updateLine(idx, { tutar: e.target.value })}
                   placeholder="0.00"
                 />
               </div>
 
-              {lines.length > 1 && (
+              {!compact && lines.length > 1 && (
                 <div className="sm:col-span-1 flex justify-end">
                   <button
                     type="button"
                     disabled={disabled}
                     onClick={() => removeLine(idx)}
-                    className="h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition-colors"
+                    className="prs-finans-icon-btn h-9 w-9 inline-flex items-center justify-center rounded-lg border border-slate-200 bg-white text-slate-400 hover:text-rose-600 hover:border-rose-200 hover:bg-rose-50 transition-colors"
                     title="Satırı kaldır"
+                    aria-label={`${idx + 1}. ödeme satırını kaldır`}
                   >
                     ×
                   </button>
@@ -371,9 +395,9 @@ export function PaymentLinesEditor({
             {hesap && (
               <div className="flex flex-wrap items-center justify-between gap-2 pt-0.5 text-[12px]">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1.5 rounded-md bg-white border border-slate-200 px-2 py-0.5 text-slate-600">
-                    <span className="text-slate-400">Mevcut bakiye:</span>
-                    <span className={`font-mono font-semibold tabular-nums ${(hesap.bakiye ?? 0) < 0 ? 'text-rose-600' : 'text-slate-800'}`}>
+                  <span className="prs-finans-chip inline-flex items-center gap-1.5 rounded-md bg-white border border-slate-200 px-2 py-0.5 text-slate-600">
+                    <span className="prs-finans-muted text-slate-400">Mevcut bakiye:</span>
+                    <span className={`font-mono font-semibold tabular-nums ${(hesap.bakiye ?? 0) < 0 ? 'text-rose-600' : 'prs-finans-strong text-slate-800'}`}>
                       {fmtTL(hesap.bakiye ?? 0)}
                     </span>
                   </span>
@@ -396,7 +420,7 @@ export function PaymentLinesEditor({
                     type="button"
                     disabled={disabled}
                     onClick={() => addFee(idx, hesap.hesap_turu, fees.length > 0)}
-                    className="inline-flex items-center gap-1 text-[12px] font-medium text-indigo-600 hover:text-indigo-800 disabled:opacity-50"
+                    className="prs-finans-link inline-flex items-center gap-1 min-h-[28px] px-1.5 rounded border-0 bg-transparent text-[12px] font-semibold text-[#0061a6] hover:text-[#004a80] cursor-pointer disabled:opacity-50"
                   >
                     + {fees.length === 0 ? 'Havale/EFT veya masraf ekle' : 'Ekstra masraf ekle'}
                   </button>
@@ -416,6 +440,7 @@ export function PaymentLinesEditor({
                   >
                     <select
                       disabled={disabled}
+                      aria-label={`${idx + 1}. ödeme satırı ${fIdx + 1}. masraf türü`}
                       className="sm:col-span-4 h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[12px] text-slate-800 outline-none focus:border-indigo-500"
                       value={fee.masraf_turu_id}
                       onChange={(e) =>
@@ -436,6 +461,7 @@ export function PaymentLinesEditor({
                       step="0.01"
                       min="0.01"
                       disabled={disabled}
+                      aria-label={`${idx + 1}. ödeme satırı ${fIdx + 1}. masraf tutarı`}
                       className="sm:col-span-3 h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[12px] text-right font-mono tabular-nums text-slate-900 outline-none focus:border-indigo-500"
                       value={fee.kesinti_tutar}
                       onChange={(e) =>
@@ -446,6 +472,7 @@ export function PaymentLinesEditor({
                     <input
                       type="text"
                       disabled={disabled}
+                      aria-label={`${idx + 1}. ödeme satırı ${fIdx + 1}. masraf açıklaması`}
                       className="sm:col-span-4 h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[12px] text-slate-700 outline-none focus:border-indigo-500"
                       value={fee.kesinti_aciklama}
                       onChange={(e) =>
@@ -460,6 +487,7 @@ export function PaymentLinesEditor({
                         onClick={() => removeFee(idx, fIdx)}
                         className="h-8 w-8 inline-flex items-center justify-center rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition-colors"
                         title="Masrafı kaldır"
+                        aria-label={`${idx + 1}. ödeme satırı ${fIdx + 1}. masrafı kaldır`}
                       >
                         ×
                       </button>
@@ -477,12 +505,12 @@ export function PaymentLinesEditor({
           type="button"
           disabled={disabled}
           onClick={addLine}
-          className="inline-flex items-center gap-1 text-indigo-600 hover:text-indigo-800 font-medium disabled:opacity-50"
+          className="prs-finans-link inline-flex items-center gap-1 min-h-[28px] px-1.5 rounded border-0 bg-transparent text-[#0061a6] hover:text-[#004a80] font-semibold cursor-pointer disabled:opacity-50"
         >
           + Parçalı ödeme için hesap ekle
         </button>
         <div className="flex flex-wrap items-center gap-3 font-mono tabular-nums">
-          <span className="text-slate-500">Maaş: {fmtTL(sum)}</span>
+          <span className="text-slate-500">{amountLabel}: {fmtTL(sum)}</span>
           {feeSum > 0 && (
             <span className="text-amber-700 font-medium">Masraf: +{fmtTL(feeSum)}</span>
           )}
@@ -573,6 +601,7 @@ export default function BordroOdemeModal({
   onClose: () => void;
   onSuccess: (message: string) => void;
 }) {
+  const modalFieldId = useId();
   const [ibanDialogOpen, setIbanDialogOpen] = useState(false);
   const [loadingOpts, setLoadingOpts] = useState(false);
   const [optionsAttempt, setOptionsAttempt] = useState(0);
@@ -1045,10 +1074,12 @@ export default function BordroOdemeModal({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <label className="block text-[12px] font-medium text-slate-600 mb-1">
+              <label htmlFor={`${modalFieldId}-tarih`} className="block text-[12px] font-medium text-slate-600 mb-1">
                 Ödeme Tarihi
               </label>
               <AppDatePicker
+                id={`${modalFieldId}-tarih`}
+                ariaLabel="Ödeme Tarihi"
                 value={odemeTarihi}
                 onChange={(iso) => setOdemeTarihi(iso || '')}
                 allowClear={false}
@@ -1059,10 +1090,11 @@ export default function BordroOdemeModal({
 
             {modelA && pozitifHakedisler.length > 0 && !skipFinans && secenekler && (
               <div>
-                <label className="block text-[12px] font-medium text-slate-600 mb-1">
+                <label htmlFor={`${modalFieldId}-kategori`} className="block text-[12px] font-medium text-slate-600 mb-1">
                   Gider Kategorisi
                 </label>
                 <select
+                  id={`${modalFieldId}-kategori`}
                   className="w-full h-[38px] px-3 rounded-lg border border-slate-200 text-[13px] bg-white text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
                   value={kategoriId}
                   onChange={(e) => setKategoriId(e.target.value ? Number(e.target.value) : '')}
@@ -1113,6 +1145,7 @@ export default function BordroOdemeModal({
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <select
+                  aria-label="Toplu mali hesap"
                   className="h-9 px-3 rounded-lg border border-indigo-200 bg-white text-[13px] text-slate-800 outline-none focus:border-indigo-500"
                   value={bulkHesapId}
                   onChange={(e) => {
@@ -1137,6 +1170,7 @@ export default function BordroOdemeModal({
                   ))}
                 </select>
                 <select
+                  aria-label="Toplu ödeme yöntemi"
                   disabled={!bulkHesapId}
                   className="h-9 px-3 rounded-lg border border-indigo-200 bg-white text-[13px] text-slate-800 outline-none focus:border-indigo-500 disabled:bg-slate-100"
                   value={bulkYontemId}
@@ -1184,6 +1218,7 @@ export default function BordroOdemeModal({
                       className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white rounded-lg border border-indigo-200/80 p-2"
                     >
                       <select
+                        aria-label={`Toplu ${fIdx + 1}. masraf türü`}
                         className="sm:col-span-4 h-8 px-2.5 rounded-md border border-slate-200 text-[12px] bg-white"
                         value={fee.masraf_turu_id}
                         onChange={(e) =>
@@ -1203,6 +1238,7 @@ export default function BordroOdemeModal({
                         type="number"
                         step="0.01"
                         min="0.01"
+                        aria-label={`Toplu ${fIdx + 1}. masraf tutarı`}
                         className="sm:col-span-3 h-8 px-2.5 rounded-md border border-slate-200 text-[12px] text-right font-mono tabular-nums"
                         value={fee.kesinti_tutar}
                         onChange={(e) => updateBulkFee(fIdx, { kesinti_tutar: e.target.value })}
@@ -1210,6 +1246,7 @@ export default function BordroOdemeModal({
                       />
                       <input
                         type="text"
+                        aria-label={`Toplu ${fIdx + 1}. masraf açıklaması`}
                         className="sm:col-span-4 h-8 px-2.5 rounded-md border border-slate-200 text-[12px]"
                         value={fee.kesinti_aciklama}
                         onChange={(e) => updateBulkFee(fIdx, { kesinti_aciklama: e.target.value })}
@@ -1218,6 +1255,7 @@ export default function BordroOdemeModal({
                       <div className="sm:col-span-1 flex justify-end">
                         <button
                           type="button"
+                          aria-label={`Toplu ${fIdx + 1}. masrafı kaldır`}
                           onClick={() => {
                             const next = bulkFees.filter((_, idx) => idx !== fIdx);
                             setBulkFees(next);
@@ -1327,6 +1365,7 @@ export default function BordroOdemeModal({
               {skipFinans && (
                 <input
                   type="text"
+                  aria-label="Finans kaydı olmadan kapatma gerekçesi"
                   className="w-full h-9 px-3 rounded-lg border border-slate-200 text-[13px]"
                   value={skipNedeni}
                   onChange={(e) => setSkipNedeni(e.target.value)}

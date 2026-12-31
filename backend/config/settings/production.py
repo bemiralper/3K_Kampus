@@ -11,10 +11,10 @@ LMS_ENVIRONMENT = 'production'
 DEMO_DATABASE_ALLOWED = False
 ENVIRONMENT_LABEL = os.environ.get('ENVIRONMENT_LABEL', 'Canlı')
 
-# Maaş ödemesi seçilen banka veya nakit kasadan düşer.
-# Canlı mutabakat tamamlandıktan sonra açıkça 1 verilerek etkinleştirilir.
+# Maaş ödemesi seçilen banka veya nakit kasadan düşer (Model A varsayılan açık).
+# Acil geri dönüş gerekirse PERSONEL_BORDRO_FINANS_MODELA_ENABLED=0 verilebilir.
 PERSONEL_BORDRO_FINANS_MODELA_ENABLED = os.environ.get(
-    'PERSONEL_BORDRO_FINANS_MODELA_ENABLED', '0',
+    'PERSONEL_BORDRO_FINANS_MODELA_ENABLED', '1',
 ).lower() in ('1', 'true', 'yes')
 
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get('ALLOWED_HOSTS', '').split(',') if h.strip()]

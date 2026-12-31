@@ -36,10 +36,22 @@ class PdfExportService:
     """Kurumsal A4 vektörel PDF üretimi (tablo listeleri veya özel HTML şablonlar)."""
 
     @classmethod
-    def render_bytes(cls, html: str, *, landscape: bool = False) -> bytes:
+    def render_bytes(
+        cls,
+        html: str,
+        *,
+        landscape: bool = False,
+        footer_template: str | None = None,
+        css_page_size: bool = False,
+    ) -> bytes:
         from apps.communication.application.html_to_pdf import render_html_to_pdf
 
-        return render_html_to_pdf(html, landscape=landscape)
+        return render_html_to_pdf(
+            html,
+            landscape=landscape,
+            footer_template=footer_template,
+            css_page_size=css_page_size,
+        )
 
     @classmethod
     def export_html(
@@ -48,8 +60,15 @@ class PdfExportService:
         *,
         filename: str = "rapor",
         landscape: bool = False,
+        footer_template: str | None = None,
+        css_page_size: bool = False,
     ) -> HttpResponse:
-        pdf_bytes = cls.render_bytes(html, landscape=landscape)
+        pdf_bytes = cls.render_bytes(
+            html,
+            landscape=landscape,
+            footer_template=footer_template,
+            css_page_size=css_page_size,
+        )
         response = HttpResponse(pdf_bytes, content_type="application/pdf")
         response["Content-Disposition"] = (
             f'attachment; filename="{sm.safe_filename(filename)}.pdf"'

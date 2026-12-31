@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Bell, ChevronDown, ChevronUp, MessageSquare, RotateCw, Send, X } from 'lucide-react';
+import { Bell, Check, ChevronDown, ChevronUp, Loader2, MessageSquare, RotateCw, Send, X } from 'lucide-react';
 import {
   previewAttendanceNotify,
   sendAttendanceNotify,
@@ -10,7 +10,7 @@ import {
   type AttendanceNotifyStatusResponse,
 } from '@/lib/kutuphane-api';
 import { trapFocus, useEscape } from '@/components/attendance/AttendanceNotifySheet';
-import styles from '@/components/attendance/Yoklama.module.css';
+import s from '@/components/attendance/notify-sheet.module.css';
 
 const EVENT_TABS: Array<{ key: AttendanceNotifyEventType; label: string }> = [
   { key: 'ABSENT', label: 'Gelmedi' },
@@ -20,6 +20,13 @@ const EVENT_TABS: Array<{ key: AttendanceNotifyEventType; label: string }> = [
 
 function recipKey(row: AttendanceNotifyRecipientPreview) {
   return `${row.ogrenci_id}:${row.veli_id}`;
+}
+
+function initials(name: string) {
+  const parts = name.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  if (!parts.length) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 1).toLocaleUpperCase('tr-TR');
+  return (parts[0][0] + parts[parts.length - 1][0]).toLocaleUpperCase('tr-TR');
 }
 
 function renderWaPreview(text: string): ReactNode[] {
@@ -47,19 +54,19 @@ function renderWaPreview(text: string): ReactNode[] {
     }
     if (last < line.length) nodes.push(line.slice(last));
     return (
-      <span key={`ln-${lineIdx}`} className={styles.waLine}>
+      <span key={`ln-${lineIdx}`} className={s.waLine}>
         {nodes.length ? nodes : '\u00A0'}
       </span>
     );
   });
 }
 
-function statusTone(status?: string): string {
-  if (!status) return '';
-  if (status === 'Okundu') return 'read';
-  if (status.includes('Okunmadı')) return 'unread';
-  if (status === 'Başarısız') return 'failed';
-  return 'queued';
+function deliveryTone(status?: string): 'brand' | 'warn' | 'danger' | 'muted' | undefined {
+  if (!status) return undefined;
+  if (status === 'Okundu' || status === 'İletildi') return undefined;
+  if (status.includes('Okunmadı')) return 'warn';
+  if (status === 'Başarısız') return 'danger';
+  return 'brand';
 }
 
 export default function LibraryAttendanceNotifySheet({
@@ -100,7 +107,7 @@ export default function LibraryAttendanceNotifySheet({
   const [error, setError] = useState('');
   const [recipients, setRecipients] = useState<AttendanceNotifyRecipientPreview[]>([]);
   const [excludedKeys, setExcludedKeys] = useState<Set<string>>(new Set());
-  const [expandedSkipped, setExpandedSkipped] = useState<Set<string>>(new Set());
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const filterKey = initialEvent === eventType ? (initialOgrenciIds || []).join(',') : '';
   useEscape(onClose);
 
@@ -123,8 +130,11 @@ export default function LibraryAttendanceNotifySheet({
         setError((res as { error?: string }).error || 'Önizleme yüklenemedi');
         return;
       }
-      setRecipients(res.data.recipients || []);
+      const rows = res.data.recipients || [];
+      setRecipients(rows);
       setExcludedKeys(new Set());
+      const firstReady = rows.find((row) => !row.skip_reason && row.veli_id && row.body);
+      setExpandedKeys(firstReady ? new Set([recipKey(firstReady)]) : new Set());
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Önizleme yüklenemedi');
       setRecipients([]);
@@ -150,7 +160,7 @@ export default function LibraryAttendanceNotifySheet({
     () => recipients.filter((row) => row.skip_reason || !row.veli_id),
     [recipients],
   );
-  const listed = [...pending, ...skipped];
+  const allSelected = pending.length > 0 && selectedPending.length === pending.length;
 
   const toggleExclude = (key: string) => {
     setExcludedKeys((prev) => {
@@ -161,8 +171,16 @@ export default function LibraryAttendanceNotifySheet({
     });
   };
 
-  const toggleExpandSkipped = (key: string) => {
-    setExpandedSkipped((prev) => {
+  const toggleAll = () => {
+    if (allSelected) {
+      setExcludedKeys(new Set(pending.map(recipKey)));
+    } else {
+      setExcludedKeys(new Set());
+    }
+  };
+
+  const togglePreview = (key: string) => {
+    setExpandedKeys((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -224,159 +242,212 @@ export default function LibraryAttendanceNotifySheet({
 
   const subtitle = loading
     ? 'Alıcılar hazırlanıyor…'
-    : recipients.length
-      ? `${selectedPending.length} / ${pending.length} gönderime hazır${skipped.length ? ` · ${skipped.length} atlandı` : ''}`
-      : 'Bu kategoride bildirim kaydı yok';
+    : pending.length
+      ? `${selectedPending.length} / ${pending.length} alıcı seçili${skipped.length ? ` · ${skipped.length} atlandı` : ''}`
+      : skipped.length
+        ? `${skipped.length} kayıt atlandı`
+        : 'Gönderilecek alıcı yok';
+
+  const renderRow = (row: AttendanceNotifyRecipientPreview, index: number, isSkipped: boolean) => {
+    const key = recipKey(row);
+    const isAlreadySent = Boolean(row.skip_reason?.startsWith('Daha önce gönderildi'));
+    const isExcluded = !isSkipped && excludedKeys.has(key);
+    const isOpen = expandedKeys.has(key);
+    const name = row.ogrenci_ad.replace(/\s+/g, ' ').trim();
+    const parent = (row.veli_ad || '').replace(/\s+/g, ' ').trim();
+    const tone = deliveryTone(row.delivery_status);
+
+    return (
+      <article
+        key={`${key}-${index}`}
+        className={s.rowCard}
+        data-selected={(!isSkipped && !isExcluded) || undefined}
+        data-skip={isSkipped || undefined}
+        data-excluded={isExcluded || undefined}
+      >
+        <div className={s.rowMain}>
+          {!isSkipped && (
+            <button
+              type="button"
+              className={s.checkBtn}
+              aria-pressed={!isExcluded}
+              aria-label={`${name} bildirimini ${isExcluded ? 'dahil et' : 'hariç tut'}`}
+              onClick={() => toggleExclude(key)}
+            >
+              <Check size={13} strokeWidth={3} aria-hidden />
+            </button>
+          )}
+          <span className={s.avatar} aria-hidden>{initials(name)}</span>
+          <div className={s.who}>
+            <strong>{name}</strong>
+            <span className={s.whoMeta}>
+              <span>{parent || 'Veli'}</span>
+              {row.telefon && <><span>·</span><span>{row.telefon}</span></>}
+            </span>
+          </div>
+          <div className={s.rowRight}>
+            {row.delivery_status ? (
+              <span className={s.statusPill} data-tone={tone}>{row.delivery_status}</span>
+            ) : !isSkipped ? (
+              <span className={s.statusPill} data-tone={isExcluded ? 'muted' : undefined}>
+                {isExcluded ? 'Hariç' : 'Hazır'}
+              </span>
+            ) : null}
+            {row.body && (
+              <button
+                type="button"
+                className={s.previewToggle}
+                aria-expanded={isOpen}
+                aria-label={`${name} mesaj önizlemesini ${isOpen ? 'gizle' : 'göster'}`}
+                title={isOpen ? 'Önizlemeyi gizle' : 'Mesajı önizle'}
+                onClick={() => togglePreview(key)}
+              >
+                {isOpen ? <ChevronUp size={15} aria-hidden /> : <ChevronDown size={15} aria-hidden />}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {isSkipped && (
+          <div className={s.skipFoot}>
+            <span className={s.skipReason}>{row.skip_reason || 'Atlandı'}</span>
+            {isAlreadySent && (
+              <button
+                type="button"
+                className={s.resendBtn}
+                disabled={Boolean(resendingKey) || sending}
+                onClick={() => void resendOne(row)}
+              >
+                <RotateCw size={11} aria-hidden />
+                {resendingKey === key ? 'Gönderiliyor…' : 'Tekrar gönder'}
+              </button>
+            )}
+          </div>
+        )}
+
+        {row.body && isOpen && (
+          <div className={s.previewWrap}>
+            <div className={s.bubble}>
+              <div className={s.bubbleHead}>
+                <MessageSquare size={11} aria-hidden />
+                <span>WhatsApp önizleme</span>
+              </div>
+              <div className={s.bubbleText}>{renderWaPreview(row.body)}</div>
+            </div>
+          </div>
+        )}
+      </article>
+    );
+  };
 
   return (
     <>
-      <button type="button" className={styles.sheetBackdrop} aria-label="Kapat" tabIndex={-1} onClick={onClose} />
+      <button type="button" className={s.backdrop} aria-label="Kapat" tabIndex={-1} onClick={onClose} />
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={styles.sheet}
+        className={s.sheet}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onKeyDown={trapFocus}
       >
-        <header className={styles.sheetHead}>
-          <div className={styles.sheetHeadMain}>
-            <span className={styles.sheetHeadIcon} aria-hidden><Bell size={18} /></span>
-            <div>
-              <h3>{title}</h3>
-              <p>{subtitle}</p>
+        <div className={s.grab} aria-hidden><i /></div>
+
+        <header className={s.head}>
+          <div className={s.headMain}>
+            <span className={s.headIcon} aria-hidden><Bell size={18} /></span>
+            <div className={s.headText}>
+              <h3 className={s.headTitle}>{title}</h3>
+              <p className={s.headSub}>{subtitle}</p>
             </div>
           </div>
-          <button type="button" className={styles.sheetCloseBtn} onClick={onClose} aria-label="Bildirim penceresini kapat">
-            <X size={17} aria-hidden />
+          <button type="button" className={s.closeBtn} onClick={onClose} aria-label="Bildirim penceresini kapat">
+            <X size={16} aria-hidden />
           </button>
         </header>
 
-        <div className={styles.sheetBody}>
-          <div className={styles.sheetModeBar}>
-            <div className={styles.edPeriods} role="tablist" aria-label="Bildirim türü">
-              {EVENT_TABS.map((tab) => {
-                const pendingN = notifyStatus?.summary?.[tab.key]?.pending ?? 0;
-                const sentN = notifyStatus?.summary?.[tab.key]?.sent ?? 0;
-                const count = pendingN > 0 ? pendingN : sentN;
-                return (
-                  <button
-                    key={tab.key}
-                    type="button"
-                    role="tab"
-                    className={styles.edPeriod}
-                    aria-selected={eventType === tab.key}
-                    onClick={() => setEventType(tab.key)}
-                  >
-                    {tab.label}{count > 0 ? ` (${count})` : ''}
-                  </button>
-                );
-              })}
-            </div>
+        <div className={s.controls}>
+          <div className={s.segmented} role="tablist" aria-label="Bildirim türü">
+            {EVENT_TABS.map((tab) => {
+              const pendingN = notifyStatus?.summary?.[tab.key]?.pending ?? 0;
+              const sentN = notifyStatus?.summary?.[tab.key]?.sent ?? 0;
+              const count = pendingN > 0 ? pendingN : sentN;
+              return (
+                <button
+                  key={tab.key}
+                  type="button"
+                  role="tab"
+                  className={s.segBtn}
+                  aria-selected={eventType === tab.key}
+                  onClick={() => setEventType(tab.key)}
+                >
+                  <span>{tab.label}</span>
+                  {count > 0 && <span className={s.segCount}>{count}</span>}
+                </button>
+              );
+            })}
           </div>
-
-          <section aria-label="Veli bildirimi alıcıları" className={styles.stack}>
-            {error && <p role="alert" className={styles.errorText}>{error}</p>}
-            {loading && <p className={styles.sub}>Önizleme yükleniyor…</p>}
-            {!loading && (
-              <div className={styles.recip}>
-                {listed.map((row, index) => {
-                  const key = recipKey(row);
-                  const isSkipped = Boolean(row.skip_reason || !row.veli_id);
-                  const isAlreadySent = Boolean(row.skip_reason?.startsWith('Daha önce gönderildi'));
-                  const isExcluded = !isSkipped && excludedKeys.has(key);
-                  const showBody = !isSkipped || expandedSkipped.has(key);
-                  const name = row.ogrenci_ad.replace(/\s+/g, ' ').trim();
-                  const parent = (row.veli_ad || '').replace(/\s+/g, ' ').trim();
-                  const tone = statusTone(row.delivery_status);
-                  return (
-                    <article
-                      key={`${key}-${index}`}
-                      className={styles.recipCard}
-                      data-skip={isSkipped || undefined}
-                      data-excluded={isExcluded || undefined}
-                    >
-                      <header className={styles.recipCardHead}>
-                        <div className={styles.recipCardLeft}>
-                          {!isSkipped && (
-                            <input
-                              type="checkbox"
-                              className={styles.recipCheck}
-                              checked={!isExcluded}
-                              aria-label={`${name} bildirimini dahil et`}
-                              onChange={() => toggleExclude(key)}
-                            />
-                          )}
-                          <div className={styles.recipCardWho}>
-                            <strong>{name} · {parent || 'Veli'}</strong>
-                            <small>{row.telefon || 'Telefon kayıtlı değil'}</small>
-                          </div>
-                        </div>
-                        <div className={styles.recipBadges}>
-                          {row.delivery_status && (
-                            <span
-                              className={styles.deliveryBadge}
-                              data-tone={tone}
-                              data-status={row.delivery_status}
-                            >
-                              {row.delivery_status}
-                            </span>
-                          )}
-                          <span className={styles.recipBadge} data-skip={isSkipped || isExcluded || undefined}>
-                            {isSkipped ? (row.skip_reason || 'Atlandı') : isExcluded ? 'Hariç tutuldu' : 'Gönderilecek'}
-                          </span>
-                        </div>
-                      </header>
-                      {isSkipped && (
-                        <div className={styles.recipSkipActions}>
-                          {row.body && (
-                            <button type="button" className={styles.recipLinkBtn} onClick={() => toggleExpandSkipped(key)}>
-                              {showBody ? <ChevronUp size={13} aria-hidden /> : <ChevronDown size={13} aria-hidden />}
-                              {showBody ? 'Mesajı gizle' : 'Mesajı göster'}
-                            </button>
-                          )}
-                          {isAlreadySent && (
-                            <button
-                              type="button"
-                              className={styles.resendBtn}
-                              disabled={Boolean(resendingKey) || sending}
-                              onClick={() => void resendOne(row)}
-                            >
-                              <RotateCw size={12} aria-hidden />
-                              {resendingKey === key ? 'Gönderiliyor…' : 'Tekrar gönder'}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      {row.body && showBody && (
-                        <div className={styles.waBubble}>
-                          <MessageSquare size={12} className={styles.waBubbleIcon} aria-hidden />
-                          <div className={styles.waBubbleText}>{renderWaPreview(row.body)}</div>
-                        </div>
-                      )}
-                    </article>
-                  );
-                })}
-                {!recipients.length && !error && (
-                  <p className={styles.sub}>Bu kategoride bildirilecek öğrenci kaydı yok.</p>
-                )}
-              </div>
-            )}
-          </section>
+          {!loading && pending.length > 0 && (
+            <div className={s.filterLine}>
+              <span className={s.sectionLabel} style={{ padding: 0 }}>
+                Gönderime hazır ({pending.length})
+              </span>
+              <button type="button" className={s.bulkBtn} onClick={toggleAll}>
+                {allSelected ? 'Tümünü kaldır' : 'Tümünü seç'}
+              </button>
+            </div>
+          )}
         </div>
 
-        <footer className={styles.sheetFoot}>
-          <button type="button" className={styles.btn} onClick={onClose}>Kapat</button>
-          <button
-            type="button"
-            className={styles.btnPrimary}
-            disabled={!selectedPending.length || sending || loading}
-            onClick={() => void sendSelected()}
-          >
-            <Send size={14} aria-hidden />
-            {sending ? 'Gönderiliyor…' : `Gönder (${selectedPending.length})`}
-          </button>
+        <div className={s.body} aria-label="Veli bildirimi alıcıları">
+          {error && <p role="alert" className={s.errorBanner}>{error}</p>}
+          {loading ? (
+            <div className={s.emptyState} role="status">
+              <Loader2 size={20} className="animate-spin" style={{ margin: '0 auto' }} aria-hidden />
+              <p>Alıcı listesi hazırlanıyor…</p>
+            </div>
+          ) : !recipients.length && !error ? (
+            <div className={s.emptyState}>
+              <p>Bu kategoride bildirilecek öğrenci kaydı yok.</p>
+            </div>
+          ) : (
+            <>
+              {pending.length > 0 && (
+                <div className={s.list}>
+                  {pending.map((row, idx) => renderRow(row, idx, false))}
+                </div>
+              )}
+              {skipped.length > 0 && (
+                <>
+                  <div className={s.sectionLabel}>
+                    <span>Atlanan / gönderilmiş ({skipped.length})</span>
+                  </div>
+                  <div className={s.list}>
+                    {skipped.map((row, idx) => renderRow(row, idx, true))}
+                  </div>
+                </>
+              )}
+            </>
+          )}
+        </div>
+
+        <footer className={s.foot}>
+          <span className={s.footInfo}>
+            <strong>{selectedPending.length}</strong> alıcı seçili
+          </span>
+          <div className={s.footActions}>
+            <button type="button" className={s.btn} onClick={onClose}>Kapat</button>
+            <button
+              type="button"
+              className={s.btnPrimary}
+              disabled={!selectedPending.length || sending || loading}
+              onClick={() => void sendSelected()}
+            >
+              <Send size={14} aria-hidden />
+              {sending ? 'Gönderiliyor…' : `Gönder (${selectedPending.length})`}
+            </button>
+          </div>
         </footer>
       </div>
     </>

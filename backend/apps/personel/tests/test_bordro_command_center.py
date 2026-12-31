@@ -1,0 +1,378 @@
+"""Maaş Bordrosu Komuta Merkezi regresyon testleri."""
+from datetime import date, time
+from decimal import Decimal
+from io import BytesIO
+
+from django.contrib.auth import get_user_model
+from django.test import Client, TestCase
+from django.urls import reverse
+from openpyxl import load_workbook
+
+from apps.academic.domain.program_grid_cell import CellStatus, ProgramGridCell
+from apps.academic.domain.schedule_template import ScheduleTemplate
+from apps.academic.domain.schedule_version import ScheduleVersion
+from apps.academic.domain.timeslot import SlotType, TimeSlot
+from apps.academic.domain.weekly_cycle import WeeklyCycle
+from apps.academic.domain.weekly_day import DayOfWeek, WeeklyDay
+from apps.egitim_tanimlari.models import Ders, SinifSeviyesi
+from apps.egitim_yili.domain.models import EgitimYili
+from apps.kurum.domain.models import Kurum
+from apps.ogrenci.domain.models import Ogrenci
+from apps.ozel_ders.domain.models import (
+    BirebirDersOturumu,
+    BirebirHakedis,
+    HakedisDurumu as BirebirDurum,
+    OturumDurumu,
+)
+from apps.personel.application.sozlesme_service import HakedisService
+from apps.personel.domain.models import Personel, PersonelGorevlendirme
+from apps.personel.domain.sozlesme_models import (
+    AylikHakedis,
+    HakedisDurumu,
+    MaasPlaniSatiri,
+    PersonelSozlesme,
+    SozlesmeDurumu,
+    SozlesmeTuru,
+)
+from apps.roller.models import Permission, Role, RolePermission, UserRole
+from apps.sinif.domain.models import Sinif
+from apps.sube.domain.models import Sube
+from apps.term.domain.models import Term
+
+User = get_user_model()
+
+
+class BordroCommandCenterTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+        self.kurum = Kurum.objects.create(ad='Bordro Kurum', kod='BRK')
+        self.sube = Sube.objects.create(kurum=self.kurum, ad='Merkez', kod='BRK-M')
+        self.ey = EgitimYili.objects.create(baslangic_yil=2026, bitis_yil=2027, aktif_mi=True)
+
+        self.user = User.objects.create_user('bordro_cmd', 'bordro_cmd@test.com', 'pass')
+        role, _ = Role.objects.get_or_create(
+            code='bordro_cmd_role',
+            defaults={'name': 'Bordro Cmd Role', 'level': 100, 'is_system_role': True},
+        )
+        perm, _ = Permission.objects.get_or_create(
+            code='personel.manage',
+            defaults={'name': 'personel.manage', 'module': 'personel', 'permission_type': 'manage'},
+        )
+        RolePermission.objects.get_or_create(role=role, permission=perm)
+        UserRole.objects.update_or_create(user=self.user, defaults={'role': role, 'kurum': self.kurum})
+
+        self.actor = Personel.objects.create(
+            user=self.user, kurum=self.kurum, sube=self.sube, ad='Yetkili', soyad='Admin', aktif_mi=True,
+        )
+        PersonelGorevlendirme.objects.create(
+            personel=self.actor, kurum=self.kurum, gorev_sube=self.sube, egitim_yili=self.ey, aktif_mi=True,
+        )
+
+        self.p1 = Personel.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Ayse', soyad='Bir',
+            iban='TR330006100519786457841326', iban_ad='Ayse', iban_soyad='Bir', aktif_mi=True,
+        )
+        self.p2 = Personel.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Mehmet', soyad='Iki', aktif_mi=True,
+        )
+        self.p3 = Personel.objects.create(
+            kurum=self.kurum, sube=self.sube, ad='Zeynep', soyad='Uc', aktif_mi=True,
+        )
+        for p in (self.p1, self.p2, self.p3):
+            PersonelGorevlendirme.objects.create(
+                personel=p, kurum=self.kurum, gorev_sube=self.sube, egitim_yili=self.ey, aktif_mi=True,
+            )
+
+        self.c1 = PersonelSozlesme.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.ey, personel=self.p1,
+            sozlesme_turu=SozlesmeTuru.KARMA, durum=SozlesmeDurumu.AKTIF,
+            baslangic_tarihi=date(2026, 12, 10), bitis_tarihi=date(2027, 6, 30),
+            net_maas=Decimal('20000.00'),
+        )
+        MaasPlaniSatiri.objects.create(
+            sozlesme=self.c1, sira_no=1,
+            baslangic_tarihi=date(2026, 12, 10), bitis_tarihi=date(2026, 12, 31),
+            calisilan_gun=22, maas=Decimal('20000.00'),
+        )
+        self.c2 = PersonelSozlesme.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.ey, personel=self.p2,
+            sozlesme_turu=SozlesmeTuru.TAM_ZAMANLI, durum=SozlesmeDurumu.AKTIF,
+            baslangic_tarihi=date(2026, 9, 1), bitis_tarihi=date(2027, 6, 30),
+            net_maas=Decimal('10000.00'),
+        )
+        self.c3 = PersonelSozlesme.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.ey, personel=self.p3,
+            sozlesme_turu=SozlesmeTuru.TAM_ZAMANLI, durum=SozlesmeDurumu.AKTIF,
+            baslangic_tarihi=date(2026, 9, 1), bitis_tarihi=date(2027, 6, 30),
+            net_maas=Decimal('15000.00'),
+        )
+
+        # Previous month payroll for MoM stats comparison
+        AylikHakedis.objects.create(
+            sozlesme=self.c2, yil=2026, ay=11,
+            sabit_maas=Decimal('10000.00'), brut_toplam=Decimal('10000.00'), net_hakedis=Decimal('10000.00'),
+            durum=HakedisDurumu.ODENDI, odeme_tarihi=date(2026, 11, 30),
+        )
+
+        self.h1 = AylikHakedis.objects.create(
+            sozlesme=self.c1, yil=2026, ay=12,
+            sabit_maas=Decimal('20000.00'), prim=Decimal('1000.00'), avans=Decimal('500.00'),
+            kesintiler=Decimal('200.00'), brut_toplam=Decimal('21000.00'), net_hakedis=Decimal('20300.00'),
+            durum=HakedisDurumu.HESAPLANDI,
+        )
+        self.h2 = AylikHakedis.objects.create(
+            sozlesme=self.c2, yil=2026, ay=12,
+            sabit_maas=Decimal('10000.00'), avans=Decimal('10000.00'),
+            brut_toplam=Decimal('10000.00'), net_hakedis=Decimal('0.00'),
+            durum=HakedisDurumu.HESAPLANDI,
+        )
+        self.h3 = AylikHakedis.objects.create(
+            sozlesme=self.c3, yil=2026, ay=12,
+            sabit_maas=Decimal('15000.00'), brut_toplam=Decimal('15000.00'), net_hakedis=Decimal('15000.00'),
+            durum=HakedisDurumu.IPTAL,
+        )
+
+        # Schedule cell on Monday for p1 -> Dec 10..31, 2026 has 3 Mondays (14, 21, 28)
+        seviye = SinifSeviyesi.objects.create(kurum=self.kurum, sube=self.sube, ad='11', sira=1)
+        ders = Ders.objects.create(kurum=self.kurum, sube=self.sube, ad='Matematik', kod='mat')
+        sinif = Sinif.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.ey, ad='11/A',
+            sinif_seviyesi=seviye, aktif_mi=True,
+        )
+        term = Term.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.ey,
+            name='Güz', code='GUZ', start_date=date(2026, 9, 1), end_date=date(2027, 1, 31), is_active=True,
+        )
+        tpl = ScheduleTemplate.objects.create(kurum=self.kurum, sube=self.sube, name='TPL')
+        cycle = WeeklyCycle.objects.create(kurum=self.kurum, sube=self.sube, schedule_template=tpl, name='CYC', is_active=True)
+        wd = WeeklyDay.objects.create(
+            weekly_cycle=cycle, schedule_template=tpl, day_of_week=DayOfWeek.MONDAY, name='Pazartesi', order=1,
+        )
+        slot = TimeSlot.objects.create(
+            schedule_template=tpl, slot_type=SlotType.LESSON, name='1. Ders',
+            start_time=time(9, 0), end_time=time(9, 40), order=1,
+        )
+        ver = ScheduleVersion.objects.create(
+            egitim_yili=self.ey, term=term, schedule_template=tpl, weekly_cycle=cycle, name='V1', is_active=True,
+        )
+        ProgramGridCell.objects.create(
+            schedule_template=tpl, weekly_cycle=cycle, schedule_version=ver,
+            weekly_day=wd, timeslot=slot, sinif=sinif, ders=ders, ogretmen=self.p1,
+            status=CellStatus.FILLED, is_active=True,
+        )
+
+        # Pending special lesson sessions for p1 in Dec 2026
+        ogrenci = Ogrenci.objects.create(
+            kurum=self.kurum, sube=self.sube,
+            ad='Test', soyad='Ogrenci', aktif_mi=True,
+        )
+        s_onayli = BirebirDersOturumu.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.ey,
+            session_date=date(2026, 12, 15), start_time=time(16, 0), end_time=time(17, 0),
+            ogrenci=ogrenci, ders=ders, ogretmen=self.p1, durum=OturumDurumu.ISLENDI, is_active=True,
+        )
+        BirebirHakedis.objects.create(
+            oturum=s_onayli, ogretmen=self.p1, ders=ders, tarih=date(2026, 12, 15),
+            sure_dk=60, birim_ucret=Decimal('500.00'), tutar=Decimal('500.00'), durum=BirebirDurum.ONAYLANDI,
+        )
+        s_taslak = BirebirDersOturumu.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.ey,
+            session_date=date(2026, 12, 16), start_time=time(16, 0), end_time=time(17, 0),
+            ogrenci=ogrenci, ders=ders, ogretmen=self.p1, durum=OturumDurumu.ISLENDI, is_active=True,
+        )
+        BirebirHakedis.objects.create(
+            oturum=s_taslak, ogretmen=self.p1, ders=ders, tarih=date(2026, 12, 16),
+            sure_dk=60, birim_ucret=Decimal('400.00'), tutar=Decimal('400.00'), durum=BirebirDurum.TASLAK,
+        )
+        # No BirebirHakedis row yet -> counts as inceleme_adet
+        BirebirDersOturumu.objects.create(
+            kurum=self.kurum, sube=self.sube, egitim_yili=self.ey,
+            session_date=date(2026, 12, 17), start_time=time(16, 0), end_time=time(17, 0),
+            ogrenci=ogrenci, ders=ders, ogretmen=self.p1, durum=OturumDurumu.ONLINE, is_active=True,
+        )
+
+        self.client.force_login(self.user)
+        self.headers = {
+            'HTTP_X_KURUM_ID': str(self.kurum.id),
+            'HTTP_X_SUBE_ID': str(self.sube.id),
+            'HTTP_X_EGITIMYILI_ID': str(self.ey.id),
+        }
+
+    def test_hakedis_service_rejects_negative_fields(self):
+        svc = HakedisService()
+        for field in ('toplam_ders_saati', 'prim', 'fazla_mesai', 'ek_odeme', 'kesintiler'):
+            updated, err = svc.update(self.h1.pk, {field: Decimal('-1.00')})
+            self.assertIsNone(updated, msg=f'{field} accepted negative value on update')
+            self.assertIn('negatif', err.lower())
+            with self.assertRaises(ValueError):
+                svc.create({
+                    'sozlesme_id': self.c1.pk,
+                    'yil': 2026,
+                    'ay': 12,
+                    field: Decimal('-5.00'),
+                })
+
+    def test_hakedis_list_enrichments_include_planned_hours_and_pending_ozel_ders(self):
+        url = reverse('personel_sozlesme:hakedis_list_create')
+        resp = self.client.get(url, {'yil': 2026, 'ay': 12}, **self.headers)
+        self.assertEqual(resp.status_code, 200)
+        by_id = {row['id']: row for row in resp.json()['data']}
+
+        r1 = by_id[self.h1.pk]
+        self.assertFalse(r1['eksik_iban'])
+        self.assertTrue(r1['ay_ici_hareket'])
+        # Dec 10..31 2026 contains 3 Mondays (14, 21, 28)
+        self.assertEqual(r1['planlanan_ders_saati'], 3.0)
+        self.assertEqual(r1['bekleyen_ozel_ders'], {
+            'onayli_adet': 1,
+            'onayli_tutar': 500.0,
+            'taslak_adet': 1,
+            'inceleme_adet': 1,
+        })
+
+        r2 = by_id[self.h2.pk]
+        self.assertTrue(r2['eksik_iban'])
+        self.assertFalse(r2['ay_ici_hareket'])
+        self.assertEqual(r2['planlanan_ders_saati'], 0.0)
+        self.assertEqual(r2['bekleyen_ozel_ders']['onayli_adet'], 0)
+
+    def test_hakedis_stats_returns_preflight_and_previous_month(self):
+        url = reverse('personel_sozlesme:hakedis_stats')
+        resp = self.client.get(url, {'yil': 2026, 'ay': 12}, **self.headers)
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()['data']
+        self.assertEqual(data['toplam_avans'], 10500.0)
+        self.assertEqual(data['toplam_kesinti'], 200.0)
+        self.assertEqual(data['sifir_net_sayisi'], 1)
+        self.assertEqual(data['eksik_iban_sayisi'], 1)
+        self.assertEqual(data['ay_ici_hareket_sayisi'], 1)
+        self.assertEqual(data['bekleyen_ozel_ders'], {
+            'onayli_adet': 1,
+            'onayli_tutar': 500.0,
+            'taslak_adet': 1,
+            'inceleme_adet': 1,
+        })
+        self.assertEqual(data['onceki_ay']['yil'], 2026)
+        self.assertEqual(data['onceki_ay']['ay'], 11)
+        self.assertEqual(data['onceki_ay']['toplam_net'], 10000.0)
+
+    def test_bordro_eft_excel_filters_payable_and_selected_ids(self):
+        url = reverse('personel_sozlesme:bordro_eft_excel')
+
+        bad = self.client.get(url, {'yil': 2026, 'ay': 12, 'ids': 'abc'}, **self.headers)
+        self.assertEqual(bad.status_code, 400)
+        empty_commas = self.client.get(url, {'yil': 2026, 'ay': 12, 'ids': ',,,'}, **self.headers)
+        self.assertEqual(empty_commas.status_code, 400)
+
+        # h2 has net=0, h3 is IPTAL -> only h1 should appear
+        resp = self.client.get(url, {'yil': 2026, 'ay': 12}, **self.headers)
+        self.assertEqual(resp.status_code, 200)
+        self.assertIn('spreadsheetml', resp['Content-Type'])
+        wb = load_workbook(BytesIO(resp.content))
+        ws = wb.active
+        all_values = [cell for row in ws.iter_rows(values_only=True) for cell in row if cell is not None]
+        self.assertIn('Ayse Bir', all_values)
+        self.assertNotIn('Mehmet Iki', all_values)
+        self.assertNotIn('Zeynep Uc', all_values)
+        self.assertIn('TR330006100519786457841326', all_values)
+
+        # Filtering specifically to zero-net h2 yields 404
+        empty_resp = self.client.get(url, {'yil': 2026, 'ay': 12, 'ids': str(self.h2.pk)}, **self.headers)
+        self.assertEqual(empty_resp.status_code, 404)
+
+    def test_prepare_month_autowrites_only_payable_attended_lesson_sessions(self):
+        from apps.academic.domain.lesson_session import (
+            LessonSession, SessionKind, SessionStatus, TeacherAttendanceStatus,
+        )
+        from apps.personel.infrastructure.sozlesme_repository import (
+            HakedisRepository, load_payable_attended_lesson_counts,
+        )
+
+        # Give c1 a lesson rate so prepare_month syncs attended payable lesson hours
+        self.c1.ders_birim_ucret = Decimal('500.00')
+        self.c1.ders_ucreti_aktif = True
+        self.c1.save(update_fields=['ders_birim_ucret', 'ders_ucreti_aktif'])
+        # Give c2 a lesson rate to verify SUBSTITUTE credit goes to p2, not p1
+        self.c2.sozlesme_turu = SozlesmeTuru.KARMA
+        self.c2.ders_birim_ucret = Decimal('400.00')
+        self.c2.ders_ucreti_aktif = True
+        self.c2.save(update_fields=['sozlesme_turu', 'ders_birim_ucret', 'ders_ucreti_aktif'])
+
+        term = Term.objects.filter(kurum=self.kurum).first()
+        slot = TimeSlot.objects.filter(schedule_template__kurum=self.kurum).first()
+        sinif = Sinif.objects.filter(kurum=self.kurum).first()
+        ders = Ders.objects.filter(kurum=self.kurum).first()
+
+        base = dict(
+            egitim_yili=self.ey, term=term, timeslot=slot,
+            start_time=time(9, 0), end_time=time(9, 40),
+            sinif=sinif, ders=ders, ogretmen=self.p1,
+        )
+        # 1) Counted for p1: PRESENT + payable=True inside [Dec 10..31]
+        LessonSession.objects.create(
+            **base, session_date=date(2026, 12, 14),
+            session_kind=SessionKind.REGULAR, status=SessionStatus.SCHEDULED,
+            teacher_attendance=TeacherAttendanceStatus.PRESENT, payable=True,
+        )
+        # 2) Counted for p1: EXTRA + COMPLETED + payable=True
+        LessonSession.objects.create(
+            **base, session_date=date(2026, 12, 15),
+            session_kind=SessionKind.EXTRA, status=SessionStatus.COMPLETED,
+            teacher_attendance=TeacherAttendanceStatus.PRESENT, payable=True,
+        )
+        # 3) Ignored: payable=False
+        LessonSession.objects.create(
+            **base, session_date=date(2026, 12, 16),
+            session_kind=SessionKind.REGULAR, status=SessionStatus.SCHEDULED,
+            teacher_attendance=TeacherAttendanceStatus.PRESENT, payable=False,
+        )
+        # 4) Ignored: teacher_attendance=PENDING (planned, not attended)
+        LessonSession.objects.create(
+            **base, session_date=date(2026, 12, 17),
+            session_kind=SessionKind.REGULAR, status=SessionStatus.SCHEDULED,
+            teacher_attendance=TeacherAttendanceStatus.PENDING, payable=True,
+        )
+        # 5) Ignored: PRIVATE (handled by ozel_ders module)
+        LessonSession.objects.create(
+            **base, session_date=date(2026, 12, 18),
+            session_kind=SessionKind.PRIVATE, status=SessionStatus.COMPLETED,
+            teacher_attendance=TeacherAttendanceStatus.PRESENT, payable=True,
+        )
+        # 6) Ignored for p1 (before contract start Dec 10)
+        LessonSession.objects.create(
+            **base, session_date=date(2026, 12, 8),
+            session_kind=SessionKind.REGULAR, status=SessionStatus.SCHEDULED,
+            teacher_attendance=TeacherAttendanceStatus.PRESENT, payable=True,
+        )
+        # 7) SUBSTITUTE -> credited to p2 (NOT p1)
+        LessonSession.objects.create(
+            **base, session_date=date(2026, 12, 21),
+            substitute_ogretmen=self.p2,
+            session_kind=SessionKind.REGULAR, status=SessionStatus.SCHEDULED,
+            teacher_attendance=TeacherAttendanceStatus.SUBSTITUTE, payable=True,
+        )
+
+        counts = load_payable_attended_lesson_counts([self.h1, self.h2])
+        self.assertEqual(counts[self.h1.pk], 2)
+        self.assertEqual(counts[self.h2.pk], 1)
+
+        repo = HakedisRepository()
+        h1_updated, changed1 = repo.prepare_month(self.c1, 2026, 12)
+        h2_updated, changed2 = repo.prepare_month(self.c2, 2026, 12)
+        self.assertTrue(changed1)
+        self.assertTrue(changed2)
+        self.assertEqual(h1_updated.toplam_ders_saati, Decimal('2.0'))
+        self.assertEqual(h1_updated.ders_ucreti_toplam, Decimal('1000.00'))
+        self.assertEqual(h2_updated.toplam_ders_saati, Decimal('1.0'))
+        self.assertEqual(h2_updated.ders_ucreti_toplam, Decimal('400.00'))
+
+        # API serialization exposes yoklama_ders_saati
+        resp = self.client.get(reverse('personel_sozlesme:hakedis_list_create'), {'yil': 2026, 'ay': 12}, **self.headers)
+        by_id = {row['id']: row for row in resp.json()['data']}
+        self.assertEqual(by_id[self.h1.pk]['yoklama_ders_saati'], 2.0)
+        self.assertEqual(by_id[self.h2.pk]['yoklama_ders_saati'], 1.0)
+
+    def test_production_defaults_model_a_enabled(self):
+        from pathlib import Path
+        prod_text = (Path(__file__).resolve().parents[3] / 'config' / 'settings' / 'production.py').read_text()
+        self.assertIn("'PERSONEL_BORDRO_FINANS_MODELA_ENABLED', '1'", prod_text)

@@ -90,11 +90,24 @@ class SozlesmeService:
         # Düzenleme ekranı brüt/net'i maaş planının en uzun ayına eşitler.
         # Plan aynıysa bu yankı maaş değişikliği değildir; IBAN kaydı kilide takılmasın.
         self._drop_echoed_nominal_salary(contract, data)
+        self._validate_date_bounds(contract, data)
         self._validate_locked_history(contract, data)
         updated = self.repo.update(pk, data)
         self._sync_personel_iban(updated.personel, iban_payload)
         HakedisRepository().reconcile_open_payrolls(updated)
         return self.repo.get_by_id(pk)
+
+    def _validate_date_bounds(self, contract, data):
+        eff_start = self._as_date(data.get('baslangic_tarihi', contract.baslangic_tarihi))
+        eff_end = self._as_date(data.get('bitis_tarihi', contract.bitis_tarihi))
+        if eff_start and eff_end and eff_start > eff_end:
+            raise ValueError('Sözleşme başlangıç tarihi bitiş tarihinden sonra olamaz.')
+        if 'maas_plani' in data:
+            for idx, row in enumerate(data.get('maas_plani') or [], start=1):
+                r_start = self._as_date(row.get('baslangic_tarihi'))
+                r_end = self._as_date(row.get('bitis_tarihi'))
+                if r_start and r_end and r_end < r_start:
+                    raise ValueError(f'{idx}. maaş planı satırının bitiş tarihi başlangıç tarihinden önce olamaz.')
 
     @staticmethod
     def _as_date(value):
@@ -389,6 +402,7 @@ class SozlesmeService:
             is_active=True,
             status=CellStatus.FILLED,
             schedule_version__is_active=True,
+            schedule_version__egitim_yili_id=sozlesme.egitim_yili_id,
         )
         if sozlesme.sube_id:
             plans_qs = plans_qs.filter(sinif__sube_id=sozlesme.sube_id)
@@ -522,6 +536,22 @@ class HakedisService:
     def get(self, pk):
         return self.repo.get_by_id(pk)
 
+    @staticmethod
+    def _validate_non_negative_fields(data):
+        labels = {
+            'toplam_ders_saati': 'Ders saati',
+            'prim': 'Prim',
+            'fazla_mesai': 'Fazla mesai',
+            'ek_odeme': 'Ek ödeme',
+            'kesintiler': 'Kesinti tutarı',
+        }
+        for key, label in labels.items():
+            if key not in data or data[key] in (None, ''):
+                continue
+            val = Decimal(str(data[key]))
+            if val < Decimal('0'):
+                raise ValueError(f'{label} negatif olamaz.')
+
     @transaction.atomic
     def create(self, data):
         contract = (
@@ -539,6 +569,7 @@ class HakedisService:
             }
         }
         if manual_fields:
+            self._validate_non_negative_fields(manual_fields)
             hakedis = self.repo.update(hakedis.pk, manual_fields)
         return hakedis
 
@@ -555,6 +586,10 @@ class HakedisService:
                 'Maaş, ders birim ücreti, avans ve ödeme tarihi bordrodan doğrudan '
                 'değiştirilemez; bağlı sözleşme/avans/ödeme akışını kullanın.'
             )
+        try:
+            self._validate_non_negative_fields(data)
+        except ValueError as exc:
+            return None, str(exc)
         return self.repo.update(pk, data), None
 
     @transaction.atomic

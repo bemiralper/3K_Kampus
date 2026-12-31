@@ -4,6 +4,7 @@ import { useId, useRef, useState } from 'react';
 import { Button, Input, Modal, QRCode, type InputRef } from 'antd';
 import { CopyOutlined, QrcodeOutlined } from '@ant-design/icons';
 import { normalizeTrIban, validateTrIbanClient } from './tr-iban';
+import styles from './BordroIbanLine.module.css';
 
 export function BordroIbanLine({ iban, sahibi, onDialogChange }: {
   iban?: string;
@@ -48,7 +49,7 @@ export function BordroIbanLine({ iban, sahibi, onDialogChange }: {
         <button
           type="button"
           aria-haspopup="dialog"
-          className="inline-flex min-h-7 shrink-0 items-center gap-1 rounded-md !border-0 !bg-sky-50 px-2 text-xs font-medium !text-sky-800 hover:!bg-sky-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-sky-700"
+          className={styles.ibanBtn}
           onClick={openDetails}
         >
           <QrcodeOutlined aria-hidden="true" />

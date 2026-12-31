@@ -34,8 +34,8 @@ export async function saveTaslak(id: number, data: Partial<SozlesmeFormData>): P
   return apiPut<Sozlesme>(`${BASE}/${id}/taslak/`, { ...data, durum: 'TASLAK' });
 }
 
-export async function previewHesap(payload: Partial<SozlesmeFormData>): Promise<ApiResponse<OzetMetrikleri>> {
-  return apiPost<OzetMetrikleri>(`${BASE}/preview-hesap/`, payload);
+export async function previewHesap(payload: Partial<SozlesmeFormData>, signal?: AbortSignal): Promise<ApiResponse<OzetMetrikleri>> {
+  return apiPost<OzetMetrikleri>(`${BASE}/preview-hesap/`, payload, { signal });
 }
 
 export function fetchSozlesmePdf(id: number, signal?: AbortSignal) {
@@ -185,13 +185,13 @@ export async function fetchYillikRapor(params: {
   kapsam: 'yillik' | 'donem' | 'aylar';
   donem?: string;
   aylar?: string;
-}): Promise<ApiResponse<YillikRapor>> {
+}, signal?: AbortSignal): Promise<ApiResponse<YillikRapor>> {
   const sp = new URLSearchParams();
   sp.set('egitim_yili_id', String(params.egitim_yili_id));
   sp.set('kapsam', params.kapsam);
   if (params.kapsam === 'donem' && params.donem) sp.set('donem', params.donem);
   if (params.kapsam === 'aylar' && params.aylar) sp.set('aylar', params.aylar);
-  return apiGet<YillikRapor>(`${BASE}/rapor/yillik/?${sp.toString()}`);
+  return apiGet<YillikRapor>(`${BASE}/rapor/yillik/?${sp.toString()}`, { signal });
 }
 
 // ── Avanslar ──
@@ -286,7 +286,7 @@ async function fetchPdf(
       }
       return { filename: fallbackName, error: `PDF indirilemedi (${res.status})` };
     }
-    if (res.headers.get('content-type')?.split(';')[0].trim() !== 'application/pdf') {
+    if (res.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/pdf') {
       return { filename: fallbackName, error: 'Sunucu PDF belgesi döndürmedi.' };
     }
     const blob = await res.blob();
@@ -304,7 +304,10 @@ async function fetchPdf(
       }
     }
     return { blob, filename: match?.[1] || fallbackName };
-  } catch {
+  } catch (err) {
+    if (err instanceof DOMException && err.name === 'AbortError') {
+      return { filename: fallbackName };
+    }
     return { filename: fallbackName, error: 'Bağlantı hatası.' };
   }
 }
@@ -337,6 +340,45 @@ export function fetchBordroPdfTekil(hakedisId: number, signal?: AbortSignal) {
     `bordro_${hakedisId}.pdf`,
     signal,
   );
+}
+
+export function downloadBordroPdfTekil(hakedisId: number): Promise<{ success: boolean; error?: string }> {
+  return downloadPdf(
+    `${BASE}/hakedis/${hakedisId}/pdf/`,
+    `bordro_${hakedisId}.pdf`,
+  );
+}
+
+export async function downloadBordroEftExcel(
+  yil: number,
+  ay: number,
+  ids?: number[],
+): Promise<{ success: boolean; error?: string }> {
+  const sp = new URLSearchParams({ yil: String(yil), ay: String(ay) });
+  if (ids && ids.length > 0) sp.set('ids', ids.join(','));
+  try {
+    const res = await fetch(resolveApiUrl(`${BASE}/hakedis/eft-excel/?${sp.toString()}`), {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'include',
+      headers: getContextHeaders(),
+    });
+    if (!res.ok) {
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const json = await res.json();
+        return { success: false, error: (json.error as string) || 'EFT listesi indirilemedi.' };
+      }
+      return { success: false, error: `EFT listesi indirilemedi (${res.status})` };
+    }
+    const blob = await res.blob();
+    if (!blob.size) return { success: false, error: 'Excel dosyası boş.' };
+    const { downloadBlob } = await import('@/lib/download-file');
+    downloadBlob(blob, `bordro_eft_${ay}_${yil}.xlsx`);
+    return { success: true };
+  } catch {
+    return { success: false, error: 'Bağlantı hatası.' };
+  }
 }
 
 // ── Finans Entegrasyonu ──

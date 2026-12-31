@@ -46,6 +46,7 @@ interface YoklamaSessionDrawerProps {
   onUpdateRecord: (recordId: string, field: string, value: string) => void;
   onSetAllStatus: (status: AttendanceStatus) => void;
   notifyStatus: AttendanceNotifyStatusResponse | null;
+  notifyOpen?: boolean;
   onOpenNotify: () => void;
   pendingBanner: AttendancePendingNotification | null;
   onDismissPending: () => void;
@@ -118,6 +119,7 @@ export default function YoklamaSessionDrawer({
   onUpdateRecord,
   onSetAllStatus,
   notifyStatus,
+  notifyOpen = false,
   onOpenNotify,
   pendingBanner,
   onDismissPending,
@@ -218,6 +220,7 @@ export default function YoklamaSessionDrawer({
         acquireScrollLock();
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        if (notifyOpen) return;
         if (confirmState) { setConfirmState(null); return; }
         if (photoOpen) { setPhotoOpen(false); return; }
         if (isNarrow && sheetOpen) { setSheetOpen(false); return; }
@@ -253,7 +256,7 @@ export default function YoklamaSessionDrawer({
       window.removeEventListener("keydown", onKey);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [active, activeIndex, confirmState, dirty, editable, isNarrow, onSave, onUpdateRecord, photoOpen, saving, sheetOpen, visible]);
+  }, [active, activeIndex, confirmState, dirty, editable, isNarrow, notifyOpen, onSave, onUpdateRecord, photoOpen, saving, sheetOpen, visible]);
 
   const dateLabel = formatDateTR(session.tarih);
   const pendingCount =

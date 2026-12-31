@@ -25,6 +25,7 @@ interface PortalSelectProps {
   options: PortalSelectOption[];
   onChange: (value: string) => void;
   placeholder?: string;
+  id?: string;
   ariaLabel?: string;
   disabled?: boolean;
   className?: string;
@@ -41,6 +42,7 @@ export default function PortalSelect({
   options,
   onChange,
   placeholder = 'Seçiniz',
+  id,
   ariaLabel,
   disabled = false,
   className,
@@ -78,12 +80,13 @@ export default function PortalSelect({
     const btn = triggerRef.current;
     if (!btn) return;
     const rect = btn.getBoundingClientRect();
-    const minW = Math.max(rect.width, 168);
-    const maxW = Math.min(340, window.innerWidth - 16);
-    const width = Math.min(Math.max(minW, rect.width), maxW);
+    const maxW = Math.min(360, window.innerWidth - 16);
+    const minW = Math.min(Math.max(rect.width, 168), maxW);
+    const renderedW = menuRef.current ? menuRef.current.getBoundingClientRect().width : minW;
+    const effectiveW = Math.min(Math.max(renderedW, minW), maxW);
 
-    let left = align === 'right' ? rect.right - width : rect.left;
-    if (left + width > window.innerWidth - 8) left = window.innerWidth - width - 8;
+    let left = align === 'right' ? rect.right - effectiveW : rect.left;
+    if (left + effectiveW > window.innerWidth - 8) left = window.innerWidth - effectiveW - 8;
     if (left < 8) left = 8;
 
     const estH = Math.min(320, filtered.length * 34 + (showSearch ? 46 : 12));
@@ -92,7 +95,9 @@ export default function PortalSelect({
 
     setMenuStyle({
       left,
-      width,
+      minWidth: minW,
+      maxWidth: maxW,
+      width: 'max-content',
       ...(openUp
         ? { bottom: Math.max(8, window.innerHeight - rect.top + 6) }
         : { top: rect.bottom + 6 }),
@@ -182,6 +187,7 @@ export default function PortalSelect({
     >
       <button
         ref={triggerRef}
+        id={id}
         type="button"
         role="combobox"
         aria-label={ariaLabel}

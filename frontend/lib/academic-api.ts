@@ -2183,6 +2183,13 @@ export async function fetchClassPeriodStudentAttendance(id: number): Promise<{
 
 export type CoachAttendanceState = 'pending' | 'partial' | 'done' | 'no_lesson';
 
+export type CoachPeriodNotifySummary = {
+  eligible: number;
+  sent: number;
+  pending: number;
+  scheduled_time?: string | null;
+};
+
 export type CoachPeriodClassroom = {
   id: number;
   ad: string;
@@ -2192,11 +2199,16 @@ export type CoachPeriodClassroom = {
   term_name: string;
   seviye: string;
   attendance_state: CoachAttendanceState;
+  notify_summary?: CoachPeriodNotifySummary;
   periods: {
     period: ClassPeriodCode;
     period_label: string;
     has_lessons: boolean;
     taken: boolean;
+    notify_eligible?: number;
+    notify_sent?: number;
+    notify_pending?: number;
+    notify_scheduled_time?: string | null;
   }[];
 };
 

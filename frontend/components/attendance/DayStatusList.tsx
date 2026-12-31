@@ -15,7 +15,7 @@ import {
   type YoklamaExportFormat,
   type YoklamaExportSource,
 } from '@/lib/yoklama-status-export';
-import { trapFocus, useEscape } from './AttendanceNotifySheet';
+import { trapFocus, useEscape, useRestoreFocus } from './AttendanceNotifySheet';
 import DropdownSelect from './DropdownSelect';
 import { initials } from './attendance-utils';
 import styles from './Yoklama.module.css';
@@ -396,7 +396,7 @@ export default function DayStatusList({
         />
         <label className={styles.toggleChip} data-active={onlyIssues}>
           <input type="checkbox" checked={onlyIssues} onChange={(e) => setOnlyIssues(e.target.checked)} />
-          Yalnız geç / yok / izinli
+          Yalnız sorunlu / istisnalı
         </label>
         {hasFilters && (
           <button type="button" className={styles.btnGhost} onClick={clearFilters}>
@@ -407,7 +407,7 @@ export default function DayStatusList({
 
       {!allRows.length ? (
         <div className={styles.state}>
-          <h3>Bugün kayıt yok</h3>
+          <h3>Seçili günde kayıt yok</h3>
           <p>Yoklaması alınan öğrencilerin durumları burada listelenir.</p>
         </div>
       ) : !groups.length ? (
@@ -525,7 +525,8 @@ function ExportSheet({
   const [period, setPeriod] = useState(initial.period);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEscape(onClose);
+  useEscape(onClose, !busy);
+  useRestoreFocus();
 
   const libraries = data.libraries ?? [];
   const hasLibraries = libraries.length > 0;
@@ -600,7 +601,7 @@ function ExportSheet({
 
   return (
     <>
-      <button type="button" className={styles.sheetBackdrop} aria-label="Kapat" tabIndex={-1} onClick={onClose} />
+      <button type="button" className={styles.sheetBackdrop} aria-label="Kapat" tabIndex={-1} onClick={() => { if (!busy) onClose(); }} />
       <div className={`${styles.sheet} ${styles.expSheet}`} role="dialog" aria-modal="true" aria-label="Durum listesini indir"
         onKeyDown={trapFocus}>
         <header className={styles.sheetHead}>
@@ -611,7 +612,7 @@ function ExportSheet({
               <p>{dateLabel} · {rows.length} kayıt · {studentCount} öğrenci</p>
             </div>
           </div>
-          <button type="button" className={styles.sheetCloseBtn} onClick={onClose} aria-label="Kapat" autoFocus>
+          <button type="button" className={styles.sheetCloseBtn} disabled={busy} onClick={onClose} aria-label="Kapat" autoFocus>
             <X size={16} aria-hidden />
           </button>
         </header>

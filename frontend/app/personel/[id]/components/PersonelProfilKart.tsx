@@ -7,6 +7,7 @@ import {
   Check,
   Copy,
   CreditCard,
+  FileText,
   Ghost,
   IdCard,
   Loader2,
@@ -25,6 +26,8 @@ import { usePersonelPath } from "@/components/personel/PersonelPathProvider";
 interface PersonelProfilKartProps {
   data: PersonelDetay;
   activeDutyCount?: number;
+  contractHref?: string;
+  contractCount?: number;
 }
 
 const getAvatarTone = (name: string) => {
@@ -37,6 +40,8 @@ const getAvatarTone = (name: string) => {
 export default function PersonelProfilKart({
   data,
   activeDutyCount = 0,
+  contractHref,
+  contractCount,
 }: PersonelProfilKartProps) {
   const { user, checkAuth } = useAuth();
   const { href } = usePersonelPath();
@@ -125,6 +130,12 @@ export default function PersonelProfilKart({
             <Building2 size={14} />
             <span>Görev Ekle</span>
           </Link>
+          {contractHref ? (
+            <Link href={contractHref} className="prs-btn prs-btn-ghost prs-btn-sm">
+              <FileText size={14} />
+              <span>{contractCount ? `Sözleşme (${contractCount})` : "Sözleşme Ekle"}</span>
+            </Link>
+          ) : null}
           {canGhost ? (
             <button
               type="button"

@@ -368,3 +368,105 @@ class ClassLessonPlanApiTest(TestCase):
                 action=ScheduleChangeAction.PLAN_COPY, term=self.term,
             ).exists()
         )
+
+    def test_context_constant_queries_and_matches_single_version_picker(self):
+        from datetime import time
+        from django.db import connection
+        from django.test.utils import CaptureQueriesContext
+        from apps.academic.domain.program_grid_cell import CellStatus, ProgramGridCell
+        from apps.academic.domain.schedule_template import ScheduleTemplate
+        from apps.academic.domain.schedule_version import ScheduleVersion
+        from apps.academic.domain.timeslot import SlotType, TimeSlot
+        from apps.academic.domain.weekly_cycle import WeeklyCycle
+        from apps.academic.domain.weekly_day import DayOfWeek, WeeklyDay
+        from apps.academic.services.grid_engine import (
+            class_schedule_version_id,
+            class_schedule_version_ids_batch,
+        )
+
+        tpl = ScheduleTemplate.objects.create(
+            kurum=self.kurum, sube=self.sube_a, name='Şablon',
+        )
+        cycle_a = WeeklyCycle.objects.create(
+            kurum=self.kurum, sube=self.sube_a, schedule_template=tpl,
+            name='Takvim A', is_active=True,
+        )
+        cycle_b = WeeklyCycle.objects.create(
+            kurum=self.kurum, sube=self.sube_a, schedule_template=tpl,
+            name='Takvim B', is_active=True,
+        )
+        day_a = WeeklyDay.objects.create(
+            weekly_cycle=cycle_a, day_of_week=DayOfWeek.MONDAY, name='Pazartesi', order=1,
+        )
+        day_b = WeeklyDay.objects.create(
+            weekly_cycle=cycle_b, day_of_week=DayOfWeek.MONDAY, name='Pazartesi', order=1,
+        )
+        slot = TimeSlot.objects.create(
+            schedule_template=tpl, slot_type=SlotType.LESSON, name='1. Ders',
+            start_time=time(9, 0), end_time=time(9, 40), order=1,
+        )
+        ver_a = ScheduleVersion.objects.create(
+            egitim_yili=self.year, term=self.term, schedule_template=tpl,
+            weekly_cycle=cycle_a, name='V-A',
+        )
+        ver_b = ScheduleVersion.objects.create(
+            egitim_yili=self.year, term=self.term, schedule_template=tpl,
+            weekly_cycle=cycle_b, name='V-B',
+        )
+
+        # sinif: ver_a filled, ver_b empty skeleton -> ver_a kazanmalı.
+        ProgramGridCell.objects.create(
+            schedule_template=tpl, weekly_cycle=cycle_a, schedule_version=ver_a,
+            weekly_day=day_a, timeslot=slot, sinif=self.sinif,
+            status=CellStatus.FILLED, is_active=True,
+        )
+        ProgramGridCell.objects.create(
+            schedule_template=tpl, weekly_cycle=cycle_b, schedule_version=ver_b,
+            weekly_day=day_b, timeslot=slot, sinif=self.sinif,
+            status=CellStatus.EMPTY, is_active=True,
+        )
+        # sinif_b: yalnız iskelet -> en son sürüm (ver_b) kazanmalı.
+        ProgramGridCell.objects.create(
+            schedule_template=tpl, weekly_cycle=cycle_a, schedule_version=ver_a,
+            weekly_day=day_a, timeslot=slot, sinif=self.sinif_b,
+            status=CellStatus.EMPTY, is_active=True,
+        )
+        ProgramGridCell.objects.create(
+            schedule_template=tpl, weekly_cycle=cycle_b, schedule_version=ver_b,
+            weekly_day=day_b, timeslot=slot, sinif=self.sinif_b,
+            status=CellStatus.EMPTY, is_active=True,
+        )
+
+        with CaptureQueriesContext(connection) as q_small:
+            res_small = self.client.get('/api/academic/class-lesson-plan/context/', **self.headers)
+        self.assertEqual(res_small.status_code, 200, res_small.content)
+
+        extra_classrooms = []
+        for i in range(10):
+            s = Sinif.objects.create(
+                kurum=self.kurum, sube=self.sube_a, egitim_yili=self.year,
+                ad=f'10-{i}', sinif_seviyesi=self.seviye, alan=self.alan, aktif_mi=True,
+            )
+            extra_classrooms.append(s)
+            ver = ver_a if i % 2 == 0 else ver_b
+            cyc = cycle_a if i % 2 == 0 else cycle_b
+            day = day_a if i % 2 == 0 else day_b
+            st = CellStatus.FILLED if i % 3 == 0 else CellStatus.EMPTY
+            ProgramGridCell.objects.create(
+                schedule_template=tpl, weekly_cycle=cyc, schedule_version=ver,
+                weekly_day=day, timeslot=slot, sinif=s, status=st, is_active=True,
+            )
+
+        with CaptureQueriesContext(connection) as q_large:
+            res_large = self.client.get('/api/academic/class-lesson-plan/context/', **self.headers)
+        self.assertEqual(res_large.status_code, 200, res_large.content)
+        self.assertEqual(len(q_large), len(q_small))
+
+        by_id = {c['id']: c for c in res_large.json()['classrooms']}
+        self.assertEqual(by_id[self.sinif.id]['weekly_cycle_ids'], [cycle_a.id])
+        self.assertEqual(by_id[self.sinif_b.id]['weekly_cycle_ids'], [cycle_b.id])
+
+        pairs = [(self.term.id, s.id) for s in [self.sinif, self.sinif_b, *extra_classrooms]]
+        batch = class_schedule_version_ids_batch(pairs)
+        for tid, sid in pairs:
+            self.assertEqual(batch.get((tid, sid)), class_schedule_version_id(tid, sid))

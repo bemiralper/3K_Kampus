@@ -187,7 +187,7 @@ export default function EditorInspector({
             <textarea
               aria-label={`${cleanStudentName(active.student_name)} notu`}
               placeholder="Öğrenci hakkında not ekleyin…"
-              maxLength={500}
+              maxLength={255}
               value={active.note || ''}
               onChange={(event) => onPatch(active.student_id, { note: event.target.value })}
             />

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { Alert, Button, Checkbox, Dropdown, Empty, Input, Modal, Pagination } from 'antd';
+import { Alert, Button, Dropdown, Input, Pagination, Tooltip } from 'antd';
 import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import type { MenuProps } from 'antd';
 import {
@@ -11,14 +11,24 @@ import {
   DeleteOutlined, DownloadOutlined, EditOutlined, EyeOutlined,
   MoreOutlined, PauseCircleOutlined, ReloadOutlined, SearchOutlined,
 } from '@ant-design/icons';
-import { BarChart3, CheckCircle2, FileText, Plus, Wallet } from 'lucide-react';
+import {
+  AlertTriangle, Building2, BarChart3, CheckCircle2, Clock, FileText, Pencil, Plus, Wallet,
+} from 'lucide-react';
 import '@/app/personel/personel-aura.css';
 import { useKurum } from '@/lib/contexts/KurumContext';
-import AppDatePicker from '@/components/ui/AppDatePicker';
 import PortalSelect from '@/components/ui/PortalSelect';
+import ContractActionDialog, { type ContractAction } from './components/ContractActionDialog';
 import SozlesmePdfPreview from './components/SozlesmePdfPreview';
-import { changeSozlesmeDurum, deleteSozlesme, downloadSozlesmePdf, fetchSozlesmeFesihEtkisi, fetchSozlesmeler, fetchSozlesmeStats } from './services/api';
-import type { FesihEtkisi, FesihMeta, SozlesmeDurumu, SozlesmeListItem, SozlesmeStats, SozlesmeTuru } from './types';
+import {
+  downloadSozlesmePdf,
+  fetchSozlesmeler,
+  fetchSozlesmeStats,
+} from './services/api';
+import type {
+  SozlesmeListItem,
+  SozlesmeStats,
+  SozlesmeTuru,
+} from './types';
 import { DURUM_LABELS, SOZLESME_TURU_LABELS } from './types';
 import { calcCalisilanGun, fmtTarih } from './lib/contractCalc';
 import styles from './sozlesmeler.module.css';
@@ -30,22 +40,59 @@ const money = new Intl.NumberFormat('tr-TR', {
 const isoToday = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Istanbul' });
 const units: Record<string, string> = { SAAT_BASI: 'saat başı', DERS_BASI: 'ders başı', AYLIK_PAKET: 'aylık paket' };
 const briefTypes: Record<SozlesmeTuru, string> = { KARMA: 'Karma', TAM_ZAMANLI: 'Tam zamanlı', DERS_UCRETLI: 'Ders ücretli' };
+const MIX_ORDER: SozlesmeTuru[] = ['TAM_ZAMANLI', 'KARMA', 'DERS_UCRETLI'];
 
-type ContractAction = { item: SozlesmeListItem; type: 'delete' | 'activate' | 'pause' | 'terminate' };
-const actionTitles = {
-  delete: 'Sözleşmeyi sil', activate: 'Sözleşmeyi aktifleştir',
-  pause: 'Sözleşmeyi pasife al', terminate: 'Sözleşmeyi feshet',
-};
-const targetStatus = { activate: 'AKTIF', pause: 'PASIF', terminate: 'FESHEDILDI' } as const;
+function getInitials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (!parts.length) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 1).toLocaleUpperCase('tr-TR');
+  return (
+    parts[0].slice(0, 1).toLocaleUpperCase('tr-TR') +
+    parts[parts.length - 1].slice(0, 1).toLocaleUpperCase('tr-TR')
+  );
+}
+
+function contractProgress(startIso: string | null, endIso: string | null, todayIso: string): {
+  pct: number;
+  remaining: number;
+  isExpired: boolean;
+  endsSoon: boolean;
+  state: 'normal' | 'warn' | 'expired' | 'muted';
+} {
+  if (!startIso || !endIso) {
+    return { pct: 0, remaining: 999, isExpired: false, endsSoon: false, state: 'muted' };
+  }
+  const total = Math.max(1, calcCalisilanGun(startIso, endIso));
+  const remaining = calcCalisilanGun(todayIso, endIso) - 1;
+  const elapsed = total - Math.max(0, remaining);
+  const pct = Math.max(0, Math.min(100, Math.round((elapsed / total) * 100)));
+  const isExpired = endIso < todayIso;
+  const endsSoon = !isExpired && remaining >= 0 && remaining <= 30;
+  return {
+    pct: isExpired ? 100 : pct,
+    remaining,
+    isExpired,
+    endsSoon,
+    state: isExpired ? 'expired' : endsSoon ? 'warn' : 'normal',
+  };
+}
 
 export default function SozlesmelerClient() {
   const { activeKurum, activeSube, activeEgitimYili, initialized, loading, error } = useKurum();
   if (!initialized || loading) return <PageLoadingCard label="Sözleşmeler yükleniyor…" />;
   if (error) return <Alert type="error" showIcon message={error} />;
-  if (!activeKurum || !activeSube) return <Alert type="info" showIcon message="Sözleşmeleri görmek için kurum ve şube seçin." />;
+  if (!activeKurum || !activeSube) {
+    return <Alert type="info" showIcon message="Sözleşmeleri görmek için kurum ve şube seçin." />;
+  }
 
   const year = activeEgitimYili ? `${activeEgitimYili.baslangic_yil}–${activeEgitimYili.bitis_yil}` : '';
-  return <ContractList key={`${activeKurum.id}:${activeSube.id}:${activeEgitimYili?.id}`} branch={activeSube.ad} year={year} />;
+  return (
+    <ContractList
+      key={`${activeKurum.id}:${activeSube.id}:${activeEgitimYili?.id}`}
+      branch={activeSube.ad}
+      year={year}
+    />
+  );
 }
 
 function ContractList({ branch, year }: { branch: string; year: string }) {
@@ -112,15 +159,44 @@ function ContractList({ branch, year }: { branch: string; year: string }) {
     return () => controller.abort();
   }, [allYears, refresh]);
 
+  const today = isoToday.format(new Date());
+
   const sorted = useMemo(() => {
     if (sort === 'person') return [...records].sort((a, b) => a.personel_ad.localeCompare(b.personel_ad, 'tr'));
     if (sort === 'end') return [...records].sort((a, b) => (a.bitis_tarihi ?? '9999').localeCompare(b.bitis_tarihi ?? '9999'));
     return records;
   }, [records, sort]);
 
+  const riskCounts = useMemo(() => {
+    let expired = 0;
+    let soon = 0;
+    for (const item of records) {
+      if (item.durum !== 'AKTIF' || !item.bitis_tarihi) continue;
+      const p = contractProgress(item.baslangic_tarihi, item.bitis_tarihi, today);
+      if (p.isExpired) expired += 1;
+      else if (p.endsSoon) soon += 1;
+    }
+    return { expired, soon };
+  }, [records, today]);
+
+  const mixStats = useMemo(() => {
+    const fromApi = stats?.tur_dagilimi;
+    const counts: Record<SozlesmeTuru, number> = {
+      TAM_ZAMANLI: fromApi?.TAM_ZAMANLI ?? 0,
+      KARMA: fromApi?.KARMA ?? 0,
+      DERS_UCRETLI: fromApi?.DERS_UCRETLI ?? 0,
+    };
+    const apiTotal = counts.TAM_ZAMANLI + counts.KARMA + counts.DERS_UCRETLI;
+    if (apiTotal === 0 && records.length > 0 && !status && !type && !search) {
+      for (const r of records) counts[r.sozlesme_turu] = (counts[r.sozlesme_turu] || 0) + 1;
+    }
+    const total = counts.TAM_ZAMANLI + counts.KARMA + counts.DERS_UCRETLI;
+    return { counts, total };
+  }, [stats?.tur_dagilimi, records, status, type, search]);
+
   const filtered = Boolean(query.trim() || status || type);
   const shown = sorted.slice((page - 1) * pageSize, page * pageSize);
-  const today = isoToday.format(new Date());
+  const avgPlan = stats && stats.aktif > 0 ? stats.aktif_net_plan_toplami / stats.aktif : 0;
 
   function resetFilters() {
     setQuery('');
@@ -151,7 +227,12 @@ function ContractList({ branch, year }: { branch: string; year: string }) {
       items: [
         { key: 'edit', icon: <EditOutlined />, label: 'Düzenle' },
         { key: 'preview', icon: <EyeOutlined />, label: 'PDF önizle' },
-        { key: 'download', icon: <DownloadOutlined />, label: downloadingId === item.id ? 'PDF hazırlanıyor…' : 'PDF indir', disabled: downloadingId !== null },
+        {
+          key: 'download',
+          icon: <DownloadOutlined />,
+          label: downloadingId === item.id ? 'PDF hazırlanıyor…' : 'PDF indir',
+          disabled: downloadingId !== null,
+        },
         { type: 'divider' },
         ...(canActivate ? [{ key: 'activate', icon: <CheckCircleOutlined />, label: 'Aktifleştir' }] : []),
         ...(item.durum === 'AKTIF' ? [{ key: 'pause', icon: <PauseCircleOutlined />, label: 'Pasife al' }] : []),
@@ -162,150 +243,354 @@ function ContractList({ branch, year }: { branch: string; year: string }) {
         if (key === 'edit') router.push(`${baseUrl}/${item.id}/duzenle`);
         if (key === 'preview') setPreviewId(item.id);
         if (key === 'download') void download(item.id);
-        if (key === 'activate' || key === 'pause' || key === 'terminate' || key === 'delete') setAction({ item, type: key });
+        if (key === 'activate' || key === 'pause' || key === 'terminate' || key === 'delete') {
+          setAction({ item, type: key });
+        }
       },
     };
   }
 
   return (
     <div className={`${styles.page} prs-page`}>
-      <header className="prs-hero">
-        <div className="prs-hero-left">
-          <div className="prs-hero-icon" aria-hidden="true">
-            <FileText size={24} />
+      {/* ── Aura Tek Kart Header (Planlama ile aynı yapı) ── */}
+      <header className={styles.hero}>
+        <div className={styles.heroTop}>
+          <div className={styles.heroLeft}>
+            <div className={styles.heroIcon} aria-hidden="true">
+              <FileText size={21} />
+            </div>
+            <div className={styles.heroText}>
+              <nav className={styles.crumbs} aria-label="Sayfa yolu">
+                <Link href="/dashboard">Ana Sayfa</Link>
+                <span aria-hidden="true">/</span>
+                <Link href="/personel">Personel</Link>
+                <span aria-hidden="true">/</span>
+                <span>Sözleşmeler</span>
+              </nav>
+              <h1 className={styles.title}>Personel Sözleşmeleri</h1>
+            </div>
           </div>
-          <div style={{ minWidth: 0 }}>
-            <h1 className="prs-hero-title">Personel Sözleşmeleri</h1>
-            <p className="prs-hero-sub">
-              {[branch, allYears ? 'Tüm eğitim yılları' : year].filter(Boolean).join(' · ')}
-            </p>
+
+          <div className={styles.heroActions}>
+            <nav className={styles.subNav} aria-label="Bordro ve raporlar">
+              <Link href={`${baseUrl}/puantaj`} className={styles.subNavLink}>
+                <Wallet size={14} aria-hidden="true" />
+                <span>Maaş Bordrosu</span>
+              </Link>
+              <Link href={`${baseUrl}/odeme-onay`} className={styles.subNavLink}>
+                <CheckCircle2 size={14} aria-hidden="true" />
+                <span>Ödeme Onayı</span>
+              </Link>
+              <Link href={`${baseUrl}/rapor`} className={styles.subNavLink}>
+                <BarChart3 size={14} aria-hidden="true" />
+                <span>Raporlar</span>
+              </Link>
+            </nav>
+
+            <Link href={`${baseUrl}/yeni`} className={styles.primaryBtn}>
+              <Plus size={16} aria-hidden="true" />
+              <span>Yeni Sözleşme</span>
+            </Link>
           </div>
         </div>
-        <div className="prs-hero-actions">
-          <div className="prs-segmented" role="navigation" aria-label="Bordro ve raporlar">
-            <Link href={`${baseUrl}/puantaj`} className="prs-seg-btn" style={{ textDecoration: 'none' }}>
-              <Wallet size={14} />
-              <span>Maaş Bordrosu</span>
-            </Link>
-            <Link href={`${baseUrl}/odeme-onay`} className="prs-seg-btn" style={{ textDecoration: 'none' }}>
-              <CheckCircle2 size={14} />
-              <span>Ödeme Onayı</span>
-            </Link>
-            <Link href={`${baseUrl}/rapor`} className="prs-seg-btn" style={{ textDecoration: 'none' }}>
-              <BarChart3 size={14} />
-              <span>Raporlar</span>
-            </Link>
+
+        <div className={styles.heroPills} role="group" aria-label="Sözleşme özeti">
+          <div className={styles.summaryGroup}>
+            {[
+              { label: 'toplam', value: stats?.toplam, tone: 'blue', icon: FileText },
+              { label: 'aktif', value: stats?.aktif, tone: 'good', icon: CheckCircle2 },
+              { label: 'taslak', value: stats?.taslak, tone: 'muted', icon: Clock },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <span key={item.label} className={styles.heroPill} data-tone={item.tone}>
+                  <span className={styles.pillTop}>
+                    <Icon size={13} aria-hidden="true" />
+                    <strong>{item.value ?? '—'}</strong>
+                  </span>
+                  <span className={styles.pillLabel}>{item.label}</span>
+                </span>
+              );
+            })}
           </div>
-          <Link href={`${baseUrl}/yeni`} className="prs-btn prs-btn-primary">
-            <Plus size={16} />
-            <span>Yeni Sözleşme</span>
-          </Link>
+
+          <span
+            className={`${styles.heroPill} ${styles.summaryNet}`}
+            data-tone="blue"
+            title={
+              stats && stats.aktif > 0
+                ? `${stats.aktif} aktif sözleşme · ortalama ${money.format(avgPlan)}`
+                : undefined
+            }
+          >
+            <span className={styles.netLead}>
+              <Wallet size={13} aria-hidden="true" />
+              <span className={styles.netLabel}>net plan</span>
+            </span>
+            <strong className={styles.netVal}>{stats ? money.format(stats.aktif_net_plan_toplami) : '—'}</strong>
+          </span>
+
+          <div className={styles.summaryGroup}>
+            {MIX_ORDER.map((k) => (
+              <span key={k} className={styles.heroPill}>
+                <span className={styles.pillTop}>
+                  <span className={styles.mixDot} data-type={k} aria-hidden="true" />
+                  <strong>{mixStats.total > 0 ? mixStats.counts[k] : '—'}</strong>
+                </span>
+                <span className={styles.pillLabel}>{briefTypes[k]}</span>
+              </span>
+            ))}
+          </div>
+
+          <div className={styles.summaryFoot}>
+            {riskCounts.expired > 0 && (
+              <button
+                type="button"
+                className={`${styles.heroPill} ${styles.heroPillBtn}`}
+                data-tone="danger"
+                onClick={() => { setStatus('AKTIF'); setSort('end'); }}
+              >
+                <AlertTriangle size={13} aria-hidden="true" />
+                <strong>{riskCounts.expired}</strong>
+                <span>süresi geçti</span>
+              </button>
+            )}
+            {riskCounts.soon > 0 && (
+              <button
+                type="button"
+                className={`${styles.heroPill} ${styles.heroPillBtn}`}
+                data-tone="warn"
+                onClick={() => { setStatus('AKTIF'); setSort('end'); }}
+              >
+                <Clock size={13} aria-hidden="true" />
+                <strong>{riskCounts.soon}</strong>
+                <span>yaklaşan bitiş</span>
+              </button>
+            )}
+            {!loading && riskCounts.expired === 0 && riskCounts.soon === 0 && (
+              <span className={`${styles.heroPill} ${styles.riskPill}`} data-tone="good" title="Yaklaşan yenileme riski yok">
+                <CheckCircle2 size={13} aria-hidden="true" />
+                <span>Risk yok</span>
+              </span>
+            )}
+
+            {allYears && (
+              <span className={styles.heroPill} data-tone="cyan">
+                <Building2 size={13} aria-hidden="true" />
+                <strong>Tüm yıllar</strong>
+              </span>
+            )}
+          </div>
         </div>
       </header>
 
-      <div className={styles.metrics} aria-label="Sözleşme özeti">
-        {[
-          { key: '', label: 'Toplam sözleşme', value: stats?.toplam },
-          { key: 'AKTIF', label: 'Aktif', value: stats?.aktif },
-          { key: 'TASLAK', label: 'Taslak', value: stats?.taslak },
-        ].map((item) => (
-          <button key={item.label} type="button" className={styles.metric} aria-pressed={status === item.key}
-            onClick={() => setStatus(status === item.key ? '' : item.key)}>
-            <small>{item.label}</small><strong>{item.value ?? '—'}</strong>
-          </button>
-        ))}
-        <div className={styles.metric}>
-          <small>Aktif sözleşmelerin net plan toplamı</small>
-          <strong>{stats ? money.format(stats.aktif_net_plan_toplami) : '—'}</strong>
-        </div>
-      </div>
-      {notice && <Alert type={notice.type} showIcon closable onClose={() => setNotice(null)} message={notice.text} />}
-      {statsError && !loadError && <Alert type="warning" showIcon message={statsError} action={<Button size="small" onClick={() => setRefresh((n) => n + 1)}>Yenile</Button>} />}
+      {notice && (
+        <Alert type={notice.type} showIcon closable onClose={() => setNotice(null)} message={notice.text} />
+      )}
+      {statsError && !loadError && (
+        <Alert
+          type="warning"
+          showIcon
+          message={statsError}
+          action={<Button size="small" onClick={() => setRefresh((n) => n + 1)}>Yenile</Button>}
+        />
+      )}
 
+      {/* ── Sözleşme Defteri ── */}
       <section className={styles.panel} aria-label="Sözleşme listesi">
         <div className={styles.toolbar}>
-          <Input className={styles.search} allowClear prefix={<SearchOutlined />} aria-label="Personel veya sözleşme numarası ara"
-            placeholder="Personel veya sözleşme no ara" value={query} onChange={(event) => setQuery(event.target.value)} />
+          <Input
+            className={styles.search}
+            allowClear
+            prefix={<SearchOutlined />}
+            aria-label="Personel veya sözleşme numarası ara"
+            placeholder="Personel veya sözleşme no ara"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
           <div className={styles.filters}>
-            <PortalSelect
-              ariaLabel="Durum"
-              size="sm"
-              value={status}
-              onChange={(val) => setStatus(val)}
-              options={[
-                { value: '', label: 'Tüm durumlar' },
-                ...Object.entries(DURUM_LABELS).map(([value, label]) => ({ value, label })),
-              ]}
-            />
-            <PortalSelect
-              ariaLabel="Çalışma tipi"
-              size="sm"
-              value={type}
-              onChange={(val) => setType(val)}
-              options={[
-                { value: '', label: 'Tüm çalışma tipleri' },
-                ...Object.entries(SOZLESME_TURU_LABELS).map(([value, label]) => ({ value, label })),
-              ]}
-            />
-            <PortalSelect
-              ariaLabel="Sıralama"
-              size="sm"
-              value={sort}
-              onChange={(val) => { setSort(val); setPage(1); }}
-              options={[
-                { value: 'new', label: 'En yeni kayıt' },
-                { value: 'end', label: 'Bitiş tarihi yakın' },
-                { value: 'person', label: 'Personel A–Z' },
-              ]}
-            />
-            <label className={styles.year}><input type="checkbox" checked={allYears} onChange={(event) => setAllYears(event.target.checked)} /> Tüm yıllar</label>
-            <Button icon={<ReloadOutlined />} aria-label="Listeyi yenile" onClick={() => setRefresh((n) => n + 1)} disabled={loading} />
+            <div className={styles.filterPair}>
+              <PortalSelect
+                className={styles.filterSelect}
+                ariaLabel="Durum"
+                size="sm"
+                value={status}
+                onChange={(val) => setStatus(val)}
+                options={[
+                  { value: '', label: 'Tüm durumlar' },
+                  ...Object.entries(DURUM_LABELS).map(([value, label]) => ({ value, label })),
+                ]}
+              />
+              <PortalSelect
+                className={styles.filterSelect}
+                ariaLabel="Çalışma tipi"
+                size="sm"
+                value={type}
+                onChange={(val) => setType(val)}
+                options={[
+                  { value: '', label: 'Tüm çalışma tipleri' },
+                  ...Object.entries(SOZLESME_TURU_LABELS).map(([value, label]) => ({ value, label })),
+                ]}
+              />
+            </div>
+            <div className={styles.filterUtils}>
+              <PortalSelect
+                className={styles.filterSelect}
+                ariaLabel="Sıralama"
+                size="sm"
+                value={sort}
+                onChange={(val) => { setSort(val); setPage(1); }}
+                options={[
+                  { value: 'new', label: 'En yeni kayıt' },
+                  { value: 'end', label: 'Bitiş tarihi yakın' },
+                  { value: 'person', label: 'Personel A–Z' },
+                ]}
+              />
+              <label className={styles.yearToggle}>
+                <input
+                  type="checkbox"
+                  checked={allYears}
+                  onChange={(event) => setAllYears(event.target.checked)}
+                />
+                Tüm yıllar
+              </label>
+              <Button
+                className={styles.iconBtn}
+                icon={<ReloadOutlined />}
+                aria-label="Listeyi yenile"
+                onClick={() => setRefresh((n) => n + 1)}
+                disabled={loading}
+              />
+            </div>
           </div>
         </div>
+
         {!loading && !loadError && (
-          <div className={styles.results}>
+          <div className={styles.resultsBar}>
             <span role="status">{sorted.length} sözleşme</span>
-            {filtered && <button type="button" onClick={resetFilters}>Filtreleri temizle</button>}
+            <div className={styles.activeChips}>
+              {status && (
+                <span className={styles.filterChip}>{DURUM_LABELS[status as keyof typeof DURUM_LABELS] || status}</span>
+              )}
+              {type && (
+                <span className={styles.filterChip}>{briefTypes[type as SozlesmeTuru] || type}</span>
+              )}
+              {filtered && (
+                <button type="button" className={styles.clearBtn} onClick={resetFilters}>
+                  Filtreleri temizle
+                </button>
+              )}
+            </div>
           </div>
         )}
+
         {loading ? (
-          <PageLoadingCard variant="inline" label="Sözleşmeler yükleniyor…" />
+          <div className={styles.skeletonList} role="status" aria-label="Sözleşmeler yükleniyor">
+            {Array.from({ length: 5 }).map((_, i) => (
+              <div className={styles.skeletonRow} key={i}>
+                <div className={`${styles.skel} ${styles.skelAvatar}`} />
+                <div style={{ display: 'grid', gap: 6 }}>
+                  <div className={styles.skel} style={{ width: '42%' }} />
+                  <div className={styles.skel} style={{ width: '28%', height: 11 }} />
+                </div>
+                <div className={styles.skel} style={{ width: '100%' }} />
+              </div>
+            ))}
+          </div>
         ) : loadError ? (
           <div className={styles.placeholder}>
-            <Alert type="error" showIcon message={loadError} action={<Button onClick={() => setRefresh((n) => n + 1)}>Tekrar dene</Button>} />
+            <Alert
+              type="error"
+              showIcon
+              message={loadError}
+              action={<Button onClick={() => setRefresh((n) => n + 1)}>Tekrar dene</Button>}
+            />
           </div>
         ) : shown.length ? (
           <>
             <div className={`${styles.row} ${styles.head}`} aria-hidden="true">
-              <span>Personel</span><span>Durum</span><span>Sözleşme dönemi</span><span>Ücret</span><span>İşlem</span>
+              <span>Personel</span>
+              <span>Durum</span>
+              <span>Sözleşme dönemi</span>
+              <span>Ücret</span>
+              <span>İşlem</span>
             </div>
             <ul className={styles.records}>
               {shown.map((item) => {
-                const remaining = calcCalisilanGun(today, item.bitis_tarihi) - 1;
-                const endsSoon = item.durum === 'AKTIF' && remaining >= 0 && remaining <= 30;
-                const subtitle = [item.sozlesme_no, item.brans_snapshot, item.gorev_snapshot].filter(Boolean).join(' · ');
+                const progress = contractProgress(item.baslangic_tarihi, item.bitis_tarihi, today);
+                const isExpired = item.durum === 'AKTIF' && progress.isExpired;
+                const endsSoon = item.durum === 'AKTIF' && progress.endsSoon;
+                const barState = item.durum === 'AKTIF' ? progress.state : 'muted';
+                const subtitle = [item.brans_snapshot, item.gorev_snapshot]
+                  .filter(Boolean)
+                  .join(' · ');
+
                 return (
                   <li className={styles.row} key={item.id}>
                     <div className={styles.person}>
-                      <span className={styles.avatar} aria-hidden="true">
-                        {item.personel_foto ? <img src={item.personel_foto} alt="" /> : item.personel_ad.slice(0, 1)}
+                      <span className={styles.avatar} data-type={item.sozlesme_turu} aria-hidden="true">
+                        {item.personel_foto ? <img src={item.personel_foto} alt="" /> : getInitials(item.personel_ad)}
                       </span>
                       <div className={styles.personText}>
-                        <Link href={`${baseUrl}/${item.id}`} className={styles.name}>{item.personel_ad}</Link>
-                        {subtitle && <small>{subtitle}</small>}
+                        <Link href={`${baseUrl}/${item.id}`} className={styles.name}>
+                          {item.personel_ad}
+                        </Link>
+                        {subtitle && <span className={styles.rowMeta}>{subtitle}</span>}
                       </div>
                     </div>
-                    <div className={styles.status}>
-                      <span className={styles.badge} data-status={item.durum}>{DURUM_LABELS[item.durum]}</span>
-                      <small>{briefTypes[item.sozlesme_turu]}</small>
+
+                    <div className={styles.metaBand}>
+                      <div className={styles.statusCell}>
+                        <span className={styles.badge} data-status={item.durum}>
+                          {DURUM_LABELS[item.durum]}
+                        </span>
+                        <span className={styles.rowMeta}>{briefTypes[item.sozlesme_turu]}</span>
+                      </div>
+
+                      <ContractPay item={item} />
                     </div>
-                    <div className={styles.period}>
-                      <span>{fmtTarih(item.baslangic_tarihi)} – {fmtTarih(item.bitis_tarihi)}</span>
-                      {allYears && <small>{item.egitim_yili_display} eğitim yılı</small>}
-                      {endsSoon && <small className={styles.warning}>{remaining === 0 ? 'Bugün bitiyor' : `${remaining} gün kaldı`}</small>}
+
+                    <div className={styles.periodCell}>
+                      <span className={styles.periodDates}>
+                        {fmtTarih(item.baslangic_tarihi)} – {fmtTarih(item.bitis_tarihi)}
+                      </span>
+                      {item.baslangic_tarihi && item.bitis_tarihi && (
+                        <div className={styles.timelineTrack} aria-hidden="true">
+                          <div
+                            className={styles.timelineFill}
+                            data-state={barState}
+                            style={{ width: `${progress.pct}%` }}
+                          />
+                        </div>
+                      )}
+                      <div className={styles.periodFoot}>
+                        {allYears && <span>{item.egitim_yili_display} eğitim yılı</span>}
+                        {isExpired && <span className={styles.expired}>Süresi geçti</span>}
+                        {endsSoon && (
+                          <span className={styles.warning}>
+                            {progress.remaining === 0 ? 'Bugün bitiyor' : `${progress.remaining} gün kaldı`}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <ContractPay item={item} />
+
                     <div className={styles.rowActions}>
+                      <Tooltip title="PDF önizle">
+                        <Button
+                          className={styles.quickAction}
+                          icon={<EyeOutlined />}
+                          aria-label={`${item.personel_ad} PDF önizle`}
+                          onClick={() => setPreviewId(item.id)}
+                        />
+                      </Tooltip>
+                      <Tooltip title="Düzenle">
+                        <Button
+                          className={styles.quickAction}
+                          icon={<Pencil size={14} aria-hidden="true" />}
+                          aria-label={`${item.personel_ad} düzenle`}
+                          onClick={() => router.push(`${baseUrl}/${item.id}/duzenle`)}
+                        />
+                      </Tooltip>
                       <Dropdown menu={menu(item)} trigger={['click']} placement="bottomRight">
                         <Button icon={<MoreOutlined />} aria-label={`${item.personel_ad} işlemleri`} />
                       </Dropdown>
@@ -316,27 +601,60 @@ function ContractList({ branch, year }: { branch: string; year: string }) {
             </ul>
             {sorted.length > 20 && (
               <div className={styles.pager}>
-                <Pagination current={page} pageSize={pageSize} total={sorted.length} pageSizeOptions={[20, 40, 80]}
-                  showSizeChanger showLessItems onChange={(next, size) => { setPage(size === pageSize ? next : 1); setPageSize(size); }}
-                  locale={{ items_per_page: '/ sayfa', prev_page: 'Önceki sayfa', next_page: 'Sonraki sayfa' }} />
+                <Pagination
+                  current={page}
+                  pageSize={pageSize}
+                  total={sorted.length}
+                  pageSizeOptions={[20, 40, 80]}
+                  showSizeChanger
+                  showLessItems
+                  onChange={(next, size) => {
+                    setPage(size === pageSize ? next : 1);
+                    setPageSize(size);
+                  }}
+                  locale={{ items_per_page: '/ sayfa', prev_page: 'Önceki sayfa', next_page: 'Sonraki sayfa' }}
+                />
               </div>
             )}
           </>
         ) : (
           <div className={styles.placeholder}>
-            <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={filtered ? 'Filtrelere uygun sözleşme bulunamadı.' : 'Bu kapsamda sözleşme bulunmuyor.'}>
-              {filtered && <Button onClick={resetFilters}>Filtreleri temizle</Button>}
-            </Empty>
+            <div className={styles.emptyIcon} aria-hidden="true">
+              <FileText size={24} />
+            </div>
+            <p className={styles.emptyTitle}>
+              {filtered ? 'Filtrelere uygun sözleşme bulunamadı.' : 'Bu kapsamda sözleşme bulunmuyor.'}
+            </p>
+            <p className={styles.emptyDesc}>
+              {filtered
+                ? 'Arama terimini genişletin veya seçili durum/tür filtrelerini temizleyin.'
+                : 'Personel için ilk sözleşmeyi oluşturarak aylık maaş planı ve bordro takibini başlatabilirsiniz.'}
+            </p>
+            {filtered ? (
+              <Button onClick={resetFilters}>Filtreleri temizle</Button>
+            ) : (
+              <Link href={`${baseUrl}/yeni`} className={styles.primaryBtn}>
+                <Plus size={15} aria-hidden="true" />
+                <span>Yeni Sözleşme</span>
+              </Link>
+            )}
           </div>
         )}
       </section>
 
       {previewId !== null && <SozlesmePdfPreview id={previewId} onClose={() => setPreviewId(null)} />}
-      {action && <ContractActionDialog action={action} today={today} onClose={() => setAction(null)} onSuccess={(text, noticeType = 'success') => {
-        setAction(null);
-        setNotice({ type: noticeType, text });
-        setRefresh((n) => n + 1);
-      }} />}
+      {action && (
+        <ContractActionDialog
+          action={action}
+          today={today}
+          onClose={() => setAction(null)}
+          onSuccess={(text, noticeType = 'success') => {
+            setAction(null);
+            setNotice({ type: noticeType, text });
+            setRefresh((n) => n + 1);
+          }}
+        />
+      )}
     </div>
   );
 }
@@ -350,201 +668,24 @@ function ContractPay({ item }: { item: SozlesmeListItem }) {
   const unit = item.ders_ucret_tipi ? units[item.ders_ucret_tipi] : undefined;
   return (
     <div className={styles.pay}>
-      {showSalary && <strong>{low !== high ? `${money.format(low)} – ${money.format(high)}` : money.format(low)}</strong>}
-      {showSalary && <small>{low !== high ? 'Net plan aralığı' : 'Net maaş'}{item.plan_donem_sayisi > 0 && ` · ${item.plan_donem_sayisi} dönem`}</small>}
+      {showSalary && (
+        <strong>{low !== high ? `${money.format(low)} – ${money.format(high)}` : money.format(low)}</strong>
+      )}
+      {showSalary && (
+        <small>
+          {low !== high ? 'Net plan aralığı' : 'Net maaş'}
+          {item.plan_donem_sayisi > 0 && ` · ${item.plan_donem_sayisi} dönem`}
+        </small>
+      )}
       {hasLesson && (
-        <small>{rate > 0 ? `${money.format(rate)} ${unit || 'birim ders ücreti'}`
-          : item.brans_tarifesi_var ? 'Branşa özel ders tarifesi' : 'Ders ücreti tanımlı değil'}</small>
+        <small>
+          {rate > 0
+            ? `${money.format(rate)} ${unit || 'birim ders ücreti'}`
+            : item.brans_tarifesi_var
+              ? 'Branşa özel ders tarifesi'
+              : 'Ders ücreti tanımlı değil'}
+        </small>
       )}
     </div>
-  );
-}
-
-function ContractActionDialog({ action, today, onClose, onSuccess }: {
-  action: ContractAction;
-  today: string;
-  onClose: () => void;
-  onSuccess: (message: string, noticeType?: 'success' | 'warning') => void;
-}) {
-  const { item, type } = action;
-  const [terminationDate, setTerminationDate] = useState(item.bitis_tarihi && item.bitis_tarihi < today ? item.bitis_tarihi : today);
-  const [reason, setReason] = useState('');
-  const [impact, setImpact] = useState<FesihEtkisi | null>(null);
-  const [impactLoading, setImpactLoading] = useState(false);
-  const [closeAssignment, setCloseAssignment] = useState(true);
-  const [deactivatePersonel, setDeactivatePersonel] = useState(false);
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const dangerous = type === 'delete' || type === 'terminate';
-  const invalidDate = !terminationDate || terminationDate > today
-    || (item.baslangic_tarihi && terminationDate < item.baslangic_tarihi)
-    || (item.bitis_tarihi && terminationDate > item.bitis_tarihi);
-
-  useEffect(() => {
-    if (type !== 'terminate') return;
-    const ctrl = new AbortController();
-    setImpactLoading(true);
-    fetchSozlesmeFesihEtkisi(item.id, ctrl.signal)
-      .then((res) => {
-        if (ctrl.signal.aborted) return;
-        if (res.success && res.data) {
-          setImpact(res.data);
-          setCloseAssignment(res.data.matching_assignments.length > 0);
-          setDeactivatePersonel(false);
-        }
-      })
-      .catch(() => {
-        // Etki özeti yüklenemese de temel fesih işlemi çalışabilir.
-      })
-      .finally(() => {
-        if (!ctrl.signal.aborted) setImpactLoading(false);
-      });
-    return () => ctrl.abort();
-  }, [item.id, type]);
-
-  const hasMatchingAssignment = Boolean(impact && impact.matching_assignments.length > 0);
-  const deactivateDisabled = saving || !impact?.can_deactivate_personel || (hasMatchingAssignment && !closeAssignment);
-
-  async function save() {
-    if (saving) return;
-    if (type === 'terminate' && (invalidDate || !reason.trim())) {
-      setError('Sözleşme aralığında, gelecekte olmayan bir fesih tarihi ve gerekçe girin.');
-      return;
-    }
-    setSaving(true);
-    setError('');
-    try {
-      if (type === 'delete') {
-        const result = await deleteSozlesme(item.id);
-        if (!result.success) {
-          setError(result.error || 'İşlem tamamlanamadı.');
-          return;
-        }
-        onSuccess('Sözleşme silindi.');
-        return;
-      }
-      const result = await changeSozlesmeDurum(
-        item.id,
-        targetStatus[type],
-        type === 'terminate'
-          ? {
-              fesih_tarihi: terminationDate,
-              fesih_sebebi: reason.trim(),
-              gorevlendirmeyi_kapat: hasMatchingAssignment ? closeAssignment : false,
-              personeli_pasife_al: !deactivateDisabled && deactivatePersonel,
-            }
-          : undefined,
-      );
-      if (!result.success) {
-        setError(result.error || 'İşlem tamamlanamadı.');
-        return;
-      }
-      if (type === 'terminate') {
-        const meta: FesihMeta | undefined = result.meta;
-        if (meta?.uyari) {
-          onSuccess(meta.uyari, 'warning');
-          return;
-        }
-        const parts = ['Sözleşme feshedildi'];
-        if (meta?.kapatilan_gorevlendirme_sayisi) {
-          parts.push(`${meta.kapatilan_gorevlendirme_sayisi} görevlendirme kapatıldı`);
-        }
-        if (meta?.personel_pasife_alindi) {
-          parts.push('personel pasife alındı');
-        }
-        const academicNote = meta && (meta.aktif_ders_plani_sayisi > 0 || meta.aktif_program_hucresi_sayisi > 0)
-          ? ` (${meta.aktif_ders_plani_sayisi} ders planı ve ${meta.aktif_program_hucresi_sayisi} program hücresi mevcut; öğretmen atamalarını güncelleyin.)`
-          : '.';
-        onSuccess(`${parts.join(', ')}${academicNote}`, academicNote.length > 1 ? 'warning' : 'success');
-        return;
-      }
-      const messages = {
-        activate: 'Sözleşme aktifleştirildi.',
-        pause: 'Sözleşme pasife alındı.',
-      };
-      onSuccess(messages[type]);
-    } catch {
-      setError('İşlem tamamlanamadı.');
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Modal open title={actionTitles[type]} onCancel={() => { if (!saving) onClose(); }} onOk={save}
-      cancelText="Vazgeç" okText={type === 'delete' ? 'Sil' : type === 'terminate' ? 'Feshet' : 'Onayla'}
-      confirmLoading={saving} closable={!saving} keyboard={!saving} maskClosable={false}
-      cancelButtonProps={{ disabled: saving }}
-      okButtonProps={{ danger: dangerous, disabled: type === 'terminate' && (Boolean(invalidDate) || !reason.trim()) }}>
-      <div className={styles.dialogBody}>
-        <p><strong>{item.personel_ad}</strong>{item.sozlesme_no && ` · ${item.sozlesme_no}`}</p>
-        {type === 'delete' && <p>Sözleşme kalıcı olarak silinecek.</p>}
-        {type === 'terminate' && (
-          <>
-            <p>{fmtTarih(item.baslangic_tarihi)} – {fmtTarih(item.bitis_tarihi)}</p>
-            <label htmlFor="contract-termination-date">Fesih tarihi</label>
-            <AppDatePicker id="contract-termination-date" value={terminationDate} onChange={setTerminationDate} disableFuture disabled={saving} />
-            <label htmlFor="contract-termination-reason">Fesih gerekçesi</label>
-            <Input.TextArea id="contract-termination-reason" value={reason} onChange={(event) => setReason(event.target.value)} rows={3} disabled={saving} />
-            {invalidDate && <p className={styles.warning}>Sözleşme aralığında bir tarih seçin.</p>}
-            {impactLoading ? (
-              <p className={styles.impactMeta}>Bağlı görevlendirme ve ders planları kontrol ediliyor…</p>
-            ) : impact && (
-              <div className={styles.impactBox}>
-                {hasMatchingAssignment && (
-                  <Checkbox
-                    checked={closeAssignment}
-                    disabled={saving}
-                    onChange={(e) => {
-                      const checked = e.target.checked;
-                      setCloseAssignment(checked);
-                      if (!checked) setDeactivatePersonel(false);
-                    }}
-                  >
-                    İlgili görevlendirmeyi de kapat ({impact.matching_assignments.map((g) => [g.rol_ad, g.brans_ad].filter(Boolean).join(' · ') || 'Görevlendirme').join(', ')})
-                  </Checkbox>
-                )}
-                {impact.personel_aktif_mi ? (
-                  <Checkbox
-                    checked={!deactivateDisabled && deactivatePersonel}
-                    disabled={deactivateDisabled}
-                    onChange={(e) => setDeactivatePersonel(e.target.checked)}
-                  >
-                    Personeli pasife al{impact.has_user_account ? ' (giriş hesabı da kapanır)' : ''}
-                  </Checkbox>
-                ) : (
-                  <p className={styles.impactMeta}>Bu personel zaten pasif durumda.</p>
-                )}
-                {impact.personel_aktif_mi && !impact.can_deactivate_personel && (
-                  <p className={styles.impactMeta}>
-                    Diğer aktif kayıtlar nedeniyle personel otomatik pasife alınamaz ({impact.other_active_contracts_count} diğer sözleşme, {impact.other_active_assignments_count} diğer görevlendirme).
-                  </p>
-                )}
-                {(impact.active_lesson_plans_count > 0 || impact.active_grid_cells_count > 0) && (
-                  <Alert
-                    type="warning"
-                    showIcon
-                    message={`${impact.active_lesson_plans_count} aktif ders planı ve ${impact.active_grid_cells_count} program hücresi bağlı`}
-                    description={(
-                      <>
-                        <span>Mevcut dersler silinmez; Akademik ekranda pasif/feshedilmiş uyarısıyla görünür ve yeni öğretmen atayabilirsiniz.</span>
-                        {impact.active_lesson_plan_samples.length > 0 && (
-                          <ul className={styles.impactPlans}>
-                            {impact.active_lesson_plan_samples.map((pl) => (
-                              <li key={pl.id}>{pl.sinif_ad} · {pl.ders_ad} ({pl.weekly_hours}s)</li>
-                            ))}
-                          </ul>
-                        )}
-                      </>
-                    )}
-                  />
-                )}
-              </div>
-            )}
-          </>
-        )}
-        {error && <Alert type="error" showIcon message={error} />}
-      </div>
-    </Modal>
   );
 }

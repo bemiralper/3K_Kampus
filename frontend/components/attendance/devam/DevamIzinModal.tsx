@@ -9,6 +9,7 @@ import {
   type IzinWritePayload,
   type SessionCode,
 } from '@/lib/kutuphane-api';
+import AppDatePicker from '@/components/ui/AppDatePicker';
 import { PERIODS, SEBEP_OPTIONS } from '@/components/kutuphane/izin/izinUtils';
 import { trapFocus } from '@/components/attendance/AttendanceNotifySheet';
 import { compareTr } from './devamUtils';
@@ -190,8 +191,9 @@ export default function DevamIzinModal({
                       <button
                         key={s.id}
                         type="button"
+                        role="option"
+                        aria-selected={active}
                         className={styles.studentOption}
-                        aria-pressed={active}
                         onClick={() => setStudentId(s.id)}
                       >
                         <span>{s.sinif ? `${s.name} · ${s.sinif}` : s.name}</span>
@@ -210,30 +212,31 @@ export default function DevamIzinModal({
               {days > 0 && <span className={styles.dayPill}>{days} gün</span>}
             </div>
             <div className={styles.dateGrid}>
-              <label className={styles.inputGroup}>
+              <div className={styles.inputGroup}>
                 <span>Başlangıç</span>
-                <input
-                  type="date"
-                  className={styles.input}
+                <AppDatePicker
+                  size="small"
+                  ariaLabel="Başlangıç tarihi"
+                  allowClear={false}
                   value={start}
-                  onChange={(e) => {
-                    setStart(e.target.value);
-                    if (e.target.value > end) setEnd(e.target.value);
+                  onChange={(iso) => {
+                    if (!iso) return;
+                    setStart(iso);
+                    if (iso > end) setEnd(iso);
                   }}
-                  required
                 />
-              </label>
-              <label className={styles.inputGroup}>
+              </div>
+              <div className={styles.inputGroup}>
                 <span>Bitiş</span>
-                <input
-                  type="date"
-                  className={styles.input}
+                <AppDatePicker
+                  size="small"
+                  ariaLabel="Bitiş tarihi"
+                  allowClear={false}
+                  minDate={start}
                   value={end}
-                  min={start}
-                  onChange={(e) => setEnd(e.target.value)}
-                  required
+                  onChange={(iso) => { if (iso) setEnd(iso); }}
                 />
-              </label>
+              </div>
             </div>
           </section>
 
@@ -289,7 +292,6 @@ export default function DevamIzinModal({
                     type="button"
                     role="radio"
                     aria-checked={selected}
-                    aria-pressed={selected}
                     className={styles.chip}
                     onClick={() => setSebepKodu(opt.value as IzinSebepKodu)}
                   >

@@ -7,12 +7,20 @@ import { PageLoadingCard } from "@/components/ui/PageLoadingCard";
 import { usePersonelPath } from "@/components/personel/PersonelPathProvider";
 import { apiGet } from "@/lib/api";
 import PersonelDetayClient from "./components/PersonelDetayClient";
-import { PersonelDetay, PersonelGorevlendirme, AktiviteLog, PersonelStats } from "./types";
+import {
+  PersonelDetay,
+  PersonelGorevlendirme,
+  PersonelSozlesmeOzet,
+  AktiviteLog,
+  PersonelStats,
+} from "./types";
 import "./styles/personel-detay.css";
 
 interface PersonelFullData {
   personel: PersonelDetay;
   gorevlendirmeler: PersonelGorevlendirme[];
+  sozlesmeler: PersonelSozlesmeOzet[];
+  sozlesmeler_visible: boolean;
   aktivite_loglari: AktiviteLog[];
   stats: PersonelStats;
 }
@@ -29,6 +37,8 @@ export default function PersonelDetayPage() {
       const result = await apiGet<{
         personel?: PersonelDetay;
         gorevlendirmeler?: PersonelGorevlendirme[];
+        sozlesmeler?: PersonelSozlesmeOzet[];
+        sozlesmeler_visible?: boolean;
         aktivite_loglari?: AktiviteLog[];
         stats?: PersonelStats;
         success?: boolean;
@@ -39,6 +49,8 @@ export default function PersonelDetayPage() {
         setData({
           personel,
           gorevlendirmeler: (result.gorevlendirmeler ?? result.data?.gorevlendirmeler ?? []) as PersonelGorevlendirme[],
+          sozlesmeler: (result.sozlesmeler ?? result.data?.sozlesmeler ?? []) as PersonelSozlesmeOzet[],
+          sozlesmeler_visible: Boolean(result.sozlesmeler_visible ?? result.data?.sozlesmeler_visible),
           aktivite_loglari: (result.aktivite_loglari ?? result.data?.aktivite_loglari ?? []) as AktiviteLog[],
           stats: (result.stats ?? result.data?.stats ?? {
             toplam_giris: 0,
@@ -98,9 +110,11 @@ export default function PersonelDetayPage() {
   }
 
   return (
-    <PersonelDetayClient 
-      data={data.personel} 
+    <PersonelDetayClient
+      data={data.personel}
       gorevlendirmeler={data.gorevlendirmeler}
+      sozlesmeler={data.sozlesmeler}
+      sozlesmelerVisible={data.sozlesmeler_visible}
       aktiviteler={data.aktivite_loglari}
       stats={data.stats}
       onRefresh={fetchPersonel}

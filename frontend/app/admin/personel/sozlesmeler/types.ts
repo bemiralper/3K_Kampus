@@ -162,6 +162,13 @@ export interface SozlesmeFormData {
   maddeler?: SozlesmeMadde[];
 }
 
+export interface BekleyenOzelDersOzet {
+  onayli_adet: number;
+  onayli_tutar: number;
+  taslak_adet: number;
+  inceleme_adet: number;
+}
+
 export interface Hakedis {
   id: number;
   sozlesme_id: number;
@@ -170,16 +177,24 @@ export interface Hakedis {
   personel_id: number;
   personel_iban?: string;
   personel_iban_sahibi?: string;
+  eksik_iban?: boolean;
   sozlesme_turu: SozlesmeTuru;
   sozlesme_turu_display: string;
+  baslangic_tarihi?: string | null;
+  bitis_tarihi?: string | null;
+  fesih_tarihi?: string | null;
+  ay_ici_hareket?: boolean;
   yil: number;
   ay: number;
   ay_display: string;
   sabit_maas: number;
   toplam_ders_saati: number;
+  yoklama_ders_saati?: number;
+  planlanan_ders_saati?: number;
   ders_basi_ucret: number;
   ders_ucreti_toplam: number;
   ozel_ders_hakedis_toplam?: number;
+  bekleyen_ozel_ders?: BekleyenOzelDersOzet;
   prim: number;
   fazla_mesai: number;
   ek_odeme: number;
@@ -248,6 +263,20 @@ export interface HakedisStats {
   toplam_brut: number;
   toplam_net: number;
   toplam_ders_saat: number;
+  toplam_avans?: number;
+  toplam_kesinti?: number;
+  sifir_net_sayisi?: number;
+  eksik_iban_sayisi?: number;
+  ay_ici_hareket_sayisi?: number;
+  bekleyen_ozel_ders?: BekleyenOzelDersOzet;
+  onceki_ay?: {
+    yil: number;
+    ay: number;
+    kayit_sayisi: number;
+    toplam_brut: number;
+    toplam_net: number;
+    toplam_ders_saat: number;
+  };
   durum_dagilimi: Record<string, number>;
 }
 

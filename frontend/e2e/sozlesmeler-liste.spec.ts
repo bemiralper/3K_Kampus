@@ -119,7 +119,8 @@ test('yeni sözleşme önce taslak kaydedilir ve aktivasyon başarısızsa mevcu
 
   const previewed = page.waitForResponse((r) => r.url().includes('/sozlesmeler/preview-hesap/'));
   await page.goto('/admin/personel/sozlesmeler/yeni');
-  await page.locator('select').filter({ has: page.getByRole('option', { name: 'Deneme Personel' }) }).selectOption('1');
+  await page.getByRole('combobox', { name: 'Personel *' }).click();
+  await page.getByRole('option', { name: 'Deneme Personel', exact: true }).click();
   await previewed;
   await page.getByRole('button', { name: 'Kaydet ve aktifleştir', exact: true }).click();
   await expect.poll(() => writes).toEqual(['TASLAK', 'AKTIF']);

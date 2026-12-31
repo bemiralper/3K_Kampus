@@ -341,13 +341,14 @@ def _attendance_stats_map(session_ids):
     return {r['attendance_session_id']: r for r in rows}
 
 
-def _attendance_notify_pending_map(session_ids):
-    """2 sorguda oturum bazlı bekleyen (henüz bildirim gönderilmemiş) olay sayısı."""
+def _attendance_notify_counts_map(session_ids):
+    """2 sorguda oturum bazlı bildirim özetleri (uygun, gönderilen, bekleyen)."""
     if not session_ids:
         return {}
     from apps.kutuphane.domain.models import AttendanceNotificationLog, AttendanceStatus as AttStatus
     sent_pairs = set(
         AttendanceNotificationLog.objects.filter(attendance_session_id__in=session_ids)
+        .exclude(message__status__in=('FAILED', 'CANCELLED'))
         .values_list('attendance_session_id', 'ogrenci_id', 'event_type')
     )
     records = (
@@ -355,37 +356,62 @@ def _attendance_notify_pending_map(session_ids):
         .exclude(durum=AttStatus.EXCUSED)
         .values_list('attendance_session_id', 'ogrenci_id', 'durum', 'giris_saati', 'cikis_saati')
     )
-    pending = {}
+    counts = {}
     for sid, oid, durum, giris, cikis in records:
-        if durum == AttStatus.ABSENT and (sid, oid, 'ABSENT') not in sent_pairs:
-            pending[sid] = pending.get(sid, 0) + 1
-        elif durum == AttStatus.LATE and giris and (sid, oid, 'LATE') not in sent_pairs:
-            pending[sid] = pending.get(sid, 0) + 1
-        if durum in (AttStatus.PRESENT, AttStatus.LATE, AttStatus.NOT_AT_DESK) and cikis and (sid, oid, 'EXIT') not in sent_pairs:
-            pending[sid] = pending.get(sid, 0) + 1
-    return pending
+        bucket = counts.setdefault(sid, {'eligible': 0, 'sent': 0, 'pending': 0})
+        if durum == AttStatus.ABSENT:
+            bucket['eligible'] += 1
+            if (sid, oid, 'ABSENT') in sent_pairs:
+                bucket['sent'] += 1
+            else:
+                bucket['pending'] += 1
+        elif durum == AttStatus.LATE and giris:
+            bucket['eligible'] += 1
+            if (sid, oid, 'LATE') in sent_pairs:
+                bucket['sent'] += 1
+            else:
+                bucket['pending'] += 1
+        if durum in (AttStatus.PRESENT, AttStatus.LATE, AttStatus.NOT_AT_DESK) and cikis:
+            bucket['eligible'] += 1
+            if (sid, oid, 'EXIT') in sent_pairs:
+                bucket['sent'] += 1
+            else:
+                bucket['pending'] += 1
+    return counts
 
 
-def _serialize_attendance_session(s, stats_map=None, pending_notify_map=None):
+def _attendance_notify_pending_map(session_ids):
+    """2 sorguda oturum bazlı bekleyen (henüz bildirim gönderilmemiş) olay sayısı."""
+    return {sid: info['pending'] for sid, info in _attendance_notify_counts_map(session_ids).items() if info['pending']}
+
+
+def _serialize_attendance_session(s, stats_map=None, pending_notify_map=None, notify_counts_map=None):
     PERIYOT_LABELS = {'MORNING': 'Sabah', 'AFTERNOON': 'Öğle', 'EVENING': 'Akşam', 'CUSTOM': 'Özel'}
     if stats_map is not None:
         st = stats_map.get(s.id) or {}
     else:
         st = _attendance_stats_map([s.id]).get(s.id) or {}
-    if pending_notify_map is not None:
+    if notify_counts_map is not None:
+        nc = notify_counts_map.get(s.id) or {}
+        bildirim_bekleyen = int(nc.get('pending') or 0)
+        bildirim_gonderilen = int(nc.get('sent') or 0)
+    elif pending_notify_map is not None:
         bildirim_bekleyen = int(pending_notify_map.get(s.id) or 0)
+        bildirim_gonderilen = int(_attendance_notify_counts_map([s.id]).get(s.id, {}).get('sent') or 0)
     else:
-        bildirim_bekleyen = int(_attendance_notify_pending_map([s.id]).get(s.id) or 0)
+        nc = _attendance_notify_counts_map([s.id]).get(s.id) or {}
+        bildirim_bekleyen = int(nc.get('pending') or 0)
+        bildirim_gonderilen = int(nc.get('sent') or 0)
     toplam_kayit = int(st.get('toplam') or 0)
     var_sayisi = int(st.get('var') or 0)
     yok_sayisi = int(st.get('yok') or 0)
     gec_sayisi = int(st.get('gec') or 0)
     izinli_sayisi = int(st.get('izinli') or 0)
     masada_degil_sayisi = int(st.get('masada_degil') or 0)
-    # İzinli kayıtlar paydadan çıkarılır; geç kalan öğrenciler katılım sayılır.
+    # İzinli kayıtlar paydadan çıkarılır; geç kalan ve masada değil kayıtları katılım sayılır.
     etkin_toplam = toplam_kayit - izinli_sayisi
     if etkin_toplam > 0:
-        katilim_orani = round((var_sayisi + gec_sayisi) / etkin_toplam * 100)
+        katilim_orani = round((var_sayisi + gec_sayisi + masada_degil_sayisi) / etkin_toplam * 100)
     else:
         katilim_orani = 100 if toplam_kayit > 0 else 0
     return {
@@ -411,6 +437,7 @@ def _serialize_attendance_session(s, stats_map=None, pending_notify_map=None):
         'masada_degil_sayisi': masada_degil_sayisi,
         'katilim_orani': katilim_orani,
         'bildirim_bekleyen': bildirim_bekleyen,
+        'bildirim_gonderilen': bildirim_gonderilen,
     }
 
 
@@ -427,7 +454,7 @@ def _attendance_student_info_map(ogrenci_ids):
             names[o['id']] = f"{(o['ad'] or '').strip()} {(o['soyad'] or '').strip()}".strip()
             raw = (o.get('profil_foto') or '').strip()
             fotolar[o['id']] = f'/media/{raw}' if raw else None
-    contacts = default_veli_contacts_map(ids)
+    contacts = default_veli_contacts_map(ids, create_if_missing=False)
     info = {}
     for oid in ids:
         contact = contacts.get(oid) or {}
@@ -770,7 +797,6 @@ def api_student_resource_overview(request):
 # LIBRARY CRUD
 # ──────────────────────────────────────
 
-@csrf_exempt
 def api_library_list_create(request):
     """Kütüphane listele veya oluştur"""
     ctx, err = _mandatory_ctx(request)
@@ -790,25 +816,47 @@ def api_library_list_create(request):
             period_labels = {'MORNING': 'Sabah', 'AFTERNOON': 'Öğle', 'EVENING': 'Akşam', 'CUSTOM': 'Özel'}
             lib_ids = [library.pk for library in libraries]
             summaries = {}
-            for lib_id, periyot_kodu, durum in (
+            session_rows = list(
                 AttendanceSession.objects.filter(library_id__in=lib_ids, tarih=day)
-                .values_list('library_id', 'periyot_kodu', 'durum')
-            ):
+                .values_list('id', 'library_id', 'periyot_kodu', 'durum')
+            )
+            notify_counts = _attendance_notify_counts_map([sid for sid, _, _, _ in session_rows])
+            for sid, lib_id, periyot_kodu, durum in session_rows:
                 key = str(lib_id)
-                bucket = summaries.setdefault(key, {'open': 0, 'closed': 0, 'periods': []})
+                bucket = summaries.setdefault(key, {
+                    'open': 0,
+                    'closed': 0,
+                    'periods': [],
+                    'notify_eligible': 0,
+                    'notify_sent': 0,
+                    'notify_pending': 0,
+                })
                 if durum == AttendanceSessionStatus.CLOSED:
                     bucket['closed'] += 1
                 else:
                     bucket['open'] += 1
                 if periyot_kodu and periyot_kodu not in bucket['periods']:
                     bucket['periods'].append(periyot_kodu)
+                nc = notify_counts.get(sid)
+                if nc:
+                    bucket['notify_eligible'] += nc['eligible']
+                    bucket['notify_sent'] += nc['sent']
+                    bucket['notify_pending'] += nc['pending']
             for bucket in summaries.values():
                 bucket['periods'].sort(key=lambda code: _PERIOD_SORT_ORDER.get(code, 99))
                 bucket['period_labels'] = [period_labels.get(code, code) for code in bucket['periods']]
             for row in data:
                 row['attendance_summary'] = summaries.get(
                     str(row['id']),
-                    {'open': 0, 'closed': 0, 'periods': [], 'period_labels': []},
+                    {
+                        'open': 0,
+                        'closed': 0,
+                        'periods': [],
+                        'period_labels': [],
+                        'notify_eligible': 0,
+                        'notify_sent': 0,
+                        'notify_pending': 0,
+                    },
                 )
         return JsonResponse({'success': True, 'data': data})
 
@@ -826,8 +874,11 @@ def api_library_list_create(request):
                 'data': _serialize_library(library),
                 'message': f"'{library.ad}' başarıyla oluşturuldu"
             })
-        except (ValueError, Exception) as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_library_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'Salon oluşturulamadı.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
@@ -869,8 +920,11 @@ def api_library_detail(request, pk):
                 'data': _serialize_library(updated),
                 'message': 'Kütüphane güncellendi'
             })
-        except (ValueError, Exception) as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_library_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'Salon oluşturulamadı.'}, status=500)
 
     elif request.method == 'DELETE':
         denied = require_infra_admin(request)
@@ -881,8 +935,11 @@ def api_library_detail(request, pk):
             service = LibraryService()
             service.delete_library(pk, user_id)
             return JsonResponse({'success': True, 'message': 'Kütüphane silindi'})
-        except (ValueError, Exception) as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_library_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'Salon oluşturulamadı.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
@@ -951,8 +1008,11 @@ def api_seat_list_create(request, library_id):
                 'data': _serialize_seat(seat),
                 'message': f"Masa {seat.masa_no} oluşturuldu"
             })
-        except (ValueError, Exception) as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_library_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'Salon oluşturulamadı.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
@@ -985,8 +1045,11 @@ def api_seat_detail(request, library_id, pk):
                 'data': _serialize_seat(updated),
                 'message': 'Masa güncellendi'
             })
-        except (ValueError, Exception) as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_library_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'Salon oluşturulamadı.'}, status=500)
 
     elif request.method == 'DELETE':
         denied = require_infra_admin(request)
@@ -997,8 +1060,11 @@ def api_seat_detail(request, library_id, pk):
             service = SeatService()
             service.delete_seat(pk, user_id)
             return JsonResponse({'success': True, 'message': 'Masa silindi'})
-        except (ValueError, Exception) as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_library_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'Salon oluşturulamadı.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
@@ -1109,8 +1175,11 @@ def api_locker_list_create(request):
                 'data': _serialize_locker(locker),
                 'message': f"Dolap {locker.dolap_no} oluşturuldu"
             })
-        except (ValueError, Exception) as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_library_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'Salon oluşturulamadı.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
@@ -1146,8 +1215,11 @@ def api_locker_detail(request, pk):
                 'data': _serialize_locker(locker),
                 'message': 'Dolap güncellendi'
             })
-        except Exception as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_attendance_notify_config update failed')
+            return JsonResponse({'success': False, 'error': 'Ayarlar güncellenemedi.'}, status=500)
 
     elif request.method == 'DELETE':
         denied = require_infra_admin(request)
@@ -1158,8 +1230,11 @@ def api_locker_detail(request, pk):
             service = LockerService()
             service.delete_locker(pk, user_id)
             return JsonResponse({'success': True, 'message': 'Dolap silindi'})
-        except (ValueError, Exception) as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_library_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'Salon oluşturulamadı.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
@@ -1217,8 +1292,11 @@ def api_session_def_list_create(request, library_id):
                 'data': _serialize_session_definition(sd),
                 'message': f"Oturum tanımı '{sd.ad}' oluşturuldu"
             })
-        except (ValueError, Exception) as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_library_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'Salon oluşturulamadı.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
@@ -1255,8 +1333,11 @@ def api_session_def_detail(request, library_id, pk):
                 'data': _serialize_session_definition(updated),
                 'message': 'Oturum tanımı güncellendi'
             })
-        except Exception as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_attendance_notify_config update failed')
+            return JsonResponse({'success': False, 'error': 'Ayarlar güncellenemedi.'}, status=500)
 
     elif request.method == 'DELETE':
         denied = require_infra_admin(request)
@@ -1317,8 +1398,11 @@ def api_seat_assignment_list_create(request, library_id):
                 'data': _serialize_seat_assignment(assignment),
                 'message': 'Masa ataması oluşturuldu'
             })
-        except (ValueError, Exception) as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_library_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'Salon oluşturulamadı.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
@@ -1418,8 +1502,11 @@ def api_locker_assignment_list_create(request):
                 'data': _serialize_locker_assignment(assignment),
                 'message': 'Dolap ataması oluşturuldu'
             })
-        except (ValueError, Exception) as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_library_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'Salon oluşturulamadı.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
@@ -1595,10 +1682,10 @@ def api_attendance_sessions(request, library_id):
         )
         sids = [s.id for s in sessions]
         stats_map = _attendance_stats_map(sids)
-        pending_map = _attendance_notify_pending_map(sids)
+        counts_map = _attendance_notify_counts_map(sids)
         return JsonResponse({
             'success': True,
-            'data': [_serialize_attendance_session(s, stats_map, pending_map) for s in sessions]
+            'data': [_serialize_attendance_session(s, stats_map, notify_counts_map=counts_map) for s in sessions]
         })
 
     elif request.method == 'POST':
@@ -1930,8 +2017,11 @@ def api_attendance_notify_config(request):
                 'data': service.serialize_config(config),
                 'message': 'Ayarlar güncellendi',
             })
-        except Exception as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_attendance_notify_config update failed')
+            return JsonResponse({'success': False, 'error': 'Ayarlar güncellenemedi.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
@@ -1984,8 +2074,11 @@ def api_temporary_seating_list_create(request, library_id):
                 'data': _serialize_temporary_seating(temp),
                 'message': 'Geçici oturma oluşturuldu'
             })
-        except (ValueError, Exception) as e:
+        except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
+        except Exception:
+            logger.exception('api_library_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'Salon oluşturulamadı.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
@@ -2813,7 +2906,7 @@ def _parse_izin_item(item, kurum_id, ogrenci_id=None):
         'tekrar_modu': tekrar,
         'gun': gun,
         'periyot_kodu': item.get('periyot_kodu'),
-        'baslangic_tarihi': date.fromisoformat(baslangic_str) if baslangic_str else date.today(),
+        'baslangic_tarihi': date.fromisoformat(baslangic_str) if baslangic_str else timezone.localdate(),
         'bitis_tarihi': date.fromisoformat(bitis_str) if bitis_str else None,
         'sebep_kodu': item.get('sebep_kodu') or '',
         'sebep': item.get('sebep', ''),
@@ -2822,28 +2915,57 @@ def _parse_izin_item(item, kurum_id, ogrenci_id=None):
     return payload
 
 
-@csrf_exempt
+def _validate_izin_refs(ctx, ogrenci_id, library_id=None):
+    from apps.ogrenci.domain.models import Ogrenci
+    try:
+        oid = int(ogrenci_id)
+    except (TypeError, ValueError):
+        return JsonResponse({'success': False, 'error': 'Geçersiz öğrenci ID.'}, status=400)
+    if not Ogrenci.objects.filter(id=oid, kurum_id=ctx['kurum_id']).exists():
+        return JsonResponse({'success': False, 'error': 'Öğrenci bulunamadı.'}, status=404)
+    if library_id:
+        if not Library.objects.filter(
+            id=library_id, kurum_id=ctx['kurum_id'], is_deleted=False,
+        ).exists():
+            return JsonResponse({'success': False, 'error': 'Salon bulunamadı.'}, status=404)
+    return None
+
+
 def api_ogrenci_izin_list_create(request):
     """
     GET  /kutuphane/api/izinler/ — İzinleri listele
          Opsiyonel query: ?ogrenci_id=X &library_id=Y
     POST /kutuphane/api/izinler/ — Yeni izin oluştur
     """
-    if not getattr(request.user, 'is_authenticated', False):
-        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
-    kurum_id = _get_kurum_id(request)
-    if not kurum_id:
-        return JsonResponse({'success': False, 'error': 'Kurum ID gerekli'}, status=400)
+    ctx, err = _mandatory_ctx(request)
+    if err:
+        return err
+    kurum_id = int(ctx['kurum_id'])
 
     if request.method == 'GET':
-        ogrenci_id = request.GET.get('ogrenci_id')
+        ogrenci_id_raw = request.GET.get('ogrenci_id')
         library_id = request.GET.get('library_id')
         include_inactive = request.GET.get('include_inactive') in ('1', 'true', 'True')
+
+        ogrenci_id = None
+        if ogrenci_id_raw:
+            ref_err = _validate_izin_refs(ctx, ogrenci_id_raw, library_id)
+            if ref_err:
+                return ref_err
+            ogrenci_id = int(ogrenci_id_raw)
+            denied = require_kutuphane_operational_access(request, ogrenci_id)
+            if denied:
+                return denied
+        elif library_id:
+            if not Library.objects.filter(
+                id=library_id, kurum_id=kurum_id, is_deleted=False,
+            ).exists():
+                return JsonResponse({'success': False, 'error': 'Salon bulunamadı.'}, status=404)
 
         service = OgrenciIzinService()
         izinler = service.list_izinler(
             kurum_id,
-            ogrenci_id=int(ogrenci_id) if ogrenci_id else None,
+            ogrenci_id=ogrenci_id,
             library_id=library_id,
             include_inactive=include_inactive,
         )
@@ -2859,9 +2981,15 @@ def api_ogrenci_izin_list_create(request):
 
             # Toplu oluşturma desteği
             if 'izinler' in body:
-                # Toplu izin oluşturma
+                if not isinstance(body['izinler'], list):
+                    return JsonResponse({'success': False, 'error': 'izinler listesi geçersiz.'}, status=400)
                 izinler_data = []
                 for izin_item in body['izinler']:
+                    if not isinstance(izin_item, dict):
+                        return JsonResponse({'success': False, 'error': 'Geçersiz izin kaydı.'}, status=400)
+                    ref_err = _validate_izin_refs(ctx, izin_item.get('ogrenci_id'), izin_item.get('library_id'))
+                    if ref_err:
+                        return ref_err
                     denied = require_kutuphane_operational_access(request, izin_item.get('ogrenci_id'))
                     if denied:
                         return denied
@@ -2873,7 +3001,9 @@ def api_ogrenci_izin_list_create(request):
                     'message': f'{len(izinler)} izin oluşturuldu'
                 }, status=201)
             else:
-                # Tekli izin oluşturma
+                ref_err = _validate_izin_refs(ctx, body.get('ogrenci_id'), body.get('library_id'))
+                if ref_err:
+                    return ref_err
                 denied = require_kutuphane_operational_access(request, body.get('ogrenci_id'))
                 if denied:
                     return denied
@@ -2883,32 +3013,29 @@ def api_ogrenci_izin_list_create(request):
                     'success': True,
                     'data': _serialize_izin(izin)
                 }, status=201)
-        except (KeyError, ValueError) as e:
+        except (KeyError, ValueError, TypeError) as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            return JsonResponse({'success': False, 'error': f'Sunucu hatası: {str(e)}'}, status=500)
+        except Exception:
+            logger.exception('api_ogrenci_izin_list_create POST failed')
+            return JsonResponse({'success': False, 'error': 'İzin kaydedilemedi.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
 
-@csrf_exempt
 def api_ogrenci_izin_detail(request, pk):
     """
     GET    /kutuphane/api/izinler/<pk>/ — İzin detayı
     PUT    /kutuphane/api/izinler/<pk>/ — İzin güncelle
     DELETE /kutuphane/api/izinler/<pk>/ — İzin sil
     """
-    if not getattr(request.user, 'is_authenticated', False):
-        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
-    kurum_id = _get_kurum_id(request)
-    if not kurum_id:
-        return JsonResponse({'success': False, 'error': 'Kurum ID gerekli'}, status=400)
+    ctx, err = _mandatory_ctx(request)
+    if err:
+        return err
+    kurum_id = int(ctx['kurum_id'])
 
     if request.method == 'GET':
         izin = OgrenciIzinRepository.get_by_id(pk)
-        if not izin or int(izin.kurum_id) != int(kurum_id):
+        if not izin or int(izin.kurum_id) != kurum_id:
             return JsonResponse({'success': False, 'error': 'İzin bulunamadı'}, status=404)
         denied = require_kutuphane_operational_access(request, izin.ogrenci_id)
         if denied:
@@ -2918,12 +3045,16 @@ def api_ogrenci_izin_detail(request, pk):
     elif request.method == 'PUT':
         try:
             izin = OgrenciIzinRepository.get_by_id(pk)
-            if not izin or int(izin.kurum_id) != int(kurum_id):
+            if not izin or int(izin.kurum_id) != kurum_id:
                 return JsonResponse({'success': False, 'error': 'İzin bulunamadı'}, status=404)
             denied = require_kutuphane_operational_access(request, izin.ogrenci_id)
             if denied:
                 return denied
             body = json.loads(request.body)
+            if 'library_id' in body and body['library_id']:
+                ref_err = _validate_izin_refs(ctx, izin.ogrenci_id, body['library_id'])
+                if ref_err:
+                    return ref_err
             service = OgrenciIzinService()
 
             data = {}
@@ -2946,17 +3077,16 @@ def api_ogrenci_izin_detail(request, pk):
             if not izin:
                 return JsonResponse({'success': False, 'error': 'İzin bulunamadı'}, status=404)
             return JsonResponse({'success': True, 'data': _serialize_izin(izin)})
-        except ValueError as e:
+        except (ValueError, TypeError) as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            return JsonResponse({'success': False, 'error': f'Sunucu hatası: {str(e)}'}, status=500)
+        except Exception:
+            logger.exception('api_ogrenci_izin_detail PUT failed id=%s', pk)
+            return JsonResponse({'success': False, 'error': 'İzin güncellenemedi.'}, status=500)
 
     elif request.method == 'DELETE':
         try:
             izin = OgrenciIzinRepository.get_by_id(pk)
-            if not izin or int(izin.kurum_id) != int(kurum_id):
+            if not izin or int(izin.kurum_id) != kurum_id:
                 return JsonResponse({'success': False, 'error': 'İzin bulunamadı'}, status=404)
             denied = require_kutuphane_operational_access(request, izin.ogrenci_id)
             if denied:
@@ -2966,25 +3096,22 @@ def api_ogrenci_izin_detail(request, pk):
             return JsonResponse({'success': True, 'message': 'İzin silindi'})
         except ValueError as e:
             return JsonResponse({'success': False, 'error': str(e)}, status=400)
-        except Exception as e:
-            import traceback
-            traceback.print_exc()
-            return JsonResponse({'success': False, 'error': f'Sunucu hatası: {str(e)}'}, status=500)
+        except Exception:
+            logger.exception('api_ogrenci_izin_detail DELETE failed id=%s', pk)
+            return JsonResponse({'success': False, 'error': 'İzin silinemedi.'}, status=500)
 
     return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
 
 
-@csrf_exempt
 def api_ogrenci_izin_replace(request):
     """
     POST /kutuphane/api/izinler/degistir/ — Öğrencinin tüm izinlerini değiştir
     Body: { ogrenci_id: int, izinler: [...] }
     """
-    if not getattr(request.user, 'is_authenticated', False):
-        return JsonResponse({'success': False, 'error': 'Oturum açmanız gerekiyor.'}, status=401)
-    kurum_id = _get_kurum_id(request)
-    if not kurum_id:
-        return JsonResponse({'success': False, 'error': 'Kurum ID gerekli'}, status=400)
+    ctx, err = _mandatory_ctx(request)
+    if err:
+        return err
+    kurum_id = int(ctx['kurum_id'])
 
     if request.method != 'POST':
         return JsonResponse({'success': False, 'error': 'Method not allowed'}, status=405)
@@ -2992,10 +3119,22 @@ def api_ogrenci_izin_replace(request):
     try:
         body = json.loads(request.body)
         ogrenci_id = body['ogrenci_id']
+        ref_err = _validate_izin_refs(ctx, ogrenci_id)
+        if ref_err:
+            return ref_err
         denied = require_kutuphane_operational_access(request, ogrenci_id)
         if denied:
             return denied
         izinler_raw = body.get('izinler', [])
+        if not isinstance(izinler_raw, list):
+            return JsonResponse({'success': False, 'error': 'izinler listesi geçersiz.'}, status=400)
+        for item in izinler_raw:
+            if not isinstance(item, dict):
+                return JsonResponse({'success': False, 'error': 'Geçersiz izin kaydı.'}, status=400)
+            if item.get('library_id'):
+                lib_err = _validate_izin_refs(ctx, ogrenci_id, item['library_id'])
+                if lib_err:
+                    return lib_err
 
         service = OgrenciIzinService()
         izinler_data = [
@@ -3011,12 +3150,11 @@ def api_ogrenci_izin_replace(request):
             'data': [_serialize_izin(i) for i in izinler],
             'message': f'{len(izinler)} izin kaydedildi'
         })
-    except (KeyError, ValueError) as e:
+    except (KeyError, ValueError, TypeError) as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
-    except Exception as e:
-        import traceback
-        traceback.print_exc()
-        return JsonResponse({'success': False, 'error': f'Sunucu hatası: {str(e)}'}, status=500)
+    except Exception:
+        logger.exception('api_ogrenci_izin_replace POST failed')
+        return JsonResponse({'success': False, 'error': 'İzinler kaydedilemedi.'}, status=500)
 
 
 # ══════════════════════════════════════════════
@@ -3054,10 +3192,12 @@ def api_attendance_open_lessons(request, library_id):
             sube_id=body.get('sube_id', ctx['sube_id']),
             user_id=_get_user_id(request)
         )
-        stats_map = _attendance_stats_map([s.id for s in sessions])
+        sids = [s.id for s in sessions]
+        stats_map = _attendance_stats_map(sids)
+        counts_map = _attendance_notify_counts_map(sids)
         return JsonResponse({
             'success': True,
-            'data': [_serialize_attendance_session(s, stats_map) for s in sessions],
+            'data': [_serialize_attendance_session(s, stats_map, notify_counts_map=counts_map) for s in sessions],
             'message': f'{len(sessions)} ders yoklaması açıldı'
         }, status=201)
     except (json.JSONDecodeError, KeyError, ValueError) as e:
@@ -3173,15 +3313,26 @@ def api_attendance_sheet_export(request, library_id):
     meta_in = body.get('meta') or {}
     fmt = (body.get('format') or 'xlsx').lower()
 
+    if not isinstance(raw_columns, list) or not isinstance(raw_rows, list) or not isinstance(meta_in, dict):
+        return JsonResponse({'success': False, 'error': 'Geçersiz dışa aktarma verisi.'}, status=400)
+    if fmt not in ('csv', 'xlsx'):
+        return JsonResponse({'success': False, 'error': 'Geçersiz dosya biçimi.'}, status=400)
+    if len(raw_columns) > 50 or len(raw_rows) > 2000:
+        return JsonResponse({'success': False, 'error': 'Dışa aktarma boyut sınırı aşıldı.'}, status=400)
     if not raw_columns or not raw_rows:
         return JsonResponse({'success': False, 'error': 'Dışa aktarılacak veri yok.'}, status=400)
 
     from shared.export.style_manager import ExportColumn, ExportStat, ReportMeta
 
     columns = [
-        ExportColumn(key=c.get('key'), label=c.get('label') or c.get('key'), type='text')
-        for c in raw_columns if c.get('key')
+        ExportColumn(key=str(c.get('key')), label=str(c.get('label') or c.get('key')), type='text')
+        for c in raw_columns if isinstance(c, dict) and c.get('key')
     ]
+    if not columns:
+        return JsonResponse({'success': False, 'error': 'Geçerli sütun bulunamadı.'}, status=400)
+    raw_rows = [r for r in raw_rows if isinstance(r, dict)]
+    if not raw_rows:
+        return JsonResponse({'success': False, 'error': 'Dışa aktarılacak geçerli satır yok.'}, status=400)
 
     user = getattr(request, 'user', None)
     generated_by = ''
@@ -3255,15 +3406,26 @@ def api_seat_list_export(request, library_id):
     raw_rows = body.get('rows') or []
     fmt = (body.get('format') or 'xlsx').lower()
 
+    if not isinstance(raw_columns, list) or not isinstance(raw_rows, list) or not isinstance(meta_in, dict):
+        return JsonResponse({'success': False, 'error': 'Geçersiz dışa aktarma verisi.'}, status=400)
+    if fmt not in ('csv', 'xlsx'):
+        return JsonResponse({'success': False, 'error': 'Geçersiz dosya biçimi.'}, status=400)
+    if len(raw_columns) > 50 or len(raw_rows) > 2000:
+        return JsonResponse({'success': False, 'error': 'Dışa aktarma boyut sınırı aşıldı.'}, status=400)
     if not raw_columns or not raw_rows:
         return JsonResponse({'success': False, 'error': 'Dışa aktarılacak veri yok.'}, status=400)
 
     from shared.export.style_manager import ExportColumn, ExportStat, ReportMeta
 
     columns = [
-        ExportColumn(key=c.get('key'), label=c.get('label') or c.get('key'), type='text')
-        for c in raw_columns if c.get('key')
+        ExportColumn(key=str(c.get('key')), label=str(c.get('label') or c.get('key')), type='text')
+        for c in raw_columns if isinstance(c, dict) and c.get('key')
     ]
+    if not columns:
+        return JsonResponse({'success': False, 'error': 'Geçerli sütun bulunamadı.'}, status=400)
+    raw_rows = [r for r in raw_rows if isinstance(r, dict)]
+    if not raw_rows:
+        return JsonResponse({'success': False, 'error': 'Dışa aktarılacak geçerli satır yok.'}, status=400)
 
     user = getattr(request, 'user', None)
     generated_by = ''
@@ -3333,7 +3495,7 @@ def api_attendance_weekly_summary(request, library_id):
         )
         sids = [s.id for s in sessions]
         stats_map = _attendance_stats_map(sids)
-        pending_map = _attendance_notify_pending_map(sids)
+        counts_map = _attendance_notify_counts_map(sids)
 
         # Gün bazlı kronolojik grupla
         gunler = {}
@@ -3346,7 +3508,7 @@ def api_attendance_weekly_summary(request, library_id):
                                 'Cuma', 'Cumartesi', 'Pazar'][session.tarih.weekday()],
                     'oturumlar': []
                 }
-            gunler[tarih_key]['oturumlar'].append(_serialize_attendance_session(session, stats_map, pending_map))
+            gunler[tarih_key]['oturumlar'].append(_serialize_attendance_session(session, stats_map, notify_counts_map=counts_map))
 
         return JsonResponse({
             'success': True,

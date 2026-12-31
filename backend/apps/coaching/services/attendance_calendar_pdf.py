@@ -114,7 +114,9 @@ def _extended_counts(payload: dict[str, Any]) -> dict[str, Any]:
     partial_count = sum(1 for row in rows if row.get('partial'))
     present_count = sum(
         1 for row in rows
-        if (row.get('attended') or row.get('state') == 'present') and not row.get('absent')
+        if (row.get('attended') or row.get('state') == 'present')
+        and not row.get('absent')
+        and not row.get('partial')
     )
     denom = max(0, present_count + absent + partial_count)
     rate = round((present_count / denom) * 100, 1) if denom > 0 else None
@@ -555,4 +557,4 @@ def build_attendance_calendar_html(payload: dict[str, Any], start: date, end: da
 def render_attendance_calendar_pdf(payload: dict[str, Any], start: date, end: date) -> bytes:
     from apps.communication.application.html_to_pdf import render_html_to_pdf
 
-    return render_html_to_pdf(build_attendance_calendar_html(payload, start, end))
+    return render_html_to_pdf(build_attendance_calendar_html(payload, start, end), css_page_size=True)

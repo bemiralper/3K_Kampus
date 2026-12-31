@@ -64,13 +64,13 @@ function TrendTooltip({
       <div className={styles.tooltipTitle}>
         {pt.label} · {pt.weekday}
         {isToday && (
-          <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: 'rgba(84,70,220,0.14)', color: '#5446dc' }}>
+          <span style={{ marginLeft: 6, fontSize: 10, fontWeight: 700, padding: '1px 6px', borderRadius: 999, background: 'rgba(0,97,166,0.14)', color: 'var(--a-primary, #0061a6)' }}>
             Devam eden gün
           </span>
         )}
       </div>
       <div className={styles.tooltipRow}>
-        <span><i className={styles.tooltipDot} style={{ background: '#5446dc' }} />Katılım</span>
+        <span><i className={styles.tooltipDot} style={{ background: 'var(--a-primary, #0061a6)' }} />Katılım</span>
         <strong>{fmtPct(pt.rate)}</strong>
       </div>
       <div className={styles.tooltipRow}>
@@ -89,6 +89,12 @@ function TrendTooltip({
         <span><i className={styles.tooltipDot} style={{ background: STATUS_COLORS.excused }} />İzinli</span>
         <strong>{pt.excused}</strong>
       </div>
+      {pt.not_at_desk > 0 && (
+        <div className={styles.tooltipRow}>
+          <span><i className={styles.tooltipDot} style={{ background: STATUS_COLORS.not_at_desk }} />Masada Değil</span>
+          <strong>{pt.not_at_desk}</strong>
+        </div>
+      )}
     </div>
   );
 }
@@ -125,7 +131,7 @@ export function DailyTrendCard({
           <span className={styles.legendItem}><i className={styles.legendDot} style={{ background: STATUS_COLORS.late }} />Geç</span>
           <span className={styles.legendItem}><i className={styles.legendDot} style={{ background: STATUS_COLORS.absent }} />Yok</span>
           <span className={styles.legendItem}><i className={styles.legendDot} style={{ background: STATUS_COLORS.excused }} />İzinli</span>
-          <span className={styles.legendItem}><i className={styles.legendDot} style={{ background: '#5446dc' }} />Katılım %</span>
+          <span className={styles.legendItem}><i className={styles.legendDot} style={{ background: 'var(--a-primary, #0061a6)' }} />Katılım %</span>
         </div>
       </div>
       {!series.length ? (
@@ -162,7 +168,7 @@ export function DailyTrendCard({
                 orientation="right"
                 domain={[0, 100]}
                 tickFormatter={(v) => `%${v}`}
-                tick={{ fontSize: 11, fill: '#818cf8' }}
+                tick={{ fontSize: 11, fill: '#38bdf8' }}
                 axisLine={false}
                 tickLine={false}
                 width={38}
@@ -176,9 +182,9 @@ export function DailyTrendCard({
                 yAxisId="rate"
                 type="monotone"
                 dataKey="rate"
-                stroke="#5446dc"
+                stroke="#0061a6"
                 strokeWidth={2.5}
-                dot={{ r: 3.5, fill: '#5446dc', strokeWidth: 2, stroke: '#fff', cursor: onSelectDate ? 'pointer' : 'default' }}
+                dot={{ r: 3.5, fill: '#0061a6', strokeWidth: 2, stroke: '#fff', cursor: onSelectDate ? 'pointer' : 'default' }}
                 activeDot={{
                   r: 5.5,
                   cursor: onSelectDate ? 'pointer' : 'default',
@@ -248,11 +254,7 @@ export function StatusSourceCard({
                     `${Number(value || 0).toLocaleString('tr-TR')} kayıt`,
                     String(name || ''),
                   ]}
-                  contentStyle={{
-                    borderRadius: 10,
-                    border: '1px solid #e2e8f0',
-                    fontSize: 12,
-                  }}
+                  contentStyle={{ borderRadius: 10, fontSize: 12 }}
                 />
               </PieChart>
             </ResponsiveContainer>
@@ -281,7 +283,7 @@ export function StatusSourceCard({
           <div className={styles.compareTrack}>
             <div
               className={styles.compareFill}
-              style={{ width: `${sourceCompare.class.rate ?? 0}%`, background: '#0262a7' }}
+              style={{ width: `${sourceCompare.class.rate ?? 0}%`, background: '#0061a6' }}
             />
           </div>
         </div>
@@ -328,10 +330,10 @@ export function BreakdownCard({
           <p>En düşük katılımdan yükseğe · süzmek için çubuğa tıklayın</p>
         </div>
         <div className={styles.seg} role="tablist" aria-label="Kırılım türü">
-          <button type="button" className={styles.segBtn} aria-pressed={effectiveTab === 'by_class'} onClick={() => setTab('by_class')}>Sınıf</button>
-          <button type="button" className={styles.segBtn} aria-pressed={effectiveTab === 'by_library'} onClick={() => setTab('by_library')}>Salon</button>
+          <button type="button" role="tab" className={styles.segBtn} aria-selected={effectiveTab === 'by_class'} onClick={() => setTab('by_class')}>Sınıf</button>
+          <button type="button" role="tab" className={styles.segBtn} aria-selected={effectiveTab === 'by_library'} onClick={() => setTab('by_library')}>Salon</button>
           {showCoachTab && (
-            <button type="button" className={styles.segBtn} aria-pressed={effectiveTab === 'by_coach'} onClick={() => setTab('by_coach')}>Koç</button>
+            <button type="button" role="tab" className={styles.segBtn} aria-selected={effectiveTab === 'by_coach'} onClick={() => setTab('by_coach')}>Koç</button>
           )}
         </div>
       </div>
@@ -371,7 +373,7 @@ export function BreakdownCard({
                     'Katılım',
                   ];
                 }}
-                contentStyle={{ borderRadius: 10, border: '1px solid #e2e8f0', fontSize: 12 }}
+                contentStyle={{ borderRadius: 10, fontSize: 12 }}
               />
               <Bar
                 dataKey="rateVal"
@@ -386,7 +388,7 @@ export function BreakdownCard({
                 {rows.map((r) => {
                   const rate = r.rate ?? 100;
                   const fill = rate < 80 ? '#ef4444' : rate < 90 ? '#f59e0b' : '#16a36a';
-                  return <Cell key={r.name} fill={fill} />;
+                  return <Cell key={String(r.id ?? r.name)} fill={fill} />;
                 })}
               </Bar>
             </BarChart>

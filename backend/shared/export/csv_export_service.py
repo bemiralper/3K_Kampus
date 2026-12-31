@@ -32,18 +32,18 @@ class CsvExportService:
             meta = ReportMeta(**meta)
         writer.writerow([sm.SOFTWARE_FULL_NAME])
         if meta.kurum_ad:
-            writer.writerow([f"Kurum: {meta.kurum_ad}"])
+            writer.writerow([cls._safe_text(f"Kurum: {meta.kurum_ad}")])
         if meta.sube_ad:
-            writer.writerow([f"Şube: {meta.sube_ad}"])
+            writer.writerow([cls._safe_text(f"Şube: {meta.sube_ad}")])
         if meta.egitim_yili:
-            writer.writerow([f"Eğitim Yılı: {meta.egitim_yili}"])
+            writer.writerow([cls._safe_text(f"Eğitim Yılı: {meta.egitim_yili}")])
         extra_year = (meta.extra or {}).get("tahmini_siralama_yili")
         if extra_year:
-            writer.writerow([f"Tahmini Sıralama Yılı: {extra_year}"])
-        writer.writerow([meta.report_title or ""])
+            writer.writerow([cls._safe_text(f"Tahmini Sıralama Yılı: {extra_year}")])
+        writer.writerow([cls._safe_text(meta.report_title or "")])
         writer.writerow([f"Oluşturma Tarihi: {sm.format_datetime_display(meta.resolved_generated_at())}"])
         if meta.generated_by:
-            writer.writerow([f"Oluşturan: {meta.generated_by}"])
+            writer.writerow([cls._safe_text(f"Oluşturan: {meta.generated_by}")])
         writer.writerow([])
 
     @classmethod
@@ -103,17 +103,17 @@ class CsvExportService:
                         stat.value,
                         ExportColumn(key="_", label="_", type=stat.type, currency=stat.currency),
                     )
-                writer.writerow([stat.label, display])
+                writer.writerow([cls._safe_text(stat.label), cls._safe_text(display) if isinstance(display, str) else display])
             writer.writerow([])
 
-        writer.writerow([c.label for c in cols])
+        writer.writerow([cls._safe_text(c.label) for c in cols])
         for row in rows:
             writer.writerow([cls._csv_cell(row.get(c.key), c, decimal_comma=decimal_comma) for c in cols])
 
         return buf.getvalue()
 
-    @staticmethod
-    def _csv_cell(value: Any, column: ExportColumn, *, decimal_comma: bool) -> str:
+    @classmethod
+    def _csv_cell(cls, value: Any, column: ExportColumn, *, decimal_comma: bool) -> str:
         if value is None or value == "":
             return ""
         if column.type == "year":
@@ -138,6 +138,10 @@ class CsvExportService:
             return sm.format_phone_display(value)
         if column.type == "bool":
             return "Evet" if value else "Hayır"
+        return cls._safe_text(value)
+
+    @staticmethod
+    def _safe_text(value: Any) -> str:
         text = str(value).replace("\r", " ").replace("\n", " ")
         cleaned = " ".join(text.split())
         if cleaned and cleaned[0] in ("=", "+", "-", "@", "\t", "\r"):

@@ -932,30 +932,58 @@ class AttendanceService:
                     return None
             return None if (val == '' or val is None) else val
 
+        # İstemci JSON'undan sadece izinli alanlar yazılır (mass assignment engeli)
+        ALLOWED_RECORD_FIELDS = ('durum', 'seat_id', 'giris_saati', 'cikis_saati', 'notlar')
+        from apps.ogrenci.domain.models import Ogrenci
+        from apps.kutuphane.domain.models import Seat
+
+        incoming_sids = []
+        incoming_seats = []
+        for record_data in records:
+            if not isinstance(record_data, dict):
+                raise ValueError("Geçersiz yoklama kaydı.")
+            oid = record_data.get('ogrenci_id')
+            if oid is not None:
+                incoming_sids.append(int(oid))
+            seat_val = record_data.get('seat_id')
+            if seat_val:
+                incoming_seats.append(seat_val)
+        valid_ogrenciler = set(
+            Ogrenci.objects.filter(id__in=incoming_sids, kurum_id=library.kurum_id).values_list('id', flat=True)
+        ) if incoming_sids else set()
+        valid_seats = set(
+            str(s) for s in Seat.objects.filter(id__in=incoming_seats, library_id=library.id).values_list('id', flat=True)
+        ) if incoming_seats else set()
+
         # Mevcut kayıtları güncelle veya yeni oluştur
         saved_count = 0
         for record_data in records:
             ogrenci_id = record_data.get('ogrenci_id')
             if not ogrenci_id:
                 continue
+            ogrenci_id = int(ogrenci_id)
+            if ogrenci_id not in valid_ogrenciler:
+                raise ValueError(f"Öğrenci bu kuruma ait değil: {ogrenci_id}")
             durum = record_data.get('durum')
             if durum is not None and durum not in valid_statuses:
                 raise ValueError(f"Geçersiz yoklama durumu: {durum}")
 
-            cleaned = dict(record_data)
+            cleaned = {k: record_data[k] for k in ALLOWED_RECORD_FIELDS if k in record_data}
+            if cleaned.get('seat_id') and str(cleaned['seat_id']) not in valid_seats:
+                raise ValueError("Masa bu salona ait değil.")
+            if 'notlar' in cleaned:
+                cleaned['notlar'] = str(cleaned['notlar'] or '')[:200]
             cleaned['kaydeden_id'] = effective_user_id
-            if 'giris_saati' in record_data:
-                cleaned['giris_saati'] = _parse_time(record_data.get('giris_saati'))
-            if 'cikis_saati' in record_data:
-                cleaned['cikis_saati'] = _parse_time(record_data.get('cikis_saati'))
+            if 'giris_saati' in cleaned:
+                cleaned['giris_saati'] = _parse_time(cleaned.get('giris_saati'))
+            if 'cikis_saati' in cleaned:
+                cleaned['cikis_saati'] = _parse_time(cleaned.get('cikis_saati'))
             cleaned['izinli_mi'] = ogrenci_id in izinli_ogrenciler
 
             existing = existing_map.get(ogrenci_id)
             if existing:
                 update_fields = []
                 for key, value in cleaned.items():
-                    if key in ('ogrenci_id', 'attendance_session_id', 'id'):
-                        continue
                     if hasattr(existing, key):
                         setattr(existing, key, value)
                         update_fields.append(key)
@@ -963,6 +991,7 @@ class AttendanceService:
                     existing.save(update_fields=update_fields)
                 saved_count += 1
             else:
+                cleaned['ogrenci_id'] = ogrenci_id
                 cleaned['attendance_session_id'] = session_id
                 created = AttendanceRepository.create_record(cleaned)
                 existing_map[ogrenci_id] = created
@@ -983,7 +1012,7 @@ class AttendanceService:
 
         from apps.coaching.services.attendance_followup import schedule_library_followup
 
-        transaction.on_commit(lambda sid=session_id: schedule_library_followup(sid))
+        schedule_library_followup(session_id)
         return {
             'records': AttendanceRepository.get_records(session_id),
             'saved': saved_count,
@@ -1392,9 +1421,9 @@ class OgrenciIzinService:
     ) -> list:
         """İzinleri listeler"""
         if ogrenci_id:
-            return list(self.repo.get_by_ogrenci(ogrenci_id, aktif_only=not include_inactive))
+            return list(self.repo.get_by_ogrenci(ogrenci_id, aktif_only=not include_inactive, kurum_id=kurum_id))
         if library_id:
-            return list(self.repo.get_by_library(library_id, aktif_only=not include_inactive))
+            return list(self.repo.get_by_library(library_id, aktif_only=not include_inactive, kurum_id=kurum_id))
         if include_inactive:
             return list(self.repo.get_all(kurum_id))
         return list(self.repo.get_aktif(kurum_id))
@@ -1442,6 +1471,46 @@ class OgrenciIzinService:
         })
         return izin
 
+    @staticmethod
+    def _items_conflict(a: dict, b: dict) -> bool:
+        """İki normalize edilmiş izin kaydı bellek içi çakışma kontrolü."""
+        if a.get('ogrenci_id') != b.get('ogrenci_id'):
+            return False
+        if a.get('kurum_id') and b.get('kurum_id') and a.get('kurum_id') != b.get('kurum_id'):
+            return False
+        lib_a, lib_b = a.get('library_id'), b.get('library_id')
+        if lib_a and lib_b and lib_a != lib_b:
+            return False
+        tip_a = a.get('izin_tipi', ExemptionType.PERIOD)
+        tip_b = b.get('izin_tipi', ExemptionType.PERIOD)
+        if tip_a != ExemptionType.FULL_DAY and tip_b != ExemptionType.FULL_DAY:
+            if a.get('periyot_kodu') != b.get('periyot_kodu'):
+                return False
+        end_a = a.get('bitis_tarihi') or date(9999, 12, 31)
+        end_b = b.get('bitis_tarihi') or date(9999, 12, 31)
+        if a['baslangic_tarihi'] > end_b or b['baslangic_tarihi'] > end_a:
+            return False
+        tek_a = a.get('tekrar_modu') or IzinTekrarModu.RANGE
+        tek_b = b.get('tekrar_modu') or IzinTekrarModu.RANGE
+        if tek_a == IzinTekrarModu.WEEKLY and tek_b == IzinTekrarModu.WEEKLY:
+            gun_a, gun_b = a.get('gun'), b.get('gun')
+            if gun_a is not None and gun_b is not None and gun_a != gun_b:
+                return False
+        return True
+
+    def _validate_batch_conflicts(self, izinler_data: list):
+        seen: list[dict] = []
+        for data in izinler_data:
+            if self._check_conflict(data):
+                raise ValueError(
+                    "Bu öğrenci için aynı tarih aralığı ve periyotta zaten izin var"
+                )
+            if any(self._items_conflict(prev, data) for prev in seen):
+                raise ValueError(
+                    "Toplu izin listesinde aynı tarih aralığı ve periyotta çakışan kayıtlar var"
+                )
+            seen.append(data)
+
     @transaction.atomic
     def bulk_create_izinler(self, izinler_data: list, user_id: int) -> list:
         """Toplu izin oluşturur."""
@@ -1450,6 +1519,8 @@ class OgrenciIzinService:
             self._normalize_izin(data)
             self._validate_izin(data)
             data['olusturan_id'] = user_id
+
+        self._validate_batch_conflicts(izinler_data)
 
         izinler = self.repo.bulk_create(izinler_data)
 
@@ -1560,6 +1631,8 @@ class OgrenciIzinService:
             self._normalize_izin(data)
             self._validate_izin(data)
 
+        self._validate_batch_conflicts(izinler_data)
+
         izinler = self.repo.bulk_create(izinler_data)
 
         extra = []
@@ -1657,6 +1730,10 @@ class OgrenciIzinService:
             ogrenci_id=data['ogrenci_id'],
             aktif_mi=True,
         )
+        if data.get('kurum_id'):
+            qs = qs.filter(kurum_id=data['kurum_id'])
+        if data.get('library_id'):
+            qs = qs.filter(Q(library_id=data['library_id']) | Q(library__isnull=True))
         if exclude_id:
             qs = qs.exclude(id=exclude_id)
 

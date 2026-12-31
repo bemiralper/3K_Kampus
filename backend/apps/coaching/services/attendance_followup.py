@@ -539,11 +539,16 @@ def _primary_assignments(student_ids: Iterable[int]) -> dict[int, CoachStudentAs
     ids = [int(x) for x in student_ids if x]
     if not ids:
         return {}
+    from django.utils import timezone as _tz
+    today_date = _tz.localdate()
     rows = (
         CoachStudentAssignment.objects.filter(
             student_id__in=ids,
             is_primary=True,
             end_date__isnull=True,
+            start_date__lte=today_date,
+            coach__is_active=True,
+            coach__is_coach=True,
         )
         .select_related('coach__teacher', 'student')
     )
@@ -586,11 +591,14 @@ def _load_day_map(student_ids: list[int], scope: FollowupScope) -> dict[int, dic
             place=sinif_ad or '',
         )
 
+    from apps.academic.domain.lesson_session import SessionStatus
+
     lesson_qs = LessonAttendanceRecord.objects.filter(
         student_id__in=student_ids,
+        session__is_active=True,
         session__session_date__gte=scope.start,
         session__session_date__lte=scope.end,
-    )
+    ).exclude(session__status=SessionStatus.CANCELLED)
     if scope.term_id:
         lesson_qs = lesson_qs.filter(session__term_id=scope.term_id)
     elif scope.year_id:
@@ -670,36 +678,39 @@ def _notify_coach_digest(
     if not user_id or not student_ids:
         return
 
-    digest, created = AttendanceCoachDigest.objects.get_or_create(
-        coach=coach,
-        source_key=source_key,
-        defaults={
-            'session_date': session_date,
-            'student_ids': student_ids,
-        },
-    )
-    previous = {int(x) for x in (digest.student_ids or [])}
-    current = {int(x) for x in student_ids}
-    grew = current - previous
-    if not created and not grew:
-        return
+    from django.db import transaction
 
-    repo = AppNotificationRepository()
-    notif = repo.create({
-        'kurum_id': kurum_id,
-        'user_id': user_id,
-        'alici_tip': RecipientType.OGRETMEN,
-        'baslik': title,
-        'mesaj': message,
-        'ikon': '📋',
-        'renk': '#C2410C',
-        'url': f'{GOREVLER_YOKLAMA_URL}?date={session_date.isoformat()}',
-        'ekran_mesaji': False,
-    })
-    digest.session_date = session_date
-    digest.student_ids = sorted(current)
-    digest.notification_id = str(notif.id)
-    digest.save(update_fields=['session_date', 'student_ids', 'notification_id', 'updated_at'])
+    with transaction.atomic():
+        digest, created = AttendanceCoachDigest.objects.select_for_update().get_or_create(
+            coach=coach,
+            source_key=source_key,
+            defaults={
+                'session_date': session_date,
+                'student_ids': student_ids,
+            },
+        )
+        previous = {int(x) for x in (digest.student_ids or [])}
+        current = {int(x) for x in student_ids}
+        grew = current - previous
+        if not created and not grew:
+            return
+
+        repo = AppNotificationRepository()
+        notif = repo.create({
+            'kurum_id': kurum_id,
+            'user_id': user_id,
+            'alici_tip': RecipientType.OGRETMEN,
+            'baslik': title,
+            'mesaj': message,
+            'ikon': '📋',
+            'renk': '#C2410C',
+            'url': f'{GOREVLER_YOKLAMA_URL}?date={session_date.isoformat()}',
+            'ekran_mesaji': False,
+        })
+        digest.session_date = session_date
+        digest.student_ids = sorted(previous | current)
+        digest.notification_id = str(notif.id)
+        digest.save(update_fields=['session_date', 'student_ids', 'notification_id', 'updated_at'])
 
 
 def _upsert_risk_event(
@@ -855,9 +866,9 @@ def process_period_attendance_followup(session_id: int) -> dict[str, Any]:
         session_date=session.session_date,
         label=f'{session.sinif} · {session.period_label}',
         flagged_students=[r.student for r in flagged],
-        absent_names=[_student_name(r.student) for r in flagged if r.status == StudentAttendanceStatus.ABSENT],
-        late_names=[_student_name(r.student) for r in flagged if r.status == StudentAttendanceStatus.LATE],
-        exit_names=[],
+        absent_ids={r.student_id for r in flagged if r.status == StudentAttendanceStatus.ABSENT},
+        late_ids={r.student_id for r in flagged if r.status == StudentAttendanceStatus.LATE},
+        exit_ids=set(),
         term=session.term,
     )
 
@@ -876,7 +887,7 @@ def process_library_attendance_followup(session_id) -> dict[str, Any]:
     student_ids = [r.ogrenci_id for r in records]
     students = {o.id: o for o in Ogrenci.objects.filter(id__in=student_ids)}
     flagged_students = []
-    absent_names, late_names, exit_names = [], [], []
+    absent_ids, late_ids, exit_ids = set(), set(), set()
     for rec in records:
         student = students.get(rec.ogrenci_id)
         if not student:
@@ -887,13 +898,12 @@ def process_library_attendance_followup(session_id) -> dict[str, Any]:
         if not (is_absent or is_late or is_exit):
             continue
         flagged_students.append(student)
-        name = _student_name(student)
         if is_absent:
-            absent_names.append(name)
+            absent_ids.add(student.id)
         if is_late:
-            late_names.append(name)
+            late_ids.add(student.id)
         if is_exit:
-            exit_names.append(name)
+            exit_ids.add(student.id)
 
     period = session.get_periyot_kodu_display() if session.periyot_kodu else 'Kütüphane'
     return _process_flagged_records(
@@ -901,9 +911,9 @@ def process_library_attendance_followup(session_id) -> dict[str, Any]:
         session_date=session.tarih,
         label=f'{session.library.ad} · {period}',
         flagged_students=flagged_students,
-        absent_names=absent_names,
-        late_names=late_names,
-        exit_names=exit_names,
+        absent_ids=absent_ids,
+        late_ids=late_ids,
+        exit_ids=exit_ids,
     )
 
 
@@ -913,11 +923,20 @@ def _process_flagged_records(
     session_date: date,
     label: str,
     flagged_students: list[Any],
-    absent_names: list[str],
-    late_names: list[str],
-    exit_names: list[str],
+    absent_ids: set[int] | None = None,
+    late_ids: set[int] | None = None,
+    exit_ids: set[int] | None = None,
+    absent_names: list[str] | None = None,
+    late_names: list[str] | None = None,
+    exit_names: list[str] | None = None,
     term=None,
 ) -> dict[str, Any]:
+    absent_ids = absent_ids or set()
+    late_ids = late_ids or set()
+    exit_ids = exit_ids or set()
+    absent_names = absent_names or []
+    late_names = late_names or []
+    exit_names = exit_names or []
     if not flagged_students:
         return {'ok': True, 'notified': 0, 'risks': 0}
 
@@ -952,11 +971,11 @@ def _process_flagged_records(
         })
         bucket['ids'].append(student.id)
         name = _student_name(student)
-        if name in absent_names:
+        if student.id in absent_ids or (not absent_ids and name in absent_names):
             bucket['absent'].append(name)
-        if name in late_names:
+        if student.id in late_ids or (not late_ids and name in late_names):
             bucket['late'].append(name)
-        if name in exit_names:
+        if student.id in exit_ids or (not exit_ids and name in exit_names):
             bucket['exit'].append(name)
 
     notified = 0
@@ -1203,6 +1222,8 @@ def followup_payload_for_students(
         today_status = 'NONE'
         if flags.is_absent_day:
             today_status = 'ABSENT'
+        elif flags.is_partial_day:
+            today_status = 'PARTIAL'
         elif flags.is_late_day:
             today_status = 'LATE'
         elif flags.present:

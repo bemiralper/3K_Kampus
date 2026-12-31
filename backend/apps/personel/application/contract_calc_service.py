@@ -196,7 +196,7 @@ def is_ogretmen_sozlesmesi(
         if 'öğretmen' in low or 'ogretmen' in low:
             return True
     kod = (rol_kodu or '').lower()
-    if kod in ('ogretmen', 'öğretmen', 'ogretmen'):
+    if kod in ('ogretmen', 'öğretmen'):
         return True
     return False
 
@@ -351,20 +351,16 @@ def generate_sozlesme_no(kurum_id: int, egitim_yili_id: int) -> str:
         yil = date.today().year
 
     prefix = f'PS-{yil}-'
-    last = (
+    existing = (
         PersonelSozlesme.objects.filter(kurum_id=kurum_id, sozlesme_no__startswith=prefix)
-        .order_by('-sozlesme_no')
         .values_list('sozlesme_no', flat=True)
-        .first()
     )
-    if last:
-        try:
-            seq = int(last.split('-')[-1]) + 1
-        except ValueError:
-            seq = 1
-    else:
-        seq = 1
-    return f'{prefix}{seq:04d}'
+    max_seq = 0
+    for code in existing:
+        tail = code.rsplit('-', 1)[-1]
+        if tail.isdigit():
+            max_seq = max(max_seq, int(tail))
+    return f'{prefix}{max_seq + 1:04d}'
 
 
 def personel_no_from_id(personel_id: int) -> str:

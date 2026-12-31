@@ -2,7 +2,7 @@
 
 ## Cursor Cloud specific instructions
 
-This repo is a multi-tenant LMS ("3K Kampüs LMS"): a **Django 4.2 + PostgreSQL** backend
+This repo is a multi-tenant LMS ("3K Kampüs LMS"): a **Django 5.2 + PostgreSQL** backend
 and a **Next.js 14 (App Router)** frontend.
 
 ### Which backend is the real one
@@ -72,7 +72,7 @@ There are two Django entrypoints in the tree. Only one is current:
 
 ### Lint / test / build commands
 - Backend tests: `cd backend && DJANGO_ENV=test python manage.py test apps/finans` (202 tests);
-  tüm suite: `cd backend && DJANGO_ENV=test python manage.py test $(ls -d apps/*/)` (869 tests).
+  `apps/personel` (161+ tests); tüm suite: `cd backend && DJANGO_ENV=test python manage.py test $(ls -d apps/*/)`.
 - Frontend lint: `cd frontend && npm run lint` (note: a pre-existing config error about an
   undefined `@typescript-eslint/no-var-requires` rule causes a non-zero exit; this is not an env issue).
 - Frontend build: `cd frontend && npm run build`; dev: `npm run dev`.
@@ -94,6 +94,13 @@ cd backend && DJANGO_ENV=production python manage.py sync_resmi_tatiller --all
 Docker: `docker compose exec backend python manage.py sync_resmi_tatiller --all`
 
 Ayar UI: `/admin/takvim/resmi-tatiller` (özel ders Tatil/Devam kararları burada).
+
+### Personel Sözleşmeleri cron
+
+| Command | Purpose | Suggested cron |
+|---------|---------|----------------|
+| `python manage.py expire_personel_contracts --dry-run` | Bitiş tarihi geçmiş `AKTIF` sözleşmeleri listeler (`--apply` ile `SURESI_DOLMU` durumuna geçirir) | Daily 00:15 (`--apply` öncesi operatör onayı) |
+| `python manage.py audit_payroll_integrity` | Sözleşme-bordro-avans bütünlük denetimi (varsayılan dry-run) | Haftalık / gerektikçe |
 
 ### WhatsApp / İletişim cron (Faz 4–5)
 

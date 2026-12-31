@@ -1,3 +1,5 @@
+from datetime import timedelta
+
 from django.db import transaction
 from django.utils import timezone
 
@@ -9,6 +11,8 @@ from apps.academic.domain.class_period_attendance import (
 )
 from apps.academic.domain.lesson_attendance import StudentAttendanceStatus
 from apps.academic.services.class_period_attendance_service import get_or_build_period_roster
+
+PLAN_RETRY_WINDOW = timedelta(minutes=30)
 
 
 def eligible_guardians(session):
@@ -50,6 +54,10 @@ def run_due_plan(session_id, *, now):
         )
         plan.queued = result.sent
         plan.errors = list(dict.fromkeys(result.errors))
-    plan.skipped = len(plan.guardian_ids) - plan.queued
+        if result.sent == 0 and plan.errors and (now - plan.scheduled_for) < PLAN_RETRY_WINDOW:
+            plan.skipped = max(0, len(plan.guardian_ids) - plan.queued)
+            plan.save(update_fields=['queued', 'skipped', 'errors'])
+            return
+    plan.skipped = max(0, len(plan.guardian_ids) - plan.queued)
     plan.finished_at = timezone.now()
     plan.save(update_fields=['finished_at', 'queued', 'skipped', 'errors'])

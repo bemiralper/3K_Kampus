@@ -1,6 +1,8 @@
 """Personel kullanıcı hesabı çözümleme testleri."""
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.db import connection
+from django.test import Client, TestCase
+from django.test.utils import CaptureQueriesContext
 
 from apps.kimlik.domain.models import Kisi
 from apps.kurum.domain.models import Kurum
@@ -10,7 +12,9 @@ from apps.personel.domain.user_account import (
     personel_user_account_meta,
     personel_user_login_allowed,
     resolve_personel_user,
+    resolve_personel_users_batch,
 )
+from apps.roller.models import Permission, Role, RolePermission, UserRole
 from apps.sube.domain.models import Sube
 
 User = get_user_model()
@@ -103,3 +107,107 @@ class PersonelUserAccountTests(TestCase):
         self.assertFalse(self.personel_a.aktif_mi)
         self.user.refresh_from_db()
         self.assertFalse(self.user.is_active)
+
+    def test_resolve_personel_users_batch_matches_single_resolver(self):
+        orphan = Personel.objects.create(
+            kurum=self.kurum,
+            sube=self.sube_a,
+            ad="Ayse",
+            soyad="Yilmaz",
+            tc_kimlik_no="98765432109",
+        )
+        User.objects.create_user(username="98765432109", password="x")
+
+        email_match = Personel.objects.create(
+            kurum=self.kurum,
+            sube=self.sube_a,
+            ad="Mehmet",
+            soyad="Kaya",
+            email="mehmet.kaya@example.com",
+        )
+        email_user = User.objects.create_user(
+            username="mkaya",
+            email="MEHMET.KAYA@example.com",
+            first_name="Mehmet",
+            last_name="Kaya",
+            password="x",
+        )
+        role, _ = Role.objects.get_or_create(
+            code="ogretmen",
+            defaults={"name": "Öğretmen", "level": 50, "is_system_role": True},
+        )
+        UserRole.objects.create(user=email_user, role=role, kurum=self.kurum)
+
+        unmatched = Personel.objects.create(
+            kurum=self.kurum,
+            sube=self.sube_a,
+            ad="Zeynep",
+            soyad="Demir",
+            email="zeynep@example.com",
+        )
+        other_kurum = Kurum.objects.create(ad="Diger Kurum", kod="DGR")
+        other_user = User.objects.create_user(
+            username="zeynep@example.com",
+            email="zeynep@example.com",
+            first_name="Zeynep",
+            last_name="Demir",
+            password="x",
+        )
+        UserRole.objects.create(user=other_user, role=role, kurum=other_kurum)
+
+        items = [self.personel_a, self.personel_b, orphan, email_match, unmatched]
+        batch = resolve_personel_users_batch(items)
+        for p in items:
+            self.assertEqual(batch[p.id], resolve_personel_user(p))
+
+    def test_personel_list_api_constant_queries_with_unlinked_staff(self):
+        admin = User.objects.create_superuser(
+            username="personel_list_admin", email="padmin@example.com", password="x",
+        )
+        role, _ = Role.objects.get_or_create(
+            code="personel_admin_test",
+            defaults={"name": "Personel Admin Test", "level": 100, "is_system_role": True},
+        )
+        perm, _ = Permission.objects.get_or_create(
+            code="personel.view",
+            defaults={"name": "personel.view", "module": "personel", "permission_type": "view"},
+        )
+        RolePermission.objects.get_or_create(role=role, permission=perm)
+        UserRole.objects.create(user=admin, role=role, kurum=self.kurum)
+
+        client = Client()
+        client.force_login(admin)
+        headers = {
+            "HTTP_X_KURUM_ID": str(self.kurum.id),
+            "HTTP_X_SUBE_ID": str(self.sube_a.id),
+        }
+
+        Personel.objects.create(
+            kurum=self.kurum,
+            sube=self.sube_a,
+            ad="Tek",
+            soyad="Personel",
+            tc_kimlik_no="10000000001",
+            email="tek1@example.com",
+            aktif_mi=True,
+        )
+        with CaptureQueriesContext(connection) as q_one:
+            r1 = client.get("/personel/api/list/?show_inactive=false", **headers)
+        self.assertEqual(r1.status_code, 200, r1.content)
+
+        for i in range(2, 10):
+            Personel.objects.create(
+                kurum=self.kurum,
+                sube=self.sube_a,
+                ad=f"Personel{i}",
+                soyad=f"Soyad{i}",
+                tc_kimlik_no=f"1000000000{i}",
+                email=f"tek{i}@example.com",
+                aktif_mi=True,
+            )
+
+        with CaptureQueriesContext(connection) as q_many:
+            r_many = client.get("/personel/api/list/?show_inactive=false", **headers)
+        self.assertEqual(r_many.status_code, 200, r_many.content)
+        self.assertGreaterEqual(len(r_many.json()["personeller"]), 10)
+        self.assertEqual(len(q_many), len(q_one))

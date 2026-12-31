@@ -65,17 +65,23 @@
   flex-shrink: 0;
 }
 
+.sozlesme-editor__title-block {
+  min-width: 0;
+}
+
 .sozlesme-editor__title-block h1 {
   font-size: 16px;
   font-weight: 700;
   margin: 0;
   line-height: 1.3;
+  overflow-wrap: anywhere;
 }
 
 .sozlesme-editor__title-block p {
   font-size: 12px;
   color: var(--se-muted);
   margin: 2px 0 0;
+  overflow-wrap: anywhere;
 }
 
 .sozlesme-editor__badges {
@@ -116,9 +122,82 @@
   .sozlesme-editor__body {
     grid-template-columns: 1fr;
   }
+  .sozlesme-editor__main-col {
+    flex-direction: column;
+    min-height: 0;
+    border-right: none;
+  }
+  .sozlesme-editor__tabs {
+    width: 100%;
+    position: static;
+    max-height: none;
+    display: flex;
+    gap: 6px;
+    overflow-x: auto;
+    padding: 8px 12px;
+    border-right: none;
+    border-bottom: 1px solid var(--se-border);
+    scrollbar-width: thin;
+  }
+  .sozlesme-editor__tab-btn {
+    width: auto;
+    flex: 0 0 auto;
+    white-space: nowrap;
+    padding: 8px 12px;
+    border-left: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 8px;
+  }
+  .sozlesme-editor__tab-btn.is-active {
+    border-left-color: transparent;
+    border-bottom-color: var(--se-primary);
+  }
   .sozlesme-editor__summary-col {
     order: -1;
     position: static !important;
+    max-height: none;
+    overflow: visible;
+    padding: 12px 12px 0;
+    min-width: 0;
+  }
+}
+
+@media (max-width: 720px) {
+  .sozlesme-editor__header {
+    position: static;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+  .sozlesme-editor__header-left {
+    gap: 10px;
+  }
+  .sozlesme-editor__header-actions {
+    flex-wrap: wrap;
+    flex-shrink: 1;
+    width: 100%;
+    gap: 6px;
+  }
+  .sozlesme-editor__header-actions .se-btn {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding: 8px 10px;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .sozlesme-editor__content {
+    padding: 12px;
+  }
+  .sozlesme-editor__section {
+    padding: 14px;
+  }
+  .se-mesai-row {
+    grid-template-columns: 1fr 1fr;
+    gap: 6px;
+  }
+  .se-mesai-day {
+    grid-column: 1 / -1;
   }
 }
 
@@ -207,6 +286,7 @@
   max-height: calc(100vh - 76px);
   overflow-y: auto;
   padding: 20px 16px 24px;
+  min-width: 0;
 }
 
 .sozlesme-editor__ozet-panel {
@@ -215,6 +295,7 @@
   border-radius: var(--se-radius);
   box-shadow: var(--se-shadow);
   overflow: hidden;
+  min-width: 0;
 }
 
 .sozlesme-editor__ozet-header {
@@ -534,4 +615,197 @@ input[type="date"].se-input {
   min-height: 320px;
   color: var(--se-muted);
   font-size: 14px;
+}
+
+/* ── Save state & yardımcı kartlar ── */
+.se-save-state {
+  padding: 6px 24px;
+  font-size: 12px;
+  color: var(--se-muted);
+  background: var(--se-card);
+  border-bottom: 1px solid var(--se-border);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.se-save-state:empty {
+  display: none;
+}
+
+.se-save-state button {
+  padding: 2px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--se-border);
+  background: var(--se-bg);
+  color: var(--se-primary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.se-info-banner {
+  margin-bottom: 8px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: rgba(59, 130, 246, 0.08);
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  font-size: 12px;
+  color: #1e40af;
+}
+
+.se-warn-banner {
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(245, 158, 11, 0.12);
+  border: 1px solid rgba(245, 158, 11, 0.35);
+  font-size: 13px;
+  color: #92400e;
+  line-height: 1.45;
+}
+
+.se-iban-card {
+  margin-bottom: 16px;
+  padding: 14px 16px;
+  border-radius: 12px;
+  border: 1px solid var(--se-border);
+  background: var(--se-bg);
+}
+
+.se-iban-card__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--se-text);
+  margin-bottom: 4px;
+}
+
+.se-iban-card__sub {
+  font-size: 12px;
+  color: var(--se-muted);
+  margin-bottom: 12px;
+}
+
+.se-ders-card {
+  background: var(--se-bg);
+  border: 1px solid var(--se-border);
+  border-radius: 8px;
+  padding: 12px;
+  margin-bottom: 8px;
+  position: relative;
+}
+
+.se-hint {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--se-muted);
+}
+
+.se-day-pill {
+  background: #ecfdf5;
+  border-color: #6ee7b7;
+  color: #047857;
+}
+
+.se-day-pill.is-izin {
+  background: #fef3c7;
+  border-color: #fcd34d;
+  color: #92400e;
+}
+
+.se-iban-error {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #dc2626;
+}
+
+/* ── Koyu tema ── */
+html[data-admin-theme="dark"] .sozlesme-editor {
+  color-scheme: dark;
+  --se-primary: #38bdf8;
+  --se-primary-light: rgba(56, 189, 248, 0.16);
+  --se-border: rgba(255, 255, 255, 0.12);
+  --se-bg: #0f172a;
+  --se-card: #162032;
+  --se-text: #eef3f9;
+  --se-muted: #94a3b8;
+  --se-shadow: 0 2px 12px rgba(0, 0, 0, 0.45);
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .se-input,
+html[data-admin-theme="dark"] .sozlesme-editor .se-select,
+html[data-admin-theme="dark"] .sozlesme-editor .se-textarea {
+  background: #1e293b;
+  color: var(--se-text);
+  border-color: var(--se-border);
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor input[type="date"].se-input {
+  color-scheme: dark;
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .se-btn-secondary {
+  background: #1e293b;
+  border-color: var(--se-border);
+  color: var(--se-text);
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .se-btn-secondary:hover:not(:disabled) {
+  background: #273549;
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .se-btn-danger {
+  background: rgba(239, 68, 68, 0.18);
+  border-color: rgba(248, 113, 113, 0.35);
+  color: #fca5a5;
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .sozlesme-editor__ozet-row,
+html[data-admin-theme="dark"] .sozlesme-editor .sozlesme-detay__info-row {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .sozlesme-editor__ozet-highlight {
+  background: rgba(16, 185, 129, 0.14);
+  border-top-color: rgba(52, 211, 153, 0.28);
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .sozlesme-editor__ozet-highlight .sozlesme-editor__ozet-value {
+  color: #6ee7b7;
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .se-maas-grid td {
+  border-bottom-color: rgba(255, 255, 255, 0.08);
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .se-maas-grid tr:hover td {
+  background: rgba(56, 189, 248, 0.06);
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .se-info-banner {
+  background: rgba(56, 189, 248, 0.12);
+  border-color: rgba(56, 189, 248, 0.28);
+  color: #bae6fd;
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .se-warn-banner {
+  background: rgba(245, 158, 11, 0.15);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .se-day-pill {
+  background: rgba(16, 185, 129, 0.16);
+  border-color: rgba(52, 211, 153, 0.35);
+  color: #6ee7b7;
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .se-day-pill.is-izin {
+  background: rgba(245, 158, 11, 0.16);
+  border-color: rgba(251, 191, 36, 0.35);
+  color: #fde68a;
+}
+
+html[data-admin-theme="dark"] .sozlesme-editor .se-iban-error {
+  color: #fca5a5;
 }

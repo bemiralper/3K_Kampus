@@ -85,7 +85,20 @@ export type PersonelStats = {
   ortalama_oturum_suresi: string | null;
 };
 
-export type TabType = 'gorevlendirmeler' | 'hesap' | 'aktivite';
+export type PersonelSozlesmeOzet = {
+  id: number;
+  sozlesme_no: string;
+  sozlesme_turu: string;
+  sozlesme_turu_display: string;
+  durum: string;
+  durum_display: string;
+  baslangic_tarihi: string | null;
+  bitis_tarihi: string | null;
+  egitim_yili_ad: string | null;
+  sube_ad: string | null;
+};
+
+export type TabType = 'gorevlendirmeler' | 'sozlesmeler' | 'hesap' | 'aktivite';
 
 export interface TabConfig {
   id: TabType;

@@ -1125,7 +1125,7 @@ def build_campus_life_and_attendance(scope: dict) -> dict:
                 'status_label': 'Geç Geldi',
                 'note': lrec.notlar or '',
             })
-        elif st in (AttendanceStatus.ABSENT, AttendanceStatus.NOT_AT_DESK):
+        elif st == AttendanceStatus.ABSENT:
             absent_count += 1
             history.append({
                 'id': f'lib:{lrec.id}',
@@ -1133,7 +1133,18 @@ def build_campus_life_and_attendance(scope: dict) -> dict:
                 'category': 'Kütüphane / Etüt',
                 'title': f'{sess.library.ad} · {sess.get_periyot_kodu_display()}',
                 'status': 'absent',
-                'status_label': 'Masada Yok / Gelmedi',
+                'status_label': 'Gelmedi',
+                'note': lrec.notlar or '',
+            })
+        elif st == AttendanceStatus.NOT_AT_DESK:
+            present_count += 1
+            history.append({
+                'id': f'lib:{lrec.id}',
+                'date': sess.tarih.isoformat(),
+                'category': 'Kütüphane / Etüt',
+                'title': f'{sess.library.ad} · {sess.get_periyot_kodu_display()}',
+                'status': 'not_at_desk',
+                'status_label': 'Masada Değil',
                 'note': lrec.notlar or '',
             })
 
@@ -1174,7 +1185,7 @@ def build_campus_life_and_attendance(scope: dict) -> dict:
             'period_label': h.get('note', ''),
             'tone': (
                 'danger' if h['status'] == 'absent'
-                else 'warn' if h['status'] == 'late'
+                else 'warn' if h['status'] in ('late', 'not_at_desk')
                 else 'muted'
             ),
         }

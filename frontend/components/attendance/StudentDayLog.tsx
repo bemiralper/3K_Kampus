@@ -164,23 +164,29 @@ export default function StudentDayLog({ days }: { days: AttendanceDayFlag[] }) {
             <div key={ym} className={styles.month}>
               <strong>{monthTitle(`${ym}-01`)}</strong>
               <div className={styles.grid} role="grid" aria-label={monthTitle(`${ym}-01`)}>
-                {WEEKDAYS.map((w) => <span key={w} className={styles.dow}>{w}</span>)}
-                {cells.map(({ iso, inMonth, day }) => {
-                  const state = day ? dayState(day) : 'none';
-                  const label = `${shortDate(iso)}: ${day ? STATE_LABEL[state] : 'Kayıt yok'}`;
-                  return (
-                    <span
-                      key={iso}
-                      role="gridcell"
-                      className={styles.cell}
-                      data-state={inMonth ? state : 'out'}
-                      title={label}
-                      aria-label={label}
-                    >
-                      {inMonth ? Number(iso.slice(8)) : ''}
-                    </span>
-                  );
-                })}
+                <div className={styles.gridRow} role="row">
+                  {WEEKDAYS.map((w) => <span key={w} role="columnheader" className={styles.dow}>{w}</span>)}
+                </div>
+                {Array.from({ length: Math.ceil(cells.length / 7) }, (_, weekIdx) => (
+                  <div key={`${ym}-w${weekIdx}`} className={styles.gridRow} role="row">
+                    {cells.slice(weekIdx * 7, weekIdx * 7 + 7).map(({ iso, inMonth, day }) => {
+                      const state = day ? dayState(day) : 'none';
+                      const label = `${shortDate(iso)}: ${day ? (STATE_LABEL[state] || state) : 'Kayıt yok'}`;
+                      return (
+                        <span
+                          key={iso}
+                          role="gridcell"
+                          className={styles.cell}
+                          data-state={inMonth ? state : 'out'}
+                          title={label}
+                          aria-label={label}
+                        >
+                          {inMonth ? Number(iso.slice(8)) : ''}
+                        </span>
+                      );
+                    })}
+                  </div>
+                ))}
               </div>
             </div>
           ))}
@@ -188,6 +194,7 @@ export default function StudentDayLog({ days }: { days: AttendanceDayFlag[] }) {
             {(['absent', 'partial', 'late', 'exit', 'excused', 'present'] as AttendanceDayState[]).map((s) => (
               <span key={s}><i data-state={s} />{STATE_LABEL[s]}</span>
             ))}
+            <span><i data-state="not_at_desk" />Masada yok</span>
           </div>
         </>
       )}

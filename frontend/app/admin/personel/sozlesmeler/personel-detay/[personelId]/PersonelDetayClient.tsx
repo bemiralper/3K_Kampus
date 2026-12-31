@@ -2,7 +2,8 @@
 
 import { useEffect, useState, type ReactNode } from 'react';
 import Link from 'next/link';
-import { Alert, Modal } from 'antd';
+import { Alert } from 'antd';
+import SozlesmePdfPreview from '../../components/SozlesmePdfPreview';
 import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import {
   ArrowLeftOutlined,
@@ -114,7 +115,7 @@ function OdemeGecmisi({ personelId, yil, back }: { personelId: number; yil: stri
     <section className={styles.page} aria-labelledby="odeme-gecmisi-baslik">
       {back}
       <header className={styles.hero}>
-        <span className={styles.avatar} aria-hidden="true">{personel.ad[0]}{personel.soyad[0]}</span>
+        <span className={styles.avatar} aria-hidden="true">{personel.ad?.[0] ?? ''}{personel.soyad?.[0] ?? ''}</span>
         <div className="min-w-0">
           <h1 id="odeme-gecmisi-baslik" className="text-2xl font-semibold tracking-tight text-white sm:text-3xl">
             Ödeme Geçmişi
@@ -251,7 +252,15 @@ function OdemeGecmisi({ personelId, yil, back }: { personelId: number; yil: stri
         )}
       </section>
 
-      {pdf && <PdfPreview id={pdf.id} title={pdf.title} onClose={() => setPdf(null)} />}
+      {pdf && (
+        <SozlesmePdfPreview
+          id={pdf.id}
+          title={`${pdf.title} bordrosu`}
+          subtitle="A4 bordro belgesi · Vektörel PDF"
+          fetcher={fetchBordroPdfTekil}
+          onClose={() => setPdf(null)}
+        />
+      )}
     </section>
   );
 }
@@ -317,47 +326,5 @@ function Breakdown({ title, rows, empty, children }: {
       ) : <p>{empty}</p>}
       {children}
     </section>
-  );
-}
-
-function PdfPreview({ id, title, onClose }: { id: number; title: string; onClose: () => void }) {
-  const [file, setFile] = useState<{ url: string; filename: string } | null>(null);
-  const [error, setError] = useState('');
-
-  useEffect(() => {
-    const controller = new AbortController();
-    let url: string | undefined;
-    fetchBordroPdfTekil(id, controller.signal).then((result) => {
-      if (controller.signal.aborted) return;
-      if (!result.blob) {
-        setError(result.error || 'PDF oluşturulamadı.');
-        return;
-      }
-      url = URL.createObjectURL(result.blob);
-      setFile({ url, filename: result.filename });
-    });
-    return () => {
-      controller.abort();
-      if (url) URL.revokeObjectURL(url);
-    };
-  }, [id]);
-
-  return (
-    <Modal
-      open
-      onCancel={onClose}
-      title={`${title} bordrosu`}
-      width={920}
-      footer={file && (
-        <div className={styles.pdfActions}>
-          <a className={styles.action} href={file.url} target="_blank" rel="noopener noreferrer">Yeni sekmede aç</a>
-          <a className={styles.action} href={file.url} download={file.filename}><DownloadOutlined /> PDF indir</a>
-        </div>
-      )}
-    >
-      {error ? <Alert type="error" showIcon message={error} /> : file ? (
-        <iframe className={styles.pdfFrame} title={`${title} bordro PDF önizlemesi`} src={file.url} />
-      ) : <p role="status" className="py-6">Bordro PDF hazırlanıyor…</p>}
-    </Modal>
   );
 }

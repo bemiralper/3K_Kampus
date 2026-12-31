@@ -41,7 +41,7 @@ for (const width of [390, 820, 1440]) {
     });
 
     await page.goto('/admin/personel/sozlesmeler/puantaj');
-    await expect(page.getByRole('heading', { name: 'Maaş bordrosu' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Maaş Bordrosu' })).toBeVisible();
     const filter = page.getByRole('textbox', { name: 'Personel ara' });
     await filter.fill('Deneme');
     await page.route('**/api/personel/api/export/iban/**', (route) => {
@@ -52,11 +52,12 @@ for (const width of [390, 820, 1440]) {
       });
     });
     const ibanExport = page.waitForEvent('download');
-    await page.getByRole('button', { name: 'IBAN listesi (Excel)', exact: true }).click();
-    expect((await ibanExport).suggestedFilename()).toBe('personel_iban_listesi.xlsx');
+    await page.getByRole('button', { name: 'Dışa aktar', exact: true }).click();
+    await page.getByRole('menuitem', { name: /IBAN Rehberi \(Excel\)/ }).click();
+    expect((await ibanExport).suggestedFilename()).toBe('personel_iban_rehberi.xlsx');
     await expect(page.getByText(row.personel_iban, { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'IBAN', exact: true })).toHaveCount(1);
-    await page.getByRole('button', { name: 'IBAN', exact: true }).click();
+    await expect(page.getByRole('button', { name: 'IBAN', exact: true }).filter({ visible: true })).toHaveCount(1);
+    await page.getByRole('button', { name: 'IBAN', exact: true }).filter({ visible: true }).click();
     const ibanDialog = page.getByRole('dialog', { name: 'Alıcı IBAN’ı' });
     await expect(ibanDialog.getByLabel('IBAN', { exact: true })).toHaveValue(iban);
     await expect(ibanDialog.locator('svg[height="196"]')).toBeVisible();
@@ -65,47 +66,50 @@ for (const width of [390, 820, 1440]) {
     await page.keyboard.press('Escape');
     await expect(ibanDialog).toHaveCount(0);
 
-    await page.getByRole('checkbox', { name: 'Deneme Personel seç' }).check();
+    await page.getByRole('checkbox', { name: 'Deneme Personel seç' }).filter({ visible: true }).check();
     await filter.fill('Başka');
-    await expect(page.getByText('1 seçili', { exact: true })).toHaveCount(0);
-    await expect(page.getByRole('button', { name: 'IBAN', exact: true })).toHaveCount(0);
+    await expect(page.getByText('1 bordro seçili', { exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'IBAN', exact: true }).filter({ visible: true })).toHaveCount(0);
     await expect(page.getByText('Geçersiz IBAN', { exact: true }).filter({ visible: true })).toBeVisible();
     await filter.fill('Deneme');
 
-    if (width >= 1100) {
-      await expect(page.getByRole('columnheader', { name: 'Ders ücreti' })).toHaveCount(0);
-      await page.getByRole('button', { name: 'Bordro kalemleri' }).click();
-      await expect(page.getByRole('columnheader', { name: 'Ders ücreti' })).toBeVisible();
-    }
-
-    await page.getByRole('button', { name: 'Düzenle', exact: true }).click();
-    const edit = page.getByRole('dialog', { name: /Deneme Personel/ });
+    await page.getByRole('button', { name: 'Detay', exact: true }).filter({ visible: true }).click();
+    const drawer = page.locator('.ant-drawer-content');
+    await expect(drawer.getByText('Kazanç ve Kesinti Dökümü')).toBeVisible();
+    await drawer.getByRole('button', { name: 'Düzenle', exact: true }).click();
+    const edit = page.locator('.ant-modal-content').filter({ has: page.getByLabel('Prim', { exact: true }) });
     await edit.getByLabel('Prim', { exact: true }).fill('1,50');
     await expect(edit.getByText(/1\.001,50/)).toBeVisible();
     await edit.getByLabel('Prim', { exact: true }).fill('1,555');
     await expect(edit.getByRole('button', { name: 'Kaydet', exact: true })).toBeDisabled();
-    await page.keyboard.press('Escape');
+    await edit.getByLabel('Prim', { exact: true }).fill('0');
+    await edit.getByLabel('Kesintiler', { exact: true }).fill('-10');
+    await expect(edit.getByRole('button', { name: 'Kaydet', exact: true })).toBeDisabled();
+    await edit.getByRole('button', { name: 'Vazgeç', exact: true }).click();
     await expect(edit).toHaveCount(0);
 
-    await page.getByRole('button', { name: 'Avans', exact: true }).click();
+    await drawer.getByRole('button', { name: 'Avans Yönetimi', exact: true }).click();
     const advance = page.getByRole('dialog', { name: /Avans.*Deneme Personel/ });
     await expect(advance.getByLabel('Tutar (₺)')).toBeVisible();
     await expect(advance.getByRole('button', { name: 'Avansı kaydet' })).toBeDisabled();
     await advance.getByRole('button', { name: 'Vazgeç' }).click();
     await expect(advance).toHaveCount(0);
+    await drawer.getByRole('button', { name: 'Close' }).click();
+    await expect(drawer).toHaveCount(0);
 
     await filter.fill('');
-    const selectApproved = page.getByRole('button', { name: 'Onaylıları seç (1)', exact: true });
-    await selectApproved.click();
-    await expect(selectApproved).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.getByRole('checkbox', { name: 'Onaylı Personel seç', exact: true })).toBeChecked();
-    await expect(page.getByRole('checkbox', { name: 'Deneme Personel seç', exact: true })).not.toBeChecked();
+    const approvedStage = page.getByRole('button', { name: /Onaylı · Ödeme Bekliyor/ });
+    await approvedStage.click();
+    await expect(approvedStage).toHaveAttribute('aria-pressed', 'true');
+    await page.getByRole('checkbox', { name: 'Onaylı Personel seç', exact: true }).filter({ visible: true }).check();
     await expect(page.getByRole('button', { name: 'Ödeme kaydet (1)', exact: true })).toBeVisible();
-    await selectApproved.click();
-    await expect(selectApproved).toHaveAttribute('aria-pressed', 'false');
-    await expect(page.getByRole('checkbox', { name: 'Onaylı Personel seç', exact: true })).not.toBeChecked();
+    await approvedStage.click();
+    await expect(approvedStage).toHaveAttribute('aria-pressed', 'false');
+
     await filter.fill('Onaylı Personel');
-    await page.getByRole('button', { name: 'Ödeme kaydet', exact: true }).click();
+    await page.getByRole('button', { name: 'Detay', exact: true }).filter({ visible: true }).click();
+    const approvedDrawer = page.locator('.ant-drawer-content');
+    await approvedDrawer.getByRole('button', { name: 'Ödeme kaydet', exact: true }).click();
     const payment = page.getByRole('dialog', { name: /Bordro Ödemesi.*Onaylı Personel/ });
     await expect(payment.getByRole('button', { name: 'IBAN', exact: true })).toBeVisible();
     await payment.getByRole('button', { name: 'IBAN', exact: true }).click();
@@ -116,18 +120,22 @@ for (const width of [390, 820, 1440]) {
     await expect(payment).toBeVisible();
     await payment.getByRole('button', { name: 'Vazgeç' }).click();
     await expect(payment).toHaveCount(0);
+    await approvedDrawer.getByRole('button', { name: 'Close' }).click();
+
     const monthResponse = page.waitForResponse((response) => {
       const url = new URL(response.url());
       return url.pathname.endsWith('/hakedis/') && url.searchParams.get('ay') === '10';
     });
-    await page.getByRole('combobox', { name: 'Ay', exact: true }).selectOption('10');
+    await page.getByRole('button', { name: /Aralık 2026/ }).click();
+    await page.getByRole('dialog', { name: 'Dönem seç' }).getByRole('button', { name: 'Eki', exact: true }).click();
     await monthResponse;
-    const historyLink = page.getByRole('link', { name: 'Onaylı Personel', exact: true });
+    await page.getByRole('button', { name: 'Detay', exact: true }).filter({ visible: true }).click();
+    const historyLink = page.locator('.ant-drawer-content').getByRole('link', { name: 'Ödeme Geçmişi', exact: true });
     await expect(historyLink).toHaveAttribute('href', /&ay=10$/);
     await historyLink.click();
     await expect(page.getByRole('heading', { name: 'Ödeme Geçmişi' })).toBeVisible();
     await page.getByRole('link', { name: 'Geri', exact: true }).click();
     await expect(page).toHaveURL(/\/puantaj\?yil=\d{4}&ay=10$/);
-    await expect(page.getByRole('combobox', { name: 'Ay', exact: true })).toHaveValue('10');
+    await expect(page.getByRole('button', { name: /Ekim 2026/ })).toBeVisible();
   });
 }

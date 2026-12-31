@@ -17,8 +17,8 @@ class SozlesmeRepository:
     def get_all(self, kurum_id=None, sube_id=None, egitim_yili_id=None, durum=None, ogrenci_id=None):
         qs = egitim_sozlesmeleri(Sozlesme.objects.all()).select_related(
             'ogrenci', 'egitim_yili', 'kurum', 'sube', 'olusturan',
-            'veli', 'odeme_yontemi', 'mali_hesap',
-        ).prefetch_related('kalemler', 'indirimler', 'taksitler')
+            'yetkili_personel', 'veli', 'odeme_yontemi', 'mali_hesap',
+        )
 
         if kurum_id:
             qs = qs.filter(kurum_id=kurum_id)
@@ -36,7 +36,7 @@ class SozlesmeRepository:
         try:
             return egitim_sozlesmeleri(Sozlesme.objects.all()).select_related(
                 'ogrenci', 'egitim_yili', 'kurum', 'sube', 'olusturan',
-                'veli', 'odeme_yontemi', 'mali_hesap',
+                'yetkili_personel', 'veli', 'odeme_yontemi', 'mali_hesap',
             ).prefetch_related(
                 'kalemler',
                 'indirimler__indirim_turu',

@@ -48,11 +48,11 @@ class PersonnelAudit(TestCase):
             content_type='application/json',**self.headers)
 
     def test_manager_cannot_grant_self_system_admin(self):
-        self.personel_home_a.user=self.user;self.personel_home_a.save()
+        target = Personel.objects.get(user=self.user)
         admin=Role.objects.create(code='audit_admin',name='Audit Admin',level=999)
         perm,_=Permission.objects.get_or_create(code='sistem.admin',defaults=dict(name='System Admin',module='sistem',permission_type='manage'))
         RolePermission.objects.create(role=admin,permission=perm)
-        r=self.client.post(f'/personel/api/{self.personel_home_a.pk}/sync-user-role/',
+        r=self.client.post(f'/personel/api/{target.pk}/sync-user-role/',
             data={'role_code':admin.code},content_type='application/json',**self.headers)
         self.assertNotEqual(UserRole.objects.get(user=self.user).role_id,admin.pk)
         self.assertEqual(r.status_code,403)
@@ -66,10 +66,10 @@ class PersonnelAudit(TestCase):
         self.assertTrue(admin.check_password('strong-synthetic'))
 
     def test_role_sync_preserves_forced_password_change(self):
-        self.personel_home_a.user=self.user;self.personel_home_a.save()
+        target = Personel.objects.get(user=self.user)
         link=UserRole.objects.get(user=self.user)
         link.must_change_password=True;link.save()
-        response=self.client.post(f'/personel/api/{self.personel_home_a.pk}/sync-user-role/',
+        response=self.client.post(f'/personel/api/{target.pk}/sync-user-role/',
             data={'role_code':link.role.code},content_type='application/json',**self.headers)
         self.assertEqual(response.status_code,200)
         link.refresh_from_db()

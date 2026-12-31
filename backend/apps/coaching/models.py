@@ -761,6 +761,36 @@ class AttendanceThresholdSetting(models.Model):
         db_table = 'coaching_attendance_threshold'
         verbose_name = 'Yoklama Eşik Ayarı'
         verbose_name_plural = 'Yoklama Eşik Ayarları'
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(absence_attention__gte=1, absence_attention__lte=60),
+                name='coach_att_thr_abs_att_range',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(absence_alarm__gte=1, absence_alarm__lte=60),
+                name='coach_att_thr_abs_alm_range',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(late_attention__gte=1, late_attention__lte=60),
+                name='coach_att_thr_late_att_range',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(late_alarm__gte=1, late_alarm__lte=60),
+                name='coach_att_thr_late_alm_range',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(consecutive_absent_alarm__gte=1, consecutive_absent_alarm__lte=60),
+                name='coach_att_thr_consec_range',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(absence_alarm__gte=models.F('absence_attention')),
+                name='coach_att_thr_abs_alm_gte_att',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(late_alarm__gte=models.F('late_attention')),
+                name='coach_att_thr_late_alm_gte_att',
+            ),
+        ]
 
     def __str__(self):
         return f'Yoklama eşikleri · kurum {self.kurum_id}'
@@ -773,6 +803,7 @@ class AttendanceCoachDigest(models.Model):
         CoachProfile,
         on_delete=models.CASCADE,
         related_name='attendance_digests',
+        db_index=False,
     )
     source_key = models.CharField(max_length=80)
     session_date = models.DateField()

@@ -32,7 +32,7 @@ from apps.personel.application.services import (
     resolve_system_role_for_personel,
     assert_can_assign_role,
 )
-from apps.personel.domain.user_account import resolve_personel_user
+from apps.personel.domain.user_account import resolve_personel_users_batch
 from apps.kimlik.exceptions import KimlikConflictError
 from apps.personel.application.iban import iban_public
 from apps.personel.domain.models import Personel
@@ -203,16 +203,17 @@ def personel_list_api(request):
     }
     
     if search_query:
-        personeller = service.search(search_query, **sube_kw, aktif_only=not show_inactive)
+        personeller = list(service.search(search_query, **sube_kw, aktif_only=not show_inactive))
     else:
-        personeller = service.get_all(**sube_kw, aktif_only=not show_inactive)
+        personeller = list(service.get_all(**sube_kw, aktif_only=not show_inactive))
     
     toplam_personel = service.get_count(**sube_kw, aktif_only=False)
     aktif_personel = service.get_count(**sube_kw, aktif_only=True)
+    linked_user_map = resolve_personel_users_batch(personeller)
 
     personel_rows = []
     for p in personeller:
-        linked_user = p.user if p.user_id else resolve_personel_user(p)
+        linked_user = linked_user_map.get(p.id)
         personel_rows.append({
                 'id': p.id,
                 'kisi_id': p.kisi_id,
@@ -1550,6 +1551,42 @@ def personel_full_detail_api(request, pk):
     except Exception:
         logger.exception('personel_full_detail_api stats calculation failed for pk=%s', pk)
     
+    # Sözleşme özetleri (yalnızca personel.manage izni olan kullanıcılara; maaş bilgisi gizli)
+    from shared.permissions import user_has_permission
+    sozlesmeler_visible = user_has_permission(request.user, 'personel.manage')
+    sozlesme_list = []
+    if sozlesmeler_visible:
+        try:
+            from apps.personel.domain.sozlesme_models import PersonelSozlesme
+            s_qs = PersonelSozlesme.objects.filter(
+                personel=personel,
+                kurum_id=personel.kurum_id,
+            ).select_related('sube', 'egitim_yili').order_by('-baslangic_tarihi', '-id')
+            raw_sube = request.headers.get('X-Sube-ID') or request.session.get('active_sube_id')
+            if raw_sube not in (None, ''):
+                try:
+                    s_qs = s_qs.filter(sube_id=int(raw_sube))
+                except (TypeError, ValueError):
+                    pass
+            sozlesme_list = [
+                {
+                    'id': s.id,
+                    'sozlesme_no': s.sozlesme_no or '',
+                    'sozlesme_turu': s.sozlesme_turu,
+                    'sozlesme_turu_display': s.get_sozlesme_turu_display(),
+                    'durum': s.durum,
+                    'durum_display': s.get_durum_display(),
+                    'baslangic_tarihi': format_date(s.baslangic_tarihi),
+                    'bitis_tarihi': format_date(s.bitis_tarihi),
+                    'egitim_yili_ad': str(s.egitim_yili) if s.egitim_yili else None,
+                    'sube_ad': s.sube.ad if s.sube else None,
+                }
+                for s in s_qs[:50]
+            ]
+        except Exception:
+            logger.exception('personel_full_detail_api sozlesmeler fetch failed for pk=%s', pk)
+            sozlesme_list = []
+
     return JsonResponse({
         'success': True,
         'personel': {
@@ -1588,6 +1625,8 @@ def personel_full_detail_api(request, pk):
             'must_change_password': must_change_password,
         },
         'gorevlendirmeler': gorevlendirme_list,
+        'sozlesmeler': sozlesme_list,
+        'sozlesmeler_visible': sozlesmeler_visible,
         'aktivite_loglari': aktivite_list,
         'stats': stats,
     })

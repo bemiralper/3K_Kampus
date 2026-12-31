@@ -1,11 +1,26 @@
 'use client';
 
-import dayjs from 'dayjs';
-import { Alert, Drawer, Modal } from 'antd';
+import { Alert } from 'antd';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
-import { ArrowLeft, Wallet } from 'lucide-react';
+import {
+  AlertTriangle,
+  BarChart3,
+  CalendarClock,
+  CheckCircle2,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Download,
+  FileDown,
+  FileSpreadsheet,
+  FileText,
+  Landmark,
+  RefreshCw,
+  Search,
+  Sparkles,
+  Wallet,
+} from 'lucide-react';
 import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
 import '@/app/personel/personel-aura.css';
 import {
@@ -13,126 +28,87 @@ import {
   onaylaHakedis, onayGeriAlHakedis, odemeIptalHakedis, deleteHakedis, fetchHakedisStats,
   fetchAvanslar, createAvans, deleteAvans, iptalAvans,
   topluOnayla, topluOnayGeriAl, fetchFinansOdemeSecenekleri,
-  downloadBordroPdfToplu, geriAlOzelDersHakedis,
+  downloadBordroPdfTekil, downloadBordroPdfToplu, downloadBordroEftExcel,
+  geriAlOzelDersHakedis,
 } from '../services/api';
 import { BordroIbanLine } from '../components/BordroIbanLine';
-import BordroOdemeModal, {
-  PaymentLinesEditor,
-  validatePaymentLines,
-  type PaymentLineDraft,
-} from '../components/BordroOdemeModal';
+import BordroOdemeModal from '../components/BordroOdemeModal';
 import type {
-  Hakedis, HakedisDurumu, HakedisStats, AvansKaydi,
-  FinansOdemeSatiri, FinansOdemeSecenekleri,
+  Hakedis, HakedisDurumu, HakedisStats, AvansKaydi, FinansOdemeSatiri,
 } from '../types';
 import { AY_ADLARI, odemeHesapMetni } from '../types';
-import { odemeGecmisiHref, type BordroDonemi } from '../lib/bordro-navigation';
-import AppDatePicker from '@/components/ui/AppDatePicker';
-import PortalSelect from '@/components/ui/PortalSelect';
+import type { BordroDonemi } from '../lib/bordro-navigation';
 import PersonelConfirmModal, { type PersonelConfirmVariant } from '@/components/personel/PersonelConfirmModal';
-import { fetchHakedisForBordro, type BirebirHakedis } from '@/lib/ozel-ders-api';
+import { bordroAktar, fetchHakedisForBordro, type BirebirHakedis } from '@/lib/ozel-ders-api';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import { downloadPersonelIbanExportXlsx } from '@/lib/personel-api';
 import { downloadBlob } from '@/lib/download-file';
+import AvansDrawer from './components/AvansDrawer';
+import BordroDetailDrawer from './components/BordroDetailDrawer';
+import EditSheet from './components/EditHakedisModal';
+import {
+  AY_KISA,
+  DURUM_AD,
+  addMonths,
+  avansPlani,
+  durumSinif,
+  eklerToplam,
+  errMsg,
+  fmtKurus,
+  fmtPara,
+} from './bordro-utils';
 import styles from './bordro.module.css';
 
-const fmtPara = (n: number) =>
-  new Intl.NumberFormat('tr-TR', {
-    style: 'currency', currency: 'TRY', minimumFractionDigits: 0, maximumFractionDigits: 2,
-  }).format(n || 0);
+type PreflightFilter = '' | 'sifir_net' | 'eksik_iban' | 'bekleyen_ozel' | 'ay_ici';
 
-const fmtKurus = (n: number) =>
-  new Intl.NumberFormat('tr-TR', {
-    style: 'currency', currency: 'TRY', minimumFractionDigits: 2, maximumFractionDigits: 2,
-  }).format(n || 0);
+const BASE_PATH = '/admin/personel/sozlesmeler';
 
-const AY_KISA: Record<number, string> = {
-  1: 'Oca', 2: 'Şub', 3: 'Mar', 4: 'Nis', 5: 'May', 6: 'Haz',
-  7: 'Tem', 8: 'Ağu', 9: 'Eyl', 10: 'Eki', 11: 'Kas', 12: 'Ara',
-};
-
-const DURUM_AD: Record<string, string> = {
-  HESAPLANDI: 'Hesaplandı',
-  ONAYLANDI: 'Onaylandı',
-  ODENDI: 'Ödendi',
-  IPTAL: 'İptal',
-};
-
-function durumSinif(durum: string) {
-  if (durum === 'HESAPLANDI') return styles.d_HESAPLANDI;
-  if (durum === 'ONAYLANDI') return styles.d_ONAYLANDI;
-  if (durum === 'ODENDI') return styles.d_ODENDI;
-  if (durum === 'IPTAL') return styles.d_IPTAL;
-  return '';
+function pctDelta(current: number, prev: number | undefined): string | null {
+  if (prev === undefined || prev <= 0) return null;
+  const diff = ((current - prev) / prev) * 100;
+  if (!Number.isFinite(diff) || Math.abs(diff) < 0.05) return '0%';
+  return `${diff > 0 ? '+' : ''}${diff.toFixed(1).replace('.', ',')}%`;
 }
 
-function addMonths(year: number, month: number, delta: number) {
-  const index = year * 12 + (month - 1) + delta;
-  return { yil: Math.floor(index / 12), ay: (index % 12) + 1 };
-}
-
-function avansPlani(tutar: number, yil: number, ay: number, taksit: number) {
-  const parts = Math.min(24, Math.max(1, taksit || 1));
-  const kurus = Math.round(tutar * 100);
-  const base = Math.floor(kurus / parts);
-  const rows: { yil: number; ay: number; tutar: number }[] = [];
-  let cursor = { yil, ay };
-  for (let i = 0; i < parts; i += 1) {
-    const pay = i === parts - 1 ? kurus - base * (parts - 1) : base;
-    rows.push({ ...cursor, tutar: pay / 100 });
-    cursor = addMonths(cursor.yil, cursor.ay, 1);
-  }
-  return rows;
-}
-
-function errMsg(err: unknown, fallback: string) {
-  return err instanceof Error ? err.message : fallback;
-}
-
-function parseMoneyInput(value: string): number {
-  const normalized = value.trim().replace(/\s/g, '').replace(',', '.');
-  if (!/^\d+(?:\.\d{0,2})?$/.test(normalized)) return 0;
-  const parsed = Number(normalized);
-  return Number.isFinite(parsed) ? Math.round(parsed * 100) / 100 : 0;
-}
-
-function newAvansGroupId(): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return crypto.randomUUID();
-  }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, (char) => {
-    const random = Math.floor(Math.random() * 16);
-    const value = char === 'x' ? random : (random & 0x3) | 0x8;
-    return value.toString(16);
-  });
-}
-
-function eklerToplam(h: Hakedis) {
-  return h.prim + h.fazla_mesai + h.ek_odeme + (h.ozel_ders_hakedis_toplam || 0);
-}
-
-export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDetayId }: { initialBordroPeriod?: BordroDonemi; initialOzelDetayId?: number }) {
-  const router = useRouter();
-  const { activeSube, activeEgitimYili, initialized } = useKurum();
+export default function MaasBordrosuClient({
+  initialBordroPeriod,
+  initialOzelDetayId,
+}: {
+  initialBordroPeriod?: BordroDonemi;
+  initialOzelDetayId?: number;
+}) {
+  const { activeKurum, activeSube, activeEgitimYili, initialized } = useKurum();
   const now = new Date();
   const yearLabel = activeEgitimYili
     ? `${activeEgitimYili.baslangic_yil}–${activeEgitimYili.bitis_yil}`
     : null;
+
   const [yil, setYil] = useState(initialBordroPeriod?.year ?? now.getFullYear());
   const [ay, setAy] = useState(initialBordroPeriod?.month ?? now.getMonth() + 1);
+  const [durumFiltre, setDurumFiltre] = useState<'' | HakedisDurumu>('');
+  const [preflightFiltre, setPreflightFiltre] = useState<PreflightFilter>('');
+  const [urlReady, setUrlReady] = useState(false);
+
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickerYear, setPickerYear] = useState(yil);
+  const [exportOpen, setExportOpen] = useState(false);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const exportRef = useRef<HTMLDivElement>(null);
+
   const [hakedisler, setHakedisler] = useState<Hakedis[]>([]);
   const [stats, setStats] = useState<HakedisStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
-  const [showDetails, setShowDetails] = useState(false);
   const [selectedIds, setSelectedIds] = useState<Set<number>>(new Set());
   const [arama, setArama] = useState('');
-  const [durumFiltre, setDurumFiltre] = useState<'' | HakedisDurumu>('');
-  const [pdfLoading, setPdfLoading] = useState(false);
-  const [ibanLoading, setIbanLoading] = useState(false);
+  const [exportBusy, setExportBusy] = useState('');
   const [busy, setBusy] = useState(false);
+  const [transferBusy, setTransferBusy] = useState(false);
+  const [pdfRowBusyId, setPdfRowBusyId] = useState<number | null>(null);
   const [toast, setToast] = useState<{ type: 'ok' | 'err'; msg: string } | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
 
+  const [detailId, setDetailId] = useState<number | null>(null);
   const [editItem, setEditItem] = useState<Hakedis | null>(null);
   const [odemeIds, setOdemeIds] = useState<number[] | null>(null);
 
@@ -142,7 +118,12 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
   const [avansLoading, setAvansLoading] = useState(false);
   const [finansWrite, setFinansWrite] = useState(false);
 
-  const [ozelDetayId, setOzelDetayId] = useState<number | null>(null);
+  const [ozelDetayRows, setOzelDetayRows] = useState<BirebirHakedis[]>([]);
+  const [ozelDetayLoading, setOzelDetayLoading] = useState(false);
+  const [ozelError, setOzelError] = useState('');
+  const [ozelUndoBusy, setOzelUndoBusy] = useState(false);
+  const openedInitialOzel = useRef<number>();
+
   const [confirmState, setConfirmState] = useState<{
     title: string;
     description: string;
@@ -152,6 +133,72 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
   } | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
 
+  const showToast = useCallback((type: 'ok' | 'err', msg: string) => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+    setToast({ type, msg });
+    toastTimerRef.current = window.setTimeout(() => {
+      setToast(null);
+      toastTimerRef.current = null;
+    }, 3800);
+  }, []);
+
+  useEffect(() => () => {
+    if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+  }, []);
+
+  // URL hydration & sync (?yil=&ay=&durum=)
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const y = Number(sp.get('yil'));
+    const m = Number(sp.get('ay'));
+    const d = sp.get('durum');
+    if (Number.isInteger(y) && y >= 2000 && y <= 2100 && Number.isInteger(m) && m >= 1 && m <= 12) {
+      setYil(y);
+      setAy(m);
+      setPickerYear(y);
+    }
+    if (d === 'HESAPLANDI' || d === 'ONAYLANDI' || d === 'ODENDI' || d === 'IPTAL') {
+      setDurumFiltre(d);
+    }
+    setUrlReady(true);
+  }, []);
+
+  useEffect(() => {
+    if (!urlReady) return;
+    const sp = new URLSearchParams(window.location.search);
+    sp.set('yil', String(yil));
+    sp.set('ay', String(ay));
+    if (durumFiltre) sp.set('durum', durumFiltre);
+    else sp.delete('durum');
+    sp.delete('bordro');
+    window.history.replaceState(null, '', `${window.location.pathname}?${sp.toString()}`);
+  }, [yil, ay, durumFiltre, urlReady]);
+
+  // Outside click & Escape for popovers
+  useEffect(() => {
+    if (!pickerOpen && !exportOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (pickerOpen && pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
+        setPickerOpen(false);
+      }
+      if (exportOpen && exportRef.current && !exportRef.current.contains(e.target as Node)) {
+        setExportOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setPickerOpen(false);
+        setExportOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [pickerOpen, exportOpen]);
+
   const openConfirm = (opts: {
     title: string;
     description: string;
@@ -159,28 +206,19 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
     variant: PersonelConfirmVariant;
     action: () => Promise<void>;
   }) => setConfirmState(opts);
-  const [ozelDetayRows, setOzelDetayRows] = useState<BirebirHakedis[]>([]);
-  const [ozelDetayLoading, setOzelDetayLoading] = useState(false);
-  const [ozelUndoBusy, setOzelUndoBusy] = useState(false);
-  const openedInitialOzel = useRef<number>();
-
-  const showToast = (type: 'ok' | 'err', msg: string) => {
-    setToast({ type, msg });
-    window.setTimeout(() => setToast(null), 3600);
-  };
 
   const loadSeq = useRef(0);
   const avansLoadSeq = useRef(0);
   const ozelLoadSeq = useRef(0);
-  const [ozelError, setOzelError] = useState('');
+
   const load = useCallback(async () => {
     const seq = ++loadSeq.current;
-    setHakedisler([]);
-    setStats(null);
     setLoadError('');
     setSelectedIds(new Set());
-    setFinansWrite(false);
-    if (!initialized || !activeSube?.id) { setLoading(false); return; }
+    if (!initialized || !activeKurum?.id || !activeSube?.id) {
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     try {
       const [hRes, sRes, fRes] = await Promise.all([
@@ -195,13 +233,60 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
       setStats(sRes.data);
       setFinansWrite(Boolean(fRes.success && (fRes.data?.finans_write || fRes.data?.finans_manage)));
     } catch (err) {
-      if (seq === loadSeq.current) setLoadError(errMsg(err, 'Bordro yüklenemedi.'));
+      if (seq === loadSeq.current) {
+        setHakedisler([]);
+        setStats(null);
+        setLoadError(errMsg(err, 'Bordro yüklenemedi.'));
+      }
     } finally {
       if (seq === loadSeq.current) setLoading(false);
     }
-  }, [yil, ay, initialized, activeSube?.id, activeEgitimYili?.id]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [yil, ay, initialized, activeKurum?.id, activeSube?.id, activeEgitimYili?.id]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    if (!urlReady) return;
+    void load();
+  }, [load, urlReady]);
+
+  const loadOzelForRow = useCallback(async (id: number) => {
+    const seq = ++ozelLoadSeq.current;
+    setOzelDetayRows([]);
+    setOzelError('');
+    setOzelDetayLoading(true);
+    try {
+      const rows = await fetchHakedisForBordro(id);
+      if (seq === ozelLoadSeq.current) setOzelDetayRows(rows);
+    } catch (err) {
+      if (seq === ozelLoadSeq.current) setOzelError(errMsg(err, 'Özel ders satırları yüklenemedi.'));
+    } finally {
+      if (seq === ozelLoadSeq.current) setOzelDetayLoading(false);
+    }
+  }, []);
+
+  const openDetail = useCallback((h: Hakedis) => {
+    setDetailId(h.id);
+    if ((h.ozel_ders_hakedis_toplam || 0) > 0) {
+      void loadOzelForRow(h.id);
+    } else {
+      setOzelDetayRows([]);
+      setOzelError('');
+      setOzelDetayLoading(false);
+    }
+  }, [loadOzelForRow]);
+
+  useEffect(() => {
+    if (!initialOzelDetayId || initialOzelDetayId === openedInitialOzel.current) return;
+    const match = hakedisler.find((row) => row.id === initialOzelDetayId);
+    if (!match) return;
+    openedInitialOzel.current = initialOzelDetayId;
+    openDetail(match);
+  }, [hakedisler, initialOzelDetayId, openDetail]);
+
+  const detailItem = useMemo(
+    () => (detailId !== null ? hakedisler.find((h) => h.id === detailId) ?? null : null),
+    [detailId, hakedisler],
+  );
 
   const handleTopluOlustur = useCallback(async () => {
     setBusy(true);
@@ -209,9 +294,9 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
       const res = await topluHakedisOlustur(yil, ay);
       if (res.success && res.data) {
         showToast('ok', res.data.olusturulan > 0
-          ? `${res.data.olusturulan} personel için bordro hazır.`
-          : 'Bordrolar güncel.');
-        load();
+          ? `${res.data.olusturulan} personel için bordro hazırlandı.`
+          : 'Tüm bordrolar güncel.');
+        void load();
       } else {
         showToast('err', res.error || 'Bordro oluşturulamadı.');
       }
@@ -219,34 +304,83 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
       showToast('err', errMsg(err, 'Bordro oluşturulamadı.'));
     }
     setBusy(false);
-  }, [yil, ay, load]);
+  }, [yil, ay, load, showToast]);
 
-
-  const yilSecenek = useMemo(() => {
-    const bu = new Date().getFullYear();
-    const set = new Set<number>([yil]);
-    for (let y = bu - 4; y <= bu + 1; y += 1) set.add(y);
-    return [...set].sort((a, b) => b - a);
-  }, [yil]);
+  const handleTransferOzel = async (ogretmenId?: number) => {
+    setTransferBusy(true);
+    try {
+      const data = await bordroAktar(yil, ay, ogretmenId);
+      showToast('ok', `${data.hakedis_linked} özel ders satırı ${data.bordro_updated} bordroya aktarıldı.`);
+      await load();
+      if (detailId) void loadOzelForRow(detailId);
+    } catch (err) {
+      showToast('err', errMsg(err, 'Özel ders aktarımı başarısız.'));
+    } finally {
+      setTransferBusy(false);
+    }
+  };
 
   const sayac = useMemo(() => {
-    const n = (d: HakedisDurumu) => hakedisler.filter((h) => h.durum === d).length;
-    return {
-      HESAPLANDI: n('HESAPLANDI'),
-      ONAYLANDI: n('ONAYLANDI'),
-      ODENDI: n('ODENDI'),
-      IPTAL: n('IPTAL'),
+    const out: Record<HakedisDurumu, { adet: number; tutar: number }> = {
+      HESAPLANDI: { adet: 0, tutar: 0 },
+      ONAYLANDI: { adet: 0, tutar: 0 },
+      ODENDI: { adet: 0, tutar: 0 },
+      IPTAL: { adet: 0, tutar: 0 },
     };
+    hakedisler.forEach((h) => {
+      out[h.durum].adet += 1;
+      out[h.durum].tutar += h.net_hakedis;
+    });
+    return out;
   }, [hakedisler]);
 
+  const preflightCounts = useMemo(() => {
+    let sifirNet = 0;
+    let eksikIban = 0;
+    let bekleyenOzel = 0;
+    let bekleyenOnayliAdet = 0;
+    let bekleyenOnayliTutar = 0;
+    let ayIci = 0;
+    hakedisler.forEach((h) => {
+      if (h.durum === 'IPTAL') return;
+      if (h.net_hakedis <= 0) sifirNet += 1;
+      if (h.eksik_iban) eksikIban += 1;
+      if (h.ay_ici_hareket) ayIci += 1;
+      const b = h.bekleyen_ozel_ders;
+      if (b) {
+        const t = b.onayli_adet + b.taslak_adet + b.inceleme_adet;
+        if (t > 0) bekleyenOzel += 1;
+        bekleyenOnayliAdet += b.onayli_adet;
+        bekleyenOnayliTutar += b.onayli_tutar;
+      }
+    });
+    return {
+      sifirNet: stats?.sifir_net_sayisi ?? sifirNet,
+      eksikIban: stats?.eksik_iban_sayisi ?? eksikIban,
+      ayIci: stats?.ay_ici_hareket_sayisi ?? ayIci,
+      bekleyenOzel,
+      bekleyenOnayliAdet: stats?.bekleyen_ozel_ders?.onayli_adet ?? bekleyenOnayliAdet,
+      bekleyenOnayliTutar: stats?.bekleyen_ozel_ders?.onayli_tutar ?? bekleyenOnayliTutar,
+      bekleyenTaslakAdet: stats?.bekleyen_ozel_ders?.taslak_adet ?? 0,
+      bekleyenIncelemeAdet: stats?.bekleyen_ozel_ders?.inceleme_adet ?? 0,
+    };
+  }, [hakedisler, stats]);
+
   const gorunen = useMemo(() => {
-    const q = arama.trim().toLocaleLowerCase('tr');
+    const q = arama.trim().replace(/\s+/g, ' ').toLocaleLowerCase('tr');
     return hakedisler.filter((h) => {
       if (durumFiltre && h.durum !== durumFiltre) return false;
-      if (q && !h.personel_ad.toLocaleLowerCase('tr').includes(q)) return false;
+      if (preflightFiltre === 'sifir_net' && h.net_hakedis > 0) return false;
+      if (preflightFiltre === 'eksik_iban' && !h.eksik_iban) return false;
+      if (preflightFiltre === 'ay_ici' && !h.ay_ici_hareket) return false;
+      if (preflightFiltre === 'bekleyen_ozel') {
+        const b = h.bekleyen_ozel_ders;
+        if (!b || b.onayli_adet + b.taslak_adet + b.inceleme_adet === 0) return false;
+      }
+      if (q && !`${h.personel_ad} ${h.sozlesme_turu_display}`.replace(/\s+/g, ' ').toLocaleLowerCase('tr').includes(q)) return false;
       return true;
     });
-  }, [hakedisler, arama, durumFiltre]);
+  }, [hakedisler, arama, durumFiltre, preflightFiltre]);
 
   const odemeHakedisler = useMemo(
     () => (odemeIds ? hakedisler.filter((h) => odemeIds.includes(h.id)) : []),
@@ -258,15 +392,23 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
   const secili = hakedisler.filter((h) => selectedIds.has(h.id));
   const seciliHesap = secili.filter((h) => h.durum === 'HESAPLANDI').length;
   const seciliOnay = secili.filter((h) => h.durum === 'ONAYLANDI').length;
-  const gorunenOnaylilar = gorunen.filter((h) => h.durum === 'ONAYLANDI');
-  const yalnizOnaylilarSecili = gorunenOnaylilar.length > 0 &&
-    selectedIds.size === gorunenOnaylilar.length &&
-    gorunenOnaylilar.every((h) => selectedIds.has(h.id));
+  const seciliNetToplam = secili.reduce((sum, h) => sum + h.net_hakedis, 0);
 
   function shift(delta: number) {
     const next = addMonths(yil, ay, delta);
     setYil(next.yil);
     setAy(next.ay);
+    setPickerYear(next.yil);
+  }
+
+  function changeStage(next: '' | HakedisDurumu) {
+    setDurumFiltre((prev) => (prev === next ? '' : next));
+    setSelectedIds(new Set());
+  }
+
+  function togglePreflight(next: PreflightFilter) {
+    setPreflightFiltre((prev) => (prev === next ? '' : next));
+    setSelectedIds(new Set());
   }
 
   function toggleSelect(id: number) {
@@ -283,108 +425,82 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
     else setSelectedIds(new Set(secilebilir.map((h) => h.id)));
   }
 
-  async function executeOnayla(ids: number[]) {
-    setBusy(true);
-    try {
-      if (ids.length === 1) {
-        const res = await onaylaHakedis(ids[0]);
-        if (!res.success) throw new Error(res.error || 'Bordro onaylanamadı.');
-        showToast('ok', 'Onaylandı.');
-      } else {
-        const res = await topluOnayla(ids);
-        if (!res.success) throw new Error(res.error || 'Bordrolar onaylanamadı.');
-        const errors = res.data?.hatalar || [];
-        if (errors.length) {
-          showToast('err', errors.join(' · '));
-        } else {
-          showToast('ok', `${res.data?.onaylanan ?? ids.length} bordro onaylandı.`);
-        }
-      }
-      load();
-    } catch (err) {
-      showToast('err', errMsg(err, 'Onaylanamadı.'));
-    }
-    setBusy(false);
-  }
-
   function handleOnayla(ids: number[]) {
-    if (ids.length === 0) {
-      showToast('err', 'Onaylanacak kayıt yok. Yalnızca hesaplanmış bordrolar onaylanır.');
-      return;
-    }
+    if (!ids.length) return showToast('err', 'Yalnızca hesaplanmış bordrolar onaylanabilir.');
     openConfirm({
       title: 'Bordro Onayı',
       description: `${ids.length} bordro onaylanacaktır. Devam etmek istiyor musunuz?`,
       confirmLabel: 'Onayla',
       variant: 'primary',
-      action: () => executeOnayla(ids),
-    });
-  }
-
-  async function executeOnayGeriAl(ids: number[]) {
-    setBusy(true);
-    try {
-      if (ids.length === 1) {
-        const res = await onayGeriAlHakedis(ids[0]);
-        if (!res.success) throw new Error(res.error || 'Onay geri alınamadı.');
-        showToast('ok', 'Onay geri alındı.');
-      } else {
-        const res = await topluOnayGeriAl(ids);
-        if (!res.success) throw new Error(res.error || 'Onaylar geri alınamadı.');
-        const errors = res.data?.hatalar || [];
-        if (errors.length) {
-          showToast('err', errors.join(' · '));
-        } else {
-          showToast('ok', `${res.data?.geri_alinan ?? ids.length} bordronun onayı geri alındı.`);
+      action: async () => {
+        setBusy(true);
+        try {
+          if (ids.length === 1) {
+            const res = await onaylaHakedis(ids[0]);
+            if (!res.success) throw new Error(res.error || 'Bordro onaylanamadı.');
+            showToast('ok', 'Bordro onaylandı.');
+          } else {
+            const res = await topluOnayla(ids);
+            if (!res.success) throw new Error(res.error || 'Bordrolar onaylanamadı.');
+            const errs = res.data?.hatalar || [];
+            if (errs.length) showToast('err', errs.join(' · '));
+            else showToast('ok', `${res.data?.onaylanan ?? ids.length} bordro onaylandı.`);
+          }
+          void load();
+        } catch (err) {
+          showToast('err', errMsg(err, 'Onaylanamadı.'));
         }
-      }
-      load();
-    } catch (err) {
-      showToast('err', errMsg(err, 'Onay geri alınamadı.'));
-    }
-    setBusy(false);
+        setBusy(false);
+      },
+    });
   }
 
   function handleOnayGeriAl(ids: number[]) {
-    if (ids.length === 0) {
-      showToast('err', 'Onayı geri alınacak kayıt yok. Yalnızca onaylanmış bordrolar geri alınır.');
-      return;
-    }
+    if (!ids.length) return showToast('err', 'Yalnızca onaylanmış bordrolar geri alınabilir.');
     openConfirm({
       title: 'Onayı Geri Al',
-      description: `${ids.length} bordronun onayı geri alınacak ve kayıt tekrar Hesaplandı olacaktır. Ödenmiş bordrolar bu adımda değişmez.`,
+      description: `${ids.length} bordro tekrar Hesaplandı durumuna dönecek.`,
       confirmLabel: 'Geri Al',
       variant: 'warning',
-      action: () => executeOnayGeriAl(ids),
+      action: async () => {
+        setBusy(true);
+        try {
+          if (ids.length === 1) {
+            const res = await onayGeriAlHakedis(ids[0]);
+            if (!res.success) throw new Error(res.error || 'Onay geri alınamadı.');
+            showToast('ok', 'Onay geri alındı.');
+          } else {
+            const res = await topluOnayGeriAl(ids);
+            if (!res.success) throw new Error(res.error || 'Onaylar geri alınamadı.');
+            const errs = res.data?.hatalar || [];
+            if (errs.length) showToast('err', errs.join(' · '));
+            else showToast('ok', `${res.data?.geri_alinan ?? ids.length} bordronun onayı geri alındı.`);
+          }
+          void load();
+        } catch (err) {
+          showToast('err', errMsg(err, 'Onay geri alınamadı.'));
+        }
+        setBusy(false);
+      },
     });
   }
 
-  function openOdeme(ids: number[]) {
-    if (ids.length === 0) {
-      showToast('err', 'Ödenecek kayıt yok. Yalnızca onaylanmış bordrolar işaretlenir.');
-      return;
-    }
-    setOdemeIds(ids);
-  }
-
   function handleOdemeIptal(h: Hakedis) {
-    const msg = h.finans_gider_id
-      ? `${h.personel_ad} bordro ödemesi iptal edilecek ve bağlı finans/kasa hareketleri terslenecektir. Devam edilsin mi?`
-      : `${h.personel_ad} bordro ödemesi iptal edilip Onaylandı durumuna alınacaktır. Devam edilsin mi?`;
     openConfirm({
       title: 'Ödemeyi İptal Et',
-      description: msg,
+      description: h.finans_gider_id
+        ? `${h.personel_ad} bordro ödemesi iptal edilecek ve bağlı finans hareketleri terslenecektir.`
+        : `${h.personel_ad} bordro ödemesi iptal edilip Onaylandı durumuna alınacaktır.`,
       confirmLabel: 'Ödemeyi İptal Et',
       variant: 'danger',
       action: async () => {
         setBusy(true);
         try {
           const res = await odemeIptalHakedis(h.id);
-          if (!res.success) {
-            showToast('err', res.error || 'Ödeme iptal edilemedi.');
-          } else {
+          if (!res.success) showToast('err', res.error || 'Ödeme iptal edilemedi.');
+          else {
             showToast('ok', 'Bordro ödemesi iptal edildi.');
-            load();
+            void load();
           }
         } catch (err) {
           showToast('err', errMsg(err, 'Ödeme iptal edilemedi.'));
@@ -405,9 +521,10 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
         try {
           const res = await deleteHakedis(id);
           if (!res.success) throw new Error(res.error || 'Bordro silinemedi.');
-          showToast('ok', 'Silindi.');
+          showToast('ok', 'Bordro silindi.');
           setEditItem(null);
-          load();
+          if (detailId === id) setDetailId(null);
+          void load();
         } catch (err) {
           showToast('err', errMsg(err, 'Silinemedi.'));
         } finally {
@@ -424,7 +541,7 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
       if (!res.success) throw new Error(res.error || 'Bordro kaydedilemedi.');
       showToast('ok', 'Kaydedildi.');
       setEditItem(null);
-      load();
+      void load();
     } catch (err) {
       showToast('err', errMsg(err, 'Kaydedilemedi.'));
     }
@@ -443,40 +560,24 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
       if (!res.success || !res.data) throw new Error(res.error || 'Avanslar yüklenemedi.');
       setAvanslar(res.data);
     } catch (err) {
-      if (seq === avansLoadSeq.current) {
-        setAvanslar([]);
-        showToast('err', errMsg(err, 'Avanslar yüklenemedi.'));
-      }
+      if (seq === avansLoadSeq.current) showToast('err', errMsg(err, 'Avanslar yüklenemedi.'));
     } finally {
       if (seq === avansLoadSeq.current) setAvansLoading(false);
     }
   }
 
   async function handleAvansEkle(form: {
-    tarih: string;
-    tutar: number;
-    aciklama: string;
-    mahsup_yil: number;
-    mahsup_ay: number;
-    taksit_sayisi: number;
-    avans_grup_id: string;
-    gider_kategorisi_id?: number;
-    odemeler?: FinansOdemeSatiri[];
-    skip_finans?: boolean;
-    skip_finans_nedeni?: string;
+    tarih: string; tutar: number; aciklama: string; mahsup_yil: number; mahsup_ay: number;
+    taksit_sayisi: number; avans_grup_id: string; gider_kategorisi_id?: number;
+    odemeler?: FinansOdemeSatiri[]; skip_finans?: boolean; skip_finans_nedeni?: string;
   }) {
     if (!avansHakedis) return false;
     const taksit = Math.min(24, Math.max(1, form.taksit_sayisi || 1));
     try {
       const payload: Record<string, unknown> = {
-        sozlesme_id: avansHakedis.sozlesme_id,
-        tarih: form.tarih,
-        tutar: form.tutar,
-        aciklama: form.aciklama,
-        mahsup_yil: form.mahsup_yil,
-        mahsup_ay: form.mahsup_ay,
-        taksit_sayisi: taksit,
-        avans_grup_id: form.avans_grup_id,
+        sozlesme_id: avansHakedis.sozlesme_id, tarih: form.tarih, tutar: form.tutar,
+        aciklama: form.aciklama, mahsup_yil: form.mahsup_yil, mahsup_ay: form.mahsup_ay,
+        taksit_sayisi: taksit, avans_grup_id: form.avans_grup_id,
       };
       if (form.gider_kategorisi_id) payload.gider_kategorisi_id = form.gider_kategorisi_id;
       if (form.odemeler) payload.odemeler = form.odemeler;
@@ -494,7 +595,7 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
       showToast('ok', taksit === 1 ? `${ozet} bordrosundan düşülecek.` : `${taksit} aya bölündü: ${ozet}`);
       const aRes = await fetchAvanslar({ sozlesme_id: avansHakedis.sozlesme_id });
       if (aRes.success && aRes.data) setAvanslar(aRes.data);
-      load();
+      void load();
       return true;
     } catch (err) {
       showToast('err', errMsg(err, 'Avans eklenemedi.'));
@@ -503,85 +604,34 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
   }
 
   function handleAvansSil(avans: AvansKaydi) {
-    if (avans.finans_gider_id) {
-      openConfirm({
-        title: 'Avans ve Finans Kaydını İptal Et',
-        description:
-          'Bu avans finans kaydına bağlıdır. Avansa ait tüm taksitler silinecek ve kasa/banka ödemesi iptal edilerek iade edilecektir. Devam edilsin mi?',
-        confirmLabel: 'İptal Et',
-        variant: 'danger',
-        action: async () => {
-          try {
-            const res = await iptalAvans(avans.id);
-            if (!res.success) {
-              showToast('err', res.error || 'Avans iptal edilemedi.');
-              return;
-            }
-            showToast('ok', `Avans grubu (${res.data?.silinen_adet ?? 1} kayıt) ve finans ödemesi iptal edildi.`);
-            if (avansHakedis) {
-              const aRes = await fetchAvanslar({ sozlesme_id: avansHakedis.sozlesme_id });
-              if (aRes.success && aRes.data) setAvanslar(aRes.data);
-            }
-            load();
-          } catch (err) {
-            showToast('err', errMsg(err, 'Avans iptal edilemedi.'));
-          }
-        },
-      });
-      return;
-    }
     openConfirm({
-      title: 'Avans Kaydını Sil',
-      description: 'Bu avans kaydı silinecektir. Devam etmek istiyor musunuz?',
-      confirmLabel: 'Sil',
+      title: avans.finans_gider_id ? 'Avans ve Finans Kaydını İptal Et' : 'Avans Kaydını Sil',
+      description: avans.finans_gider_id
+        ? 'Bu avans finans kaydına bağlıdır. Tüm taksitler silinecek ve kasa/banka çıkışı terslenecektir.'
+        : 'Bu avans kaydı silinecektir.',
+      confirmLabel: avans.finans_gider_id ? 'İptal Et' : 'Sil',
       variant: 'danger',
       action: async () => {
         try {
-          const result = await deleteAvans(avans.id);
-          if (!result.success) throw new Error(result.error || 'Avans silinemedi.');
-          showToast('ok', 'Avans silindi.');
+          const res = avans.finans_gider_id ? await iptalAvans(avans.id) : await deleteAvans(avans.id);
+          if (!res.success) {
+            showToast('err', res.error || 'Avans işlemi başarısız.');
+            return;
+          }
+          showToast('ok', avans.finans_gider_id ? 'Avans ve finans ödemesi iptal edildi.' : 'Avans silindi.');
           if (avansHakedis) {
             const aRes = await fetchAvanslar({ sozlesme_id: avansHakedis.sozlesme_id });
             if (aRes.success && aRes.data) setAvanslar(aRes.data);
           }
-          load();
+          void load();
         } catch (err) {
-          showToast('err', errMsg(err, 'Silinemedi.'));
+          showToast('err', errMsg(err, 'İşlem başarısız.'));
         }
       },
     });
   }
 
-  function closeOzel() {
-    ozelLoadSeq.current += 1;
-    setOzelDetayId(null);
-  }
-
-  const openOzel = useCallback(async (id: number) => {
-    const seq = ++ozelLoadSeq.current;
-    setOzelDetayId(id);
-    setOzelDetayRows([]);
-    setOzelError('');
-    setOzelDetayLoading(true);
-    try {
-      const rows = await fetchHakedisForBordro(id);
-      if (seq === ozelLoadSeq.current) setOzelDetayRows(rows);
-    } catch (err) {
-      if (seq === ozelLoadSeq.current) setOzelError(errMsg(err, 'Özel ders satırları yüklenemedi.'));
-    } finally {
-      if (seq === ozelLoadSeq.current) setOzelDetayLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!initialOzelDetayId || initialOzelDetayId === openedInitialOzel.current) return;
-    if (!hakedisler.some((row) => row.id === initialOzelDetayId)) return;
-    openedInitialOzel.current = initialOzelDetayId;
-    void openOzel(initialOzelDetayId);
-  }, [hakedisler, initialOzelDetayId, openOzel]);
-
-  function geriAlOzelDers() {
-    if (ozelDetayId == null || ozelUndoBusy) return;
+  function handleUndoOzel(h: Hakedis) {
     const totalLabel = fmtPara(ozelDetayRows.reduce((sum, row) => sum + row.tutar, 0));
     openConfirm({
       title: 'Özel Ders Aktarımını Geri Al',
@@ -591,13 +641,13 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
       action: async () => {
         setOzelUndoBusy(true);
         try {
-          const result = await geriAlOzelDersHakedis(ozelDetayId);
-          if (!result.success) throw new Error(result.error || 'Özel ders aktarımı geri alınamadı.');
-          showToast('ok', `${result.data?.geri_alinan ?? 0} özel ders satırı geri alındı.`);
-          closeOzel();
-          load();
+          const res = await geriAlOzelDersHakedis(h.id);
+          if (!res.success) throw new Error(res.error || 'Geri alınamadı.');
+          showToast('ok', `${res.data?.geri_alinan ?? 0} özel ders satırı geri alındı.`);
+          setOzelDetayRows([]);
+          void load();
         } catch (err) {
-          showToast('err', errMsg(err, 'Özel ders aktarımı geri alınamadı.'));
+          showToast('err', errMsg(err, 'Geri alınamadı.'));
         } finally {
           setOzelUndoBusy(false);
         }
@@ -605,67 +655,55 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
     });
   }
 
-  async function indirPdf() {
-    setPdfLoading(true);
+  async function handlePdfTekil(id: number) {
+    setPdfRowBusyId(id);
     try {
-      const res = await downloadBordroPdfToplu(yil, ay);
-      if (!res.success) showToast('err', res.error || 'PDF indirilemedi.');
+      const res = await downloadBordroPdfTekil(id);
+      if (!res.success) showToast('err', res.error || 'Bordro fişi indirilemedi.');
     } catch (err) {
-      showToast('err', errMsg(err, 'PDF indirilemedi.'));
+      showToast('err', errMsg(err, 'Bordro fişi indirilemedi.'));
     } finally {
-      setPdfLoading(false);
+      setPdfRowBusyId(null);
     }
   }
 
-  async function indirIbanListesi() {
-    setIbanLoading(true);
+  async function runExport(kind: 'pdf' | 'eft' | 'iban', ids?: number[]) {
+    setExportOpen(false);
+    setExportBusy(kind);
     try {
-      const blob = await downloadPersonelIbanExportXlsx({ show_inactive: false });
-      downloadBlob(blob, 'personel_iban_listesi.xlsx');
+      if (kind === 'pdf') {
+        const res = await downloadBordroPdfToplu(yil, ay);
+        if (!res.success) showToast('err', res.error || 'PDF indirilemedi.');
+      } else if (kind === 'eft') {
+        const res = await downloadBordroEftExcel(yil, ay, ids);
+        if (!res.success) showToast('err', res.error || 'EFT Excel indirilemedi.');
+        else showToast('ok', 'Banka EFT listesi indirildi.');
+      } else {
+        const blob = await downloadPersonelIbanExportXlsx({ show_inactive: false });
+        downloadBlob(blob, 'personel_iban_rehberi.xlsx');
+      }
     } catch (err) {
-      showToast('err', errMsg(err, 'IBAN listesi indirilemedi.'));
+      showToast('err', errMsg(err, 'Dışa aktarma başarısız.'));
+    } finally {
+      setExportBusy('');
     }
-    setIbanLoading(false);
   }
 
-  const ozelAy = hakedisler.reduce((s, h) => s + (h.ozel_ders_hakedis_toplam || 0), 0);
-  const filtreli = Boolean(arama.trim() || durumFiltre);
-  const odenen = hakedisler.filter((h) => h.durum === 'ODENDI');
-  const odenecek = hakedisler.filter((h) => (h.durum === 'ONAYLANDI' || h.durum === 'HESAPLANDI') && h.net_hakedis > 0);
-
-  function changeStatus(status: '' | HakedisDurumu) {
-    setDurumFiltre(status);
-    setSelectedIds(new Set());
-  }
-
-  const aksiyon = (h: Hakedis) => (
-    <>
-      {h.durum === 'HESAPLANDI' && (
-        <button type="button" className={styles.textBtn} disabled={busy} onClick={() => setEditItem(h)}>Düzenle</button>
-      )}
-      {h.durum === 'HESAPLANDI' && (
-        <button type="button" className={styles.textBtn} disabled={busy} onClick={() => handleOnayla([h.id])}>Onayla</button>
-      )}
-      {h.durum === 'ONAYLANDI' && (
-        <button type="button" className={styles.textBtn} disabled={busy} onClick={() => openOdeme([h.id])}>Ödeme kaydet</button>
-      )}
-      {h.durum === 'ONAYLANDI' && (
-        <button type="button" className={styles.textBtn} disabled={busy} onClick={() => handleOnayGeriAl([h.id])}>Onayı geri al</button>
-      )}
-      {h.durum === 'ODENDI' && (!h.finans_gider_id || finansWrite) && (
-        <button type="button" className={styles.textBtn} disabled={busy} onClick={() => handleOdemeIptal(h)}>Ödeme iptal</button>
-      )}
-      {h.durum === 'ODENDI' && h.finans_gider_id && !finansWrite && (
-        <span className={styles.muted} title="Finans bağlantılı ödemeyi iptal etmek için finans.write yetkisi gerekir.">İptal yetkisi yok</span>
-      )}
-      {h.durum === 'HESAPLANDI' && (
-        <button type="button" className={styles.textBtn} disabled={busy} onClick={() => openAvans(h)}>Avans</button>
-      )}
-      {(h.ozel_ders_hakedis_toplam || 0) > 0 && (
-        <button type="button" className={styles.textBtn} disabled={busy} onClick={() => openOzel(h.id)}>Özel ders</button>
-      )}
-    </>
-  );
+  const activeTotalCount = hakedisler.filter((h) => h.durum !== 'IPTAL').length;
+  const paidPct = activeTotalCount > 0 ? Math.round((sayac.ODENDI.adet / activeTotalCount) * 100) : 0;
+  const approvedOrPaidPct = activeTotalCount > 0
+    ? Math.round(((sayac.ONAYLANDI.adet + sayac.ODENDI.adet) / activeTotalCount) * 100)
+    : 0;
+  const brutDelta = pctDelta(stats?.toplam_brut ?? 0, stats?.onceki_ay?.toplam_brut);
+  const netDelta = pctDelta(stats?.toplam_net ?? 0, stats?.onceki_ay?.toplam_net);
+  const avansKesintiToplam = (stats?.toplam_avans ?? 0) + (stats?.toplam_kesinti ?? 0);
+  const hasPreflight =
+    preflightCounts.bekleyenOnayliAdet > 0
+    || preflightCounts.bekleyenTaslakAdet > 0
+    || preflightCounts.bekleyenIncelemeAdet > 0
+    || preflightCounts.sifirNet > 0
+    || preflightCounts.eksikIban > 0
+    || preflightCounts.ayIci > 0;
 
   return (
     <div className={`${styles.page} prs-page`}>
@@ -675,202 +713,381 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
         </div>
       )}
 
-      <header className="prs-hero">
-        <div className="prs-hero-left">
-          <div className="prs-hero-icon" aria-hidden="true">
-            <Wallet size={24} />
+      {/* ── Aura Komuta Merkezi Hero ── */}
+      <header className={styles.cmdHero}>
+        <div className={styles.cmdHeroTop}>
+          <div className={styles.cmdHeroLeft}>
+            <span className={styles.cmdHeroIcon} aria-hidden><Wallet size={22} /></span>
+            <div className={styles.cmdHeroText}>
+              <h1 className={styles.cmdHeroTitle}>Maaş Bordrosu</h1>
+              <p className={styles.cmdHeroSub}>
+                {[activeSube?.ad || 'Personel', yearLabel ? `${yearLabel} eğitim yılı` : 'Aylık hakediş ve ödeme merkezi'].filter(Boolean).join(' · ')}
+              </p>
+            </div>
           </div>
-          <div style={{ minWidth: 0 }}>
-            <h1 className="prs-hero-title">Maaş Bordrosu</h1>
-            <p className="prs-hero-sub">
-              {[activeSube?.ad || 'Personel', yearLabel ? `${yearLabel} eğitim yılı` : 'Aylık ödeme ve hakedişler'].filter(Boolean).join(' · ')}
-            </p>
+
+          <div className={styles.cmdHeroActions}>
+            <div className={styles.periodControl} ref={pickerRef}>
+              <button type="button" className={styles.stepBtn} aria-label="Önceki ay" onClick={() => shift(-1)}>
+                <ChevronLeft size={16} aria-hidden />
+              </button>
+              <button
+                type="button"
+                className={styles.periodTrigger}
+                aria-expanded={pickerOpen}
+                aria-haspopup="dialog"
+                onClick={() => { setPickerYear(yil); setPickerOpen((v) => !v); }}
+              >
+                <span>{AY_ADLARI[ay]} {yil}</span>
+                <ChevronDown size={14} aria-hidden />
+              </button>
+              <button type="button" className={styles.stepBtn} aria-label="Sonraki ay" onClick={() => shift(1)}>
+                <ChevronRight size={16} aria-hidden />
+              </button>
+
+              {pickerOpen && (
+                <div className={styles.periodPopover} role="dialog" aria-label="Dönem seç">
+                  <div className={styles.popoverYearRow}>
+                    <button type="button" aria-label="Önceki yıl" onClick={() => setPickerYear((y) => y - 1)}>
+                      <ChevronLeft size={15} />
+                    </button>
+                    <strong>{pickerYear}</strong>
+                    <button type="button" aria-label="Sonraki yıl" onClick={() => setPickerYear((y) => y + 1)}>
+                      <ChevronRight size={15} />
+                    </button>
+                  </div>
+                  <div className={styles.popoverMonthGrid}>
+                    {Array.from({ length: 12 }, (_, i) => i + 1).map((m) => (
+                      <button
+                        key={m}
+                        type="button"
+                        aria-pressed={pickerYear === yil && m === ay}
+                        onClick={() => {
+                          setYil(pickerYear);
+                          setAy(m);
+                          setPickerOpen(false);
+                        }}
+                      >
+                        {AY_KISA[m]}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button type="button" className={styles.ghost} disabled={busy} onClick={handleTopluOlustur}>
+              <RefreshCw size={14} aria-hidden />
+              <span>{busy ? 'Güncelleniyor…' : 'Güncelle'}</span>
+            </button>
+
+            <div className={styles.exportWrap} ref={exportRef}>
+              <button
+                type="button"
+                className={styles.primary}
+                disabled={Boolean(exportBusy)}
+                aria-expanded={exportOpen}
+                aria-haspopup="menu"
+                onClick={() => setExportOpen((v) => !v)}
+              >
+                <Download size={14} aria-hidden />
+                <span>{exportBusy ? 'Hazırlanıyor…' : 'Dışa aktar'}</span>
+                <ChevronDown size={13} aria-hidden />
+              </button>
+              {exportOpen && (
+                <div className={styles.exportMenu} role="menu">
+                  <button type="button" role="menuitem" onClick={() => void runExport('pdf')}>
+                    <FileDown size={15} aria-hidden />
+                    <span><b>Toplu Bordro PDF</b><small>Seçili ayın tüm bordroları</small></span>
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => void runExport('eft')}>
+                    <FileSpreadsheet size={15} aria-hidden />
+                    <span><b>Banka EFT Listesi (Excel)</b><small>Tutar, IBAN ve dönem açıklaması</small></span>
+                  </button>
+                  <button type="button" role="menuitem" onClick={() => void runExport('iban')}>
+                    <Landmark size={15} aria-hidden />
+                    <span><b>IBAN Rehberi (Excel)</b><small>Tüm aktif personelin IBAN listesi</small></span>
+                  </button>
+                </div>
+              )}
+            </div>
           </div>
         </div>
-        <div className="prs-hero-actions">
-          <button type="button" className="prs-btn prs-btn-ghost" onClick={() => router.push('/admin/personel/sozlesmeler')}>
-            <ArrowLeft size={15} />
-            <span>Sözleşmelere Dön</span>
-          </button>
-        </div>
+
+        <nav className={styles.subNav} aria-label="Personel sözleşme ve bordro sayfaları">
+          <Link href={BASE_PATH} className={styles.subNavLink}>
+            <FileText size={14} aria-hidden /> Sözleşmeler
+          </Link>
+          <span className={`${styles.subNavLink} ${styles.subNavActive}`} aria-current="page">
+            <Wallet size={14} aria-hidden /> Maaş Bordrosu
+          </span>
+          <Link href={`${BASE_PATH}/odeme-onay?yil=${yil}&ay=${ay}`} className={styles.subNavLink}>
+            <CheckCircle2 size={14} aria-hidden /> Ödeme Onay
+          </Link>
+          <Link href={`${BASE_PATH}/rapor`} className={styles.subNavLink}>
+            <BarChart3 size={14} aria-hidden /> Maliyet Raporu
+          </Link>
+        </nav>
       </header>
 
-      <section className={styles.monthBar}>
-        <div className={styles.stepper}>
-          <button type="button" className={styles.step} aria-label="Önceki ay" onClick={() => shift(-1)}>‹</button>
-          <div className={styles.monthLabel}>
-            <strong>{AY_ADLARI[ay]} {yil}</strong>
-          </div>
-          <button type="button" className={styles.step} aria-label="Sonraki ay" onClick={() => shift(1)}>›</button>
-        </div>
-        <div className={styles.jumps}>
-          <PortalSelect
-            ariaLabel="Ay"
-            size="sm"
-            value={ay}
-            onChange={(val) => setAy(Number(val))}
-            options={Object.entries(AY_ADLARI).map(([k, v]) => ({ value: Number(k), label: v }))}
-          />
-          <PortalSelect
-            ariaLabel="Yıl"
-            size="sm"
-            value={yil}
-            onChange={(val) => setYil(Number(val))}
-            options={yilSecenek.map((y) => ({ value: y, label: String(y) }))}
-          />
-        </div>
-        <div className={styles.monthActions}>
-          <button type="button" className={styles.ghost} disabled={busy} onClick={handleTopluOlustur}>
-            {busy ? 'Güncelleniyor…' : 'Bordroları güncelle'}
-          </button>
-          <button type="button" className={styles.ghost} disabled={ibanLoading} onClick={indirIbanListesi}>
-            {ibanLoading ? 'IBAN listesi hazırlanıyor…' : 'IBAN listesi (Excel)'}
-          </button>
-          <button type="button" className={styles.primary} disabled={pdfLoading} onClick={indirPdf}>
-            {pdfLoading ? 'PDF hazırlanıyor…' : 'PDF indir'}
-          </button>
-        </div>
-      </section>
-
-      <section className={styles.kpis}>
-        <article className={styles.kpi}>
-          <div className={styles.kpiLabel}>Personel</div>
-          <div className={styles.kpiValue}>{stats?.kayit_sayisi ?? '—'}</div>
-        </article>
-        <article className={styles.kpi}>
-          <div className={styles.kpiLabel}>Brüt</div>
-          <div className={styles.kpiValue}>{stats ? fmtPara(stats.toplam_brut) : '—'}</div>
-        </article>
-        <article className={styles.kpi}>
-          <div className={styles.kpiLabel}>Net ödeme</div>
-          <div className={styles.kpiValue}>{stats ? fmtPara(stats.toplam_net) : '—'}</div>
-        </article>
-        <article className={styles.kpi}>
-          <div className={styles.kpiLabel}>Ders saati</div>
-          <div className={styles.kpiValue}>{stats ? stats.toplam_ders_saat : '—'}</div>
-        </article>
-      </section>
-
-      {!loading && !loadError && hakedisler.length > 0 && (
-        <div className={styles.paymentSummary} aria-label="Ödeme durumu özeti">
-          <span><b>Ödenen</b> {fmtPara(odenen.reduce((total, h) => total + h.net_hakedis, 0))} · {odenen.length} bordro</span>
-          <span><b>Ödenecek</b> {fmtPara(odenecek.reduce((total, h) => total + h.net_hakedis, 0))} · {odenecek.length} bordro</span>
-        </div>
-      )}
-
-      <div className={styles.tools}>
-        <input
-          className={styles.search}
-          value={arama}
-          onChange={(e) => { setArama(e.target.value); setSelectedIds(new Set()); }}
-          placeholder="Personel ara"
-          aria-label="Personel ara"
-        />
-        <div className={styles.chips} role="group" aria-label="Bordro durumu">
-          <button type="button" className={`${styles.chip} ${durumFiltre === '' ? styles.chipOn : ''}`} aria-pressed={durumFiltre === ''} onClick={() => changeStatus('')}>
-            Tümü
-          </button>
-          {(['HESAPLANDI', 'ONAYLANDI', 'ODENDI', 'IPTAL'] as const).map((d) => (
-            sayac[d] > 0 || durumFiltre === d ? (
-              <button
-                key={d}
-                type="button"
-                className={`${styles.chip} ${durumFiltre === d ? styles.chipOn : ''}`}
-                aria-pressed={durumFiltre === d}
-                onClick={() => changeStatus(durumFiltre === d ? '' : d)}
-              >
-                {DURUM_AD[d]} {sayac[d]}
-              </button>
-            ) : null
-          ))}
-        </div>
-        <button type="button" className={`${styles.ghost} ${styles.desktopOnly}`} aria-pressed={showDetails} onClick={() => setShowDetails(!showDetails)}>
-          Bordro kalemleri
-        </button>
-        {gorunenOnaylilar.length > 0 && (
+      {/* ── 3 Aşamalı Ödeme Hattı (Pipeline) ── */}
+      <section className={styles.pipelineCard} aria-label="Ödeme aşamaları">
+        <div className={styles.pipelineSteps}>
           <button
             type="button"
-            className={`${styles.ghost} ${styles.selectApproved}`}
-            aria-pressed={yalnizOnaylilarSecili}
-            disabled={busy}
-            onClick={() => setSelectedIds(new Set(yalnizOnaylilarSecili ? [] : gorunenOnaylilar.map((h) => h.id)))}
+            className={styles.pipeStep}
+            data-tone="calc"
+            aria-pressed={durumFiltre === 'HESAPLANDI'}
+            onClick={() => changeStage('HESAPLANDI')}
           >
-            Onaylıları seç ({gorunenOnaylilar.length})
+            <span className={styles.pipeIdx}>1</span>
+            <div className={styles.pipeBody}>
+              <span>Hazırlık</span>
+              <strong>{sayac.HESAPLANDI.adet} bordro</strong>
+              <small>{fmtPara(sayac.HESAPLANDI.tutar)}</small>
+            </div>
           </button>
-        )}
-      </div>
-
-      {selectedIds.size > 0 && (
-        <div className={styles.bulk}>
-          <span>{selectedIds.size} seçili</span>
-          {seciliHesap > 0 && (
-            <button type="button" className={styles.primary} disabled={busy} onClick={() => handleOnayla(secili.filter((h) => h.durum === 'HESAPLANDI').map((h) => h.id))}>
-              Onayla ({seciliHesap})
-            </button>
-          )}
-          {seciliOnay > 0 && (
-            <button type="button" className={styles.ok} disabled={busy} onClick={() => openOdeme(secili.filter((h) => h.durum === 'ONAYLANDI').map((h) => h.id))}>
-              Ödeme kaydet ({seciliOnay})
-            </button>
-          )}
-          {seciliOnay > 0 && (
-            <button type="button" className={styles.ghost} disabled={busy} onClick={() => handleOnayGeriAl(secili.filter((h) => h.durum === 'ONAYLANDI').map((h) => h.id))}>
-              Onayı geri al ({seciliOnay})
-            </button>
-          )}
-          <button type="button" className={styles.ghost} onClick={() => setSelectedIds(new Set())}>Temizle</button>
+          <button
+            type="button"
+            className={styles.pipeStep}
+            data-tone="approved"
+            aria-pressed={durumFiltre === 'ONAYLANDI'}
+            onClick={() => changeStage('ONAYLANDI')}
+          >
+            <span className={styles.pipeIdx}>2</span>
+            <div className={styles.pipeBody}>
+              <span>Onaylı · Ödeme Bekliyor</span>
+              <strong>{sayac.ONAYLANDI.adet} bordro</strong>
+              <small>{fmtPara(sayac.ONAYLANDI.tutar)}</small>
+            </div>
+          </button>
+          <button
+            type="button"
+            className={styles.pipeStep}
+            data-tone="paid"
+            aria-pressed={durumFiltre === 'ODENDI'}
+            onClick={() => changeStage('ODENDI')}
+          >
+            <span className={styles.pipeIdx}>3</span>
+            <div className={styles.pipeBody}>
+              <span>Ödendi</span>
+              <strong>{sayac.ODENDI.adet} bordro</strong>
+              <small>{fmtPara(sayac.ODENDI.tutar)}</small>
+            </div>
+          </button>
         </div>
+        <div className={styles.pipelineTrack} role="presentation">
+          <span className={styles.pipeBarApproved} style={{ width: `${approvedOrPaidPct}%` }} />
+          <span className={styles.pipeBarPaid} style={{ width: `${paidPct}%` }} />
+        </div>
+      </section>
+
+      {/* ── Özet KPI Kartları ── */}
+      <section className={styles.kpis}>
+        <article className={styles.kpi} title="Sabit maaş + ders + özel ders + prim + fazla mesai + ek ödeme (SGK/vergi kesintisi içermez)">
+          <div className={styles.kpiLabel}>Toplam Hakediş</div>
+          <div className={styles.kpiValue}>{stats ? fmtPara(stats.toplam_brut) : '—'}</div>
+          <div className={styles.kpiFoot}>
+            {stats?.kayit_sayisi ?? 0} bordro
+            {brutDelta && <span className={styles.deltaTag}>{brutDelta} geçen aya göre</span>}
+          </div>
+        </article>
+        <article className={styles.kpi}>
+          <div className={styles.kpiLabel}>Ödenecek Net</div>
+          <div className={styles.kpiValue}>{stats ? fmtPara(stats.toplam_net) : '—'}</div>
+          <div className={styles.kpiFoot}>
+            Avans &amp; kesinti düşülmüş
+            {netDelta && <span className={styles.deltaTag}>{netDelta}</span>}
+          </div>
+        </article>
+        <article className={styles.kpi}>
+          <div className={styles.kpiLabel}>Avans &amp; Kesinti</div>
+          <div className={styles.kpiValue}>{stats ? fmtPara(avansKesintiToplam) : '—'}</div>
+          <div className={styles.kpiFoot}>
+            Avans {stats ? fmtPara(stats.toplam_avans ?? 0) : '—'} · Kesinti {stats ? fmtPara(stats.toplam_kesinti ?? 0) : '—'}
+          </div>
+        </article>
+        <article className={styles.kpi}>
+          <div className={styles.kpiLabel}>Ders Saati</div>
+          <div className={styles.kpiValue}>{stats ? stats.toplam_ders_saat : '—'}</div>
+          <div className={styles.kpiFoot}>Ücretli yoklama · manuel düzeltilebilir</div>
+        </article>
+      </section>
+
+      {/* ── Akıllı Ön Kontrol (Pre-flight) Şeridi ── */}
+      {!loading && !loadError && hasPreflight && (
+        <section className={styles.preflight} aria-label="Ön kontrol uyarıları">
+          {preflightCounts.bekleyenOnayliAdet > 0 && (
+            <div className={styles.prePill} data-tone="warn">
+              <AlertTriangle size={14} aria-hidden />
+              <span>{preflightCounts.bekleyenOnayliAdet} onaylı özel ders bekliyor ({fmtPara(preflightCounts.bekleyenOnayliTutar)})</span>
+              <button type="button" disabled={transferBusy} onClick={() => void handleTransferOzel()}>
+                {transferBusy ? 'Aktarılıyor…' : 'Aktar'}
+              </button>
+              <Link href={`/akademik-planlama/ozel-ders-yonetimi/hakedis-takibi?yil=${yil}&ay=${ay}`}>İncele</Link>
+            </div>
+          )}
+          {(preflightCounts.bekleyenTaslakAdet > 0 || preflightCounts.bekleyenIncelemeAdet > 0) && (
+            <Link
+              href={`/akademik-planlama/ozel-ders-yonetimi/hakedis-takibi?yil=${yil}&ay=${ay}`}
+              className={styles.prePill}
+              data-tone="info"
+            >
+              <Sparkles size={14} aria-hidden />
+              <span>
+                {[
+                  preflightCounts.bekleyenTaslakAdet ? `${preflightCounts.bekleyenTaslakAdet} taslak` : '',
+                  preflightCounts.bekleyenIncelemeAdet ? `${preflightCounts.bekleyenIncelemeAdet} incelemede` : '',
+                ].filter(Boolean).join(' · ')} özel ders
+              </span>
+            </Link>
+          )}
+          {preflightCounts.sifirNet > 0 && (
+            <button
+              type="button"
+              className={styles.prePill}
+              data-tone="muted"
+              aria-pressed={preflightFiltre === 'sifir_net'}
+              onClick={() => togglePreflight('sifir_net')}
+            >
+              <span>{preflightCounts.sifirNet} sıfır/negatif netli</span>
+            </button>
+          )}
+          {preflightCounts.eksikIban > 0 && (
+            <button
+              type="button"
+              className={styles.prePill}
+              data-tone="bad"
+              aria-pressed={preflightFiltre === 'eksik_iban'}
+              onClick={() => togglePreflight('eksik_iban')}
+            >
+              <span>{preflightCounts.eksikIban} eksik IBAN</span>
+            </button>
+          )}
+          {preflightCounts.ayIci > 0 && (
+            <button
+              type="button"
+              className={styles.prePill}
+              data-tone="info"
+              aria-pressed={preflightFiltre === 'ay_ici'}
+              onClick={() => togglePreflight('ay_ici')}
+            >
+              <CalendarClock size={14} aria-hidden />
+              <span>{preflightCounts.ayIci} ay içi giriş/çıkış</span>
+            </button>
+          )}
+        </section>
       )}
 
+      {/* ── Arama ve Durum Araç Çubuğu ── */}
+      <div className={styles.tools}>
+        <label className={styles.searchWrap}>
+          <Search size={15} aria-hidden />
+          <input
+            className={styles.searchInput}
+            value={arama}
+            onChange={(e) => { setArama(e.target.value); setSelectedIds(new Set()); }}
+            placeholder="Personel veya sözleşme türü ara…"
+            aria-label="Personel ara"
+          />
+        </label>
+        <div className={styles.chips} role="group" aria-label="Bordro durumu">
+          <button
+            type="button"
+            className={`${styles.chip} ${durumFiltre === '' && !preflightFiltre ? styles.chipOn : ''}`}
+            aria-pressed={durumFiltre === '' && !preflightFiltre}
+            onClick={() => { setDurumFiltre(''); setPreflightFiltre(''); setSelectedIds(new Set()); }}
+          >
+            Tümü {hakedisler.length}
+          </button>
+          {sayac.IPTAL.adet > 0 && (
+            <button
+              type="button"
+              className={`${styles.chip} ${durumFiltre === 'IPTAL' ? styles.chipOn : ''}`}
+              aria-pressed={durumFiltre === 'IPTAL'}
+              onClick={() => changeStage('IPTAL')}
+            >
+              İptal {sayac.IPTAL.adet}
+            </button>
+          )}
+          {preflightFiltre && (
+            <button type="button" className={`${styles.chip} ${styles.chipOn}`} onClick={() => setPreflightFiltre('')}>
+              Süzgeci temizle ×
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* ── Liste / Kartlar ── */}
       {loading && hakedisler.length === 0 ? (
-        <PageLoadingCard label="Bordro hazırlanıyor…" />
+        <PageLoadingCard label="Bordrolar hazırlanıyor…" />
       ) : loadError ? (
         <Alert type="error" showIcon message={loadError} action={
           <button type="button" className={styles.ghost} onClick={load}>Tekrar dene</button>
         } />
       ) : hakedisler.length === 0 ? (
         <div className={styles.empty}>
-          Bu ay için bordro yok. Aktif sözleşme varsa «Bordroları güncelle» ile oluşturulur.
+          Bu ay için bordro yok. Aktif sözleşme varsa <strong>«Güncelle»</strong> butonuyla oluşturulur.
         </div>
       ) : gorunen.length === 0 ? (
-        <div className={styles.empty}>Bu süzgeçte personel yok.</div>
+        <div className={styles.empty}>Bu süzgeçte personel bulunamadı.</div>
       ) : (
         <>
+          {/* Mobil / Tablet Kartlar */}
           <div className={styles.cards}>
-            {gorunen.map((h) => (
-              <article key={h.id} className={`${styles.card} ${selectedIds.has(h.id) ? styles.cardOn : ''}`}>
-                <div className={styles.cardTop}>
-                  {h.durum !== 'ODENDI' && h.durum !== 'IPTAL' ? (
-                    <input className={styles.check} type="checkbox" checked={selectedIds.has(h.id)} onChange={() => toggleSelect(h.id)} aria-label={`${h.personel_ad} seç`} />
-                  ) : <span className={styles.check} />}
-                  <div className={styles.who}>
-                    <Link className={styles.name} href={odemeGecmisiHref(h.personel_id, 'puantaj', yil, ay)}>
-                      {h.personel_ad}
-                    </Link>
-                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                      <span className={styles.meta}>{h.sozlesme_turu_display}</span>
-                      <BordroIbanLine iban={h.personel_iban} sahibi={h.personel_iban_sahibi} />
+            {gorunen.map((h) => {
+              const pOzel = (h.bekleyen_ozel_ders?.onayli_adet || 0) + (h.bekleyen_ozel_ders?.taslak_adet || 0) + (h.bekleyen_ozel_ders?.inceleme_adet || 0);
+              return (
+                <article key={h.id} className={`${styles.card} ${selectedIds.has(h.id) ? styles.cardOn : ''}`}>
+                  <div className={styles.cardTop}>
+                    {h.durum !== 'ODENDI' && h.durum !== 'IPTAL' ? (
+                      <input className={styles.check} type="checkbox" checked={selectedIds.has(h.id)} onChange={() => toggleSelect(h.id)} aria-label={`${h.personel_ad} seç`} />
+                    ) : <span className={styles.check} />}
+                    <div className={styles.who}>
+                      <button type="button" className={styles.nameBtn} onClick={() => openDetail(h)}>
+                        {h.personel_ad}
+                      </button>
+                      <div className={styles.tagRow}>
+                        <span className={styles.meta}>{h.sozlesme_turu_display}</span>
+                        {h.eksik_iban ? (
+                          <span className={styles.miniTagBad}>IBAN yok</span>
+                        ) : (
+                          <BordroIbanLine iban={h.personel_iban} sahibi={h.personel_iban_sahibi} />
+                        )}
+                        {pOzel > 0 && <span className={styles.miniTagWarn}>{pOzel} özel ders bekliyor</span>}
+                        {h.ay_ici_hareket && <span className={styles.miniTagInfo}>Ay içi</span>}
+                      </div>
+                    </div>
+                    <div className={styles.cardNet}>
+                      <strong>{fmtPara(h.net_hakedis)}</strong>
+                      <span className={`${styles.pill} ${durumSinif(h.durum)}`}>{h.durum_display || DURUM_AD[h.durum]}</span>
                     </div>
                   </div>
-                  <div className={styles.cardNet}>
-                    <strong>{fmtPara(h.net_hakedis)}</strong>
-                    <span className={`${styles.pill} ${durumSinif(h.durum)}`}>{h.durum_display || DURUM_AD[h.durum]}</span>
+                  <p className={styles.metaLine}>
+                    Sabit {fmtPara(h.sabit_maas)}
+                    {h.ders_basi_ucret > 0 ? ` · ${h.toplam_ders_saati || 0} sa × ${fmtKurus(h.ders_basi_ucret)}` : ''}
+                    {eklerToplam(h) > 0 ? ` · Ek ${fmtPara(eklerToplam(h))}` : ''}
+                    {h.avans > 0 ? ` · Avans ${fmtPara(h.avans)}` : ''}
+                    {h.kesintiler > 0 ? ` · Kesinti ${fmtPara(h.kesintiler)}` : ''}
+                  </p>
+                  <div className={styles.cardActions}>
+                    <button type="button" className={styles.textBtn} onClick={() => openDetail(h)}>Detay</button>
+                    {h.durum === 'HESAPLANDI' && (
+                      <button type="button" className={styles.textBtn} disabled={busy} onClick={() => handleOnayla([h.id])}>Onayla</button>
+                    )}
+                    {h.durum === 'ONAYLANDI' && (
+                      <button type="button" className={styles.textBtn} disabled={busy} onClick={() => setOdemeIds([h.id])}>Ödeme kaydet</button>
+                    )}
+                    <button type="button" className={styles.textBtn} disabled={pdfRowBusyId === h.id} onClick={() => void handlePdfTekil(h.id)}>
+                      {pdfRowBusyId === h.id ? 'PDF…' : 'PDF'}
+                    </button>
                   </div>
-                </div>
-                <p className={styles.metaLine}>
-                  Maaş {fmtPara(h.sabit_maas)}
-                  {' · '}Ders ücreti {h.ders_ucreti_toplam > 0 ? fmtPara(h.ders_ucreti_toplam) : '—'}
-                  {h.ders_basi_ucret > 0 ? ` (${h.toplam_ders_saati || 0} sa × ${fmtKurus(h.ders_basi_ucret)})` : ''}
-                  {eklerToplam(h) > 0 ? ` · Ek ${fmtPara(eklerToplam(h))}` : ''}
-                  {h.avans > 0 ? ` · Avans ${fmtPara(h.avans)}` : ''}
-                  {h.kesintiler > 0 ? ` · Kesinti ${fmtPara(h.kesintiler)}` : ''}
-                  {h.durum === 'ODENDI' ? ` · ${odemeHesapMetni(h.odeme_hesaplari, h.durum).split('\n').join(' / ')}` : ''}
-                </p>
-                <div className={styles.cardActions}>{aksiyon(h)}</div>
-              </article>
-            ))}
+                </article>
+              );
+            })}
           </div>
 
+          {/* Masaüstü Tablo */}
           <div className={styles.desk}>
             <div className={styles.tableWrap}>
               <table>
@@ -880,83 +1097,193 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
                       <input className={styles.check} type="checkbox" checked={hepsiSecili} onChange={toggleAll} aria-label="Tümünü seç" />
                     </th>
                     <th>Personel</th>
-                    <th>Net</th>
                     <th>Durum</th>
-                    <th>Hesap</th>
-                    {showDetails && (<>
-                    <th>Maaş</th>
-                    <th>Ders saat</th>
-                    <th>Birim</th>
-                    <th>Ders ücreti</th>
-                    <th>Ekler</th>
-                    <th>Avans</th>
-                    <th>Kesinti</th>
-                    </>)}
+                    <th className={styles.numCol}>Sabit</th>
+                    <th className={styles.numCol}>Ders</th>
+                    <th className={styles.numCol}>Ekler</th>
+                    <th className={styles.numCol}>Avans/Kesinti</th>
+                    <th className={styles.numCol}>Ödenecek Net</th>
                     <th>İşlem</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {gorunen.map((h) => (
-                    <tr key={h.id}>
-                      <td>
-                        {h.durum !== 'ODENDI' && h.durum !== 'IPTAL' ? (
-                          <input className={styles.check} type="checkbox" checked={selectedIds.has(h.id)} onChange={() => toggleSelect(h.id)} aria-label={`${h.personel_ad} seç`} />
-                        ) : '—'}
-                      </td>
-                      <td>
-                        <Link className={styles.name} href={odemeGecmisiHref(h.personel_id, 'puantaj', yil, ay)}>{h.personel_ad}</Link>
-                        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                          <span className={styles.meta}>{h.sozlesme_turu_display}</span>
-                          <BordroIbanLine iban={h.personel_iban} sahibi={h.personel_iban_sahibi} />
-                        </div>
-                      </td>
-                      <td className={styles.net}>{fmtPara(h.net_hakedis)}</td>
-                      <td><span className={`${styles.pill} ${durumSinif(h.durum)}`}>{h.durum_display || DURUM_AD[h.durum]}</span></td>
-                      <td className={styles.meta}>{odemeHesapMetni(h.odeme_hesaplari, h.durum).split('\n').join(' / ')}</td>
-                    {showDetails && (<>
-                      <td>{fmtPara(h.sabit_maas)}</td>
-                      <td>{h.toplam_ders_saati || '—'}</td>
-                      <td>{h.ders_basi_ucret > 0 ? fmtKurus(h.ders_basi_ucret) : <span className={styles.muted}>—</span>}</td>
-                      <td>{h.ders_ucreti_toplam > 0 ? fmtPara(h.ders_ucreti_toplam) : <span className={styles.muted}>—</span>}</td>
-                      <td>{eklerToplam(h) > 0 ? fmtPara(eklerToplam(h)) : <span className={styles.muted}>—</span>}</td>
-                      <td className={h.avans > 0 ? styles.neg : undefined}>{h.avans > 0 ? fmtPara(h.avans) : <span className={styles.muted}>—</span>}</td>
-                      <td className={h.kesintiler > 0 ? styles.neg : undefined}>{h.kesintiler > 0 ? fmtPara(h.kesintiler) : <span className={styles.muted}>—</span>}</td>
-                    </>)}
-                      <td>
-                        <div className={styles.rowActions}>{aksiyon(h)}</div>
-                      </td>
-                    </tr>
-                  ))}
+                  {gorunen.map((h) => {
+                    const pOzel = (h.bekleyen_ozel_ders?.onayli_adet || 0) + (h.bekleyen_ozel_ders?.taslak_adet || 0) + (h.bekleyen_ozel_ders?.inceleme_adet || 0);
+                    const totalDed = h.avans + h.kesintiler;
+                    return (
+                      <tr key={h.id} className={selectedIds.has(h.id) ? styles.rowSelected : undefined}>
+                        <td>
+                          {h.durum !== 'ODENDI' && h.durum !== 'IPTAL' ? (
+                            <input className={styles.check} type="checkbox" checked={selectedIds.has(h.id)} onChange={() => toggleSelect(h.id)} aria-label={`${h.personel_ad} seç`} />
+                          ) : <span className={styles.muted}>—</span>}
+                        </td>
+                        <td>
+                          <button type="button" className={styles.nameBtn} onClick={() => openDetail(h)}>
+                            {h.personel_ad}
+                          </button>
+                          <div className={styles.tagRow}>
+                            <span className={styles.meta}>{h.sozlesme_turu_display}</span>
+                            {h.eksik_iban ? (
+                              <span className={styles.miniTagBad}>IBAN yok</span>
+                            ) : (
+                              <BordroIbanLine iban={h.personel_iban} sahibi={h.personel_iban_sahibi} />
+                            )}
+                            {pOzel > 0 && <span className={styles.miniTagWarn}>{pOzel} özel ders</span>}
+                            {h.ay_ici_hareket && <span className={styles.miniTagInfo}>Ay içi</span>}
+                            {h.durum === 'ODENDI' && (
+                              <span className={styles.meta}>{odemeHesapMetni(h.odeme_hesaplari, h.durum).split('\n').join(' / ')}</span>
+                            )}
+                          </div>
+                        </td>
+                        <td>
+                          <span className={`${styles.pill} ${durumSinif(h.durum)}`}>{h.durum_display || DURUM_AD[h.durum]}</span>
+                        </td>
+                        <td className={styles.numCol}>{fmtPara(h.sabit_maas)}</td>
+                        <td className={styles.numCol}>
+                          {h.ders_ucreti_toplam > 0 ? (
+                            <>
+                              <div>{fmtPara(h.ders_ucreti_toplam)}</div>
+                              <small className={styles.subNum}>{h.toplam_ders_saati} sa</small>
+                            </>
+                          ) : (h.yoklama_ders_saati || 0) > 0 && h.ders_basi_ucret > 0 ? (
+                            <small className={styles.suggestHint}>Yoklama: {h.yoklama_ders_saati} sa</small>
+                          ) : (h.planlanan_ders_saati || 0) > 0 && h.ders_basi_ucret > 0 ? (
+                            <small className={styles.suggestHint}>Prog: {h.planlanan_ders_saati} sa</small>
+                          ) : (
+                            <span className={styles.muted}>—</span>
+                          )}
+                        </td>
+                        <td className={styles.numCol}>{eklerToplam(h) > 0 ? fmtPara(eklerToplam(h)) : <span className={styles.muted}>—</span>}</td>
+                        <td className={`${styles.numCol} ${totalDed > 0 ? styles.neg : ''}`}>{totalDed > 0 ? `−${fmtPara(totalDed)}` : <span className={styles.muted}>—</span>}</td>
+                        <td className={`${styles.numCol} ${styles.net}`}>{fmtPara(h.net_hakedis)}</td>
+                        <td>
+                          <div className={styles.rowActions}>
+                            <button type="button" className={styles.textBtn} onClick={() => openDetail(h)}>Detay</button>
+                            {h.durum === 'HESAPLANDI' && (
+                              <button type="button" className={styles.textBtn} disabled={busy} onClick={() => handleOnayla([h.id])}>Onayla</button>
+                            )}
+                            {h.durum === 'ONAYLANDI' && (
+                              <button type="button" className={styles.textBtn} disabled={busy} onClick={() => setOdemeIds([h.id])}>Öde</button>
+                            )}
+                            <button
+                              type="button"
+                              className={styles.iconActionBtn}
+                              title="Bordro fişi PDF indir"
+                              aria-label={`${h.personel_ad} bordro fişi PDF indir`}
+                              disabled={pdfRowBusyId === h.id}
+                              onClick={() => void handlePdfTekil(h.id)}
+                            >
+                              <FileDown size={15} aria-hidden />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
                 <tfoot>
-                  <tr>
-                    <td />
-                    <td>{filtreli ? 'Görünen' : 'Toplam'} ({gorunen.length})</td>
-                    <td className={styles.net}>{fmtPara(gorunen.reduce((s, h) => s + h.net_hakedis, 0))}</td>
-                    <td />
-                    <td />
-                    {showDetails && (<>
-                    <td>{fmtPara(gorunen.reduce((s, h) => s + h.sabit_maas, 0))}</td>
-                    <td>{gorunen.reduce((s, h) => s + h.toplam_ders_saati, 0).toFixed(1)}</td>
-                    <td />
-                    <td>{fmtPara(gorunen.reduce((s, h) => s + h.ders_ucreti_toplam, 0))}</td>
-                    <td>{fmtPara(gorunen.reduce((s, h) => s + eklerToplam(h), 0))}</td>
-                    <td className={styles.neg}>{fmtPara(gorunen.reduce((s, h) => s + h.avans, 0))}</td>
-                    <td>{fmtPara(gorunen.reduce((s, h) => s + h.kesintiler, 0))}</td>
-                    </>)}
-                    <td />
-                  </tr>
+                  {(() => {
+                    const footerRows = durumFiltre === 'IPTAL' ? gorunen : gorunen.filter((h) => h.durum !== 'IPTAL');
+                    const footerLabel = durumFiltre === 'IPTAL'
+                      ? `İptal toplamı (${footerRows.length})`
+                      : `Aktif toplam (${footerRows.length})`;
+                    return (
+                      <tr>
+                        <td />
+                        <td colSpan={2}>{footerLabel}</td>
+                        <td className={styles.numCol}>{fmtPara(footerRows.reduce((s, h) => s + h.sabit_maas, 0))}</td>
+                        <td className={styles.numCol}>{fmtPara(footerRows.reduce((s, h) => s + h.ders_ucreti_toplam, 0))}</td>
+                        <td className={styles.numCol}>{fmtPara(footerRows.reduce((s, h) => s + eklerToplam(h), 0))}</td>
+                        <td className={`${styles.numCol} ${styles.neg}`}>{fmtPara(footerRows.reduce((s, h) => s + h.avans + h.kesintiler, 0))}</td>
+                        <td className={`${styles.numCol} ${styles.net}`}>{fmtPara(footerRows.reduce((s, h) => s + h.net_hakedis, 0))}</td>
+                        <td />
+                      </tr>
+                    );
+                  })()}
                 </tfoot>
               </table>
             </div>
           </div>
-
-          {ozelAy > 0 && (
-            <p className={styles.hint}>
-              Bu ay bordroya aktarılan özel ders tutarı {fmtPara(ozelAy)}. Satırlar ilgili personelde «Özel ders» ile açılır; yeniden hesaplanmaz.
-            </p>
-          )}
         </>
+      )}
+
+      {/* ── Yüzen Toplu İşlem Çubuğu (Floating Bulk Dock) ── */}
+      {selectedIds.size > 0 && (
+        <div className={styles.bulkDock} role="region" aria-label="Toplu bordro işlemleri">
+          <div className={styles.bulkDockInfo}>
+            <strong>{selectedIds.size} bordro seçili</strong>
+            <span>{fmtPara(seciliNetToplam)}</span>
+          </div>
+          <div className={styles.bulkDockActions}>
+            {seciliHesap > 0 && (
+              <button
+                type="button"
+                className={styles.primary}
+                disabled={busy}
+                onClick={() => handleOnayla(secili.filter((h) => h.durum === 'HESAPLANDI').map((h) => h.id))}
+              >
+                Onayla ({seciliHesap})
+              </button>
+            )}
+            {seciliOnay > 0 && (
+              <>
+                <button
+                  type="button"
+                  className={styles.ok}
+                  disabled={busy}
+                  onClick={() => setOdemeIds(secili.filter((h) => h.durum === 'ONAYLANDI').map((h) => h.id))}
+                >
+                  Ödeme kaydet ({seciliOnay})
+                </button>
+                <button
+                  type="button"
+                  className={styles.ghost}
+                  disabled={busy}
+                  onClick={() => handleOnayGeriAl(secili.filter((h) => h.durum === 'ONAYLANDI').map((h) => h.id))}
+                >
+                  Geri al ({seciliOnay})
+                </button>
+              </>
+            )}
+            <button
+              type="button"
+              className={styles.ghost}
+              disabled={Boolean(exportBusy)}
+              onClick={() => void runExport('eft', Array.from(selectedIds))}
+            >
+              EFT Excel
+            </button>
+            <button type="button" className={styles.ghost} onClick={() => setSelectedIds(new Set())}>Temizle</button>
+          </div>
+        </div>
+      )}
+
+      {/* ── 360° Bordro Çekmecesi ── */}
+      {detailItem && (
+        <BordroDetailDrawer
+          h={detailItem}
+          returnYil={yil}
+          returnAy={ay}
+          busy={busy}
+          finansWrite={finansWrite}
+          ozelRows={ozelDetayRows}
+          ozelLoading={ozelDetayLoading}
+          ozelError={ozelError}
+          ozelUndoBusy={ozelUndoBusy}
+          pdfBusy={pdfRowBusyId === detailItem.id}
+          transferBusy={transferBusy}
+          onClose={() => setDetailId(null)}
+          onEdit={() => setEditItem(detailItem)}
+          onOpenAvans={() => void openAvans(detailItem)}
+          onOnayla={() => handleOnayla([detailItem.id])}
+          onOnayGeriAl={() => handleOnayGeriAl([detailItem.id])}
+          onOdeme={() => setOdemeIds([detailItem.id])}
+          onOdemeIptal={() => handleOdemeIptal(detailItem)}
+          onDownloadPdf={() => void handlePdfTekil(detailItem.id)}
+          onTransferOzel={() => void handleTransferOzel(detailItem.personel_id)}
+          onUndoOzel={() => handleUndoOzel(detailItem)}
+          onRetryOzel={() => void loadOzelForRow(detailItem.id)}
+        />
       )}
 
       {editItem && (
@@ -978,45 +1305,9 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
         onSuccess={(msg) => {
           showToast('ok', msg);
           setOdemeIds(null);
-          load();
+          void load();
         }}
       />
-
-      {ozelDetayId != null && (
-        <Modal open title="Özel ders satırları" width={560} footer={null} onCancel={closeOzel}>
-            <Link
-              href={`/akademik-planlama/ozel-ders-yonetimi/hakedis-takibi?yil=${yil}&ay=${ay}${ozelDetayRows[0]?.ogretmen ? `&ogretmen_id=${ozelDetayRows[0].ogretmen}` : ''}`}
-            >
-              Hakediş Takibi
-            </Link>
-            {ozelDetayLoading ? <p className={styles.hint} role="status">Yükleniyor…</p> : ozelError ? (
-              <Alert type="error" showIcon message={ozelError} action={
-                <button type="button" className={styles.ghost} onClick={() => openOzel(ozelDetayId)}>Tekrar dene</button>
-              } />
-            ) : ozelDetayRows.length === 0 ? (
-              <p className={styles.hint}>Kayıt yok.</p>
-            ) : (
-              <ul className={styles.lineList}>
-                {ozelDetayRows.map((r) => (
-                  <li key={r.id}>
-                    <div>
-                      <b>{r.ders_ad}</b>
-                      <span>{r.tarih} · {r.sure_dk} dk · {r.durum_display}</span>
-                    </div>
-                    <strong>{fmtPara(r.tutar)}</strong>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {hakedisler.find((h) => h.id === ozelDetayId)?.durum === 'HESAPLANDI' && ozelDetayRows.length > 0 && (
-              <div className={styles.sheetFoot}>
-                <button type="button" className={styles.linkDanger} onClick={geriAlOzelDers} disabled={ozelUndoBusy}>
-                  Bordrodan geri al
-                </button>
-              </div>
-            )}
-        </Modal>
-      )}
 
       {avansOpen && avansHakedis && (
         <AvansDrawer
@@ -1025,6 +1316,7 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
           rows={avanslar}
           loading={avansLoading}
           canFinansCancel={finansWrite}
+          subeId={activeSube?.id}
           onClose={() => setAvansOpen(false)}
           onSave={handleAvansEkle}
           onDelete={handleAvansSil}
@@ -1053,496 +1345,5 @@ export default function MaasBordrosuClient({ initialBordroPeriod, initialOzelDet
         }}
       />
     </div>
-  );
-}
-
-function AvansDrawer({
-  h, rows, loading, canFinansCancel, onClose, onSave, onDelete,
-}: {
-  h: Hakedis;
-  rows: AvansKaydi[];
-  loading: boolean;
-  canFinansCancel: boolean;
-  onClose: () => void;
-  onSave: (form: {
-    tarih: string;
-    tutar: number;
-    aciklama: string;
-    mahsup_yil: number;
-    mahsup_ay: number;
-    taksit_sayisi: number;
-    avans_grup_id: string;
-    gider_kategorisi_id?: number;
-    odemeler?: FinansOdemeSatiri[];
-    skip_finans?: boolean;
-    skip_finans_nedeni?: string;
-  }) => Promise<boolean>;
-  onDelete: (avans: AvansKaydi) => void;
-}) {
-  const [tarih, setTarih] = useState(dayjs().format('YYYY-MM-DD'));
-  const [tutar, setTutar] = useState('');
-  const [aciklama, setAciklama] = useState('');
-  const [mod, setMod] = useState<'toplu' | 'bol'>('toplu');
-  const [offset, setOffset] = useState(0);
-  const [taksit, setTaksit] = useState(2);
-  const [saving, setSaving] = useState(false);
-  const [finansLoading, setFinansLoading] = useState(true);
-  const [secenekler, setSecenekler] = useState<FinansOdemeSecenekleri | null>(null);
-  const [kategoriId, setKategoriId] = useState<number | ''>('');
-  const [paymentLines, setPaymentLines] = useState<PaymentLineDraft[]>([]);
-  const [skipFinans, setSkipFinans] = useState(false);
-  const [skipNedeni, setSkipNedeni] = useState('');
-  const [finansErr, setFinansErr] = useState<string | null>(null);
-  const [avansGrupId, setAvansGrupId] = useState(newAvansGroupId);
-  const railRef = useRef<HTMLDivElement>(null);
-
-  const aylar = useMemo(
-    () => Array.from({ length: 18 }, (_, i) => addMonths(h.yil, h.ay, i)),
-    [h.yil, h.ay],
-  );
-  const hedef = aylar[Math.min(offset, aylar.length - 1)];
-  const taksitSayisi = mod === 'toplu' ? 1 : taksit;
-  const tutarSayi = parseMoneyInput(tutar);
-  const plan = tutarSayi > 0 ? avansPlani(tutarSayi, hedef.yil, hedef.ay, taksitSayisi) : [];
-  const sirali = [...rows].sort((a, b) => a.mahsup_yil - b.mahsup_yil || a.mahsup_ay - b.mahsup_ay || a.id - b.id);
-
-  useEffect(() => {
-    let active = true;
-    setFinansLoading(true);
-    fetchFinansOdemeSecenekleri()
-      .then((res) => {
-        if (!active) return;
-        if (!res.success || !res.data) {
-          setFinansErr(res.error || 'Finans ödeme seçenekleri yüklenemedi.');
-          return;
-        }
-        const data = res.data;
-        setSecenekler(data);
-        const defaultKat =
-          data.gider_kategorileri.find((k) => k.ad.toLowerCase().includes('avans') || k.ad.toLowerCase().includes('maaş'))?.id ??
-          data.gider_kategorileri[0]?.id ??
-          '';
-        setKategoriId(defaultKat);
-        const defaultHesap = data.mali_hesaplar[0]?.id ?? '';
-        const ms = defaultHesap ? data.odeme_yontemleri.filter((y) => y.mali_hesap_id === defaultHesap) : [];
-        setPaymentLines([
-          {
-            key: 'avans_line_1',
-            mali_hesap_id: defaultHesap,
-            odeme_yontemi_id: ms.length === 1 ? ms[0].id : '',
-            tutar: '',
-          },
-        ]);
-      })
-      .catch(() => {
-        if (active) setFinansErr('Finans ödeme seçenekleri yüklenemedi.');
-      })
-      .finally(() => {
-        if (active) setFinansLoading(false);
-      });
-    return () => { active = false; };
-  }, []);
-
-  useEffect(() => {
-    if (paymentLines.length === 1 && tutarSayi > 0) {
-      setPaymentLines((prev) =>
-        prev.length === 1 ? [{ ...prev[0], tutar: tutarSayi.toFixed(2) }] : prev,
-      );
-    }
-  }, [tutarSayi]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    railRef.current?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
-  }, [offset]);
-
-  const modelA = Boolean(secenekler?.model_a_enabled);
-  const canPayFinance = Boolean(secenekler?.finans_write || secenekler?.finans_manage);
-  const canSkipFinance = Boolean(secenekler?.finans_manage);
-
-  async function kaydet() {
-    if (tutarSayi <= 0) return;
-    setFinansErr(null);
-    if (!secenekler) {
-      setFinansErr('Finans ödeme seçenekleri yüklenmeden avans kaydedilemez.');
-      return;
-    }
-
-    let extra: {
-      gider_kategorisi_id?: number;
-      odemeler?: FinansOdemeSatiri[];
-      skip_finans?: boolean;
-      skip_finans_nedeni?: string;
-    } = {};
-
-    if (modelA) {
-      if (skipFinans) {
-        if (skipNedeni.trim().length < 3) {
-          setFinansErr('Finans kaydı olmadan avans girmek için gerekçe yazılmalıdır.');
-          return;
-        }
-        extra = { skip_finans: true, skip_finans_nedeni: skipNedeni.trim() };
-      } else {
-        if (!canPayFinance) {
-          setFinansErr('Kasadan/bankadan avans ödemesi için finans.write yetkisi gerekir.');
-          return;
-        }
-        if (!kategoriId) {
-          setFinansErr('Gider kategorisi seçilmelidir.');
-          return;
-        }
-        const checked = validatePaymentLines(paymentLines, tutarSayi);
-        if (!checked.ok) {
-          setFinansErr(checked.error);
-          return;
-        }
-        extra = { gider_kategorisi_id: Number(kategoriId), odemeler: checked.payload };
-      }
-    }
-
-    setSaving(true);
-    const ok = await onSave({
-      tarih,
-      tutar: tutarSayi,
-      avans_grup_id: avansGrupId,
-      aciklama,
-      mahsup_yil: hedef.yil,
-      mahsup_ay: hedef.ay,
-      taksit_sayisi: taksitSayisi,
-      ...extra,
-    });
-    if (ok) {
-      setTutar('');
-      setAciklama('');
-      setMod('toplu');
-      setOffset(0);
-      setTaksit(2);
-      setSkipFinans(false);
-      setSkipNedeni('');
-      setAvansGrupId(newAvansGroupId());
-      const defaultHesap = secenekler.mali_hesaplar[0]?.id ?? '';
-      const methods = defaultHesap
-        ? secenekler.odeme_yontemleri.filter((y) => y.mali_hesap_id === defaultHesap)
-        : [];
-      setPaymentLines([{
-        key: `avans_line_${Date.now()}`,
-        mali_hesap_id: defaultHesap,
-        odeme_yontemi_id: methods.length === 1 ? methods[0].id : '',
-        tutar: '',
-      }]);
-    }
-    setSaving(false);
-  }
-
-  return (
-    <Drawer
-      open
-      title={<div>Avans <div className={styles.overlaySubtitle}>{h.personel_ad} · {AY_ADLARI[h.ay]} {h.yil}</div></div>}
-      width="min(820px, 100vw)"
-      onClose={onClose}
-      closable={!saving}
-      keyboard={!saving}
-      maskClosable={false}
-      styles={{ body: { padding: 0 }, footer: { padding: 0 } }}
-      footer={
-        <div className={styles.sheetFoot}>
-          <button type="button" className={styles.ghost} disabled={saving} onClick={onClose}>Vazgeç</button>
-          <button type="button" className={styles.primary} disabled={saving || finansLoading || !secenekler || tutarSayi <= 0} onClick={kaydet}>
-            {saving ? 'Kaydediliyor…' : 'Avansı kaydet'}
-          </button>
-        </div>
-      }
-    >
-        <div className={styles.drawerBody}>
-          <div>
-            <div className={styles.grid2}>
-              <div className={styles.field}>
-                <label>Veriliş tarihi</label>
-                <AppDatePicker
-                  value={tarih}
-                  onChange={(iso) => setTarih(iso || tarih)}
-                  allowClear={false}
-                  disableFuture
-                />
-              </div>
-              <div className={styles.field}>
-                <label htmlFor="avans-tutar">Tutar (₺)</label>
-                <input id="avans-tutar" inputMode="decimal" placeholder="0" value={tutar} onChange={(e) => setTutar(e.target.value)} />
-              </div>
-            </div>
-            <div className={styles.field} style={{ marginTop: 10 }}>
-              <label htmlFor="avans-aciklama">Açıklama</label>
-              <input id="avans-aciklama" value={aciklama} placeholder="İsteğe bağlı" onChange={(e) => setAciklama(e.target.value)} />
-            </div>
-
-            <p className={styles.groupLabel}>Ne zaman kesilsin</p>
-            <div className={styles.delay}>
-              <button type="button" className={styles.step} aria-label="Daha erken" disabled={offset === 0} onClick={() => setOffset((n) => Math.max(0, n - 1))}>−</button>
-              <div>
-                <strong>{offset === 0 ? 'Bu ay' : `${offset} ay sonra`}</strong>
-                <span>{AY_ADLARI[hedef.ay]} {hedef.yil}</span>
-              </div>
-              <button type="button" className={styles.step} aria-label="Daha ileri" disabled={offset >= aylar.length - 1} onClick={() => setOffset((n) => Math.min(aylar.length - 1, n + 1))}>+</button>
-            </div>
-            <div className={styles.monthRail} ref={railRef} role="group" aria-label="Mahsup ayı">
-              {aylar.map((a, i) => (
-                <button
-                  key={`${a.yil}-${a.ay}`}
-                  type="button"
-                  className={`${styles.monthChip} ${i === offset ? styles.monthChipOn : ''}`}
-                  onClick={() => setOffset(i)}
-                  aria-pressed={i === offset}
-                >
-                  {AY_KISA[a.ay]} {String(a.yil).slice(2)}
-                </button>
-              ))}
-            </div>
-
-            <div className={styles.modes} role="group" aria-label="Kesim şekli">
-              <button type="button" className={`${styles.mode} ${mod === 'toplu' ? styles.modeOn : ''}`} aria-pressed={mod === 'toplu'} onClick={() => setMod('toplu')}>
-                Toplu kes
-              </button>
-              <button type="button" className={`${styles.mode} ${mod === 'bol' ? styles.modeOn : ''}`} aria-pressed={mod === 'bol'} onClick={() => setMod('bol')}>
-                Aylara böl
-              </button>
-            </div>
-            {mod === 'bol' && (
-              <div className={styles.delay}>
-                <button type="button" className={styles.step} aria-label="Taksiti azalt" disabled={taksit <= 2} onClick={() => setTaksit((n) => Math.max(2, n - 1))}>−</button>
-                <div>
-                  <strong>{taksit} taksit</strong>
-                  <span>{AY_ADLARI[hedef.ay]} {hedef.yil} tarihinden itibaren</span>
-                </div>
-                <button type="button" className={styles.step} aria-label="Taksiti artır" disabled={taksit >= 24} onClick={() => setTaksit((n) => Math.min(24, n + 1))}>+</button>
-              </div>
-            )}
-            <p className={styles.hint}>
-              {mod === 'toplu'
-                ? (offset === 0
-                  ? 'Tutarın tamamı bu ayın bordrosundan düşer.'
-                  : `Tutarın tamamı ${offset} ay sonra, ${AY_ADLARI[hedef.ay]} ${hedef.yil} bordrosundan tek seferde düşer.`)
-                : `Tutar ${taksit} eşit aya bölünür. İlk kesim ${AY_ADLARI[hedef.ay]} ${hedef.yil}.`}
-            </p>
-            {plan.length > 0 && (
-              <div className={styles.plan}>
-                {plan.map((p) => (
-                  <div key={`${p.yil}-${p.ay}`}>
-                    <span>{AY_ADLARI[p.ay]} {p.yil}</span>
-                    <b>{fmtKurus(p.tutar)}</b>
-                  </div>
-                ))}
-              </div>
-            )}
-
-            {finansLoading && (
-              <p className={styles.hint}>Finans ödeme seçenekleri yükleniyor…</p>
-            )}
-            {finansErr && !secenekler && (
-              <div className="mt-3 p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-[12px]">
-                {finansErr}
-              </div>
-            )}
-            {modelA && secenekler && (
-              <div style={{ marginTop: 14, paddingTop: 12, borderTop: '1px solid #e5e7eb' }}>
-                <p className={styles.groupLabel}>Finans Çıkışı (Bugün Kasadan/Bankadan Düşülecek)</p>
-                {finansErr && (
-                  <div className="mb-2 p-2 rounded-lg bg-red-50 border border-red-200 text-red-700 text-[12px]">
-                    {finansErr}
-                  </div>
-                )}
-                {!skipFinans && (
-                  <>
-                    <div className={styles.field} style={{ marginBottom: 10 }}>
-                      <label htmlFor="avans-kategori">Gider Kategorisi</label>
-                      <PortalSelect
-                        ariaLabel="Gider Kategorisi"
-                        fullWidth
-                        size="sm"
-                        value={kategoriId}
-                        onChange={(val) => setKategoriId(val ? Number(val) : '')}
-                        placeholder="Kategori seçin…"
-                        options={[
-                          { value: '', label: 'Kategori seçin…' },
-                          ...secenekler.gider_kategorileri.map((k) => ({ value: k.id, label: k.ad })),
-                        ]}
-                      />
-                    </div>
-                    <PaymentLinesEditor
-                      expectedTotal={tutarSayi}
-                      lines={paymentLines}
-                      onChange={setPaymentLines}
-                      secenekler={secenekler}
-                      disabled={saving || !canPayFinance}
-                    />
-                  </>
-                )}
-                {canSkipFinance && (
-                  <div style={{ marginTop: 10 }}>
-                    <label className="inline-flex items-center gap-2 text-[12px] text-gray-600 cursor-pointer">
-                      <input
-                        type="checkbox"
-                        checked={skipFinans}
-                        onChange={(e) => setSkipFinans(e.target.checked)}
-                      />
-                      <span>İstisna: Finans kaydı olmadan avans gir</span>
-                    </label>
-                    {skipFinans && (
-                      <input
-                        type="text"
-                        className="mt-1.5 w-full px-2.5 py-1.5 rounded-lg border border-gray-200 text-[12px]"
-                        value={skipNedeni}
-                        onChange={(e) => setSkipNedeni(e.target.value)}
-                        placeholder="Gerekçe (zorunlu)…"
-                      />
-                    )}
-                  </div>
-                )}
-              </div>
-            )}
-          </div>
-
-          <div>
-            <p className={styles.groupLabel}>Kayıtlı avanslar ({rows.length})</p>
-            {loading ? <p className={styles.hint}>Yükleniyor…</p> : sirali.length === 0 ? (
-              <p className={styles.hint}>Henüz avans yok.</p>
-            ) : (
-              <>
-                {sirali.map((a) => (
-                  <div key={a.id} className={styles.avansItem}>
-                    <div>
-                      <b>{fmtKurus(a.tutar)}</b>
-                      <span className={styles.meta}> · {a.mahsup_ay_display} {a.mahsup_yil}</span>
-                      {a.finans_gider_id && (
-                        <span className={styles.meta}> · Finans #{a.finans_gider_id}</span>
-                      )}
-                      <div className={styles.meta}>
-                        {new Date(a.tarih).toLocaleDateString('tr-TR')}
-                        {a.aciklama ? ` — ${a.aciklama}` : ''}
-                      </div>
-                    </div>
-                    {(!a.finans_gider_id || canFinansCancel) ? (
-                      <button type="button" className={styles.textBtn} onClick={() => onDelete(a)}>
-                        {a.finans_gider_id ? 'İptal et' : 'Sil'}
-                      </button>
-                    ) : (
-                      <span className={styles.muted} title="Finans bağlantılı avansı iptal etmek için finans.write yetkisi gerekir.">
-                        İptal yetkisi yok
-                      </span>
-                    )}
-                  </div>
-                ))}
-                <p className={styles.hint}>Toplam {fmtPara(rows.reduce((s, a) => s + a.tutar, 0))}</p>
-              </>
-            )}
-          </div>
-        </div>
-    </Drawer>
-  );
-}
-
-function EditSheet({
-  h, busy, onClose, onSave, onDelete,
-}: {
-  h: Hakedis;
-  busy: boolean;
-  onClose: () => void;
-  onSave: (data: Record<string, unknown>) => void;
-  onDelete: () => void;
-}) {
-  const [dersSaati, setDersSaati] = useState(String(h.toplam_ders_saati || ''));
-  const [prim, setPrim] = useState(String(h.prim || ''));
-  const [fazlaMesai, setFazlaMesai] = useState(String(h.fazla_mesai || ''));
-  const [ekOdeme, setEkOdeme] = useState(String(h.ek_odeme || ''));
-  const [kesintiler, setKesintiler] = useState(String(h.kesintiler || ''));
-
-  function parseDecimal(value: string, fractionalDigits: number, integerDigits: number) {
-    const normalized = value.trim().replace(',', '.');
-    if (!normalized) return 0;
-    const pattern = new RegExp(`^-?\\d{1,${integerDigits}}(?:\\.\\d{1,${fractionalDigits}})?$`);
-    return pattern.test(normalized) ? Number(normalized) : NaN;
-  }
-
-  const values = {
-    toplam_ders_saati: parseDecimal(dersSaati, 1, 6),
-    prim: parseDecimal(prim, 2, 10),
-    fazla_mesai: parseDecimal(fazlaMesai, 2, 10),
-    ek_odeme: parseDecimal(ekOdeme, 2, 10),
-    kesintiler: parseDecimal(kesintiler, 2, 10),
-  };
-  const valid = values.toplam_ders_saati >= 0 && Object.values(values).every(Number.isFinite);
-  const dersUcret = Math.round(h.ders_basi_ucret * values.toplam_ders_saati * 100) / 100;
-  const ozel = h.ozel_ders_hakedis_toplam || 0;
-  const net = h.sabit_maas + dersUcret + values.prim + values.fazla_mesai + values.ek_odeme + ozel - h.avans - values.kesintiler;
-
-  return (
-    <Modal
-      open
-      width={640}
-      title={<div>{h.personel_ad}<div className={styles.overlaySubtitle}>{AY_ADLARI[h.ay]} {h.yil} · {h.sozlesme_turu_display}</div></div>}
-      closable={!busy}
-      keyboard={!busy}
-      maskClosable={false}
-      onCancel={onClose}
-      footer={
-        <div className={styles.sheetFoot}>
-          <button type="button" className={styles.linkDanger} disabled={busy} onClick={onDelete}>Bordroyu sil</button>
-          <button type="button" className={styles.ghost} disabled={busy} onClick={onClose}>Vazgeç</button>
-          <button type="button" className={styles.primary} disabled={busy || !valid} onClick={() => onSave(values)}>
-            {busy ? 'Kaydediliyor…' : 'Kaydet'}
-          </button>
-        </div>
-      }
-    >
-        <div className={styles.netBanner}><span>Tahmini net</span><strong>{valid ? fmtKurus(net) : '—'}</strong></div>
-        {!valid && <Alert type="error" showIcon message="Ders saatini bir, tutarları en fazla iki ondalık basamakla girin." />}
-        <div className={styles.sheetBody}>
-          <p className={styles.groupLabel}>Kazanç</p>
-          <div className={styles.grid2}>
-            <div className={styles.field}>
-              <label>Aylık maaş</label>
-              <div className={styles.readonly}>{fmtPara(h.sabit_maas)}</div>
-            </div>
-            <div className={styles.field}>
-              <label>Özel ders</label>
-              <div className={styles.readonly}>{ozel ? fmtPara(ozel) : '—'}</div>
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="payroll-edit-dersSaati">Ders saati</label>
-              <input id="payroll-edit-dersSaati" inputMode="decimal" value={dersSaati} onChange={(e) => setDersSaati(e.target.value)} />
-            </div>
-            <div className={styles.field}>
-              <label>Birim ders ücreti</label>
-              <div className={styles.readonly}>{h.ders_basi_ucret > 0 ? fmtKurus(h.ders_basi_ucret) : '—'}</div>
-            </div>
-            <div className={styles.field}>
-              <label>Ders ücreti</label>
-              <div className={styles.readonly}>{Number.isFinite(dersUcret) ? fmtKurus(dersUcret) : '—'}</div>
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="payroll-edit-prim">Prim</label>
-              <input id="payroll-edit-prim" inputMode="decimal" value={prim} onChange={(e) => setPrim(e.target.value)} />
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="payroll-edit-fazlaMesai">Fazla mesai</label>
-              <input id="payroll-edit-fazlaMesai" inputMode="decimal" value={fazlaMesai} onChange={(e) => setFazlaMesai(e.target.value)} />
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="payroll-edit-ekOdeme">Ek ödeme</label>
-              <input id="payroll-edit-ekOdeme" inputMode="decimal" value={ekOdeme} onChange={(e) => setEkOdeme(e.target.value)} />
-            </div>
-          </div>
-          <p className={styles.groupLabel}>Düşülecek</p>
-          <div className={styles.grid2}>
-            <div className={styles.field}>
-              <label>Avans mahsubu</label>
-              <div className={styles.readonly}>{fmtPara(h.avans)}</div>
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="payroll-edit-kesintiler">Kesintiler</label>
-              <input id="payroll-edit-kesintiler" inputMode="decimal" value={kesintiler} onChange={(e) => setKesintiler(e.target.value)} />
-            </div>
-          </div>
-          <p className={styles.hint}>Ders ücreti, saat ile sözleşmedeki birim ücretin çarpımıdır.</p>
-        </div>
-    </Modal>
   );
 }

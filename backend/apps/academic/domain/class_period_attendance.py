@@ -35,6 +35,7 @@ class ClassPeriodAttendanceSession(models.Model):
         'sinif.Sinif',
         on_delete=models.CASCADE,
         related_name='class_period_attendance_sessions',
+        db_index=False,
     )
     session_date = models.DateField(db_index=True)
     period = models.CharField(
@@ -85,6 +86,7 @@ class ClassPeriodAttendanceRecord(models.Model):
         ClassPeriodAttendanceSession,
         on_delete=models.CASCADE,
         related_name='records',
+        db_index=False,
     )
     student = models.ForeignKey(
         'ogrenci.Ogrenci',
@@ -129,6 +131,18 @@ class ClassPeriodAttendanceRecord(models.Model):
             models.UniqueConstraint(
                 fields=['session', 'student'],
                 name='unique_class_period_attendance_student',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status__in=StudentAttendanceStatus.values),
+                name='acad_period_att_rec_status_chk',
+            ),
+            models.CheckConstraint(
+                condition=(
+                    models.Q(exit_time__isnull=True)
+                    | models.Q(late_time__isnull=True)
+                    | models.Q(exit_time__gte=models.F('late_time'))
+                ),
+                name='acad_period_att_rec_exit_gte_late',
             ),
         ]
 

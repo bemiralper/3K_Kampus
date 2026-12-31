@@ -23,13 +23,6 @@ export function formatDateTR(iso: string): string {
   return `${d} ${MONTHS_TR[m - 1]} ${y}`;
 }
 
-export function formatShortTR(iso: string): string {
-  if (!iso || iso.length < 10) return iso;
-  const [, m, d] = iso.slice(0, 10).split('-').map(Number);
-  if (!m || !d) return iso;
-  return `${d} ${MONTHS_TR[m - 1].slice(0, 3)}`;
-}
-
 export function formatDateTimeTR(iso?: string | null): string {
   if (!iso) return '';
   const dt = new Date(iso);
@@ -62,8 +55,14 @@ export const DAY_STATE_LABEL: Record<string, string> = {
   partial: 'Kısmi devamsız',
   exit: 'Erken çıkış',
   excused: 'İzinli',
+  not_at_desk: 'Masada Değil',
   none: 'Kayıt yok',
 };
+
+function safeExcelCell(value: string): string {
+  const s = String(value ?? '');
+  return s && ['=', '+', '-', '@', '\t', '\r'].includes(s[0]) ? `'${s}` : s;
+}
 
 export const SEVERITY_LABEL: Record<'alarm' | 'attention' | 'none', string> = {
   alarm: 'Kritik',
@@ -76,11 +75,11 @@ export function exportStudentsExcel(
   meta: { startDate: string; endDate: string; sourceLabel: string },
 ) {
   const sheetRows = rows.map((r) => ({
-    'Öğrenci': r.student_name,
-    'Sınıf': r.sinif_name || '—',
-    'Kütüphane Salonu': r.library_name || '—',
-    'Masa': r.library_seat || '—',
-    'Koç': r.coach_name || '—',
+    'Öğrenci': safeExcelCell(r.student_name),
+    'Sınıf': safeExcelCell(r.sinif_name || '—'),
+    'Kütüphane Salonu': safeExcelCell(r.library_name || '—'),
+    'Masa': safeExcelCell(r.library_seat || '—'),
+    'Koç': safeExcelCell(r.coach_name || '—'),
     'Katılım %': r.attendance_rate ?? '',
     'Sınıf %': r.class_rate ?? '',
     'Kütüphane %': r.library_rate ?? '',
@@ -95,7 +94,7 @@ export function exportStudentsExcel(
     'Önceki 7G Devamsız': r.prev_7d_absent,
     'Trend Farkı': r.trend_delta,
     'Risk': SEVERITY_LABEL[r.severity],
-    'Son Bildirim': r.last_notification ? r.last_notification.status_label : 'Gönderilmedi',
+    'Son Bildirim': safeExcelCell(r.last_notification ? r.last_notification.status_label : 'Gönderilmedi'),
   }));
   const ws = XLSX.utils.json_to_sheet(sheetRows);
   ws['!cols'] = [

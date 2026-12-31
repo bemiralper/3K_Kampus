@@ -1,0 +1,39 @@
+.ibanBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 28px;
+  flex-shrink: 0;
+  padding: 0 8px;
+  border: 0;
+  border-radius: 6px;
+  background: #e0f2fe;
+  color: #075985;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ibanBtn:hover {
+  background: #bae6fd;
+}
+
+.ibanBtn:focus-visible {
+  outline: 2px solid #0369a1;
+  outline-offset: 2px;
+}
+
+:global(html[data-admin-theme="dark"]) .ibanBtn {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+
+:global(html[data-admin-theme="dark"]) .ibanBtn:hover {
+  background: rgba(56, 189, 248, 0.28);
+  color: #bae6fd;
+}
+
+:global(html[data-admin-theme="dark"]) .ibanBtn:focus-visible {
+  outline-color: #38bdf8;
+}

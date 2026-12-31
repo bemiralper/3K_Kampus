@@ -8,7 +8,7 @@
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  color: var(--coach-muted, #6b7a90);
+  color: var(--aura-muted, var(--coach-muted, #64748b));
 }
 
 .row {
@@ -25,9 +25,14 @@
   height: 40px;
   padding: 3px;
   border-radius: 12px;
-  border: 1px solid var(--coach-border, #e3e8f0);
-  background: var(--coach-surface, #f5f7fb);
+  border: 1px solid var(--aura-border, var(--coach-border, rgba(100, 116, 139, 0.16)));
+  background: var(--aura-surface-subtle, var(--coach-surface, rgba(241, 245, 251, 0.86)));
   min-width: 0;
+}
+
+.stepper:focus-within {
+  border-color: var(--aura-primary, var(--coach-primary, #0061a6));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--aura-primary, #0061a6) 18%, transparent);
 }
 
 .stepBtn {
@@ -39,8 +44,8 @@
   padding: 0 9px;
   border: 0;
   border-radius: 9px;
-  background: var(--coach-card, #ffffff);
-  color: var(--coach-text, #0f1b2d);
+  background: var(--aura-glass-strong, var(--coach-card, #ffffff));
+  color: var(--aura-text, var(--coach-text, #0f172a));
   font: inherit;
   font-size: 12px;
   font-weight: 700;
@@ -50,8 +55,8 @@
 }
 
 .stepBtn:hover {
-  background: var(--coach-primary-soft, #e3f0fa);
-  color: var(--coach-primary, #0262a7);
+  background: var(--aura-primary-soft, var(--coach-primary-soft, rgba(2, 98, 167, 0.1)));
+  color: var(--aura-primary, var(--coach-primary, #0061a6));
 }
 
 .input {
@@ -76,7 +81,7 @@
   border-radius: 12px;
   border: 1px solid var(--coach-border, #e3e8f0);
   background: var(--coach-card, #ffffff);
-  color: var(--coach-primary, #0262a7);
+  color: var(--coach-primary, #0061a6);
   font: inherit;
   font-size: 12.5px;
   font-weight: 700;
@@ -137,25 +142,36 @@
 
 .preset[aria-pressed="true"] {
   background: var(--coach-primary-soft, #e3f0fa);
-  border-color: var(--coach-primary, #0262a7);
-  color: var(--coach-primary, #0262a7);
+  border-color: var(--coach-primary, #0061a6);
+  color: var(--coach-primary, #0061a6);
   font-weight: 700;
 }
 
+:global([data-admin-theme="dark"]) .label,
 :global([data-coach-theme="dark"]) .label { color: #94a3b8; }
+:global([data-admin-theme="dark"]) .stepper,
 :global([data-coach-theme="dark"]) .stepper { background: #0f172a; border-color: #273549; }
+:global([data-admin-theme="dark"]) .stepBtn,
 :global([data-coach-theme="dark"]) .stepBtn { background: #1e293b; color: #f1f5f9; }
+:global([data-admin-theme="dark"]) .stepBtn:hover,
 :global([data-coach-theme="dark"]) .stepBtn:hover { background: rgba(56, 189, 248, 0.16); color: #38bdf8; }
+:global([data-admin-theme="dark"]) .input,
 :global([data-coach-theme="dark"]) .input { color: #f1f5f9; background: transparent !important; border: 0 !important; box-shadow: none !important; }
+:global([data-admin-theme="dark"]) .nowBtn,
 :global([data-coach-theme="dark"]) .nowBtn,
+:global([data-admin-theme="dark"]) .clearBtn,
 :global([data-coach-theme="dark"]) .clearBtn,
+:global([data-admin-theme="dark"]) .preset,
 :global([data-coach-theme="dark"]) .preset {
   background: #131c2b;
   border-color: #273549;
   color: #cbd5e1;
 }
+:global([data-admin-theme="dark"]) .nowBtn,
 :global([data-coach-theme="dark"]) .nowBtn { color: #38bdf8; }
+:global([data-admin-theme="dark"]) .nowBtn:hover,
 :global([data-coach-theme="dark"]) .nowBtn:hover { background: rgba(56, 189, 248, 0.14); border-color: transparent; }
+:global([data-admin-theme="dark"]) .preset[aria-pressed="true"],
 :global([data-coach-theme="dark"]) .preset[aria-pressed="true"] {
   background: rgba(56, 189, 248, 0.16);
   border-color: #38bdf8;

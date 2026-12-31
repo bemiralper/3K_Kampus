@@ -8,7 +8,7 @@ export function readBordroDonemi(query?: Query): BordroDonemi | undefined {
   const year = Number(query?.yil);
   const month = Number(query?.ay);
   if (typeof query?.yil !== 'string' || typeof query.ay !== 'string') return;
-  if (!/^\d{4}$/.test(query.yil) || !/^\d{1,2}$/.test(query.ay) || year < 1 || month < 1 || month > 12) return;
+  if (!/^\d{4}$/.test(query.yil) || !/^\d{1,2}$/.test(query.ay) || year < 2000 || month < 1 || month > 12) return;
   return { year, month };
 }
 

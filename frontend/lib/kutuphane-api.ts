@@ -43,7 +43,15 @@ export interface Library {
   dolap_sayisi: number;
   created_at: string;
   updated_at: string;
-  attendance_summary?: { open: number; closed: number; periods?: string[]; period_labels?: string[] };
+  attendance_summary?: {
+    open: number;
+    closed: number;
+    periods?: string[];
+    period_labels?: string[];
+    notify_eligible?: number;
+    notify_sent?: number;
+    notify_pending?: number;
+  };
   // Stats (get_with_stats)
   toplam_masa?: number;
   aktif_masa?: number;
@@ -176,6 +184,7 @@ export interface AttendanceSession {
   masada_degil_sayisi?: number;
   katilim_orani?: number;
   bildirim_bekleyen?: number;
+  bildirim_gonderilen?: number;
 }
 
 export interface LiveLessonInfo {

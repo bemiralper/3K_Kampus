@@ -2,8 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
-import '@/app/admin/kutuphane/salonlar/[id]/salon-detail-polish.css';
-import { CalendarRange, Bell, ClipboardList, LayoutGrid, Plus } from 'lucide-react';
+import { CalendarRange, Bell, Check, ClipboardList, LayoutGrid, Plus } from 'lucide-react';
 import {
   fetchAttendanceSessions,
   openAttendanceSession,
@@ -503,8 +502,8 @@ export default function YoklamaTab({
 
   const sortStudents = (students: any[]) => [...students].sort((a, b) => {
     if (sheetSortBy === 'desk') {
-      const nA = parseInt(a.masa_no || '') || 9999;
-      const nB = parseInt(b.masa_no || '') || 9999;
+      const nA = parseInt(a.masa_no || '', 10) || 9999;
+      const nB = parseInt(b.masa_no || '', 10) || 9999;
       if (nA !== nB) return nA - nB;
       return (a.masa_no || '').localeCompare(b.masa_no || '', 'tr');
     }
@@ -553,7 +552,7 @@ export default function YoklamaTab({
     if (isWeekly && sheetData.weekDays) {
       const P: Record<string, string> = { MORNING: 'Sabah', AFTERNOON: 'Öğle', EVENING: 'Akşam' };
       sheetData.weekDays.forEach((day) => {
-        const gunLabel = day.gunAdi.charAt(0).toUpperCase() + day.gunAdi.slice(1);
+        const gunLabel = day.gunAdi.charAt(0).toLocaleUpperCase('tr-TR') + day.gunAdi.slice(1);
         if (day.columns.length > 0) {
           day.columns.forEach((col: any) => {
             columns.push({
@@ -700,18 +699,31 @@ export default function YoklamaTab({
                     {s.katilim_orani != null && ` · %${s.katilim_orani} katılım`}
                   </span>
                   {s.toplam_kayit ? (
-                    <div className={styles.libStats}>
-                      {(s.var_sayisi ?? 0) > 0 && <span className={styles.libStatPill} data-tone="PRESENT">{s.var_sayisi} Var</span>}
-                      {(s.gec_sayisi ?? 0) > 0 && <span className={styles.libStatPill} data-tone="LATE">{s.gec_sayisi} Geç</span>}
-                      {(s.yok_sayisi ?? 0) > 0 && <span className={styles.libStatPill} data-tone="ABSENT">{s.yok_sayisi} Yok</span>}
-                      {(s.izinli_sayisi ?? 0) > 0 && <span className={styles.libStatPill} data-tone="EXCUSED">{s.izinli_sayisi} İzinli</span>}
-                      {(s.masada_degil_sayisi ?? 0) > 0 && <span className={styles.libStatPill} data-tone="NOT_AT_DESK">{s.masada_degil_sayisi} Masada Değil</span>}
-                      {(s.bildirim_bekleyen ?? 0) > 0 && (
-                        <span className={styles.libNotifyPill}>
-                          <Bell size={11} aria-hidden /> {s.bildirim_bekleyen} bildirim bekliyor
-                        </span>
+                    <>
+                      <div className={styles.libStats}>
+                        {(s.var_sayisi ?? 0) > 0 && <span className={styles.libStatPill} data-tone="PRESENT">{s.var_sayisi} Var</span>}
+                        {(s.gec_sayisi ?? 0) > 0 && <span className={styles.libStatPill} data-tone="LATE">{s.gec_sayisi} Geç</span>}
+                        {(s.yok_sayisi ?? 0) > 0 && <span className={styles.libStatPill} data-tone="ABSENT">{s.yok_sayisi} Yok</span>}
+                        {(s.izinli_sayisi ?? 0) > 0 && <span className={styles.libStatPill} data-tone="EXCUSED">{s.izinli_sayisi} İzinli</span>}
+                        {(s.masada_degil_sayisi ?? 0) > 0 && <span className={styles.libStatPill} data-tone="NOT_AT_DESK">{s.masada_degil_sayisi} Masada Değil</span>}
+                      </div>
+                      {((s.bildirim_bekleyen ?? 0) > 0 || (s.bildirim_gonderilen ?? 0) > 0) && (
+                        <div className={styles.libNotifyRow}>
+                          {(s.bildirim_bekleyen ?? 0) > 0 ? (
+                            <span className={styles.libNotifyPill}>
+                              <Bell size={12} aria-hidden />{' '}
+                              {(s.bildirim_gonderilen ?? 0) > 0
+                                ? `${s.bildirim_gonderilen} gönderildi · ${s.bildirim_bekleyen} bekliyor`
+                                : `${s.bildirim_bekleyen} bildirim bekliyor`}
+                            </span>
+                          ) : (
+                            <span className={styles.libNotifyPill} data-tone="sent">
+                              <Check size={12} aria-hidden /> {s.bildirim_gonderilen} bildirim gönderildi
+                            </span>
+                          )}
+                        </div>
                       )}
-                    </div>
+                    </>
                   ) : null}
                 </div>
                 <div className={styles.libRowActions}>
@@ -762,6 +774,7 @@ export default function YoklamaTab({
             onUpdateRecord={updateRecord}
             onSetAllStatus={setAllStatus}
             notifyStatus={notifyStatus}
+            notifyOpen={notifySheetOpen}
             onOpenNotify={() => openNotifyPreview()}
             pendingBanner={pendingBanner}
             onDismissPending={() => setPendingBanner(null)}
@@ -774,17 +787,19 @@ export default function YoklamaTab({
       )}
 
       {notifySheetOpen && detailSession && (
-        <LibraryAttendanceNotifySheet
-          key={`${detailSession.id}-${notifyInitialEvent || 'auto'}`}
-          libraryId={libraryId}
-          sessionId={detailSession.id}
-          title={`${detailSession.oturum_adi || 'Yoklama'} bildirimi`}
-          initialEvent={notifyInitialEvent}
-          initialOgrenciIds={previewOgrenciIds}
-          notifyStatus={notifyStatus}
-          onClose={() => { setNotifySheetOpen(false); setNotifyInitialEvent(undefined); setPreviewOgrenciIds(undefined); }}
-          onSent={handleNotifySent}
-        />
+        <YoklamaModalPortal>
+          <LibraryAttendanceNotifySheet
+            key={`${detailSession.id}-${notifyInitialEvent || 'auto'}`}
+            libraryId={libraryId}
+            sessionId={detailSession.id}
+            title={`${detailSession.oturum_adi || 'Yoklama'} bildirimi`}
+            initialEvent={notifyInitialEvent}
+            initialOgrenciIds={previewOgrenciIds}
+            notifyStatus={notifyStatus}
+            onClose={() => { setNotifySheetOpen(false); setNotifyInitialEvent(undefined); setPreviewOgrenciIds(undefined); }}
+            onSent={handleNotifySent}
+          />
+        </YoklamaModalPortal>
       )}
 
       <AttendanceSheetModal

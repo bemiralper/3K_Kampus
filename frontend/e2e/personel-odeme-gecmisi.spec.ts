@@ -55,7 +55,8 @@ for (const width of [390, 820, 1440]) {
     const history = page.getByRole('region', { name: 'Ödeme Geçmişi' });
     await expect(history).toBeVisible();
     expect(await history.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await history.getByRole('combobox', { name: 'Bordro durumu' }).selectOption('ODENDI');
+    await history.getByRole('combobox', { name: 'Bordro durumu' }).click();
+    await page.getByRole('option', { name: 'Ödendi', exact: true }).click();
     await expect(history.getByRole('button', { name: /Kasım 2026/ })).toHaveCount(0);
     const historyDownload = page.waitForEvent('download');
     await history.getByRole('button', { name: 'Özet PDF indir' }).click();

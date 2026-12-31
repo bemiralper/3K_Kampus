@@ -151,7 +151,7 @@ function Spark({ data, dataKey, color }: { data: YillikRaporAylik[]; dataKey: 'b
 
 export default function RaporClient() {
   const router = useRouter();
-  const { activeSube, activeEgitimYili, egitimYillari, initialized } = useKurum();
+  const { activeKurum, activeSube, activeEgitimYili, egitimYillari, initialized } = useKurum();
   const [yilId, setYilId] = useState<number | null>(null);
   const [kapsam, setKapsam] = useState<Kapsam>('yillik');
   const [donem, setDonem] = useState<'1' | '2' | 'yaz'>('1');
@@ -183,9 +183,9 @@ export default function RaporClient() {
     }
   }, [secili?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (signal?: AbortSignal) => {
     const seq = ++loadSeq.current;
-    if (!initialized || !activeSube?.id || !yilId) {
+    if (!initialized || !activeKurum?.id || !activeSube?.id || !yilId) {
       setLoading(false);
       return;
     }
@@ -203,23 +203,27 @@ export default function RaporClient() {
         kapsam,
         donem: kapsam === 'donem' ? donem : undefined,
         aylar: kapsam === 'aylar' ? aylar.join(',') : undefined,
-      });
-      if (seq !== loadSeq.current) return;
+      }, signal);
+      if (signal?.aborted || seq !== loadSeq.current) return;
       if (res.success && res.data) setRapor(res.data);
       else {
         setRapor(null);
         setError(res.error || 'Rapor yüklenemedi.');
       }
     } catch (err) {
-      if (seq !== loadSeq.current) return;
+      if (signal?.aborted || seq !== loadSeq.current) return;
       setRapor(null);
       setError(err instanceof Error ? err.message : 'Rapor yüklenemedi.');
     } finally {
-      if (seq === loadSeq.current) setLoading(false);
+      if (!signal?.aborted && seq === loadSeq.current) setLoading(false);
     }
-  }, [initialized, activeSube?.id, yilId, kapsam, donem, aylar]);
+  }, [initialized, activeKurum?.id, activeSube?.id, yilId, kapsam, donem, aylar]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
 
   const parcalar = useMemo(() => {
     if (!rapor) return [];
@@ -325,6 +329,8 @@ export default function RaporClient() {
               <button
                 key={id}
                 type="button"
+                role="tab"
+                aria-selected={kapsam === id}
                 className={`${styles.mode} ${kapsam === id ? styles.modeOn : ''}`}
                 onClick={() => chooseKapsam(id)}
               >
@@ -335,11 +341,12 @@ export default function RaporClient() {
         </div>
 
         {kapsam === 'donem' && (
-          <div className={styles.donemler}>
+          <div className={styles.donemler} role="group" aria-label="Dönem seçimi">
             {DONEMLER.map((d) => (
               <button
                 key={d.id}
                 type="button"
+                aria-pressed={donem === d.id}
                 className={`${styles.donem} ${donem === d.id ? styles.donemOn : ''}`}
                 onClick={() => setDonem(d.id)}
               >

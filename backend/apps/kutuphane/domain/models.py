@@ -484,6 +484,15 @@ class OgrenciIzin(models.Model):
             models.Index(fields=['library', 'gun']),
             models.Index(fields=['tekrar_modu', 'baslangic_tarihi']),
         ]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(bitis_tarihi__isnull=True)
+                    | models.Q(bitis_tarihi__gte=models.F('baslangic_tarihi'))
+                ),
+                name='kutuphane_izin_date_range_chk',
+            ),
+        ]
 
     def __str__(self):
         periyot = (
@@ -833,7 +842,8 @@ class AttendanceRecord(models.Model):
     attendance_session = models.ForeignKey(
         AttendanceSession, on_delete=models.CASCADE,
         related_name='kayitlar',
-        verbose_name='Yoklama Oturumu'
+        verbose_name='Yoklama Oturumu',
+        db_index=False,
     )
     ogrenci_id = models.IntegerField('Öğrenci ID')
     seat = models.ForeignKey(
@@ -864,7 +874,6 @@ class AttendanceRecord(models.Model):
         verbose_name_plural = 'Yoklama Kayıtları'
         ordering = ['ogrenci_id']
         indexes = [
-            models.Index(fields=['attendance_session', 'ogrenci_id']),
             models.Index(fields=['ogrenci_id', 'durum']),
         ]
         constraints = [
@@ -925,6 +934,7 @@ class AttendanceNotificationLog(models.Model):
         AttendanceSession,
         on_delete=models.CASCADE,
         related_name='bildirim_loglari',
+        db_index=False,
     )
     attendance_record = models.ForeignKey(
         AttendanceRecord,

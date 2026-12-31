@@ -59,6 +59,20 @@ export default function StudentTrackingTable({
     setVisibleLimit(PAGE_SIZE);
   }, [activeTab, query, sortKey, sortDir]);
 
+  useEffect(() => {
+    const valid = new Set(students.map((s) => s.student_id));
+    setSelectedIds((prev) => {
+      if (!prev.size) return prev;
+      let changed = false;
+      const next = new Set<number>();
+      prev.forEach((id) => {
+        if (valid.has(id)) next.add(id);
+        else changed = true;
+      });
+      return changed ? next : prev;
+    });
+  }, [students]);
+
   const tabCounts = useMemo(() => {
     const threshold = Math.max(2, consecutiveThreshold || 2);
     let alarm = 0;
@@ -106,8 +120,9 @@ export default function StudentTrackingTable({
 
   const visibleRows = useMemo(() => filtered.slice(0, visibleLimit), [filtered, visibleLimit]);
   const remainingCount = Math.max(0, filtered.length - visibleRows.length);
-  const visibleIds = useMemo(() => filtered.map((s) => s.student_id), [filtered]);
+  const visibleIds = useMemo(() => visibleRows.map((s) => s.student_id), [visibleRows]);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
+  const someVisibleSelected = !allVisibleSelected && visibleIds.some((id) => selectedIds.has(id));
   const selectedStudents = useMemo(
     () => students.filter((s) => selectedIds.has(s.student_id)),
     [selectedIds, students],
@@ -143,6 +158,11 @@ export default function StudentTrackingTable({
   const renderSortIcon = (key: SortKey) => {
     if (sortKey !== key) return <ArrowUpDown size={12} aria-hidden />;
     return sortDir === 'asc' ? <ArrowUp size={12} aria-hidden /> : <ArrowDown size={12} aria-hidden />;
+  };
+
+  const getAriaSort = (key: SortKey): 'ascending' | 'descending' | 'none' => {
+    if (sortKey !== key) return 'none';
+    return sortDir === 'asc' ? 'ascending' : 'descending';
   };
 
   return (
@@ -209,28 +229,29 @@ export default function StudentTrackingTable({
                     type="checkbox"
                     className={styles.checkInput}
                     checked={allVisibleSelected}
+                    ref={(el) => { if (el) el.indeterminate = someVisibleSelected; }}
                     onChange={toggleAllVisible}
-                    aria-label="Tümünü seç"
+                    aria-label="Görünen satırların tümünü seç"
                   />
                 </th>
                 <th>Öğrenci</th>
                 <th>Son 14 gün</th>
-                <th>
+                <th aria-sort={getAriaSort('attendance_rate')}>
                   <button type="button" className={styles.sortBtn} data-active={sortKey === 'attendance_rate'} onClick={() => toggleSort('attendance_rate')}>
                     Katılım {renderSortIcon('attendance_rate')}
                   </button>
                 </th>
-                <th>
+                <th aria-sort={getAriaSort('absent_days')}>
                   <button type="button" className={styles.sortBtn} data-active={sortKey === 'absent_days'} onClick={() => toggleSort('absent_days')}>
                     Yok {renderSortIcon('absent_days')}
                   </button>
                 </th>
-                <th className={styles.colLate}>
+                <th className={styles.colLate} aria-sort={getAriaSort('late_days')}>
                   <button type="button" className={styles.sortBtn} data-active={sortKey === 'late_days'} onClick={() => toggleSort('late_days')}>
                     Geç {renderSortIcon('late_days')}
                   </button>
                 </th>
-                <th className={styles.colTrend}>
+                <th className={styles.colTrend} aria-sort={getAriaSort('trend_delta')}>
                   <button type="button" className={styles.sortBtn} data-active={sortKey === 'trend_delta'} onClick={() => toggleSort('trend_delta')}>
                     7G Trend {renderSortIcon('trend_delta')}
                   </button>
@@ -249,7 +270,15 @@ export default function StudentTrackingTable({
                   <tr
                     key={s.student_id}
                     data-selected={selected}
+                    tabIndex={0}
                     onClick={() => onOpenStudent(s)}
+                    onKeyDown={(e) => {
+                      if (e.target !== e.currentTarget) return;
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault();
+                        onOpenStudent(s);
+                      }
+                    }}
                   >
                     <td className={styles.checkCell} onClick={(e) => e.stopPropagation()}>
                       <input

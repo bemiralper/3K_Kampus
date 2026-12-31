@@ -11,25 +11,27 @@
 }
 
 .modal {
-  --m-ink: #0f1b2d;
-  --m-mute: #64748b;
-  --m-line: #e3e8f0;
-  --m-soft: #f5f7fb;
-  --m-card: #ffffff;
-  --m-primary: #5446dc;
-  --m-primary-dark: #4338ca;
-  --m-primary-soft: #eeecfc;
+  --m-ink: var(--aura-text, var(--coach-text, #0f172a));
+  --m-mute: var(--aura-muted, var(--coach-muted, #64748b));
+  --m-line: var(--aura-border, var(--coach-border, rgba(100, 116, 139, 0.16)));
+  --m-soft: var(--aura-surface-subtle, rgba(241, 245, 251, 0.86));
+  --m-card: var(--aura-glass-strong, rgba(255, 255, 255, 0.96));
+  --m-primary: var(--aura-primary, var(--coach-primary, #0061a6));
+  --m-primary-dark: var(--aura-primary-dark, var(--coach-primary-dark, #004e87));
+  --m-primary-soft: var(--aura-primary-soft, var(--coach-primary-soft, rgba(2, 98, 167, 0.1)));
   --m-bad: #e5484d;
   --m-bad-soft: #fde8e8;
   width: min(520px, 100%);
   max-height: min(88vh, 760px);
   display: flex;
   flex-direction: column;
-  border-radius: 20px;
-  border: 1px solid var(--m-line);
+  border-radius: 22px;
+  border: 1px solid var(--aura-glass-border, rgba(255, 255, 255, 0.96));
   background: var(--m-card);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   color: var(--m-ink);
-  box-shadow: 0 28px 70px rgba(11, 18, 32, 0.34);
+  box-shadow: 0 28px 70px rgba(11, 18, 32, 0.28);
   overflow: hidden;
   font-family: inherit;
 }
@@ -61,8 +63,9 @@
   width: 38px;
   height: 38px;
   border-radius: 12px;
-  background: var(--m-primary-soft);
-  color: var(--m-primary);
+  background: var(--ui-active-bg, linear-gradient(135deg, #0061a6 0%, #0284c7 100%));
+  color: var(--ui-active-text, #ffffff);
+  box-shadow: var(--ui-active-shadow, 0 8px 18px -10px rgba(0, 97, 166, 0.56));
   flex-shrink: 0;
 }
 
@@ -210,7 +213,7 @@
 .searchWrap:focus-within {
   border-color: var(--m-primary);
   background: var(--m-card);
-  box-shadow: 0 0 0 3px rgba(84, 70, 220, 0.12);
+  box-shadow: 0 0 0 3px rgba(0, 97, 166, 0.14);
 }
 
 .studentList {
@@ -242,7 +245,7 @@
   cursor: pointer;
   transition: background .12s ease, color .12s ease;
 }
-.studentOption:hover { background: rgba(84, 70, 220, 0.08); }
+.studentOption:hover { background: rgba(0, 97, 166, 0.08); }
 .studentOption[aria-pressed="true"] {
   background: var(--m-card);
   color: var(--m-primary);
@@ -284,7 +287,7 @@
   outline: none;
   border-color: var(--m-primary);
   background: var(--m-card);
-  box-shadow: 0 0 0 3px rgba(84, 70, 220, 0.12);
+  box-shadow: 0 0 0 3px rgba(0, 97, 166, 0.14);
 }
 
 .seg {
@@ -422,13 +425,14 @@
 .btnSecondary:hover:not(:disabled) { background: var(--m-soft); border-color: #cbd5e1; }
 
 .btnPrimary {
-  border: 1px solid var(--m-primary);
-  background: var(--m-primary);
-  color: #ffffff;
+  border: 1px solid transparent;
+  background: var(--ui-active-bg, linear-gradient(135deg, #0061a6 0%, #0284c7 100%));
+  color: var(--ui-active-text, #ffffff);
+  box-shadow: var(--ui-active-shadow, 0 8px 18px -10px rgba(0, 97, 166, 0.56));
 }
 .btnPrimary:hover:not(:disabled) {
-  background: var(--m-primary-dark);
-  border-color: var(--m-primary-dark);
+  background: var(--ui-active-bg-hover, linear-gradient(135deg, #00508a 0%, #0272ad 100%));
+  border-color: transparent;
 }
 .btnSecondary:disabled, .btnPrimary:disabled {
   opacity: 0.55;
@@ -445,40 +449,49 @@
 }
 
 /* ---------- Dark Mode ---------- */
+:global([data-admin-theme="dark"]) .modal,
 :global([data-coach-theme="dark"]) .modal {
   --m-ink: #f1f5f9;
   --m-mute: #94a3b8;
-  --m-line: #273549;
-  --m-soft: #0f172a;
-  --m-card: #131c2b;
-  --m-primary: #818cf8;
-  --m-primary-dark: #6366f1;
-  --m-primary-soft: rgba(129, 140, 248, 0.16);
+  --m-line: var(--aura-border, rgba(148, 163, 184, 0.16));
+  --m-soft: rgba(15, 23, 42, 0.72);
+  --m-card: var(--aura-glass-strong, rgba(24, 33, 52, 0.94));
+  --m-primary: #38bdf8;
+  --m-primary-dark: #0284c7;
+  --m-primary-soft: rgba(56, 189, 248, 0.16);
   --m-bad: #fb7185;
   --m-bad-soft: rgba(244, 63, 94, 0.16);
+  border-color: var(--aura-glass-border, rgba(255, 255, 255, 0.09));
 }
+:global([data-admin-theme="dark"]) .input,
 :global([data-coach-theme="dark"]) .input {
   color-scheme: dark;
 }
+:global([data-admin-theme="dark"]) .segBtn[aria-pressed="true"],
 :global([data-coach-theme="dark"]) .segBtn[aria-pressed="true"],
+:global([data-admin-theme="dark"]) .studentOption[aria-pressed="true"],
 :global([data-coach-theme="dark"]) .studentOption[aria-pressed="true"] {
   background: #1e293b;
-  color: #c7d2fe;
+  color: #7dd3fc;
 }
+:global([data-admin-theme="dark"]) .infoBox,
 :global([data-coach-theme="dark"]) .infoBox {
   background: rgba(56, 189, 248, 0.12);
   border-color: rgba(56, 189, 248, 0.28);
   color: #bae6fd;
 }
+:global([data-admin-theme="dark"]) .foot,
 :global([data-coach-theme="dark"]) .foot {
   background: #0f172a;
 }
+:global([data-admin-theme="dark"]) .btnPrimary,
 :global([data-coach-theme="dark"]) .btnPrimary {
-  background: #5446dc;
-  border-color: #5446dc;
+  background: var(--ui-active-bg, linear-gradient(135deg, #0284c7 0%, #0ea5e9 100%));
+  border-color: transparent;
   color: #ffffff;
 }
+:global([data-admin-theme="dark"]) .btnPrimary:hover:not(:disabled),
 :global([data-coach-theme="dark"]) .btnPrimary:hover:not(:disabled) {
-  background: #6355ea;
-  border-color: #6355ea;
+  background: var(--ui-active-bg-hover, linear-gradient(135deg, #0369a1 0%, #0284c7 100%));
+  border-color: transparent;
 }

@@ -50,6 +50,18 @@ STATUS_DELIVERY_LABELS = {
 }
 
 
+_TR_ALPHA = {
+    ch: idx for idx, ch in enumerate(
+        'abcçdefgğhıijklmnoöprsştuüvyz0123456789'
+    )
+}
+
+
+def _tr_sort_key(text: str) -> tuple:
+    low = (text or '').replace('İ', 'i').replace('I', 'ı').lower()
+    return tuple((0, _TR_ALPHA[ch]) if ch in _TR_ALPHA else (1, ord(ch)) for ch in low)
+
+
 def _short_date_label(d: date) -> str:
     return f'{d.day} {MONTH_SHORT_TR[d.month]}'
 
@@ -97,7 +109,10 @@ def _last_notification_map(
             created_at__date__gte=since_date,
         )
         .filter(
-            Q(source_module__in=('devamsizlik', 'yoklama', 'kutuphane_yoklama', 'sinif_yoklama'))
+            Q(source_module__in=(
+                'devamsizlik', 'yoklama', 'kutuphane_yoklama', 'sinif_yoklama',
+                'yoklama_bildirim', 'akademik_yoklama', 'yoklama_gunluk',
+            ))
             | Q(source_ref_id__startswith='takvim:')
         )
         .filter(
@@ -203,11 +218,14 @@ def _load_raw_records(
             _normalize_period(period), str(sinif_id or ''), late_time, exit_time, sinif_ad or '',
         ))
 
+    from apps.academic.domain.lesson_session import SessionStatus
+
     lesson_qs = LessonAttendanceRecord.objects.filter(
         student_id__in=student_ids,
+        session__is_active=True,
         session__session_date__gte=start,
         session__session_date__lte=end,
-    )
+    ).exclude(session__status=SessionStatus.CANCELLED)
     if scope.term_id:
         lesson_qs = lesson_qs.filter(session__term_id=scope.term_id)
     elif scope.year_id:
@@ -285,9 +303,9 @@ def build_attendance_analytics(
             coaches_opt[int(co['id'])] = co['name']
 
     filter_options = {
-        'classes': [{'id': k, 'name': v} for k, v in sorted(classes_opt.items(), key=lambda x: x[1])],
-        'libraries': [{'id': k, 'name': v} for k, v in sorted(libraries_opt.items(), key=lambda x: x[1])],
-        'coaches': [{'id': k, 'name': v} for k, v in sorted(coaches_opt.items(), key=lambda x: x[1])],
+        'classes': [{'id': k, 'name': v} for k, v in sorted(classes_opt.items(), key=lambda x: _tr_sort_key(x[1]))],
+        'libraries': [{'id': k, 'name': v} for k, v in sorted(libraries_opt.items(), key=lambda x: _tr_sort_key(x[1]))],
+        'coaches': [{'id': k, 'name': v} for k, v in sorted(coaches_opt.items(), key=lambda x: _tr_sort_key(x[1]))],
     }
 
     # Öğrenci bazlı sınıf / kütüphane / koç süzgeci
@@ -362,13 +380,21 @@ def build_attendance_analytics(
             if code == 'NOT_AT_DESK':
                 per_student_not_at_desk[sid] += 1
 
-            kl_name = (class_map.get(sid) or {}).get('name') or 'Sınıf yok'
+            if rec_src == 'class':
+                kl_id = (class_map.get(sid) or {}).get('id')
+                kl_name = place_name or (class_map.get(sid) or {}).get('name') or 'Sınıf yok'
+                kl_key = f'id:{_place_id or kl_id}' if (_place_id or kl_id) else f'name:{kl_name}'
+                _bump_counter(class_rec_counters[kl_key], code)
+            else:
+                lb_id = (library_map.get(sid) or {}).get('id')
+                lb_name = place_name or (library_map.get(sid) or {}).get('name')
+                if _place_id or lb_id or lb_name:
+                    lb_key = f'id:{_place_id or lb_id}' if (_place_id or lb_id) else f'name:{lb_name}'
+                    _bump_counter(lib_rec_counters[lb_key], code)
+            co_id = (coach_map.get(sid) or {}).get('id')
             co_name = (coach_map.get(sid) or {}).get('name') or 'Koç yok'
-            _bump_counter(class_rec_counters[kl_name], code)
-            _bump_counter(coach_rec_counters[co_name], code)
-            lb_name = (library_map.get(sid) or {}).get('name')
-            if lb_name:
-                _bump_counter(lib_rec_counters[lb_name], code)
+            co_key = f'id:{co_id}' if co_id else f'name:{co_name}'
+            _bump_counter(coach_rec_counters[co_key], code)
 
             day_flags_by_student[sid][day].apply(
                 code,
@@ -539,7 +565,8 @@ def build_attendance_analytics(
             (by_class_meta, kl.get('id'), kl.get('name') or 'Sınıf yok'),
             (by_coach_meta, co.get('id'), co.get('name') or 'Koç yok'),
         ):
-            item = bucket.setdefault(meta_name, {
+            meta_key = f'id:{meta_id}' if meta_id else f'name:{meta_name}'
+            item = bucket.setdefault(meta_key, {
                 'id': meta_id, 'name': meta_name, 'students': 0,
                 'absent_days': 0, 'late_days': 0, 'alarm': 0, 'attention': 0,
             })
@@ -551,7 +578,8 @@ def build_attendance_analytics(
             elif severity == 'attention':
                 item['attention'] += 1
         if lb.get('name'):
-            item = by_lib_meta.setdefault(lb['name'], {
+            lb_key = f"id:{lb.get('id')}" if lb.get('id') else f"name:{lb['name']}"
+            item = by_lib_meta.setdefault(lb_key, {
                 'id': lb.get('id'), 'name': lb['name'], 'students': 0,
                 'absent_days': 0, 'late_days': 0, 'alarm': 0, 'attention': 0,
             })
@@ -607,14 +635,14 @@ def build_attendance_analytics(
             -r['consecutive_absent'],
             -r['absent_days'],
             -r['late_days'],
-            r['student_name'].lower(),
+            _tr_sort_key(r['student_name']),
         )
     )
 
     def _build_breakdown(meta_map: dict[str, dict[str, Any]], rec_map: dict[str, dict[str, int]]):
         out = []
-        for name, meta in meta_map.items():
-            rec = _finalize_counter(rec_map.get(name) or _empty_counter())
+        for meta_key, meta in meta_map.items():
+            rec = _finalize_counter(rec_map.get(meta_key) or _empty_counter())
             out.append({
                 **meta,
                 'total_records': rec['total'],
@@ -626,7 +654,7 @@ def build_attendance_analytics(
         out.sort(key=lambda x: (
             (100.0 if x['rate'] is None else x['rate']),
             -x['absent_days'],
-            x['name'].lower(),
+            _tr_sort_key(x['name']),
         ))
         return out
 

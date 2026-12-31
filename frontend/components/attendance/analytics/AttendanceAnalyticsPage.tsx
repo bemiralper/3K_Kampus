@@ -7,8 +7,8 @@ import {
   ArrowDownRight,
   ArrowLeft,
   ArrowUpRight,
+  BarChart3,
   Bell,
-  CalendarDays,
   CheckCircle2,
   ClipboardCheck,
   Clock,
@@ -17,7 +17,8 @@ import {
   TrendingDown,
   X,
 } from 'lucide-react';
-import { trapFocus, useEscape } from '@/components/attendance/AttendanceNotifySheet';
+import AppDatePicker from '@/components/ui/AppDatePicker';
+import { trapFocus, useEscape, useRestoreFocus } from '@/components/attendance/AttendanceNotifySheet';
 import {
   downloadAttendanceCalendarPdf,
   fetchAttendanceAnalytics,
@@ -28,8 +29,8 @@ import {
   type AttendanceAnalyticsStudent,
   type ParentReportResult,
 } from '@/lib/coaching-api';
+import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
 import { useKurum } from '@/lib/contexts/KurumContext';
-import DropdownSelect from '@/components/attendance/DropdownSelect';
 import {
   BreakdownCard,
   DailyTrendCard,
@@ -73,27 +74,55 @@ export default function AttendanceAnalyticsPage({
   const [coachId, setCoachId] = useState('');
   const [tableTab, setTableTab] = useState<TrackingTab>('all');
   const [urlHydrated, setUrlHydrated] = useState(false);
+  const pendingStudentIdRef = useRef<number | null>(null);
 
   useEffect(() => {
-    const sp = new URLSearchParams(window.location.search);
-    const r = sp.get('range');
-    const sd = sp.get('start_date');
-    const ed = sp.get('end_date');
-    const src = sp.get('source');
-    const cid = sp.get('class_id');
-    const lid = sp.get('library_id');
-    const coid = sp.get('coach_id');
-    const t = sp.get('tab');
-    if (r === 'today' || r === '7d' || r === '30d' || r === 'term' || r === 'custom') setPreset(r);
-    else if (r === 'all') setPreset('term');
-    if (sd && /^\d{4}-\d{2}-\d{2}$/.test(sd)) setCustomStart(sd);
-    if (ed && /^\d{4}-\d{2}-\d{2}$/.test(ed)) setCustomEnd(ed);
-    if (src === 'all' || src === 'class' || src === 'library') setSource(src);
-    if (cid) setClassId(cid);
-    if (lid) setLibraryId(lid);
-    if (coid) setCoachId(coid);
-    if (t === 'all' || t === 'alarm' || t === 'consecutive' || t === 'rising' || t === 'lib_gap' || t === 'pending') setTableTab(t);
+    const syncFromUrl = () => {
+      const sp = new URLSearchParams(window.location.search);
+      const r = sp.get('range');
+      const m = sp.get('mode');
+      const dt = sp.get('date');
+      const sd = sp.get('start_date');
+      const ed = sp.get('end_date');
+      const src = sp.get('source');
+      const cid = sp.get('class_id');
+      const lid = sp.get('library_id');
+      const coid = sp.get('coach_id');
+      const t = sp.get('tab');
+      const stRaw = sp.get('student');
+      const stId = stRaw && /^\d+$/.test(stRaw) ? Number(stRaw) : null;
+      pendingStudentIdRef.current = stId && stId > 0 ? stId : null;
+
+      const validDt = dt && /^\d{4}-\d{2}-\d{2}$/.test(dt) ? dt : null;
+      if (r === 'today' || r === '7d' || r === '30d' || r === 'term' || r === 'custom') setPreset(r);
+      else if (r === 'all') setPreset('term');
+      else if (m === 'today' && validDt) {
+        setPreset('custom');
+        setCustomStart(validDt);
+        setCustomEnd(validDt);
+      } else if (m === 'today') {
+        setPreset('today');
+      } else if (validDt) {
+        setPreset('custom');
+        setCustomStart(stId ? shiftISO(validDt, -29) : validDt);
+        setCustomEnd(validDt);
+      } else {
+        setPreset('30d');
+      }
+      if (sd && /^\d{4}-\d{2}-\d{2}$/.test(sd)) setCustomStart(sd);
+      if (ed && /^\d{4}-\d{2}-\d{2}$/.test(ed)) setCustomEnd(ed);
+      if (src === 'all' || src === 'class' || src === 'library') setSource(src);
+      else setSource('all');
+      setClassId(cid || '');
+      setLibraryId(lid || '');
+      setCoachId(coid || '');
+      if (t === 'all' || t === 'alarm' || t === 'consecutive' || t === 'rising' || t === 'lib_gap' || t === 'pending') setTableTab(t);
+      else setTableTab('all');
+    };
+    syncFromUrl();
     setUrlHydrated(true);
+    window.addEventListener('popstate', syncFromUrl);
+    return () => window.removeEventListener('popstate', syncFromUrl);
   }, []);
 
   useEffect(() => {
@@ -136,7 +165,22 @@ export default function AttendanceAnalyticsPage({
   const [bulkError, setBulkError] = useState('');
 
   const reqSeq = useRef(0);
+  const bulkSeq = useRef(0);
+  const prevContextKeyRef = useRef<string | null>(null);
   const tableRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const prev = prevContextKeyRef.current;
+    prevContextKeyRef.current = contextKey;
+    if (!prev || prev === contextKey || prev.includes('undefined')) return;
+    setDrawerStudent(null);
+    setBulkTargets(null);
+    setBulkPreview(null);
+    setBulkError('');
+    setClassId('');
+    setLibraryId('');
+    setCoachId('');
+  }, [contextKey]);
 
   const showToast = useCallback((msg: string) => {
     setToast(msg);
@@ -169,6 +213,12 @@ export default function AttendanceAnalyticsPage({
         return;
       }
       setData(res.data);
+      const pendingId = pendingStudentIdRef.current;
+      if (pendingId) {
+        const target = res.data.students.find((s) => s.student_id === pendingId);
+        pendingStudentIdRef.current = null;
+        if (target) setDrawerStudent(target);
+      }
     } catch {
       if (seq === reqSeq.current) setError('Analiz verileri yüklenemedi.');
     } finally {
@@ -233,6 +283,7 @@ export default function AttendanceAnalyticsPage({
 
   const openBulkNotify = async (rows: AttendanceAnalyticsStudent[]) => {
     if (!data || !rows.length) return;
+    const seq = ++bulkSeq.current;
     const capped = rows.slice(0, 10);
     setBulkSelectedTotal(rows.length);
     setBulkTargets(capped);
@@ -247,15 +298,16 @@ export default function AttendanceAnalyticsPage({
         include_student: false,
         dry_run: true,
       });
+      if (seq !== bulkSeq.current) return;
       if (!res.success || !res.data) {
         setBulkError(res.error || 'Önizleme alınamadı.');
         return;
       }
       setBulkPreview(res.data);
     } catch {
-      setBulkError('Önizleme alınamadı.');
+      if (seq === bulkSeq.current) setBulkError('Önizleme alınamadı.');
     } finally {
-      setBulkBusy(false);
+      if (seq === bulkSeq.current) setBulkBusy(false);
     }
   };
 
@@ -275,7 +327,17 @@ export default function AttendanceAnalyticsPage({
         setBulkError(res.error || 'Gönderim başarısız.');
         return;
       }
-      showToast(`${res.data.queued ?? 0} veli raporu sıraya alındı.`);
+      const queued = res.data.queued ?? 0;
+      if (queued === 0) {
+        const reason = res.data.failed
+          ? `${res.data.failed} gönderim başarısız oldu.`
+          : res.data.already_sent
+            ? 'Seçilen öğrencilerin raporu daha önce gönderilmiş.'
+            : 'Hiçbir veli raporu sıraya alınamadı.';
+        setBulkError(reason);
+        return;
+      }
+      showToast(`${queued} veli raporu sıraya alındı.`);
       setBulkTargets(null);
       setBulkPreview(null);
       void loadAnalytics();
@@ -304,18 +366,23 @@ export default function AttendanceAnalyticsPage({
 
   return (
     <div className={styles.page}>
-      <header className={styles.topHeader}>
-        <div className={styles.topHeading}>
-          <h1>Devam Analizi</h1>
-          <p>{periodSubtitle}</p>
-        </div>
-        <div className={styles.topActions}>
-          <button type="button" className={styles.btn} disabled={!data?.students.length} onClick={() => handleExport()}>
-            <Download size={15} aria-hidden /> Excel indir
-          </button>
-          <Link href={yoklamaHref} className={styles.btnPrimary}>
-            <ClipboardCheck size={15} aria-hidden /> Günlük Yoklama
-          </Link>
+      <header className={styles.hero}>
+        <div className={styles.heroTop}>
+          <div className={styles.heroLeft}>
+            <span className={styles.heroIcon} aria-hidden><BarChart3 size={20} /></span>
+            <div className={styles.heroText}>
+              <h1 className={styles.heroTitle}>Devam Analizi</h1>
+              <p className={styles.heroSub}>{periodSubtitle}</p>
+            </div>
+          </div>
+          <div className={styles.heroActions}>
+            <button type="button" className={styles.btn} disabled={!data?.students.length} onClick={() => handleExport()}>
+              <Download size={15} aria-hidden /> Excel indir
+            </button>
+            <Link href={yoklamaHref} className={styles.btnPrimary}>
+              <ClipboardCheck size={15} aria-hidden /> Günlük Yoklama
+            </Link>
+          </div>
         </div>
       </header>
 
@@ -343,23 +410,28 @@ export default function AttendanceAnalyticsPage({
         {preset === 'custom' && (
           <>
             <div className={styles.customDates}>
-              <CalendarDays size={14} aria-hidden />
-              <input
-                type="date"
-                aria-label="Başlangıç tarihi"
-                value={customStart}
-                max={customEnd}
-                onChange={(e) => { if (e.target.value) setCustomStart(e.target.value); }}
-              />
+              <div className={styles.datePickWrap}>
+                <AppDatePicker
+                  size="small"
+                  ariaLabel="Başlangıç tarihi"
+                  allowClear={false}
+                  maxDate={customEnd}
+                  value={customStart}
+                  onChange={(iso) => { if (iso) setCustomStart(iso); }}
+                />
+              </div>
               <span>–</span>
-              <input
-                type="date"
-                aria-label="Bitiş tarihi"
-                value={customEnd}
-                min={customStart}
-                max={today}
-                onChange={(e) => { if (e.target.value) setCustomEnd(e.target.value); }}
-              />
+              <div className={styles.datePickWrap}>
+                <AppDatePicker
+                  size="small"
+                  ariaLabel="Bitiş tarihi"
+                  allowClear={false}
+                  minDate={customStart}
+                  maxDate={today}
+                  value={customEnd}
+                  onChange={(iso) => { if (iso) setCustomEnd(iso); }}
+                />
+              </div>
             </div>
             <button type="button" className={styles.btnGhost} onClick={() => setPreset('30d')}>
               <ArrowLeft size={13} aria-hidden /> 30 güne dön
@@ -383,37 +455,46 @@ export default function AttendanceAnalyticsPage({
 
         <div className={styles.filterDrops}>
           {(filterOpts?.classes?.length ?? 0) > 0 && (
-            <DropdownSelect
-              ariaLabel="Sınıf filtresi"
-              value={classId}
-              options={[
-                { value: '', label: 'Tüm sınıflar' },
-                ...(filterOpts?.classes ?? []).map((c) => ({ value: String(c.id), label: c.name })),
-              ]}
-              onChange={setClassId}
-            />
+            <div className={styles.filterDropWrap}>
+              <AuraSelect
+                size="sm"
+                ariaLabel="Sınıf filtresi"
+                value={classId}
+                options={[
+                  { value: '', label: 'Tüm sınıflar' },
+                  ...(filterOpts?.classes ?? []).map((c) => ({ value: String(c.id), label: c.name })),
+                ]}
+                onChange={setClassId}
+              />
+            </div>
           )}
           {(filterOpts?.libraries?.length ?? 0) > 0 && (
-            <DropdownSelect
-              ariaLabel="Salon filtresi"
-              value={libraryId}
-              options={[
-                { value: '', label: 'Tüm salonlar' },
-                ...(filterOpts?.libraries ?? []).map((l) => ({ value: l.id, label: l.name })),
-              ]}
-              onChange={setLibraryId}
-            />
+            <div className={styles.filterDropWrap}>
+              <AuraSelect
+                size="sm"
+                ariaLabel="Salon filtresi"
+                value={libraryId}
+                options={[
+                  { value: '', label: 'Tüm salonlar' },
+                  ...(filterOpts?.libraries ?? []).map((l) => ({ value: l.id, label: l.name })),
+                ]}
+                onChange={setLibraryId}
+              />
+            </div>
           )}
           {(filterOpts?.coaches?.length ?? 0) > 1 && (
-            <DropdownSelect
-              ariaLabel="Koç filtresi"
-              value={coachId}
-              options={[
-                { value: '', label: 'Tüm koçlar' },
-                ...(filterOpts?.coaches ?? []).map((c) => ({ value: String(c.id), label: c.name })),
-              ]}
-              onChange={setCoachId}
-            />
+            <div className={styles.filterDropWrap}>
+              <AuraSelect
+                size="sm"
+                ariaLabel="Koç filtresi"
+                value={coachId}
+                options={[
+                  { value: '', label: 'Tüm koçlar' },
+                  ...(filterOpts?.coaches ?? []).map((c) => ({ value: String(c.id), label: c.name })),
+                ]}
+                onChange={setCoachId}
+              />
+            </div>
           )}
           {hasExtraFilters && (
             <button type="button" className={styles.btnGhost} onClick={clearFilters}>
@@ -536,7 +617,7 @@ export default function AttendanceAnalyticsPage({
               students={data.students}
               activeTab={tableTab}
               onTabChange={setTableTab}
-              consecutiveThreshold={data.thresholds.consecutive_absent_alarm}
+              consecutiveThreshold={data.thresholds?.consecutive_absent_alarm ?? 2}
               onOpenStudent={setDrawerStudent}
               onDownloadPdf={(s) => void handleStudentPdf(s)}
               onExportSelected={(rows) => handleExport(rows)}
@@ -565,7 +646,7 @@ export default function AttendanceAnalyticsPage({
           preview={bulkPreview}
           busy={bulkBusy}
           error={bulkError}
-          onClose={() => setBulkTargets(null)}
+          onClose={() => { bulkSeq.current += 1; setBulkTargets(null); setBulkPreview(null); setBulkBusy(false); }}
           onConfirm={() => void confirmBulkSend()}
         />
       )}
@@ -592,10 +673,11 @@ function BulkNotifyModal({
   onClose: () => void;
   onConfirm: () => void;
 }) {
-  useEscape(onClose);
+  useEscape(onClose, !busy);
+  useRestoreFocus();
   return (
     <>
-      <button type="button" className={styles.drawerBackdrop} aria-label="Kapat" onClick={onClose} />
+      <button type="button" tabIndex={-1} className={styles.drawerBackdrop} aria-label="Kapat" onClick={() => { if (!busy) onClose(); }} />
       <div
         className={styles.modal}
         role="dialog"
@@ -610,13 +692,13 @@ function BulkNotifyModal({
               Tek seferde en fazla 10 öğrenci · {targetsCount} alıcı grubu hazırlanıyor
             </p>
           </div>
-          <button type="button" className={styles.closeBtn} onClick={onClose} aria-label="Kapat" autoFocus>
+          <button type="button" className={styles.closeBtn} disabled={busy} onClick={onClose} aria-label="Kapat" autoFocus>
             <X size={16} aria-hidden />
           </button>
         </header>
         <div className={styles.modalBody}>
           {selectedTotal > 10 && (
-            <div role="status" className={styles.alert} style={{ borderColor: '#fde68a', background: '#fffbeb', color: '#92400e' }}>
+            <div role="status" className={styles.warnBanner}>
               Seçilen <strong>{selectedTotal}</strong> öğrenciden bu turda yalnızca ilk <strong>10</strong> öğrenciye gönderim yapılacak.
             </div>
           )}

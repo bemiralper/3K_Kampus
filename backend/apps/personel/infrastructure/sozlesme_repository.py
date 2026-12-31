@@ -58,6 +58,83 @@ def _parse_time(val):
     return dt_time(int(parts[0]), int(parts[1]))
 
 
+def load_payable_attended_lesson_counts(rows):
+    """İşlenen ve hakedişe dahil (payable=True) ders oturumu sayısını hesaplar.
+
+    - PRIVATE oturumlar hariçtir (birebir özel dersler ozel_ders modülünden gelir).
+    - PRESENT durumunda ogretmen_id, SUBSTITUTE durumunda substitute_ogretmen_id sayılır.
+    - PENDING/ABSENT ve CANCELLED/POSTPONED/NO_SHOW oturumlar sayılmaz.
+    """
+    from apps.academic.domain.lesson_session import (
+        LessonSession, SessionKind, SessionStatus, TeacherAttendanceStatus,
+    )
+
+    items = list(rows)
+    if not items:
+        return {}
+
+    periods = {(h.yil, h.ay) for h in items}
+    ey_ids = {h.sozlesme.egitim_yili_id for h in items if h.sozlesme.egitim_yili_id}
+    sube_ids = {h.sozlesme.sube_id for h in items if h.sozlesme.sube_id}
+    teacher_ids = {h.sozlesme.personel_id for h in items if h.sozlesme.personel_id}
+    if not (periods and ey_ids and teacher_ids):
+        return {h.pk: 0 for h in items}
+
+    date_q = Q()
+    for yil, ay in periods:
+        m_start = date(yil, ay, 1)
+        m_end = date(yil, ay, calendar.monthrange(yil, ay)[1])
+        date_q |= Q(session_date__range=(m_start, m_end))
+
+    qs = LessonSession.objects.filter(
+        is_active=True,
+        payable=True,
+        egitim_yili_id__in=ey_ids,
+        status__in=(SessionStatus.SCHEDULED, SessionStatus.IN_PROGRESS, SessionStatus.COMPLETED),
+        session_kind__in=(SessionKind.REGULAR, SessionKind.MAKEUP, SessionKind.EXTRA),
+    ).filter(date_q).filter(
+        Q(teacher_attendance=TeacherAttendanceStatus.PRESENT, ogretmen_id__in=teacher_ids)
+        | Q(
+            teacher_attendance=TeacherAttendanceStatus.SUBSTITUTE,
+            substitute_ogretmen_id__in=teacher_ids,
+        )
+    )
+    if sube_ids:
+        qs = qs.filter(Q(sinif__sube_id__in=sube_ids) | Q(sinif__isnull=True, term__sube_id__in=sube_ids))
+
+    # (sube_id, egitim_yili_id, teacher_id, yil, ay) -> list[session_date]
+    sessions_by_key = {}
+    for (
+        sinif_sube_id, term_sube_id, ey_id, s_date,
+        t_att, ogretmen_id, sub_id,
+    ) in qs.values_list(
+        'sinif__sube_id', 'term__sube_id', 'egitim_yili_id', 'session_date',
+        'teacher_attendance', 'ogretmen_id', 'substitute_ogretmen_id',
+    ):
+        credit_teacher = (
+            sub_id if t_att == TeacherAttendanceStatus.SUBSTITUTE and sub_id else ogretmen_id
+        )
+        eff_sube = sinif_sube_id if sinif_sube_id is not None else term_sube_id
+        key = (eff_sube, ey_id, credit_teacher, s_date.year, s_date.month)
+        sessions_by_key.setdefault(key, []).append(s_date)
+
+    result = {}
+    for h in items:
+        c = h.sozlesme
+        key = (c.sube_id, c.egitim_yili_id, c.personel_id, h.yil, h.ay)
+        dates = sessions_by_key.get(key)
+        if not dates:
+            result[h.pk] = 0
+            continue
+        m_start = date(h.yil, h.ay, 1)
+        m_end = date(h.yil, h.ay, calendar.monthrange(h.yil, h.ay)[1])
+        eff_start = max(m_start, c.baslangic_tarihi) if c.baslangic_tarihi else m_start
+        eff_end = c.fesih_tarihi or c.bitis_tarihi
+        eff_end = min(m_end, eff_end) if eff_end else m_end
+        result[h.pk] = sum(1 for d in dates if eff_start <= d <= eff_end)
+    return result
+
+
 class SozlesmeRepository:
     """Sözleşme veri erişim katmanı"""
 
@@ -181,20 +258,25 @@ class SozlesmeRepository:
                 )
 
     def _recompute_totals(self, sozlesme):
-        plan = list(sozlesme.maas_plani.all())
+        # _sync_nested deletes/creates via queryset so prefetch cache may be stale.
+        plan = list(MaasPlaniSatiri.objects.filter(sozlesme=sozlesme).order_by('sira_no'))
         apply_computed_totals(sozlesme, plan)
         sozlesme.save(update_fields=[
             'toplam_sozlesme_bedeli', 'toplam_calisma_suresi_ay', 'net_maas',
             'baslangic_tarihi', 'bitis_tarihi',
         ])
 
+    @transaction.atomic
     def create(self, data):
+        from apps.kurum.domain.models import Kurum
+
         nested_keys = ['ders_ucretleri', 'ucret_donemleri', 'maas_plani', 'mesai_saatleri', 'maddeler']
         nested = {k: data.pop(k, None) for k in nested_keys}
         nested = {k: v for k, v in nested.items() if v is not None}
 
         self._apply_snapshots(data)
         if not data.get('sozlesme_no'):
+            Kurum.objects.select_for_update().only('id').filter(pk=data['kurum_id']).first()
             data['sozlesme_no'] = generate_sozlesme_no(
                 data['kurum_id'], data['egitim_yili_id'],
             )
@@ -457,6 +539,13 @@ class HakedisRepository:
             if getattr(h, key) != value:
                 setattr(h, key, value)
                 changed = True
+        if rate > 0:
+            attended = load_payable_attended_lesson_counts([h]).get(h.pk, 0)
+            if attended > 0:
+                attended_dec = Decimal(str(attended))
+                if h.toplam_ders_saati != attended_dec:
+                    h.toplam_ders_saati = attended_dec
+                    changed = True
         if changed:
             h.hesapla()
             h.save()

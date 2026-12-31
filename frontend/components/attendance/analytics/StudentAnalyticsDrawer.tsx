@@ -1,9 +1,9 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { CalendarPlus, ExternalLink, FileDown, MessageCircle, Send, X } from 'lucide-react';
-import { trapFocus } from '@/components/attendance/AttendanceNotifySheet';
+import { trapFocus, useRestoreFocus } from '@/components/attendance/AttendanceNotifySheet';
 import DevamIzinModal from '@/components/attendance/devam/DevamIzinModal';
 import {
   downloadAttendanceCalendarPdf,
@@ -113,15 +113,21 @@ export default function StudentAnalyticsDrawer({
   const [notifyError, setNotifyError] = useState('');
   const [izinOpen, setIzinOpen] = useState(false);
 
+  useRestoreFocus();
+
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !izinOpen) onClose();
+      if (e.key === 'Escape' && !izinOpen && !sendBusy) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [izinOpen, onClose]);
+  }, [izinOpen, sendBusy, onClose]);
+
+  const histSeq = useRef(0);
+  const notifySeq = useRef(0);
 
   const loadHistory = useCallback(async () => {
+    const seq = ++histSeq.current;
     setLoading(true);
     setHistoryError('');
     setSelectedDay('');
@@ -131,18 +137,20 @@ export default function StudentAnalyticsDrawer({
         end_date: endDate,
         date: endDate,
       });
+      if (seq !== histSeq.current) return;
       if (!res.success || !res.data) {
         setHistoryError(res.error || 'Yoklama geçmişi yüklenemedi.');
         return;
       }
       setHistory(res.data);
-      const firstIssue = res.data.days.slice().reverse().find((d) => d.state === 'absent' || d.state === 'late' || d.state === 'partial');
+      const safeDays = Array.isArray(res.data.days) ? res.data.days : [];
+      const firstIssue = safeDays.slice().reverse().find((d) => d.state === 'absent' || d.state === 'late' || d.state === 'partial');
       if (firstIssue) setSelectedDay(firstIssue.date);
-      else if (res.data.days.length) setSelectedDay(res.data.days[res.data.days.length - 1].date);
+      else if (safeDays.length) setSelectedDay(safeDays[safeDays.length - 1].date);
     } catch {
-      setHistoryError('Yoklama geçmişi yüklenemedi.');
+      if (seq === histSeq.current) setHistoryError('Yoklama geçmişi yüklenemedi.');
     } finally {
-      setLoading(false);
+      if (seq === histSeq.current) setLoading(false);
     }
   }, [endDate, startDate, student.student_id]);
 
@@ -199,6 +207,7 @@ export default function StudentAnalyticsDrawer({
   );
 
   const openNotify = async () => {
+    const seq = ++notifySeq.current;
     setNotifyOpen(true);
     setPreviewBusy(true);
     setNotifyError('');
@@ -207,20 +216,21 @@ export default function StudentAnalyticsDrawer({
         start_date: startDate,
         end_date: endDate,
       });
+      if (seq !== notifySeq.current) return;
       if (!res.success || !res.data) {
         setNotifyError(res.error || 'Bildirim önizlemesi alınamadı.');
         return;
       }
       setPreview(res.data);
-      const validVelis = res.data.recipients
+      const validVelis = (res.data.recipients || [])
         .filter((r) => r.recipient_type === 'veli' && r.veli_id && !r.skip_reason)
         .map((r) => r.veli_id as number);
       setVeliIds(validVelis);
       setIncludeStudent(false);
     } catch {
-      setNotifyError('Bildirim önizlemesi alınamadı.');
+      if (seq === notifySeq.current) setNotifyError('Bildirim önizlemesi alınamadı.');
     } finally {
-      setPreviewBusy(false);
+      if (seq === notifySeq.current) setPreviewBusy(false);
     }
   };
 
@@ -239,7 +249,12 @@ export default function StudentAnalyticsDrawer({
         setNotifyError(res.error || 'Bildirim gönderilemedi.');
         return;
       }
-      onToast(`${student.student_name}: ${res.data.sent} bildirim sıraya alındı.`);
+      if ((res.data.sent ?? 0) === 0) {
+        setNotifyError(res.data.errors?.[0] || 'Hiçbir alıcıya gönderilemedi.');
+        return;
+      }
+      const extra = res.data.skipped > 0 && res.data.errors?.[0] ? ` ${res.data.errors[0]}` : '';
+      onToast(`${student.student_name}: ${res.data.sent} bildirim sıraya alındı.${extra}`);
       setNotifyOpen(false);
       onNotified();
     } catch {
@@ -266,12 +281,12 @@ export default function StudentAnalyticsDrawer({
   };
 
   const profileHref = portal === 'admin'
-    ? `/admin/ogrenciler/${student.student_id}`
+    ? `/ogrenciler/${student.student_id}`
     : `/coach/ogrenciler/${student.student_id}`;
 
   return (
     <>
-      <button type="button" className={styles.drawerBackdrop} aria-label="Kapat" onClick={onClose} />
+      <button type="button" tabIndex={-1} className={styles.drawerBackdrop} aria-label="Kapat" onClick={() => { if (!sendBusy) onClose(); }} />
       <aside
         className={styles.drawer}
         role="dialog"
@@ -327,7 +342,7 @@ export default function StudentAnalyticsDrawer({
                 <strong>{fmtPct(student.class_rate)}</strong>
               </div>
               <div className={styles.compareTrack}>
-                <div className={styles.compareFill} style={{ width: `${student.class_rate ?? 0}%`, background: '#0262a7' }} />
+                <div className={styles.compareFill} style={{ width: `${student.class_rate ?? 0}%`, background: '#0061a6' }} />
               </div>
             </div>
             <div className={styles.compareRow}>
@@ -359,6 +374,7 @@ export default function StudentAnalyticsDrawer({
                   <span><i className={styles.calSwatch} data-state="partial" />Kısmi</span>
                   <span><i className={styles.calSwatch} data-state="excused" />İzinli</span>
                   <span><i className={styles.calSwatch} data-state="exit" />Çıkış</span>
+                  <span><i className={styles.calSwatch} data-state="not_at_desk" />Masada Değil</span>
                 </div>
                 {calendarMonths.map((month) => {
                   const activeInMonth = activeDayEntry && activeDayEntry.date.startsWith(month.key);

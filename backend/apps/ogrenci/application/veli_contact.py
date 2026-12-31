@@ -22,7 +22,7 @@ def effective_veli_phone(veli, ogrenci=None) -> str:
     return ''
 
 
-def list_outbound_veliler(ogrenci) -> list[tuple]:
+def list_outbound_veliler(ogrenci, *, create_if_missing: bool = True) -> list[tuple]:
     """
     Mesaj gönderimi için (veli, telefon) çiftleri.
     Aynı E.164 numarası bir kez döner; varsayılan veli önce gelir.
@@ -52,7 +52,7 @@ def list_outbound_veliler(ogrenci) -> list[tuple]:
 
     if not results and legacy:
         veli = next((v for v in veliler if v.varsayilan), veliler[0] if veliler else None)
-        if veli is None:
+        if veli is None and create_if_missing:
             veli = ensure_legacy_veli_record(ogrenci)
         if veli:
             try:
@@ -61,6 +61,8 @@ def list_outbound_veliler(ogrenci) -> list[tuple]:
                     results.append((veli, legacy))
             except Exception:
                 pass
+        elif not create_if_missing:
+            return []
 
     return results
 
@@ -121,7 +123,7 @@ def default_veli_contact(ogrenci_id: int) -> dict | None:
     return default_veli_contact_from_instance(ogrenci)
 
 
-def default_veli_contacts_map(ogrenci_ids) -> dict[int, dict]:
+def default_veli_contacts_map(ogrenci_ids, *, create_if_missing: bool = True) -> dict[int, dict]:
     """Birden fazla öğrenci için varsayılan veli adı/telefonu (N+1 yok)."""
     from apps.ogrenci.domain.models import Ogrenci
 
@@ -131,14 +133,14 @@ def default_veli_contacts_map(ogrenci_ids) -> dict[int, dict]:
     result: dict[int, dict] = {}
     qs = Ogrenci.objects.filter(id__in=ids).prefetch_related('veliler')
     for ogrenci in qs:
-        contact = default_veli_contact_from_instance(ogrenci)
+        contact = default_veli_contact_from_instance(ogrenci, create_if_missing=create_if_missing)
         if contact:
             result[ogrenci.id] = contact
     return result
 
 
-def default_veli_contact_from_instance(ogrenci) -> dict | None:
-    pairs = list_outbound_veliler(ogrenci)
+def default_veli_contact_from_instance(ogrenci, *, create_if_missing: bool = True) -> dict | None:
+    pairs = list_outbound_veliler(ogrenci, create_if_missing=create_if_missing)
     if not pairs:
         return None
     veli, phone = pairs[0]

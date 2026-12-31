@@ -4,7 +4,7 @@ ClassLessonPlan Service
 İş kuralları ve validasyonlar.
 """
 from typing import Optional, List, Dict, Any
-from django.db.models import Q, QuerySet
+from django.db.models import Count, Q, QuerySet
 
 from apps.academic.domain.class_lesson_plan import ClassLessonPlan
 from apps.academic.interfaces.repositories.class_lesson_plan_repository import ClassLessonPlanRepository
@@ -482,29 +482,37 @@ class ClassLessonPlanService:
         classroom_ids: List[int],
         *,
         active_term_id: Optional[int] = None,
+        term_by_sinif: Optional[Dict[int, Optional[int]]] = None,
     ) -> Dict[int, List[int]]:
         """Sınıfın kendi dönemindeki tek çalışma takvimi.
 
         Dolu dersi olan takvim geçerlidir. Boş iskeletler ikinci takvim sayılmaz.
         """
         from apps.academic.domain.schedule_version import ScheduleVersion
-        from apps.academic.services.grid_engine import class_schedule_version_id
+        from apps.academic.services.grid_engine import class_schedule_version_ids_batch
         from apps.sinif.domain.models import Sinif
 
         if not classroom_ids:
             return {}
 
-        term_by_sinif = dict(
-            Sinif.objects.filter(id__in=classroom_ids).values_list('id', 'term_id')
-        )
-        version_by_sinif = {}
+        if term_by_sinif is None:
+            term_by_sinif = dict(
+                Sinif.objects.filter(id__in=classroom_ids).values_list('id', 'term_id')
+            )
+        pair_by_sinif: Dict[int, tuple[int, int]] = {}
         for sid in classroom_ids:
             term_id = term_by_sinif.get(sid) or active_term_id
             if not term_id:
                 continue
-            version_id = class_schedule_version_id(term_id, sid)
-            if version_id:
-                version_by_sinif[sid] = version_id
+            pair_by_sinif[sid] = (term_id, sid)
+        version_by_pair = class_schedule_version_ids_batch(pair_by_sinif.values())
+        version_by_sinif = {
+            sid: version_by_pair[pair]
+            for sid, pair in pair_by_sinif.items()
+            if pair in version_by_pair
+        }
+        if not version_by_sinif:
+            return {}
         cycle_by_version = dict(
             ScheduleVersion.objects.filter(id__in=set(version_by_sinif.values()))
             .values_list('id', 'weekly_cycle_id')
@@ -524,11 +532,11 @@ class ClassLessonPlanService:
         from apps.term.domain.models import Term
 
         year = get_active_academic_year()
-        terms = Term.objects.filter(
+        terms = list(Term.objects.filter(
             kurum_id=kurum_id,
             sube_id=sube_id,
             egitim_yili=year,
-        ).order_by('order_no', 'start_date')
+        ).order_by('order_no', 'start_date'))
 
         classrooms = (
             Sinif.objects.filter(
@@ -538,6 +546,9 @@ class ClassLessonPlanService:
                 aktif_mi=True,
             )
             .select_related('sinif_seviyesi', 'alan', 'oda')
+            .annotate(
+                mevcutluk_count=Count('kayitlar', filter=Q(kayitlar__aktif_mi=True)),
+            )
             .order_by('ad')
         )
         classroom_list = list(classrooms)
@@ -545,6 +556,7 @@ class ClassLessonPlanService:
         cycles_by_sinif = self._classroom_weekly_cycle_ids(
             [s.id for s in classroom_list],
             active_term_id=active_term.id if active_term else None,
+            term_by_sinif={s.id: s.term_id for s in classroom_list},
         )
 
         classroom_rows = []
@@ -554,7 +566,7 @@ class ClassLessonPlanService:
                 'ad': s.ad,
                 'kod': s.kod or '',
                 'kapasite': s.kapasite,
-                'ogrenci_sayisi': s.mevcutluk,
+                'ogrenci_sayisi': s.mevcutluk_count,
                 'sinif_seviyesi_id': s.sinif_seviyesi_id,
                 'sinif_seviyesi_ad': s.sinif_seviyesi.ad if s.sinif_seviyesi_id else None,
                 'alan_id': s.alan_id,

@@ -25,12 +25,14 @@ export default function TimeStepper({
   label,
   value,
   presets,
+  showNow = true,
   onChange,
   onClear,
 }: {
   label: string;
   value: string;
   presets?: string[];
+  showNow?: boolean;
   onChange: (next: string) => void;
   onClear?: () => void;
 }) {
@@ -110,9 +112,11 @@ export default function TimeStepper({
             <span>5</span>
           </button>
         </div>
-        <button type="button" className={styles.nowBtn} onClick={setNow}>
-          Şimdi
-        </button>
+        {showNow && (
+          <button type="button" className={styles.nowBtn} onClick={setNow}>
+            Şimdi
+          </button>
+        )}
         {onClear && (
           <button type="button" className={styles.clearBtn} onClick={onClear} aria-label={`${label} kaldır`}>
             <X size={14} aria-hidden />

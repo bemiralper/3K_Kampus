@@ -1,8 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowLeft, Bell, CalendarDays, Clock, MessageCircle, Plus, Save, Trash2, TriangleAlert, UserRound } from 'lucide-react';
+import { ArrowLeft, Bell, BellRing, CalendarDays, Clock, MessageCircle, Plus, Save, Trash2, TriangleAlert, UserRound } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import AppDatePicker from '@/components/ui/AppDatePicker';
+import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
+import AuraSelect from '@/app/ogrenciler/[id]/components/AuraSelect';
+import UnsavedChangesModal from '@/components/UnsavedChangesModal';
+import TimeStepper from '@/components/attendance/TimeStepper';
+import { useUnsavedChangesGuard } from '@/lib/hooks/useUnsavedChangesGuard';
 import { apiFetch } from '@/lib/api';
 import { useKurum } from '@/lib/contexts/KurumContext';
 import styles from '@/components/attendance/AttendanceAutomation.module.css';
@@ -95,15 +101,24 @@ function rangeSpan(item: Pick<ReportRange, 'start' | 'end'>) {
   return `${formatDate(item.start)} – ${formatDate(item.end)}`;
 }
 
+import { istanbulToday, shiftISO } from '@/components/attendance/attendance-utils';
+
+const MONTH_DAY_SUFFIX: Record<number, string> = {
+  1: 'i', 2: 'si', 3: 'ü', 4: 'ü', 5: 'i', 6: 'sı', 7: 'si', 8: 'i', 9: 'u', 10: 'u',
+  11: 'i', 12: 'si', 13: 'ü', 14: 'ü', 15: 'i', 16: 'sı', 17: 'si', 18: 'i', 19: 'u', 20: 'si',
+  21: 'i', 22: 'si', 23: 'ü', 24: 'ü', 25: 'i', 26: 'sı', 27: 'si', 28: 'i',
+};
+
+function monthDayLabel(d: number) {
+  return `Ayın ${d}’${MONTH_DAY_SUFFIX[d] || 'i'}`;
+}
+
 function localToday() {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  return istanbulToday();
 }
 
 function shiftDay(iso: string, days: number) {
-  const [y, m, d] = iso.split('-').map(Number);
-  const date = new Date(y, m - 1, d + days);
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+  return shiftISO(iso, days);
 }
 
 function newRange(): ReportRange {
@@ -205,21 +220,33 @@ function AutomationForm() {
     }
   }
 
+  const previewSeq = useRef(0);
+  const [confirmRun, setConfirmRun] = useState<{ key: string; date?: string; label: string } | null>(null);
+
+  const { leaveDialogProps } = useUnsavedChangesGuard({
+    isDirty: dirty,
+    title: 'Kaydedilmemiş Değişiklikler',
+    message: 'Kaydedilmemiş otomasyon değişiklikleriniz var. Sayfadan ayrılırsanız bu değişiklikler kaybolabilir.',
+  });
+
   async function loadPreview(key: string) {
+    const seq = ++previewSeq.current;
     setBusy(true);
     setError('');
     setPreview(null);
     setPreviewKey(key);
     try {
       const result = await apiFetch<{ preview: Preview }>(`${endpoint}?preview=${key}`);
+      if (seq !== previewSeq.current) return;
       if (!result.success || !result.data) throw new Error(result.error || 'Önizleme yüklenemedi.');
       setPreview(result.data.preview);
     } catch (reason) {
+      if (seq !== previewSeq.current) return;
       setPreviewKey('');
       setError(reason instanceof Error ? reason.message : 'Önizleme yüklenemedi.');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } finally {
-      setBusy(false);
+      if (seq === previewSeq.current) setBusy(false);
     }
   }
 
@@ -242,10 +269,17 @@ function AutomationForm() {
     editSection('parent', { ranges: next });
   }
 
-  async function runNow(key: string, date?: string) {
+  function runNow(key: string, date?: string) {
     const label = slotLabel(key, savedRanges);
     const noun = key.startsWith(RANGE_PREFIX) ? '' : ' raporu';
-    if (!window.confirm(`${label}${noun}${date ? ` (${formatDate(date)})` : ''} şimdi gönderilsin mi?`)) return;
+    setConfirmRun({ key, date, label: `${label}${noun}${date ? ` (${formatDate(date)})` : ''}` });
+  }
+
+  async function executeRunNow() {
+    if (!confirmRun) return;
+    const { key, date } = confirmRun;
+    setConfirmRun(null);
+    const label = slotLabel(key, savedRanges);
     setBusy(true);
     setError('');
     setStatus('');
@@ -267,11 +301,19 @@ function AutomationForm() {
 
   return (
     <main className={styles.page}>
-      <header className={styles.featureHeader}>
-        <Link className={styles.backLink} href="/admin/yoklama"><ArrowLeft size={16} aria-hidden /> Yoklama Merkezi</Link>
-        <div className={styles.headerLine}>
-          <div><h1>Devam raporları</h1><p>Yönetici, koç ve veli raporlarının gün ve saatlerini belirleyin.</p></div>
-          <span className={styles.contextTag}><Clock size={15} aria-hidden /> {settings?.sube || 'Seçili şube'} · İstanbul saati</span>
+      <header className={styles.hero}>
+        <div className={styles.heroTop}>
+          <div className={styles.heroLeft}>
+            <span className={styles.heroIcon} aria-hidden><BellRing size={20} /></span>
+            <div className={styles.heroText}>
+              <h1 className={styles.heroTitle}>Devam raporları</h1>
+              <p className={styles.heroSub}>Yönetici, koç ve veli raporlarının gün ve saatlerini belirleyin.</p>
+            </div>
+          </div>
+          <div className={styles.heroActions}>
+            <span className={styles.contextTag}><Clock size={15} aria-hidden /> {settings?.sube || 'Seçili şube'} · İstanbul saati</span>
+            <Link className={styles.secondary} href="/admin/yoklama"><ArrowLeft size={15} aria-hidden /> Günlük Yoklama</Link>
+          </div>
         </div>
       </header>
 
@@ -285,7 +327,7 @@ function AutomationForm() {
           }}>Tekrar dene</button>}
         </div>
       )}
-      {!settings && !error && <div className={styles.panel} role="status">Ayarlar yükleniyor…</div>}
+      {!settings && !error && <PageLoadingCard label="Otomasyon ayarları yükleniyor…" />}
 
       {settings && settings.missed.length > 0 && (
         <section className={local.missed} aria-label="Kaçan gönderimler">
@@ -338,7 +380,7 @@ function AutomationForm() {
                 ))}
                 {audience.key === 'manager' && (
                   <fieldset className={local.people} style={{ border: 0, margin: 0 }}>
-                    <strong>Alıcılar</strong>
+                    <legend className={local.legend}>Alıcılar</legend>
                     {settings.manager_candidates.length === 0 && <small>Bu şubeye rapor alabilecek yönetici bulunamadı.</small>}
                     {settings.manager_candidates.map((person) => (
                       <label key={person.id}>
@@ -426,6 +468,16 @@ function AutomationForm() {
           </aside>
         </form>
       )}
+      <UnsavedChangesModal {...leaveDialogProps} />
+      <UnsavedChangesModal
+        open={Boolean(confirmRun)}
+        title="Raporu Şimdi Gönder"
+        message={confirmRun ? `${confirmRun.label} şimdi gönderilsin mi?` : ''}
+        confirmLabel="Şimdi Gönder"
+        cancelLabel="Vazgeç"
+        onCancel={() => setConfirmRun(null)}
+        onConfirm={() => void executeRunNow()}
+      />
     </main>
   );
 }
@@ -457,20 +509,38 @@ function SlotRow({ audience, kind, slot, lastRun, canPreview, canRun, onChange, 
           {slot.enabled && (
             <>
               {kind === 'weekly' && (
-                <select aria-label={`${label} günü`} value={slot.weekday ?? 0}
-                  onChange={(event) => onChange({ weekday: Number(event.target.value) })}>
-                  {DAY_LONG.map((day, index) => <option key={day} value={index}>{day}</option>)}
-                </select>
+                <div className={local.selectWrap}>
+                  <AuraSelect
+                    size="sm"
+                    ariaLabel={`${label} günü`}
+                    value={String(slot.weekday ?? 0)}
+                    options={DAY_LONG.map((day, index) => ({ value: String(index), label: day }))}
+                    onChange={(next) => onChange({ weekday: Number(next) })}
+                  />
+                </div>
               )}
               {kind === 'monthly' && (
-                <select aria-label={`${label} günü`} value={String(slot.month_day ?? 1)}
-                  onChange={(event) => onChange({ month_day: event.target.value === 'last' ? 'last' : Number(event.target.value) })}>
-                  {Array.from({ length: 28 }, (_, i) => i + 1).map((d) => <option key={d} value={d}>Ayın {d}’i</option>)}
-                  <option value="last">Ayın son günü</option>
-                </select>
+                <div className={local.selectWrap}>
+                  <AuraSelect
+                    size="sm"
+                    ariaLabel={`${label} günü`}
+                    value={String(slot.month_day ?? 1)}
+                    options={[
+                      ...Array.from({ length: 28 }, (_, i) => i + 1).map((d) => ({ value: String(d), label: monthDayLabel(d) })),
+                      { value: 'last', label: 'Ayın son günü' },
+                    ]}
+                    onChange={(next) => onChange({ month_day: next === 'last' ? 'last' : Number(next) })}
+                  />
+                </div>
               )}
-              <input aria-label={`${label} saati`} type="time" value={slot.time} required
-                onChange={(event) => { if (event.target.value) onChange({ time: event.target.value }); }} />
+              <div className={local.timeWrap}>
+                <TimeStepper
+                  label={`${label} saati`}
+                  value={slot.time}
+                  showNow={false}
+                  onChange={(next) => { if (next) onChange({ time: next }); }}
+                />
+              </div>
             </>
           )}
         </div>
@@ -529,35 +599,53 @@ function RangeRow({ index, item, lastRun, saved, canAct, onChange, onRemove, onP
         </div>
       </div>
       <div className={local.rangeFields}>
-        <label>
+        <div>
           <span>Başlangıç</span>
-          <input type="date" aria-label={`${label} başlangıç`} value={item.start} required
-            onChange={(event) => {
-              const start = event.target.value;
+          <AppDatePicker
+            size="small"
+            ariaLabel={`${label} başlangıç`}
+            allowClear={false}
+            value={item.start}
+            onChange={(start) => {
               if (!start) return;
               const end = item.end < start ? start : item.end;
               onChange({ start, end, send_on: item.send_on < end ? end : item.send_on });
-            }} />
-        </label>
-        <label>
+            }}
+          />
+        </div>
+        <div>
           <span>Bitiş</span>
-          <input type="date" aria-label={`${label} bitiş`} value={item.end} min={item.start} required
-            onChange={(event) => {
-              const end = event.target.value;
+          <AppDatePicker
+            size="small"
+            ariaLabel={`${label} bitiş`}
+            allowClear={false}
+            minDate={item.start}
+            value={item.end}
+            onChange={(end) => {
               if (!end) return;
               onChange({ end, send_on: item.send_on < end ? end : item.send_on });
-            }} />
-        </label>
-        <label>
+            }}
+          />
+        </div>
+        <div>
           <span>Gönderim günü</span>
-          <input type="date" aria-label={`${label} gönderim günü`} value={item.send_on} min={item.end} required
-            onChange={(event) => { if (event.target.value) onChange({ send_on: event.target.value }); }} />
-        </label>
-        <label>
-          <span>Saat</span>
-          <input type="time" aria-label={`${label} saati`} value={item.time} required
-            onChange={(event) => { if (event.target.value) onChange({ time: event.target.value }); }} />
-        </label>
+          <AppDatePicker
+            size="small"
+            ariaLabel={`${label} gönderim günü`}
+            allowClear={false}
+            minDate={item.end}
+            value={item.send_on}
+            onChange={(iso) => { if (iso) onChange({ send_on: iso }); }}
+          />
+        </div>
+        <div>
+          <TimeStepper
+            label={`${label} saati`}
+            value={item.time}
+            showNow={false}
+            onChange={(next) => { if (next) onChange({ time: next }); }}
+          />
+        </div>
       </div>
       {parentLate && <p className={local.warn}>Veliye 08:00’den önce veya 21:30’dan sonra mesaj gidecek.</p>}
       <div className={local.slotActions}>
@@ -619,8 +707,8 @@ function PreviewPanel({ preview, label, onClose }: { preview: Preview; label: st
           {preview.already_sent ? <p>{preview.already_sent} öğrencinin bu aralık PDF’i daha önce gönderilmiş, tekrar gitmez.</p> : null}
           {preview.students.length === 0 ? <p>Gönderilecek öğrenci yok.</p> : (
             <ul className={styles.rows}>
-              {preview.students.map((s) => (
-                <li key={s.student}>
+              {preview.students.map((s, idx) => (
+                <li key={`${s.student}-${idx}`}>
                   <div><strong>{s.student}</strong><small>{s.absent} gün gelmedi · {s.late} gün geç</small></div>
                   <span>{s.recipients} alıcı</span>
                   <small>{s.blocked || 'Gönderime uygun'}</small>

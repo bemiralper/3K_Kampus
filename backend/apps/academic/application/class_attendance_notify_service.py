@@ -280,10 +280,27 @@ class ClassAttendanceNotificationService:
             session = qs.first()
             if not session:
                 raise ValueError('Ders oturumu bulunamadı.')
-            records = LessonAttendanceRecord.objects.filter(
-                session=session,
-                status__in=NOTIFY_STATUSES,
-            ).select_related('student')
+            records = list(
+                LessonAttendanceRecord.objects.filter(
+                    session=session,
+                    status__in=NOTIFY_STATUSES,
+                )
+                .exclude(status=StudentAttendanceStatus.ABSENT, izinli_mi=True)
+                .select_related('student')
+            )
+            absent_ids = [
+                r.student_id for r in records
+                if r.student_id and r.status == StudentAttendanceStatus.ABSENT
+            ]
+            live_izins = {}
+            if absent_ids:
+                from apps.academic.services.kutuphane_izin import (
+                    bulk_library_izins_for_academic,
+                    lesson_academic_period,
+                )
+                live_izins = bulk_library_izins_for_academic(
+                    absent_ids, session.session_date, lesson_academic_period(session),
+                )
             rows = [
                 (
                     r.student_id,
@@ -292,7 +309,9 @@ class ClassAttendanceNotificationService:
                     getattr(r, 'late_time', None),
                 )
                 for r in records
-                if r.student_id
+                if r.student_id and not (
+                    r.status == StudentAttendanceStatus.ABSENT and r.student_id in live_izins
+                )
             ]
             return (
                 session,
@@ -311,10 +330,24 @@ class ClassAttendanceNotificationService:
             session = qs.first()
             if not session:
                 raise ValueError('Günlük yoklama oturumu bulunamadı.')
-            records = ClassPeriodAttendanceRecord.objects.filter(
-                session=session,
-                status__in=NOTIFY_STATUSES,
-            ).select_related('student')
+            records = list(
+                ClassPeriodAttendanceRecord.objects.filter(
+                    session=session,
+                    status__in=NOTIFY_STATUSES,
+                )
+                .exclude(status=StudentAttendanceStatus.ABSENT, izinli_mi=True)
+                .select_related('student')
+            )
+            absent_ids = [
+                r.student_id for r in records
+                if r.student_id and r.status == StudentAttendanceStatus.ABSENT
+            ]
+            live_izins = {}
+            if absent_ids:
+                from apps.academic.services.kutuphane_izin import bulk_library_izins_for_academic
+                live_izins = bulk_library_izins_for_academic(
+                    absent_ids, session.session_date, session.period,
+                )
             rows = [
                 (
                     r.student_id,
@@ -323,7 +356,9 @@ class ClassAttendanceNotificationService:
                     getattr(r, 'late_time', None),
                 )
                 for r in records
-                if r.student_id
+                if r.student_id and not (
+                    r.status == StudentAttendanceStatus.ABSENT and r.student_id in live_izins
+                )
             ]
             return (
                 session,
@@ -342,6 +377,7 @@ class ClassAttendanceNotificationService:
         source_type: str,
         source_id: int,
         recipient_types: Iterable[str] | None = None,
+        create_if_missing: bool = False,
     ) -> ClassNotifyPreview:
         from apps.kurum.domain.models import Kurum
         from apps.ogrenci.domain.models import Ogrenci
@@ -373,7 +409,7 @@ class ClassAttendanceNotificationService:
                 continue
 
             if RecipientType.VELI in types:
-                veli_pairs = list_outbound_veliler(ogrenci)
+                veli_pairs = list_outbound_veliler(ogrenci, create_if_missing=create_if_missing)
                 if not veli_pairs:
                     items.append(ClassNotifyItem(
                         ogrenci_id=student_id,
@@ -509,12 +545,19 @@ class ClassAttendanceNotificationService:
                 pk=source_id, is_active=True, sinif__kurum_id=kurum_id,
             ).first():
                 raise ValueError('Günlük yoklama oturumu bulunamadı.')
+        elif source_type == ClassAttendanceNotifySource.LESSON:
+            from apps.academic.domain.lesson_session import LessonSession
+            if not LessonSession.objects.select_for_update(of=('self',)).filter(
+                pk=source_id, is_active=True, sinif__kurum_id=kurum_id,
+            ).first():
+                raise ValueError('Ders yoklama oturumu bulunamadı.')
 
         preview = self.preview(
             kurum_id,
             source_type=source_type,
             source_id=source_id,
             recipient_types=recipient_types,
+            create_if_missing=True,
         )
         source, oturum_ad, session_date, sinif_id, _rows = self._load_source(
             source_type, source_id, kurum_id=kurum_id,

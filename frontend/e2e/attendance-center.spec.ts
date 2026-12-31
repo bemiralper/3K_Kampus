@@ -197,7 +197,7 @@ test('sınıf yoklaması: hata, süzme, satırdan işaretleme, kaydetme ve bildi
 
   const editor = page.getByRole('dialog', { name: '11-A' });
   await expect(editor).toBeVisible();
-  await expect(editor.getByText(/henüz kaydedilmedi\. Liste herkes/)).toBeVisible();
+  await expect(editor.getByText(/henüz kaydedilmedi\. İzinli olmayan öğrenciler/)).toBeVisible();
   const save = editor.getByRole('button', { name: 'Yoklamayı kaydet' });
   await expect(save).toBeEnabled();
   await expect(editor.getByRole('button', { name: 'Veli bildirimi' })).toBeDisabled();
@@ -241,7 +241,7 @@ test('sınıf yoklaması: hata, süzme, satırdan işaretleme, kaydetme ve bildi
   const sheet = page.getByRole('dialog', { name: 'Sabah bildirimi' });
   await expect(sheet.getByText('Can bugün sabah gelmedi.')).toBeVisible();
   await sheet.getByRole('tab', { name: 'Planla' }).click();
-  await sheet.getByLabel('Plan tarihi').fill('2099-01-02');
+  await sheet.getByLabel('Plan tarihi').fill('02.01.2099');
   await sheet.getByLabel('Saat (İstanbul)').fill('17:30');
   await sheet.getByRole('button', { name: 'Gönderimi planla' }).click();
   await expect(sheet.getByRole('status')).toContainText('1 veli için planlandı');
@@ -285,7 +285,7 @@ test('eski adresler yeni yoklama ekranına yönlenir', async ({ page }) => {
   await page.goto('/admin/yoklama/oturumlar?date=2099-01-02&classroom=11');
   await expect(page).toHaveURL(/\/admin\/yoklama\?date=2099-01-02&classroom=11$/);
   await expect(page.getByRole('dialog', { name: '11-A' })).toBeVisible();
-  await expect(page.getByLabel('Yoklama tarihi')).toHaveValue('2099-01-02');
+  await expect(page.getByLabel('Yoklama tarihi')).toHaveValue('02.01.2099');
 });
 
 test('koç portalı aynı yoklama ekranını kullanır', async ({ page }) => {
@@ -360,6 +360,7 @@ for (const viewport of VIEWPORTS) {
     await expectClickable(page, editor.getByRole('button', { name: 'Sınıf listesine dön' }), 'geri');
     if (viewport.width < 900) {
       await editor.locator('#yk-card-1').click();
+      await page.waitForTimeout(260);
     }
     const first = editor.getByRole('radiogroup').first();
     for (const name of ['Var', 'Geç', 'Yok', 'İzin']) {
@@ -453,9 +454,9 @@ test('otomasyon ayarları ve kütüphane yoklaması', async ({ page }) => {
   await page.getByRole('button', { name: 'Aralık ekle' }).click();
   await expect(page.getByText('Yeni · kaydedince plana girer')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Aralık 1 önizle' })).toBeDisabled();
-  await page.getByLabel('Aralık 1 başlangıç').fill('2026-11-01');
-  await page.getByLabel('Aralık 1 bitiş').fill('2026-11-15');
-  await page.getByLabel('Aralık 1 gönderim günü').fill('2026-11-16');
+  await page.getByLabel('Aralık 1 başlangıç').fill('01.11.2026');
+  await page.getByLabel('Aralık 1 bitiş').fill('15.11.2026');
+  await page.getByLabel('Aralık 1 gönderim günü').fill('16.11.2026');
   await page.getByLabel('Aralık 1 saati').fill('19:00');
   await page.getByRole('button', { name: 'Planı kaydet' }).click();
   await expect(page.getByText('Gönderim planı kaydedildi.')).toBeVisible();
@@ -489,7 +490,7 @@ test('otomasyon ayarları ve kütüphane yoklaması', async ({ page }) => {
     }
   });
   await page.goto('/admin/yoklama');
-  await page.getByLabel('Yoklama tarihi').fill('2099-01-02');
+  await page.getByLabel('Yoklama tarihi').fill('02.01.2099');
   await page.getByRole('tab', { name: 'Kütüphane' }).click();
   await expect(page.getByText('2 oturum').first()).toBeVisible();
   await expectNoHorizontalOverflow(page, 'kütüphane listesi');
@@ -686,4 +687,112 @@ test('devam takibi öğrenci analiz çekmecesi geçmişi yükler ve kapanır', a
   expect(historyQueries[0]?.get('student_id')).toBe('5');
   await page.keyboard.press('Escape');
   await expect(panel).toHaveCount(0);
+});
+
+test('risk merkezi ve bildirim derin bağlantıları öğrenci ve tarihi açar', async ({ page }) => {
+  await mockApp(page);
+  const analyticsUrls: URL[] = [];
+  await page.route('**/api/coaching/attendance-followup/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/analytics/')) {
+      analyticsUrls.push(url);
+      await route.fulfill({ json: { success: true, data: makeAnalyticsPayload([
+        makeAnalyticsStudent({
+          student_id: 5,
+          student_name: 'Fatma Dölek',
+          library_id: 'a',
+          library_name: 'Kütüphane-4',
+          library_seat: 'M-16',
+          coach_name: 'Banu Kaya',
+        }),
+      ], '2098-11-01', '2098-11-30') } });
+      return;
+    }
+    await route.fulfill({ json: { success: true, data: {
+      date: '2098-11-30', student_id: 5, student_name: 'Fatma Dölek',
+      start_date: '2098-11-01', end_date: '2098-11-30',
+      absent_days: 0, late_days: 0, exit_days: 0, excused_days: 0, consecutive_absent: 0,
+      severity: 'none', threshold_label: '', recommended_action: '', last_3_days: [], last_3_absent: 0,
+      days: [dayFixture('2098-11-30', 'present', ['present', 'present', 'present'])],
+    } } });
+  });
+  await page.route('**/ogrenciler/api/5/veliler/', (route) => route.fulfill({ json: { veliler: [] } }));
+
+  // Risk Merkezi bağlantısı: ?student=5&date=2098-11-30 (mode=today yok)
+  await page.goto('/admin/coaching/attendance?student=5&date=2098-11-30');
+  const panel = page.getByRole('dialog', { name: 'Fatma Dölek analiz detayı' });
+  await expect(panel).toBeVisible();
+  expect(analyticsUrls[0]?.searchParams.get('start_date')).toBe('2098-11-01');
+  expect(analyticsUrls[0]?.searchParams.get('end_date')).toBe('2098-11-30');
+
+  // Koç/Yönetici bildirimi bağlantısı: ?date=2098-11-25 (mode=today yok)
+  analyticsUrls.length = 0;
+  await page.goto('/admin/yoklama/takip?date=2098-11-25');
+  await expect.poll(() => analyticsUrls.length).toBeGreaterThan(0);
+  expect(analyticsUrls[0]?.searchParams.get('start_date')).toBe('2098-11-25');
+  expect(analyticsUrls[0]?.searchParams.get('end_date')).toBe('2098-11-25');
+});
+
+test('devam analizi: AuraSelect filtre ve veli bildirim sent=0 koruması', async ({ page }) => {
+  await mockApp(page);
+  const analyticsUrls: URL[] = [];
+  await page.route('**/api/coaching/attendance-followup/**', async (route) => {
+    const url = new URL(route.request().url());
+    if (url.pathname.endsWith('/analytics/')) {
+      analyticsUrls.push(url);
+      await route.fulfill({ json: { success: true, data: makeAnalyticsPayload([
+        makeAnalyticsStudent({
+          student_id: 5,
+          student_name: 'Fatma Dölek',
+          sinif_id: 1,
+          sinif_name: '11-A',
+          library_id: 'a',
+          library_name: 'Kütüphane-4',
+          coach_name: 'Banu Kaya',
+        }),
+      ], '2098-11-01', '2098-11-30') } });
+      return;
+    }
+    if (url.pathname.endsWith('/notify-preview/')) {
+      await route.fulfill({ json: { success: true, data: {
+        student_id: 5, student_name: 'Fatma Dölek',
+        start_date: '2098-11-01', end_date: '2098-11-30',
+        baslangic_tarihi: '01.11.2098', bitis_tarihi: '30.11.2098',
+        gelmedigi_gun_sayisi: 1, gec_geldigi_gun_sayisi: 0,
+        recipients: [{
+          recipient_type: 'veli', ogrenci_id: 5, veli_id: 8,
+          display_name: 'Ayten Dölek', telefon: '0555***33', body: 'Test', skip_reason: '',
+        }],
+      } } });
+      return;
+    }
+    if (url.pathname.endsWith('/notify-send/')) {
+      await route.fulfill({ json: { success: true, data: {
+        sent: 0, skipped: 1, errors: ['Şablon onaylı değil'], sent_details: [],
+      } } });
+      return;
+    }
+    await route.fulfill({ json: { success: true, data: {
+      date: '2098-11-30', student_id: 5, student_name: 'Fatma Dölek',
+      start_date: '2098-11-01', end_date: '2098-11-30',
+      absent_days: 1, late_days: 0, exit_days: 0, excused_days: 0, consecutive_absent: 0,
+      severity: 'none', threshold_label: '', recommended_action: '', last_3_days: [], last_3_absent: 0,
+      days: [dayFixture('2098-11-30', 'not_at_desk', ['not_at_desk', 'present', 'present'])],
+    } } });
+  });
+  await page.route('**/ogrenciler/api/5/veliler/', (route) => route.fulfill({ json: { veliler: [] } }));
+
+  await page.goto('/admin/yoklama/takip?mode=custom&start_date=2098-11-01&end_date=2098-11-30');
+  analyticsUrls.length = 0;
+  await page.getByRole('button', { name: 'Sınıf filtresi' }).click();
+  await page.getByRole('option', { name: '11-A' }).click();
+  await expect.poll(() => analyticsUrls.some((u) => u.searchParams.get('class_id') === '1')).toBe(true);
+
+  await page.getByRole('button', { name: 'Fatma Dölek detay' }).click();
+  const panel = page.getByRole('dialog', { name: 'Fatma Dölek analiz detayı' });
+  await expect(panel.getByText('Masada Değil').first()).toBeVisible();
+  await panel.getByRole('button', { name: 'Veliye gönder' }).click();
+  await panel.getByRole('button', { name: 'Gönder (1)' }).click();
+  await expect(panel.getByText('Şablon onaylı değil')).toBeVisible();
+  await expect(panel.getByText('bildirim sıraya alındı')).toHaveCount(0);
 });

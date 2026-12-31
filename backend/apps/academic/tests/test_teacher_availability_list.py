@@ -3,8 +3,13 @@
 Liste, her öğretmenin varsayılan uygunluğunda tanımlı çalışma takvimlerini
 döndürmek zorunda: "Çalışma Takvimi" filtresi bu alana göre daraltma yapıyor.
 """
+from datetime import date
+from decimal import Decimal
+
 from django.contrib.auth import get_user_model
+from django.db import connection
 from django.test import Client, TestCase
+from django.test.utils import CaptureQueriesContext
 
 from apps.academic.domain.schedule_template import ScheduleTemplate
 from apps.academic.domain.teacher_availability import (
@@ -120,3 +125,56 @@ class TeacherAvailabilityListTest(TestCase):
             if self.hafta_ici.id in r['calendar_ids']
         ]
         self.assertEqual(matching, [])
+
+    def _attach_active_contract(self, personel, idx: int):
+        from apps.personel.domain.sozlesme_models import (
+            PersonelSozlesme,
+            SozlesmeDurumu,
+            SozlesmeMadde,
+            UcretDonemi,
+        )
+
+        contract = PersonelSozlesme.objects.create(
+            kurum=self.kurum,
+            personel=personel,
+            egitim_yili=self.year,
+            sube=self.sube,
+            sozlesme_no=f'PSZ-{idx:03d}',
+            durum=SozlesmeDurumu.AKTIF,
+            baslangic_tarihi=date(2025, 9, 1),
+            bitis_tarihi=date(2026, 6, 30),
+        )
+        UcretDonemi.objects.create(
+            sozlesme=contract,
+            baslangic_ay=1,
+            bitis_ay=10,
+            brut_maas=Decimal('40000.00'),
+            net_maas=Decimal('30000.00'),
+        )
+        SozlesmeMadde.objects.create(
+            sozlesme=contract,
+            sira=1,
+            metin='Deneme maddesi',
+        )
+        return contract
+
+    def test_list_teachers_constant_queries_with_contracts(self):
+        self._attach_active_contract(self.with_calendar, 1)
+        with CaptureQueriesContext(connection) as q_one:
+            res_one = self.client.get(
+                '/api/academic/teacher-availability/teachers/', **self.headers,
+            )
+        self.assertEqual(res_one.status_code, 200, res_one.content)
+
+        self._attach_active_contract(self.without_calendar, 2)
+        for i in range(3, 8):
+            t = self._teacher(f'Ogretmen{i}', f'Soyad{i}')
+            self._attach_active_contract(t, i)
+
+        with CaptureQueriesContext(connection) as q_many:
+            res_many = self.client.get(
+                '/api/academic/teacher-availability/teachers/', **self.headers,
+            )
+        self.assertEqual(res_many.status_code, 200, res_many.content)
+        self.assertEqual(len(res_many.json()['data']), 7)
+        self.assertEqual(len(q_many), len(q_one))

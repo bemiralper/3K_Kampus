@@ -1154,13 +1154,18 @@ def class_period_student_attendance_api(request, pk):
         })
 
     try:
-        records = request.data.get('records') or []
+        records = request.data.get('records')
+        if records is None:
+            records = []
+        if not isinstance(records, list):
+            return Response({'error': 'records alanı liste olmalı.'}, status=400)
         roster = save_period_attendance(
             session_id=pk,
             records=records,
             user=request.user,
         )
-        return Response({'roster': roster, 'saved': len(records)})
+        saved_count = sum(1 for item in records if isinstance(item, dict) and item.get('student_id'))
+        return Response({'roster': roster, 'saved': saved_count})
     except LessonSessionError as e:
         return _err(e)
 
@@ -1238,8 +1243,15 @@ def class_attendance_notify_send_api(request):
     if denied:
         return denied
 
-    recipient_types = request.data.get('recipient_types') or ['VELI']
-    force = bool(request.data.get('force_resend'))
+    raw_rt = request.data.get('recipient_types')
+    if raw_rt is None:
+        recipient_types = ['VELI']
+    elif isinstance(raw_rt, list):
+        recipient_types = raw_rt
+    else:
+        return Response({'error': 'recipient_types liste olmalı.'}, status=400)
+    raw_force = request.data.get('force_resend')
+    force = raw_force if isinstance(raw_force, bool) else str(raw_force or '').strip().lower() in ('1', 'true', 'yes')
     raw_keys = request.data.get('recipient_keys')
     only_keys = {str(k) for k in raw_keys if k} if isinstance(raw_keys, list) else None
     try:

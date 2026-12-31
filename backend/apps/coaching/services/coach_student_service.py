@@ -527,7 +527,10 @@ def _student_attendance(student_id):
                 'period': period,
             })
 
-    for rec in ClassPeriodAttendanceRecord.objects.filter(student_id=student_id).select_related(
+    for rec in ClassPeriodAttendanceRecord.objects.filter(
+        student_id=student_id,
+        session__is_active=True,
+    ).select_related(
         'session'
     ):
         session = rec.session

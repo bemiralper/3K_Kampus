@@ -1,0 +1,61 @@
+.dialogBody {
+  display: grid;
+  gap: 10px;
+  margin-block: 12px;
+}
+
+.dialogBody p {
+  margin: 0;
+}
+
+.dialogBody label {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--prs-text-2, #334155);
+}
+
+.warning {
+  color: #b45309;
+  font-weight: 600;
+  font-size: 0.8125rem;
+}
+
+.impactBox {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 12px;
+  border: 1px solid var(--prs-border, #e2e8f0);
+  background: var(--prs-tile-soft, #f8fafc);
+  font-size: 0.8125rem;
+}
+
+.impactMeta {
+  margin: 0;
+  color: var(--prs-text-2, #475569);
+}
+
+.impactPlans {
+  margin: 0;
+  padding-left: 16px;
+  color: var(--prs-text-2, #475569);
+  font-size: 0.78rem;
+}
+
+:global(html[data-admin-theme="dark"]) .dialogBody label {
+  color: #e2e8f0;
+}
+
+:global(html[data-admin-theme="dark"]) .warning {
+  color: #fbbf24;
+}
+
+:global(html[data-admin-theme="dark"]) .impactBox {
+  background: rgba(30, 41, 59, 0.72);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+
+:global(html[data-admin-theme="dark"]) .impactMeta,
+:global(html[data-admin-theme="dark"]) .impactPlans {
+  color: #cbd5e1;
+}

@@ -1,7 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { Bell, CalendarClock, Check, ChevronDown, ChevronUp, MessageSquare, RotateCw, Send, UserCheck, Users, X } from 'lucide-react';
+import {
+  Bell, CalendarClock, Check, ChevronDown, ChevronUp, Loader2,
+  MessageSquare, RotateCw, Send, UserCheck, Users, X,
+} from 'lucide-react';
 import {
   periodAttendanceNotificationPlan,
   previewClassAttendanceNotify,
@@ -9,19 +12,30 @@ import {
   type ClassAttendanceNotifyRecipient,
   type PeriodAttendanceNotificationPlan,
 } from '@/lib/academic-api';
+import AppDatePicker from '@/components/ui/AppDatePicker';
 import TimeStepper from './TimeStepper';
 import { istanbulToday, shiftISO } from './attendance-utils';
-import styles from './Yoklama.module.css';
+import s from './notify-sheet.module.css';
 
-export function useEscape(onClose: () => void) {
+export function useEscape(onClose: () => void, enabled = true) {
   const latest = useRef(onClose);
   latest.current = onClose;
   useEffect(() => {
+    if (!enabled) return;
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === 'Escape') latest.current();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  }, [enabled]);
+}
+
+export function useRestoreFocus() {
+  useEffect(() => {
+    const prev = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    return () => {
+      prev?.focus?.();
+    };
   }, []);
 }
 
@@ -45,10 +59,15 @@ function recipientKey(row: ClassAttendanceNotifyRecipient) {
   return `${row.recipient_type}:${row.ogrenci_id}:${row.recipient_id}`;
 }
 
-/** WhatsApp biçim işaretlerini (**kalın**, *vurgu*) boşlukları koruyarak güvenli React düğümlerine çevirir. */
+function initials(name: string) {
+  const parts = name.replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+  if (!parts.length) return '?';
+  if (parts.length === 1) return parts[0].slice(0, 1).toLocaleUpperCase('tr-TR');
+  return (parts[0][0] + parts[parts.length - 1][0]).toLocaleUpperCase('tr-TR');
+}
+
 function renderWaPreview(text: string): ReactNode[] {
-  const lines = text.split('\n');
-  return lines.map((line, lineIdx) => {
+  return text.split('\n').map((line, lineIdx) => {
     const nodes: ReactNode[] = [];
     const regex = /\*\*([^*]+?)\*\*|\*([^*]+?)\*/g;
     let last = 0;
@@ -72,7 +91,7 @@ function renderWaPreview(text: string): ReactNode[] {
     }
     if (last < line.length) nodes.push(line.slice(last));
     return (
-      <span key={`ln-${lineIdx}`} className={styles.waLine}>
+      <span key={`ln-${lineIdx}`} className={s.waLine}>
         {nodes.length ? nodes : '\u00A0'}
       </span>
     );
@@ -88,7 +107,7 @@ function addMinutesIstanbul(minutesFromNow: number): { date: string; time: strin
     day: '2-digit',
     hour: '2-digit',
     minute: '2-digit',
-    hour12: false,
+    hourCycle: 'h23',
   }).formatToParts(target);
   const pick = (t: string) => parts.find((p) => p.type === t)?.value || '00';
   return {
@@ -100,6 +119,14 @@ function addMinutesIstanbul(minutesFromNow: number): { date: string; time: strin
 function formatPlanDateLabel(isoDate: string): string {
   const [y, m, d] = isoDate.split('-').map(Number);
   return new Date(y, m - 1, d).toLocaleDateString('tr-TR', { day: 'numeric', month: 'short', weekday: 'short' });
+}
+
+function deliveryTone(status?: string): 'brand' | 'warn' | 'danger' | undefined {
+  if (!status) return undefined;
+  if (status === 'Okundu' || status === 'İletildi') return undefined;
+  if (status.includes('Okunmadı')) return 'warn';
+  if (status === 'Başarısız') return 'danger';
+  return 'brand';
 }
 
 export default function AttendanceNotifySheet({
@@ -124,7 +151,7 @@ export default function AttendanceNotifySheet({
   const [oturumAd, setOturumAd] = useState('');
   const [recipients, setRecipients] = useState<ClassAttendanceNotifyRecipient[]>([]);
   const [excludedKeys, setExcludedKeys] = useState<Set<string>>(new Set());
-  const [expandedSkipped, setExpandedSkipped] = useState<Set<string>>(new Set());
+  const [expandedKeys, setExpandedKeys] = useState<Set<string>>(new Set());
   const [plan, setPlan] = useState<PeriodAttendanceNotificationPlan | null>(null);
   const [planDate, setPlanDate] = useState(() => addMinutesIstanbul(30).date);
   const [planTime, setPlanTime] = useState(() => addMinutesIstanbul(30).time);
@@ -162,7 +189,9 @@ export default function AttendanceNotifySheet({
     return value;
   }, [sendOgrenci, sendVeli]);
 
+  const previewSeq = useRef(0);
   const refreshPreview = async () => {
+    const seq = ++previewSeq.current;
     if (!types.length) {
       setRecipients([]);
       return;
@@ -171,14 +200,19 @@ export default function AttendanceNotifySheet({
     setError('');
     try {
       const res = await previewClassAttendanceNotify({ source_type: 'PERIOD', source_id: sourceId, recipient_types: types });
+      if (seq !== previewSeq.current) return;
+      const rows = res.recipients || [];
       setOturumAd(res.oturum_ad || '');
-      setRecipients(res.recipients || []);
+      setRecipients(rows);
       setExcludedKeys(new Set());
+      const firstReady = rows.find((row) => !row.skip_reason && row.recipient_id && row.body);
+      setExpandedKeys(firstReady ? new Set([recipientKey(firstReady)]) : new Set());
     } catch (reason) {
+      if (seq !== previewSeq.current) return;
       setError(reason instanceof Error ? reason.message : 'Önizleme yüklenemedi');
       setRecipients([]);
     } finally {
-      setLoading(false);
+      if (seq === previewSeq.current) setLoading(false);
     }
   };
 
@@ -202,7 +236,7 @@ export default function AttendanceNotifySheet({
   const pending = recipients.filter((row) => !row.skip_reason && row.recipient_id);
   const selectedPending = pending.filter((row) => !excludedKeys.has(recipientKey(row)));
   const skipped = recipients.filter((row) => row.skip_reason || !row.recipient_id);
-  const listed = [...pending, ...skipped];
+  const allSelected = pending.length > 0 && selectedPending.length === pending.length;
   const scheduledFor = planDate && /^\d{2}:\d{2}$/.test(planTime) ? `${planDate}T${planTime}` : '';
 
   const absentVeliPreview = useMemo(
@@ -219,8 +253,13 @@ export default function AttendanceNotifySheet({
     });
   };
 
-  const toggleExpandSkipped = (key: string) => {
-    setExpandedSkipped((prev) => {
+  const toggleAll = () => {
+    if (allSelected) setExcludedKeys(new Set(pending.map(recipientKey)));
+    else setExcludedKeys(new Set());
+  };
+
+  const togglePreview = (key: string) => {
+    setExpandedKeys((prev) => {
       const next = new Set(prev);
       if (next.has(key)) next.delete(key);
       else next.add(key);
@@ -239,6 +278,10 @@ export default function AttendanceNotifySheet({
         recipient_types: types,
         recipient_keys: selectedPending.map(recipientKey),
       });
+      if (res.sent === 0) {
+        setError(res.errors?.[0] || 'Hiçbir alıcıya gönderilemedi.');
+        return;
+      }
       onSent(res.sent);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Gönderim başarısız');
@@ -275,248 +318,317 @@ export default function AttendanceNotifySheet({
 
   const subtitle = loading
     ? 'Alıcılar hazırlanıyor…'
-    : recipients.length
-      ? `${selectedPending.length} / ${pending.length} gönderime hazır${skipped.length ? ` · ${skipped.length} atlandı` : ''}`
-      : oturumAd || 'Bildirim önizlemesi';
+    : pending.length
+      ? `${selectedPending.length} / ${pending.length} alıcı seçili${skipped.length ? ` · ${skipped.length} atlandı` : ''}`
+      : skipped.length
+        ? `${skipped.length} kayıt atlandı`
+        : oturumAd || 'Bildirim önizlemesi';
+
+  const renderRow = (row: ClassAttendanceNotifyRecipient, index: number, isSkipped: boolean) => {
+    const key = recipientKey(row);
+    const isAlreadySent = Boolean(row.skip_reason?.startsWith('Daha önce gönderildi'));
+    const isExcluded = !isSkipped && excludedKeys.has(key);
+    const isOpen = expandedKeys.has(key);
+    const name = row.ogrenci_ad.replace(/\s+/g, ' ').trim();
+    const roleLabel = row.recipient_type === 'VELI' ? 'Veli' : 'Öğrenci';
+    const tone = deliveryTone(row.delivery_status);
+
+    return (
+      <article
+        key={`${key}-${index}`}
+        className={s.rowCard}
+        data-selected={(!isSkipped && !isExcluded) || undefined}
+        data-skip={isSkipped || undefined}
+        data-excluded={isExcluded || undefined}
+      >
+        <div className={s.rowMain}>
+          {!isSkipped && (
+            <button
+              type="button"
+              className={s.checkBtn}
+              aria-pressed={!isExcluded}
+              aria-label={`${name} bildirimini ${isExcluded ? 'dahil et' : 'hariç tut'}`}
+              onClick={() => toggleExclude(key)}
+            >
+              <Check size={13} strokeWidth={3} aria-hidden />
+            </button>
+          )}
+          <span className={s.avatar} aria-hidden>{initials(name)}</span>
+          <div className={s.who}>
+            <strong>{name}</strong>
+            <span className={s.whoMeta}>
+              <span>{roleLabel}</span>
+              {row.telefon && <><span>·</span><span>{row.telefon}</span></>}
+            </span>
+          </div>
+          <div className={s.rowRight}>
+            {row.delivery_status ? (
+              <span className={s.statusPill} data-tone={tone}>{row.delivery_status}</span>
+            ) : !isSkipped ? (
+              <span className={s.statusPill} data-tone={isExcluded ? 'muted' : undefined}>
+                {isExcluded ? 'Hariç' : 'Hazır'}
+              </span>
+            ) : null}
+            {row.body && (
+              <button
+                type="button"
+                className={s.previewToggle}
+                aria-expanded={isOpen}
+                aria-label={`${name} mesaj önizlemesini ${isOpen ? 'gizle' : 'göster'}`}
+                title={isOpen ? 'Önizlemeyi gizle' : 'Mesajı önizle'}
+                onClick={() => togglePreview(key)}
+              >
+                {isOpen ? <ChevronUp size={15} aria-hidden /> : <ChevronDown size={15} aria-hidden />}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {isSkipped && (
+          <div className={s.skipFoot}>
+            <span className={s.skipReason}>{row.skip_reason || 'Atlandı'}</span>
+            {isAlreadySent && (
+              <button
+                type="button"
+                className={s.resendBtn}
+                disabled={Boolean(resendingKey) || sending}
+                onClick={() => void resendOne(row)}
+              >
+                <RotateCw size={11} aria-hidden />
+                {resendingKey === key ? 'Gönderiliyor…' : 'Tekrar gönder'}
+              </button>
+            )}
+          </div>
+        )}
+
+        {row.body && isOpen && (
+          <div className={s.previewWrap}>
+            <div className={s.bubble}>
+              <div className={s.bubbleHead}>
+                <MessageSquare size={11} aria-hidden />
+                <span>WhatsApp önizleme</span>
+              </div>
+              <div className={s.bubbleText}>{renderWaPreview(row.body)}</div>
+            </div>
+          </div>
+        )}
+      </article>
+    );
+  };
 
   return (
     <>
-      <button type="button" className={styles.sheetBackdrop} aria-label="Kapat" tabIndex={-1} onClick={onClose} />
+      <button type="button" className={s.backdrop} aria-label="Kapat" tabIndex={-1} onClick={onClose} />
       <div
         ref={dialogRef}
         tabIndex={-1}
-        className={styles.sheet}
+        className={s.sheet}
         role="dialog"
         aria-modal="true"
         aria-label={title}
         onKeyDown={trapFocus}
       >
-        <header className={styles.sheetHead}>
-          <div className={styles.sheetHeadMain}>
-            <span className={styles.sheetHeadIcon} aria-hidden><Bell size={18} /></span>
-            <div>
-              <h3>{title}</h3>
-              <p>{subtitle}</p>
+        <div className={s.grab} aria-hidden><i /></div>
+
+        <header className={s.head}>
+          <div className={s.headMain}>
+            <span className={s.headIcon} aria-hidden><Bell size={18} /></span>
+            <div className={s.headText}>
+              <h3 className={s.headTitle}>{title}</h3>
+              <p className={s.headSub}>{subtitle}</p>
             </div>
           </div>
-          <button type="button" className={styles.sheetCloseBtn} onClick={onClose}
-            aria-label="Bildirim penceresini kapat">
-            <X size={17} aria-hidden />
+          <button type="button" className={s.closeBtn} onClick={onClose} aria-label="Bildirim penceresini kapat">
+            <X size={16} aria-hidden />
           </button>
         </header>
 
-        <div className={styles.sheetBody}>
-          <div className={styles.sheetModeBar}>
-            <div className={styles.edPeriods} role="tablist" aria-label="Gönderim seçeneği">
-              <button type="button" role="tab" className={styles.edPeriod} aria-selected={mode === 'now'}
-                onClick={() => setMode('now')}>
-                <Send size={13} aria-hidden /> Şimdi gönder
-              </button>
-              <button type="button" role="tab" className={styles.edPeriod} aria-selected={mode === 'schedule'}
-                onClick={() => setMode('schedule')}>
-                <CalendarClock size={13} aria-hidden /> Planla
-              </button>
-            </div>
-            {mode === 'now' && (
-              <div className={styles.recipToggleGroup} role="group" aria-label="Alıcı türleri">
-                <button type="button" className={styles.recipToggle} aria-pressed={sendVeli}
-                  onClick={() => setSendVeli((v) => !v)}>
-                  {sendVeli ? <Check size={13} aria-hidden /> : <Users size={13} aria-hidden />} Veli
-                </button>
-                <button type="button" className={styles.recipToggle} aria-pressed={sendOgrenci}
-                  onClick={() => setSendOgrenci((v) => !v)}>
-                  {sendOgrenci ? <Check size={13} aria-hidden /> : <UserCheck size={13} aria-hidden />} Öğrenci
-                </button>
-              </div>
-            )}
+        <div className={s.controls}>
+          <div className={s.segmented} role="tablist" aria-label="Gönderim seçeneği">
+            <button
+              type="button"
+              role="tab"
+              className={s.segBtn}
+              aria-selected={mode === 'now'}
+              onClick={() => setMode('now')}
+            >
+              <Send size={13} aria-hidden />
+              <span>Şimdi gönder</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              className={s.segBtn}
+              aria-selected={mode === 'schedule'}
+              onClick={() => setMode('schedule')}
+            >
+              <CalendarClock size={13} aria-hidden />
+              <span>Planla</span>
+            </button>
           </div>
 
-          {mode === 'now' ? (
-            <section aria-label="Anında gönderim" className={styles.stack}>
-              {error && <p role="alert" className={styles.errorText}>{error}</p>}
-              {loading && <p className={styles.sub}>Önizleme yükleniyor…</p>}
-              <div className={styles.recip}>
-                {listed.map((row, index) => {
-                  const key = recipientKey(row);
-                  const isSkipped = Boolean(row.skip_reason || !row.recipient_id);
-                  const isAlreadySent = Boolean(row.skip_reason?.startsWith('Daha önce gönderildi'));
-                  const isExcluded = !isSkipped && excludedKeys.has(key);
-                  const showBody = !isSkipped || expandedSkipped.has(key);
-                  const name = row.ogrenci_ad.replace(/\s+/g, ' ').trim();
-                  return (
-                    <article
-                      key={`${key}-${index}`}
-                      className={styles.recipCard}
-                      data-skip={isSkipped || undefined}
-                      data-excluded={isExcluded || undefined}
-                    >
-                      <header className={styles.recipCardHead}>
-                        <div className={styles.recipCardLeft}>
-                          {!isSkipped && (
-                            <input
-                              type="checkbox"
-                              className={styles.recipCheck}
-                              checked={!isExcluded}
-                              aria-label={`${name} bildirimini dahil et`}
-                              onChange={() => toggleExclude(key)}
-                            />
-                          )}
-                          <div className={styles.recipCardWho}>
-                            <strong>{name} · {row.recipient_type === 'VELI' ? 'Veli' : 'Öğrenci'}</strong>
-                            <small>{row.telefon || 'Telefon kayıtlı değil'}</small>
-                          </div>
-                        </div>
-                        <div className={styles.recipBadges}>
-                          {row.delivery_status && (
-                            <span
-                              className={styles.deliveryBadge}
-                              data-tone={
-                                row.delivery_status === 'Okundu'
-                                  ? 'read'
-                                  : row.delivery_status.includes('Okunmadı')
-                                    ? 'unread'
-                                    : row.delivery_status === 'Başarısız'
-                                      ? 'failed'
-                                      : 'queued'
-                              }
-                              data-status={row.delivery_status}
-                            >
-                              {row.delivery_status}
-                            </span>
-                          )}
-                          <span className={styles.recipBadge} data-skip={isSkipped || isExcluded || undefined}>
-                            {isSkipped ? (row.skip_reason || 'Atlandı') : isExcluded ? 'Hariç tutuldu' : 'Gönderilecek'}
-                          </span>
-                        </div>
-                      </header>
-                      {isSkipped && (
-                        <div className={styles.recipSkipActions}>
-                          {row.body && (
-                            <button type="button" className={styles.recipLinkBtn} onClick={() => toggleExpandSkipped(key)}>
-                              {showBody ? <ChevronUp size={13} aria-hidden /> : <ChevronDown size={13} aria-hidden />}
-                              {showBody ? 'Mesajı gizle' : 'Mesajı göster'}
-                            </button>
-                          )}
-                          {isAlreadySent && (
-                            <button
-                              type="button"
-                              className={styles.resendBtn}
-                              disabled={Boolean(resendingKey) || sending}
-                              onClick={() => void resendOne(row)}
-                            >
-                              <RotateCw size={12} aria-hidden />
-                              {resendingKey === key ? 'Gönderiliyor…' : 'Tekrar gönder'}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                      {row.body && showBody && (
-                        <div className={styles.waBubble}>
-                          <MessageSquare size={12} className={styles.waBubbleIcon} aria-hidden />
-                          <div className={styles.waBubbleText}>{renderWaPreview(row.body)}</div>
-                        </div>
-                      )}
-                    </article>
-                  );
-                })}
-                {!loading && types.length > 0 && recipients.length === 0 && (
-                  <p className={styles.sub}>Bildirim gidecek gelmedi veya geç kaydı yok.</p>
-                )}
-                {!types.length && <p className={styles.sub}>En az bir alıcı türü seçin.</p>}
+          {mode === 'now' && (
+            <div className={s.filterLine}>
+              <div className={s.chipGroup} role="group" aria-label="Alıcı türleri">
+                <button type="button" className={s.chipToggle} aria-pressed={sendVeli}
+                  onClick={() => setSendVeli((v) => !v)}>
+                  {sendVeli ? <Check size={12} aria-hidden /> : <Users size={12} aria-hidden />} Veli
+                </button>
+                <button type="button" className={s.chipToggle} aria-pressed={sendOgrenci}
+                  onClick={() => setSendOgrenci((v) => !v)}>
+                  {sendOgrenci ? <Check size={12} aria-hidden /> : <UserCheck size={12} aria-hidden />} Öğrenci
+                </button>
               </div>
+              {!loading && pending.length > 0 && (
+                <button type="button" className={s.bulkBtn} onClick={toggleAll}>
+                  {allSelected ? 'Tümünü kaldır' : 'Tümünü seç'}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className={s.body}>
+          {mode === 'now' ? (
+            <section aria-label="Anında gönderim" className={s.list}>
+              {error && <p role="alert" className={s.errorBanner}>{error}</p>}
+              {loading ? (
+                <div className={s.emptyState} role="status">
+                  <Loader2 size={20} className="animate-spin" style={{ margin: '0 auto' }} aria-hidden />
+                  <p>Alıcı listesi hazırlanıyor…</p>
+                </div>
+              ) : !types.length ? (
+                <div className={s.emptyState}><p>En az bir alıcı türü seçin.</p></div>
+              ) : !recipients.length && !error ? (
+                <div className={s.emptyState}><p>Bildirim gidecek gelmedi veya geç kaydı yok.</p></div>
+              ) : (
+                <>
+                  {pending.map((row, idx) => renderRow(row, idx, false))}
+                  {skipped.length > 0 && (
+                    <>
+                      <div className={s.sectionLabel}>
+                        <span>Atlanan / gönderilmiş ({skipped.length})</span>
+                      </div>
+                      {skipped.map((row, idx) => renderRow(row, idx, true))}
+                    </>
+                  )}
+                </>
+              )}
             </section>
           ) : (
-            <fieldset className={styles.planBox}>
-              <legend>Veli devamsızlık mesajını planla</legend>
-              <p className={styles.sub}>Sadece devamsız kayıtlı velilere gider.</p>
-              <div className={styles.planRecipientPreview} data-empty={!absentVeliPreview.length || undefined}>
-                {absentVeliPreview.length > 0 ? (
-                  <>
-                    <strong>{absentVeliPreview.length} veli bu plana dahil:</strong>{' '}
-                    <span>{absentVeliPreview.map((r) => r.ogrenci_ad.replace(/\s+/g, ' ').trim()).join(', ')}</span>
-                  </>
-                ) : (
-                  <span>Şu an bu oturumda planlanacak yeni devamsız veli yok.</span>
+            <fieldset className={s.planBox}>
+              <div className={s.planCard}>
+                <p className={s.planLead}>Devamsızlık bildirimi otomatik olarak yalnızca devamsız kayıtlı velilere gönderilir.</p>
+                <div className={s.planRecipientChip}>
+                  {absentVeliPreview.length > 0 ? (
+                    <>
+                      <strong>{absentVeliPreview.length} veli dahil:</strong>{' '}
+                      <span>{absentVeliPreview.map((r) => r.ogrenci_ad.replace(/\s+/g, ' ').trim()).join(', ')}</span>
+                    </>
+                  ) : (
+                    <span>Şu an planlanacak yeni devamsız veli bulunmuyor.</span>
+                  )}
+                </div>
+                {plan && (
+                  <p role="status" className={s.planStatus}>
+                    {new Date(plan.scheduled_for).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}
+                    {' · '}{plan.finished
+                      ? `${plan.queued} kuyruğa alındı, ${plan.skipped} atlandı`
+                      : `${plan.recipient_count} veli için planlandı`}
+                  </p>
                 )}
-              </div>
-              {plan && (
-                <p role="status" className={styles.planStatus}>
-                  {new Date(plan.scheduled_for).toLocaleString('tr-TR', { timeZone: 'Europe/Istanbul' })}
-                  {' · '}{plan.finished
-                    ? `${plan.queued} kuyruğa alındı, ${plan.skipped} atlandı`
-                    : `${plan.recipient_count} veli için planlandı`}
-                </p>
-              )}
-              {plan?.errors.map((message) => <p key={message} className={styles.errorText}>{message}</p>)}
-              {planError && <p role="alert" className={styles.errorText}>{planError}</p>}
-
-              <div className={styles.schedBlock}>
-                <span className={styles.schedLabel}>Hızlı seçim</span>
-                <div className={styles.schedPresets}>
-                  <button type="button" className={styles.schedChip} onClick={() => applyQuickSchedule(addMinutesIstanbul(15))}>15 dk sonra</button>
-                  <button type="button" className={styles.schedChip} onClick={() => applyQuickSchedule(addMinutesIstanbul(30))}>30 dk sonra</button>
-                  <button type="button" className={styles.schedChip} onClick={() => applyQuickSchedule(addMinutesIstanbul(60))}>1 saat sonra</button>
-                  <button type="button" className={styles.schedChip} onClick={() => applyQuickSchedule({ date: today, time: '18:00' })}>Bugün 18:00</button>
-                  <button type="button" className={styles.schedChip} onClick={() => applyQuickSchedule({ date: tomorrow, time: '09:00' })}>Yarın 09:00</button>
-                </div>
+                {plan?.errors.map((message) => <p key={message} className={s.errorBanner}>{message}</p>)}
+                {planError && <p role="alert" className={s.errorBanner}>{planError}</p>}
               </div>
 
-              <div className={styles.schedBlock}>
-                <span className={styles.schedLabel}>Gün</span>
-                <div className={styles.schedDayRow}>
-                  <button type="button" className={styles.schedDayBtn} aria-pressed={planDate === today} onClick={() => setPlanDate(today)}>
-                    Bugün
-                  </button>
-                  <button type="button" className={styles.schedDayBtn} aria-pressed={planDate === tomorrow} onClick={() => setPlanDate(tomorrow)}>
-                    Yarın
-                  </button>
-                  <input
-                    type="date"
-                    className={styles.schedDateInput}
-                    aria-label="Plan tarihi"
-                    min={today}
-                    value={planDate}
-                    onChange={(e) => { if (e.target.value) setPlanDate(e.target.value); }}
-                  />
+              <div className={s.planCard}>
+                <div>
+                  <span className={s.schedLabel}>Hızlı seçim</span>
+                  <div className={s.presetRow}>
+                    <button type="button" className={s.presetChip} onClick={() => applyQuickSchedule(addMinutesIstanbul(15))}>+15 dk</button>
+                    <button type="button" className={s.presetChip} onClick={() => applyQuickSchedule(addMinutesIstanbul(30))}>+30 dk</button>
+                    <button type="button" className={s.presetChip} onClick={() => applyQuickSchedule(addMinutesIstanbul(60))}>+1 saat</button>
+                    <button type="button" className={s.presetChip} onClick={() => applyQuickSchedule({ date: today, time: '18:00' })}>Bugün 18:00</button>
+                    <button type="button" className={s.presetChip} onClick={() => applyQuickSchedule({ date: tomorrow, time: '09:00' })}>Yarın 09:00</button>
+                  </div>
                 </div>
-              </div>
 
-              <TimeStepper
-                label="Saat (İstanbul)"
-                value={planTime}
-                presets={['09:00', '12:00', '15:00', '18:00', '20:00']}
-                onChange={setPlanTime}
-              />
-
-              {scheduledFor && (
-                <div className={styles.schedSummary}>
-                  <CalendarClock size={14} aria-hidden />
-                  <span>Planlanacak: <strong>{formatPlanDateLabel(planDate)} · {planTime}</strong> (İstanbul)</span>
+                <div>
+                  <span className={s.schedLabel}>Gün</span>
+                  <div className={s.dayRow}>
+                    <button type="button" className={s.dayBtn} aria-pressed={planDate === today} onClick={() => setPlanDate(today)}>
+                      Bugün
+                    </button>
+                    <button type="button" className={s.dayBtn} aria-pressed={planDate === tomorrow} onClick={() => setPlanDate(tomorrow)}>
+                      Yarın
+                    </button>
+                    <AppDatePicker
+                      size="small"
+                      ariaLabel="Plan tarihi"
+                      allowClear={false}
+                      minDate={today}
+                      value={planDate}
+                      onChange={(iso) => { if (iso) setPlanDate(iso); }}
+                    />
+                  </div>
                 </div>
-              )}
 
-              <div className={styles.filters}>
-                <button type="button" className={styles.btnPrimary} disabled={!scheduledFor || planBusy || sending}
-                  onClick={() => void updatePlan({ scheduledFor })}>
-                  {plan && !plan.finished ? 'Planı güncelle' : 'Gönderimi planla'}
-                </button>
-                {plan && !plan.finished && (
-                  <button type="button" className={styles.btn} disabled={planBusy || sending}
-                    onClick={() => void updatePlan('cancel')}>Planı iptal et</button>
+                <TimeStepper
+                  label="Saat (İstanbul)"
+                  value={planTime}
+                  presets={['09:00', '12:00', '15:00', '18:00', '20:00']}
+                  onChange={setPlanTime}
+                />
+
+                {scheduledFor && (
+                  <div className={s.schedSummary}>
+                    <CalendarClock size={14} aria-hidden />
+                    <span>Planlanacak: <strong>{formatPlanDateLabel(planDate)} · {planTime}</strong> (İstanbul)</span>
+                  </div>
                 )}
+
+                <div className={s.planActions}>
+                  <button
+                    type="button"
+                    className={s.btnPrimary}
+                    disabled={!scheduledFor || planBusy || sending}
+                    onClick={() => void updatePlan({ scheduledFor })}
+                  >
+                    {plan && !plan.finished ? 'Planı güncelle' : 'Gönderimi planla'}
+                  </button>
+                  {plan && !plan.finished && (
+                    <button
+                      type="button"
+                      className={s.btn}
+                      disabled={planBusy || sending}
+                      onClick={() => void updatePlan('cancel')}
+                    >
+                      Planı iptal et
+                    </button>
+                  )}
+                </div>
               </div>
             </fieldset>
           )}
         </div>
 
         {mode === 'now' && (
-          <footer className={styles.sheetFoot}>
-            <button type="button" className={styles.btn} onClick={onClose}>Kapat</button>
-            <button type="button" className={styles.btnPrimary} disabled={!selectedPending.length || sending || planBusy}
-              onClick={() => void sendSelected()}>
-              <Send size={14} aria-hidden />
-              {sending ? 'Gönderiliyor…' : `Gönder (${selectedPending.length})`}
-            </button>
+          <footer className={s.foot}>
+            <span className={s.footInfo}>
+              <strong>{selectedPending.length}</strong> alıcı seçili
+            </span>
+            <div className={s.footActions}>
+              <button type="button" className={s.btn} onClick={onClose}>Kapat</button>
+              <button
+                type="button"
+                className={s.btnPrimary}
+                disabled={!selectedPending.length || sending || planBusy}
+                onClick={() => void sendSelected()}
+              >
+                <Send size={14} aria-hidden />
+                {sending ? 'Gönderiliyor…' : `Gönder (${selectedPending.length})`}
+              </button>
+            </div>
           </footer>
         )}
       </div>

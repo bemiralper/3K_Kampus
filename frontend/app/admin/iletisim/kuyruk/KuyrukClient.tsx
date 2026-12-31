@@ -67,7 +67,7 @@ function stripWhatsAppMarkdown(text: string): string {
     .replace(/~([^~\n]+)~/g, "$1")
     .replace(/```([^`]+)```/g, "$1")
     .replace(/(^|\s)[*~]+(?=\S)/g, "$1")
-    .replace(/(?<=\S)[*~]+(?=\s|$|[.,!?:;…])/g, "")
+    .replace(/(\S)[*~]+(?=\s|$|[.,!?:;…])/g, "$1")
     .replace(/\s+/g, " ")
     .trim();
 }

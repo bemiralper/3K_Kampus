@@ -61,15 +61,52 @@ def lesson_academic_period(session: LessonSession) -> str:
     return classify_period(session.start_time, lunch_start=lunch)
 
 
+_UNSET = object()
+
+
+def bulk_library_izins_for_academic(
+    ogrenci_ids: list[int],
+    tarih: date,
+    periyot_kodu: str,
+) -> dict[int, Any]:
+    """Tek sorguda verilen öğrencilerin eşleşen aktif izinlerini döndürür (N+1 önlemi)."""
+    if not ogrenci_ids or periyot_kodu not in ACADEMIC_PERIODS:
+        return {}
+    from apps.kutuphane.domain.models import OgrenciIzin
+    from apps.kutuphane.infrastructure.repository import OgrenciIzinRepository
+
+    gun = tarih.weekday()
+    izins = (
+        OgrenciIzin.objects.filter(
+            ogrenci_id__in=ogrenci_ids,
+            aktif_mi=True,
+        )
+        .filter(OgrenciIzinRepository._date_window_q(tarih))
+        .filter(OgrenciIzinRepository._weekday_match_q(gun))
+    )
+    out: dict[int, Any] = {}
+    for izin in izins:
+        if izin.ogrenci_id in out:
+            continue
+        if izin.covers_period(periyot_kodu):
+            out[izin.ogrenci_id] = izin
+    return out
+
+
 def virtual_izin_status(
     *,
     ogrenci_id: int,
     tarih: date,
     periyot_kodu: str,
     rec=None,
+    prefetched_izin: Any = _UNSET,
 ) -> dict[str, Any]:
     """Kayıt yoksa izinliyse EXCUSED; kayıt varsa durumu koru, canlı rozet."""
-    izin = library_izin_for_academic(ogrenci_id, tarih, periyot_kodu)
+    izin = (
+        library_izin_for_academic(ogrenci_id, tarih, periyot_kodu)
+        if prefetched_izin is _UNSET
+        else prefetched_izin
+    )
     izinli = izin is not None
     sebep = izin.sebep_label() if izin else ''
     if rec is None:
@@ -142,9 +179,6 @@ def _apply_to_record(record, *, tarih: date, periyot: str, ogrenci_id: int) -> b
             label = izin.sebep_label()
             if label and not record.note:
                 record.note = label
-            changed = True
-        elif record.status == StudentAttendanceStatus.EXCUSED:
-            record.izinli_mi = True
             changed = True
     elif record.izinli_mi:
         record.izinli_mi = False

@@ -41,7 +41,7 @@ export function initials(name: string) {
 
 export function nowHm() {
   const parts = new Intl.DateTimeFormat('tr-TR', {
-    timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', hour12: false,
+    timeZone: 'Europe/Istanbul', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
   }).formatToParts(new Date());
   const pick = (type: string) => parts.find((part) => part.type === type)?.value ?? '00';
   return `${pick('hour')}:${pick('minute')}`;

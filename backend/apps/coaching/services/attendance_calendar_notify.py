@@ -170,7 +170,6 @@ def preview_attendance_calendar_notify(
     }
 
 
-@transaction.atomic
 def send_attendance_calendar_notify(
     student: Ogrenci,
     *,
@@ -182,7 +181,11 @@ def send_attendance_calendar_notify(
     include_student: bool = False,
     sent_by_user_id: int | None = None,
     require_meta: bool = False,
+    pdf_bytes: bytes | None = None,
 ) -> dict:
+    from django.db import connection
+    from apps.communication.domain.models import Message, MessageDirection
+
     preview = preview_attendance_calendar_notify(
         student,
         start=start,
@@ -195,7 +198,9 @@ def send_attendance_calendar_notify(
     payload, _, _, absent, late = _history(
         student, start, end, kurum_id=kurum_id, egitim_yili_id=egitim_yili_id,
     )
-    pdf_bytes = render_attendance_calendar_pdf(payload, start, end)
+    # Ağır Chromium PDF render işlemini DB kilidi / transaction dışında çalıştır.
+    if pdf_bytes is None:
+        pdf_bytes = render_attendance_calendar_pdf(payload, start, end)
     if not pdf_bytes or not pdf_bytes.startswith(b'%PDF'):
         raise ValueError('PDF oluşturulamadı.')
     filename = attendance_calendar_filename(preview['student_name'])
@@ -210,86 +215,107 @@ def send_attendance_calendar_notify(
         skipped += 1
         errors.append(f'{name}: {reason}' if name else reason)
 
-    for item in preview['recipients']:
-        if item['recipient_type'] == 'veli':
-            veli_id = item.get('veli_id')
-            if not veli_id or veli_id not in selected:
-                continue
-            if item['skip_reason']:
-                _fail(item['display_name'], item['skip_reason'])
-                continue
-            veli = OgrenciVeli.objects.filter(id=veli_id, ogrenci=student).first()
-            if not veli:
-                _fail(item['display_name'], 'Veli kaydı bulunamadı')
-                continue
-            ctx = _context(student, start, end, absent=absent, late=late, veli=veli)
-            result = dispatch_event(
-                kurum_id,
-                EVENT_KEY,
-                recipient=NotificationRecipient.veli(veli.id),
-                context=ctx,
-                attachment=NotificationAttachment(filename=filename, file_bytes=pdf_bytes),
-                source=MessageSource(
-                    module=SOURCE_DEVAMSIZLIK,
-                    ref_id=f'takvim:{student.id}:{start.isoformat()}:{end.isoformat()}:veli:{veli.id}',
-                ),
-                sube_id=getattr(student, 'sube_id', None),
-                sent_by_user_id=sent_by_user_id,
-                require_meta=require_meta,
-            )
-            if result and result.success:
-                sent += 1
-                sent_details.append({
-                    'recipient_type': 'veli',
-                    'display_name': item['display_name'],
-                    'telefon': item['telefon'],
-                    'message_status': result.message_status or 'SENT',
-                })
-            else:
-                _fail(
-                    item['display_name'],
-                    '; '.join(result.errors) if result and result.errors else 'gönderilemedi',
-                )
-        elif item['recipient_type'] == 'ogrenci' and include_student:
-            if item['skip_reason']:
-                skipped += 1
-                continue
-            ctx = _context(student, start, end, absent=absent, late=late)
-            result = dispatch_event(
-                kurum_id,
-                EVENT_KEY,
-                recipient=NotificationRecipient.ogrenci(student.id),
-                context=ctx,
-                attachment=NotificationAttachment(filename=filename, file_bytes=pdf_bytes),
-                source=MessageSource(
-                    module=SOURCE_DEVAMSIZLIK,
-                    ref_id=f'takvim:{student.id}:{start.isoformat()}:{end.isoformat()}:ogrenci',
-                ),
-                sube_id=getattr(student, 'sube_id', None),
-                sent_by_user_id=sent_by_user_id,
-                require_meta=require_meta,
-            )
-            if result and result.success:
-                sent += 1
-                sent_details.append({
-                    'recipient_type': 'ogrenci',
-                    'display_name': item['display_name'],
-                    'telefon': item['telefon'],
-                    'message_status': result.message_status or 'SENT',
-                })
-            else:
-                _fail(
-                    item['display_name'],
-                    '; '.join(result.errors) if result and result.errors else 'gönderilemedi',
+    with transaction.atomic():
+        if connection.vendor == 'postgresql':
+            with connection.cursor() as cur:
+                cur.execute(
+                    "SELECT pg_advisory_xact_lock(hashtext(%s))",
+                    [f'devam-takvim:{kurum_id}:{student.id}:{start.isoformat()}:{end.isoformat()}'],
                 )
 
-    if sent:
-        from apps.communication.application.bulk_dispatch import pool_active
-        if not pool_active():
-            from apps.communication.application.celery_dispatch import (
-                dispatch_outbound_queue_after_commit,
-            )
-            dispatch_outbound_queue_after_commit()
+        existing_refs = set(
+            Message.objects.filter(
+                conversation__kurum_id=kurum_id,
+                direction=MessageDirection.OUTBOUND,
+                source_module=SOURCE_DEVAMSIZLIK,
+                source_ref_id__startswith=f'takvim:{student.id}:{start.isoformat()}:{end.isoformat()}:',
+            ).exclude(status__in=('FAILED', 'CANCELLED')).values_list('source_ref_id', flat=True)
+        )
+
+        for item in preview['recipients']:
+            if item['recipient_type'] == 'veli':
+                veli_id = item.get('veli_id')
+                if not veli_id or veli_id not in selected:
+                    continue
+                if item['skip_reason']:
+                    _fail(item['display_name'], item['skip_reason'])
+                    continue
+                ref_id = f'takvim:{student.id}:{start.isoformat()}:{end.isoformat()}:veli:{veli_id}'
+                if ref_id in existing_refs:
+                    _fail(item['display_name'], 'Bu aralık PDF’i daha önce gönderildi')
+                    continue
+                veli = OgrenciVeli.objects.filter(id=veli_id, ogrenci=student).first()
+                if not veli:
+                    _fail(item['display_name'], 'Veli kaydı bulunamadı')
+                    continue
+                ctx = _context(student, start, end, absent=absent, late=late, veli=veli)
+                result = dispatch_event(
+                    kurum_id,
+                    EVENT_KEY,
+                    recipient=NotificationRecipient.veli(veli.id),
+                    context=ctx,
+                    attachment=NotificationAttachment(filename=filename, file_bytes=pdf_bytes),
+                    source=MessageSource(module=SOURCE_DEVAMSIZLIK, ref_id=ref_id),
+                    sube_id=getattr(student, 'sube_id', None),
+                    sent_by_user_id=sent_by_user_id,
+                    require_meta=require_meta,
+                )
+                if result and result.success:
+                    sent += 1
+                    existing_refs.add(ref_id)
+                    sent_details.append({
+                        'recipient_type': 'veli',
+                        'display_name': item['display_name'],
+                        'telefon': item['telefon'],
+                        'message_status': result.message_status or 'SENT',
+                    })
+                else:
+                    _fail(
+                        item['display_name'],
+                        '; '.join(result.errors) if result and result.errors else 'gönderilemedi',
+                    )
+            elif item['recipient_type'] == 'ogrenci' and include_student:
+                if item['skip_reason']:
+                    skipped += 1
+                    continue
+                ref_id = f'takvim:{student.id}:{start.isoformat()}:{end.isoformat()}:ogrenci'
+                if ref_id in existing_refs:
+                    skipped += 1
+                    continue
+                ctx = _context(student, start, end, absent=absent, late=late)
+                result = dispatch_event(
+                    kurum_id,
+                    EVENT_KEY,
+                    recipient=NotificationRecipient.ogrenci(student.id),
+                    context=ctx,
+                    attachment=NotificationAttachment(filename=filename, file_bytes=pdf_bytes),
+                    source=MessageSource(module=SOURCE_DEVAMSIZLIK, ref_id=ref_id),
+                    sube_id=getattr(student, 'sube_id', None),
+                    sent_by_user_id=sent_by_user_id,
+                    require_meta=require_meta,
+                )
+                if result and result.success:
+                    sent += 1
+                    existing_refs.add(ref_id)
+                    sent_details.append({
+                        'recipient_type': 'ogrenci',
+                        'display_name': item['display_name'],
+                        'telefon': item['telefon'],
+                        'message_status': result.message_status or 'SENT',
+                    })
+                else:
+                    _fail(
+                        item['display_name'],
+                        '; '.join(result.errors) if result and result.errors else 'gönderilemedi',
+                    )
+
+        if sent:
+            from apps.communication.application.bulk_dispatch import pool_active
+            if not pool_active():
+                from apps.communication.application.celery_dispatch import (
+                    dispatch_outbound_queue_after_commit,
+                )
+                dispatch_outbound_queue_after_commit()
 
     return {
         'sent': sent,

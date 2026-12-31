@@ -299,12 +299,12 @@ def ensure_period_session(
             'period',
         )
 
-    year = _active_year()
     try:
-        term = Term.objects.get(pk=term_id)
+        term = Term.objects.select_related('egitim_yili').get(pk=term_id)
         sinif = Sinif.objects.get(pk=classroom_id)
     except (Term.DoesNotExist, Sinif.DoesNotExist) as exc:
         raise LessonSessionError('Dönem veya sınıf bulunamadı.') from exc
+    year = term.egitim_yili or _active_year()
 
     versions = _versions_for_classroom_on_date(
         term_id, version_id, classroom_id, session_date,
@@ -389,7 +389,10 @@ def get_or_build_period_roster(session: ClassPeriodAttendanceSession) -> list[di
         on_date=session.session_date,
     ).select_related('student').order_by('student__ad', 'student__soyad')
 
-    from apps.academic.services.kutuphane_izin import virtual_izin_status
+    from apps.academic.services.kutuphane_izin import (
+        bulk_library_izins_for_academic,
+        virtual_izin_status,
+    )
 
     students = []
     for p in placements:
@@ -397,10 +400,16 @@ def get_or_build_period_roster(session: ClassPeriodAttendanceSession) -> list[di
         if not st or not st.aktif_mi:
             continue
         students.append(st)
+    student_ids = [st.id for st in students]
     extras = _period_roster_extras(
-        [st.id for st in students],
+        student_ids,
         on_date=session.session_date,
         exclude_sinif_id=session.sinif_id,
+    )
+    izins_by_student = bulk_library_izins_for_academic(
+        student_ids,
+        session.session_date,
+        session.period,
     )
 
     rows: list[dict[str, Any]] = []
@@ -411,6 +420,7 @@ def get_or_build_period_roster(session: ClassPeriodAttendanceSession) -> list[di
             tarih=session.session_date,
             periyot_kodu=session.period,
             rec=rec,
+            prefetched_izin=izins_by_student.get(st.id),
         )
         extra = extras.get(st.id) or {}
         rows.append({
@@ -444,7 +454,7 @@ def _period_roster_extras(ogrenci_ids: list[int], on_date, exclude_sinif_id=None
     for o in Ogrenci.objects.filter(id__in=ogrenci_ids).values('id', 'profil_foto'):
         raw = (o.get('profil_foto') or '').strip()
         fotolar[o['id']] = f'/media/{raw}' if raw else None
-    contacts = default_veli_contacts_map(ogrenci_ids)
+    contacts = default_veli_contacts_map(ogrenci_ids, create_if_missing=False)
     live = live_lessons_for_students(
         ogrenci_ids,
         on_date=on_date,
@@ -500,17 +510,35 @@ def save_period_attendance(
         ).values_list('student_id', flat=True)
     )
     for item in records:
-        sid = item.get('student_id')
+        if not isinstance(item, dict):
+            raise LessonSessionError('Geçersiz yoklama satırı.', 'records')
+        raw_sid = item.get('student_id')
         status = item.get('status') or StudentAttendanceStatus.PRESENT
         if status not in StudentAttendanceStatus.values:
             raise LessonSessionError(f'Geçersiz yoklama durumu: {status}', 'status')
-        if not sid:
+        if not raw_sid:
             continue
-        if int(sid) not in allowed_students:
+        if isinstance(raw_sid, bool):
+            raise LessonSessionError('Geçersiz öğrenci kimliği.', 'student_id')
+        try:
+            sid = int(raw_sid)
+        except (TypeError, ValueError) as exc:
+            raise LessonSessionError('Geçersiz öğrenci kimliği.', 'student_id') from exc
+        if sid not in allowed_students:
             raise LessonSessionError('Öğrenci bu sınıfın yoklama listesinde değil.', 'student_id')
+        raw_late = item.get('late_time')
         late_time = None
         if status == StudentAttendanceStatus.LATE:
-            late_time = late_time_or_now(item.get('late_time'))
+            if raw_late in (None, ''):
+                late_time = late_time_or_now(None)
+            else:
+                late_time = parse_late_time(raw_late)
+                if late_time is None:
+                    raise LessonSessionError('Geç kalma saati geçersiz.', 'late_time')
+        raw_note = item.get('note')
+        note_text = '' if raw_note is None else str(raw_note)
+        if len(note_text) > 255:
+            raise LessonSessionError('Not en fazla 255 karakter olabilir.', 'note')
         from apps.academic.services.kutuphane_izin import apply_izin_badge_on_save
 
         defaults = apply_izin_badge_on_save(
@@ -520,7 +548,7 @@ def save_period_attendance(
             status=status,
             defaults={
                 'status': status,
-                'note': item.get('note') or '',
+                'note': note_text,
                 'late_time': late_time,
                 'marked_by': user if getattr(user, 'is_authenticated', False) else None,
             },
@@ -705,13 +733,55 @@ def build_coach_period_attendance_context(
     day = session_date or timezone.localdate()
     classrooms = list(classroom_qs.order_by('sinif_seviyesi__ad', 'ad'))
     classroom_ids = [s.id for s in classrooms]
-    taken_keys: set[tuple[int, str]] = set(
-        ClassPeriodAttendanceRecord.objects.filter(
-            session__is_active=True,
-            session__session_date=day,
-            session__sinif_id__in=classroom_ids,
-        ).values_list('session__sinif_id', 'session__period')
+    session_rows = list(
+        ClassPeriodAttendanceSession.objects.filter(
+            is_active=True,
+            session_date=day,
+            sinif_id__in=classroom_ids,
+        ).values_list('id', 'sinif_id', 'period')
     )
+    session_by_key = {(sinif_id, period): sid for sid, sinif_id, period in session_rows}
+    session_ids = [sid for sid, _, _ in session_rows]
+
+    taken_keys: set[tuple[int, str]] = set()
+    eligible_by_session: dict[int, list[tuple[int, str]]] = {}
+    if session_ids:
+        for sid, sinif_id, period, student_id, status in (
+            ClassPeriodAttendanceRecord.objects.filter(
+                session_id__in=session_ids,
+            ).values_list('session_id', 'session__sinif_id', 'session__period', 'student_id', 'status')
+        ):
+            taken_keys.add((sinif_id, period))
+            if status == StudentAttendanceStatus.ABSENT:
+                eligible_by_session.setdefault(sid, []).append((student_id, 'sinif.yoklama.gelmedi'))
+            elif status == StudentAttendanceStatus.LATE:
+                eligible_by_session.setdefault(sid, []).append((student_id, 'sinif.yoklama.gec'))
+
+    sent_pairs: set[tuple[int, int, str]] = set()
+    planned_time_map: dict[int, str] = {}
+    if session_ids:
+        from apps.academic.domain.class_period_attendance import (
+            ClassAttendanceNotificationLog,
+            ClassAttendanceNotifySource,
+            PeriodAttendanceNotificationPlan,
+        )
+        sent_pairs = set(
+            ClassAttendanceNotificationLog.objects.filter(
+                source_type=ClassAttendanceNotifySource.PERIOD,
+                source_id__in=session_ids,
+            )
+            .exclude(message__status__in=('FAILED', 'CANCELLED'))
+            .values_list('source_id', 'ogrenci_id', 'event_key')
+        )
+        for sid, sched in (
+            PeriodAttendanceNotificationPlan.objects.filter(
+                session_id__in=session_ids,
+                finished_at__isnull=True,
+            ).values_list('session_id', 'scheduled_for')
+        ):
+            if sched:
+                planned_time_map[sid] = timezone.localtime(sched).strftime('%H:%M')
+
     resolved_terms = {
         s.id: (s.term_id or placement_terms.get(s.id) or (active_term.id if active_term else None))
         for s in classrooms
@@ -743,16 +813,35 @@ def build_coach_period_attendance_context(
     for s in classrooms:
         term_id = resolved_terms[s.id]
         present = bulk_periods.get((s.id, term_id), set()) if term_id else set()
-        periods = [
-            {
+        periods = []
+        cls_eligible = 0
+        cls_sent = 0
+        cls_pending = 0
+        cls_scheduled: str | None = None
+        for code in period_order:
+            if code not in present:
+                continue
+            sid = session_by_key.get((s.id, code))
+            ev_list = eligible_by_session.get(sid, []) if sid else []
+            p_eligible = len(ev_list)
+            p_sent = sum(1 for student_id, ev_key in ev_list if (sid, student_id, ev_key) in sent_pairs) if sid else 0
+            p_pending = max(0, p_eligible - p_sent)
+            p_scheduled = planned_time_map.get(sid) if sid else None
+            cls_eligible += p_eligible
+            cls_sent += p_sent
+            cls_pending += p_pending
+            if p_scheduled and (cls_scheduled is None or p_scheduled < cls_scheduled):
+                cls_scheduled = p_scheduled
+            periods.append({
                 'period': code,
                 'period_label': period_labels[code],
                 'has_lessons': True,
                 'taken': (s.id, code) in taken_keys,
-            }
-            for code in period_order
-            if code in present
-        ]
+                'notify_eligible': p_eligible,
+                'notify_sent': p_sent,
+                'notify_pending': p_pending,
+                'notify_scheduled_time': p_scheduled,
+            })
         if not periods:
             state = 'no_lesson'
         elif all(item['taken'] for item in periods):
@@ -773,6 +862,12 @@ def build_coach_period_attendance_context(
             ),
             'seviye': s.sinif_seviyesi.ad if s.sinif_seviyesi_id else '',
             'attendance_state': state,
+            'notify_summary': {
+                'eligible': cls_eligible,
+                'sent': cls_sent,
+                'pending': cls_pending,
+                'scheduled_time': cls_scheduled,
+            },
             'periods': periods,
         })
 
@@ -1019,8 +1114,7 @@ def export_coach_period_day_roster(
 
     kurum = Kurum.objects.filter(id=kurum_id).first()
     sube = Sube.objects.filter(id=sube_id).first()
-    from apps.academic.services.active_academic_year import get_active_academic_year
-    active_year = get_active_academic_year()
+    selected_year = _coach_list_year(egitim_yili_id)
     title_prefix = (
         'SINIF YOKLAMASI' if wanted_source == 'CLASS'
         else 'KÜTÜPHANE YOKLAMASI' if wanted_source == 'LIBRARY'
@@ -1030,7 +1124,7 @@ def export_coach_period_day_roster(
         report_title=f'{title_prefix} — {day}',
         kurum_ad=getattr(kurum, 'ad', '') or '',
         sube_ad=getattr(sube, 'ad', '') or '',
-        egitim_yili=str(active_year) if active_year else '',
+        egitim_yili=str(selected_year) if selected_year else '',
         generated_by=(
             getattr(user, 'get_full_name', lambda: '')() or getattr(user, 'username', '') or ''
         ),

@@ -109,10 +109,13 @@ export default function ClassAttendanceEditor({
   const dirty = changed.length > 0;
   const latePresets = useMemo(() => presetsForSession(session), [session]);
 
+  const loadSessionsSeq = useRef(0);
   const loadSessions = useCallback(async (keepSelection: boolean) => {
+    const seq = ++loadSessionsSeq.current;
     setSessionsLoading(true);
     try {
       const data = await ensureClassPeriodAttendance({ term_id: termId, classroom_id: classroomId, date });
+      if (seq !== loadSessionsSeq.current) return;
       const next = data.sessions || [];
       setSessions(next);
       setInfo(data.info || (next.length ? '' : 'Bu sınıfın seçilen günde dersi yok.'));
@@ -121,11 +124,12 @@ export default function ClassAttendanceEditor({
         return next.find((item) => !item.taken)?.id ?? next[0]?.id ?? null;
       });
     } catch (reason) {
+      if (seq !== loadSessionsSeq.current) return;
       setSessions([]);
       setSessionId(null);
       setInfo(reason instanceof Error ? reason.message : 'Günlük yoklama açılamadı.');
     } finally {
-      setSessionsLoading(false);
+      if (seq === loadSessionsSeq.current) setSessionsLoading(false);
     }
   }, [classroomId, date, termId]);
 
@@ -156,16 +160,18 @@ export default function ClassAttendanceEditor({
 
   useEffect(() => {
     if (!sessionId || date !== istanbulToday()) return;
+    let activeFlag = true;
     const timer = window.setInterval(() => {
       if (document.hidden) return;
       fetchClassPeriodStudentAttendance(sessionId).then((data) => {
+        if (!activeFlag) return;
         const live = new Map((data.roster ?? []).map((row) => [row.student_id, row.canli_ders]));
         setRoster((previous) => previous.map((row) => (
           live.has(row.student_id) ? { ...row, canli_ders: live.get(row.student_id) } : row
         )));
       }).catch(() => undefined);
     }, 45000);
-    return () => window.clearInterval(timer);
+    return () => { activeFlag = false; window.clearInterval(timer); };
   }, [date, sessionId]);
 
   useEffect(() => {
@@ -279,8 +285,8 @@ export default function ClassAttendanceEditor({
   const hasValidationError = invalidExitIds.size > 0;
   const saveDisabled = !sessionId || !roster.length || saving || rosterLoading || hasValidationError || (taken && !dirty);
 
-  const save = async () => {
-    if (saveDisabled || !sessionId) return;
+  const save = async (): Promise<boolean> => {
+    if (saveDisabled || !sessionId) return false;
     setSaving(true);
     setError('');
     try {
@@ -297,8 +303,10 @@ export default function ClassAttendanceEditor({
       setToast('Yoklama kaydedildi');
       onSaved();
       await loadSessions(true);
+      return true;
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Yoklama kaydedilemedi. Değişiklikler ekranda duruyor.');
+      return false;
     } finally {
       setSaving(false);
     }
@@ -336,6 +344,7 @@ export default function ClassAttendanceEditor({
         else exitRef.current();
         return;
       }
+      if (confirmState || photo) return;
       if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
       if (event.key === 'ArrowRight' || event.key === 'ArrowDown') { event.preventDefault(); moveActive(1); return; }
       if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') { event.preventDefault(); moveActive(-1); return; }
@@ -343,7 +352,7 @@ export default function ClassAttendanceEditor({
       if (status && active) {
         event.preventDefault();
         if (active.izinli_mi) {
-          setToast('İzinli öğrenciyi değiştirmek için sağ panelden seçim yapın.');
+          setToast('İzinli öğrenciyi değiştirmek için detay panelinden seçim yapın.');
           return;
         }
         setStatus(active, status);
@@ -409,7 +418,7 @@ export default function ClassAttendanceEditor({
             <div className={styles.state} role="status">Program kontrol ediliyor…</div>
           ) : !sessionId ? (
             <div className={styles.state}>
-              <h3>Bugün yoklama kapalı</h3>
+              <h3>{date === istanbulToday() ? 'Bugün yoklama kapalı' : 'Bu gün yoklama kapalı'}</h3>
               <p>{info || 'Seçilen sınıfta bu gün sabah, öğle veya akşam dersi yok.'}</p>
             </div>
           ) : rosterLoading ? (
@@ -436,7 +445,7 @@ export default function ClassAttendanceEditor({
               {!taken && (
                 <div className={styles.notice} style={{ marginBottom: 12 }}>
                   <Info size={16} aria-hidden />
-                  <span>Bu periyodun yoklaması henüz kaydedilmedi. Liste herkes &quot;Var&quot; olarak açılır; değişiklikleri yapıp kaydedin.</span>
+                  <span>Bu periyodun yoklaması henüz kaydedilmedi. İzinli olmayan öğrenciler &quot;Var&quot; olarak açılır; değişiklikleri yapıp kaydedin.</span>
                 </div>
               )}
               {!visible.length ? (
@@ -476,7 +485,7 @@ export default function ClassAttendanceEditor({
           onStatus={setStatus}
           onPatch={patch}
           onPhoto={setPhoto}
-          onSaveAndClose={() => { void save(); setSheetOpen(false); }}
+          onSaveAndClose={() => { void save().then((ok) => { if (ok) setSheetOpen(false); }); }}
         />
       </div>
 

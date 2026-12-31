@@ -133,7 +133,7 @@ class AttendanceNotificationService:
                 attendance_session_id=session_id,
                 ogrenci_id=ogrenci_id,
                 event_type=event_type,
-            )
+            ).exclude(message__status__in=('FAILED', 'CANCELLED'))
         }
 
     def _sent_veli_ids(self, session_id, ogrenci_id: int, event_type: str) -> set[int]:
@@ -175,7 +175,7 @@ class AttendanceNotificationService:
             sent_logs = AttendanceNotificationLog.objects.filter(
                 attendance_session_id=session_id,
                 event_type=event_type,
-            )
+            ).exclude(message__status__in=('FAILED', 'CANCELLED'))
             sent_ogrenci = set(sent_logs.values_list('ogrenci_id', flat=True))
 
             sent_count = sum(1 for r in records if r.ogrenci_id in sent_ogrenci)
@@ -244,6 +244,7 @@ class AttendanceNotificationService:
         ogrenci_ids: list[int] | None = None,
         *,
         sent_by_user_id: int | None = None,
+        create_if_missing: bool = False,
     ) -> NotifyPreviewResult:
         from apps.kurum.domain.models import Kurum
         from apps.ogrenci.domain.models import Ogrenci, OgrenciVeli
@@ -274,7 +275,7 @@ class AttendanceNotificationService:
             sent_logs_by_veli = self._sent_veli_logs(session_id, record.ogrenci_id, event_type)
             from apps.ogrenci.application.veli_contact import list_outbound_veliler
 
-            veli_pairs = list_outbound_veliler(ogrenci)
+            veli_pairs = list_outbound_veliler(ogrenci, create_if_missing=create_if_missing)
 
             if not veli_pairs:
                 recipients.append(NotifyRecipientPreview(
@@ -376,6 +377,7 @@ class AttendanceNotificationService:
         preview = self.preview(
             kurum_id, session_id, event_type, ogrenci_ids,
             sent_by_user_id=sent_by_user_id,
+            create_if_missing=True,
         )
         config = self.get_config(kurum_id)
         template = self._template_for_event(config, event_type)
@@ -555,15 +557,24 @@ class AttendanceNotificationService:
         exit_template_id=None,
         is_active: bool | None = None,
     ):
+        from apps.communication.domain.models import MessageTemplate
+
+        def _checked_tpl(tpl_id):
+            if not tpl_id:
+                return None
+            if not MessageTemplate.objects.filter(id=tpl_id, kurum_id=kurum_id).exists():
+                raise ValueError('Seçilen şablon bu kuruma ait değil.')
+            return tpl_id
+
         config = self.get_config(kurum_id)
         if absent_template_id is not None:
-            config.absent_template_id = absent_template_id or None
+            config.absent_template_id = _checked_tpl(absent_template_id)
         if late_template_id is not None:
-            config.late_template_id = late_template_id or None
+            config.late_template_id = _checked_tpl(late_template_id)
         if exit_template_id is not None:
-            config.exit_template_id = exit_template_id or None
+            config.exit_template_id = _checked_tpl(exit_template_id)
         if is_active is not None:
-            config.is_active = is_active
+            config.is_active = bool(is_active)
         config.save()
         return config
 

@@ -859,9 +859,11 @@ class OgrenciIzinRepository:
             return None
 
     @staticmethod
-    def get_by_ogrenci(ogrenci_id: int, aktif_only: bool = True) -> QuerySet:
+    def get_by_ogrenci(ogrenci_id: int, aktif_only: bool = True, kurum_id: int | None = None) -> QuerySet:
         """Öğrencinin izinlerini getirir"""
         qs = OgrenciIzin.objects.filter(ogrenci_id=ogrenci_id)
+        if kurum_id is not None:
+            qs = qs.filter(kurum_id=kurum_id)
         if aktif_only:
             qs = qs.filter(aktif_mi=True)
         return qs
@@ -916,9 +918,11 @@ class OgrenciIzinRepository:
         return list(qs.values_list('ogrenci_id', flat=True).distinct())
 
     @staticmethod
-    def get_by_library(library_id, aktif_only: bool = True) -> QuerySet:
+    def get_by_library(library_id, aktif_only: bool = True, kurum_id: int | None = None) -> QuerySet:
         """Salona özel izinleri getirir"""
         qs = OgrenciIzin.objects.filter(library_id=library_id)
+        if kurum_id is not None:
+            qs = qs.filter(kurum_id=kurum_id)
         if aktif_only:
             qs = qs.filter(aktif_mi=True)
         return qs

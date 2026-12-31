@@ -26,10 +26,10 @@ export function useSozlesmeForm(
     return () => { mounted.current = false; };
   }, []);
 
-  const markClean = useCallback((snapshot: SozlesmeFormData) => {
+  const markClean = useCallback((snapshot: SozlesmeFormData, nextState: "idle" | "saved" = "saved") => {
     initialRef.current = JSON.stringify(snapshot);
     setDirty(false);
-    setSaveState("saved");
+    setSaveState(nextState);
     setSaveError("");
   }, []);
 

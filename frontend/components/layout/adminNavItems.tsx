@@ -168,6 +168,7 @@ export const ADMIN_NAV_ITEMS: AdminMenuItem[] = [
       { label: "Personel Tanımları", href: "/personel" },
       { label: "Görevlendirmeler", href: "/personel/gorevlendirmeler" },
       { label: "Sözleşmeler", href: "/admin/personel/sozlesmeler" },
+      { label: "Maaş Bordrosu", href: "/admin/personel/sozlesmeler/puantaj" },
     ],
   },
   {

@@ -70,6 +70,7 @@ class OdemeTakipNPlusOneFixesTest(TestCase):
             brut_tutar=10000,
             net_tutar=10000,
             durum=SozlesmeDurum.AKTIF,
+            yetkili_personel=self.user,
         )
         taksit = Taksit.objects.create(
             sozlesme=soz,

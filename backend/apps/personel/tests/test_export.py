@@ -93,6 +93,17 @@ class PersonelExportAPITest(TestCase):
 
         self.user = User.objects.create_user(username='exportuser', password='test')
         _assign_personel_read(self.user, self.kurum)
+        actor = Personel.objects.create(
+            user=self.user, kurum=self.kurum, sube=self.sube, ad='Export', soyad='Viewer', aktif_mi=True,
+        )
+        PersonelGorevlendirme.objects.create(
+            kurum=self.kurum,
+            personel=actor,
+            egitim_yili=self.yil,
+            gorev_sube=self.sube,
+            rol=self.mudur_rol,
+            aktif_mi=True,
+        )
         self.client.force_login(self.user)
 
     def _ctx_headers(self):

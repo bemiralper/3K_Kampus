@@ -71,7 +71,9 @@
 }
 
 html[data-admin-theme="dark"] .adp-wrap,
-html[data-admin-theme="dark"] .adp-popover {
+html[data-admin-theme="dark"] .adp-popover,
+html[data-coach-theme="dark"] .adp-wrap,
+html[data-coach-theme="dark"] .adp-popover {
   color-scheme: dark;
   --adp-brand: #38bdf8;
   --adp-brand-hover: #7dd3fc;
@@ -350,7 +352,8 @@ html[data-admin-theme="dark"] .adp-popover {
   box-shadow: 0 6px 14px -6px rgba(2, 98, 167, 0.58);
 }
 
-html[data-admin-theme="dark"] .adp-day.is-selected {
+html[data-admin-theme="dark"] .adp-day.is-selected,
+html[data-coach-theme="dark"] .adp-day.is-selected {
   background: linear-gradient(135deg, #38bdf8, #0ea5e9);
   color: #062134;
 }
@@ -400,7 +403,8 @@ html[data-admin-theme="dark"] .adp-day.is-selected {
   color: #ffffff;
 }
 
-html[data-admin-theme="dark"] .adp-cell.is-selected {
+html[data-admin-theme="dark"] .adp-cell.is-selected,
+html[data-coach-theme="dark"] .adp-cell.is-selected {
   background: linear-gradient(135deg, #38bdf8, #0ea5e9);
   color: #062134;
 }
@@ -449,7 +453,8 @@ html[data-admin-theme="dark"] .adp-cell.is-selected {
   color: #ffffff;
 }
 
-html[data-admin-theme="dark"] .adp-foot-btn.is-primary:hover:not(:disabled) {
+html[data-admin-theme="dark"] .adp-foot-btn.is-primary:hover:not(:disabled),
+html[data-coach-theme="dark"] .adp-foot-btn.is-primary:hover:not(:disabled) {
   color: #062134;
 }
 

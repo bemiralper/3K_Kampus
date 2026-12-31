@@ -17,6 +17,7 @@ urlpatterns = [
     path('<int:pk>/taslak/', v.api_sozlesme_taslak, name='sozlesme_taslak'),
     path('<int:pk>/print-token/', v.api_sozlesme_print_token, name='sozlesme_print_token'),
     path('<int:pk>/print-data/', v.api_sozlesme_print_data, name='sozlesme_print_data'),
+    path('<int:pk>/print-html/', v.api_sozlesme_print_html, name='sozlesme_print_html'),
     path('<int:pk>/pdf/', v.api_sozlesme_pdf, name='sozlesme_pdf'),
     path('preview-hesap/', v.api_sozlesme_preview_hesap, name='sozlesme_preview_hesap'),
 
@@ -39,9 +40,10 @@ urlpatterns = [
     path('avans/<int:pk>/', v.api_avans_detail, name='avans_detail'),
     path('avans/<int:pk>/iptal/', v.api_avans_iptal, name='avans_iptal'),
 
-    # ── PDF Export ──
+    # ── PDF / Excel Export ──
     path('hakedis/<int:pk>/pdf/', v.api_bordro_pdf_tekil, name='bordro_pdf_tekil'),
     path('hakedis/pdf-toplu/', v.api_bordro_pdf_toplu, name='bordro_pdf_toplu'),
+    path('hakedis/eft-excel/', v.api_bordro_eft_excel, name='bordro_eft_excel'),
 
     # ── Personel Detay ──
     path('personel/<int:personel_id>/odeme-gecmisi/', v.api_personel_odeme_gecmisi, name='personel_odeme_gecmisi'),

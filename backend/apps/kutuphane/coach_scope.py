@@ -24,7 +24,7 @@ def _role_code(user):
 def _has_finans_portal_permissions(user):
     try:
         perms = set(user.user_role.role.get_all_permissions().values_list('code', flat=True))
-        return bool(perms & {'finans.manage', 'finans.write', 'finans.read'})
+        return bool(perms & {'finans.manage', 'finans.write'})
     except Exception:
         return False
 

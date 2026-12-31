@@ -1,6 +1,26 @@
 'use client';
 
 import { PageLoadingCard } from '@/components/ui/PageLoadingCard';
+import AppDatePicker from '@/components/ui/AppDatePicker';
+import PortalSelect from '@/components/ui/PortalSelect';
+import {
+  ArrowLeft,
+  CalendarDays,
+  ChevronDown,
+  ChevronUp,
+  ClipboardList,
+  Clock,
+  Copy,
+  Download,
+  Eye,
+  FileText,
+  Gem,
+  type LucideIcon,
+  Plus,
+  Settings,
+  Wallet,
+  X,
+} from 'lucide-react';
 import SozlesmePdfPreview from './SozlesmePdfPreview';
 import PersonelConfirmModal from '@/components/personel/PersonelConfirmModal';
 import { formatTrIban, validateTrIbanClient } from './tr-iban';
@@ -62,14 +82,18 @@ type EditorTab =
   | 'mesai'
   | 'maddeler';
 
-const TABS: { id: EditorTab; label: string; icon: string }[] = [
-  { id: 'genel', label: 'Genel', icon: '📋' },
-  { id: 'calisma-modeli', label: 'Çalışma Modeli', icon: '⚙️' },
-  { id: 'maas-plani', label: 'Maaş Planı', icon: '💰' },
-  { id: 'ders-ucreti', label: 'Ders Ücreti', icon: '💎' },
-  { id: 'calisma-duzeni', label: 'Çalışma Düzeni', icon: '📅' },
-  { id: 'mesai', label: 'Mesai', icon: '🕐' },
-  { id: 'maddeler', label: 'Maddeler', icon: '📝' },
+const TABS: {
+  id: EditorTab;
+  label: string;
+  Icon: LucideIcon;
+}[] = [
+  { id: 'genel', label: 'Genel', Icon: ClipboardList },
+  { id: 'calisma-modeli', label: 'Çalışma Modeli', Icon: Settings },
+  { id: 'maas-plani', label: 'Maaş Planı', Icon: Wallet },
+  { id: 'ders-ucreti', label: 'Ders Ücreti', Icon: Gem },
+  { id: 'calisma-duzeni', label: 'Çalışma Düzeni', Icon: CalendarDays },
+  { id: 'mesai', label: 'Mesai', Icon: Clock },
+  { id: 'maddeler', label: 'Maddeler', Icon: FileText },
 ];
 
 function todayIso(): string {
@@ -94,8 +118,9 @@ function HaftalikCalismaGunField({
 
   return (
     <div className="se-field">
-      <label>Haftalık Çalışma Günü</label>
+      <label htmlFor="se-haftalik-gun">Haftalık Çalışma Günü</label>
       <input
+        id="se-haftalik-gun"
         type="text"
         inputMode="decimal"
         className="se-input"
@@ -113,7 +138,7 @@ function HaftalikCalismaGunField({
           setDraft(null);
         }}
       />
-      <p style={{ margin: '6px 0 0', fontSize: 11, color: '#64748b' }}>
+      <p className="se-hint">
         Yarım gün için 0,5 adım kullanın (ör. 2,5).
       </p>
     </div>
@@ -310,12 +335,12 @@ function MaasPlaniGrid({
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-        <span style={{ fontSize: 12, color: '#64748b' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 12 }}>
+        <span className="se-hint" style={{ margin: 0, fontSize: 12 }}>
           Maaş değişikliği sonraki aylara kopyalanır. Son ay kısmi ise bitiş tarihini kısaltın (ör. 15 gün).
         </span>
         <button type="button" className="se-btn se-btn-secondary se-btn-sm" onClick={addRow}>
-          + Ay Ekle
+          <Plus size={14} aria-hidden /> Ay Ekle
         </button>
       </div>
       <div style={{ overflowX: 'auto' }}>
@@ -335,20 +360,22 @@ function MaasPlaniGrid({
             {rows.map((row, idx) => (
               <tr key={idx}>
                 <td>{row.sira_no}</td>
-                <td>
-                  <input
-                    type="date"
-                    className="se-input"
+                <td style={{ minWidth: 142 }}>
+                  <AppDatePicker
+                    size="small"
+                    allowClear={false}
+                    ariaLabel={`${row.sira_no}. ay başlangıç tarihi`}
                     value={(row.baslangic_tarihi || '').slice(0, 10)}
-                    onChange={(e) => updateRow(idx, 'baslangic_tarihi', e.target.value)}
+                    onChange={(iso) => updateRow(idx, 'baslangic_tarihi', iso)}
                   />
                 </td>
-                <td>
-                  <input
-                    type="date"
-                    className="se-input"
+                <td style={{ minWidth: 142 }}>
+                  <AppDatePicker
+                    size="small"
+                    allowClear={false}
+                    ariaLabel={`${row.sira_no}. ay bitiş tarihi`}
                     value={(row.bitis_tarihi || '').slice(0, 10)}
-                    onChange={(e) => updateRow(idx, 'bitis_tarihi', e.target.value)}
+                    onChange={(iso) => updateRow(idx, 'bitis_tarihi', iso)}
                   />
                 </td>
                 <td style={{ textAlign: 'center', fontWeight: 600 }}>{row.calisilan_gun}</td>
@@ -357,6 +384,7 @@ function MaasPlaniGrid({
                     type="number"
                     step="0.01"
                     className="se-input"
+                    aria-label={`${row.sira_no}. ay net maaş`}
                     value={row.maas || ''}
                     onChange={(e) => updateRow(idx, 'maas', parseFloat(e.target.value) || 0)}
                   />
@@ -365,6 +393,7 @@ function MaasPlaniGrid({
                   <input
                     type="text"
                     className="se-input"
+                    aria-label={`${row.sira_no}. ay açıklama`}
                     value={row.aciklama}
                     onChange={(e) => updateRow(idx, 'aciklama', e.target.value)}
                     placeholder="Opsiyonel"
@@ -377,8 +406,9 @@ function MaasPlaniGrid({
                       className="se-btn se-btn-ghost se-btn-sm"
                       onClick={() => removeRow(idx)}
                       title="Satırı sil"
+                      aria-label={`${row.sira_no}. ay satırını sil`}
                     >
-                      ✕
+                      <X size={14} aria-hidden />
                     </button>
                   )}
                 </td>
@@ -420,7 +450,7 @@ function MesaiHaftaGrid({
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
         <button type="button" className="se-btn se-btn-secondary se-btn-sm" onClick={copyToAll}>
-          📋 Aktif günlere kopyala
+          <Copy size={14} aria-hidden /> Aktif günlere kopyala
         </button>
       </div>
       <div className="se-mesai-grid">
@@ -439,6 +469,7 @@ function MesaiHaftaGrid({
             <input
               type="time"
               className="se-input"
+              aria-label={`${GUN_ADLARI[row.gun]} başlangıç saati`}
               value={row.baslangic || ''}
               disabled={!row.aktif}
               onChange={(e) => updateRow(idx, 'baslangic', e.target.value || null)}
@@ -446,6 +477,7 @@ function MesaiHaftaGrid({
             <input
               type="time"
               className="se-input"
+              aria-label={`${GUN_ADLARI[row.gun]} bitiş saati`}
               value={row.bitis || ''}
               disabled={!row.aktif}
               onChange={(e) => updateRow(idx, 'bitis', e.target.value || null)}
@@ -454,12 +486,13 @@ function MesaiHaftaGrid({
               type="number"
               min={0}
               className="se-input"
+              aria-label={`${GUN_ADLARI[row.gun]} mola dakikası`}
               value={row.mola_dakika}
               disabled={!row.aktif}
               onChange={(e) => updateRow(idx, 'mola_dakika', parseInt(e.target.value, 10) || 0)}
               title="Mola (dk)"
             />
-            <span style={{ fontSize: 11, color: '#64748b' }}>dk mola</span>
+            <span className="se-hint" style={{ margin: 0 }}>dk mola</span>
           </div>
         ))}
       </div>
@@ -503,7 +536,7 @@ function MaddelerList({
     <div>
       <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 12 }}>
         <button type="button" className="se-btn se-btn-secondary se-btn-sm" onClick={addMadde}>
-          + Madde Ekle
+          <Plus size={14} aria-hidden /> Madde Ekle
         </button>
       </div>
       {maddeler.length === 0 ? (
@@ -520,8 +553,9 @@ function MaddelerList({
                 disabled={idx === 0}
                 onClick={() => moveMadde(idx, -1)}
                 title="Yukarı"
+                aria-label={`${madde.sira}. maddeyi yukarı taşı`}
               >
-                ▲
+                <ChevronUp size={14} aria-hidden />
               </button>
               <button
                 type="button"
@@ -529,13 +563,15 @@ function MaddelerList({
                 disabled={idx === maddeler.length - 1}
                 onClick={() => moveMadde(idx, 1)}
                 title="Aşağı"
+                aria-label={`${madde.sira}. maddeyi aşağı taşı`}
               >
-                ▼
+                <ChevronDown size={14} aria-hidden />
               </button>
             </div>
             <span className="se-madde-num">{madde.sira}.</span>
             <textarea
               className="se-textarea"
+              aria-label={`${madde.sira}. sözleşme maddesi metni`}
               style={{ flex: 1, minHeight: 64 }}
               value={madde.metin}
               onChange={(e) => updateMadde(idx, e.target.value)}
@@ -546,8 +582,9 @@ function MaddelerList({
               className="se-btn se-btn-danger se-btn-sm"
               onClick={() => removeMadde(idx)}
               title="Sil"
+              aria-label={`${madde.sira}. maddeyi sil`}
             >
-              ✕
+              <X size={14} aria-hidden />
             </button>
           </div>
         ))
@@ -653,7 +690,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
             setSozlesme(sRes.data);
             const loaded = sozlesmeToForm(sRes.data);
             setForm(loaded);
-            markClean(loaded);
+            markClean(loaded, 'idle');
             if (sRes.data.ozet) setServerOzet(sRes.data.ozet);
           } else {
             showToast('error', sRes.error || 'Sözleşme yüklenemedi.');
@@ -726,6 +763,11 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
     }
     if (!form.baslangic_tarihi || !form.bitis_tarihi) {
       showToast('error', 'Başlangıç ve bitiş tarihleri zorunludur.');
+      setActiveTab('genel');
+      return;
+    }
+    if (form.baslangic_tarihi > form.bitis_tarihi) {
+      showToast('error', 'Bitiş tarihi başlangıç tarihinden önce olamaz.');
       setActiveTab('genel');
       return;
     }
@@ -877,15 +919,15 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
             className="se-btn se-btn-secondary"
             onClick={() => router.push('/admin/personel/sozlesmeler')}
           >
-            ← Listeye Dön
+            <ArrowLeft size={15} aria-hidden /> Listeye Dön
           </button>
           {isEdit && (
             <>
               <button type="button" className="se-btn se-btn-secondary" onClick={handlePdfPreview}>
-                👁 Önizle
+                <Eye size={15} aria-hidden /> Önizle
               </button>
               <button type="button" className="se-btn se-btn-secondary" onClick={handlePdfDownload}>
-                ⬇ PDF
+                <Download size={15} aria-hidden /> PDF
               </button>
             </>
           )}
@@ -916,6 +958,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
           <nav className="sozlesme-editor__tabs">
             {TABS.map((tab) => {
               const passive = isDersUcretli && (tab.id === 'maas-plani' || tab.id === 'mesai');
+              const Icon = tab.Icon;
               return (
                 <button
                   key={tab.id}
@@ -927,7 +970,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                     if (!passive) setActiveTab(tab.id);
                   }}
                 >
-                  <span>{tab.icon}</span>
+                  <Icon size={15} aria-hidden />
                   {tab.label}
                 </button>
               );
@@ -938,69 +981,53 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
             {/* Genel */}
             {activeTab === 'genel' && (
               <div className="sozlesme-editor__section">
-                <h2 className="sozlesme-editor__section-title">📋 Genel Bilgiler</h2>
+                <h2 className="sozlesme-editor__section-title">
+                  <ClipboardList size={16} aria-hidden /> Genel Bilgiler
+                </h2>
                 <div className="se-field">
-                  <label>Personel *</label>
+                  <label htmlFor="se-personel">Personel *</label>
                   {activeSube && !isEdit && (
-                    <div style={{
-                      marginBottom: 8,
-                      padding: '8px 12px',
-                      borderRadius: 8,
-                      background: 'rgba(59, 130, 246, 0.08)',
-                      border: '1px solid rgba(59, 130, 246, 0.2)',
-                      fontSize: 12,
-                      color: '#1e40af',
-                    }}>
+                    <div className="se-info-banner">
                       Şube: <strong>{activeSube.ad}</strong> — yalnızca bu şubede görevli personeller listelenir.
                     </div>
                   )}
-                  <select
-                    className="se-select"
-                    value={form.personel_id || ''}
-                    onChange={(e) => handlePersonelChange(Number(e.target.value))}
+                  <PortalSelect
+                    id="se-personel"
+                    ariaLabel="Personel *"
+                    fullWidth
+                    searchable
                     disabled={isEdit}
-                  >
-                    <option value="">Seçiniz...</option>
-                    {helper?.personeller.map((p: HelperPersonel) => (
-                      <option key={p.id} value={p.id}>
-                        {p.uyari ? `⚠ ${p.tam_ad} — ${p.diger_sube_sozlesme?.sube_ad || 'diğer şube'} sözleşmesi var` : p.tam_ad}
-                      </option>
-                    ))}
-                  </select>
+                    value={form.personel_id || ''}
+                    placeholder="Seçiniz..."
+                    onChange={(val) => handlePersonelChange(Number(val))}
+                    options={[
+                      { value: '', label: 'Seçiniz...' },
+                      ...(helper?.personeller.map((p: HelperPersonel) => ({
+                        value: p.id,
+                        label: p.uyari
+                          ? `⚠ ${p.tam_ad} — ${p.diger_sube_sozlesme?.sube_ad || 'diğer şube'} sözleşmesi var`
+                          : p.tam_ad,
+                      })) || []),
+                    ]}
+                  />
                   {crossSubeUyari && (
-                    <div style={{
-                      marginTop: 8,
-                      padding: '10px 12px',
-                      borderRadius: 8,
-                      background: 'rgba(245, 158, 11, 0.12)',
-                      border: '1px solid rgba(245, 158, 11, 0.35)',
-                      fontSize: 13,
-                      color: '#92400e',
-                      lineHeight: 1.45,
-                    }}>
+                    <div className="se-warn-banner">
                       {crossSubeUyari} Bu şubede de sözleşme oluşturabilirsiniz; kayıt sırasında onay istenecektir.
                     </div>
                   )}
                 </div>
 
-                <div
-                  style={{
-                    marginBottom: 16,
-                    padding: '14px 16px',
-                    borderRadius: 12,
-                    border: '1px solid #e2e8f0',
-                    background: '#f8fafc',
-                  }}
-                >
-                  <div style={{ fontSize: 13, fontWeight: 600, color: '#0f172a', marginBottom: 4 }}>
+                <div className="se-iban-card">
+                  <div className="se-iban-card__title">
                     Banka / IBAN Bilgileri
                   </div>
-                  <div style={{ fontSize: 12, color: '#64748b', marginBottom: 12 }}>
+                  <div className="se-iban-card__sub">
                     Hesap sahibi varsayılan olarak seçilen personeldir; farklı birine ait IBAN kullanılacaksa adı ve soyadı değiştirebilirsiniz.
                   </div>
                   <div className="se-field" style={{ marginBottom: 10 }}>
-                    <label>IBAN</label>
+                    <label htmlFor="se-iban">IBAN</label>
                     <input
+                      id="se-iban"
                       className="se-input"
                       style={{ fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace', letterSpacing: '0.03em' }}
                       value={form.iban || ''}
@@ -1009,15 +1036,16 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                       placeholder="TR00 0000 0000 0000 0000 0000 00"
                     />
                     {form.iban && validateTrIbanClient(form.iban) && (
-                      <div style={{ marginTop: 4, fontSize: 12, color: '#dc2626' }}>
+                      <div className="se-iban-error">
                         {validateTrIbanClient(form.iban)}
                       </div>
                     )}
                   </div>
                   <div className="se-grid-2">
                     <div className="se-field" style={{ marginBottom: 0 }}>
-                      <label>IBAN Sahibi Adı</label>
+                      <label htmlFor="se-iban-ad">IBAN Sahibi Adı</label>
                       <input
+                        id="se-iban-ad"
                         className="se-input"
                         value={form.iban_ad || ''}
                         onChange={(e) => patchForm({ iban_ad: e.target.value })}
@@ -1025,8 +1053,9 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                       />
                     </div>
                     <div className="se-field" style={{ marginBottom: 0 }}>
-                      <label>IBAN Sahibi Soyadı</label>
+                      <label htmlFor="se-iban-soyad">IBAN Sahibi Soyadı</label>
                       <input
+                        id="se-iban-soyad"
                         className="se-input"
                         value={form.iban_soyad || ''}
                         onChange={(e) => patchForm({ iban_soyad: e.target.value })}
@@ -1037,57 +1066,60 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                 </div>
                 <div className="se-grid-2">
                   <div className="se-field">
-                    <label>Sözleşme Türü *</label>
-                    <select
-                      className="se-select"
+                    <label htmlFor="se-tur">Sözleşme Türü *</label>
+                    <PortalSelect
+                      id="se-tur"
+                      ariaLabel="Sözleşme Türü *"
+                      fullWidth
                       value={form.sozlesme_turu}
-                      onChange={(e) => {
-                        const tur = e.target.value as SozlesmeTuru;
+                      onChange={(val) => {
+                        const tur = val as SozlesmeTuru;
                         patchForm({
                           sozlesme_turu: tur,
                           ders_ucreti_aktif: tur !== 'TAM_ZAMANLI',
                         });
                       }}
-                    >
-                      {helper?.sozlesme_turleri.map((t) => (
-                        <option key={t.value} value={t.value}>{t.label}</option>
-                      ))}
-                    </select>
+                      options={helper?.sozlesme_turleri.map((t) => ({ value: t.value, label: t.label })) || []}
+                    />
                   </div>
                   <div className="se-field">
-                    <label>Düzenlenme Tarihi</label>
-                    <input
-                      type="date"
-                      className="se-input"
+                    <label htmlFor="se-duzenlenme">Düzenlenme Tarihi</label>
+                    <AppDatePicker
+                      id="se-duzenlenme"
+                      ariaLabel="Düzenlenme Tarihi"
+                      allowClear={false}
                       value={(form.duzenlenme_tarihi || '').slice(0, 10)}
-                      onChange={(e) => patchForm({ duzenlenme_tarihi: e.target.value })}
+                      onChange={(iso) => patchForm({ duzenlenme_tarihi: iso })}
                     />
                   </div>
                 </div>
                 <div className="se-grid-2">
                   <div className="se-field">
-                    <label>Başlangıç Tarihi *</label>
-                    <input
-                      type="date"
-                      className="se-input"
+                    <label htmlFor="se-baslangic">Başlangıç Tarihi *</label>
+                    <AppDatePicker
+                      id="se-baslangic"
+                      ariaLabel="Başlangıç Tarihi *"
+                      allowClear={false}
                       value={(form.baslangic_tarihi || '').slice(0, 10)}
-                      onChange={(e) => handleTarihChange('baslangic_tarihi', e.target.value)}
+                      onChange={(iso) => handleTarihChange('baslangic_tarihi', iso)}
                     />
                   </div>
                   <div className="se-field">
-                    <label>Bitiş Tarihi *</label>
-                    <input
-                      type="date"
-                      className="se-input"
+                    <label htmlFor="se-bitis">Bitiş Tarihi *</label>
+                    <AppDatePicker
+                      id="se-bitis"
+                      ariaLabel="Bitiş Tarihi *"
+                      allowClear={false}
                       value={(form.bitis_tarihi || '').slice(0, 10)}
-                      onChange={(e) => handleTarihChange('bitis_tarihi', e.target.value)}
+                      onChange={(iso) => handleTarihChange('bitis_tarihi', iso)}
                     />
                   </div>
                 </div>
                 <div className="se-grid-2">
                   <div className="se-field">
-                    <label>Personel No</label>
+                    <label htmlFor="se-pno">Personel No</label>
                     <input
+                      id="se-pno"
                       className="se-input"
                       value={form.personel_no_snapshot || ''}
                       onChange={(e) => patchForm({ personel_no_snapshot: e.target.value })}
@@ -1095,8 +1127,9 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                     />
                   </div>
                   <div className="se-field">
-                    <label>Branş</label>
+                    <label htmlFor="se-brans">Branş</label>
                     <input
+                      id="se-brans"
                       className="se-input"
                       value={form.brans_snapshot || ''}
                       onChange={(e) => patchForm({ brans_snapshot: e.target.value })}
@@ -1105,16 +1138,18 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                 </div>
                 <div className="se-grid-2">
                   <div className="se-field">
-                    <label>Görev</label>
+                    <label htmlFor="se-gorev">Görev</label>
                     <input
+                      id="se-gorev"
                       className="se-input"
                       value={form.gorev_snapshot || ''}
                       onChange={(e) => patchForm({ gorev_snapshot: e.target.value })}
                     />
                   </div>
                   <div className="se-field">
-                    <label>Departman / Şube</label>
+                    <label htmlFor="se-dept">Departman / Şube</label>
                     <input
+                      id="se-dept"
                       className="se-input"
                       value={form.departman_snapshot || ''}
                       onChange={(e) => patchForm({ departman_snapshot: e.target.value })}
@@ -1122,8 +1157,9 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                   </div>
                 </div>
                 <div className="se-field">
-                  <label>Notlar</label>
+                  <label htmlFor="se-notlar">Notlar</label>
                   <textarea
+                    id="se-notlar"
                     className="se-textarea"
                     rows={3}
                     value={form.notlar}
@@ -1137,11 +1173,14 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
             {/* Çalışma Modeli */}
             {activeTab === 'calisma-modeli' && (
               <div className="sozlesme-editor__section">
-                <h2 className="sozlesme-editor__section-title">⚙️ Çalışma Modeli</h2>
+                <h2 className="sozlesme-editor__section-title">
+                  <Settings size={16} aria-hidden /> Çalışma Modeli
+                </h2>
                 <div className="se-grid-3">
                   <div className="se-field">
-                    <label>SGK Gün Sayısı</label>
+                    <label htmlFor="se-sgk-gun">SGK Gün Sayısı</label>
                     <input
+                      id="se-sgk-gun"
                       type="number"
                       min={0}
                       max={30}
@@ -1154,7 +1193,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                         });
                       }}
                     />
-                    <p style={{ margin: '6px 0 0', fontSize: 11, color: '#64748b' }}>
+                    <p className="se-hint">
                       0 girilirse sözleşmede sigorta bilgisi yer almaz.
                     </p>
                   </div>
@@ -1164,8 +1203,9 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                   />
                   {!isDersUcretli && (
                     <div className="se-field">
-                      <label>Net Maaş (₺)</label>
+                      <label htmlFor="se-net-maas">Net Maaş (₺)</label>
                       <input
+                        id="se-net-maas"
                         type="number"
                         step="0.01"
                         className="se-input"
@@ -1186,7 +1226,9 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
             {/* Maaş Planı */}
             {activeTab === 'maas-plani' && (
               <div className="sozlesme-editor__section">
-                <h2 className="sozlesme-editor__section-title">💰 Maaş Planı</h2>
+                <h2 className="sozlesme-editor__section-title">
+                  <Wallet size={16} aria-hidden /> Maaş Planı
+                </h2>
                 <MaasPlaniGrid
                   rows={form.maas_plani || []}
                   contractStart={form.baslangic_tarihi}
@@ -1194,7 +1236,7 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                     const lastEnd = rows[rows.length - 1]?.bitis_tarihi;
                     patchForm({
                       maas_plani: rows,
-                      net_maas: rows[0]?.maas ?? form.net_maas ?? 0,
+                      net_maas: isEdit ? form.net_maas : (isDersUcretli ? 0 : contractNetMaas({ maas_plani: rows })),
                       ...(lastEnd ? { bitis_tarihi: lastEnd } : {}),
                     });
                   }}
@@ -1205,30 +1247,38 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
             {/* Ders Ücreti */}
             {activeTab === 'ders-ucreti' && (
               <div className="sozlesme-editor__section">
-                <h2 className="sozlesme-editor__section-title">💎 Ders Ücreti</h2>
+                <h2 className="sozlesme-editor__section-title">
+                  <Gem size={16} aria-hidden /> Ders Ücreti
+                </h2>
                 {!showDersUcreti ? (
-                  <p style={{ color: '#94a3b8', fontSize: 13 }}>
+                  <p style={{ color: 'var(--se-muted)', fontSize: 13 }}>
                     Ders ücreti yalnızca &quot;Ders Ücretli&quot; veya &quot;Karma&quot; sözleşmelerde aktiftir.
                   </p>
                 ) : (
                   <>
                     <div className="se-grid-2">
                       <div className="se-field">
-                        <label>Ders Ücret Tipi</label>
-                        <select
-                          className="se-select"
+                        <label htmlFor="se-ders-ucret-tipi">Ders Ücret Tipi</label>
+                        <PortalSelect
+                          id="se-ders-ucret-tipi"
+                          ariaLabel="Ders Ücret Tipi"
+                          fullWidth
                           value={form.ders_ucret_tipi || ''}
-                          onChange={(e) => patchForm({ ders_ucret_tipi: e.target.value })}
-                        >
-                          <option value="">Seçiniz...</option>
-                          {(helper?.ders_ucret_tipleri || helper?.ucret_tipleri || []).map((t) => (
-                            <option key={t.value} value={t.value}>{t.label}</option>
-                          ))}
-                        </select>
+                          placeholder="Seçiniz..."
+                          onChange={(val) => patchForm({ ders_ucret_tipi: val })}
+                          options={[
+                            { value: '', label: 'Seçiniz...' },
+                            ...((helper?.ders_ucret_tipleri || helper?.ucret_tipleri || []).map((t) => ({
+                              value: t.value,
+                              label: t.label,
+                            }))),
+                          ]}
+                        />
                       </div>
                       <div className="se-field">
-                        <label>Birim Ücret (₺)</label>
+                        <label htmlFor="se-ders-birim-ucret">Birim Ücret (₺)</label>
                         <input
+                          id="se-ders-birim-ucret"
                           type="number"
                           step="0.01"
                           className="se-input"
@@ -1242,68 +1292,63 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', margin: '16px 0 12px' }}>
                       <span style={{ fontSize: 13, fontWeight: 600 }}>Branş Bazlı Tanımlar</span>
                       <button type="button" className="se-btn se-btn-secondary se-btn-sm" onClick={addDersUcret}>
-                        + Ekle
+                        <Plus size={14} aria-hidden /> Ekle
                       </button>
                     </div>
                     {form.ders_ucretleri.length === 0 ? (
-                      <p style={{ color: '#94a3b8', fontSize: 13, textAlign: 'center', padding: 16 }}>
+                      <p style={{ color: 'var(--se-muted)', fontSize: 13, textAlign: 'center', padding: 16 }}>
                         Henüz ders ücreti tanımı yok.
                       </p>
                     ) : (
                       form.ders_ucretleri.map((du, idx) => (
-                        <div
-                          key={idx}
-                          style={{
-                            background: '#f8fafc',
-                            borderRadius: 8,
-                            padding: 12,
-                            marginBottom: 8,
-                            position: 'relative',
-                          }}
-                        >
+                        <div key={idx} className="se-ders-card">
                           <button
                             type="button"
                             style={{ position: 'absolute', top: 8, right: 8 }}
                             className="se-btn se-btn-ghost se-btn-sm"
+                            aria-label={`${idx + 1}. ders ücreti tanımını sil`}
                             onClick={() =>
                               patchForm({
                                 ders_ucretleri: form.ders_ucretleri.filter((_, i) => i !== idx),
                               })
                             }
                           >
-                            ✕
+                            <X size={14} aria-hidden />
                           </button>
                           <div className="se-grid-2">
                             <div className="se-field">
-                              <label>Branş</label>
-                              <select
-                                className="se-select"
+                              <label htmlFor={`se-du-${idx}-brans`}>Branş</label>
+                              <PortalSelect
+                                id={`se-du-${idx}-brans`}
+                                ariaLabel={`${idx + 1}. tanım branş`}
+                                fullWidth
+                                searchable
                                 value={du.brans_id || ''}
-                                onChange={(e) =>
-                                  updateDersUcret(idx, 'brans_id', e.target.value ? Number(e.target.value) : null)
+                                placeholder="Genel"
+                                onChange={(val) =>
+                                  updateDersUcret(idx, 'brans_id', val ? Number(val) : null)
                                 }
-                              >
-                                <option value="">Genel</option>
-                                {helper?.branslar.map((b) => (
-                                  <option key={b.id} value={b.id}>{b.ad}</option>
-                                ))}
-                              </select>
+                                options={[
+                                  { value: '', label: 'Genel' },
+                                  ...(helper?.branslar.map((b) => ({ value: b.id, label: b.ad })) || []),
+                                ]}
+                              />
                             </div>
                             <div className="se-field">
-                              <label>Ücret Tipi</label>
-                              <select
-                                className="se-select"
+                              <label htmlFor={`se-du-${idx}-tip`}>Ücret Tipi</label>
+                              <PortalSelect
+                                id={`se-du-${idx}-tip`}
+                                ariaLabel={`${idx + 1}. tanım ücret tipi`}
+                                fullWidth
                                 value={du.ucret_tipi}
-                                onChange={(e) => updateDersUcret(idx, 'ucret_tipi', e.target.value)}
-                              >
-                                {helper?.ucret_tipleri.map((t) => (
-                                  <option key={t.value} value={t.value}>{t.label}</option>
-                                ))}
-                              </select>
+                                onChange={(val) => updateDersUcret(idx, 'ucret_tipi', val)}
+                                options={helper?.ucret_tipleri.map((t) => ({ value: t.value, label: t.label })) || []}
+                              />
                             </div>
                             <div className="se-field">
-                              <label>Birim Ücret (₺)</label>
+                              <label htmlFor={`se-du-${idx}-ucret`}>Birim Ücret (₺)</label>
                               <input
+                                id={`se-du-${idx}-ucret`}
                                 type="number"
                                 step="0.01"
                                 className="se-input"
@@ -1314,8 +1359,9 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                               />
                             </div>
                             <div className="se-field">
-                              <label>Haftalık Saat</label>
+                              <label htmlFor={`se-du-${idx}-saat`}>Haftalık Saat</label>
                               <input
+                                id={`se-du-${idx}-saat`}
                                 type="number"
                                 step="0.5"
                                 className="se-input"
@@ -1337,8 +1383,10 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
             {/* Çalışma Düzeni */}
             {activeTab === 'calisma-duzeni' && (
               <div className="sozlesme-editor__section">
-                <h2 className="sozlesme-editor__section-title">📅 Çalışma Düzeni</h2>
-                <p style={{ fontSize: 12, color: '#64748b', marginBottom: 16 }}>
+                <h2 className="sozlesme-editor__section-title">
+                  <CalendarDays size={16} aria-hidden /> Çalışma Düzeni
+                </h2>
+                <p className="se-hint" style={{ fontSize: 12, marginBottom: 16 }}>
                   Haftalık izin günlerini işaretleyin. İşaretli günler izin günüdür.
                 </p>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
@@ -1348,12 +1396,8 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                       <button
                         key={gun}
                         type="button"
-                        className="se-btn se-btn-sm"
-                        style={{
-                          background: isIzin ? '#fef3c7' : '#ecfdf5',
-                          borderColor: isIzin ? '#fcd34d' : '#6ee7b7',
-                          color: isIzin ? '#92400e' : '#047857',
-                        }}
+                        aria-pressed={isIzin}
+                        className={`se-btn se-btn-sm se-day-pill${isIzin ? ' is-izin' : ''}`}
                         onClick={() => toggleIzinGunu(gun)}
                       >
                         {GUN_ADLARI[gun]}{isIzin ? ' (İzin)' : ' (Çalışma)'}
@@ -1367,7 +1411,9 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
             {/* Mesai */}
             {activeTab === 'mesai' && (
               <div className="sozlesme-editor__section">
-                <h2 className="sozlesme-editor__section-title">🕐 Mesai Saatleri</h2>
+                <h2 className="sozlesme-editor__section-title">
+                  <Clock size={16} aria-hidden /> Mesai Saatleri
+                </h2>
                 <MesaiHaftaGrid
                   rows={form.mesai_saatleri || defaultMesaiSaatleri()}
                   onChange={(rows) => patchForm({ mesai_saatleri: rows })}
@@ -1378,7 +1424,9 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
             {/* Maddeler */}
             {activeTab === 'maddeler' && (
               <div className="sozlesme-editor__section">
-                <h2 className="sozlesme-editor__section-title">📝 Sözleşme Maddeleri</h2>
+                <h2 className="sozlesme-editor__section-title">
+                  <FileText size={16} aria-hidden /> Sözleşme Maddeleri
+                </h2>
                 <MaddelerList
                   maddeler={form.maddeler || []}
                   onChange={(maddeler) => patchForm({ maddeler })}

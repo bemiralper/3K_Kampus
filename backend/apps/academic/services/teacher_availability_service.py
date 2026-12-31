@@ -234,7 +234,13 @@ def _active_contracts_queryset(*, kurum_id: int, sube_id: int | None = None, egi
         durum=SozlesmeDurumu.AKTIF,
     ).select_related(
         'personel', 'gorevlendirme__rol', 'gorevlendirme__brans', 'sube', 'egitim_yili', 'kurum',
-    ).prefetch_related('mesai_saatleri', 'ders_ucretleri__brans', 'maas_plani')
+    ).prefetch_related(
+        'mesai_saatleri',
+        'ders_ucretleri__brans',
+        'maas_plani',
+        'ucret_donemleri',
+        'maddeler',
+    )
     if egitim_yili_id:
         qs = qs.filter(egitim_yili_id=egitim_yili_id)
     if sube_id:

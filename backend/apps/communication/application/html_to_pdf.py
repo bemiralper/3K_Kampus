@@ -76,18 +76,36 @@ def render_html_to_pdf(
 ) -> bytes:
     """Tam HTML belgesini PDF baytlarına çevirir.
 
-    css_page_size: sayfa boyutu ve kenar boşlukları belgedeki @page kurallarından gelir.
+    - Playwright çalışması zaman aşımlı yuva kilidi + izole süreç grubunda yürütülür;
+      süre aşımında tüm Chromium alt süreçleri sonlandırılır.
+    - landscape / footer_template / css_page_size istendiğinde Chrome CLI yedeğine
+      sessizce düşülmez (yanlış yönelim veya altbilgisiz PDF riski önlenir).
     """
     _validate_html_for_pdf(html)
+    timeout = max(1, int(timeout))
+    requires_playwright = bool(landscape or footer_template or css_page_size)
 
     playwright_err: RuntimeError | None = None
     try:
-        return _render_html_playwright(
-            html, timeout_ms=timeout * 1000, landscape=landscape, footer_template=footer_template,
+        return _render_html_playwright_isolated(
+            html,
+            timeout_ms=timeout * 1000,
+            landscape=landscape,
+            footer_template=footer_template,
             css_page_size=css_page_size,
         )
     except RuntimeError as exc:
         playwright_err = exc
+        if requires_playwright:
+            logger.error(
+                'Playwright HTML PDF failed with layout-sensitive options '
+                '(landscape=%s, footer=%s, css_page_size=%s); skipping CLI fallback: %s',
+                landscape,
+                bool(footer_template),
+                css_page_size,
+                exc,
+            )
+            raise
         logger.warning('Playwright HTML PDF failed, trying Chrome CLI: %s', exc)
 
     try:
@@ -98,7 +116,7 @@ def render_html_to_pdf(
         raise
 
 
-def _render_html_playwright(
+def _render_html_playwright_isolated(
     html: str,
     *,
     timeout_ms: int = 90000,
@@ -106,13 +124,90 @@ def _render_html_playwright(
     footer_template: str | None = None,
     css_page_size: bool = False,
 ) -> bytes:
+    """Playwright HTML render işlemini zaman aşımlı alt süreç grubunda çalıştırır."""
+    import json
+    import signal
+    import sys
+
+    started = time.monotonic()
+    deadline = started + timeout_ms / 1000
+    acquire_timeout = min(5.0, max(0.05, timeout_ms / 1000))
+    if not _URL_RENDER_SLOTS.acquire(timeout=acquire_timeout):
+        raise RuntimeError('PDF oluşturma kapasitesi dolu. Lütfen birkaç saniye sonra tekrar deneyin.')
+
+    process = None
+    try:
+        script = (
+            'import json,sys;'
+            'from apps.communication.application.html_to_pdf import _render_html_playwright;'
+            'args=json.load(sys.stdin);'
+            'sys.stdout.buffer.write(_render_html_playwright(**args))'
+        )
+        env = {**os.environ, 'PYTHONPATH': os.pathsep.join(sys.path)}
+        process = subprocess.Popen(
+            [sys.executable, '-c', script],
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            env=env,
+            start_new_session=(os.name == 'posix'),
+        )
+        remaining_seconds = max(0.001, deadline - time.monotonic())
+        payload = json.dumps({
+            'html': html,
+            'timeout_ms': max(1, int(remaining_seconds * 1000)),
+            'landscape': landscape,
+            'footer_template': footer_template,
+            'css_page_size': css_page_size,
+            '_holds_slot': True,
+        }).encode('utf-8')
+        try:
+            output, diagnostics = process.communicate(payload, timeout=remaining_seconds)
+        except subprocess.TimeoutExpired as exc:
+            raise RuntimeError('PDF oluşturma zaman aşımına uğradı. Yeniden deneyebilirsiniz.') from exc
+
+        if process.returncode:
+            err_text = diagnostics.decode('utf-8', errors='replace').strip()
+            last_line = err_text.splitlines()[-1][:300] if err_text else ''
+            logger.error('Isolated Playwright HTML PDF failed (rc=%s): %s', process.returncode, last_line)
+            raise RuntimeError(last_line or 'PDF oluşturulamadı.')
+
+        _validate_pdf_bytes(output)
+        return output
+    finally:
+        if process:
+            if os.name == 'posix':
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+            elif process.poll() is None:
+                process.kill()
+            process.communicate()
+        _URL_RENDER_SLOTS.release()
+        logger.info('html_pdf stage=total elapsed_ms=%d', (time.monotonic() - started) * 1000)
+
+
+def _render_html_playwright(
+    html: str,
+    *,
+    timeout_ms: int = 90000,
+    landscape: bool = False,
+    footer_template: str | None = None,
+    css_page_size: bool = False,
+    _holds_slot: bool = False,
+) -> bytes:
     try:
         from playwright.sync_api import sync_playwright
     except ImportError as exc:
         raise RuntimeError('Playwright yüklü değil.') from exc
 
+    acquire_timeout = min(5.0, max(0.05, timeout_ms / 1000))
+    if not _holds_slot and not _URL_RENDER_SLOTS.acquire(timeout=acquire_timeout):
+        raise RuntimeError('PDF oluşturma kapasitesi dolu. Lütfen birkaç saniye sonra tekrar deneyin.')
+
     pdf_bytes: bytes
-    with _URL_RENDER_SLOTS:
+    try:
         with sync_playwright() as playwright:
             browser = _launch_playwright_browser(playwright)
             try:
@@ -134,6 +229,9 @@ def _render_html_playwright(
                 pdf_bytes = page.pdf(**pdf_kwargs)
             finally:
                 browser.close()
+    finally:
+        if not _holds_slot:
+            _URL_RENDER_SLOTS.release()
 
     _validate_pdf_bytes(pdf_bytes)
     return pdf_bytes

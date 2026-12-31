@@ -120,3 +120,145 @@
   .head > span:nth-child(2), .head > span:last-child { text-align: right; }
   .rowActions { grid-column: 4; }
 }
+
+:global(html[data-admin-theme="dark"]) .page {
+  color-scheme: dark;
+  color: var(--prs-text, #eef3f9);
+}
+
+:global(html[data-admin-theme="dark"]) .back {
+  color: var(--prs-brand, #38bdf8);
+}
+
+:global(html[data-admin-theme="dark"]) .link {
+  background: var(--prs-tile, #1c263a);
+  border-color: var(--prs-border-strong, rgba(255, 255, 255, 0.16));
+  color: var(--prs-brand, #38bdf8);
+}
+
+:global(html[data-admin-theme="dark"]) .period select,
+:global(html[data-admin-theme="dark"]) .toolbar select {
+  background: var(--prs-tile, #1c263a);
+  border-color: var(--prs-border-strong, rgba(255, 255, 255, 0.16));
+  color: var(--prs-text, #eef3f9);
+}
+
+:global(html[data-admin-theme="dark"]) .page :global(.ant-input-affix-wrapper),
+:global(html[data-admin-theme="dark"]) .page :global(.ant-input) {
+  background: var(--prs-tile, #1c263a);
+  border-color: var(--prs-border-strong, rgba(255, 255, 255, 0.16));
+  color: var(--prs-text, #eef3f9);
+}
+
+:global(html[data-admin-theme="dark"]) .page :global(.ant-input-affix-wrapper > .ant-input) {
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+
+:global(html[data-admin-theme="dark"]) .page :global(.ant-input::placeholder),
+:global(html[data-admin-theme="dark"]) .page :global(.ant-input-prefix),
+:global(html[data-admin-theme="dark"]) .page :global(.ant-input-clear-icon) {
+  color: var(--prs-text-3, #94a3b8);
+}
+
+:global(html[data-admin-theme="dark"]) .rowActions :global(.ant-btn-default),
+:global(html[data-admin-theme="dark"]) .controls :global(.ant-btn-default) {
+  background: var(--prs-tile, #1c263a);
+  border-color: var(--prs-border-strong, rgba(255, 255, 255, 0.16));
+  color: var(--prs-text-2, #cbd5e1);
+}
+
+:global(html[data-admin-theme="dark"]) .rowActions :global(.ant-btn-text),
+:global(html[data-admin-theme="dark"]) .rowActions :global(.ant-btn-link) {
+  color: var(--prs-brand, #38bdf8);
+}
+
+:global(html[data-admin-theme="dark"]) .head {
+  background: var(--prs-tile-soft, rgba(22, 30, 47, 0.9));
+  color: var(--prs-text-3, #94a3b8);
+}
+
+:global(html[data-admin-theme="dark"]) .row {
+  color: var(--prs-text-2, #cbd5e1);
+}
+
+:global(html[data-admin-theme="dark"]) .row[data-selected='true'] {
+  background: var(--prs-brand-soft, rgba(56, 189, 248, 0.14));
+}
+
+:global(html[data-admin-theme="dark"]) .personText > a {
+  color: var(--prs-text, #eef3f9);
+}
+
+:global(html[data-admin-theme="dark"]) .personText > a:hover {
+  color: var(--prs-brand, #38bdf8);
+}
+
+:global(html[data-admin-theme="dark"]) .net {
+  color: var(--prs-good, #4ade80);
+}
+
+:global(html[data-admin-theme="dark"]) .net[data-negative='true'] {
+  color: var(--prs-danger, #f87171);
+}
+
+:global(html[data-admin-theme="dark"]) .badge {
+  background: var(--prs-tile-soft, #1e293b);
+  color: var(--prs-text-2, #cbd5e1);
+}
+
+:global(html[data-admin-theme="dark"]) .badge[data-status='HESAPLANDI'] {
+  background: var(--prs-info-soft, rgba(56, 189, 248, 0.16));
+  color: #7dd3fc;
+}
+
+:global(html[data-admin-theme="dark"]) .badge[data-status='ONAYLANDI'] {
+  background: var(--prs-warn-soft, rgba(217, 119, 6, 0.22));
+  color: #fbbf24;
+}
+
+:global(html[data-admin-theme="dark"]) .badge[data-status='ODENDI'] {
+  background: var(--prs-good-soft, rgba(22, 163, 74, 0.22));
+  color: #4ade80;
+}
+
+:global(html[data-admin-theme="dark"]) .badge[data-status='IPTAL'] {
+  background: var(--prs-danger-soft, rgba(239, 68, 68, 0.22));
+  color: #f87171;
+}
+
+:global(html[data-admin-theme="dark"]) .status .warning {
+  color: var(--prs-warn, #fbbf24);
+}
+
+:global(html[data-admin-theme="dark"]) .breakdown {
+  background: var(--prs-tile-soft, rgba(15, 23, 42, 0.72));
+  border-top-color: var(--prs-border, rgba(255, 255, 255, 0.1));
+}
+
+:global(html[data-admin-theme="dark"]) .breakdown > div {
+  background: var(--prs-tile, #1c263a);
+  color: var(--prs-text, #eef3f9);
+}
+
+:global(html[data-admin-theme="dark"]) .breakdown dt {
+  color: var(--prs-text-3, #94a3b8);
+}
+
+:global(html[data-admin-theme="dark"]) .empty {
+  color: var(--prs-text-3, #94a3b8);
+}
+
+:global(html[data-admin-theme="dark"]) .footer {
+  border-top-color: var(--prs-border, rgba(255, 255, 255, 0.1));
+  color: var(--prs-text, #eef3f9);
+}
+
+:global(html[data-admin-theme="dark"]) .footer span {
+  color: var(--prs-text-3, #94a3b8);
+}
+
+:global(html[data-admin-theme="dark"]) .page :is(a, button, select, input):focus-visible {
+  outline-color: var(--prs-brand, #38bdf8);
+}

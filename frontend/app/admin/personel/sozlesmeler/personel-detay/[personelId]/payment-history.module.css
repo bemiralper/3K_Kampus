@@ -231,3 +231,132 @@ button.detailExport:hover { color: #fff; background: #075784; }
 @container payment-history (min-width: 690px) {
   .exportActions { flex-basis: auto; margin-inline-start: auto; }
 }
+
+:global(html[data-admin-theme="dark"]) .page {
+  color-scheme: dark;
+  color: #eef3f9;
+}
+
+:global(html[data-admin-theme="dark"]) .back {
+  color: #38bdf8;
+}
+
+:global(html[data-admin-theme="dark"]) .action,
+:global(html[data-admin-theme="dark"]) button.action {
+  background: #1c263a;
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #38bdf8;
+}
+
+:global(html[data-admin-theme="dark"]) .action:hover,
+:global(html[data-admin-theme="dark"]) button.action:hover {
+  background: rgba(56, 189, 248, 0.16);
+  color: #bae6fd;
+}
+
+:global(html[data-admin-theme="dark"]) .metric,
+:global(html[data-admin-theme="dark"]) .summary,
+:global(html[data-admin-theme="dark"]) .panel,
+:global(html[data-admin-theme="dark"]) .detailCard {
+  background: #162032;
+  border-color: rgba(255, 255, 255, 0.1);
+  color: #eef3f9;
+}
+
+:global(html[data-admin-theme="dark"]) .metricIcon {
+  background: rgba(56, 189, 248, 0.16);
+  color: #38bdf8;
+}
+
+:global(html[data-admin-theme="dark"]) .metricIcon[data-tone="paid"] {
+  background: rgba(22, 163, 74, 0.22);
+  color: #4ade80;
+}
+
+:global(html[data-admin-theme="dark"]) .metricIcon[data-tone="pending"] {
+  background: rgba(217, 119, 6, 0.22);
+  color: #fbbf24;
+}
+
+:global(html[data-admin-theme="dark"]) .metricLabel,
+:global(html[data-admin-theme="dark"]) .summaryGrid dt,
+:global(html[data-admin-theme="dark"]) .period small,
+:global(html[data-admin-theme="dark"]) .advance small,
+:global(html[data-admin-theme="dark"]) .detailFooter small,
+:global(html[data-admin-theme="dark"]) .advance p,
+:global(html[data-admin-theme="dark"]) .detailCard p,
+:global(html[data-admin-theme="dark"]) .empty {
+  color: #94a3b8;
+}
+
+:global(html[data-admin-theme="dark"]) .progress {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+:global(html[data-admin-theme="dark"]) .summaryGrid,
+:global(html[data-admin-theme="dark"]) .toolbar,
+:global(html[data-admin-theme="dark"]) .list > li + li,
+:global(html[data-admin-theme="dark"]) .panelFooter,
+:global(html[data-admin-theme="dark"]) .details {
+  border-color: rgba(255, 255, 255, 0.08);
+}
+
+:global(html[data-admin-theme="dark"]) .switcher {
+  background: #0f172a;
+}
+
+:global(html[data-admin-theme="dark"]) .switcher button {
+  color: #94a3b8;
+}
+
+:global(html[data-admin-theme="dark"]) .switcher button span {
+  color: #7dd3fc;
+}
+
+:global(html[data-admin-theme="dark"]) .switcher button[aria-pressed="true"] {
+  background: #1c263a;
+  border-color: rgba(255, 255, 255, 0.14);
+  color: #38bdf8;
+}
+
+:global(html[data-admin-theme="dark"]) .filters select {
+  background: #1c263a;
+  border-color: rgba(255, 255, 255, 0.16);
+  color: #eef3f9;
+}
+
+:global(html[data-admin-theme="dark"]) .row,
+:global(html[data-admin-theme="dark"]) button.row {
+  background: transparent;
+  color: #eef3f9;
+}
+
+:global(html[data-admin-theme="dark"]) button.row:hover,
+:global(html[data-admin-theme="dark"]) button.row[aria-expanded="true"] {
+  background: rgba(56, 189, 248, 0.08);
+}
+
+:global(html[data-admin-theme="dark"]) .columnHead {
+  background: #1a2538;
+  color: #94a3b8;
+}
+
+:global(html[data-admin-theme="dark"]) .details {
+  background: #0f172a;
+}
+
+:global(html[data-admin-theme="dark"]) .detailCard h3 {
+  color: #eef3f9;
+}
+
+:global(html[data-admin-theme="dark"]) .detailFooter strong {
+  color: #38bdf8;
+}
+
+:global(html[data-admin-theme="dark"]) .chevron {
+  color: #94a3b8;
+}
+
+:global(html[data-admin-theme="dark"]) .pdfFrame {
+  border-color: rgba(255, 255, 255, 0.14);
+}

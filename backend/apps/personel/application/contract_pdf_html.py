@@ -1,60 +1,40 @@
-"""Personel sözleşme belgesi — sunucu tarafı HTML (Playwright).
+"""Personel sözleşme belgesi — sunucu tarafı HTML (Playwright / PdfExportService).
 
-Kompakt belge düzeni: kart/chip yerine ince satırlar ve tablolar.
+Beyaz antetli, #0061a6 mimari vurgulu, editoryal A4 belge tasarımı.
+Yatay 7 günlük çalışma şeridi ile 11+ aylık karma sözleşmeler dahi tek
+A4 sayfasına rahatça yerleşir.
 """
 from __future__ import annotations
 
-import html
-from datetime import datetime
-from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from decimal import Decimal
 from typing import Any
 
-from apps.personel.application.contract_calc_service import format_calisma_suresi_ay, sozlesme_belge_basligi
-from apps.finans.application.export.report_html_template import resolve_sube_banner_logo
+from apps.personel.application.contract_calc_service import (
+    format_calisma_suresi_ay,
+    sozlesme_belge_basligi,
+)
+from apps.personel.application.pdf_doc_theme import (
+    BRAND,
+    BRAND_BORDER,
+    BRAND_SOFT,
+    INK,
+    INK_2,
+    LINE,
+    LINE_STRONG,
+    MUTED,
+    SURFACE,
+    base_doc_css,
+    esc,
+    fmt_gun,
+    fmt_iban,
+    fmt_tarih,
+    fmt_tl,
+    render_letterhead,
+    status_pill_html,
+)
 
-INK = '#0f172a'
-MUTED = '#64748b'
-LINE = '#e2e8f0'
-ACCENT = '#1e3a5f'
+GUN_KISA = ['Pzt', 'Sal', 'Çar', 'Per', 'Cum', 'Cmt', 'Paz']
 GUN_ADLARI = ['Pazartesi', 'Salı', 'Çarşamba', 'Perşembe', 'Cuma', 'Cumartesi', 'Pazar']
-
-
-def _esc(value: Any) -> str:
-    if value is None or value == '':
-        return '—'
-    return html.escape(str(value))
-
-
-def _fmt_tl(amount: float | int, *, fixed: bool = False) -> str:
-    try:
-        value = Decimal(str(amount)).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-    except (InvalidOperation, ValueError, TypeError):
-        value = Decimal('0')
-    digits = 2 if fixed or value != value.to_integral_value() else 0
-    text = f'{value:,.{digits}f}'.translate(str.maketrans(',.', '.,'))
-    return f'{text} ₺'
-
-
-def _fmt_gun(value) -> str:
-    """5 → 5, 2.5 → 2,5."""
-    if value in (None, ''):
-        return '—'
-    try:
-        n = Decimal(str(value).replace(',', '.'))
-    except Exception:
-        return _esc(value)
-    if n == n.to_integral_value():
-        return str(int(n))
-    return f'{n.quantize(Decimal("0.1"))}'.replace('.', ',')
-
-
-def _fmt_tarih(value: str | None) -> str:
-    if not value:
-        return '—'
-    try:
-        return datetime.fromisoformat(value[:10]).strftime('%d.%m.%Y')
-    except ValueError:
-        return _esc(value)
 
 
 def _sgk_gun(data: dict) -> int:
@@ -69,18 +49,31 @@ def _sgk_gun(data: dict) -> int:
     return n if n > 0 else 0
 
 
-def _kv_rows(rows: list[tuple[str, Any]]) -> str:
-    return ''.join(
-        f'<tr><th>{_esc(label)}</th><td>{value}</td></tr>'
-        for label, value in rows
-    )
+def _kv_rows(rows: list[tuple[str, Any]], *, drop_empty: bool = False) -> str:
+    kept = []
+    for label, value in rows:
+        if drop_empty and value in (None, '', '—'):
+            continue
+        kept.append(f'<tr><th>{esc(label)}</th><td>{value}</td></tr>')
+    return ''.join(kept)
+
+
+def _durum_tone(durum_raw: str) -> str:
+    if durum_raw == 'AKTIF':
+        return 'good'
+    if durum_raw in ('FESHEDILDI', 'IPTAL'):
+        return 'danger'
+    if durum_raw in ('PASIF', 'ASKIDA', 'TASLAK'):
+        return 'warn'
+    return 'neutral'
 
 
 def build_personel_sozlesme_html(data: dict) -> str:
     kurum = data.get('kurum') or {}
-    kurum_ad = _esc(kurum.get('ad') or data.get('sube_ad') or 'Kurum')
-    tur = _esc(data.get('sozlesme_turu_display') or data.get('sozlesme_turu'))
-    belge_basligi = _esc(
+    kurum_ad = str(kurum.get('ad') or data.get('sube_ad') or 'Kurum').strip()
+    tur = str(data.get('sozlesme_turu_display') or data.get('sozlesme_turu') or '—')
+    tur_raw = data.get('sozlesme_turu') or ''
+    belge_basligi = (
         data.get('belge_basligi')
         or sozlesme_belge_basligi(
             gorev_snapshot=data.get('gorev_snapshot') or '',
@@ -89,381 +82,346 @@ def build_personel_sozlesme_html(data: dict) -> str:
             rol_ad=data.get('rol_ad') or '',
         )
     )
-    logo = resolve_sube_banner_logo(
-        data.get('sube_id'),
-        login_logo_url=data.get('login_logo_url'),
-    )
-    logo_html = f'<img src="{logo}" alt="Logo" class="logo" />'
-
-    maas_rows = ''
-    for row in data.get('maas_plani') or []:
-        maas_rows += (
-            f'<tr>'
-            f'<td>{row.get("sira_no")}</td>'
-            f'<td>{_fmt_tarih(row.get("baslangic_tarihi"))}</td>'
-            f'<td>{_fmt_tarih(row.get("bitis_tarihi"))}</td>'
-            f'<td class="c">{row.get("calisilan_gun", "—")}</td>'
-            f'<td class="n">{_fmt_tl(row.get("maas", 0))}</td>'
-            f'<td class="m">{_esc(row.get("aciklama") or "—")}</td>'
-            f'</tr>'
-        )
-
-    mesai_rows = ''
-    for m in data.get('mesai_saatleri') or []:
-        gun_idx = int(m.get('gun', 1)) - 1
-        gun_ad = GUN_ADLARI[gun_idx] if 0 <= gun_idx < 7 else str(m.get('gun'))
-        aktif = m.get('aktif', True)
-        mesai_rows += (
-            f'<tr>'
-            f'<td>{_esc(gun_ad)}</td>'
-            f'<td>{_esc((m.get("baslangic") or "Saat tanımlı değil") if aktif else "İzin")}</td>'
-            f'<td>{_esc(m.get("bitis") if aktif else "—")}</td>'
-            f'<td class="c">{m.get("mola_dakika", 0) if aktif else "—"}</td>'
-            f'</tr>'
-        )
-
-    maddeler_html = ''
-    if data.get('maddeler'):
-        items = ''.join(f'<li>{_esc(m.get("metin"))}</li>' for m in data['maddeler'])
-        maddeler_html = (
-            f'<section><h2>Sözleşme Maddeleri</h2><ol class="clauses">{items}</ol></section>'
-        )
-
-    tur_raw = data.get('sozlesme_turu') or ''
-    ders_html = ''
-    if tur_raw in ('DERS_UCRETLI', 'KARMA') or data.get('ders_ucreti_aktif') or data.get('ders_ucretleri'):
-        fee_labels = {'SAAT_BASI': 'Saat başı', 'DERS_BASI': 'Ders başı', 'AYLIK_PAKET': 'Aylık paket'}
-        rate = data.get('ders_birim_ucret')
-        fees = [
-            ('Ücret tipi', _esc(fee_labels.get(data.get('ders_ucret_tipi')))),
-            ('Birim ücret', _fmt_tl(rate, fixed=True) if rate else 'Tanımlı değil'),
-        ]
-        for fee in data.get('ders_ucretleri') or []:
-            unit = fee.get('ucret_tipi_display') or fee_labels.get(fee.get('ucret_tipi'))
-            rate_text = _fmt_tl(fee.get('birim_ucret') or 0, fixed=True)
-            description = ' · '.join(_esc(value) for value in (unit, rate_text, fee.get('notlar')) if value)
-            fees.append((fee.get('brans_ad') or 'Genel tarife', description))
-        ders_html = f'''
-        <section>
-          <h2>Ders Ücreti</h2>
-          <table class="kv">{_kv_rows(fees)}</table>
-        </section>'''
+    duzenlenme = fmt_tarih(data.get('duzenlenme_tarihi') or data.get('baslangic_tarihi'))
+    egitim_yili = esc(data.get('egitim_yili_display'))
+    sozlesme_no = str(data.get('sozlesme_no') or '—')
+    dogrulama = str(data.get('dogrulama_kodu') or '—')
 
     ders_ucretli = tur_raw == 'DERS_UCRETLI'
     sgk = _sgk_gun(data)
     show_maas = (not ders_ucretli) and tur_raw in ('TAM_ZAMANLI', 'KARMA')
     show_mesai = not ders_ucretli
 
-    maas_html = ''
-    if show_maas and (data.get('maas_plani') or []):
-        maas_html = f'''
-        <section>
-          <h2>Aylık Maaş Planı</h2>
-          <table class="grid">
-            <thead><tr>
-              <th>#</th><th>Başlangıç</th><th>Bitiş</th><th class="c">Gün</th>
-              <th class="n">Net Maaş</th><th>Açıklama</th>
-            </tr></thead>
-            <tbody>{maas_rows}</tbody>
-            <tfoot><tr>
-              <td colspan="4">Toplam net bedel</td>
-              <td class="n">{_fmt_tl(data.get("toplam_sozlesme_bedeli") or 0)}</td>
-              <td></td>
-            </tr></tfoot>
-          </table>
-        </section>'''
-
     sure = format_calisma_suresi_ay(
         (data.get('ozet') or {}).get('toplam_calisma_suresi_ay')
         or data.get('toplam_calisma_suresi_ay')
         or 0
     )
+    haftalik_gun = fmt_gun(data.get('haftalik_calisma_gun_sayisi'))
 
-    notlar_html = ''
-    if data.get('notlar'):
-        notlar_html = (
-            f'<section><h2>Ek Notlar</h2>'
-            f'<p class="note">{_esc(data["notlar"])}</p></section>'
-        )
+    # Üst antet
+    letterhead = render_letterhead(
+        eyebrow=f'3K Kampüs · {belge_basligi}',
+        title=belge_basligi,
+        subtitle=f'{kurum_ad} · Düzenleme: {duzenlenme} · Eğitim yılı: {egitim_yili}',
+        kurum_id=data.get('kurum_id') or kurum.get('id'),
+        sube_id=data.get('sube_id'),
+        primary_badge=('Sözleşme No', sozlesme_no),
+        badge_lines=[('Doğrulama', dogrulama)],
+    )
 
+    # Taraflar
     brans_gorev = ' · '.join(
         x for x in (data.get('brans_snapshot'), data.get('gorev_snapshot')) if x
-    ) or '—'
+    )
+    sube_ad = str(data.get('sube_ad') or '').strip()
+    dept_ad = str(data.get('departman_snapshot') or '').strip()
+    iban_fmt = fmt_iban(data.get('personel_iban'))
 
-    mesai_block = ''
-    if show_mesai:
-        mesai_block = (
-            f'<table class="grid compact"><thead><tr>'
-            f'<th>Gün</th><th>Başlangıç</th><th>Bitiş</th><th class="c">Mola (dk)</th>'
-            f'</tr></thead><tbody>{mesai_rows}</tbody></table>'
-            if mesai_rows
-            else '<p class="empty">Tanımlı mesai yok.</p>'
-        )
+    isveren_rows = _kv_rows([
+        ('Kurum', esc(kurum_ad)),
+        ('Şube', esc(sube_ad) if (sube_ad and sube_ad != kurum_ad) else ''),
+        ('Adres', esc(kurum.get('adres')) if kurum.get('adres') else ''),
+        ('Telefon', esc(kurum.get('telefon_sabit')) if kurum.get('telefon_sabit') else ''),
+    ], drop_empty=True)
 
-    haftalik_gun = _fmt_gun(data.get('haftalik_calisma_gun_sayisi'))
-    fact_cells = [
-        ('Çalışma tipi', tur),
-        ('Durum', _esc(data.get('durum_display'))),
-        ('Başlangıç', _fmt_tarih(data.get('baslangic_tarihi'))),
-        ('Bitiş', _fmt_tarih(data.get('bitis_tarihi'))),
-        ('Toplam süre', sure),
+    personel_rows = _kv_rows([
+        ('Ad soyad', esc(data.get('personel_ad'))),
+        ('TC kimlik no', f'<span class="mono">{esc(data.get("personel_tc"))}</span>' if data.get('personel_tc') else ''),
+        ('Personel no', f'<span class="mono">{esc(data.get("personel_no_snapshot"))}</span>' if data.get('personel_no_snapshot') else ''),
+        ('Branş / görev', esc(brans_gorev) if brans_gorev else ''),
+        ('Departman', esc(dept_ad) if (dept_ad and dept_ad != kurum_ad) else ''),
+        ('IBAN', f'<span class="mono">{esc(iban_fmt)}</span>' if iban_fmt else ''),
+    ], drop_empty=True)
+
+    # KPI Özet şeridi
+    kpi_cards: list[str] = [
+        f'<div class="kpi"><div class="kpi-lbl">Çalışma Tipi</div>'
+        f'<div class="kpi-val" style="font-size:8.3pt;">{esc(tur)}</div></div>',
+        f'<div class="kpi"><div class="kpi-lbl">Sözleşme Süresi</div>'
+        f'<div class="kpi-val">{esc(sure)}</div>'
+        f'<div class="kpi-sub">{fmt_tarih(data.get("baslangic_tarihi"))} – {fmt_tarih(data.get("bitis_tarihi"))}</div></div>',
     ]
     if show_maas:
         plan_amounts = [Decimal(str(row.get('maas') or 0)) for row in data.get('maas_plani') or []]
         if len(set(plan_amounts)) > 1:
-            fact_cells.append(('Plan dönemi ortalaması', _fmt_tl(sum(plan_amounts) / len(plan_amounts))))
+            avg_lbl = 'Plan Dönemi Ort.'
+            avg_val = fmt_tl(sum(plan_amounts) / len(plan_amounts))
         else:
+            avg_lbl = 'Sabit Aylık Net'
             fixed_salary = plan_amounts[0] if plan_amounts else data.get('net_maas') or 0
-            fact_cells.append(('Sabit aylık net ücret', _fmt_tl(fixed_salary)))
-        fact_cells.append(('Toplam net bedel', _fmt_tl(data.get('toplam_sozlesme_bedeli') or 0)))
-    if sgk:
-        fact_cells.append(('Haftalık / SGK', f'{haftalik_gun} gün · {sgk} SGK'))
-    else:
-        fact_cells.append(('Haftalık', f'{haftalik_gun} gün'))
-
-    facts_rows = ''
-    for i in range(0, len(fact_cells), 2):
-        pair = fact_cells[i:i + 2]
-        cells = ''.join(f'<th>{label}</th><td>{value}</td>' for label, value in pair)
-        if len(pair) == 1:
-            cells += '<th></th><td></td>'
-        facts_rows += f'<tr>{cells}</tr>'
-
-    duzen_rows = [
-        ('Haftalık çalışma', f'{haftalik_gun} gün'),
-    ]
-    if sgk:
-        duzen_rows.append(('SGK gün', str(sgk)))
-    if show_mesai:
-        duzen_html = (
-            f'<div class="work"><div><table class="kv">{_kv_rows(duzen_rows)}</table></div>'
-            f'<div>{mesai_block}</div></div>'
+            avg_val = fmt_tl(fixed_salary)
+        kpi_cards.append(
+            f'<div class="kpi"><div class="kpi-lbl">{avg_lbl}</div>'
+            f'<div class="kpi-val">{avg_val}</div></div>'
+        )
+        kpi_cards.append(
+            f'<div class="kpi is-accent"><div class="kpi-lbl">Toplam Net Bedel</div>'
+            f'<div class="kpi-val">{fmt_tl(data.get("toplam_sozlesme_bedeli") or 0)}</div></div>'
         )
     else:
-        duzen_html = f'<table class="kv">{_kv_rows(duzen_rows)}</table>'
+        fee_labels = {'SAAT_BASI': 'Saat başı', 'DERS_BASI': 'Ders başı', 'AYLIK_PAKET': 'Aylık paket'}
+        rate = data.get('ders_birim_ucret')
+        kpi_cards.append(
+            f'<div class="kpi"><div class="kpi-lbl">Ücret Tipi</div>'
+            f'<div class="kpi-val" style="font-size:8.6pt;">{esc(fee_labels.get(data.get("ders_ucret_tipi")))}</div></div>'
+        )
+        kpi_cards.append(
+            f'<div class="kpi is-accent"><div class="kpi-lbl">Birim Ücret</div>'
+            f'<div class="kpi-val">{fmt_tl(rate, fixed=True) if rate else "Tanımlı değil"}</div></div>'
+        )
+
+    durum_pill = status_pill_html(
+        str(data.get('durum_display') or data.get('durum') or '—'),
+        _durum_tone(str(data.get('durum') or '')),
+    )
+    meta_items = [
+        f'<span><strong>Durum:</strong> {durum_pill}</span>',
+        f'<span><strong>Haftalık çalışma:</strong> {haftalik_gun} gün</span>',
+    ]
+    if sgk:
+        meta_items.append(f'<span><strong>SGK:</strong> {sgk} SGK</span>')
+
+    # Maaş planı tablosu
+    maas_html = ''
+    maas_list = data.get('maas_plani') or []
+    if show_maas and maas_list:
+        maas_rows = ''.join(
+            f'<tr>'
+            f'<td class="c m">{row.get("sira_no")}</td>'
+            f'<td>{fmt_tarih(row.get("baslangic_tarihi"))}</td>'
+            f'<td>{fmt_tarih(row.get("bitis_tarihi"))}</td>'
+            f'<td class="c">{row.get("calisilan_gun", "—")}</td>'
+            f'<td class="n">{fmt_tl(row.get("maas", 0))}</td>'
+            f'<td class="m">{esc(row.get("aciklama") or "—")}</td>'
+            f'</tr>'
+            for row in maas_list
+        )
+        maas_html = f'''
+        <section>
+          <div class="sec-head">
+            <h2>Aylık Maaş Planı</h2>
+            <span>{len(maas_list)} dönem</span>
+          </div>
+          <table class="ledger">
+            <thead><tr>
+              <th class="c" style="width:28px;">#</th>
+              <th>Başlangıç</th>
+              <th>Bitiş</th>
+              <th class="c" style="width:44px;">Gün</th>
+              <th class="n">Net Maaş</th>
+              <th>Açıklama</th>
+            </tr></thead>
+            <tbody>{maas_rows}</tbody>
+            <tfoot><tr>
+              <td colspan="4">Toplam net bedel</td>
+              <td class="n">{fmt_tl(data.get("toplam_sozlesme_bedeli") or 0)}</td>
+              <td></td>
+            </tr></tfoot>
+          </table>
+        </section>'''
+
+    # Ders ücreti
+    ders_html = ''
+    if tur_raw in ('DERS_UCRETLI', 'KARMA') or data.get('ders_ucreti_aktif') or data.get('ders_ucretleri'):
+        fee_labels = {'SAAT_BASI': 'Saat başı', 'DERS_BASI': 'Ders başı', 'AYLIK_PAKET': 'Aylık paket'}
+        rate = data.get('ders_birim_ucret')
+        fee_items = [
+            f'<tr><td><strong>Genel tarife</strong></td><td>{esc(fee_labels.get(data.get("ders_ucret_tipi")))}</td>'
+            f'<td class="n">{fmt_tl(rate, fixed=True) if rate else "Tanımlı değil"}</td><td class="m">—</td></tr>'
+        ]
+        for fee in data.get('ders_ucretleri') or []:
+            unit = fee.get('ucret_tipi_display') or fee_labels.get(fee.get('ucret_tipi'))
+            rate_text = fmt_tl(fee.get('birim_ucret') or 0, fixed=True)
+            fee_items.append(
+                f'<tr><td><strong>{esc(fee.get("brans_ad") or "Genel tarife")}</strong></td>'
+                f'<td>{esc(unit)}</td>'
+                f'<td class="n">{rate_text}</td>'
+                f'<td class="m">{esc(fee.get("notlar") or "—")}</td></tr>'
+            )
+        ders_html = f'''
+        <section>
+          <div class="sec-head"><h2>Ders Ücreti</h2></div>
+          <table class="ledger">
+            <thead><tr><th>Branş / Tarife</th><th>Ücret Tipi</th><th class="n">Birim Ücret</th><th>Açıklama</th></tr></thead>
+            <tbody>{"".join(fee_items)}</tbody>
+          </table>
+        </section>'''
+
+    # Çalışma düzeni — yatay 7 günlük kompakt şerit
+    mesai_list = data.get('mesai_saatleri') or []
+    duzen_meta_text = f'Haftalık çalışma: {haftalik_gun} gün'
+    if sgk:
+        duzen_meta_text += f' · {sgk} SGK'
+    if show_mesai:
+        if mesai_list:
+            by_gun = {int(m.get('gun', 0)): m for m in mesai_list}
+            day_cells = []
+            for idx in range(1, 8):
+                m = by_gun.get(idx)
+                gun_kisa = GUN_KISA[idx - 1]
+                if not m:
+                    day_cells.append(
+                        f'<div class="day-tile is-off"><span class="day-name">{gun_kisa}</span>'
+                        f'<strong class="day-time">—</strong></div>'
+                    )
+                elif not m.get('aktif', True):
+                    day_cells.append(
+                        f'<div class="day-tile is-off"><span class="day-name">{gun_kisa}</span>'
+                        f'<strong class="day-time">İzin</strong></div>'
+                    )
+                else:
+                    start = m.get('baslangic') or ''
+                    end = m.get('bitis') or ''
+                    time_txt = f'{start}–{end}' if start and end else 'Tanımsız'
+                    mola = int(m.get('mola_dakika') or 0)
+                    mola_html = f'<span class="day-break">{mola} dk mola</span>' if mola > 0 else ''
+                    day_cells.append(
+                        f'<div class="day-tile"><span class="day-name">{gun_kisa}</span>'
+                        f'<strong class="day-time">{esc(time_txt)}</strong>{mola_html}</div>'
+                    )
+            duzen_body = f'<div class="week-strip">{"".join(day_cells)}</div>'
+        else:
+            duzen_body = '<p class="empty">Tanımlı mesai yok.</p>'
+    else:
+        duzen_body = f'<p class="note-box">{esc(duzen_meta_text)}</p>'
+
+    # Sözleşme maddeleri
+    maddeler_html = ''
+    maddeler = data.get('maddeler') or []
+    if maddeler:
+        items = ''.join(
+            f'<li><span class="clause-no">{idx}</span><span>{esc(m.get("metin"))}</span></li>'
+            for idx, m in enumerate(maddeler, start=1)
+        )
+        maddeler_html = (
+            f'<section><div class="sec-head"><h2>Sözleşme Maddeleri</h2>'
+            f'<span>{len(maddeler)} madde</span></div>'
+            f'<ol class="clauses-ed">{items}</ol></section>'
+        )
+
+    notlar_html = ''
+    if data.get('notlar'):
+        notlar_html = (
+            f'<section><div class="sec-head"><h2>Ek Notlar</h2></div>'
+            f'<p class="note-box">{esc(data["notlar"])}</p></section>'
+        )
+
+    extra_css = f'''
+      .week-strip {{
+        display: grid;
+        grid-template-columns: repeat(7, minmax(0, 1fr));
+        gap: 5px;
+      }}
+      .day-tile {{
+        border: 1px solid {BRAND_BORDER};
+        background: {BRAND_SOFT};
+        border-radius: 5px;
+        padding: 4.5px 4px;
+        text-align: center;
+      }}
+      .day-tile.is-off {{
+        border-color: {LINE};
+        background: {SURFACE};
+      }}
+      .day-name {{
+        display: block;
+        font-size: 6.2pt;
+        font-weight: 800;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: {BRAND};
+      }}
+      .day-tile.is-off .day-name {{ color: {MUTED}; }}
+      .day-time {{
+        display: block;
+        font-size: 6.9pt;
+        font-weight: 700;
+        color: {INK};
+        font-variant-numeric: tabular-nums;
+        margin-top: 1.5px;
+        white-space: nowrap;
+      }}
+      .day-tile.is-off .day-time {{ color: {MUTED}; font-weight: 600; }}
+      .day-break {{
+        display: block;
+        font-size: 5.8pt;
+        color: {MUTED};
+        margin-top: 1px;
+      }}
+      .clauses-ed {{
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 3px;
+      }}
+      .clauses-ed li {{
+        display: grid;
+        grid-template-columns: 16px 1fr;
+        gap: 6px;
+        align-items: start;
+        font-size: 7.4pt;
+        line-height: 1.3;
+        color: {INK_2};
+        break-inside: avoid;
+      }}
+      .clause-no {{
+        width: 15px;
+        height: 15px;
+        border-radius: 999px;
+        background: {BRAND_SOFT};
+        border: 1px solid {BRAND_BORDER};
+        color: {BRAND};
+        font-size: 6.4pt;
+        font-weight: 800;
+        display: inline-grid;
+        place-items: center;
+        margin-top: 0.5px;
+      }}
+    '''
 
     return f'''<!DOCTYPE html>
 <html lang="tr">
 <head>
-<meta charset="utf-8"/>
-<title>{_esc(data.get("sozlesme_no"))} — Personel Sözleşmesi</title>
-<style>
-  @page {{ size: A4; margin: 12mm 11mm; }}
-  * {{ box-sizing: border-box; }}
-  body {{
-    margin: 0; padding: 0;
-    font-family: "Helvetica Neue", Helvetica, Arial, "Segoe UI", sans-serif;
-    color: {INK}; font-size: 9.5pt; line-height: 1.4;
-    background: #fff;
-  }}
-  .sheet {{ max-width: 190mm; margin: 0 auto; }}
-
-  /* Header — koyu banner (şube login logosu beyaz; açık zeminde kaybolmasın) */
-  .top {{
-    display: grid;
-    grid-template-columns: auto 1fr auto;
-    gap: 12px;
-    align-items: center;
-    padding: 14px 16px;
-    margin-bottom: 14px;
-    border-radius: 8px;
-    background: linear-gradient(135deg, {ACCENT} 0%, #2563eb 100%);
-    color: #fff;
-  }}
-  .logo {{ height: 44px; width: auto; max-width: 160px; object-fit: contain; }}
-  .brand h1 {{
-    margin: 0; font-size: 13pt; font-weight: 700; letter-spacing: -0.02em; color: #fff;
-  }}
-  .brand p {{
-    margin: 2px 0 0; font-size: 8pt; color: rgba(255,255,255,.8);
-  }}
-  .doc-id {{
-    text-align: right; font-size: 8pt; color: rgba(255,255,255,.8); line-height: 1.35;
-  }}
-  .doc-id strong {{
-    display: block; color: #fff; font-size: 11pt; font-weight: 700;
-    letter-spacing: 0.02em;
-  }}
-
-  .title-block {{
-    text-align: center; margin: 0 0 14px;
-  }}
-  .title-block h2 {{
-    margin: 0; font-size: 12.5pt; font-weight: 800;
-    letter-spacing: 0.06em; text-transform: uppercase; color: {ACCENT};
-  }}
-  .title-block .meta {{
-    margin-top: 4px; font-size: 8pt; color: {MUTED};
-  }}
-
-  /* Sections */
-  section {{ margin: 0 0 12px; }}
-  h2 {{
-    margin: 0 0 6px; padding: 0 0 3px;
-    font-size: 8.5pt; font-weight: 700; text-transform: uppercase;
-    letter-spacing: 0.08em; color: {ACCENT};
-    border-bottom: 1px solid {LINE};
-  }}
-
-  /* Two-column parties */
-  .cols {{
-    display: grid; grid-template-columns: 1fr 1fr; gap: 14px;
-  }}
-  .col-head {{
-    font-size: 8pt; font-weight: 700; color: {MUTED};
-    text-transform: uppercase; letter-spacing: 0.06em;
-    margin-bottom: 4px;
-  }}
-
-  /* Compact key-value table (no card chrome) */
-  table.kv {{
-    width: 100%; border-collapse: collapse; font-size: 9pt;
-  }}
-  table.kv th {{
-    width: 38%; text-align: left; font-weight: 500; color: {MUTED};
-    padding: 2.5px 8px 2.5px 0; vertical-align: top;
-  }}
-  table.kv td {{
-    text-align: left; font-weight: 600; color: {INK};
-    padding: 2.5px 0; vertical-align: top;
-  }}
-
-  /* Summary strip — one row of facts, not chips */
-  .facts {{
-    width: 100%; border-collapse: collapse;
-    border: 1px solid {LINE}; border-radius: 0;
-    font-size: 8.5pt; margin-top: 2px;
-  }}
-  .facts th, .facts td {{
-    border: 1px solid {LINE}; padding: 5px 7px; text-align: left;
-  }}
-  .facts th {{
-    background: #f8fafc; font-weight: 500; color: {MUTED};
-    font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.04em;
-    width: 22%;
-  }}
-  .facts td {{ font-weight: 650; color: {INK}; }}
-
-  /* Data grids */
-  table.grid {{
-    width: 100%; border-collapse: collapse; font-size: 8.5pt;
-  }}
-  table.grid.compact {{ font-size: 8pt; }}
-  table.grid th {{
-    background: {ACCENT}; color: #fff;
-    padding: 5px 7px; text-align: left; font-weight: 600;
-    font-size: 7.5pt; text-transform: uppercase; letter-spacing: 0.04em;
-  }}
-  table.grid td {{
-    padding: 4.5px 7px; border-bottom: 1px solid {LINE};
-  }}
-  table.grid tbody tr:nth-child(even) td {{ background: #fafbfc; }}
-  table.grid .n {{ text-align: right; font-variant-numeric: tabular-nums; font-weight: 650; }}
-  table.grid .c {{ text-align: center; }}
-  table.grid .m {{ color: {MUTED}; }}
-  table.grid tfoot td {{
-    background: #f1f5f9; font-weight: 700; border-top: 1.5px solid {ACCENT};
-    padding: 6px 7px;
-  }}
-
-  ol.clauses {{
-    margin: 0; padding-left: 16px;
-  }}
-  ol.clauses li {{
-    margin: 0 0 5px; font-size: 9pt; color: #334155;
-  }}
-  .note {{
-    margin: 0; font-size: 9pt; color: #57534e;
-    padding: 6px 0; border-top: 1px dashed {LINE};
-  }}
-  .empty {{ margin: 0; color: {MUTED}; font-size: 8.5pt; }}
-
-  .work {{
-    display: grid; grid-template-columns: 0.9fr 1.4fr; gap: 14px; align-items: start;
-  }}
-
-  /* Signatures */
-  .signs {{
-    display: grid; grid-template-columns: 1fr 1fr; gap: 36px;
-    margin-top: 28px; page-break-inside: avoid;
-  }}
-  .sign {{
-    border-top: 1.5px solid {ACCENT}; padding-top: 8px; min-height: 56px;
-  }}
-  .sign strong {{ display: block; font-size: 9pt; color: {ACCENT}; }}
-  .sign span {{ display: block; font-size: 8pt; color: {MUTED}; margin-top: 3px; }}
-
-  .footer {{
-    margin-top: 18px; padding-top: 8px; border-top: 1px solid {LINE};
-    display: flex; justify-content: space-between; gap: 12px;
-    font-size: 7.5pt; color: {MUTED};
-  }}
-  .footer .brand {{ color: {ACCENT}; font-weight: 600; }}
-</style>
+<meta charset="utf-8" />
+<title>{esc(sozlesme_no)} — {esc(belge_basligi)}</title>
+<style>{base_doc_css(orientation='portrait', margin='8.5mm 10mm 13mm 10mm')}{extra_css}</style>
 </head>
 <body data-pdf-ready="true">
-<div class="sheet">
-  <header class="top">
-    {logo_html}
-    <div class="brand">
-      <h1>{kurum_ad}</h1>
-    </div>
-    <div class="doc-id">
-      <strong>{_esc(data.get("sozlesme_no"))}</strong>
-      Doğrulama: {_esc(data.get("dogrulama_kodu"))}
-    </div>
-  </header>
-
-  <div class="title-block">
-    <h2>{belge_basligi}</h2>
-    <div class="meta">
-      Düzenleme: {_fmt_tarih(data.get("duzenlenme_tarihi") or data.get("baslangic_tarihi"))}
-      · Eğitim yılı: {_esc(data.get("egitim_yili_display"))}
-    </div>
-  </div>
+<div class="doc">
+  {letterhead}
 
   <section>
-    <h2>Taraflar</h2>
-    <div class="cols">
-      <div>
+    <div class="sec-head"><h2>Taraflar</h2></div>
+    <div class="party-grid">
+      <div class="party-card">
         <div class="col-head">İşveren</div>
-        <table class="kv">
-          {_kv_rows([
-              ('Kurum', kurum_ad),
-              ('Şube', _esc(data.get('sube_ad'))),
-              ('Adres', _esc(kurum.get('adres'))),
-              ('Telefon', _esc(kurum.get('telefon_sabit'))),
-          ])}
-        </table>
+        <table class="kv-list">{isveren_rows}</table>
       </div>
-      <div>
+      <div class="party-card is-secondary">
         <div class="col-head">Personel</div>
-        <table class="kv">
-          {_kv_rows([
-              ('Ad soyad', _esc(data.get('personel_ad'))),
-              ('TC kimlik no', _esc(data.get('personel_tc'))),
-              ('Personel no', _esc(data.get('personel_no_snapshot'))),
-              ('Branş / görev', _esc(brans_gorev)),
-              ('Departman', _esc(data.get('departman_snapshot'))),
-          ])}
-        </table>
+        <table class="kv-list">{personel_rows}</table>
       </div>
     </div>
   </section>
 
   <section>
-    <h2>Sözleşme Özeti</h2>
-    <table class="facts">
-      {facts_rows}
-    </table>
+    <div class="sec-head"><h2>Sözleşme Özeti</h2></div>
+    <div class="kpis">{"".join(kpi_cards)}</div>
+    <div class="meta-strip">{"".join(meta_items)}</div>
   </section>
 
   {maas_html}
   {ders_html}
 
   <section>
-    <h2>Çalışma Düzeni</h2>
-    {duzen_html}
+    <div class="sec-head">
+      <h2>Çalışma Düzeni</h2>
+      <span>{esc(duzen_meta_text)}</span>
+    </div>
+    {duzen_body}
   </section>
 
   {maddeler_html}
@@ -476,14 +434,9 @@ def build_personel_sozlesme_html(data: dict) -> str:
     </div>
     <div class="sign">
       <strong>Personel</strong>
-      <span>{_esc(data.get('personel_ad'))}</span>
+      <span>{esc(data.get('personel_ad'))}</span>
       <span>İmza</span>
     </div>
-  </div>
-
-  <div class="footer">
-    <span>{_esc(data.get('sozlesme_no'))} · {_esc(data.get('personel_ad'))} · Doğrulama: {_esc(data.get('dogrulama_kodu'))}</span>
-    <span class="brand">3K Kampüs · {belge_basligi}</span>
   </div>
 </div>
 </body>

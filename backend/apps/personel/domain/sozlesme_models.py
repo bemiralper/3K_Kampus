@@ -245,7 +245,24 @@ class PersonelSozlesme(models.Model):
                 fields=['personel', 'egitim_yili', 'sube'],
                 condition=models.Q(durum__in=['TASLAK', 'AKTIF', 'PASIF', 'ASKIDA']),
                 name='unique_aktif_sozlesme_per_yil_sube',
-            )
+            ),
+            models.UniqueConstraint(
+                fields=['kurum', 'sozlesme_no'],
+                condition=~models.Q(sozlesme_no=''),
+                name='unique_sozlesme_no_per_kurum',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(bitis_tarihi__gte=models.F('baslangic_tarihi')),
+                name='chk_sozlesme_tarih_sirasi',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(sgk_gun__lte=30),
+                name='chk_sozlesme_sgk_gun_max',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(brut_maas__gte=0, net_maas__gte=0, ders_birim_ucret__gte=0),
+                name='chk_sozlesme_maas_nonneg',
+            ),
         ]
         indexes = [
             models.Index(fields=['kurum', 'egitim_yili', 'durum']),
@@ -324,6 +341,15 @@ class UcretDonemi(models.Model):
         indexes = [
             models.Index(fields=['sozlesme', 'baslangic_ay']),
         ]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(baslangic_ay__gte=1)
+                    & (models.Q(bitis_ay=0) | models.Q(bitis_ay__gte=models.F('baslangic_ay')))
+                ),
+                name='chk_ucret_donemi_ay_valid',
+            ),
+        ]
 
     def __str__(self):
         bitis = f"{self.bitis_ay}. ay" if self.bitis_ay else 'sonsuza kadar'
@@ -368,9 +394,14 @@ class MaasPlaniSatiri(models.Model):
                 fields=['sozlesme', 'sira_no'],
                 name='unique_maas_plani_sira',
             ),
-        ]
-        indexes = [
-            models.Index(fields=['sozlesme', 'sira_no']),
+            models.CheckConstraint(
+                condition=models.Q(bitis_tarihi__gte=models.F('baslangic_tarihi')),
+                name='chk_maas_plani_tarih_sirasi',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(maas__gte=0),
+                name='chk_maas_plani_maas_nonneg',
+            ),
         ]
 
     def __str__(self):
@@ -404,6 +435,10 @@ class SozlesmeMesaiSaati(models.Model):
             models.UniqueConstraint(
                 fields=['sozlesme', 'gun'],
                 name='unique_sozlesme_mesai_gun',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(gun__gte=1, gun__lte=7),
+                name='chk_sozlesme_mesai_gun_range',
             ),
         ]
 
@@ -500,6 +535,12 @@ class DersUcretTanim(models.Model):
         verbose_name = 'Ders Ücreti Tanımı'
         verbose_name_plural = 'Ders Ücreti Tanımları'
         ordering = ['sozlesme', 'brans__ad']
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(birim_ucret__gt=0),
+                name='chk_ders_ucret_birim_pos',
+            ),
+        ]
 
     def __str__(self):
         brans_ad = self.brans.ad if self.brans else 'Genel'
@@ -631,10 +672,13 @@ class AylikHakedis(models.Model):
             models.UniqueConstraint(
                 fields=['sozlesme', 'yil', 'ay'],
                 name='unique_hakedis_sozlesme_ay',
-            )
+            ),
+            models.CheckConstraint(
+                condition=models.Q(ay__gte=1, ay__lte=12),
+                name='chk_hakedis_ay_range',
+            ),
         ]
         indexes = [
-            models.Index(fields=['sozlesme', 'yil', 'ay']),
             models.Index(fields=['durum']),
         ]
 
@@ -734,6 +778,14 @@ class AvansKaydi(models.Model):
             models.UniqueConstraint(
                 fields=['grup_id', 'mahsup_yil', 'mahsup_ay'],
                 name='personel_avans_grup_ay_uniq',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(mahsup_ay__gte=1, mahsup_ay__lte=12),
+                name='chk_avans_mahsup_ay_range',
+            ),
+            models.CheckConstraint(
+                condition=models.Q(tutar__gt=0),
+                name='chk_avans_tutar_pos',
             ),
         ]
 

@@ -47,6 +47,18 @@ class SozlesmeSubeHelperTest(TestCase):
             code='ogretmen_soz',
             defaults={'name': 'Öğretmen', 'level': 50, 'is_system_role': True},
         )
+        self.admin_personel = Personel.objects.create(
+            user=self.user, kurum=self.kurum, sube=self.sube_a, ad='Soz', soyad='Admin', aktif_mi=True,
+        )
+        for sube in (self.sube_a, self.sube_b):
+            PersonelGorevlendirme.objects.create(
+                personel=self.admin_personel,
+                kurum=self.kurum,
+                egitim_yili=self.ey,
+                gorev_sube=sube,
+                rol=self.rol,
+                aktif_mi=True,
+            )
 
         self.p_only_a = Personel.objects.create(
             kurum=self.kurum, sube=self.sube_a, ad='Ali', soyad='A', aktif_mi=True,
