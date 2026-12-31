@@ -5,6 +5,7 @@ from apps.ozel_ders.domain.models import (  # noqa: F401
     BirebirHakedis,
     BirebirOgrenciProgrami,
     BirebirOturumBildirimLog,
+    HakedisAyari,
     HakedisDurumu,
     MesaiModu,
     OturumDurumu,

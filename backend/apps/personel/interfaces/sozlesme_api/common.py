@@ -163,6 +163,8 @@ def _load_payroll_enrichments(rows):
     personel_ids = {h.sozlesme.personel_id for h in rows}
 
     if kurum_ids and personel_ids and periods:
+        from apps.ozel_ders.services.hakedis_service import get_hakedis_cutoff_map
+        cutoff_map = get_hakedis_cutoff_map(kurum_ids, sube_ids)
         date_q = Q()
         for yil, ay in periods:
             m_start = date(yil, ay, 1)
@@ -179,9 +181,12 @@ def _load_payroll_enrichments(rows):
         if ey_ids:
             sess_qs = sess_qs.filter(egitim_yili_id__in=ey_ids)
         for s_row in sess_qs.values(
-            'sube_id', 'egitim_yili_id', 'ogretmen_id', 'session_date', 'hakedis__durum', 'hakedis__tutar',
+            'kurum_id', 'sube_id', 'egitim_yili_id', 'ogretmen_id', 'session_date', 'hakedis__durum', 'hakedis__tutar',
         ):
             d = s_row['session_date']
+            cutoff = cutoff_map.get((s_row['kurum_id'], s_row['sube_id']))
+            if cutoff and d < cutoff:
+                continue
             h_durum = s_row['hakedis__durum']
             if h_durum in (BirebirDurum.BORDOYA_ISLENDI, BirebirDurum.IPTAL, BirebirDurum.UCRETSIZ):
                 continue

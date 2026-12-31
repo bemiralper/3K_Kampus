@@ -176,8 +176,8 @@ class EntitlementWorkflowTests(TestCase):
 class WorkHoursBoundaryTests(SimpleTestCase):
     @patch('apps.ozel_ders.services.ucret_engine._resolve_rule', return_value=None)
     @patch('apps.ozel_ders.services.ucret_engine._get_active_contract')
-    def test_only_outside_minutes_are_payable_for_hourly_rate(self, contract, _rule):
+    def test_half_outside_mesai_pays_full_per_lesson_rate(self, contract, _rule):
         contract.return_value = _fake_sozlesme(turu='KARMA', birim=Decimal('600'))
         result = evaluate(_fake_oturum(start_time=time(17), end_time=time(18)))
         self.assertEqual(result.detay['ucretli_dakika'], 30)
-        self.assertEqual(result.tutar, Decimal('300.00'))
+        self.assertEqual(result.tutar, Decimal('600.00'))

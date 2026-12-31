@@ -665,6 +665,13 @@ input[type="date"].se-input {
   line-height: 1.45;
 }
 
+.se-warn-banner__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
 .se-iban-card {
   margin-bottom: 16px;
   padding: 14px 16px;

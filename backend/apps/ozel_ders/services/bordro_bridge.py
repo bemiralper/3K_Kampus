@@ -26,6 +26,10 @@ def _transfer_plan(*, kurum_id, sube_id, yil, ay, ogretmen_id=None, egitim_yili_
     ).select_related('oturum', 'ogretmen').order_by('pk')
     if egitim_yili_id:
         qs = qs.filter(oturum__egitim_yili_id=egitim_yili_id)
+    from apps.ozel_ders.services.hakedis_service import get_hakedis_cutoff_date
+    cutoff = get_hakedis_cutoff_date(kurum_id, sube_id)
+    if cutoff:
+        qs = qs.filter(tarih__gte=cutoff)
     if ogretmen_id is not None:
         qs = qs.filter(ogretmen_id=ogretmen_id)
     if lock:

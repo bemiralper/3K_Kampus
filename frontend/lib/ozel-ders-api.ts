@@ -991,15 +991,37 @@ type HakedisPagination = {
   teachers: [number, string][]; students: [number, string][];
   lessons: [number, { ad: string; kisa_ad?: string }][];
   teacher_summary?: HakedisTeacherSummary[];
+  cutoff_date?: string | null;
+};
+
+export type HakedisAyar = {
+  baslangic_tarihi: string | null;
+  scope: 'sube' | 'kurum' | 'none';
+  can_manage: boolean;
 };
 
 export async function fetchHakedisPage(params: HakedisQuery) {
-  const res = await apiFetch<BirebirHakedis[]>(withQuery(`${BASE}/hakedis/`, params));
+  const res = await apiFetch<BirebirHakedis[]>(withQuery(`${BASE}/hakedis/`, params)) as Awaited<ReturnType<typeof apiFetch<BirebirHakedis[]>>> & { cutoff_date?: string | null };
   return {
     rows: await unwrap(res),
     pagination: res.pagination as HakedisPagination | undefined,
     capabilities: res.capabilities as { can_manage: boolean; can_approve: boolean } | undefined,
+    cutoffDate: res.cutoff_date ?? (res.pagination as HakedisPagination | undefined)?.cutoff_date ?? null,
   };
+}
+
+export async function fetchHakedisAyar() {
+  return unwrap(await apiFetch<HakedisAyar>(`${BASE}/hakedis/ayar/`));
+}
+
+export async function saveHakedisAyar(payload: {
+  baslangic_tarihi: string | null;
+  scope: 'sube' | 'kurum';
+}) {
+  return unwrap(await apiFetch<HakedisAyar>(`${BASE}/hakedis/ayar/`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  }));
 }
 
 export async function fetchHakedis(params: HakedisQuery) {

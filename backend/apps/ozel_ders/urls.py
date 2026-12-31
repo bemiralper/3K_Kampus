@@ -30,6 +30,7 @@ urlpatterns = [
     path('oturumlar/<int:oturum_id>/ogretmen/', views.oturum_change_teacher, name='ozel-ders-oturum-ogretmen'),
 
     path('hakedis/', views.hakedis_list, name='ozel-ders-hakedis'),
+    path('hakedis/ayar/', views.hakedis_ayar, name='ozel-ders-hakedis-ayar'),
     path('hakedis/acik-donemler/', views.hakedis_open_periods, name='ozel-ders-hakedis-acik-donemler'),
     path('hakedis/<int:hakedis_id>/onayla/', views.hakedis_approve, name='ozel-ders-hakedis-onayla'),
     path('hakedis/<int:hakedis_id>/iptal/', views.hakedis_cancel, name='ozel-ders-hakedis-iptal'),

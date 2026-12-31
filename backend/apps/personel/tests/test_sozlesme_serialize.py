@@ -27,12 +27,54 @@ class SozlesmeSerializeTests(SimpleTestCase):
 
         parsed = parse_sozlesme_body({
             'sgk_gun': 30,
+            'haftalik_izin_gunleri': [1],
             'mesai_saatleri': [{
                 'gun': 1, 'baslangic': '09:00', 'bitis': '18:00',
                 'mola_dakika': 60, 'aktif': 'false',
             }],
         }, 1, 1)
         self.assertFalse(parsed['mesai_saatleri'][0]['aktif'])
+        self.assertEqual(parsed['haftalik_izin_gunleri'], [1])
+
+    def test_izin_gunleri_and_mesai_must_match_on_create(self):
+        with self.assertRaisesMessage(ValueError, 'Cumartesi, Pazar'):
+            parse_sozlesme_body({
+                'sozlesme_turu': 'KARMA',
+                'sgk_gun': 30,
+                'haftalik_izin_gunleri': [7, 6, 6],
+                'mesai_saatleri': [
+                    {'gun': 6, 'baslangic': '09:00', 'bitis': '13:00', 'aktif': True},
+                    {'gun': 7, 'baslangic': '09:00', 'bitis': '18:00', 'aktif': True},
+                ],
+            }, 1, 1)
+
+        with self.assertRaisesMessage(ValueError, '1 ile 7 arasında'):
+            parse_sozlesme_body({
+                'sozlesme_turu': 'TAM_ZAMANLI',
+                'sgk_gun': 30,
+                'haftalik_izin_gunleri': [0],
+            }, 1, 1)
+
+        # DERS_UCRETLI mesai kullanmadığı için çelişki üretmemeli.
+        ders_ucretli = parse_sozlesme_body({
+            'sozlesme_turu': 'DERS_UCRETLI',
+            'sgk_gun': 30,
+            'haftalik_izin_gunleri': [7, 6, 6],
+            'mesai_saatleri': [],
+        }, 1, 1)
+        self.assertEqual(ders_ucretli['haftalik_izin_gunleri'], [6, 7])
+
+        # haftalik_izin_gunleri gönderilmezse mesai aktifliğinden otomatik türetilir.
+        derived = parse_sozlesme_body({
+            'sozlesme_turu': 'KARMA',
+            'sgk_gun': 30,
+            'mesai_saatleri': [
+                {'gun': 1, 'baslangic': '09:00', 'bitis': '18:00', 'aktif': True},
+                {'gun': 6, 'baslangic': '09:00', 'bitis': '13:00', 'aktif': False},
+                {'gun': 7, 'baslangic': '09:00', 'bitis': '18:00', 'aktif': False},
+            ],
+        }, 1, 1)
+        self.assertEqual(derived['haftalik_izin_gunleri'], [6, 7])
 
     def test_serialize_with_role_code_and_name(self):
         rol = SimpleNamespace(code='ogretmen', name='Öğretmen')

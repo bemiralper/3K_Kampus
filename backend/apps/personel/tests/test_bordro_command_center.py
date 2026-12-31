@@ -555,3 +555,35 @@ class BordroCommandCenterTests(TestCase):
         self.assertEqual(h_free.tutar, Decimal('800.00'))
         approved = BirebirHakedis.objects.get(durum=BirebirDurum.ONAYLANDI)
         self.assertEqual(approved.tutar, Decimal('500.00'))
+
+    def test_izin_gunleri_and_mesai_sync_on_partial_update(self):
+        from apps.personel.domain.sozlesme_models import SozlesmeMesaiSaati
+        from apps.personel.infrastructure.sozlesme_repository import SozlesmeRepository
+
+        repo = SozlesmeRepository()
+        SozlesmeMesaiSaati.objects.filter(sozlesme=self.c1).delete()
+        for gun in range(1, 8):
+            SozlesmeMesaiSaati.objects.create(
+                sozlesme=self.c1,
+                gun=gun,
+                baslangic=time(9, 0),
+                bitis=time(18, 0),
+                mola_dakika=0,
+                aktif=True,
+            )
+
+        # Updating only haftalik_izin_gunleri turns off matching mesai rows.
+        updated = repo.update(self.c1.pk, {'haftalik_izin_gunleri': [6, 7]})
+        active_map = {m.gun: m.aktif for m in updated.mesai_saatleri.all()}
+        self.assertFalse(active_map[6])
+        self.assertFalse(active_map[7])
+        self.assertTrue(active_map[1])
+
+        # Updating only mesai_saatleri recomputes haftalik_izin_gunleri.
+        updated2 = repo.update(self.c1.pk, {
+            'mesai_saatleri': [
+                {'gun': g, 'baslangic': '09:00', 'bitis': '18:00', 'mola_dakika': 0, 'aktif': g not in (3, 7)}
+                for g in range(1, 8)
+            ],
+        })
+        self.assertEqual(updated2.haftalik_izin_gunleri, [3, 7])

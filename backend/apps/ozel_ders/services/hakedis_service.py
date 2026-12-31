@@ -10,11 +10,133 @@ from django.utils import timezone
 from apps.ozel_ders.domain.models import (
     BirebirDersOturumu,
     BirebirHakedis,
+    HakedisAyari,
     HakedisDurumu,
     OturumDurumu,
 )
 from apps.ozel_ders.services.errors import OzelDersError
 from apps.ozel_ders.services.ucret_engine import evaluate
+
+
+def get_hakedis_cutoff_date(kurum_id: Optional[int], sube_id: Optional[int]) -> Optional[date]:
+    if not kurum_id:
+        return None
+    if sube_id:
+        row = (
+            HakedisAyari.objects.filter(kurum_id=kurum_id, sube_id=sube_id)
+            .only('baslangic_tarihi')
+            .first()
+        )
+        if row is not None:
+            return row.baslangic_tarihi
+    row = (
+        HakedisAyari.objects.filter(kurum_id=kurum_id, sube__isnull=True)
+        .only('baslangic_tarihi')
+        .first()
+    )
+    return row.baslangic_tarihi if row else None
+
+
+def get_hakedis_cutoff_map(
+    kurum_ids: set[int],
+    sube_ids: set[int],
+) -> dict[tuple[int, int | None], Optional[date]]:
+    """Toplu sorgular için (kurum_id, sube_id) -> baslangic_tarihi haritası."""
+    if not kurum_ids:
+        return {}
+    kurum_defaults: dict[int, Optional[date]] = {}
+    sube_overrides: dict[tuple[int, int], Optional[date]] = {}
+    for row in HakedisAyari.objects.filter(kurum_id__in=kurum_ids).values(
+        'kurum_id', 'sube_id', 'baslangic_tarihi',
+    ):
+        if row['sube_id'] is None:
+            kurum_defaults[row['kurum_id']] = row['baslangic_tarihi']
+        else:
+            sube_overrides[(row['kurum_id'], row['sube_id'])] = row['baslangic_tarihi']
+    result: dict[tuple[int, int | None], Optional[date]] = {}
+    for k_id in kurum_ids:
+        result[(k_id, None)] = kurum_defaults.get(k_id)
+        for s_id in sube_ids:
+            if (k_id, s_id) in sube_overrides:
+                result[(k_id, s_id)] = sube_overrides[(k_id, s_id)]
+            else:
+                result[(k_id, s_id)] = kurum_defaults.get(k_id)
+    return result
+
+
+def get_hakedis_ayar(*, kurum_id: int, sube_id: int) -> dict:
+    sube_row = (
+        HakedisAyari.objects.filter(kurum_id=kurum_id, sube_id=sube_id)
+        .only('baslangic_tarihi')
+        .first()
+    )
+    if sube_row is not None:
+        return {
+            'baslangic_tarihi': sube_row.baslangic_tarihi.isoformat() if sube_row.baslangic_tarihi else None,
+            'scope': 'sube',
+        }
+    kurum_row = (
+        HakedisAyari.objects.filter(kurum_id=kurum_id, sube__isnull=True)
+        .only('baslangic_tarihi')
+        .first()
+    )
+    if kurum_row is not None:
+        return {
+            'baslangic_tarihi': kurum_row.baslangic_tarihi.isoformat() if kurum_row.baslangic_tarihi else None,
+            'scope': 'kurum',
+        }
+    return {'baslangic_tarihi': None, 'scope': 'none'}
+
+
+@transaction.atomic
+def save_hakedis_ayar(
+    *,
+    kurum_id: int,
+    sube_id: int,
+    baslangic_tarihi: Optional[date],
+    scope: str = 'sube',
+) -> dict:
+    if scope not in ('sube', 'kurum'):
+        raise OzelDersError('Ayar kapsamı geçersiz.', 'scope')
+    if baslangic_tarihi is not None:
+        if scope == 'sube':
+            conflict_qs = BirebirHakedis.objects.filter(
+                oturum__kurum_id=kurum_id,
+                oturum__sube_id=sube_id,
+                durum=HakedisDurumu.BORDOYA_ISLENDI,
+                tarih__lt=baslangic_tarihi,
+            )
+        else:
+            override_subes = list(
+                HakedisAyari.objects.filter(kurum_id=kurum_id, sube__isnull=False)
+                .values_list('sube_id', flat=True)
+            )
+            conflict_qs = BirebirHakedis.objects.filter(
+                oturum__kurum_id=kurum_id,
+                durum=HakedisDurumu.BORDOYA_ISLENDI,
+                tarih__lt=baslangic_tarihi,
+            )
+            if override_subes:
+                conflict_qs = conflict_qs.exclude(oturum__sube_id__in=override_subes)
+        if conflict_qs.exists():
+            raise OzelDersError(
+                'Seçilen tarihten önce bordroya işlenmiş hakediş kayıtları var. '
+                'Başlangıç tarihi bu kayıtların önüne alınamaz.',
+                'cutoff_conflict',
+            )
+    target_sube_id = sube_id if scope == 'sube' else None
+    if baslangic_tarihi is None and scope == 'sube':
+        # Şube override'ını kaldırmak, kurum varsayılanı yoksa sınırı tamamen kaldırır.
+        HakedisAyari.objects.filter(kurum_id=kurum_id, sube_id=sube_id).update_or_create(
+            kurum_id=kurum_id, sube_id=sube_id, defaults={'baslangic_tarihi': None},
+        )
+    else:
+        HakedisAyari.objects.update_or_create(
+            kurum_id=kurum_id,
+            sube_id=target_sube_id,
+            defaults={'baslangic_tarihi': baslangic_tarihi},
+        )
+    return get_hakedis_ayar(kurum_id=kurum_id, sube_id=sube_id)
 
 
 def serialize_hakedis(h: BirebirHakedis, *, include_history=True) -> dict:
@@ -119,9 +241,13 @@ def open_periods_summary(
         durum__in=(OturumDurumu.ISLENDI, OturumDurumu.ONLINE),
         hakedis__isnull=True,
     )
+    cutoff = get_hakedis_cutoff_date(kurum_id, sube_id)
     if egitim_yili_id:
         hk_qs = hk_qs.filter(oturum__egitim_yili_id=egitim_yili_id)
         missing_qs = missing_qs.filter(egitim_yili_id=egitim_yili_id)
+    if cutoff:
+        hk_qs = hk_qs.filter(tarih__gte=cutoff)
+        missing_qs = missing_qs.filter(session_date__gte=cutoff)
 
     buckets: dict[tuple[int, int], dict] = {}
 
@@ -199,6 +325,9 @@ def sync_hakedis_for_oturum(oturum: BirebirDersOturumu, *, force: bool = False) 
     değilse henüz bordroya işlenmemiş hakedişi iptal et.
     """
     existing = BirebirHakedis.objects.select_for_update().filter(oturum=oturum).first()
+    cutoff = get_hakedis_cutoff_date(oturum.kurum_id, oturum.sube_id)
+    if cutoff and oturum.session_date < cutoff:
+        return existing
     if existing and (existing.manuel_iptal or existing.durum in (
         HakedisDurumu.ONAYLANDI, HakedisDurumu.BORDOYA_ISLENDI,
     )):
@@ -254,6 +383,12 @@ def recalculate_for_session(oturum_id, *, kurum_id, sube_id, egitim_yili_id=None
     oturum = qs.first()
     if not oturum:
         raise OzelDersError('Tamamlanmış ders bulunamadı.', 'not_found', 404)
+    cutoff = get_hakedis_cutoff_date(kurum_id, sube_id)
+    if cutoff and oturum.session_date < cutoff:
+        raise OzelDersError(
+            f'Hakediş başlangıç tarihinden ({cutoff.strftime("%d.%m.%Y")}) önceki dersler hesaplanamaz.',
+            'before_cutoff',
+        )
     existing = BirebirHakedis.objects.filter(oturum=oturum).first()
     if existing and existing.durum not in (HakedisDurumu.INCELEME, HakedisDurumu.UCRETSIZ, HakedisDurumu.TASLAK):
         raise OzelDersError('Bu kayıt yeniden hesaplamaya açık değil.', 'locked')
@@ -285,6 +420,12 @@ def approve_hakedis(hakedis_id: int, *, kurum_id: int, sube_id: int, egitim_yili
 
     if egitim_yili_id and h.oturum.egitim_yili_id != egitim_yili_id:
         raise OzelDersError('Hakediş seçili eğitim yılına ait değil.', 'not_found', 404)
+    cutoff = get_hakedis_cutoff_date(kurum_id, sube_id)
+    if cutoff and h.tarih < cutoff:
+        raise OzelDersError(
+            f'Hakediş başlangıç tarihinden ({cutoff.strftime("%d.%m.%Y")}) önceki kayıtlar onaylanamaz.',
+            'before_cutoff',
+        )
 
     if h.durum == HakedisDurumu.BORDOYA_ISLENDI:
         raise OzelDersError('Bordroya işlenmiş hakediş onaylanamaz.', 'locked')
@@ -321,6 +462,12 @@ def cancel_hakedis(hakedis_id: int, *, kurum_id: int, sube_id: int, egitim_yili_
 
     if egitim_yili_id and h.oturum.egitim_yili_id != egitim_yili_id:
         raise OzelDersError('Hakediş seçili eğitim yılına ait değil.', 'not_found', 404)
+    cutoff = get_hakedis_cutoff_date(kurum_id, sube_id)
+    if cutoff and h.tarih < cutoff:
+        raise OzelDersError(
+            f'Hakediş başlangıç tarihinden ({cutoff.strftime("%d.%m.%Y")}) önceki kayıtlar onaylanamaz.',
+            'before_cutoff',
+        )
     if not isinstance(reason, str) or not reason.strip() or len(reason) > 500:
         raise OzelDersError('1–500 karakterlik işlem gerekçesi girin.', 'reason')
     if restore:
@@ -366,6 +513,9 @@ def list_hakedis(
     ).select_related('ogretmen', 'ders', 'oturum', 'oturum__ogrenci', 'aylik_hakedis')
     if egitim_yili_id:
         qs = qs.filter(oturum__egitim_yili_id=egitim_yili_id)
+    cutoff = get_hakedis_cutoff_date(kurum_id, sube_id)
+    if cutoff:
+        qs = qs.filter(tarih__gte=cutoff)
     if durum:
         qs = qs.filter(durum=durum)
     if ogretmen_id:
@@ -388,6 +538,8 @@ def list_hakedis(
         ).select_related('ogretmen', 'ders', 'ogrenci')
         if egitim_yili_id:
             missing = missing.filter(egitim_yili_id=egitim_yili_id)
+        if cutoff:
+            missing = missing.filter(session_date__gte=cutoff)
         if ogretmen_id:
             missing = missing.filter(ogretmen_id=ogretmen_id)
         for oturum in missing:
@@ -446,6 +598,9 @@ def bulk_recalculate_month(
     )
     if egitim_yili_id:
         oturum_qs = oturum_qs.filter(egitim_yili_id=egitim_yili_id)
+    cutoff = get_hakedis_cutoff_date(kurum_id, sube_id)
+    if cutoff:
+        oturum_qs = oturum_qs.filter(session_date__gte=cutoff)
     if ogretmen_id:
         oturum_qs = oturum_qs.filter(ogretmen_id=ogretmen_id)
 

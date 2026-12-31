@@ -5,6 +5,7 @@ from apps.ozel_ders.domain.models import (
     BirebirHaftalikSlot,
     BirebirHakedis,
     BirebirOgrenciProgrami,
+    HakedisAyari,
     PremiumPaketDersKota,
     UcretKurali,
 )
@@ -56,6 +57,12 @@ class BirebirHakedisAdmin(admin.ModelAdmin):
 @admin.register(UcretKurali)
 class UcretKuraliAdmin(admin.ModelAdmin):
     list_display = ('id', 'kurum', 'sube', 'oturum_turu', 'sozlesme_turu', 'mesai_modu', 'aktif')
+
+
+@admin.register(HakedisAyari)
+class HakedisAyariAdmin(admin.ModelAdmin):
+    list_display = ('id', 'kurum', 'sube', 'baslangic_tarihi', 'updated_at')
+    list_filter = ('kurum', 'sube')
 
 
 @admin.register(PremiumPaketDersKota)

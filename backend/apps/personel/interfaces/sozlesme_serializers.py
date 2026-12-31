@@ -26,6 +26,36 @@ def _dogrulama_kodu(sozlesme_no: str, sozlesme_id: int) -> str:
     return digest[:12].upper()
 
 
+_GUN_ADLARI_TR = {
+    1: 'Pazartesi',
+    2: 'Salı',
+    3: 'Çarşamba',
+    4: 'Perşembe',
+    5: 'Cuma',
+    6: 'Cumartesi',
+    7: 'Pazar',
+}
+
+
+def _parse_izin_gunleri(raw) -> list[int]:
+    if raw is None or raw == '':
+        return []
+    if not isinstance(raw, (list, tuple)):
+        raise ValueError('Haftalık izin günleri liste olmalıdır.')
+    days: set[int] = set()
+    for item in raw:
+        if isinstance(item, bool):
+            raise ValueError('Haftalık izin günü 1 ile 7 arasında olmalıdır.')
+        try:
+            gun = int(item)
+        except (TypeError, ValueError):
+            raise ValueError('Haftalık izin günü 1 ile 7 arasında olmalıdır.')
+        if gun < 1 or gun > 7:
+            raise ValueError('Haftalık izin günü 1 ile 7 arasında olmalıdır.')
+        days.add(gun)
+    return sorted(days)
+
+
 def _time_str(t):
     if not t:
         return None
@@ -370,7 +400,10 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
             'haftalik_calisma_gun_sayisi',
             parse_haftalik_calisma_gun(body.get('haftalik_calisma_gun_sayisi', 5)),
         ),
-        'haftalik_izin_gunleri': ('haftalik_izin_gunleri', body.get('haftalik_izin_gunleri', [])),
+        'haftalik_izin_gunleri': (
+            'haftalik_izin_gunleri',
+            _parse_izin_gunleri(body.get('haftalik_izin_gunleri', [])),
+        ),
         'ders_ucret_tipi': (
             'ders_ucret_tipi',
             'DERS_BASI' if body.get('ders_ucret_tipi') == 'SAAT_BASI' else body.get('ders_ucret_tipi', ''),
@@ -492,6 +525,31 @@ def parse_sozlesme_body(body, kurum_id, ey_id, *, taslak=False, partial=False):
                 'aktif': _bool(row.get('aktif'), True),
             })
         all_data['mesai_saatleri'] = mesai_saatleri
+
+    if (
+        not partial
+        and all_data.get('sozlesme_turu') != 'DERS_UCRETLI'
+        and all_data.get('mesai_saatleri')
+    ):
+        if 'haftalik_izin_gunleri' not in body:
+            all_data['haftalik_izin_gunleri'] = sorted({
+                row['gun']
+                for row in all_data['mesai_saatleri']
+                if not bool(row['aktif'])
+            })
+        else:
+            izin_set = set(all_data.get('haftalik_izin_gunleri') or [])
+            conflicts = sorted({
+                row['gun']
+                for row in all_data['mesai_saatleri']
+                if (row['gun'] in izin_set) == bool(row['aktif'])
+            })
+            if conflicts:
+                day_names = ', '.join(_GUN_ADLARI_TR[d] for d in conflicts)
+                raise ValueError(
+                    f'Haftalık izin günleri ile mesai saatleri çelişiyor ({day_names}). '
+                    'İzinli günlerde mesai kapalı, çalışma günlerinde açık olmalıdır.'
+                )
 
     if not partial or 'maddeler' in body:
         maddeler = []

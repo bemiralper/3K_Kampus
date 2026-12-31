@@ -381,6 +381,9 @@ class SozlesmeRepository:
         if not sozlesme:
             return None
 
+        has_izin = 'haftalik_izin_gunleri' in data
+        has_mesai = 'mesai_saatleri' in nested
+
         self._apply_snapshots(data, sozlesme.personel_id)
         for k, v in data.items():
             setattr(sozlesme, k, v)
@@ -393,6 +396,26 @@ class SozlesmeRepository:
         previous_net = sozlesme.net_maas
         if nested:
             self._sync_nested(sozlesme, nested)
+
+        # Tek taraflı güncellemelerde izin günleri ile mesai aktifliğini senkron tut.
+        if sozlesme.sozlesme_turu != 'DERS_UCRETLI':
+            if has_izin and not has_mesai:
+                izin_set = {int(g) for g in (sozlesme.haftalik_izin_gunleri or [])}
+                for row in sozlesme.mesai_saatleri.all():
+                    desired = row.gun not in izin_set
+                    if row.aktif != desired:
+                        row.aktif = desired
+                        row.save(update_fields=['aktif'])
+            elif has_mesai and not has_izin and nested['mesai_saatleri']:
+                derived_izin = sorted({
+                    int(r['gun'])
+                    for r in nested['mesai_saatleri']
+                    if not bool(r.get('aktif', True))
+                })
+                if (sozlesme.haftalik_izin_gunleri or []) != derived_izin:
+                    sozlesme.haftalik_izin_gunleri = derived_izin
+                    sozlesme.save(update_fields=['haftalik_izin_gunleri'])
+
         self._recompute_totals(sozlesme)
         # Kilitli bordroda, değişmeyen plan net maaşı yeniden hesaplayıp ezmesin.
         if plan_same and sozlesme.net_maas != previous_net and AylikHakedis.objects.filter(

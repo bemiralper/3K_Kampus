@@ -212,6 +212,72 @@ export function defaultMesaiSaatleri(): MesaiSaati[] {
   return rows;
 }
 
+export function normalizeIzinGunleri(days?: number[] | null): number[] {
+  const unique = new Set<number>();
+  for (const raw of days || []) {
+    const gun = Number(raw);
+    if (Number.isInteger(gun) && gun >= 1 && gun <= 7) unique.add(gun);
+  }
+  return Array.from(unique).sort((a, b) => a - b);
+}
+
+export function deriveIzinFromMesai(rows?: MesaiSaati[] | null): number[] {
+  if (!rows?.length) return [];
+  const unique = new Set<number>();
+  for (const row of rows) {
+    if (!row.aktif && Number.isInteger(row.gun) && row.gun >= 1 && row.gun <= 7) {
+      unique.add(row.gun);
+    }
+  }
+  return Array.from(unique).sort((a, b) => a - b);
+}
+
+export function syncMesaiWithIzin(
+  rows: MesaiSaati[] | undefined | null,
+  izinDays: number[] | undefined | null,
+): MesaiSaati[] {
+  const izinSet = new Set(normalizeIzinGunleri(izinDays));
+  const byGun = new Map<number, MesaiSaati>();
+  for (const row of rows || []) {
+    if (Number.isInteger(row.gun) && row.gun >= 1 && row.gun <= 7) {
+      byGun.set(row.gun, row);
+    }
+  }
+  return defaultMesaiSaatleri().map((fallback) => {
+    const existing = byGun.get(fallback.gun);
+    const aktif = !izinSet.has(fallback.gun);
+    if (!existing) {
+      return {
+        ...fallback,
+        aktif,
+        baslangic: aktif ? '09:00' : null,
+        bitis: aktif ? '18:00' : null,
+      };
+    }
+    return {
+      ...existing,
+      aktif,
+      baslangic: aktif ? (existing.baslangic || '09:00') : existing.baslangic,
+      bitis: aktif ? (existing.bitis || '18:00') : existing.bitis,
+    };
+  });
+}
+
+export function findIzinMesaiMismatchDays(
+  izinDays: number[] | undefined | null,
+  rows: MesaiSaati[] | undefined | null,
+): number[] {
+  if (!rows?.length) return [];
+  const izinSet = new Set(normalizeIzinGunleri(izinDays));
+  const mismatch = new Set<number>();
+  for (const row of rows) {
+    if (Number.isInteger(row.gun) && row.gun >= 1 && row.gun <= 7) {
+      if (izinSet.has(row.gun) === Boolean(row.aktif)) mismatch.add(row.gun);
+    }
+  }
+  return Array.from(mismatch).sort((a, b) => a - b);
+}
+
 export function calcOzetMetrikleri(params: {
   maas_plani: MaasPlaniSatiri[];
   mesai_saatleri: MesaiSaati[];

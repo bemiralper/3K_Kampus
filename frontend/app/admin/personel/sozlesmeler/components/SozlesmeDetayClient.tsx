@@ -615,7 +615,10 @@ function ContractDetails({ id, activationPending }: { id: number; activationPend
                 {Object.entries(GUN_ADLARI).map(([day, name]) => {
                   const dayNum = Number(day);
                   const shift = s.mesai_saatleri?.find((row) => row.gun === dayNum);
-                  const isLeave = (shift && !shift.aktif) || s.haftalik_izin_gunleri?.includes(dayNum);
+                  const markedLeave = Boolean(s.haftalik_izin_gunleri?.includes(dayNum));
+                  const shiftActive = Boolean(shift?.aktif);
+                  const hasLeaveConflict = shiftActive && markedLeave;
+                  const isLeave = (shift && !shift.aktif) || (markedLeave && !shiftActive);
                   return (
                     <div key={day} className={`${styles.schedRow}${isLeave ? ` ${styles.schedLeave}` : ''}`}>
                       <dt>
@@ -633,6 +636,7 @@ function ContractDetails({ id, activationPending }: { id: number; activationPend
                           <span className={styles.shiftText}>
                             <strong>{shift.baslangic} – {shift.bitis}</strong>
                             {shift.mola_dakika > 0 && <small>{shift.mola_dakika} dk mola</small>}
+                            {hasLeaveConflict && <span className={styles.leavePill}>İzin çakışması</span>}
                           </span>
                         )}
                       </dd>

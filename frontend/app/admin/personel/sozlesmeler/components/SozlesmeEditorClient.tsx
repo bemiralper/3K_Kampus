@@ -57,6 +57,10 @@ import {
 import {
   deriveMonthDates,
   defaultMesaiSaatleri,
+  normalizeIzinGunleri,
+  deriveIzinFromMesai,
+  syncMesaiWithIzin,
+  findIzinMesaiMismatchDays,
   generateDefaultMaasPlani,
   GUN_ADLARI,
   fmtTL,
@@ -204,7 +208,9 @@ function sozlesmeToForm(s: Sozlesme): SozlesmeFormData {
     gorev_snapshot: s.gorev_snapshot,
     departman_snapshot: s.departman_snapshot,
     haftalik_calisma_gun_sayisi: s.haftalik_calisma_gun_sayisi ?? 5,
-    haftalik_izin_gunleri: s.haftalik_izin_gunleri ?? [6, 7],
+    haftalik_izin_gunleri: s.haftalik_izin_gunleri ?? (
+      s.mesai_saatleri?.length ? deriveIzinFromMesai(s.mesai_saatleri) : [6, 7]
+    ),
     ders_ucret_tipi: s.ders_ucret_tipi || '',
     ders_birim_ucret: s.ders_birim_ucret ?? 0,
     maas_plani: s.maas_plani?.length
@@ -858,11 +864,59 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
   };
 
   const toggleIzinGunu = (gun: number) => {
-    const current = form.haftalik_izin_gunleri || [];
+    const current = normalizeIzinGunleri(form.haftalik_izin_gunleri);
     const next = current.includes(gun)
       ? current.filter((g) => g !== gun)
-      : [...current, gun].sort();
-    patchForm({ haftalik_izin_gunleri: next });
+      : [...current, gun].sort((a, b) => a - b);
+    patchForm({
+      haftalik_izin_gunleri: next,
+      mesai_saatleri: syncMesaiWithIzin(form.mesai_saatleri, next),
+    });
+  };
+
+  const handleMesaiChange = (rows: MesaiSaati[]) => {
+    patchForm({
+      mesai_saatleri: rows,
+      haftalik_izin_gunleri: deriveIzinFromMesai(rows),
+    });
+  };
+
+  const izinMesaiMismatchDays =
+    form.sozlesme_turu === 'DERS_UCRETLI'
+      ? []
+      : findIzinMesaiMismatchDays(form.haftalik_izin_gunleri, form.mesai_saatleri);
+
+  const applyIzinToMesai = () => {
+    const nextIzin = normalizeIzinGunleri(form.haftalik_izin_gunleri);
+    patchForm({
+      haftalik_izin_gunleri: nextIzin,
+      mesai_saatleri: syncMesaiWithIzin(form.mesai_saatleri, nextIzin),
+    });
+  };
+
+  const applyMesaiToIzin = () => {
+    patchForm({
+      haftalik_izin_gunleri: deriveIzinFromMesai(form.mesai_saatleri),
+    });
+  };
+
+  const renderIzinMesaiMismatchBanner = () => {
+    if (!izinMesaiMismatchDays.length) return null;
+    const labels = izinMesaiMismatchDays.map((g) => GUN_ADLARI[g]).join(', ');
+    return (
+      <div className="se-warn-banner" role="alert" style={{ marginBottom: 14 }}>
+        <strong>İzin günleri ve mesai saatleri çelişiyor:</strong> {labels}.
+        Bordro ve özel ders ücret hesabında <strong>mesai saatleri</strong> esas alınır.
+        <div className="se-warn-banner__actions">
+          <button type="button" className="se-btn se-btn-secondary se-btn-sm" onClick={applyIzinToMesai}>
+            İzin günlerini esas al (mesaiyi kapat)
+          </button>
+          <button type="button" className="se-btn se-btn-secondary se-btn-sm" onClick={applyMesaiToIzin}>
+            Mesai saatlerini esas al (izni güncelle)
+          </button>
+        </div>
+      </div>
+    );
   };
 
   if (loading) {
@@ -1382,8 +1436,9 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                   <CalendarDays size={16} aria-hidden /> Çalışma Düzeni
                 </h2>
                 <p className="se-hint" style={{ fontSize: 12, marginBottom: 16 }}>
-                  Haftalık izin günlerini işaretleyin. İşaretli günler izin günüdür.
+                  Haftalık izin günlerini işaretleyin. İzinli günler Mesai sekmesinde otomatik kapatılır; çalışma günleri aktif edilir.
                 </p>
+                {renderIzinMesaiMismatchBanner()}
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {[1, 2, 3, 4, 5, 6, 7].map((gun) => {
                     const isIzin = (form.haftalik_izin_gunleri || []).includes(gun);
@@ -1409,9 +1464,13 @@ export default function SozlesmeEditorClient({ mode, sozlesmeId }: SozlesmeEdito
                 <h2 className="sozlesme-editor__section-title">
                   <Clock size={16} aria-hidden /> Mesai Saatleri
                 </h2>
+                <p className="se-hint" style={{ fontSize: 12, marginBottom: 12 }}>
+                  Kapalı günler Çalışma Düzeni sekmesinde otomatik izin günü olarak işaretlenir.
+                </p>
+                {renderIzinMesaiMismatchBanner()}
                 <MesaiHaftaGrid
                   rows={form.mesai_saatleri || defaultMesaiSaatleri()}
-                  onChange={(rows) => patchForm({ mesai_saatleri: rows })}
+                  onChange={handleMesaiChange}
                 />
               </div>
             )}

@@ -586,3 +586,51 @@ class BirebirOturumBildirimLog(models.Model):
 
     def __str__(self):
         return f'oturum={self.oturum_id} {self.event_key} veli={self.veli_id}'
+
+
+class HakedisAyari(models.Model):
+    """
+    Kurum/şube bazlı özel ders hakediş başlangıç tarihi.
+    Bu tarihten önceki ders oturumları silinmez; ancak hakediş listesi,
+    açık dönem uyarısı, otomatik hakediş üretimi ve toplu hesaplamaya girmez.
+    """
+
+    kurum = models.ForeignKey(
+        'kurum.Kurum',
+        on_delete=models.CASCADE,
+        related_name='ozel_ders_hakedis_ayarlari',
+    )
+    sube = models.ForeignKey(
+        'sube.Sube',
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name='ozel_ders_hakedis_ayarlari',
+    )
+    baslangic_tarihi = models.DateField(
+        null=True,
+        blank=True,
+        help_text='Boş = tüm tarihler dahil. Dolu = bu tarihten önceki oturumlar hakedişe girmez.',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = 'ozel_ders_hakedis_ayari'
+        verbose_name = 'Hakediş Ayarı'
+        verbose_name_plural = 'Hakediş Ayarları'
+        constraints = [
+            models.UniqueConstraint(
+                fields=['kurum'],
+                condition=models.Q(sube__isnull=True),
+                name='unique_hakedis_ayari_kurum',
+            ),
+            models.UniqueConstraint(
+                fields=['kurum', 'sube'],
+                condition=models.Q(sube__isnull=False),
+                name='unique_hakedis_ayari_sube',
+            ),
+        ]
+
+    def __str__(self):
+        return f'kurum={self.kurum_id} sube={self.sube_id} baslangic={self.baslangic_tarihi}'

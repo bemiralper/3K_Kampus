@@ -23,17 +23,21 @@ import {
   downloadHakedisReport,
   fetchEffectiveUcretRules,
   fetchHakedisAcikDonemler,
+  fetchHakedisAyar,
   fetchHakedisPage,
   previewHakedisTransfer,
   recalculateHakedis,
   resolveDersLabel,
+  saveHakedisAyar,
   seedUcretKurallari,
   unapplyBordroHakedis,
   type BirebirHakedis,
   type BulkRecalculateResult,
   type HakedisAcikDonem,
+  type HakedisAyar,
   type HakedisTransferPreview,
 } from '@/lib/ozel-ders-api';
+import { AppDatePicker } from '@/components/ui';
 import { trIncludes } from '@/lib/text-format';
 import { akademikTabHref } from '@/lib/akademik-routes';
 import { useKurum } from '@/lib/contexts/KurumContext';
@@ -127,6 +131,11 @@ export default function HakedisTakibiClient() {
     can_approve: false,
   });
   const [openPeriods, setOpenPeriods] = useState<HakedisAcikDonem[]>([]);
+  const [cutoffDate, setCutoffDate] = useState<string | null>(null);
+  const [ayarDraftDate, setAyarDraftDate] = useState<string>('');
+  const [ayarDraftScope, setAyarDraftScope] = useState<'sube' | 'kurum'>('kurum');
+  const [ayarInfo, setAyarInfo] = useState<HakedisAyar | null>(null);
+  const [ayarSaving, setAyarSaving] = useState(false);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState('');
   const [bulkRecalcResult, setBulkRecalcResult] = useState<BulkRecalculateResult | null>(null);
@@ -231,6 +240,7 @@ export default function HakedisTakibiClient() {
       if (seq !== loadSeq.current || activeMonthRef.current !== reqMonth) return;
       setRows(pageRes.rows);
       setCaps(pageRes.capabilities || { can_manage: false, can_approve: false });
+      setCutoffDate(pageRes.cutoffDate);
       setOpenPeriods(openList);
     } catch (err) {
       if (seq !== loadSeq.current || activeMonthRef.current !== reqMonth) return;
@@ -498,7 +508,13 @@ export default function HakedisTakibiClient() {
   const handleOpenRules = useCallback(async () => {
     setBusy(true);
     try {
-      const rules = await fetchEffectiveUcretRules();
+      const [rules, ayar] = await Promise.all([
+        fetchEffectiveUcretRules(),
+        fetchHakedisAyar().catch(() => null),
+      ]);
+      setAyarInfo(ayar);
+      setAyarDraftDate(ayar?.baslangic_tarihi || '');
+      setAyarDraftScope(ayar?.scope === 'sube' ? 'sube' : 'kurum');
       openModal({ type: 'rules', rows: rules });
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Ücret kuralları yüklenemedi.', 'error');
@@ -506,6 +522,33 @@ export default function HakedisTakibiClient() {
       setBusy(false);
     }
   }, [showToast]);
+
+  const handleSaveCutoff = useCallback(
+    async (nextDate: string | null) => {
+      setAyarSaving(true);
+      setDialogError('');
+      try {
+        const saved = await saveHakedisAyar({
+          baslangic_tarihi: nextDate,
+          scope: ayarDraftScope,
+        });
+        setAyarInfo(saved);
+        setAyarDraftDate(saved.baslangic_tarihi || '');
+        setCutoffDate(saved.baslangic_tarihi);
+        showToast(
+          saved.baslangic_tarihi
+            ? `Hakediş başlangıç tarihi ${dayjs(saved.baslangic_tarihi).format('DD.MM.YYYY')} olarak kaydedildi.`
+            : 'Hakediş başlangıç tarihi sınırı kaldırıldı.',
+        );
+        await load();
+      } catch (err) {
+        setDialogError(err instanceof Error ? err.message : 'Başlangıç tarihi kaydedilemedi.');
+      } finally {
+        setAyarSaving(false);
+      }
+    },
+    [ayarDraftScope, load, showToast],
+  );
 
   const handleExport = useCallback(
     async (format: 'xlsx' | 'pdf') => {
@@ -1032,10 +1075,21 @@ export default function HakedisTakibiClient() {
                 <p>
                   {hasActiveFilters
                     ? 'Filtreleri temizleyerek tüm kayıtları görebilirsiniz.'
-                    : tab === 'kuyruk' && distribution.ucretsiz > 0
-                      ? `Bu dönemde ${distribution.ucretsiz} ücretsiz (mesai içi) kayıt Ücretsiz sekmesinde listeleniyor.`
-                      : 'Seçili dönemde hakediş kaydı bulunmuyor.'}
+                    : cutoffDate && period.endOf('month').format('YYYY-MM-DD') < cutoffDate
+                      ? `Hakediş başlangıç tarihi ${dayjs(cutoffDate).format('DD.MM.YYYY')} olarak ayarlı. Bu tarihten önceki ders kayıtları sistemde korunur ancak hakediş ekranında gösterilmez.`
+                      : tab === 'kuyruk' && distribution.ucretsiz > 0
+                        ? `Bu dönemde ${distribution.ucretsiz} ücretsiz (mesai içi) kayıt Ücretsiz sekmesinde listeleniyor.`
+                        : 'Seçili dönemde hakediş kaydı bulunmuyor.'}
                 </p>
+                {!hasActiveFilters && cutoffDate && period.endOf('month').format('YYYY-MM-DD') < cutoffDate && (
+                  <button
+                    type="button"
+                    className="owb-btn owb-btn-sm owb-btn-primary"
+                    onClick={() => setPeriod(dayjs(cutoffDate).startOf('month'))}
+                  >
+                    {dayjs(cutoffDate).format('MMMM YYYY')} dönemine git
+                  </button>
+                )}
                 {hasActiveFilters && (
                   <button type="button" className="owb-btn owb-btn-sm" onClick={clearFilters}>
                     Filtreleri temizle
@@ -1345,6 +1399,80 @@ export default function HakedisTakibiClient() {
         )}
         {dialog?.type === 'rules' && (
           <div className="od-form">
+            <div
+              style={{
+                padding: '12px 14px',
+                borderRadius: 10,
+                border: '1px solid var(--od-border, rgba(15, 23, 42, 0.12))',
+                background: 'var(--od-surface-subtle, rgba(0, 97, 166, 0.04))',
+                marginBottom: 12,
+                display: 'grid',
+                gap: 10,
+              }}
+            >
+              <div>
+                <strong>Hakediş Başlangıç Tarihi</strong>
+                <p className="od-form-hint" style={{ margin: '4px 0 0' }}>
+                  Bu tarihten önceki ders kayıtları silinmez; ancak hakediş listesinde, açık dönem uyarısında ve hesaplamalarda gösterilmez.
+                  {ayarInfo?.scope === 'kurum' && ' (Tüm kurum varsayılanı aktif)'}
+                  {ayarInfo?.scope === 'sube' && ' (Bu şubeye özel ayar aktif)'}
+                </p>
+              </div>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
+                <div style={{ minWidth: 180, flex: '1 1 180px' }}>
+                  <label htmlFor={`${uid}-cutoff`} style={{ display: 'block', fontSize: '0.78rem', marginBottom: 4 }}>
+                    Başlangıç tarihi
+                  </label>
+                  <AppDatePicker
+                    id={`${uid}-cutoff`}
+                    ariaLabel="Hakediş başlangıç tarihi"
+                    value={ayarDraftDate}
+                    disabled={!caps.can_manage || ayarSaving}
+                    onChange={setAyarDraftDate}
+                  />
+                </div>
+                {caps.can_manage && (
+                  <>
+                    <div style={{ display: 'inline-flex', gap: 4 }}>
+                      <button
+                        type="button"
+                        className={`od-btn od-btn-sm ${ayarDraftScope === 'kurum' ? 'od-btn-primary' : 'od-btn-secondary'}`}
+                        disabled={ayarSaving}
+                        onClick={() => setAyarDraftScope('kurum')}
+                      >
+                        Tüm kurum
+                      </button>
+                      <button
+                        type="button"
+                        className={`od-btn od-btn-sm ${ayarDraftScope === 'sube' ? 'od-btn-primary' : 'od-btn-secondary'}`}
+                        disabled={ayarSaving}
+                        onClick={() => setAyarDraftScope('sube')}
+                      >
+                        Bu şube
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="od-btn od-btn-primary od-btn-sm"
+                      disabled={ayarSaving || !ayarDraftDate}
+                      onClick={() => void handleSaveCutoff(ayarDraftDate || null)}
+                    >
+                      {ayarSaving ? 'Kaydediliyor…' : 'Kaydet'}
+                    </button>
+                    {(ayarInfo?.baslangic_tarihi || cutoffDate) && (
+                      <button
+                        type="button"
+                        className="od-btn od-btn-secondary od-btn-sm"
+                        disabled={ayarSaving}
+                        onClick={() => void handleSaveCutoff(null)}
+                      >
+                        Sınırı kaldır
+                      </button>
+                    )}
+                  </>
+                )}
+              </div>
+            </div>
             <ul className="od-hk-dialog-list">
               {dialog.rows.map((rule) => (
                 <li key={`${rule.oturum}:${rule.sozlesme}`}>
@@ -1355,7 +1483,7 @@ export default function HakedisTakibiClient() {
               ))}
             </ul>
             <p className="od-form-hint">
-              Saat başı tarifede yalnızca mesai dışında kalan dakika ücretlenir. Ders başı tarifede dersin en az yarısı mesai dışındaysa bir ders ücreti uygulanır.
+              Sistemde yalnız ders başı tarife uygulanır; mesai dışı kuralında dersin en az yarısı mesai dışındaysa bir ders ücreti hesaplanır.
             </p>
             <div>
               <button

@@ -1140,6 +1140,8 @@ def hakedis_list(request):
         ))
     ):
         return JsonResponse({'success': False, 'error': 'Rapor biçimi, dönemi veya sayfası geçersiz.'}, status=400)
+    cutoff = hakedis_service.get_hakedis_cutoff_date(ctx['kurum_id'], ctx['sube_id'])
+    cutoff_iso = cutoff.isoformat() if cutoff else None
     data = hakedis_service.list_hakedis(
         **ctx, durum=durum if page_number is None else None,
         ogretmen_id=teacher if page_number is None else None, yil=yil, ay=ay, include_missing=True,
@@ -1260,18 +1262,21 @@ def hakedis_list(request):
             'teachers': list(teachers.items()), 'students': list(students.items()),
             'lessons': list(lessons.items()),
             'teacher_summary': teacher_summary,
+            'cutoff_date': cutoff_iso,
         }
         response = JsonResponse({
             'success': True,
             'data': [_hakedis_json_row(row) for row in page_rows],
             'capabilities': access,
             'pagination': metadata,
+            'cutoff_date': cutoff_iso,
         })
     else:
         response = JsonResponse({
             'success': True,
             'data': [_hakedis_json_row(row) for row in data],
             'capabilities': access,
+            'cutoff_date': cutoff_iso,
         })
     response['Cache-Control'] = 'private, no-store'
     return response
@@ -1433,6 +1438,47 @@ def hakedis_for_bordro(request, aylik_hakedis_id):
         'success': True,
         'data': [_hakedis_json_row(row) for row in hakedis_service.resolve_history_actors(bordro_bridge.list_for_bordro(aylik_hakedis_id))],
     })
+
+
+@require_api_login
+@require_http_methods(['GET', 'PUT'])
+@guard_bad_input
+def hakedis_ayar(request):
+    access = _hakedis_access(request.user)
+    if not _can_view_hakedis(request.user, access):
+        return JsonResponse({'success': False, 'error': 'Hakediş görüntüleme yetkisi yok.'}, status=403)
+    ctx, err = mandatory_ozel_ders_context(request)
+    if err:
+        return err
+    if request.method == 'GET':
+        data = hakedis_service.get_hakedis_ayar(kurum_id=ctx['kurum_id'], sube_id=ctx['sube_id'])
+        response = JsonResponse({'success': True, 'data': {**data, 'can_manage': access['can_manage']}})
+        response['Cache-Control'] = 'private, no-store'
+        return response
+    if not access['can_manage']:
+        return JsonResponse({'success': False, 'error': 'Hakediş ayarlarını değiştirme yetkisi yok.'}, status=403)
+    body = json_body(request)
+    raw_date = body.get('baslangic_tarihi')
+    parsed_date = None
+    if raw_date not in (None, ''):
+        from datetime import date
+        if not isinstance(raw_date, str):
+            return JsonResponse({'success': False, 'error': 'Geçerli bir başlangıç tarihi girin.'}, status=400)
+        try:
+            parsed_date = date.fromisoformat(raw_date.strip())
+        except ValueError:
+            return JsonResponse({'success': False, 'error': 'Başlangıç tarihi YYYY-AA-GG formatında olmalıdır.'}, status=400)
+    scope = body.get('scope') or 'sube'
+    try:
+        data = hakedis_service.save_hakedis_ayar(
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            baslangic_tarihi=parsed_date,
+            scope=scope,
+        )
+        return JsonResponse({'success': True, 'data': {**data, 'can_manage': access['can_manage']}})
+    except OzelDersError as exc:
+        return error_response(exc)
 
 
 @require_api_login

@@ -359,6 +359,7 @@ def api_hakedis_stats(request):
         if (cs and m_start < cs <= m_end) or (ce and m_start <= ce < m_end):
             ay_ici_sayisi += 1
 
+    from apps.ozel_ders.services.hakedis_service import get_hakedis_cutoff_date
     pending_qs = BirebirDersOturumu.objects.filter(
         kurum_id=ctx['kurum_id'],
         sube_id=ctx['sube_id'],
@@ -369,6 +370,9 @@ def api_hakedis_stats(request):
     ).exclude(
         hakedis__durum__in=(BirebirDurum.BORDOYA_ISLENDI, BirebirDurum.IPTAL, BirebirDurum.UCRETSIZ),
     )
+    cutoff = get_hakedis_cutoff_date(ctx['kurum_id'], ctx['sube_id'])
+    if cutoff:
+        pending_qs = pending_qs.filter(session_date__gte=cutoff)
     pending_agg = pending_qs.aggregate(
         onayli_adet=Count('id', filter=Q(hakedis__durum=BirebirDurum.ONAYLANDI)),
         onayli_tutar=Sum('hakedis__tutar', filter=Q(hakedis__durum=BirebirDurum.ONAYLANDI)),

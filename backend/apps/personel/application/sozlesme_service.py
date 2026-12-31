@@ -609,6 +609,7 @@ class HakedisService:
                 'Avans ve kesintileri düzeltip bordroyu yeniden hesaplayın.'
             )
         from apps.ozel_ders.domain.models import BirebirDersOturumu, HakedisDurumu as BirebirDurum
+        from apps.ozel_ders.services.hakedis_service import get_hakedis_cutoff_date
         contract = hakedis.sozlesme
         eff_end = contract.fesih_tarihi or contract.bitis_tarihi
         sessions = BirebirDersOturumu.objects.filter(
@@ -618,6 +619,9 @@ class HakedisService:
             session_date__range=(contract.baslangic_tarihi, eff_end),
             is_active=True, durum__in=('ISLENDI', 'ONLINE'),
         )
+        cutoff = get_hakedis_cutoff_date(contract.kurum_id, contract.sube_id)
+        if cutoff:
+            sessions = sessions.filter(session_date__gte=cutoff)
         from django.db.models import Q, Sum
         pending = sessions.filter(
             Q(hakedis__isnull=True) | Q(hakedis__durum__in=(
