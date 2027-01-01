@@ -52,9 +52,7 @@ import {
   addMonths,
   avansPlani,
   durumSinif,
-  eklerToplam,
   errMsg,
-  fmtKurus,
   fmtPara,
 } from './bordro-utils';
 import styles from './bordro.module.css';
@@ -1049,6 +1047,13 @@ export default function MaasBordrosuClient({
           <div className={styles.cards}>
             {gorunen.map((h) => {
               const pOzel = (h.bekleyen_ozel_ders?.onayli_adet || 0) + (h.bekleyen_ozel_ders?.taslak_adet || 0) + (h.bekleyen_ozel_ders?.inceleme_adet || 0);
+              const digerEk = h.prim + h.fazla_mesai + h.ek_odeme;
+              const ozelTutar = h.ozel_ders_hakedis_toplam || 0;
+              const gelecekAvans = h.gelecek_avans_toplam || 0;
+              const gelecekLabel = (h.gelecek_avans_ozet || [])
+                .map((g) => `${AY_KISA[g.ay] || g.ay_display} ${String(g.yil).slice(-2)}`)
+                .join(', ');
+              const canOpenAvans = h.durum === 'HESAPLANDI' || h.avans > 0 || gelecekAvans > 0;
               return (
                 <article key={h.id} className={`${styles.card} ${selectedIds.has(h.id) ? styles.cardOn : ''}`}>
                   <div className={styles.cardTop}>
@@ -1060,13 +1065,18 @@ export default function MaasBordrosuClient({
                         {h.personel_ad}
                       </button>
                       <div className={styles.tagRow}>
-                        <span className={styles.meta}>{h.sozlesme_turu_display}</span>
+                        <span className={styles.typeBadge}>{h.sozlesme_turu_display}</span>
                         {h.eksik_iban ? (
                           <span className={styles.miniTagBad}>IBAN yok</span>
                         ) : (
                           <BordroIbanLine iban={h.personel_iban} sahibi={h.personel_iban_sahibi} />
                         )}
                         {pOzel > 0 && <span className={styles.miniTagWarn}>{pOzel} özel ders bekliyor</span>}
+                        {gelecekAvans > 0 && (
+                          <button type="button" className={styles.miniTagAvans} onClick={() => void openAvans(h)}>
+                            Gelecek avans: {fmtPara(gelecekAvans)} ({gelecekLabel})
+                          </button>
+                        )}
                         {h.ay_ici_hareket && <span className={styles.miniTagInfo}>Ay içi</span>}
                       </div>
                     </div>
@@ -1075,16 +1085,49 @@ export default function MaasBordrosuClient({
                       <span className={`${styles.pill} ${durumSinif(h.durum)}`}>{h.durum_display || DURUM_AD[h.durum]}</span>
                     </div>
                   </div>
-                  <p className={styles.metaLine}>
-                    Sabit {fmtPara(h.sabit_maas)}
-                    {h.ders_basi_ucret > 0 ? ` · ${h.toplam_ders_saati || 0} ders × ${fmtKurus(h.ders_basi_ucret)}` : ''}
-                    {(h.ozel_ders_hakedis_toplam || 0) > 0 ? ` · Özel ders ${fmtPara(h.ozel_ders_hakedis_toplam || 0)}` : ''}
-                    {(eklerToplam(h) - (h.ozel_ders_hakedis_toplam || 0)) > 0 ? ` · Ek ${fmtPara(eklerToplam(h) - (h.ozel_ders_hakedis_toplam || 0))}` : ''}
-                    {h.avans > 0 ? ` · Avans ${fmtPara(h.avans)}` : ''}
-                    {h.kesintiler > 0 ? ` · Kesinti ${fmtPara(h.kesintiler)}` : ''}
-                  </p>
+                  <div className={styles.cardGrid}>
+                    <div>
+                      <span>Sabit maaş</span>
+                      <b>{fmtPara(h.sabit_maas)}</b>
+                    </div>
+                    <div>
+                      <span>Sınıf / ek ders</span>
+                      <b>
+                        {h.ders_ucreti_toplam > 0
+                          ? fmtPara(h.ders_ucreti_toplam)
+                          : h.sozlesme_turu === 'TAM_ZAMANLI' && h.ders_basi_ucret <= 0
+                            ? 'Maaş dahil'
+                            : h.ders_basi_ucret > 0
+                              ? `${fmtPara(h.ders_basi_ucret)}/ders`
+                              : 'Ücret tanımsız'}
+                      </b>
+                    </div>
+                    <div>
+                      <span>Özel ders</span>
+                      <b>{ozelTutar > 0 ? fmtPara(ozelTutar) : pOzel > 0 ? `${pOzel} bekliyor` : '—'}</b>
+                    </div>
+                    <div>
+                      <span>Ekler</span>
+                      <b>{digerEk > 0 ? fmtPara(digerEk) : '—'}</b>
+                    </div>
+                    <div>
+                      <span>Bu ay avans / kesinti</span>
+                      <b className={(h.avans + h.kesintiler) > 0 ? styles.neg : undefined}>
+                        {(h.avans + h.kesintiler) > 0 ? `−${fmtPara(h.avans + h.kesintiler)}` : '—'}
+                      </b>
+                    </div>
+                    {gelecekAvans > 0 && (
+                      <div>
+                        <span>Gelecek avans</span>
+                        <b className={styles.futureText}>−{fmtPara(gelecekAvans)} · {gelecekLabel}</b>
+                      </div>
+                    )}
+                  </div>
                   <div className={styles.cardActions}>
                     <button type="button" className={styles.textBtn} onClick={() => openDetail(h)}>Detay</button>
+                    {canOpenAvans && (
+                      <button type="button" className={styles.textBtn} disabled={busy} onClick={() => void openAvans(h)}>Avans</button>
+                    )}
                     {h.durum === 'HESAPLANDI' && (
                       <button type="button" className={styles.textBtn} disabled={busy} onClick={() => handleOnayla([h.id])}>Onayla</button>
                     )}
@@ -1112,9 +1155,10 @@ export default function MaasBordrosuClient({
                     <th>Personel</th>
                     <th>Durum</th>
                     <th className={styles.numCol}>Sabit</th>
-                    <th className={styles.numCol}>Ders</th>
+                    <th className={styles.numCol}>Ders Ücreti</th>
+                    <th className={styles.numCol}>Özel Ders</th>
                     <th className={styles.numCol}>Ekler</th>
-                    <th className={styles.numCol}>Avans/Kesinti</th>
+                    <th className={styles.numCol}>Avans / Kesinti</th>
                     <th className={styles.numCol}>Ödenecek Net</th>
                     <th>İşlem</th>
                   </tr>
@@ -1122,7 +1166,14 @@ export default function MaasBordrosuClient({
                 <tbody>
                   {gorunen.map((h) => {
                     const pOzel = (h.bekleyen_ozel_ders?.onayli_adet || 0) + (h.bekleyen_ozel_ders?.taslak_adet || 0) + (h.bekleyen_ozel_ders?.inceleme_adet || 0);
+                    const digerEk = h.prim + h.fazla_mesai + h.ek_odeme;
+                    const ozelTutar = h.ozel_ders_hakedis_toplam || 0;
                     const totalDed = h.avans + h.kesintiler;
+                    const gelecekAvans = h.gelecek_avans_toplam || 0;
+                    const gelecekLabel = (h.gelecek_avans_ozet || [])
+                      .map((g) => `${AY_KISA[g.ay] || g.ay_display} ${String(g.yil).slice(-2)}`)
+                      .join(', ');
+                    const canOpenAvans = h.durum === 'HESAPLANDI' || h.avans > 0 || gelecekAvans > 0;
                     return (
                       <tr key={h.id} className={selectedIds.has(h.id) ? styles.rowSelected : undefined}>
                         <td>
@@ -1135,13 +1186,23 @@ export default function MaasBordrosuClient({
                             {h.personel_ad}
                           </button>
                           <div className={styles.tagRow}>
-                            <span className={styles.meta}>{h.sozlesme_turu_display}</span>
+                            <span className={styles.typeBadge}>{h.sozlesme_turu_display}</span>
                             {h.eksik_iban ? (
                               <span className={styles.miniTagBad}>IBAN yok</span>
                             ) : (
                               <BordroIbanLine iban={h.personel_iban} sahibi={h.personel_iban_sahibi} />
                             )}
                             {pOzel > 0 && <span className={styles.miniTagWarn}>{pOzel} özel ders</span>}
+                            {gelecekAvans > 0 && (
+                              <button
+                                type="button"
+                                className={styles.miniTagAvans}
+                                title={`Bu avans ${gelecekLabel} bordrosundan düşülecek`}
+                                onClick={() => void openAvans(h)}
+                              >
+                                Gelecek avans: {fmtPara(gelecekAvans)} ({gelecekLabel})
+                              </button>
+                            )}
                             {h.ay_ici_hareket && <span className={styles.miniTagInfo}>Ay içi</span>}
                             {h.durum === 'ODENDI' && (
                               <span className={styles.meta}>{odemeHesapMetni(h.odeme_hesaplari, h.durum).split('\n').join(' / ')}</span>
@@ -1165,7 +1226,7 @@ export default function MaasBordrosuClient({
                               <small className={styles.subNum}>{fmtPara(h.ders_basi_ucret)}/ders</small>
                               {(h.yoklama_ders_saati || 0) > 0 ? (
                                 <small className={styles.suggestHint}>Yoklama: {h.yoklama_ders_saati} ders</small>
-                              ) : (h.planlanan_ders_saati || 0) > 0 ? (
+                              ) : h.sozlesme_turu === 'DERS_UCRETLI' && (h.planlanan_ders_saati || 0) > 0 ? (
                                 <small className={styles.suggestHint}>Prog: {h.planlanan_ders_saati} ders</small>
                               ) : (
                                 <small className={styles.muted}>0 ders</small>
@@ -1174,22 +1235,71 @@ export default function MaasBordrosuClient({
                           ) : h.sozlesme_turu === 'KARMA' || h.sozlesme_turu === 'DERS_UCRETLI' ? (
                             <small className={styles.miniTagBad}>Ücret tanımsız</small>
                           ) : (
+                            <small className={styles.muted}>Maaş dahil</small>
+                          )}
+                        </td>
+                        <td className={styles.numCol}>
+                          {ozelTutar > 0 ? (
+                            <>
+                              <div>{fmtPara(ozelTutar)}</div>
+                              {pOzel > 0 && <small className={styles.pendingSub}>+{pOzel} bekliyor</small>}
+                            </>
+                          ) : pOzel > 0 ? (
+                            <small className={styles.pendingSub}>{pOzel} bekliyor</small>
+                          ) : (
                             <span className={styles.muted}>—</span>
                           )}
                         </td>
                         <td className={styles.numCol}>
-                          {eklerToplam(h) > 0 ? (
+                          {digerEk > 0 ? (
                             <>
-                              <div>{fmtPara(eklerToplam(h))}</div>
-                              {(h.ozel_ders_hakedis_toplam || 0) > 0 && (
-                                <small className={styles.subNum}>Özel: {fmtPara(h.ozel_ders_hakedis_toplam || 0)}</small>
-                              )}
+                              <div>{fmtPara(digerEk)}</div>
+                              <small className={styles.subNum}>
+                                {[
+                                  h.prim > 0 ? 'Prim' : '',
+                                  h.fazla_mesai > 0 ? 'Mesai' : '',
+                                  h.ek_odeme > 0 ? 'Ek' : '',
+                                ].filter(Boolean).join(' · ')}
+                              </small>
                             </>
                           ) : (
                             <span className={styles.muted}>—</span>
                           )}
                         </td>
-                        <td className={`${styles.numCol} ${totalDed > 0 ? styles.neg : ''}`}>{totalDed > 0 ? `−${fmtPara(totalDed)}` : <span className={styles.muted}>—</span>}</td>
+                        <td className={styles.numCol}>
+                          {totalDed > 0 ? (
+                            <>
+                              <div className={styles.neg}>−{fmtPara(totalDed)}</div>
+                              <small className={styles.subNum}>
+                                {[
+                                  h.avans > 0 ? `Avans ${fmtPara(h.avans)}` : '',
+                                  h.kesintiler > 0 ? `Kes. ${fmtPara(h.kesintiler)}` : '',
+                                ].filter(Boolean).join(' · ')}
+                              </small>
+                            </>
+                          ) : gelecekAvans > 0 ? (
+                            <button
+                              type="button"
+                              className={styles.futureDedBtn}
+                              title={`Bu ay kesilmedi; ${gelecekLabel} bordrosundan düşülecek`}
+                              onClick={() => void openAvans(h)}
+                            >
+                              <span>−{fmtPara(gelecekAvans)}</span>
+                              <small>{gelecekLabel}</small>
+                            </button>
+                          ) : (
+                            <span className={styles.muted}>—</span>
+                          )}
+                          {totalDed > 0 && gelecekAvans > 0 && (
+                            <button
+                              type="button"
+                              className={styles.futureInlineLink}
+                              onClick={() => void openAvans(h)}
+                            >
+                              +{fmtPara(gelecekAvans)} ({gelecekLabel})
+                            </button>
+                          )}
+                        </td>
                         <td className={`${styles.numCol} ${styles.net}`}>{fmtPara(h.net_hakedis)}</td>
                         <td>
                           <div className={styles.rowActions}>
@@ -1199,6 +1309,18 @@ export default function MaasBordrosuClient({
                             )}
                             {h.durum === 'ONAYLANDI' && (
                               <button type="button" className={styles.textBtn} disabled={busy} onClick={() => setOdemeIds([h.id])}>Öde</button>
+                            )}
+                            {canOpenAvans && (
+                              <button
+                                type="button"
+                                className={styles.iconActionBtn}
+                                title="Avans ekle / görüntüle"
+                                aria-label={`${h.personel_ad} avans yönetimi`}
+                                disabled={busy}
+                                onClick={() => void openAvans(h)}
+                              >
+                                <Wallet size={14} aria-hidden />
+                              </button>
                             )}
                             <button
                               type="button"
@@ -1228,7 +1350,8 @@ export default function MaasBordrosuClient({
                         <td colSpan={2}>{footerLabel}</td>
                         <td className={styles.numCol}>{fmtPara(footerRows.reduce((s, h) => s + h.sabit_maas, 0))}</td>
                         <td className={styles.numCol}>{fmtPara(footerRows.reduce((s, h) => s + h.ders_ucreti_toplam, 0))}</td>
-                        <td className={styles.numCol}>{fmtPara(footerRows.reduce((s, h) => s + eklerToplam(h), 0))}</td>
+                        <td className={styles.numCol}>{fmtPara(footerRows.reduce((s, h) => s + (h.ozel_ders_hakedis_toplam || 0), 0))}</td>
+                        <td className={styles.numCol}>{fmtPara(footerRows.reduce((s, h) => s + h.prim + h.fazla_mesai + h.ek_odeme, 0))}</td>
                         <td className={`${styles.numCol} ${styles.neg}`}>{fmtPara(footerRows.reduce((s, h) => s + h.avans + h.kesintiler, 0))}</td>
                         <td className={`${styles.numCol} ${styles.net}`}>{fmtPara(footerRows.reduce((s, h) => s + h.net_hakedis, 0))}</td>
                         <td />

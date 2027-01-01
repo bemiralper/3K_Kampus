@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
 import { Alert, Drawer } from 'antd';
 import {
@@ -7,9 +8,11 @@ import {
   Banknote,
   CalendarClock,
   CheckCircle2,
+  ChevronDown,
   ExternalLink,
   FileDown,
   FileText,
+  Info,
   Landmark,
   Pencil,
   ReceiptText,
@@ -24,8 +27,15 @@ import { AY_ADLARI, odemeHesapMetni } from '../../types';
 import { odemeGecmisiHref } from '../../lib/bordro-navigation';
 import { fmtTarih } from '../../lib/contractCalc';
 import type { BirebirHakedis } from '@/lib/ozel-ders-api';
-import { DURUM_AD, durumSinif, fmtKurus, fmtPara } from '../bordro-utils';
+import { AY_KISA, DURUM_AD, durumSinif, fmtKurus, fmtPara } from '../bordro-utils';
 import styles from '../bordro.module.css';
+
+function getInitials(fullName: string): string {
+  const parts = fullName.trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return '—';
+  if (parts.length === 1) return parts[0].slice(0, 2).toLocaleUpperCase('tr-TR');
+  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toLocaleUpperCase('tr-TR');
+}
 
 export default function BordroDetailDrawer({
   h,
@@ -74,11 +84,36 @@ export default function BordroDetailDrawer({
   onUndoOzel: () => void;
   onRetryOzel: () => void;
 }) {
+  const [ozelExpanded, setOzelExpanded] = useState(false);
+
   const pending = h.bekleyen_ozel_ders;
   const pendingTotal =
     (pending?.onayli_adet || 0) + (pending?.taslak_adet || 0) + (pending?.inceleme_adet || 0);
   const ozelToplam = h.ozel_ders_hakedis_toplam || 0;
+  const gelecekAvans = h.gelecek_avans_toplam || 0;
+  const gelecekAvanslar = h.gelecek_avans_ozet || [];
+  const totalDed = h.avans + h.kesintiler;
   const hakedisTakibiHref = `/akademik-planlama/ozel-ders-yonetimi/hakedis-takibi?yil=${h.yil}&ay=${h.ay}&ogretmen_id=${h.personel_id}`;
+
+  const isFullTimeNoLessonFee = h.sozlesme_turu === 'TAM_ZAMANLI' && h.ders_basi_ucret <= 0;
+  const showAttendedMismatch =
+    h.durum === 'HESAPLANDI'
+    && (h.yoklama_ders_saati || 0) > 0
+    && h.toplam_ders_saati !== h.yoklama_ders_saati;
+  const showDersUcretliPlanStrip =
+    !showAttendedMismatch
+    && h.durum === 'HESAPLANDI'
+    && h.sozlesme_turu === 'DERS_UCRETLI'
+    && h.ders_basi_ucret > 0
+    && (h.planlanan_ders_saati || 0) > 0
+    && h.toplam_ders_saati !== h.planlanan_ders_saati;
+  const showKarmaShiftInfo =
+    !showAttendedMismatch
+    && h.durum === 'HESAPLANDI'
+    && h.sozlesme_turu === 'KARMA'
+    && h.ders_basi_ucret > 0
+    && (h.yoklama_ders_saati || 0) === 0
+    && (h.toplam_ders_saati || 0) === 0;
 
   const classLessonLabel = h.sozlesme_turu === 'DERS_UCRETLI' ? 'Sınıf / ek ders' : 'Sınıf / ek ders (mesai dışı)';
   const earnings = [
@@ -96,24 +131,32 @@ export default function BordroDetailDrawer({
   ].filter((item, idx) => idx === 0 || item.value !== 0);
 
   const deductions = [
-    { label: 'Avans mahsubu', value: h.avans },
+    { label: 'Avans mahsubu (bu ay)', value: h.avans },
     { label: 'Diğer kesintiler', value: h.kesintiler },
   ].filter((item) => item.value !== 0);
+
+  const gelecekSummary = gelecekAvanslar
+    .map((g) => `${AY_KISA[g.ay] || g.ay_display} ${String(g.yil).slice(-2)} ${fmtPara(g.tutar)}`)
+    .join(' · ');
 
   return (
     <Drawer
       open
-      width="min(560px, 100vw)"
+      width="min(580px, 100vw)"
       rootClassName={styles.bordroDrawer}
       onClose={onClose}
       title={
         <div className={styles.drawerTitle}>
-          <div className={styles.drawerTitleMain}>
-            <strong>{h.personel_ad}</strong>
-            <span className={`${styles.pill} ${durumSinif(h.durum)}`}>{h.durum_display || DURUM_AD[h.durum]}</span>
-          </div>
-          <div className={styles.overlaySubtitle}>
-            {AY_ADLARI[h.ay]} {h.yil} · {h.sozlesme_turu_display}
+          <span className={styles.drawerAvatar} aria-hidden>{getInitials(h.personel_ad)}</span>
+          <div className={styles.drawerHeadInfo}>
+            <div className={styles.drawerTitleMain}>
+              <strong>{h.personel_ad}</strong>
+              <span className={`${styles.pill} ${durumSinif(h.durum)}`}>{h.durum_display || DURUM_AD[h.durum]}</span>
+            </div>
+            <div className={styles.overlaySubtitle}>
+              {AY_ADLARI[h.ay]} {h.yil} · {h.sozlesme_turu_display}
+              {h.ders_basi_ucret > 0 ? ` · ${fmtPara(h.ders_basi_ucret)}/ders` : ''}
+            </div>
           </div>
         </div>
       }
@@ -155,23 +198,58 @@ export default function BordroDetailDrawer({
       }
     >
       <div className={styles.drawerContent}>
-        {/* Öne çıkan net özet */}
+        {/* Öne çıkan Aura net özet kartı */}
         <section className={styles.waterfallHero}>
-          <div>
-            <span>Ödenecek net</span>
-            <strong className={h.net_hakedis < 0 ? styles.neg : undefined}>{fmtKurus(h.net_hakedis)}</strong>
+          <div className={styles.waterfallHeroTop}>
+            <div>
+              <span>Ödenecek net</span>
+              <strong className={h.net_hakedis < 0 ? styles.heroNeg : undefined}>{fmtKurus(h.net_hakedis)}</strong>
+            </div>
+            <div className={styles.waterfallIban}>
+              {h.eksik_iban ? (
+                <span className={styles.inlineWarn}><AlertTriangle size={13} aria-hidden /> IBAN eksik</span>
+              ) : (
+                <BordroIbanLine iban={h.personel_iban} sahibi={h.personel_iban_sahibi} />
+              )}
+            </div>
           </div>
-          <div className={styles.waterfallMeta}>
-            <span>Toplam hakediş: <b>{fmtKurus(h.brut_toplam)}</b></span>
-            {h.eksik_iban ? (
-              <span className={styles.inlineWarn}><AlertTriangle size={13} aria-hidden /> IBAN eksik</span>
-            ) : (
-              <BordroIbanLine iban={h.personel_iban} sahibi={h.personel_iban_sahibi} />
-            )}
+          <div className={styles.waterfallHeroStats}>
+            <div>
+              <span>Toplam hakediş</span>
+              <b>{fmtKurus(h.brut_toplam)}</b>
+            </div>
+            <div>
+              <span>Bu ay kesinti</span>
+              <b>{totalDed > 0 ? `−${fmtKurus(totalDed)}` : '₺0,00'}</b>
+            </div>
+            <div>
+              <span>{isFullTimeNoLessonFee ? 'Özel ders' : 'Ders / Özel ders'}</span>
+              <b>
+                {isFullTimeNoLessonFee
+                  ? fmtKurus(ozelToplam)
+                  : `${fmtPara(h.ders_ucreti_toplam + ozelToplam)}`}
+              </b>
+            </div>
           </div>
         </section>
 
-        {/* Uyarılar */}
+        {/* Gelecek dönem avans bilgisi */}
+        {gelecekAvans > 0 && (
+          <div className={styles.futureAvansStrip}>
+            <Wallet size={15} aria-hidden />
+            <div>
+              <strong>Gelecek dönem mahsuplu avans: {fmtKurus(gelecekAvans)}</strong>
+              <span>
+                {gelecekSummary} — bu tutar bu ayın ({AY_ADLARI[h.ay]} {h.yil}) net ödemesinden düşülmez, ilgili ayın bordrosundan kesilir.
+              </span>
+            </div>
+            <button type="button" className={styles.stripActionBtn} disabled={busy} onClick={onOpenAvans}>
+              Avanslar
+            </button>
+          </div>
+        )}
+
+        {/* Ay içi hareket uyarısı */}
         {h.ay_ici_hareket && (
           <Alert
             type="info"
@@ -182,28 +260,37 @@ export default function BordroDetailDrawer({
           />
         )}
 
-        {h.durum === 'HESAPLANDI' && (h.yoklama_ders_saati || 0) > 0 && h.toplam_ders_saati !== h.yoklama_ders_saati ? (
+        {/* Ders / yoklama şeridi — yalnızca anlamlı olduğunda göster */}
+        {showAttendedMismatch ? (
           <div className={styles.infoStrip}>
             <Sparkles size={15} aria-hidden />
             <div>
               <strong>
                 {h.sozlesme_turu === 'DERS_UCRETLI' ? 'İşlenen sınıf yoklaması' : 'Mesai dışı sınıf yoklaması'}: {h.yoklama_ders_saati} ders
               </strong>
-              <span>Bordroda {h.toplam_ders_saati || 0} ders kayıtlı. «Güncelle» ile otomatik eşitlenir veya «Düzenle» ile değiştirebilirsiniz.</span>
+              <span>Bordroda {h.toplam_ders_saati || 0} ders kayıtlı. «Güncelle» ile eşitlenir veya «Düzenle» ile değiştirebilirsiniz.</span>
             </div>
-            <button type="button" className={styles.textBtn} disabled={busy} onClick={onEdit}>Düzenle</button>
+            <button type="button" className={styles.stripActionBtn} disabled={busy} onClick={onEdit}>Düzenle</button>
           </div>
-        ) : h.durum === 'HESAPLANDI' && (h.planlanan_ders_saati || 0) > 0 && h.toplam_ders_saati !== h.planlanan_ders_saati ? (
+        ) : showDersUcretliPlanStrip ? (
           <div className={styles.infoStrip}>
             <Sparkles size={15} aria-hidden />
             <div>
               <strong>Planlanan program: {h.planlanan_ders_saati} ders</strong>
               <span>Mevcut bordroda {h.toplam_ders_saati || 0} ders kayıtlı (işlenen ücretli yoklama henüz yok).</span>
             </div>
-            <button type="button" className={styles.textBtn} disabled={busy} onClick={onEdit}>Düzenle</button>
+            <button type="button" className={styles.stripActionBtn} disabled={busy} onClick={onEdit}>Düzenle</button>
+          </div>
+        ) : showKarmaShiftInfo ? (
+          <div className={styles.mutedInfoStrip}>
+            <Info size={15} aria-hidden />
+            <span>
+              Mesai içi sınıf dersleri sabit maaşa dahildir. Yalnız mesai dışı işlenen yoklama dersleri bu bordroya eklenir.
+            </span>
           </div>
         ) : null}
 
+        {/* Bekleyen özel ders uyarı şeridi */}
         {pendingTotal > 0 && (
           <div className={styles.warnStrip}>
             <AlertTriangle size={15} aria-hidden />
@@ -232,7 +319,7 @@ export default function BordroDetailDrawer({
         <section className={styles.drawerCard}>
           <div className={styles.drawerCardHead}>
             <h3>Kazanç ve Kesinti Dökümü</h3>
-            <small>SGK ve vergi hesaplaması içermez</small>
+            <small>SGK ve vergi kesintisi içermez</small>
           </div>
           <ul className={styles.waterfallList}>
             {earnings.map((row) => (
@@ -269,41 +356,64 @@ export default function BordroDetailDrawer({
           </section>
         )}
 
-        {/* Aktarılan Özel Ders Satırları */}
+        {/* Aktarılan Özel Ders Satırları — açılıp kapanabilir (varsayılan kapalı) */}
         {ozelToplam > 0 && (
           <section className={styles.drawerCard}>
-            <div className={styles.drawerCardHead}>
-              <h3>Bordroya İşlenen Özel Dersler</h3>
-              <Link href={hakedisTakibiHref} className={styles.inlineLink}>
-                Tümü <ExternalLink size={12} aria-hidden />
-              </Link>
-            </div>
-            {ozelLoading ? (
-              <p className={styles.hint} role="status">Yükleniyor…</p>
-            ) : ozelError ? (
-              <Alert type="error" showIcon message={ozelError} action={
-                <button type="button" className={styles.ghost} onClick={onRetryOzel}>Tekrar dene</button>
-              } />
-            ) : ozelRows.length === 0 ? (
-              <p className={styles.hint}>Kayıt bulunamadı.</p>
-            ) : (
-              <ul className={styles.lineList}>
-                {ozelRows.map((r) => (
-                  <li key={r.id}>
-                    <div>
-                      <b>{r.ders_ad}</b>
-                      <span>{r.tarih} · {r.sure_dk} dk · {r.durum_display}</span>
-                    </div>
-                    <strong>{fmtPara(r.tutar)}</strong>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {h.durum === 'HESAPLANDI' && ozelRows.length > 0 && (
-              <div className={styles.drawerCardFoot}>
-                <button type="button" className={styles.linkDanger} onClick={onUndoOzel} disabled={ozelUndoBusy}>
-                  Bordrodan geri al
-                </button>
+            <button
+              type="button"
+              className={styles.accordionHead}
+              aria-expanded={ozelExpanded}
+              onClick={() => setOzelExpanded((prev) => !prev)}
+            >
+              <div className={styles.accordionTitle}>
+                <h3>Bordroya İşlenen Özel Dersler</h3>
+                <span className={styles.accordionCount}>
+                  {ozelLoading ? '…' : `${ozelRows.length} ders`}
+                </span>
+              </div>
+              <div className={styles.accordionRight}>
+                <strong>{fmtKurus(ozelToplam)}</strong>
+                <ChevronDown
+                  size={16}
+                  aria-hidden
+                  className={`${styles.accordionChevron} ${ozelExpanded ? styles.accordionChevronOpen : ''}`}
+                />
+              </div>
+            </button>
+
+            {ozelExpanded && (
+              <div className={styles.accordionBody}>
+                {ozelLoading ? (
+                  <p className={styles.hint} role="status">Yükleniyor…</p>
+                ) : ozelError ? (
+                  <Alert type="error" showIcon message={ozelError} action={
+                    <button type="button" className={styles.ghost} onClick={onRetryOzel}>Tekrar dene</button>
+                  } />
+                ) : ozelRows.length === 0 ? (
+                  <p className={styles.hint}>Kayıt bulunamadı.</p>
+                ) : (
+                  <ul className={styles.lineList}>
+                    {ozelRows.map((r) => (
+                      <li key={r.id}>
+                        <div>
+                          <b>{r.ders_ad}</b>
+                          <span>{r.tarih} · {r.durum_display}</span>
+                        </div>
+                        <strong>{fmtPara(r.tutar)}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+                <div className={styles.accordionFoot}>
+                  <Link href={hakedisTakibiHref} className={styles.inlineLink}>
+                    Hakediş Takibinde aç <ExternalLink size={12} aria-hidden />
+                  </Link>
+                  {h.durum === 'HESAPLANDI' && ozelRows.length > 0 && (
+                    <button type="button" className={styles.linkDanger} onClick={onUndoOzel} disabled={ozelUndoBusy}>
+                      Bordrodan geri al
+                    </button>
+                  )}
+                </div>
               </div>
             )}
           </section>
@@ -321,7 +431,7 @@ export default function BordroDetailDrawer({
             <Link href={odemeGecmisiHref(h.personel_id, 'puantaj', returnYil ?? h.yil, returnAy ?? h.ay)} className={styles.quickLink}>
               <ReceiptText size={15} aria-hidden /> Ödeme Geçmişi
             </Link>
-            {h.durum === 'HESAPLANDI' && (
+            {(h.durum === 'HESAPLANDI' || gelecekAvans > 0 || h.avans > 0) && (
               <button type="button" className={styles.quickLink} disabled={busy} onClick={onOpenAvans}>
                 <Wallet size={15} aria-hidden /> Avans Yönetimi
               </button>

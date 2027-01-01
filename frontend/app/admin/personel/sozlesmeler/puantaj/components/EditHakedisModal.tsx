@@ -104,7 +104,7 @@ export default function EditSheet({
                 >
                   <Sparkles size={12} aria-hidden /> Yoklama (ücretli): {attended} ders uygula
                 </button>
-              ) : planned > 0 && values.toplam_ders_saati !== planned ? (
+              ) : h.sozlesme_turu === 'DERS_UCRETLI' && h.ders_basi_ucret > 0 && planned > 0 && values.toplam_ders_saati !== planned ? (
                 <button
                   type="button"
                   className={styles.suggestChip}

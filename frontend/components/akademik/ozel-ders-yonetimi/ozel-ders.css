@@ -3264,7 +3264,7 @@ html[data-admin-theme="dark"] .od-scope .od-search input:focus-visible {
 }
 
 .od-modal--sm { width: min(440px, calc(100vw - 24px)); }
-.od-modal--lg { width: min(680px, calc(100vw - 24px)); }
+.od-modal--lg { width: min(760px, calc(100vw - 24px)); }
 
 .od-modal-header {
   display: flex;
@@ -3823,4 +3823,422 @@ html[data-admin-theme="dark"] .od-modal-overlay .od-decision-textarea:focus-visi
 @media (max-width: 460px) {
   .od-decision-card { flex-wrap: wrap; }
   .od-decision-amount { width: 100%; display: flex; justify-content: space-between; align-items: baseline; padding-top: 8px; border-top: 1px solid rgba(15, 23, 42, 0.08); text-align: left; }
+}
+
+/* ═══ Modern Etkin Ücret Kuralları Modal (Cutoff + Matrix) ═══ */
+.od-rules {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.od-rules-cutoff {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 15px;
+  border: 1px solid rgba(0, 97, 166, 0.16);
+  background: linear-gradient(135deg, rgba(239, 246, 255, 0.92) 0%, rgba(248, 250, 252, 0.95) 100%);
+}
+
+.od-rules-cutoff-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.od-rules-cutoff-title {
+  display: flex;
+  align-items: flex-start;
+  gap: 11px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.od-rules-cutoff-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: rgba(0, 97, 166, 0.11);
+  color: #0061a6;
+}
+
+.od-rules-cutoff-title strong {
+  display: block;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+
+.od-rules-cutoff-title p {
+  margin: 3px 0 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: #475569;
+}
+
+.od-rules-scope-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 24px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 650;
+  white-space: nowrap;
+  flex-shrink: 0;
+  background: #e2e8f0;
+  color: #475569;
+}
+.od-rules-scope-badge.is-kurum {
+  background: rgba(0, 97, 166, 0.12);
+  color: #0061a6;
+}
+.od-rules-scope-badge.is-sube {
+  background: rgba(16, 185, 129, 0.14);
+  color: #047857;
+}
+
+.od-rules-cutoff-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 10px;
+}
+
+.od-rules-date-field {
+  flex: 1 1 180px;
+  min-width: 170px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.od-rules-date-field label {
+  font-size: 0.74rem;
+  font-weight: 650;
+  color: #334155;
+}
+
+.od-rules-cutoff-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.od-rules-seg {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px;
+  border-radius: 10px;
+  border: 1px solid rgba(15, 23, 42, 0.11);
+  background: rgba(255, 255, 255, 0.88);
+  gap: 2px;
+}
+
+.od-rules-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #475569;
+  font: inherit;
+  font-size: 0.76rem;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 140ms ease, color 140ms ease;
+}
+.od-rules-seg-btn:hover:not(:disabled) {
+  background: rgba(0, 97, 166, 0.08);
+  color: #0061a6;
+}
+.od-rules-seg-btn.is-active {
+  background: linear-gradient(135deg, #0061a6 0%, #0284c7 100%);
+  color: #ffffff;
+  box-shadow: 0 4px 10px -6px rgba(0, 97, 166, 0.6);
+}
+.od-rules-clear-btn {
+  color: #b91c1c !important;
+  border-color: rgba(220, 38, 38, 0.28) !important;
+}
+.od-rules-clear-btn:hover:not(:disabled) {
+  background: rgba(254, 242, 242, 0.9) !important;
+}
+
+.od-rules-matrix-section {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.od-rules-matrix-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.od-rules-matrix-head strong {
+  font-size: 0.88rem;
+  font-weight: 700;
+  color: #0f172a;
+}
+.od-rules-matrix-head span {
+  font-size: 0.74rem;
+  color: #64748b;
+}
+
+.od-rules-matrix-wrap {
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #ffffff;
+  overflow: hidden;
+}
+
+.od-rules-matrix {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.8rem;
+}
+
+.od-rules-matrix thead th {
+  padding: 10px 12px;
+  text-align: left;
+  font-size: 0.72rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #475569;
+  background: #f8fafc;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+}
+
+.od-rules-matrix tbody th {
+  padding: 11px 12px;
+  text-align: left;
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #0f172a;
+  background: #fbfdff;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  white-space: nowrap;
+  width: 1%;
+}
+
+.od-rules-matrix tbody td {
+  padding: 10px 12px;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  border-left: 1px solid rgba(15, 23, 42, 0.05);
+  vertical-align: top;
+}
+
+.od-rule-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.od-rule-chip {
+  display: inline-flex;
+  align-items: center;
+  width: fit-content;
+  height: 23px;
+  padding: 0 9px;
+  border-radius: 999px;
+  font-size: 0.73rem;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.od-rule-chip.is-outside {
+  background: rgba(0, 97, 166, 0.1);
+  color: #00508a;
+}
+.od-rule-chip.is-always {
+  background: rgba(16, 185, 129, 0.13);
+  color: #047857;
+}
+
+.od-rule-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  font-size: 0.72rem;
+  color: #64748b;
+}
+
+.od-rule-src {
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: #f1f5f9;
+  color: #475569;
+  font-size: 0.67rem;
+  font-weight: 600;
+}
+
+.od-rules-empty {
+  color: #94a3b8;
+}
+
+.od-rules-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #f8fafc;
+}
+
+.od-rules-note {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  flex: 1 1 260px;
+  font-size: 0.75rem;
+  line-height: 1.45;
+  color: #475569;
+}
+.od-rules-note svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+  color: #0061a6;
+}
+
+html[data-admin-theme="dark"] .od-rules-cutoff {
+  background: linear-gradient(135deg, rgba(12, 74, 110, 0.28) 0%, rgba(15, 23, 42, 0.8) 100%);
+  border-color: rgba(56, 189, 248, 0.26);
+}
+html[data-admin-theme="dark"] .od-rules-cutoff-icon {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+html[data-admin-theme="dark"] .od-rules-cutoff-title strong,
+html[data-admin-theme="dark"] .od-rules-matrix-head strong,
+html[data-admin-theme="dark"] .od-rules-matrix tbody th {
+  color: #f1f5f9;
+}
+html[data-admin-theme="dark"] .od-rules-cutoff-title p,
+html[data-admin-theme="dark"] .od-rules-date-field label,
+html[data-admin-theme="dark"] .od-rules-matrix-head span,
+html[data-admin-theme="dark"] .od-rule-meta,
+html[data-admin-theme="dark"] .od-rules-note {
+  color: #94a3b8;
+}
+html[data-admin-theme="dark"] .od-rules-scope-badge {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+html[data-admin-theme="dark"] .od-rules-scope-badge.is-kurum {
+  background: rgba(56, 189, 248, 0.2);
+  color: #7dd3fc;
+}
+html[data-admin-theme="dark"] .od-rules-scope-badge.is-sube {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}
+html[data-admin-theme="dark"] .od-rules-seg {
+  background: rgba(15, 23, 42, 0.85);
+  border-color: rgba(148, 163, 184, 0.22);
+}
+html[data-admin-theme="dark"] .od-rules-seg-btn { color: #cbd5e1; }
+html[data-admin-theme="dark"] .od-rules-seg-btn:hover:not(:disabled) {
+  background: rgba(56, 189, 248, 0.14);
+  color: #7dd3fc;
+}
+html[data-admin-theme="dark"] .od-rules-seg-btn.is-active {
+  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 100%);
+  color: #ffffff;
+}
+html[data-admin-theme="dark"] .od-rules-clear-btn {
+  color: #fca5a5 !important;
+  border-color: rgba(248, 113, 113, 0.34) !important;
+}
+html[data-admin-theme="dark"] .od-rules-matrix-wrap {
+  background: rgba(15, 23, 42, 0.72);
+  border-color: rgba(148, 163, 184, 0.18);
+}
+html[data-admin-theme="dark"] .od-rules-matrix thead th {
+  background: rgba(30, 41, 59, 0.85);
+  color: #cbd5e1;
+  border-bottom-color: rgba(148, 163, 184, 0.18);
+}
+html[data-admin-theme="dark"] .od-rules-matrix tbody th {
+  background: rgba(30, 41, 59, 0.55);
+  border-top-color: rgba(148, 163, 184, 0.14);
+}
+html[data-admin-theme="dark"] .od-rules-matrix tbody td {
+  border-top-color: rgba(148, 163, 184, 0.12);
+  border-left-color: rgba(148, 163, 184, 0.1);
+}
+html[data-admin-theme="dark"] .od-rule-chip.is-outside {
+  background: rgba(56, 189, 248, 0.18);
+  color: #7dd3fc;
+}
+html[data-admin-theme="dark"] .od-rule-chip.is-always {
+  background: rgba(16, 185, 129, 0.2);
+  color: #6ee7b7;
+}
+html[data-admin-theme="dark"] .od-rule-src {
+  background: rgba(148, 163, 184, 0.16);
+  color: #cbd5e1;
+}
+html[data-admin-theme="dark"] .od-rules-foot {
+  background: rgba(30, 41, 59, 0.58);
+  border-color: rgba(148, 163, 184, 0.16);
+}
+html[data-admin-theme="dark"] .od-rules-note svg { color: #38bdf8; }
+
+@media (max-width: 580px) {
+  .od-rules-matrix thead { display: none; }
+  .od-rules-matrix,
+  .od-rules-matrix tbody,
+  .od-rules-matrix tr,
+  .od-rules-matrix th,
+  .od-rules-matrix td {
+    display: block;
+    width: 100%;
+  }
+  .od-rules-matrix tbody tr + tr {
+    border-top: 2px solid rgba(15, 23, 42, 0.08);
+  }
+  .od-rules-matrix tbody th {
+    border-top: 0;
+    padding: 9px 12px;
+  }
+  .od-rules-matrix tbody td {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border-left: 0;
+    padding: 9px 12px;
+  }
+  .od-rules-matrix tbody td::before {
+    content: attr(data-contract);
+    font-size: 0.76rem;
+    font-weight: 650;
+    color: #475569;
+  }
+  .od-rule-cell { align-items: flex-end; text-align: right; }
+  .od-rule-meta { justify-content: flex-end; }
+  html[data-admin-theme="dark"] .od-rules-matrix tbody td::before { color: #cbd5e1; }
+  html[data-admin-theme="dark"] .od-rules-matrix tbody tr + tr {
+    border-top-color: rgba(148, 163, 184, 0.2);
+  }
 }

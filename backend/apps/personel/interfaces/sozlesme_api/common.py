@@ -152,8 +152,9 @@ def _load_payroll_enrichments(rows):
     pending_by_key = {}
     planned_by_row = {}
     attended_by_row = {}
+    future_avans_by_row = {}
     if not rows:
-        return pending_by_key, planned_by_row, attended_by_row
+        return pending_by_key, planned_by_row, attended_by_row, future_avans_by_row
 
     # 1) Bekleyen özel dersler (şube + eğitim yılı + yıl + ay + öğretmen bazında toplu sorgu)
     periods = {(h.yil, h.ay) for h in rows}
@@ -226,6 +227,9 @@ def _load_payroll_enrichments(rows):
 
     for h in rows:
         c = h.sozlesme
+        if c.sozlesme_turu == SozlesmeTuru.TAM_ZAMANLI and not c.ders_ucreti_aktif:
+            planned_by_row[h.pk] = 0.0
+            continue
         wkey = (c.sube_id, c.egitim_yili_id, c.personel_id)
         dow_counts = weekly_map.get(wkey)
         if not dow_counts:
@@ -249,7 +253,35 @@ def _load_payroll_enrichments(rows):
     from apps.personel.infrastructure.sozlesme_repository import load_payable_attended_lesson_counts
     attended_by_row = load_payable_attended_lesson_counts(rows)
 
-    return pending_by_key, planned_by_row, attended_by_row
+    # 3) Gelecek aylara mahsuplu avanslar (tek sorgu — N+1 yok)
+    sozlesme_ids = {h.sozlesme_id for h in rows if h.sozlesme_id}
+    avans_by_contract = {}
+    if sozlesme_ids:
+        for a_row in (
+            AvansKaydi.objects
+            .filter(sozlesme_id__in=sozlesme_ids)
+            .values('sozlesme_id', 'mahsup_yil', 'mahsup_ay')
+            .annotate(toplam=Sum('tutar'), adet=Count('id'))
+            .order_by('mahsup_yil', 'mahsup_ay')
+        ):
+            avans_by_contract.setdefault(a_row['sozlesme_id'], []).append({
+                'yil': a_row['mahsup_yil'],
+                'ay': a_row['mahsup_ay'],
+                'ay_display': _ay_adi(a_row['mahsup_ay']),
+                'tutar': round(float(a_row['toplam'] or 0), 2),
+                'adet': int(a_row['adet'] or 0),
+            })
+
+    for h in rows:
+        entries = [
+            item
+            for item in avans_by_contract.get(h.sozlesme_id, ())
+            if (item['yil'], item['ay']) > (h.yil, h.ay)
+        ]
+        total_future = round(sum(item['tutar'] for item in entries), 2)
+        future_avans_by_row[h.pk] = (total_future, entries)
+
+    return pending_by_key, planned_by_row, attended_by_row, future_avans_by_row
 
 
 def _serialize_hakedis(h, odeme_hesaplari=None, enrich=None):
@@ -259,12 +291,13 @@ def _serialize_hakedis(h, odeme_hesaplari=None, enrich=None):
         from apps.personel.application.payroll_finance_service import load_odeme_hesaplari
         odeme_hesaplari = load_odeme_hesaplari([h]).get(h.pk, []) if h.finans_gider_id else []
     if enrich is None:
-        pending_map, planned_map, attended_map = _load_payroll_enrichments([h])
+        pending_map, planned_map, attended_map, future_avans_map = _load_payroll_enrichments([h])
         pending = pending_map.get((h.sozlesme.sube_id, h.sozlesme.egitim_yili_id, h.sozlesme.personel_id, h.yil, h.ay))
         planned_hours = planned_map.get(h.pk, 0.0)
         attended_hours = float(attended_map.get(h.pk, 0) or 0)
+        future_avans_total, future_avans_list = future_avans_map.get(h.pk, (0.0, []))
     else:
-        pending, planned_hours, attended_hours = enrich
+        pending, planned_hours, attended_hours, future_avans_total, future_avans_list = enrich
     personel = h.sozlesme.personel
     personel_iban, personel_iban_sahibi = _personel_iban_fields(personel)
     m_start = date(h.yil, h.ay, 1)
@@ -307,6 +340,8 @@ def _serialize_hakedis(h, odeme_hesaplari=None, enrich=None):
         'fazla_mesai': float(h.fazla_mesai),
         'ek_odeme': float(h.ek_odeme),
         'avans': float(h.avans),
+        'gelecek_avans_toplam': future_avans_total,
+        'gelecek_avans_ozet': future_avans_list,
         'kesintiler': float(h.kesintiler),
         'brut_toplam': float(h.brut_toplam),
         'net_hakedis': float(h.net_hakedis),
@@ -324,7 +359,7 @@ def _serialize_hakedis_list(rows):
 
     rows = list(rows)
     hesaplar = load_odeme_hesaplari(rows)
-    pending_map, planned_map, attended_map = _load_payroll_enrichments(rows)
+    pending_map, planned_map, attended_map, future_avans_map = _load_payroll_enrichments(rows)
     return [
         _serialize_hakedis(
             h,
@@ -333,6 +368,7 @@ def _serialize_hakedis_list(rows):
                 pending_map.get((h.sozlesme.sube_id, h.sozlesme.egitim_yili_id, h.sozlesme.personel_id, h.yil, h.ay)),
                 planned_map.get(h.pk, 0.0),
                 float(attended_map.get(h.pk, 0) or 0),
+                *future_avans_map.get(h.pk, (0.0, [])),
             ),
         )
         for h in rows

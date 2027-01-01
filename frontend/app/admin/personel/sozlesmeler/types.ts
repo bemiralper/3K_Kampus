@@ -169,6 +169,14 @@ export interface BekleyenOzelDersOzet {
   inceleme_adet: number;
 }
 
+export interface GelecekAvansOzet {
+  yil: number;
+  ay: number;
+  ay_display: string;
+  tutar: number;
+  adet: number;
+}
+
 export interface Hakedis {
   id: number;
   sozlesme_id: number;
@@ -199,6 +207,8 @@ export interface Hakedis {
   fazla_mesai: number;
   ek_odeme: number;
   avans: number;
+  gelecek_avans_toplam?: number;
+  gelecek_avans_ozet?: GelecekAvansOzet[];
   kesintiler: number;
   brut_toplam: number;
   net_hakedis: number;

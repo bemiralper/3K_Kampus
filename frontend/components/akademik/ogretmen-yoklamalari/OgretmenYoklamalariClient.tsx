@@ -622,7 +622,6 @@ export default function OgretmenYoklamalariClient() {
       'Telafi Dersi',
       'Ek Ders',
       'Net Girilen Ders (Ücretli)',
-      'Net Süre (dk)',
     ];
     const lines = [
       header.map(escapeCsvCell).join(';'),
@@ -637,7 +636,6 @@ export default function OgretmenYoklamalariClient() {
           r.makeup_count,
           r.extra_count,
           r.net_taught_count,
-          r.net_taught_minutes,
         ]
           .map(escapeCsvCell)
           .join(';'),
@@ -1167,10 +1165,7 @@ export default function OgretmenYoklamalariClient() {
               <div>
                 <strong>{summary?.totals.planned_count ?? 0} ders</strong>
                 <span>Planlanan Ders</span>
-                <small>
-                  {formatDuration(summary?.totals.planned_minutes ?? 0)}
-                  {holidayTotal > 0 ? ` · ${holidayTotal} tatil hariç` : ''}
-                </small>
+                <small>{holidayTotal > 0 ? `${holidayTotal} tatil hariç` : 'Seçili tarih aralığı'}</small>
               </div>
             </div>
             <div className="oy-kpi">
@@ -1178,7 +1173,7 @@ export default function OgretmenYoklamalariClient() {
               <div>
                 <strong>{summary?.totals.absent_count ?? 0} ders</strong>
                 <span>Gelmedi (Eksik)</span>
-                <small>{(summary?.totals.absent_minutes ?? 0) > 0 ? formatDuration(summary?.totals.absent_minutes ?? 0) : 'Eksik yok'}</small>
+                <small>{(summary?.totals.absent_count ?? 0) > 0 ? 'Eksik ders kaydı' : 'Eksik yok'}</small>
               </div>
             </div>
             <div className="oy-kpi">
@@ -1194,7 +1189,7 @@ export default function OgretmenYoklamalariClient() {
               <div>
                 <strong>{summary?.totals.net_taught_count ?? 0} ders</strong>
                 <span>Net Girilen (Ücretli)</span>
-                <small>{formatDuration(summary?.totals.net_taught_minutes ?? 0)}</small>
+                <small>Ders adedi esaslı</small>
               </div>
             </div>
           </div>
@@ -1350,30 +1345,24 @@ export default function OgretmenYoklamalariClient() {
                         </div>
                         <div className="oy-metric">
                           <strong>{row.planned_count} ders</strong>
-                          <small>{formatDuration(row.planned_minutes)}</small>
                         </div>
                         <div className={`oy-metric${row.absent_count > 0 ? ' is-danger' : ''}`}>
                           <strong>{row.absent_count} ders</strong>
-                          <small>
-                            {row.absent_minutes > 0 ? formatDuration(row.absent_minutes) : '—'}
-                            {row.substitute_out_count > 0 ? ` · ${row.substitute_out_count} devir` : ''}
-                          </small>
+                          {row.substitute_out_count > 0 && (
+                            <small>{row.substitute_out_count} devir</small>
+                          )}
                         </div>
                         <div className={`oy-metric${row.substitute_given_count > 0 ? ' is-sub' : ''}`}>
-                          <strong>{row.substitute_given_count > 0 ? `+${row.substitute_given_count}` : '—'}</strong>
-                          <small>{row.substitute_given_count > 0 ? formatDuration(row.substitute_given_minutes) : '—'}</small>
+                          <strong>{row.substitute_given_count > 0 ? `+${row.substitute_given_count} ders` : '—'}</strong>
                         </div>
                         <div className="oy-metric">
-                          <strong>{row.makeup_count > 0 ? `+${row.makeup_count}` : '—'}</strong>
-                          <small>{row.makeup_count > 0 ? formatDuration(row.makeup_minutes) : '—'}</small>
+                          <strong>{row.makeup_count > 0 ? `+${row.makeup_count} ders` : '—'}</strong>
                         </div>
                         <div className="oy-metric">
-                          <strong>{row.extra_count > 0 ? `+${row.extra_count}` : '—'}</strong>
-                          <small>{row.extra_count > 0 ? formatDuration(row.extra_minutes) : '—'}</small>
+                          <strong>{row.extra_count > 0 ? `+${row.extra_count} ders` : '—'}</strong>
                         </div>
                         <div className="oy-metric is-net">
                           <strong>{row.net_taught_count} ders</strong>
-                          <small>{formatDuration(row.net_taught_minutes)}</small>
                         </div>
                         <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                           {hasDetail ? (
@@ -1409,7 +1398,7 @@ export default function OgretmenYoklamalariClient() {
                                       {formatDotDate(item.date)} · {item.start_time || '--:--'}–{item.end_time || '--:--'}
                                     </strong>
                                     <span>
-                                      {item.sinif || '—'} · {item.ders || 'Ders'} · {item.minutes} dk
+                                      {item.sinif || '—'} · {item.ders || 'Ders'}
                                     </span>
                                     {item.substitute_name && <span>Yedek giren: {item.substitute_name}</span>}
                                     {item.notes && <span>Açıklama: {item.notes}</span>}
@@ -1431,7 +1420,7 @@ export default function OgretmenYoklamalariClient() {
                                       {formatDotDate(item.date)} · {item.start_time || '--:--'}–{item.end_time || '--:--'}
                                     </strong>
                                     <span>
-                                      {item.sinif || '—'} · {item.ders || 'Ders'} · {item.minutes} dk
+                                      {item.sinif || '—'} · {item.ders || 'Ders'}
                                     </span>
                                     {item.original_teacher_name && <span>Asıl öğretmen: {item.original_teacher_name}</span>}
                                   </div>
@@ -1452,7 +1441,7 @@ export default function OgretmenYoklamalariClient() {
                                       {formatDotDate(item.date)} · {item.start_time || '--:--'}–{item.end_time || '--:--'}
                                     </strong>
                                     <span>
-                                      {item.sinif || '—'} · {item.ders || 'Ders'} · {item.minutes} dk
+                                      {item.sinif || '—'} · {item.ders || 'Ders'}
                                     </span>
                                     {item.notes && <span>Açıklama: {item.notes}</span>}
                                   </div>
@@ -1473,7 +1462,7 @@ export default function OgretmenYoklamalariClient() {
                                       {formatDotDate(item.date)} · {item.start_time || '--:--'}–{item.end_time || '--:--'}
                                     </strong>
                                     <span>
-                                      {item.sinif || '—'} · {item.ders || 'Ders'} · {item.minutes} dk
+                                      {item.sinif || '—'} · {item.ders || 'Ders'}
                                     </span>
                                     {item.notes && <span>Açıklama: {item.notes}</span>}
                                   </div>

@@ -9,10 +9,13 @@ import 'dayjs/locale/tr';
 import {
   AlertTriangle,
   Ban,
+  Building2,
   Calendar,
   Check,
   ChevronDown,
   Clock,
+  Globe,
+  Info,
   RefreshCw,
   RotateCcw,
   Send,
@@ -1408,105 +1411,179 @@ export default function HakedisTakibiClient() {
             </strong>
           </p>
         )}
-        {dialog?.type === 'rules' && (
-          <div className="od-form">
-            <div
-              style={{
-                padding: '12px 14px',
-                borderRadius: 10,
-                border: '1px solid var(--od-border, rgba(15, 23, 42, 0.12))',
-                background: 'var(--od-surface-subtle, rgba(0, 97, 166, 0.04))',
-                marginBottom: 12,
-                display: 'grid',
-                gap: 10,
-              }}
-            >
-              <div>
-                <strong>Hakediş Başlangıç Tarihi</strong>
-                <p className="od-form-hint" style={{ margin: '4px 0 0' }}>
-                  Bu tarihten önceki ders kayıtları silinmez; ancak hakediş listesinde, açık dönem uyarısında ve hesaplamalarda gösterilmez.
-                  {ayarInfo?.scope === 'kurum' && ' (Tüm kurum varsayılanı aktif)'}
-                  {ayarInfo?.scope === 'sube' && ' (Bu şubeye özel ayar aktif)'}
-                </p>
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
-                <div style={{ minWidth: 180, flex: '1 1 180px' }}>
-                  <label htmlFor={`${uid}-cutoff`} style={{ display: 'block', fontSize: '0.78rem', marginBottom: 4 }}>
-                    Başlangıç tarihi
-                  </label>
-                  <AppDatePicker
-                    id={`${uid}-cutoff`}
-                    ariaLabel="Hakediş başlangıç tarihi"
-                    value={ayarDraftDate}
-                    disabled={!caps.can_manage || ayarSaving}
-                    onChange={setAyarDraftDate}
-                  />
-                </div>
-                {caps.can_manage && (
-                  <>
-                    <div style={{ display: 'inline-flex', gap: 4 }}>
-                      <button
-                        type="button"
-                        className={`od-btn od-btn-sm ${ayarDraftScope === 'kurum' ? 'od-btn-primary' : 'od-btn-secondary'}`}
-                        disabled={ayarSaving}
-                        onClick={() => setAyarDraftScope('kurum')}
-                      >
-                        Tüm kurum
-                      </button>
-                      <button
-                        type="button"
-                        className={`od-btn od-btn-sm ${ayarDraftScope === 'sube' ? 'od-btn-primary' : 'od-btn-secondary'}`}
-                        disabled={ayarSaving}
-                        onClick={() => setAyarDraftScope('sube')}
-                      >
-                        Bu şube
-                      </button>
+        {dialog?.type === 'rules' && (() => {
+          const contractOrder: string[] = [];
+          const oturumOrder: string[] = [];
+          const matrix = new Map<string, (typeof dialog.rows)[number]>();
+          for (const rule of dialog.rows) {
+            if (!contractOrder.includes(rule.sozlesme)) contractOrder.push(rule.sozlesme);
+            if (!oturumOrder.includes(rule.oturum)) oturumOrder.push(rule.oturum);
+            matrix.set(`${rule.oturum}::${rule.sozlesme}`, rule);
+          }
+          const activeCutoff = ayarInfo?.baslangic_tarihi || cutoffDate;
+          const shortContractLabel = (label: string) =>
+            label.replace(/\s*\([^)]*\)\s*/g, '').trim();
+          const shortMesaiLabel = (mesai: string) =>
+            mesai.toLocaleLowerCase('tr').includes('mesai') ? 'Mesai dışı' : 'Her zaman';
+          return (
+            <div className="od-rules">
+              <section className="od-rules-cutoff" aria-label="Hakediş başlangıç tarihi">
+                <div className="od-rules-cutoff-head">
+                  <div className="od-rules-cutoff-title">
+                    <span className="od-rules-cutoff-icon" aria-hidden="true">
+                      <Calendar size={16} strokeWidth={2.2} />
+                    </span>
+                    <div>
+                      <strong>Hakediş Başlangıç Tarihi</strong>
+                      <p>
+                        Bu tarihten önceki ders kayıtları silinmez; yalnız hakediş listesinde, açık dönem uyarısında ve hesaplamalarda gizlenir.
+                      </p>
                     </div>
-                    <button
-                      type="button"
-                      className="od-btn od-btn-primary od-btn-sm"
-                      disabled={ayarSaving || !ayarDraftDate}
-                      onClick={() => void handleSaveCutoff(ayarDraftDate || null)}
-                    >
-                      {ayarSaving ? 'Kaydediliyor…' : 'Kaydet'}
-                    </button>
-                    {(ayarInfo?.baslangic_tarihi || cutoffDate) && (
+                  </div>
+                  <span
+                    className={`od-rules-scope-badge${
+                      activeCutoff
+                        ? ayarInfo?.scope === 'sube'
+                          ? ' is-sube'
+                          : ' is-kurum'
+                        : ''
+                    }`}
+                  >
+                    {activeCutoff
+                      ? ayarInfo?.scope === 'sube'
+                        ? 'Bu şube aktif'
+                        : 'Tüm kurum aktif'
+                      : 'Sınır yok'}
+                  </span>
+                </div>
+
+                <div className="od-rules-cutoff-controls">
+                  <div className="od-rules-date-field">
+                    <label htmlFor={`${uid}-cutoff`}>Başlangıç tarihi</label>
+                    <AppDatePicker
+                      id={`${uid}-cutoff`}
+                      ariaLabel="Hakediş başlangıç tarihi"
+                      value={ayarDraftDate}
+                      disabled={!caps.can_manage || ayarSaving}
+                      onChange={setAyarDraftDate}
+                    />
+                  </div>
+                  {caps.can_manage && (
+                    <div className="od-rules-cutoff-actions">
+                      <div className="od-rules-seg" role="group" aria-label="Ayar kapsamı">
+                        <button
+                          type="button"
+                          className={`od-rules-seg-btn${ayarDraftScope === 'kurum' ? ' is-active' : ''}`}
+                          aria-pressed={ayarDraftScope === 'kurum'}
+                          disabled={ayarSaving}
+                          onClick={() => setAyarDraftScope('kurum')}
+                        >
+                          <Globe size={13} strokeWidth={2} aria-hidden="true" />
+                          <span>Tüm kurum</span>
+                        </button>
+                        <button
+                          type="button"
+                          className={`od-rules-seg-btn${ayarDraftScope === 'sube' ? ' is-active' : ''}`}
+                          aria-pressed={ayarDraftScope === 'sube'}
+                          disabled={ayarSaving}
+                          onClick={() => setAyarDraftScope('sube')}
+                        >
+                          <Building2 size={13} strokeWidth={2} aria-hidden="true" />
+                          <span>Bu şube</span>
+                        </button>
+                      </div>
                       <button
                         type="button"
-                        className="od-btn od-btn-secondary od-btn-sm"
-                        disabled={ayarSaving}
-                        onClick={() => void handleSaveCutoff(null)}
+                        className="od-btn od-btn-primary od-btn-sm"
+                        disabled={ayarSaving || !ayarDraftDate}
+                        onClick={() => void handleSaveCutoff(ayarDraftDate || null)}
                       >
-                        Sınırı kaldır
+                        {ayarSaving ? 'Kaydediliyor…' : 'Kaydet'}
                       </button>
-                    )}
-                  </>
-                )}
+                      {activeCutoff && (
+                        <button
+                          type="button"
+                          className="od-btn od-btn-secondary od-btn-sm od-rules-clear-btn"
+                          disabled={ayarSaving}
+                          onClick={() => void handleSaveCutoff(null)}
+                        >
+                          Sınırı kaldır
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              <section className="od-rules-matrix-section" aria-label="Oturum ve sözleşme bazlı kurallar">
+                <div className="od-rules-matrix-head">
+                  <strong>Ücretlendirme Matrisi</strong>
+                  <span>{dialog.rows.length} etkin kural · Oturum türü × Sözleşme türü</span>
+                </div>
+
+                <div className="od-rules-matrix-wrap">
+                  <table className="od-rules-matrix">
+                    <thead>
+                      <tr>
+                        <th scope="col">Oturum Türü</th>
+                        {contractOrder.map((soz) => (
+                          <th key={soz} scope="col">{shortContractLabel(soz)}</th>
+                        ))}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {oturumOrder.map((oturum) => (
+                        <tr key={oturum}>
+                          <th scope="row">{oturum}</th>
+                          {contractOrder.map((soz) => {
+                            const rule = matrix.get(`${oturum}::${soz}`);
+                            if (!rule) {
+                              return (
+                                <td key={soz} data-contract={shortContractLabel(soz)}>
+                                  <span className="od-rules-empty">—</span>
+                                </td>
+                              );
+                            }
+                            const isAlways = !rule.mesai.toLocaleLowerCase('tr').includes('mesai');
+                            return (
+                              <td key={soz} data-contract={shortContractLabel(soz)}>
+                                <div className="od-rule-cell">
+                                  <span className={`od-rule-chip${isAlways ? ' is-always' : ' is-outside'}`}>
+                                    {shortMesaiLabel(rule.mesai)}
+                                  </span>
+                                  <div className="od-rule-meta">
+                                    <span>{rule.online ? 'Online ücretli' : 'Online ücretsiz'}</span>
+                                    <span className="od-rule-src">{rule.kaynak}</span>
+                                  </div>
+                                </div>
+                              </td>
+                            );
+                          })}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </section>
+
+              <div className="od-rules-foot">
+                <div className="od-rules-note">
+                  <Info size={14} strokeWidth={2.1} aria-hidden="true" />
+                  <span>
+                    Sistemde yalnız ders başı tarife uygulanır; mesai dışı kuralında dersin en az yarısı mesai dışındaysa bir ders ücreti hesaplanır.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  className="od-btn od-btn-secondary od-btn-sm"
+                  onClick={() => openModal({ type: 'seed' })}
+                >
+                  Eksik kurum varsayılanlarını oluştur
+                </button>
               </div>
             </div>
-            <ul className="od-hk-dialog-list">
-              {dialog.rows.map((rule) => (
-                <li key={`${rule.oturum}:${rule.sozlesme}`}>
-                  <b>{rule.oturum} · {rule.sozlesme}</b>
-                  <br />
-                  {rule.mesai} · {rule.kaynak} · Çevrimiçi {rule.online ? 'ücretli' : 'ücretsiz'}
-                </li>
-              ))}
-            </ul>
-            <p className="od-form-hint">
-              Sistemde yalnız ders başı tarife uygulanır; mesai dışı kuralında dersin en az yarısı mesai dışındaysa bir ders ücreti hesaplanır.
-            </p>
-            <div>
-              <button
-                type="button"
-                className="od-btn od-btn-secondary od-btn-sm"
-                onClick={() => openModal({ type: 'seed' })}
-              >
-                Eksik kurum varsayılanlarını oluştur
-              </button>
-            </div>
-          </div>
-        )}
+          );
+        })()}
         {dialog?.type === 'seed' && (
           <p>Yalnızca etkin kurum veya genel kural bulunmayan türler için varsayılan oluşturulur.</p>
         )}

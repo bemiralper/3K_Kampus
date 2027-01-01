@@ -632,3 +632,66 @@ class BordroCommandCenterTests(TestCase):
         row = av_resp.json()['data'][0]
         self.assertTrue(row['mahsup_kilitli'])
         self.assertEqual(row['mahsup_durum'], HakedisDurumu.ODENDI)
+
+    def test_full_time_zero_planned_hours_and_future_avans_enrichment(self):
+        from apps.personel.domain.sozlesme_models import AvansKaydi
+
+        # Add a Monday ProgramGridCell for self.p2 (TAM_ZAMANLI, ders_ucreti_aktif=False)
+        existing_cell = ProgramGridCell.objects.filter(ogretmen=self.p1, is_active=True).first()
+        if existing_cell is not None:
+            slot2 = TimeSlot.objects.create(
+                schedule_template=existing_cell.schedule_template,
+                slot_type=SlotType.LESSON,
+                name='2. Ders',
+                start_time=time(10, 0),
+                end_time=time(10, 40),
+                order=2,
+            )
+            ProgramGridCell.objects.create(
+                schedule_template=existing_cell.schedule_template,
+                weekly_cycle=existing_cell.weekly_cycle,
+                schedule_version=existing_cell.schedule_version,
+                sinif=existing_cell.sinif,
+                weekly_day=existing_cell.weekly_day,
+                timeslot=slot2,
+                ders=existing_cell.ders,
+                ogretmen=self.p2,
+                status=CellStatus.FILLED,
+                is_active=True,
+            )
+
+        # Past/current/future advances on c1 (viewing 2026-12 payroll)
+        AvansKaydi.objects.create(
+            sozlesme=self.c1, tarih=date(2026, 11, 20), tutar=Decimal('500.00'),
+            mahsup_yil=2026, mahsup_ay=11, aciklama='Eski',
+        )
+        AvansKaydi.objects.create(
+            sozlesme=self.c1, tarih=date(2026, 12, 12), tutar=Decimal('1000.00'),
+            mahsup_yil=2026, mahsup_ay=12, aciklama='Bu ay',
+        )
+        AvansKaydi.objects.create(
+            sozlesme=self.c1, tarih=date(2026, 12, 31), tutar=Decimal('7000.00'),
+            mahsup_yil=2027, mahsup_ay=1, aciklama='Ocak mahsubu',
+        )
+        AvansKaydi.objects.create(
+            sozlesme=self.c1, tarih=date(2026, 12, 31), tutar=Decimal('2000.00'),
+            mahsup_yil=2027, mahsup_ay=2, aciklama='Subat mahsubu',
+        )
+
+        resp = self.client.get(reverse('personel_sozlesme:hakedis_list_create'), {'yil': 2026, 'ay': 12}, **self.headers)
+        self.assertEqual(resp.status_code, 200)
+        by_id = {r['id']: r for r in resp.json()['data']}
+
+        # TAM_ZAMANLI with ders_ucreti_aktif=False MUST return 0.0 planned hours
+        self.assertEqual(by_id[self.h2.pk]['planlanan_ders_saati'], 0.0)
+
+        # KARMA c1 keeps planned hours and exposes ONLY future advances (2027-01 & 2027-02)
+        r1 = by_id[self.h1.pk]
+        self.assertEqual(r1['gelecek_avans_toplam'], 9000.0)
+        self.assertEqual(
+            [(g['yil'], g['ay'], g['tutar'], g['adet']) for g in r1['gelecek_avans_ozet']],
+            [(2027, 1, 7000.0, 1), (2027, 2, 2000.0, 1)],
+        )
+        # c2 has no future advances
+        self.assertEqual(by_id[self.h2.pk]['gelecek_avans_toplam'], 0.0)
+        self.assertEqual(by_id[self.h2.pk]['gelecek_avans_ozet'], [])
