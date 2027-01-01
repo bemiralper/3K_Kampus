@@ -384,6 +384,9 @@ export interface AvansKaydi {
   mahsup_ay_display: string;
   grup_id: string;
   finans_gider_id?: number | null;
+  mahsup_durum?: string | null;
+  mahsup_durum_display?: string;
+  mahsup_kilitli?: boolean;
   olusturan: string | null;
   created_at: string;
 }

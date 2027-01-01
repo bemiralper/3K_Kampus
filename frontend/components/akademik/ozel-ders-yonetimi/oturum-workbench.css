@@ -770,8 +770,8 @@ html[data-admin-theme="dark"] .owb-btn-primary:hover:not(:disabled) {
 .owb-search-wrap:focus-within {
   border-color: var(--owb-accent);
   background: var(--owb-surface);
-  outline: 2px solid var(--owb-accent-soft);
-  outline-offset: 0;
+  box-shadow: 0 0 0 3px var(--owb-accent-soft);
+  outline: none;
 }
 
 .owb-search-wrap input {
@@ -786,10 +786,13 @@ html[data-admin-theme="dark"] .owb-btn-primary:hover:not(:disabled) {
   outline: none;
 }
 
+.owb-root .owb-search-wrap input:focus,
+.owb-root .owb-search-wrap input:focus-visible,
 .owb-search-wrap input:focus,
 .owb-search-wrap input:focus-visible {
   outline: none;
   box-shadow: none;
+  border: 0;
 }
 
 .owb-search-wrap input::placeholder {
@@ -1429,7 +1432,7 @@ html[data-admin-theme="dark"] .owb-link-btn:hover {
 
 .owb-tag.is-done {
   background: var(--owb-done-bg);
-  border-color: var(--owb-done-line);
+  border-color: transparent;
   color: var(--owb-done-ink);
 }
 
@@ -1489,14 +1492,15 @@ html[data-admin-theme="dark"] .owb-link-btn:hover {
 }
 
 .owb-act.is-approve {
-  border-color: var(--owb-done-line);
-  background: var(--owb-done-bg);
-  color: var(--owb-done-ink);
+  border-color: transparent;
+  background: linear-gradient(135deg, #059669 0%, #047857 100%);
+  color: #ffffff;
+  box-shadow: 0 2px 6px rgba(5, 150, 105, 0.24);
 }
 
 .owb-act.is-approve:hover:not(:disabled) {
-  background: #059669;
-  border-color: #059669;
+  background: linear-gradient(135deg, #047857 0%, #065f46 100%);
+  border-color: transparent;
   color: #ffffff;
 }
 

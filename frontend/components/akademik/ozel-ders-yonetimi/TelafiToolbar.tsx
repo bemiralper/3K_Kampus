@@ -342,8 +342,8 @@ export default function TelafiToolbar(props: Props) {
               onChange={onSourceFilterChange}
               options={[
                 { value: '', label: 'Tüm kaynaklar' },
-                { value: 'OGRETMEN_GELMEDI', label: 'Öğrt. Gelmedi' },
-                { value: 'OGRENCI_GELMEDI', label: 'Öğr. Gelmedi' },
+                { value: 'OGRETMEN_GELMEDI', label: 'Öğretmen Gelmedi' },
+                { value: 'OGRENCI_GELMEDI', label: 'Öğrenci Gelmedi' },
                 { value: 'IPTAL', label: 'İptal' },
               ]}
             />

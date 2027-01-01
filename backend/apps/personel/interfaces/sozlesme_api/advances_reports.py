@@ -202,9 +202,31 @@ def api_avans_list_create(request):
             return JsonResponse({'success': False, 'error': str(exc)}, status=400)
 
         qs = qs.filter(sozlesme__kurum_id=ctx['kurum_id'], sozlesme__sube_id=ctx['sube_id'])
+        rows = list(qs)
+        from apps.personel.domain.sozlesme_models import AylikHakedis, HakedisDurumu
+        soz_ids = {a.sozlesme_id for a in rows}
+        status_map: dict[tuple[int, int, int], tuple[str, str]] = {}
+        if soz_ids:
+            for hk in AylikHakedis.objects.filter(sozlesme_id__in=soz_ids).only(
+                'sozlesme_id', 'yil', 'ay', 'durum',
+            ):
+                status_map[(hk.sozlesme_id, hk.yil, hk.ay)] = (hk.durum, hk.get_durum_display())
+        grup_locked: dict[str, bool] = {}
+        for a in rows:
+            st = status_map.get((a.sozlesme_id, a.mahsup_yil, a.mahsup_ay))
+            if st and st[0] != HakedisDurumu.HESAPLANDI:
+                grup_locked[str(a.grup_id)] = True
+        serialized = []
+        for a in rows:
+            item = _serialize_avans(a)
+            st = status_map.get((a.sozlesme_id, a.mahsup_yil, a.mahsup_ay))
+            item['mahsup_durum'] = st[0] if st else None
+            item['mahsup_durum_display'] = st[1] if st else ''
+            item['mahsup_kilitli'] = bool(grup_locked.get(str(a.grup_id), False))
+            serialized.append(item)
         return JsonResponse({
             'success': True,
-            'data': [_serialize_avans(a) for a in qs],
+            'data': serialized,
         })
 
     # POST — oluştur

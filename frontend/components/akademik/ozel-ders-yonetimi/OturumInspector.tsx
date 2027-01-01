@@ -106,8 +106,8 @@ function sebepText(kod: string, aciklama: string): string {
 
 const DURUM_CHOICES = [
   { key: 'ISLENDI', label: 'İşlendi', cls: 'is-done' },
-  { key: 'OGRENCI_GELMEDI', label: 'Öğr. Gelmedi', cls: 'is-miss' },
-  { key: 'OGRETMEN_GELMEDI', label: 'Öğrt. Gelmedi', cls: 'is-miss' },
+  { key: 'OGRENCI_GELMEDI', label: 'Öğrenci Gelmedi', cls: 'is-miss' },
+  { key: 'OGRETMEN_GELMEDI', label: 'Öğretmen Gelmedi', cls: 'is-miss' },
   { key: 'IPTAL', label: 'İptal', cls: 'is-cancel' },
   { key: 'PLANLANDI', label: 'Planlandıya Al', cls: 'is-reset' },
 ] as const;

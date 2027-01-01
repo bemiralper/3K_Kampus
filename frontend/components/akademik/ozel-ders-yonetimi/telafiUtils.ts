@@ -38,8 +38,8 @@ export function isInstitutionDebt(r: BirebirOturum): boolean {
 }
 
 export function telafiSourceLabel(r: BirebirOturum): string {
-  if (r.durum === 'OGRETMEN_GELMEDI') return 'Öğrt. Gelmedi';
-  if (r.durum === 'OGRENCI_GELMEDI') return 'Öğr. Gelmedi';
+  if (r.durum === 'OGRETMEN_GELMEDI') return 'Öğretmen Gelmedi';
+  if (r.durum === 'OGRENCI_GELMEDI') return 'Öğrenci Gelmedi';
   if (r.durum === 'IPTAL') return 'İptal';
   return r.durum_display;
 }

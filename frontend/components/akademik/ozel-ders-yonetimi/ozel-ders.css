@@ -3201,6 +3201,26 @@ html[data-admin-theme="dark"] .od-time-popover button:focus-visible {
   box-shadow: 0 0 0 4px rgba(56, 189, 248, 0.25);
 }
 
+/* Search wrappers own the focus ring — never draw a nested box on inner input. */
+.od-scope .owb-search-wrap input:focus,
+.od-scope .owb-search-wrap input:focus-visible,
+.od-scope .od-search input:focus,
+.od-scope .od-search input:focus-visible,
+.od-search input:focus,
+.od-search input:focus-visible,
+html[data-admin-theme="dark"] .od-scope .owb-search-wrap input:focus-visible,
+html[data-admin-theme="dark"] .od-scope .od-search input:focus-visible {
+  outline: none;
+  box-shadow: none;
+  border: 0;
+}
+
+.od-search:focus-within {
+  outline: none;
+  border-color: #0061a6;
+  box-shadow: 0 0 0 3px rgba(0, 97, 166, 0.14);
+}
+
 .od-btn-danger-solid {
   background: linear-gradient(135deg, #dc2626 0%, #b91c1c 100%);
   border-color: transparent;

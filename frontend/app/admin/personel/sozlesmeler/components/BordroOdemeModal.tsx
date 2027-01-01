@@ -5,6 +5,7 @@ import { Alert, Button, Modal } from 'antd';
 import { BordroIbanLine } from './BordroIbanLine';
 import dayjs from 'dayjs';
 import AppDatePicker from '@/components/ui/AppDatePicker';
+import PortalSelect from '@/components/ui/PortalSelect';
 import {
   fetchFinansOdemeSecenekleri,
   odendiHakedis,
@@ -298,24 +299,27 @@ export function PaymentLinesEditor({
                 <label htmlFor={`${fieldPrefix}-${line.key}-hesap`} className="prs-finans-label block text-[11px] font-medium text-slate-500 mb-1">
                   Mali Hesap
                 </label>
-                <select
+                <PortalSelect
                   id={`${fieldPrefix}-${line.key}-hesap`}
+                  ariaLabel="Mali Hesap"
+                  fullWidth
+                  size="sm"
                   disabled={disabled}
-                  className="prs-finans-input w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-[13px] text-slate-800 outline-none focus:border-[#0061a6] focus:ring-2 focus:ring-[#0061a6]/15 disabled:bg-slate-100"
                   value={line.mali_hesap_id}
-                  onChange={(e) =>
+                  placeholder="Hesap seçin…"
+                  onChange={(val) =>
                     updateLine(idx, {
-                      mali_hesap_id: e.target.value ? Number(e.target.value) : '',
+                      mali_hesap_id: val ? Number(val) : '',
                     })
                   }
-                >
-                  <option value="">Hesap seçin…</option>
-                  {secenekler.mali_hesaplar.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.ad} ({HESAP_TURU_ETIKET[h.hesap_turu] || h.hesap_turu})
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: 'Hesap seçin…' },
+                    ...secenekler.mali_hesaplar.map((h) => ({
+                      value: h.id,
+                      label: `${h.ad} (${HESAP_TURU_ETIKET[h.hesap_turu] || h.hesap_turu})`,
+                    })),
+                  ]}
+                />
               </div>
 
               {compact && lines.length > 1 && (
@@ -337,26 +341,24 @@ export function PaymentLinesEditor({
                 <label htmlFor={`${fieldPrefix}-${line.key}-yontem`} className="prs-finans-label block text-[11px] font-medium text-slate-500 mb-1">
                   Ödeme Yöntemi
                 </label>
-                <select
+                <PortalSelect
                   id={`${fieldPrefix}-${line.key}-yontem`}
+                  ariaLabel="Ödeme Yöntemi"
+                  fullWidth
+                  size="sm"
                   disabled={disabled || !line.mali_hesap_id}
-                  className="prs-finans-input w-full h-9 px-2.5 rounded-lg border border-slate-200 bg-white text-[13px] text-slate-800 outline-none focus:border-[#0061a6] focus:ring-2 focus:ring-[#0061a6]/15 disabled:bg-slate-100"
                   value={line.odeme_yontemi_id}
-                  onChange={(e) =>
+                  placeholder={line.mali_hesap_id ? 'Yöntem seçin…' : 'Önce hesap seçin'}
+                  onChange={(val) =>
                     updateLine(idx, {
-                      odeme_yontemi_id: e.target.value ? Number(e.target.value) : '',
+                      odeme_yontemi_id: val ? Number(val) : '',
                     })
                   }
-                >
-                  <option value="">
-                    {line.mali_hesap_id ? 'Yöntem…' : 'Önce hesap seçin'}
-                  </option>
-                  {methods.map((y) => (
-                    <option key={y.id} value={y.id}>
-                      {y.ad}
-                    </option>
-                  ))}
-                </select>
+                  options={[
+                    { value: '', label: line.mali_hesap_id ? 'Yöntem seçin…' : 'Önce hesap seçin' },
+                    ...methods.map((y) => ({ value: y.id, label: y.ad })),
+                  ]}
+                />
               </div>
 
               <div className={compact ? 'sm:col-span-5 min-w-0' : 'sm:col-span-3 min-w-0'}>
@@ -438,24 +440,25 @@ export function PaymentLinesEditor({
                     key={fee.key}
                     className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white rounded-lg border border-amber-200/80 p-2"
                   >
-                    <select
-                      disabled={disabled}
-                      aria-label={`${idx + 1}. ödeme satırı ${fIdx + 1}. masraf türü`}
-                      className="sm:col-span-4 h-8 px-2.5 rounded-md border border-slate-200 bg-white text-[12px] text-slate-800 outline-none focus:border-indigo-500"
-                      value={fee.masraf_turu_id}
-                      onChange={(e) =>
-                        updateFee(idx, fIdx, {
-                          masraf_turu_id: e.target.value ? Number(e.target.value) : '',
-                        })
-                      }
-                    >
-                      <option value="">Masraf türü seçin…</option>
-                      {masrafTurleri.map((m) => (
-                        <option key={m.id} value={m.id}>
-                          {m.ad}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="sm:col-span-4 min-w-0">
+                      <PortalSelect
+                        ariaLabel={`${idx + 1}. ödeme satırı ${fIdx + 1}. masraf türü`}
+                        fullWidth
+                        size="sm"
+                        disabled={disabled}
+                        value={fee.masraf_turu_id}
+                        placeholder="Masraf türü seçin…"
+                        onChange={(val) =>
+                          updateFee(idx, fIdx, {
+                            masraf_turu_id: val ? Number(val) : '',
+                          })
+                        }
+                        options={[
+                          { value: '', label: 'Masraf türü seçin…' },
+                          ...masrafTurleri.map((m) => ({ value: m.id, label: m.ad })),
+                        ]}
+                      />
+                    </div>
                     <input
                       type="number"
                       step="0.01"

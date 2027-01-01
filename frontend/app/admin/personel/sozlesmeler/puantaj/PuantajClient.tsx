@@ -116,6 +116,7 @@ export default function MaasBordrosuClient({
   const [avansHakedis, setAvansHakedis] = useState<Hakedis | null>(null);
   const [avanslar, setAvanslar] = useState<AvansKaydi[]>([]);
   const [avansLoading, setAvansLoading] = useState(false);
+  const [avansError, setAvansError] = useState<string | null>(null);
   const [finansWrite, setFinansWrite] = useState(false);
 
   const [ozelDetayRows, setOzelDetayRows] = useState<BirebirHakedis[]>([]);
@@ -551,6 +552,7 @@ export default function MaasBordrosuClient({
   async function openAvans(h: Hakedis) {
     const seq = ++avansLoadSeq.current;
     setAvansHakedis(h);
+    setAvansError(null);
     setAvansOpen(true);
     setAvansLoading(true);
     setAvanslar([]);
@@ -587,9 +589,12 @@ export default function MaasBordrosuClient({
       }
       const res = await createAvans(payload);
       if (!res.success) {
-        showToast('err', res.error || 'Avans eklenemedi.');
+        const message = res.error || 'Avans eklenemedi.';
+        setAvansError(message);
+        showToast('err', message);
         return false;
       }
+      setAvansError(null);
       const plan = avansPlani(form.tutar, form.mahsup_yil, form.mahsup_ay, taksit);
       const ozet = plan.map((p) => `${AY_ADLARI[p.ay]} ${p.yil} ${fmtPara(p.tutar)}`).join(', ');
       showToast('ok', taksit === 1 ? `${ozet} bordrosundan düşülecek.` : `${taksit} aya bölündü: ${ozet}`);
@@ -598,7 +603,9 @@ export default function MaasBordrosuClient({
       void load();
       return true;
     } catch (err) {
-      showToast('err', errMsg(err, 'Avans eklenemedi.'));
+      const message = errMsg(err, 'Avans eklenemedi.');
+      setAvansError(message);
+      showToast('err', message);
       return false;
     }
   }
@@ -615,9 +622,12 @@ export default function MaasBordrosuClient({
         try {
           const res = avans.finans_gider_id ? await iptalAvans(avans.id) : await deleteAvans(avans.id);
           if (!res.success) {
-            showToast('err', res.error || 'Avans işlemi başarısız.');
+            const message = res.error || 'Avans işlemi başarısız.';
+            setAvansError(message);
+            showToast('err', message);
             return;
           }
+          setAvansError(null);
           showToast('ok', avans.finans_gider_id ? 'Avans ve finans ödemesi iptal edildi.' : 'Avans silindi.');
           if (avansHakedis) {
             const aRes = await fetchAvanslar({ sozlesme_id: avansHakedis.sozlesme_id });
@@ -625,7 +635,9 @@ export default function MaasBordrosuClient({
           }
           void load();
         } catch (err) {
-          showToast('err', errMsg(err, 'İşlem başarısız.'));
+          const message = errMsg(err, 'İşlem başarısız.');
+          setAvansError(message);
+          showToast('err', message);
         }
       },
     });
@@ -1338,9 +1350,11 @@ export default function MaasBordrosuClient({
           h={avansHakedis}
           rows={avanslar}
           loading={avansLoading}
+          actionError={avansError}
+          onClearError={() => setAvansError(null)}
           canFinansCancel={finansWrite}
           subeId={activeSube?.id}
-          onClose={() => setAvansOpen(false)}
+          onClose={() => { setAvansError(null); setAvansOpen(false); }}
           onSave={handleAvansEkle}
           onDelete={handleAvansSil}
         />

@@ -587,3 +587,48 @@ class BordroCommandCenterTests(TestCase):
             ],
         })
         self.assertEqual(updated2.haftalik_izin_gunleri, [3, 7])
+
+    def test_terminate_returns_400_on_blocked_open_payroll_and_avans_reports_lock(self):
+        from apps.personel.domain.sozlesme_models import AvansKaydi
+
+        # 1) Open 12/2026 payroll with manual ek_odeme blocks termination dated 2026-11-30 with 400 (not 500)
+        self.c1.baslangic_tarihi = date(2026, 10, 1)
+        self.c1.save(update_fields=['baslangic_tarihi'])
+        self.h1.ek_odeme = Decimal('7000.00')
+        self.h1.hesapla()
+        self.h1.save()
+        resp = self.client.post(
+            reverse('personel_sozlesme:sozlesme_durum', args=[self.c1.pk]),
+            data={
+                'durum': 'FESHEDILDI',
+                'fesih_tarihi': '2026-11-30',
+                'fesih_sebebi': 'Tam zamanlıya geçti.',
+                'gorevlendirmeyi_kapat': False,
+                'personeli_pasife_al': False,
+            },
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn('12/2026 bordrosu', resp.json()['error'])
+
+        # 2) Locked payroll marks matching advance group mahsup_kilitli=True
+        self.h1.durum = HakedisDurumu.ODENDI
+        self.h1.save(update_fields=['durum'])
+        AvansKaydi.objects.create(
+            sozlesme=self.c1,
+            tarih=date(2026, 12, 5),
+            tutar=Decimal('1000.00'),
+            mahsup_yil=2026,
+            mahsup_ay=12,
+            aciklama='Test avans',
+        )
+        av_resp = self.client.get(
+            reverse('personel_sozlesme:avans_list_create'),
+            {'sozlesme_id': self.c1.pk},
+            **self.headers,
+        )
+        self.assertEqual(av_resp.status_code, 200)
+        row = av_resp.json()['data'][0]
+        self.assertTrue(row['mahsup_kilitli'])
+        self.assertEqual(row['mahsup_durum'], HakedisDurumu.ODENDI)

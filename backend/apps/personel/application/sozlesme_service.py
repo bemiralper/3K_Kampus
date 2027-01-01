@@ -857,8 +857,9 @@ class AvansService:
             sozlesme_id=sozlesme_id, yil=yil, ay=ay,
         ).first()
         if hakedis and hakedis.durum != HakedisDurumu.HESAPLANDI:
+            durum_label = hakedis.get_durum_display().lower()
             raise ValueError(
-                f'{ay:02d}/{yil} bordrosu onaylandığı için bu aya avans yazılamaz.'
+                f'{ay:02d}/{yil} bordrosu {durum_label} olduğu için bu ayın avans kayıtları değiştirilemez.'
             )
 
     def _sync_hakedis_avans(self, sozlesme_id, yil, ay):

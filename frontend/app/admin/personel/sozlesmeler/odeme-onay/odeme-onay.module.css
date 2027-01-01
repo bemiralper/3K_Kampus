@@ -105,7 +105,21 @@
 .confirmation li { display: flex; justify-content: space-between; gap: 8px; padding: 7px 0; border-bottom: 1px solid #e8eef5; }
 .confirmation li > :first-child { overflow-wrap: anywhere; }
 .confirmation li strong { white-space: nowrap; }
-.page :is(a, button, select, input):focus-visible { outline: 2px solid #096ba6; outline-offset: -2px; }
+.search:global(.ant-input-affix-wrapper-focused),
+.search:focus-within {
+  border-color: #096ba6;
+  box-shadow: 0 0 0 3px rgba(9, 107, 166, 0.16);
+  outline: none;
+}
+.search :global(.ant-input),
+.search :global(.ant-input):focus,
+.search :global(.ant-input):focus-visible {
+  outline: none;
+  box-shadow: none;
+  border: 0;
+  background: transparent;
+}
+.page :is(a, button, select, input):focus-visible:not(:global(.ant-input)) { outline: 2px solid #096ba6; outline-offset: -2px; }
 
 @container payment-approval (min-width: 575px) {
   .metrics { grid-template-columns: repeat(4, minmax(0, 1fr)); }

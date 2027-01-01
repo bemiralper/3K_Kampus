@@ -5,6 +5,7 @@ import dayjs from 'dayjs';
 import 'dayjs/locale/tr';
 import {
   Check,
+  CheckCheck,
   ChevronDown,
   Lock,
   MapPin,
@@ -176,13 +177,13 @@ export default function OturumAgendaView({
     if (phase === 'done') {
       chips.push(
         <span key="done" className="owb-tag is-done">
-          {r.durum === 'ONLINE' ? 'Online' : 'İşlendi'}
+          <CheckCheck size={11} strokeWidth={2.3} /> {r.durum === 'ONLINE' ? 'Online' : 'İşlendi'}
         </span>,
       );
     } else if (phase === 'miss') {
       chips.push(
         <span key="miss" className="owb-tag is-miss">
-          {r.durum === 'OGRENCI_GELMEDI' ? 'Öğr. gelmedi' : 'Öğrt. gelmedi'}
+          {r.durum === 'OGRENCI_GELMEDI' ? 'Öğrenci gelmedi' : 'Öğretmen gelmedi'}
         </span>,
       );
     } else if (phase === 'cancel') {
@@ -405,11 +406,11 @@ export default function OturumAgendaView({
                             type="button"
                             className="owb-act is-approve"
                             disabled={busyId === r.id}
-                            aria-label={`İşlendi — ${r.ogrenci_ad}`}
-                            title="Tek tıkla İşlendi (5 sn Geri Al)"
+                            aria-label={`İşlendi yap — ${r.ogrenci_ad}`}
+                            title="Tek tıkla İşlendi yap (5 sn Geri Al)"
                             onClick={() => onQuickApprove(r)}
                           >
-                            <Check size={13} strokeWidth={2.4} /> İşlendi
+                            <Check size={13} strokeWidth={2.5} /> İşlendi yap
                           </button>
                           <button
                             type="button"

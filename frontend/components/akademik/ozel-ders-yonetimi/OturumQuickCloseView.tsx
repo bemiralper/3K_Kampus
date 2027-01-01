@@ -341,14 +341,14 @@ export default function OturumQuickCloseView({
                         className={`owb-qc-pill${d.action === 'OGRENCI_GELMEDI' ? ' is-active-miss' : ''}`}
                         onClick={() => patch(s.id, { action: 'OGRENCI_GELMEDI', send_whatsapp: true })}
                       >
-                        Öğr. Gelmedi
+                        Öğrenci Gelmedi
                       </button>
                       <button
                         type="button"
                         className={`owb-qc-pill${d.action === 'OGRETMEN_GELMEDI' ? ' is-active-miss' : ''}`}
                         onClick={() => patch(s.id, { action: 'OGRETMEN_GELMEDI', send_whatsapp: true })}
                       >
-                        Öğrt. Gelmedi
+                        Öğretmen Gelmedi
                       </button>
                       <button
                         type="button"

@@ -192,13 +192,16 @@ def api_sozlesme_durum(request, pk):
     svc = SozlesmeService()
 
     if yeni_durum == SozlesmeDurumu.FESHEDILDI:
-        sozlesme, meta, err = svc.feshet_kontrollu(
-            pk,
-            fesih_sebebi=fesih_sebebi,
-            fesih_tarihi=fesih_tarihi,
-            gorevlendirmeyi_kapat=bool(body.get('gorevlendirmeyi_kapat')),
-            personeli_pasife_al=bool(body.get('personeli_pasife_al')),
-        )
+        try:
+            sozlesme, meta, err = svc.feshet_kontrollu(
+                pk,
+                fesih_sebebi=fesih_sebebi,
+                fesih_tarihi=fesih_tarihi,
+                gorevlendirmeyi_kapat=bool(body.get('gorevlendirmeyi_kapat')),
+                personeli_pasife_al=bool(body.get('personeli_pasife_al')),
+            )
+        except ValueError as exc:
+            return JsonResponse({'success': False, 'error': str(exc)}, status=400)
         if err:
             return JsonResponse({'success': False, 'error': err}, status=400)
         return JsonResponse({
@@ -207,7 +210,10 @@ def api_sozlesme_durum(request, pk):
             'meta': meta,
         })
 
-    sozlesme, err = svc.durum_degistir(pk, yeni_durum, fesih_sebebi=fesih_sebebi, fesih_tarihi=fesih_tarihi)
+    try:
+        sozlesme, err = svc.durum_degistir(pk, yeni_durum, fesih_sebebi=fesih_sebebi, fesih_tarihi=fesih_tarihi)
+    except ValueError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
     if err:
         return JsonResponse({'success': False, 'error': err}, status=400)
     return JsonResponse({'success': True, 'data': _serialize_sozlesme(sozlesme)})
