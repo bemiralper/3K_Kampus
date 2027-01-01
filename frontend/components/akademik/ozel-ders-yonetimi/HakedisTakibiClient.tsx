@@ -8,10 +8,15 @@ import dayjs from 'dayjs';
 import 'dayjs/locale/tr';
 import {
   AlertTriangle,
+  Ban,
+  Calendar,
   Check,
   ChevronDown,
+  Clock,
   RefreshCw,
+  RotateCcw,
   Send,
+  Undo2,
   Wallet,
   X,
 } from 'lucide-react';
@@ -1377,9 +1382,15 @@ export default function HakedisTakibiClient() {
                       ? 'Onayla'
                       : dialog?.type === 'unapply'
                         ? 'Geri Al'
-                        : dialog?.type === 'multiRecalc'
-                          ? `Seçilen Ayları Hesapla (${multiSelectedKeys.size})`
-                          : 'Uygula'}
+                        : dialog?.type === 'cancel'
+                          ? 'Hakedişi İptal Et'
+                          : dialog?.type === 'undo'
+                            ? 'Onayı Geri Al'
+                            : dialog?.type === 'restore'
+                              ? 'İptali Geri Al'
+                              : dialog?.type === 'multiRecalc'
+                                ? `Seçilen Ayları Hesapla (${multiSelectedKeys.size})`
+                                : 'Uygula'}
               </button>
             </>
           )
@@ -1390,7 +1401,7 @@ export default function HakedisTakibiClient() {
             <AlertTriangle size={15} /> {dialogError}
           </div>
         )}
-        {dialog && 'row' in dialog && (
+        {dialog && 'row' in dialog && !reasonRequired && (
           <p style={{ marginTop: 0 }}>
             <strong>
               {dialog.row.ogretmen_ad} · {resolveDersLabel(dialog.row, useKisaAd)} · {dayjs(dialog.row.tarih).format('DD.MM.YYYY')}
@@ -1499,22 +1510,87 @@ export default function HakedisTakibiClient() {
         {dialog?.type === 'seed' && (
           <p>Yalnızca etkin kurum veya genel kural bulunmayan türler için varsayılan oluşturulur.</p>
         )}
-        {reasonRequired && (
-          <div className="od-form-group">
-            <label htmlFor={reasonId}>
-              İşlem gerekçesi <span className="req">*</span>
-            </label>
-            <textarea
-              id={reasonId}
-              name="hakedis-gerekce"
-              rows={3}
-              maxLength={500}
-              value={reason}
-              onChange={(e) => setReason(e.target.value)}
-              placeholder="Gerekçe yazın (1–500 karakter)…"
-            />
-          </div>
-        )}
+        {reasonRequired && dialog && 'row' in dialog && (() => {
+          const isCancel = dialog.type === 'cancel';
+          const isUndo = dialog.type === 'undo';
+          const toneCls = isCancel ? 'is-danger' : isUndo ? 'is-warn' : 'is-info';
+          const presets = isCancel
+            ? ['Tam zamanlıya geçti', 'Ücretsiz / ikram ders', 'Mükerrer kayıt', 'Hatalı yoklama']
+            : isUndo
+              ? ['Tarife kontrolü yapılacak', 'Sözleşme güncellendi', 'Tarih / süre düzeltilecek']
+              : ['İptal yanlışlıkla yapıldı', 'Sözleşme / ücret doğrulandı'];
+          const impactText = isCancel
+            ? 'Bu hakediş manuel iptal edilir ve bordro toplamlarından çıkarılır. Ders yoklama kaydı silinmez; gerekirse sonradan geri alabilirsiniz.'
+            : isUndo
+              ? 'Kayıt yeniden Taslak durumuna döner. Bordroya aktarılmadan önce tekrar onaylanması gerekir.'
+              : 'İptal kaldırılır; geçerli tarife varsa Taslak, yoksa İnceleme durumuna alınır.';
+          return (
+            <div className="od-decision">
+              <div className={`od-decision-card ${toneCls}`}>
+                <span className={`od-decision-icon ${toneCls}`} aria-hidden="true">
+                  {isCancel ? <Ban size={18} strokeWidth={2.2} /> : isUndo ? <Undo2 size={18} strokeWidth={2.2} /> : <RotateCcw size={18} strokeWidth={2.2} />}
+                </span>
+                <div className="od-decision-info">
+                  <div className="od-decision-name">{dialog.row.ogretmen_ad}</div>
+                  <div className="od-decision-meta">
+                    <span>{resolveDersLabel(dialog.row, useKisaAd)}</span>
+                    <span>·</span>
+                    <span className="od-decision-meta-item">
+                      <Calendar size={12} strokeWidth={2} />
+                      {dayjs(dialog.row.tarih).format('DD.MM.YYYY')}
+                    </span>
+                    {dialog.row.start_time && (
+                      <span className="od-decision-meta-item">
+                        <Clock size={12} strokeWidth={2} />
+                        {dialog.row.start_time.slice(0, 5)}
+                      </span>
+                    )}
+                  </div>
+                </div>
+                <div className="od-decision-amount">
+                  <span>Tutar</span>
+                  <strong>{moneyFmt.format(Number(dialog.row.tutar || 0))}</strong>
+                </div>
+              </div>
+
+              <div className={`od-decision-impact ${toneCls}`}>
+                <AlertTriangle size={14} strokeWidth={2.1} aria-hidden="true" />
+                <span>{impactText}</span>
+              </div>
+
+              <div className="od-decision-field">
+                <div className="od-decision-label-row">
+                  <label htmlFor={reasonId}>
+                    İşlem gerekçesi <span className="req">*</span>
+                  </label>
+                  <span className="od-decision-counter">{reason.length} / 500</span>
+                </div>
+                <div className="od-decision-chips" role="group" aria-label="Hazır gerekçeler">
+                  {presets.map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      className={`od-decision-chip${reason.trim() === preset ? ' is-selected' : ''}`}
+                      onClick={() => setReason(preset)}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  id={reasonId}
+                  name="hakedis-gerekce"
+                  className="od-decision-textarea"
+                  rows={3}
+                  maxLength={500}
+                  value={reason}
+                  onChange={(e) => setReason(e.target.value)}
+                  placeholder="İşlem nedenini kısaca açıklayın…"
+                />
+              </div>
+            </div>
+          );
+        })()}
         {dialog?.type === 'recalculate' && (
           <p>
             Ders, bu tarihe uygun mevcut sözleşme ve ücret kurallarıyla yeniden hesaplanır.

@@ -3586,3 +3586,241 @@ html[data-admin-theme="dark"] .od-more-item.is-danger:hover:not(:disabled) { bac
     border-radius: 20px 20px 0 0;
   }
 }
+
+/* ═══ Modern Hakediş Decision Modal (Cancel / Undo / Restore) ═══ */
+.od-decision {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.od-decision-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 13px 14px;
+  border-radius: 14px;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #f8fafc;
+}
+.od-decision-card.is-danger {
+  background: linear-gradient(135deg, rgba(254, 242, 242, 0.92) 0%, rgba(255, 241, 242, 0.65) 100%);
+  border-color: rgba(220, 38, 38, 0.16);
+}
+.od-decision-card.is-warn {
+  background: linear-gradient(135deg, rgba(255, 251, 235, 0.95) 0%, rgba(254, 243, 199, 0.55) 100%);
+  border-color: rgba(217, 119, 6, 0.18);
+}
+.od-decision-card.is-info {
+  background: linear-gradient(135deg, rgba(239, 246, 255, 0.95) 0%, rgba(224, 242, 254, 0.55) 100%);
+  border-color: rgba(0, 97, 166, 0.18);
+}
+
+.od-decision-icon {
+  width: 38px;
+  height: 38px;
+  border-radius: 12px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.od-decision-icon.is-danger { background: rgba(220, 38, 38, 0.12); color: #dc2626; }
+.od-decision-icon.is-warn { background: rgba(217, 119, 6, 0.14); color: #b45309; }
+.od-decision-icon.is-info { background: rgba(0, 97, 166, 0.12); color: #0061a6; }
+
+.od-decision-info {
+  flex: 1;
+  min-width: 0;
+}
+.od-decision-name {
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: #0f172a;
+  line-height: 1.25;
+}
+.od-decision-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: #475569;
+}
+.od-decision-meta-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.od-decision-amount {
+  text-align: right;
+  flex-shrink: 0;
+}
+.od-decision-amount span {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+.od-decision-amount strong {
+  display: block;
+  margin-top: 2px;
+  font-size: 1rem;
+  font-weight: 750;
+  color: #0f172a;
+  font-variant-numeric: tabular-nums;
+}
+
+.od-decision-impact {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 11px;
+  font-size: 0.79rem;
+  line-height: 1.45;
+  color: #475569;
+  background: #f1f5f9;
+}
+.od-decision-impact svg { flex-shrink: 0; margin-top: 2px; }
+.od-decision-impact.is-danger { background: rgba(254, 226, 226, 0.55); color: #991b1b; }
+.od-decision-impact.is-warn { background: rgba(254, 243, 199, 0.65); color: #92400e; }
+.od-decision-impact.is-info { background: rgba(219, 234, 254, 0.65); color: #075985; }
+
+.od-decision-field {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.od-decision-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.od-decision-label-row label {
+  font-size: 0.81rem;
+  font-weight: 650;
+  color: #1e293b;
+}
+.od-decision-label-row .req { color: #dc2626; }
+.od-decision-counter {
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #64748b;
+  font-variant-numeric: tabular-nums;
+}
+
+.od-decision-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.od-decision-chip {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid #d7e2ee;
+  background: #ffffff;
+  color: #334155;
+  font: inherit;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+.od-decision-chip:hover {
+  border-color: #0061a6;
+  color: #0061a6;
+  background: rgba(0, 97, 166, 0.05);
+}
+.od-decision-chip.is-selected {
+  border-color: #0061a6;
+  background: linear-gradient(135deg, #0061a6 0%, #0284c7 100%);
+  color: #ffffff;
+}
+
+.od-decision-textarea,
+.od-modal-overlay .od-decision-textarea {
+  width: 100%;
+  min-height: 88px;
+  padding: 11px 13px;
+  border-radius: 12px;
+  border: 1px solid #cbd5e1;
+  background: #ffffff;
+  color: #0f172a;
+  font: inherit;
+  font-size: 0.85rem;
+  line-height: 1.5;
+  resize: vertical;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.od-decision-textarea::placeholder { color: #94a3b8; }
+.od-modal-overlay .od-decision-textarea:focus,
+.od-modal-overlay .od-decision-textarea:focus-visible {
+  outline: none;
+  border-color: #0061a6;
+  box-shadow: 0 0 0 3px rgba(0, 97, 166, 0.14);
+}
+
+html[data-admin-theme="dark"] .od-decision-card {
+  background: rgba(30, 41, 59, 0.72);
+  border-color: rgba(148, 163, 184, 0.2);
+}
+html[data-admin-theme="dark"] .od-decision-card.is-danger {
+  background: rgba(127, 29, 29, 0.24);
+  border-color: rgba(248, 113, 113, 0.28);
+}
+html[data-admin-theme="dark"] .od-decision-card.is-warn {
+  background: rgba(120, 53, 15, 0.24);
+  border-color: rgba(251, 191, 36, 0.28);
+}
+html[data-admin-theme="dark"] .od-decision-card.is-info {
+  background: rgba(12, 74, 110, 0.28);
+  border-color: rgba(56, 189, 248, 0.3);
+}
+html[data-admin-theme="dark"] .od-decision-icon.is-danger { background: rgba(248, 113, 113, 0.18); color: #fca5a5; }
+html[data-admin-theme="dark"] .od-decision-icon.is-warn { background: rgba(251, 191, 36, 0.18); color: #fde68a; }
+html[data-admin-theme="dark"] .od-decision-icon.is-info { background: rgba(56, 189, 248, 0.18); color: #7dd3fc; }
+html[data-admin-theme="dark"] .od-decision-name,
+html[data-admin-theme="dark"] .od-decision-amount strong,
+html[data-admin-theme="dark"] .od-decision-label-row label { color: #f1f5f9; }
+html[data-admin-theme="dark"] .od-decision-meta,
+html[data-admin-theme="dark"] .od-decision-amount span,
+html[data-admin-theme="dark"] .od-decision-counter { color: #94a3b8; }
+html[data-admin-theme="dark"] .od-decision-impact.is-danger { background: rgba(127, 29, 29, 0.28); color: #fecaca; }
+html[data-admin-theme="dark"] .od-decision-impact.is-warn { background: rgba(120, 53, 15, 0.28); color: #fde68a; }
+html[data-admin-theme="dark"] .od-decision-impact.is-info { background: rgba(12, 74, 110, 0.32); color: #bae6fd; }
+html[data-admin-theme="dark"] .od-decision-chip {
+  background: #182235;
+  border-color: rgba(148, 163, 184, 0.24);
+  color: #cbd5e1;
+}
+html[data-admin-theme="dark"] .od-decision-chip:hover { border-color: #38bdf8; color: #7dd3fc; }
+html[data-admin-theme="dark"] .od-decision-chip.is-selected {
+  border-color: transparent;
+  background: linear-gradient(135deg, #0284c7 0%, #0ea5e9 100%);
+  color: #ffffff;
+}
+html[data-admin-theme="dark"] .od-decision-textarea,
+html[data-admin-theme="dark"] .od-modal-overlay .od-decision-textarea {
+  background: #0f172a;
+  border-color: rgba(148, 163, 184, 0.28);
+  color: #f1f5f9;
+}
+html[data-admin-theme="dark"] .od-modal-overlay .od-decision-textarea:focus,
+html[data-admin-theme="dark"] .od-modal-overlay .od-decision-textarea:focus-visible {
+  outline: none;
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.22);
+}
+
+@media (max-width: 460px) {
+  .od-decision-card { flex-wrap: wrap; }
+  .od-decision-amount { width: 100%; display: flex; justify-content: space-between; align-items: baseline; padding-top: 8px; border-top: 1px solid rgba(15, 23, 42, 0.08); text-align: left; }
+}
