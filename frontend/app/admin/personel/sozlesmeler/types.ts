@@ -198,10 +198,14 @@ export interface Hakedis {
   sabit_maas: number;
   toplam_ders_saati: number;
   yoklama_ders_saati?: number;
+  /** Dönemde en az bir öğretmen yoklama kararı var (ders adedi yoklamadan gelir). */
+  yoklama_isaretli?: boolean;
   planlanan_ders_saati?: number;
   ders_basi_ucret: number;
   ders_ucreti_toplam: number;
   ozel_ders_hakedis_toplam?: number;
+  ozel_ders_adet?: number;
+  ozel_ders_birim_ucret?: number | null;
   bekleyen_ozel_ders?: BekleyenOzelDersOzet;
   prim: number;
   fazla_mesai: number;
@@ -218,6 +222,80 @@ export interface Hakedis {
   finans_gider_id?: number | null;
   odeme_hesaplari?: HakedisOdemeHesabi[];
   notlar: string;
+  brans?: string;
+  gorev?: string;
+  /** Bordro durumundan bağımsız ödeme durumu. */
+  odeme_durumu?: OdemeDurumu;
+  odeme_durumu_display?: string;
+  odenen_tutar?: number;
+  kalan_tutar?: number;
+  /** Önceki dönemlerden ödenmemiş (Hesaplandı/Onaylandı) net toplamı. */
+  devreden_tutar?: number;
+  devreden_adet?: number;
+  finans_bagli?: boolean;
+  updated_at?: string | null;
+}
+
+export type OdemeDurumu = 'ODENDI' | 'BEKLIYOR' | 'ODEME_YOK' | 'IPTAL';
+
+export type BordroKontrolSeviye = 'hata' | 'uyari' | 'bilgi';
+
+export interface BordroKontrolKaydi {
+  hakedis_id: number | null;
+  sozlesme_id: number | null;
+  personel_id: number | null;
+  personel_ad: string;
+  detay: string;
+}
+
+export interface BordroKontrolAksiyon {
+  tip: 'hesapla' | 'aktar' | 'filtre' | 'link' | 'donem' | 'sozlesme' | 'personel';
+  href?: string;
+  yil?: number;
+  ay?: number;
+}
+
+export interface BordroKontrol {
+  kod: string;
+  seviye: BordroKontrolSeviye;
+  /** Backend onayı bu bulgu varken reddeder. */
+  onay_engeli?: boolean;
+  baslik: string;
+  aciklama: string;
+  cozum: string;
+  aksiyon: BordroKontrolAksiyon;
+  adet: number;
+  tutar: number | null;
+  kayitlar: BordroKontrolKaydi[];
+}
+
+export interface BordroSatirBulgusu {
+  kod: string;
+  seviye: BordroKontrolSeviye;
+  onay_engeli?: boolean;
+  baslik: string;
+  detay: string;
+}
+
+export interface BordroKontrolSonucu {
+  yil: number;
+  ay: number;
+  ozet: Record<BordroKontrolSeviye, number>;
+  kontroller: BordroKontrol[];
+  satir_bulgulari: Record<string, BordroSatirBulgusu[]>;
+  olusturma: string;
+}
+
+export interface BordroIslemKaydi {
+  id: number;
+  islem: string;
+  islem_display: string;
+  aciklama: string;
+  degisiklikler: { alan: string; etiket: string; eski: string | null; yeni: string | null }[];
+  net_once: number | null;
+  net_sonra: number | null;
+  kullanici: string;
+  tarih: string | null;
 }
 
 export interface HakedisOdemeHesabi {
@@ -411,6 +489,23 @@ export interface AvansFormData {
 }
 
 // ── Personel Ödeme Geçmişi ──
+export interface PersonelOdemeGecmisiSozlesme {
+  id: number;
+  sozlesme_no: string;
+  sozlesme_turu: SozlesmeTuru;
+  sozlesme_turu_display: string;
+  durum: SozlesmeDurumu;
+  durum_display: string;
+  baslangic_tarihi: string | null;
+  bitis_tarihi: string | null;
+  net_maas: number;
+  ders_ucreti_aktif: boolean;
+  ders_birim_ucret: number;
+  ders_ucret_tipi: string;
+  brans: string;
+  gorev: string;
+}
+
 export interface PersonelOdemeGecmisi {
   personel: {
     id: number;
@@ -418,7 +513,15 @@ export interface PersonelOdemeGecmisi {
     soyad: string;
     tam_ad: string;
     fotograf: string | null;
+    aktif_mi?: boolean;
+    brans?: string;
+    gorev?: string;
+    sube_ad?: string;
+    iban?: string;
+    iban_sahibi?: string;
+    eksik_iban?: boolean;
   };
+  sozlesmeler?: PersonelOdemeGecmisiSozlesme[];
   hakedisler: Hakedis[];
   avanslar: AvansKaydi[];
   ozet: {
@@ -426,11 +529,18 @@ export interface PersonelOdemeGecmisi {
     toplam_brut: number;
     toplam_net: number;
     toplam_ders_saat: number;
+    toplam_sabit_maas?: number;
+    toplam_ders_ucreti?: number;
+    toplam_ozel_ders?: number;
+    toplam_ek_kazanc?: number;
+    toplam_kesinti?: number;
     toplam_avans: number;
     toplam_verilen_avans: number;
+    kalan_avans?: number;
     toplam_odenecek: number;
     toplam_odenen: number;
     odenen_ay: number;
+    bekleyen_ay?: number;
   };
 }
 
@@ -448,6 +558,8 @@ export interface FinansMaliHesapSecenek {
   ad: string;
   hesap_turu: string;
   bakiye: number;
+  aktif_mi?: boolean;
+  silindi_mi?: boolean;
 }
 
 export interface FinansOdemeYontemiSecenek {

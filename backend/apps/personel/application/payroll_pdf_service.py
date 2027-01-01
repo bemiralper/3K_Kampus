@@ -50,11 +50,18 @@ def render_odeme_gecmisi_pdf(
     avanslar,
     payments,
     *,
+    sozlesmeler=None,
     detailed: bool = False,
     generated_by: str = '',
 ) -> bytes:
     html_doc = build_odeme_gecmisi_html(
-        personel, egitim_yili, hakedisler, avanslar, payments, detailed=detailed,
+        personel,
+        egitim_yili,
+        hakedisler,
+        avanslar,
+        payments,
+        sozlesmeler=sozlesmeler,
+        detailed=detailed,
     )
     footer = finans_report_footer_template({'raporu_olusturan': generated_by})
     return PdfExportService.render_bytes(

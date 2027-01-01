@@ -1,4 +1,5 @@
-.page {
+.page,
+.page:global(.prs-page) {
   container: payment-approval / inline-size;
   display: grid;
   gap: 14px;
@@ -135,7 +136,8 @@
   .rowActions { grid-column: 4; }
 }
 
-:global(html[data-admin-theme="dark"]) .page {
+:global(html[data-admin-theme="dark"]) .page,
+:global(html[data-admin-theme="dark"]) .page:global(.prs-page) {
   color-scheme: dark;
   color: var(--prs-text, #eef3f9);
 }

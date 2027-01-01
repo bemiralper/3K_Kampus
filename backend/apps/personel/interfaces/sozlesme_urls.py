@@ -24,6 +24,8 @@ urlpatterns = [
     # ── Hakedişler ──
     path('hakedis/', v.api_hakedis_list_create, name='hakedis_list_create'),
     path('hakedis/stats/', v.api_hakedis_stats, name='hakedis_stats'),
+    path('hakedis/kontroller/', v.api_hakedis_kontroller, name='hakedis_kontroller'),
+    path('hakedis/liste-excel/', v.api_bordro_liste_excel, name='bordro_liste_excel'),
     path('hakedis/toplu-olustur/', v.api_hakedis_toplu_olustur, name='hakedis_toplu_olustur'),
     path('hakedis/toplu-onayla/', v.api_hakedis_toplu_onayla, name='hakedis_toplu_onayla'),
     path('hakedis/toplu-onay-geri-al/', v.api_hakedis_toplu_onay_geri_al, name='hakedis_toplu_onay_geri_al'),
@@ -34,6 +36,7 @@ urlpatterns = [
     path('hakedis/<int:pk>/odendi/', v.api_hakedis_odendi, name='hakedis_odendi'),
     path('hakedis/<int:pk>/odeme-iptal/', v.api_hakedis_odeme_iptal, name='hakedis_odeme_iptal'),
     path('hakedis/<int:pk>/ozel-ders-geri-al/', v.api_hakedis_ozel_ders_geri_al, name='hakedis_ozel_ders_geri_al'),
+    path('hakedis/<int:pk>/gecmis/', v.api_hakedis_gecmis, name='hakedis_gecmis'),
 
     # ── Avanslar ──
     path('avans/', v.api_avans_list_create, name='avans_list_create'),

@@ -4,7 +4,8 @@
    Container-query tabanlı 320px → 2560px responsive mimari
    ═══════════════════════════════════════════════════════════════════════════ */
 
-.page {
+.page,
+.page:global(.prs-page) {
   --sc-accent: var(--aura-primary, #0061a6);
   --sc-accent-soft: color-mix(in srgb, var(--sc-accent) 10%, transparent);
   --sc-accent-ring: color-mix(in srgb, var(--sc-accent) 26%, transparent);
@@ -1079,7 +1080,8 @@
 }
 
 /* ── Koyu Tema ── */
-:global(html[data-admin-theme="dark"]) .page {
+:global(html[data-admin-theme="dark"]) .page,
+:global(html[data-admin-theme="dark"]) .page:global(.prs-page) {
   color-scheme: dark;
   --sc-accent: #38bdf8;
   --sc-full: #38bdf8;

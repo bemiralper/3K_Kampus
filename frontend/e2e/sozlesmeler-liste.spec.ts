@@ -127,3 +127,49 @@ test('yeni sözleşme önce taslak kaydedilir ve aktivasyon başarısızsa mevcu
   await expect(page).toHaveURL(/\/sozlesmeler\/9\?aktivasyon=1$/);
   await expect(page.getByText(/Sözleşme taslak olarak kaydedildi/)).toBeVisible();
 });
+
+test('sözleşme düzenlemeden geri dönünce masaüstü tablo düzeni korunur', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 960 });
+  await page.route('**/api/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.includes('/auth/api/me')) return route.fulfill({ json: { authenticated: true, user: {
+      id: 1, username: 'mock', is_staff: true, is_superuser: true, role_code: 'super_admin',
+      portals: [{ code: 'admin' }], active_portal: 'admin',
+    } } });
+    if (path.includes('/legacy/kurumlar')) return route.fulfill({ json: { success: true, data: {
+      kurumlar: [{ id: 1, ad: 'Örnek', aktif_mi: true }],
+      subeler: [{ id: 1, kurum: { id: 1 }, ad: 'Merkez', aktif_mi: true }],
+      egitim_yillari: [{ id: 1, baslangic_yil: 2026, bitis_yil: 2027, aktif_mi: true }],
+    } } });
+    if (path.endsWith('/sozlesmeler/')) return route.fulfill({ json: { success: true, data: contracts } });
+    if (path.endsWith('/sozlesmeler/stats/')) return route.fulfill({ json: { success: true, data: {
+      toplam: 2, aktif: 1, taslak: 1, tur_dagilimi: { KARMA: 1, DERS_UCRETLI: 1 }, aktif_net_plan_toplami: 567000,
+    } } });
+    if (path.endsWith('/sozlesmeler/9/')) return route.fulfill({ json: { success: true, data: {
+      ...contracts[0], personel_id: 1, brut_maas: 0, sgk_gun: 30, haftalik_calisma_gun_sayisi: 5,
+      haftalik_izin_gunleri: [], maas_plani: [], mesai_saatleri: [], maddeler: [], ders_ucretleri: [],
+    } } });
+    if (path.endsWith('/sozlesmeler/helper-data/')) return route.fulfill({ json: { success: true, data: {
+      personeller: [], gorevlendirmeler: [], branslar: [],
+      sozlesme_turleri: [{ value: 'KARMA', label: 'Karma' }], sozlesme_durumlari: [], ucret_tipleri: [], ders_ucret_tipleri: [],
+    } } });
+    return route.fulfill({ json: { success: true, data: [] } });
+  });
+
+  await page.goto('/admin/personel/sozlesmeler');
+  await page.getByRole('button', { name: 'Deneme Personel düzenle' }).click();
+  await expect(page.getByRole('heading', { name: 'Sözleşme Düzenle' })).toBeVisible();
+  await page.getByRole('button', { name: 'Listeye Dön' }).click();
+  await expect(page.getByRole('heading', { name: 'Personel Sözleşmeleri' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Sayfa yolu' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Deneme Personel düzenle' })).toBeVisible();
+  const containerName = await page.locator('[class*="prs-page"]').evaluate((el) => getComputedStyle(el).containerName);
+  expect(containerName).toBe('contract-hub');
+
+  await page.getByRole('button', { name: 'Deneme Personel düzenle' }).click();
+  await expect(page.getByRole('heading', { name: 'Sözleşme Düzenle' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Personel Sözleşmeleri' })).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Sayfa yolu' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Deneme Personel düzenle' })).toBeVisible();
+});

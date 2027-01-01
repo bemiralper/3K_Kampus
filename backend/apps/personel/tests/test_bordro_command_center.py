@@ -695,3 +695,52 @@ class BordroCommandCenterTests(TestCase):
         # c2 has no future advances
         self.assertEqual(by_id[self.h2.pk]['gelecek_avans_toplam'], 0.0)
         self.assertEqual(by_id[self.h2.pk]['gelecek_avans_ozet'], [])
+
+    def test_move_advance_month_syncs_payroll_and_keeps_finance_link(self):
+        from apps.personel.domain.sozlesme_models import AvansKaydi
+
+        # Ensure c1 covers Dec 2026 & Jan 2027
+        self.c1.baslangic_tarihi = date(2026, 12, 1)
+        self.c1.save(update_fields=['baslangic_tarihi'])
+        self.h1.avans = Decimal('0.00')
+        self.h1.hesapla()
+        self.h1.save()
+        h_jan = AylikHakedis.objects.create(
+            sozlesme=self.c1, yil=2027, ay=1,
+            sabit_maas=Decimal('20000.00'), avans=Decimal('7000.00'),
+            brut_toplam=Decimal('20000.00'), net_hakedis=Decimal('13000.00'),
+            durum=HakedisDurumu.HESAPLANDI,
+        )
+        av = AvansKaydi.objects.create(
+            sozlesme=self.c1, tarih=date(2027, 1, 1), tutar=Decimal('7000.00'),
+            mahsup_yil=2027, mahsup_ay=1, aciklama='Yanlis aya yazildi',
+        )
+        prev_net = self.h1.net_hakedis
+
+        resp = self.client.put(
+            reverse('personel_sozlesme:avans_detail', args=[av.pk]),
+            data={'mahsup_yil': 2026, 'mahsup_ay': 12},
+            content_type='application/json',
+            **self.headers,
+        )
+        self.assertEqual(resp.status_code, 200)
+        self.h1.refresh_from_db()
+        h_jan.refresh_from_db()
+        self.assertEqual(self.h1.avans, Decimal('7000.00'))
+        self.assertEqual(self.h1.net_hakedis, prev_net - Decimal('7000.00'))
+        self.assertEqual(h_jan.avans, Decimal('0.00'))
+        self.assertEqual(h_jan.net_hakedis, Decimal('20000.00'))
+
+        # Verify ozel_ders_adet and ozel_ders_birim_ucret enrichment (mixed vs uniform rates)
+        BirebirHakedis.objects.filter(oturum__ogretmen=self.p1).update(
+            durum=BirebirDurum.BORDOYA_ISLENDI,
+            aylik_hakedis=self.h1,
+            birim_ucret=Decimal('800.00'),
+        )
+        list_resp = self.client.get(reverse('personel_sozlesme:hakedis_list_create'), {'yil': 2026, 'ay': 12}, **self.headers)
+        self.assertEqual(list_resp.status_code, 200)
+        by_id = {r['id']: r for r in list_resp.json()['data']}
+        self.assertEqual(by_id[self.h1.pk]['ozel_ders_adet'], 2)
+        self.assertEqual(by_id[self.h1.pk]['ozel_ders_birim_ucret'], 800.0)
+        self.assertEqual(by_id[self.h2.pk]['ozel_ders_adet'], 0)
+        self.assertIsNone(by_id[self.h2.pk]['ozel_ders_birim_ucret'])

@@ -8,6 +8,22 @@ from apps.personel.interfaces.sozlesme_api.common import (
     _serialize_hakedis_list, _serialize_sozlesme, logger,
 )
 
+def _strict_money(val, label):
+    """Para/ders adedi girdisi — geçersiz metinleri sessizce sıfırlamak yerine reddeder."""
+    from decimal import InvalidOperation
+    if isinstance(val, bool):
+        raise ValueError(f'{label} sayı olmalıdır.')
+    if val in (None, ''):
+        return Decimal('0.00')
+    try:
+        d = Decimal(str(val).strip().replace(',', '.'))
+    except (InvalidOperation, ValueError, TypeError) as exc:
+        raise ValueError(f'{label} geçerli bir sayı olmalıdır.') from exc
+    if not d.is_finite():
+        raise ValueError(f'{label} geçerli bir sayı olmalıdır.')
+    return d
+
+
 @never_cache
 @require_module_permission("personel", manage_only=True)
 @require_http_methods(['GET', 'POST'])
@@ -56,20 +72,26 @@ def api_hakedis_list_create(request):
         'sozlesme_id': sozlesme_id,
         'yil': yil,
         'ay': ay,
-        'sabit_maas': _dec(body.get('sabit_maas')),
-        'toplam_ders_saati': _dec(body.get('toplam_ders_saati')),
-        'ders_basi_ucret': _dec(body.get('ders_basi_ucret')),
-        'ders_ucreti_toplam': _dec(body.get('ders_ucreti_toplam')),
-        'prim': _dec(body.get('prim')),
-        'fazla_mesai': _dec(body.get('fazla_mesai')),
-        'ek_odeme': _dec(body.get('ek_odeme')),
-        'avans': _dec(body.get('avans')),
-        'kesintiler': _dec(body.get('kesintiler')),
-        'notlar': body.get('notlar', ''),
     }
+    # Yalnız gönderilen elle girilebilir kalemler uygulanır; gönderilmeyen alan
+    # sıfırlanmaz (önceden tüm kalemler 0 ile eziliyordu).
+    try:
+        for field, label in (
+            ('toplam_ders_saati', 'Ders adedi'),
+            ('prim', 'Prim'),
+            ('fazla_mesai', 'Fazla mesai'),
+            ('ek_odeme', 'Ek ödeme'),
+            ('kesintiler', 'Kesintiler'),
+        ):
+            if field in body and body.get(field) not in (None, ''):
+                data[field] = _strict_money(body.get(field), label)
+    except ValueError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+    if 'notlar' in body:
+        data['notlar'] = '' if body['notlar'] is None else str(body['notlar'])
 
     try:
-        hakedis = svc.create(data)
+        hakedis = svc.create(data, user=request.user)
         return JsonResponse({'success': True, 'data': _serialize_hakedis(hakedis)}, status=201)
     except ValueError as e:
         return JsonResponse({'success': False, 'error': str(e)}, status=400)
@@ -98,11 +120,20 @@ def api_hakedis_detail(request, pk):
             return json_err
 
         data = {}
-        for field in ['toplam_ders_saati', 'prim', 'fazla_mesai', 'ek_odeme', 'kesintiler']:
-            if field in body:
-                data[field] = _dec(body[field])
+        try:
+            for field, label in (
+                ('toplam_ders_saati', 'Ders adedi'),
+                ('prim', 'Prim'),
+                ('fazla_mesai', 'Fazla mesai'),
+                ('ek_odeme', 'Ek ödeme'),
+                ('kesintiler', 'Kesintiler'),
+            ):
+                if field in body:
+                    data[field] = _strict_money(body[field], label)
+        except ValueError as exc:
+            return JsonResponse({'success': False, 'error': str(exc)}, status=400)
         if 'notlar' in body:
-            data['notlar'] = body['notlar']
+            data['notlar'] = '' if body['notlar'] is None else str(body['notlar'])
 
         existing = svc.get(pk)
         if not existing:
@@ -111,7 +142,10 @@ def api_hakedis_detail(request, pk):
         if blocked:
             return blocked
 
-        hakedis, err = svc.update(pk, data)
+        hakedis, err = svc.update(
+            pk, data, user=request.user,
+            aciklama=str(body.get('duzeltme_nedeni') or '')[:500],
+        )
         if err:
             return JsonResponse({'success': False, 'error': err}, status=400)
         return JsonResponse({'success': True, 'data': _serialize_hakedis(hakedis)})
@@ -123,7 +157,7 @@ def api_hakedis_detail(request, pk):
     blocked = _reject_if_other_sube(request, existing)
     if blocked:
         return blocked
-    ok, err = svc.delete(pk)
+    ok, err = svc.delete(pk, user=request.user)
     if err:
         return JsonResponse({'success': False, 'error': err}, status=400)
     return JsonResponse({'success': True}, status=204)
@@ -138,7 +172,7 @@ def api_hakedis_onayla(request, pk):
         blocked = _reject_if_other_sube(request, existing)
         if blocked:
             return blocked
-    hakedis, err = svc.onayla(pk)
+    hakedis, err = svc.onayla(pk, user=request.user)
     if err:
         return JsonResponse({'success': False, 'error': err}, status=400)
     return JsonResponse({'success': True, 'data': _serialize_hakedis(hakedis)})
@@ -154,7 +188,7 @@ def api_hakedis_onay_geri_al(request, pk):
     blocked = _reject_if_other_sube(request, existing)
     if blocked:
         return blocked
-    hakedis, err = svc.onay_geri_al(pk)
+    hakedis, err = svc.onay_geri_al(pk, user=request.user)
     if err:
         return JsonResponse({'success': False, 'error': err}, status=400)
     return JsonResponse({'success': True, 'data': _serialize_hakedis(hakedis)})
@@ -211,7 +245,7 @@ def api_hakedis_odendi(request, pk):
             return JsonResponse({'success': False, 'error': str(exc)}, status=400)
         return JsonResponse({'success': True, 'data': _serialize_hakedis(hakedis)})
 
-    hakedis, err = svc.odendi_isaretle(pk, odeme_tarihi)
+    hakedis, err = svc.odendi_isaretle(pk, odeme_tarihi, user=request.user)
     if err:
         return JsonResponse({'success': False, 'error': err}, status=400)
     return JsonResponse({'success': True, 'data': _serialize_hakedis(hakedis)})
@@ -294,7 +328,9 @@ def api_hakedis_toplu_olustur(request):
 
     svc = HakedisService()
     try:
-        created = svc.toplu_olustur(ctx['kurum_id'], ctx['egitim_yili_id'], yil, ay, sube_id=ctx['sube_id'])
+        created = svc.toplu_olustur(
+            ctx['kurum_id'], ctx['egitim_yili_id'], yil, ay, sube_id=ctx['sube_id'], user=request.user,
+        )
     except ValueError as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=400)
     return JsonResponse({
@@ -454,7 +490,7 @@ def api_hakedis_toplu_onayla(request):
         if hid not in people:
             errors.append(f'#{hid}: Bu bordro seçili şubeye ait değil.')
             continue
-        hakedis, err = svc.onayla(hid)
+        hakedis, err = svc.onayla(hid, user=request.user)
         if err:
             errors.append(f'{people[hid] or f"Bordro #{hid}"}: {err}')
         else:
@@ -495,7 +531,7 @@ def api_hakedis_toplu_onay_geri_al(request):
         if hid not in people:
             errors.append(f'#{hid}: Bu bordro seçili şubeye ait değil.')
             continue
-        hakedis, err = svc.onay_geri_al(hid)
+        hakedis, err = svc.onay_geri_al(hid, user=request.user)
         if err:
             errors.append(f'{people[hid] or f"Bordro #{hid}"}: {err}')
         else:
@@ -590,7 +626,7 @@ def api_hakedis_toplu_odendi(request):
         if hid not in people:
             errors.append(f'#{hid}: Bu bordro seçili şubeye ait değil.')
             continue
-        hakedis, err = svc.odendi_isaretle(hid, odeme_tarihi)
+        hakedis, err = svc.odendi_isaretle(hid, odeme_tarihi, user=request.user)
         if err:
             errors.append(f'{people[hid] or f"Bordro #{hid}"}: {err}')
         else:
@@ -609,3 +645,49 @@ def api_hakedis_toplu_odendi(request):
         ),
     }, status=400 if errors else 200)
 
+
+
+@never_cache
+@require_module_permission("personel", manage_only=True)
+@require_http_methods(['GET'])
+def api_hakedis_kontroller(request):
+    """Dönem için işlem öncesi bordro kontrolleri (hata / uyarı / bilgi)."""
+    from apps.personel.application.payroll_checks import build_payroll_checks
+
+    ctx, err = _aktif_sube_ctx(request)
+    if err:
+        return err
+    try:
+        yil = _parse_int(request.GET.get('yil'), 'Yıl')
+        ay = _parse_int(request.GET.get('ay'), 'Ay')
+    except ValueError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+    if not (1 <= ay <= 12) or not (2000 <= yil <= 9999):
+        return JsonResponse({'success': False, 'error': 'Geçersiz yıl/ay.'}, status=400)
+    data = build_payroll_checks(ctx['kurum_id'], ctx['sube_id'], ctx.get('egitim_yili_id'), yil, ay)
+    return JsonResponse({'success': True, 'data': data})
+
+
+@never_cache
+@require_module_permission("personel", manage_only=True)
+@require_http_methods(['GET'])
+def api_hakedis_gecmis(request, pk):
+    """Bordronun hesap, düzeltme, onay ve ödeme geçmişi (yeniden eskiye)."""
+    from apps.personel.application.payroll_audit import serialize_islem
+    from apps.personel.domain.sozlesme_models import BordroIslemKaydi
+
+    existing = HakedisService().get(pk)
+    if not existing:
+        return JsonResponse({'success': False, 'error': 'Bordro bulunamadı.'}, status=404)
+    blocked = _reject_if_other_sube(request, existing)
+    if blocked:
+        return blocked
+    rows = (
+        BordroIslemKaydi.objects.filter(
+            Q(hakedis_id=pk)
+            | Q(hakedis__isnull=True, sozlesme_id=existing.sozlesme_id, yil=existing.yil, ay=existing.ay)
+        )
+        .select_related('kullanici')
+        .order_by('-created_at', '-id')[:200]
+    )
+    return JsonResponse({'success': True, 'data': [serialize_islem(r) for r in rows]})

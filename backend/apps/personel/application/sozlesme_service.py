@@ -553,13 +553,21 @@ class HakedisService:
                 raise ValueError(f'{label} negatif olamaz.')
 
     @transaction.atomic
-    def create(self, data):
+    def create(self, data, *, user=None):
+        from apps.personel.application.payroll_audit import (
+            BordroIslemTuru, log_bordro_islemi, snapshot,
+        )
+
         contract = (
             PersonelSozlesme.objects.select_for_update()
             .select_related('personel')
             .get(pk=data['sozlesme_id'])
         )
-        hakedis, _ = self.repo.prepare_month(contract, int(data['yil']), int(data['ay']))
+        # Toplu hazırlıkla aynı kural: feshedilen / süresi dolan sözleşmenin son çalışılan ayları hazırlanabilir.
+        hakedis, _ = self.repo.prepare_month(
+            contract, int(data['yil']), int(data['ay']),
+            allow_terminated_within_period=True, user=user,
+        )
         manual_fields = {
             key: value
             for key, value in data.items()
@@ -569,12 +577,24 @@ class HakedisService:
             }
         }
         if manual_fields:
+            # Kesinleşmiş (onaylı/ödenmiş) bordro tekil oluşturma isteğiyle ezilemez.
+            if hakedis.durum != HakedisDurumu.HESAPLANDI:
+                raise ValueError(
+                    f'{hakedis.ay:02d}/{hakedis.yil} bordrosu {hakedis.get_durum_display().lower()}; '
+                    'kalemleri değiştirmek için önce onayı geri alın.'
+                )
             self._validate_non_negative_fields(manual_fields)
+            once = snapshot(hakedis)
             hakedis = self.repo.update(hakedis.pk, manual_fields)
+            log_bordro_islemi(hakedis, BordroIslemTuru.DUZELTME, once=once, user=user)
         return hakedis
 
     @transaction.atomic
-    def update(self, pk, data):
+    def update(self, pk, data, *, user=None, aciklama=''):
+        from apps.personel.application.payroll_audit import (
+            BordroIslemTuru, log_bordro_islemi, snapshot,
+        )
+
         hakedis = self.repo.get_by_id(pk, lock=True)
         if not hakedis:
             return None, 'Hakediş bulunamadı.'
@@ -590,17 +610,60 @@ class HakedisService:
             self._validate_non_negative_fields(data)
         except ValueError as exc:
             return None, str(exc)
-        return self.repo.update(pk, data), None
+        once = snapshot(hakedis)
+        updated = self.repo.update(pk, data)
+        log_bordro_islemi(
+            updated, BordroIslemTuru.DUZELTME, once=once, user=user,
+            aciklama=str(aciklama or '').strip(),
+        )
+        return updated, None
+
+    @staticmethod
+    def _approval_blockers(hakedis):
+        """Onay öncesi kesin engeller: bayat avans ve yoklamayla uyuşmayan ders adedi.
+
+        Kesinleşen bordro sonradan kendiliğinden değişmediği için, onay anında
+        bordro kaynak kayıtlarla (avans, işlenen yoklama) aynı olmalıdır.
+        """
+        from django.db.models import Sum as _Sum
+        from apps.personel.infrastructure.sozlesme_repository import (
+            _resolve_contract_lesson_rate, load_payable_attended_lesson_stats,
+        )
+
+        avans_toplam = (
+            AvansKaydi.objects.filter(
+                sozlesme_id=hakedis.sozlesme_id, mahsup_yil=hakedis.yil, mahsup_ay=hakedis.ay,
+            ).aggregate(t=_Sum('tutar'))['t'] or Decimal('0')
+        )
+        if Decimal(hakedis.avans or 0) != Decimal(avans_toplam):
+            return (
+                f'Bordrodaki avans ({hakedis.avans:.2f} ₺) bu ayın avans kayıtlarıyla '
+                f'({avans_toplam:.2f} ₺) uyuşmuyor. Bordroyu yeniden hesaplayın.'
+            )
+        if _resolve_contract_lesson_rate(hakedis.sozlesme) > 0:
+            stat = load_payable_attended_lesson_stats([hakedis]).get(
+                hakedis.pk, {'units': Decimal('0.0'), 'has_marked': False},
+            )
+            units = Decimal(stat['units'])
+            if (units > 0 or stat['has_marked']) and units != Decimal(hakedis.toplam_ders_saati or 0):
+                return (
+                    f'Yoklamada {units.normalize():f} ücretli ders var, bordroda '
+                    f'{Decimal(hakedis.toplam_ders_saati or 0).normalize():f}. '
+                    'Bordroyu yeniden hesaplayın.'
+                )
+        return None
 
     @transaction.atomic
-    def onayla(self, pk):
+    def onayla(self, pk, *, user=None):
         hakedis = self.repo.get_by_id(pk, lock=True)
         if not hakedis:
             return None, 'Hakediş bulunamadı.'
         if hakedis.durum != HakedisDurumu.HESAPLANDI:
             return None, 'Sadece "Hesaplandı" durumundaki hakedişler onaylanabilir.'
         try:
-            self.repo.validate_contract_month(hakedis.sozlesme, hakedis.yil, hakedis.ay)
+            self.repo.validate_contract_month(
+                hakedis.sozlesme, hakedis.yil, hakedis.ay, allow_terminated_within_period=True,
+            )
         except ValueError as exc:
             return None, str(exc)
         if Decimal(hakedis.net_hakedis or 0) < Decimal('0'):
@@ -608,6 +671,9 @@ class HakedisService:
                 f'Net hakediş negatif olamaz ({hakedis.net_hakedis} ₺). '
                 'Avans ve kesintileri düzeltip bordroyu yeniden hesaplayın.'
             )
+        blocker = self._approval_blockers(hakedis)
+        if blocker:
+            return None, blocker
         from apps.ozel_ders.domain.models import BirebirDersOturumu, HakedisDurumu as BirebirDurum
         from apps.ozel_ders.services.hakedis_service import get_hakedis_cutoff_date
         contract = hakedis.sozlesme
@@ -635,10 +701,16 @@ class HakedisService:
                 f'{contract.personel.tam_ad}: {count} özel ders hakedişi bekliyor '
                 f'({total:.2f} ₺ bilinen tutar). Hakediş Takibi’nde inceleyin ve aktarın.'
             )
-        return self.repo.update(pk, {'durum': HakedisDurumu.ONAYLANDI}), None
+        from apps.personel.application.payroll_audit import (
+            BordroIslemTuru, log_bordro_islemi, snapshot,
+        )
+        once = snapshot(hakedis)
+        approved = self.repo.update(pk, {'durum': HakedisDurumu.ONAYLANDI})
+        log_bordro_islemi(approved, BordroIslemTuru.ONAY, once=once, user=user, force=True)
+        return approved, None
 
     @transaction.atomic
-    def onay_geri_al(self, pk):
+    def onay_geri_al(self, pk, *, user=None):
         """Onaylanmış ve henüz ödenmemiş bordroyu tekrar Hesaplandı yapar.
 
         Finans hareketi bu adımda yoktur. Ödenmiş kayıt önce ödeme iptaliyle
@@ -653,10 +725,16 @@ class HakedisService:
             return None, 'Yalnızca "Onaylandı" durumundaki bordronun onayı geri alınabilir.'
         if hakedis.finans_gider_id:
             return None, 'Finans kaydı bağlı bordronun onayı geri alınamaz. Önce ödemeyi iptal edin.'
-        return self.repo.update(pk, {'durum': HakedisDurumu.HESAPLANDI}), None
+        from apps.personel.application.payroll_audit import (
+            BordroIslemTuru, log_bordro_islemi, snapshot,
+        )
+        once = snapshot(hakedis)
+        reverted = self.repo.update(pk, {'durum': HakedisDurumu.HESAPLANDI})
+        log_bordro_islemi(reverted, BordroIslemTuru.ONAY_GERI_AL, once=once, user=user, force=True)
+        return reverted, None
 
     @transaction.atomic
-    def odendi_isaretle(self, pk, odeme_tarihi):
+    def odendi_isaretle(self, pk, odeme_tarihi, *, user=None):
         hakedis = self.repo.get_by_id(pk, lock=True)
         if not hakedis:
             return None, 'Hakediş bulunamadı.'
@@ -672,16 +750,25 @@ class HakedisService:
             return None, 'Ödeme tarihi zorunludur.'
         if parsed_date > timezone.localdate():
             return None, 'Ödeme tarihi gelecekte olamaz.'
-        return self.repo.update(pk, {
+        from apps.personel.application.payroll_audit import (
+            BordroIslemTuru, log_bordro_islemi, snapshot,
+        )
+        once = snapshot(hakedis)
+        paid = self.repo.update(pk, {
             'durum': HakedisDurumu.ODENDI,
             'odeme_tarihi': parsed_date,
-        }), None
+        })
+        log_bordro_islemi(
+            paid, BordroIslemTuru.ODEME, once=once, user=user, force=True,
+            aciklama='Ödendi olarak işaretlendi (finans entegrasyonu kapalı).',
+        )
+        return paid, None
 
     @transaction.atomic
-    def toplu_olustur(self, kurum_id, egitim_yili_id, yil, ay, sube_id=None):
+    def toplu_olustur(self, kurum_id, egitim_yili_id, yil, ay, sube_id=None, *, user=None):
         """Belirtilen ay ve şube için aktif sözleşmelere hakediş oluştur."""
         created = self.repo.bulk_create_for_month(
-            kurum_id, egitim_yili_id, yil, ay, sube_id=sube_id,
+            kurum_id, egitim_yili_id, yil, ay, sube_id=sube_id, user=user,
         )
         return created
 
@@ -691,7 +778,7 @@ class HakedisService:
         )
 
     @transaction.atomic
-    def delete(self, pk):
+    def delete(self, pk, *, user=None):
         hakedis = self.repo.get_by_id(pk, lock=True)
         if not hakedis:
             return False, 'Hakediş bulunamadı.'
@@ -699,6 +786,11 @@ class HakedisService:
             return False, 'Yalnızca "Hesaplandı" durumundaki bordro silinebilir.'
         if hakedis.birebir_hakedisler.exists():
             return False, 'Özel ders hakedişi bağlı bordro doğrudan silinemez.'
+        from apps.personel.application.payroll_audit import BordroIslemTuru, log_bordro_islemi
+        log_bordro_islemi(
+            hakedis, BordroIslemTuru.SILME, user=user,
+            aciklama=f'Silinen bordro neti: {hakedis.net_hakedis} ₺',
+        )
         return self.repo.delete(pk), None
 
 
@@ -725,7 +817,7 @@ class AvansService:
     def create(self, data):
         """Avans kaydı oluştur ve ilgili hakedişteki avans toplamını güncelle."""
         avans = self.repo.create(data)
-        self._sync_hakedis_avans(avans.sozlesme_id, avans.mahsup_yil, avans.mahsup_ay)
+        self._sync_hakedis_avans(avans.sozlesme_id, avans.mahsup_yil, avans.mahsup_ay, user=data.get('olusturan'))
         return avans
 
     @transaction.atomic
@@ -794,12 +886,12 @@ class AvansService:
             if data.get('olusturan') is not None:
                 row['olusturan'] = data['olusturan']
             avans = self.repo.create(row)
-            self._sync_hakedis_avans(sozlesme_id, yil, ay)
+            self._sync_hakedis_avans(sozlesme_id, yil, ay, user=data.get('olusturan'))
             created.append(avans)
         return created
 
     @transaction.atomic
-    def update(self, pk, data):
+    def update(self, pk, data, *, user=None):
         """Avans kaydını güncelle ve hakediş avans toplamını senkronize et."""
         avans = self.repo.get_by_id(pk)
         if not avans:
@@ -807,10 +899,20 @@ class AvansService:
         if avans.finans_gider_id and ('tutar' in data or 'tarih' in data):
             return None, 'Finans kaydına bağlı avansın tutarı veya tarihi değiştirilemez. Önce avansı iptal edin.'
         try:
-            self._ensure_avans_month_open(avans.sozlesme_id,avans.mahsup_yil,avans.mahsup_ay)
+            # Kaynak ay yalnız kilit açısından kontrol edilir: fesih sonrasına düşmüş taksit son aya taşınabilsin.
+            self._ensure_avans_month_open(avans.sozlesme_id,avans.mahsup_yil,avans.mahsup_ay, as_source=True)
             self._ensure_avans_month_open(data.get('sozlesme_id',avans.sozlesme_id),data.get('mahsup_yil',avans.mahsup_yil),data.get('mahsup_ay',avans.mahsup_ay))
             if 'tutar' in data and Decimal(str(data['tutar']))<=0:raise ValueError('Avans tutarı pozitif olmalıdır.')
-        except ValueError as exc:
+            hedef_yil = int(data.get('mahsup_yil', avans.mahsup_yil))
+            hedef_ay = int(data.get('mahsup_ay', avans.mahsup_ay))
+            if (hedef_yil, hedef_ay) != (avans.mahsup_yil, avans.mahsup_ay) and AvansKaydi.objects.filter(
+                grup_id=avans.grup_id, mahsup_yil=hedef_yil, mahsup_ay=hedef_ay,
+            ).exclude(pk=avans.pk).exists():
+                raise ValueError(
+                    f'Bu avans planının {hedef_ay:02d}/{hedef_yil} döneminde zaten bir taksiti var. '
+                    'Taksitleri birleştirmek için o taksitin tutarını artırıp bu taksiti silin.'
+                )
+        except (ValueError, TypeError) as exc:
             return None,str(exc)
         old_sozlesme_id = avans.sozlesme_id
         old_yil = avans.mahsup_yil
@@ -819,15 +921,15 @@ class AvansService:
         updated = self.repo.update(pk, data)
 
         # Eski ay'ı senkronize et
-        self._sync_hakedis_avans(old_sozlesme_id, old_yil, old_ay)
+        self._sync_hakedis_avans(old_sozlesme_id, old_yil, old_ay, user=user)
         # Yeni ay farklıysa onu da senkronize et
         if updated.mahsup_yil != old_yil or updated.mahsup_ay != old_ay or updated.sozlesme_id != old_sozlesme_id:
-            self._sync_hakedis_avans(updated.sozlesme_id, updated.mahsup_yil, updated.mahsup_ay)
+            self._sync_hakedis_avans(updated.sozlesme_id, updated.mahsup_yil, updated.mahsup_ay, user=user)
 
         return updated, None
 
     @transaction.atomic
-    def delete(self, pk):
+    def delete(self, pk, *, user=None):
         """Avans kaydını sil ve hakediş avans toplamını güncelle."""
         avans = self.repo.get_by_id(pk)
         if not avans:
@@ -835,24 +937,34 @@ class AvansService:
         if avans.finans_gider_id:
             return False, 'Finans kaydına bağlı avans doğrudan silinemez; avans iptal işlemini kullanın.'
         try:
-            self._ensure_avans_month_open(avans.sozlesme_id,avans.mahsup_yil,avans.mahsup_ay)
+            self._ensure_avans_month_open(avans.sozlesme_id,avans.mahsup_yil,avans.mahsup_ay, as_source=True)
         except ValueError as exc:
             return False,str(exc)
         sozlesme_id = avans.sozlesme_id
         yil = avans.mahsup_yil
         ay = avans.mahsup_ay
         self.repo.delete(pk)
-        self._sync_hakedis_avans(sozlesme_id, yil, ay)
+        self._sync_hakedis_avans(sozlesme_id, yil, ay, user=user)
         return True, None
 
-    def _ensure_avans_month_open(self, sozlesme_id, yil, ay):
+    def _ensure_avans_month_open(self, sozlesme_id, yil, ay, *, as_source=False):
+        """Avans ayının değiştirilebilir olduğunu doğrular.
+
+        - Hedef ay (yeni kayıt / taşıma hedefi): sözleşme o ay geçerli olmalı. Feshedilen veya
+          süresi dolan sözleşmenin son ayı da geçerlidir (son maaştan mahsup yapılabilsin).
+        - Kaynak ay (silme / taşımanın çıkış ayı, as_source=True): yalnız bordro kilidi aranır;
+          fesih sonrasına düşmüş taksitler böylece son aya taşınabilir veya silinebilir.
+        """
         self.hakedis_repo.month_bounds(int(yil),int(ay))
         sozlesme = (
             PersonelSozlesme.objects.select_for_update()
             .select_related('personel')
             .get(pk=sozlesme_id)
         )
-        self.hakedis_repo.validate_contract_month(sozlesme, int(yil), int(ay))
+        if not as_source:
+            self.hakedis_repo.validate_contract_month(
+                sozlesme, int(yil), int(ay), allow_terminated_within_period=True,
+            )
         hakedis = AylikHakedis.objects.select_for_update().filter(
             sozlesme_id=sozlesme_id, yil=yil, ay=ay,
         ).first()
@@ -862,19 +974,28 @@ class AvansService:
                 f'{ay:02d}/{yil} bordrosu {durum_label} olduğu için bu ayın avans kayıtları değiştirilemez.'
             )
 
-    def _sync_hakedis_avans(self, sozlesme_id, yil, ay):
+    def _sync_hakedis_avans(self, sozlesme_id, yil, ay, *, user=None):
         """
         Avans kayıtlarından toplam hesaplayıp hakediş kaydındaki avans alanını güncelle.
         Bordro satırı henüz yoksa kayıt durur; bordro oluşunca nete yansır.
         """
+        PersonelSozlesme.objects.select_for_update().only('id').filter(pk=sozlesme_id).first()
         toplam = self.repo.toplam_avans(sozlesme_id, yil, ay)
-        hakedis = AylikHakedis.objects.filter(
+        hakedis = AylikHakedis.objects.select_for_update().filter(
             sozlesme_id=sozlesme_id, yil=yil, ay=ay,
         ).first()
         if hakedis and hakedis.durum == HakedisDurumu.HESAPLANDI:
+            from apps.personel.application.payroll_audit import (
+                BordroIslemTuru, log_bordro_islemi, snapshot,
+            )
+            once = snapshot(hakedis)
             hakedis.avans = toplam
             hakedis.hesapla()
             hakedis.save()
+            log_bordro_islemi(
+                hakedis, BordroIslemTuru.AVANS, once=once, user=user,
+                aciklama='Avans kayıtları değişti; bordro mahsubu güncellendi.',
+            )
 
 
 def _add_months(year: int, month: int, delta: int) -> tuple[int, int]:

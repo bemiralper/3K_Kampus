@@ -7,6 +7,7 @@ import type {
   Sozlesme, SozlesmeFormData, SozlesmeListItem, SozlesmeStats, Hakedis, HakedisStats, HelperData,
   AvansKaydi, PersonelOdemeGecmisi, GiderKategorisi, FesihData, FesihEtkisi, FesihMeta, OzetMetrikleri,
   FinansOdemeSecenekleri, HakedisOdemePayload, TopluOdemeItemPayload,
+  BordroKontrolSonucu, BordroIslemKaydi,
 } from '../types';
 
 const BASE = '/personel/api/sozlesmeler';
@@ -139,6 +140,53 @@ export async function topluHakedisOlustur(yil: number, ay: number): Promise<ApiR
 
 export async function fetchHakedisStats(yil: number, ay: number): Promise<ApiResponse<HakedisStats>> {
   return apiGet<HakedisStats>(`${BASE}/hakedis/stats/?yil=${yil}&ay=${ay}`);
+}
+
+/** Dönem ön kontrolleri: hata / uyarı / bilgi (salt okunur). */
+export async function fetchBordroKontrolleri(
+  yil: number,
+  ay: number,
+  signal?: AbortSignal,
+): Promise<ApiResponse<BordroKontrolSonucu>> {
+  return apiGet<BordroKontrolSonucu>(`${BASE}/hakedis/kontroller/?yil=${yil}&ay=${ay}`, { signal, cache: 'no-store' });
+}
+
+/** Bordronun hesap / düzeltme / onay / ödeme geçmişi. */
+export async function fetchHakedisGecmis(id: number, signal?: AbortSignal): Promise<ApiResponse<BordroIslemKaydi[]>> {
+  return apiGet<BordroIslemKaydi[]>(`${BASE}/hakedis/${id}/gecmis/`, { signal, cache: 'no-store' });
+}
+
+/** Dönem bordro listesini tüm kalemleriyle Excel olarak indirir. */
+export async function downloadBordroListeExcel(
+  yil: number,
+  ay: number,
+  ids?: number[],
+): Promise<{ success: boolean; error?: string }> {
+  const sp = new URLSearchParams({ yil: String(yil), ay: String(ay) });
+  if (ids && ids.length > 0) sp.set('ids', ids.join(','));
+  try {
+    const res = await fetch(resolveApiUrl(`${BASE}/hakedis/liste-excel/?${sp.toString()}`), {
+      method: 'GET',
+      cache: 'no-store',
+      credentials: 'include',
+      headers: getContextHeaders(),
+    });
+    if (!res.ok) {
+      const ct = res.headers.get('content-type') || '';
+      if (ct.includes('application/json')) {
+        const json = await res.json();
+        return { success: false, error: (json.error as string) || 'Bordro listesi indirilemedi.' };
+      }
+      return { success: false, error: `Bordro listesi indirilemedi (${res.status})` };
+    }
+    const blob = await res.blob();
+    if (!blob.size) return { success: false, error: 'Excel dosyası boş.' };
+    const { downloadBlob } = await import('@/lib/download-file');
+    downloadBlob(blob, `maas_bordrosu_${ay}_${yil}.xlsx`);
+    return { success: true };
+  } catch {
+    return { success: false, error: 'Ağ bağlantısı kurulamadı. Bağlantınızı kontrol edip tekrar deneyin.' };
+  }
 }
 
 // ── Raporlar ──
@@ -388,5 +436,5 @@ export async function fetchGiderKategorileri(): Promise<ApiResponse<GiderKategor
 }
 
 export async function fetchFinansOdemeSecenekleri(signal?: AbortSignal): Promise<ApiResponse<FinansOdemeSecenekleri>> {
-  return apiGet<FinansOdemeSecenekleri>(`${BASE}/finans/odeme-secenekleri/`, { signal });
+  return apiGet<FinansOdemeSecenekleri>(`${BASE}/finans/odeme-secenekleri/`, { signal, cache: 'no-store' });
 }

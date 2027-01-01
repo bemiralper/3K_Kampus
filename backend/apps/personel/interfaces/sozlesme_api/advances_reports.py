@@ -2,7 +2,7 @@
 from apps.personel.interfaces.sozlesme_api.common import *  # noqa: F401,F403
 
 from apps.personel.interfaces.sozlesme_api.common import (
-    _AY_ADLARI, _aktif_sube_ctx, _ay_adi, _ctx, _dec, _guard_contract,
+    _AY_ADLARI, _aktif_sube_ctx, _ay_adi, _brans_gorev, _ctx, _dec, _guard_contract,
     _guard_contract_update, _parse_int, _parse_json_dict, _personel_iban_fields,
     _reject_if_other_sube, _serialize_avans, _serialize_hakedis,
     _serialize_hakedis_list, _serialize_sozlesme, logger,
@@ -352,16 +352,29 @@ def api_avans_detail(request, pk):
         except ValueError as exc:
             return JsonResponse({'success': False, 'error': str(exc)}, status=400)
 
-        updated, err = svc.update(pk, data)
+        updated, err = svc.update(pk, data, user=request.user)
         if err:
             return JsonResponse({'success': False, 'error': err}, status=400)
         return JsonResponse({'success': True, 'data': _serialize_avans(updated)})
 
     # DELETE
-    ok, err = svc.delete(pk)
+    ok, err = svc.delete(pk, user=request.user)
     if err:
         return JsonResponse({'success': False, 'error': err}, status=400)
     return JsonResponse({'success': True}, status=204)
+
+def _load_personel_contracts_for_ctx(personel_id, ctx):
+    return list(
+        PersonelSozlesme.objects.filter(
+            personel_id=personel_id,
+            kurum_id=ctx['kurum_id'],
+            sube_id=ctx['sube_id'],
+            egitim_yili_id=ctx['egitim_yili_id'],
+        )
+        .select_related('sube', 'gorevlendirme__brans', 'gorevlendirme__rol')
+        .order_by('-baslangic_tarihi', '-id')
+    )
+
 
 def _load_personel_odeme_gecmisi(request, personel_id):
     """Seçili şube ve eğitim yılındaki ödeme geçmişi."""
@@ -375,7 +388,7 @@ def _load_personel_odeme_gecmisi(request, personel_id):
     sube_id = ctx['sube_id']
     ey_id = ctx['egitim_yili_id']
 
-    personel = Personel.objects.filter(pk=personel_id, kurum_id=kurum_id).first()
+    personel = Personel.objects.select_related('sube', 'kurum').filter(pk=personel_id, kurum_id=kurum_id).first()
     if not personel:
         return None, JsonResponse({'success': False, 'error': 'Personel bulunamadı.'}, status=404)
 
@@ -388,7 +401,7 @@ def _load_personel_odeme_gecmisi(request, personel_id):
     hakedisler = list(
         AylikHakedis.objects.filter(sozlesme__in=contracts)
         .exclude(durum=HakedisDurumu.IPTAL)
-        .select_related('sozlesme', 'sozlesme__personel')
+        .select_related('sozlesme', 'sozlesme__personel', 'sozlesme__sube')
         .order_by('-yil', '-ay', '-id')
     )
     avanslar = list(AvansService().list_for_personel(personel_id, kurum_id).filter(
@@ -402,15 +415,80 @@ def _load_personel_odeme_gecmisi(request, personel_id):
 @require_module_permission("personel", manage_only=True)
 @require_http_methods(['GET'])
 def api_personel_odeme_gecmisi(request, personel_id):
+    from apps.personel.application.iban import normalize_tr_iban, validate_tr_iban
+    from apps.personel.domain.models import PersonelGorevlendirme
+
     records, err = _load_personel_odeme_gecmisi(request, personel_id)
     if err:
         return err
-    _, personel, hakedisler, avanslar = records
+    ctx, personel, hakedisler, avanslar = records
+    contracts = _load_personel_contracts_for_ctx(personel_id, ctx)
+
     odenen = [h for h in hakedisler if h.durum == HakedisDurumu.ODENDI]
-    odenecek = sum(
-        h.net_hakedis for h in hakedisler
+    bekleyen = [
+        h for h in hakedisler
         if h.durum in (HakedisDurumu.HESAPLANDI, HakedisDurumu.ONAYLANDI) and h.net_hakedis > 0
-    )
+    ]
+    odenecek = sum((h.net_hakedis for h in bekleyen), Decimal('0'))
+
+    hakedis_by_period = {(h.sozlesme_id, h.yil, h.ay): h for h in hakedisler}
+    avans_rows = []
+    for a in avanslar:
+        item = _serialize_avans(a)
+        hk = hakedis_by_period.get((a.sozlesme_id, a.mahsup_yil, a.mahsup_ay))
+        item['mahsup_durum'] = hk.durum if hk else None
+        item['mahsup_durum_display'] = hk.get_durum_display() if hk else ''
+        item['mahsup_kilitli'] = bool(hk and hk.durum != HakedisDurumu.HESAPLANDI)
+        avans_rows.append(item)
+
+    sozlesme_rows = []
+    primary_brans = ''
+    primary_gorev = ''
+    for c in contracts:
+        c_brans, c_gorev = _brans_gorev(c)
+        if c.durum == SozlesmeDurumu.AKTIF or (not primary_brans and not primary_gorev):
+            primary_brans = primary_brans or c_brans
+            primary_gorev = primary_gorev or c_gorev
+        sozlesme_rows.append({
+            'id': c.id,
+            'sozlesme_no': c.sozlesme_no or '',
+            'sozlesme_turu': c.sozlesme_turu,
+            'sozlesme_turu_display': c.get_sozlesme_turu_display(),
+            'durum': c.durum,
+            'durum_display': c.get_durum_display(),
+            'baslangic_tarihi': c.baslangic_tarihi.isoformat() if c.baslangic_tarihi else None,
+            'bitis_tarihi': c.bitis_tarihi.isoformat() if c.bitis_tarihi else None,
+            'net_maas': float(c.net_maas or 0),
+            'ders_ucreti_aktif': bool(c.ders_ucreti_aktif),
+            'ders_birim_ucret': float(c.ders_birim_ucret or 0),
+            'ders_ucret_tipi': c.ders_ucret_tipi or '',
+            'brans': c_brans,
+            'gorev': c_gorev,
+        })
+
+    if not primary_brans and not primary_gorev:
+        assign = (
+            PersonelGorevlendirme.objects.filter(
+                personel_id=personel.id,
+                kurum_id=ctx['kurum_id'],
+                egitim_yili_id=ctx['egitim_yili_id'],
+                aktif_mi=True,
+            )
+            .filter(Q(gorev_sube_id=ctx['sube_id']) | Q(gorev_sube_id__isnull=True))
+            .select_related('brans', 'rol')
+            .first()
+        )
+        if assign:
+            primary_brans = assign.brans.ad if assign.brans_id else ''
+            primary_gorev = assign.rol.name if assign.rol_id else ''
+
+    formatted_iban, iban_holder = _personel_iban_fields(personel)
+    compact_iban = normalize_tr_iban(personel.iban or '')
+    iban_valid = bool(compact_iban) and validate_tr_iban(compact_iban) is None
+
+    toplam_avans_mahsup = sum((Decimal(h.avans or 0) for h in hakedisler), Decimal('0'))
+    toplam_verilen_avans = sum((Decimal(a.tutar or 0) for a in avanslar), Decimal('0'))
+    kalan_avans = max(Decimal('0'), toplam_verilen_avans - toplam_avans_mahsup)
 
     return JsonResponse({
         'success': True,
@@ -421,19 +499,34 @@ def api_personel_odeme_gecmisi(request, personel_id):
                 'soyad': personel.soyad,
                 'tam_ad': personel.tam_ad,
                 'fotograf': personel.fotograf.url if personel.fotograf else None,
+                'aktif_mi': bool(personel.aktif_mi),
+                'brans': primary_brans,
+                'gorev': primary_gorev,
+                'sube_ad': contracts[0].sube.ad if contracts and contracts[0].sube else (personel.sube.ad if personel.sube else ''),
+                'iban': formatted_iban,
+                'iban_sahibi': iban_holder,
+                'eksik_iban': not iban_valid,
             },
+            'sozlesmeler': sozlesme_rows,
             'hakedisler': _serialize_hakedis_list(hakedisler),
-            'avanslar': [_serialize_avans(a) for a in avanslar],
+            'avanslar': avans_rows,
             'ozet': {
                 'toplam_ay': len(hakedisler),
-                'toplam_brut': float(sum(h.brut_toplam for h in hakedisler)),
-                'toplam_net': float(sum(h.net_hakedis for h in hakedisler)),
-                'toplam_ders_saat': float(sum(h.toplam_ders_saati for h in hakedisler)),
-                'toplam_avans': float(sum(h.avans for h in hakedisler)),
-                'toplam_verilen_avans': float(sum(a.tutar for a in avanslar)),
-                'toplam_odenen': float(sum(h.net_hakedis for h in odenen)),
+                'toplam_brut': float(sum((h.brut_toplam for h in hakedisler), Decimal('0'))),
+                'toplam_net': float(sum((h.net_hakedis for h in hakedisler), Decimal('0'))),
+                'toplam_ders_saat': float(sum((h.toplam_ders_saati for h in hakedisler), Decimal('0'))),
+                'toplam_sabit_maas': float(sum((h.sabit_maas for h in hakedisler), Decimal('0'))),
+                'toplam_ders_ucreti': float(sum((h.ders_ucreti_toplam for h in hakedisler), Decimal('0'))),
+                'toplam_ozel_ders': float(sum((h.ozel_ders_hakedis_toplam for h in hakedisler), Decimal('0'))),
+                'toplam_ek_kazanc': float(sum((h.prim + h.fazla_mesai + h.ek_odeme for h in hakedisler), Decimal('0'))),
+                'toplam_kesinti': float(sum((h.kesintiler for h in hakedisler), Decimal('0'))),
+                'toplam_avans': float(toplam_avans_mahsup),
+                'toplam_verilen_avans': float(toplam_verilen_avans),
+                'kalan_avans': float(kalan_avans),
+                'toplam_odenen': float(sum((h.net_hakedis for h in odenen), Decimal('0'))),
                 'toplam_odenecek': float(odenecek),
                 'odenen_ay': len(odenen),
+                'bekleyen_ay': len(bekleyen),
             },
         },
     })

@@ -8,7 +8,7 @@ def active_lesson_contract(personel_id, day, kurum_id, sube_id, egitim_yili_id=N
     qs = PersonelSozlesme.objects.filter(
         personel_id=personel_id,
         kurum_id=kurum_id,
-        durum__in=(SozlesmeDurumu.AKTIF, SozlesmeDurumu.FESHEDILDI),
+        durum__in=(SozlesmeDurumu.AKTIF, SozlesmeDurumu.FESHEDILDI, SozlesmeDurumu.SURESI_DOLMU),
         baslangic_tarihi__lte=day,
     ).filter(
         Q(fesih_tarihi__isnull=True, bitis_tarihi__gte=day)

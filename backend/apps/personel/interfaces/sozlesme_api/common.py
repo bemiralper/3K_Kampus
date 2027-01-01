@@ -14,7 +14,7 @@ from django.contrib.auth.decorators import login_required
 from shared.permissions import require_module_permission
 
 from django.db import transaction
-from django.db.models import Sum, Count, F, Q
+from django.db.models import Sum, Count, Min, Max, F, Q
 
 from apps.personel.interfaces.sozlesme_serializers import (
     serialize_sozlesme,
@@ -153,8 +153,9 @@ def _load_payroll_enrichments(rows):
     planned_by_row = {}
     attended_by_row = {}
     future_avans_by_row = {}
+    ozel_summary_by_row = {}
     if not rows:
-        return pending_by_key, planned_by_row, attended_by_row, future_avans_by_row
+        return pending_by_key, planned_by_row, attended_by_row, future_avans_by_row, ozel_summary_by_row
 
     # 1) Bekleyen özel dersler (şube + eğitim yılı + yıl + ay + öğretmen bazında toplu sorgu)
     periods = {(h.yil, h.ay) for h in rows}
@@ -250,8 +251,11 @@ def _load_payroll_enrichments(rows):
             cur += timedelta(days=1)
         planned_by_row[h.pk] = float(total_slots)
 
-    from apps.personel.infrastructure.sozlesme_repository import load_payable_attended_lesson_counts
-    attended_by_row = load_payable_attended_lesson_counts(rows)
+    from apps.personel.infrastructure.sozlesme_repository import load_payable_attended_lesson_stats
+    attended_by_row = {
+        pk: {'units': float(stat['units']), 'has_marked': bool(stat['has_marked'])}
+        for pk, stat in load_payable_attended_lesson_stats(rows).items()
+    }
 
     # 3) Gelecek aylara mahsuplu avanslar (tek sorgu — N+1 yok)
     sozlesme_ids = {h.sozlesme_id for h in rows if h.sozlesme_id}
@@ -281,23 +285,105 @@ def _load_payroll_enrichments(rows):
         total_future = round(sum(item['tutar'] for item in entries), 2)
         future_avans_by_row[h.pk] = (total_future, entries)
 
-    return pending_by_key, planned_by_row, attended_by_row, future_avans_by_row
+    # 4) Bordroya işlenen özel ders adedi ve birim ücret özeti (tek sorgu — N+1 yok)
+    from apps.ozel_ders.domain.models import BirebirHakedis
+    row_ids = [h.pk for h in rows if h.pk]
+    if row_ids:
+        for o_row in (
+            BirebirHakedis.objects
+            .filter(aylik_hakedis_id__in=row_ids, durum=BirebirDurum.BORDOYA_ISLENDI)
+            .values('aylik_hakedis_id')
+            .annotate(
+                adet=Count('id'),
+                min_ucret=Min('birim_ucret'),
+                max_ucret=Max('birim_ucret'),
+            )
+        ):
+            min_u = float(o_row['min_ucret']) if o_row['min_ucret'] is not None else 0.0
+            max_u = float(o_row['max_ucret']) if o_row['max_ucret'] is not None else 0.0
+            ozel_summary_by_row[o_row['aylik_hakedis_id']] = {
+                'adet': int(o_row['adet'] or 0),
+                'birim_ucret': round(min_u, 2) if min_u > 0 and abs(max_u - min_u) < 0.01 else None,
+            }
+
+    return pending_by_key, planned_by_row, attended_by_row, future_avans_by_row, ozel_summary_by_row
 
 
-def _serialize_hakedis(h, odeme_hesaplari=None, enrich=None):
+def _load_devreden(rows):
+    """Önceki dönemlerden ödenmemiş (Hesaplandı/Onaylandı, net > 0) bordro tutarı.
+
+    Kişi + kurum + şube bazlıdır; eski eğitim yılı veya feshedilmiş sözleşmeden
+    kalan borcu da kapsar. Tek sorgu — N+1 yok.
+    """
+    result = {}
+    rows = [h for h in rows if h.pk]
+    if not rows:
+        return result
+    personel_ids = {h.sozlesme.personel_id for h in rows}
+    kurum_ids = {h.sozlesme.kurum_id for h in rows}
+    sube_ids = {h.sozlesme.sube_id for h in rows}
+    max_period = max((h.yil, h.ay) for h in rows)
+    open_by_key = {}
+    for pid, kid, sid, yil, ay, net in AylikHakedis.objects.filter(
+        sozlesme__personel_id__in=personel_ids,
+        sozlesme__kurum_id__in=kurum_ids,
+        sozlesme__sube_id__in=sube_ids,
+        durum__in=(HakedisDurumu.HESAPLANDI, HakedisDurumu.ONAYLANDI),
+        net_hakedis__gt=0,
+        yil__lte=max_period[0],
+    ).values_list(
+        'sozlesme__personel_id', 'sozlesme__kurum_id', 'sozlesme__sube_id',
+        'yil', 'ay', 'net_hakedis',
+    ):
+        open_by_key.setdefault((pid, kid, sid), []).append(((yil, ay), Decimal(net)))
+    for h in rows:
+        key = (h.sozlesme.personel_id, h.sozlesme.kurum_id, h.sozlesme.sube_id)
+        earlier = [net for period, net in open_by_key.get(key, ()) if period < (h.yil, h.ay)]
+        tutar = sum(earlier, Decimal('0'))
+        result[h.pk] = (float(tutar.quantize(Decimal('0.01'))), len(earlier))
+    return result
+
+
+def _odeme_durumu(h):
+    if h.durum == HakedisDurumu.ODENDI:
+        return 'ODENDI', 'Ödendi'
+    if h.durum == HakedisDurumu.IPTAL:
+        return 'IPTAL', 'İptal'
+    if Decimal(h.net_hakedis or 0) <= 0:
+        return 'ODEME_YOK', 'Ödeme yok'
+    return 'BEKLIYOR', 'Ödenmedi'
+
+
+def _brans_gorev(sozlesme):
+    gorevlendirme = getattr(sozlesme, 'gorevlendirme', None) if sozlesme.gorevlendirme_id else None
+    brans = (sozlesme.brans_snapshot or '').strip()
+    gorev = (sozlesme.gorev_snapshot or '').strip()
+    if gorevlendirme is not None:
+        if not brans and gorevlendirme.brans_id:
+            brans = gorevlendirme.brans.ad
+        if not gorev and gorevlendirme.rol_id:
+            gorev = gorevlendirme.rol.name
+    return brans, gorev
+
+
+def _serialize_hakedis(h, odeme_hesaplari=None, enrich=None, devreden=None):
     """Hakediş → dict. Liste çağrıları hesap satırlarını ve ek özetleri önceden yükler."""
     import calendar
+    if devreden is None:
+        devreden = _load_devreden([h]).get(h.pk, (0.0, 0))
     if odeme_hesaplari is None:
         from apps.personel.application.payroll_finance_service import load_odeme_hesaplari
         odeme_hesaplari = load_odeme_hesaplari([h]).get(h.pk, []) if h.finans_gider_id else []
     if enrich is None:
-        pending_map, planned_map, attended_map, future_avans_map = _load_payroll_enrichments([h])
+        pending_map, planned_map, attended_map, future_avans_map, ozel_map = _load_payroll_enrichments([h])
         pending = pending_map.get((h.sozlesme.sube_id, h.sozlesme.egitim_yili_id, h.sozlesme.personel_id, h.yil, h.ay))
         planned_hours = planned_map.get(h.pk, 0.0)
-        attended_hours = float(attended_map.get(h.pk, 0) or 0)
+        attended_stat = attended_map.get(h.pk) or {'units': 0.0, 'has_marked': False}
         future_avans_total, future_avans_list = future_avans_map.get(h.pk, (0.0, []))
+        ozel_summary = ozel_map.get(h.pk) or {'adet': 0, 'birim_ucret': None}
     else:
-        pending, planned_hours, attended_hours, future_avans_total, future_avans_list = enrich
+        pending, planned_hours, attended_stat, future_avans_total, future_avans_list, ozel_summary = enrich
+    attended_hours = float(attended_stat.get('units') or 0)
     personel = h.sozlesme.personel
     personel_iban, personel_iban_sahibi = _personel_iban_fields(personel)
     m_start = date(h.yil, h.ay, 1)
@@ -308,12 +394,25 @@ def _serialize_hakedis(h, odeme_hesaplari=None, enrich=None):
         (c_start and m_start < c_start <= m_end)
         or (c_end and m_start <= c_end < m_end)
     )
+    brans, gorev = _brans_gorev(h.sozlesme)
+    odeme_durumu, odeme_durumu_display = _odeme_durumu(h)
+    net = float(h.net_hakedis)
     return {
         'id': h.id,
         'sozlesme_id': h.sozlesme_id,
         'personel_ad': personel.tam_ad,
         'personel_aktif': personel.aktif_mi,
         'personel_id': h.sozlesme.personel_id,
+        'brans': brans,
+        'gorev': gorev,
+        'odeme_durumu': odeme_durumu,
+        'odeme_durumu_display': odeme_durumu_display,
+        'odenen_tutar': net if odeme_durumu == 'ODENDI' else 0.0,
+        'kalan_tutar': net if odeme_durumu == 'BEKLIYOR' else 0.0,
+        'devreden_tutar': devreden[0],
+        'devreden_adet': devreden[1],
+        'finans_bagli': bool(h.finans_gider_id),
+        'updated_at': h.updated_at.isoformat() if getattr(h, 'updated_at', None) else None,
         'personel_iban': personel_iban,
         'personel_iban_sahibi': personel_iban_sahibi,
         'eksik_iban': not bool(personel_iban),
@@ -329,10 +428,14 @@ def _serialize_hakedis(h, odeme_hesaplari=None, enrich=None):
         'sabit_maas': float(h.sabit_maas),
         'toplam_ders_saati': float(h.toplam_ders_saati),
         'yoklama_ders_saati': attended_hours,
+        # En az bir yoklama kararı var mı (0 ücretli ders olsa da ders adedi yoklamadan gelir)
+        'yoklama_isaretli': bool(attended_stat.get('has_marked')),
         'planlanan_ders_saati': planned_hours,
         'ders_basi_ucret': float(h.ders_basi_ucret),
         'ders_ucreti_toplam': float(h.ders_ucreti_toplam),
         'ozel_ders_hakedis_toplam': float(getattr(h, 'ozel_ders_hakedis_toplam', 0) or 0),
+        'ozel_ders_adet': int(ozel_summary.get('adet') or 0),
+        'ozel_ders_birim_ucret': ozel_summary.get('birim_ucret'),
         'bekleyen_ozel_ders': pending or {
             'onayli_adet': 0, 'onayli_tutar': 0.0, 'taslak_adet': 0, 'inceleme_adet': 0,
         },
@@ -357,9 +460,16 @@ def _serialize_hakedis(h, odeme_hesaplari=None, enrich=None):
 def _serialize_hakedis_list(rows):
     from apps.personel.application.payroll_finance_service import load_odeme_hesaplari
 
+    from django.db.models import prefetch_related_objects
+
     rows = list(rows)
+    # Branş/görev ve sözleşme ilişkileri tek seferde (her çağıran select_related yapmayabilir).
+    prefetch_related_objects(
+        rows, 'sozlesme__personel', 'sozlesme__gorevlendirme__brans', 'sozlesme__gorevlendirme__rol',
+    )
     hesaplar = load_odeme_hesaplari(rows)
-    pending_map, planned_map, attended_map, future_avans_map = _load_payroll_enrichments(rows)
+    devreden_map = _load_devreden(rows)
+    pending_map, planned_map, attended_map, future_avans_map, ozel_map = _load_payroll_enrichments(rows)
     return [
         _serialize_hakedis(
             h,
@@ -367,9 +477,11 @@ def _serialize_hakedis_list(rows):
             (
                 pending_map.get((h.sozlesme.sube_id, h.sozlesme.egitim_yili_id, h.sozlesme.personel_id, h.yil, h.ay)),
                 planned_map.get(h.pk, 0.0),
-                float(attended_map.get(h.pk, 0) or 0),
+                attended_map.get(h.pk) or {'units': 0.0, 'has_marked': False},
                 *future_avans_map.get(h.pk, (0.0, [])),
+                ozel_map.get(h.pk) or {'adet': 0, 'birim_ucret': None},
             ),
+            devreden_map.get(h.pk, (0.0, 0)),
         )
         for h in rows
     ]

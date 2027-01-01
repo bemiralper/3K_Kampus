@@ -16,8 +16,9 @@ export const AY_KISA: Record<number, string> = {
   7: 'Tem', 8: 'Ağu', 9: 'Eyl', 10: 'Eki', 11: 'Kas', 12: 'Ara',
 };
 
+/** Sayfa genelinde tek terim: taslak bordro "Hazırlıkta" olarak gösterilir (sistem kodu HESAPLANDI). */
 export const DURUM_AD: Record<string, string> = {
-  HESAPLANDI: 'Hesaplandı',
+  HESAPLANDI: 'Hazırlıkta',
   ONAYLANDI: 'Onaylandı',
   ODENDI: 'Ödendi',
   IPTAL: 'İptal',

@@ -6,19 +6,71 @@ documentFixture.text('Bordro', 20, 20);
 const pdfBody = Buffer.from(documentFixture.output('arraybuffer'));
 
 const data = {
-  personel: { id: 1, ad: 'Deneme', soyad: 'Personel', tam_ad: 'Deneme Personel' },
-  hakedisler: [
-    { id: 1, ay: 12, yil: 2026, durum: 'ODENDI', durum_display: 'Ödendi', brut_toplam: 5000, net_hakedis: 4500, sabit_maas: 5000, avans: 500,
-      odeme_tarihi: '2026-12-06', prim: 0, fazla_mesai: 0, ek_odeme: 0, kesintiler: 0, toplam_ders_saati: 0, ders_ucreti_toplam: 0 },
-    { id: 2, ay: 11, yil: 2026, durum: 'HESAPLANDI', durum_display: 'Hesaplandı', brut_toplam: 1000, net_hakedis: 1000 },
+  personel: {
+    id: 1,
+    ad: 'Deneme',
+    soyad: 'Personel',
+    tam_ad: 'Deneme Personel',
+    aktif_mi: true,
+    brans: 'Matematik',
+    gorev: 'Öğretmen',
+    sube_ad: 'Merkez Şube',
+    iban: 'TR33 0006 1005 1978 6457 8413 26',
+    iban_sahibi: 'Deneme Personel',
+    eksik_iban: false,
+  },
+  sozlesmeler: [
+    {
+      id: 42,
+      sozlesme_no: 'SZ-2026-042',
+      sozlesme_turu: 'KARMA',
+      sozlesme_turu_display: 'Karma (Maaş + Ders Ücreti)',
+      durum: 'AKTIF',
+      durum_display: 'Aktif',
+      baslangic_tarihi: '2026-09-01',
+      bitis_tarihi: '2027-06-30',
+      net_maas: 35000,
+      ders_ucreti_aktif: true,
+      ders_birim_ucret: 500,
+      ders_ucret_tipi: 'SAAT_BASI',
+      brans: 'Matematik',
+      gorev: 'Öğretmen',
+    },
   ],
-  avanslar: [{ id: 1, tarih: '2026-12-01', mahsup_ay: 12, mahsup_yil: 2026, tutar: 500 }],
-  ozet: { toplam_ay: 2, odenen_ay: 1, toplam_odenen: 4500, toplam_odenecek: 1000, toplam_verilen_avans: 500,
-    toplam_avans: 500, toplam_brut: 6000, toplam_net: 5500, toplam_ders_saat: 0 },
+  hakedisler: [
+    {
+      id: 1, ay: 12, yil: 2026, durum: 'ODENDI', durum_display: 'Ödendi',
+      brut_toplam: 37500, net_hakedis: 35000, sabit_maas: 35000, avans: 2500,
+      odeme_tarihi: '2026-12-31', prim: 0, fazla_mesai: 0, ek_odeme: 2500, kesintiler: 0,
+      toplam_ders_saati: 0, ders_ucreti_toplam: 0, ozel_ders_hakedis_toplam: 0,
+      odeme_hesaplari: [
+        { hesap_ad: 'Denizbank', hesap_turu: 'banka', hesap_turu_ad: 'Banka', yontem_ad: 'Havale / EFT', tutar: 35000 },
+      ],
+    },
+    {
+      id: 2, ay: 11, yil: 2026, durum: 'HESAPLANDI', durum_display: 'Hesaplandı',
+      brut_toplam: 35000, net_hakedis: 35000, sabit_maas: 35000,
+      avans: 0, kesintiler: 0, toplam_ders_saati: 0, ders_ucreti_toplam: 0,
+    },
+  ],
+  avanslar: [
+    {
+      id: 1, tarih: '2026-12-01', mahsup_ay: 12, mahsup_yil: 2026, tutar: 2500,
+      aciklama: 'Aralık avansı', mahsup_durum: 'ODENDI', mahsup_durum_display: 'Ödendi',
+    },
+  ],
+  ozet: {
+    toplam_ay: 2, odenen_ay: 1, bekleyen_ay: 1,
+    toplam_odenen: 35000, toplam_odenecek: 35000,
+    toplam_verilen_avans: 2500, toplam_avans: 2500, kalan_avans: 0,
+    toplam_brut: 72500, toplam_net: 70000, toplam_ders_saat: 0,
+    toplam_sabit_maas: 70000, toplam_ders_ucreti: 0, toplam_ozel_ders: 0,
+    toplam_ek_kazanc: 2500, toplam_kesinti: 0,
+  },
 };
 
 for (const width of [390, 820, 1440]) {
-  test(`ödeme geçmişi, filtreler ve PDF akışı (${width}px)`, async ({ page }) => {
+  test(`ödeme geçmişi, filtreler, koyu tema ve PDF akışı (${width}px)`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 });
     await page.route('**/api/**', async (route) => {
       const path = new URL(route.request().url()).pathname;
@@ -54,18 +106,28 @@ for (const width of [390, 820, 1440]) {
     await page.goto('/admin/personel/sozlesmeler/personel-detay/1');
     const history = page.getByRole('region', { name: 'Ödeme Geçmişi' });
     await expect(history).toBeVisible();
+    await expect(history.getByText('Matematik · Öğretmen')).toBeVisible();
+    await expect(history.getByRole('link', { name: /SZ-2026-042/ })).toBeVisible();
+    await expect(history.getByRole('region', { name: 'Dönem ödeme bilançosu' })).toContainText('%50 ödendi');
     expect(await history.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-    await history.getByRole('combobox', { name: 'Bordro durumu' }).click();
+
+    // AuraSelect durum filtresi
+    await history.getByRole('button', { name: /Bordro durumu/i }).click();
     await page.getByRole('option', { name: 'Ödendi', exact: true }).click();
     await expect(history.getByRole('button', { name: /Kasım 2026/ })).toHaveCount(0);
+
+    // Özet ve Detaylı PDF indirme
     const historyDownload = page.waitForEvent('download');
     await history.getByRole('button', { name: 'Özet PDF indir' }).click();
     expect((await historyDownload).suggestedFilename()).toBe('odeme_gecmisi.pdf');
     const detailedDownload = page.waitForEvent('download');
     await history.getByRole('button', { name: 'Detaylı PDF indir' }).click();
     expect((await detailedDownload).suggestedFilename()).toBe('odeme_gecmisi_detay.pdf');
+
+    // Satır dökümü + tekil Bordro PDF önizleme modalı
     await history.getByRole('button', { name: /Aralık 2026/ }).click();
     await expect(history.getByText('Avans mahsubu', { exact: true })).toBeVisible();
+    await expect(history.getByRole('link', { name: /Dönem bordrosuna git/ })).toBeVisible();
     await history.getByRole('button', { name: 'Bordro PDF' }).click();
 
     const dialog = page.getByRole('dialog', { name: 'Aralık 2026 bordrosu' });
@@ -77,7 +139,9 @@ for (const width of [390, 820, 1440]) {
     await page.keyboard.press('Escape');
     await expect(dialog).toHaveCount(0);
 
-    await history.getByRole('button', { name: /Avanslar/ }).click();
+    // Avanslar sekmesi (WAI-ARIA role="tab")
+    await history.getByRole('tab', { name: /Avanslar/ }).click();
     await expect(history.getByText('Mahsup dönemi · Aralık 2026')).toBeVisible();
+    await expect(history.getByText('Aralık avansı')).toBeVisible();
   });
 }

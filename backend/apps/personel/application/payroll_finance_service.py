@@ -44,6 +44,11 @@ from apps.personel.domain.sozlesme_models import (
     PersonelSozlesme,
 )
 from apps.sube.domain.models import Sube
+from apps.personel.application.payroll_audit import (
+    BordroIslemTuru,
+    log_bordro_islemi,
+    snapshot as _bordro_snapshot,
+)
 from shared.permissions import user_has_any_permission, user_has_module_permission
 
 PERSONEL_MAAS_CARI_KODU = 'PERSONEL_MAAS'
@@ -511,10 +516,15 @@ def _pay_locked_hakedis(
             f'#{hakedis.pk}: Net hakediş negatif olamaz ({net_tutar} ₺). '
             'Avans ve kesintileri düzeltip bordroyu yeniden hesaplayın.'
         )
+    once = _bordro_snapshot(hakedis)
     if net_tutar == _ZERO:
         hakedis.durum = HakedisDurumu.ODENDI
         hakedis.odeme_tarihi = odeme_tarihi
         hakedis.save(update_fields=['durum', 'odeme_tarihi', 'updated_at'])
+        log_bordro_islemi(
+            hakedis, BordroIslemTuru.ODEME, once=once, user=user, force=True,
+            aciklama='Net 0 ₺; finans çıkışı olmadan kapatıldı.',
+        )
         FinansAuditService.log(
             kurum_id=ctx['kurum_id'],
             sube_id=ctx['sube_id'],
@@ -542,6 +552,10 @@ def _pay_locked_hakedis(
         hakedis.durum = HakedisDurumu.ODENDI
         hakedis.odeme_tarihi = odeme_tarihi
         hakedis.save(update_fields=['durum', 'odeme_tarihi', 'updated_at'])
+        log_bordro_islemi(
+            hakedis, BordroIslemTuru.ODEME, once=once, user=user, force=True,
+            aciklama=f'Finans kaydı olmadan kapatıldı — {neden}',
+        )
         FinansAuditService.log(
             kurum_id=ctx['kurum_id'],
             sube_id=ctx['sube_id'],
@@ -598,6 +612,10 @@ def _pay_locked_hakedis(
     hakedis.durum = HakedisDurumu.ODENDI
     hakedis.odeme_tarihi = odeme_tarihi
     hakedis.save(update_fields=['finans_gider', 'durum', 'odeme_tarihi', 'updated_at'])
+    log_bordro_islemi(
+        hakedis, BordroIslemTuru.ODEME, once=once, user=user, force=True,
+        aciklama=f'{net_tutar} ₺ ödendi — Gider #{gider.pk} ({len(odemeler)} ödeme satırı).',
+    )
     return hakedis
 
 
@@ -713,10 +731,18 @@ def cancel_hakedis_payment(
             audit_extra={'kaynak': 'personel_bordro_iptal', 'hakedis_id': hakedis.pk},
         )
 
+    once = _bordro_snapshot(hakedis)
     hakedis.durum = HakedisDurumu.ONAYLANDI
     hakedis.odeme_tarihi = None
     hakedis.finans_gider = None
     hakedis.save(update_fields=['durum', 'odeme_tarihi', 'finans_gider', 'updated_at'])
+    log_bordro_islemi(
+        hakedis, BordroIslemTuru.ODEME_IPTAL, once=once, user=user, force=True,
+        aciklama=(
+            f'Ödeme iptal edildi; Gider #{gider_id} ve bağlı kasa/banka hareketleri terslendi.'
+            if gider_id else 'Ödeme iptal edildi (finans kaydı yoktu).'
+        ),
+    )
     return hakedis
 
 
@@ -969,7 +995,7 @@ def cancel_avans_group(
     avans_svc = AvansService()
     affected_months = set()
     for row in group:
-        avans_svc._ensure_avans_month_open(row.sozlesme_id, row.mahsup_yil, row.mahsup_ay)
+        avans_svc._ensure_avans_month_open(row.sozlesme_id, row.mahsup_yil, row.mahsup_ay, as_source=True)
         affected_months.add((row.sozlesme_id, row.mahsup_yil, row.mahsup_ay))
 
     if gider_id:
@@ -989,7 +1015,7 @@ def cancel_avans_group(
     AvansKaydi.objects.filter(pk__in=deleted_ids).delete()
 
     for sozlesme_id, yil, ay in affected_months:
-        avans_svc._sync_hakedis_avans(sozlesme_id, yil, ay)
+        avans_svc._sync_hakedis_avans(sozlesme_id, yil, ay, user=user)
 
     return {'silinen_adet': len(deleted_ids), 'silinen_ids': deleted_ids, 'iptal_gider_id': gider_id}
 
@@ -1212,6 +1238,10 @@ def apply_historical_payroll_reconciliation(
         )
         hakedis.finans_gider = gider
         hakedis.save(update_fields=['finans_gider', 'updated_at'])
+        log_bordro_islemi(
+            hakedis, BordroIslemTuru.ODEME, user=user,
+            aciklama=f'Geçmiş ödeme finansa bağlandı — Gider #{gider.pk} ({account.ad}).',
+        )
         created_payrolls += 1
 
     for avans in advances:

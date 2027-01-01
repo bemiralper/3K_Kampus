@@ -647,24 +647,33 @@ export default function BordroOdemeModal({
       .then((res) => {
         if (request.signal.aborted) return;
         const data = res.success && res.data ? res.data : null;
-        setSecenekler(data);
         if (!data) {
+          setSecenekler(null);
           setError(res.error || 'Finans ödeme seçenekleri yüklenemedi.');
           return;
         }
+        const activeAccounts = data.mali_hesaplar.filter((h) => h.aktif_mi !== false && !h.silindi_mi);
+        const activeAccountIds = new Set(activeAccounts.map((h) => h.id));
+        const activeMethods = data.odeme_yontemleri.filter((y) => !y.mali_hesap_id || activeAccountIds.has(y.mali_hesap_id));
+        const cleanData: FinansOdemeSecenekleri = {
+          ...data,
+          mali_hesaplar: activeAccounts,
+          odeme_yontemleri: activeMethods,
+        };
+        setSecenekler(cleanData);
 
         const saved = readDefaults(subeId);
         const validKat =
-          data.gider_kategorileri.find((k) => k.id === saved.kategoriId)?.id ??
-          data.gider_kategorileri.find((k) => k.ad.toLowerCase().includes('maaş'))?.id ??
-          data.gider_kategorileri[0]?.id ??
+          cleanData.gider_kategorileri.find((k) => k.id === saved.kategoriId)?.id ??
+          cleanData.gider_kategorileri.find((k) => k.ad.toLowerCase().includes('maaş'))?.id ??
+          cleanData.gider_kategorileri[0]?.id ??
           '';
         const validHesap =
-          data.mali_hesaplar.find((h) => h.id === saved.hesapId)?.id ??
-          data.mali_hesaplar[0]?.id ??
+          activeAccounts.find((h) => h.id === saved.hesapId)?.id ??
+          activeAccounts[0]?.id ??
           '';
         const methods = validHesap
-          ? data.odeme_yontemleri.filter((y) => y.mali_hesap_id === validHesap)
+          ? activeMethods.filter((y) => y.mali_hesap_id === validHesap)
           : [];
         const validYontem = methods.length === 1 ? methods[0].id : '';
 
@@ -1004,7 +1013,7 @@ export default function BordroOdemeModal({
           !odemeTarihi ||
           loadingOpts ||
           !secenekler ||
-          (modelA && pozitifHakedisler.length > 0 && !skipFinans && !canPayFinance),
+          (modelA && pozitifHakedisler.length > 0 && !skipFinans && (!canPayFinance || secenekler.mali_hesaplar.length === 0)),
       }}
       destroyOnHidden
       maskClosable={false}
@@ -1096,22 +1105,30 @@ export default function BordroOdemeModal({
                 <label htmlFor={`${modalFieldId}-kategori`} className="block text-[12px] font-medium text-slate-600 mb-1">
                   Gider Kategorisi
                 </label>
-                <select
+                <PortalSelect
                   id={`${modalFieldId}-kategori`}
-                  className="w-full h-[38px] px-3 rounded-lg border border-slate-200 text-[13px] bg-white text-slate-800 outline-none focus:border-indigo-500 focus:ring-2 focus:ring-indigo-500/15"
+                  ariaLabel="Gider Kategorisi"
+                  fullWidth
+                  size="sm"
                   value={kategoriId}
-                  onChange={(e) => setKategoriId(e.target.value ? Number(e.target.value) : '')}
-                >
-                  <option value="">Kategori seçin…</option>
-                  {secenekler.gider_kategorileri.map((k) => (
-                    <option key={k.id} value={k.id}>
-                      {k.ad}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="Kategori seçin…"
+                  onChange={(val) => setKategoriId(val ? Number(val) : '')}
+                  options={[
+                    { value: '', label: 'Kategori seçin…' },
+                    ...secenekler.gider_kategorileri.map((k) => ({ value: k.id, label: k.ad })),
+                  ]}
+                />
               </div>
             )}
           </div>
+
+          {modelA && pozitifHakedisler.length > 0 && !skipFinans && secenekler && secenekler.mali_hesaplar.length === 0 && (
+            <Alert
+              type="warning"
+              showIcon
+              message="Ödeme yapılabilecek aktif mali hesap bulunamadı. Pasif hesaplar listede gösterilmez; Finans › Mali Hesaplar bölümünden aktif hesap tanımlayın."
+            />
+          )}
 
           {!modelA && (
             <p className="text-[13px] text-slate-500">
@@ -1147,12 +1164,14 @@ export default function BordroOdemeModal({
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                <select
-                  aria-label="Toplu mali hesap"
-                  className="h-9 px-3 rounded-lg border border-indigo-200 bg-white text-[13px] text-slate-800 outline-none focus:border-indigo-500"
+                <PortalSelect
+                  ariaLabel="Toplu mali hesap"
+                  fullWidth
+                  size="sm"
                   value={bulkHesapId}
-                  onChange={(e) => {
-                    const hid = e.target.value ? Number(e.target.value) : '';
+                  placeholder="Mali hesap seçin…"
+                  onChange={(val) => {
+                    const hid = val ? Number(val) : '';
                     setBulkHesapId(hid);
                     const ms = hid
                       ? secenekler.odeme_yontemleri.filter((y) => y.mali_hesap_id === hid)
@@ -1164,28 +1183,27 @@ export default function BordroOdemeModal({
                       setBulkFees([]);
                     }
                   }}
-                >
-                  <option value="">Mali hesap seçin…</option>
-                  {secenekler.mali_hesaplar.map((h) => (
-                    <option key={h.id} value={h.id}>
-                      {h.ad} ({HESAP_TURU_ETIKET[h.hesap_turu] || h.hesap_turu})
-                    </option>
-                  ))}
-                </select>
-                <select
-                  aria-label="Toplu ödeme yöntemi"
+                  options={[
+                    { value: '', label: 'Mali hesap seçin…' },
+                    ...secenekler.mali_hesaplar.map((h) => ({
+                      value: h.id,
+                      label: `${h.ad} (${HESAP_TURU_ETIKET[h.hesap_turu] || h.hesap_turu})`,
+                    })),
+                  ]}
+                />
+                <PortalSelect
+                  ariaLabel="Toplu ödeme yöntemi"
+                  fullWidth
+                  size="sm"
                   disabled={!bulkHesapId}
-                  className="h-9 px-3 rounded-lg border border-indigo-200 bg-white text-[13px] text-slate-800 outline-none focus:border-indigo-500 disabled:bg-slate-100"
                   value={bulkYontemId}
-                  onChange={(e) => setBulkYontemId(e.target.value ? Number(e.target.value) : '')}
-                >
-                  <option value="">Ödeme yöntemi…</option>
-                  {bulkMethods.map((y) => (
-                    <option key={y.id} value={y.id}>
-                      {y.ad}
-                    </option>
-                  ))}
-                </select>
+                  placeholder="Ödeme yöntemi…"
+                  onChange={(val) => setBulkYontemId(val ? Number(val) : '')}
+                  options={[
+                    { value: '', label: 'Ödeme yöntemi…' },
+                    ...bulkMethods.map((y) => ({ value: y.id, label: y.ad })),
+                  ]}
+                />
               </div>
 
               <div className="flex flex-wrap items-center justify-between gap-2 text-[12px]">
@@ -1220,23 +1238,24 @@ export default function BordroOdemeModal({
                       key={fee.key}
                       className="grid grid-cols-1 sm:grid-cols-12 gap-2 items-center bg-white rounded-lg border border-indigo-200/80 p-2"
                     >
-                      <select
-                        aria-label={`Toplu ${fIdx + 1}. masraf türü`}
-                        className="sm:col-span-4 h-8 px-2.5 rounded-md border border-slate-200 text-[12px] bg-white"
-                        value={fee.masraf_turu_id}
-                        onChange={(e) =>
-                          updateBulkFee(fIdx, {
-                            masraf_turu_id: e.target.value ? Number(e.target.value) : '',
-                          })
-                        }
-                      >
-                        <option value="">Masraf türü…</option>
-                        {masrafTurleri.map((m) => (
-                          <option key={m.id} value={m.id}>
-                            {m.ad}
-                          </option>
-                        ))}
-                      </select>
+                      <div className="sm:col-span-4 min-w-0">
+                        <PortalSelect
+                          ariaLabel={`Toplu ${fIdx + 1}. masraf türü`}
+                          fullWidth
+                          size="sm"
+                          value={fee.masraf_turu_id}
+                          placeholder="Masraf türü…"
+                          onChange={(val) =>
+                            updateBulkFee(fIdx, {
+                              masraf_turu_id: val ? Number(val) : '',
+                            })
+                          }
+                          options={[
+                            { value: '', label: 'Masraf türü…' },
+                            ...masrafTurleri.map((m) => ({ value: m.id, label: m.ad })),
+                          ]}
+                        />
+                      </div>
                       <input
                         type="number"
                         step="0.01"

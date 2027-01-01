@@ -71,7 +71,11 @@ def _resolve_contract_lesson_rate(sozlesme) -> Decimal:
         return Decimal(str(sozlesme.ders_birim_ucret))
     if not sozlesme.ders_ucreti_aktif:
         return Decimal('0.00')
-    rows = [r for r in sozlesme.ders_ucretleri.order_by('id') if r.birim_ucret and r.birim_ucret > 0]
+    # Prefetch önbelleğini kullanır (order_by ayrı sorgu açardı).
+    rows = sorted(
+        (r for r in sozlesme.ders_ucretleri.all() if r.birim_ucret and r.birim_ucret > 0),
+        key=lambda r: r.pk,
+    )
     if not rows:
         return Decimal('0.00')
     generic = [r for r in rows if r.brans_id is None]
@@ -462,6 +466,8 @@ class HakedisRepository:
 
     _base_qs = AylikHakedis.objects.select_related(
         'sozlesme', 'sozlesme__personel', 'sozlesme__egitim_yili',
+        'sozlesme__gorevlendirme', 'sozlesme__gorevlendirme__brans',
+        'sozlesme__gorevlendirme__rol',
     )
 
     def get_all(self, kurum_id, yil=None, ay=None, filters=None):
@@ -477,7 +483,7 @@ class HakedisRepository:
                 qs = qs.filter(sozlesme__egitim_yili_id=filters['egitim_yili_id'])
             if filters.get('sube_id'):
                 qs = qs.filter(sozlesme__sube_id=filters['sube_id'])
-        return qs
+        return qs.order_by('sozlesme__personel__ad', 'sozlesme__personel__soyad', 'yil', 'ay', 'pk')
 
     def get_by_id(self, pk, *, lock=False):
         try:
@@ -500,12 +506,16 @@ class HakedisRepository:
     ):
         """Bordro/avans için sözleşme ve takvim ayı bütünlüğünü tek noktada doğrula."""
         start, end = cls.month_bounds(int(yil), int(ay))
-        allowed = (SozlesmeDurumu.AKTIF, SozlesmeDurumu.FESHEDILDI) if allow_terminated_within_period else (SozlesmeDurumu.AKTIF,)
+        # Fesih edilmiş / süresi dolmuş sözleşmenin son (kısmi) ayı bordrolanabilmeli:
+        # ayrılan personelin hakkı olan son maaşı onay/ödeme adımında kilitlenmesin.
+        ended = (SozlesmeDurumu.FESHEDILDI, SozlesmeDurumu.SURESI_DOLMU)
+        allowed = (SozlesmeDurumu.AKTIF, *ended) if allow_terminated_within_period else (SozlesmeDurumu.AKTIF,)
         if sozlesme.durum not in allowed:
             raise ValueError('Sözleşme aktif olmadığı için bu ayda işlem yapılamaz.')
-        if require_active_personel and not sozlesme.personel.aktif_mi:
+        ended_final_month = allow_terminated_within_period and sozlesme.durum in ended
+        if require_active_personel and not sozlesme.personel.aktif_mi and not ended_final_month:
             raise ValueError('Personel pasif olduğu için bordro veya avans işlemi yapılamaz.')
-        eff_end = sozlesme.fesih_tarihi or sozlesme.bitis_tarihi if sozlesme.durum == SozlesmeDurumu.FESHEDILDI else sozlesme.bitis_tarihi
+        eff_end = (sozlesme.fesih_tarihi or sozlesme.bitis_tarihi) if sozlesme.durum == SozlesmeDurumu.FESHEDILDI else sozlesme.bitis_tarihi
         if sozlesme.baslangic_tarihi > end or eff_end < start:
             raise ValueError('Sözleşme bu ay için aktif değil.')
         return start, end
@@ -537,7 +547,7 @@ class HakedisRepository:
         deleted = []
         for row in rows:
             try:
-                self.validate_contract_month(sozlesme, row.yil, row.ay)
+                self.validate_contract_month(sozlesme, row.yil, row.ay, allow_terminated_within_period=True)
             except ValueError:
                 if not self.is_safe_empty_draft(row):
                     raise ValueError(
@@ -547,7 +557,9 @@ class HakedisRepository:
                 deleted.append(row.pk)
                 row.delete()
                 continue
-            refreshed, changed = self.prepare_month(sozlesme, row.yil, row.ay)
+            refreshed, changed = self.prepare_month(
+                sozlesme, row.yil, row.ay, allow_terminated_within_period=True,
+            )
             if changed:
                 updated.append(refreshed.pk)
         return {'guncellenen': updated, 'silinen': deleted}
@@ -569,7 +581,7 @@ class HakedisRepository:
             return True
         return False
 
-    def bulk_create_for_month(self, kurum_id, egitim_yili_id, yil, ay, sube_id=None):
+    def bulk_create_for_month(self, kurum_id, egitim_yili_id, yil, ay, sube_id=None, user=None):
         month_start, month_end = self.month_bounds(yil, ay)
         contract_scope = PersonelSozlesme.objects.filter(
             kurum_id=kurum_id,
@@ -594,7 +606,7 @@ class HakedisRepository:
             stale = stale.filter(sozlesme__sube_id=sube_id)
         for hakedis in list(stale):
             try:
-                self.validate_contract_month(hakedis.sozlesme, yil, ay)
+                self.validate_contract_month(hakedis.sozlesme, yil, ay, allow_terminated_within_period=True)
             except ValueError:
                 if self.is_safe_empty_draft(hakedis):
                     hakedis.delete()
@@ -618,7 +630,23 @@ class HakedisRepository:
         )
         created = []
         for s in aktif_sozlesmeler:
-            h, updated = self.prepare_month(s, yil, ay)
+            h, updated = self.prepare_month(s, yil, ay, user=user)
+            if updated:
+                created.append(h)
+        # Ay içinde feshedilen veya süresi dolan sözleşmelerin son (kısmi) ay bordrosu.
+        ended = PersonelSozlesme.objects.filter(
+            kurum_id=kurum_id,
+            egitim_yili_id=egitim_yili_id,
+            baslangic_tarihi__lte=month_end,
+        ).filter(
+            Q(durum=SozlesmeDurumu.FESHEDILDI, fesih_tarihi__gte=month_start)
+            | Q(durum=SozlesmeDurumu.FESHEDILDI, fesih_tarihi__isnull=True, bitis_tarihi__gte=month_start)
+            | Q(durum=SozlesmeDurumu.SURESI_DOLMU, bitis_tarihi__gte=month_start)
+        )
+        if sube_id:
+            ended = ended.filter(sube_id=sube_id)
+        for s in ended.prefetch_related('ders_ucretleri', 'ucret_donemleri', 'maas_plani'):
+            h, updated = self.prepare_month(s, yil, ay, allow_terminated_within_period=True, user=user)
             if updated:
                 created.append(h)
         return created
@@ -630,8 +658,16 @@ class HakedisRepository:
         return date(yil, ay, 1), date(yil, ay, calendar.monthrange(yil, ay)[1])
 
     @transaction.atomic
-    def prepare_month(self, sozlesme, yil, ay, *, allow_terminated_within_period=False):
-        """Tek hesap yolu. Sözleşme kilidi, ilk bordro oluşumunu da serileştirir."""
+    def prepare_month(self, sozlesme, yil, ay, *, allow_terminated_within_period=False, user=None, user_id=None):
+        """Tek hesap yolu. Sözleşme kilidi, ilk bordro oluşumunu da serileştirir.
+
+        Yalnız HESAPLANDI (açık) bordro yeniden hesaplanır; onaylı/ödenmiş satır
+        olduğu gibi döner. Her gerçek değişiklik denetim izine yazılır.
+        """
+        from apps.personel.application.payroll_audit import (
+            BordroIslemTuru, log_bordro_islemi, snapshot,
+        )
+
         self.month_bounds(yil, ay)
         s = PersonelSozlesme.objects.select_for_update().select_related('personel').get(pk=sozlesme.pk)
         self.validate_contract_month(
@@ -640,6 +676,7 @@ class HakedisRepository:
         h = AylikHakedis.objects.select_for_update().filter(sozlesme=s, yil=yil, ay=ay).first()
         if h and h.durum != HakedisDurumu.HESAPLANDI:
             return h, False
+        once = snapshot(h) if h is not None else None
         rate = _resolve_contract_lesson_rate(s)
         salary = self._get_donemsel_maas(s, yil, ay)
         changed = h is None
@@ -660,10 +697,24 @@ class HakedisRepository:
             h.hesapla()
             h.save()
         changed = self._apply_recorded_avans(h) or changed
+        if once is None:
+            log_bordro_islemi(
+                h, BordroIslemTuru.OLUSTURMA, user=user, user_id=user_id,
+                aciklama='Sözleşme, yoklama ve avans kayıtlarından oluşturuldu.',
+            )
+        elif changed:
+            log_bordro_islemi(
+                h, BordroIslemTuru.HESAPLAMA, once=once, user=user, user_id=user_id,
+                aciklama='Sözleşme, yoklama ve avans kayıtlarından yeniden hesaplandı.',
+            )
         return h, changed
 
     def _apply_recorded_avans(self, hakedis) -> bool:
-        """İleri tarihli avans kayıtlarını, bordro satırı oluşunca nete yazar."""
+        """Açık bordronun avans alanını ilgili ayın avans kayıtlarıyla eşitler.
+
+        Kural (AvansKaydi): bordrodaki avans = o aya mahsup edilen kayıtların toplamı.
+        Kayıt silinmiş/taşınmışsa bayat tutar 0'a çekilir; kilitli bordroya dokunulmaz.
+        """
         if hakedis.durum != HakedisDurumu.HESAPLANDI:
             return False
         toplam = (
@@ -674,7 +725,7 @@ class HakedisRepository:
             ).aggregate(toplam=Sum('tutar'))['toplam']
             or Decimal('0')
         )
-        if toplam <= 0 or hakedis.avans == toplam:
+        if Decimal(hakedis.avans or 0) == Decimal(toplam):
             return False
         hakedis.avans = toplam
         hakedis.hesapla()

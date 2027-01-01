@@ -104,8 +104,10 @@ def api_personel_odeme_gecmisi_pdf(request, personel_id):
 
     from apps.personel.application.payroll_finance_service import load_odeme_hesaplari
     from apps.personel.application.payroll_pdf_service import render_odeme_gecmisi_pdf
+    from apps.personel.interfaces.sozlesme_api.advances_reports import _load_personel_contracts_for_ctx
 
-    payments = load_odeme_hesaplari(hakedisler) if (detailed and hakedisler) else {}
+    payments = load_odeme_hesaplari(hakedisler) if hakedisler else {}
+    contracts = _load_personel_contracts_for_ctx(personel_id, ctx)
     try:
         pdf_bytes = render_odeme_gecmisi_pdf(
             personel,
@@ -113,6 +115,7 @@ def api_personel_odeme_gecmisi_pdf(request, personel_id):
             hakedisler,
             avanslar,
             payments,
+            sozlesmeler=contracts,
             detailed=detailed,
             generated_by=_request_generated_by(request),
         )
@@ -169,7 +172,7 @@ def api_bordro_pdf_toplu(request):
         ay = _parse_int(request.GET.get('ay', date.today().month), 'Ay')
     except ValueError as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=400)
-    if not (1 <= ay <= 12) or yil < 2000:
+    if not (1 <= ay <= 12) or not (2000 <= yil <= 9999):
         return JsonResponse({'success': False, 'error': 'Geçersiz yıl/ay.'}, status=400)
 
     hakedisler = AylikHakedis.objects.filter(
@@ -279,11 +282,48 @@ def api_finans_odeme_secenekleri(request):
         .values('id', 'ad', 'ikon', 'renk', ust_kategori_id=F('parent_id'))
     )
 
+    yontem_qs = OdemeYontemi.objects.filter(
+        kurum_id=ctx['kurum_id'],
+        mali_hesap__sube_id=ctx['sube_id'],
+        mali_hesap__aktif_mi=True,
+        mali_hesap__silindi_mi=False,
+        aktif_mi=True,
+    ).filter(
+        Q(mali_hesap__tip=MaliHesapTipi.KASA, tip=OdemeYontemiTipi.NAKIT)
+        | Q(mali_hesap__tip=MaliHesapTipi.BANKA, tip=OdemeYontemiTipi.HAVALE_EFT)
+        | Q(mali_hesap__tip=MaliHesapTipi.POS, tip=OdemeYontemiTipi.POS)
+    ).select_related('mali_hesap').order_by('ad')
+
+    filter_cek = cek_senet_v2_enabled()
+    all_odeme_yontemleri = [
+        {
+            'id': y.id,
+            'ad': y.ad,
+            'mali_hesap_id': y.mali_hesap_id,
+            'tip': y.tip,
+        }
+        for y in yontem_qs
+        if not (filter_cek and is_cek_senet_yontemi(y))
+    ]
+    usable_hesap_ids = {y['mali_hesap_id'] for y in all_odeme_yontemleri if y['mali_hesap_id']}
+
+    mali_hesap_id_param = request.GET.get('mali_hesap_id')
+    if mali_hesap_id_param:
+        try:
+            selected_hesap_id = int(mali_hesap_id_param)
+        except (TypeError, ValueError):
+            return JsonResponse({'success': False, 'error': 'Geçersiz mali_hesap_id.'}, status=400)
+        odeme_yontemleri = [y for y in all_odeme_yontemleri if y['mali_hesap_id'] == selected_hesap_id]
+    else:
+        odeme_yontemleri = all_odeme_yontemleri
+
     mali_hesaplar = list(
         MaliHesap.objects.filter(
             sube_id=ctx['sube_id'],
             sube__kurum_id=ctx['kurum_id'],
             aktif_mi=True,
+            silindi_mi=False,
+            pk__in=usable_hesap_ids,
             tip__in=[MaliHesapTipi.KASA, MaliHesapTipi.BANKA, MaliHesapTipi.POS],
         )
         .order_by('tip', 'ad')
@@ -298,36 +338,6 @@ def api_finans_odeme_secenekleri(request):
             'bakiye': float(Decimal(BakiyeHareketiRepository.son_bakiye(hesap.pk)).quantize(Decimal('0.01'))),
         }
         for hesap in mali_hesaplar
-    ]
-
-    yontem_qs = OdemeYontemi.objects.filter(
-        kurum_id=ctx['kurum_id'],
-        mali_hesap__sube_id=ctx['sube_id'],
-        mali_hesap__aktif_mi=True,
-        aktif_mi=True,
-    ).filter(
-        Q(mali_hesap__tip=MaliHesapTipi.KASA, tip=OdemeYontemiTipi.NAKIT)
-        | Q(mali_hesap__tip=MaliHesapTipi.BANKA, tip=OdemeYontemiTipi.HAVALE_EFT)
-        | Q(mali_hesap__tip=MaliHesapTipi.POS, tip=OdemeYontemiTipi.POS)
-    ).select_related('mali_hesap').order_by('ad')
-
-    mali_hesap_id_param = request.GET.get('mali_hesap_id')
-    if mali_hesap_id_param:
-        try:
-            yontem_qs = yontem_qs.filter(mali_hesap_id=int(mali_hesap_id_param))
-        except (TypeError, ValueError):
-            return JsonResponse({'success': False, 'error': 'Geçersiz mali_hesap_id.'}, status=400)
-
-    filter_cek = cek_senet_v2_enabled()
-    odeme_yontemleri = [
-        {
-            'id': y.id,
-            'ad': y.ad,
-            'mali_hesap_id': y.mali_hesap_id,
-            'tip': y.tip,
-        }
-        for y in yontem_qs
-        if not (filter_cek and is_cek_senet_yontemi(y))
     ]
 
     from apps.finans.application.tanimlar.masraf_turu_seed import ensure_masraf_turleri
@@ -379,7 +389,7 @@ def api_bordro_eft_excel(request):
         ay = _parse_int(request.GET.get('ay', date.today().month), 'Ay')
     except ValueError as exc:
         return JsonResponse({'success': False, 'error': str(exc)}, status=400)
-    if not (1 <= ay <= 12) or yil < 2000:
+    if not (1 <= ay <= 12) or not (2000 <= yil <= 9999):
         return JsonResponse({'success': False, 'error': 'Geçersiz yıl/ay.'}, status=400)
 
     ids_raw = (request.GET.get('ids') or '').strip()
@@ -447,3 +457,132 @@ def api_bordro_eft_excel(request):
     meta = build_export_meta(request, ctx, report_title=f'BANKA EFT LİSTESİ — {ay_ad.upper()} {yil}')
     return ExcelExportService.export(rows, columns, meta=meta, stats=stats, filename=f'bordro_eft_{ay}_{yil}')
 
+
+
+@never_cache
+@require_module_permission('personel', manage_only=True)
+@require_http_methods(['GET'])
+def api_bordro_liste_excel(request):
+    """Dönem bordro listesinin tüm kalemleriyle Excel çıktısı (isteğe bağlı seçili ID'ler)."""
+    from apps.personel.application.export import build_export_meta
+    from shared.export import ExcelExportService
+    from shared.export.style_manager import ExportColumn, ExportStat
+
+    ctx, err = _aktif_sube_ctx(request)
+    if err:
+        return err
+    try:
+        yil = _parse_int(request.GET.get('yil'), 'Yıl')
+        ay = _parse_int(request.GET.get('ay'), 'Ay')
+    except ValueError as exc:
+        return JsonResponse({'success': False, 'error': str(exc)}, status=400)
+    if not (1 <= ay <= 12) or not (2000 <= yil <= 9999):
+        return JsonResponse({'success': False, 'error': 'Geçersiz yıl/ay.'}, status=400)
+    ids_raw = (request.GET.get('ids') or '').strip()
+    id_filter = None
+    if ids_raw:
+        try:
+            id_filter = [int(x) for x in ids_raw.split(',') if x.strip()]
+        except ValueError:
+            return JsonResponse({'success': False, 'error': 'Seçili bordro kimlikleri geçersiz.'}, status=400)
+        if not id_filter:
+            return JsonResponse({'success': False, 'error': 'Seçili bordro kimlikleri geçersiz.'}, status=400)
+
+    from apps.personel.interfaces.sozlesme_api.common import _brans_gorev, _load_devreden, _odeme_durumu
+
+    qs = (
+        AylikHakedis.objects.filter(
+            sozlesme__kurum_id=ctx['kurum_id'],
+            sozlesme__sube_id=ctx['sube_id'],
+            sozlesme__egitim_yili_id=ctx['egitim_yili_id'],
+            yil=yil, ay=ay,
+        )
+        .exclude(durum=HakedisDurumu.IPTAL)
+        .select_related(
+            'sozlesme', 'sozlesme__personel', 'sozlesme__gorevlendirme',
+            'sozlesme__gorevlendirme__brans', 'sozlesme__gorevlendirme__rol',
+        )
+        .order_by('sozlesme__personel__ad', 'sozlesme__personel__soyad', 'pk')
+    )
+    if id_filter:
+        qs = qs.filter(pk__in=id_filter)
+    items = list(qs)
+    if not items:
+        return JsonResponse({'success': False, 'error': 'Bu dönemde dışa aktarılacak bordro yok.'}, status=404)
+    devreden = _load_devreden(items)
+
+    def money(value):
+        return float(Decimal(str(value or 0)).quantize(Decimal('0.01')))
+
+    rows = []
+    totals = {k: Decimal('0') for k in ('brut', 'net', 'odenen', 'kalan', 'avans', 'kesinti')}
+    for h in items:
+        brans, gorev = _brans_gorev(h.sozlesme)
+        odeme_durumu, odeme_label = _odeme_durumu(h)
+        net = Decimal(h.net_hakedis or 0)
+        odenen = net if odeme_durumu == 'ODENDI' else Decimal('0')
+        kalan = net if odeme_durumu == 'BEKLIYOR' else Decimal('0')
+        if h.durum != HakedisDurumu.IPTAL:
+            totals['brut'] += Decimal(h.brut_toplam or 0)
+            totals['net'] += net
+            totals['odenen'] += odenen
+            totals['kalan'] += kalan
+            totals['avans'] += Decimal(h.avans or 0)
+            totals['kesinti'] += Decimal(h.kesintiler or 0)
+        rows.append({
+            'personel': h.sozlesme.personel.tam_ad,
+            'tur': h.sozlesme.get_sozlesme_turu_display(),
+            'brans': ' / '.join(x for x in (brans, gorev) if x),
+            'sabit_maas': money(h.sabit_maas),
+            'ders_adet': float(h.toplam_ders_saati or 0),
+            'ders_birim': money(h.ders_basi_ucret),
+            'ders_toplam': money(h.ders_ucreti_toplam),
+            'ozel_ders': money(h.ozel_ders_hakedis_toplam),
+            'prim': money(h.prim),
+            'fazla_mesai': money(h.fazla_mesai),
+            'ek_odeme': money(h.ek_odeme),
+            'brut': money(h.brut_toplam),
+            'avans': money(h.avans),
+            'kesinti': money(h.kesintiler),
+            'net': money(net),
+            'odenen': money(odenen),
+            'kalan': money(kalan),
+            'devreden': devreden.get(h.pk, (0.0, 0))[0],
+            'bordro_durumu': h.get_durum_display(),
+            'odeme_durumu': odeme_label,
+            'odeme_tarihi': h.odeme_tarihi.strftime('%d.%m.%Y') if h.odeme_tarihi else '',
+        })
+
+    columns = [
+        ExportColumn(key='personel', label='Personel', type='text', width=24, wrap=True),
+        ExportColumn(key='tur', label='Çalışma Modeli', type='text', width=18),
+        ExportColumn(key='brans', label='Branş / Görev', type='text', width=22, wrap=True),
+        ExportColumn(key='sabit_maas', label='Sabit Maaş', type='currency', width=14),
+        ExportColumn(key='ders_adet', label='Ders Adedi', type='decimal', width=10),
+        ExportColumn(key='ders_birim', label='Ders Birim Ücreti', type='currency', width=14),
+        ExportColumn(key='ders_toplam', label='Ders Ücreti', type='currency', width=14),
+        ExportColumn(key='ozel_ders', label='Özel Ders', type='currency', width=14),
+        ExportColumn(key='prim', label='Prim', type='currency', width=12),
+        ExportColumn(key='fazla_mesai', label='Fazla Mesai', type='currency', width=12),
+        ExportColumn(key='ek_odeme', label='Ek Ödeme', type='currency', width=12),
+        ExportColumn(key='brut', label='Toplam Hakediş', type='currency', width=15),
+        ExportColumn(key='avans', label='Avans', type='currency', width=12),
+        ExportColumn(key='kesinti', label='Kesinti', type='currency', width=12),
+        ExportColumn(key='net', label='Net Ödenecek', type='currency', width=15),
+        ExportColumn(key='odenen', label='Ödenen', type='currency', width=14),
+        ExportColumn(key='kalan', label='Kalan', type='currency', width=14),
+        ExportColumn(key='devreden', label='Önceki Dönem Açık', type='currency', width=15),
+        ExportColumn(key='bordro_durumu', label='Bordro Durumu', type='text', width=14),
+        ExportColumn(key='odeme_durumu', label='Ödeme Durumu', type='text', width=14),
+        ExportColumn(key='odeme_tarihi', label='Ödeme Tarihi', type='text', width=13),
+    ]
+    stats = [
+        ExportStat(label='Bordro', value=sum(1 for h in items if h.durum != HakedisDurumu.IPTAL), type='integer'),
+        ExportStat(label='Toplam Hakediş', value=float(totals['brut']), type='currency'),
+        ExportStat(label='Net Ödenecek', value=float(totals['net']), type='currency'),
+        ExportStat(label='Ödenen', value=float(totals['odenen']), type='currency'),
+        ExportStat(label='Kalan', value=float(totals['kalan']), type='currency'),
+    ]
+    ay_ad = _ay_adi(ay)
+    meta = build_export_meta(request, ctx, report_title=f'MAAŞ BORDROSU — {ay_ad.upper()} {yil}')
+    return ExcelExportService.export(rows, columns, meta=meta, stats=stats, filename=f'maas_bordrosu_{ay}_{yil}')

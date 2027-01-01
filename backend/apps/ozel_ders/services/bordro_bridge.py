@@ -62,7 +62,7 @@ def _transfer_plan(*, kurum_id, sube_id, yil, ay, ogretmen_id=None, egitim_yili_
             contract = PersonelSozlesme.objects.filter(
                 pk=saved_contract, personel_id=scope[0], egitim_yili_id=scope[1],
                 kurum_id=kurum_id, sube_id=sube_id,
-                durum__in=('AKTIF', 'FESHEDILDI'),
+                durum__in=('AKTIF', 'FESHEDILDI', 'SURESI_DOLMU'),
                 baslangic_tarihi__lte=row.tarih,
             ).filter(
                 Q(fesih_tarihi__isnull=True, bitis_tarihi__gte=row.tarih)
@@ -118,12 +118,16 @@ def apply_approved_to_bordro(
     for _, (contract, name, rows) in sorted(groups.items()):
         try:
             payroll, _ = HakedisRepository().prepare_month(
-                contract, yil, ay, allow_terminated_within_period=True,
+                contract, yil, ay, allow_terminated_within_period=True, user_id=user_id,
             )
         except ValueError as exc:
             raise OzelDersError(f'{name} — {exc}', 'payroll_invalid') from exc
         if payroll.durum != 'HESAPLANDI':
             raise OzelDersError(f'{name} — Bordro kilitli.', 'bordro_locked')
+        from apps.personel.application.payroll_audit import (
+            BordroIslemTuru, log_bordro_islemi, snapshot,
+        )
+        once = snapshot(payroll)
         for row in rows:
             row.durum = HakedisDurumu.BORDOYA_ISLENDI
             row.aylik_hakedis = payroll
@@ -135,6 +139,10 @@ def apply_approved_to_bordro(
         payroll.hesapla()
         payroll.save(update_fields=['ozel_ders_hakedis_toplam', 'ders_ucreti_toplam',
                                     'brut_toplam', 'net_hakedis', 'updated_at'])
+        log_bordro_islemi(
+            payroll, BordroIslemTuru.OZEL_DERS, once=once, user_id=user_id, force=True,
+            aciklama=f'{len(rows)} onaylı özel ders hakedişi bordroya aktarıldı.',
+        )
 
     return {'bordro_updated': len(groups), 'hakedis_linked': sum(len(group[2]) for group in groups.values()),
             'yil': yil, 'ay': ay}
@@ -193,6 +201,10 @@ def unapply_from_open_bordro(*, aylik_hakedis_id: int, kurum_id: int, sube_id: i
         return {'geri_alinan': 0, 'aylik_hakedis_id': bordro.pk}
 
     from apps.ozel_ders.services.hakedis_service import record_action
+    from apps.personel.application.payroll_audit import (
+        BordroIslemTuru, log_bordro_islemi, snapshot,
+    )
+    once = snapshot(bordro)
     for row in rows:
         row.durum = HakedisDurumu.ONAYLANDI
         row.aylik_hakedis = None
@@ -211,4 +223,8 @@ def unapply_from_open_bordro(*, aylik_hakedis_id: int, kurum_id: int, sube_id: i
         'ozel_ders_hakedis_toplam', 'ders_ucreti_toplam',
         'brut_toplam', 'net_hakedis', 'updated_at',
     ])
+    log_bordro_islemi(
+        bordro, BordroIslemTuru.OZEL_DERS, once=once, user_id=user_id, force=True,
+        aciklama=f'{len(rows)} özel ders hakedişinin bordro aktarımı geri alındı.',
+    )
     return {'geri_alinan': len(rows), 'aylik_hakedis_id': bordro.pk}

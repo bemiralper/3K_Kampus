@@ -707,6 +707,76 @@ class AylikHakedis(models.Model):
 
 
 # ═══════════════════════════════════════════════════════════════
+#  4b) BORDRO İŞLEM GEÇMİŞİ (denetim izi)
+# ═══════════════════════════════════════════════════════════════
+
+class BordroIslemTuru(models.TextChoices):
+    OLUSTURMA = 'OLUSTURMA', 'Oluşturuldu'
+    HESAPLAMA = 'HESAPLAMA', 'Yeniden hesaplandı'
+    DUZELTME = 'DUZELTME', 'Elle düzeltildi'
+    AVANS = 'AVANS', 'Avans mahsubu güncellendi'
+    OZEL_DERS = 'OZEL_DERS', 'Özel ders aktarımı'
+    ONAY = 'ONAY', 'Onaylandı'
+    ONAY_GERI_AL = 'ONAY_GERI_AL', 'Onay geri alındı'
+    ODEME = 'ODEME', 'Ödeme kaydedildi'
+    ODEME_IPTAL = 'ODEME_IPTAL', 'Ödeme iptal edildi'
+    SILME = 'SILME', 'Silindi'
+
+
+class BordroIslemKaydi(models.Model):
+    """
+    Bordro satırında yapılan her hesap, düzeltme ve durum değişikliğinin kaydı.
+
+    - Yalnız eklenir; güncellenmez. Bordro silinse de kayıt kalır (hakedis=NULL,
+      sözleşme + dönem bilgisi korunur).
+    - `degisiklikler`: {alan: [eski, yeni]} — parasal değerler metin olarak saklanır.
+    """
+
+    hakedis = models.ForeignKey(
+        AylikHakedis,
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='islem_kayitlari',
+        verbose_name='Bordro',
+    )
+    sozlesme = models.ForeignKey(
+        PersonelSozlesme,
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='bordro_islem_kayitlari',
+        verbose_name='Sözleşme',
+    )
+    yil = models.PositiveSmallIntegerField('Yıl')
+    ay = models.PositiveSmallIntegerField('Ay')
+    islem = models.CharField('İşlem', max_length=20, choices=BordroIslemTuru.choices)
+    aciklama = models.CharField('Açıklama', max_length=500, blank=True)
+    degisiklikler = models.JSONField('Değişiklikler', default=dict, blank=True)
+    net_once = models.DecimalField('Önceki Net', max_digits=12, decimal_places=2, null=True, blank=True)
+    net_sonra = models.DecimalField('Sonraki Net', max_digits=12, decimal_places=2, null=True, blank=True)
+    kullanici = models.ForeignKey(
+        'auth.User',
+        on_delete=models.SET_NULL,
+        null=True, blank=True,
+        related_name='bordro_islem_kayitlari',
+        verbose_name='Kullanıcı',
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        db_table = 'personel_bordro_islem_kaydi'
+        verbose_name = 'Bordro İşlem Kaydı'
+        verbose_name_plural = 'Bordro İşlem Kayıtları'
+        ordering = ['-created_at', '-id']
+        indexes = [
+            models.Index(fields=['hakedis', 'created_at'], name='bordro_islem_hakedis_idx'),
+            models.Index(fields=['sozlesme', 'yil', 'ay'], name='bordro_islem_donem_idx'),
+        ]
+
+    def __str__(self):
+        return f'{self.ay:02d}/{self.yil} — {self.get_islem_display()}'
+
+
+# ═══════════════════════════════════════════════════════════════
 #  5) AVANS KAYDI
 # ═══════════════════════════════════════════════════════════════
 

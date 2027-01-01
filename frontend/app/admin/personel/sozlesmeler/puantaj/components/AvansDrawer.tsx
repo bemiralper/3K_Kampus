@@ -4,10 +4,17 @@ import dayjs from 'dayjs';
 import { Drawer } from 'antd';
 import {
   AlertCircle,
+  ArrowRight,
   CalendarClock,
+  CheckCircle2,
+  ChevronDown,
   CreditCard,
+  Info,
   Lock,
+  Plus,
   Receipt,
+  Repeat,
+  SlidersHorizontal,
   Trash2,
   Wallet,
   X,
@@ -40,8 +47,14 @@ import {
 } from '../bordro-utils';
 import styles from '../bordro.module.css';
 
+type DrawerTab = 'yeni' | 'kayitli';
+type ScheduleMode = 'bu_ay' | 'gelecek_ay' | 'ozel';
+
 export default function AvansDrawer({
   h,
+  candidates,
+  onSelectHakedis,
+  initialTab = 'yeni',
   rows,
   loading,
   actionError,
@@ -50,9 +63,13 @@ export default function AvansDrawer({
   subeId,
   onClose,
   onSave,
+  onMoveAvans,
   onDelete,
 }: {
   h: Hakedis;
+  candidates?: Hakedis[];
+  onSelectHakedis?: (next: Hakedis) => void;
+  initialTab?: DrawerTab;
   rows: AvansKaydi[];
   loading: boolean;
   actionError?: string | null;
@@ -73,36 +90,67 @@ export default function AvansDrawer({
     skip_finans?: boolean;
     skip_finans_nedeni?: string;
   }) => Promise<boolean>;
+  onMoveAvans: (avans: AvansKaydi, targetYil: number, targetAy: number) => Promise<boolean>;
   onDelete: (avans: AvansKaydi) => void;
 }) {
+  const [tab, setTab] = useState<DrawerTab>(initialTab);
   const [tarih, setTarih] = useState(dayjs().format('YYYY-MM-DD'));
   const [tutar, setTutar] = useState('');
   const [aciklama, setAciklama] = useState('');
+
+  const [scheduleMode, setScheduleMode] = useState<ScheduleMode>(
+    h.durum === 'HESAPLANDI' ? 'bu_ay' : 'gelecek_ay',
+  );
+  const [customOffset, setCustomOffset] = useState(h.durum === 'HESAPLANDI' ? 0 : 1);
   const [mod, setMod] = useState<'toplu' | 'bol'>('toplu');
-  const [offset, setOffset] = useState(0);
   const [taksit, setTaksit] = useState(2);
+
   const [saving, setSaving] = useState(false);
+  const [movingId, setMovingId] = useState<number | null>(null);
+  const [editingMoveId, setEditingMoveId] = useState<number | null>(null);
+  const [moveTargetKey, setMoveTargetKey] = useState<string>('');
+
   const [finansLoading, setFinansLoading] = useState(true);
   const [secenekler, setSecenekler] = useState<FinansOdemeSecenekleri | null>(null);
   const [kategoriId, setKategoriId] = useState<number | ''>('');
   const [paymentLines, setPaymentLines] = useState<PaymentLineDraft[]>([]);
+  const [paymentExpanded, setPaymentExpanded] = useState(false);
   const [skipFinans, setSkipFinans] = useState(false);
   const [skipNedeni, setSkipNedeni] = useState('');
   const [finansErr, setFinansErr] = useState<string | null>(null);
   const [avansGrupId, setAvansGrupId] = useState(newAvansGroupId);
 
+  useEffect(() => {
+    setTab(initialTab);
+  }, [initialTab, h.id]);
+
+  useEffect(() => {
+    setScheduleMode(h.durum === 'HESAPLANDI' ? 'bu_ay' : 'gelecek_ay');
+    setCustomOffset(h.durum === 'HESAPLANDI' ? 0 : 1);
+  }, [h.id, h.durum]);
+
   const aylar = useMemo(
     () => Array.from({ length: 12 }, (_, i) => addMonths(h.yil, h.ay, i)),
     [h.yil, h.ay],
   );
-  const hedef = aylar[Math.min(offset, aylar.length - 1)];
-  const taksitSayisi = mod === 'toplu' ? 1 : taksit;
+  const activeOffset =
+    scheduleMode === 'bu_ay' ? 0 : scheduleMode === 'gelecek_ay' ? 1 : customOffset;
+  const hedef = aylar[Math.min(Math.max(0, activeOffset), aylar.length - 1)];
+  const taksitSayisi = scheduleMode === 'ozel' && mod === 'bol' ? taksit : 1;
   const tutarSayi = parseMoneyInput(tutar);
-  const plan = tutarSayi > 0 ? avansPlani(tutarSayi, hedef.yil, hedef.ay, taksitSayisi) : [];
+  const plan = useMemo(
+    () => (tutarSayi > 0 ? avansPlani(tutarSayi, hedef.yil, hedef.ay, taksitSayisi) : []),
+    [tutarSayi, hedef.yil, hedef.ay, taksitSayisi],
+  );
+  const thisMonthDeduction = useMemo(() => {
+    const match = plan.find((p) => p.yil === h.yil && p.ay === h.ay);
+    return match ? match.tutar : 0;
+  }, [plan, h.yil, h.ay]);
+  const projectedNet = h.net_hakedis - thisMonthDeduction;
+
   const sirali = [...rows].sort(
     (a, b) => a.mahsup_yil - b.mahsup_yil || a.mahsup_ay - b.mahsup_ay || a.id - b.id,
   );
-
   const buAyToplam = useMemo(
     () => rows.filter((a) => a.mahsup_yil === h.yil && a.mahsup_ay === h.ay).reduce((s, a) => s + a.tutar, 0),
     [rows, h.yil, h.ay],
@@ -114,7 +162,6 @@ export default function AvansDrawer({
         .reduce((s, a) => s + a.tutar, 0),
     [rows, h.yil, h.ay],
   );
-  const genelToplam = useMemo(() => rows.reduce((s, a) => s + a.tutar, 0), [rows]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -126,7 +173,14 @@ export default function AvansDrawer({
           setFinansErr(res.error || 'Finans ödeme seçenekleri yüklenemedi.');
           return;
         }
-        const data = res.data;
+        const rawData = res.data;
+        const activeAccounts = rawData.mali_hesaplar.filter((h) => h.aktif_mi !== false && !h.silindi_mi);
+        const activeIds = new Set(activeAccounts.map((h) => h.id));
+        const data = {
+          ...rawData,
+          mali_hesaplar: activeAccounts,
+          odeme_yontemleri: rawData.odeme_yontemleri.filter((y) => !y.mali_hesap_id || activeIds.has(y.mali_hesap_id)),
+        };
         setSecenekler(data);
         const defaultKat =
           data.gider_kategorileri.find(
@@ -139,14 +193,21 @@ export default function AvansDrawer({
         const ms = defaultHesap
           ? data.odeme_yontemleri.filter((y) => y.mali_hesap_id === defaultHesap)
           : [];
+        const pickedMethod =
+          ms.find((y) => y.ad.toLocaleLowerCase('tr').includes('havale'))?.id
+          ?? ms[0]?.id
+          ?? '';
         setPaymentLines([
           {
             key: 'avans_line_1',
             mali_hesap_id: defaultHesap,
-            odeme_yontemi_id: ms.length === 1 ? ms[0].id : '',
+            odeme_yontemi_id: pickedMethod,
             tutar: '',
           },
         ]);
+        if (data.model_a_enabled && (!defaultKat || !defaultHesap || !pickedMethod)) {
+          setPaymentExpanded(true);
+        }
       })
       .catch(() => {
         if (!controller.signal.aborted) setFinansErr('Finans ödeme seçenekleri yüklenemedi.');
@@ -175,6 +236,25 @@ export default function AvansDrawer({
   const canSkipFinance = Boolean(secenekler?.finans_manage);
   const visibleError = finansErr || actionError || null;
 
+  const selectedKatName =
+    secenekler?.gider_kategorileri.find((k) => k.id === kategoriId)?.ad || 'Kategori seçilmedi';
+  const primaryLine = paymentLines[0];
+  const selectedHesap = primaryLine
+    ? secenekler?.mali_hesaplar.find((m) => m.id === Number(primaryLine.mali_hesap_id))
+    : undefined;
+  const selectedMethod = primaryLine
+    ? secenekler?.odeme_yontemleri.find((y) => y.id === Number(primaryLine.odeme_yontemi_id))
+    : undefined;
+
+  const quickAmounts = useMemo(() => {
+    const base = [1000, 2500, 5000, 10000];
+    if (h.sabit_maas >= 4000) {
+      const half = Math.round(h.sabit_maas / 2 / 500) * 500;
+      if (half > 0 && !base.includes(half)) base.push(half);
+    }
+    return base.sort((a, b) => a - b).slice(0, 5);
+  }, [h.sabit_maas]);
+
   async function kaydet() {
     if (tutarSayi <= 0) return;
     setFinansErr(null);
@@ -194,6 +274,7 @@ export default function AvansDrawer({
     if (modelA) {
       if (skipFinans) {
         if (skipNedeni.trim().length < 3) {
+          setPaymentExpanded(true);
           setFinansErr('Finans kaydı olmadan avans girmek için gerekçe yazılmalıdır.');
           return;
         }
@@ -204,11 +285,13 @@ export default function AvansDrawer({
           return;
         }
         if (!kategoriId) {
+          setPaymentExpanded(true);
           setFinansErr('Gider kategorisi seçilmelidir.');
           return;
         }
         const checked = validatePaymentLines(paymentLines, tutarSayi);
         if (!checked.ok) {
+          setPaymentExpanded(true);
           setFinansErr(checked.error);
           return;
         }
@@ -230,8 +313,9 @@ export default function AvansDrawer({
     if (ok) {
       setTutar('');
       setAciklama('');
+      setScheduleMode(h.durum === 'HESAPLANDI' ? 'bu_ay' : 'gelecek_ay');
+      setCustomOffset(h.durum === 'HESAPLANDI' ? 0 : 1);
       setMod('toplu');
-      setOffset(0);
       setTaksit(2);
       setSkipFinans(false);
       setSkipNedeni('');
@@ -240,116 +324,213 @@ export default function AvansDrawer({
       const methods = defaultHesap
         ? secenekler.odeme_yontemleri.filter((y) => y.mali_hesap_id === defaultHesap)
         : [];
+      const picked =
+        methods.find((y) => y.ad.toLocaleLowerCase('tr').includes('havale'))?.id
+        ?? methods[0]?.id
+        ?? '';
       setPaymentLines([
         {
           key: `avans_line_${Date.now()}`,
           mali_hesap_id: defaultHesap,
-          odeme_yontemi_id: methods.length === 1 ? methods[0].id : '',
+          odeme_yontemi_id: picked,
           tutar: '',
         },
       ]);
+      setPaymentExpanded(false);
+      setTab('kayitli');
     }
     setSaving(false);
   }
+
+  async function moveToMonth(avans: AvansKaydi, targetYil: number, targetAy: number) {
+    setMovingId(avans.id);
+    setFinansErr(null);
+    onClearError?.();
+    const ok = await onMoveAvans(avans, targetYil, targetAy);
+    setMovingId(null);
+    if (ok) {
+      setEditingMoveId(null);
+      setMoveTargetKey('');
+    }
+  }
+
+  const moveOptions = useMemo(
+    () =>
+      aylar.map((a) => ({
+        value: `${a.yil}-${a.ay}`,
+        label: `${AY_ADLARI[a.ay]} ${a.yil}`,
+      })),
+    [aylar],
+  );
+
+  const canAddHere = tab === 'yeni';
 
   return (
     <Drawer
       open
       rootClassName={styles.bordroDrawer}
       title={
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span
-            aria-hidden="true"
-            style={{
-              width: 34,
-              height: 34,
-              borderRadius: 10,
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              background: 'linear-gradient(135deg, #0061a6 0%, #0284c7 100%)',
-              color: '#fff',
-              flexShrink: 0,
-            }}
-          >
-            <Wallet size={17} />
+        <div className={styles.drawerTitle}>
+          <span className={styles.avDrawIcon} aria-hidden="true">
+            <Wallet size={18} />
           </span>
-          <div>
-            <div style={{ lineHeight: 1.2 }}>Avans Yönetimi</div>
+          <div className={styles.drawerHeadInfo}>
+            <div className={styles.drawerTitleMain}>
+              <strong>Avans</strong>
+              <span className={styles.typeBadge}>{AY_ADLARI[h.ay]} {h.yil}</span>
+            </div>
             <div className={styles.overlaySubtitle}>
-              {h.personel_ad} · {AY_ADLARI[h.ay]} {h.yil} bordrosu
+              {h.personel_ad} · Mevcut net: {fmtPara(h.net_hakedis)}
             </div>
           </div>
         </div>
       }
-      width="min(960px, 100vw)"
+      width="min(540px, 100vw)"
       onClose={onClose}
-      closable={!saving}
-      keyboard={!saving}
+      closable={!saving && movingId === null}
+      keyboard={!saving && movingId === null}
       maskClosable={false}
       styles={{ body: { padding: 0 }, footer: { padding: 0 } }}
       footer={
-        <div className={styles.sheetFoot}>
-          <button type="button" className={styles.ghost} disabled={saving} onClick={onClose}>
-            Kapat
-          </button>
+        <div className={styles.drawerFoot}>
           <button
             type="button"
-            className={styles.primary}
-            disabled={saving || finansLoading || !secenekler || tutarSayi <= 0}
-            onClick={kaydet}
+            className={styles.ghost}
+            disabled={saving || movingId !== null}
+            onClick={onClose}
           >
-            {saving ? 'Kaydediliyor…' : tutarSayi > 0 ? `${fmtKurus(tutarSayi)} avansı kaydet` : 'Avansı kaydet'}
+            Kapat
           </button>
+          {canAddHere && (
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={saving || finansLoading || !secenekler || tutarSayi <= 0}
+              onClick={kaydet}
+            >
+              {saving
+                ? 'Kaydediliyor…'
+                : tutarSayi > 0
+                  ? `${fmtPara(tutarSayi)} avans ver`
+                  : 'Avans ver'}
+            </button>
+          )}
         </div>
       }
     >
-      <div className={styles.avansShell}>
-        <div className={styles.avansMain}>
-          {visibleError && (
-            <div className={styles.avansErrorBanner} role="alert">
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
-                <span>{visibleError}</span>
-              </div>
-              <button
-                type="button"
-                className={styles.avansErrorClose}
-                aria-label="Hata mesajını kapat"
-                onClick={() => {
-                  setFinansErr(null);
-                  onClearError?.();
-                }}
-              >
-                <X size={15} />
-              </button>
-            </div>
-          )}
+      <div className={styles.avBody}>
+        {/* Sekme geçişi: Yeni Avans / Kayıtlılar */}
+        <div className={styles.avTabs} role="tablist" aria-label="Avans görünümü">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'yeni'}
+            className={`${styles.avTabBtn} ${tab === 'yeni' ? styles.avTabBtnOn : ''}`}
+            onClick={() => setTab('yeni')}
+          >
+            <Plus size={14} aria-hidden />
+            <span>Yeni Avans Ver</span>
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={tab === 'kayitli'}
+            className={`${styles.avTabBtn} ${tab === 'kayitli' ? styles.avTabBtnOn : ''}`}
+            onClick={() => setTab('kayitli')}
+          >
+            <Receipt size={14} aria-hidden />
+            <span>Kayıtlı Avanslar ({rows.length})</span>
+          </button>
+        </div>
 
-          {/* Temel bilgiler */}
-          <section className={styles.avansCard} aria-label="Avans bilgileri">
-            <div className={styles.avansCardHead}>
-              <h3 className={styles.avansCardTitle}>
-                <Receipt size={15} /> Avans Bilgileri
-              </h3>
+        {visibleError && (
+          <div className={styles.avansErrorBanner} role="alert">
+            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
+              <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+              <span>{visibleError}</span>
             </div>
-            <div className={styles.grid2}>
+            <button
+              type="button"
+              className={styles.avansErrorClose}
+              aria-label="Hata mesajını kapat"
+              onClick={() => {
+                setFinansErr(null);
+                onClearError?.();
+              }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
+        {tab === 'yeni' ? (
+          <div className={styles.avFormStack}>
+            {/* Hızlı personel seçici (üst çubuktan açıldıysa) */}
+            {candidates && candidates.length > 0 && onSelectHakedis && (
               <div className={styles.field}>
-                <label htmlFor="avans-tarih">Veriliş tarihi</label>
-                <AppDatePicker
-                  id="avans-tarih"
-                  ariaLabel="Veriliş tarihi"
-                  value={tarih}
-                  onChange={(iso) => setTarih(iso || tarih)}
-                  allowClear={false}
-                  disableFuture
+                <label htmlFor="avans-personel">Personel</label>
+                <PortalSelect
+                  id="avans-personel"
+                  ariaLabel="Personel seç"
+                  fullWidth
+                  size="sm"
+                  searchable
+                  value={h.id}
+                  onChange={(val) => {
+                    const picked = candidates.find((c) => c.id === Number(val));
+                    if (picked) onSelectHakedis(picked);
+                  }}
+                  options={candidates.map((c) => ({
+                    value: c.id,
+                    label: `${c.personel_ad} · Net ${fmtPara(c.net_hakedis)}`,
+                  }))}
                 />
               </div>
-              <div className={styles.field}>
-                <label htmlFor="avans-tutar">Tutar (₺)</label>
+            )}
+
+            {/* Canlı bordro etkisi özeti */}
+            <div
+              className={`${styles.avImpact} ${thisMonthDeduction > 0 ? styles.avImpactActive : styles.avImpactLater}`}
+              role="status"
+            >
+              {thisMonthDeduction > 0 ? (
+                <>
+                  <div className={styles.avImpactLabel}>
+                    <CheckCircle2 size={14} aria-hidden />
+                    <span>{AY_ADLARI[h.ay]} {h.yil} bordrosundan düşülür</span>
+                  </div>
+                  <div className={styles.avImpactEquation}>
+                    <span>{fmtPara(h.net_hakedis)}</span>
+                    <ArrowRight size={14} aria-hidden />
+                    <strong className={projectedNet < 0 ? styles.neg : undefined}>
+                      {fmtPara(projectedNet)}
+                    </strong>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <div className={styles.avImpactLabel}>
+                    <Info size={14} aria-hidden />
+                    <span>
+                      <strong>{AY_ADLARI[h.ay]} {h.yil} neti değişmez ({fmtPara(h.net_hakedis)}).</strong>
+                      {' '}Kesinti {AY_ADLARI[hedef.ay]} {hedef.yil} bordrosunda yapılır.
+                    </span>
+                  </div>
+                </>
+              )}
+            </div>
+
+            {/* 1) Tutar */}
+            <section className={styles.avStepCard}>
+              <label htmlFor="avans-tutar" className={styles.avStepLabel}>
+                1 · Ne kadar avans?
+              </label>
+              <div className={styles.avAmountBox}>
+                <span>₺</span>
                 <input
                   id="avans-tutar"
                   inputMode="decimal"
+                  autoFocus
                   placeholder="0,00"
                   value={tutar}
                   onChange={(e) => {
@@ -358,265 +539,369 @@ export default function AvansDrawer({
                   }}
                 />
               </div>
-            </div>
-            <div className={styles.field}>
-              <label htmlFor="avans-aciklama">Açıklama</label>
-              <input
-                id="avans-aciklama"
-                value={aciklama}
-                placeholder="İsteğe bağlı not…"
-                onChange={(e) => setAciklama(e.target.value)}
-              />
-            </div>
-          </section>
-
-          {/* Mahsup planı */}
-          <section className={styles.avansCard} aria-label="Mahsup planı">
-            <div className={styles.avansCardHead}>
-              <h3 className={styles.avansCardTitle}>
-                <CalendarClock size={15} /> Kesim Planı
-              </h3>
-              <span className={styles.avansPill}>
-                {offset === 0 ? 'Bu bordro' : `${offset} ay sonra`} · {AY_ADLARI[hedef.ay]} {hedef.yil}
-              </span>
-            </div>
-
-            <div className={styles.avansMonthGrid} role="group" aria-label="Mahsup ayı">
-              {aylar.map((a, i) => (
-                <button
-                  key={`${a.yil}-${a.ay}`}
-                  type="button"
-                  className={`${styles.avansMonthBtn} ${i === offset ? styles.avansMonthBtnOn : ''}`}
-                  onClick={() => setOffset(i)}
-                  aria-pressed={i === offset}
-                >
-                  {AY_KISA[a.ay]} {String(a.yil).slice(2)}
-                </button>
-              ))}
-            </div>
-
-            <div className={styles.modes} role="group" aria-label="Kesim şekli" style={{ marginTop: 2 }}>
-              <button
-                type="button"
-                className={`${styles.mode} ${mod === 'toplu' ? styles.modeOn : ''}`}
-                aria-pressed={mod === 'toplu'}
-                onClick={() => setMod('toplu')}
-              >
-                Toplu kes
-              </button>
-              <button
-                type="button"
-                className={`${styles.mode} ${mod === 'bol' ? styles.modeOn : ''}`}
-                aria-pressed={mod === 'bol'}
-                onClick={() => setMod('bol')}
-              >
-                Aylara böl
-              </button>
-            </div>
-
-            {mod === 'bol' && (
-              <div className={styles.delay} style={{ marginTop: 0 }}>
-                <button
-                  type="button"
-                  className={styles.step}
-                  aria-label="Taksiti azalt"
-                  disabled={taksit <= 2}
-                  onClick={() => setTaksit((n) => Math.max(2, n - 1))}
-                >
-                  −
-                </button>
-                <div>
-                  <strong>{taksit} eşit taksit</strong>
-                  <span>{AY_ADLARI[hedef.ay]} {hedef.yil} itibarıyla her ay düşer</span>
-                </div>
-                <button
-                  type="button"
-                  className={styles.step}
-                  aria-label="Taksiti artır"
-                  disabled={taksit >= 24}
-                  onClick={() => setTaksit((n) => Math.min(24, n + 1))}
-                >
-                  +
-                </button>
-              </div>
-            )}
-
-            <p className={styles.hint} style={{ margin: 0 }}>
-              {mod === 'toplu'
-                ? offset === 0
-                  ? 'Tutarın tamamı seçili dönemin bordrosundan düşer.'
-                  : `Tutarın tamamı ${AY_ADLARI[hedef.ay]} ${hedef.yil} bordrosundan tek seferde düşer.`
-                : `Tutar ${taksit} aya bölünür; küsurat son taksite yazılır.`}
-            </p>
-
-            {plan.length > 0 && (
-              <div className={styles.plan} style={{ margin: 0 }}>
-                {plan.map((p) => (
-                  <div key={`${p.yil}-${p.ay}`}>
-                    <span>{AY_ADLARI[p.ay]} {p.yil}</span>
-                    <b>{fmtKurus(p.tutar)}</b>
-                  </div>
+              <div className={styles.avQuickChips} role="group" aria-label="Hızlı tutar seçimi">
+                {quickAmounts.map((amt) => (
+                  <button
+                    key={amt}
+                    type="button"
+                    className={`${styles.avQuickChip} ${tutarSayi === amt ? styles.avQuickChipOn : ''}`}
+                    onClick={() => setTutar(String(amt))}
+                  >
+                    {fmtPara(amt)}
+                  </button>
                 ))}
               </div>
-            )}
-          </section>
-
-          {/* Finans çıkışı */}
-          {finansLoading && (
-            <section className={styles.avansCard}>
-              <p className={styles.hint} style={{ margin: 0 }}>Finans ödeme seçenekleri yükleniyor…</p>
             </section>
-          )}
-          {modelA && secenekler && (
-            <section className={styles.avansCard} aria-label="Finans çıkışı">
-              <div className={styles.avansCardHead}>
-                <h3 className={styles.avansCardTitle}>
-                  <CreditCard size={15} /> Finans Çıkışı (Kasa / Banka)
-                </h3>
+
+            {/* 2) Hangi bordrodan düşülsün */}
+            <section className={styles.avStepCard}>
+              <div className={styles.avStepLabel}>2 · Hangi bordrodan düşülsün?</div>
+              <div className={styles.avMonthChoiceGrid} role="group" aria-label="Kesim zamanı">
+                <button
+                  type="button"
+                  className={`${styles.avChoiceBtn} ${scheduleMode === 'bu_ay' ? styles.avChoiceBtnOn : ''}`}
+                  disabled={h.durum !== 'HESAPLANDI'}
+                  title={h.durum !== 'HESAPLANDI' ? 'Bu ay bordrosu kilitli olduğu için sonraki aydan kesilmelidir.' : undefined}
+                  onClick={() => setScheduleMode('bu_ay')}
+                >
+                  <strong>Bu ay</strong>
+                  <small>{AY_ADLARI[h.ay]} {h.yil}</small>
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.avChoiceBtn} ${scheduleMode === 'gelecek_ay' ? styles.avChoiceBtnOn : ''}`}
+                  onClick={() => setScheduleMode('gelecek_ay')}
+                >
+                  <strong>Gelecek ay</strong>
+                  <small>{AY_ADLARI[aylar[1].ay]} {aylar[1].yil}</small>
+                </button>
+                <button
+                  type="button"
+                  className={`${styles.avChoiceBtn} ${scheduleMode === 'ozel' ? styles.avChoiceBtnOn : ''}`}
+                  onClick={() => setScheduleMode('ozel')}
+                >
+                  <strong>Taksit / Başka</strong>
+                  <small>{scheduleMode === 'ozel' ? `${taksitSayisi} ay` : 'Özelleştir'}</small>
+                </button>
               </div>
-              {!skipFinans && (
-                <>
-                  <div className={styles.field}>
-                    <label htmlFor="avans-kategori">Gider Kategorisi</label>
-                    <PortalSelect
-                      id="avans-kategori"
-                      ariaLabel="Gider Kategorisi"
-                      fullWidth
-                      size="sm"
-                      value={kategoriId}
-                      onChange={(val) => setKategoriId(val ? Number(val) : '')}
-                      placeholder="Kategori seçin…"
-                      options={[
-                        { value: '', label: 'Kategori seçin…' },
-                        ...secenekler.gider_kategorileri.map((k) => ({ value: k.id, label: k.ad })),
-                      ]}
-                    />
+
+              {scheduleMode === 'ozel' && (
+                <div className={styles.avCustomBox}>
+                  <div className={styles.avansMonthGrid} role="group" aria-label="Başlangıç ayı">
+                    {aylar.map((a, i) => (
+                      <button
+                        key={`${a.yil}-${a.ay}`}
+                        type="button"
+                        disabled={i === 0 && h.durum !== 'HESAPLANDI'}
+                        className={`${styles.avansMonthBtn} ${i === customOffset ? styles.avansMonthBtnOn : ''}`}
+                        onClick={() => setCustomOffset(i)}
+                        aria-pressed={i === customOffset}
+                      >
+                        {AY_KISA[a.ay]} {String(a.yil).slice(2)}
+                      </button>
+                    ))}
                   </div>
-                  <PaymentLinesEditor
-                    expectedTotal={tutarSayi}
-                    lines={paymentLines}
-                    onChange={setPaymentLines}
-                    secenekler={secenekler}
-                    disabled={saving || !canPayFinance}
-                    subeId={subeId}
-                    amountLabel="Avans"
-                    compact
-                  />
-                </>
-              )}
-              {canSkipFinance && (
-                <div style={{ paddingTop: 4 }}>
-                  <label className={styles.skipLabel}>
-                    <input
-                      type="checkbox"
-                      checked={skipFinans}
-                      onChange={(e) => {
-                        setSkipFinans(e.target.checked);
-                        setFinansErr(null);
-                      }}
-                    />
-                    <span>İstisna: Finans kaydı olmadan avans gir</span>
-                  </label>
-                  {skipFinans && (
-                    <input
-                      type="text"
-                      aria-label="Finans kaydı olmadan avans gerekçesi"
-                      className={styles.skipInput}
-                      value={skipNedeni}
-                      onChange={(e) => setSkipNedeni(e.target.value)}
-                      placeholder="Gerekçe (en az 3 karakter, zorunlu)…"
-                    />
+                  <div className={styles.modes} role="group" aria-label="Kesim şekli">
+                    <button
+                      type="button"
+                      className={`${styles.mode} ${mod === 'toplu' ? styles.modeOn : ''}`}
+                      onClick={() => setMod('toplu')}
+                    >
+                      Tek seferde kes
+                    </button>
+                    <button
+                      type="button"
+                      className={`${styles.mode} ${mod === 'bol' ? styles.modeOn : ''}`}
+                      onClick={() => setMod('bol')}
+                    >
+                      <Repeat size={13} aria-hidden /> Aylara böl
+                    </button>
+                  </div>
+                  {mod === 'bol' && (
+                    <div className={styles.delay} style={{ marginTop: 0 }}>
+                      <button
+                        type="button"
+                        className={styles.step}
+                        aria-label="Taksiti azalt"
+                        disabled={taksit <= 2}
+                        onClick={() => setTaksit((n) => Math.max(2, n - 1))}
+                      >
+                        −
+                      </button>
+                      <div>
+                        <strong>{taksit} eşit taksit</strong>
+                        <span>{AY_ADLARI[hedef.ay]} {hedef.yil} başlangıçlı</span>
+                      </div>
+                      <button
+                        type="button"
+                        className={styles.step}
+                        aria-label="Taksiti artır"
+                        disabled={taksit >= 24}
+                        onClick={() => setTaksit((n) => Math.min(24, n + 1))}
+                      >
+                        +
+                      </button>
+                    </div>
+                  )}
+                  {plan.length > 0 && (
+                    <div className={styles.plan} style={{ margin: 0 }}>
+                      {plan.map((p) => (
+                        <div key={`${p.yil}-${p.ay}`}>
+                          <span>{AY_ADLARI[p.ay]} {p.yil}</span>
+                          <b>{fmtKurus(p.tutar)}</b>
+                        </div>
+                      ))}
+                    </div>
                   )}
                 </div>
               )}
             </section>
-          )}
-        </div>
 
-        {/* Sağ panel: KPI ve kayıtlı avanslar */}
-        <aside className={styles.avansSide} aria-label="Kayıtlı avans özeti">
-          <div className={styles.avansKpiGrid}>
-            <div className={styles.avansKpi}>
-              <div className={styles.avansKpiLabel}>Bu bordrodan</div>
-              <div className={`${styles.avansKpiVal} ${styles.avansKpiAccent}`}>
-                {fmtPara(buAyToplam)}
+            {/* 3) Ödeme kaynağı + Tarih/Açıklama */}
+            <section className={styles.avStepCard}>
+              <div className={styles.avStepHeadRow}>
+                <span className={styles.avStepLabel}>3 · Ödeme kaynağı ve detay</span>
+                {modelA && secenekler && (
+                  <button
+                    type="button"
+                    className={styles.avLinkBtn}
+                    onClick={() => setPaymentExpanded((v) => !v)}
+                  >
+                    <SlidersHorizontal size={12} aria-hidden />
+                    <span>{paymentExpanded ? 'Özetle' : 'Değiştir / Böl'}</span>
+                  </button>
+                )}
+              </div>
+
+              {finansLoading ? (
+                <p className={styles.hint} style={{ margin: 0 }}>Finans hesapları yükleniyor…</p>
+              ) : modelA && secenekler && !paymentExpanded && !skipFinans ? (
+                <div className={styles.avPaySummary}>
+                  <CreditCard size={16} aria-hidden />
+                  <div>
+                    <strong>{selectedHesap?.ad || 'Hesap seçilmedi'}</strong>
+                    <span>
+                      {[selectedMethod?.ad || 'Yöntem seçilmedi', selectedKatName].filter(Boolean).join(' · ')}
+                    </span>
+                  </div>
+                  <ChevronDown size={15} aria-hidden className={styles.avPayChevron} onClick={() => setPaymentExpanded(true)} />
+                </div>
+              ) : modelA && secenekler ? (
+                <div className={styles.avPayExpanded}>
+                  {!skipFinans && (
+                    <>
+                      <div className={styles.field}>
+                        <label htmlFor="avans-kategori">Gider Kategorisi</label>
+                        <PortalSelect
+                          id="avans-kategori"
+                          ariaLabel="Gider Kategorisi"
+                          fullWidth
+                          size="sm"
+                          value={kategoriId}
+                          onChange={(val) => setKategoriId(val ? Number(val) : '')}
+                          placeholder="Kategori seçin…"
+                          options={[
+                            { value: '', label: 'Kategori seçin…' },
+                            ...secenekler.gider_kategorileri.map((k) => ({ value: k.id, label: k.ad })),
+                          ]}
+                        />
+                      </div>
+                      <PaymentLinesEditor
+                        expectedTotal={tutarSayi}
+                        lines={paymentLines}
+                        onChange={setPaymentLines}
+                        secenekler={secenekler}
+                        disabled={saving || !canPayFinance}
+                        subeId={subeId}
+                        amountLabel="Avans"
+                        compact
+                      />
+                    </>
+                  )}
+                  {canSkipFinance && (
+                    <div style={{ paddingTop: 2 }}>
+                      <label className={styles.skipLabel}>
+                        <input
+                          type="checkbox"
+                          checked={skipFinans}
+                          onChange={(e) => {
+                            setSkipFinans(e.target.checked);
+                            setFinansErr(null);
+                          }}
+                        />
+                        <span>İstisna: Kasa/banka hareketi oluşturmadan kaydet</span>
+                      </label>
+                      {skipFinans && (
+                        <input
+                          type="text"
+                          aria-label="Finans kaydı olmadan avans gerekçesi"
+                          className={styles.skipInput}
+                          value={skipNedeni}
+                          onChange={(e) => setSkipNedeni(e.target.value)}
+                          placeholder="Gerekçe (en az 3 karakter)…"
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              ) : null}
+
+              <div className={styles.grid2}>
+                <div className={styles.field}>
+                  <label htmlFor="avans-tarih">Ödeme tarihi</label>
+                  <AppDatePicker
+                    id="avans-tarih"
+                    ariaLabel="Ödeme tarihi"
+                    value={tarih}
+                    onChange={(iso) => setTarih(iso || tarih)}
+                    allowClear={false}
+                    disableFuture
+                  />
+                </div>
+                <div className={styles.field}>
+                  <label htmlFor="avans-aciklama">Açıklama</label>
+                  <input
+                    id="avans-aciklama"
+                    value={aciklama}
+                    placeholder="İsteğe bağlı not…"
+                    onChange={(e) => setAciklama(e.target.value)}
+                  />
+                </div>
+              </div>
+              <p className={styles.hint} style={{ margin: 0 }}>
+                Ödeme tarihi kasa/banka çıkış tarihidir; kesim ayı yukarıda seçilen bordro ayıdır.
+              </p>
+            </section>
+          </div>
+        ) : (
+          /* Kayıtlı Avanslar — tek tıkla "Bu aya al" / "Ay değiştir" */
+          <div className={styles.avHistWrap}>
+            <div className={styles.avansKpiGrid}>
+              <div className={styles.avansKpi}>
+                <div className={styles.avansKpiLabel}>{AY_KISA[h.ay]} {String(h.yil).slice(2)} kesilen</div>
+                <div className={`${styles.avansKpiVal} ${styles.avansKpiAccent}`}>
+                  {fmtPara(buAyToplam)}
+                </div>
+              </div>
+              <div className={styles.avansKpi}>
+                <div className={styles.avansKpiLabel}>Gelecek aylarda</div>
+                <div className={styles.avansKpiVal}>{fmtPara(gelecekToplam)}</div>
               </div>
             </div>
-            <div className={styles.avansKpi}>
-              <div className={styles.avansKpiLabel}>Gelecek aylarda</div>
-              <div className={styles.avansKpiVal}>{fmtPara(gelecekToplam)}</div>
-            </div>
-            <div className={`${styles.avansKpi} ${styles.avansKpiFull}`}>
-              <div className={styles.avansKpiLabel}>Sözleşme toplam avans ({rows.length} kayıt)</div>
-              <div className={styles.avansKpiVal}>{fmtPara(genelToplam)}</div>
-            </div>
-          </div>
 
-          <div className={styles.avansHistList}>
-            {loading ? (
-              <div className={styles.avansEmpty}>Avans kayıtları yükleniyor…</div>
-            ) : sirali.length === 0 ? (
-              <div className={styles.avansEmpty}>Bu sözleşmede henüz kayıtlı avans yok.</div>
-            ) : (
-              sirali.map((a) => {
-                const isThisMonth = a.mahsup_yil === h.yil && a.mahsup_ay === h.ay;
-                const locked = Boolean(a.mahsup_kilitli);
-                const allowed = !a.finans_gider_id || canFinansCancel;
-                return (
-                  <div key={a.id} className={styles.avansHistCard}>
-                    <div className={styles.avansHistTop}>
-                      <div>
-                        <div className={styles.avansHistAmount}>{fmtKurus(a.tutar)}</div>
-                        <div className={styles.avansHistMeta}>
-                          Veriliş: {fmtTarih(a.tarih)}
+            <div className={styles.avansHistList}>
+              {loading ? (
+                <div className={styles.avansEmpty}>Avans kayıtları yükleniyor…</div>
+              ) : sirali.length === 0 ? (
+                <div className={styles.avansEmpty}>
+                  Bu sözleşmede henüz kayıtlı avans yok.
+                </div>
+              ) : (
+                sirali.map((a) => {
+                  const isThisMonth = a.mahsup_yil === h.yil && a.mahsup_ay === h.ay;
+                  const locked = Boolean(a.mahsup_kilitli);
+                  const allowed = !a.finans_gider_id || canFinansCancel;
+                  const canMoveToThisMonth = !locked && !isThisMonth && h.durum === 'HESAPLANDI';
+                  const isMoving = movingId === a.id;
+                  const isPickingMonth = editingMoveId === a.id;
+
+                  return (
+                    <div key={a.id} className={styles.avansHistCard}>
+                      <div className={styles.avansHistTop}>
+                        <div>
+                          <div className={styles.avansHistAmount}>{fmtKurus(a.tutar)}</div>
+                          <div className={styles.avansHistMeta}>
+                            Ödeme: {fmtTarih(a.tarih)}
+                            {a.finans_gider_id ? ` · Finans #${a.finans_gider_id}` : ''}
+                          </div>
+                        </div>
+                        <div className={styles.avHistBtns}>
+                          {locked ? (
+                            <span className={`${styles.avansPill} ${styles.avansPillLock}`}>
+                              <Lock size={10} /> {a.mahsup_durum_display || 'Kilitli'}
+                            </span>
+                          ) : allowed ? (
+                            <button
+                              type="button"
+                              className={styles.avansActionBtn}
+                              disabled={isMoving}
+                              onClick={() => onDelete(a)}
+                            >
+                              <Trash2 size={12} /> {a.finans_gider_id ? 'İptal' : 'Sil'}
+                            </button>
+                          ) : (
+                            <span className={styles.avansPill}>Yetki yok</span>
+                          )}
                         </div>
                       </div>
-                      {locked ? (
-                        <button
-                          type="button"
-                          className={styles.avansActionBtn}
-                          disabled
-                          title={`Bordro ${a.mahsup_durum_display || 'kilitli'} olduğu için iptal edilemez.`}
-                        >
-                          <Lock size={12} /> Kilitli
-                        </button>
-                      ) : allowed ? (
-                        <button
-                          type="button"
-                          className={styles.avansActionBtn}
-                          onClick={() => onDelete(a)}
-                        >
-                          <Trash2 size={12} /> {a.finans_gider_id ? 'İptal et' : 'Sil'}
-                        </button>
-                      ) : (
-                        <span
-                          className={styles.avansPill}
-                          title="Finans bağlantılı avansı iptal etmek için finans.write yetkisi gerekir."
-                        >
-                          Yetki yok
+
+                      <div className={styles.avansHistBadges}>
+                        <span className={`${styles.avansPill} ${isThisMonth ? '' : styles.avansPillFuture}`}>
+                          <CalendarClock size={11} aria-hidden /> Kesim: {a.mahsup_ay_display} {a.mahsup_yil}
                         </span>
+                        {a.aciklama && <span className={styles.avHistNote}>{a.aciklama}</span>}
+                      </div>
+
+                      {!locked && (
+                        <div className={styles.avMoveBar}>
+                          {canMoveToThisMonth && (
+                            <button
+                              type="button"
+                              className={styles.avMovePrimary}
+                              disabled={isMoving}
+                              onClick={() => void moveToMonth(a, h.yil, h.ay)}
+                            >
+                              {isMoving ? 'Taşınıyor…' : `${AY_KISA[h.ay]} ${String(h.yil).slice(2)} bordrosuna al`}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            className={styles.avMoveGhost}
+                            disabled={isMoving}
+                            onClick={() => {
+                              if (isPickingMonth) {
+                                setEditingMoveId(null);
+                              } else {
+                                setEditingMoveId(a.id);
+                                setMoveTargetKey(`${a.mahsup_yil}-${a.mahsup_ay}`);
+                              }
+                            }}
+                          >
+                            {isPickingMonth ? 'Vazgeç' : 'Başka aya taşı'}
+                          </button>
+                        </div>
+                      )}
+
+                      {isPickingMonth && !locked && (
+                        <div className={styles.avMovePicker}>
+                          <PortalSelect
+                            ariaLabel="Hedef kesim ayı"
+                            size="sm"
+                            fullWidth
+                            value={moveTargetKey}
+                            onChange={(val) => setMoveTargetKey(String(val))}
+                            options={moveOptions}
+                          />
+                          <button
+                            type="button"
+                            className={styles.miniPrimary}
+                            disabled={isMoving || !moveTargetKey || moveTargetKey === `${a.mahsup_yil}-${a.mahsup_ay}`}
+                            onClick={() => {
+                              const [ty, tm] = moveTargetKey.split('-').map(Number);
+                              if (ty && tm) void moveToMonth(a, ty, tm);
+                            }}
+                          >
+                            Taşı
+                          </button>
+                        </div>
                       )}
                     </div>
-                    <div className={styles.avansHistBadges}>
-                      <span className={`${styles.avansPill} ${isThisMonth ? '' : styles.avansPillFuture}`}>
-                        {a.mahsup_ay_display} {a.mahsup_yil}
-                      </span>
-                      {a.finans_gider_id && (
-                        <span className={styles.avansPill}>Finans #{a.finans_gider_id}</span>
-                      )}
-                      {locked && (
-                        <span className={`${styles.avansPill} ${styles.avansPillLock}`}>
-                          <Lock size={10} /> {a.mahsup_durum_display || 'Kilitli'}
-                        </span>
-                      )}
-                    </div>
-                    {a.aciklama && <div className={styles.avansHistMeta}>{a.aciklama}</div>}
-                  </div>
-                );
-              })
-            )}
+                  );
+                })
+              )}
+            </div>
           </div>
-        </aside>
+        )}
       </div>
     </Drawer>
   );

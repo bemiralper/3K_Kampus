@@ -22,7 +22,9 @@ import {
   Wallet,
 } from 'lucide-react';
 import { BordroIbanLine } from '../../components/BordroIbanLine';
-import type { Hakedis } from '../../types';
+import type { BordroSatirBulgusu, Hakedis } from '../../types';
+import BordroGecmisPanel from './BordroGecmisPanel';
+import ms from '../maas-bordrosu.module.css';
 import { AY_ADLARI, odemeHesapMetni } from '../../types';
 import { odemeGecmisiHref } from '../../lib/bordro-navigation';
 import { fmtTarih } from '../../lib/contractCalc';
@@ -43,6 +45,7 @@ export default function BordroDetailDrawer({
   returnAy,
   busy,
   finansWrite,
+  bulgular = [],
   ozelRows,
   ozelLoading,
   ozelError,
@@ -66,6 +69,7 @@ export default function BordroDetailDrawer({
   returnAy?: number;
   busy: boolean;
   finansWrite: boolean;
+  bulgular?: BordroSatirBulgusu[];
   ozelRows: BirebirHakedis[];
   ozelLoading: boolean;
   ozelError: string;
@@ -90,6 +94,8 @@ export default function BordroDetailDrawer({
   const pendingTotal =
     (pending?.onayli_adet || 0) + (pending?.taslak_adet || 0) + (pending?.inceleme_adet || 0);
   const ozelToplam = h.ozel_ders_hakedis_toplam || 0;
+  const ozelAdet = h.ozel_ders_adet || 0;
+  const ozelBirim = h.ozel_ders_birim_ucret || null;
   const gelecekAvans = h.gelecek_avans_toplam || 0;
   const gelecekAvanslar = h.gelecek_avans_ozet || [];
   const totalDed = h.avans + h.kesintiler;
@@ -116,6 +122,11 @@ export default function BordroDetailDrawer({
     && (h.toplam_ders_saati || 0) === 0;
 
   const classLessonLabel = h.sozlesme_turu === 'DERS_UCRETLI' ? 'Sınıf / ek ders' : 'Sınıf / ek ders (mesai dışı)';
+  const ozelLabel = ozelAdet > 0
+    ? ozelBirim
+      ? `Birebir özel ders (${ozelAdet} ders × ${fmtKurus(ozelBirim)})`
+      : `Birebir özel ders (${ozelAdet} ders)`
+    : 'Birebir özel ders (aktarılan)';
   const earnings = [
     { label: 'Sabit maaş', value: h.sabit_maas },
     {
@@ -124,7 +135,7 @@ export default function BordroDetailDrawer({
         : classLessonLabel,
       value: h.ders_ucreti_toplam,
     },
-    { label: 'Birebir özel ders (aktarılan)', value: ozelToplam },
+    { label: ozelLabel, value: ozelToplam },
     { label: 'Prim', value: h.prim },
     { label: 'Fazla mesai', value: h.fazla_mesai },
     { label: 'Ek ödeme', value: h.ek_odeme },
@@ -151,7 +162,7 @@ export default function BordroDetailDrawer({
           <div className={styles.drawerHeadInfo}>
             <div className={styles.drawerTitleMain}>
               <strong>{h.personel_ad}</strong>
-              <span className={`${styles.pill} ${durumSinif(h.durum)}`}>{h.durum_display || DURUM_AD[h.durum]}</span>
+              <span className={`${styles.pill} ${durumSinif(h.durum)}`}>{DURUM_AD[h.durum] || h.durum_display}</span>
             </div>
             <div className={styles.overlaySubtitle}>
               {AY_ADLARI[h.ay]} {h.yil} · {h.sozlesme_turu_display}
@@ -233,14 +244,25 @@ export default function BordroDetailDrawer({
           </div>
         </section>
 
+        {bulgular.length > 0 && (
+          <section className={ms.drawerFindings} aria-label="Kontrol bulguları">
+            {bulgular.map((b) => (
+              <p key={`${b.kod}-${b.detay}`} data-sev={b.seviye}>
+                {b.seviye === 'bilgi' ? <Info size={14} aria-hidden /> : <AlertTriangle size={14} aria-hidden />}
+                <span><b>{b.baslik}</b>{b.detay ? ` — ${b.detay}` : ''}</span>
+              </p>
+            ))}
+          </section>
+        )}
+
         {/* Gelecek dönem avans bilgisi */}
         {gelecekAvans > 0 && (
           <div className={styles.futureAvansStrip}>
             <Wallet size={15} aria-hidden />
             <div>
-              <strong>Gelecek dönem mahsuplu avans: {fmtKurus(gelecekAvans)}</strong>
+              <strong>Gelecek aylarda kesilecek avans: {fmtKurus(gelecekAvans)}</strong>
               <span>
-                {gelecekSummary} — bu tutar bu ayın ({AY_ADLARI[h.ay]} {h.yil}) net ödemesinden düşülmez, ilgili ayın bordrosundan kesilir.
+                {gelecekSummary} — bu tutar bu ayın ({AY_ADLARI[h.ay]} {h.yil}) ödenecek netine ({fmtKurus(h.net_hakedis)}) dahil değildir.
               </span>
             </div>
             <button type="button" className={styles.stripActionBtn} disabled={busy} onClick={onOpenAvans}>
@@ -419,6 +441,10 @@ export default function BordroDetailDrawer({
           </section>
         )}
 
+        <section className={styles.drawerCard}>
+          <BordroGecmisPanel hakedisId={h.id} refreshKey={h.updated_at} limit={8} />
+        </section>
+
         {/* Hızlı Geçişler */}
         <section className={styles.drawerCard}>
           <div className={styles.drawerCardHead}>
@@ -431,7 +457,7 @@ export default function BordroDetailDrawer({
             <Link href={odemeGecmisiHref(h.personel_id, 'puantaj', returnYil ?? h.yil, returnAy ?? h.ay)} className={styles.quickLink}>
               <ReceiptText size={15} aria-hidden /> Ödeme Geçmişi
             </Link>
-            {(h.durum === 'HESAPLANDI' || gelecekAvans > 0 || h.avans > 0) && (
+            {h.durum !== 'IPTAL' && (
               <button type="button" className={styles.quickLink} disabled={busy} onClick={onOpenAvans}>
                 <Wallet size={15} aria-hidden /> Avans Yönetimi
               </button>

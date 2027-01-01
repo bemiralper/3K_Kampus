@@ -383,6 +383,20 @@ def build_bordro_toplu_html(
 </html>'''
 
 
+def _hesap_ozet_html(hesap_satirlari: list[dict[str, Any]], h) -> str:
+    if not hesap_satirlari:
+        return 'Finans kaydı yok' if h.durum == HakedisDurumu.ODENDI else '—'
+    parts = []
+    for r in hesap_satirlari:
+        ad = esc(r.get('hesap_ad'))
+        yontem = esc(r.get('yontem_ad'), fallback='')
+        line = f'{ad} · {yontem}' if yontem else ad
+        if len(hesap_satirlari) > 1:
+            line += f' ({fmt_tl(r.get("tutar"), fixed=True, suffix="TL")})'
+        parts.append(line)
+    return '<br/>'.join(parts)
+
+
 def build_odeme_gecmisi_html(
     personel,
     egitim_yili,
@@ -390,72 +404,163 @@ def build_odeme_gecmisi_html(
     avanslar: list[Any],
     payments: dict[int, list[dict[str, Any]]],
     *,
+    sozlesmeler: list[Any] | None = None,
     detailed: bool = False,
 ) -> str:
+    from apps.personel.application.pdf_doc_theme import fmt_iban
+
     kurum = personel.kurum
     kurum_ad = kurum.ad if kurum else '3K Kampüs'
+    contracts = list(sozlesmeler or [])
+    primary_contract = next((c for c in contracts if c.durum == 'AKTIF'), contracts[0] if contracts else None)
+    sube_ad = (
+        primary_contract.sube.ad
+        if primary_contract and primary_contract.sube
+        else (personel.sube.ad if personel.sube else '')
+    )
+    sube_id = primary_contract.sube_id if primary_contract else personel.sube_id
     yil_text = f'{egitim_yili.baslangic_yil}–{egitim_yili.bitis_yil}' if egitim_yili else 'Tüm yıllar'
-    title = 'Aylık Ödeme Dökümü' if detailed else 'Ödeme Geçmişi'
+    title = 'Ödeme Geçmişi ve Bordro Dökümü' if detailed else 'Personel Ödeme Geçmişi'
 
-    odenen_net = sum(
-        (Decimal(str(h.net_hakedis or 0)) for h in hakedisler if h.durum == HakedisDurumu.ODENDI),
+    odenen_rows = [h for h in hakedisler if h.durum == HakedisDurumu.ODENDI]
+    bekleyen_rows = [
+        h for h in hakedisler
+        if h.durum in (HakedisDurumu.HESAPLANDI, HakedisDurumu.ONAYLANDI) and Decimal(str(h.net_hakedis or 0)) > 0
+    ]
+    brut_toplam = sum((Decimal(str(h.brut_toplam or 0)) for h in hakedisler), Decimal('0'))
+    sabit_toplam = sum((Decimal(str(h.sabit_maas or 0)) for h in hakedisler), Decimal('0'))
+    ders_toplam = sum(
+        (Decimal(str(h.ders_ucreti_toplam or 0)) + Decimal(str(h.ozel_ders_hakedis_toplam or 0)) for h in hakedisler),
         Decimal('0'),
     )
-    bekleyen_net = sum(
-        (Decimal(str(h.net_hakedis or 0)) for h in hakedisler if h.durum not in (HakedisDurumu.ODENDI, HakedisDurumu.IPTAL)),
+    ek_toplam = sum(
+        (Decimal(str(h.prim or 0)) + Decimal(str(h.fazla_mesai or 0)) + Decimal(str(h.ek_odeme or 0)) for h in hakedisler),
         Decimal('0'),
     )
+    dusulen_toplam = sum(
+        (Decimal(str(h.avans or 0)) + Decimal(str(h.kesintiler or 0)) for h in hakedisler),
+        Decimal('0'),
+    )
+    net_toplam = sum((Decimal(str(h.net_hakedis or 0)) for h in hakedisler), Decimal('0'))
+    odenen_net = sum((Decimal(str(h.net_hakedis or 0)) for h in odenen_rows), Decimal('0'))
+    bekleyen_net = sum((Decimal(str(h.net_hakedis or 0)) for h in bekleyen_rows), Decimal('0'))
     avans_toplam = sum((Decimal(str(a.tutar or 0)) for a in avanslar), Decimal('0'))
+    mahsup_edilen = sum((Decimal(str(h.avans or 0)) for h in hakedisler), Decimal('0'))
+    kalan_avans = max(Decimal('0'), avans_toplam - mahsup_edilen)
+
+    brans = (primary_contract.brans_snapshot if primary_contract else '') or ''
+    gorev = (primary_contract.gorev_snapshot if primary_contract else '') or ''
+    if primary_contract and primary_contract.gorevlendirme_id:
+        if not brans and primary_contract.gorevlendirme.brans_id:
+            brans = primary_contract.gorevlendirme.brans.ad
+        if not gorev and primary_contract.gorevlendirme.rol_id:
+            gorev = primary_contract.gorevlendirme.rol.name
+    role_parts = [p for p in (brans, gorev) if p]
+    subtitle_parts = [personel.tam_ad] + role_parts + [f'{yil_text} eğitim yılı']
+
+    iban_str = fmt_iban(getattr(personel, 'iban', ''))
+    contract_no = (primary_contract.sozlesme_no or f'#{primary_contract.pk}') if primary_contract else '—'
+    contract_type = (
+        _TUR_KISA.get(primary_contract.sozlesme_turu, primary_contract.get_sozlesme_turu_display())
+        if primary_contract else '—'
+    )
 
     letterhead = render_letterhead(
-        eyebrow=_eyebrow(kurum_ad, personel.sube.ad if personel.sube else ''),
+        eyebrow=_eyebrow(kurum_ad, sube_ad),
         title=title,
-        subtitle=f'{personel.tam_ad} · {yil_text} eğitim yılı',
+        subtitle=' · '.join(subtitle_parts),
         kurum_id=kurum.id if kurum else None,
-        sube_id=personel.sube_id,
-        primary_badge=('Eğitim Yılı', yil_text),
-        badge_lines=[('Bordro / Avans', f'{len(hakedisler)} / {len(avanslar)}')],
+        sube_id=sube_id,
+        primary_badge=('Ödenen / Toplam', f'{len(odenen_rows)} / {len(hakedisler)} dönem'),
+        badge_lines=[
+            ('Rapor Kapsamı', 'Detaylı Aylık Döküm' if detailed else 'Dönem Özeti'),
+            ('Verilen Avans', f'{len(avanslar)} kayıt'),
+        ],
     )
 
+    meta_strip = f'''
+    <div class="meta-strip">
+      <span><strong>Sözleşme:</strong> {esc(contract_no)} ({esc(contract_type)})</span>
+      <span><strong>Branş / Görev:</strong> {esc(' · '.join(role_parts) if role_parts else '—')}</span>
+      <span><strong>IBAN:</strong> {esc(iban_str or 'Tanımlı değil')}</span>
+    </div>'''
+
     if hakedisler:
-        h_rows = ''.join(
-            f'<tr>'
-            f'<td><strong>{esc(_ay_adi(h.ay))} {h.yil}</strong></td>'
-            f'<td class="n">{fmt_tl(h.brut_toplam, fixed=True, suffix="TL")}</td>'
-            f'<td class="n">{fmt_tl(h.avans + h.kesintiler, fixed=True, suffix="TL")}</td>'
-            f'<td class="n" style="color:{BRAND};">{fmt_tl(h.net_hakedis, fixed=True, suffix="TL")}</td>'
-            f'<td class="c">{status_pill_html(h.get_durum_display(), _status_tone(h))}</td>'
-            f'<td class="c">{esc(fmt_tarih(h.odeme_tarihi) if h.odeme_tarihi else "—")}</td>'
-            f'</tr>'
-            for h in hakedisler
-        )
+        h_rows = ''
+        for h in hakedisler:
+            ders_ve_ozel = Decimal(str(h.ders_ucreti_toplam or 0)) + Decimal(str(h.ozel_ders_hakedis_toplam or 0))
+            ek_kalem = Decimal(str(h.prim or 0)) + Decimal(str(h.fazla_mesai or 0)) + Decimal(str(h.ek_odeme or 0))
+            dusulen = Decimal(str(h.avans or 0)) + Decimal(str(h.kesintiler or 0))
+            hesap_satirlari = payments.get(h.pk, [])
+            odeme_bilgi = _hesap_ozet_html(hesap_satirlari, h)
+            tarih_str = fmt_tarih(h.odeme_tarihi) if h.odeme_tarihi else '—'
+            kanal_cell = (
+                f'{esc(tarih_str)}<br/>{odeme_bilgi}'
+                if (tarih_str != '—' or odeme_bilgi != '—') else '—'
+            )
+            h_rows += (
+                f'<tr>'
+                f'<td><strong>{esc(_ay_adi(h.ay))} {h.yil}</strong></td>'
+                f'<td class="n">{fmt_tl(h.sabit_maas, fixed=True, suffix="") if h.sabit_maas else "—"}</td>'
+                f'<td class="n">{fmt_tl(ders_ve_ozel, fixed=True, suffix="") if ders_ve_ozel else "—"}</td>'
+                f'<td class="n">{fmt_tl(ek_kalem, fixed=True, suffix="") if ek_kalem else "—"}</td>'
+                f'<td class="n" style="color:#b91c1c;">{("−" + fmt_tl(dusulen, fixed=True, suffix="")) if dusulen else "—"}</td>'
+                f'<td class="n">{fmt_tl(h.brut_toplam, fixed=True, suffix="")}</td>'
+                f'<td class="n" style="color:{BRAND};font-weight:700;">{fmt_tl(h.net_hakedis, fixed=True, suffix="")}</td>'
+                f'<td class="m" style="font-size:6.8pt;line-height:1.3;">{kanal_cell}</td>'
+                f'<td class="c">{status_pill_html(h.get_durum_display(), _status_tone(h))}</td>'
+                f'</tr>'
+            )
         bordro_block = f'''
-        <table class="ledger">
+        <table class="ledger" style="font-size:7.4pt;">
           <thead><tr>
-            <th>Dönem</th><th class="n">Brüt</th><th class="n">Kesintiler</th>
-            <th class="n">Net Ödeme</th><th class="c">Durum</th><th class="c">Ödeme Tarihi</th>
+            <th>Dönem</th><th class="n">Sabit Maaş</th><th class="n">Ders / Özel</th>
+            <th class="n">Ek / Prim</th><th class="n">Avans / Kes.</th>
+            <th class="n">Brüt (₺)</th><th class="n">Net (₺)</th>
+            <th>Ödeme Tarihi &amp; Kanal</th><th class="c">Durum</th>
           </tr></thead>
           <tbody>{h_rows}</tbody>
+          <tfoot><tr>
+            <td>TOPLAM ({len(hakedisler)} ay)</td>
+            <td class="n">{fmt_tl(sabit_toplam, fixed=True, suffix="")}</td>
+            <td class="n">{fmt_tl(ders_toplam, fixed=True, suffix="")}</td>
+            <td class="n">{fmt_tl(ek_toplam, fixed=True, suffix="")}</td>
+            <td class="n" style="color:#b91c1c;">−{fmt_tl(dusulen_toplam, fixed=True, suffix="")}</td>
+            <td class="n">{fmt_tl(brut_toplam, fixed=True, suffix="")}</td>
+            <td class="n" style="color:{BRAND};">{fmt_tl(net_toplam, fixed=True, suffix="")}</td>
+            <td class="m" colspan="2">Ödenen: {fmt_tl(odenen_net, fixed=True, suffix="TL")} · Kalan: {fmt_tl(bekleyen_net, fixed=True, suffix="TL")}</td>
+          </tr></tfoot>
         </table>'''
     else:
         bordro_block = '<p class="empty">Bu eğitim yılında bordro kaydı yok.</p>'
 
     if avanslar:
-        a_rows = ''.join(
-            f'<tr>'
-            f'<td>{esc(fmt_tarih(a.tarih))}</td>'
-            f'<td>{esc(_ay_adi(a.mahsup_ay))} {a.mahsup_yil}</td>'
-            f'<td class="m">{esc(a.aciklama or "—")}</td>'
-            f'<td class="n">{fmt_tl(a.tutar, fixed=True, suffix="TL")}</td>'
-            f'</tr>'
-            for a in avanslar
-        )
+        hk_map = {(h.sozlesme_id, h.yil, h.ay): h for h in hakedisler}
+        a_rows = ''
+        for a in avanslar:
+            hk = hk_map.get((a.sozlesme_id, a.mahsup_yil, a.mahsup_ay))
+            if hk:
+                mahsup_badge = status_pill_html(
+                    f'Mahsup · {hk.get_durum_display()}',
+                    _status_tone(hk),
+                )
+            else:
+                mahsup_badge = status_pill_html('Planlandı', 'neutral')
+            a_rows += (
+                f'<tr>'
+                f'<td>{esc(fmt_tarih(a.tarih))}</td>'
+                f'<td>{esc(_ay_adi(a.mahsup_ay))} {a.mahsup_yil}</td>'
+                f'<td class="c">{mahsup_badge}</td>'
+                f'<td class="m">{esc(a.aciklama or "—")}</td>'
+                f'<td class="n">{fmt_tl(a.tutar, fixed=True, suffix="TL")}</td>'
+                f'</tr>'
+            )
         avans_block = f'''
         <table class="ledger">
-          <thead><tr><th>Tarih</th><th>Mahsup Dönemi</th><th>Açıklama</th><th class="n">Tutar</th></tr></thead>
+          <thead><tr><th>Tarih</th><th>Mahsup Dönemi</th><th class="c">Mahsup Durumu</th><th>Açıklama</th><th class="n">Tutar</th></tr></thead>
           <tbody>{a_rows}</tbody>
           <tfoot><tr>
-            <td colspan="3">Toplam Avans ({len(avanslar)} kayıt)</td>
+            <td colspan="4">Toplam Verilen Avans ({len(avanslar)} kayıt) · Mahsup edilen: {fmt_tl(mahsup_edilen, fixed=True, suffix="TL")} · Bekleyen avans: {fmt_tl(kalan_avans, fixed=True, suffix="TL")}</td>
             <td class="n">{fmt_tl(avans_toplam, fixed=True, suffix="TL")}</td>
           </tr></tfoot>
         </table>'''
@@ -468,7 +573,7 @@ def build_odeme_gecmisi_html(
         for h in hakedisler:
             ay_str = f'{_ay_adi(h.ay)} {h.yil}'
             sub_head = render_letterhead(
-                eyebrow=_eyebrow(kurum_ad, h.sozlesme.sube.ad if h.sozlesme.sube else ''),
+                eyebrow=_eyebrow(kurum_ad, h.sozlesme.sube.ad if h.sozlesme.sube else sube_ad),
                 title=ay_str,
                 subtitle=f'{personel.tam_ad} · {yil_text} eğitim yılı',
                 kurum_id=kurum.id if kurum else None,
@@ -477,6 +582,12 @@ def build_odeme_gecmisi_html(
             )
             parts.append(f'<div class="page-break">{sub_head}{_bordro_detail_body(h, payments.get(h.pk, []))}</div>')
         detail_pages = ''.join(parts)
+
+    summary_signs = '' if detailed else f'''
+    <div class="signs">
+      <div class="sign"><strong>Kurum Yetkilisi / Muhasebe</strong><span>Ad soyad · İmza · Kaşe</span></div>
+      <div class="sign"><strong>Personel</strong><span>{esc(personel.tam_ad)} · İmza</span></div>
+    </div>'''
 
     return f'''<!DOCTYPE html>
 <html lang="tr">
@@ -491,31 +602,37 @@ def build_odeme_gecmisi_html(
   <section>
     <div class="kpis">
       <div class="kpi">
-        <div class="kpi-lbl">Bordro Sayısı</div>
-        <div class="kpi-val">{len(hakedisler)} ay</div>
+        <div class="kpi-lbl">Toplam Brüt</div>
+        <div class="kpi-val">{fmt_tl(brut_toplam, fixed=True, suffix="TL")}</div>
+        <div class="kpi-sub">{len(hakedisler)} dönem</div>
+      </div>
+      <div class="kpi">
+        <div class="kpi-lbl">Avans &amp; Kesinti</div>
+        <div class="kpi-val">−{fmt_tl(dusulen_toplam, fixed=True, suffix="TL")}</div>
+        <div class="kpi-sub">Net: {fmt_tl(net_toplam, fixed=True, suffix="TL")}</div>
       </div>
       <div class="kpi is-good">
         <div class="kpi-lbl">Ödenen Net</div>
         <div class="kpi-val">{fmt_tl(odenen_net, fixed=True, suffix="TL")}</div>
+        <div class="kpi-sub">{len(odenen_rows)} bordro ödendi</div>
       </div>
-      <div class="kpi is-warn">
-        <div class="kpi-lbl">Bekleyen Net</div>
+      <div class="kpi {'is-warn' if bekleyen_net > 0 else 'is-good'}">
+        <div class="kpi-lbl">Kalan Ödenecek</div>
         <div class="kpi-val">{fmt_tl(bekleyen_net, fixed=True, suffix="TL")}</div>
-      </div>
-      <div class="kpi is-accent">
-        <div class="kpi-lbl">Toplam Avans</div>
-        <div class="kpi-val">{fmt_tl(avans_toplam, fixed=True, suffix="TL")}</div>
+        <div class="kpi-sub">{len(bekleyen_rows)} bordro bekliyor</div>
       </div>
     </div>
+    {meta_strip}
   </section>
   <section>
-    <div class="sec-head"><h2>Bordrolar</h2><span>{len(hakedisler)} dönem</span></div>
+    <div class="sec-head"><h2>Dönem Bordroları</h2><span>{len(hakedisler)} dönem</span></div>
     {bordro_block}
   </section>
   <section>
-    <div class="sec-head"><h2>Avans Kayıtları</h2><span>{len(avanslar)} kayıt</span></div>
+    <div class="sec-head"><h2>Avans Hareketleri</h2><span>{len(avanslar)} kayıt</span></div>
     {avans_block}
   </section>
+  {summary_signs}
   {detail_pages}
 </div>
 </body>

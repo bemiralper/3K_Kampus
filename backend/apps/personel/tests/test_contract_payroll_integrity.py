@@ -93,10 +93,16 @@ class ContractPayrollIntegrityTest(TestCase):
         self.assertIsNone(result)
         self.assertIn('sebebi zorunludur', error)
 
-        result, error = SozlesmeService().durum_degistir(
-            self.contract.pk, SozlesmeDurumu.FESHEDILDI,
-            fesih_sebebi='Test', fesih_tarihi=date(2027, 1, 1),
-        )
+        # "Bugün" sabitlenir; test takvim ilerledikçe kırılmasın.
+        from unittest import mock
+        with mock.patch(
+            'apps.personel.application.sozlesme_service.timezone.localdate',
+            return_value=date(2026, 12, 15),
+        ):
+            result, error = SozlesmeService().durum_degistir(
+                self.contract.pk, SozlesmeDurumu.FESHEDILDI,
+                fesih_sebebi='Test', fesih_tarihi=date(2027, 1, 1),
+            )
         self.assertIsNone(result)
         self.assertIn('gelecekte olamaz', error)
 
